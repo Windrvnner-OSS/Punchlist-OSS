@@ -20,6 +20,11 @@ export interface Place {
   at: string;
 }
 
+/** Question numbers and page ranges stay whole in a search result. */
+export function isWholeSearchPlace(place: string): boolean {
+  return /^(Q\d+|(pp?\.|pages?) ?\d[\d,;–—\- ]*)$/i.test(place);
+}
+
 export interface Hit {
   key: string;
   kind: HitKind;

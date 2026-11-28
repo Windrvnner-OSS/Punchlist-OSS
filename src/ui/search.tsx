@@ -9,7 +9,7 @@ import type { Store } from '../app/store';
 import { revealChecklistRow } from './checklist';
 import { navigate } from './nav';
 import {
-  searchGroups, loadAllForSearch, ownDealsLoading, GROUP_PAGE, type Hit, type HitGroup, type HitKind,
+  isWholeSearchPlace, searchGroups, loadAllForSearch, ownDealsLoading, GROUP_PAGE, type Hit, type HitGroup, type HitKind,
 } from '../app/search';
 import { TwinLabel } from './dealLabel';
 import { bareDealName } from '../app/commands/deals';
@@ -327,8 +327,6 @@ function Words({ text, clipAt }: { text: string; clipAt?: number }) {
   })}</>;
 }
 
-/** A question number or pages ("Q12", "p. 4", "pp. 1120-1185", "pages 3, 7") is never cut; any other place (a sheet cell) is whole or left to the hover. */
-const PAGES = /^(Q\d+|(pp?\.|pages?) ?\d[\d,;–—\- ]*)$/i;
 // #490: keep the reading direction within the name, with the separator and reference outside it.
 function SearchDealName({ name, hasTwin }: { name: string; hasTwin: boolean }) {
   const bare = bareDealName(name, 'navigation') || name;
@@ -357,6 +355,6 @@ function Where({ h }: { h: Hit }) {
       <TwinLabel text={twin} focus={p.focus}><Words text={twin} /></TwinLabel>
     </span>}
     <SearchDealName name={p.deal} hasTwin={!!twin} />
-    {p.at && <><span class="sr-only"> · </span><span class={PAGES.test(p.at) ? 'wat' : 'wat long'}>{p.at}</span></>}
+    {p.at && <><span class="sr-only"> · </span><span class={isWholeSearchPlace(p.at) ? 'wat' : 'wat long'}>{p.at}</span></>}
   </span>;
 }
