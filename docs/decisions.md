@@ -277,18 +277,29 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   restart; it is never recorded with no words or with only some pages' words (#1056).
 - A deal's folders are checked for changes every 5 minutes.
 - LibreOffice, bundled with the app, is the only document converter; a converted document that has tracked changes shows them as markup, and one with none is converted as it is.
-- For tracked changes and blacklines, a Word file's own tracked changes are fact, and the clean draft is the source of truth for the deal's terms. A blackline is the model's reading: it never settles an item or closes a finding by itself. A control-file switch selects pipeline A (the default) or pipeline B. What a blackline was compared against is determined from its cover and name, never guessed (docs/other-project-documents-design.md).
-- A blackline whose clean draft neither its cover nor its name finds stands alone and is read on its own; a file that only shares a word of its name never makes it unclear (#1018).
+- For tracked changes and blacklines, a Word file's own tracked changes are fact, and the clean draft is the source of
+  truth for the deal's terms. A blackline is the model's reading and never settles an item or closes a finding by itself.
+  A control-file switch selects pipeline A (the default) or pipeline B.
+  Blackline recognition, clean-draft pairing and original identification use file names and folders (#434).
+  The index stores no extracted cover text (docs/other-project-documents-design.md).
+- A blackline whose name finds no clean draft stands alone and is read on its own. A shared word alone does not
+  make the clean draft unclear (#1018).
 - An "A vs B" blackline pairs only when both names share their first index word: numbers and short tokens count, filler words and plural endings follow the index split, and names with no index word share none (#1224).
 - A deleted or replaced document leaves the deal under the rules in architecture.md; nothing linked to it is deleted (#413).
 - A folder that this person may not open doesn't stop indexing, and a check that couldn't read it says "Not complete".
-- The app never deletes documents. Drafts of one agreement form a family: the newest is read first, and reading mode shows a draft's date and lists its family's drafts, any two of which can be compared. Versions in one folder count only with an explicit mark such as v3 or Rev A.
+- The app never deletes documents. Drafts of one agreement form a family: the newest is read first, and reading mode shows a
+  draft's date and lists its family's drafts. To ask what changed, give Chat the names or paths of the files (#1415).
+  Versions in one folder count only with an explicit mark such as v3 or Rev A. Undated siblings stay independent of a
+  dated family. An independent file of the same name makes a blackline's dated-family fallback unclear (#433).
 - A document-page error and its **Retry** use the paper text color. **Retry** is always underlined (#439).
 - "Read" means given to the model in a check that came to a result.
 - Core documents are worked out on each PC without a model; see docs/core-documents-design.md.
 - When an agreement is core, its whole family is core too: schedules, exhibits, annexes, amendments, side letters, signature pages, and change orders, identified from names and paths only; see docs/core-families-design.md.
 - Synonyms and abbreviations come from a library in the control file (`lists.synonyms`).
-- Only documents that are read get a description, which is tried at most three times.
+- Incremental arrival screening returns descriptions and possible checklist impact in one reply. Descriptions are saved independently of impact (#1442).
+- Known earlier drafts are described when a check or question reads them (#1442). Descriptions on read are tried at most three times.
+- Files identified by a site-lease title or folder are described when a check or question reads them (#1442).
+  A named lease folder identifies files labeled as leases or parcels. A separately titled notice stays eligible up front.
 - Each call carries at most `limits.docsPerCall` documents (default 8, range 1 to 20).
 - The app keeps at most 500 of its own files per person in the model service's file store and never touches other files.
 
@@ -334,8 +345,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A model is used only for work that needs language understanding. Parsing, matching, numbering, dates and periods, sorting, counting, and formatting are done in code, including the selecting, matching, formatting, and checking around an AI feature's model call; a model sees saved records (questions, earlier responses, documents, findings and checklist items) by their permanent ids, never their numbers or labels; texts that are not saved records (such as a pair of texts) are named by neutral tags, never numbers, and a model's prose is never confused with an identifier (#286, #1105, #1162, #1218).
 - A model reply naming an id it was not shown, or one that must name a question and names none, is a failed
   reply and is asked again (#1105, #1162).
-- A reply cut off at the output limit keeps the entries before its last; one of those entries naming an id the call
-  did not show fails the reply as a whole reply naming one does, and none of it is kept (#1162).
+- A reply cut off at the output limit keeps the entries before the last in an unfinished list. In a combined arrival
+  screening reply, complete descriptions and a complete impact field can each be read in full (#1442).
+  A recovered entry naming an ID the call did not show fails the reply (#1162).
 - A part of items sent to a model is sized with every id counted as it is written, the documents listed beside it
   included. When new documents arrive, each part of findings and checklist items is sized by the arrivals it lists and
   by a reply naming each item with one arrival; the answers of the parts that came whole are kept when another part

@@ -4,7 +4,7 @@ Status: all four parts are built, except the store of item keywords by wording (
 
 ## What core documents do, and what they do not
 
-Core documents are a deal's most important documents. They are marked `*` whenever the fast model picks documents for a check or a question. They also break ties in the keyword ranking ([`ranked`](../src/backend/ai.ts)), and the fast model reads them once up front for a summary and search terms ([`describeSoon`](../src/backend/ai.ts)). They do not limit what a check can read: every checklist item's search and pick ranks every document in the data room (`ranked` over `o.docs.records`; [`headed`](../src/backend/ai.ts) takes the top `limits.shortlist` of that ranking), so the cap of 100 never kept a document from a check. Coverage comes from the per-item search. The core set is the deal's map of what matters, and it sets the order in which things are read.
+Core documents are a deal's most important documents. The best 100 are marked `*` whenever the fast model picks documents for a check or a question. Core documents break ties in the keyword ranking ([`ranked`](../src/backend/ai.ts)). The fast model reads eligible documents among the best 100 for a summary and search terms ([`describeSoon`](../src/backend/ai.ts)). Site leases are described when a check or question reads them. They do not limit what a check can read: every checklist item's search and pick ranks every document in the data room (`ranked` over `o.docs.records`; [`headed`](../src/backend/ai.ts) takes the top `limits.shortlist` of that ranking), so the cap of 100 never kept a document from a check. Coverage comes from the per-item search. The core set is the deal's map of what matters, and it sets the order in which things are read.
 
 The design has these goals:
 - Cut token use while giving complete coverage, with no artificial cap.
@@ -20,7 +20,7 @@ The design has these goals:
 
 These are reused as they are:
 - `families.ts`: drafts in sibling dated folders, newest first; `draftsInOrder` and the `earlier` map.
-- `blacklines.ts`: a blackline by name or by its cover page (`cover`, kept at indexing), its clean draft, standalone ones.
+- `blacklines.ts`: blackline recognition and clean-draft pairing from names and folders.
 - `sameRoom.ts`: whether a new deal's folders hold a data room a deal already has.
 - The checks' search agent (`searchFor`; the first pass and Check again in [decisions.md](decisions.md#ai-and-models)): the fast model's searches per item, each item's trail of every search it made, on its result, and "a gap already searched for on the same documents and wording is not searched again".
 - Checklist items' `section` and `subsection` headings ([`src/domain/checklist.ts`](../src/domain/checklist.ts)).
@@ -60,7 +60,7 @@ The set is ordered with (2) first, then the rest of (1) by their best rank, then
 
 ## Documents of another project
 
-Part 3 is built; its design is in [other-project-documents-design.md](other-project-documents-design.md). A document is another project's when every place it is in runs through a precedents folder. From its cover and name, with no guessing at names, a blackline is classed as compared against this deal's own earlier draft, against another project's document, or against a document that is not known. Another project's documents, and blacklines not shown to be against this deal's own draft, are read but never a main source, never core, and take at most two places ahead of this deal's own documents in a ranking.
+Part 3 is built; its design is in [other-project-documents-design.md](other-project-documents-design.md). A document is another project's when every place it is in runs through a precedents folder. From names and folders, a blackline is classed as compared against this deal's own earlier draft, against another project's document, or against a document that is not known. Another project's documents, and blacklines not shown to be against this deal's own draft, are read but never a main source, never core, and take at most two places ahead of this deal's own documents in a ranking.
 
 ## Synonyms and abbreviations library
 
@@ -81,7 +81,7 @@ The search agent's replies (its searches for an item) are kept by the item's wor
 
 ## Describing documents
 
-Describing a document means the fast model reads it for a summary and search terms. The best 100 are described up front, as they already are, and a check waits for those only (a queue of its own in [`describeSoon`](../src/backend/ai.ts), with `described(dealId, ids)`). Every other core document is described the first time a check or question reads it, as any document is. Only the best 100 are marked `*` in pick prompts. Nothing else uses the set beyond tie-breaks in [`ranked`](../src/backend/ai.ts) and the order of a folder read, so the rest of the set mostly sets the order of reading.
+Describing a document means the fast model reads it for a summary and search terms. The best 100 can be described up front through [`describeSoon`](../src/backend/ai.ts). Site leases and other core documents are described when a check or question reads them. A new document can also receive its description during [arrival screening](decisions.md#documents-and-indexing). Only the best 100 are marked `*` in pick prompts. The rest of the core set helps break ranking ties and order reading.
 
 ## Filling gaps (part 4)
 
@@ -102,13 +102,13 @@ A simulation (names and paths only, with the repo's realistic 2,400-item checkli
 
 - **Choosing the set:** no model calls. The method this design replaces took about 7 calls of 300 paths and 3 to 4 merges, roughly 100,000 to 150,000 tokens, once.
 - **Item keywords:** no new calls; repeat search calls on later checks are saved.
-- **Describing up front:** 100 documents, as before. On the Claude path, each call sends the whole document ([`src/backend/claude.ts`](../src/backend/claude.ts)).
+- **Describing up front** takes at most 100 reads. Identified site leases are described when a check or question reads them. Each description uses the whole document.
 - **On the PC:** names are tokenized once per document, with an inverted index from words to documents, and each item is scored only against documents that hold its words (#461). The target is under 10 seconds at 2,400 items by 2,000 documents.
 
 ## Parts
 
 The design is built in four parts, each in its own pull request:
-1. **Core set without a model or a cap** (this design, less what parts 2 and 3 hold): per-item top 3, the best 100 described up front, the rest described on first read, explicit version marks as drafts, hubs, the library and learned short names, precedent folders by name, and the no-checklist mode. It is built with two things narrower than described above: an item's searches are those already kept on its latest result (the trail), not a new store of searches by wording, which is not built yet; and the best 100 join the existing describe queue rather than a queue of their own. The prototype (names and paths only, 1,779 files and 2,400 items) chose 153 to 189 documents in 0.6 s. The PPA, EPC contract, credit agreement, LTSA, O&M, interconnection, and REC agreements were core in every mode, and no earlier version and no precedent was in the set.
+1. **Core set without a model or a cap** (this design, less what parts 2 and 3 hold): per-item top 3, up-front descriptions for eligible documents among the best 100, first-read descriptions for site leases and the remaining documents, explicit version marks as drafts, hubs, the library and learned short names, precedent folders by name, and the no-checklist mode. It is built with two things narrower than described above: an item's searches are those already kept on its latest result (the trail), not a new store of searches by wording, which is not built yet; and the best 100 join the existing describe queue rather than a queue of their own. The prototype (names and paths only, 1,779 files and 2,400 items) chose 153 to 189 documents in 0.6 s. The PPA, EPC contract, credit agreement, LTSA, O&M, interconnection, and REC agreements were core in every mode, and no earlier version and no precedent was in the set.
 2. **Complete families beyond drafts:** related documents (schedules, exhibits, and amendments, both ways) and series (monthly reports, letters), including series spread across folders. Built; the design is in [core-families-design.md](core-families-design.md).
 3. **Documents of another project:** built; the design is in [other-project-documents-design.md](other-project-documents-design.md), with no rule that guesses at names.
 4. **Filling gaps:** the chat agent's tool-calling search on items left open (above). Built.

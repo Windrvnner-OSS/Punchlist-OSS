@@ -1,20 +1,16 @@
 /**
  * Document families: drafts of one agreement, ordered by when they were prepared.
  *
- * A family is the same file name in sibling dated folders: folders with one parent whose names carry a date, such as
- * "Drafts/2026-03-01/SPA.docx" and "Drafts/2026-04-15/SPA.docx". It takes at least two dated folders: one dated folder
- * beside an undated one ("Lenders/Bank A" and "Lenders/2026-03 Bank B") is as likely to hold two different documents. Drafts are ordered by their folder's date, and where a
- * folder's date cannot be read, by when the app first saw each draft. The newest is read and cited first; the earlier
- * drafts are listed under it and never hidden. Byte-identical copies are already one document, so are never two drafts.
- *
- * Versions in one folder are a family too, but only by an explicit mark (v3, version 3, draft 3, rev 3, Rev A):
- * the highest mark is the newest. A number in brackets (a download copy) or a date is no mark, so a dated series
- * (monthly reports) is never taken for drafts, and a file of the same name with no mark stays apart, as it cannot be told
- * to be an earlier draft.
+ * Same-name files in two or more dated sibling folders form a family, ordered by folder date.
+ * Undated siblings stay independent.
+ * Versions in one folder form a family when an explicit mark (v3, version 3, draft 3, rev 3, Rev A)
+ * establishes the order. Byte-identical copies are already one document.
  *
  * Dates are read month first, as en-US writes them (03-04-2026 is March 4); a date that is valid only day first
  * (13-04-2026) is read that way. Nothing here asks a model.
  */
+import type { DocRecord } from './documents';
+
 /** where a file a person attached in the app is kept (documents.ts): in no deal folder, under its document's id */
 export const ATTACHED = '@attachments';
 /** a document's path as the data room shows it: the data room's own folder name, then its path inside; an attached file by the name it was attached under */
@@ -54,27 +50,30 @@ export interface Draft { docId: string; path: string; seen?: string }
 /** one family: its drafts, newest first, each with the date read from its folder, if any */
 export interface Family { name: string; drafts: { docId: string; date: string | null }[] }
 
-/**
- * The families among these documents. Files of one name in sibling folders make a family when at least two of those
- * folders have a date; a draft in an undated sibling folder joins it, placed by when the app first saw it. A document in no family is left out.
- */
+/** Compare paths and identifiers the same way on every PC. */
+const compareText = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
+
+/** Families evidenced by dated sibling folders or explicit version marks. */
 export function families(docs: Draft[]): Family[] {
-  const groups = new Map<string, (Draft & { date: string | null })[]>();
-  // another project's document is never a draft of this deal's (docs/other-project-documents-design.md), nor is its own earlier version
+  const groups = new Map<string, (Draft & { date: string })[]>();
+  // Another project's document is never a draft of this deal's.
   docs = docs.filter((d) => !inPrecedents(d.path));
-  for (const d of docs) {
-    const parts = d.path.split(/[\\/]/).filter(Boolean); if (parts.length < 2) continue;
-    // the family is the parent of the folder the file is in, and the file's name, compared without case
-    const key = `${parts.slice(0, -2).join('/')}\u0000${parts[parts.length - 1]}`.toLowerCase();
-    const g = groups.get(key) ?? []; g.push({ ...d, date: folderDate(parts[parts.length - 2]) }); groups.set(key, g);
+  for (const doc of docs) {
+    const parts = doc.path.split(/[\\/]/).filter(Boolean);
+    const folder = parts.at(-2);
+    const date = folder ? folderDate(folder) : null;
+    if (!date) continue;
+    const key = `${parts.slice(0, -2).join('/')}\u0000${parts.at(-1)}`.toLowerCase();
+    const siblings = groups.get(key) ?? [];
+    siblings.push({ ...doc, date });
+    groups.set(key, siblings);
   }
-  // the date it is ordered by: its folder's, else the day the app first saw it (both read as YYYY-MM-DD…, so they compare as text)
-  const when = (d: Draft & { date: string | null }) => d.date ?? d.seen ?? '';
   const out: Family[] = [];
-  for (const g of groups.values()) {
-    if (g.filter((d) => d.date).length < 2) continue;
-    g.sort((a, b) => (when(a) !== when(b) ? (when(a) < when(b) ? 1 : -1) : (a.seen ?? '') !== (b.seen ?? '') ? ((a.seen ?? '') < (b.seen ?? '') ? 1 : -1) : a.path < b.path ? 1 : -1));
-    out.push({ name: g[0].path.split(/[\\/]/).pop()!, drafts: g.map((d) => ({ docId: d.docId, date: d.date })) });
+  for (const drafts of groups.values()) {
+    if (drafts.length < 2) continue;
+    drafts.sort((a, b) => compareText(b.date, a.date) || compareText(b.path, a.path) || compareText(a.docId, b.docId));
+    const name = drafts[0].path.split(/[\\/]/).pop()!;
+    out.push({ name, drafts: drafts.map(({ docId, date }) => ({ docId, date })) });
   }
   // versions in one folder: only an explicit mark counts, never a download copy "(1)" or a dated series
   const inFamily = new Set(out.flatMap((f) => f.drafts.map((d) => d.docId)));
@@ -91,6 +90,28 @@ export function families(docs: Draft[]): Family[] {
     out.push({ name: g[0].d.path.split(/[\\/]/).pop()!, drafts: g.map((x) => ({ docId: x.d.docId, date: null })) });
   }
   return out.sort((a, b) => (a.name < b.name ? -1 : 1));
+}
+
+interface DraftAccess {
+  shut?: { has: (docId: string) => boolean };
+  blacklines: { has: (docId: string) => boolean };
+  precedents?: { has: (docId: string) => boolean };
+}
+
+/** Readable current drafts and the IDs of their older versions. */
+export function readableDrafts(all: DocRecord[], { shut, blacklines, precedents }: DraftAccess) {
+  const earlier = new Map<string, string[]>();
+  const older = new Set<string>();
+  for (const { drafts: [newest, ...rest] } of families(all.map((r) => ({
+    docId: r.docId, path: roomPath(r), ...(r.seen ? { seen: r.seen } : {}),
+  })))) {
+    const ids = rest.map((d) => d.docId);
+    earlier.set(newest.docId, ids);
+    for (const id of ids) older.add(id);
+  }
+  const docs = all.filter((r) => !shut?.has(r.docId) && !blacklines.has(r.docId) && !older.has(r.docId)
+    && !(precedents?.has(r.docId) ?? inPrecedents(roomPath(r))));
+  return { docs, earlier };
 }
 
 /** an explicit version mark in a file name: v3, v.3, v3.1, version 3, draft 3, rev 3, Rev A (a letter only after "rev"; a number of one or two digits) */
