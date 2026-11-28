@@ -65,13 +65,6 @@
   {
     "file": "src/ui/app.tsx",
     "kind": "pattern",
-    "line": "const startedOn = useRef<string | null>((/d_[0-9A-Za-z]+/.exec(location.hash) ?? [null])[0]);",
-    "count": 1,
-    "issue": 1356
-  },
-  {
-    "file": "src/ui/app.tsx",
-    "kind": "pattern",
     "line": "const t = e.target as HTMLElement; const typing = /INPUT|TEXTAREA|SELECT/.test(t.tagName) || t.isContentEditable;",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."

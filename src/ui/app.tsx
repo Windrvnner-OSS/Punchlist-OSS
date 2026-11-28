@@ -35,8 +35,9 @@ import { AccountRow } from './connection';
 import { ReadOnlyContext, SignedOutContext } from './editField';
 import { SERVICE } from '../control';
 import { takeNavPatch, closeDocument, takeFocusAfter } from './nav';
-import { isReading, dealUiOnRouteChange, routeFromHash, dealHash, dealTwinLabels,
-  replaceNoticeDealNames } from '../app/state';
+import {
+  dealHash, dealTwinLabels, dealUiOnRouteChange, initialDealFromHash, isReading, replaceNoticeDealNames, routeFromHash,
+} from '../app/state';
 import { num } from './counts';
 import { openNewDeal } from '../app/dealFolders';
 
@@ -208,7 +209,7 @@ function Rail() {
   const curGroup = cur ? s.deals[cur]?.group : undefined;
   // The exception is the deal the app was opened on: if its group was folded by hand, a reload leaves it folded.
   // (The deal is read from the address the app was opened at, because the route is not applied until after the first render. It counts once.)
-  const startedOn = useRef<string | null>((/d_[0-9A-Za-z]+/.exec(location.hash) ?? [null])[0]);
+  const startedOn = useRef(initialDealFromHash(location.hash));
   useLayoutEffect(() => {
     if (!curGroup) return;
     const reopened = cur === startedOn.current; startedOn.current = null;

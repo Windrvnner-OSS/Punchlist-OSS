@@ -44,6 +44,11 @@ export const DEAL_PAGES: readonly [Landing, string, string][] = [['overview', 'O
 export const pageHash = (page: Landing, dealId: string) => `${DEAL_PAGES.find((p) => p[0] === page)![2]}-${dealId}`;
 /** The address a deal opens on: the page the person chose in Settings. */
 export const dealHash = (prefs: Pick<Prefs, 'landing'>, dealId: string) => pageHash(prefs.landing, dealId);
+/** Rail reads the first deal token on startup, before a full route has been applied. */
+export function initialDealFromHash(hash: string): string | null {
+  return /d_[0-9A-Za-z]+/.exec(hash)?.[0] ?? null;
+}
+
 export function routeFromHash(hash: string): State['ui']['route'] {
   const h = (hash || '#deals').slice(1);
   const fm = /^finding-(d_[0-9A-Z]{26})-(f_[0-9A-Z]{26})$/.exec(h);

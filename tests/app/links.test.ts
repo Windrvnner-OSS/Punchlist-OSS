@@ -2,7 +2,7 @@
 import { expect, it } from 'vitest';
 import { briefParts, scopeHash, withoutFindingLinks, type Scope } from '../../src/app/conversations';
 import { allHits } from '../../src/app/search';
-import { DEAL_PAGES, dealHash, initialState, pageHash, routeFromHash } from '../../src/app/state';
+import { DEAL_PAGES, dealHash, initialDealFromHash, initialState, pageHash, routeFromHash } from '../../src/app/state';
 import { Finding, Question, firstMember } from '../../src/domain/model';
 import { derivedId } from '../../src/domain/derivedId';
 import { scaleMemoInput } from '../fixtures/memoScale';
@@ -29,6 +29,20 @@ it('opens every deal landing, conversation and record route', () => {
   for (const [scope, route] of routes) expect(routeFromHash('#' + scopeHash(scope))).toEqual(route);
   for (const hash of ['', '#deals', '#unknown', '#finding-invalid']) {
     expect(routeFromHash(hash)).toEqual({ name: 'home' });
+  }
+});
+
+it('recognizes the first deal id on opening the rail, even in a hash with no route', () => {
+  const scoped: Scope[] = [
+    { kind: 'deal', dealId, conv: 'cabcd' },
+    { kind: 'finding', dealId, findingId },
+    { kind: 'question', dealId, questionId },
+  ];
+  for (const [page] of DEAL_PAGES) expect(initialDealFromHash('#' + pageHash(page, dealId))).toBe(dealId);
+  for (const scope of scoped) expect(initialDealFromHash('#' + scopeHash(scope))).toBe(dealId);
+  expect(initialDealFromHash('#unmatched-d_a1Z-d_second')).toBe('d_a1Z');
+  for (const hash of ['', '#deals', '#chat-cabcd', '#unknown', '#finding-d_']) {
+    expect(initialDealFromHash(hash)).toBeNull();
   }
 });
 
