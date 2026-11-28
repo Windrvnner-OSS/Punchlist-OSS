@@ -42,7 +42,10 @@ export interface DocFamilies {
 const MAX_TIED = 3;
 /** words every agreement shares, which say nothing about which agreement ("amended and restated", "A&R" among them) */
 const GENERIC = new Set(['agreement', 'contract', 'deed', 'amended', 'restated', 'ar']);
-const STATUS = /\b(execution version|executed version|conformed copy|executed|signed|conformed|final|clean)\b/gi;
+const STATUS_WORDS = '(?:execution version|executed version|conformed copy|executed|signed|conformed|final|clean)';
+const STATUS = new RegExp(`\\b${STATUS_WORDS}\\b`, 'gi');
+const STATUS_NOTE = new RegExp(`\\((?:\\d+|copy|[^)]*\\b${STATUS_WORDS}\\b[^)]*)\\)`, 'gi');
+const STATUS_ONLY = new RegExp(`\\((?:\\d+|copy|${STATUS_WORDS})\\)`, 'gi');
 const MONTH = '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
 /** a date in a name, in any of the ways people write one, or "dated"; taken out before names are compared */
 const DATES = new RegExp(`\\bdated\\b|\\b\\d{4}[-_. ]\\d{1,2}[-_. ]\\d{1,2}\\b|\\b\\d{1,2}[-_. ]\\d{1,2}[-_. ]\\d{2,4}\\b|\\b\\d{1,2}(?:st|nd|rd|th)? ${MONTH},? \\d{4}\\b|\\b${MONTH}\\.? \\d{1,2}(?:st|nd|rd|th)?,? \\d{4}\\b|\\b${MONTH}\\.? \\d{4}\\b|\\b\\d{1,2}[-/]\\d{4}\\b|\\b(?:19|20)\\d{2}\\b`, 'gi');
@@ -61,13 +64,12 @@ const TIGHT = new Set(['co', 'pco', 'vo']);
 const ATTACHED = new Set(['schedule', 'sch', 'sched', 'exhibit', 'exh', 'ex', 'annex', 'annexure', 'appendix', 'app', 'attachment', 'att']);
 
 /** A name as compared, with its case kept and any closing-set index retained as a hint. */
-function tidy(file: string) {
+function tidy(file: string, statusNote = STATUS_NOTE) {
   let name = file.replace(/\.[a-z0-9]{1,5}$/i, '').replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim();
   const index = INDEX.exec(name);
   const hint = index?.[1] ? [`idx#${+index[1]}`] : [];
   if (index) name = name.slice(index[0].length);
-  const status = /\((?:\d+|copy|[^)]*\b(?:execution version|executed|signed|conformed|final|clean)\b[^)]*)\)/gi;
-  name = name.replace(new RegExp(MARK.source, 'gi'), ' ').replace(status, ' ').replace(STATUS, ' ');
+  name = name.replace(new RegExp(MARK.source, 'gi'), ' ').replace(statusNote, ' ').replace(STATUS, ' ');
   name = name.replace(/\s+/g, ' ').trim();
   // After a name, Co is a company. At the start or after an abbreviation, CO 12 can be a change order.
   name = name.replace(/(\b(?![A-Z0-9&]+\s)[A-Za-z][\w&]*\s+)(?:Co|co)\b\.?(?=\s|$)/g, '$1Company');
@@ -82,9 +84,10 @@ const NAMED_LEASE = new RegExp(`^(?:${alt(['site lease', ...LEASES.filter((name)
   + `(?:\\s+agreements?)?(?:${PARCEL})?$`, 'i');
 const PARCEL_LEASE = new RegExp(`^${LEASE_LABEL}${PARCEL}$`, 'i');
 const LEASE_FOLDER_FILE = new RegExp(`^(?:${LEASE_LABEL}|${PARCEL_LABEL})$`, 'i');
-const leaseTitle = (file: string) => tidy(file).cased.replace(
-  /^(?:draft |form (?:of )?)| (?:\((?:draft|form)\)|draft|form)$/gi, '',
-).trim();
+function leaseTitle(file: string): string {
+  const name = tidy(file, STATUS_ONLY).cased.replace(/^[-–—]+\s*|\s*[-–—]+$/g, '');
+  return name.replace(/^(?:draft |form (?:of )?)| (?:\((?:draft|form)\)|draft|form)$/gi, '').trim();
+}
 
 /** A named site lease or parcel lease agreement (#1442). An explicit notice stays a separate document. */
 export function siteLease(doc: { folder: string; rel: string; name: string }): boolean {

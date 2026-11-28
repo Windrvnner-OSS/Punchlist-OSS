@@ -8,7 +8,8 @@ it('describes site leases when a question reads them and keeps other legal docum
     '02_Site_Lease_Parcel_7.pdf', 'Site Lease Agreements/Parcel 4.pdf', 'Executed Site Leases/Parcel 6.pdf',
     'Site Lease v2 (Executed).pdf', 'Ground lease (form).pdf', 'Form of Ground Lease.pdf',
     'Site Lease (Signed).pdf', '04 Real Estate/Leases/Lease Agreement - Parcel 001.pdf',
-    'Site Lease Agreements/Lease Agreement.pdf',
+    'Site Lease Agreements/Lease Agreement.pdf', 'Ground Lease - Executed Version.pdf',
+    'Signed - Ground Lease.pdf',
   ].map((rel, index) => doc(index + 3, rel.split('/').at(-1)!, { rel }));
   const credit = doc(1, 'Credit Agreement.pdf', { summary: 'Senior lending terms.' });
   const notice = doc(2, 'Ground Lease Termination Notice.pdf', {
@@ -16,7 +17,8 @@ it('describes site leases when a question reads them and keeps other legal docum
   });
   const parcelNotice = doc(20, 'Site Lease for Parcel 7 - Termination Notice.pdf');
   const folderNotice = doc(21, 'Termination Notice.pdf', { rel: 'Site Lease Agreements/Termination Notice.pdf' });
-  const notices = [notice, parcelNotice, folderNotice];
+  const signedNotice = doc(22, 'Ground Lease (Signed Termination Notice).pdf');
+  const notices = [notice, parcelNotice, folderNotice, signedNotice];
   const records = [credit, ...notices, ...leases];
   let read = [credit.docId];
   const s = setup(() => ({ text: 'The documents state the terms.', sources: [] }), { d1: records }, {
