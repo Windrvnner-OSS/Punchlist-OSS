@@ -11,6 +11,7 @@ import path from 'node:path';
 import { noResultReason, rerunWarnings, summaryOf } from './browser-reason.mjs';
 import { browserSuites, longestFirst, shardOf } from './browser-shard.mjs';
 import { insideGate } from './gate-dir.mjs';
+import { desktopCommand } from './gate-desktop.mjs';
 
 const args = process.argv.slice(2); const j = args.indexOf('--jobs'); const jobs = j >= 0 ? Math.max(1, +args[j + 1] || 1) : 5;
 const shardAt = args.indexOf('--shard');
@@ -158,11 +159,19 @@ const run = async (name) => {
 };
 const started = Date.now();
 const queue = longestFirst(suites, { ...CI_TIMES, ...readTimes() });
+const gateDir = insideGate(process.env.PUNCHLIST_GATE_DIR);
+const smokeJob = Symbol('desktop smoke');
+if (gateDir && process.env.PUNCHLIST_GATE_SMOKE === '1') queue.splice(1, 0, smokeJob);
+let smoke;
 const results = [];
 await Promise.all(Array.from({ length: Math.min(jobs, queue.length) }, async () => {
   while (!stopped) {
     const name = queue.shift();
     if (!name) return;
+    if (name === smokeJob) {
+      smoke = await runSmoke();
+      continue;
+    }
     const result = await run(name);
     if (!result) return;
     results.push(result);
@@ -203,12 +212,28 @@ if (bad.length) {
   console.log(`Failed: ${failed.join('; ')}`);
 }
 if (stopped) process.exit(2);
-if (bad.length) process.exit(1);
+if (bad.length || (smoke && smoke.status !== 0)) process.exit(1);
+
+/** Smoke shares the queue with the first browser suites. Browser retries wait for both slots. */
+async function runSmoke() {
+  const [cmd, args] = desktopCommand('smoke');
+  const command = [cmd, ...args].join(' ');
+  const start = Date.now();
+  console.log(`\n> ${command} (browser slot)`);
+  const status = await new Promise((resolve) => {
+    const child = spawn(cmd, args, { stdio: 'inherit' });
+    child.on('error', (error) => console.error(`Could not start desktop smoke: ${error.message}`));
+    child.on('close', (code, signal) => {
+      if (code !== 0) console.error(`Desktop smoke failed: ${signal ?? code ?? 'could not start'}`);
+      resolve(code);
+    });
+  });
+  return { cmd: command, secs: Math.round((Date.now() - start) / 100) / 10, status };
+}
 
 /** Under check:all, each requested suite's result for scripts/gate-compare.mjs; an unrun suite has total 0. */
 function writeGateResult() {
-  const dir = insideGate(process.env.PUNCHLIST_GATE_DIR);
-  if (!dir) return;
+  if (!gateDir) return;
   const byName = new Map(results.map((result) => [result.name, result]));
   const entries = suites.map((name) => {
     const result = byName.get(name);
@@ -217,5 +242,5 @@ function writeGateResult() {
     return { name, passed, total, secs, rerun: !!result.rerun, firstFails: result.firstFails ?? [], lines };
   });
   const secs = Math.round((Date.now() - started) / 1000);
-  fs.writeFileSync(path.join(dir, 'browser.json'), JSON.stringify({ jobs, secs, suites: entries }, null, 2));
+  fs.writeFileSync(path.join(gateDir, 'browser.json'), JSON.stringify({ jobs, secs, suites: entries, smoke }, null, 2));
 }
