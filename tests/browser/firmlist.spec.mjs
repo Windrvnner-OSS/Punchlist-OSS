@@ -298,6 +298,11 @@ await checkStaleReviewKeyboard(start, say);
   // why Next is off shows on hover, not only in its title
   await page.click('[data-layer=technology]'); const unnamed = await page.evaluate(() => { const b = document.querySelector('#cl-next'); const r = b.getBoundingClientRect(); const hover = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('[title]')?.getAttribute('title'); return hover === b.title ? b.title : `hover: ${hover}`; }); await page.fill('#cl-name', 'Solar');
   const named = await page.evaluate((unnamed) => ({ note: !!document.querySelector('#cl-namenote'), tip: document.querySelector('#cl-name').title, unnamed, next: document.querySelector('#cl-next').title }), unnamed);
+  const longName = `Long list name ${'kept whole '.repeat(30)}`.trim();
+  await page.fill('#cl-name', longName);
+  const kept = await page.evaluate(() => { const box = document.querySelector('#cl-name'); return { max: box.maxLength, value: box.value }; });
+  say('a list name of any length is typed and kept whole, the name field has no length limit', kept.max === -1 && kept.value === longName, JSON.stringify(kept.max));
+  await page.fill('#cl-name', 'Solar');
   await page.click('[data-layer=broad]');
   say('what a list name does is the name field’s tooltip, and why Next waits for one is Next’s, not lines beside them', !named.note && named.tip === 'A new technology list' && named.unnamed === 'Name the technology, as deals will pick it' && !named.next, JSON.stringify(named));
   say('the import counts in en-US, has no Cancel button (the × closes it) and no line under the general list', mapStep.line === '2,400 items' && /2,400 rows/.test(mapStep.file) && JSON.stringify(mapStep.buttons) === '["Next"]' && !mapStep.note, JSON.stringify(mapStep));
