@@ -102,7 +102,8 @@ function dayGroup(at: string, now: Date): 'today' | 'week' | 'older' {
 export function pastConversationList(store: Store, { dealId, allDeals, search }: {
   dealId?: string; allDeals: boolean; search: string;
 }) {
-  const every = pastConversations(store.get());
+  const state = store.get();
+  const every = pastConversations(state);
   const words = search.trim().toLowerCase();
   const terms = words ? words.split(/\s+/) : [];
   const now = new Date(store.services.clock.now());
@@ -115,7 +116,9 @@ export function pastConversationList(store: Store, { dealId, allDeals, search }:
     const group = dayGroup(conversation.at, now);
     const startsGroup = group !== previous;
     previous = group;
-    return { conversation, group, startsGroup };
+    const dealName = allDeals && conversation.dealId ? state.deals[conversation.dealId]?.name : '';
+    const aboutParts = [dealName, conversation.about].filter((part): part is string => !!part);
+    return { conversation, group, startsGroup, aboutParts };
   });
   return { rows, words, now, hasConversations: every.length > 0 };
 }
@@ -391,6 +394,15 @@ export function useAnswer(
   return store.dispatch(UseAsResponse, {
     dealId, questionId, text: answerText(answer), sources: answer.sources ?? [], over: over ?? '',
   }, { idempotencyKey: 'use-' + answer.id });
+}
+
+/** Status and response labels eligible for a question in the answer picker. */
+export function answerPickerTags(question: Question): string[] {
+  if (question.status === 'answered') return ['Answered'];
+  const tags: string[] = [];
+  if (question.status === 'closed') tags.push('Closed');
+  if (responseToReplace(question) !== null) tags.push('Has a response');
+  return tags;
 }
 
 /** The question picker searches within Open or All and counts Open before searching. */

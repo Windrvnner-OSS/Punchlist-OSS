@@ -28,20 +28,6 @@
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
   },
   {
-    "file": "src/ui/answer.tsx",
-    "kind": "list",
-    "line": "const suggested = deal ? (suggest ?? []).map((id) => state.questions[id]).filter((q) => !!q) : [];",
-    "count": 1,
-    "issue": 1264
-  },
-  {
-    "file": "src/ui/answer.tsx",
-    "kind": "list",
-    "line": "return tags.filter(Boolean).join(' · ');",
-    "count": 1,
-    "issue": 1264
-  },
-  {
     "file": "src/ui/answerCards.tsx",
     "kind": "list",
     "line": "location.hash = href.slice(1);",
@@ -54,27 +40,6 @@
     "line": "if (name.length <= 32 || w.length < 5) return name;",
     "count": 2,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/app.tsx",
-    "kind": "list",
-    "line": "const said = (text: string) => Object.values(s.deals).reduce((t, d) => (t.includes(d.name) ? t.split(d.name).join(middleName(d.name)) : t), text);",
-    "count": 1,
-    "issue": 1280
-  },
-  {
-    "file": "src/ui/app.tsx",
-    "kind": "list",
-    "line": "const shown = s.ui.toasts.slice(-3);",
-    "count": 1,
-    "issue": 1280
-  },
-  {
-    "file": "src/ui/app.tsx",
-    "kind": "list",
-    "line": "const t = [...st.toasts].reverse().find((x) => x.action?.opId);",
-    "count": 2,
-    "issue": 1280
   },
   {
     "file": "src/ui/app.tsx",
@@ -96,13 +61,6 @@
     "line": "let card: HTMLElement | null = t; while (card && !card.querySelector(':scope > .cacts')) card = card.parentElement;",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/app.tsx",
-    "kind": "pattern",
-    "line": "const startedOn = useRef<string | null>((/d_[0-9A-Za-z]+/.exec(location.hash) ?? [null])[0]);",
-    "count": 1,
-    "issue": 1356
   },
   {
     "file": "src/ui/app.tsx",
@@ -404,20 +362,6 @@
     "line": "useEffect(() => { const t = setInterval(() => set(Date.now()), 30_000); return () => clearInterval(t); }, []);",
     "count": 1,
     "issue": 1407
-  },
-  {
-    "file": "src/ui/conversation.tsx",
-    "kind": "limit",
-    "line": "for (let i = 0; i < thread.length; i += 2) pairs.push([thread[i], thread[i + 1]]);",
-    "count": 1,
-    "issue": 1253
-  },
-  {
-    "file": "src/ui/conversation.tsx",
-    "kind": "loop",
-    "line": "for (let i = 0; i < thread.length; i += 2) pairs.push([thread[i], thread[i + 1]]);",
-    "count": 1,
-    "issue": 1253
   },
   {
     "file": "src/ui/deal.tsx",
@@ -1246,13 +1190,6 @@
     "issue": 1400
   },
   {
-    "file": "src/ui/pastList.tsx",
-    "kind": "list",
-    "line": "return [dealName, conversation.about].filter(Boolean).join(' · ');",
-    "count": 1,
-    "issue": 1369
-  },
-  {
     "file": "src/ui/pdfPage.tsx",
     "kind": "timer",
     "line": "const timer = window.setTimeout(() => void draw(), drawn.current ? 120 : 0);",
@@ -1944,13 +1881,6 @@
     "line": "<div class=\"qmeta\"><b>Q{q.n}</b><span class=\"st\">{STATUS_LABEL[q.status]}</span>{[q.workstream, q.priority, q.askedBy].filter(Boolean).map((x) => <span key={x}>{x}</span>)}</div>",
     "count": 2,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/sidePane.tsx",
-    "kind": "list",
-    "line": "const q = s.questions[side.id]; const answer = thread.find((m) => m.id === side.answer && m.state === 'done');",
-    "count": 1,
-    "issue": 1300
   },
   {
     "file": "src/ui/tip.ts",

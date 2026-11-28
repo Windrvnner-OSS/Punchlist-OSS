@@ -2,7 +2,7 @@ import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } fro
 import { dealRows, dismissInterrupted, interruptedView, railDealGroups } from '../app/dealView';
 import { retryInterruptedImport } from '../app/qaImport';
 import { commandLabel, commandPlace } from '../app/commandLabels';
-import { undoFromNotice } from '../app/undoNotice';
+import { latestUndoNotice, shownNotices, undoFromNotice } from '../app/undoNotice';
 import { StoreContext, useAppState, useStore, lastInput, nameDir } from './hooks';
 import { Icon } from './icons';
 import { Notice, NoticeWords } from './notice';
@@ -35,7 +35,9 @@ import { AccountRow } from './connection';
 import { ReadOnlyContext, SignedOutContext } from './editField';
 import { SERVICE } from '../control';
 import { takeNavPatch, closeDocument, takeFocusAfter } from './nav';
-import { isReading, dealUiOnRouteChange, routeFromHash, dealHash, dealTwinLabels } from '../app/state';
+import {
+  dealHash, dealTwinLabels, dealUiOnRouteChange, initialDealFromHash, isReading, replaceNoticeDealNames, routeFromHash,
+} from '../app/state';
 import { num } from './counts';
 import { openNewDeal } from '../app/dealFolders';
 
@@ -80,9 +82,9 @@ function Shell() {
         if (b) { e.preventDefault(); if (!b.disabled) b.click(); return; }
       }
       if (document.querySelector('.scrim')) return; // a dialog owns the keyboard
-      // Ctrl Z takes back the last action while its message is still showing, the same as its Undo button
+      // Ctrl Z takes back the last action with an Undo notice, the same as pressing its Undo button
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'z' && !typing) {
-        const t = [...st.toasts].reverse().find((x) => x.action?.opId);
+        const t = latestUndoNotice(st);
         if (t) { e.preventDefault(); void undoFromNotice(store, t); }
         return;
       }
@@ -207,7 +209,7 @@ function Rail() {
   const curGroup = cur ? s.deals[cur]?.group : undefined;
   // The exception is the deal the app was opened on: if its group was folded by hand, a reload leaves it folded.
   // (The deal is read from the address the app was opened at, because the route is not applied until after the first render. It counts once.)
-  const startedOn = useRef<string | null>((/d_[0-9A-Za-z]+/.exec(location.hash) ?? [null])[0]);
+  const startedOn = useRef(initialDealFromHash(location.hash));
   useLayoutEffect(() => {
     if (!curGroup) return;
     const reopened = cur === startedOn.current; startedOn.current = null;
@@ -321,7 +323,7 @@ export function middleName(name: string): string {
  */
 export function Notices() {
   const store = useStore(); const s = useAppState();
-  const shown = s.ui.toasts.slice(-3);
+  const shown = shownNotices(s.ui);
   const newest = shown[shown.length - 1];
   // The clock stops while the pointer or the keyboard focus is on a toast. The two are tracked apart (leaving with
   // one must not restart the clock while the other is still there) and re-read from the page whenever the set of
@@ -338,7 +340,6 @@ export function Notices() {
     const reach = () => { const r = n.getBoundingClientRect(); document.documentElement.style.setProperty('--notices-h', r.height ? `${Math.ceil(r.bottom)}px` : '0px'); };
     place(); reach(); const ro = new ResizeObserver(place); ro.observe(v); const rn = new ResizeObserver(reach); rn.observe(n); return () => { ro.disconnect(); rn.disconnect(); };
   }, []);
-  const said = (text: string) => Object.values(s.deals).reduce((t, d) => (t.includes(d.name) ? t.split(d.name).join(middleName(d.name)) : t), text);
   const run = (t: typeof shown[number]) => {
     const act = t.action;
     if (act?.opId) {
@@ -354,14 +355,17 @@ export function Notices() {
       {s.signin?.out && <SignInBar />}
       <InterruptedBar />
       <div class="toasts" role="status" ref={box} onMouseEnter={sync} onMouseLeave={sync} onFocusIn={sync} onFocusOut={() => requestAnimationFrame(sync)}>
-        {shown.map((t) => (
-          <Notice key={t.id} id={t === newest ? 'toast' : undefined} glyph={t.glyph}
-            tip={t.more ?? (t.cut || said(t.text) !== t.text ? t.text : undefined)} full={t.text}
-            actions={t.action ? [{ label: t.action.label, run: () => run(t) }] : []}
-            onClose={() => store.dismissToast(t.id)}>
-            {/* the whole text on hover when it is shortened: a long deal name, or a line that doesn't fit */}
-            <NoticeWords text={t.cut ? t.text : said(t.text)} cut={t.cut} />
-          </Notice>))}
+        {shown.map((t) => {
+          const words = t.cut ? t.text : replaceNoticeDealNames(s, t.text, middleName);
+          return (
+            <Notice key={t.id} id={t === newest ? 'toast' : undefined} glyph={t.glyph}
+              tip={t.more ?? (t.cut || words !== t.text ? t.text : undefined)} full={t.text}
+              actions={t.action ? [{ label: t.action.label, run: () => run(t) }] : []}
+              onClose={() => store.dismissToast(t.id)}>
+              {/* the whole text on hover when it is shortened: a long deal name, or a line that doesn't fit */}
+              <NoticeWords text={words} cut={t.cut} />
+            </Notice>);
+        })}
       </div>
     </div>
   );

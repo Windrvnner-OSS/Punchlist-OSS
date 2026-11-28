@@ -12,6 +12,22 @@ type Notice = State['ui']['toasts'][number];
 type NoticeAction = Notice['action'];
 type UndoNotice = Pick<Notice, 'id' | 'text' | 'glyph' | 'action'>;
 
+type Notices = Pick<State['ui'], 'toasts'>;
+
+/** The visible stack, oldest to newest. Sticky notices can outlast their place in the stack. */
+export function shownNotices(ui: Notices): Notice[] {
+  return ui.toasts.slice(-3);
+}
+
+/** The newest notice with an operation to undo, including a sticky one still in the store. */
+export function latestUndoNotice(ui: Notices): Notice | undefined {
+  for (let index = ui.toasts.length - 1; index >= 0; index--) {
+    const notice = ui.toasts[index];
+    if (notice.action?.opId) return notice;
+  }
+  return undefined;
+}
+
 /** Undo refusals that can clear, so the notice comes back with its Undo to try again. */
 const CAN_CLEAR: ReadonlySet<string> = new Set(['storageFull', 'unreachable']);
 
