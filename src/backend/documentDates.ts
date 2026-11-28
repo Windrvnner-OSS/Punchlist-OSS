@@ -1,12 +1,16 @@
 export const MONTH_NAME = '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?'
   + '|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
-const MONTH_YEAR = new RegExp(`(?<!\\p{L})(${MONTH_NAME})\\.?[-_. ](\\d{4})(?!\\d)`, 'iu');
-const MONTH_DAY_YEAR = new RegExp(
-  `(?<!\\p{L})(${MONTH_NAME})\\.?[-_. ]+(\\d{1,2})(?:st|nd|rd|th)?,?[-_. ]+(\\d{4})(?!\\d)`, 'iu',
-);
-const DAY_MONTH_YEAR = new RegExp(
-  `(?<!\\d)(\\d{1,2})(?:st|nd|rd|th)?[-_. ]+(${MONTH_NAME})\\.?,?[-_. ]+(\\d{4})(?!\\d)`, 'iu',
-);
+const namedDates = (separator: string) => ({
+  monthYear: new RegExp(`(?<!\\p{L})(${MONTH_NAME})\\.?${separator}(\\d{4})(?!\\d)`, 'iu'),
+  monthDayYear: new RegExp(
+    `(?<!\\p{L})(${MONTH_NAME})\\.?${separator}(\\d{1,2})(?:st|nd|rd|th)?,?${separator}(\\d{4})(?!\\d)`, 'iu',
+  ),
+  dayMonthYear: new RegExp(
+    `(?<!\\d)(\\d{1,2})(?:st|nd|rd|th)?${separator}(${MONTH_NAME})\\.?,?${separator}(\\d{4})(?!\\d)`, 'iu',
+  ),
+});
+const filingDates = namedDates(' ');
+const reportingDates = namedDates('[-_. ]+');
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 const MONTH_WORD = new RegExp(`^${MONTH_NAME}$`, 'i');
 const monthOf = (word: string) => MONTH_WORD.test(word) ? MONTHS.indexOf(word.slice(0, 3).toLowerCase()) + 1 : 0;
@@ -21,7 +25,7 @@ const foundDate = (match: RegExpExecArray, y: number, m: number, d: number) => (
 });
 
 /** The date in a folder name, along with the position of the date within its name. */
-export function dateIn(name: string) {
+export function dateIn(name: string, named = filingDates) {
   let m = /(?<!\d)(\d{4})[-_. ]?(\d{2})[-_. ]?(\d{2})(?!\d)/.exec(name);
   if (m && valid(+m[1], +m[2], +m[3])) return foundDate(m, +m[1], +m[2], +m[3]);
   m = /(?<!\d)(\d{1,2})[-_. ](\d{1,2})[-_. ](\d{4}|\d{2})(?!\d)/.exec(name);
@@ -30,11 +34,11 @@ export function dateIn(name: string) {
     if (valid(y, +m[1], +m[2])) return foundDate(m, y, +m[1], +m[2]);
     if (valid(y, +m[2], +m[1])) return foundDate(m, y, +m[2], +m[1]);
   }
-  m = MONTH_DAY_YEAR.exec(name);
+  m = named.monthDayYear.exec(name);
   if (m && valid(+m[3], monthOf(m[1]), +m[2])) return foundDate(m, +m[3], monthOf(m[1]), +m[2]);
-  m = DAY_MONTH_YEAR.exec(name);
+  m = named.dayMonthYear.exec(name);
   if (m && valid(+m[3], monthOf(m[2]), +m[1])) return foundDate(m, +m[3], monthOf(m[2]), +m[1]);
-  m = MONTH_YEAR.exec(name);
+  m = named.monthYear.exec(name);
   if (m && monthOf(m[1])) return foundDate(m, +m[2], monthOf(m[1]), 1);
   m = /(?<!\d)(\d{4})[-_.](\d{2})(?!\d|[-_.]\d)/.exec(name);
   if (m && +m[2] >= 1 && +m[2] <= 12) return foundDate(m, +m[1], +m[2], 1);
@@ -55,7 +59,7 @@ export function periodDate(
   name: string, options: { twoDigitYear?: boolean; markedShortYear?: boolean; yearMayBePeriod?: boolean } = {},
 ): string {
   const { twoDigitYear, markedShortYear, yearMayBePeriod = true } = options;
-  const date = folderDate(name);
+  const date = dateIn(name, reportingDates)?.date;
   if (date) return date;
   const lower = name.toLowerCase().replaceAll('_', ' ');
   const shortMonth = twoDigitYear || markedShortYear ? MONTH_YY.exec(lower) : null;

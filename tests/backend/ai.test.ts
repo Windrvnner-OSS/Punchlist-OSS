@@ -1507,6 +1507,15 @@ describe('what a document is', () => {
     expect(val(await s.ai.progress('d1')).folders).toMatchObject([{ files: 3, core: 1 }]);
   });
 
+  it('counts two spellings of the same named period once toward a core series (#432)', async () => {
+    const docs = ['Jan 2025', 'January 2025', 'Feb 2025'].map((period, i) => {
+      const name = `Monthly Operating Report ${period}.pdf`;
+      return doc(100 + i, name, { rel: `Operations/2025-04-01/${name}` });
+    });
+    const s = setup(() => ({}), { d1: docs }, { library: [['monthly operating report']] });
+    expect(val(await s.ai.progress('d1')).folders).toMatchObject([{ files: 3, core: 3 }]);
+  });
+
   it('nothing is described at indexing: the core documents are described once they are chosen, by the fast model from the document itself, and no other until it is read', async () => {
     const s = setup(() => ({ text: 'ok', sources: [] }), BARE(), { describes: true });
     val(await s.ai.answer(ask('What is the lock-up ratio?'))); await s.ai.described('d1');

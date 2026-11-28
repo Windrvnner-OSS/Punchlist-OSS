@@ -11,7 +11,7 @@
  * or folded into a series misleads. The word lists come from the control file (lists.relationWords and the rest).
  */
 import { tokens, fold, indexWords } from './words';
-import { datedReport, MARK, roomPath, versionOf } from './families';
+import { datedReport, isStageFolder, MARK, roomPath, versionOf } from './families';
 import { folderDate, MONTH_NAME as MONTH, periodDate } from './documentDates';
 import { compile, groupsIn, type Library } from './core';
 import { isBlackline } from './blacklines';
@@ -299,14 +299,8 @@ export function docFamilies(input: FamilyInput): DocFamilies {
 
   const members = new Map<string, string[]>(); const of = new Map<string, string[]>(); const alone = new Set<string>();
   for (const d of docs) if (d.parents.length) {
-    const parents = d.parents.map((i) => docs[i]);
-    of.set(d.docId, parents.map((parent) => parent.docId));
-    if (oneAgreement(parents)) alone.add(d.docId);
-    for (const { docId } of parents) {
-      const list = members.get(docId);
-      if (list) list.push(d.docId);
-      else members.set(docId, [d.docId]);
-    }
+    of.set(d.docId, d.parents.map((i) => docs[i].docId)); if (oneAgreement(d.parents.map((i) => docs[i]))) alone.add(d.docId);
+    for (const i of d.parents) { const l = members.get(docs[i].docId); if (l) l.push(d.docId); else members.set(docs[i].docId, [d.docId]); }
   }
   return { members, of, series, alone };
 }
@@ -320,7 +314,7 @@ function push(groups: Map<string, Doc[]>, key: string, doc: Doc): void {
 /** Core series share one place after three periods. Earlier drafts do not count. */
 function seriesFor(docs: Doc[], rd: ReturnType<typeof reader>, input: FamilyInput): string[][] {
   const keys = new Map<string, Doc[]>();
-  const periods = new Map<Doc, string>();
+  const reports = new Map<Doc, NonNullable<ReturnType<typeof datedReport>>>();
   /** a record's own word, or how often it is made: the word a running number follows ("Report 7", "Monthly 7") */
   const kinds = alt(input.series.flatMap((w) => w.split(/\s+/).slice(-1)));
   const record = new RegExp(`^(?:${kinds}|daily|weekly|monthly|quarterly|annual|yearly)$`);
@@ -328,9 +322,9 @@ function seriesFor(docs: Doc[], rd: ReturnType<typeof reader>, input: FamilyInpu
     if (d.out || d.versioned || input.earlierDrafts?.has(d.docId)) continue;
     const report = datedReport(d.path.split(/[\\/]/).filter(Boolean));
     const parent = d.dirs.slice(0, -1).join('/');
-    const scope = report && `report\u0000${parent}\u0000${report.label}`;
-    if (report && scope) {
-      periods.set(d, report.period);
+    const scope = report ? `report\u0000${parent}\u0000${report.label}` : '';
+    if (report) {
+      reports.set(d, report);
       push(keys, `${scope}\u0000name\u0000${d.pl}`, d);
     }
     if (d.rel || rd.REL_WORD.test(d.pl) || rd.isInstrument(d.pl, d.name, d.cased) || !rd.SERIES.test(d.pl)) continue;
@@ -343,8 +337,9 @@ function seriesFor(docs: Doc[], rd: ReturnType<typeof reader>, input: FamilyInpu
   }
   // Choose the largest series first. Break ties by key so input order cannot change the result.
   const seriesOf = new Map<Doc, { members: Doc[]; dated: boolean }>();
+  const periodOf = (d: Doc, dated: boolean) => dated ? reports.get(d)?.period : reports.get(d)?.namedPeriod;
   const enough = (members: Doc[], dated: boolean) =>
-    dated ? new Set(members.map((member) => periods.get(member))).size >= 3 : members.length >= 3;
+    new Set(members.map((member) => periodOf(member, dated) ?? member)).size >= 3;
   const eligible = [...keys].filter(([key, members]) => enough(members, key.startsWith('report\u0000')));
   eligible.sort((a, b) => b[1].length - a[1].length || (a[0] < b[0] ? -1 : 1));
   for (const [key, members] of eligible) {
@@ -357,7 +352,7 @@ function seriesFor(docs: Doc[], rd: ReturnType<typeof reader>, input: FamilyInpu
   }
   return [...new Set(seriesOf.values())].map(({ members, dated }) => {
     const yy = twoDigitYears(members);
-    return members.map((d) => ({ d, o: order(d, yy, dated ? periods.get(d) : undefined) }))
+    return members.map((d) => ({ d, o: order(d, yy, periodOf(d, dated)) }))
       .sort((a, b) => (a.o < b.o ? 1 : a.o > b.o ? -1 : 0)).map(({ d }) => d.docId);
   });
 }
@@ -402,13 +397,12 @@ const twoDigitYears = (l: Doc[]) => { const ns = l.flatMap((d) => MONTH_NN.exec(
 /** a month's number, from its name or short name */
 const monthNo = (w: string) => ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'].indexOf(w.slice(0, 3).toLowerCase()) + 1;
 
-/** a folder for a stage of a document ("Executed", "Drafts", "Final"): copies in it and its siblings are in one place */
-const STAGE = /^(?:\d+\.?\s*)?(?:executed|execution|signed|final|conformed|clean|drafts?|versions?)(?:\s+(?:copies|copy|versions?|documents?|drafts?))?$/i;
 /** one agreement however many drafts and copies: one name, each in the folder of another or beneath it once dated
  * folders are set aside ("PPA/" and "PPA/Drafts/2024-09-10/"), not two projects' contracts of one name */
 const oneAgreement = (l: Doc[]) => {
   if (agreements(l) !== 1) return false;
-  const at = l.map((p) => `${p.dirs.filter((f) => !folderDate(f) && !STAGE.test(f.trim())).join('/')}/`).sort((a, b) => a.length - b.length);
+  const at = l.map((p) => `${p.dirs.filter((f) => !folderDate(f) && !isStageFolder(f)).join('/')}/`)
+    .sort((a, b) => a.length - b.length);
   return at.every((x) => x.startsWith(at[0]));
 };
 /** drafts of one agreement (the same name once version marks and status words are off) count as one */

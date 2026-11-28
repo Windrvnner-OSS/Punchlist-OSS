@@ -42,8 +42,12 @@ for (const kind of [...control.lists.instrumentWords, ...control.lists.relationW
 const termPattern = (terms: string[]) => new RegExp(
   `(?<!\\S)(?:${terms.sort((a, b) => b.length - a.length).join('|') || '(?!)'})(?!\\S)`, 'g',
 );
-const subjectWords = ['about', 'against', 'by', 'for', 'from', 'in', 'of', 'on', 'regarding', 'to', 'under', 'with'];
+const subjectWords = [
+  'about', 'against', 'by', 'for', 'from', 'in', 'of', 'on', 're', 'regarding', 'to', 'under', 'with',
+];
+const titleBreak = /\s[-–—]\s|[(:]/;
 const titlePattern = termPattern([...kinds.keys(), ...subjectWords]);
+const subjectBreak = new RegExp(`${titleBreak.source}|\\b(?:${subjectWords.join('|')})\\b`, 'gi');
 
 function titlePhrase(words: string) {
   let kind: 'record' | 'instrument' | undefined;
@@ -58,7 +62,7 @@ function titlePhrase(words: string) {
 /** A report's subject or a title suffix can name an instrument without changing the document kind (#432). */
 function documentTitle(name: string) {
   let cadence: string | undefined;
-  for (const phrase of name.split(/\s[-–—]\s|[(:]/)) {
+  for (const phrase of name.split(titleBreak)) {
     const title = titlePhrase(titleWords(phrase));
     cadence ??= title.cadence;
     if (title.kind) return { kind: title.kind, cadence };
@@ -66,8 +70,21 @@ function documentTitle(name: string) {
   return { cadence };
 }
 
-const instrumentAliases = termPattern(control.lists.synonyms
-  .filter((group) => group.some((name) => documentTitle(name).kind === 'instrument')).flat().map(titleWords));
+const aliases = control.lists.synonyms
+  .filter((group) => group.some((name) => documentTitle(name).kind === 'instrument')).flat().map(titleWords);
+const instrumentAliases = termPattern(aliases);
+const instruments = new Set([...aliases, ...[...kinds.keys()].filter((word) => kinds.get(word) === 'instrument')]);
+const subjectPattern = termPattern([...instruments, ...subjectWords]);
+
+/** A date in the name of a report's subject instrument gives no reporting period (#432). */
+function reportTitle(stem: string): string {
+  for (const boundary of stem.matchAll(subjectBreak)) {
+    const [phrase] = stem.slice(boundary.index + boundary[0].length).split(titleBreak);
+    const first = titleWords(phrase).match(subjectPattern)?.[0];
+    if (first && instruments.has(first)) return stem.slice(0, boundary.index);
+  }
+  return stem;
+}
 
 function reportCadence(stem: string, dirs: string[]): string | undefined {
   const title = documentTitle(stem);
@@ -97,20 +114,32 @@ function reportingPeriod(date: string, cadence: string): string {
   return date;
 }
 
+/** Folders named for a revision stage do not identify an asset or agreement. */
+const STAGE = new RegExp(
+  String.raw`^(?:\d+\.?\s*)?(?:executed|execution|signed|final|conformed|clean|drafts?|versions?)`
+    + String.raw`(?:\s+(?:copies|copy|versions?|documents?|drafts?))?$`, 'i',
+);
+export const isStageFolder = (name: string) => STAGE.test(name.trim());
+
 /** Period and remaining folder label of a dated record, shared by draft grouping and core series (#432). */
 export function datedReport(parts: string[], dated = dateIn(parts.at(-2) ?? '')) {
   if (!dated) return undefined;
   const stem = parts[parts.length - 1].replace(/\.[a-z0-9]{1,5}$/i, '');
   const cadence = reportCadence(stem, parts.slice(0, -1));
   if (!cadence) return undefined;
-  const named = periodDate(stem, {
+  const named = periodDate(reportTitle(stem), {
     yearMayBePeriod: cadence === 'annual' || cadence === 'yearly',
     markedShortYear: cadence === 'monthly',
   });
   const folder = parts[parts.length - 2];
+  const before = folder.slice(0, dated.start);
+  const after = folder.slice(dated.end);
+  const stage = `${before} ${after}`.replace(/^[\s._–—-]+|[\s._–—-]+$/g, '');
+  const namedPeriod = named ? reportingPeriod(named, cadence) : undefined;
   return {
-    period: reportingPeriod(named || dated.date, cadence),
-    label: `${folder.slice(0, dated.start)}\u0000${folder.slice(dated.end)}`.toLowerCase(),
+    namedPeriod,
+    period: namedPeriod ?? reportingPeriod(dated.date, cadence),
+    label: isStageFolder(stage) ? '\u0000' : `${before}\u0000${after}`.toLowerCase(),
   };
 }
 

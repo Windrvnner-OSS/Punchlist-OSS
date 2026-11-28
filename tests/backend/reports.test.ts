@@ -52,12 +52,15 @@ describe('reported periods in the findings sweep (#432)', () => {
     ['Monthly Operating Report.pdf', ['2025-01', '2025-02', '2025-03']],
     ['Monthly Compliance Report Required by Credit Agreement.pdf', dates],
     ['Monthly Compliance Report - Credit Agreement.pdf', dates],
+    ['Monthly Compliance Report re Credit Agreement.pdf', dates],
+    ['Monthly Compliance Report for PPA dated 2024-04-15.pdf', dates],
     ['Quarterly Report.pdf', ['2025-03-31', '2025-06-30']],
     ['Annual Report.pdf', ['2024-12-31', '2025-12-31']],
     ['Daily Log.pdf', ['2025-01-30', '2025-01-31']],
     ['Weekly Report.pdf', ['2025-01-20', '2025-01-27']],
     ['Plant Performance.pdf', dates],
     ['Monthly Report.pdf', ['North Plant 2025-01', 'South Plant 2025-01']],
+    ['Ground Lease.pdf', ['North Parcel - Jan-2025', 'South Parcel - Feb-2025']],
   ])('sweeps every independent record of %s', (name, folders) => {
     const result = candidates(name, folders);
     expect(result.docs.map((d) => d.docId)).toEqual(folders.map((_, i) => String(i)));
@@ -73,6 +76,10 @@ describe('reported periods in the findings sweep (#432)', () => {
     ['Agreement for Monthly Operating Reports.pdf', dates],
     ['Disclosure Schedule.docx', dates],
     ['Monthly Report Jan-2025.pdf', ['2025-01-31', '2025-02-03']],
+    ['Monthly Report - January 2025.pdf', ['Draft 2025-01-31', 'Final 2025-02-03']],
+    ['Monthly Report - January 2025.pdf', ['Draft - 2025-01-31', '2025-02-03 - Final']],
+    ['Monthly Compliance Report for January 2025 under Credit Agreement dated 2024-04-15.pdf',
+      ['2025-01-31', '2025-02-03']],
     ['Monthly Operating Report - January ’25.pdf', ['2025-01-31', '2025-02-03']],
     ['Monthly Operating Report - Jan-25.pdf', ['2025-01-31', '2027-02-03']],
     ['Quarterly Operating Report - Q1 FY2025.pdf', ['2025-03-31', '2025-04-03']],

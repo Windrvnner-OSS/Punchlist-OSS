@@ -163,7 +163,8 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `officeText.ts`, `wordI
   - A folder that is out of reach, empty, or closed to this person removes nothing.
   - A PC speaks only for its own copy of a folder. Once at least `limits.sameFolder` (70%) of the folder is unchanged, it also speaks for PCs that haven't read the folder for `timings.folderIdle` (30 days).
   - A file that is simply missing is removed only if a read a day or more later still doesn't find it.
-- **Drafts form families** (`families.ts`), grouped by name across dated sibling folders or by explicit version marks. The newest draft is read first.
+- **Drafts form families** (`families.ts`), grouped by name across dated sibling folders or by explicit version marks.
+  Reports from distinct periods stay separate. The newest draft in each family is read first.
 - **Blacklines** (`blacklines.ts`) are always sent with their clean draft, and their citations are marked as the model's reading.
 - **Core documents** (`core.ts`) are each checklist item's top documents by name, path, and words. They are worked out in the same way on every PC, with no model. See [core-documents-design.md](core-documents-design.md).
 - **Uploaded files have a retention limit.** On routes with a provider file store, the app uploads documents when
