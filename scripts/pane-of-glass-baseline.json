@@ -806,13 +806,6 @@
   },
   {
     "file": "src/ui/drafts.tsx",
-    "kind": "list",
-    "line": "const cur = drafts.find((d) => d.docId === docId); if (!cur) return null;",
-    "count": 1,
-    "issue": 1247
-  },
-  {
-    "file": "src/ui/drafts.tsx",
     "kind": "pattern",
     "line": "const m = d.date ? /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(d.date) : null;",
     "count": 1,
