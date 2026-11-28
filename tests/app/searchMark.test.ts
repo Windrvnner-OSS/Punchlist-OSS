@@ -1,15 +1,18 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
-import { searchMatchParts, searchMatchRanges } from '../../src/app/search';
+import { searchMatchParts } from '../../src/app/search';
 
-it('finds original text bounds across case, accents and repeated whitespace', () => {
+it('returns matching spans in their original case, accents and spacing', () => {
   const text = ' Résumé   Due; RESUME\tdue!';
-  expect(searchMatchRanges(text, ' resume  DUE ')).toEqual([{ start: 1, end: 13 }, { start: 15, end: 25 }]);
+  expect(searchMatchParts(text, ' resume  DUE ')).toEqual([
+    { text: ' ' }, { text: 'Résumé   Due', start: 1 }, { text: '; ' },
+    { text: 'RESUME\tdue', start: 15 }, { text: '!' },
+  ]);
 });
 
 it('leaves empty queries and hyphen-insensitive hits unbolded', () => {
-  expect(searchMatchRanges('Lock-up', '   ')).toEqual([]);
-  expect(searchMatchRanges('Lock-up', 'lockup')).toEqual([]);
+  expect(searchMatchParts('Lock-up', '   ')).toEqual([{ text: 'Lock-up' }]);
+  expect(searchMatchParts('Lock-up', 'lockup')).toEqual([{ text: 'Lock-up' }]);
 });
 
 it('keeps unmatched text between hits and after the last one in its original spelling', () => {

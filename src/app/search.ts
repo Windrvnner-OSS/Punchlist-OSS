@@ -69,27 +69,19 @@ function foldedWithPlaces(text: string) {
   return { folded, from };
 }
 
-/** Matches in the original text. A hit found only by dropping hyphens or spaces stays unbolded. */
-export function searchMatchRanges(text: string, query: string) {
+type SearchMatchPart = { text: string; start?: number };
+
+/** Original text spans. A hit found only by dropping hyphens or spaces stays unbolded. */
+export function searchMatchParts(text: string, query: string): SearchMatchPart[] {
   const needle = fold(query);
-  const ranges: { start: number; end: number }[] = [];
-  if (!needle) return ranges;
+  if (!needle) return [{ text }];
+  const parts: SearchMatchPart[] = [];
   const { folded, from } = foldedWithPlaces(text);
   let shown = 0;
   for (let at = folded.indexOf(needle); at >= 0; at = folded.indexOf(needle, at + needle.length)) {
     const start = from[at];
     const end = from[at + needle.length - 1] + 1;
     if (start < shown) continue;
-    ranges.push({ start, end });
-    shown = end;
-  }
-  return ranges;
-}
-
-export function searchMatchParts(text: string, query: string) {
-  const parts: { text: string; start?: number }[] = [];
-  let shown = 0;
-  for (const { start, end } of searchMatchRanges(text, query)) {
     parts.push({ text: text.slice(shown, start) }, { text: text.slice(start, end), start });
     shown = end;
   }
