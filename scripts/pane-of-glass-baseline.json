@@ -154,13 +154,6 @@
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
   },
   {
-    "file": "src/ui/checklist.tsx",
-    "kind": "list",
-    "line": "const short = mode >= 1; const folded = mode >= 2 ? filters.filter(([k]) => RARE.includes(k)) : [];",
-    "count": 1,
-    "issue": 1298
-  },
-  {
     "file": "src/ui/citedEditor.tsx",
     "kind": "limit",
     "line": "const full = editorText(box).length - selectedText().length >= TEXT_MAX;",
