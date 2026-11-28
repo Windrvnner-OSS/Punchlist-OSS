@@ -1,6 +1,6 @@
 import { cell, type KeptAsk } from '../domain/keptMerge';
 import { logWrite, type LogWrite } from '../domain/logWrite';
-import { hasUnnamedResponse, keptLogColumns, resolveLogMapping, type QaLogAnswers } from '../domain/qaLogLayout';
+import { keptLogColumns, resolveLogMapping } from '../domain/qaLogLayout';
 import { ok, fail, invalid, type Result } from '../domain/result';
 import type { Mapping } from '../domain/importExport';
 import type { QaLog, Question } from '../domain/model';
@@ -67,24 +67,13 @@ function placeLogEdits(kept: KeptLogEdits, choices: number[], below: number) {
   return { picked, own, kept: { ...kept, files, clashes: clashes.sort((left, right) => left - right) } };
 }
 
-function recordedAnswers(log: QaLog, questions: Question[]): QaLogAnswers | undefined {
-  const { last } = log;
-  if (!last || !hasUnnamedResponse(log)) return undefined;
-  const sent = Object.fromEntries(questions.map(({ id }) => {
-    const { response, askedBy } = last.sent[id] ?? {};
-    return [id, { response, askedBy }];
-  }));
-  return { questions: questions.map(({ id, n, text, askedBy }) => ({ id, n, text, askedBy })), sent };
-}
-
-export async function readLinkedLog(files: QaLogFiles, log: QaLog, questions: Question[], includeKept: boolean) {
+export async function readLinkedLog(files: QaLogFiles, log: QaLog, includeKept: boolean) {
   const { folder, file, sheet, headerRow, headers, mapping } = log;
   const kept = includeKept ? keptLogColumns(mapping) : undefined;
   const layout = { headers, mapping };
-  const answers = recordedAnswers(log, questions);
-  const table = await files.read({ folder, file }, { sheet, headerRow, layout, kept, answers });
+  const table = await files.read({ folder, file }, { sheet, headerRow, layout, kept });
   if (!table.ok) return table;
-  const resolved = table.value.mapping ? ok(table.value.mapping) : resolveLogMapping(layout, table.value, answers);
+  const resolved = table.value.mapping ? ok(table.value.mapping) : resolveLogMapping(layout, table.value);
   return resolved.ok ? ok({ table: table.value, mapping: resolved.value }) : resolved;
 }
 
@@ -129,7 +118,7 @@ export async function writeLinkedLog(
   // it is made again without them, from the log read afresh, and the kept edits go to the archive as they are, never
   // hidden (they would be refused at every update). Any other failure (the share is gone) touches nothing.
   if (!r.ok && r.error.kind === 'rejected' && kept?.steps.length) {
-    const reread = await readLinkedLog(files, log, questions, false);
+    const reread = await readLinkedLog(files, log, false);
     if (!reread.ok) return reread;
     ({ table, mapping } = reread.value);
     plan = logWrite(table, mapping, questions, sent);

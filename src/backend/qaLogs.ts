@@ -55,7 +55,7 @@ function atLinkedTable(table: SheetTable, { sheet, headerRow }: ReadOptions) {
 function mappingForRead(table: SheetTable, opts: ReadOptions): Result<Mapping | undefined> {
   if (!opts.layout) return ok(undefined);
   if (!atLinkedTable(table, opts)) return fail(logLayoutChanged());
-  return resolveLogMapping(opts.layout, table, opts.answers);
+  return resolveLogMapping(opts.layout, table);
 }
 
 /** After a retained edit, use the mapping resolved on the original file even if compact indexes shift (#282). */

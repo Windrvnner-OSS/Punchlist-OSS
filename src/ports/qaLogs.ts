@@ -1,6 +1,6 @@
 import type { KeptAsk } from '../domain/keptMerge';
 import type { Mapping } from '../domain/importExport';
-import type { QaLogAnswers, QaLogLayout } from '../domain/qaLogLayout';
+import type { QaLogLayout } from '../domain/qaLogLayout';
 import type { Result } from '../domain/result';
 import type { SheetEdit } from '../domain/sheets';
 
@@ -12,14 +12,13 @@ type QaLogReadOptions = {
   sheet: string;
   headerRow: number;
   layout?: QaLogLayout;
-  answers?: QaLogAnswers;
   kept?: { text: number; n?: number; by?: number };
 };
 
 export interface QaLogFiles {
   /**
    * Read the log as an import reads it. `stamp` identifies those bytes. A linked update verifies `layout` and
-   * returns the resolved mapping. `answers` identifies an unnamed Response column from the last update.
+   * returns the resolved mapping.
    * With `kept`, resolve the question, number, and Submitted by columns for retained edits. The table reflects
    * `kept.steps`. The update saves those steps with its own and reports `kept.clashes` where the log's value wins.
    * `kept.files` identifies the copies to settle, with `left` for omitted edits and the rows and steps each supplied.
