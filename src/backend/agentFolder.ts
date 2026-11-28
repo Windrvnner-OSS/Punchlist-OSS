@@ -311,9 +311,10 @@ class FolderPass {
     const { text, sources } = kit.fit(prose(reply.text).join(' '), reply.sources as Cited[], got, true);
     // a document that said nothing on this is not listed to the model again; one cited is
     const opened = got.map((doc) => {
-      const had = this.run.opened.some((sent) => sameDoc(sent, doc));
+      const had = this.run.opened.find((sent) => sameDoc(sent, doc));
+      const wasListed = had && !this.run.quiet.has(had);
       const sent = this.run.open(doc.dealId, doc.rec);
-      if (!had && !sources.some((source) => cites(source, sent))) this.run.quiet.add(sent);
+      if (!wasListed && !sources.some((source) => cites(source, sent))) this.run.quiet.add(sent);
       return sent;
     });
     const ids = this.run.idsOf(sources);
@@ -345,39 +346,38 @@ class FolderPass {
    * counts alone are past it: then every batch that found something is counted, and nothing more is given.
    */
   result(heading: string): string {
+    const missing = [...new Map(this.omitted.flat().map((doc) => [dealDocKey(doc), doc])).values()];
     const failed = this.failed.some(Boolean) ? `\nNot read: ${this.failed.filter(Boolean).join('; ')}.` : '';
+    const unavailable = missing.length
+      ? `\n${missing.length} unavailable ${noun(missing.length, 'file')}. Ask to read that folder again.` : '';
+    const unread = `${failed}${unavailable}`;
     if (!this.findings.some(Boolean)) {
-      const result = `${heading}\nNone of them says anything about it.${failed}`;
-      return result + this.omissionDetails(this.room - result.length);
+      const result = `${heading}\nNone of them says anything about it.${unread}`;
+      return result + this.omissionDetails(missing, this.room - result.length);
     }
     const quiet = this.quietBatches
       ? `\n${this.quietBatches} ${noun(this.quietBatches, 'batch', 'batches')} said nothing about it; their documents `
         + 'are not listed, but can be read by path.'
       : '';
     const said = `${heading}\nWhat they say:`;
-    const room = this.room - `${said}${quiet}${failed}`.length;
+    const room = this.room - `${said}${quiet}${unread}`.length;
     const found = this.boundedFindings(room);
-    const omitted = this.omissionDetails(room - found.cost);
-    return `${said}${found.lines.map((x) => `\n${x}`).join('')}${quiet}${failed}${omitted}`;
+    const omitted = this.omissionDetails(missing, room - found.cost);
+    return `${said}${found.lines.map((x) => `\n${x}`).join('')}${quiet}${unread}${omitted}`;
   }
 
   /** Use the existing folder result budget for retry handles as well as passages (#480, #1430). */
-  private omissionDetails(room: number): string {
-    const missing = [...new Map(this.omitted.flat().map((doc) => [dealDocKey(doc), doc])).values()];
-    if (!missing.length || room <= 0) return '';
+  private omissionDetails(missing: DealDoc[], room: number): string {
     const heading = '\nUnavailable files (ask to read by id):\n';
-    const lines = missing.map((doc) => this.run.readLine(doc).length + 1);
-    const total = heading.length + lines.reduce((sum, length) => sum + length, -1);
-    if (total <= room) return heading + this.run.readList(missing);
-
-    let left = room - heading.length - moreOmitted(missing.length).length + 1;
-    let count = 0;
-    while (count < lines.length && lines[count] <= left) {
-      left -= lines[count++];
+    let left = room - heading.length + 1;
+    const named: DealDoc[] = [];
+    for (const doc of missing) {
+      const cost = this.run.readLine(doc).length + 1;
+      if (cost > left) break;
+      named.push(doc);
+      left -= cost;
     }
-    const tail = moreOmitted(missing.length - count);
-    if (!count) return tail.length <= room ? tail : '';
-    return heading + this.run.readList(missing.slice(0, count)) + tail;
+    return named.length ? heading + this.run.readList(named) : '';
   }
 
   /**
@@ -423,10 +423,6 @@ class FolderPass {
     }
     return { lines, over, used };
   }
-}
-
-function moreOmitted(count: number): string {
-  return `\n${count} more unavailable ${noun(count, 'file')} in those batches. Ask to read that folder again.`;
 }
 
 /** what the line counting the batches past the room adds to the result, with the line break before it */
