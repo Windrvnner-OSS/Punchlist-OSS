@@ -18,7 +18,7 @@ import {
 import { windowsPath as samePath } from '../domain/sheets';
 import { questionsSheet, suggestMapping, type Mapping, type ImportField } from '../domain/importExport';
 import { ok, fail, invalid, rejected, type Failure, type Result } from '../domain/result';
-import { logHeaders } from '../domain/qaLogLayout';
+import { hasUnnamedResponse, logHeaders } from '../domain/qaLogLayout';
 import { readLinkedLog, writeLinkedLog, type PlaceKept } from './qaLogFile';
 
 export { keptRowTaken, NEW_KEPT_ROW, LEAVE_KEPT_OUT, type PlaceKept } from './qaLogFile';
@@ -64,6 +64,17 @@ export function logTakenBy(store: Store, dealId: string, path: string | null): s
   return at ? fileTaken(store.get(), dealId, at.file, at.folder, 'Choose another file') : null;
 }
 
+type LogCells = NonNullable<QaLog['last']>['sent'];
+
+/** A remap can choose a different unnamed Response. Its evidence comes from this import (#282). */
+function importedLogHistory(log: QaLog, sent: LogCells, holds: LogCells): LogCells {
+  const prior = hasUnnamedResponse(log)
+    ? Object.fromEntries(Object.entries(sent).map(([id, { response: _response, ...cells }]) => [id, cells]))
+    : sent;
+  const shared = Object.entries(holds).map(([id, cells]) => [id, { ...prior[id], ...cells }]);
+  return { ...prior, ...Object.fromEntries(shared) };
+}
+
 /**
  * After an import, keep the chosen log and record its cells through their own journal entries (#270).
  * The import has its own notice and Undo.
@@ -71,7 +82,7 @@ export function logTakenBy(store: Store, dealId: string, path: string | null): s
 export async function keepImportedLog(
   store: Store, dealId: string,
   t: {
-    path: string | null; sheet: string; headerRow: number; columns: string[]; cols?: number[]; columnCount?: number;
+    path: string | null; sheet: string; headerRow: number; columns: string[]; cols?: number[];
     mapping: Mapping; make: boolean; rows: string[][];
   },
   key?: string,
@@ -82,10 +93,10 @@ export async function keepImportedLog(
     const choice = logChoice(store, dealId, t.path);
     if (!choice || (choice === 'new' && !t.make)) return ok(undefined);
     const at = placeOf(t.path!)!;
-    const { sheet, headerRow, columnCount, mapping } = t;
+    const { sheet, headerRow, mapping } = t;
     const name = logOf(store, dealId)?.name ?? logName(at.file);
     const log = {
-      name, file: at.file, folder: at.folder, sheet, headerRow, columnCount, mapping, headers: logHeaders(t),
+      name, file: at.file, folder: at.folder, sheet, headerRow, mapping, headers: logHeaders(t),
     };
     return store.dispatch(KeepQaLog, { dealId, log }, opts);
   });
@@ -99,8 +110,7 @@ export async function keepImportedLog(
     const holds = logHolds({ rows: t.rows }, t.mapping, questions);
     // The new snapshot includes cell choices made since the previous update.
     const now = withPicks(log, questions);
-    const savedCells = Object.entries(holds).map(([id, cells]) => [id, { ...now.sent[id], ...cells }]);
-    const sent = { ...now.sent, ...Object.fromEntries(savedCells) };
+    const sent = importedLogHistory(log, now.sent, holds);
     const last = {
       archive: log.last?.archive ?? '', at: store.services.clock.now(), by: store.get().user?.name ?? '',
       sent, kept: now.kept, changed: log.last?.changed ?? {},
@@ -183,7 +193,7 @@ async function startLog(store: Store, dealId: string): Promise<Result<QaLog | nu
   const columns = grid[0].map(String);
   const log = {
     name, file: made.value.file, folder: folder.value, sheet: 'Q&A log', headerRow: 1,
-    mapping: suggestMapping(columns), headers: logHeaders({ columns }), columnCount: columns.length,
+    mapping: suggestMapping(columns), headers: logHeaders({ columns }),
   };
   const r = await store.dispatch(KeepQaLog, { dealId, log }, { quiet: true });
   return r.ok ? ok(logOf(store, dealId)!) : r;
@@ -274,6 +284,8 @@ export function exportQaLog(store: Store, dealId: string, place?: PlaceKept): Pr
 
 async function writeQaLog(store: Store, dealId: string, place?: PlaceKept): Promise<ExportResult> {
   const files = store.services.qaLogs; if (!files) return fail({ kind: 'rejected', message: 'Q&A logs are updated from the desktop app' });
+  // A retry may come while another deal is open.
+  await store.loadDeal(dealId);
   let log = logOf(store, dealId); let created = false;
   if (!log) {
     const s = await startLog(store, dealId);
@@ -282,11 +294,10 @@ async function writeQaLog(store: Store, dealId: string, place?: PlaceKept): Prom
     log = s.value;
     created = true;
   }
-  // an edit a save kept aside comes in with the log: the table read has it, and its steps are saved with the update's
-  const read = await readLinkedLog(files, log, true);
-  if (!read.ok) return read;
-  await store.loadDeal(dealId);                                                   // a retry may come while another deal is open
   const qs = dealQuestions(store.get(), dealId);
+  // an edit a save kept aside comes in with the log: the table read has it, and its steps are saved with the update's
+  const read = await readLinkedLog(files, log, qs, true);
+  if (!read.ok) return read;
   // what the log holds of ours: the last update's record, with each choice made since in Resolve (kept on its question)
   const held = withPicks(log, qs).sent; const chosen = new Set(qs.filter((q) => q.logPick && q.logPick.of === log.last?.at).map((q) => q.id));
   const sent = new Map(Object.entries(held));

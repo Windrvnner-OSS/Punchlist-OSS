@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Converter } from './convert';
 import type { QaLogFiles, SpreadsheetCodec } from '../ports';
+import type { Mapping } from '../domain/importExport';
 import { ok, fail, type Result } from '../domain/result';
 import {
   parseCsv, writtenAsMeant, withSteps, tableFrom, type Sheet, type SheetEdit, type SheetReadOptions,
@@ -18,7 +19,7 @@ import { decodeText } from '../domain/textEncoding';
 import { saveLog, createLog, sha256, restoreAside, keptEdits, settleKept, type KeptEdit } from './qaLogFolder';
 import { fixedCells } from './xlsxEdit';
 import { mergeKept, type KeptAsk, type KeptTable } from '../domain/keptMerge';
-import { keptLogColumns, logLayoutChanged, resolveLogMapping, selectedUnnamedColumns } from '../domain/qaLogLayout';
+import { keptLogColumns, logLayoutChanged, resolveLogMapping } from '../domain/qaLogLayout';
 
 const EXT = /^\.(xlsx|xlsm|xls|ods|csv)$/i;
 
@@ -51,12 +52,35 @@ function atLinkedTable(table: SheetTable, { sheet, headerRow }: ReadOptions) {
   return table.sheet === sheet && table.headerRow === headerRow;
 }
 
-function keptColumnsForRead(table: SheetTable, opts: ReadOptions): Result<ReadOptions['kept']> {
-  if (!opts.layout) return ok(opts.kept);
+function mappingForRead(table: SheetTable, opts: ReadOptions): Result<Mapping | undefined> {
+  if (!opts.layout) return ok(undefined);
   if (!atLinkedTable(table, opts)) return fail(logLayoutChanged());
-  const mapping = resolveLogMapping(opts.layout, table);
-  if (!mapping.ok) return mapping;
-  return ok(opts.kept ? keptLogColumns(mapping.value) : undefined);
+  return resolveLogMapping(opts.layout, table, opts.answers);
+}
+
+/** After a retained edit, use the mapping resolved on the original file even if compact indexes shift (#282). */
+function mappingAfterKept(
+  mapping: Mapping | undefined, before: number[], after: number[],
+): Result<Mapping | undefined> {
+  if (!mapping) return ok(undefined);
+  const mapped = { ...mapping };
+  for (const field of Object.keys(mapped) as (keyof Mapping)[]) {
+    const index = mapping[field];
+    if (index == null) continue;
+    const column = after.indexOf(before[index]);
+    if (column < 0) return fail(logLayoutChanged());
+    mapped[field] = column;
+  }
+  return ok(mapped);
+}
+
+function fileSnapshot(table: SheetTable, bytes: Uint8Array, mapping: Mapping | undefined) {
+  const { columns, rows } = table;
+  return {
+    columns, rows, mapping, cols: table.cols ?? columns.map((_, index) => index),
+    lines: table.lines ?? rows.map((_, index) => index + 2), lastRow: table.lastRow ?? rows.length + 1,
+    stamp: sha256(bytes),
+  };
 }
 
 /** Formula cells are neither overwritten nor taken for edits. A CSV contains values only. */
@@ -183,24 +207,21 @@ export function nodeQaLogs(o: { convert?: Converter; now?: () => Date }): QaLogF
       const w = where(at.folder, at.file); if (!w.ok) return w;
       const bytes = new Uint8Array(fs.readFileSync(w.value));
       const { sheet, headerRow, layout } = opts;
-      const includeColumns = layout ? selectedUnnamedColumns(layout) : undefined;
-      const choice = { sheet, headerRow, includeColumns };
+      const choice = { sheet, headerRow, preserveWhitespace: !!layout };
       const r = await libreOfficeSheets(conv).read(bytes, at.file, choice);
       if (!r.ok) return r;
       const t = r.value;
-      const kept = keptColumnsForRead(t, opts);
-      if (!kept.ok) return kept;
-      const read = {
-        columns: t.columns, cols: t.cols ?? t.columns.map((_, index) => index), rows: t.rows,
-        columnCount: t.columnCount,
-        lines: t.lines ?? t.rows.map((_, index) => index + 2), lastRow: t.lastRow ?? t.rows.length + 1,
-        stamp: sha256(bytes),
-      };
-      if (!kept.value) return ok(read);
+      const resolved = mappingForRead(t, opts);
+      if (!resolved.ok) return resolved;
+      const mapping = resolved.value;
+      const read = fileSnapshot(t, bytes, mapping);
+      const kept = opts.kept && mapping ? keptLogColumns(mapping) : opts.kept;
+      if (!kept) return ok(read);
       const found = keptEdits(at.folder, at.file);
       if (!found.length) return ok(read);
-      const merged = await bringIn(w.value, bytes, at.folder, found, choice, kept.value, read);
-      return ok({ ...read, ...merged });
+      const merged = await bringIn(w.value, bytes, at.folder, found, choice, kept, read);
+      const after = mappingAfterKept(mapping, read.cols, merged.cols);
+      return after.ok ? ok({ ...read, ...merged, mapping: after.value }) : after;
     },
     async settle(req) { try { return ok({ gone: settleKept(req.folder, req.file, req.kept) }); } catch (e) { return fail({ kind: 'failed', message: `The kept edits were not filed: ${(e as Error).message}` }); } },
     async save(req) {

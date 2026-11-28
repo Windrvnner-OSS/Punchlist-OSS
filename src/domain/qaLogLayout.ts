@@ -1,9 +1,16 @@
 import type { Mapping } from './importExport';
+import { matchRows } from './logWrite';
+import type { MatchQuestion } from './qaMatch';
 import { fail, ok, rejected, type Result } from './result';
 
 type LogHeader = { label: string; column: number };
-export type QaLogLayout = { headers: LogHeader[]; mapping: Record<string, number | null>; columnCount?: number };
-type Columns = { columns: string[]; cols?: number[]; columnCount?: number };
+export type QaLogLayout = { headers: LogHeader[]; mapping: Record<string, number | null> };
+export type QaLogAnswers = {
+  questions: MatchQuestion[];
+  sent: Record<string, { response?: string; askedBy?: string }>;
+};
+type Columns = { columns: string[]; cols?: number[] };
+type LogTable = Columns & { rows: string[][] };
 
 export function logHeaders({ columns, cols }: Columns): LogHeader[] {
   return columns.map((label, index) => ({ label, column: cols?.[index] ?? index }));
@@ -13,12 +20,8 @@ export function logLayoutChanged() {
   return rejected('Remap in Import Q&A Log.');
 }
 
-/** Keep a selected unnamed column in a log read when it still exists and its cells are blank. */
-export function selectedUnnamedColumns(layout: QaLogLayout): number[] {
-  return Object.values(layout.mapping).flatMap((index) => {
-    const header = index == null ? undefined : layout.headers[index];
-    return header && !header.label.trim() ? [header.column] : [];
-  });
+export function hasUnnamedResponse({ headers, mapping }: QaLogLayout): boolean {
+  return mapping.response != null && headers[mapping.response]?.label.trim() === '';
 }
 
 function sameHeadings(previous: LogHeader[], current: LogHeader[]): boolean {
@@ -33,32 +36,49 @@ function uniqueColumn(headers: LogHeader[], label: string): number {
   return matches.length === 1 ? matches[0] : -1;
 }
 
-/** Without a heading, the saved position is usable only within the same physical column count (#282). */
-function sameWidth(layout: QaLogLayout, read: Columns) {
-  return layout.columnCount !== undefined && layout.columnCount === read.columnCount;
-}
-
 function selectedColumn(before: LogHeader, previous: LogHeader[], current: LogHeader[], unchanged: boolean) {
   const { label, column } = before;
+  if (!label.trim()) return -1;
   if (unchanged) return current.findIndex((header) => header.column === column && header.label === label);
-  if (!label.trim() || uniqueColumn(previous, label) < 0) return -1;
+  if (uniqueColumn(previous, label) < 0) return -1;
   return uniqueColumn(current, label);
 }
 
+/** Surviving exact previous answers on the same question rows must identify one unnamed column (#282). */
+function responseColumn(read: LogTable, mapping: Mapping, { questions, sent }: QaLogAnswers): number {
+  const previous = new Map(Object.entries(sent));
+  let candidates: number[] | undefined;
+  for (const [id, row] of matchRows(read, mapping, questions, previous)) {
+    const answer = previous.get(id)?.response;
+    if (answer === undefined || answer === '') continue;
+    const matches = read.rows[row].flatMap((value, column) => value === answer ? [column] : []);
+    if (!matches.length) continue;
+    candidates = candidates ? candidates.filter((column) => matches.includes(column)) : matches;
+    if (!candidates.length) return -1;
+  }
+  if (candidates?.length !== 1 || read.columns[candidates[0]]?.trim() !== '') return -1;
+  return candidates[0];
+}
+
 /** Match the person's choices to this read's compact column indexes before using any rows or planning edits (#282). */
-export function resolveLogMapping(layout: QaLogLayout, read: Columns): Result<Mapping> {
+export function resolveLogMapping(layout: QaLogLayout, read: LogTable, answers?: QaLogAnswers): Result<Mapping> {
   const current = logHeaders(read);
   const same = sameHeadings(layout.headers, current);
   const mapping = { ...layout.mapping } as Mapping;
+  const unnamed = hasUnnamedResponse(layout);
   for (const field of Object.keys(mapping) as (keyof Mapping)[]) {
     const index = mapping[field];
-    if (index == null) continue;
+    if (index == null || (field === 'response' && unnamed)) continue;
     const before = layout.headers[index];
     if (!before) return fail(logLayoutChanged());
-    if (!before.label.trim() && !sameWidth(layout, read)) return fail(logLayoutChanged());
     const position = selectedColumn(before, layout.headers, current, same);
     if (position < 0) return fail(logLayoutChanged());
     mapping[field] = position;
+  }
+  if (unnamed) {
+    const column = answers ? responseColumn(read, mapping, answers) : -1;
+    if (column < 0) return fail(logLayoutChanged());
+    mapping.response = column;
   }
   return ok(mapping);
 }

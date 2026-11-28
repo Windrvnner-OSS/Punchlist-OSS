@@ -8,7 +8,7 @@
 import type { Question } from './model';
 import type { ReadTable, SheetEdit } from './sheets';
 import { prepareImport, IMPORT_FIELDS, sameText, type Mapping, type ImportField } from './importExport';
-import { matchQuestions } from './qaMatch';
+import { matchQuestions, type MatchQuestion } from './qaMatch';
 
 /** every field the app keeps up to date in the log, where the log has a column for it */
 export const FIELDS: ImportField[] = [
@@ -55,7 +55,10 @@ export const numberParts = (v: string) => {
  * question's own sender, the sender the app last wrote for it (`sent`) still counts, so a party a person corrects in
  * the app keeps its row.
  */
-export function matchRows(table: Pick<ReadTable, 'rows'>, mapping: Mapping, questions: Question[], sent: ReadonlyMap<string, Readonly<Record<string, string>>> = new Map()): Map<string, number> {
+export function matchRows(
+  table: Pick<ReadTable, 'rows'>, mapping: Mapping, questions: MatchQuestion[],
+  sent: ReadonlyMap<string, { askedBy?: string }> = new Map(),
+): Map<string, number> {
   const cell = (r: string[], k: ImportField) => (mapping[k] == null ? '' : String(r[mapping[k]!] ?? ''));
   // a row with no question in it (a heading's spacer, a blank line) stands for none; `at` keeps each row's place
   const at = table.rows.flatMap((r, i) => (cell(r, 'text').trim() ? [i] : []));
@@ -63,7 +66,7 @@ export function matchRows(table: Pick<ReadTable, 'rows'>, mapping: Mapping, ques
     const r = table.rows[i];
     return { n: numberParts(cell(r, 'n'))?.n ?? null, text: cell(r, 'text'), askedBy: cell(r, 'askedBy') };
   });
-  const lastSent = (q: Question) => sent.get(q.id)?.askedBy ?? '';
+  const lastSent = (question: MatchQuestion) => sent.get(question.id)?.askedBy ?? '';
   const matched = matchQuestions(rows, [questions], [(q) => q.askedBy, lastSent]);
   return new Map([...matched].map(([idx, id]) => [id, at[idx]]));
 }
