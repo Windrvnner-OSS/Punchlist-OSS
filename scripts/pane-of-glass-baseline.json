@@ -177,13 +177,6 @@
   {
     "file": "src/ui/citedEditor.tsx",
     "kind": "limit",
-    "line": "if (fitted.length > words.length) document.execCommand('insertLineBreak');",
-    "count": 1,
-    "issue": 1304
-  },
-  {
-    "file": "src/ui/citedEditor.tsx",
-    "kind": "limit",
     "line": "if (letters.length <= TAG_MAX) return letters.join('');",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
@@ -229,20 +222,6 @@
     "line": "for (const piece of markerPieces(clip.text, clip.sources.length)) {",
     "count": 1,
     "issue": 1319
-  },
-  {
-    "file": "src/ui/citedEditor.tsx",
-    "kind": "pattern",
-    "line": "const fitted = fitTo(text.replace(/\\r\\n?/g, '\\n'), Math.max(0, room), sources.length);",
-    "count": 1,
-    "issue": 1324
-  },
-  {
-    "file": "src/ui/citedEditor.tsx",
-    "kind": "pattern",
-    "line": "const words = fitted.replace(/\\n+$/, '');",
-    "count": 1,
-    "issue": 1324
   },
   {
     "file": "src/ui/citedEditor.tsx",

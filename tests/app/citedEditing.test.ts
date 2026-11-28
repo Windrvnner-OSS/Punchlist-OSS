@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { expect, it, vi } from 'vitest';
-import { citedRoom, fitTo } from '../../src/app/citedEditing';
+import { citedRoom, fitTo, planCitedInsert } from '../../src/app/citedEditing';
 import { TEXT_MAX } from '../../src/domain/importExport';
 
 it('reuses the selected text’s space, including when the field already exceeds the limit', () => {
@@ -30,4 +30,10 @@ it('falls back to whole code points when the platform has no grapheme segmenter'
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+it('normalizes line endings before fitting and requests one trailing browser break', () => {
+  expect(planCitedInsert('a\r\nb\rc\n\n', 7, 0)).toEqual({ words: 'a\nb\nc', trailingBreak: true });
+  expect(planCitedInsert('a\r\nb', 2, 0)).toEqual({ words: 'a', trailingBreak: true });
+  expect(planCitedInsert('\r\n\r', 2, 0)).toEqual({ words: '', trailingBreak: true });
 });

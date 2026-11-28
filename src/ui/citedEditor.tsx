@@ -9,7 +9,7 @@
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { Source } from '../domain/model';
 import { markerPieces, withoutMarkers } from '../domain/cite';
-import { citedRoom, fitTo } from '../app/citedEditing';
+import { citedRoom, planCitedInsert } from '../app/citedEditing';
 import { limitClass, limitTitle } from './limit';
 import { docTitle, displayName, graphemes } from './docName';
 import { showTip, hideTip } from './tip';
@@ -76,14 +76,13 @@ function selectedText(): string {
  */
 function insertCited(text: string, box: HTMLElement, sources: Source[]) {
   const room = citedRoom(editorText(box), selectedText());
-  const fitted = fitTo(text.replace(/\r\n?/g, '\n'), Math.max(0, room), sources.length);
-  const words = fitted.replace(/\n+$/, '');
+  const { words, trailingBreak } = planCitedInsert(text, room, sources.length);
   if (words) {
     const holder = document.createElement('div');
     holder.append(...citedNodes(words, sources));
     document.execCommand('insertHTML', false, holder.innerHTML);
   }
-  if (fitted.length > words.length) document.execCommand('insertLineBreak');
+  if (trailingBreak) document.execCommand('insertLineBreak');
 }
 
 /** the clipboard type that carries copied words with the sources their markers name, for a paste in the app */
