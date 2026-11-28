@@ -278,8 +278,13 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   restart; it is never recorded with no words or with only some pages' words (#1056).
 - A deal's folders are checked for changes every 5 minutes.
 - LibreOffice, bundled with the app, is the only document converter; a converted document that has tracked changes shows them as markup, and one with none is converted as it is.
-- For tracked changes and blacklines, a Word file's own tracked changes are fact, and the clean draft is the source of truth for the deal's terms. A blackline is the model's reading: it never settles an item or closes a finding by itself. A control-file switch selects pipeline A (the default) or pipeline B. What a blackline was compared against is determined from its cover and name, never guessed (docs/other-project-documents-design.md).
-- A blackline whose clean draft neither its cover nor its name finds stands alone and is read on its own; a file that only shares a word of its name never makes it unclear (#1018).
+- For tracked changes and blacklines, a Word file's own tracked changes are fact, and the clean draft is the source of
+  truth for the deal's terms. A blackline is the model's reading and never settles an item or closes a finding by itself.
+  A control-file switch selects pipeline A (the default) or pipeline B.
+  Blackline recognition, clean-draft pairing and original identification use file names and folders (#434).
+  The index stores no extracted cover text (docs/other-project-documents-design.md).
+- A blackline whose name finds no clean draft stands alone and is read on its own. A shared word alone does not
+  make the clean draft unclear (#1018).
 - An "A vs B" blackline pairs only when both names share their first index word: numbers and short tokens count, filler words and plural endings follow the index split, and names with no index word share none (#1224).
 - A deleted or replaced document leaves the deal under the rules in architecture.md; nothing linked to it is deleted (#413).
 - A folder that this person may not open doesn't stop indexing, and a check that couldn't read it says "Not complete".

@@ -1,28 +1,13 @@
 // @vitest-environment node
 // Documents of another project (docs/other-project-documents-design.md): precedents and blacklines against them
 import { describe, it, expect } from 'vitest';
-import { cleanDrafts, againstOf, otherProject, coverFiles, type BlacklineDoc } from '../../src/backend/blacklines';
+import { cleanDrafts, againstOf, otherProject, type BlacklineDoc } from '../../src/backend/blacklines';
 import { families, roomPath } from '../../src/backend/families';
 
 const doc = (docId: string, rel: string, extra: Partial<BlacklineDoc> = {}): BlacklineDoc => ({ docId, name: rel.split('/').pop()!, folder: '/n/Relecloud VDR', rel, ...extra });
 const kinds = (docs: BlacklineDoc[]) => { const pairs = cleanDrafts(docs); return { pairs: Object.fromEntries(pairs), against: Object.fromEntries(againstOf(docs, pairs)) }; };
 
-const LITERA =
-  'Comparison Details\nTitle pdfDocs compareDocs Comparison Results\nDate & Time ' +
-  '11/12/2026 4:10:22 PM\nComparison Time 1.84 seconds\ncompareDocs version ' +
-  'v0.0.0\nSources\nOriginal Document [#1234567] [v6] EPC Contract v6.docx\nModified ' +
-  'Document [#1234567] [v7] EPC Contract v7.docx\nComparison Statistics\nInsertions 41\nDeletions 17';
-const WORKSHARE = 'Document comparison by Workshare Compare on Thursday, November 12, 2026 4:10:22 PM\nInput:\nDocument 1 ID file://C:\\Precedents\\Coho Solar\\Coho PPA (executed).docx\nDescription Coho PPA (executed)\nDocument 2 ID file://C:\\Users\\jd\\Relecloud\\Relecloud PPA v4.docx\nDescription Relecloud PPA v4\nRendering set Standard\nLegend:\nInsertion Deletion';
-const WORD = 'Comparison of Credit Agreement (draft 5).docx and Credit Agreement (draft 6).docx\nOriginal document: Credit Agreement (draft 5).docx\nRevised document: Credit Agreement (draft 6).docx\nInsertions 12 Deletions 4';
-
 describe('documents of another project', () => {
-  it('reads the files a comparison cover names, original first, with their paths', () => {
-    expect(coverFiles(LITERA).map((f) => f.name)).toEqual(['EPC Contract v6.docx', 'EPC Contract v7.docx']);
-    expect(coverFiles(WORKSHARE).map((f) => f.path)).toEqual(['C:\\Precedents\\Coho Solar\\Coho PPA (executed).docx', 'C:\\Users\\jd\\Relecloud\\Relecloud PPA v4.docx']);
-    expect(coverFiles(WORD).slice(0, 2).map((f) => f.name)).toEqual(['Credit Agreement (draft 5).docx', 'Credit Agreement (draft 6).docx']);
-    expect(coverFiles('Comparison of C:\\Deals\\SPA v2.doc and C:\\Deals\\SPA v3.doc. Insertions 4 Deletions 2').map((f) => f.name)).toEqual(['SPA v2.doc', 'SPA v3.doc']);
-  });
-
   it('is another project\'s only when every place it is in runs through a precedents folder', () => {
     expect(otherProject(doc('p', '12. Precedents/Coho Solar/Coho PPA (executed).pdf'))).toBe(true);
     expect(otherProject({ folder: 'X:\\Precedents', rel: 'Coho PPA.pdf' })).toBe(true);                                          // a deal folder that is a precedents folder
@@ -41,16 +26,14 @@ describe('documents of another project', () => {
     const { pairs, against } = kinds([
       doc('r', '03 Legal/SPA v3 Redline to SPA v2.pdf'), doc('s3', '03 Legal/SPA v3.docx'), doc('s2', '03 Legal/SPA v2.docx'),
       doc('vs', '03 Legal/Project Datum SPA v4 vs Project Datum SPA v3.pdf'), doc('a4', '03 Legal/Project Datum SPA v4.docx'),
-      doc('epc', '05 Construction/EPC Contract blackline.pdf', { cover: LITERA }), doc('e7', '05 Construction/EPC Contract v7.docx'), doc('e6', '05 Construction/EPC Contract v6.docx'),
-      doc('ca', '04 Finance/Credit Agreement comparison.pdf', { cover: WORD }), doc('c6', '04 Finance/Credit Agreement (draft 6).docx'),
-      doc('fb', 'Drafts/2026-04-15/Credit Agreement redline.pdf', { cover: 'Comparison of Credit Agreement.docx and Credit Agreement.docx. Insertions 3 Deletions 1' }), doc('f1', 'Drafts/2026-03-01/Credit Agreement.docx'), doc('f2', 'Drafts/2026-04-15/Credit Agreement.docx'),
+      doc('fb', 'Drafts/2026-04-15/Credit Agreement redline.pdf'),
+      doc('f1', 'Drafts/2026-03-01/Credit Agreement.docx'), doc('f2', 'Drafts/2026-04-15/Credit Agreement.docx'),
     ]);
-    expect(pairs).toMatchObject({ r: 's3', vs: 'a4', epc: 'e7', ca: 'c6', fb: 'f2' });
-    expect(against).toEqual({ r: 'own', vs: 'own', epc: 'own', ca: 'own', fb: 'own' });
+    expect(pairs).toMatchObject({ r: 's3', vs: 'a4', fb: 'f2' });
+    expect(against).toEqual({ r: 'own', vs: 'own', fb: 'unknown' });
   });
 
   it('tells a blackline against another project\'s document, and one made on another project', () => {
-    expect(kinds([doc('w', '03 Legal/Relecloud PPA blackline.pdf', { cover: WORKSHARE }), doc('p4', '03 Legal/Relecloud PPA v4.docx')]).against).toEqual({ w: 'other' });
     const { pairs, against } = kinds([
       doc('t', '03 Legal/LTSA Redline to Coho LTSA.pdf'), doc('l', '03 Legal/LTSA.docx'), doc('bl', '12. Precedents/Coho LTSA.pdf'),
       doc('in', '12. Precedents/PPA blackline.pdf'), doc('pp', 'Drafts/2026-04-15/PPA.docx'), doc('pq', 'Drafts/2026-03-01/PPA.docx'),
@@ -62,10 +45,9 @@ describe('documents of another project', () => {
   it('does not know when it cannot be told, and never calls that own', () => {
     const { against } = kinds([
       doc('n', '03 Legal/PPA redline.pdf'), doc('p', '03 Legal/PPA.docx'),
-      doc('x', '03 Legal/SPA blackline.pdf', { cover: 'Comparison of Coho SPA executed.docx and SPA v3.docx. Insertions 9 Deletions 3' }), doc('s', '03 Legal/SPA v3.docx'),
       doc('alone', '06 Permits/Interconnection blackline.pdf'),
     ]);
-    expect(against).toEqual({ n: 'unknown', x: 'unknown', alone: 'unknown' });
+    expect(against).toEqual({ n: 'unknown', alone: 'unknown' });
   });
 
   it('leaves ordinary documents alone', () => {
