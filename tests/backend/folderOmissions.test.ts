@@ -291,3 +291,86 @@ it('names a single unavailable file when its name and a citation fit together', 
     await ai.close();
   }
 });
+
+it('reports a missing path that fits even if another missing path does not', async () => {
+  const available = doc(1, 'Grid Consent.pdf', { rel: 'Permits/Grid Consent.pdf' });
+  const short = doc(2, 'Drainage Determination.pdf', { rel: 'Permits/Drainage Determination.pdf' });
+  const directory = 'Planning consents and determinations for applications awaiting review';
+  const rel = `Permits/${Array(5).fill(directory).join('/')}/Wetland Approval.pdf`;
+  const deep = doc(3, 'Wetland Approval.pdf', { rel });
+  const turns: Call[] = [];
+  const { ai, svc } = setup((call) => {
+    if (call.system?.includes('You work in turns')) {
+      turns.push(call);
+      if (turns.length === 1) return { tool: 'folder', folder: 'Permits', lookFor: 'extension' };
+      return { text: 'Reviewed the available files.', sources: [] };
+    }
+    if (call.prompt.includes('which is being read a batch at a time')) {
+      const quote = 'Lender consent is required to extend it.';
+      return { text: `${quote} [1]`, sources: [{ doc: nth(call, 1), page: 2, quote }] };
+    }
+    return { text: '', sources: [] };
+  }, { d1: [available, short, deep] }, {
+    library: [], compactAt: 340, width: 1,
+    wanted: async (_, ids) => ids.includes(available.docId)
+      ? [{ docId: available.docId, name: available.name, read: () => new TextEncoder().encode(available.name) }]
+      : [],
+  });
+  svc.tokensPerChar = 0;
+  try {
+    val(await ai.answer(ask('Anything to add?')));
+    const turn = turns[1].prompt;
+    const actual = turn.slice(0, turn.lastIndexOf('\n\nThis is turn')).length;
+    expect(turn).toContain(`${available.docId} p. 2`);
+    expect(turn).toContain('2 unavailable files.');
+    expect(actual).toBeLessThanOrEqual(510);
+    expect(turn).toContain(short.rel);
+    expect(turn).not.toContain(deep.rel);
+  } finally {
+    await ai.close();
+  }
+});
+
+it('retains independent evidence when a later citation has an oversized document listing', async () => {
+  const directory = 'Planning consents and determinations for applications awaiting review';
+  const rel = `Finance/${Array(5).fill(directory).join('/')}/Credit Agreement.pdf`;
+  const clean = doc(1, 'Credit Agreement.pdf', { rel });
+  const [lender, borrower] = ['Amendment', 'Signing'].map((stage, index) => {
+    const name = `Credit Agreement (${stage} blackline).pdf`;
+    return doc(index + 2, name, {
+      rel: `Permits/${name}`,
+      cover: 'Comparison of Other Agreement.pdf and Credit Agreement.pdf. 12 insertions and 3 deletions.',
+    });
+  });
+  const turns: Call[] = [];
+  const batches: Call[] = [];
+  const { ai, svc } = setup((call) => {
+    if (call.system?.includes('You work in turns')) {
+      turns.push(call);
+      if (turns.length === 1) return { tool: 'folder', folder: 'Permits', lookFor: 'extension' };
+      return { text: 'Reviewed the available files.', sources: [] };
+    }
+    if (call.prompt.includes('which is being read a batch at a time')) {
+      batches.push(call);
+      const quote = 'Lender consent is required to extend it.';
+      const source = sentNames(call).includes(lender.name) ? lender : clean;
+      return { text: `${quote} [1]`, sources: [{ doc: source.docId, page: 2, quote }] };
+    }
+    return { text: '', sources: [] };
+  }, { d1: [clean, lender, borrower] }, { library: [], compactAt: 330, width: 2 });
+  svc.tokensPerChar = 0;
+  try {
+    const result = val(await ai.answer(ask('Anything to add?')));
+    expect(result.research?.read).toEqual({ docs: 3, of: 3 });
+    expect(batches).toHaveLength(2);
+    expect(batches.every((call) => sentNames(call).includes(clean.name))).toBe(true);
+    expect(turns[1].prompt).toContain(`${lender.docId} p. 2`);
+    expect(turns[1].prompt).toContain(lender.rel);
+    expect(turns[1].prompt).not.toContain(clean.rel);
+    expect(turns[1].prompt).toContain('1 more batch found passages');
+    const actual = turns[1].prompt.slice(0, turns[1].prompt.lastIndexOf('\n\nThis is turn')).length;
+    expect(actual).toBeLessThanOrEqual(495);
+  } finally {
+    await ai.close();
+  }
+});

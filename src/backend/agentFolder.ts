@@ -32,7 +32,7 @@ type Place = { read: Set<string>; agreed: boolean };
 /** a folder as listed for this run, by the folder's own name (or names, `; `-separated) */
 type FolderList = { label: string; docs: DealDoc[] };
 /** what a batch found, for the main session */
-type BatchFinding = { at: string; ids: string; text: string; places: string; got: Sent[] };
+type BatchFinding = { at: string; ids: string; text: string; places: string; cited: Sent[] };
 type FittedFindings = { lines: string[]; over: Sent[][]; shown: Set<Sent>; used: number };
 type BatchAnswer = { at: string; got: Sent[]; text: string; sources: Source[] };
 /** A batch resolves its own final attachment attempt and the reply on it. */
@@ -312,14 +312,15 @@ class FolderPass {
 
   /** After the batch workers finish, put successful reads into the conversation in folder order. */
   private recordRead(index: number, { at, got, text, sources }: BatchAnswer): void {
-    const opened = got.map((doc) => {
+    const cited: Sent[] = [];
+    for (const doc of got) {
       this.readNow.add(dealDocKey(doc));
       const previous = this.run.opened.find((sent) => sameDoc(sent, doc));
       const wasListed = previous && !this.run.quiet.has(previous);
       const sent = this.run.open(doc.dealId, doc.rec);
-      if (!wasListed && !sources.some((source) => cites(source, sent))) this.run.quiet.add(sent);
-      return sent;
-    });
+      if (sources.some((source) => cites(source, sent))) cited.push(sent);
+      else if (!wasListed) this.run.quiet.add(sent);
+    }
     if (!sources.length) {
       this.quietBatches++;
       return;
@@ -327,10 +328,10 @@ class FolderPass {
     const ids = this.run.idsOf(sources);
     this.findings[index] = {
       at,
-      ids: got.map((x) => this.run.idOf(x)).join(', '),
+      ids: cited.map((doc) => this.run.idOf(doc)).join(', '),
       text: withPlaces(text, ids, sources),
       places: [...new Set(sources.map((x, i) => `${ids[i]} ${x.loc}`))].join(', '),
-      got: opened,
+      cited,
     };
   }
 
@@ -369,14 +370,18 @@ class FolderPass {
     return `${said}${found.lines.map((x) => `\n${x}`).join('')}${notes}${names}${details}`;
   }
 
-  /** Keep a passage in view when names and a passage cannot both fit (#480, #1430). */
+  /** Give all names room if they fit with cited evidence. Otherwise add names alongside the fitted passages. */
   private fitResult(room: number, missing: Map<string, DealDoc>, hasFindings: boolean) {
-    const names = this.retryNames(missing, room);
-    const found = this.boundedFindings(room - names.length);
-    if (!names || !hasFindings || found.shown.size) return { names, found };
-    const withPassages = this.boundedFindings(room);
-    if (withPassages.shown.size || found.used > room - names.length) return { names: '', found: withPassages };
-    return { names, found };
+    const retry = this.retryNames(missing, room);
+    if (!retry.names || !hasFindings) {
+      return { names: retry.names, found: this.boundedFindings(room - retry.names.length) };
+    }
+    if (retry.count === missing.size) {
+      const found = this.boundedFindings(room - retry.names.length);
+      if (found.shown.size) return { names: retry.names, found };
+    }
+    const found = this.boundedFindings(room);
+    return { names: this.retryNames(missing, room - found.used).names, found };
   }
 
   /** Only batches that resolved their attachments know which files were unavailable. */
@@ -387,15 +392,19 @@ class FolderPass {
     return new Map(unavailable.map((doc) => [dealDocKey(doc), doc]));
   }
 
-  /** A small missing set is named before fitting passages; larger sets can be retried by folder. */
-  private retryNames(missing: Map<string, DealDoc>, room: number): string {
-    if (!missing.size) return '';
-    let names = '\nUnavailable files:';
+  /** Each name uses its actual length. Skip longer paths so shorter ones can still fit. */
+  private retryNames(missing: Map<string, DealDoc>, room: number): { names: string; count: number } {
+    const heading = '\nUnavailable files:';
+    const lines: string[] = [];
+    let left = room - heading.length;
     for (const doc of missing.values()) {
-      names += `\n- ${this.run.idOf(doc)} (${this.run.kit.where(doc.rec)})`;
-      if (names.length > room) return '';
+      const line = `\n- ${this.run.idOf(doc)} (${this.run.kit.where(doc.rec)})`;
+      if (line.length <= left) {
+        lines.push(line);
+        left -= line.length;
+      }
     }
-    return names;
+    return { names: lines.length ? heading + lines.join('') : '', count: lines.length };
   }
 
   /**
@@ -433,7 +442,7 @@ class FolderPass {
       if (!finding) continue;
       const full = `${finding.at}: ${finding.ids}. ${finding.text}`;
       const short = `${finding.at}: passages at ${finding.places}.`;
-      const newDocs = finding.got.filter((doc) => !this.before.has(doc) && !shown.has(doc) && !this.run.quiet.has(doc));
+      const newDocs = finding.cited.filter((doc) => !this.before.has(doc) && !shown.has(doc));
       const heading = !listed && newDocs.length ? LISTING_HEADING_CHARS : 0;
       const listing = newDocs.reduce((sum, doc) => sum + this.run.docLine(doc).length + 1, heading);
       const line = fittingLine(full, short, used + 1 + listing, room);
@@ -441,7 +450,7 @@ class FolderPass {
         lines.push(line);
         used += 1 + line.length + listing;
         listed ||= newDocs.length > 0;
-        for (const doc of finding.got) shown.add(doc);
+        for (const doc of finding.cited) shown.add(doc);
       } else {
         over.push(newDocs);
       }
