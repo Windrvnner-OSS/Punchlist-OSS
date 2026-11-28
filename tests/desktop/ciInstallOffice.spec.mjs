@@ -1,0 +1,90 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const installer = fileURLToPath(new URL('../../scripts/ci-install-office-windows.ps1', import.meta.url));
+const stub = `
+const fs = require('node:fs');
+const path = require('node:path');
+const log = process.env.PUNCHLIST_INSTALL_LOG;
+fs.appendFileSync(log, process.argv.slice(2).join(' ') + '\\n');
+const attempts = fs.readFileSync(log, 'utf8').trimEnd().split('\\n').length;
+if (attempts <= Number(process.env.PUNCHLIST_INSTALL_FAILURES)) process.exit(1);
+if (process.env.PUNCHLIST_INSTALL_WRITES_EXE === 'true') {
+  const program = path.join(process.env.ProgramFiles, 'LibreOffice', 'program');
+  fs.mkdirSync(program, { recursive: true });
+  fs.writeFileSync(path.join(program, 'soffice.exe'), '');
+}
+`;
+
+function runInstaller(context, failures, writesExe = true) {
+  const room = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-office-'));
+  context.after(() => fs.rmSync(room, { recursive: true, force: true }));
+  const stubFile = path.join(room, 'installer.cjs');
+  const calls = path.join(room, 'calls');
+  const githubPath = path.join(room, 'github-path');
+  const programFiles = path.join(room, 'Program Files');
+  fs.writeFileSync(stubFile, stub);
+  fs.writeFileSync(calls, '');
+  fs.writeFileSync(githubPath, '');
+  if (process.platform === 'win32') {
+    fs.writeFileSync(path.join(room, 'choco.cmd'), '@"%PUNCHLIST_TEST_NODE%" "%PUNCHLIST_TEST_STUB%" %*\r\n');
+  } else {
+    fs.writeFileSync(path.join(room, 'choco'), '#!/bin/sh\nexec "$PUNCHLIST_TEST_NODE" "$PUNCHLIST_TEST_STUB" "$@"\n',
+      { mode: 0o755 });
+  }
+  const pathKey = Object.keys(process.env).find((key) => key.toLowerCase() === 'path') ?? 'PATH';
+  const result = spawnSync('pwsh', ['-NoProfile', '-File', installer], {
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      [pathKey]: [room, process.env[pathKey]].join(path.delimiter),
+      ProgramFiles: programFiles,
+      GITHUB_PATH: githubPath,
+      PUNCHLIST_TEST_NODE: process.execPath,
+      PUNCHLIST_TEST_STUB: stubFile,
+      PUNCHLIST_INSTALL_LOG: calls,
+      PUNCHLIST_INSTALL_FAILURES: String(failures),
+      PUNCHLIST_INSTALL_WRITES_EXE: String(writesExe),
+    },
+  });
+  assert.ifError(result.error);
+  return {
+    status: result.status,
+    output: result.stdout + result.stderr,
+    calls: fs.readFileSync(calls, 'utf8').split('\n').filter(Boolean),
+    published: fs.readFileSync(githubPath, 'utf8').split(/\r?\n/).filter(Boolean),
+    program: path.join(programFiles, 'LibreOffice', 'program'),
+  };
+}
+
+const installArgs = 'install libreoffice-fresh --no-progress -y';
+
+for (const failures of [0, 2]) {
+  test(`publishes the LibreOffice path after ${failures} failed attempts`, (context) => {
+    const result = runInstaller(context, failures);
+    assert.equal(result.status, 0, result.output);
+    assert.deepEqual(result.calls, Array(failures + 1).fill(installArgs));
+    assert.deepEqual(result.published, [result.program]);
+  });
+}
+
+test('fails without publishing a path after three failed installs', (context) => {
+  const result = runInstaller(context, 3);
+  assert.equal(result.status, 1);
+  assert.deepEqual(result.calls, Array(3).fill(installArgs));
+  assert.match(result.output, /LibreOffice setup failed.*choco/i);
+  assert.deepEqual(result.published, []);
+});
+
+test('fails without publishing a path if the installer leaves no executable', (context) => {
+  const result = runInstaller(context, 0, false);
+  assert.equal(result.status, 1);
+  assert.deepEqual(result.calls, [installArgs]);
+  assert.match(result.output, /soffice\.exe/);
+  assert.deepEqual(result.published, []);
+});
