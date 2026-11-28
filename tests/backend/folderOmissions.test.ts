@@ -1,0 +1,218 @@
+// @vitest-environment node
+import { expect, it } from 'vitest';
+import { control } from '../../src/control';
+import type { AiDocs } from '../../src/backend/ai';
+import type { DocRecord } from '../../src/backend/documents';
+import { ask, doc, nth, sentNames, setup, val, type Call } from './reviewKit';
+
+function readPermits(records: DocRecord[], wanted?: AiDocs['wanted'], more: {
+  compactAt?: number; width?: number; reply?: (call: Call) => object | string;
+  next?: (turn: number) => object;
+} = {}) {
+  const turns: Call[] = [];
+  const batches: Call[] = [];
+  const { compactAt = 40_000, width = 8, reply = () => ({ text: '', sources: [] }) } = more;
+  const s = setup((call) => {
+    if (call.system?.includes('You work in turns')) {
+      turns.push(call);
+      if (turns.length === 1) return { tool: 'folder', folder: 'Permits', lookFor: 'permit expiry' };
+      return more.next?.(turns.length) ?? { text: 'The folder read is complete for the files available.', sources: [] };
+    }
+    if (call.prompt.includes('which is being read a batch at a time')) {
+      batches.push(call);
+      return reply(call);
+    }
+    return { text: '', sources: [] };
+  }, { d1: records }, { wanted, compactAt, folderDocs: records.length, width, library: [] });
+  s.svc.tokensPerChar = 0;
+  return { ...s, turns, batches, room: compactAt * control.limits.charsPerToken / 2 };
+}
+
+it.each([false, true])('fits the result for a 2,000-document folder with available evidence: %s', async (mixed) => {
+  const sites = [
+    'Alder Ridge', 'Beacon Fell', 'Brookmere', 'Cedar Bluff', 'Clifton Heath', 'Dunwich Moor', 'Elmgate',
+    'Fairhaven', 'Gannet Bay', 'Hawthorn Point', 'Ivy Downs', 'Juniper Hill', 'Kestrel Vale', 'Longwater',
+    'Maple Ford', 'Northfield', 'Oakmere', 'Pine Rigg', 'Quarry Bank', 'Redcliff',
+  ];
+  const facilities = ['Battery Yard', 'Substation', 'Access Road', 'Transmission Spur', 'Water Treatment',
+    'Control Building', 'Switchyard', 'Laydown Area', 'Operations Center', 'Grid Connection'];
+  const kinds = ['Flood Risk Review', 'Stormwater Approval', 'Environmental Statement', 'Construction Consent',
+    'Grid Access Permit', 'Habitat Assessment', 'Building Certificate', 'Archaeology Opinion',
+    'Public Consultation Record', 'Planning Determination'];
+  const folder = 'Permits/Planning Authorisations/Validated Environmental Assessments/Local Planning Rulings';
+  const names = sites.flatMap((site) => facilities.flatMap((facility) => kinds.map((kind) =>
+    `${site} ${facility} - ${kind}.pdf`,
+  )));
+  const records = names.map((name, index) => doc(index + 1, name, { rel: `${folder}/${name}` }));
+  const quote = 'The approval remains in force for twelve months after issue.';
+  const wanted: AiDocs['wanted'] = async (_, [first]) => records.filter((record) => mixed && record.docId === first)
+    .map((record) => ({ docId: record.docId, name: record.name, read: () => new TextEncoder().encode(record.name) }));
+  const s = readPermits(records, wanted, {
+    compactAt: 800,
+    reply: (call) => ({ text: `${quote} [1]`, sources: [{ doc: nth(call, 1), page: 2, quote }] }),
+  });
+  try {
+    const result = val(await s.ai.answer(ask('Anything to add?')));
+    const read = mixed ? 250 : 0;
+    expect(result.research?.read).toEqual({ docs: read, of: 2000 });
+    expect(s.batches).toHaveLength(read);
+    const prompt = s.turns[1].prompt;
+    const report = prompt.split(/\n\n(?:Documents opened since|This is turn)/)[0];
+    if (mixed) {
+      expect(report).toContain(quote);
+      expect(report).toMatch(/doc_\d{24} p\. 2/);
+      const displayed = report.match(/^Documents \d+–\d+:/gm)?.length ?? 0;
+      const beyond = Number(/(\d+) more batches found passages/.exec(report)?.[1] ?? 0);
+      expect(displayed + beyond).toBe(read);
+    }
+    expect(prompt.slice(0, prompt.lastIndexOf('\n\nThis is turn')).length).toBeLessThanOrEqual(s.room);
+    expect(prompt.length).toBeLessThanOrEqual(s.room * 2);
+    expect(report.match(/\d+ unavailable files\./g)).toEqual([`${2000 - read} unavailable files.`]);
+  } finally {
+    await s.ai.close();
+  }
+});
+
+it('keeps an unavailable file retryable when passages fill the folder result', async () => {
+  const permits = ['Flood Risk Review', 'Stormwater Approval', 'Environmental Statement', 'Construction Consent',
+    'Grid Access Permit', 'Habitat Assessment', 'Building Certificate', 'Archaeology Opinion',
+    'Public Consultation Record', 'Planning Determination'];
+  const sites = ['Alder Ridge', 'Elmgate', 'Cedar Bluff', 'Hawthorn Point', 'Longwater'];
+  const names = permits.flatMap((kind) => sites.map((site) => `${site} - ${kind}.pdf`));
+  const records = names.map((name, index) => doc(index + 1, name, { rel: `Permits/${name}` }));
+  const missing = records.at(-1)!;
+  const quote = 'The approval remains in force for twelve months after issue.';
+  const s = readPermits(records, async (_, ids) => records.filter((r) => r !== missing && ids.includes(r.docId))
+    .map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) })), {
+    compactAt: 800,
+    width: 1,
+    reply: (call) => ({ text: `${quote} [1]`, sources: [{ doc: nth(call, 1), page: 2, quote }] }),
+  });
+  try {
+    const result = val(await s.ai.answer(ask('Anything to add?')));
+    expect(result.research?.read).toEqual({ docs: 49, of: 50 });
+    expect(s.turns[1].prompt).toContain('1 unavailable file.');
+    expect(s.turns[1].prompt).toContain(`- ${missing.docId} (vdr/${missing.rel})`);
+    expect(s.turns[1].prompt).toContain(quote);
+    expect(s.turns[1].prompt).toMatch(/doc_\d{24} p\. 2/);
+    const report = s.turns[1].prompt.split(/\n\n(?:Documents opened since|This is turn)/)[0];
+    expect(report.length).toBeLessThanOrEqual(s.room);
+  } finally {
+    await s.ai.close();
+  }
+});
+
+it('reports both kinds of failure and retries only the unread files', async () => {
+  const missed = doc(1, 'Grid Connection Consent.pdf', { rel: 'Permits/Grid Connection Consent.pdf' });
+  const unread = doc(2, 'Drainage Determination.pdf', { rel: 'Permits/Drainage Determination.pdf' });
+  const read = doc(3, 'Habitats Approval.pdf', { rel: 'Permits/Habitats Approval.pdf' });
+  const quote = 'the ecological plan was approved';
+  let retrying = false;
+  const s = readPermits([missed, unread, read], async (_, ids) => [missed, unread, read]
+    .filter((r) => ids.includes(r.docId) && (retrying || r !== missed))
+    .map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) })), {
+    width: 2,
+    reply: (call) => {
+      if (sentNames(call).includes(unread.name) && !retrying) return 'Unreadable reply';
+      return { text: `${quote} [1]`, sources: [{ doc: nth(call, 1), page: 2, quote }] };
+    },
+    next: (turn) => {
+      if (turn === 3) return { text: 'Reviewed the available files.', sources: [] };
+      retrying = true;
+      return { tool: 'folder', folder: 'Permits', lookFor: 'permit expiry' };
+    },
+  });
+  try {
+    const result = val(await s.ai.answer(ask('Anything to add?')));
+    expect(s.turns[1].prompt).toContain('1 batch could not be read.');
+    expect(s.turns[1].prompt).toContain('1 unavailable file.');
+    expect(s.turns[1].prompt).toContain(`- ${missed.docId} (vdr/${missed.rel})`);
+    expect(result.research?.read).toEqual({ docs: 3, of: 3 });
+    expect(sentNames(s.batches.at(-1)!)).toEqual([unread.name, missed.name]);
+  } finally {
+    await s.ai.close();
+  }
+});
+
+it('does not name a shared clean draft as unavailable after another batch reads it', async () => {
+  const clean = doc(1, 'Credit Agreement.pdf', { rel: 'Finance/Credit Agreement.pdf' });
+  const redlines = ['Execution', 'Lender'].map((stage, index) => {
+    const name = `Credit Agreement (${stage} blackline).pdf`;
+    return doc(index + 2, name, {
+      rel: `Permits/${name}`,
+      cover: 'Comparison of Other Agreement.pdf and Credit Agreement.pdf. 12 insertions and 3 deletions.',
+    });
+  });
+  const records = [clean, ...redlines];
+  const unavailable = redlines[0];
+  const s = readPermits(records, async (_, ids) => records
+    .filter((r) => r !== unavailable && ids.includes(r.docId)
+      && (r !== clean || !ids.includes(unavailable.docId)))
+    .map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) })), {
+    width: 2,
+  });
+  try {
+    const result = val(await s.ai.answer(ask('Anything to add?')));
+    expect(result.research?.read).toEqual({ docs: 2, of: 3 });
+    expect(s.batches).toHaveLength(1);
+    expect(s.turns[1].prompt).toContain('1 of 2 were read');
+    expect(s.turns[1].prompt).toContain('1 unavailable file.');
+    expect(s.turns[1].prompt).toContain(`- ${unavailable.docId} (vdr/${unavailable.rel})`);
+    expect(s.turns[1].prompt).not.toContain(`- ${clean.docId} (vdr/${clean.rel})`);
+  } finally {
+    await s.ai.close();
+  }
+});
+
+it.each([false, true])('lists a shared draft only when a retained passage cites it: %s', async (cited) => {
+  const clean = doc(1, 'Credit Agreement.pdf', { rel: 'Finance/Credit Agreement.pdf' });
+  const comparisons = ['Lender', 'Borrower', 'Execution', 'Counsel Markup', 'Closing Set', 'Signing Set',
+    'Committee Review', 'Funding', 'Restructuring'].map((stage, index) => {
+    const name = `Credit Agreement (${stage} blackline).pdf`;
+    return doc(index + 2, name, {
+      rel: `Permits/${name}`,
+      cover: 'Comparison of Other Agreement.pdf and Credit Agreement.pdf. 12 insertions and 3 deletions.',
+    });
+  });
+  const quote = 'The original lender consent is required for an extension.';
+  const s = readPermits([clean, ...comparisons], undefined, {
+    width: 2,
+    compactAt: 500,
+    reply: () => cited
+      ? { text: `${quote} [1]`, sources: [{ doc: clean.docId, page: 2, quote }] }
+      : { text: '', sources: [] },
+  });
+  try {
+    val(await s.ai.answer(ask('Anything to add?')));
+    expect(s.batches.every((call) => call.files.length === 2)).toBe(true);
+    const listed = s.turns[1].prompt.includes(`\n${clean.docId}: vdr/${clean.rel}`);
+    expect(listed).toBe(cited);
+    if (cited) {
+      expect(s.turns[1].prompt).toContain(`${clean.docId} p. 2`);
+      expect(s.turns[1].prompt).toMatch(/more batches found passages/);
+    }
+  } finally {
+    await s.ai.close();
+  }
+});
+
+it('lists a document when a later folder read first finds a passage in it', async () => {
+  const permit = doc(1, 'Grid Connection Consent.pdf', { rel: 'Permits/Grid Connection Consent.pdf' });
+  const quote = 'The transmission capacity is limited to 200 MW.';
+  const s = readPermits([permit], undefined, {
+    reply: (call) => call.prompt.includes('transmission capacity')
+      ? { text: `${quote} [1]`, sources: [{ doc: permit.docId, page: 2, quote }] }
+      : { text: '', sources: [] },
+    next: (turn) => turn === 2
+      ? { tool: 'folder', folder: 'Permits', lookFor: 'transmission capacity' }
+      : { text: 'Reviewed the available files.', sources: [] },
+  });
+  try {
+    val(await s.ai.answer(ask('Anything to add?')));
+    expect(s.turns[1].prompt).not.toContain(permit.docId);
+    expect(s.turns[2].prompt).toContain(`${permit.docId} p. 2`);
+    expect(s.turns[2].prompt).toContain(`\n${permit.docId}: vdr/${permit.rel}`);
+  } finally {
+    await s.ai.close();
+  }
+});

@@ -6,7 +6,6 @@
 import { describe, it, expect } from 'vitest';
 import { control } from '../../src/control';
 import { nodeAi, type AiOptions } from '../../src/backend/ai';
-import { listingChars } from '../../src/backend/agentFolder';
 import { StandInService } from '../../src/backend/service';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
 import { memRepo } from '../adapters/memRepo';
@@ -200,9 +199,14 @@ describe('reading a whole folder from the chat', () => {
     expect((await s.ai.answer(ask('Anything odd?'))).ok).toBe(true);
     // also: the third batch cannot be opened on this PC; with the second unreadable, 8 were searched
     const w = setupWithout(recs, missing); const r = await w.ai.answer(ask('Anything odd?')); expect(r.ok).toBe(true);
-    expect(w.turns[1].prompt).toContain('Not read: documents 9–16 (the reply on them could not be read); documents 17–24 (they could not be opened on this PC).');
-    expect(s.turns[1].prompt).toContain('Not read: documents 9–16 (the reply on them could not be read).'); expect(s.turns[1].prompt).toContain('16 were read');
-    const v = r.ok ? r.value : null; expect(v!.read!.docs).toBe(8); expect(w.turns[1].prompt).not.toContain('Permits/P3.pdf');
+    expect(w.turns[1].prompt).toContain('Not read: documents 9–16 (the reply on them could not be read).');
+    expect(w.turns[1].prompt).toContain('8 unavailable files.');
+    expect(s.turns[1].prompt).toContain('Not read: documents 9–16 (the reply on them could not be read).');
+    expect(s.turns[1].prompt).toContain('16 of 24 were read');
+    const v = r.ok ? r.value : null;
+    expect(v!.read!.docs).toBe(8);
+    expect(w.turns[1].prompt).toContain('VDR/Permits/P3.pdf');
+    expect(listed(w.turns[1]).some(({ path }) => path.endsWith('Permits/P3.pdf'))).toBe(false);
     const down = setup(recs, (_c, k) => (k === 1 ? { tool: 'folder', folder: 'permits' } : { text: 'ok', sources: [] }), { reads: () => { throw Object.assign(new Error('down'), { code: 'unreachable' }); } });
     const d = await down.ai.answer(ask('Anything odd?')); expect(!d.ok && d.error.kind).toBe('unreachable');
   });
@@ -316,16 +320,17 @@ function everyBatchFinds(count: number, filler: string, more: Parameters<typeof 
 }
 /** the folder read's result in a turn's prompt: from its heading to the turn's own line */
 function resultOf(prompt: string): string {
-  const start = prompt.search(/\d+\. (You had|The person stopped)/);
+  const start = prompt.search(/\d+\. (You had|You asked to read|The person stopped)/);
   const from = prompt.indexOf(' ', start) + 1;
   return prompt.slice(from, prompt.lastIndexOf('\n\nThis is turn'));
 }
-/** what a read cost the next prompt: its result, and each document it newly lists, by the app's own reckoning */
+/** what a read cost the next prompt: its result and the lines for each document it newly lists */
 function resultCost(before: string, after: string): number {
-  const listed = (p: string) => new Set(p.match(/^doc_[0-9a-f]{24}(?=: )/gm) ?? []);
-  const was = listed(before);
-  const added = [...listed(after)].filter((x) => !was.has(x));
-  return resultOf(after).length + added.reduce((sum, x) => sum + listingChars(x), 0);
+  const lines = /^doc_[0-9a-f]{24}: .+$/gm;
+  const was = new Set(before.match(lines) ?? []);
+  const added = (after.match(lines) ?? []).filter((line) => !was.has(line));
+  const heading = added.length ? '\n\nDocuments opened so far (cite them by id):\n'.length : 0;
+  return resultOf(after).length + added.reduce((sum, line) => sum + line.length + 1, heading);
 }
 /** what the folder read handed the next turn: the batches' findings, as lines, and the count past the room */
 function handed(prompt: string) {
@@ -355,7 +360,7 @@ describe('a folder read is bounded by the model\'s room (#480)', () => {
   });
 
   it('the findings and their listing fit the room; each batch is full, places, or counted (#480)', async () => {
-    const compactAt = 12_000;
+    const compactAt = 2_500;
     const s = everyBatchFinds(200, 'y'.repeat(600), { compactAt });
     expect((await s.ai.answer(ask('Review the permits folder'))).ok).toBe(true);
     const { block, full, places, over } = handed(s.turns[1].prompt);
@@ -369,7 +374,7 @@ describe('a folder read is bounded by the model\'s room (#480)', () => {
   });
 
   it('six folder reads in one answer keep every turn\'s prompt within the room before compaction (#480)', async () => {
-    const compactAt = 20_000;
+    const compactAt = 10_000;
     const recs = Array.from({ length: 400 }, (_v, i) => doc(`Permits/Permit ${String(i + 1).padStart(4, '0')}.pdf`));
     const turn = (_c: Call, k: number) =>
       k <= 6 ? { tool: 'folder', folder: 'permits', lookFor: `topic ${k}` } : { text: 'ok', sources: [] };
@@ -403,7 +408,8 @@ describe('a folder read is bounded by the model\'s room (#480)', () => {
     const short = s.turns[1].prompt.match(/^Documents \d+–\d+: passages at .*$/gm)!.at(-1)!;
     const next = (full + places) * 8;
     const nextShort = short.replace(/^Documents \d+–\d+/, `Documents ${next + 1}–${next + 8}`);
-    const nextCost = 1 + nextShort.length + 8 * listingChars(`doc_${'0'.repeat(24)}`);
+    const nextCost = 1 + nextShort.length
+      + 8 * `doc_${'0'.repeat(24)}: VDR/Permits/Permit 5634.pdf (10 pages)\n`.length;
     expect(used).toBeLessThanOrEqual(room);
     // fitting it would have shortened the "more batches" line by at most one digit
     expect(used + nextCost - 1).toBeGreaterThan(room);
@@ -420,7 +426,7 @@ describe('a folder read is bounded by the model\'s room (#480)', () => {
   it('batches that found nothing are counted apart; each that found something is full, places, or counted (#480)',
     async () => {
       const s = everyBatchFinds(200, 'y'.repeat(600), {
-        compactAt: 6_000,
+        compactAt: 1_500,
         reads: (c, k) => (k % 2
           ? { text: `Batch ${k} ${'y'.repeat(600)} [1]`, sources: [{ doc: listed(c)[0].tag, page: 1, quote: 'y' }] }
           : { text: '', sources: [] }),
@@ -430,7 +436,7 @@ describe('a folder read is bounded by the model\'s room (#480)', () => {
       expect(full + places + over).toBe(13);
       expect(over).toBeGreaterThan(0);
       expect(block).toContain('12 batches said nothing about it');
-      const room = (roomAt(6_000) * 2 - s.turns[0].prompt.length) / 2;
+      const room = (roomAt(1_500) * 2 - s.turns[0].prompt.length) / 2;
       expect(resultCost(s.turns[0].prompt, s.turns[1].prompt)).toBeLessThanOrEqual(room);
     });
 
@@ -518,9 +524,3 @@ function setupWithout(recs: DocRecord[], missing: Set<string>) {
   const s = setup(recs.map((r) => r), (_c, k) => (k === 1 ? { tool: 'folder', folder: 'permits' } : { text: 'ok', sources: [] }), { reads: (_c, k) => (k === 2 ? 'not json at all' : { text: '', sources: [] }), docs: { records: (d) => (d === 'd1' ? recs : []), wanted: async (_d, ids) => recs.filter((r) => ids.includes(r.docId) && !missing.has(r.docId)).map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) })) } });
   return s;
 }
-
-it('counts a document\'s listing by the handle it is listed by, deal id included across deals (#1162)', () => {
-  const docId = `doc_${'a'.repeat(24)}`;
-  expect(listingChars(`d1/${docId}`) - listingChars(docId)).toBe('d1/'.length);
-  expect(listingChars(docId)).toBeGreaterThan(docId.length);
-});
