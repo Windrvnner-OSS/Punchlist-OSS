@@ -229,7 +229,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   blackline with its clean draft. The tool names deferred and unavailable files by id. Only files sent count (#1213).
   A paired blackline needs its clean draft in the same model context. Chat can use the clean file it already gave
   that context. Search and folder helpers need the clean file in their own call. They give exact retry IDs for
-  unavailable files. A folder result counts unavailable files whose names are past its existing room (#480, #1430).
+  unavailable files. A folder result keeps its unavailable-file count and shares its existing room among the named
+  files and the passages it found (#480, #1430).
 - A question asked across deals reaches only the person's own deals.
 - A chat is one conversation on the model service; past its limit, it is compacted into an uploaded transcript.
 - Each PC keeps its own word index of the data room; nothing is added to the shared folder.
