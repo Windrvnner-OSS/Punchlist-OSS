@@ -76,6 +76,12 @@ export class AgentRun {
     return docHandle(doc, this.spansDeals);
   }
 
+  /** a document as listed to the main model, by the handle it cites */
+  docLine(doc: Sent): string {
+    const pages = doc.rec.pages ? ` (${doc.rec.pages} pages)` : '';
+    return `${this.idOf(doc)}: ${this.kit.where(doc.rec)}${pages}`;
+  }
+
   get steps(): ResearchStep[] {
     return this.progress.steps;
   }
@@ -122,12 +128,6 @@ export class AgentRun {
       }
     }
     return numbers;
-  }
-
-  /** a document opened for a model that was not given it after all: it is not opened, nor counted */
-  unopen(sent: Sent): void {
-    this.opened.splice(this.opened.indexOf(sent), 1);
-    this.touched.delete(sent);
   }
 
   /** the ids of the documents these sources cite, '?' for one not given to a model */
