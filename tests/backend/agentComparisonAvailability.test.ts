@@ -2,6 +2,7 @@
 import { describe, it, expect } from 'vitest';
 import { MemoryLocal } from '../../src/adapters/local';
 import { carriedThread, localConversations } from '../../src/app/threads';
+import type { DocRecord } from '../../src/backend/documents';
 import type { ConverseInput, StandInService } from '../../src/backend/service';
 import { fromStoreName } from '../../src/backend/storeKeeper';
 import { answer, ask, attachments, clock, doc, NO_HELP, retry, sentNames, setupIn } from './agentDocumentFixture';
