@@ -289,7 +289,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A deleted or replaced document leaves the deal under the rules in architecture.md; nothing linked to it is deleted (#413).
 - A folder that this person may not open doesn't stop indexing, and a check that couldn't read it says "Not complete".
 - The app never deletes documents. Drafts of one agreement form a family: the newest is read first, and reading mode shows a
-  draft's date and lists its family's drafts, any two of which can be compared.
+  draft's date and lists its family's drafts. To ask what changed, give Chat the names or paths of the files (#1415).
   Versions in one folder count only with an explicit mark such as v3 or Rev A. Undated siblings stay independent of a
   dated family. An independent file of the same name makes a blackline's dated-family fallback unclear (#433).
 - A document-page error and its **Retry** use the paper text color. **Retry** is always underlined (#439).
