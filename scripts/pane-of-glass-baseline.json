@@ -932,27 +932,6 @@
   },
   {
     "file": "src/ui/homeExamples.ts",
-    "kind": "limit",
-    "line": "if (names.length > 1) examples.splice(2, 0, ABOUT_TWO.replace('{a}', () => names[0]).replace('{b}', () => names[1]));",
-    "count": 1,
-    "issue": 1364
-  },
-  {
-    "file": "src/ui/homeExamples.ts",
-    "kind": "list",
-    "line": "const names = dealNames.filter((name) => name.trim());",
-    "count": 1,
-    "issue": 1365
-  },
-  {
-    "file": "src/ui/homeExamples.ts",
-    "kind": "list",
-    "line": "if (names.length > 1) examples.splice(2, 0, ABOUT_TWO.replace('{a}', () => names[0]).replace('{b}', () => names[1]));",
-    "count": 1,
-    "issue": 1365
-  },
-  {
-    "file": "src/ui/homeExamples.ts",
     "kind": "timer",
     "line": "const tick = setInterval(() => {",
     "count": 1,
