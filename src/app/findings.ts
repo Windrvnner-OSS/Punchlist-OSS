@@ -1,6 +1,7 @@
 /** Orchestration: reassess one finding, with a visible in-progress mark. All record changes go through commands. */
 import type { Store } from './store';
 import type { State } from './state';
+import { findingTextWithoutNumericMarkers } from '../domain/cite';
 import type { AuditEntry, Finding } from '../domain/model';
 import { Reassess } from './commands/findings';
 import { LISTED } from './commands/issuesList';
@@ -28,7 +29,7 @@ export function findingHistory(state: Pick<State, 'audit'>, findingId: string) {
   return {
     last: status || newest,
     closedBy: closing?.actor.split(' · ')[0] ?? '',
-    previous: previous && { at: previous.at, text: (previous.from as string[]).join(' ').replace(/\s*\[\d+\]/g, '') },
+    previous: previous && { at: previous.at, text: findingTextWithoutNumericMarkers(previous.from as string[]) },
     previousReview: (review?.from as Finding['reviewed'] | undefined) ?? null,
   };
 }

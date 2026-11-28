@@ -8,6 +8,7 @@ import {
   type State, type UiState, dealQuestions, dealFindings, dealHash, dealTwinLabels, pageHash, myDeals,
 } from './state';
 import { conversationDocs, docIndex, scopeHash } from './conversations';
+import { findingTextWithoutNumericMarkers } from '../domain/cite';
 import { docKey } from '../domain/model';
 import type { Item } from '../domain/checklist';
 
@@ -68,27 +69,19 @@ function foldedWithPlaces(text: string) {
   return { folded, from };
 }
 
-/** Matches in the original text. A hit found only by dropping hyphens or spaces stays unbolded. */
-export function searchMatchRanges(text: string, query: string) {
+type SearchMatchPart = { text: string; start?: number };
+
+/** Original text spans. A hit found only by dropping hyphens or spaces stays unbolded. */
+export function searchMatchParts(text: string, query: string): SearchMatchPart[] {
   const needle = fold(query);
-  const ranges: { start: number; end: number }[] = [];
-  if (!needle) return ranges;
+  if (!needle) return [{ text }];
+  const parts: SearchMatchPart[] = [];
   const { folded, from } = foldedWithPlaces(text);
   let shown = 0;
   for (let at = folded.indexOf(needle); at >= 0; at = folded.indexOf(needle, at + needle.length)) {
     const start = from[at];
     const end = from[at + needle.length - 1] + 1;
     if (start < shown) continue;
-    ranges.push({ start, end });
-    shown = end;
-  }
-  return ranges;
-}
-
-export function searchMatchParts(text: string, query: string) {
-  const parts: { text: string; start?: number }[] = [];
-  let shown = 0;
-  for (const { start, end } of searchMatchRanges(text, query)) {
     parts.push({ text: text.slice(shown, start) }, { text: text.slice(start, end), start });
     shown = end;
   }
@@ -190,7 +183,9 @@ function gather(s: State, query: string, itemsShown: number): { hits: Hit[]; ite
     };
     for (const f of dealFindings(s, d.id)) {
       const hash = scopeHash({ kind: 'finding', dealId: d.id, findingId: f.id });
-      if (has(f.title, f.workstream, f.body.join(' ').replace(/\s*\[\d+\]/g, ''))) out.push({ key: f.id, kind: 'finding', title: f.title, ...inDeal(), hash });
+      if (has(f.title, f.workstream, findingTextWithoutNumericMarkers(f.body))) {
+        out.push({ key: f.id, kind: 'finding', title: f.title, ...inDeal(), hash });
+      }
       const docs = conversationDocs(s, { kind: 'finding', dealId: d.id, findingId: f.id });
       const seen = new Set<string>();
       for (const src of f.sources) {
