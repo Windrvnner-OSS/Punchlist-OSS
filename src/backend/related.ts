@@ -353,11 +353,11 @@ const tmpl = (s: string, record: RegExp) => {
 };
 /** whether a number names a part (Phase 2, Parcel 12, WTG 07) or is a reference (5 digits or more): then what varies is no period */
 const partNumbered = (s: string, part: RegExp) => [...s.matchAll(/\d+/g)].some((m) => m[0].length >= 5 || part.test(s.slice(0, m.index).replace(/[-_. #]+$/, '')));
-/** what varies is a period: a date, month, quarter, half or year, or a running number (No. 7, #7, Week 7, Day 7, or in a monthly, weekly, daily or quarterly record) */
+/** A date or running number in a series name. */
 const periodic = (s: string) => !!periodDate(s) || PERIOD_WORD.test(s)
   || /(?:\bno\.?|\bnumber|#|\bweek|\bday|\bmonth|\bissue|\bperiod|\bp(?=\d{2}\b))\s*\d+/.test(s)
   || /\b(?:daily|weekly|monthly|quarterly|annual|yearly)\b/.test(s);
-/** a member's place in its series, oldest to newest: its period, then its month ("October" in an FY2025 folder), then its numbers, then its path */
+/** A member's place in its series, ordered by period, month, number, then path. */
 const order = (d: Doc, twoDigitYear: boolean, reportPeriod?: string) => {
   const folder = (d.dirs.at(-1) ?? '').toLowerCase();
   const nums = `${folder} ${d.pl}`.match(/\d+/g)?.map((n) => n.padStart(8, '0')).join('') ?? '';
