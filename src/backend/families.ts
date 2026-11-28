@@ -11,7 +11,6 @@
  */
 import { control } from '../control';
 import { dateIn, MONTH_NAME, monthOf, periodDate } from './documentDates';
-import type { DocRecord } from './documents';
 import { fold, tokens } from './words';
 
 export { folderDate } from './documentDates';
@@ -252,28 +251,6 @@ export function families(docs: Draft[]): Family[] {
     out.push({ name: g[0].d.path.split(/[\\/]/).pop()!, drafts: g.map((x) => ({ docId: x.d.docId, date: null })) });
   }
   return out.sort((a, b) => (a.name < b.name ? -1 : 1));
-}
-
-interface DraftAccess {
-  shut?: { has: (docId: string) => boolean };
-  blacklines: { has: (docId: string) => boolean };
-  precedents?: { has: (docId: string) => boolean };
-}
-
-/** Readable current drafts and the IDs of their older versions. */
-export function readableDrafts(all: DocRecord[], { shut, blacklines, precedents }: DraftAccess) {
-  const earlier = new Map<string, string[]>();
-  const older = new Set<string>();
-  for (const { drafts: [newest, ...rest] } of families(all.map((r) => ({
-    docId: r.docId, path: roomPath(r), ...(r.seen ? { seen: r.seen } : {}),
-  })))) {
-    const ids = rest.map((d) => d.docId);
-    earlier.set(newest.docId, ids);
-    for (const id of ids) older.add(id);
-  }
-  const docs = all.filter((r) => !shut?.has(r.docId) && !blacklines.has(r.docId) && !older.has(r.docId)
-    && !(precedents?.has(r.docId) ?? inPrecedents(roomPath(r))));
-  return { docs, earlier };
 }
 
 /** an explicit version mark in a file name: v3, v.3, v3.1, version 3, draft 3, rev 3, Rev A (a letter only after "rev"; a number of one or two digits) */
