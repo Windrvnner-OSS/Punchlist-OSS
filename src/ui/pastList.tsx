@@ -5,7 +5,6 @@ import { useAppState, useStore, useDismiss, LOCALE } from './hooks';
 import { Icon } from './icons';
 import { focusOnceInPlace } from './focus';
 import { pastConversationList, scopeHash, type PastConversation } from '../app/conversations';
-import type { State } from '../app/state';
 
 const DAY_HEADING = { today: 'Today', week: 'Earlier this week', older: 'Older' } as const;
 
@@ -55,12 +54,6 @@ function keepChosenInView(list: HTMLDivElement) {
 function emptyMessage(anyAtAll: boolean, searched: string) {
   if (!anyAtAll) return 'No conversations yet.';
   return searched ? `No conversations match “${searched}”.` : 'No conversations about this deal yet.';
-}
-
-/** The deal a conversation is about, when every deal's are listed, and the finding or question. */
-function aboutTag(state: State, conversation: PastConversation, allDeals: boolean) {
-  const dealName = allDeals && conversation.dealId ? state.deals[conversation.dealId]?.name : '';
-  return [dealName, conversation.about].filter(Boolean).join(' · ');
 }
 
 /**
@@ -126,7 +119,7 @@ export function PastList({ close, within, opener, dealId, current, below }: {
       </div>
       <div class="plist" ref={list} role="listbox" aria-label="Conversations">
         {!rows.length && <p class="pnone">{emptyMessage(hasConversations, search.trim())}</p>}
-        <PastRows rows={rows} now={now} allDeals={allDeals} chosen={chosen} current={current}
+        <PastRows rows={rows} now={now} chosen={chosen} current={current}
           choose={setChosen} go={go} />
       </div>
     </div>
@@ -134,17 +127,16 @@ export function PastList({ close, within, opener, dealId, current, below }: {
 }
 
 /** The conversations, under a heading for each day group: today, earlier this week, older. */
-function PastRows({ rows, now, allDeals, chosen, current, choose, go }: {
-  rows: ReturnType<typeof pastConversationList>['rows']; now: Date; allDeals: boolean; chosen: number;
+function PastRows({ rows, now, chosen, current, choose, go }: {
+  rows: ReturnType<typeof pastConversationList>['rows']; now: Date; chosen: number;
   current?: string; choose: (index: number) => void; go: (index: number) => void;
 }) {
-  const state = useAppState();
   return (
     <>
-      {rows.map(({ conversation, group, startsGroup }, i) => (
+      {rows.map(({ conversation, group, startsGroup, aboutParts }, i) => (
         <Fragment key={conversation.key}>
           {startsGroup && <div class="pg">{DAY_HEADING[group]}</div>}
-          <PastRow conversation={conversation} about={aboutTag(state, conversation, allDeals)}
+          <PastRow conversation={conversation} about={aboutParts.join(' · ')}
             when={when(conversation.at, now, group)} chosen={i === chosen} current={conversation.key === current}
             onHover={() => choose(i)} onGo={() => go(i)} />
         </Fragment>

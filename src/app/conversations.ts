@@ -102,7 +102,8 @@ function dayGroup(at: string, now: Date): 'today' | 'week' | 'older' {
 export function pastConversationList(store: Store, { dealId, allDeals, search }: {
   dealId?: string; allDeals: boolean; search: string;
 }) {
-  const every = pastConversations(store.get());
+  const state = store.get();
+  const every = pastConversations(state);
   const words = search.trim().toLowerCase();
   const terms = words ? words.split(/\s+/) : [];
   const now = new Date(store.services.clock.now());
@@ -115,7 +116,9 @@ export function pastConversationList(store: Store, { dealId, allDeals, search }:
     const group = dayGroup(conversation.at, now);
     const startsGroup = group !== previous;
     previous = group;
-    return { conversation, group, startsGroup };
+    const dealName = allDeals && conversation.dealId ? state.deals[conversation.dealId]?.name : '';
+    const aboutParts = [dealName, conversation.about].filter((part): part is string => !!part);
+    return { conversation, group, startsGroup, aboutParts };
   });
   return { rows, words, now, hasConversations: every.length > 0 };
 }
