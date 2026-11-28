@@ -137,16 +137,23 @@ it('reports both kinds of failure and retries only the unread files', async () =
   }
 });
 
+function creditDrafts(folder: string) {
+  const name = 'Credit Agreement.pdf';
+  return {
+    clean: doc(1, name, { rel: `${folder}/2026-04-15/${name}` }),
+    earlier: doc(90, name, { rel: `${folder}/2026-03-01/${name}` }),
+  };
+}
+
+function creditComparison(stage: string, index: number) {
+  const name = `Credit Agreement redline to ${stage}.pdf`;
+  return doc(index + 2, name, { rel: `Permits/${name}` });
+}
+
 it('does not name a shared clean draft as unavailable after another batch reads it', async () => {
-  const clean = doc(1, 'Credit Agreement.pdf', { rel: 'Finance/Credit Agreement.pdf' });
-  const redlines = ['Execution', 'Lender'].map((stage, index) => {
-    const name = `Credit Agreement (${stage} blackline).pdf`;
-    return doc(index + 2, name, {
-      rel: `Permits/${name}`,
-      cover: 'Comparison of Other Agreement.pdf and Credit Agreement.pdf. 12 insertions and 3 deletions.',
-    });
-  });
-  const records = [clean, ...redlines];
+  const { clean, earlier } = creditDrafts('Finance');
+  const redlines = ['Execution', 'Lender'].map(creditComparison);
+  const records = [clean, earlier, ...redlines];
   const unavailable = redlines[0];
   const s = readPermits(records, async (_, ids) => records
     .filter((r) => r !== unavailable && ids.includes(r.docId)
@@ -156,7 +163,7 @@ it('does not name a shared clean draft as unavailable after another batch reads 
   });
   try {
     const result = val(await s.ai.answer(ask('Anything to add?')));
-    expect(result.research?.read).toEqual({ docs: 2, of: 3 });
+    expect(result.research?.read).toEqual({ docs: 2, of: 4 });
     expect(s.batches).toHaveLength(1);
     expect(s.turns[1].prompt).toContain('1 of 2 were read');
     expect(s.turns[1].prompt).toContain('1 unavailable file.');
@@ -168,17 +175,11 @@ it('does not name a shared clean draft as unavailable after another batch reads 
 });
 
 it.each([false, true])('lists a shared draft only when a retained passage cites it: %s', async (cited) => {
-  const clean = doc(1, 'Credit Agreement.pdf', { rel: 'Finance/Credit Agreement.pdf' });
+  const { clean, earlier } = creditDrafts('Finance');
   const comparisons = ['Lender', 'Borrower', 'Execution', 'Counsel Markup', 'Closing Set', 'Signing Set',
-    'Committee Review', 'Funding', 'Restructuring'].map((stage, index) => {
-    const name = `Credit Agreement (${stage} blackline).pdf`;
-    return doc(index + 2, name, {
-      rel: `Permits/${name}`,
-      cover: 'Comparison of Other Agreement.pdf and Credit Agreement.pdf. 12 insertions and 3 deletions.',
-    });
-  });
+    'Committee Review', 'Funding', 'Restructuring'].map(creditComparison);
   const quote = 'The original lender consent is required for an extension.';
-  const s = readPermits([clean, ...comparisons], undefined, {
+  const s = readPermits([clean, earlier, ...comparisons], undefined, {
     width: 2,
     compactAt: 500,
     reply: () => cited
@@ -326,15 +327,8 @@ it('keeps retry paths that fit alongside compact citations before showing excerp
 
 it('retains independent evidence when a later citation has an oversized document listing', async () => {
   const directory = 'Planning consents and determinations for applications awaiting review';
-  const rel = `Finance/${Array(5).fill(directory).join('/')}/Credit Agreement.pdf`;
-  const clean = doc(1, 'Credit Agreement.pdf', { rel });
-  const [lender, borrower] = ['Amendment', 'Signing'].map((stage, index) => {
-    const name = `Credit Agreement (${stage} blackline).pdf`;
-    return doc(index + 2, name, {
-      rel: `Permits/${name}`,
-      cover: 'Comparison of Other Agreement.pdf and Credit Agreement.pdf. 12 insertions and 3 deletions.',
-    });
-  });
+  const { clean, earlier } = creditDrafts(`Finance/${Array(5).fill(directory).join('/')}`);
+  const [lender, borrower] = ['Amendment', 'Signing'].map(creditComparison);
   const turns: Call[] = [];
   const batches: Call[] = [];
   const { ai, svc } = setup((call) => {
@@ -350,11 +344,11 @@ it('retains independent evidence when a later citation has an oversized document
       return { text: `${quote} [1]`, sources: [{ doc: source.docId, page: 2, quote }] };
     }
     return { text: '', sources: [] };
-  }, { d1: [clean, lender, borrower] }, { library: [], compactAt: 330, width: 2 });
+  }, { d1: [clean, earlier, lender, borrower] }, { library: [], compactAt: 330, width: 2 });
   svc.tokensPerChar = 0;
   try {
     const result = val(await ai.answer(ask('Anything to add?')));
-    expect(result.research?.read).toEqual({ docs: 3, of: 3 });
+    expect(result.research?.read).toEqual({ docs: 3, of: 4 });
     expect(batches).toHaveLength(2);
     expect(batches.every((call) => sentNames(call).includes(clean.name))).toBe(true);
     expect(turns[1].prompt).toContain(`${lender.docId} p. 2`);
