@@ -23,6 +23,9 @@ export const roomPath = (r: { folder: string; rel: string; name?: string }) => {
 export const PRECEDENTS = /^[\d\s._)-]*precedents?(?:\s+documents?)?$/i;
 /** whether a path, from the data room's own folder, runs through a precedents folder (the data room's own folder counts) */
 export const inPrecedents = (path: string) => path.split(/[\\/]/).slice(0, -1).some((p) => PRECEDENTS.test(p.trim()));
+export const MONTH_NAME = '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?'
+  + '|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
+const MONTH_YEAR = new RegExp(`(?<!\\p{L})(${MONTH_NAME})\\.?[-_. ](\\d{4})(?!\\d)`, 'iu');
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 const monthOf = (w: string) => { const i = MONTHS.indexOf(w.slice(0, 3).toLowerCase()); return i < 0 || (w.length > 3 && !/^(january|february|march|april|may|june|july|august|september|sept|october|november|december)$/i.test(w)) ? 0 : i + 1; };
 const valid = (y: number, m: number, d: number) => m >= 1 && m <= 12 && d >= 1 && d <= new Date(Date.UTC(y, m, 0)).getUTCDate();
@@ -48,7 +51,7 @@ function dateIn(name: string) {
   if (m && monthOf(m[1]) && valid(+m[3], monthOf(m[1]), +m[2])) return foundDate(m, +m[3], monthOf(m[1]), +m[2]);
   m = /(?<!\d)(\d{1,2})(?:st|nd|rd|th)? (\p{L}{3,9})\.?,? (\d{4})(?!\d)/iu.exec(name);
   if (m && monthOf(m[2]) && valid(+m[3], monthOf(m[2]), +m[1])) return foundDate(m, +m[3], monthOf(m[2]), +m[1]);
-  m = /(?<!\p{L})(\p{L}{3,9})\.?[ -](\d{4})(?!\d)/iu.exec(name);
+  m = MONTH_YEAR.exec(name);
   if (m && monthOf(m[1])) return foundDate(m, +m[2], monthOf(m[1]), 1);
   m = /(?<!\d)(\d{4})[-_.](\d{2})(?!\d|[-_.]\d)/.exec(name);
   if (m && +m[2] >= 1 && +m[2] <= 12) return foundDate(m, +m[1], +m[2], 1);
@@ -58,8 +61,6 @@ function dateIn(name: string) {
 /** The date in a folder name, as YYYY-MM-DD (a month alone counts as its first day), or null. */
 export const folderDate = (name: string): string | null => dateIn(name)?.date ?? null;
 
-export const MONTH_NAME = '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?'
-  + '|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
 const MONTH_YY = new RegExp(`\\b(${MONTH_NAME})\\.?[\\s-](\\d{2})(?!\\d)(?![\\s,-]*(?:19|20)\\d{2})`);
 const MM_YYYY = new RegExp(`(?<!\\b${MONTH_NAME}\\.?[\\s-])\\b(\\d{1,2})[-/]((?:19|20)\\d{2})\\b`);
 /** The calendar period explicitly named in a record or folder, shared with core-series ordering. */
@@ -87,6 +88,8 @@ export interface Draft { docId: string; path: string; seen?: string }
 /** one family: its drafts, newest first, each with the date read from its folder, if any */
 export interface Family { name: string; drafts: { docId: string; date: string | null }[] }
 
+export const DRAFT_STATUS =
+  /\b(execution version|executed version|conformed copy|executed|signed|conformed|final|clean)\b/gi;
 const CADENCE = /\b(daily|weekly|monthly|quarterly|annual|yearly)\b/;
 const nameWords = (name: string) => tokens(name).map(fold).join(' ');
 const recordKinds = control.lists.seriesWords.map(nameWords);
@@ -120,7 +123,7 @@ function reportGroup(parts: string[], dated: NonNullable<ReturnType<typeof dateI
   const name = nameWords(file);
   const recordNamed = hasKind(name, recordKinds);
   // An instrument used as the title is different from an instrument discussed in a report.
-  const title = name.split(/ (?:on|about) /, 1)[0];
+  const title = name.split(/ (?:on|about|for|of) /, 1)[0].replace(DRAFT_STATUS, ' ').trim();
   if (instrumentKinds.some((kind) => title.endsWith(` ${kind}`))) return '';
   if (!recordNamed && hasKind(name, instrumentKinds)) return '';
   const contexts = parts.slice(0, -1).reverse().map(nameWords);
