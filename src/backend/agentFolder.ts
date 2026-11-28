@@ -135,9 +135,8 @@ export class FolderReader {
     const which = readBefore ? `the other ${toRead}` : `all ${toRead}`;
     const documents = `${which} documents in ${folder.label}`;
     const request = readCount < toRead ? `You asked to read ${documents}` : `You had ${documents} read`;
-    const coverage = readCount < toRead ? `${readCount} of ${toRead}` : String(readCount);
-    const verb = coverage === '1' ? 'was' : 'were';
-    return pass.result(`${request} for ${quoted(lookFor)}, the most important first; ${coverage} ${verb} read.${earlier}`);
+    const coverage = readCoverage(readCount, toRead);
+    return pass.result(`${request} for ${quoted(lookFor)}, the most important first; ${coverage}.${earlier}`);
   }
 
   /**
@@ -364,19 +363,20 @@ class FolderPass {
       : unread ? '\nNone of the files read says anything about it.' : '\nNone of them says anything about it.');
     const notes = (hasFindings ? quiet : '') + unread;
     const room = this.room - said.length - notes.length;
-    let names = this.retryNames(missing, hasFindings ? room / 2 : room);
-    let found = this.boundedFindings(room - names.length);
-    if (names && hasFindings && !found.shown.size) {
-      const withPassages = this.boundedFindings(room);
-      if (withPassages.shown.size) {
-        found = withPassages;
-        names = '';
-      }
-    }
+    const { names, found } = this.fitResult(room, missing, hasFindings);
     for (const doc of found.over.flat()) if (!found.shown.has(doc)) this.run.quiet.add(doc);
     const reasons = failures.length ? `\nNot read: ${failures.join('; ')}.` : '';
     const details = reasons.length <= room - names.length - found.used ? reasons : '';
     return `${said}${found.lines.map((x) => `\n${x}`).join('')}${notes}${names}${details}`;
+  }
+
+  /** Keep a passage in view when names and a passage cannot both fit (#480, #1430). */
+  private fitResult(room: number, missing: Map<string, DealDoc>, hasFindings: boolean) {
+    const names = this.retryNames(missing, hasFindings ? room / 2 : room);
+    const found = this.boundedFindings(room - names.length);
+    if (!names || !hasFindings || found.shown.size) return { names, found };
+    const withPassages = this.boundedFindings(room);
+    return withPassages.shown.size ? { names: '', found: withPassages } : { names, found };
   }
 
   /** Only batches that resolved their attachments know which files were unavailable. */
@@ -448,6 +448,12 @@ class FolderPass {
     }
     return { lines, over, shown, used };
   }
+}
+
+function readCoverage(read: number, requested: number): string {
+  if (read < requested) return `${read} of ${requested} were read`;
+  if (read === 1) return '1 was read';
+  return `${read} were read`;
 }
 
 /** what the line counting the batches past the room adds to the result, with the line break before it */
