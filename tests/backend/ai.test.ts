@@ -1119,13 +1119,20 @@ describe('drafts, reassessments, the brief, the import layout and whether an ans
   });
 
   it('the brief is written by the standard model, links only to findings that exist, and is not asked for again until a finding changes', async () => {
-    const said = ['The {lock-up mismatch|f_1} matters most. [1]', 'Also {something else|f_1}.', 'A third paragraph.'];
+    const said = ['The {lock-up mismatch|f_1} matters most. [1]', 'Also {something else|f_1}.', 'A third paragraph.',
+      'A fourth.', 'A fifth.', 'A sixth, with {a late one|f_200}.'];
     const s = setup(() => ({ paragraphs: said }));
     await deal(s.repo);
     expect(val(await s.ai.dealBrief('d1'))).toEqual({ paragraphs: [] }); expect(s.calls.length).toBe(0);                                              // no findings: nothing to say, nothing asked
     await finding(s.repo, 'f_1', 'Lock-up differs'); await finding(s.repo, 'f_2', 'Closed already', { status: 'closed' });
+    // a deal's worth of open findings (#1222)
+    for (let n = 3; n <= 200; n++) await finding(s.repo, `f_${n}`, `Open finding ${n}`);
     const b = val(await s.ai.dealBrief('d1'));
-    expect(b.paragraphs).toEqual(['The {lock-up mismatch|f_1} matters most.', 'Also {something else|f_1}.']);
+    // every paragraph the model wrote is kept (#1222), links to findings among the 200 open ones included
+    expect(b.paragraphs).toEqual([
+      'The {lock-up mismatch|f_1} matters most.', 'Also {something else|f_1}.', 'A third paragraph.',
+      'A fourth.', 'A fifth.', 'A sixth, with {a late one|f_200}.',
+    ]);
     expect(s.calls[0].model).toBe('standard'); expect(s.calls[0].files).toEqual([]); expect(s.calls[0].prompt).toContain('f_1 (Legal): Lock-up differs'); expect(s.calls[0].prompt).not.toContain('Closed already');
     val(await s.ai.dealBrief('d1')); expect(s.calls.length).toBe(1); expect(s.coreCalls.length).toBe(0);                                              // written from the findings as stored: no document is read
     val(await s.repo.transaction({ writes: [{ kind: 'finding', id: 'f_1', data: { id: 'f_1', dealId: 'd1', title: 'Lock-up differs', workstream: 'Legal', status: 'open', body: ['Rewritten.'], sources: [] }, expectedRev: 1 }] }));
@@ -1392,6 +1399,13 @@ describe('deal memo model replies', () => {
     expect(memo.risks![0]).toEqual({
       ...distributionRisk, body: valid, sources: [...lockUp.sources, ...testPeriod.sources],
     });
+  });
+
+  it('keeps all six paragraphs of a key risk write-up that stays over the limit (#1222)', async () => {
+    const six = Array.from({ length: 6 }, (_, n) => `${termWords} [${(n % 2) + 1}]`);
+    const standIn = await setupMemoReplies([distributionRisk], (call) => citedRiskReply(call, six));
+    const memo = val(await standIn.ai.memo!('d1'));
+    expect(memo.risks![0].body).toEqual(six);
   });
 
   it('keeps the last deal memo key risk write-up as given when every reply is over the limit (#806)', async () => {
