@@ -104,7 +104,7 @@ async function searchDocuments(run: AgentRun, asked: Asked, query: string, repor
 
 /** page `page` of the documents' ranking: one call's batch of it, cut as a folder read's batches are */
 function documentPage(run: AgentRun, ranking: DealDoc[], page: number): Page<DealDoc> {
-  const batches = batchesOf(ranking, run.kit.cleanDrafts, run.pages.width, !!run.kit.readable);
+  const batches = batchesOf(ranking, run.kit, run.pages.width);
   return { items: batches[page - 1]?.recs ?? [], page, pages: batches.length, total: ranking.length };
 }
 

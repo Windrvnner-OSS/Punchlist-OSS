@@ -208,7 +208,7 @@ export class AgentRun {
   readBatch(picked: DealDoc[], width: number): string {
     const unique = [...new Map(picked.map((doc) => [dealDocKey(doc), doc])).values()];
     const eligible = this.kit.readable?.(unique) ?? unique;
-    const batch = batchesOf(eligible, this.kit.cleanDrafts, width, !!this.kit.readable)[0]?.recs ?? [];
+    const batch = batchesOf(eligible, this.kit, width)[0]?.recs ?? [];
     this.whole = batch;
     this.readResult = this.done.length;
     this.readNotice = undefined;

@@ -290,6 +290,22 @@ describe('a blackline needs its clean draft in the same model context (#1430)', 
     expect(readAll).toMatchObject({ ok: true, value: { research: { read: { docs: 3, of: 3 } } } });
   });
 
+  it('keeps the full comparison chain together when a folder read reaches a batch boundary', async () => {
+    const middle = doc(11, 'Credit Agreement Comparison.pdf');
+    const outer = doc(12, 'Credit Agreement Comparison (blackline).pdf');
+    const ordinary = [
+      'Finance Review', 'Legal Diligence', 'Security Package',
+      'Closing Mechanics', 'Regulatory Conditions', 'Disclosure Schedules',
+    ].map((name, index) => doc(20 + index, `Blackline ${name}.xlsx`));
+    const s = setupIn([clean, middle, outer, ...ordinary], [{
+      tool: 'folder', folder: 'vdr', lookFor: 'blackline',
+    }]);
+    const result = await s.ai.answer(ask('Summarize.'));
+    const sent = s.reads.map(sentNames).find((files) => files.includes(outer.name));
+    expect(sent).toEqual(expect.arrayContaining([clean.name, middle.name, outer.name]));
+    expect(result).toMatchObject({ ok: true, value: { research: { read: { docs: 9, of: 9 } } } });
+  });
+
   it('continues an oversized comparison chain after its prerequisites reach the same model context', async () => {
     const middle = doc(11, 'Credit Agreement Comparison.pdf');
     const outer = doc(12, 'Credit Agreement Comparison (blackline).pdf');

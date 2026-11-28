@@ -181,7 +181,7 @@ export class FolderReader {
 
   /** the batches: `width` documents each, a blackline with its clean draft (`batchesOf`) */
   private batches(todo: DealDoc[]): Batch[] {
-    return batchesOf(todo, this.run.kit.cleanDrafts, this.limits.width);
+    return batchesOf(todo, this.run.kit, this.limits.width);
   }
 }
 

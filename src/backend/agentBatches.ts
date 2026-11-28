@@ -11,15 +11,16 @@ export const sameDoc = (a: { dealId: string; rec: DocRecord }, b: { dealId: stri
  * Documents in their order cut into batches of `width` each, one call each: a blackline goes with its clean draft
  * (which may be outside the list), and a batch it would overflow ends where it is, so the next one starts with the
  * pair. Each batch keeps the places in the list of the first and last document it reads. A folder read's batches, and
- * the pages of the chat's document search (agentSearch.ts).
+ * the pages of the chat's document search (agentSearch.ts). Interactive chat batches include earlier companions
+ * of a clean draft as well (#1430).
  */
-export function batchesOf(todo: DealDoc[], cleanDrafts: AgentKit['cleanDrafts'], width: number,
-  chain = false): Batch[] {
+export function batchesOf(todo: DealDoc[], kit: Pick<AgentKit, 'cleanDrafts' | 'readable'>, width: number): Batch[] {
   const batches: Batch[] = [];
   const cleansOf = new Map<string, Map<string, DocRecord>>();
+  const chain = !!kit.readable;
   for (let i = 0; i < todo.length; i++) {
     const doc = todo[i];
-    const pair = withCleanDraft(doc, cleanDrafts, cleansOf, chain);
+    const pair = withCleanDraft(doc, kit.cleanDrafts, cleansOf, chain);
     let current = batches.at(-1);
     const notIn = (batch: Batch) => pair.filter((p) => !batch.recs.some((y) => sameDoc(y, p)));
     const full = !!current && current.recs.length > 0 && current.recs.length + notIn(current).length > width;
