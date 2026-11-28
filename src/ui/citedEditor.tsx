@@ -9,7 +9,8 @@
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { Source } from '../domain/model';
 import { markerPieces, withoutMarkers } from '../domain/cite';
-import { TEXT_MAX } from '../domain/importExport';
+import { clipForFinding, readClip } from '../app/citedClipboard';
+import { citedRoom, planCitedInsert } from '../app/citedEditing';
 import { limitClass, limitTitle } from './limit';
 import { docTitle, displayName, graphemes } from './docName';
 import { showTip, hideTip } from './tip';
@@ -69,71 +70,24 @@ function selectedText(): string {
 }
 
 /**
- * what the box still has room for: whole characters only, so a letter or an emoji is never cut in half, and no
- * citation divided: one cut short is left out, while any other bracket (a literal "[" or "[1") stays (#343)
- */
-function fitTo(text: string, room: number, sourceCount: number): string {
-  if (text.length <= room) return text;
-  let end = 0;
-  for (const letter of graphemes(text)) {
-    if (end + letter.length > room) break;
-    end += letter.length;
-  }
-  let start = 0;
-  for (const piece of markerPieces(text, sourceCount)) {
-    if (start + piece.text.length > end) return text.slice(0, piece.ref ? start : end);
-    start += piece.text.length;
-  }
-  return text.slice(0, end);
-}
-
-/**
  * Text put in where the caret is, as plain text with its markers as tags, as far as the box has room, in one step
  * of the browser's editing (two with a break at its end), so Undo takes it back. Line breaks inside it stay "\n"
  * text, as the box's own are; a break at its very end goes in as the browser's own, so what is typed next starts
  * the new line.
  */
 function insertCited(text: string, box: HTMLElement, sources: Source[]) {
-  const room = TEXT_MAX - editorText(box).length + selectedText().length;
-  const fitted = fitTo(text.replace(/\r\n?/g, '\n'), Math.max(0, room), sources.length);
-  const words = fitted.replace(/\n+$/, '');
+  const room = citedRoom(editorText(box), selectedText());
+  const { words, trailingBreak } = planCitedInsert(text, room, sources.length);
   if (words) {
     const holder = document.createElement('div');
     holder.append(...citedNodes(words, sources));
     document.execCommand('insertHTML', false, holder.innerHTML);
   }
-  if (fitted.length > words.length) document.execCommand('insertLineBreak');
+  if (trailingBreak) document.execCommand('insertLineBreak');
 }
 
 /** the clipboard type that carries copied words with the sources their markers name, for a paste in the app */
 const CITED_TYPE = 'application/x-punchlist-cited';
-type CitedClip = { text: string; sources: Source[] };
-
-/** a copied passage as it came back from the clipboard, or null when it is missing or not one of ours */
-function readClip(raw: string): CitedClip | null {
-  try {
-    const clip = raw ? JSON.parse(raw) : null;
-    const sourcesOk = Array.isArray(clip?.sources)
-      && clip.sources.every((x: Source) => typeof x?.docId === 'string' && typeof x?.loc === 'string');
-    return typeof clip?.text === 'string' && sourcesOk ? clip : null;
-  } catch {
-    return null;
-  }
-}
-
-/** A copied passage's markers numbered for this finding's sources. One naming a source it does not cite is left
- *  out, so a sentence never shows a source it was not cited from. */
-function clipForFinding(clip: CitedClip, sources: Source[]): string {
-  let out = '';
-  for (const piece of markerPieces(clip.text, clip.sources.length)) {
-    const from = piece.ref ? clip.sources[piece.ref - 1] : null;
-    const at = from ? sources.findIndex((x) => x.docId === from.docId && x.loc === from.loc) : -1;
-    if (!from) out += piece.text;
-    else if (at >= 0) out += `[${at + 1}]`;
-    else out = out.replace(/[ \t]+$/, '');   // the space before a marker left out goes with it
-  }
-  return out;
-}
 
 /** What a paste or a drop brings: a passage copied in the app with its citations, else its plain text, else the
  *  words of formatted text that has no plain text. */
@@ -193,7 +147,7 @@ function guardInput(event: InputEvent, box: HTMLElement) {
     return;
   }
   const typing = kind === 'insertText' || kind === 'insertLineBreak' || kind === 'insertParagraph';
-  const full = editorText(box).length - selectedText().length >= TEXT_MAX;
+  const full = citedRoom(editorText(box), selectedText()) === 0;
   if (typing && full) {
     event.preventDefault();
     return;

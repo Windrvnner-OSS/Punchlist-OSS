@@ -114,65 +114,9 @@
   {
     "file": "src/ui/citedEditor.tsx",
     "kind": "limit",
-    "line": "const full = editorText(box).length - selectedText().length >= TEXT_MAX;",
-    "count": 1,
-    "issue": 1304
-  },
-  {
-    "file": "src/ui/citedEditor.tsx",
-    "kind": "limit",
-    "line": "if (end + letter.length > room) break;",
-    "count": 1,
-    "issue": 1304
-  },
-  {
-    "file": "src/ui/citedEditor.tsx",
-    "kind": "limit",
-    "line": "if (fitted.length > words.length) document.execCommand('insertLineBreak');",
-    "count": 1,
-    "issue": 1304
-  },
-  {
-    "file": "src/ui/citedEditor.tsx",
-    "kind": "limit",
     "line": "if (letters.length <= TAG_MAX) return letters.join('');",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/citedEditor.tsx",
-    "kind": "limit",
-    "line": "if (start + piece.text.length > end) return text.slice(0, piece.ref ? start : end);",
-    "count": 1,
-    "issue": 1304
-  },
-  {
-    "file": "src/ui/citedEditor.tsx",
-    "kind": "limit",
-    "line": "if (text.length <= room) return text;",
-    "count": 1,
-    "issue": 1304
-  },
-  {
-    "file": "src/ui/citedEditor.tsx",
-    "kind": "list",
-    "line": "&& clip.sources.every((x: Source) => typeof x?.docId === 'string' && typeof x?.loc === 'string');",
-    "count": 1,
-    "issue": 1311
-  },
-  {
-    "file": "src/ui/citedEditor.tsx",
-    "kind": "list",
-    "line": "const at = from ? sources.findIndex((x) => x.docId === from.docId && x.loc === from.loc) : -1;",
-    "count": 1,
-    "issue": 1311
-  },
-  {
-    "file": "src/ui/citedEditor.tsx",
-    "kind": "list",
-    "line": "if (start + piece.text.length > end) return text.slice(0, piece.ref ? start : end);",
-    "count": 1,
-    "issue": 1311
   },
   {
     "file": "src/ui/citedEditor.tsx",
@@ -180,13 +124,6 @@
     "line": "return `${letters.slice(0, TAG_MAX - 1).join('').trimEnd()}…`;",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/citedEditor.tsx",
-    "kind": "list",
-    "line": "return text.slice(0, end);",
-    "count": 1,
-    "issue": 1311
   },
   {
     "file": "src/ui/citedEditor.tsx",
@@ -198,51 +135,9 @@
   {
     "file": "src/ui/citedEditor.tsx",
     "kind": "loop",
-    "line": "for (const letter of graphemes(text)) {",
-    "count": 1,
-    "issue": 1319
-  },
-  {
-    "file": "src/ui/citedEditor.tsx",
-    "kind": "loop",
     "line": "for (const node of Array.from(root.childNodes)) out += nodeText(node);",
     "count": 1,
     "issue": 1319
-  },
-  {
-    "file": "src/ui/citedEditor.tsx",
-    "kind": "loop",
-    "line": "for (const piece of markerPieces(clip.text, clip.sources.length)) {",
-    "count": 1,
-    "issue": 1319
-  },
-  {
-    "file": "src/ui/citedEditor.tsx",
-    "kind": "loop",
-    "line": "for (const piece of markerPieces(text, sourceCount)) {",
-    "count": 1,
-    "issue": 1319
-  },
-  {
-    "file": "src/ui/citedEditor.tsx",
-    "kind": "pattern",
-    "line": "const fitted = fitTo(text.replace(/\\r\\n?/g, '\\n'), Math.max(0, room), sources.length);",
-    "count": 1,
-    "issue": 1324
-  },
-  {
-    "file": "src/ui/citedEditor.tsx",
-    "kind": "pattern",
-    "line": "const words = fitted.replace(/\\n+$/, '');",
-    "count": 1,
-    "issue": 1324
-  },
-  {
-    "file": "src/ui/citedEditor.tsx",
-    "kind": "pattern",
-    "line": "else out = out.replace(/[ \\t]+$/, '');   // the space before a marker left out goes with it",
-    "count": 1,
-    "issue": 1324
   },
   {
     "file": "src/ui/closeSettled.tsx",
@@ -638,13 +533,6 @@
   },
   {
     "file": "src/ui/editField.tsx",
-    "kind": "loop",
-    "line": "for (const exit of leaving) exit();",
-    "count": 1,
-    "issue": 1256
-  },
-  {
-    "file": "src/ui/editField.tsx",
     "kind": "pattern",
     "line": "return type === 'date' && !focused && !half && /^\\d{4}-\\d{2}-\\d{2}$/.test(value) ? fmtDate(value) : '';",
     "count": 1,
@@ -859,13 +747,6 @@
     "line": "const oneLine = (t: string, most = 78) => (t.length <= most ? t : `${t.slice(0, most).replace(/\\s+\\S*$/, '')}…`);",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/limit.ts",
-    "kind": "limit",
-    "line": "export const atLimit = (text: string) => text.length >= TEXT_MAX;",
-    "count": 1,
-    "issue": 1265
   },
   {
     "file": "src/ui/nav.ts",
@@ -1162,20 +1043,6 @@
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
   },
   {
-    "file": "src/ui/placeKept.tsx",
-    "kind": "list",
-    "line": "const edit = a.cells.filter((c) => c.changed).map((c) => `${c.heading}: ${shown(c.theirs)}`).join(' · ');",
-    "count": 1,
-    "issue": 1248
-  },
-  {
-    "file": "src/ui/placeKept.tsx",
-    "kind": "list",
-    "line": "const left = chose.filter((c) => c === undefined).length;",
-    "count": 1,
-    "issue": 1248
-  },
-  {
     "file": "src/ui/popups.ts",
     "kind": "list",
     "line": "const by = (el.id && document.querySelector<HTMLElement>(`[aria-controls=\"${CSS.escape(el.id)}\"]`)) || [...(el.parentElement?.querySelectorAll<HTMLElement>('[aria-expanded=\"true\"]') ?? [])].find((b) => !el.contains(b)) || null;",
@@ -1286,13 +1153,6 @@
     "line": ": list.length ? [...(shownFrom ? [<div key=\"vtop\" aria-hidden=\"true\" style={{ height: `${shownFrom * rowH.current}px` }} />] : []), ...list.slice(shownFrom, shownTo).map((r) => (",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/qa.tsx",
-    "kind": "list",
-    "line": "[mark(r), hide.response && (waiting(r) || beside(r)) ? rowDraftNote(r) : ''].filter(Boolean).join(' · ');",
-    "count": 1,
-    "issue": 1266
   },
   {
     "file": "src/ui/qa.tsx",

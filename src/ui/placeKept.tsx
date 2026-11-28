@@ -3,7 +3,9 @@ import { useStore } from './hooks';
 import { Modal } from './dialogs';
 import { Icon } from './icons';
 import type { Store } from '../app/store';
-import { keptRowTaken, LEAVE_KEPT_OUT, NEW_KEPT_ROW, type PlaceKept } from '../app/qaLog';
+import {
+  changedKeptCells, keptRowTaken, LEAVE_KEPT_OUT, NEW_KEPT_ROW, type PlaceKept, unplacedKeptCount,
+} from '../app/qaLogFile';
 import type { KeptAsk } from '../domain/keptMerge';
 
 /**
@@ -32,13 +34,13 @@ export function PlaceKeptDialog({ dealId }: { dealId: string }) {
   useEffect(() => () => { if (w && waiting.get(dealId) === w) { waiting.delete(dealId); w.done(null); } }, []);
   if (!w) return null;
   const many = w.ask.length > 1; const title = many ? 'Where do these edits go?' : 'Where does this edit go?';
-  const left = chose.filter((c) => c === undefined).length;
+  const left = unplacedKeptCount(chose);
   return (
     <Modal onClose={() => answer(null)} label={title} blur className="sdlg pkdlg">
       <div class="shead"><h2 title="Saved while the Q&A log was being updated. The rows read alike and nothing tells which one was edited">{title}</h2><button type="button" class="x" id="pk-x" aria-label="Close" title="Close (Esc)" onClick={() => answer(null)}><Icon name="close" size={15} /></button></div>
       <div class="pkbody">
         {w.ask.map((a, i) => {
-          const edit = a.cells.filter((c) => c.changed).map((c) => `${c.heading}: ${shown(c.theirs)}`).join(' · ');
+          const edit = changedKeptCells(a.cells).map((c) => `${c.heading}: ${shown(c.theirs)}`).join(' · ');
           const name = `pk-${i}`;
           return (
             <div class="pkask" key={i} id={name}>

@@ -50,6 +50,20 @@ export function qaPageView(state: State, dealId: string, hasHeldResponse: (quest
   };
 }
 
+export function qaRowMark(state: State, question: Question, shared: Set<number>, outsideFilter?: string) {
+  const versions = qaVersions(state, question);
+  if (versions) return `${versions}: open it to choose one`;
+  if (shared.has(question.n)) return 'Same number';
+  return question.id === outsideFilter ? 'Outside this filter' : '';
+}
+
+export function qaRowDraft(question: Question, responseHidden: boolean) {
+  const found = question.draft?.status === 'found' ? question.draft : undefined;
+  const beside = !!found && !!question.response.trim();
+  const waiting = found && !beside ? found.text : '';
+  return { waiting, beside, showRowNote: !!responseHidden && !!(waiting || beside) };
+}
+
 /** Editing a question can keep a workstream named in the imported log. */
 export function qaEditorWorkstreams(state: State, dealId: string): string[] {
   return workstreamChoices(dealQuestions(state, dealId).map((question) => question.workstream));
