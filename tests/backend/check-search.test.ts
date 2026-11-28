@@ -109,6 +109,25 @@ describe('checks on the search agent', () => {
     expect(checkLines(shared).filter((l) => l.item === 'h1').at(-1)?.trail).toEqual(expected);
   });
 
+  it('a search longer than 60 characters is searched for and kept in the trail whole (#1452)', async () => {
+    const long = 'hedge swap ISDA master agreement interest rate cap collar counterparty confirmation schedule credit '
+      + 'support annex board approval minutes';
+    const shared = new Mem();
+    const longQueries = (c: Call) => ({
+      queries: Object.fromEntries(
+        queriedIn(c).map((x) => [x.tag, /hedg/i.test(x.text) ? [long] : searchesFor(x.text)]),
+      ),
+    });
+    const s = setup(answer, { d1: room }, {
+      shared, installId: 'pc', checklist, query: longQueries, pick: pickFound, pickFor: pickForFound,
+    });
+    await deal(s.repo); val(await s.ai.firstPass('d1'));
+    expect(long.length).toBeGreaterThan(120);
+    expect(val(await s.ai.checklist('d1')).find((x) => x.id === 'h1')!.searched?.[0]).toEqual({ q: long, n: 0 });
+    expect(checkLines(shared).find((l) => l.item === 'h1')?.trail?.[0].q).toBe(long);
+    expect(s.queryCalls[1].prompt).toContain(`searched already, finding nothing: "${long}"`);
+  });
+
   it('a search that cannot be made is never a gap by itself: documents are picked as they were before searches', async () => {
     const s = setup(
       answer,
