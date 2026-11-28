@@ -34,9 +34,10 @@ type FolderList = { label: string; docs: DealDoc[] };
 /** what a batch found, for the main session */
 type BatchFinding = { at: string; ids: string; text: string; places: string; got: Sent[] };
 type FittedFindings = { lines: string[]; over: Sent[][]; shown: Set<Sent>; used: number };
-/** one batch being read, with its research step */
-type BatchReading = { index: number; batch: Batch; at: string; step: ResearchStep };
 type BatchAnswer = { at: string; got: Sent[]; text: string; sources: Source[] };
+/** A batch resolves its own final attachment attempt and the reply on it. */
+type BatchOutcome = { attached?: Set<string>; answer?: BatchAnswer; failure?: string };
+type BatchReading = { batch: Batch; at: string; step: ResearchStep; outcome: BatchOutcome };
 
 /** keep the last few of a map, the most recent last */
 function keepRecent<V>(map: Map<string, V>, key: string, value: V): void {
@@ -196,16 +197,12 @@ class FolderPass {
   private readonly room: number;
   /** what this read was given and could read: kept for the conversation only if the read ends without failing */
   readonly readNow = new Set<string>();
-  /** attachments made available in each batch, across all its attempts */
-  private readonly attached: (Set<string> | undefined)[] = [];
-  /** the usable replies, kept in batch order until the workers finish */
-  private readonly answers: (BatchAnswer | undefined)[] = [];
+  /** one outcome per started batch, applied to the conversation in order after the workers finish */
+  private readonly outcomes: BatchOutcome[] = [];
   /** what each batch found, in the batches' order, whichever finishes first */
   private readonly findings: (BatchFinding | undefined)[] = [];
   /** the batches that found nothing */
   private quietBatches = 0;
-  /** why each batch that could not be read was not, in the batches' order */
-  private readonly failed: string[] = [];
   /** the next batch to start */
   private nextBatch = 0;
   private fast = '';
@@ -244,7 +241,7 @@ class FolderPass {
     };
     await Promise.all(Array.from({ length: Math.min(AT_ONCE, this.batches.length) }, worker));
     if (broke) throw broke;
-    for (const [index, answer] of this.answers.entries()) {
+    for (const [index, { answer }] of this.outcomes.entries()) {
       if (answer) this.recordRead(index, answer);
     }
   }
@@ -274,9 +271,9 @@ class FolderPass {
   /** a batch's documents sent and the fast model's reply on them; null when none of them could be opened on this PC */
   private async askBatch(reading: BatchReading, share: ChangeShare) {
     const { kit } = this.run;
+    delete reading.outcome.attached;
     const { files, listing, got } = await kit.send(reading.batch.recs, this.run.spansDeals, share);
-    const attached = this.attached[reading.index] ??= new Set<string>();
-    for (const doc of got) attached.add(dealDocKey(doc));
+    reading.outcome.attached = new Set(got.map(dealDocKey));
     if (!got.length) {
       return null;
     }
@@ -292,7 +289,9 @@ class FolderPass {
     const at = batch.first === batch.last ? `Document ${batch.first}` : `Documents ${batch.first}–${batch.last}`;
     const text = `Reviewed ${at.toLowerCase()} of ${this.folder.toRead} in ${quoted(this.folder.label)}`;
     const step = this.run.step({ kind: 'read', text });
-    return { index, batch, at, step };
+    const outcome: BatchOutcome = {};
+    this.outcomes[index] = outcome;
+    return { batch, at, step, outcome };
   }
 
   /** what a batch asks of the fast model */
@@ -306,7 +305,7 @@ class FolderPass {
   private accept(reading: BatchReading, got: Sent[], reply: Record<string, unknown>): void {
     const { kit } = this.run;
     const { text, sources } = kit.fit(prose(reply.text).join(' '), reply.sources as Cited[], got, true);
-    this.answers[reading.index] = { at: reading.at, got, text, sources };
+    reading.outcome.answer = { at: reading.at, got, text, sources };
     if (sources.length) reading.step.found = sources.map(foundAt);
     finish(reading.step, sources.length ? `${sources.length} ${noun(sources.length, 'passage')}` : 'nothing on this');
   }
@@ -337,7 +336,7 @@ class FolderPass {
 
   /** a batch that could not be read: tell the main session why */
   private notRead(reading: BatchReading, why: string, result: string): void {
-    this.failed[reading.index] = `${reading.at.toLowerCase()} (${why})`;
+    reading.outcome.failure = `${reading.at.toLowerCase()} (${why})`;
     finish(reading.step, result);
   }
 
@@ -348,7 +347,7 @@ class FolderPass {
    */
   result(heading: string): string {
     const missing = this.unavailableFiles();
-    const failures = this.failed.filter(Boolean);
+    const failures = this.outcomes.flatMap(({ failure }) => failure ? [failure] : []);
     const failed = failures.length
       ? `\n${failures.length} ${noun(failures.length, 'batch', 'batches')} could not be read.` : '';
     const unavailable = missing.size
@@ -372,17 +371,18 @@ class FolderPass {
 
   /** Keep a passage in view when names and a passage cannot both fit (#480, #1430). */
   private fitResult(room: number, missing: Map<string, DealDoc>, hasFindings: boolean) {
-    const names = this.retryNames(missing, hasFindings ? room / 2 : room);
+    const names = this.retryNames(missing, room);
     const found = this.boundedFindings(room - names.length);
     if (!names || !hasFindings || found.shown.size) return { names, found };
     const withPassages = this.boundedFindings(room);
-    return withPassages.shown.size ? { names: '', found: withPassages } : { names, found };
+    if (withPassages.shown.size || found.used > room - names.length) return { names: '', found: withPassages };
+    return { names, found };
   }
 
   /** Only batches that resolved their attachments know which files were unavailable. */
   private unavailableFiles(): Map<string, DealDoc> {
-    const available = new Set(this.attached.flatMap((ids) => ids ? [...ids] : []));
-    const attempted = this.batches.flatMap((batch, index) => this.attached[index] ? batch.recs : []);
+    const available = new Set(this.outcomes.flatMap(({ attached }) => attached ? [...attached] : []));
+    const attempted = this.batches.flatMap((batch, index) => this.outcomes[index]?.attached ? batch.recs : []);
     const unavailable = attempted.filter((doc) => !available.has(dealDocKey(doc)));
     return new Map(unavailable.map((doc) => [dealDocKey(doc), doc]));
   }

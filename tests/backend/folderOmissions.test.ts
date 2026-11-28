@@ -1,9 +1,10 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
 import { control } from '../../src/control';
+import { tooLong } from '../../src/backend/limits';
 import type { AiDocs } from '../../src/backend/ai';
 import type { DocRecord } from '../../src/backend/documents';
-import { ask, doc, nth, sentNames, setup, val, type Call } from './reviewKit';
+import { ask, clauseChanges, doc, nth, sentNames, setup, val, type Call } from './reviewKit';
 
 function readPermits(records: DocRecord[], wanted?: AiDocs['wanted'], more: {
   compactAt?: number; width?: number; reply?: (call: Call) => object | string;
@@ -214,5 +215,79 @@ it('lists a document when a later folder read first finds a passage in it', asyn
     expect(s.turns[2].prompt).toContain(`\n${permit.docId}: vdr/${permit.rel}`);
   } finally {
     await s.ai.close();
+  }
+});
+
+it('names a document that becomes unavailable after the model rejects the first folder request', async () => {
+  const draft = doc(1, 'Transmission Consent.docx', { rel: 'Permits/Transmission Consent.docx', tracked: 5 });
+  let visible = true;
+  let attempts = 0;
+  const turns: Call[] = [];
+  const { ai } = setup((call) => {
+    if (call.system?.includes('You work in turns')) {
+      turns.push(call);
+      if (turns.length === 1) return { tool: 'folder', folder: 'Permits', lookFor: 'extension' };
+      return { text: 'Reviewed the available files.', sources: [] };
+    }
+    if (call.prompt.includes('which is being read a batch at a time')) {
+      expect(call.files).toHaveLength(1);
+      expect(call.prompt).toContain('  - was: ');
+      attempts++;
+      visible = false;
+      throw tooLong('prompt is too long');
+    }
+    return { text: '', sources: [] };
+  }, { d1: [draft] }, {
+    library: [], changes: clauseChanges(5),
+    wanted: async (_, ids) => visible && ids.includes(draft.docId)
+      ? [{ docId: draft.docId, name: draft.name, read: () => new TextEncoder().encode(draft.name) }]
+      : [],
+  });
+  try {
+    const answer = val(await ai.answer(ask('Anything to add?')));
+    expect(attempts).toBe(1);
+    expect(answer.research?.read).toEqual({ docs: 0, of: 1 });
+    expect(turns[1].prompt).toContain('1 unavailable file.');
+    expect(turns[1].prompt).toContain(`vdr/${draft.rel}`);
+  } finally {
+    await ai.close();
+  }
+});
+
+it('names a single unavailable file when its name and a citation fit together', async () => {
+  const consent = doc(1, 'Grid Consent.pdf', { rel: 'Permits/Grid Consent.pdf' });
+  const directory = 'Planning consents and determinations for applications awaiting review';
+  const rel = `Permits/${directory}/${directory}/${directory}/${directory}/Drainage Determination.pdf`;
+  const missing = doc(2, 'Drainage Determination.pdf', { rel });
+  const turns: Call[] = [];
+  const compactAt = 565;
+  const { ai, svc } = setup((call) => {
+    if (call.system?.includes('You work in turns')) {
+      turns.push(call);
+      if (turns.length === 1) return { tool: 'folder', folder: 'Permits', lookFor: 'extension' };
+      return { text: 'Reviewed the available files.', sources: [] };
+    }
+    if (call.prompt.includes('which is being read a batch at a time')) {
+      const quote = 'Lender consent is required to extend it.';
+      return { text: `${quote} [1]`, sources: [{ doc: nth(call, 1), page: 2, quote }] };
+    }
+    return { text: '', sources: [] };
+  }, { d1: [consent, missing] }, {
+    library: [], compactAt, width: 1,
+    wanted: async (_, ids) => ids.includes(consent.docId)
+      ? [{ docId: consent.docId, name: consent.name, read: () => new TextEncoder().encode(consent.name) }]
+      : [],
+  });
+  svc.tokensPerChar = 0;
+  try {
+    val(await ai.answer(ask('Anything to add?')));
+    const turn = turns[1].prompt;
+    const room = 3 * compactAt / 2;
+    const actual = turn.slice(0, turn.lastIndexOf('\n\nThis is turn')).length;
+    expect(turn).toContain(`${consent.docId} p. 2`);
+    expect(actual).toBeLessThanOrEqual(room);
+    expect(turn).toContain(missing.rel);
+  } finally {
+    await ai.close();
   }
 });
