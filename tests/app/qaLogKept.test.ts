@@ -17,6 +17,7 @@ import { KeepQaLog, SetQaLogFolder, RecordQaLogExport, RestoreQaLogs } from '../
 import { registry } from '../../src/app/commands/undo';
 import { dealQuestions, FIRM } from '../../src/app/state';
 import { keepImportedLog, exportQaLog } from '../../src/app/qaLog';
+import { changedKeptCells, unplacedKeptCount } from '../../src/app/qaLogFile';
 import type { KeptAsk } from '../../src/domain/keptMerge';
 import { prepareImport, suggestMapping } from '../../src/domain/importExport';
 import { nodeQaLogs } from '../../src/backend/qaLogs';
@@ -327,4 +328,18 @@ describe('an edit kept aside in the log\'s folder', () => {
     const r = await exportQaLog(store, dealId); expect(r.ok && r.value.status).toBe('written');
     expect(lines(path.join(folder, FILE))[3]).toBe(`3,${text(3)},sroe on 3,`); expect(kept(folder)).toEqual([]);
   }, 120_000);
+});
+
+it('shows only changed cells in sheet order, preserving blank and spaced edits', () => {
+  const cells = [
+    { heading: 'Response', theirs: '  received ', rows: ['missing'], changed: true },
+    { heading: 'Team', theirs: 'Legal', rows: ['Legal'], changed: false },
+    { heading: 'Note', theirs: '', rows: ['old'], changed: true },
+  ];
+  expect(changedKeptCells(cells)).toEqual([cells[0], cells[2]]);
+});
+
+it('counts only unplaced edits, including neither the first row nor the two special choices', () => {
+  expect(unplacedKeptCount([undefined, 0, -1, undefined, -2])).toBe(2);
+  expect(unplacedKeptCount([0, -1, -2])).toBe(0);
 });
