@@ -12,7 +12,8 @@ import { useNewDealDraft } from './useNewDealDraft';
 import { PickList } from './pickList';
 import { FOLDER_LABEL_MAX, dealNameRoom, matchesDealName, RemoveFolder, DeleteDeal } from '../app/commands/deals';
 import {
-  chosenDealFolder, droppedFolderPaths, folderName, guessLabel, pickDealFolders, readDealFolder, restoreDealFolder,
+  chosenDealFolder, droppedFolderPaths, folderName, guessLabel, pickDealFolders, readDealFolder,
+  removeWaitingFolder, restoreDealFolder,
 } from '../app/dealFolders';
 import { submitDealForm } from '../app/dealSetup';
 import { checklistListCounts } from '../app/dealCounts';
@@ -238,7 +239,7 @@ export function NewDealDialog() {
               })} />
             <span class="cnt">{plural(folder.files, 'file')} · {folder.size}</span>
             <button type="button" class="x" aria-label="Remove"
-              onClick={() => set({ folders: nd.folders.filter((_, at) => at !== index) })}>
+              onClick={() => set({ folders: removeWaitingFolder(nd.folders, index) })}>
               <Icon name="close" size={12} />
             </button>
           </div>
