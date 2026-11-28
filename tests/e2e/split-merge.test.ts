@@ -16,19 +16,31 @@ const FOUND = 3;
 const checksFound = (c: { model: string; prompt: string }) =>
   itemsIn(c as Parameters<typeof itemsIn>[0]).some((it) => numOf(it.text) === FOUND);
 
-type Release = 'merged' | 'done' | 'long' | 'later' | 'closed' | 'slept';
+type Release = 'merged' | 'done' | 'long' | 'later' | 'closed' | 'slept' | 'woke';
 /**
  * The laptop opens its round first, so the office's round is the one merged away. The office's first block waits
  * until the office has written the merge (`merged`), or until the kept round has ended too (`done`) and then: more
  * than a lapse has passed with the office awake (`long`), a later check has run (`later`), the office has closed
- * (`closed`), or the office has slept (`slept`). Then it raises a finding on item 3, which the laptop has passed.
+ * (`closed`), or the office has slept (`slept`). In `woke`, the office sleeps before taking its batch, then waits
+ * for the kept round to end. The held call raises a finding on item 3, which the laptop has passed.
  */
 async function mergeWhileOut(release: Release) {
   let merging = false;
   let asleep = 0;                                          // how far the office's clock has jumped, as after a sleep
+  let wakeWhenPlanned: (() => boolean) | undefined;
+  let officeTime = Date.now();
   const p = await pair({
     items: ITEMS,
-    nowA: () => Date.now() + asleep,
+    nowA: () => {
+      if (release !== 'woke') return Date.now() + asleep;
+      if (wakeWhenPlanned?.()) {
+        asleep = 3 * LAPSE;
+        wakeWhenPlanned = undefined;
+      }
+      // Distinguish the heartbeat and the batch timestamp even if both read the clock in the same millisecond.
+      officeTime = Math.max(officeTime + 1, Date.now() + asleep);
+      return officeTime;
+    },
     timing: { lapse: LAPSE },                              // a busy machine's pauses are not taken for a sleep (#131)
     scriptA: {
       delay: 20,
@@ -38,6 +50,9 @@ async function mergeWhileOut(release: Release) {
     scriptB: { delay: 5 },
   });
   const aId = p.A.backend.installId;
+  if (release === 'woke') {
+    wakeWhenPlanned = () => merging && logOf(p.sync.A, p.dealId).some((line) => line.plan && line.pc === aId);
+  }
   const mergedByOffice = () => logOf(p.sync.A, p.dealId).some((l) => l.merged && l.pc === aId);
   const keptDone = () => {
     p.net.now();
@@ -53,12 +68,11 @@ async function mergeWhileOut(release: Release) {
     if (release === 'long') await new Promise((r) => setTimeout(r, LAPSE + 1000));
     if (release === 'later') await until('the later check to end', laterDone, 60000);
     if (release === 'closed') await p.A.backend.close();
-    if (release === 'slept') await sleepAfterEnd();
-  };
-  /** the office's watcher has seen the kept round end; then the office sleeps for longer than a lapse */
-  const sleepAfterEnd = async () => {
-    await new Promise((r) => setTimeout(r, 20 * FAST.watch!));
-    asleep = 3 * LAPSE;
+    if (release === 'woke' || release === 'slept') {
+      // Let the office's watcher observe the end before the call returns and consults the heartbeat.
+      await new Promise((r) => setTimeout(r, 20 * FAST.watch!));
+      if (release === 'slept') asleep = 3 * LAPSE;
+    }
   };
   p.net.pause('both');
   const b = aiOf(p.B).firstPass(p.dealId);
@@ -67,6 +81,7 @@ async function mergeWhileOut(release: Release) {
   merging = true;
   const a = aiOf(p.A).firstPass(p.dealId);
   await until('the office to send item 3', () => checks(p.svcA).some(([, ns]) => ns.includes(FOUND)));
+  if (release === 'woke') expect(asleep).toBe(3 * LAPSE);
   p.net.resume();
   const later = release === 'later'
     ? until('the kept round to end', keptDone, 60000).then(() => p.B.backend.ai.checkAll!({ dealId: p.dealId }))
@@ -92,8 +107,9 @@ const isFound = (r: string) => r.startsWith(`c${FOUND}:finding:`);
 describe('a batch still out when its round is merged away (#795)', () => {
   const whenOf = {
     merged: 'while the kept round runs', done: 'after the kept round has ended', long: 'a lapse after that',
+    woke: 'after the kept round has ended when the office woke before taking the batch (#823)',
   };
-  for (const release of ['merged', 'done', 'long'] as const) {
+  for (const release of ['merged', 'done', 'long', 'woke'] as const) {
     const when = whenOf[release];
     it(`its finding counts, ${when}, on both PCs`, async () => {
       const { p, both } = await mergeWhileOut(release);

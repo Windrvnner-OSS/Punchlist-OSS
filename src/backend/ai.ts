@@ -4022,6 +4022,7 @@ export function nodeAi(o: AiOptions) {
     const now = nowMs();
     if (now - awake.beat > T.lapse) awake.woke = now;
     awake.beat = now;
+    return now;
   }
   const heart = setInterval(beat, T.watch);
   (heart as { unref?: () => void }).unref?.();
@@ -4206,6 +4207,8 @@ export function nodeAi(o: AiOptions) {
   async function shareRun(dealId: string, roundId: string): Promise<'done' | 'ended' | 'out'> {
     let x: Ctx | undefined; let xFor = -1;                                       // opened once a run, again when the round's pieces change (a merge)
     for (;;) {
+      // Account for a wake before reading the batch's view of the round (#823).
+      const takenAt = beat();
       const { v, ob, touch } = await look(dealId); const R = v.rounds.get(roundId); if (!R || R.end) return 'ended';
       const st = mine.get(dealId); if (!st || st.round !== roundId || st.left) return 'ended';
       if (st.rejoin) await renew(dealId, R);
@@ -4215,7 +4218,6 @@ export function nodeAi(o: AiOptions) {
       const ts = pickBatch(R, todo, facts, owners.length); const units = [...new Set(ts.map((t) => `${R.def.id}:${t.u}`))];
       await claim(dealId, units);
       const epoch = st.epoch;
-      const takenAt = nowMs();
       try {
         if (!x || xFor !== R.pieces.length) { const c = await open(dealId, R); if (!c.ok) throw Object.assign(new Error(c.error.message), { kind: c.error.kind, code: c.error.kind === 'unreachable' ? 'unreachable' : undefined }); x = c.value; xFor = R.pieces.length; }
         guards.set(dealId, () => guard(dealId, st, epoch, takenAt));
