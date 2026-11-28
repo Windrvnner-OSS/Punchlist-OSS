@@ -302,8 +302,12 @@ await checkStaleReviewKeyboard(start, say);
   const named = await page.evaluate((unnamed) => ({ note: !!document.querySelector('#cl-namenote'), tip: document.querySelector('#cl-name').title, unnamed, next: document.querySelector('#cl-next').title }), unnamed);
   const longName = `Long list name ${'kept whole '.repeat(30)}`.trim();
   await page.fill('#cl-name', longName);
-  const kept = await page.evaluate(() => { const box = document.querySelector('#cl-name'); return { max: box.maxLength, value: box.value }; });
-  say('a list name of any length is typed and kept whole, the name field has no length limit', kept.max === -1 && kept.value === longName, JSON.stringify(kept.max));
+  const kept = await page.evaluate(() => {
+    const box = document.querySelector('#cl-name');
+    return { max: box.maxLength, value: box.value };
+  });
+  say('a list name of any length is typed and kept whole, the name field has no length limit',
+    kept.max === -1 && kept.value === longName, JSON.stringify(kept.max));
   await page.fill('#cl-name', 'Solar');
   await page.click('[data-layer=broad]');
   say('what a list name does is the name field’s tooltip, and why Next waits for one is Next’s, not lines beside them', !named.note && named.tip === 'A new technology list' && named.unnamed === 'Name the technology, as deals will pick it' && !named.next, JSON.stringify(named));

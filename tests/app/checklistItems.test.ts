@@ -454,11 +454,12 @@ describe('each list of the firm’s is a record of its own', () => {
     expect(A.store.get().conflicts[sid]).toBeUndefined();
   });
 
-  it('structure, sector and technology names are kept whole at any length, 2,000 of them, never cut or refused', async () => {
+  it('2,000 structure, sector and technology names of any length are kept whole, never cut or refused', async () => {
     const A = pc('PC A', 'adoe'); await A.store.boot();
     const layers: Layer[] = ['product', 'sector', 'technology'];
     // each name shares its first 24 characters with all the others, so a cut name would collide
-    const names = Array.from({ length: 2000 }, (_, i) => `${'Long shared list name prefix '.repeat(3)}${i} ${'x'.repeat(i % 400)}`);
+    const prefix = 'Long shared list name prefix '.repeat(3);
+    const names = Array.from({ length: 2000 }, (_, i) => `${prefix}${i} ${'x'.repeat(i % 400)}`);
     for (const [i, name] of names.entries()) {
       const r = await A.store.dispatch(BringInList, { list: list(layers[i % 3], name, ['Insurance is in place']) });
       expect(r.ok, name.slice(0, 40)).toBe(true);

@@ -10,7 +10,10 @@ import { pickNames } from '../app/dealUi';
 export type PickName = { name: string; n: number };
 
 /** the picked name can be cut by the capsule, so its tooltip carries it whole, then the caller's own text (#1417) */
-const pickedTip = (cur: string, title?: string) => (cur && title ? `${cur}: ${title}` : cur || title);
+function pickedTip(cur: string, title?: string) {
+  if (cur && title) return `${cur}: ${title}`;
+  return cur || title;
+}
 
 /**
  * A scrolling list cut short shows whole rows only: it ends at the foot of the last row that fits. Measured from the rows
