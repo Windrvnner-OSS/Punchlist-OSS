@@ -291,29 +291,37 @@ function seriesFor(docs: Doc[], rd: ReturnType<typeof reader>, input: FamilyInpu
   for (const d of docs) {
     if (d.out || d.versioned || input.earlierDrafts?.has(d.docId)) continue;
     const report = datedReport(d.path.split(/[\\/]/).filter(Boolean));
-    if (report) {
+    const parent = d.dirs.slice(0, -1).join('/');
+    const scope = report && `report\u0000${parent}\u0000${report.label}`;
+    if (report && scope) {
       periods.set(d, report.period);
-      push(keys, `report\u0000${d.dirs.slice(0, -1).join('/')}\u0000${report.label}\u0000${d.pl}`, d);
+      push(keys, `${scope}\u0000name\u0000${d.pl}`, d);
     }
     if (d.rel || rd.REL_WORD.test(d.pl) || rd.isInstrument(d.pl, d.name, d.cased) || !rd.SERIES.test(d.pl)) continue;
     const f = (d.dirs.at(-1) ?? '').toLowerCase(); const part = partNumbered(d.pl, rd.PART);
     const tn = tmpl(d.pl, record), tf = tmpl(f, record);
     if (tn.includes('#') && !part && periodic(d.pl)) push(keys, `${d.dirs.join('/')}\u0000${tn}`, d);
     if (tf !== f.replace(/\s+/g, ' ').trim() && periodic(f) && !partNumbered(f, rd.PART) && !part) {
-      push(keys, `${d.dirs.slice(0, -1).join('/')}\u0000${tf}/${tn}`, d);
+      push(keys, scope ? `${scope}\u0000template\u0000${tn}` : `${parent}\u0000${tf}/${tn}`, d);
     }
   }
   // Choose the largest series first. Break ties by key so input order cannot change the result.
-  const seriesOf = new Map<Doc, Doc[]>();
-  const enough = (members: Doc[]) => new Set(members.map((member) => periods.get(member) ?? member)).size >= 3;
-  const eligible = [...keys].filter(([, members]) => enough(members));
+  const seriesOf = new Map<Doc, { members: Doc[]; dated: boolean }>();
+  const enough = (members: Doc[], dated: boolean) =>
+    dated ? new Set(members.map((member) => periods.get(member))).size >= 3 : members.length >= 3;
+  const eligible = [...keys].filter(([key, members]) => enough(members, key.startsWith('report\u0000')));
   eligible.sort((a, b) => b[1].length - a[1].length || (a[0] < b[0] ? -1 : 1));
-  for (const [, l] of eligible) {
-    const free = l.filter((d) => !seriesOf.has(d)); if (enough(free)) for (const d of free) seriesOf.set(d, free);
+  for (const [key, members] of eligible) {
+    const dated = key.startsWith('report\u0000');
+    const free = members.filter((d) => !seriesOf.has(d));
+    if (enough(free, dated)) {
+      const series = { members: free, dated };
+      for (const d of free) seriesOf.set(d, series);
+    }
   }
-  return [...new Set(seriesOf.values())].map((members) => {
+  return [...new Set(seriesOf.values())].map(({ members, dated }) => {
     const yy = twoDigitYears(members);
-    return members.map((d) => ({ d, o: order(d, yy, periods.get(d)) }))
+    return members.map((d) => ({ d, o: order(d, yy, dated ? periods.get(d) : undefined) }))
       .sort((a, b) => (a.o < b.o ? 1 : a.o > b.o ? -1 : 0)).map(({ d }) => d.docId);
   });
 }

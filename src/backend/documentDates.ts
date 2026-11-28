@@ -1,6 +1,12 @@
 export const MONTH_NAME = '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?'
   + '|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
 const MONTH_YEAR = new RegExp(`(?<!\\p{L})(${MONTH_NAME})\\.?[-_. ](\\d{4})(?!\\d)`, 'iu');
+const MONTH_DAY_YEAR = new RegExp(
+  `(?<!\\p{L})(${MONTH_NAME})\\.?[-_. ]+(\\d{1,2})(?:st|nd|rd|th)?,?[-_. ]+(\\d{4})(?!\\d)`, 'iu',
+);
+const DAY_MONTH_YEAR = new RegExp(
+  `(?<!\\d)(\\d{1,2})(?:st|nd|rd|th)?[-_. ]+(${MONTH_NAME})\\.?,?[-_. ]+(\\d{4})(?!\\d)`, 'iu',
+);
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 const MONTH_WORD = new RegExp(`^${MONTH_NAME}$`, 'i');
 const monthOf = (word: string) => MONTH_WORD.test(word) ? MONTHS.indexOf(word.slice(0, 3).toLowerCase()) + 1 : 0;
@@ -24,10 +30,10 @@ export function dateIn(name: string) {
     if (valid(y, +m[1], +m[2])) return foundDate(m, y, +m[1], +m[2]);
     if (valid(y, +m[2], +m[1])) return foundDate(m, y, +m[2], +m[1]);
   }
-  m = /(?<!\p{L})(\p{L}{3,9})\.? (\d{1,2})(?:st|nd|rd|th)?,? (\d{4})(?!\d)/iu.exec(name);
-  if (m && monthOf(m[1]) && valid(+m[3], monthOf(m[1]), +m[2])) return foundDate(m, +m[3], monthOf(m[1]), +m[2]);
-  m = /(?<!\d)(\d{1,2})(?:st|nd|rd|th)? (\p{L}{3,9})\.?,? (\d{4})(?!\d)/iu.exec(name);
-  if (m && monthOf(m[2]) && valid(+m[3], monthOf(m[2]), +m[1])) return foundDate(m, +m[3], monthOf(m[2]), +m[1]);
+  m = MONTH_DAY_YEAR.exec(name);
+  if (m && valid(+m[3], monthOf(m[1]), +m[2])) return foundDate(m, +m[3], monthOf(m[1]), +m[2]);
+  m = DAY_MONTH_YEAR.exec(name);
+  if (m && valid(+m[3], monthOf(m[2]), +m[1])) return foundDate(m, +m[3], monthOf(m[2]), +m[1]);
   m = MONTH_YEAR.exec(name);
   if (m && monthOf(m[1])) return foundDate(m, +m[2], monthOf(m[1]), 1);
   m = /(?<!\d)(\d{4})[-_.](\d{2})(?!\d|[-_.]\d)/.exec(name);
@@ -56,7 +62,7 @@ export function periodDate(
   if (shortMonth && (twoDigitYear || /[-'’]/.test(shortMonth[2]))) {
     return iso(year(shortMonth[3]), monthOf(shortMonth[1]), 1);
   }
-  const quarter = QUARTER.exec(lower);
+  const quarter = QUARTER.exec(lower.replace(/\bfy[\s-]*(\d{2})\b/g, 'fy20$1'));
   if (quarter) return iso(Number(quarter[2] ?? quarter[3]), (Number(quarter[1] ?? quarter[4]) - 1) * 3 + 1, 1);
   const half = /\bh([12])[\s-]*((?:19|20)\d{2})\b/.exec(lower);
   if (half) return iso(Number(half[2]), half[1] === '1' ? 1 : 7, 1);

@@ -1474,6 +1474,7 @@ describe('what a document is', () => {
     ['Monthly Compliance Report Required by Credit Agreement', 'Operations', ['']],
     ['Plant Performance', 'Operations/Monthly Reports', ['']],
     ['Monthly Operating Report', 'Operations', ['Plant 1 ', 'Plant 2 ']],
+    ['Monthly Operating Report', 'Operations', ['Plant No. 1 ', 'Plant No. 2 ']],
   ])('gives each asset one core place for its three periods of %s (#432)', async (title, parent, assets) => {
     const name = `${title}.pdf`;
     const paths = assets.flatMap((asset) => ['2025-01', '2025-02', '2025-03']
@@ -1481,6 +1482,18 @@ describe('what a document is', () => {
     const docs = paths.map((rel, index) => doc(100 + index, name, { rel }));
     const s = setup(() => ({}), { d1: docs }, { library: [[title.toLowerCase()]] });
     expect(val(await s.ai.progress('d1')).folders).toMatchObject([{ files: docs.length, core: assets.length }]);
+  });
+
+  it.each([
+    ['January', 'February', 'March'],
+    ['Jan 25', 'Feb 25', 'Mar 25'],
+  ] as const)('uses the named months in a single dated filing folder (%s, %s, %s) (#432)', async (...months) => {
+    const docs = months.map((month, i) => {
+      const name = `Monthly Operating Report ${month}.pdf`;
+      return doc(100 + i, name, { rel: `Operations/2025-04-01/${name}` });
+    });
+    const s = setup(() => ({}), { d1: docs }, { library: [['monthly operating report']] });
+    expect(val(await s.ai.progress('d1')).folders).toMatchObject([{ files: 3, core: 1 }]);
   });
 
   it('nothing is described at indexing: the core documents are described once they are chosen, by the fast model from the document itself, and no other until it is read', async () => {

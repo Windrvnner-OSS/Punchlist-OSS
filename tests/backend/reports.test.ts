@@ -76,6 +76,9 @@ describe('reported periods in the findings sweep (#432)', () => {
     ['Monthly Operating Report - January ’25.pdf', ['2025-01-31', '2025-02-03']],
     ['Monthly Operating Report - Jan-25.pdf', ['2025-01-31', '2027-02-03']],
     ['Quarterly Operating Report - Q1 FY2025.pdf', ['2025-03-31', '2025-04-03']],
+    ['Quarterly Operating Report - Q1 FY25.pdf', ['2025-03-31', '2025-04-02']],
+    ['Quarterly Operating Report - FY25 Q1.pdf', ['2025-03-31', '2025-04-02']],
+    ['Daily Operating Report - Jan-31-2025.pdf', ['2025-01-31', '2025-02-01']],
     ['Quarterly Operating Report_Q1_2025.pdf', ['2025-03-31', '2025-04-02']],
     ['Monthly Report - Project-2024 - January 2025.pdf', ['2025-01-31', '2025-02-03']],
   ])('sweeps only the newest revision of %s', (name, folders) => {
