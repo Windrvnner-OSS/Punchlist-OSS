@@ -779,13 +779,6 @@
   {
     "file": "src/ui/docPanel.tsx",
     "kind": "pattern",
-    "line": "const cited = page.cell ? /^([A-Z]+)(\\d+)$/.exec(page.cell) : null;",
-    "count": 1,
-    "issue": 1245
-  },
-  {
-    "file": "src/ui/docPanel.tsx",
-    "kind": "pattern",
     "line": "const isNumber = (cell: string) => /^[\\d.,()%-]+$/.test(cell);",
     "count": 1,
     "issue": 1245

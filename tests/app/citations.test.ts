@@ -3,7 +3,7 @@ import {
   byDocument, pageOf, canAddToSources, currentDraft, fewDocuments, inSources,
   menuSections, newerThan, popDocuments, shownDrafts, sourceChips,
 } from '../../src/app/citations';
-import type { DocRef } from '../../src/app/conversations';
+import { sheetCitation, type DocRef } from '../../src/app/conversations';
 import type { Source } from '../../src/domain/model';
 
 // #950: how citations are grouped, ordered and counted, run with no screen, on citations as a deal produces them
@@ -101,6 +101,16 @@ describe('the reading-mode document list', () => {
     expect(rows.flatMap((g) => g.items.map((x) => x.i)).sort((a, b) => a - b)).toEqual(docs.map((_, i) => i));
     for (const s of sections) expect(new Set(s.groups.map((g) => g.key)).size).toBe(s.groups.length);
     expect(rows.some((g) => g.ref.docId === 'doc_ca3_archive')).toBe(true);
+  });
+});
+
+describe('spreadsheet citation coordinates', () => {
+  it('reads a multi-letter column and the numeric row', () => {
+    expect(sheetCitation('AA007')).toEqual({ column: 'AA', row: 7 });
+  });
+
+  it.each([undefined, '', 'AA', 'aa7', 'Ops!AA7', '$AA$7'])('has no coordinate for cell %s', (cell) => {
+    expect(sheetCitation(cell)).toBeNull();
   });
 });
 
