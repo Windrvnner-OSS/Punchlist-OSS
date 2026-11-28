@@ -94,8 +94,9 @@ it('keeps an unavailable file retryable when passages fill the folder result', a
     expect(result.research?.read).toEqual({ docs: 49, of: 50 });
     expect(s.turns[1].prompt).toContain('1 unavailable file.');
     expect(s.turns[1].prompt).toContain(`- vdr/${missing.rel}`);
-    expect(s.turns[1].prompt).toContain(quote);
     expect(s.turns[1].prompt).toMatch(/doc_\d{24} p\. 2/);
+    const found = result.research?.steps.flatMap((step) => step.found ?? []);
+    expect(found?.some((source) => source.quote.includes(quote))).toBe(true);
     const report = s.turns[1].prompt.split(/\n\n(?:Documents opened since|This is turn)/)[0];
     expect(report.length).toBeLessThanOrEqual(s.room);
   } finally {
@@ -424,6 +425,74 @@ it.each([false, true])('keeps unavailable paths distinct from citations: %s', as
       expect(result.value.sources).toEqual([]);
     }
     expect(s.turns[1].prompt).not.toContain(missing.docId);
+  } finally {
+    await s.ai.close();
+  }
+});
+
+it.each([538, 552, 558, 580, 598])('keeps citations and the retry path across result sizes: %i', async (compactAt) => {
+  const grid = doc(1, 'Grid Consent.pdf', { rel: 'Permits/Grid Consent.pdf' });
+  const access = doc(2, 'Land Access Consent.pdf', { rel: 'Permits/Land Access Consent.pdf' });
+  const wetlands = doc(3, 'Wetland Approval.pdf', { rel: 'Permits/Wetland Approval.pdf' });
+  const directory = 'Planning consents and determinations for applications awaiting review';
+  const missing = doc(4, 'Drainage Determination.pdf', {
+    rel: `Permits/${directory}/${directory}/Drainage Determination.pdf`,
+  });
+  const available = [grid, access, wetlands];
+  const wanted: AiDocs['wanted'] = async (_, ids) => available.filter((record) => ids.includes(record.docId))
+    .map((record) => ({ docId: record.docId, name: record.name, read: () => new TextEncoder().encode(record.name) }));
+  const quote = 'Annual review requires a signed reassessment of the license conditions.';
+  const s = readPermits([...available, missing], wanted, {
+    compactAt,
+    width: 1,
+    reply: (call) => {
+      const id = nth(call, 1);
+      const pages = id === wetlands.docId ? Array.from({ length: 40 }, (_, index) => index + 1)
+        : id === grid.docId ? [2] : [5];
+      const text = id === grid.docId ? quote : quote.repeat(10);
+      return { text: `${text} [1]`, sources: pages.map((page) => ({ doc: id, page, quote })) };
+    },
+  });
+  try {
+    const result = val(await s.ai.answer(ask('Anything to add?')));
+    expect(result.research?.read).toEqual({ docs: 3, of: 4 });
+    const prompt = s.turns[1].prompt;
+    expect(prompt).toContain(`${grid.docId} p. 2`);
+    expect(prompt).toContain(`${access.docId} p. 5`);
+    expect(prompt).toContain(`${grid.docId}: vdr/${grid.rel}`);
+    expect(prompt).toContain(`${access.docId}: vdr/${access.rel}`);
+    expect(prompt).toContain(`- vdr/${missing.rel}`);
+    expect(prompt).toContain('1 more batch found passages');
+    expect(prompt.slice(0, prompt.lastIndexOf('\n\nThis is turn')).length).toBeLessThanOrEqual(s.room);
+  } finally {
+    await s.ai.close();
+  }
+});
+
+it('keeps all verified locations when an excerpt refers to only one of them', async () => {
+  const consent = doc(1, 'Grid Consent.pdf', { rel: 'Permits/Grid Consent.pdf' });
+  const decision = doc(2, 'Planning Decision.pdf', { rel: 'Permits/Planning Decision.pdf' });
+  const quote = 'The approval remains in force for twelve months after issue.';
+  const s = readPermits([consent, decision], undefined, {
+    reply: () => ({
+      text: `${quote} [2]`,
+      sources: [
+        { doc: consent.docId, page: 99, quote },
+        { doc: consent.docId, page: 20, quote },
+        { doc: consent.docId, page: 2, quote },
+        { doc: decision.docId, page: 5, quote },
+      ],
+    }),
+    next: () => ({ text: 'It is also in the planning decision. [1]', sources: [{ doc: decision.docId, page: 5 }] }),
+  });
+  try {
+    const result = val(await s.ai.answer(ask('Anything to add?')));
+    expect(s.turns[1].prompt).toContain(`${quote} [${consent.docId} p. 20]`);
+    expect(s.turns[1].prompt).not.toContain(`${consent.docId} p. 99`);
+    expect(s.turns[1].prompt).toContain(`${consent.docId} p. 2`);
+    expect(s.turns[1].prompt).toContain(`${decision.docId} p. 5`);
+    expect(s.turns[1].prompt).toContain(`${decision.docId}: vdr/${decision.rel}`);
+    expect(result.sources).toMatchObject([{ docId: decision.docId, loc: 'p. 5' }]);
   } finally {
     await s.ai.close();
   }

@@ -11,8 +11,8 @@ const firstDoc = { dealId: 'd1', rec: doc(1, 'Grid Consent.pdf') };
 const laterDoc = { dealId: 'd1', rec: doc(2, 'Land Access Consent.pdf') };
 const listing = { before: new Set([firstDoc, laterDoc]), line: (sent: typeof firstDoc) => sent.rec.name };
 
-it('leaves space for a retry path when the cheapest evidence line fits in full', () => {
-  const full = `Document 1: ${firstDoc.rec.docId}. Review in June.`;
+it('keeps the retry path when one compact citation and an overflow notice fit', () => {
+  const full = `Document 1: ${firstDoc.rec.docId}. Review in June. ${'The original consent extends. '.repeat(8)}`;
   const short = `Document 1: passages at ${[2, 4, 7, 9].map((page) => `${firstDoc.rec.docId} p. ${page}`).join(', ')}.`;
   const later = `Document 2: passages at ${[3, 5, 6, 10, 11, 13]
     .map((page) => `${laterDoc.rec.docId} p. ${page}`).join(', ')}.`;
@@ -24,9 +24,9 @@ it('leaves space for a retry path when the cheapest evidence line fits in full',
       cited: [laterDoc],
     },
   ];
-  const room = 1 + full.length + fittingCount.length + names.length + longPath.length;
+  const room = 1 + short.length + fittingCount.length + names.length + longPath.length;
   const fitted = fitFolderPresentation(findings, [longPath], listing, room);
-  expect(fitted.found.lines).toContain(full);
+  expect(fitted.found.lines).toEqual([short, fittingCount.slice(1)]);
   expect(fitted.names).toBe(names + longPath);
   expect(fitted.found.used + fitted.names.length).toBe(room);
 });

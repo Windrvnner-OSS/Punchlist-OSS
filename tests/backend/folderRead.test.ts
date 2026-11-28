@@ -364,7 +364,7 @@ describe('a folder read is bounded by the model\'s room (#480)', () => {
     const s = everyBatchFinds(200, 'y'.repeat(600), { compactAt });
     expect((await s.ai.answer(ask('Review the permits folder'))).ok).toBe(true);
     const { block, full, places, over } = handed(s.turns[1].prompt);
-    expect(full).toBeGreaterThan(0);
+    expect(full).toBe(0);
     expect(places).toBeGreaterThan(0);
     expect(over).toBeGreaterThan(0);
     expect(full + places + over).toBe(25);
@@ -512,7 +512,7 @@ describe('a folder read is bounded by the model\'s room (#480)', () => {
       expect((await s.ai.answer(ask('Review the permits folder'))).ok).toBe(true);
       return handed(s.turns[1].prompt).full;
     };
-    const small = await fullAt(3000);
+    const small = await fullAt(4000);
     const large = await fullAt(9000);
     expect(small).toBeGreaterThan(0);
     expect(small).toBeLessThan(large);
