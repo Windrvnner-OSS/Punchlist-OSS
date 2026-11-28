@@ -160,7 +160,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - With no lists, the **Firm’s Checklist** dialog shows one 160px drop area, "Drop a checklist here, or choose a file…"; an import under way reopens as it was left.
 - A deal has no "Add an item": the checklist stays based on the master checklist.
 - **Turn Off Item** is in an item's ⋯ menu; a turned-off item stays in place, dimmed.
-- Paste a checklist or import a clearly laid-out Word, RTF, PDF, OpenDocument text (`.odt`), or plain text file (#1393).
+- Paste a checklist or import a clearly laid-out Word, RTF, OpenDocument text (`.odt`), or plain text file (#1393, #118).
   The model reads it, every line is accounted for, and lines left out are listed with a checkbox to bring them in.
   A line brought in comes in exactly as written, its bullet or number included. The app keeps every item's wording
   as written and stores every line the model reads with its edge spaces and tabs. Here accuracy comes
@@ -370,8 +370,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A model reply may hold up to 32,000 tokens (`limits.outputTokens`): a temporary hold until real reply sizes are
   measured (#1079).
 - For deal document analysis, send PDFs whole so the model can read the pages directly. Use extracted
-  word counts to rank and select documents. Checklist import currently reads the PDF's text. Sending the original
-  PDF for checklist import is planned (#118). If a service refuses a PDF as too large, the planned fallback is
+  word counts to rank and select documents. PDF checklist uploads are disabled until the model can read the original
+  PDF during import (#118). If a service refuses a PDF as too large, the planned fallback is
   to send sections of up to 200 pages with a 10-page overlap (#119).
 - The model service sits behind one connector interface, chosen by `models.service`.
 - Intelligence sign-in is by API key or single sign-on, each turned on or off in the control file. Sign-in comes first; with nobody signed in, the app is read-only and keeps everything typed.

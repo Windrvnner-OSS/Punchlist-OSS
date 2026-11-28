@@ -32,7 +32,7 @@ export function libreOfficeSheets(convert: Converter): SpreadsheetCodec {
       if (!convert.workbook) return fail({ kind: 'failed', message: 'Couldn’t build the workbook' });
       try { return ok({ bytes: await convert.workbook(exportDocument(sheetName, rows)), ext: 'xlsx' }); } catch { return fail({ kind: 'failed', message: 'Couldn’t build the workbook' }); }
     },
-    // a document's text, for a list brought in from one: a PDF through PDF.js, anything else through LibreOffice
+    // Extracts document text. The checklist importer checks its allowed formats before calling this reader.
     async text(bytes, name) {
       if (/\.pdf$/i.test(name)) { try { return ok(await pdfLines(bytes)); } catch { return fail({ kind: 'invalid', message: 'That PDF could not be read' }); } }
       // LibreOffice would read any bytes as plain text, so a file that is not what its name says is refused first

@@ -42,14 +42,17 @@ describe('a plain-text list in any encoding a text editor or Excel saves (#382)'
 });
 
 describe('checklist source formats', () => {
-  it.each(['xlsx', 'XLSM', 'xlsb', 'xls', 'csv', 'ods'])('refuses a .%s before reading it', async (extension) => {
+  const rejectedExtensions = ['pdf', 'PDF', 'xlsx', 'XLSM', 'xlsb', 'xls', 'csv', 'ods'];
+  it.each(rejectedExtensions)('refuses a .%s before reading it', async (extension) => {
     const arrayBuffer = vi.fn(async () => new ArrayBuffer(0));
     const source = { name: `Checklist.${extension}`, arrayBuffer };
     const read = vi.fn(async () => ({ ok: true as const, value: { columns: ['Item'], rows: [['Review the lease']] } }));
-    const result = await readListFile({ services: { sheets: { read } } } as never, source);
+    const text = vi.fn(async () => ({ ok: true as const, value: 'Review the lease' }));
+    const result = await readListFile({ services: { sheets: { read, text } } } as never, source);
     expect(result).toMatchObject({ ok: false, error: { kind: 'invalid' } });
     expect(arrayBuffer).not.toHaveBeenCalled();
     expect(read).not.toHaveBeenCalled();
+    expect(text).not.toHaveBeenCalled();
     expect(LIST_ACCEPT.split(',')).not.toContain(`.${extension.toLowerCase()}`);
   });
 
