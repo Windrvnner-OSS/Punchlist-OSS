@@ -94,9 +94,11 @@ export function PickList({
         <span>None</span><ChoiceCheck on={!cur} />
       </button>
     </div>);
+  // the picked name can be cut by the capsule, so the tooltip carries it whole
+  const tip = cur && title ? `${cur}: ${title}` : cur || title;
   return (
     <span class="pickwrap" id={id}>
-      <button type="button" class={`${className} ${cur ? '' : 'none'}`} aria-haspopup="listbox" aria-expanded={open} aria-label={`${label}: ${cur || empty}`} disabled={disabled} title={title} onClick={() => { setQ(''); setOpen(!open); }}>{chev ? <><span class="pv">{cur || empty}</span><span class="chev"><Icon name="chev" size={13} /></span></> : cur || empty}</button>
+      <button type="button" class={`${className} ${cur ? '' : 'none'}`} aria-haspopup="listbox" aria-expanded={open} aria-label={`${label}: ${cur || empty}`} disabled={disabled} title={tip} onClick={() => { setQ(''); setOpen(!open); }}>{chev ? <><span class="pv">{cur || empty}</span><span class="chev"><Icon name="chev" size={13} /></span></> : cur || empty}</button>
       {box && (float ? createPortal(box, document.body) : box)}
     </span>
   );

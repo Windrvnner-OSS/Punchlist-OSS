@@ -88,9 +88,10 @@ function layerSection(actions: ShelfActions, { layer, rows, count }: ShelfSectio
 
 /** One list: its items, who brought it in and when, or that it is in two versions and waits for a choice */
 function firmListRow(actions: ShelfActions, { list, items, clash, versions }: ShelfSection['rows'][number]) {
+  const shown = list.layer === 'broad' ? 'General' : list.name;
   return (
     <div class="fl-row" key={list.name} data-list={list.name}>
-      <span class="nm" title={list.layer === 'broad' ? undefined : list.name}>{list.layer === 'broad' ? 'General' : list.name}</span>
+      <span class="nm" title={shown}>{shown}</span>
       {clash ? <>
         <span class="meta"><span class="cf">{versionsWord(versions)}</span></span>
         <button type="button" class="linkb" data-choose={list.name}

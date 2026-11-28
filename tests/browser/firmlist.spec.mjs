@@ -54,6 +54,8 @@ await checkChecklistHeadings(start, say);
     say('Esc closes an import and keeps it, review and check marks, and Back keeps them too', closes && kept && back, JSON.stringify({ closes, kept, back }));
   });
   const lists = await page.evaluate(() => Object.values(store.get().firmList).sort((a, b) => ['broad', 'product', 'sector', 'technology'].indexOf(a.layer) - ['broad', 'product', 'sector', 'technology'].indexOf(b.layer)).map((l) => [l.layer, l.name, l.items.map((i) => i.text)]));
+  const shelfTip = await page.evaluate(() => document.querySelector('.fl-row[data-list=Solar] .nm')?.title);
+  say('a list shown in the shelf carries its whole name as a tooltip', shelfTip === 'Solar', String(shelfTip));
   say('the general list is on the deal at once; a technology list is not, until the deal has that technology', afterGeneral.length === 2 && (await itemsOf(page, id)).length === 2, JSON.stringify(afterGeneral));
   say('only what was checked is reworded or removed', JSON.stringify(lists[1]) === JSON.stringify(['technology', 'Solar', ['Interconnection agreement executed; conditions to energization identified', 'Network upgrade costs allocated and capped', 'Inverter supply and long-term service agreement in place.', 'Site control covers the whole array and the gen-tie']]), JSON.stringify(lists));
   await page.keyboard.press('Escape');
