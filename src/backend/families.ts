@@ -45,10 +45,13 @@ const subjectWords = [
   'about', 'against', 'by', 'for', 'from', 'in', 'of', 'on', 're', 'regarding', 'to', 'under', 'with',
 ];
 const titleBreak = /\s[-–—]\s|[():]/;
-const titleParts = new RegExp(`(${titleBreak.source})`);
+const titleParts = /(\([^()]*\)|\s[-–—]\s)/;
 const titlePattern = termPattern([...kinds.keys(), ...subjectWords]);
 const subjectBreak = new RegExp(`(?<![\\p{L}\\p{N}])(?:${subjectWords.join('|')})(?![\\p{L}\\p{N}])`, 'giu');
-const filingNote = /(?<![\p{L}\p{N}])(?:issued|filed|published|printed)(?![\p{L}\p{N}])/iu;
+const filingNote = new RegExp(
+  String.raw`(?<![\p{L}\p{N}])(?:issued|filed|published|printed|(?:issue|filing|publication) date)`
+    + String.raw`(?![\p{L}\p{N}])`, 'iu',
+);
 
 function titlePhrase(words: string) {
   let kind: 'record' | 'instrument' | undefined;
@@ -134,8 +137,13 @@ function periodExpression(
   return number ? { key: `number:${Number(number[1])}` } : undefined;
 }
 
-function endsInRecord(text: string): boolean {
-  const words = titleWords(text).replace(/ (?:for|as of|(?:for )?(?:the )?period ending|through)$/, '');
+const periodCue = new RegExp('(?:^| )(?:for|as of|through'
+  + '|(?:for )?(?:the )?(?:period|month|quarter|year|week|day) (?:ended|ending))$');
+
+function hasPeriodPrefix(text: string): boolean {
+  const prefix = titleWords(text);
+  const words = prefix.replace(periodCue, '');
+  if (prefix && !words) return true;
   const end = [...words.matchAll(titlePattern)].at(-1);
   return end !== undefined && end.index + end[0].length === words.length && kinds.get(end[0]) === 'record';
 }
@@ -148,11 +156,11 @@ function periodInPhrase(phrase: string, cadence: string) {
   const whole = periodExpression(title.slice(start), cadence);
   if (whole) return { ...whole, start, end: title.length };
   let relative: { key: string; date?: string; start: number; end: number } | undefined;
-  for (const boundary of title.matchAll(/[\s_-]+/g)) {
+  for (const boundary of title.matchAll(/[\s_:-]+/g)) {
     const left = title.slice(start, boundary.index);
     const rightAt = boundary.index + boundary[0].length;
     const right = title.slice(rightAt);
-    if (endsInRecord(left)) {
+    if (hasPeriodPrefix(left)) {
       const period = periodExpression(right, cadence, true);
       if (period?.date) return { ...period, start: rightAt, end: title.length };
       if (period) relative ??= { ...period, start: rightAt, end: title.length };
@@ -170,15 +178,18 @@ function periodInPhrase(phrase: string, cadence: string) {
 function periodInTitle(stem: string, cadence: string) {
   const phrases = stem.split(titleParts);
   let found: ReturnType<typeof periodInPhrase>;
-  for (let index = 0; index < phrases.length; index += 2) {
-    const previous = phrases[index - 2];
-    if (phrases[index - 1] === '(' && previous && reportPhrase(previous) !== previous) continue;
+  for (let index = 0; index < phrases.length; index++) {
     const phrase = phrases[index];
-    const period = periodInPhrase(phrase, cadence);
+    const parenthetical = index % 2 !== 0 && phrase.startsWith('(');
+    if (index % 2 !== 0 && !parenthetical) continue;
+    const previous = phrases[index - 1];
+    if (parenthetical && previous && reportPhrase(previous) !== previous) continue;
+    const period = periodInPhrase(parenthetical ? phrase.slice(1, -1) : phrase, cadence);
     if (!period) continue;
     if (found && found.key !== period.key) return undefined;
     found = period;
-    phrases[index] = `${phrase.slice(0, period.start)}#${phrase.slice(period.end)}`;
+    const offset = parenthetical ? 1 : 0;
+    phrases[index] = `${phrase.slice(0, period.start + offset)}#${phrase.slice(period.end + offset)}`;
   }
   return found && { key: found.key, date: found.date, seriesName: phrases.join('').toLowerCase() };
 }
@@ -190,6 +201,26 @@ const STAGE = new RegExp(
 );
 export const isStageFolder = (name: string) => STAGE.test(name.trim());
 
+const DATE_SEPARATOR = '[\\s._–—-]';
+const monthAfterDate = new RegExp(`^${DATE_SEPARATOR}*(${MONTH_NAME})(?=$|${DATE_SEPARATOR})${DATE_SEPARATOR}*`, 'i');
+const monthBeforeDate = new RegExp(`(?:^|${DATE_SEPARATOR})(${MONTH_NAME})${DATE_SEPARATOR}*$`, 'i');
+
+/** Keep the folder's label after removing the filing date and any adjacent repetition of its month. */
+function reportFolderLabel(folder: string, dated: NonNullable<ReturnType<typeof dateIn>>, cadence: string): string {
+  let before = folder.slice(0, dated.start);
+  let after = folder.slice(dated.end);
+  if (cadence === 'monthly') {
+    const month = Number(dated.date.slice(5, 7));
+    const leading = monthAfterDate.exec(after);
+    const trailing = monthBeforeDate.exec(before);
+    if (leading && monthOf(leading[1]) === month) after = after.slice(leading[0].length);
+    if (trailing && monthOf(trailing[1]) === month) before = before.slice(0, trailing.index);
+  }
+  const label = `${before.trim()} ${after.trim()}`.replace(/^[\s._–—-]+|[\s._–—-]+$/g, '');
+  const filingStage = isStageFolder(label) || label.match(filingNote)?.[0] === label;
+  return filingStage ? '' : label.toLowerCase();
+}
+
 /** The period and asset label of a report in a dated folder, shared by draft grouping and core series (#432). */
 export function datedReport(parts: string[], dated = dateIn(parts.at(-2) ?? '')) {
   if (!dated) return undefined;
@@ -198,16 +229,11 @@ export function datedReport(parts: string[], dated = dateIn(parts.at(-2) ?? ''))
   if (!cadence) return undefined;
   const titlePeriod = periodInTitle(stem, cadence);
   const folder = parts[parts.length - 2];
-  const before = folder.slice(0, dated.start);
-  const after = folder.slice(dated.end);
-  const label = `${before} ${after}`.replace(/^[\s._–—-]+|[\s._–—-]+$/g, '');
-  const filingStage = isStageFolder(label) || label.match(filingNote)?.[0] === label;
-  const repeatsMonth = cadence === 'monthly' && monthOf(label) === Number(dated.date.slice(5, 7));
   const filingPeriod = cadence === 'monthly' ? reportingPeriod(dated.date, cadence) : dated.date;
   return {
     titlePeriod,
     period: titlePeriod?.date ?? filingPeriod,
-    label: filingStage || repeatsMonth ? '\u0000' : `${before}\u0000${after}`.toLowerCase(),
+    label: reportFolderLabel(folder, dated, cadence),
   };
 }
 

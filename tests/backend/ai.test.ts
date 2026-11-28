@@ -1510,21 +1510,25 @@ describe('what a document is', () => {
   });
 
   it.each([
-    ['January', 'February', 'March'],
-    ['Jan 25', 'Feb 25', 'Mar 25'],
-    ['January 2025 (Issued 2025-04-10)', 'February 2025 (Issued 2025-04-10)', 'March 2025 (Issued 2025-04-10)'],
-  ] as const)('uses the named months in a single dated filing folder (%s, %s, %s) (#432)', async (...months) => {
-    const docs = months.map((month, i) => {
-      const name = `Monthly Operating Report ${month}.pdf`;
+    ['Monthly Operating Report', ['January', 'February', 'March']],
+    ['Monthly Operating Report', ['Jan 25', 'Feb 25', 'Mar 25']],
+    ['Monthly Operating Report', ['January', 'February', 'March'].map((month) => `${month} 2025 (Issued 2025-04-10)`)],
+    ['Quarterly Operating Report for the Quarter Ended', ['2025-03-31', '2025-06-30', '2025-09-30']],
+  ])('uses the named periods of %s in one dated filing folder (#432)', async (title, periods) => {
+    const docs = periods.map((period, i) => {
+      const name = `${title} ${period}.pdf`;
       return doc(100 + i, name, { rel: `Operations/2025-04-01/${name}` });
     });
-    const s = setup(() => ({}), { d1: docs }, { library: [['monthly operating report']] });
+    const s = setup(() => ({}), { d1: docs }, { library: [[title.toLowerCase()]] });
     expect(val(await s.ai.progress('d1')).folders).toMatchObject([{ files: 3, core: 1 }]);
   });
 
-  it('uses the filing period once when the folder also spells out its month (#432)', async () => {
+  it.each([
+    ['2025-01 January', '2025-02 February', '2025-03 March'],
+    ['North Plant 2025-01 January', '2025-02 February North Plant', 'North Plant 2025-03 March'],
+  ] as const)('uses one series for %s, %s, and %s (#432)', async (...folders) => {
     const name = 'Monthly Operating Report.pdf';
-    const docs = ['2025-01 January', '2025-02 February', '2025-03 March']
+    const docs = folders
       .map((folder, i) => doc(100 + i, name, { rel: `Operations/${folder}/${name}` }));
     const s = setup(() => ({}), { d1: docs }, { library: [['monthly operating report']] });
     expect(val(await s.ai.progress('d1')).folders).toMatchObject([{ files: 3, core: 1 }]);
