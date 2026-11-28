@@ -44,27 +44,6 @@
   {
     "file": "src/ui/app.tsx",
     "kind": "list",
-    "line": "const said = (text: string) => Object.values(s.deals).reduce((t, d) => (t.includes(d.name) ? t.split(d.name).join(middleName(d.name)) : t), text);",
-    "count": 1,
-    "issue": 1280
-  },
-  {
-    "file": "src/ui/app.tsx",
-    "kind": "list",
-    "line": "const shown = s.ui.toasts.slice(-3);",
-    "count": 1,
-    "issue": 1280
-  },
-  {
-    "file": "src/ui/app.tsx",
-    "kind": "list",
-    "line": "const t = [...st.toasts].reverse().find((x) => x.action?.opId);",
-    "count": 2,
-    "issue": 1280
-  },
-  {
-    "file": "src/ui/app.tsx",
-    "kind": "list",
     "line": "requestAnimationFrame(() => { const back = backTo.map((sel) => document.querySelector<HTMLElement>(sel)).find(Boolean); if (back) back.focus(); else if (!document.activeElement || document.activeElement === document.body) document.getElementById('view')?.focus({ preventScroll: true }); });",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."

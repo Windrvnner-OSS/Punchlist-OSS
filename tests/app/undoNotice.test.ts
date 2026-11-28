@@ -7,7 +7,7 @@ import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { MemoryLocal } from '../../src/adapters/local';
 import { fail, ok, rejected, type Failure } from '../../src/domain/result';
-import { keepUntilSignedIn, undoFromNotice } from '../../src/app/undoNotice';
+import { keepUntilSignedIn, latestUndoNotice, shownNotices, undoFromNotice } from '../../src/app/undoNotice';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateQuestion, DeleteQuestion } from '../../src/app/commands/questions';
 import { registry } from '../../src/app/commands/undo';
@@ -111,4 +111,33 @@ describe('a notice\'s Undo', () => {
     const retry = { label: 'Retry', run: failed!.action!.run };
     expect(kept).toEqual([{ text: 'Couldn’t save ·', sticky: true, action: retry }]);
   });
+});
+
+it('shows the newest three notices in stack order when sticky notices overflow', () => {
+  const store = makeStore();
+  store.toast('First sticky', 'warn', undefined, true);
+  store.toast('Second sticky', 'warn', undefined, true);
+  const third = store.toast('Third sticky', 'warn', undefined, true);
+  const fourth = store.toast('Fourth sticky', 'warn', undefined, true);
+  const ordinary = store.toast('New ordinary', 'done');
+  expect(shownNotices(store.get().ui).map((notice) => notice.id)).toEqual([third, fourth, ordinary]);
+  store.dismissToast(ordinary);
+});
+
+it('uses the newest available Undo even when sticky notices have pushed it out of view', () => {
+  const store = makeStore();
+  store.toast('First undoable', 'done', { label: 'Undo', opId: 'op_1' }, true);
+  const latest = store.toast('Latest undoable', 'done', { label: 'Undo', opId: 'op_2' }, true);
+  store.toast('A reminder', 'warn', undefined, true);
+  store.toast('Another reminder', 'warn', undefined, true);
+  const retry = store.toast('Retry only', 'warn', { label: 'Retry', run: () => {} });
+  expect(latestUndoNotice(store.get().ui)?.id).toBe(latest);
+  store.dismissToast(retry);
+});
+
+it('has no Undo when the remaining notices are actionless or offer Retry alone', () => {
+  const store = makeStore();
+  store.toast('Reminder', 'warn', undefined, true);
+  store.toast('Retry only', 'warn', { label: 'Retry', run: () => {} }, true);
+  expect(latestUndoNotice(store.get().ui)).toBeUndefined();
 });
