@@ -15,6 +15,8 @@
  * Dates are read month first, as en-US writes them (03-04-2026 is March 4); a date that is valid only day first
  * (13-04-2026) is read that way. Nothing here asks a model.
  */
+import { basename, extname } from 'node:path';
+
 /** where a file a person attached in the app is kept (documents.ts): in no deal folder, under its document's id */
 export const ATTACHED = '@attachments';
 /** a document's path as the data room shows it: the data room's own folder name, then its path inside; an attached file by the name it was attached under */
@@ -95,6 +97,7 @@ export function families(docs: Draft[]): Family[] {
 
 /** an explicit version mark in a file name: v3, v.3, v3.1, version 3, draft 3, rev 3, Rev A (a letter only after "rev"; a number of one or two digits) */
 export const MARK = /(?:^|[\s_(\[-])(?:(v|ver|version|draft|rev|revision)\.?[\s_-]?(\d+(?:\.\d+)*)|(rev|revision)\.?[\s_-]?([A-Z]))(?=$|[\s_)\].-])/;
+const draftTitle = (name: string) => name.replace(/[\s_()[\].-]+/g, ' ').trim().toLowerCase();
 /**
  * A file name's version mark, as numbers to compare (a letter A is 1, B is 2), and the name with the mark taken off, or
  * null when it has none. The last mark in the name counts ("SPA v2 draft 3": draft 3).
@@ -105,8 +108,27 @@ export function versionOf(name: string): { base: string; mark: number[] } | null
   for (let x = re.exec(stem); x; x = re.exec(stem)) { if ((x[4] && !/^[A-Z]$/.test(x[4])) || (x[2] && x[2].split('.')[0].length > 2)) { re.lastIndex = x.index + 1; continue; } m = x; re.lastIndex = x.index + 1; }   // a letter mark only in capitals ("Rev A", not "rev a"); a number of three digits or more is a model or a year ("V150", "Draft 2025"), not a version
   if (!m) return null;
   const mark = m[2] ? m[2].split('.').map(Number) : [m[4].charCodeAt(0) - 64];
-  const base = `${stem.slice(0, m.index)} ${stem.slice(m.index + m[0].length)}`.replace(/[\s_()[\].-]+/g, ' ').trim().toLowerCase();
+  const base = draftTitle(`${stem.slice(0, m.index)} ${stem.slice(m.index + m[0].length)}`);
   return base ? { base, mark } : null;
+}
+
+const LEASE_TITLE = /\b(?:site|ground|land|solar|wind) leases?\b/;
+
+function leaseLabel(title: string): boolean {
+  const prefix = /^(?:\d+ )*(?:(?:draft|executed|final) |form (?:of )?)?/;
+  const suffix = / (?:draft|executed|final|form)$/;
+  const label = title.replace(prefix, '').replace(suffix, '');
+  const lease = LEASE_TITLE.exec(label);
+  return lease?.index === 0 && /^(?: agreements?)?(?:$| (?:for|parcel)\b)/.test(label.slice(lease[0].length));
+}
+
+/** An explicitly titled lease or lease folder (#1442). A notice that names a lease is a separate document. */
+export function siteLease(doc: { folder: string; rel: string; name: string }): boolean {
+  const path = roomPath(doc).split(/[\\/]/);
+  const file = path.pop() ?? '';
+  const title = versionOf(file)?.base ?? draftTitle(basename(file, extname(file)));
+  if (LEASE_TITLE.test(title)) return leaseLabel(title);
+  return path.some((folder) => leaseLabel(draftTitle(folder)));
 }
 /** order of two version marks: 10 after 9, 2.1 after 2 */
 function compareMarks(a: number[], b: number[]): number {

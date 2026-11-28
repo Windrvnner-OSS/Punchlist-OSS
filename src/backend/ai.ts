@@ -65,7 +65,7 @@ import { UNREAD_REPLY, UNUSABLE_REPLY, UNREACHED, CUT_ON_IT, CUT_BEFORE_IT, UNUS
 import { inParts, partSize, type PartReply, type PartsDone } from './parts';
 import { tokens, fold, indexWords } from './words';
 import type { WordIndex } from './wordIndex';
-import { families, roomPath } from './families';
+import { families, roomPath, siteLease } from './families';
 import { foldersOf, matchFolders, inside } from './folderList';
 import { cleanDrafts, againstOf, otherProject, isBlackline, type Against } from './blacklines';
 import { coreSet, shortNamesIn, BEST as CORE_BEST } from './core';
@@ -1034,11 +1034,15 @@ export function nodeAi(o: AiOptions) {
    * about again, on any PC: it is still found by its path and its words. A service that cannot be reached is not a
    * failure of the document: the round stops, and what was left is queued again the next time it is read.
    */
-  function describeSoon(dealId: string, docIds: string[]) {
+  function describeSoon(dealId: string, docIds: string[], { upfront = false } = {}) {
     if (!o.docs.describe) return;
     const recs = new Map(o.docs.records(dealId).map((r) => [r.docId, r])); const key = (id: string) => `${dealId}/${id}`; const now = Date.parse(clock());
     const due = (r: DocRecord) => { const mine = failed.get(key(r.docId)); const f = mine && (!r.undescribed || mine.tries > r.undescribed.tries) ? mine : r.undescribed; return !f || (f.tries < TRIES && now - Date.parse(f.at) >= REST_MS * 5 ** (f.tries - 1)); };
-    const add = docIds.filter((id, i, all) => { const r = recs.get(id); return all.indexOf(id) === i && !!r && r.summary === undefined && !asked.has(key(id)) && due(r); }); if (!add.length) return;
+    const add = [...new Set(docIds)].filter((id) => {
+      const doc = recs.get(id);
+      return doc && doc.summary === undefined && !asked.has(key(id)) && due(doc) && (!upfront || !siteLease(doc));
+    });
+    if (!add.length) return;
     for (const id of add) asked.add(key(id));
     const miss = (id: string, was?: DocRecord) => { const k = key(id); failed.set(k, { tries: Math.max(failed.get(k)?.tries ?? 0, was?.undescribed?.tries ?? 0) + 1, at: clock() }); try { o.docs.undescribed?.(dealId, id); } catch { /* counted here all the same */ } };
     const q = waiting.get(dealId) ?? { ids: [], run: null }; waiting.set(dealId, q); q.ids.push(...add);
@@ -1144,7 +1148,11 @@ export function nodeAi(o: AiOptions) {
   let cores = new Map<string, { key: string; ids: string[]; best: number }>();
   async function coreOf(dealId: string, quiet = false): Promise<string[]> {
     const all = o.docs.records(dealId); if (!all.length) return [];
-    if (o.coreFor) { const ids = o.coreFor(dealId); if (!quiet) describeSoon(dealId, ids.slice(0, CORE_BEST)); return ids; }
+    if (o.coreFor) {
+      const ids = o.coreFor(dealId);
+      if (!quiet) describeSoon(dealId, ids.slice(0, CORE_BEST), { upfront: true });
+      return ids;
+    }
     // Overview's figures go by the set already worked out, if any: the searches kept on items change with every result of a check, and the set is worked out again when a check or question next needs it
     const had = cores.get(dealId); if (quiet && had) return had.ids;
     // a document in a folder this person may not open is never core: core documents are kept out of every choice there, so an item that names one waits for it as its own.
@@ -1158,7 +1166,10 @@ export function nodeAi(o: AiOptions) {
     const docs = all.map((r) => ({ docId: r.docId, path: where(r), ...(r.words ? { words: r.words } : {}), ...(r.seen ? { seen: r.seen } : {}) }));
     const pairs = cleanOf(dealId); const clean = [...pairs].filter(([, c]) => c !== false).sort();
     const key = createHash('sha256').update(JSON.stringify([docs.slice().sort((x, y) => (x.docId < y.docId ? -1 : x.docId > y.docId ? 1 : 0)), input, clean, [...shut.keys()].sort()])).digest('hex').slice(0, 24);
-    if (had?.key === key) { if (!quiet) describeSoon(dealId, had.ids.slice(0, had.best)); return had.ids; }
+    if (had?.key === key) {
+      if (!quiet) describeSoon(dealId, had.ids.slice(0, had.best), { upfront: true });
+      return had.ids;
+    }
     // the deal's own short names sit beside the library and never replace one of its names
     const learned = shortNamesIn(docs.map((d) => d.path)); learnShort(dealId, { ...learned, ...libraryShort }, key);
     const library = o.library ?? (control.lists.synonyms as string[][]); const known = new Set(library.flat());
@@ -1177,7 +1188,7 @@ export function nodeAi(o: AiOptions) {
     for (const id of shut.keys()) standIn.set(id, null);
     const set = coreSet({ docs, items: input, standIn, library: groups, filler: CORE_FILLER, ask: ASK_WORDS, families: fams });
     cores.set(dealId, { key, ids: set.ids, best: set.best }); if (cores.size > 200) cores = new Map([...cores].slice(-100));
-    if (!quiet) describeSoon(dealId, set.ids.slice(0, set.best));
+    if (!quiet) describeSoon(dealId, set.ids.slice(0, set.best), { upfront: true });
     return set.ids;
   }
   /** the core documents marked for the fast model when it picks: the best 100, which come first in the set */

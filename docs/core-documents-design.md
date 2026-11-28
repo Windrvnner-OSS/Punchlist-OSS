@@ -81,7 +81,7 @@ The search agent's replies (its searches for an item) are kept by the item's wor
 
 ## Describing documents
 
-Describing a document means the fast model reads it for a summary and search terms. The best 100 are described up front, as they already are, and a check waits for those only (a queue of its own in [`describeSoon`](../src/backend/ai.ts), with `described(dealId, ids)`). Every other core document is described the first time a check or question reads it, as any document is. Only the best 100 are marked `*` in pick prompts. Nothing else uses the set beyond tie-breaks in [`ranked`](../src/backend/ai.ts) and the order of a folder read, so the rest of the set mostly sets the order of reading.
+Describing a document means the fast model reads it for a summary and search terms. The best 100 can be described up front through [`describeSoon`](../src/backend/ai.ts). Site leases and other core documents are described when a check or question reads them. Only the best 100 are marked `*` in pick prompts. The rest of the core set helps break ranking ties and order reading.
 
 ## Filling gaps (part 4)
 
