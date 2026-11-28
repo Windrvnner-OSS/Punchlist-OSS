@@ -2,14 +2,16 @@
  * Document families: drafts of one agreement, ordered by when they were prepared.
  *
  * Same-name files in two or more dated sibling folders form a family, ordered by folder date.
- * Undated siblings stay independent.
+ * Undated siblings and distinct reporting periods stay independent.
  * Versions in one folder form a family when an explicit mark (v3, version 3, draft 3, rev 3, Rev A)
  * establishes the order. Byte-identical copies are already one document.
  *
  * Dates are read month first, as en-US writes them (03-04-2026 is March 4); a date that is valid only day first
  * (13-04-2026) is read that way. Nothing here asks a model.
  */
-import { folderDate } from './documentDates';
+import { control } from '../control';
+import { dateIn, MONTH_NAME, monthOf, periodDate } from './documentDates';
+import { fold, tokens } from './words';
 
 export { folderDate } from './documentDates';
 
@@ -24,11 +26,217 @@ export const roomPath = (r: { folder: string; rel: string; name?: string }) => {
 export const PRECEDENTS = /^[\d\s._)-]*precedents?(?:\s+documents?)?$/i;
 /** whether a path, from the data room's own folder, runs through a precedents folder (the data room's own folder counts) */
 export const inPrecedents = (path: string) => path.split(/[\\/]/).slice(0, -1).some((p) => PRECEDENTS.test(p.trim()));
-
 /** what families need of a document: its id, its path inside the data room (folders and name), and when the app first saw it */
 export interface Draft { docId: string; path: string; seen?: string }
 /** one family: its drafts, newest first, each with the date read from its folder, if any */
 export interface Family { name: string; drafts: { docId: string; date: string | null }[] }
+
+const CADENCE = /\b(daily|weekly|monthly|quarterly|annual|yearly)\b/;
+const titleWords = (text: string) => tokens(text).map(fold).join(' ');
+const kinds = new Map<string, 'record' | 'instrument'>();
+for (const kind of control.lists.seriesWords) kinds.set(titleWords(kind), 'record');
+for (const kind of [...control.lists.instrumentWords, ...control.lists.relationWords]) {
+  kinds.set(titleWords(kind), 'instrument');
+}
+const termPattern = (terms: string[]) => new RegExp(
+  `(?<!\\S)(?:${terms.sort((a, b) => b.length - a.length).join('|') || '(?!)'})(?!\\S)`, 'g',
+);
+const subjectWords = [
+  'about', 'against', 'by', 'for', 'from', 'in', 'of', 'on', 're', 'regarding', 'to', 'under', 'with',
+];
+const titleBreak = /\s[-–—]\s|[():]/;
+const titleParts = /(\s[-–—]\s|[()])/;
+const titlePattern = termPattern([...kinds.keys(), ...subjectWords]);
+const subjectBreak = new RegExp(`(?<![\\p{L}\\p{N}])(?:${subjectWords.join('|')})(?![\\p{L}\\p{N}])`, 'giu');
+const filingNote = new RegExp(
+  String.raw`(?<![\p{L}\p{N}])(?:issued|filed|published|printed|(?:issue|filing|publication) date)`
+    + String.raw`(?![\p{L}\p{N}])`, 'iu',
+);
+
+function titlePhrase(words: string) {
+  let kind: 'record' | 'instrument' | undefined;
+  for (const match of words.matchAll(titlePattern)) {
+    const next = kinds.get(match[0]);
+    if (next) kind = next;
+    else if (kind) return { kind, cadence: CADENCE.exec(words.slice(0, match.index))?.[1] };
+  }
+  return { kind, cadence: CADENCE.exec(words)?.[1] };
+}
+
+/** A report's subject or a title suffix can name an instrument without changing the document kind (#432). */
+function documentTitle(name: string) {
+  let cadence: string | undefined;
+  for (const phrase of name.split(titleBreak)) {
+    const title = titlePhrase(titleWords(phrase));
+    cadence ??= title.cadence;
+    if (title.kind) return { kind: title.kind, cadence };
+  }
+  return { cadence };
+}
+
+const aliases = control.lists.synonyms
+  .filter((group) => group.some((name) => documentTitle(name).kind === 'instrument')).flat().map(titleWords);
+const instrumentAliases = termPattern(aliases);
+const instruments = new Set([...aliases, ...[...kinds.keys()].filter((word) => kinds.get(word) === 'instrument')]);
+const subjectPattern = termPattern([...instruments, ...subjectWords]);
+
+const startsWithInstrument = (words: string) => {
+  const first = words.match(subjectPattern)?.[0];
+  return first !== undefined && instruments.has(first);
+};
+
+/** Read the period from the report's own phrases, leaving the instrument subject out (#432). */
+function reportPhrase(phrase: string): string {
+  phrase = phrase.split(filingNote)[0];
+  const words = titleWords(phrase);
+  if (startsWithInstrument(words) && titlePhrase(words).kind !== 'record') return '';
+  for (const boundary of phrase.matchAll(subjectBreak)) {
+    const subject = phrase.slice(boundary.index + boundary[0].length);
+    if (startsWithInstrument(titleWords(subject))) return phrase.slice(0, boundary.index);
+  }
+  return phrase;
+}
+
+function reportCadence(stem: string, dirs: string[]): string | undefined {
+  const title = documentTitle(stem);
+  if (title.kind === 'instrument') return undefined;
+  if (title.kind === 'record' && title.cadence) return title.cadence;
+  const context = dirs.reverse().map(documentTitle).find((folder) => folder.cadence);
+  if (title.kind === 'record') return context?.cadence;
+  if (context?.kind === 'record' && !titleWords(stem).match(instrumentAliases)) {
+    return title.cadence ?? context.cadence;
+  }
+  return undefined;
+}
+
+/** First calendar date of the reporting period, used for grouping and series order. */
+function reportingPeriod(date: string, cadence: string): string {
+  if (cadence === 'annual' || cadence === 'yearly') return `${date.slice(0, 4)}-01-01`;
+  if (cadence === 'quarterly') {
+    const month = Math.floor((Number(date.slice(5, 7)) - 1) / 3) * 3 + 1;
+    return `${date.slice(0, 4)}-${String(month).padStart(2, '0')}-01`;
+  }
+  if (cadence === 'monthly') return `${date.slice(0, 7)}-01`;
+  return date;
+}
+
+const namedMonth = new RegExp(`^(${MONTH_NAME})\\.?(?:[ -]+(\\d{2}))?$`, 'i');
+const runningPeriod = /^(?:(?:no\.?|number|#|week|day|month|issue|period)\s*)?(\d{1,4})$/i;
+
+function periodExpression(
+  text: string, cadence: string, afterRecord = false,
+): { key: string; date?: string } | undefined {
+  const named = periodDate(text, { cadence });
+  if (named) {
+    const date = reportingPeriod(named, cadence);
+    return { key: date, date };
+  }
+  const month = cadence === 'monthly' ? namedMonth.exec(text) : null;
+  if (month) return { key: `month:${monthOf(month[1])}:${month[2] ?? ''}` };
+  const number = afterRecord || !/^\d+$/.test(text) ? runningPeriod.exec(text) : null;
+  return number ? { key: `number:${Number(number[1])}` } : undefined;
+}
+
+const periodCue = new RegExp('(?:^| )(?:for|as of|through|(?:for )?(?:the )?'
+  + '(?:(?:\\d+|three|six|nine|twelve) )?(?:period|month|quarter|year|week|day) (?:ended|ending))$');
+
+function hasPeriodPrefix(text: string): boolean {
+  const prefix = titleWords(text);
+  const words = prefix.replace(periodCue, '');
+  if (prefix && !words) return true;
+  const end = [...words.matchAll(titlePattern)].at(-1);
+  return end !== undefined && end.index + end[0].length === words.length && kinds.get(end[0]) === 'record';
+}
+
+/** A named period stands on its own or adjoins the record's name. */
+function periodInPhrase(phrase: string, cadence: string) {
+  const title = reportPhrase(phrase).trimEnd();
+  const start = title.search(/\S/);
+  if (start < 0) return undefined;
+  const whole = periodExpression(title.slice(start), cadence);
+  if (whole) return { ...whole, start, end: title.length };
+  let relative: { key: string; date?: string; start: number; end: number } | undefined;
+  for (const boundary of title.matchAll(/[\s_:-]+/g)) {
+    const left = title.slice(start, boundary.index);
+    const rightAt = boundary.index + boundary[0].length;
+    const right = title.slice(rightAt);
+    if (hasPeriodPrefix(left)) {
+      const period = periodExpression(right, cadence, true);
+      if (period?.date) return { ...period, start: rightAt, end: title.length };
+      if (period) relative ??= { ...period, start: rightAt, end: title.length };
+    }
+    if (documentTitle(right).kind === 'record') {
+      const period = periodExpression(left, cadence);
+      if (period?.date) return { ...period, start, end: boundary.index };
+      if (period) relative ??= { ...period, start, end: boundary.index };
+    }
+  }
+  return relative;
+}
+
+/** Use the same matched title expression for draft identity and for the core-series name. */
+function periodInTitle(stem: string, cadence: string) {
+  const phrases = stem.split(titleParts);
+  let found: ReturnType<typeof periodInPhrase>;
+  for (let index = 0; index < phrases.length; index += 2) {
+    const phrase = phrases[index];
+    const separator = phrases[index - 1];
+    const previous = (phrases[index - 2] ?? '').trim();
+    if (separator === '(' && reportPhrase(previous) !== previous) continue;
+    if (separator !== ')' && previous.match(filingNote)?.[0] === previous) continue;
+    const period = periodInPhrase(phrase, cadence);
+    if (!period) continue;
+    if (found && found.key !== period.key) return undefined;
+    found = period;
+    phrases[index] = `${phrase.slice(0, period.start)}#${phrase.slice(period.end)}`;
+  }
+  return found && { key: found.key, date: found.date, seriesName: phrases.join('').toLowerCase() };
+}
+
+/** Folders named for a revision stage do not identify an asset or agreement. */
+const STAGE = new RegExp(
+  String.raw`^(?:\d+\.?\s*)?(?:executed|execution|signed|final|conformed|clean|drafts?|versions?)`
+    + String.raw`(?:\s+(?:copies|copy|versions?|documents?|drafts?))?$`, 'i',
+);
+export const isStageFolder = (name: string) => STAGE.test(name.trim());
+
+const DATE_SEPARATOR = '[\\s._–—-]';
+const MONTH_LABEL = `(${MONTH_NAME}|\\(${MONTH_NAME}\\))`;
+const monthAfterDate = new RegExp(`^${DATE_SEPARATOR}*${MONTH_LABEL}(?=$|${DATE_SEPARATOR})${DATE_SEPARATOR}*`, 'i');
+const monthBeforeDate = new RegExp(`(?:^|${DATE_SEPARATOR})${MONTH_LABEL}${DATE_SEPARATOR}*$`, 'i');
+const monthInLabel = (label: string) => monthOf(label.replace(/[()]/g, ''));
+
+/** Keep the folder's label after removing the filing date and any adjacent repetition of its month. */
+function reportFolderLabel(folder: string, dated: NonNullable<ReturnType<typeof dateIn>>, cadence: string): string {
+  let before = folder.slice(0, dated.start);
+  let after = folder.slice(dated.end);
+  if (cadence === 'monthly') {
+    const month = Number(dated.date.slice(5, 7));
+    const leading = monthAfterDate.exec(after);
+    const trailing = monthBeforeDate.exec(before);
+    if (leading && monthInLabel(leading[1]) === month) after = after.slice(leading[0].length);
+    if (trailing && monthInLabel(trailing[1]) === month) before = before.slice(0, trailing.index);
+  }
+  const label = `${before.trim()} ${after.trim()}`.replace(/^[\s._–—-]+|[\s._–—-]+$/g, '');
+  const filingStage = isStageFolder(label) || label.match(filingNote)?.[0] === label;
+  return filingStage ? '' : label.toLowerCase();
+}
+
+/** The period and asset label of a report in a dated folder, shared by draft grouping and core series (#432). */
+export function datedReport(parts: string[], dated = dateIn(parts.at(-2) ?? '')) {
+  if (!dated) return undefined;
+  const stem = parts[parts.length - 1].replace(/\.[a-z0-9]{1,5}$/i, '');
+  const cadence = reportCadence(stem, parts.slice(0, -1));
+  if (!cadence) return undefined;
+  const titlePeriod = periodInTitle(stem, cadence);
+  const folder = parts[parts.length - 2];
+  const filingPeriod = cadence === 'monthly' ? reportingPeriod(dated.date, cadence) : dated.date;
+  return {
+    titlePeriod,
+    period: titlePeriod?.date ?? filingPeriod,
+    label: reportFolderLabel(folder, dated, cadence),
+  };
+}
 
 /** Compare paths and identifiers the same way on every PC. */
 const compareText = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
@@ -41,11 +249,13 @@ export function families(docs: Draft[]): Family[] {
   for (const doc of docs) {
     const parts = doc.path.split(/[\\/]/).filter(Boolean);
     const folder = parts.at(-2);
-    const date = folder ? folderDate(folder) : null;
-    if (!date) continue;
-    const key = `${parts.slice(0, -2).join('/')}\u0000${parts.at(-1)}`.toLowerCase();
+    const dated = folder ? dateIn(folder) : null;
+    if (!dated) continue;
+    const name = `${parts.slice(0, -2).join('/')}\u0000${parts.at(-1)}`;
+    const report = datedReport(parts, dated);
+    const key = (report ? `${name}\u0000${report.label}\u0000${report.period}` : name).toLowerCase();
     const siblings = groups.get(key) ?? [];
-    siblings.push({ ...doc, date });
+    siblings.push({ ...doc, date: dated.date });
     groups.set(key, siblings);
   }
   const out: Family[] = [];

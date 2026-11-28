@@ -146,6 +146,19 @@ describe('answers', () => {
     expect(readOrder(s.calls[0])).toEqual(['vdr/Drafts/2026-04-15/EPC contract.pdf',
       'vdr/Drafts/03-20-2026/EPC contract.pdf', 'vdr/Drafts/2026-03-01/EPC contract.pdf', 'vdr/EPC guarantee.pdf']);
   });
+  it.each(['Monthly Operating Report.pdf', 'Monthly Operating Report (Issued 2025-04-10).pdf'])(
+    'reads the requested period of %s as its own source (#432)', async (name) => {
+      const january = doc(41, name, { rel: `Operations/Monthly Reports/2025-01/${name}` });
+      const february = doc(42, name, { rel: `Operations/Monthly Reports/2025-02/${name}` });
+      const s = setup((c) => ({
+        text: 'January output was 100 MWh. [1]', sources: [{ doc: tag(c, january), page: 1 }],
+      }),
+        { d1: [february, january] }, { width: 1, library: [] });
+      const result = val(await s.ai.answer(ask('What did the 2025-01 monthly operating report say?')));
+      expect(readOrder(s.calls[0])).toEqual([`vdr/${january.rel}`]);
+      expect(result.sources).toMatchObject([{ docId: january.docId }]);
+      expect(s.calls[0].prompt).not.toContain('earlier draft');
+    });
   it('keeps each deal\'s earlier drafts after its newest when a question spans several, the deals taken in turn',
     async () => {
     const at = (n: number, rel: string) => doc(n, rel.split('/').pop()!, { rel });
@@ -1458,6 +1471,103 @@ describe('deal memo model replies', () => {
 });
 
 describe('what a document is', () => {
+  it('counts current reporting periods rather than files toward a core series (#432)', async () => {
+    const name = 'Monthly Operating Report.pdf';
+    const reports = ['2025-01-10', '2025-01-25', '2025-02-18', '2025-03-15'].map((date, index) =>
+      doc(100 + index, name, { rel: `Operations/${date}/${name}` }));
+    const core = async (docs: DocRecord[]) => {
+      const s = setup(() => ({}), { d1: docs }, { library: [['monthly operating report']] });
+      return val(await s.ai.progress('d1')).folders;
+    };
+    expect(await core(reports.slice(0, 3))).toMatchObject([{ files: 3, core: 2 }]);
+    expect(await core(reports)).toMatchObject([{ files: 4, core: 1 }]);
+  });
+
+  it('keeps the existing core places for a minutes series with a January draft (#432)', async () => {
+    const filings = [
+      ['2025-01-04', 'January'], ['2025-01-09', 'January'], ['2025-02-04', 'February'], ['2025-03-04', 'March'],
+    ];
+    const docs = filings.map(([date, month], i) => {
+      const name = `Board Minutes ${month} 2025.pdf`;
+      return doc(100 + i, name, { rel: `Operations/${date}/${name}` });
+    });
+    const s = setup(() => ({}), { d1: docs }, { library: [['board minutes']] });
+    expect(val(await s.ai.progress('d1')).folders).toMatchObject([{ files: 4, core: 3 }]);
+  });
+
+  it.each([
+    ['Monthly Compliance Report Required by Credit Agreement', 'Operations', ['']],
+    ['Plant Performance', 'Operations/Monthly Reports', ['']],
+    ['Monthly Operating Report', 'Operations', ['Plant 1 ', 'Plant 2 ']],
+    ['Monthly Operating Report', 'Operations', ['Plant No. 1 ', 'Plant No. 2 ']],
+  ])('gives each asset one core place for its three periods of %s (#432)', async (title, parent, assets) => {
+    const name = `${title}.pdf`;
+    const paths = assets.flatMap((asset) => ['2025-01', '2025-02', '2025-03']
+      .map((date) => `${parent}/${asset}${date}/${name}`));
+    const docs = paths.map((rel, index) => doc(100 + index, name, { rel }));
+    const s = setup(() => ({}), { d1: docs }, { library: [[title.toLowerCase()]] });
+    expect(val(await s.ai.progress('d1')).folders).toMatchObject([{ files: docs.length, core: assets.length }]);
+  });
+
+  it.each([
+    ['Monthly Operating Report', ['January', 'February', 'March']],
+    ['Monthly Operating Report', ['Jan 25', 'Feb 25', 'Mar 25']],
+    ['Monthly Operating Report', ['January', 'February', 'March'].map((month) => `${month} 2025 (Issued 2025-04-10)`)],
+    ['Quarterly Operating Report for the Quarter Ended', ['2025-03-31', '2025-06-30', '2025-09-30']],
+  ])('uses the named periods of %s in one dated filing folder (#432)', async (title, periods) => {
+    const docs = periods.map((period, i) => {
+      const name = `${title} ${period}.pdf`;
+      return doc(100 + i, name, { rel: `Operations/2025-04-01/${name}` });
+    });
+    const s = setup(() => ({}), { d1: docs }, { library: [[title.toLowerCase()]] });
+    expect(val(await s.ai.progress('d1')).folders).toMatchObject([{ files: 3, core: 1 }]);
+  });
+
+  it.each([
+    ['2025-01 January', '2025-02 February', '2025-03 March'],
+    ['North Plant 2025-01 January', '2025-02 February North Plant', 'North Plant 2025-03 March'],
+    ['North Plant 2025-01 (January)', 'North Plant 2025-02 (February)', 'North Plant 2025-03 (March)'],
+  ] as const)('uses one series for %s, %s, and %s (#432)', async (...folders) => {
+    const name = 'Monthly Operating Report.pdf';
+    const docs = folders
+      .map((folder, i) => doc(100 + i, name, { rel: `Operations/${folder}/${name}` }));
+    const s = setup(() => ({}), { d1: docs }, { library: [['monthly operating report']] });
+    expect(val(await s.ai.progress('d1')).folders).toMatchObject([{ files: 3, core: 1 }]);
+  });
+
+  it.each([
+    ['Monthly Compliance Report Required by Credit Agreement', ['January 2025', 'February 2025', 'March 2025']],
+    ['Quarterly Operating Report', ['First Quarter 2025', 'Second Quarter 2025', 'Third Quarter 2025']],
+  ])('uses the period in three dated file names for %s (#432)', async (title, periods) => {
+    const docs = periods.map((period, i) => {
+      const name = `${title} - ${period}.pdf`;
+      return doc(100 + i, name, { rel: `Operations/2025-0${i + 1}/${name}` });
+    });
+    const s = setup(() => ({}), { d1: docs }, { library: [[title.toLowerCase()]] });
+    expect(val(await s.ai.progress('d1')).folders).toMatchObject([{ files: 3, core: 1 }]);
+  });
+
+  it.each([
+    ['Issued 2025-04-10', 'Issued 2025-04-12', 'Issued 2025-04-15'],
+    ['1', '2', '3'],
+  ] as const)('keeps copies with suffixes %s, %s, and %s out of a core series (#432)', async (...suffixes) => {
+    const docs = suffixes.map((suffix, i) => {
+      const name = `Monthly Operating Report (${suffix}).pdf`;
+      return doc(100 + i, name, { rel: `Operations/2025-04-01/${name}` });
+    });
+    const s = setup(() => ({}), { d1: docs }, { library: [['monthly operating report']] });
+    expect(val(await s.ai.progress('d1')).folders).toMatchObject([{ files: 3, core: 3 }]);
+  });
+
+  it('counts two spellings of one named period once in a dated folder (#432)', async () => {
+    const docs = ['Jan 2025', 'January 2025', 'Feb 2025'].map((period, i) => {
+      const name = `Monthly Operating Report ${period}.pdf`;
+      return doc(100 + i, name, { rel: `Operations/2025-04-01/${name}` });
+    });
+    const s = setup(() => ({}), { d1: docs }, { library: [['monthly operating report']] });
+    expect(val(await s.ai.progress('d1')).folders).toMatchObject([{ files: 3, core: 3 }]);
+  });
+
   it('nothing is described at indexing: the core documents are described once they are chosen, by the fast model from the document itself, and no other until it is read', async () => {
     const s = setup(() => ({ text: 'ok', sources: [] }), BARE(), { describes: true });
     val(await s.ai.answer(ask('What is the lock-up ratio?'))); await s.ai.described('d1');
