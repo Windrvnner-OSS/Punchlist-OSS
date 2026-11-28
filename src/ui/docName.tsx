@@ -11,6 +11,8 @@
  */
 import { useLayoutEffect, useRef } from 'preact/hooks';
 import { showTip, hideTip } from './tip';
+import { graphemes } from '../domain/graphemes';
+export { graphemes };
 
 /**
  * File names come from other people's data rooms and are not clean. For display only:
@@ -23,11 +25,6 @@ export function displayName(name: string): string {
 }
 /** A document's name as a title, without the file type at its end ("Technical advisor report"). */
 export const docTitle = (name: string): string => displayName(name).replace(/\.(pdf|docx?|xlsx?|pptx?)$/i, '');
-/** Whole characters as a person sees them, so an accented letter, an emoji or a CJK character is never cut in half. */
-export const graphemes = (s: string): string[] => {
-  const Seg = (Intl as any)?.Segmenter;
-  return Seg ? Array.from(new Seg(undefined, { granularity: 'grapheme' }).segment(s), (x: any) => x.segment as string) : Array.from(s);
-};
 const END = 18;
 /**
  * [start, end] of a name too long to show whole. The end is the last two words when a space or
