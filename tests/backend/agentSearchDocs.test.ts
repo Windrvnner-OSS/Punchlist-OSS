@@ -43,6 +43,7 @@ function setupIn(
   otherRooms: Record<string, DocRecord[]> = {},
   unavailable: string[] = [],
   toolCalls?: 'native',
+  width = 8,
 ) {
   const turns: Call[] = []; const reads: Call[] = []; const picks: Call[] = [];
   const svc = new StandInService(async (c) => {
@@ -68,7 +69,7 @@ function setupIn(
       .filter((r) => ids.includes(r.docId) && !unavailable.includes(r.docId))
       .map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) })),
   };
-  const ai = nodeAi({ service: svc, keeper, repo: memRepo(clock), clock, docs, width: 8, library: [],
+  const ai = nodeAi({ service: svc, keeper, repo: memRepo(clock), clock, docs, width, library: [],
     retry: { sleep: async () => {} }, ...(toolCalls ? { toolCalls } : {}) });
   return { ai, svc, turns, reads, picks, requests };
 }
@@ -415,11 +416,12 @@ describe('a blackline needs its clean draft in the same model context (#1430)', 
     },
   );
 
-  it('still lets a standalone blackline through a stateless turn', async () => {
+  it('skips a blackline without a clean draft in chat attachments and search', async () => {
     const s = setupIn([blackline], [facts]);
-    const result = await s.ai.answer({ ...ask('Summarize.'), attachments: attachments([blackline]) });
-    expect(sentNames(s.turns[0])).toEqual([blackline.name]);
-    expect(result).toMatchObject({ ok: true, value: { sources: [{ docId: blackline.docId, reading: true }] } });
+    const result = await s.ai.answer({ ...ask('Credit Agreement'), attachments: attachments([blackline]) });
+    expect(s.reads).toHaveLength(0);
+    expect(sentNames(s.turns[0])).toEqual([]);
+    expect(result).toMatchObject({ ok: true, value: { sources: [], research: { read: { docs: 0, of: 1 } } } });
   });
 
   it('a stateless call cannot use a previous turn’s clean draft', async () => {
@@ -440,13 +442,26 @@ describe('a blackline needs its clean draft in the same model context (#1430)', 
     const blocked = setupIn(records, [], Infinity, NO_HELP, {}, [clean.docId]);
     const noFiles = await blocked.ai.answer({ ...ask('Summarize.'), attachments: attachments([outer]) });
     expect(sentNames(blocked.turns[0])).toEqual([]);
+    expect(blocked.turns[0].prompt).toContain(`- ${clean.docId} (vdr/${clean.name})`);
     expect(blocked.turns[0].prompt).toContain(`- ${middle.docId} (vdr/${middle.name})`);
     expect(blocked.turns[0].prompt).toContain(`- ${outer.docId} (vdr/${outer.name})`);
     expect(noFiles).toMatchObject({ ok: true, value: { research: { read: { docs: 0, of: 3 } } } });
 
     const all = setupIn(records, []);
-    const readAll = await all.ai.answer({ ...ask('Summarize.'), attachments: attachments([clean, outer]) });
+    const readAll = await all.ai.answer({ ...ask('Summarize.'), attachments: attachments([outer]) });
     expect(sentNames(all.turns[0])).toEqual(records.map(({ name }) => name).sort());
     expect(readAll).toMatchObject({ ok: true, value: { research: { read: { docs: 3, of: 3 } } } });
+  });
+
+  it('continues an oversized comparison chain after its prerequisites reach the same model context', async () => {
+    const middle = doc(11, 'Credit Agreement Comparison.pdf');
+    const outer = doc(12, 'Credit Agreement Comparison (blackline).pdf');
+    const s = setupIn([clean, middle, outer], [{ tool: 'read', docs: [outer.docId] }],
+      Infinity, NO_HELP, {}, [], 'native', 2);
+    const result = await s.ai.answer({ ...ask('Summarize.'), attachments: attachments([outer]) });
+    expect(s.turns.map(sentNames)).toEqual([[clean.name, middle.name].sort(), [outer.name]]);
+    expect(s.turns[0].prompt).toContain(`- ${outer.docId} (vdr/${outer.name})`);
+    expect(s.turns[1].prompt).not.toContain('These files could not be attached.');
+    expect(result).toMatchObject({ ok: true, value: { research: { read: { docs: 3, of: 3 } } } });
   });
 });

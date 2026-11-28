@@ -78,7 +78,7 @@ import type { ChangeList } from './convert';
 import { chatAgent, type AgentKit, type Sent, type Cited } from './agent';
 import { AI_DRAFTED, questionIdsIn, questionsForIds, responseHeader } from './qaRow';
 import { citesUnsent, docHandle, docsUnusable, namesOnlyShown, sentAs, unknownIds, unknownInPairs } from './recordIds';
-import type { DealDoc, Looked, Unusable, WholeFiles } from './agentKit';
+import { wasSentWhole, type DealDoc, type Looked, type Unusable, type WholeFiles } from './agentKit';
 import {
   RATINGS, riskGroups, keyRisksOf, unratedFindings, type Grouped, type Rating, type RiskGroup,
 } from '../domain/memo';
@@ -1577,7 +1577,7 @@ export function nodeAi(o: AiOptions) {
     if (!cleanId) return 'which clean draft it goes with is not clear. The terms are what a clean draft says';
     const rec = o.docs.records(dealId).find((r) => r.docId === cleanId);
     const inCall = mine.find((x) => x.rec.docId === cleanId);
-    const earlier = rec && wasSent(prior, dealId, cleanId) ? { dealId, rec } : undefined;
+    const earlier = rec && wasSentWhole(prior, dealId, cleanId) ? { dealId, rec } : undefined;
     const clean = inCall ?? earlier;
     if (clean) return `its clean draft is ${idOf(clean)}. ${idOf(clean)} is what the deal's terms are`;
     if (rec) {
@@ -1603,10 +1603,6 @@ export function nodeAi(o: AiOptions) {
       + 'shows it.';
   }
 
-  function wasSent(prior: WholeFiles | undefined, dealId: string, docId: string): boolean {
-    return !!prior?.some((doc) => doc.dealId === dealId && doc.docId === docId);
-  }
-
   /** A chat blackline needs its clean draft in this batch or earlier in this specific model context (#1430). */
   function chatFiles(dealId: string, available: Sent[], prior: WholeFiles): Sent[] {
     const { pairs } = kindsOf(dealId);
@@ -1617,7 +1613,7 @@ export function nodeAi(o: AiOptions) {
       changed = false;
       for (const id of inCall) {
         const clean = pairs.get(id);
-        if (clean && !inCall.has(clean) && !wasSent(prior, dealId, clean)) {
+        if (clean && !inCall.has(clean) && !wasSentWhole(prior, dealId, clean)) {
           inCall.delete(id);
           changed = true;
         }
@@ -1626,7 +1622,26 @@ export function nodeAi(o: AiOptions) {
     return available.filter(({ rec }) => inCall.has(rec.docId));
   }
 
-  const chatSend: AgentKit['send'] = (sent, spansDeals, share, prior = []) => send(sent, spansDeals, share, prior);
+  const chatSend: AgentKit['send'] = (sent, spansDeals, share, prior = []) => {
+    // An oversized chain can continue after the kept context has received its earlier files.
+    const batch = sent.length > width ? sent.filter((doc) => !wasSentWhole(prior, doc.dealId, doc.rec.docId)) : sent;
+    return send(batch.slice(0, width), spansDeals, share, prior);
+  };
+
+  /** Interactive chat skips unresolved comparisons before uploading or queuing descriptions (#1430). */
+  function interactiveFiles(sent: Sent[], prior: WholeFiles = []): Sent[] {
+    const deals = new Set(sent.map(({ dealId }) => dealId));
+    const chosen = new Set<Sent>();
+    for (const dealId of deals) {
+      const pairs = cleanOf(dealId);
+      const candidates = sent.filter((doc) => {
+        const clean = pairs.get(doc.rec.docId);
+        return doc.dealId === dealId && clean !== null && clean !== false;
+      });
+      for (const doc of chatFiles(dealId, candidates, prior)) chosen.add(doc);
+    }
+    return sent.filter((doc) => chosen.has(doc));
+  }
 
   /**
    * Put these documents in the store and describe them for the prompt. `got` are the ones that are really there: a
@@ -1807,7 +1822,15 @@ export function nodeAi(o: AiOptions) {
     folderDocs: o.folderDocs ?? control.limits.folderDocs, searchPage: o.searchPage ?? control.limits.searchPage,
   };
   /** the chat agent */
-  const agent = chatAgent(agentKit, agentOpts);
+  const agent = chatAgent({
+    ...agentKit,
+    send: (sent, spansDeals, share, prior) => chatSend(interactiveFiles(sent, prior), spansDeals, share, prior),
+    readPage: async (deals, model, ask, docs) => {
+      const eligible = interactiveFiles(docs);
+      if (!eligible.length) return fail({ kind: 'failed', message: 'The comparisons need an identified clean draft' });
+      return agentKit.readPage(deals, model, ask, eligible);
+    },
+  }, agentOpts);
 
   /** A memo correction that does not fit goes to Thorough with the original request (#659). */
   async function askCorrection(input: Ask, keys: string[], shape: string) {

@@ -6,7 +6,8 @@
 import type { ModelThread, ResearchStep } from '../ports';
 import type { Source } from '../domain/model';
 import type { DocRecord } from './documents';
-import type { AgentKit, AgentQuestion, DealDoc, Run, Sent } from './agentKit';
+import { wasSentWhole, type AgentKit, type AgentQuestion, type DealDoc, type Run, type Sent } from './agentKit';
+import type { WholeFiles } from './agentKit';
 import { oneLine } from './agentPrompts';
 import { questionIdsIn } from './qaRow';
 import { docHandle } from './recordIds';
@@ -197,14 +198,14 @@ export class AgentRun {
   }
 
   /** The prompt and reply validator use the same proposed attachments, even on a fresh retry (#1430). */
-  attachment(got: Sent[]): ReadAttachment {
+  attachment(got: Sent[], prior: WholeFiles = []): ReadAttachment {
     const inCall = (doc: Sent) => got.some((s) => sameDoc(doc, s));
     const newlyOpened = got.filter((doc) => !this.opened.some((s) => sameDoc(doc, s)));
     const opened = [...this.opened, ...newlyOpened];
     const shown = opened.filter((s) => !this.quiet.has(s) || inCall(s));
     const done = [...this.done];
     if (this.readResult === undefined) return { got, opened, shown, done, missing: [] };
-    const missing = this.whole.filter((doc) => !inCall(doc));
+    const missing = this.whole.filter((doc) => !inCall(doc) && !wasSentWhole(prior, doc.dealId, doc.rec.docId));
     const attached = got.length ? `Attached for reading ${got.map((s) => this.idOf(s)).join(', ')}.`
       : 'No document was attached.';
     const unavailable = missing.length ? `These files could not be attached.\n${this.readLines(missing)}` : '';

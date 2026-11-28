@@ -267,7 +267,7 @@ class Answering {
   private async prepareTurn(turnNumber: number, last: boolean, share: ChangeShare, prior: WholeFiles) {
     const { kit, run } = this;
     const { files, listing, got } = await kit.send(run.whole, run.spansDeals, share, prior);
-    this.turnNow = this.turnOf(turnNumber, last, files, listing, run.attachment(got));
+    this.turnNow = this.turnOf(turnNumber, last, files, listing, run.attachment(got, prior));
     return this.turnNow;
   }
 

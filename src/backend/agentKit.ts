@@ -13,6 +13,8 @@ export interface Sent { dealId: string; rec: DocRecord }
 export interface DealDoc { dealId: string; rec: DocRecord }
 /** Whole files accepted by the same model conversation before this chat turn. */
 export type WholeFiles = readonly ModelThread['opened'][number][];
+export const wasSentWhole = (prior: WholeFiles | undefined, dealId: string, docId: string): boolean =>
+  !!prior?.some((doc) => doc.dealId === dealId && doc.docId === docId);
 /** a citation as a model writes it */
 export interface Cited {
   doc?: unknown;
