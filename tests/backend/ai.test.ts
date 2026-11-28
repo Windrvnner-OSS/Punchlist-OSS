@@ -1470,6 +1470,19 @@ describe('what a document is', () => {
     expect(await core(reports)).toMatchObject([{ files: 4, core: 1 }]);
   });
 
+  it.each([
+    ['Monthly Compliance Report Required by Credit Agreement', 'Operations', ['']],
+    ['Plant Performance', 'Operations/Monthly Reports', ['']],
+    ['Monthly Operating Report', 'Operations', ['Plant 1 ', 'Plant 2 ']],
+  ])('gives each asset one core place for its three periods of %s (#432)', async (title, parent, assets) => {
+    const name = `${title}.pdf`;
+    const paths = assets.flatMap((asset) => ['2025-01', '2025-02', '2025-03']
+      .map((date) => `${parent}/${asset}${date}/${name}`));
+    const docs = paths.map((rel, index) => doc(100 + index, name, { rel }));
+    const s = setup(() => ({}), { d1: docs }, { library: [[title.toLowerCase()]] });
+    expect(val(await s.ai.progress('d1')).folders).toMatchObject([{ files: docs.length, core: assets.length }]);
+  });
+
   it('nothing is described at indexing: the core documents are described once they are chosen, by the fast model from the document itself, and no other until it is read', async () => {
     const s = setup(() => ({ text: 'ok', sources: [] }), BARE(), { describes: true });
     val(await s.ai.answer(ask('What is the lock-up ratio?'))); await s.ai.described('d1');

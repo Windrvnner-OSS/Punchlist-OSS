@@ -38,25 +38,25 @@ export function dateIn(name: string) {
 /** The date in a folder name, as YYYY-MM-DD (a month alone counts as its first day), or null. */
 export const folderDate = (name: string): string | null => dateIn(name)?.date ?? null;
 
-const MONTH_YY = new RegExp(`\\b(${MONTH_NAME})\\.?[\\s-](\\d{2})(?!\\d)(?![\\s,-]*(?:19|20)\\d{2})`);
+const MONTH_YY = new RegExp(
+  `\\b(${MONTH_NAME})\\.?([\\s-]*['’]|[\\s-]+)(\\d{2})(?!\\d)(?![\\s,-]*(?:19|20)\\d{2})`,
+);
 const MM_YYYY = new RegExp(`(?<!\\b${MONTH_NAME}\\.?[\\s-])\\b(\\d{1,2})[-/]((?:19|20)\\d{2})\\b`);
+const YYYY = '((?:19|20)\\d{2})';
+const QUARTER = new RegExp(`\\b(?:q([1-4])[\\s-]*(?:fy\\s*)?${YYYY}|(?:fy\\s*)?${YYYY}[\\s-]*q([1-4]))\\b`);
 /** The calendar period explicitly named in a record or folder, shared with core-series ordering. */
 export function periodDate(
-  name: string, options: { twoDigitYear?: boolean; filingYear?: number; yearMayBePeriod?: boolean } = {},
+  name: string, options: { twoDigitYear?: boolean; markedShortYear?: boolean; yearMayBePeriod?: boolean } = {},
 ): string {
-  const { twoDigitYear, filingYear, yearMayBePeriod = true } = options;
+  const { twoDigitYear, markedShortYear, yearMayBePeriod = true } = options;
   const date = folderDate(name);
   if (date) return date;
   const lower = name.toLowerCase().replaceAll('_', ' ');
-  const shortMonth = twoDigitYear || filingYear !== undefined ? MONTH_YY.exec(lower) : null;
-  if (shortMonth) {
-    const namedYear = year(shortMonth[2]);
-    // Without series evidence, a short year needs the filing year or the preceding one.
-    if (twoDigitYear || filingYear === namedYear || filingYear === namedYear + 1) {
-      return iso(namedYear, monthOf(shortMonth[1]), 1);
-    }
+  const shortMonth = twoDigitYear || markedShortYear ? MONTH_YY.exec(lower) : null;
+  if (shortMonth && (twoDigitYear || /[-'’]/.test(shortMonth[2]))) {
+    return iso(year(shortMonth[3]), monthOf(shortMonth[1]), 1);
   }
-  const quarter = /\b(?:q([1-4])[\s-]*((?:19|20)\d{2})|((?:19|20)\d{2})[\s-]*q([1-4]))\b/.exec(lower);
+  const quarter = QUARTER.exec(lower);
   if (quarter) return iso(Number(quarter[2] ?? quarter[3]), (Number(quarter[1] ?? quarter[4]) - 1) * 3 + 1, 1);
   const half = /\bh([12])[\s-]*((?:19|20)\d{2})\b/.exec(lower);
   if (half) return iso(Number(half[2]), half[1] === '1' ? 1 : 7, 1);

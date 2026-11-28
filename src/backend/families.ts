@@ -38,11 +38,13 @@ for (const kind of control.lists.seriesWords) kinds.set(titleWords(kind), 'recor
 for (const kind of [...control.lists.instrumentWords, ...control.lists.relationWords]) {
   kinds.set(titleWords(kind), 'instrument');
 }
-const titleTerms = [...kinds.keys(), ...control.lists.indexFiller.map(titleWords)];
-const titlePattern = new RegExp(`(?<!\\S)(?:${titleTerms.sort((a, b) => b.length - a.length).join('|')})(?!\\S)`, 'g');
+const termPattern = (terms: string[]) => new RegExp(
+  `(?<!\\S)(?:${terms.sort((a, b) => b.length - a.length).join('|') || '(?!)'})(?!\\S)`, 'g',
+);
+const subjectWords = ['about', 'against', 'by', 'for', 'from', 'in', 'of', 'on', 'regarding', 'to', 'under', 'with'];
+const titlePattern = termPattern([...kinds.keys(), ...subjectWords]);
 
-/** Read the kind in the title before its subject, using the index's existing connector words (#432). */
-function documentTitle(words: string) {
+function titlePhrase(words: string) {
   let kind: 'record' | 'instrument' | undefined;
   for (const match of words.matchAll(titlePattern)) {
     const next = kinds.get(match[0]);
@@ -52,15 +54,40 @@ function documentTitle(words: string) {
   return { kind, cadence: CADENCE.exec(words)?.[1] };
 }
 
-const instrumentAliases = new Set(control.lists.synonyms.map((group) => group.map(titleWords))
-  .filter((group) => group.some((name) => documentTitle(name).kind === 'instrument')).flat());
-const STATUS = /\b(execution version|executed version|conformed copy|executed|signed|conformed|final|clean)\b/gi;
+/** A report's subject or a title suffix can name an instrument without changing the document kind (#432). */
+function documentTitle(name: string) {
+  let cadence: string | undefined;
+  for (const phrase of name.split(/\s[-–—]\s|[(:]/)) {
+    const title = titlePhrase(titleWords(phrase));
+    cadence ??= title.cadence;
+    if (title.kind) return { kind: title.kind, cadence };
+  }
+  return { cadence };
+}
 
-/** Which calendar period a dated folder represents for a periodic record (#432). */
+const instrumentAliases = termPattern(control.lists.synonyms
+  .filter((group) => group.some((name) => documentTitle(name).kind === 'instrument')).flat().map(titleWords));
+
+function reportCadence(stem: string, dirs: string[]): string | undefined {
+  const title = documentTitle(stem);
+  if (title.kind === 'instrument') return undefined;
+  if (title.kind === 'record' && title.cadence) return title.cadence;
+  const context = dirs.reverse().map(documentTitle).find((folder) => folder.cadence);
+  if (title.kind === 'record') return context?.cadence;
+  if (context?.kind === 'record' && !titleWords(stem).match(instrumentAliases)) {
+    return title.cadence ?? context.cadence;
+  }
+  return undefined;
+}
+
+/** First calendar date of the reporting period, used for grouping and series order. */
 function reportingPeriod(date: string, cadence: string): string {
-  if (cadence === 'annual' || cadence === 'yearly') return date.slice(0, 4);
-  if (cadence === 'quarterly') return `${date.slice(0, 4)}-Q${Math.ceil(Number(date.slice(5, 7)) / 3)}`;
-  if (cadence === 'monthly') return date.slice(0, 7);
+  if (cadence === 'annual' || cadence === 'yearly') return `${date.slice(0, 4)}-01-01`;
+  if (cadence === 'quarterly') {
+    const month = Math.floor((Number(date.slice(5, 7)) - 1) / 3) * 3 + 1;
+    return `${date.slice(0, 4)}-${String(month).padStart(2, '0')}-01`;
+  }
+  if (cadence === 'monthly') return `${date.slice(0, 7)}-01`;
   if (cadence === 'weekly') {
     const day = new Date(date);
     day.setUTCDate(day.getUTCDate() - ((day.getUTCDay() + 6) % 7));
@@ -69,29 +96,21 @@ function reportingPeriod(date: string, cadence: string): string {
   return date;
 }
 
-/** Dated siblings can be revisions only within the same reporting period and folder label (#432). */
-function reportGroup(parts: string[], dated: NonNullable<ReturnType<typeof dateIn>>): string {
-  const file = parts[parts.length - 1];
-  const stem = file.replace(/\.[a-z0-9]{1,5}$/i, '');
-  const title = documentTitle(titleWords(stem));
-  if (title.kind === 'instrument') return '';
-  if (!title.kind) {
-    const alias = titleWords((versionOf(file)?.base ?? stem).replace(STATUS, ' '));
-    if (instrumentAliases.has(alias)) return '';
-  }
-
-  const context = parts.slice(0, -1).reverse().map((folder) => documentTitle(titleWords(folder)))
-    .find((folder) => folder.cadence);
-  const cadence = title.cadence ?? context?.cadence;
-  if (!cadence || (title.kind !== 'record' && context?.kind !== 'record')) return '';
-
+/** Period and remaining folder label of a dated record, shared by draft grouping and core series (#432). */
+export function datedReport(parts: string[], dated = dateIn(parts.at(-2) ?? '')) {
+  if (!dated) return undefined;
+  const stem = parts[parts.length - 1].replace(/\.[a-z0-9]{1,5}$/i, '');
+  const cadence = reportCadence(stem, parts.slice(0, -1));
+  if (!cadence) return undefined;
   const named = periodDate(stem, {
     yearMayBePeriod: cadence === 'annual' || cadence === 'yearly',
-    filingYear: cadence === 'monthly' ? Number(dated.date.slice(0, 4)) : undefined,
+    markedShortYear: cadence === 'monthly',
   });
   const folder = parts[parts.length - 2];
-  const period = reportingPeriod(named || dated.date, cadence);
-  return `\u0000${period}\u0000${folder.slice(0, dated.start)}\u0000${folder.slice(dated.end)}`;
+  return {
+    period: reportingPeriod(named || dated.date, cadence),
+    label: `${folder.slice(0, dated.start)}\u0000${folder.slice(dated.end)}`.toLowerCase(),
+  };
 }
 
 /** Compare paths and identifiers the same way on every PC. */
@@ -108,7 +127,8 @@ export function families(docs: Draft[]): Family[] {
     const dated = folder ? dateIn(folder) : null;
     if (!dated) continue;
     const name = `${parts.slice(0, -2).join('/')}\u0000${parts.at(-1)}`;
-    const key = `${name}${reportGroup(parts, dated)}`.toLowerCase();
+    const report = datedReport(parts, dated);
+    const key = (report ? `${name}\u0000${report.label}\u0000${report.period}` : name).toLowerCase();
     const siblings = groups.get(key) ?? [];
     siblings.push({ ...doc, date: dated.date });
     groups.set(key, siblings);

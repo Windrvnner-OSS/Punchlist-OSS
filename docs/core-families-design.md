@@ -79,7 +79,8 @@ A document in more than one family comes in when any of them does, but never bri
 ## Series
 
 Only documents of a kind in `lists.seriesWords`, periodic or running records, make a series: three or more whose names are the same except for one period (any other number the same in all: "Q1 2025 Report - Solar 1" and "- Solar 2" are two assets, not two periods), in one folder ("Monthly Operating Report - March 2025", "Notice of Borrowing No. 7"), or one name in sibling folders whose names differ only by a period ("Daily Logs/Week 3/Site Log.pdf", "Reports/2025-03/Monthly Report.pdf"). A period is a date, month, quarter, half, fiscal year or year, or a running number: after No., #, Week, Day or Month, or in a record named daily, weekly, monthly, quarterly or annual. A library name in a report's name does not stop it ("PPA Quarterly Settlement Statement Q1 2025"). These are not a series:
-- A name with a relation word (above), a version mark (part 1), or an instrument word or library name.
+- Related documents, instruments, and files with an explicit version mark (part 1). A dated report may name an
+  instrument in its subject while its title identifies it as a record.
 - A bare number that is not a running number ("Reliance Letter 1, 2, 3", "IE Report - Module Supplier 1, 2, 3", "Flash Test Report - Batch 07"), a number after a part word ("Title Commitment - Parcel 12", "WTG 07 Commissioning Report"), or a reference of five digits or more.
 - Sibling folders that differ by a bare number ("Wind Farm 1", "Wind Farm 2"): each wind farm's reports are their own series.
 - Two documents only: two cannot be told apart from two different documents, so both are kept.
@@ -90,7 +91,8 @@ A series takes one place in the core set, held by its newest member: by the date
 A recognized reporting cadence in a record's title or reporting folder keeps distinct periods and asset folders
 outside the same draft family (#432). A named period in the file takes precedence over the filing date. Dated
 revisions within one period can still form a family. Its newest revision counts once toward the three-member minimum
-for a core series and stays eligible for the reports sweep alongside the other periods.
+for a core series and stays eligible for the reports sweep alongside the other periods. The series uses the
+same reporting period and asset label as the draft-family rule.
 
 ## Prototype
 

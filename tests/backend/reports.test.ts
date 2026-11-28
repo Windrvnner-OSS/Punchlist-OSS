@@ -51,6 +51,7 @@ describe('reported periods in the findings sweep (#432)', () => {
   it.each([
     ['Monthly Operating Report.pdf', ['2025-01', '2025-02', '2025-03']],
     ['Monthly Compliance Report Required by Credit Agreement.pdf', dates],
+    ['Monthly Compliance Report - Credit Agreement.pdf', dates],
     ['Quarterly Report.pdf', ['2025-03-31', '2025-06-30']],
     ['Annual Report.pdf', ['2024-12-31', '2025-12-31']],
     ['Daily Log.pdf', ['2025-01-30', '2025-01-31']],
@@ -65,11 +66,16 @@ describe('reported periods in the findings sweep (#432)', () => {
 
   it.each([
     ['Monthly Report Retention Policy.pdf', dates],
+    ['Monthly Report and Records Retention Policy.pdf', dates],
+    ['North Plant PPA (Executed).pdf', dates],
     ['PPA (Executed).pdf', dates],
     ['Letter of Credit.pdf', dates],
     ['Agreement for Monthly Operating Reports.pdf', dates],
     ['Disclosure Schedule.docx', dates],
     ['Monthly Report Jan-2025.pdf', ['2025-01-31', '2025-02-03']],
+    ['Monthly Operating Report - January ’25.pdf', ['2025-01-31', '2025-02-03']],
+    ['Monthly Operating Report - Jan-25.pdf', ['2025-01-31', '2027-02-03']],
+    ['Quarterly Operating Report - Q1 FY2025.pdf', ['2025-03-31', '2025-04-03']],
     ['Quarterly Operating Report_Q1_2025.pdf', ['2025-03-31', '2025-04-02']],
     ['Monthly Report - Project-2024 - January 2025.pdf', ['2025-01-31', '2025-02-03']],
   ])('sweeps only the newest revision of %s', (name, folders) => {
