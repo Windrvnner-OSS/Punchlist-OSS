@@ -37,7 +37,8 @@ it('keeps both verified places when their compact lines and the path fit', () =>
   const laterPlaces = `Document 2: passages at ${laterDoc.rec.docId} p. 5, ${laterDoc.rec.docId} p. 6.`;
   const findings = [
     {
-      full: `Document 1: ${firstDoc.rec.docId}. Lender consent is required to extend the permit. [${firstDoc.rec.docId} p. 2]`,
+      full: `Document 1: ${firstDoc.rec.docId}. Lender consent is required to extend the permit. `
+        + `[${firstDoc.rec.docId} p. 2]`,
       short: firstPlace,
       cited: [firstDoc],
     },
