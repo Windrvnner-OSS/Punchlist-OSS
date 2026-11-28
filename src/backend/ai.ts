@@ -345,7 +345,6 @@ const ARRIVALS = 100;                                              // new docume
 const UNSAVED = 'The finding it raised could not be saved.';
 const GAPS_AT_ONCE = 4;                                             // items handed to the chat agent in one of its runs when a check fills its gaps
 const SECOND_LOOKS = 5;                                            // items whose second look is asked for in one question to the fast model
-const TRAIL = 8;                                                   // searches an item's result keeps, the latest
 const deeper = (f: FullCheck | undefined) => (f?.mode === 'quick' && f.sample && f.sample.size > 0 && f.sample.overturned / f.sample.size > OVERTURNED ? f.sample : null);
 /** `weak` is a reply on an item that cannot be used: `why` says what is wrong with it, in words fit to send back, and `said` is what was sent */
 /** `where` are the places an "ok" rests on (none when the fast model was only asked whether an item still stands). On a weak reply, `why` is what the model is told and `reason` what a person is told if the item ends up not settled. */
@@ -3214,7 +3213,22 @@ export function nodeAi(o: AiOptions) {
       if (was && (result === 'gap' || (result === 'unsettled' && more.why !== UNSAVED))) { result = was.result; more = was.why ? { why: was.why } : {}; if (was.need) needOf.set(it.id, was.need); else needOf.delete(it.id); }
       const where = result === 'ok' ? (more.where ?? []).flatMap((x) => (x.docId ? [{ docId: x.docId, loc: x.loc, ...(x.quote ? { quote: x.quote } : {}) }] : [])) : [];
       // the documents a satisfied item was settled on count among those it was read against, so that one of them going is noticed
-      const line = { item: it.id, text: it.text, result, run, ...(round ? { round: round.def.id } : {}), docs: [...new Set([...(readFor.get(it.id) ?? []), ...where.map((x) => x.docId)])], ...(result === 'gap' && needOf.get(it.id) ? { need: needOf.get(it.id) } : {}), ...(finding ? { finding } : {}), ...(where.length ? { where } : {}), ...(result === 'unsettled' && more.why ? { why: more.why } : {}), ...(trailOf.get(it.id)?.length ? { trail: trailOf.get(it.id)!.slice(-TRAIL) } : result === 'gap' && searched(it) ? { trail: prior.get(it.id)!.trail } : {}) };
+      const trail = trailOf.get(it.id)?.length
+        ? { trail: trailOf.get(it.id)! }
+        : result === 'gap' && searched(it) ? { trail: prior.get(it.id)!.trail } : {};
+      const line = {
+        item: it.id,
+        text: it.text,
+        result,
+        run,
+        ...(round ? { round: round.def.id } : {}),
+        docs: [...new Set([...(readFor.get(it.id) ?? []), ...where.map((x) => x.docId)])],
+        ...(result === 'gap' && needOf.get(it.id) ? { need: needOf.get(it.id) } : {}),
+        ...(finding ? { finding } : {}),
+        ...(where.length ? { where } : {}),
+        ...(result === 'unsettled' && more.why ? { why: more.why } : {}),
+        ...trail,
+      };
       await say(dealId, line); latest.set(it.id, { v: 1, at: '', ...line });
     };
     /** the findings there are now, live and deleted: another run, on this PC or another, may have written since this one started */
