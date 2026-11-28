@@ -513,51 +513,9 @@
   {
     "file": "src/ui/docMenu.tsx",
     "kind": "limit",
-    "line": "<div class={`dm-r ${on ? 'on' : ''} ${many ? 'many' : ''} ${pages.length === 1 ? 'single' : ''} ${also ? 'also' : ''}`} onClick={() => pick(on ? current : pages[0].i)}>",
-    "count": 1,
-    "issue": 1312
-  },
-  {
-    "file": "src/ui/docMenu.tsx",
-    "kind": "limit",
     "line": "const many = pages.length > 3;",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/docMenu.tsx",
-    "kind": "limit",
-    "line": "const secs = menuSections(docs, aside); const current = aside ? -1 : index ?? 0; const titled = headed || secs.length > 1;",
-    "count": 1,
-    "issue": 1312
-  },
-  {
-    "file": "src/ui/docMenu.tsx",
-    "kind": "limit",
-    "line": "if (all.length < 2) return null;",
-    "count": 1,
-    "issue": 1312
-  },
-  {
-    "file": "src/ui/docMenu.tsx",
-    "kind": "limit",
-    "line": "return { text: names.length === 1 ? `Also in ${names[0]}` : `Also in ${names.length} more folders: ${names.join(', ')}`, title: rest.map((p) => [...p.folder.split('/').filter(Boolean), p.name].join(' › ')).join('\\n') };",
-    "count": 1,
-    "issue": 1312
-  },
-  {
-    "file": "src/ui/docMenu.tsx",
-    "kind": "list",
-    "line": "const on = g.items.some((it) => it.i === current);",
-    "count": 1,
-    "issue": 1312
-  },
-  {
-    "file": "src/ui/docMenu.tsx",
-    "kind": "list",
-    "line": "return { text: names.length === 1 ? `Also in ${names[0]}` : `Also in ${names.length} more folders: ${names.join(', ')}`, title: rest.map((p) => [...p.folder.split('/').filter(Boolean), p.name].join(' › ')).join('\\n') };",
-    "count": 1,
-    "issue": 1317
   },
   {
     "file": "src/ui/docName.tsx",
@@ -659,20 +617,6 @@
   },
   {
     "file": "src/ui/docPanel.tsx",
-    "kind": "limit",
-    "line": "const canStep = aside ? docs.length > 0 : docs.length > 1;",
-    "count": 1,
-    "issue": 1340
-  },
-  {
-    "file": "src/ui/docPanel.tsx",
-    "kind": "limit",
-    "line": "const citationCount = !aside && docs.length > 1 ? `Citation ${(index ?? 0) + 1} of ${docs.length}` : null;",
-    "count": 1,
-    "issue": 1340
-  },
-  {
-    "file": "src/ui/docPanel.tsx",
     "kind": "pattern",
     "line": "<h4>{current.doc.replace(/\\.(pdf|xlsx?)$/i, '')}</h4>",
     "count": 1,
@@ -681,23 +625,9 @@
   {
     "file": "src/ui/docPanel.tsx",
     "kind": "pattern",
-    "line": "const cited = page.cell ? /^([A-Z]+)(\\d+)$/.exec(page.cell) : null;",
-    "count": 1,
-    "issue": 1245
-  },
-  {
-    "file": "src/ui/docPanel.tsx",
-    "kind": "pattern",
     "line": "const isNumber = (cell: string) => /^[\\d.,()%-]+$/.test(cell);",
     "count": 1,
     "issue": 1245
-  },
-  {
-    "file": "src/ui/drafts.tsx",
-    "kind": "list",
-    "line": "const cur = drafts.find((d) => d.docId === docId); if (!cur) return null;",
-    "count": 1,
-    "issue": 1247
   },
   {
     "file": "src/ui/drafts.tsx",
@@ -1678,13 +1608,6 @@
     "line": "const meta = `· ${steps.length} step${steps.length === 1 ? '' : 's'}${research?.read ? ` · ${research.read.docs.toLocaleString('en-US')} of ${research.read.of.toLocaleString('en-US')} document${research.read.of === 1 ? '' : 's'} searched` : ''} · ${took(ms)}`;",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/research.tsx",
-    "kind": "list",
-    "line": "const drafts = useDrafts(dealId, docId); const newer = newerThan(drafts, docId); const me = drafts.find((d) => d.docId === docId);",
-    "count": 1,
-    "issue": 1375
   },
   {
     "file": "src/ui/research.tsx",

@@ -9,9 +9,11 @@ import { CachedMark } from './cached';
 import { DocName } from './docName';
 import { DocMenu } from './docMenu';
 import { useDrafts, draftDate, DraftsButton, DraftsMenu } from './drafts';
-import { newerThan } from '../app/citations';
+import { newerThan, readingNavigation } from '../app/citations';
 import { closeDocument } from './nav';
-import { findCitingPage, findDraftEntry, loadPage, pageKeyFor, pageNo, type DocRef } from '../app/conversations';
+import {
+  findCitingPage, findDraftEntry, loadPage, pageKeyFor, pageNo, sheetCitation, type DocRef,
+} from '../app/conversations';
 import type { PageState } from '../app/state';
 import type { DraftRef, PageView } from '../ports';
 import { docKey } from '../domain/model';
@@ -269,7 +271,7 @@ export function DocPanel({ dealId, docs, index, aside, headed }: {
   }, docChanged);
   useEffect(() => () => dropPdf(), []);                // the file PDF.js holds goes when reading mode closes
   // the arrows step through the list; from a document opened on its own they step back into it
-  const canStep = aside ? docs.length > 0 : docs.length > 1;
+  const { canStep, position } = readingNavigation(docs, index, aside);
   const step = (delta: number) => {
     if (!canStep) return;
     const from = index ?? 0;
@@ -285,7 +287,7 @@ export function DocPanel({ dealId, docs, index, aside, headed }: {
   }, [index, typeof page]);
   usePageScroll(panel, zoom, paged ? `${dealId}|${docKey(current)}` : null, pages.pageAt, current.loc, toFoot);
   useZoomInput(panel, zoomBy, pageKey);
-  const citationCount = !aside && docs.length > 1 ? `Citation ${(index ?? 0) + 1} of ${docs.length}` : null;
+  const citationCount = position && `Citation ${position.number} of ${position.total}`;
   return (
     <aside class="docpanel" aria-label="Document" ref={panel}>
       <div class="docstage"><div class="docbody">
@@ -398,9 +400,9 @@ function DocPage({ page, dealId, current, shown, zoom, onPages }: {
 
 /** A spreadsheet's cells around the cited one, which is highlighted with its column and row headings. */
 function SheetGrid({ page }: { page: Omit<SheetView, 'kind' | 'name'> }) {
-  const cited = page.cell ? /^([A-Z]+)(\d+)$/.exec(page.cell) : null;
-  const citedColumn = cited ? cited[1] : null;
-  const citedRow = cited ? +cited[2] : null;
+  const cited = sheetCitation(page.cell);
+  const citedColumn = cited?.column ?? null;
+  const citedRow = cited?.row ?? null;
   const isNumber = (cell: string) => /^[\d.,()%-]+$/.test(cell);
   return (
     <table class="sheet grid">

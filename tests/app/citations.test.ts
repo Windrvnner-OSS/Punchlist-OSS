@@ -1,9 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import {
-  byDocument, pageOf, canAddToSources, fewDocuments, inSources,
-  citedPassages, menuSections, newerThan, popDocuments, shownDrafts, sourceChips,
+  alternateDocumentPlaces, byDocument, pageOf, canAddToSources, citedPassages, currentDraft, fewDocuments, inSources,
+  menuSections, newerThan, popDocuments, readingMenu, shownDrafts, sourceChips,
 } from '../../src/app/citations';
-import type { DocRef } from '../../src/app/conversations';
+import { sheetCitation, type DocRef } from '../../src/app/conversations';
 import type { Source } from '../../src/domain/model';
 
 // #950: how citations are grouped, ordered and counted, run with no screen, on citations as a deal produces them
@@ -91,6 +91,29 @@ describe('the reading-mode document list', () => {
     expect(row.pages.map((x) => [x.x.loc, x.i])).toEqual([['p. 9', 4], ['p. 27', 3], ['p. 142', 0], ['cl. 7.2', 2]]);
     expect(row.items.map((x) => x.i)).toEqual([0, 2, 3, 4]);
   });
+  it('keeps the selected row on its current page and picks the first sorted page of another row', () => {
+    const docs = [R('Agreement.pdf', 'p. 142'), R('Model.xlsx', 'Ops!F12'), R('Agreement.pdf', 'p. 4'),
+      R('Term sheet.pdf', 'p. 8', 'From answer 1', 'What are the terms?')];
+    const menu = readingMenu(docs, null, null);
+    expect(menu.current).toBe(0);
+    expect(menu.multipleSections).toBe(true);
+    expect(menu.sections[0].groups.map(({ selected, pickIndex, singlePage }) => [selected, pickIndex, singlePage]))
+      .toEqual([[true, 0, false], [false, 1, true]]);
+    const anotherSection = readingMenu(docs, 3, null);
+    expect(anotherSection.sections[0].groups[0]).toMatchObject({ selected: false, pickIndex: 2 });
+    expect(anotherSection.sections[1].groups[0]).toMatchObject({ selected: true, pickIndex: 3 });
+  });
+
+  it('selects an aside without selecting its matching row in the list', () => {
+    const citation = R('Agreement.pdf', 'p. 142');
+    const aside = { ...citation, ask: 'Follow-up?' };
+    const menu = readingMenu([citation], 0, aside);
+    expect(menu.current).toBe(-1);
+    expect(menu.sections[0].groups[0]).toMatchObject({ selected: false, pickIndex: 0 });
+    expect(menu.sections[1].groups[0]).toMatchObject({ selected: true, pickIndex: -1 });
+    expect(readingMenu([citation], 0, null).multipleSections).toBe(false);
+  });
+
   it('keeps two documents of the same name apart, and groups 2,000 answers by question', () => {
     const docs = dealCitations(2_000).map((x, n) =>
       R(x.doc, x.loc, `From answer ${Math.floor(n / 4) + 1}`, `Question ${Math.floor(n / 4) + 1}?`, x.docId));
@@ -104,11 +127,63 @@ describe('the reading-mode document list', () => {
   });
 });
 
+describe('alternate places for the same document', () => {
+  const at = (folder: string, name = 'TA report.pdf') => ({ folder, name });
+  const original = at('vdr/Technical');
+
+  it('has no alternate place when only the original is available', () => {
+    expect(alternateDocumentPlaces([])).toBeNull();
+    expect(alternateDocumentPlaces([original])).toBeNull();
+  });
+
+  it('names one alternate in the same folder by filename', () => {
+    const copy = at('vdr/Technical', 'TA report (1).pdf');
+    expect(alternateDocumentPlaces([original, copy])).toEqual({
+      count: 1, names: ['TA report (1).pdf'], singleName: 'TA report (1).pdf',
+      paths: [['vdr', 'Technical', 'TA report (1).pdf']],
+    });
+  });
+
+  it('deduplicates alternate folder names while retaining the full paths in copy order', () => {
+    const copies = [at('vdr/Archive'), at('vdr/Superseded'), at('vdr/Archive', 'Copy.pdf')];
+    expect(alternateDocumentPlaces([original, ...copies])).toEqual({
+      count: 2, names: ['Archive', 'Superseded'], singleName: null,
+      paths: [['vdr', 'Archive', 'TA report.pdf'], ['vdr', 'Superseded', 'TA report.pdf'],
+        ['vdr', 'Archive', 'Copy.pdf']],
+    });
+  });
+});
+
+describe('spreadsheet citation coordinates', () => {
+  it('reads a multi-letter column and the numeric row', () => {
+    expect(sheetCitation('AA007')).toEqual({ column: 'AA', row: 7 });
+  });
+
+  it.each([undefined, '', 'AA', 'aa7', 'Ops!AA7', '$AA$7'])('has no coordinate for cell %s', (cell) => {
+    expect(sheetCitation(cell)).toBeNull();
+  });
+});
+
 describe('a document’s drafts', () => {
   const draft = (docId: string, folder: string, date: string | null) =>
     ({ doc: 'Credit agreement.pdf', docId, folder, date });
   const drafts = [draft('d3', 'vdr/2026-04-15', '2026-04-15'), draft('d2', 'vdr/2026-03-02', '2026-03-02'),
     draft('d1', 'vdr/Archive', null)];
+  it('finds the first matching draft when draft IDs repeat', () => {
+    const repeats = [...drafts, draft('d2', 'vdr/Archive', null)];
+    expect(currentDraft(repeats, 'd2')).toBe(drafts[1]);
+  });
+
+  it('has no current draft when the document is missing', () => {
+    expect(currentDraft(drafts, 'missing')).toBeUndefined();
+  });
+
+  it('pairs an earlier citation’s draft with its newest draft only when it has one', () => {
+    expect([currentDraft(drafts, 'd2'), newerThan(drafts, 'd2')]).toEqual([drafts[1], drafts[0]]);
+    expect([currentDraft(drafts, 'd3'), newerThan(drafts, 'd3')]).toEqual([drafts[0], null]);
+    expect([currentDraft(drafts, 'missing'), newerThan(drafts, 'missing')]).toEqual([undefined, null]);
+  });
+
   it('shows drafts only for a document with more than one, and names the newest for an earlier one', () => {
     expect(shownDrafts(undefined)).toEqual([]);
     expect(shownDrafts(drafts.slice(0, 1))).toEqual([]);
