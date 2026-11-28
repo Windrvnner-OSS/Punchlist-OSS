@@ -285,6 +285,10 @@ export const initialState = (can = capabilities()): State => ({
   },
 });
 
+export function canChooseModel(state: Pick<State, 'models'>) {
+  return state.models.length > 1;
+}
+
 export const dealQuestions = (s: State, dealId: string): Question[] =>
   Object.values(s.questions).filter((q) => q.dealId === dealId).sort((a, b) => a.n - b.n);
 
@@ -308,9 +312,22 @@ export const isReading = (ui: UiState): boolean => ui.doc != null || ui.docAside
 /** A finding named in a sentence. Findings have no number; they are named by their title. */
 export const findingName = (title: string | undefined): string => (title ? `The finding “${title.length > 60 ? title.slice(0, 59).trimEnd() + '…' : title}”` : 'This finding');
 
+function firstConflictData(conflict: Conflict) {
+  return conflict.versions.find((version) => version.data)?.data;
+}
+
+/** The record's own title, as its page shows it. */
+export function conflictTitle(s: State, c: Conflict): string {
+  const data = firstConflictData(c) as { title?: string; text?: string } | undefined;
+  if (c.kind === 'finding') return s.findings[c.id]?.title ?? data?.title ?? '';
+  if (c.kind === 'question') return s.questions[c.id]?.text ?? data?.text ?? '';
+  if (c.kind === 'item') return s.items[c.id]?.text ?? data?.text ?? '';
+  return conflictLabel(s, c);
+}
+
 /** What a record in a clash is called when the app has to name it. */
 export function conflictLabel(s: State, c: Conflict): string {
-  const d = (c.versions.find((v) => v.data)?.data ?? null) as any;
+  const d = firstConflictData(c) as any;
   if (c.kind === 'item') { const t: string = s.items[c.id]?.text ?? d?.text ?? ''; return t ? `The checklist item “${t.length > 60 ? t.slice(0, 59).trimEnd() + '…' : t}”` : 'This checklist item'; }
   if (c.kind === 'firmList') { const l = s.firmList[c.id] ?? d; return l?.layer === 'broad' || !l?.name ? 'The general list' : `The ${l.name} list`; }
   return c.kind === 'question' ? `Q${s.questions[c.id]?.n ?? d?.n ?? ''}` : c.kind === 'finding' ? findingName(s.findings[c.id]?.title ?? d?.title) : (s.deals[c.id]?.name ?? d?.name ?? 'This deal');

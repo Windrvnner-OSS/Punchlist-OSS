@@ -3,10 +3,15 @@ import { dealNameKey, dealTwinLabels, type State } from './state';
 
 export interface TwinFocus { start: number; end: number }
 
+/** The label text that the focus offsets refer to. */
+export function normalizeTwinLabel(label: string) {
+  return label.replace(/\s+/g, ' ');
+}
+
 // #492: reserve the difference from the closest label that shares a long beginning.
 // Keep the word before it for context ("Fund IV"), dropping shared legal-form words first.
 export function distinguishingWords(label: string, others: string[]): TwinFocus | undefined {
-  label = label.replace(/\s+/g, ' ');
+  label = normalizeTwinLabel(label);
   const words = [...label.matchAll(/\S+/g)];
   const keys = words.map(([word]) => word.toLocaleLowerCase('en-US'));
   let bestPrefix = 0;

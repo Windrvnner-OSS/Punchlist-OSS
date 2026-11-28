@@ -1,7 +1,8 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { comparedFields } from '../../src/app/conflictView';
-import type { Conflict, ConflictVersion } from '../../src/app/state';
+import { conflictTitle, initialState, type Conflict, type ConflictVersion } from '../../src/app/state';
+import { Question } from '../../src/domain/model';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 
 /** a question's fields in the order the two-versions view reads them */
@@ -23,6 +24,38 @@ function version(id: string, data: ConflictVersion['data'], deleted = false): Co
 }
 
 const clash = (versions: ConflictVersion[]): Pick<Conflict, 'versions'> => ({ versions });
+
+describe('the title above the versions in a conflict', () => {
+  it('prefers the live question and otherwise reads the first readable version after a deletion', () => {
+    const state = initialState();
+    const id = 'q_00000000000000000000000001';
+    const dealId = 'd_00000000000000000000000001';
+    const saved = Question.parse({ id, dealId, n: 1, text: 'Live wording', rev: 1, createdAt: at, updatedAt: at });
+    const conflict: Conflict = {
+      kind: 'question', id, dealId,
+      versions: [
+        version('deleted', null, true),
+        version('there', { ...saved, text: 'First readable wording' }),
+        version('here', { ...saved, text: 'Later wording' }),
+      ],
+    };
+    expect(conflictTitle(state, conflict)).toBe('First readable wording');
+    state.questions[id] = saved;
+    expect(conflictTitle(state, conflict)).toBe('Live wording');
+  });
+
+  it('uses a finding title, checklist item text, or deal name, and keeps the empty fallbacks', () => {
+    const state = initialState();
+    const title = (kind: Conflict['kind'], data: object | null) => conflictTitle(state, {
+      kind, id: 'record', dealId: '', versions: [version('here', data as ConflictVersion['data'])],
+    });
+    expect(title('finding', { title: 'Consent gap', text: 'Wrong field' })).toBe('Consent gap');
+    expect(title('item', { text: 'Confirm insurance', title: 'Wrong field' })).toBe('Confirm insurance');
+    expect(title('deal', { name: 'Project Southridge' })).toBe('Project Southridge');
+    expect(title('finding', null)).toBe('');
+    expect(title('deal', null)).toBe('This deal');
+  });
+});
 
 describe('the fields compared across two versions of a record', () => {
   it('shows only what differs, in reading order, across 104 questions changed on two PCs', () => {

@@ -359,13 +359,6 @@
   {
     "file": "src/ui/conflict.tsx",
     "kind": "list",
-    "line": "const data = (c.versions.find((v) => v.data)?.data ?? null) as { title?: string; text?: string } | null;",
-    "count": 1,
-    "issue": 1357
-  },
-  {
-    "file": "src/ui/conflict.tsx",
-    "kind": "list",
     "line": "const deletedOn = c.versions.filter((v) => v.deleted).map((v) => v.from).join(' and ');",
     "count": 1,
     "issue": 1395
@@ -471,13 +464,6 @@
   {
     "file": "src/ui/deal.tsx",
     "kind": "list",
-    "line": "const facts = [d.target, d.side, indexing, d.milestone, folderLabel].filter(Boolean).join(' · ');",
-    "count": 1,
-    "issue": 1262
-  },
-  {
-    "file": "src/ui/deal.tsx",
-    "kind": "list",
     "line": "const fits = (k: number) => { h.textContent = k >= letters.length ? name : `${letters.slice(0, k).join('').trimEnd()}…${tail}`; return h.scrollWidth <= room; };",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
@@ -516,13 +502,6 @@
     "line": "<span>{label.slice(focus.end)}</span>",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/dealLabel.tsx",
-    "kind": "pattern",
-    "line": "const label = text.replace(/\\s+/g, ' ');",
-    "count": 1,
-    "issue": 1276
   },
   {
     "file": "src/ui/deleted.tsx",
@@ -600,13 +579,6 @@
     "line": "if (i === -1 && a && ref.current.contains(a)) { const after = (el: HTMLElement) => !!(a.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING); e.preventDefault(); (e.shiftKey ? [...f].reverse().find((el) => !after(el)) ?? f[f.length - 1] : f.find(after) ?? f[0]).focus(); return; }",
     "count": 3,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/dialogs.tsx",
-    "kind": "list",
-    "line": "onClick={() => set({ folders: nd.folders.filter((_, at) => at !== index) })}>",
-    "count": 1,
-    "issue": 1299
   },
   {
     "file": "src/ui/dialogs.tsx",
@@ -938,39 +910,11 @@
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
   },
   {
-    "file": "src/ui/foldersParts.tsx",
-    "kind": "list",
-    "line": "const drop = () => change(folders.filter((_, j) => j !== i));",
-    "count": 1,
-    "issue": 1362
-  },
-  {
     "file": "src/ui/headingRowField.tsx",
     "kind": "limit",
     "line": "<input class=\"field\" id={id} type=\"number\" aria-label=\"Heading row\" min={1} step={1} value={text}",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/homeExamples.ts",
-    "kind": "limit",
-    "line": "if (names.length > 1) examples.splice(2, 0, ABOUT_TWO.replace('{a}', () => names[0]).replace('{b}', () => names[1]));",
-    "count": 1,
-    "issue": 1364
-  },
-  {
-    "file": "src/ui/homeExamples.ts",
-    "kind": "list",
-    "line": "const names = dealNames.filter((name) => name.trim());",
-    "count": 1,
-    "issue": 1365
-  },
-  {
-    "file": "src/ui/homeExamples.ts",
-    "kind": "list",
-    "line": "if (names.length > 1) examples.splice(2, 0, ABOUT_TWO.replace('{a}', () => names[0]).replace('{b}', () => names[1]));",
-    "count": 1,
-    "issue": 1365
   },
   {
     "file": "src/ui/homeExamples.ts",
@@ -1384,13 +1328,6 @@
     "line": "const searching = names.length >= SEARCH_FROM;",
     "count": 1,
     "issue": 1401
-  },
-  {
-    "file": "src/ui/pickList.tsx",
-    "kind": "list",
-    "line": "const known = names.some((x) => key(x.name) === key(cur));",
-    "count": 1,
-    "issue": 1372
   },
   {
     "file": "src/ui/pickList.tsx",
@@ -2135,13 +2072,6 @@
     "issue": 1294
   },
   {
-    "file": "src/ui/settings.tsx",
-    "kind": "limit",
-    "line": "{s.models.length > 1 && <div class=\"srow\" id=\"s-modelrow\"><div class=\"k\">Default Model</div><div class=\"seg\"",
-    "count": 1,
-    "issue": 1296
-  },
-  {
     "file": "src/ui/sidePane.tsx",
     "kind": "list",
     "line": "<div class=\"qmeta\"><b>Q{q.n}</b><span class=\"st\">{STATUS_LABEL[q.status]}</span>{[q.workstream, q.priority, q.askedBy].filter(Boolean).map((x) => <span key={x}>{x}</span>)}</div>",
@@ -2196,13 +2126,6 @@
     "line": "change({ askedBy: on ? [...filter.askedBy, firm] : filter.askedBy.filter((x) => x !== firm) });",
     "count": 1,
     "issue": 1406
-  },
-  {
-    "file": "src/ui/transfer.tsx",
-    "kind": "list",
-    "line": "const allFirms = firms.every((firm) => filter.askedBy.includes(firm));",
-    "count": 1,
-    "issue": 1318
   },
   {
     "file": "src/ui/twin.tsx",

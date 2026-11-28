@@ -11,6 +11,7 @@ import { MoreMenu, MenuItem } from './moreMenu';
 import { Pick } from './qa';
 import { dealFirstPassStatus, indexingStopped, resumeIndexing } from '../app/indexing';
 import { conflictVersionCount, findingCounts, indexingTotals, questionCounts } from '../app/dealCounts';
+import { dealFacts } from '../app/dealView';
 import { EditField, ReadOnlyContext } from './editField';
 import { readDeal } from '../app/fieldDrafts';
 import { ConflictView } from './conflict';
@@ -51,11 +52,6 @@ export function useDealLock(d: Deal): string | null {
   return versions === undefined ? inherited : `${d.name} has ${versionsWord(versions).toLowerCase()}. Choose one first`;
 }
 
-function indexingLabel(stalled: boolean, indexed: number) {
-  if (!stalled) return 'Indexing';
-  return indexed ? 'Indexing stopped' : 'Indexing not started';
-}
-
 export function PageTop({ deal: d, route, placeholder, noAsk = false }: { deal: Deal; route: Landing; placeholder: string; noAsk?: boolean }) {
   const store = useStore(); const s = useAppState();
   const tabCounts = {
@@ -64,11 +60,8 @@ export function PageTop({ deal: d, route, placeholder, noAsk = false }: { deal: 
     checklist: 0,
     overview: 0,
   };
-  const { folders, indexed } = indexingTotals(s, d);
   const rename = useDealRename(d.id);
-  const indexing = d.stage === 'indexing' ? indexingLabel(s.ui.indexStalled.includes(d.id), indexed) : '';
-  const folderLabel = folders ? `${folders} folder${folders > 1 ? 's' : ''}` : '';
-  const facts = [d.target, d.side, indexing, d.milestone, folderLabel].filter(Boolean).join(' · ');
+  const facts = dealFacts(s, d).join(' · ');
   // the deal's own details are in a clash: they are read-only until a version is chosen. Its questions and findings are not affected.
   const clash = s.conflicts[d.id];
   const locked = useDealLock(d);
