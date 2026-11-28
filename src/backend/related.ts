@@ -67,7 +67,8 @@ function tidy(file: string) {
   if (index) name = name.slice(index[0].length);
   // Strip execution status words while retaining the other words in a parenthetical title (#1442).
   name = name.replace(new RegExp(MARK.source, 'gi'), ' ').replace(STATUS, ' ');
-  name = name.replace(/\(\s*(?:\d+|copy|[,;/\s]*)\s*\)/gi, ' ');
+  const copyOrPunctuation = /^(?:\s*(?:\d+|copy)\s*|[\s\p{P}\p{S}]*)$/iu;
+  name = name.replace(/\(([^()]*)\)/g, (note, words: string) => copyOrPunctuation.test(words) ? ' ' : note);
   name = name.replace(/\s+/g, ' ').replace(/^[\s–—-]+|[\s–—-]+$/g, '');
   // After a name, Co denotes a company. At the start or after an abbreviation, CO 12 can be a change order.
   name = name.replace(/(\b(?![A-Z0-9&]+\s)[A-Za-z][\w&]*\s+)(?:Co|co)\b\.?(?=\s|$)/g, '$1Company');

@@ -81,13 +81,21 @@ describe('complete families: what the design promises', () => {
     const f = read(['PPA/Power Purchase Agreement v1.pdf', 'PPA/Power Purchase Agreement v2.pdf', 'PPA/Schedule 1 - Pricing.pdf', 'PPA/Schedule 2 - Metering.pdf']);
     expect(f.of.get('PPA/Schedule 1 - Pricing.pdf')).toHaveLength(2); expect(f.alone.has('PPA/Schedule 1 - Pricing.pdf')).toBe(true);
   });
-  it('keeps the words identifying a separate document when removing agreement statuses', () => {
-    const lease = 'Real Estate/Ground Lease (final, signed).pdf';
-    const notice = 'Real Estate/Ground Lease (Signed Termination Notice).pdf';
-    const schedule = 'Real Estate/Schedule 1 to Ground Lease.pdf';
-    const family = read([lease, notice, schedule]);
-    expect(family.of.get(schedule)).toEqual([lease]);
-  });
+  it.each(['final, signed', 'Final - Signed', 'Final & Signed'])(
+    'keeps the schedule with the lease names when removing the status %s', (status) => {
+      const leases = ['Real Estate/Ground Lease.pdf', `Real Estate/Ground Lease (${status}).pdf`];
+      const notice = 'Real Estate/Ground Lease (Signed Termination Notice).pdf';
+      const schedule = 'Real Estate/Schedule 1 to Ground Lease.pdf';
+      const paths = [...leases, notice, schedule];
+      const family = read(paths);
+      expect(family.of.get(schedule)?.slice().sort()).toEqual(leases.sort());
+      expect(family.alone.has(schedule)).toBe(true);
+      const core = coreSet({
+        docs: paths.map((path) => ({ docId: path, path })), items: [{ id: 'schedule', text: 'Schedule 1' }],
+        library: L.synonyms as string[][], filler, ask: new Set(), families: family,
+      });
+      expect([...core.ids].sort()).toEqual([...leases, schedule].sort());
+    });
   it('a series varies by a period only: each asset\'s reports stay apart', () => {
     const solar = read(['Ops/Q1 2025 Quarterly Report - Solar 1.pdf', 'Ops/Q1 2025 Quarterly Report - Solar 2.pdf', 'Ops/Q1 2025 Quarterly Report - Solar 3.pdf']);
     expect(solar.series).toEqual([]);
