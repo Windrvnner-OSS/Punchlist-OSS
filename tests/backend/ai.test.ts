@@ -189,14 +189,16 @@ describe('answers', () => {
     const PEER = doc(75, 'Peer comparison.pdf', { summary: 'Step-in terms of peer projects.' }); const r = setup(() => ({ text: 'ok', sources: [] }), { d1: [PEER] }, { library: [] });
     val(await r.ai.answer(ask('What step-in terms do peers have?'))); expect(sentNames(r.calls[0])).toEqual(['Peer comparison.pdf']);      // a report named "comparison" is no blackline: it is read
   });
-  it('reads a standalone blackline on its own: the model is told no clean draft is there, and what it cites is still a reading', async () => {
-    const LONE = doc(78, 'Lease redline.pdf', { summary: 'Lease step-in changes.' });
-    const s = setup((c) => ({ text: 'Step-in now needs 30 days. [1]', sources: [{ doc: tag(c, LONE), page: 2 }] }), { d1: [LONE] }, { library: [] });
-    const r = val(await s.ai.answer(ask('What step-in changes does the lease redline make?'))); expect(sentNames(s.calls[0])).toEqual(['Lease redline.pdf']);
-    const lone = tag(s.calls[0], LONE);
-    expect(s.calls[0].prompt).toContain(`${lone} is a blackline: a comparison of two documents with the `
-      + 'changes marked, made by a comparison tool; no clean draft of it was found by name.');
-    expect(r.sources.map((x) => x.reading)).toEqual([true]);
+  it('skips uploading or describing an unresolved comparison in chat', async () => {
+    const lone = doc(78, 'Lease redline.pdf');
+    const s = setup(() => ({ text: 'The clean draft is unavailable.', sources: [] }), { d1: [lone] },
+      { library: [], describes: true });
+    const attachments = [{ doc: lone.name, docId: lone.docId }];
+    const result = val(await s.ai.answer(ask('What does the lease redline change?', { attachments })));
+    await s.ai.described('d1');
+    expect(s.svc.uploads).toBe(0);
+    expect(s.describeCalls).toHaveLength(0);
+    expect(result.sources).toEqual([]);
   });
   it("checks a Word file's cited page against the pages counted when it was first sent", async () => {
     const W = doc(31, 'Supply contract.docx', { pages: undefined }); const recs = { d1: [W] };
