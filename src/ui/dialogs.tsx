@@ -216,7 +216,7 @@ export function NewDealDialog() {
         <input class="field" id="nd-name" placeholder="Project name" maxLength={dealNameRoom(nd.name)} value={nd.name}
           onInput={(e) => set({ name: (e.currentTarget as HTMLInputElement).value })} onKeyDown={enterToBrowse} /></div>
         <div><label class="lbl" for="nd-cp">Counterparty</label>
-        <input class="field" id="nd-cp" maxLength={80} value={nd.counterparty ?? ''}
+        <input class="field" id="nd-cp" value={nd.counterparty ?? ''}
           onInput={(e) => set({ counterparty: (e.currentTarget as HTMLInputElement).value })}
           onKeyDown={enterToBrowse} /></div></div>
         <Kinds kinds={nd.kinds ?? {}} set={(k) => set({ kinds: { ...nd.kinds, ...k } })} /></>}
@@ -302,7 +302,7 @@ function Kinds({ kinds, set }: { kinds: DealKinds; set: (k: DealKinds) => void }
     const names = checklistListCounts(state, k);
     return (<div><span class="lbl" id={`nd-${k}-l`}>{label}</span>{names.length
       ? <PickList id={`nd-${k}`} className="field" label={label} names={names} cur={kinds[k] ?? ''} empty="None" float end={k === 'technology'} onPick={(v) => set({ [k]: v })} />
-      : <input class="field" id={`nd-${k}`} aria-labelledby={`nd-${k}-l`} placeholder="Not set" maxLength={80} value={kinds[k] ?? ''} onInput={(e) => set({ [k]: (e.currentTarget as HTMLInputElement).value })} />}</div>);
+      : <input class="field" id={`nd-${k}`} aria-labelledby={`nd-${k}-l`} placeholder="Not set" value={kinds[k] ?? ''} onInput={(e) => set({ [k]: (e.currentTarget as HTMLInputElement).value })} />}</div>);
   };
   return <div class="ndpicks" role="group" aria-label="What kind of deal">{field('Structure', 'product')}{field('Sector', 'sector')}{field('Technology', 'technology')}</div>;
 }
