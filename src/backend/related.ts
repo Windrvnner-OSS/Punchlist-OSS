@@ -322,20 +322,24 @@ function seriesFor(docs: Doc[], rd: ReturnType<typeof reader>, input: FamilyInpu
     if (d.out || d.versioned || input.earlierDrafts?.has(d.docId)) continue;
     const report = datedReport(d.path.split(/[\\/]/).filter(Boolean));
     const parent = d.dirs.slice(0, -1).join('/');
-    const scope = report ? `report\u0000${parent}\u0000${report.label}` : '';
-    if (report) reports.set(d, report);
-    if (scope) push(keys, `${scope}\u0000name\u0000${d.pl}`, d);
+    if (report) {
+      reports.set(d, report);
+      const title = report.titlePeriod;
+      push(keys, `report\u0000${parent}\u0000${report.label}\u0000${title?.seriesName ?? d.pl}`, d);
+      if (title) push(keys, `${d.dirs.join('/')}\u0000${title.seriesName}`, d);
+      continue;
+    }
     if (d.rel || rd.REL_WORD.test(d.pl) || rd.isInstrument(d.pl, d.name, d.cased) || !rd.SERIES.test(d.pl)) continue;
     const f = (d.dirs.at(-1) ?? '').toLowerCase(); const part = partNumbered(d.pl, rd.PART);
     const tn = tmpl(d.pl, record), tf = tmpl(f, record);
     if (tn.includes('#') && !part && periodic(d.pl)) push(keys, `${d.dirs.join('/')}\u0000${tn}`, d);
     if (tf !== f.replace(/\s+/g, ' ').trim() && periodic(f) && !partNumbered(f, rd.PART) && !part) {
-      push(keys, scope ? `${scope}\u0000template\u0000${tn}` : `${parent}\u0000${tf}/${tn}`, d);
+      push(keys, `${parent}\u0000${tf}/${tn}`, d);
     }
   }
   // Choose the largest series first. Break ties by key so input order cannot change the result.
   const seriesOf = new Map<Doc, { members: Doc[]; dated: boolean }>();
-  const periodOf = (d: Doc, dated: boolean) => dated ? reports.get(d)?.period : reports.get(d)?.namedPeriod;
+  const periodOf = (d: Doc, dated: boolean) => dated ? reports.get(d)?.period : reports.get(d)?.titlePeriod?.key;
   const enough = (members: Doc[], dated: boolean) =>
     new Set(members.map((member) => periodOf(member, dated) ?? member)).size >= 3;
   const eligible = [...keys].filter(([key, members]) => enough(members, key.startsWith('report\u0000')));
@@ -350,7 +354,10 @@ function seriesFor(docs: Doc[], rd: ReturnType<typeof reader>, input: FamilyInpu
   }
   return [...new Set(seriesOf.values())].map(({ members, dated }) => {
     const yy = twoDigitYears(members);
-    return members.map((d) => ({ d, o: order(d, yy, periodOf(d, dated)) }))
+    return members.map((d) => {
+      const report = reports.get(d);
+      return { d, o: order(d, yy, dated ? report?.period : report?.titlePeriod?.date) };
+    })
       .sort((a, b) => (a.o < b.o ? 1 : a.o > b.o ? -1 : 0)).map(({ d }) => d.docId);
   });
 }

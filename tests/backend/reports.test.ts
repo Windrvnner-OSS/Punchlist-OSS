@@ -51,6 +51,8 @@ describe('reported periods in the findings sweep (#432)', () => {
   it.each([
     ['Monthly Operating Report.pdf', ['2025-01', '2025-02', '2025-03']],
     ['Monthly Operating Report (Issued 2025-04-10).pdf', ['2025-01', '2025-02', '2025-03']],
+    ['Monthly Operating Report (Issue Date 2025-04-10).pdf', dates],
+    ['Monthly Compliance Report under Credit Agreement (dated 2024-04-15).pdf', dates],
     ['Monthly Compliance Report Required by Credit Agreement.pdf', dates],
     ['Monthly Compliance Report - Credit Agreement.pdf', dates],
     ['Monthly Compliance Report re Credit Agreement.pdf', dates],
@@ -80,7 +82,9 @@ describe('reported periods in the findings sweep (#432)', () => {
     ['Agreement for Monthly Operating Reports.pdf', dates],
     ['Disclosure Schedule.docx', dates],
     ['Monthly Report Jan-2025.pdf', ['2025-01-31', '2025-02-03']],
+    ['January 2025 Monthly Report.pdf', ['2025-01-31', '2025-02-03']],
     ['Monthly Report - January 2025.pdf', ['Draft 2025-01-31', 'Final 2025-02-03']],
+    ['Monthly Report January 2025.pdf', ['Draft 2025-01-31', 'Issued 2025-02-03']],
     ['Monthly Report - January 2025.pdf', ['Draft - 2025-01-31', '2025-02-03 - Final']],
     ['Monthly Compliance Report for January 2025 under Credit Agreement dated 2024-04-15.pdf',
       ['2025-01-31', '2025-02-03']],

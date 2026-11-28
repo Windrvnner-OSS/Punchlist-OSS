@@ -1518,6 +1518,30 @@ describe('what a document is', () => {
     expect(val(await s.ai.progress('d1')).folders).toMatchObject([{ files: 3, core: 1 }]);
   });
 
+  it.each([
+    ['Monthly Compliance Report Required by Credit Agreement', ['January 2025', 'February 2025', 'March 2025']],
+    ['Quarterly Operating Report', ['First Quarter 2025', 'Second Quarter 2025', 'Third Quarter 2025']],
+  ])('uses the period in three dated file names for %s (#432)', async (title, periods) => {
+    const docs = periods.map((period, i) => {
+      const name = `${title} - ${period}.pdf`;
+      return doc(100 + i, name, { rel: `Operations/2025-0${i + 1}/${name}` });
+    });
+    const s = setup(() => ({}), { d1: docs }, { library: [[title.toLowerCase()]] });
+    expect(val(await s.ai.progress('d1')).folders).toMatchObject([{ files: 3, core: 1 }]);
+  });
+
+  it.each([
+    ['Issued 2025-04-10', 'Issued 2025-04-12', 'Issued 2025-04-15'],
+    ['1', '2', '3'],
+  ] as const)('keeps copies with suffixes %s, %s, and %s out of a core series (#432)', async (...suffixes) => {
+    const docs = suffixes.map((suffix, i) => {
+      const name = `Monthly Operating Report (${suffix}).pdf`;
+      return doc(100 + i, name, { rel: `Operations/2025-04-01/${name}` });
+    });
+    const s = setup(() => ({}), { d1: docs }, { library: [['monthly operating report']] });
+    expect(val(await s.ai.progress('d1')).folders).toMatchObject([{ files: 3, core: 3 }]);
+  });
+
   it('counts two spellings of one named period once in a dated folder (#432)', async () => {
     const docs = ['Jan 2025', 'January 2025', 'Feb 2025'].map((period, i) => {
       const name = `Monthly Operating Report ${period}.pdf`;

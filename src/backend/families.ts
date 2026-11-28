@@ -10,7 +10,7 @@
  * (13-04-2026) is read that way. Nothing here asks a model.
  */
 import { control } from '../control';
-import { dateIn, monthOf, periodDate } from './documentDates';
+import { dateIn, MONTH_NAME, monthOf, periodDate } from './documentDates';
 import type { DocRecord } from './documents';
 import { fold, tokens } from './words';
 
@@ -46,6 +46,7 @@ const subjectWords = [
   'about', 'against', 'by', 'for', 'from', 'in', 'of', 'on', 're', 'regarding', 'to', 'under', 'with',
 ];
 const titleBreak = /\s[-–—]\s|[():]/;
+const titleParts = new RegExp(`(${titleBreak.source})`);
 const titlePattern = termPattern([...kinds.keys(), ...subjectWords]);
 const subjectBreak = new RegExp(`(?<![\\p{L}\\p{N}])(?:${subjectWords.join('|')})(?![\\p{L}\\p{N}])`, 'giu');
 const filingNote = /(?<![\p{L}\p{N}])(?:issued|filed|published|printed)(?![\p{L}\p{N}])/iu;
@@ -117,6 +118,70 @@ function reportingPeriod(date: string, cadence: string): string {
   return date;
 }
 
+const namedMonth = new RegExp(`^(${MONTH_NAME})\\.?(?:[ -]+(\\d{2}))?$`, 'i');
+const runningPeriod = /^(?:(?:no\.?|number|#|week|day|month|issue|period)\s*)?(\d{1,4})$/i;
+
+function periodExpression(
+  text: string, cadence: string, afterRecord = false,
+): { key: string; date?: string } | undefined {
+  const named = periodDate(text, { cadence });
+  if (named) {
+    const date = reportingPeriod(named, cadence);
+    return { key: date, date };
+  }
+  const month = cadence === 'monthly' ? namedMonth.exec(text) : null;
+  if (month) return { key: `month:${monthOf(month[1])}:${month[2] ?? ''}` };
+  const number = afterRecord || !/^\d+$/.test(text) ? runningPeriod.exec(text) : null;
+  return number ? { key: `number:${Number(number[1])}` } : undefined;
+}
+
+function endsInRecord(text: string): boolean {
+  const words = titleWords(text).replace(/ (?:for|as of|(?:for )?(?:the )?period ending|through)$/, '');
+  const end = [...words.matchAll(titlePattern)].at(-1);
+  return end !== undefined && end.index + end[0].length === words.length && kinds.get(end[0]) === 'record';
+}
+
+/** A named period stands on its own or adjoins the record's name. */
+function periodInPhrase(phrase: string, cadence: string) {
+  const title = reportPhrase(phrase).trimEnd();
+  const start = title.search(/\S/);
+  if (start < 0) return undefined;
+  const whole = periodExpression(title.slice(start), cadence);
+  if (whole) return { ...whole, start, end: title.length };
+  let relative: { key: string; date?: string; start: number; end: number } | undefined;
+  for (const boundary of title.matchAll(/[\s_-]+/g)) {
+    const left = title.slice(start, boundary.index);
+    const rightAt = boundary.index + boundary[0].length;
+    const right = title.slice(rightAt);
+    if (endsInRecord(left)) {
+      const period = periodExpression(right, cadence, true);
+      if (period?.date) return { ...period, start: rightAt, end: title.length };
+      if (period) relative ??= { ...period, start: rightAt, end: title.length };
+    }
+    if (documentTitle(right).kind === 'record') {
+      const period = periodExpression(left, cadence);
+      if (period?.date) return { ...period, start, end: boundary.index };
+      if (period) relative ??= { ...period, start, end: boundary.index };
+    }
+  }
+  return relative;
+}
+
+/** Use the same matched title expression for draft identity and for the core-series name. */
+function periodInTitle(stem: string, cadence: string) {
+  const phrases = stem.split(titleParts);
+  let found: ReturnType<typeof periodInPhrase>;
+  for (let index = 0; index < phrases.length; index += 2) {
+    const phrase = phrases[index];
+    const period = periodInPhrase(phrase, cadence);
+    if (!period) continue;
+    if (found && found.key !== period.key) return undefined;
+    found = period;
+    phrases[index] = `${phrase.slice(0, period.start)}#${phrase.slice(period.end)}`;
+  }
+  return found && { key: found.key, date: found.date, seriesName: phrases.join('').toLowerCase() };
+}
+
 /** Folders named for a revision stage do not identify an asset or agreement. */
 const STAGE = new RegExp(
   String.raw`^(?:\d+\.?\s*)?(?:executed|execution|signed|final|conformed|clean|drafts?|versions?)`
@@ -130,18 +195,18 @@ export function datedReport(parts: string[], dated = dateIn(parts.at(-2) ?? ''))
   const stem = parts[parts.length - 1].replace(/\.[a-z0-9]{1,5}$/i, '');
   const cadence = reportCadence(stem, parts.slice(0, -1));
   if (!cadence) return undefined;
-  const named = periodDate(stem.split(titleBreak).map(reportPhrase).join(' | '), { cadence });
-  const namedPeriod = named ? reportingPeriod(named, cadence) : undefined;
+  const titlePeriod = periodInTitle(stem, cadence);
   const folder = parts[parts.length - 2];
   const before = folder.slice(0, dated.start);
   const after = folder.slice(dated.end);
   const label = `${before} ${after}`.replace(/^[\s._–—-]+|[\s._–—-]+$/g, '');
+  const filingStage = isStageFolder(label) || label.match(filingNote)?.[0] === label;
   const repeatsMonth = cadence === 'monthly' && monthOf(label) === Number(dated.date.slice(5, 7));
   const filingPeriod = cadence === 'monthly' ? reportingPeriod(dated.date, cadence) : dated.date;
   return {
-    namedPeriod,
-    period: namedPeriod ?? filingPeriod,
-    label: isStageFolder(label) || repeatsMonth ? '\u0000' : `${before}\u0000${after}`.toLowerCase(),
+    titlePeriod,
+    period: titlePeriod?.date ?? filingPeriod,
+    label: filingStage || repeatsMonth ? '\u0000' : `${before}\u0000${after}`.toLowerCase(),
   };
 }
 

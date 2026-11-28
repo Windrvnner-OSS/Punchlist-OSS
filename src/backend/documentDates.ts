@@ -68,19 +68,23 @@ function quarterTitle(title: string): string {
 export function periodDate(
   name: string, { twoDigitYear, cadence }: { twoDigitYear?: boolean; cadence?: string } = {},
 ): string {
-  const date = dateIn(name, cadence ? reportingDates : filingDates)?.date;
-  if (date) return date;
+  const found = dateIn(name, cadence ? reportingDates : filingDates);
+  if (found && (!cadence || (found.start === 0 && found.end === name.length))) return found.date;
   let lower = name.toLowerCase();
   if (cadence) lower = lower.replaceAll('_', ' ');
-  const shortMonth = (twoDigitYear ? MONTH_YY : cadence === 'monthly' ? MARKED_MONTH_YY : null)?.exec(lower);
+  const matchPeriod = (pattern: RegExp, text = lower) => {
+    const match = pattern.exec(text);
+    return !cadence || match?.[0] === text ? match : null;
+  };
+  const shortMonth = twoDigitYear ? matchPeriod(MONTH_YY) : cadence === 'monthly' ? matchPeriod(MARKED_MONTH_YY) : null;
   if (shortMonth) return iso(year(shortMonth[2]), monthOf(shortMonth[1]), 1);
-  const quarter = QUARTER.exec(cadence === 'quarterly' ? quarterTitle(lower) : lower);
+  const quarter = matchPeriod(QUARTER, cadence === 'quarterly' ? quarterTitle(lower) : lower);
   if (quarter) return iso(Number(quarter[2] ?? quarter[3]), (Number(quarter[1] ?? quarter[4]) - 1) * 3 + 1, 1);
-  const half = /\bh([12])[\s-]*((?:19|20)\d{2})\b/.exec(lower);
+  const half = matchPeriod(/\bh([12])[\s-]*((?:19|20)\d{2})\b/);
   if (half) return iso(Number(half[2]), half[1] === '1' ? 1 : 7, 1);
-  const month = MM_YYYY.exec(lower);
+  const month = matchPeriod(MM_YYYY);
   if (month && +month[1] >= 1 && +month[1] <= 12) return iso(+month[2], +month[1], 1);
   if (cadence && cadence !== 'annual' && cadence !== 'yearly') return '';
-  const annual = /\bfy\s?((?:19|20)?\d{2})\b/.exec(lower) ?? /\b((?:19|20)\d{2})\b/.exec(lower);
+  const annual = matchPeriod(/\bfy\s?((?:19|20)?\d{2})\b/) ?? matchPeriod(/\b((?:19|20)\d{2})\b/);
   return annual ? iso(year(annual[1]), 12, 31) : '';
 }
