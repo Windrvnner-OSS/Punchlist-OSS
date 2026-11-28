@@ -924,13 +924,6 @@
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
   },
   {
-    "file": "src/ui/foldersParts.tsx",
-    "kind": "list",
-    "line": "const drop = () => change(folders.filter((_, j) => j !== i));",
-    "count": 1,
-    "issue": 1362
-  },
-  {
     "file": "src/ui/headingRowField.tsx",
     "kind": "limit",
     "line": "<input class=\"field\" id={id} type=\"number\" aria-label=\"Heading row\" min={1} step={1} value={text}",
