@@ -335,7 +335,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A model reply naming an id it was not shown, or one that must name a question and names none, is a failed
   reply and is asked again (#1105, #1162).
 - A reply cut off at the output limit keeps the entries before the last in an unfinished list. A complete arrival-impact field is read in full (#1442).
-  A recovered impact naming an ID the call did not show fails the reply (#1162).
+  A recovered entry naming an ID the call did not show fails the reply (#1162).
 - A part of items sent to a model is sized with every id counted as it is written, the documents listed beside it
   included. When new documents arrive, each part of findings and checklist items is sized by the arrivals it lists and
   by a reply naming each item with one arrival; the answers of the parts that came whole are kept when another part
