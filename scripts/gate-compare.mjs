@@ -21,10 +21,19 @@ export function readGate(dir) {
   return { gate, vitest: read('vitest.json'), browser: read('browser.json'), smoke: read('smoke.json') };
 }
 
-/** Each Vitest assertion with its file taken from tests/ on, with / separators, so two checkouts compare equal. */
+/**
+ * A Vitest file name as the repo-relative path, with / separators. The report holds absolute paths and not the
+ * checkout root, and every test file sits in the top-level tests/ folder with no tests/ folder below it, so the path
+ * starts at the last tests/ folder (#1382): a checkout path that itself holds tests/ gives the same key.
+ */
+export function repoRelativeTestPath(name) {
+  return name.replace(/\\/g, '/').replace(/^(?:.*\/)?(?=tests\/)/, '');
+}
+
+/** Each Vitest assertion with its file as the repo-relative path, so two checkouts compare equal. */
 export function vitestResults(vitest) {
   return (vitest?.testResults ?? []).flatMap((file) => {
-    const name = file.name.replace(/\\/g, '/').replace(/^.*?(?=tests\/)/, '');
+    const name = repoRelativeTestPath(file.name);
     return (file.assertionResults ?? []).map((test) => ({ file: name, fullName: test.fullName, status: test.status }));
   });
 }

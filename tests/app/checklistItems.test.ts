@@ -54,7 +54,7 @@ const settle = async () => { for (let i = 0; i < 8; i++) await new Promise((r) =
 async function syncAll(...ps: PC[]) { carry(...ps.map((p) => p.shared)); for (const p of ps) await p.repo.sync(); await settle(); }
 const list = (layer: Layer, name: string, items: string[]) => ({ layer, name, items: items.map((text) => ({ text })), file: 'list.xlsx', fileDate: '' });
 const itemsOf = (p: PC, dealId: string) => Object.values(p.store.get().items).filter((i) => i.dealId === dealId).sort((a, b) => a.text.localeCompare(b.text));
-async function deal(p: PC, name: string, kinds: { product?: string; technology?: string } = {}) {
+async function deal(p: PC, name: string, kinds: { product?: string; sector?: string; technology?: string } = {}) {
   const r = await p.store.dispatch(CreateDeal, { name, folders: [], ...kinds }); expect(r.ok).toBe(true);
   await p.store.settled((r as any).value.opId);
   const id = Object.values(p.store.get().deals).find((d) => d.name === `Project ${name}`)!.id; await p.store.loadDeal(id, { gaps: false }); return id;
@@ -452,6 +452,31 @@ describe('each list of the firm’s is a record of its own', () => {
     const keep = A.store.get().conflicts[sid].versions.find((v) => (v.data as any).items.some((i: any) => i.text === 'Round-trip efficiency'))!;
     expect((await A.store.dispatch(ResolveConflict, { dealId: '', recordId: sid, keep: keep.id })).ok).toBe(true);
     expect(A.store.get().conflicts[sid]).toBeUndefined();
+  });
+
+  it('2,000 structure, sector and technology names of any length are kept whole, never cut or refused', async () => {
+    const A = pc('PC A', 'adoe'); await A.store.boot();
+    const layers: Layer[] = ['product', 'sector', 'technology'];
+    // each name shares its first 24 characters with all the others, so a cut name would collide
+    const prefix = 'Long shared list name prefix '.repeat(3);
+    const names = Array.from({ length: 2000 }, (_, i) => `${prefix}${i} ${'x'.repeat(i % 400)}`);
+    for (const [i, name] of names.entries()) {
+      const r = await A.store.dispatch(BringInList, { list: list(layers[i % 3], name, ['Insurance is in place']) });
+      expect(r.ok, name.slice(0, 40)).toBe(true);
+    }
+    const kept = firmOf(A.store.get().firmList).lists.filter((l) => l.layer !== 'broad').map((l) => l.name);
+    expect(kept.sort()).toEqual([...names].sort());
+  }, 120_000);
+
+  it('a deal takes a long structure, sector and technology name as given, on a new deal and when edited', async () => {
+    const A = pc('PC A', 'adoe'); await A.store.boot();
+    const long = (tag: string) => `${tag} ${'a list name of any length '.repeat(20).trim()}`;
+    const kinds = { product: long('Structure'), sector: long('Sector'), technology: long('Technology') };
+    const id = await deal(A, 'Longnames', kinds);
+    expect(A.store.get().deals[id]).toMatchObject(kinds);
+    const edited = { product: long('Structure two'), sector: long('Sector two'), technology: long('Technology two') };
+    expect((await A.store.dispatch(EditDeal, { dealId: id, ...edited })).ok).toBe(true);
+    expect(A.store.get().deals[id]).toMatchObject(edited);
   });
 
   it('a list changed on another PC: its new items are offered as Add them, its dropped ones are marked, and nothing is offered on a Closed or unloaded deal (linking design, section 5)', async () => {

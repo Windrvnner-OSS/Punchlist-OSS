@@ -82,7 +82,12 @@ export function PageTop({ deal: d, route, placeholder, noAsk = false }: { deal: 
         </>}
         {facts && <><span class="sep">·</span><span class="facts">{facts}</span></>}
         {/* the counterparty sits at the right end of the line, on every tab; the deal's structure, sector and technology are on Overview */}
-        <span class="tfacts"><ReadOnlyContext.Provider value={locked}><EditField keep={`${d.id}:counterparty`} read={readDeal(d.id, 'counterparty')} label="Counterparty" placeholder="Counterparty" className="edit inl" cap={{ cls: 'lift', icon: <Icon name="building" size={14} /> }} value={d.counterparty} rev={d.rev} maxLength={80} commit={(v, over) => store.dispatch(EditDeal, { dealId: d.id, counterparty: v }, { quiet: true, over })} /></ReadOnlyContext.Provider></span></div>
+        <span class="tfacts"><ReadOnlyContext.Provider value={locked}>
+          <EditField keep={`${d.id}:counterparty`} read={readDeal(d.id, 'counterparty')} label="Counterparty"
+            placeholder="Counterparty" className="edit inl" value={d.counterparty} rev={d.rev}
+            cap={{ cls: 'lift', icon: <Icon name="building" size={14} />, title: d.counterparty }}
+            commit={(v, over) => store.dispatch(EditDeal, { dealId: d.id, counterparty: v }, { quiet: true, over })} />
+        </ReadOnlyContext.Provider></span></div>
       <div class="headrow">
         <DealName deal={d} {...rename} />
         <div class="dtabs">{DEAL_PAGES.map(([page, label]) => {

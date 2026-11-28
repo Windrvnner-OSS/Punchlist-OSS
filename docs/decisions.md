@@ -116,6 +116,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Each deal has one consolidated Q&A log, in the team's own folder and format; the app keeps no copy and never gates it. One file is one deal's Q&A log: a file another deal already uses as its log can't be imported into a second deal (#38).
 - An import can make a spreadsheet the deal's log ("Make this the deal's Q&A log", checked for a file with two or more parties). If there is no log, the first update creates one in the app's layout, in a folder a person picks. A later party's file only adds and updates questions and is never written to.
 - Updates add no columns and never write to a formula cell. To reply to one party, use Export filtered by Submitted By.
+- A linked Q&A log follows the exact selected headings when columns move. A selected unnamed column needs a heading
+  and review in Import Q&A Log before Update Q&A Log writes to the file. Update Q&A Log also asks for review if a saved
+  heading is missing or a moved heading cannot be identified. Retained cells in unnamed columns stay in the archive (#282).
 - **Update Q&A Log** brings every column up to date and first saves the old version to the folder's archive; it never deletes anything else. A log open elsewhere is retried every 30 seconds for 20 minutes; the notice names who has it open only when the lock file does.
 - An edit made in the log wins over the app's value, exactly as written: a cell is compared character for character, so a "?" stays a "?". Only the file's own storage (line breaks kept as one "\n", an .xlsx keeps control characters exactly, through Excel's own "_xHHHH_" codes (#1149), and other formats keep their own storage) is allowed for. Matching a row to a question only picks the row and never changes text. Where both changed, the question is in two versions.
 - A Q&A log cell is written exactly as given, in every format; a CSV cell that starts with =, +, - or @ gets no added character (#1107).
@@ -201,7 +204,6 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   point lacks. A pair it does not confirm, or a service that cannot check, makes no offer and the point is asked as a
   new question. A person ticks each offer; nothing is linked automatically. A link a person approved is kept (#88).
 - **Add All Unresolved to Q&A…** sizes its calls to the model's limits and retries quietly; whatever still fails is offered for Retry.
-- Names of structures, sectors, and technologies stay at about 24 characters or fewer.
 
 ## Conversations
 
@@ -275,12 +277,20 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   restart; it is never recorded with no words or with only some pages' words (#1056).
 - A deal's folders are checked for changes every 5 minutes.
 - LibreOffice, bundled with the app, is the only document converter; a converted document that has tracked changes shows them as markup, and one with none is converted as it is.
-- For tracked changes and blacklines, a Word file's own tracked changes are fact, and the clean draft is the source of truth for the deal's terms. A blackline is the model's reading: it never settles an item or closes a finding by itself. A control-file switch selects pipeline A (the default) or pipeline B. What a blackline was compared against is determined from its cover and name, never guessed (docs/other-project-documents-design.md).
-- A blackline whose clean draft neither its cover nor its name finds stands alone and is read on its own; a file that only shares a word of its name never makes it unclear (#1018).
+- For tracked changes and blacklines, a Word file's own tracked changes are fact, and the clean draft is the source of
+  truth for the deal's terms. A blackline is the model's reading and never settles an item or closes a finding by itself.
+  A control-file switch selects pipeline A (the default) or pipeline B.
+  Blackline recognition, clean-draft pairing and original identification use file names and folders (#434).
+  The index stores no extracted cover text (docs/other-project-documents-design.md).
+- A blackline whose name finds no clean draft stands alone and is read on its own. A shared word alone does not
+  make the clean draft unclear (#1018).
 - An "A vs B" blackline pairs only when both names share their first index word: numbers and short tokens count, filler words and plural endings follow the index split, and names with no index word share none (#1224).
 - A deleted or replaced document leaves the deal under the rules in architecture.md; nothing linked to it is deleted (#413).
 - A folder that this person may not open doesn't stop indexing, and a check that couldn't read it says "Not complete".
-- The app never deletes documents. Drafts of one agreement form a family: the newest is read first, and reading mode shows a draft's date and lists its family's drafts, any two of which can be compared. Versions in one folder count only with an explicit mark such as v3 or Rev A.
+- The app never deletes documents. Drafts of one agreement form a family: the newest is read first, and reading mode shows a
+  draft's date and lists its family's drafts. To ask what changed, give Chat the names or paths of the files (#1415).
+  Versions in one folder count only with an explicit mark such as v3 or Rev A. Undated siblings stay independent of a
+  dated family. An independent file of the same name makes a blackline's dated-family fallback unclear (#433).
 - A document-page error and its **Retry** use the paper text color. **Retry** is always underlined (#439).
 - "Read" means given to the model in a check that came to a result.
 - Core documents are worked out on each PC without a model; see docs/core-documents-design.md.

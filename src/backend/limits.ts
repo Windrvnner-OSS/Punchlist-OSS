@@ -72,8 +72,10 @@ const positive = (n: number | null | undefined) => (typeof n === 'number' && Num
 /**
  * How much of each draft's tracked-change list a request lists: all of it at first, then half for each refusal as too
  * long, the rest counted, until none is listed, before any document is left out (#1381). `listed` is how many passages
- * the last request listed. A request with other documents is a new one, with a share of its own (`withFewerChanges`);
- * one that sends fewer, because a document could not be opened on this PC, keeps its share.
+ * the last request listed. A request with other documents is a new one, with a share of its own (`withFewerChanges`),
+ * as is the next round of an answer's read that halves its documents, or leaves one out, after a refusal as too long
+ * with no changes left to list. One that sends fewer, because a document could not be opened on this PC, keeps its
+ * share.
  */
 export type ChangeShare = { halvings: number; listed: number };
 export const allChanges = (): ChangeShare => ({ halvings: 0, listed: 0 });

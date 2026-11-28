@@ -99,8 +99,10 @@ file, and lowered where the service reports a smaller limit) and the two errors 
 same way: `cutoff` and `toolong`. `src/backend/parts.ts` sizes work on many items so that each part fits, and halves
 the parts after a reply is cut off. A Word draft's tracked changes go whole with it; a request refused as too long lists
 half of each draft's changes, the rest counted, until none is listed, before any document is left out
-(`withFewerChanges` in limits.ts). A request with other documents starts again from all of their changes; one that
-sends fewer because a document cannot be opened on this PC keeps its halving.
+(`withFewerChanges` in limits.ts). A request with other documents starts again from all of their changes, and so does
+the next try of an answer read that halves its documents, or leaves one out, after a refusal as too long with no
+changes left to list (each `readRound` makes a new share). Only a request that sends fewer because a document cannot
+be opened on this PC keeps its halving.
 Every model call goes through one retry policy (`src/backend/retry.ts`): two more
 tries, with a doubling wait, for an empty reply, for a reply its caller cannot use (one naming a question id it was
 not shown), or for a failure that resending can fix (that is, not unreachable, cut off, too long, or a 4xx error).
@@ -240,7 +242,11 @@ A deal's checklist is made up of its own item records, linked to the findings an
 
 ## Q&A log, imports, and the memo
 
-- **The Q&A log** (`src/app/qaLog.ts`, `src/backend/qaLogs.ts`) is the team's own spreadsheet; the deal records only where it is. An update reads the log as it is, works out the cells to change (`logWrite` in `src/domain/logWrite.ts`, which finds each question's row with the import's own lookup, `matchQuestions` in `src/domain/qaMatch.ts`), and writes them into a copy (`editLog` in `src/backend/spreadsheets.ts`). It then checks that only those cells changed, archives the old version, and saves the copy over the log (`src/backend/qaLogFolder.ts`). An edit saved to the log just before an update moved it is merged back in cell by cell (`mergeKept` in `src/domain/keptMerge.ts`), with its rows lined up by the same lookup.
+- **The Q&A log** (`src/app/qaLog.ts`, `src/backend/qaLogs.ts`) is the team's own spreadsheet; the deal records its location and selected columns. An update reads the log as it is, works out the cells to change (`logWrite` in `src/domain/logWrite.ts`, which finds each question's row with the import's own lookup, `matchQuestions` in `src/domain/qaMatch.ts`), and writes them into a copy (`editLog` in `src/backend/spreadsheets.ts`). It then checks that only those cells changed, archives the old version, and saves the copy over the log (`src/backend/qaLogFolder.ts`). An edit saved to the log just before an update moved it is merged back in cell by cell (`mergeKept` in `src/domain/keptMerge.ts`), with its rows lined up by the same lookup.
+  The link stores the chosen mapping and headings with their worksheet positions. The update resolves the mapping on
+  the file it read before planning writes (`src/domain/qaLogLayout.ts`). A selected unnamed column prompts for
+  remapping. Retained cells also follow exact headings across saved versions. The write uses the mapping resolved
+  before retained edits are applied.
 - **Q&A import** reads and proposes a table layout through `src/app/transfer.ts`. Its preview uses prepared dates
   where available. `src/app/qaImportLayout.ts` publishes the selected table and its accepted matches together. The
   preview and `src/app/qaImport.ts` both send the accepted matches and prepared rows to `ImportQuestions`. The

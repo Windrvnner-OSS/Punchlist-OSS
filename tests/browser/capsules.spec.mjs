@@ -10,6 +10,7 @@ const browser = await launchChrome();
 openOnFindings(browser);
 const LONG = { askedBy: 'Bellows Bank Infrastructure Lending, Project Finance Group', respondedBy: 'Northwind Sponsor Legal Team', workstream: 'Environmental, social and governance review', counterparty: 'Northwind Energy Holdings International LLC' };
 // every value in a capsule shows whole: its words are not wider than the room they have
+const LONG_COUNTERPARTY = `Northwind Energy Holdings ${'International LLC and Affiliated '.repeat(15)}`.trim();
 const cut = (page, sel) => page.evaluate((sel) => [...document.querySelectorAll(sel)].filter((e) => e.getClientRects().length && e.scrollWidth > e.clientWidth + 1).map((e) => `${e.getAttribute('aria-label') || e.textContent} ${e.scrollWidth - e.clientWidth}`), sel);
 for (const [w, h] of [[1280, 736], [1024, 640]]) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h } }); const page = await ctx.newPage(); page.errors = []; page.on('pageerror', (e) => page.errors.push(e.message));
@@ -55,8 +56,13 @@ for (const [w, h] of [[1280, 736], [1024, 640]]) {
   await page.goto(URL + '#overview-' + id); await page.waitForSelector('.trail .efcap'); await page.waitForTimeout(300);
   const ov = await cut(page, '.trail .efcap>.ef, .ovfacts .pv, .ovfacts .efcap>.ef');
   say(`${T}:on-overview-the-counterparty-shows-whole`, ov.length === 0, JSON.stringify(ov));
-  // a counterparty at its 80-character limit gives way before the deal's name in the trail does
-  await page.evaluate((dealId) => store.dispatch(store.commandNamed('EditDeal'), { dealId, counterparty: 'Northwind Energy Holdings International LLC and Affiliated Companies of Northwin' }, { quiet: true }), id); await page.waitForTimeout(300);
+  // a counterparty of 500 characters gives way before the deal's name in the trail does
+  const edit = ([dealId, counterparty]) =>
+    store.dispatch(store.commandNamed('EditDeal'), { dealId, counterparty }, { quiet: true });
+  await page.evaluate(edit, [id, LONG_COUNTERPARTY]);
+  await page.waitForTimeout(300);
+  const tip = await page.evaluate(() => document.querySelector('.trail .tfacts .efcap').title);
+  say(`${T}:the-cut-counterparty-shows-whole-on-hover`, tip === LONG_COUNTERPARTY, String(tip.length));
   const name = await page.evaluate(() => { const t = document.querySelector('.trail .tn'); return t.scrollWidth - t.clientWidth; });
   say(`${T}:a-long-counterparty-gives-way-before-the-deal-name`, name <= 0, String(name));
   say(`${T}:no-page-errors`, page.errors.length === 0, JSON.stringify(page.errors));
