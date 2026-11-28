@@ -99,8 +99,10 @@ file, and lowered where the service reports a smaller limit) and the two errors 
 same way: `cutoff` and `toolong`. `src/backend/parts.ts` sizes work on many items so that each part fits, and halves
 the parts after a reply is cut off. A Word draft's tracked changes go whole with it; a request refused as too long lists
 half of each draft's changes, the rest counted, until none is listed, before any document is left out
-(`withFewerChanges` in limits.ts). A request with other documents starts again from all of their changes; one that
-sends fewer because a document cannot be opened on this PC keeps its halving.
+(`withFewerChanges` in limits.ts). A request with other documents starts again from all of their changes, and so does
+the next try of an answer read that halves its documents, or leaves one out, after a refusal as too long with no
+changes left to list (each `readRound` makes a new share). Only a request that sends fewer because a document cannot
+be opened on this PC keeps its halving.
 Every model call goes through one retry policy (`src/backend/retry.ts`): two more
 tries, with a doubling wait, for an empty reply, for a reply its caller cannot use (one naming a question id it was
 not shown), or for a failure that resending can fix (that is, not unreachable, cut off, too long, or a 4xx error).
