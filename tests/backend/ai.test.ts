@@ -146,6 +146,17 @@ describe('answers', () => {
     expect(readOrder(s.calls[0])).toEqual(['vdr/Drafts/2026-04-15/EPC contract.pdf',
       'vdr/Drafts/03-20-2026/EPC contract.pdf', 'vdr/Drafts/2026-03-01/EPC contract.pdf', 'vdr/EPC guarantee.pdf']);
   });
+  it('reads the requested reporting period as its own source (#432)', async () => {
+    const name = 'Monthly Operating Report.pdf';
+    const january = doc(41, name, { rel: `Operations/Monthly Reports/2025-01/${name}` });
+    const february = doc(42, name, { rel: `Operations/Monthly Reports/2025-02/${name}` });
+    const s = setup((c) => ({ text: 'January output was 100 MWh. [1]', sources: [{ doc: tag(c, january), page: 1 }] }),
+      { d1: [february, january] }, { width: 1, library: [] });
+    const result = val(await s.ai.answer(ask('What did the 2025-01 monthly operating report say?')));
+    expect(readOrder(s.calls[0])).toEqual([`vdr/${january.rel}`]);
+    expect(result.sources).toMatchObject([{ docId: january.docId }]);
+    expect(s.calls[0].prompt).not.toContain('earlier draft');
+  });
   it('keeps each deal\'s earlier drafts after its newest when a question spans several, the deals taken in turn',
     async () => {
     const at = (n: number, rel: string) => doc(n, rel.split('/').pop()!, { rel });

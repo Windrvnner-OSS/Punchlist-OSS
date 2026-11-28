@@ -21,7 +21,7 @@ import type { Sent, Cited } from '../../src/backend/agent';
 import type { Unusable } from '../../src/backend/agentKit';
 import { paths } from './fixtures/relecloudRoom';
 import { setup, deal, val, itemsIn, OK, Mem, clauseChanges, wasLines, type Call } from './reviewKit';
-import { reportCandidates } from '../../src/backend/reportsKit';
+import { readableDrafts } from '../../src/backend/families';
 import { fromStoreName } from '../../src/backend/storeKeeper';
 import type { Finding } from '../../src/domain/model';
 
@@ -45,7 +45,7 @@ describe('reported periods in the findings sweep (#432)', () => {
       docId: String(i), hash: String(i), name, folder: 'VDR',
       rel: `Operations/Monthly Reports/${folder}/${name}`, size: 1,
     }));
-    return reportCandidates(docs, { where, shut: new Set(), blacklines: new Set() });
+    return readableDrafts(docs, { blacklines: new Set() });
   }
 
   it.each([
