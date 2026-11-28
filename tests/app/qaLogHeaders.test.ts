@@ -9,6 +9,7 @@ import { importKey, initializeKeptImports, keptImportsReady } from '../../src/ap
 import { loadQaImport, submitQaImport } from '../../src/app/qaImport';
 import { exportQaLog, logOf } from '../../src/app/qaLog';
 import { dealQuestions } from '../../src/app/state';
+import type { Store } from '../../src/app/store';
 import { nodeQaLogs } from '../../src/backend/qaLogs';
 import { prepareImport, type Mapping } from '../../src/domain/importExport';
 import { fail, rejected, type Result } from '../../src/domain/result';
@@ -173,18 +174,97 @@ it('keeps the explicitly selected duplicate heading at its position when an unna
   expect(read()).toEqual([headers, [number, question, notes, 'Other reply', response]]);
 });
 
-it('can still write to a selected unnamed column after all its values have been cleared', async () => {
+it('asks to remap an unnamed response after its previous answers have been cleared', async () => {
   const [first, second] = portfolio(2);
   const headers = [NUMBER, QUESTION, ''];
-  const { store, dealId, write, read } = await linkedLog(headers, [
+  const { store, dealId, file, folder, write } = await linkedLog(headers, [
     [first[0], first[1], 'Waiting for confirmation'], second,
   ], { response: 2 });
   const item = dealQuestions(store.get(), dealId)[1];
   const response = 'The contractor executed the amendment.';
   value(await store.dispatch(SetResponse, { dealId, questionId: item.id, response }));
   await write(headers, [first, second]);
+  await expectRemap(store, dealId, file, folder);
+});
+
+async function expectRemap(store: Store, dealId: string, file: string, folder: string) {
+  const original = fs.readFileSync(file);
+  expect(await exportQaLog(store, dealId)).toMatchObject({
+    ok: false, error: { kind: 'rejected', message: expect.stringContaining('Import Q&A Log') },
+  });
+  expect(fs.readFileSync(file)).toEqual(original);
+  expect(fs.existsSync(path.join(folder, '01. Archive'))).toBe(false);
+}
+
+it('finds a moved unnamed response column from exact previous answers after the rows move', async () => {
+  const [first, second] = portfolio(2);
+  const headers = [NUMBER, QUESTION, '', ''];
+  const previous = 'Lender counsel circulated the signed notice.';
+  const note = 'Check the certificate';
+  const { store, dealId, write, read } = await linkedLog(headers, [
+    [first[0], first[1], previous, note], [...second, ''],
+  ], { response: 2 });
+  const [answered, pending] = dealQuestions(store.get(), dealId);
+  expect(logOf(store, dealId)?.last?.sent[answered.id]?.response).toBe(previous);
+  const response = 'The facility entered commercial operation in August.';
+  value(await store.dispatch(SetResponse, { dealId, questionId: pending.id, response }));
+  await write(headers, [[...second, ''], [first[0], first[1], note, previous]]);
   value(await exportQaLog(store, dealId));
-  expect(read()).toEqual([headers, first, [second[0], second[1], response]]);
+  expect(read()).toEqual([headers, [...second, response], [first[0], first[1], note, previous]]);
+});
+
+it('uses a recorded whitespace answer when the other previous answer has been cleared', async () => {
+  const [first, second, third] = portfolio(3);
+  const headers = [NUMBER, QUESTION, '', ''];
+  const whitespace = ' \t ';
+  const note = 'Check the certificate';
+  const { store, dealId, read, write } = await linkedLog(headers, [
+    [first[0], first[1], 'Notice sent', note], [second[0], second[1], 'Permit delivered', ''], [...third, ''],
+  ], { response: 2 });
+  await write(headers, [
+    [first[0], first[1], whitespace, note], [second[0], second[1], 'Permit delivered', ''], [...third, ''],
+  ]);
+  value(await exportQaLog(store, dealId));
+  const [answered, , pending] = dealQuestions(store.get(), dealId);
+  expect(logOf(store, dealId)?.last?.sent[answered.id]?.response).toBe(whitespace);
+  const response = 'The contractor has countersigned the agreement.';
+  value(await store.dispatch(SetResponse, { dealId, questionId: pending.id, response }));
+  const moved = [[first[0], first[1], note, whitespace], [...second, ''], [...third, '']];
+  await write(headers, moved);
+  value(await exportQaLog(store, dealId));
+  expect(read()).toEqual([headers, moved[0], moved[1], [...third, response]]);
+});
+
+it.each(['both', 'different'] as const)('asks to remap when previous answers point to %s columns', async (where) => {
+  const [first, second] = portfolio(2);
+  const headers = [NUMBER, QUESTION, '', ''];
+  const previous = 'The board approved the amendment.';
+  const { store, dealId, folder, file, write } = await linkedLog(headers, [
+    [first[0], first[1], previous, 'Confirm receipt'], [second[0], second[1], 'The permit remains in effect.', ''],
+  ], { response: 2 });
+  const pending = dealQuestions(store.get(), dealId)[1];
+  value(await store.dispatch(SetResponse, {
+    dealId, questionId: pending.id, response: 'The signed amendment is in the data room.',
+  }));
+  await write(headers, [
+    [first[0], first[1], previous, where === 'both' ? previous : ''],
+    [second[0], second[1], '', where === 'different' ? 'The permit remains in effect.' : ''],
+  ]);
+  await expectRemap(store, dealId, file, folder);
+});
+
+it('does not relocate an explicitly remapped unnamed response back to the earlier selection', async () => {
+  const [first, second] = portfolio(2);
+  const headers = [NUMBER, QUESTION, '', ''];
+  const rows = [[first[0], first[1], 'The operator confirmed the term.', ''], [...second, ''],
+    ['', '', '', 'Supporting documents']];
+  const { store, dealId, file, folder, link } = await linkedLog(headers, rows, { response: 2 });
+  await link(headers, rows, { response: 3 });
+  const pending = dealQuestions(store.get(), dealId)[1];
+  value(await store.dispatch(SetResponse, {
+    dealId, questionId: pending.id, response: 'The original amendment is on file.',
+  }));
+  await expectRemap(store, dealId, file, folder);
 });
 
 it('stops if a selected unnamed column is deleted from the file', async () => {
@@ -223,6 +303,24 @@ it('stops when deleting the selected column shifts another unnamed column into i
   expect(fs.existsSync(path.join(folder, '01. Archive'))).toBe(false);
 });
 
+it('asks to remap when replacing an unnamed response column leaves the same headings and width', async () => {
+  const rows = portfolio(2_000).map((row) => [...row, '']);
+  expect(rows).toHaveLength(2_000);
+  rows[0][2] = 'Previous lender reply';
+  rows[0][3] = 'Check the certificate';
+  const headers = [NUMBER, QUESTION, '', ''];
+  const { store, dealId, file, folder, write } = await linkedLog(headers, rows, { response: 2 });
+  for (const item of dealQuestions(store.get(), dealId).slice(1, 121)) {
+    value(await store.dispatch(SetResponse, {
+      dealId, questionId: item.id, response: 'The lenders signed the consent letter.',
+    }));
+  }
+  await write(headers, rows.map(([number, question, , notes], index) => [
+    number, question, notes, index === 0 ? 'Receipt filed' : '',
+  ]));
+  await expectRemap(store, dealId, file, folder);
+}, 45_000);
+
 async function saveKeptFixture(
   folder: string, file: string, rows: string[][], sheets: SpreadsheetCodec, headings = ORIGINAL,
 ) {
@@ -242,6 +340,48 @@ async function saveKeptFixture(
   }) as typeof fs.statSync);
   return { kept, stopAging: () => age.mockRestore() };
 }
+
+it('preserves a retained unnamed edit in the archive when its column cannot be lined up', async () => {
+  const [first, second] = portfolio(2);
+  const headers = [NUMBER, QUESTION, '', ''];
+  const previous = 'Lender counsel circulated the signed notice.';
+  const retained = 'Sponsor confirmed the notice period.';
+  const note = 'Check the certificate';
+  const linked = [[first[0], first[1], previous, note], [...second, '']];
+  const { store, dealId, folder, file, write, read } = await linkedLog(headers, linked, { response: 2 });
+  const { stopAging } = await saveKeptFixture(folder, file, [
+    linked[0], [second[0], second[1], retained, ''],
+  ], store.services.sheets, headers);
+  try {
+    const moved = [[first[0], first[1], note, previous], [...second, '']];
+    await write(headers, moved);
+    expect(await exportQaLog(store, dealId)).toMatchObject({ ok: true, value: { unmerged: 1 } });
+    expect(read()).toEqual([headers, ...moved]);
+    const archive = path.join(folder, '01. Archive');
+    const filed = fs.readdirSync(archive).find((name) => name.includes('saved meanwhile'));
+    expect(fs.readFileSync(path.join(archive, filed!), 'utf8')).toContain(retained);
+  } finally {
+    stopAging();
+  }
+});
+
+it('reports a retained clear of an unnamed column alongside a merged named note', async () => {
+  const [first] = portfolio(1);
+  const headers = [NUMBER, QUESTION, '', '', 'Notes'];
+  const answer = 'The consent letter is with lender counsel.';
+  const original = [first[0], first[1], answer, 'Check the original file', ''];
+  const { store, dealId, folder, file, read } = await linkedLog(headers, [original], { response: 2 });
+  const note = 'Check the signed copy before filing';
+  const { stopAging } = await saveKeptFixture(folder, file, [
+    [first[0], first[1], answer, '', note],
+  ], store.services.sheets, headers);
+  try {
+    expect(await exportQaLog(store, dealId)).toMatchObject({ ok: true, value: { unmerged: 1 } });
+    expect(read()).toEqual([headers, [first[0], first[1], answer, 'Check the original file', note]]);
+  } finally {
+    stopAging();
+  }
+});
 
 it('follows exact case-distinct headings when restoring retained responses', async () => {
   const headers = [...ORIGINAL, 'response'];
