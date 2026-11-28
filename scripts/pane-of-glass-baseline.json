@@ -28,20 +28,6 @@
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
   },
   {
-    "file": "src/ui/answer.tsx",
-    "kind": "list",
-    "line": "const suggested = deal ? (suggest ?? []).map((id) => state.questions[id]).filter((q) => !!q) : [];",
-    "count": 1,
-    "issue": 1264
-  },
-  {
-    "file": "src/ui/answer.tsx",
-    "kind": "list",
-    "line": "return tags.filter(Boolean).join(' · ');",
-    "count": 1,
-    "issue": 1264
-  },
-  {
     "file": "src/ui/answerCards.tsx",
     "kind": "list",
     "line": "location.hash = href.slice(1);",

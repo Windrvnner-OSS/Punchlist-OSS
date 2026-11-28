@@ -5,7 +5,8 @@ import { expect, it } from 'vitest';
 import {
   CreateQuestion, DeleteQuestion, EditQuestionField, SetQuestionStatus, SetResponse,
 } from '../../src/app/commands/questions';
-import { ask, convKey, suggestions, type Scope } from '../../src/app/conversations';
+import { answerPickerTags, ask, convKey, suggestions, type Scope } from '../../src/app/conversations';
+import { suggestedQuestions } from '../../src/app/suggestedQuestion';
 import { fail, ok } from '../../src/domain/result';
 import type { AiService } from '../../src/ports';
 import { val } from '../backend/reviewKit';
@@ -193,4 +194,29 @@ it('an id named twice is kept once', async () => {
   await ask(env.store, env.scope, 'What does the base case assume?');
   const [answer] = env.answers();
   expect(env.store.get().ui.proposed[answer.id]).toEqual([{ id: env.byText(OPERATING).id, text: OPERATING }]);
+});
+
+it('shows existing suggested questions in suggestion order', async () => {
+  const env = await fixture(async () => ok([]));
+  const insurance = env.byText(INSURANCE);
+  const operating = env.byText(OPERATING);
+  const ids = [operating.id, 'q_missing', insurance.id];
+  expect(suggestedQuestions(env.store.get(), env.dealId, ids)).toEqual([operating, insurance]);
+});
+
+it('shows no suggested cards when the conversation has no deal available', async () => {
+  const env = await fixture(async () => ok([]));
+  const ids = [env.byText(OPERATING).id];
+  expect(suggestedQuestions(env.store.get(), 'd_missing', ids)).toEqual([]);
+  expect(suggestedQuestions(env.store.get(), undefined, ids)).toEqual([]);
+});
+
+it('offers question-picker tags in status and response order', async () => {
+  const env = await fixture(async () => ok([]));
+  const question = env.byText(OPERATING);
+  expect(answerPickerTags({ ...question, status: 'answered', response: ANSWER })).toEqual(['Answered']);
+  expect(answerPickerTags({ ...question, status: 'closed', response: ANSWER })).toEqual(['Closed', 'Has a response']);
+  expect(answerPickerTags({ ...question, status: 'closed', response: '  ' })).toEqual(['Closed']);
+  expect(answerPickerTags({ ...question, status: 'open', response: ANSWER })).toEqual(['Has a response']);
+  expect(answerPickerTags({ ...question, status: 'open', response: '' })).toEqual([]);
 });

@@ -393,6 +393,15 @@ export function useAnswer(
   }, { idempotencyKey: 'use-' + answer.id });
 }
 
+/** Status and response labels eligible for a question in the answer picker. */
+export function answerPickerTags(question: Question): string[] {
+  if (question.status === 'answered') return ['Answered'];
+  const tags: string[] = [];
+  if (question.status === 'closed') tags.push('Closed');
+  if (responseToReplace(question) !== null) tags.push('Has a response');
+  return tags;
+}
+
 /** The question picker searches within Open or All and counts Open before searching. */
 export function answerQuestionChoices(state: State, dealId: string, typed: string, all: boolean) {
   const questions = dealQuestions(state, dealId);
