@@ -200,7 +200,8 @@ describe('reading a whole folder from the chat', () => {
     expect((await s.ai.answer(ask('Anything odd?'))).ok).toBe(true);
     // also: the third batch cannot be opened on this PC; with the second unreadable, 8 were searched
     const w = setupWithout(recs, missing); const r = await w.ai.answer(ask('Anything odd?')); expect(r.ok).toBe(true);
-    expect(w.turns[1].prompt).toContain('Not read: documents 9–16 (the reply on them could not be read); documents 17–24 (they could not be opened on this PC).');
+    expect(w.turns[1].prompt).toContain('Not read: documents 9–16 (the reply on them could not be read).');
+    expect(w.turns[1].prompt).toContain('8 unavailable files.');
     expect(s.turns[1].prompt).toContain('Not read: documents 9–16 (the reply on them could not be read).'); expect(s.turns[1].prompt).toContain('16 were read');
     const v = r.ok ? r.value : null;
     expect(v!.read!.docs).toBe(8);

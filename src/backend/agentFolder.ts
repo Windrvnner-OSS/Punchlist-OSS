@@ -254,7 +254,7 @@ class FolderPass {
     try {
       // a batch refused as too long lists fewer tracked changes, while it lists any, before it is not read (#1381)
       const read = await withFewerChanges((share) => this.askBatch(reading, share));
-      if (!read) return this.notRead(reading, 'they could not be opened on this PC', 'could not be opened');
+      if (!read) return finish(reading.step, 'could not be opened');
       if (!read.reply) return this.notRead(reading, 'the reply on them could not be read', 'could not be read');
       this.keep(reading, read.got, read.reply);
     } catch (e) {
@@ -302,10 +302,6 @@ class FolderPass {
   private keep(reading: BatchReading, got: Sent[], reply: Record<string, unknown>): void {
     const { kit } = this.run;
     const { batch, step } = reading;
-    const missing = this.omitted[reading.index].length;
-    if (missing) {
-      this.failed[reading.index] = `${reading.at.toLowerCase()} (${missing} could not be opened on this PC)`;
-    }
     this.readCount += got.length;
     for (const x of batch.recs) if (got.some((g) => sameDoc(g, x))) this.readNow.add(dealDocKey(x));
     const { text, sources } = kit.fit(prose(reply.text).join(' '), reply.sources as Cited[], got, true);
@@ -347,13 +343,15 @@ class FolderPass {
    */
   result(heading: string): string {
     const missing = [...new Map(this.omitted.flat().map((doc) => [dealDocKey(doc), doc])).values()];
-    const failed = this.failed.some(Boolean) ? `\nNot read: ${this.failed.filter(Boolean).join('; ')}.` : '';
+    const failures = this.failed.filter(Boolean);
+    const failed = failures.length
+      ? `\n${failures.length} ${noun(failures.length, 'batch', 'batches')} could not be read.` : '';
     const unavailable = missing.length
       ? `\n${missing.length} unavailable ${noun(missing.length, 'file')}. Ask to read that folder again.` : '';
     const unread = `${failed}${unavailable}`;
     if (!this.findings.some(Boolean)) {
       const result = `${heading}\nNone of them says anything about it.${unread}`;
-      return result + this.omissionDetails(missing, this.room - result.length);
+      return result + this.unreadDetails(missing, failures, this.room - result.length);
     }
     const quiet = this.quietBatches
       ? `\n${this.quietBatches} ${noun(this.quietBatches, 'batch', 'batches')} said nothing about it; their documents `
@@ -362,14 +360,16 @@ class FolderPass {
     const said = `${heading}\nWhat they say:`;
     const room = this.room - `${said}${quiet}${unread}`.length;
     const found = this.boundedFindings(room);
-    const omitted = this.omissionDetails(missing, room - found.cost);
+    const omitted = this.unreadDetails(missing, failures, room - found.cost);
     return `${said}${found.lines.map((x) => `\n${x}`).join('')}${quiet}${unread}${omitted}`;
   }
 
-  /** Use the existing folder result budget for retry handles as well as passages (#480, #1430). */
-  private omissionDetails(missing: DealDoc[], room: number): string {
+  /** Use the room left by passages and counts for failure reasons and retry handles (#480, #1430). */
+  private unreadDetails(missing: DealDoc[], failures: string[], room: number): string {
+    const reasons = failures.length ? `\nNot read: ${failures.join('; ')}.` : '';
+    const details = reasons.length <= room ? reasons : '';
     const heading = '\nUnavailable files (ask to read by id):\n';
-    let left = room - heading.length + 1;
+    let left = room - details.length - heading.length + 1;
     const named: DealDoc[] = [];
     for (const doc of missing) {
       const cost = this.run.readLine(doc).length + 1;
@@ -377,7 +377,7 @@ class FolderPass {
       named.push(doc);
       left -= cost;
     }
-    return named.length ? heading + this.run.readList(named) : '';
+    return named.length ? details + heading + this.run.readList(named) : details;
   }
 
   /**

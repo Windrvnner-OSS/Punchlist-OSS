@@ -27,7 +27,7 @@ function readPermits(records: DocRecord[], wanted?: AiDocs['wanted'], more: {
   return { ...s, turns, batches, room: compactAt * control.limits.charsPerToken / 2 };
 }
 
-it('keeps the unavailable-file list within the existing room for a 2,000-document folder', async () => {
+it.each([false, true])('fits the result for a 2,000-document folder with available evidence: %s', async (mixed) => {
   const sites = [
     'Alder Ridge', 'Beacon Fell', 'Brookmere', 'Cedar Bluff', 'Clifton Heath', 'Dunwich Moor', 'Elmgate',
     'Fairhaven', 'Gannet Bay', 'Hawthorn Point', 'Ivy Downs', 'Juniper Hill', 'Kestrel Vale', 'Longwater',
@@ -43,15 +43,30 @@ it('keeps the unavailable-file list within the existing room for a 2,000-documen
     `${site} ${facility} - ${kind}.pdf`,
   )));
   const records = names.map((name, index) => doc(index + 1, name, { rel: `${folder}/${name}` }));
-  const s = readPermits(records, async () => []);
+  const quote = 'The approval remains in force for twelve months after issue.';
+  const wanted: AiDocs['wanted'] = async (_, [first]) => records.filter((record) => mixed && record.docId === first)
+    .map((record) => ({ docId: record.docId, name: record.name, read: () => new TextEncoder().encode(record.name) }));
+  const s = readPermits(records, wanted, {
+    compactAt: 800,
+    reply: (call) => ({ text: `${quote} [1]`, sources: [{ doc: nth(call, 1), page: 2, quote }] }),
+  });
   try {
     const result = val(await s.ai.answer(ask('Anything to add?')));
-    expect(result.research?.read).toEqual({ docs: 0, of: 2000 });
-    expect(s.batches).toHaveLength(0);
-    const report = s.turns[1].prompt.split('\n\nThis is turn')[0];
+    const read = mixed ? 250 : 0;
+    expect(result.research?.read).toEqual({ docs: read, of: 2000 });
+    expect(s.batches).toHaveLength(read);
+    const prompt = s.turns[1].prompt;
+    const report = prompt.split(/\n\n(?:Documents opened since|This is turn)/)[0];
+    if (mixed) {
+      expect(report).toContain(quote);
+      expect(report).toMatch(/doc_\d{24} p\. 2/);
+      const displayed = report.match(/^Documents \d+–\d+:/gm)?.length ?? 0;
+      const beyond = Number(/(\d+) more batches found passages/.exec(report)?.[1] ?? 0);
+      expect(displayed + beyond).toBe(read);
+    }
     expect(report.length).toBeLessThanOrEqual(s.room);
-    expect(report).toContain('2000 unavailable files. Ask to read that folder again.');
-    expect(report).toContain('documents 1993–2000');
+    expect(prompt.length).toBeLessThanOrEqual(s.room * 2);
+    expect(report.match(/\d+ unavailable files\./g)).toEqual([`${2000 - read} unavailable files.`]);
   } finally {
     await s.ai.close();
   }
