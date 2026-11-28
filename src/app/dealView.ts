@@ -1,6 +1,7 @@
 import type { Deal, Operation } from '../domain/model';
 import { GROUP_HEADING } from './commands/deals';
 import { isMine } from './commands/members';
+import { indexingTotals } from './dealCounts';
 import { isCorrelatedQaImport } from './qaImport';
 import type { State } from './state';
 
@@ -21,6 +22,22 @@ export function dealRows(state: DealState, view: 'add' | 'rail' | 'home', query 
   }
   const mine = rows.filter((row) => row.mine);
   return view === 'rail' ? mine.sort((a, b) => newestFirst(a.deal, b.deal)) : mine;
+}
+
+function indexingLabel(stalled: boolean, indexed: number) {
+  if (!stalled) return 'Indexing';
+  return indexed ? 'Indexing stopped' : 'Indexing not started';
+}
+
+/** The facts shown beside the deal breadcrumb. */
+export function dealFacts(
+  state: Pick<State, 'indexing' | 'ui'>,
+  deal: Pick<Deal, 'id' | 'stage' | 'target' | 'side' | 'milestone' | 'folders'>,
+) {
+  const { folders, indexed } = indexingTotals(state, deal);
+  const indexing = deal.stage === 'indexing' ? indexingLabel(state.ui.indexStalled.includes(deal.id), indexed) : '';
+  const folderLabel = folders ? `${folders} folder${folders > 1 ? 's' : ''}` : '';
+  return [deal.target, deal.side, indexing, deal.milestone, folderLabel].filter(Boolean);
 }
 
 const GROUPS = ['live', 'monitor', 'pitch', 'closed'] as const;

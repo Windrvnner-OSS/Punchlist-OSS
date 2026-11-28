@@ -471,13 +471,6 @@
   {
     "file": "src/ui/deal.tsx",
     "kind": "list",
-    "line": "const facts = [d.target, d.side, indexing, d.milestone, folderLabel].filter(Boolean).join(' · ');",
-    "count": 1,
-    "issue": 1262
-  },
-  {
-    "file": "src/ui/deal.tsx",
-    "kind": "list",
     "line": "const fits = (k: number) => { h.textContent = k >= letters.length ? name : `${letters.slice(0, k).join('').trimEnd()}…${tail}`; return h.scrollWidth <= room; };",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
