@@ -9,7 +9,7 @@
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { Source } from '../domain/model';
 import { markerPieces, withoutMarkers } from '../domain/cite';
-import { citedRoom } from '../app/citedEditing';
+import { citedRoom, fitTo } from '../app/citedEditing';
 import { limitClass, limitTitle } from './limit';
 import { docTitle, displayName, graphemes } from './docName';
 import { showTip, hideTip } from './tip';
@@ -66,25 +66,6 @@ function selectedText(): string {
   const selection = getSelection();
   if (!selection || selection.isCollapsed || !selection.rangeCount) return '';
   return editorText(selection.getRangeAt(0).cloneContents());
-}
-
-/**
- * what the box still has room for: whole characters only, so a letter or an emoji is never cut in half, and no
- * citation divided: one cut short is left out, while any other bracket (a literal "[" or "[1") stays (#343)
- */
-function fitTo(text: string, room: number, sourceCount: number): string {
-  if (text.length <= room) return text;
-  let end = 0;
-  for (const letter of graphemes(text)) {
-    if (end + letter.length > room) break;
-    end += letter.length;
-  }
-  let start = 0;
-  for (const piece of markerPieces(text, sourceCount)) {
-    if (start + piece.text.length > end) return text.slice(0, piece.ref ? start : end);
-    start += piece.text.length;
-  }
-  return text.slice(0, end);
 }
 
 /**
