@@ -11,7 +11,8 @@
  * or folded into a series misleads. The word lists come from the control file (lists.relationWords and the rest).
  */
 import { tokens, fold, indexWords } from './words';
-import { folderDate, MARK, roomPath, versionOf } from './families';
+import { datedReport, isStageFolder, MARK, roomPath, versionOf } from './families';
+import { folderDate, MONTH_NAME as MONTH, periodDate } from './documentDates';
 import { compile, groupsIn, type Library } from './core';
 import { isBlackline } from './blacklines';
 import { control } from '../control';
@@ -21,6 +22,8 @@ export interface FamilyInput {
   docs: FamilyDoc[];
   /** documents that are never an agreement, a member or a series member: blacklines (they count through their clean draft) */
   skip?: Set<string>;
+  /** Older revisions may still be related to instruments but do not count toward a core series. */
+  earlierDrafts?: ReadonlySet<string>;
   /** the synonyms library, as the core set uses it */
   library: string[][];
   filler: Set<string>;
@@ -43,7 +46,6 @@ const MAX_TIED = 3;
 /** words every agreement shares, which say nothing about which agreement ("amended and restated", "A&R" among them) */
 const GENERIC = new Set(['agreement', 'contract', 'deed', 'amended', 'restated', 'ar']);
 const STATUS = /\b(execution version|executed version|conformed copy|executed|signed|conformed|final|clean)\b/gi;
-const MONTH = '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
 /** a date in a name, in any of the ways people write one, or "dated"; taken out before names are compared */
 const DATES = new RegExp(`\\bdated\\b|\\b\\d{4}[-_. ]\\d{1,2}[-_. ]\\d{1,2}\\b|\\b\\d{1,2}[-_. ]\\d{1,2}[-_. ]\\d{2,4}\\b|\\b\\d{1,2}(?:st|nd|rd|th)? ${MONTH},? \\d{4}\\b|\\b${MONTH}\\.? \\d{1,2}(?:st|nd|rd|th)?,? \\d{4}\\b|\\b${MONTH}\\.? \\d{4}\\b|\\b\\d{1,2}[-/]\\d{4}\\b|\\b(?:19|20)\\d{2}\\b`, 'gi');
 const ORD = '(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|thirteenth|fourteenth|fifteenth|\\d+(?:st|nd|rd|th))';
@@ -231,7 +233,6 @@ export function docFamilies(input: FamilyInput): DocFamilies {
   }
   // each folder's agreements, and those of every folder beneath it
   const under = new Map<string, Doc[]>();
-  const push = (m: Map<string, Doc[]>, k: string, d: Doc) => { const l = m.get(k); if (l) l.push(d); else m.set(k, [d]); };
   for (const d of docs) if (d.agreement) for (let k = 0; k <= d.dirs.length; k++) push(under, d.dirs.slice(0, k).join('/'), d);
   // each folder's words, worked out once (".dir" stands for the extension tidy takes off, so a folder keeps its whole name)
   const fwCache = new Map<string, string[]>();
@@ -294,25 +295,7 @@ export function docFamilies(input: FamilyInput): DocFamilies {
     if (n * 3 >= l.length * 2) for (const d of l) d.parents = win.split(',').map(Number);
   }
 
-  // series: periodic records of one kind (seriesWords) whose names, or folders, differ only by a period. Never a related
-  // document, a draft with a version mark or an instrument, and a varying number that names a part (Phase 2, Parcel 12)
-  // or is a reference (5 digits or more) makes no series
-  const keys = new Map<string, Doc[]>();
-  /** a record's own word, or how often it is made: the word a running number follows ("Report 7", "Monthly 7") */
-  const RECORD = new RegExp(`^(?:${alt(input.series.flatMap((w) => w.split(/\s+/).slice(-1)))}|daily|weekly|monthly|quarterly|annual|yearly)$`);
-  for (const d of docs) {
-    if (d.out || d.rel || rd.REL_WORD.test(d.pl) || d.versioned || rd.isInstrument(d.pl, d.name, d.cased) || !rd.SERIES.test(d.pl)) continue;
-    const f = (d.dirs.at(-1) ?? '').toLowerCase(); const part = partNumbered(d.pl, rd.PART);
-    const tn = tmpl(d.pl, RECORD), tf = tmpl(f, RECORD);
-    if (tn.includes('#') && !part && periodic(d.pl)) push(keys, `${d.dirs.join('/')}\u0000${tn}`, d);
-    if (tf !== f.replace(/\s+/g, ' ').trim() && periodic(f) && !partNumbered(f, rd.PART) && !part) push(keys, `${d.dirs.slice(0, -1).join('/')}\u0000${tf}/${tn}`, d);
-  }
-  // the largest first, so a document that could be in two is in the larger; ties by key, so the answer never depends on order
-  const seriesOf = new Map<Doc, Doc[]>();
-  for (const [, l] of [...keys].filter(([, l]) => l.length >= 3).sort((a, b) => b[1].length - a[1].length || (a[0] < b[0] ? -1 : 1))) {
-    const free = l.filter((d) => !seriesOf.has(d)); if (free.length >= 3) for (const d of free) seriesOf.set(d, free);
-  }
-  const series = [...new Set(seriesOf.values())].map((l) => { const yy = twoDigitYears(l); return l.map((d) => ({ d, o: order(d, yy) })); }).map((l) => l.sort((a, b) => (a.o < b.o ? 1 : a.o > b.o ? -1 : 0)).map((x) => x.d.docId));
+  const series = seriesFor(docs, rd, input);
 
   const members = new Map<string, string[]>(); const of = new Map<string, string[]>(); const alone = new Set<string>();
   for (const d of docs) if (d.parents.length) {
@@ -322,10 +305,58 @@ export function docFamilies(input: FamilyInput): DocFamilies {
   return { members, of, series, alone };
 }
 
+function push(groups: Map<string, Doc[]>, key: string, doc: Doc): void {
+  const members = groups.get(key);
+  if (members) members.push(doc);
+  else groups.set(key, [doc]);
+}
+
+/** Core series share one place after three periods. Earlier drafts do not count. */
+function seriesFor(docs: Doc[], rd: ReturnType<typeof reader>, input: FamilyInput): string[][] {
+  const keys = new Map<string, Doc[]>();
+  const reports = new Map<Doc, NonNullable<ReturnType<typeof datedReport>>>();
+  /** a record's own word, or how often it is made: the word a running number follows ("Report 7", "Monthly 7") */
+  const kinds = alt(input.series.flatMap((w) => w.split(/\s+/).slice(-1)));
+  const record = new RegExp(`^(?:${kinds}|daily|weekly|monthly|quarterly|annual|yearly)$`);
+  for (const d of docs) {
+    if (d.out || d.versioned || input.earlierDrafts?.has(d.docId)) continue;
+    const report = datedReport(d.path.split(/[\\/]/).filter(Boolean));
+    const parent = d.dirs.slice(0, -1).join('/');
+    const scope = report ? `report\u0000${parent}\u0000${report.label}` : '';
+    if (report) reports.set(d, report);
+    if (scope) push(keys, `${scope}\u0000name\u0000${d.pl}`, d);
+    if (d.rel || rd.REL_WORD.test(d.pl) || rd.isInstrument(d.pl, d.name, d.cased) || !rd.SERIES.test(d.pl)) continue;
+    const f = (d.dirs.at(-1) ?? '').toLowerCase(); const part = partNumbered(d.pl, rd.PART);
+    const tn = tmpl(d.pl, record), tf = tmpl(f, record);
+    if (tn.includes('#') && !part && periodic(d.pl)) push(keys, `${d.dirs.join('/')}\u0000${tn}`, d);
+    if (tf !== f.replace(/\s+/g, ' ').trim() && periodic(f) && !partNumbered(f, rd.PART) && !part) {
+      push(keys, scope ? `${scope}\u0000template\u0000${tn}` : `${parent}\u0000${tf}/${tn}`, d);
+    }
+  }
+  // Choose the largest series first. Break ties by key so input order cannot change the result.
+  const seriesOf = new Map<Doc, { members: Doc[]; dated: boolean }>();
+  const periodOf = (d: Doc, dated: boolean) => dated ? reports.get(d)?.period : reports.get(d)?.namedPeriod;
+  const enough = (members: Doc[], dated: boolean) =>
+    new Set(members.map((member) => periodOf(member, dated) ?? member)).size >= 3;
+  const eligible = [...keys].filter(([key, members]) => enough(members, key.startsWith('report\u0000')));
+  eligible.sort((a, b) => b[1].length - a[1].length || (a[0] < b[0] ? -1 : 1));
+  for (const [key, members] of eligible) {
+    const dated = key.startsWith('report\u0000');
+    const free = members.filter((d) => !seriesOf.has(d));
+    if (enough(free, dated)) {
+      const series = { members: free, dated };
+      for (const d of free) seriesOf.set(d, series);
+    }
+  }
+  return [...new Set(seriesOf.values())].map(({ members, dated }) => {
+    const yy = twoDigitYears(members);
+    return members.map((d) => ({ d, o: order(d, yy, periodOf(d, dated)) }))
+      .sort((a, b) => (a.o < b.o ? 1 : a.o > b.o ? -1 : 0)).map(({ d }) => d.docId);
+  });
+}
+
 /** the patterns a series is read with, made once */
 const MONTH_DATE = new RegExp(`\\b(?:\\d{1,2}(?:st|nd|rd|th)?\\s+)?${MONTH}\\b\\.?(?:[\\s-]+\\d{1,2}(?:st|nd|rd|th)?\\b)?,?(?:\\s+(?:19|20)\\d{2}\\b)?`, 'g');
-const MONTH_YY = new RegExp(`\\b(${MONTH})\\.?[\\s-](\\d{2})(?!\\d)(?![\\s,-]*(?:19|20)\\d{2})`);
-const MM_YYYY = new RegExp(`(?<!\\b${MONTH}\\.?[\\s-])\\b(\\d{1,2})[-/]((?:19|20)\\d{2})\\b`);
 const PERIOD_WORD = new RegExp(`\\b${MONTH}\\b|\\b(?:q[1-4]|h[12]|fy\\s?\\d{2,4})\\b`);
 const MONTH_NN = new RegExp(`\\b${MONTH}\\.?[\\s-](\\d{2})(?!\\d)`);
 const MONTH_WORD = new RegExp(`\\b${MONTH}\\b`);
@@ -346,35 +377,30 @@ const tmpl = (s: string, record: RegExp) => {
 };
 /** whether a number names a part (Phase 2, Parcel 12, WTG 07) or is a reference (5 digits or more): then what varies is no period */
 const partNumbered = (s: string, part: RegExp) => [...s.matchAll(/\d+/g)].some((m) => m[0].length >= 5 || part.test(s.slice(0, m.index).replace(/[-_. #]+$/, '')));
-/** when a member was made, as YYYY-MM-DD, to find the newest: a date, a month, a quarter, a half or a fiscal year; '' if none */
-function period(s: string, yy = false): string {
-  const d = folderDate(s); if (d) return d;
-  const my = yy ? MONTH_YY.exec(s) : null;   // "Nov 24", "Nov-24": a month and a two-digit year (`yy`)
-  if (my) return `20${my[2]}-${String(monthNo(my[1])).padStart(2, '0')}-01`;
-  let m = /\b(?:q([1-4])[\s-]*((?:19|20)\d{2})|((?:19|20)\d{2})[\s-]*q([1-4]))\b/.exec(s); if (m) return `${m[2] ?? m[3]}-${String((+(m[1] ?? m[4]) - 1) * 3 + 1).padStart(2, '0')}-01`;
-  m = /\bh([12])[\s-]*((?:19|20)\d{2})\b/.exec(s); if (m) return `${m[2]}-${m[1] === '1' ? '01' : '07'}-01`;
-  // "11-2024", but not the day in "Jun-02-2025"
-  m = MM_YYYY.exec(s); if (m && +m[1] >= 1 && +m[1] <= 12) return `${m[2]}-${m[1].padStart(2, '0')}-01`;
-  m = /\bfy\s?((?:19|20)?\d{2})\b/.exec(s) ?? /\b((?:19|20)\d{2})\b/.exec(s); if (m) return `${m[1].length === 2 ? `20${m[1]}` : m[1]}-12-31`;
-  return '';
-}
 /** what varies is a period: a date, month, quarter, half or year, or a running number (No. 7, #7, Week 7, Day 7, or in a monthly, weekly, daily or quarterly record) */
-const periodic = (s: string) => !!period(s) || PERIOD_WORD.test(s) || /(?:\bno\.?|\bnumber|#|\bweek|\bday|\bmonth|\bissue|\bperiod|\bp(?=\d{2}\b))\s*\d+/.test(s) || /\b(?:daily|weekly|monthly|quarterly|annual|yearly)\b/.test(s);
+const periodic = (s: string) => !!periodDate(s) || PERIOD_WORD.test(s)
+  || /(?:\bno\.?|\bnumber|#|\bweek|\bday|\bmonth|\bissue|\bperiod|\bp(?=\d{2}\b))\s*\d+/.test(s)
+  || /\b(?:daily|weekly|monthly|quarterly|annual|yearly)\b/.test(s);
 /** a member's place in its series, oldest to newest: its period, then its month ("October" in an FY2025 folder), then its numbers, then its path */
-const order = (d: Doc, yy: boolean) => { const f = (d.dirs.at(-1) ?? '').toLowerCase(); const nums = `${f} ${d.pl}`.match(/\d+/g)?.map((x) => x.padStart(8, '0')).join('') ?? ''; const mo = MONTH_WORD.exec(d.pl)?.[0]; return `${period(d.pl, yy) || period(f)}|${String(mo ? monthNo(mo) : 0).padStart(2, '0')}|${nums}|${d.path}`; };
+const order = (d: Doc, twoDigitYear: boolean, reportPeriod?: string) => {
+  const folder = (d.dirs.at(-1) ?? '').toLowerCase();
+  const nums = `${folder} ${d.pl}`.match(/\d+/g)?.map((n) => n.padStart(8, '0')).join('') ?? '';
+  const month = MONTH_WORD.exec(d.pl)?.[0];
+  const date = reportPeriod ?? (periodDate(d.pl, { twoDigitYear }) || periodDate(folder));
+  return `${date}|${String(month ? monthNo(month) : 0).padStart(2, '0')}|${nums}|${d.path}`;
+};
 /** whether a series names months with a two-digit year ("Nov 24" to "Feb 25"): the numbers after its months repeat, a
  * year's worth of months to each, as years do and days don't ("May 31", "Jun 10", "Jun 11"); members with a four-digit year aside */
 const twoDigitYears = (l: Doc[]) => { const ns = l.flatMap((d) => MONTH_NN.exec(d.pl)?.[1] ?? []); return ns.length >= 2 && new Set(ns).size <= Math.max(2, Math.ceil(ns.length / 6)); };
 /** a month's number, from its name or short name */
 const monthNo = (w: string) => ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'].indexOf(w.slice(0, 3).toLowerCase()) + 1;
 
-/** a folder for a stage of a document ("Executed", "Drafts", "Final"): copies in it and its siblings are in one place */
-const STAGE = /^(?:\d+\.?\s*)?(?:executed|execution|signed|final|conformed|clean|drafts?|versions?)(?:\s+(?:copies|copy|versions?|documents?|drafts?))?$/i;
 /** one agreement however many drafts and copies: one name, each in the folder of another or beneath it once dated
  * folders are set aside ("PPA/" and "PPA/Drafts/2024-09-10/"), not two projects' contracts of one name */
 const oneAgreement = (l: Doc[]) => {
   if (agreements(l) !== 1) return false;
-  const at = l.map((p) => `${p.dirs.filter((f) => !folderDate(f) && !STAGE.test(f.trim())).join('/')}/`).sort((a, b) => a.length - b.length);
+  const at = l.map((p) => `${p.dirs.filter((f) => !folderDate(f) && !isStageFolder(f)).join('/')}/`)
+    .sort((a, b) => a.length - b.length);
   return at.every((x) => x.startsWith(at[0]));
 };
 /** drafts of one agreement (the same name once version marks and status words are off) count as one */
