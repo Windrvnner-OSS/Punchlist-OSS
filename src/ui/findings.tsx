@@ -457,7 +457,8 @@ export function FindingOpening({ dealId, findingId, onOpen, pane }: { dealId: st
               {x.loc || 'Open'}</button>)}</span>
           </div>)}</div></details>}
         {f.note && <><div class="lbl" style="margin-top:12px">Note</div><p class="dtxt" style="white-space:pre-wrap">{f.note}</p></>}
-        {prev && <details class="prev"><summary>Previous version · {fmtDate(localYmd(prev.at))}{wasReviewed ? ` · reviewed by ${wasReviewed.by}` : ''}</summary><p class="dtxt">{(prev.from as string[]).join(' ').replace(/\s*\[\d+\]/g, '')}</p></details>}
+        {prev && <details class="prev"><summary>Previous version · {fmtDate(localYmd(prev.at))}
+          {wasReviewed ? ` · reviewed by ${wasReviewed.by}` : ''}</summary><p class="dtxt">{prev.text}</p></details>}
         </>}
         {/* drawn afresh for each finding, so a question still saving for one never touches the next one's */}
         <FindingLinks key={f.id} dealId={dealId} f={f} pane={pane} />
