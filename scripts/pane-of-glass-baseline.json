@@ -177,13 +177,6 @@
   {
     "file": "src/ui/citedEditor.tsx",
     "kind": "limit",
-    "line": "const full = editorText(box).length - selectedText().length >= TEXT_MAX;",
-    "count": 1,
-    "issue": 1304
-  },
-  {
-    "file": "src/ui/citedEditor.tsx",
-    "kind": "limit",
     "line": "if (end + letter.length > room) break;",
     "count": 1,
     "issue": 1304
