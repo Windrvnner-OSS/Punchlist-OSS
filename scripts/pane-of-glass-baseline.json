@@ -184,13 +184,6 @@
   {
     "file": "src/ui/citedEditor.tsx",
     "kind": "list",
-    "line": "const at = from ? sources.findIndex((x) => x.docId === from.docId && x.loc === from.loc) : -1;",
-    "count": 1,
-    "issue": 1311
-  },
-  {
-    "file": "src/ui/citedEditor.tsx",
-    "kind": "list",
     "line": "return `${letters.slice(0, TAG_MAX - 1).join('').trimEnd()}…`;",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
@@ -208,20 +201,6 @@
     "line": "for (const node of Array.from(root.childNodes)) out += nodeText(node);",
     "count": 1,
     "issue": 1319
-  },
-  {
-    "file": "src/ui/citedEditor.tsx",
-    "kind": "loop",
-    "line": "for (const piece of markerPieces(clip.text, clip.sources.length)) {",
-    "count": 1,
-    "issue": 1319
-  },
-  {
-    "file": "src/ui/citedEditor.tsx",
-    "kind": "pattern",
-    "line": "else out = out.replace(/[ \\t]+$/, '');   // the space before a marker left out goes with it",
-    "count": 1,
-    "issue": 1324
   },
   {
     "file": "src/ui/closeSettled.tsx",
