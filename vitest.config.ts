@@ -9,11 +9,14 @@ const gateDir = insideGate(process.env.PUNCHLIST_GATE_DIR);
 // These scale cases miss their existing deadlines when they share the CPU with other test files (#95).
 const serialScaleFiles = [
   'tests/app/attachmentsRecovered.test.ts',
+  'tests/app/checklistItems.test.ts',
   'tests/backend/check-fill-scale.test.ts',
+  'tests/backend/checklistImportAi.test.ts',
   'tests/backend/cut-off.test.ts',
+  'tests/backend/related.test.ts',
 ];
 export default defineConfig({ plugins: [preact()], test: { environment: 'jsdom',
-  ...(gateDir ? { projects: [
+  ...(gateDir ? { cache: false, projects: [
     { extends: true, test: { name: 'parallel', include: testInclude, exclude: serialScaleFiles } },
     ...serialScaleFiles.map((file, index) => ({
       extends: true as const,
