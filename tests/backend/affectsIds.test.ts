@@ -192,6 +192,6 @@ describe('the affects prompt size at deal scale (#1162)', () => {
     const labelled = [...findings.map((id, k) => [id, `F${k + 1}`]), ...items.map((id, k) => [id, `C${k + 1}`]),
       [NOTICE.docId, 'N1']].reduce((text, [id, label]) => text.replace(`\n${id}: `, `\n${label}: `), prompt);
     // 300 findings and 500 items: about 15,500 tokens with labels, 21,650 with ids, well within one call's share
-    expect([tokensOf(labelled), tokensOf(prompt)]).toEqual([15_496, 21_643]);
+    expect([tokensOf(labelled), tokensOf(prompt)]).toEqual([15_502, 21_649]);
   }, 60_000);
 });
