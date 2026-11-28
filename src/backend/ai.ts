@@ -1611,10 +1611,19 @@ export function nodeAi(o: AiOptions) {
   function chatFiles(dealId: string, available: Sent[], prior: WholeFiles): Sent[] {
     const { pairs } = kindsOf(dealId);
     const inCall = new Set(available.map(({ rec }) => rec.docId));
-    return available.filter(({ rec }) => {
-      const clean = pairs.get(rec.docId);
-      return !clean || inCall.has(clean) || wasSent(prior, dealId, clean);
-    });
+    // A comparison can itself be another comparison's companion. Check against the final set of attachments.
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const id of inCall) {
+        const clean = pairs.get(id);
+        if (clean && !inCall.has(clean) && !wasSent(prior, dealId, clean)) {
+          inCall.delete(id);
+          changed = true;
+        }
+      }
+    }
+    return available.filter(({ rec }) => inCall.has(rec.docId));
   }
 
   const chatSend: AgentKit['send'] = (sent, spansDeals, share, prior = []) => send(sent, spansDeals, share, prior);
@@ -1641,10 +1650,11 @@ export function nodeAi(o: AiOptions) {
       const withheld = loaded.filter((doc) => !available.includes(doc));
       // Prioritize descriptions as before, except for chat blacklines withheld from this read.
       describeSoon(dealId, mine.filter((doc) => !withheld.includes(doc)).map((doc) => doc.rec.docId));
+      const listed = prior ? available : mine;
       for (const s of available) {
         files.push(ids[s.rec.docId]);
         got.push(s);
-        lines.push(...await documentListing(s, available, idOf, share, prior));
+        lines.push(...await documentListing(s, listed, idOf, share, prior));
       }
     }
     return { files, listing: lines.join('\n'), got };

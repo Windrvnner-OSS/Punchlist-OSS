@@ -432,4 +432,21 @@ describe('a blackline needs its clean draft in the same model context (#1430)', 
     expect(s.turns[2].prompt).toContain(`vdr/${blackline.name}`);
     expect(result).toMatchObject({ ok: true, value: { research: { read: { docs: 1, of: 2 } } } });
   });
+
+  it('checks every attachment after a comparison loses its own companion', async () => {
+    const middle = doc(11, 'Credit Agreement Comparison.pdf');
+    const outer = doc(12, 'Credit Agreement Comparison (blackline).pdf');
+    const records = [clean, middle, outer];
+    const blocked = setupIn(records, [], Infinity, NO_HELP, {}, [clean.docId]);
+    const noFiles = await blocked.ai.answer({ ...ask('Summarize.'), attachments: attachments([outer]) });
+    expect(sentNames(blocked.turns[0])).toEqual([]);
+    expect(blocked.turns[0].prompt).toContain(`- ${middle.docId} (vdr/${middle.name})`);
+    expect(blocked.turns[0].prompt).toContain(`- ${outer.docId} (vdr/${outer.name})`);
+    expect(noFiles).toMatchObject({ ok: true, value: { research: { read: { docs: 0, of: 3 } } } });
+
+    const all = setupIn(records, []);
+    const readAll = await all.ai.answer({ ...ask('Summarize.'), attachments: attachments([clean, outer]) });
+    expect(sentNames(all.turns[0])).toEqual(records.map(({ name }) => name).sort());
+    expect(readAll).toMatchObject({ ok: true, value: { research: { read: { docs: 3, of: 3 } } } });
+  });
 });
