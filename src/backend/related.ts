@@ -11,9 +11,10 @@
  * or folded into a series misleads. The word lists come from the control file (lists.relationWords and the rest).
  */
 import { tokens, fold, indexWords } from './words';
-import { folderDate, MARK, versionOf } from './families';
+import { folderDate, MARK, roomPath, versionOf } from './families';
 import { compile, groupsIn, type Library } from './core';
 import { isBlackline } from './blacklines';
+import { control } from '../control';
 
 export interface FamilyDoc { docId: string; /** its path from the data room's own folder, name last */ path: string }
 export interface FamilyInput {
@@ -58,6 +59,38 @@ const alt = (ws: string[]) => [...ws].sort((a, b) => b.length - a.length || (a <
 const TIGHT = new Set(['co', 'pco', 'vo']);
 /** relation words for a part of an agreement: never the weak form ("Construction Schedule", "Credit Support Annex" are documents of their own) */
 const ATTACHED = new Set(['schedule', 'sch', 'sched', 'exhibit', 'exh', 'ex', 'annex', 'annexure', 'appendix', 'app', 'attachment', 'att']);
+
+/** A name as compared, with its case kept and any closing-set index retained as a hint. */
+function tidy(file: string) {
+  let name = file.replace(/\.[a-z0-9]{1,5}$/i, '').replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const index = INDEX.exec(name);
+  const hint = index?.[1] ? [`idx#${+index[1]}`] : [];
+  if (index) name = name.slice(index[0].length);
+  const status = /\((?:\d+|copy|[^)]*\b(?:execution version|executed|signed|conformed|final|clean)\b[^)]*)\)/gi;
+  name = name.replace(new RegExp(MARK.source, 'gi'), ' ').replace(status, ' ').replace(STATUS, ' ');
+  name = name.replace(/\s+/g, ' ').trim();
+  // After a name, Co is a company. At the start or after an abbreviation, CO 12 can be a change order.
+  name = name.replace(/(\b(?![A-Z0-9&]+\s)[A-Za-z][\w&]*\s+)(?:Co|co)\b\.?(?=\s|$)/g, '$1Company');
+  return { cased: name, hint };
+}
+
+const LEASES = control.lists.synonyms.find((group) => group.includes('ground lease')) ?? ['ground lease'];
+const PARCEL = String.raw`(?:\s*[-–—]\s*|\s+)(?:for\s+)?(?:parcel|lot)\s+[a-z0-9]+(?:[.-][a-z0-9]+)*`;
+const NAMED_LEASE = new RegExp(`^(?:${alt(['site lease', ...LEASES.filter((name) => name !== 'lease agreement')])})`
+  + `(?:\\s+agreements?)?(?:${PARCEL})?$`, 'i');
+const PARCEL_LEASE = new RegExp(`^leases?(?:\\s+agreements?)?${PARCEL}$`, 'i');
+const leaseTitle = (file: string) => tidy(file).cased.replace(
+  /^(?:draft |form (?:of )?)| (?:\((?:draft|form)\)|draft|form)$/gi, '',
+).trim();
+
+/** A named site lease or parcel lease agreement (#1442). An explicit notice stays a separate document. */
+export function siteLease(doc: { folder: string; rel: string; name: string }): boolean {
+  const parts = roomPath(doc).split(/[\\/]/);
+  const title = leaseTitle(parts.pop() ?? '');
+  if (NAMED_LEASE.test(title) || PARCEL_LEASE.test(title)) return true;
+  if (/\bleases?\b/i.test(title)) return false;
+  return parts.some((folder) => NAMED_LEASE.test(leaseTitle(folder)));
+}
 
 /** a related document's name, read: `strong` when the relation word is used as one on its own (Schedule 3, First Amendment);
  * weak ("PPA Amendment") counts only if the agreement it names is found. `phrase`: the words naming its agreement, which
@@ -111,14 +144,6 @@ function reader(input: FamilyInput) {
   };
   /** a text's own words without the generic ones; `wide`: with the words of every name in the library groups it holds too */
   const rawOf = (text: string, cased: boolean, wide = false): string[] => { const { ws, gs } = groupIds(text.replace(DATES, ' '), cased); return [...new Set([...ws, ...(wide ? gs.flatMap((g) => input.library[g.group].flatMap((m) => words(m, filler))) : [])])].filter((w) => !GENERIC.has(w)); };
-  /** a name as compared, with its case kept (for abbreviations), and the hint its index gives */
-  const tidy = (file: string) => {
-    let s = file.replace(/\.[a-z0-9]{1,5}$/i, '').replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim(); let hint: string[] = [];
-    const m = INDEX.exec(s); if (m) { s = s.slice(m[0].length); if (m[1]) hint = [`idx#${+m[1]}`]; }
-    s = s.replace(new RegExp(MARK.source, 'gi'), ' ').replace(/\((?:\d+|copy|[^)]*\b(?:execution version|executed|signed|conformed|final|clean)\b[^)]*)\)/gi, ' ').replace(STATUS, ' ').replace(/\s+/g, ' ').trim();
-    s = s.replace(/(\b(?![A-Z0-9&]+\s)[A-Za-z][\w&]*\s+)(?:Co|co)\b\.?(?=\s|$)/g, '$1Company');   // after a name ("Relecloud Co 2", "Contoso Co."): a company; first in a name or after an abbreviation ("Co 12 - Fence", "EPC Co 12"): a change order
-    return { cased: s, hint };
-  };
   /** "&" between words is "and", but O&M and A&R stay one word */
   const amp = (s: string) => s.replace(/\s*&\s*/g, (m) => (m.trim() === m ? m : ' and ')).replace(/\s+/g, ' ').trim();
   /** words after "form of" describe the form, not the agreement it belongs to */
