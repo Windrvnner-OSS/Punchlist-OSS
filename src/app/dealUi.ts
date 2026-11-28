@@ -1,3 +1,4 @@
+import { key } from '../domain/checklist';
 import { byName } from '../domain/order';
 import { isMine } from './commands/members';
 import type { State, UiState } from './state';
@@ -21,7 +22,11 @@ export function myDeals(state: Pick<State, 'deals' | 'members' | 'user'>) {
   return Object.values(state.deals).filter((deal) => isMine(state, deal.id));
 }
 
-export function pickNames<T extends { name: string }>(names: T[], query: string) {
+export function pickNames<T extends { name: string }>(names: T[], query: string, current: string) {
+  const currentKey = key(current);
+  const known = names.some((entry) => key(entry.name) === currentKey);
   const match = query.trim().toLowerCase();
-  return names.filter((entry) => entry.name.toLowerCase().includes(match)).sort((a, b) => byName(a.name, b.name));
+  const shown = names.filter((entry) => entry.name.toLowerCase().includes(match))
+    .sort((a, b) => byName(a.name, b.name));
+  return { known, shown };
 }
