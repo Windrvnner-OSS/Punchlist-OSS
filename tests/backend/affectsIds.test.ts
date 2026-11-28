@@ -60,6 +60,21 @@ describe('the fast model names what new documents affect by permanent ids (#1162
     expect(after.map((c) => itemsIn(c).map((it) => it.text))).toEqual([['The margin is agreed']]);
   });
 
+  it.each(['null value', 'missing value', 'unknown document'])('retries %s recovered from a cutoff', async (shape) => {
+    const pair = `i2 ${NOTICE.docId}`;
+    const replies: Record<string, string> = {
+      'null value': '{"affected":null,"description":"unfinished',
+      'missing value': '{"affected":,"description":"unfinished',
+      'unknown document': `{"affected":["${pair}x"]`,
+    };
+    const { s, after } = await arrive((c, n) => {
+      if (n === 1) return replies[shape];
+      return { affected: affectsShown(c).items.includes('i2') ? [pair] : [] };
+    });
+    expect(s.affectCalls.length).toBeGreaterThan(1);
+    expect(after.flatMap((c) => itemsIn(c).map((it) => it.text))).toContain('The margin is agreed');
+  });
+
   it('asks again, with the same prompt, when a reply names a label or an id it was not shown', async () => {
     const replies = [['F1 N1'], [`f_1 ${NOTICE.docId}x`], [`f_1 ${NOTICE.docId}`]];
     const { s, pass } = await arrive((_c, n) => ({ affected: replies[n - 1] }));

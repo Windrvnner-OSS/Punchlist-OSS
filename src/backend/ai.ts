@@ -3717,7 +3717,6 @@ export function nodeAi(o: AiOptions) {
     const input: Ask = { kind: 'affects', split: true, model, system: JSON_ONLY, prompt, unusable };
     let reply: { affected?: unknown } | null;
     let cut = false;
-    let recovered = false;
     try {
       reply = await askJson<{ affected?: unknown }>(input, ['affected']);
     } catch (e) {
@@ -3725,14 +3724,16 @@ export function nodeAi(o: AiOptions) {
       const { text = '', partial } = e as { text?: string; partial?: { affected?: unknown } | null };
       const field = replyFields(text, ['affected']).get('affected');
       cut = !field?.complete;
-      recovered = true;
       reply = field ? { affected: field.value } : partial ?? null;
+      if (field?.complete && (field.value == null || unusable(JSON.stringify(reply)))) {
+        reply = await askJson<{ affected?: unknown }>(input, ['affected']);
+      }
     }
     const unread = () => Object.assign(new Error(UNREAD_REPLY), { code: 'unread' });
-    if (!reply || !('affected' in reply)) throw unread();
+    if (!reply || !('affected' in reply) || (!cut && reply.affected == null)) throw unread();
     const pairs = listOf(reply.affected);
     const whole = cut ? pairs.slice(0, -1) : pairs;
-    if (recovered && unusable(JSON.stringify({ affected: whole }))) throw unread();
+    if (cut && unusable(JSON.stringify({ affected: whole }))) throw unread();
     const got = new Map<number, DocRecord[] | null>(cut ? [] : these.map((_, k) => [k, null]));
     for (const pair of strings(whole)) {
       const [target, ...named] = pair.split(' ');
