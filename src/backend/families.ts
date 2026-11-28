@@ -48,7 +48,7 @@ function dateIn(name: string) {
   if (m && monthOf(m[1]) && valid(+m[3], monthOf(m[1]), +m[2])) return foundDate(m, +m[3], monthOf(m[1]), +m[2]);
   m = /(?<!\d)(\d{1,2})(?:st|nd|rd|th)? (\p{L}{3,9})\.?,? (\d{4})(?!\d)/iu.exec(name);
   if (m && monthOf(m[2]) && valid(+m[3], monthOf(m[2]), +m[1])) return foundDate(m, +m[3], monthOf(m[2]), +m[1]);
-  m = /(?<!\p{L})(\p{L}{3,9})\.? (\d{4})(?!\d)/iu.exec(name);
+  m = /(?<!\p{L})(\p{L}{3,9})\.?[ -](\d{4})(?!\d)/iu.exec(name);
   if (m && monthOf(m[1])) return foundDate(m, +m[2], monthOf(m[1]), 1);
   m = /(?<!\d)(\d{4})[-_.](\d{2})(?!\d|[-_.]\d)/.exec(name);
   if (m && +m[2] >= 1 && +m[2] <= 12) return foundDate(m, +m[1], +m[2], 1);
@@ -118,13 +118,17 @@ function reportingPeriod(date: string, cadence: string): string {
 function reportGroup(parts: string[], dated: NonNullable<ReturnType<typeof dateIn>>): string {
   const file = parts.at(-1)!.replace(/\.[a-z0-9]{1,5}$/i, '');
   const name = nameWords(file);
-  if (hasKind(name, instrumentKinds)) return '';
+  const recordNamed = hasKind(name, recordKinds);
+  // An instrument used as the title is different from an instrument discussed in a report.
+  const title = name.split(/ (?:on|about) /, 1)[0];
+  if (instrumentKinds.some((kind) => title.endsWith(` ${kind}`))) return '';
+  if (!recordNamed && hasKind(name, instrumentKinds)) return '';
   const contexts = parts.slice(0, -1).reverse().map(nameWords);
   const context = contexts.find((words) => CADENCE.test(words)) ?? '';
   const interval = (CADENCE.exec(name) ?? CADENCE.exec(context))?.[1];
   if (!interval) return '';
   // A reporting folder can identify an otherwise unnamed report, unless its filename identifies an agreement or part.
-  if (!hasKind(name, recordKinds)) {
+  if (!recordNamed) {
     if (!hasKind(context, recordKinds) || hasKind(name, agreementNames) || hasKind(name, relationKinds)) return '';
   }
   const folder = parts.at(-2)!;
