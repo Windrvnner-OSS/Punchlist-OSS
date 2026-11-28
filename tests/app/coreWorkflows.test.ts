@@ -167,7 +167,7 @@ it('reads, reviews, and installs the master checklist with selected model sugges
   const items = await readMasterChecklist(store, questions, requests);
   const clearer = 'Provide the executed FY2024 Contoso Solar EPC contract and each amendment and change order';
   const duplicate = { a: 1, b: questions.length - 1, inAgainst: false, why: 'Both ask about the same assignment' };
-  const reword = vi.fn(async () => ok([{ at: 0, text: clearer, why: 'Put the reporting period first' }]));
+  const reword = vi.fn(async () => ok([{ at: 0, text: clearer }]));
   const sameMeaning = vi.fn(async () => ok({ pairs: [duplicate] }));
   store.services.ai.reword = reword;
   store.services.ai.sameMeaning = sameMeaning;

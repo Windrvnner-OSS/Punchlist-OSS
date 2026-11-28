@@ -2564,7 +2564,7 @@ export function nodeAi(o: AiOptions) {
       } catch (e) { return failure(e, UNREACHED); }
       const verdict = verdictOf(reply);
       if (!verdict) return fail({ kind: 'failed', message: UNREAD_REPLY });
-      // one short line on the card, however much it wrote
+      // the card shows the line as the model wrote it
       return ok({ verdict, why: prose(reply!.why)[0] ?? '' });
     },
     /**
@@ -2657,13 +2657,13 @@ export function nodeAi(o: AiOptions) {
       const done = await inParts(i.items, partSize({ cap: CHECKLIST_BATCH, out: control.limits.rewordReplyTokens, outLimit: outLimit(fast), in: tokensEach(i.items), inLimit: inLimit(fast) }), async (part) => {
         let reply: { items?: unknown } | null; let cut = false;
         // the items come as texts with no record ids, so they are numbered per prompt (#1162)
-        try { reply = await askJson({ kind: 'reword', split: true, model: fast, system: JSON_ONLY, prompt: `These are items of a due diligence checklist for project-finance deals. Each will be checked against a deal's documents, so each should say plainly one thing that must be true.\n${part.map((t, n) => `${n + 1}: ${t.replace(/\s+/g, ' ')}`).join('\n')}\n\nPropose new wording only for an item that is unclear (shorthand, an abbreviation a reader may not know, a bare noun) or that joins two conditions (with "and", ";" or "/"). Keep its meaning exactly: add nothing, drop nothing, keep every figure. Write each item as one plain sentence saying what must be true. An item that joins two conditions becomes two or more items in "texts", one condition each; add "(if applicable)" only to one that may not apply to every deal, such as "Wetlands delineation complete (if applicable)" for a site that may have no wetlands, never to every item. Leave out every item that reads well already. "why": a few words on what was unclear.\nReply as JSON: {"items": [{"n": 3, "text": "…", "why": "…"}, {"n": 5, "texts": ["…", "…"], "why": "…"}]}` }, ['items']); }
+        try { reply = await askJson({ kind: 'reword', split: true, model: fast, system: JSON_ONLY, prompt: `These are items of a due diligence checklist for project-finance deals. Each will be checked against a deal's documents, so each should say plainly one thing that must be true.\n${part.map((t, n) => `${n + 1}: ${t.replace(/\s+/g, ' ')}`).join('\n')}\n\nPropose new wording only for an item that is unclear (shorthand, an abbreviation a reader may not know, a bare noun) or that joins two conditions (with "and", ";" or "/"). Keep its meaning exactly: add nothing, drop nothing, keep every figure. Write each item as one plain sentence saying what must be true. An item that joins two conditions becomes two or more items in "texts", one condition each; add "(if applicable)" only to one that may not apply to every deal, such as "Wetlands delineation complete (if applicable)" for a site that may have no wetlands, never to every item. Leave out every item that reads well already.\nReply as JSON: {"items": [{"n": 3, "text": "…"}, {"n": 5, "texts": ["…", "…"]}]}` }, ['items']); }
         catch (e) { if (!isCutOff(e)) throw e; cut = true; reply = (e as { partial?: { items?: unknown } | null }).partial ?? null; }
         if (!cut && (!reply || !Array.isArray(reply.items))) {
           throw Object.assign(new Error(UNREAD_REPLY), { code: 'unread' });
         }
-        const rows = listOf(reply?.items) as { n?: unknown; text?: unknown; texts?: unknown; why?: unknown }[]; const kept = cut ? rows.slice(0, -1) : rows;
-        const got = new Map<number, { text: string; why: string; also?: string[] }>(); let last = 0; let inOrder = true;
+        const rows = listOf(reply?.items) as { n?: unknown; text?: unknown; texts?: unknown }[]; const kept = cut ? rows.slice(0, -1) : rows;
+        const got = new Map<number, { text: string; also?: string[] }>(); let last = 0; let inOrder = true;
         for (const x of kept) {
           // an item split in two comes as "texts"; one reworded as "text"
           const n = int(x?.n);
@@ -2672,7 +2672,7 @@ export function nodeAi(o: AiOptions) {
           if (n === null || n < 1 || n > part.length) continue; if (n <= last) inOrder = false; last = Math.max(last, n);
           const unchanged = texts.length === 1 && texts[0].trim() === part[n - 1].trim();
           if (!texts.length || unchanged || got.has(n - 1)) continue;
-          got.set(n - 1, { text: texts[0], why: prose(x.why)[0] ?? '', ...(texts.length > 1 ? { also: texts.slice(1) } : {}) });
+          got.set(n - 1, { text: texts[0], ...(texts.length > 1 ? { also: texts.slice(1) } : {}) });
         }
         // a cut reply listed in order has dealt with every item up to its last whole one; out of order, every item it did not reword is asked again
         return { got, ...(cut ? { cut: inOrder ? range(last, part.length) : range(0, part.length).filter((k) => !got.has(k)) } : {}) };
@@ -2990,24 +2990,24 @@ export function nodeAi(o: AiOptions) {
       }
       const prompt = `Documents:\n${listing}\n\n${ask}`;
       const asked = { kind: 'verify', model, system: JSON_ONLY, files, prompt };
-      return askJson<{ stands?: unknown; why?: unknown }>(asked, ['stands', 'why']);
+      return askJson<{ stands?: unknown }>(asked, ['stands']);
     });
   }
   /**
    * Whether a finding still stands as written, going by the documents now (its own, any given in `also`, and what the
    * pick adds) and by the responses that bear on it, with any given in `heard`. Null when there is nothing to read it against, none of it can be opened on this PC, or the reply cannot be used. Throws when the service fails.
    */
-  async function verify(dealId: string, f: Raised, model: string, core: string[], also: string[] = [], heard: Asked[] = []): Promise<{ stands: boolean; why: string } | null> {
+  async function verify(dealId: string, f: Raised, model: string, core: string[], also: string[] = [], heard: Asked[] = []): Promise<{ stands: boolean } | null> {
     const docs = await sendable(dealId, await start(dealId, `${f.title} ${f.body.join(' ')}`, [...also, ...f.sources.map((x) => x.docId).filter((x): x is string => !!x)]   /* what prompted the re-check first: the cap never drops it */, width, core)); if (!docs.length) return null;
     // a closed finding is asked the other way round: "stands" is whether it stays closed
-    const ask = f.closed ? `This finding was raised on the deal earlier, and a person has closed it.\nTitle: ${f.title}\nAs written: ${f.body.join(' ').replace(/\s*\[\d+\]/g, '')}\n\nGoing by the documents as they are now, does it stay closed? It does not if a document now shows the problem again, shows it was not settled, or makes it worse.\nReply as JSON: {"stands": true, "why": "one line"}`
-      : `This finding was raised on the deal earlier.\nTitle: ${f.title}\nAs written: ${f.body.join(' ').replace(/\s*\[\d+\]/g, '')}${await responsesOn(dealId, f.id, heard)}\n\nGoing by the documents as they are now, and any responses above, does it still stand as written? It does not if a document or a response now says otherwise, settles it, or makes it worse.\nReply as JSON: {"stands": true, "why": "one line"}`;
+    const ask = f.closed ? `This finding was raised on the deal earlier, and a person has closed it.\nTitle: ${f.title}\nAs written: ${f.body.join(' ').replace(/\s*\[\d+\]/g, '')}\n\nGoing by the documents as they are now, does it stay closed? It does not if a document now shows the problem again, shows it was not settled, or makes it worse.\nReply as JSON: {"stands": true}`
+      : `This finding was raised on the deal earlier.\nTitle: ${f.title}\nAs written: ${f.body.join(' ').replace(/\s*\[\d+\]/g, '')}${await responsesOn(dealId, f.id, heard)}\n\nGoing by the documents as they are now, and any responses above, does it still stand as written? It does not if a document or a response now says otherwise, settles it, or makes it worse.\nReply as JSON: {"stands": true}`;
     const reply = await verifyAsk(sentOf(dealId, docs), model, ask);
     if (reply === undefined) {
       return null;
     }
     const said = typeof reply?.stands === 'boolean' ? reply.stands : ['true', 'yes'].includes(word(reply?.stands)) ? true : ['false', 'no'].includes(word(reply?.stands)) ? false : null;
-    return said === null ? null : { stands: said, why: typeof reply!.why === 'string' ? reply!.why : '' };
+    return said === null ? null : { stands: said };
   }
   /**
    * Mark an open finding as one to reassess, with the reason in a few plain words. This is the one thing the backend

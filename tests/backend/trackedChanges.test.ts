@@ -71,7 +71,7 @@ describe("a draft's tracked changes in a request refused as too long", () => {
     const items = [{ id: 'c1', text: 'Facility agreement ratio is in order' }];
     const s = setup(settles, recs, {
       ...checking(items), affects: (c: Call) => affectedAs(c, 'F1'),
-      verify: () => ({ stands: false, why: 'The markup moves the ratio.' }),
+      verify: () => ({ stands: false }),
     });
     await deal(s.repo);
     await finding(s.repo, 'f_1', 'Ratio differs between the credit agreement and the term sheet',
