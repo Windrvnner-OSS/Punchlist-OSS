@@ -200,6 +200,26 @@ describe('answers', () => {
     expect(s.describeCalls).toHaveLength(0);
     expect(result.sources).toEqual([]);
   });
+  it.each([false, true])('keeps comparison files out of the single-file description queue (pair available: %s)',
+    async (available) => {
+      const clean = doc(78, 'Credit Agreement.pdf');
+      const comparison = doc(79, 'Credit Agreement (blackline).pdf');
+      const records = [clean, comparison];
+      const docs: AiDocs = {
+        records: () => records,
+        wanted: async (_deal, ids) => records
+          .filter((rec) => ids.includes(rec.docId) && (available || (ids.length === 1 && rec === comparison)))
+          .map((rec) => ({ docId: rec.docId, name: rec.name, read: () => new TextEncoder().encode(rec.name) })),
+        describe: () => {},
+      };
+      const s = setup(() => ({ text: 'ok', sources: [] }), { d1: records }, { docs, library: [] });
+      const attachments = [{ doc: comparison.name, docId: comparison.docId }];
+      const r = val(await s.ai.answer(ask('Summarize.', { attachments })));
+      await s.ai.described('d1');
+      expect(s.describeCalls.map(sentNames)).toEqual(available ? [[clean.name]] : []);
+      expect(sentNames(s.turns[0])).toEqual(available ? [comparison.name, clean.name] : []);
+      expect(r.research?.read).toEqual({ docs: available ? 2 : 0, of: 2 });
+    });
   it("checks a Word file's cited page against the pages counted when it was first sent", async () => {
     const W = doc(31, 'Supply contract.docx', { pages: undefined }); const recs = { d1: [W] };
     const s = setup((c) => ({ text: 'Delivery is due in June. [1] Or later. [2]', sources: [{ doc: tag(c, W), page: 3 }, { doc: tag(c, W), page: 9 }] }), recs, { library: [] });

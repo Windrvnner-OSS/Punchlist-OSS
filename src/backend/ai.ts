@@ -1622,8 +1622,9 @@ export function nodeAi(o: AiOptions) {
     return true;
   }
 
-  /** A comparison is attachable only when its clean draft is available in this request or its retained context. */
-  function chatAvailable(dealId: string, loaded: Sent[], prior: WholeFiles): Sent[] {
+  /** Select the files and descriptions for this call. Each chat comparison needs its draft in the same context. */
+  function chooseFilesToSend(dealId: string, wanted: Sent[], loaded: Sent[], prior?: WholeFiles) {
+    if (!prior) return { available: loaded, listed: wanted, toDescribe: wanted };
     const pairs = cleanOf(dealId);
     const eligible = loaded.filter(({ rec }) => hasIdentifiedDraft(rec.docId, pairs));
     const inCall = new Set(eligible.map(({ rec }) => rec.docId));
@@ -1639,7 +1640,10 @@ export function nodeAi(o: AiOptions) {
         }
       }
     }
-    return loaded.filter(({ rec }) => inCall.has(rec.docId));
+    const available = loaded.filter(({ rec }) => inCall.has(rec.docId));
+    // Chat uses cached descriptions for comparisons. The description queue sends one file per call (#1430).
+    const toDescribe = wanted.filter(({ rec }) => !pairs.has(rec.docId));
+    return { available, listed: available, toDescribe };
   }
 
   const chatSend: AgentKit['send'] = (sent, spansDeals, share, prior = []) => {
@@ -1663,10 +1667,8 @@ export function nodeAi(o: AiOptions) {
       const mine = sent.filter((doc) => doc.dealId === dealId);
       const ids = await o.keeper.ensure(await o.docs.wanted(dealId, mine.map((doc) => doc.rec.docId)));
       const loaded = mine.filter((doc) => ids[doc.rec.docId]);
-      const available = prior ? chatAvailable(dealId, loaded, prior) : loaded;
-      const withheld = new Set(loaded.filter((doc) => !available.includes(doc)));
-      describeSoon(dealId, mine.filter((doc) => !withheld.has(doc)).map((doc) => doc.rec.docId));
-      const listed = prior ? available : mine;
+      const { available, listed, toDescribe } = chooseFilesToSend(dealId, mine, loaded, prior);
+      if (toDescribe.length) describeSoon(dealId, toDescribe.map((doc) => doc.rec.docId));
       for (const doc of available) {
         files.push(ids[doc.rec.docId]);
         got.push(doc);

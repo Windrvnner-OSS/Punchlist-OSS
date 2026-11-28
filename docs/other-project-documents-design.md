@@ -15,7 +15,8 @@ Much of this was already built for every blackline (see "Tracked changes and bla
 
 Interactive Chat sends the comparison only when its clean draft is in the same call or was sent whole in the
 retained model conversation. A separate search or folder helper needs the draft in its own call. Chat skips a
-comparison whose clean draft is unidentified. It names unavailable known evidence for retry (#1213, #1430).
+comparison whose clean draft is unidentified and uses stored descriptions for comparisons. It names unavailable
+known evidence for retry (#1213, #1430).
 
 Before this design, three things were missing for a redline against another project:
 1. **Findings and Q&A.** A finding could be raised or reassessed on blackline pages alone ([`check`](../src/backend/ai.ts), [`reassess`](../src/backend/ai.ts)), and a Q&A response could be drafted from them alone ([`draft`](../src/backend/ai.ts)).
