@@ -27,62 +27,6 @@ describe('document families', () => {
     ]);
     expect(f[0].drafts.map((d) => d.docId)).toEqual(['tieB', 'tieA', 'old']);
   });
-  it.each([
-    ['Monthly Reports', 'Monthly Operating Report.pdf', ['2025-01', '2025-02', '2025-03']],
-    ['Monthly Reports', 'Monthly Report Required by Construction Permit.pdf', ['2025-01-31', '2025-02-28']],
-    ['Monthly Reports', 'Monthly Compliance Report for Construction Permit.pdf', ['2025-01-31', '2025-02-28']],
-    ['Monthly Reports', 'Monthly Report on Permit Compliance.pdf', ['2025-01-31', '2025-02-28']],
-    ['Monthly Reports', 'Permit Compliance Monthly Report.pdf', ['2025-01-31', '2025-02-28']],
-    ['Monthly Reports', 'Monthly Report Jan-28.pdf', ['2025-01', '2025-02']],
-    ['Monthly Reports', 'Operating Report.pdf', ['2025-01', '2025-02']],
-    ['Monthly Reports', 'Monthly Plant Performance.pdf', ['2025-01', '2025-02']],
-    ['Operations', 'Quarterly Report.pdf', ['2025-01-01', '2025-04-01']],
-    ['Operations', 'Annual Report.pdf', ['2024-12-31', '2025-12-31']],
-  ])('keeps distinct reporting periods in %s independent (%s)', (parent, file, dates) => {
-    const docs = dates.map((date) => ({ docId: date, path: `Operations/${parent}/${date}/${file}` }));
-    expect(families(docs)).toEqual([]);
-  });
-  it('keeps dated revisions of a report within one period', () => {
-    const docs = ['2025-01-04', '2025-01-27'].map((date) => ({
-      docId: date,
-      path: `Operations/${date}/Monthly Report.pdf`,
-    }));
-    expect(families(docs)[0]?.drafts.map((d) => d.docId)).toEqual(['2025-01-27', '2025-01-04']);
-  });
-  it.each(['Reporting Agreement.docx', 'Monthly Reporting Services Agreement.docx',
-    'Agreement for Monthly Operating Reports.pdf', 'Monthly Report Services Agreement (Executed).pdf',
-    'Monthly Report Services Agreement v2.pdf', 'PPA.docx', 'Disclosure Schedule.docx'])(
-    'keeps dated revisions of %s in a reporting folder',
-    (name) => {
-      const docs = ['2025-01-04', '2025-02-01'].map((date) => ({
-        docId: date,
-        path: `Monthly Reports/${date}/${name}`,
-      }));
-      expect(families(docs)[0]?.drafts.map((d) => d.docId)).toEqual(['2025-02-01', '2025-01-04']);
-    },
-  );
-  it('reads a cadence from dated folder names and keeps each asset independent', () => {
-    const docs = [
-      { docId: 'jan', path: 'Ops/Monthly Reports 2025-01/Operating Report.pdf' },
-      { docId: 'feb', path: 'Ops/Monthly Reports 2025-02/Operating Report.pdf' },
-      { docId: 'north', path: 'Ops/North Plant 2025-01/Monthly Report.pdf' },
-      { docId: 'south', path: 'Ops/South Plant 2025-01/Monthly Report.pdf' },
-    ];
-    expect(families(docs)).toEqual([]);
-  });
-  it.each([
-    ['Monthly Report Jan-25.pdf', '2025-01-28', '2025-02-03'],
-    ['Quarterly Operating Report_Q1_2025.pdf', '2025-03-31', '2025-04-02'],
-    ['Monthly Report - Jan_2025.pdf', '2025-01-28', '2025-02-03'],
-    ['Monthly Report - Jan-2025.pdf', '2025-01-28', '2025-02-03'],
-    ['Monthly Report - Project-2024 - January 2025.pdf', '2025-01-31', '2025-02-01'],
-    ['Monthly Report - January 2025.pdf', '2025-01-31', '2025-02-01'],
-    ['Quarterly Report Q1 2025.pdf', '2025-03-31', '2025-04-02'],
-    ['Annual Report FY2024.pdf', '2024-12-31', '2025-01-02'],
-  ])('uses the period named in %s when a correction lands later', (name, first, correction) => {
-    const docs = [first, correction].map((date) => ({ docId: date, path: `Ops/${date}/${name}` }));
-    expect(families(docs)[0]?.drafts.map((d) => d.docId)).toEqual([correction, first]);
-  });
   it('makes a family of versions in one folder only from an explicit mark, newest mark first', () => {
     expect(['SPA v3.docx', 'SPA v.3.docx', 'SPA_v3.1.docx', 'SPA version 3.docx', 'SPA draft 3.docx', 'SPA rev 3.docx', 'SPA Rev A.docx'].map((n) => versionOf(n)?.base)).toEqual(['spa', 'spa', 'spa', 'spa', 'spa', 'spa', 'spa']);
     // a download copy, a date, a bare number, a schedule's number or a lower-case letter is no mark

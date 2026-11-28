@@ -11,7 +11,7 @@
  * or folded into a series misleads. The word lists come from the control file (lists.relationWords and the rest).
  */
 import { tokens, fold, indexWords } from './words';
-import { DRAFT_STATUS, folderDate, MARK, MONTH_NAME as MONTH, periodDate as period, versionOf } from './families';
+import { folderDate, MARK, versionOf } from './families';
 import { compile, groupsIn, type Library } from './core';
 import { isBlackline } from './blacklines';
 
@@ -41,6 +41,8 @@ export interface DocFamilies {
 const MAX_TIED = 3;
 /** words every agreement shares, which say nothing about which agreement ("amended and restated", "A&R" among them) */
 const GENERIC = new Set(['agreement', 'contract', 'deed', 'amended', 'restated', 'ar']);
+const STATUS = /\b(execution version|executed version|conformed copy|executed|signed|conformed|final|clean)\b/gi;
+const MONTH = '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
 /** a date in a name, in any of the ways people write one, or "dated"; taken out before names are compared */
 const DATES = new RegExp(`\\bdated\\b|\\b\\d{4}[-_. ]\\d{1,2}[-_. ]\\d{1,2}\\b|\\b\\d{1,2}[-_. ]\\d{1,2}[-_. ]\\d{2,4}\\b|\\b\\d{1,2}(?:st|nd|rd|th)? ${MONTH},? \\d{4}\\b|\\b${MONTH}\\.? \\d{1,2}(?:st|nd|rd|th)?,? \\d{4}\\b|\\b${MONTH}\\.? \\d{4}\\b|\\b\\d{1,2}[-/]\\d{4}\\b|\\b(?:19|20)\\d{2}\\b`, 'gi');
 const ORD = '(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|thirteenth|fourteenth|fifteenth|\\d+(?:st|nd|rd|th))';
@@ -113,9 +115,7 @@ function reader(input: FamilyInput) {
   const tidy = (file: string) => {
     let s = file.replace(/\.[a-z0-9]{1,5}$/i, '').replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim(); let hint: string[] = [];
     const m = INDEX.exec(s); if (m) { s = s.slice(m[0].length); if (m[1]) hint = [`idx#${+m[1]}`]; }
-    s = s.replace(new RegExp(MARK.source, 'gi'), ' ')
-      .replace(/\((?:\d+|copy|[^)]*\b(?:execution version|executed|signed|conformed|final|clean)\b[^)]*)\)/gi, ' ')
-      .replace(DRAFT_STATUS, ' ').replace(/\s+/g, ' ').trim();
+    s = s.replace(new RegExp(MARK.source, 'gi'), ' ').replace(/\((?:\d+|copy|[^)]*\b(?:execution version|executed|signed|conformed|final|clean)\b[^)]*)\)/gi, ' ').replace(STATUS, ' ').replace(/\s+/g, ' ').trim();
     s = s.replace(/(\b(?![A-Z0-9&]+\s)[A-Za-z][\w&]*\s+)(?:Co|co)\b\.?(?=\s|$)/g, '$1Company');   // after a name ("Relecloud Co 2", "Contoso Co."): a company; first in a name or after an abbreviation ("Co 12 - Fence", "EPC Co 12"): a change order
     return { cased: s, hint };
   };
@@ -288,6 +288,8 @@ export function docFamilies(input: FamilyInput): DocFamilies {
 
 /** the patterns a series is read with, made once */
 const MONTH_DATE = new RegExp(`\\b(?:\\d{1,2}(?:st|nd|rd|th)?\\s+)?${MONTH}\\b\\.?(?:[\\s-]+\\d{1,2}(?:st|nd|rd|th)?\\b)?,?(?:\\s+(?:19|20)\\d{2}\\b)?`, 'g');
+const MONTH_YY = new RegExp(`\\b(${MONTH})\\.?[\\s-](\\d{2})(?!\\d)(?![\\s,-]*(?:19|20)\\d{2})`);
+const MM_YYYY = new RegExp(`(?<!\\b${MONTH}\\.?[\\s-])\\b(\\d{1,2})[-/]((?:19|20)\\d{2})\\b`);
 const PERIOD_WORD = new RegExp(`\\b${MONTH}\\b|\\b(?:q[1-4]|h[12]|fy\\s?\\d{2,4})\\b`);
 const MONTH_NN = new RegExp(`\\b${MONTH}\\.?[\\s-](\\d{2})(?!\\d)`);
 const MONTH_WORD = new RegExp(`\\b${MONTH}\\b`);
@@ -309,16 +311,21 @@ const tmpl = (s: string, record: RegExp) => {
 /** whether a number names a part (Phase 2, Parcel 12, WTG 07) or is a reference (5 digits or more): then what varies is no period */
 const partNumbered = (s: string, part: RegExp) => [...s.matchAll(/\d+/g)].some((m) => m[0].length >= 5 || part.test(s.slice(0, m.index).replace(/[-_. #]+$/, '')));
 /** when a member was made, as YYYY-MM-DD, to find the newest: a date, a month, a quarter, a half or a fiscal year; '' if none */
+function period(s: string, yy = false): string {
+  const d = folderDate(s); if (d) return d;
+  const my = yy ? MONTH_YY.exec(s) : null;   // "Nov 24", "Nov-24": a month and a two-digit year (`yy`)
+  if (my) return `20${my[2]}-${String(monthNo(my[1])).padStart(2, '0')}-01`;
+  let m = /\b(?:q([1-4])[\s-]*((?:19|20)\d{2})|((?:19|20)\d{2})[\s-]*q([1-4]))\b/.exec(s); if (m) return `${m[2] ?? m[3]}-${String((+(m[1] ?? m[4]) - 1) * 3 + 1).padStart(2, '0')}-01`;
+  m = /\bh([12])[\s-]*((?:19|20)\d{2})\b/.exec(s); if (m) return `${m[2]}-${m[1] === '1' ? '01' : '07'}-01`;
+  // "11-2024", but not the day in "Jun-02-2025"
+  m = MM_YYYY.exec(s); if (m && +m[1] >= 1 && +m[1] <= 12) return `${m[2]}-${m[1].padStart(2, '0')}-01`;
+  m = /\bfy\s?((?:19|20)?\d{2})\b/.exec(s) ?? /\b((?:19|20)\d{2})\b/.exec(s); if (m) return `${m[1].length === 2 ? `20${m[1]}` : m[1]}-12-31`;
+  return '';
+}
 /** what varies is a period: a date, month, quarter, half or year, or a running number (No. 7, #7, Week 7, Day 7, or in a monthly, weekly, daily or quarterly record) */
 const periodic = (s: string) => !!period(s) || PERIOD_WORD.test(s) || /(?:\bno\.?|\bnumber|#|\bweek|\bday|\bmonth|\bissue|\bperiod|\bp(?=\d{2}\b))\s*\d+/.test(s) || /\b(?:daily|weekly|monthly|quarterly|annual|yearly)\b/.test(s);
 /** a member's place in its series, oldest to newest: its period, then its month ("October" in an FY2025 folder), then its numbers, then its path */
-const order = (d: Doc, yy: boolean) => {
-  const folder = (d.dirs.at(-1) ?? '').toLowerCase();
-  const nums = `${folder} ${d.pl}`.match(/\d+/g)?.map((n) => n.padStart(8, '0')).join('') ?? '';
-  const month = MONTH_WORD.exec(d.pl)?.[0];
-  const periodOf = period(d.pl, { twoDigitYear: yy }) || period(folder);
-  return `${periodOf}|${String(month ? monthNo(month) : 0).padStart(2, '0')}|${nums}|${d.path}`;
-};
+const order = (d: Doc, yy: boolean) => { const f = (d.dirs.at(-1) ?? '').toLowerCase(); const nums = `${f} ${d.pl}`.match(/\d+/g)?.map((x) => x.padStart(8, '0')).join('') ?? ''; const mo = MONTH_WORD.exec(d.pl)?.[0]; return `${period(d.pl, yy) || period(f)}|${String(mo ? monthNo(mo) : 0).padStart(2, '0')}|${nums}|${d.path}`; };
 /** whether a series names months with a two-digit year ("Nov 24" to "Feb 25"): the numbers after its months repeat, a
  * year's worth of months to each, as years do and days don't ("May 31", "Jun 10", "Jun 11"); members with a four-digit year aside */
 const twoDigitYears = (l: Doc[]) => { const ns = l.flatMap((d) => MONTH_NN.exec(d.pl)?.[1] ?? []); return ns.length >= 2 && new Set(ns).size <= Math.max(2, Math.ceil(ns.length / 6)); };
