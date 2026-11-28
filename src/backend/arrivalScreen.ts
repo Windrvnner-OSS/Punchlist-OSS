@@ -2,7 +2,7 @@
 import { basename, extname } from 'node:path';
 import { control } from '../control';
 import type { DocRecord } from './documents';
-import { roomPath, versionOf } from './families';
+import { draftTitle, roomPath, versionOf } from './families';
 import { completeObjects, isObject, list, readJson, replyFields, strings } from './lenient';
 import { isCutOff, isTooLong, tokensOf, UNREAD_REPLY } from './limits';
 import { inParts, partSize, type PartReply, type PartsDone } from './parts';
@@ -14,11 +14,11 @@ const ARRIVALS = 100; // arrivals listed by metadata in one question
 export function siteLease(doc: DocRecord): boolean {
   const path = roomPath(doc).split(/[\\/]/);
   const file = path.pop() ?? '';
-  const title = versionOf(file)?.base ?? basename(file, extname(file));
-  const prefix = /^[\d. _-]*(?:(?:draft|executed|final)[ _-]+)?/i;
-  const suffix = /[ _-]+\((?:draft|executed|final)\)$/i;
-  const lease = /^(?:site|ground|land|solar|wind)[ -]+leases?(?:[ -]+agreement)?(?:$|[ -]+(?:for|parcel)\b)/i;
-  return [...path, title].some((part) => lease.test(part.replace(prefix, '').replace(suffix, '').replace(/_/g, ' ')));
+  const title = versionOf(file)?.base ?? draftTitle(basename(file, extname(file)));
+  const prefix = /^(?:\d+ )*(?:(?:draft|executed|final|form) )?/;
+  const suffix = / (?:draft|executed|final|form)$/;
+  const lease = /^(?:site|ground|land|solar|wind) leases?(?: agreement)?(?:$| (?:for|parcel)\b)/;
+  return [...path.map(draftTitle), title].some((part) => lease.test(part.replace(prefix, '').replace(suffix, '')));
 }
 
 type Finding = { id: string; title: string; closed?: boolean };

@@ -53,7 +53,7 @@ describe('describing arrivals during screening', () => {
     expect(s.describeCalls).toEqual([]);
   });
 
-  it.each(['invalid ID', 'cut off', 'JSON preface', 'brace in prose'])('retries only impact after %s', async (failure) => {
+  it.each(['invalid ID', 'cut off', 'JSON preface', 'prose brace'])('retries only impact after %s', async (failure) => {
     const s = await arrivalCheck({
       checklist: () => ({ broad: [TWELVE.broad[7]], product: [], sector: [] }),
       affects: (c) => {
@@ -61,7 +61,7 @@ describe('describing arrivals during screening', () => {
         if (failure === 'invalid ID') return { descriptions: [description], affected: [`i_unknown ${draft.docId}`] };
         const prefaces: Record<string, string> = {
           'JSON preface': 'I considered {"option":"a"} and rejected it.\n',
-          'brace in prose': 'Fields start with { in JSON.\n',
+          'prose brace': 'Fields start with { in JSON.\n',
         };
         const preface = prefaces[failure] ?? '';
         return `${preface}{"descriptions":${JSON.stringify([description])},"affected":[`;
@@ -75,7 +75,10 @@ describe('describing arrivals during screening', () => {
     expect(s.describeCalls).toEqual([]);
   });
 
-  it.each(['02_Site_Lease_Parcel_7.pdf', 'Executed Site Leases/Parcel 7.pdf', 'Site Lease (Executed).pdf'])(
+  it.each([
+    '02_Site_Lease_Parcel_7.pdf', 'Executed Site Leases/Parcel 7.pdf', 'Site Lease (Executed).pdf',
+    'Site Lease v2 (Executed).pdf', 'Ground lease (form).pdf',
+  ])(
     'uses valid impact while deferring drafts and leases in %s', async (path) => {
       const older = doc(61, 'Merger Agreement v3.docx');
       const lease = doc(62, path.split('/').at(-1)!, { rel: path });
