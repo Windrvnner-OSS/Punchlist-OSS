@@ -40,18 +40,20 @@ function runInstaller(context, { failures = 0, missingExe = 0 } = {}) {
   }
   const pathKey = Object.keys(process.env).find((key) => key.toLowerCase() === 'path') ?? 'PATH';
   // Windows uses case-insensitive names when building the child environment.
-  const overridden = ['path', 'programfiles', 'github_path'];
+  const overridden = ['path', 'github_path'];
   const inherited = Object.fromEntries(
     Object.entries(process.env).filter(([key]) => !overridden.includes(key.toLowerCase())),
   );
-  const result = spawnSync('pwsh', ['-NoProfile', '-File', installer], {
+  // Set ProgramFiles inside PowerShell, because Windows can restore it while launching the process.
+  const command = '$env:ProgramFiles = $env:PUNCHLIST_TEST_PROGRAM_FILES; & $env:PUNCHLIST_TEST_INSTALLER';
+  const result = spawnSync('pwsh', ['-NoProfile', '-Command', command], {
     encoding: 'utf8',
     env: {
       ...inherited,
       PATH: [room, process.env[pathKey]].join(path.delimiter),
-      ProgramFiles: programFiles,
       GITHUB_PATH: githubPath,
       PUNCHLIST_TEST_PROGRAM_FILES: programFiles,
+      PUNCHLIST_TEST_INSTALLER: installer,
       PUNCHLIST_TEST_NODE: process.execPath,
       PUNCHLIST_TEST_STUB: stubFile,
       PUNCHLIST_INSTALL_LOG: calls,
