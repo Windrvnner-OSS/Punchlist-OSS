@@ -2,7 +2,7 @@
 import { control } from '../control';
 import type { DocRecord } from './documents';
 import { roomPath } from './families';
-import { completeArray, completeObjects, isObject, list, readJson, strings } from './lenient';
+import { completeObjects, isObject, list, readJson, replyFields, strings } from './lenient';
 import { isCutOff, isTooLong, tokensOf, UNREAD_REPLY } from './limits';
 import { inParts, partSize, type PartReply, type PartsDone } from './parts';
 import { namesOnlyShown, unknownInPairs } from './recordIds';
@@ -66,11 +66,6 @@ function affectsPrompt(part: DocRecord[], targets: Target[], kit: Screening, att
   ].join('\n\n');
 }
 
-function arrayField(text: string, field: keyof ArrivalReply): string {
-  const start = new RegExp(`[{,]\\s*"${field}"\\s*:\\s*(?=\\[)`).exec(text);
-  return start ? text.slice(start.index + start[0].length) : '';
-}
-
 class DescriptionWriteError extends Error {
   constructor(cause: unknown) { super('The description could not be saved.', { cause }); }
 }
@@ -98,9 +93,14 @@ async function readReply(
     if (!isCutOff(e)) throw e;
     const { partial, text = '' } = e as { partial?: ArrivalReply | null; text?: string };
     if (!attached) return { affected: partial?.affected, cut: true };
-    saveDescriptions(attached, completeObjects(arrayField(text, 'descriptions')), kit.saveDescription);
-    const affected = completeArray(arrayField(text, 'affected'));
-    return affected ? { affected, cut: false } : { affected: readJson(text, ['affected'])?.affected, cut: true };
+    const fields = replyFields(text);
+    const descriptions = fields.get('descriptions');
+    if (descriptions) {
+      const values = descriptions.complete ? descriptions.value : completeObjects(descriptions.text);
+      saveDescriptions(attached, values, kit.saveDescription);
+    }
+    const affected = fields.get('affected');
+    return { affected: affected?.value, cut: !affected?.complete };
   }
 }
 

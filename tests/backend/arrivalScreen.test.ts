@@ -182,6 +182,16 @@ describe('describing arrivals during screening', () => {
     expect(s.rechecked()).toEqual([point8]);
   });
 
+  it.each(['scalar impact', 'nested field'])('uses only the complete top-level result after %s', async (shape) => {
+    const reply = shape === 'scalar impact'
+      ? `{"affected":${JSON.stringify(impact)},"descriptions":[${JSON.stringify(description)}, {`
+      : `{"descriptions":[{"affected":[]}],"affected":[${JSON.stringify(impact)}]`;
+    const s = await arrivalCheck({ affects: (c) => c.files.length ? reply : { affected: [] } });
+    await s.arrive(draft);
+    expect(s.affectCalls.map(sentNames)).toEqual([[draft.name]]);
+    expect(s.rechecked()).toEqual([point8]);
+  });
+
   it('leaves an arrival pending when its description cannot be saved', async () => {
     const s = await arrivalCheck({ affects: () => ({ descriptions: [description], affected: [] }) });
     const save = s.docs.describe!;

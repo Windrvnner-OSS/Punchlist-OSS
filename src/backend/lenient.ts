@@ -12,8 +12,9 @@ import { jsonrepair } from 'jsonrepair';
 export const isObject = (x: unknown): x is Record<string, unknown> => !!x && typeof x === 'object' && !Array.isArray(x);
 
 /** JSON as written, or as repaired; undefined when neither can be read */
-function parse(text: string): unknown {
+function parse(text: string, repair = true): unknown {
   try { return JSON.parse(text); } catch { /* try it repaired */ }
+  if (!repair) return undefined;
   try { return JSON.parse(jsonrepair(text)); } catch { return undefined; }
 }
 
@@ -24,40 +25,65 @@ function* delimiters(reply: string, reading: () => boolean) {
     const ch = reply[i];
     if (inString) { if (ch === '\\') i++; else if (ch === '"') inString = false; continue; }
     if (ch === '"') inString = reading();
-    if ('{}[]'.includes(ch)) yield [ch, i] as const;
+    if ('{}[],:'.includes(ch)) yield [ch, i] as const;
   }
 }
 
-/** Balanced blocks, in order. List entries stop at the enclosing closing bracket. */
-function blocks(reply: string, { open = '{', close = '}', listEntries = false } = {}): string[] {
+/** Balanced objects, in order. */
+function blocks(reply: string): string[] {
   const out: string[] = [];
   let depth = 0;
-  let nestedLists = 0;
   let start = -1;
-  for (const [ch, i] of delimiters(reply, () => listEntries || depth > 0)) {
-    if (listEntries && !depth && (ch === '[' || ch === ']')) {
-      nestedLists += ch === '[' ? 1 : -1;
-      if (nestedLists < 0) break;
-      continue;
+  for (const [ch, i] of delimiters(reply, () => depth > 0)) {
+    if (ch === '{') {
+      if (!depth) start = i;
+      depth++;
     }
-    if (nestedLists) continue;
-    if (ch === open) { if (!depth) start = i; depth++; }
-    else if (ch === close && depth && !--depth) out.push(reply.slice(start, i + 1));
+    if (ch !== '}' || !depth) continue;
+    depth--;
+    if (!depth) out.push(reply.slice(start, i + 1));
   }
   return out;
 }
 
-/** The complete object entries of an array, even if the reply ends before the array closes. */
-export function completeObjects(text: string): unknown[] {
-  return text.startsWith('[') ? blocks(text.slice(1), { listEntries: true }).map(parse) : [];
+const nestingChange = (ch: string) => ch === '{' || ch === '[' ? 1 : ch === '}' || ch === ']' ? -1 : 0;
+
+/** Entries of an object or array, starting just after its opening bracket. */
+function* entries(text: string, close: '}' | ']') {
+  let depth = 0;
+  let start = 0;
+  for (const [ch, i] of delimiters(text, () => true)) {
+    if (!depth && (ch === ',' || ch === close)) {
+      yield { text: text.slice(start, i), closed: true };
+      if (ch === close) return;
+      start = i + 1;
+    } else {
+      depth += nestingChange(ch);
+    }
+  }
+  if (start < text.length) yield { text: text.slice(start), closed: false };
 }
 
-/** An array that closes before the rest of its reply ends. */
-export function completeArray(text: string): unknown[] | null {
-  if (!text.startsWith('[')) return null;
-  const closed = blocks(text, { open: '[', close: ']' })[0];
-  const value = closed ? parse(closed) : null;
-  return Array.isArray(value) ? value : null;
+/** The complete object entries of an array, even if the reply ends before the array closes. */
+export function completeObjects(text: string): unknown[] {
+  if (!text.startsWith('[')) return [];
+  return Array.from(entries(text.slice(1), ']'), (entry) => parse(entry.text, entry.closed)).filter(isObject);
+}
+
+/** Read top-level fields of a cut-off reply without treating repaired values as complete. */
+export function replyFields(reply: string) {
+  const fields = new Map<string, { text: string; value: unknown; complete: boolean }>();
+  const open = reply.search(/\{\s*"/);
+  if (open < 0) return fields;
+  for (const entry of entries(reply.slice(open + 1), '}')) {
+    const key = /^\s*"([^"\\]*)"\s*:\s*/.exec(entry.text);
+    if (!key) continue;
+    const text = entry.text.slice(key[0].length);
+    const value = parse(text, entry.closed);
+    fields.set(key[1], { text, value: value === undefined ? parse(text) : value,
+      complete: entry.closed || value !== undefined });
+  }
+  return fields;
 }
 
 /**
