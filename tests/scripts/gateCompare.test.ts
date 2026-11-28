@@ -39,6 +39,13 @@ describe('the check:all comparison', () => {
     expect(result.stdout).toMatch(/100s\s+60s\s+-40\.0\s+npm run check/);
   });
 
+  it('passes the same tests from two checkouts, one whose own path contains tests/ (#1382)', () => {
+    const checkedOutAt = (root: string) => run((files) => {
+      files['vitest.json'].testResults[0].name = `${root}/tests/app/drafts.test.ts`;
+    });
+    expect(compare(checkedOutAt('/home/ci/tests/a/repo'), checkedOutAt('/home/ci/b/repo')).status).toBe(0);
+  });
+
   it('fails when a Vitest test that passed before is skipped after, and names it', () => {
     const after = run((files) => { files['vitest.json'].testResults[0].assertionResults[1].status = 'skipped'; });
     const result = compare(run(), after);
