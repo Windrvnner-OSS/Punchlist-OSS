@@ -93,6 +93,7 @@ describe('describing arrivals during screening', () => {
     '02_Site_Lease_Parcel_7.pdf', 'Executed Site Leases/Parcel 7.pdf', 'Site Lease (Executed).pdf',
     'Site Lease v2 (Executed).pdf', 'Ground lease (form).pdf', 'Site Lease Agreements/Parcel 5.pdf',
     'Form of Ground Lease.pdf', 'Ground Lease (final, signed).pdf', 'Site Lease Agreements/Lease Agreement No. 2.pdf',
+    'Contracts/Site Lease Agreement No. 2.pdf', 'Contracts/Site Lease Agreement — No. 2.pdf',
   ])(
     'uses valid impact while deferring drafts and leases in %s', async (path) => {
       const older = doc(61, 'Merger Agreement v3.docx');

@@ -79,12 +79,14 @@ function tidy(file: string, { preserveNoteWords = false } = {}) {
 
 const LEASES = control.lists.synonyms.find((group) => group.includes('ground lease')) ?? ['ground lease'];
 const PARCEL_LABEL = String.raw`(?:parcel|lot)[\s-]+[a-z0-9]+(?:[.-][a-z0-9]+)*`;
-const PARCEL = String.raw`(?:\s*[-–—]\s*|\s+)(?:for\s+)?${PARCEL_LABEL}(?:\s+\(${PARCEL_LABEL}\))?`;
+const LEASE_SEPARATOR = String.raw`(?:\s*[-–—]\s*|\s+)`;
+const PARCEL = String.raw`${LEASE_SEPARATOR}(?:for\s+)?${PARCEL_LABEL}(?:\s+\(${PARCEL_LABEL}\))?`;
 const LEASE_LABEL = String.raw`leases?(?:\s+agreements?)?`;
+const LEASE_NUMBER = `${LEASE_SEPARATOR}${ID}`;
 const NAMED_LEASE = new RegExp(`^(?:${alt(['site lease', ...LEASES.filter((name) => name !== 'lease agreement')])})`
-  + `(?:\\s+agreements?)?(?:${PARCEL})?$`, 'i');
+  + `(?:\\s+agreements?)?(?:${PARCEL}|${LEASE_NUMBER})?$`, 'i');
 const PARCEL_LEASE = new RegExp(`^${LEASE_LABEL}${PARCEL}$`, 'i');
-const LEASE_FOLDER_FILE = new RegExp(`^(?:${LEASE_LABEL}(?:\\s+${ID})?|${PARCEL_LABEL})$`, 'i');
+const LEASE_FOLDER_FILE = new RegExp(`^(?:${LEASE_LABEL}(?:${LEASE_NUMBER})?|${PARCEL_LABEL})$`, 'i');
 function leaseTitle(file: string): string {
   const incidental = /^[\s,;:/&+–—-]*(?:copy|\d+)?[\s,;:/&+–—-]*$/i;
   const name = tidy(file, { preserveNoteWords: true }).cased
