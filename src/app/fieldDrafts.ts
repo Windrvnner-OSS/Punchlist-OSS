@@ -1,4 +1,4 @@
-import { hasTexts, keptDrafts } from './keptText';
+import { hasTexts, keptDrafts, saveKeptDrafts } from './keptText';
 import type { Question } from '../domain/model';
 import type { State } from './state';
 
@@ -10,6 +10,19 @@ type Watchable = { get(): State; subscribe(fn: () => void): () => void };
 const isKept = (value: unknown): value is FieldDraft =>
   hasTexts('text', 'base')(value) && Number.isInteger((value as Partial<FieldDraft>).rev);
 export const unsavedFields = keptDrafts('edit-field', isKept);
+
+const fieldExits = new Set<() => void>();
+
+export function registerFieldExit(exit: () => void) {
+  fieldExits.add(exit);
+  return () => { fieldExits.delete(exit); };
+}
+
+/** Capture each mounted field's latest input before writing the draft maps. */
+export function flushFieldDrafts() {
+  for (const exit of fieldExits) exit();
+  saveKeptDrafts();
+}
 
 /** A field's draft moved to a recovered copy must ask before saving there. */
 export const staleKept = (value: unknown) => (isKept(value) ? { ...value, rev: -1 } : value);

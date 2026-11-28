@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { atLimit, TEXT_MAX } from '../../src/domain/importExport';
+import { KEPT_TEXT_KEY } from '../../src/ports';
 import { MemoryLocal } from '../../src/adapters/local';
 import { CHANGED_ELSEWHERE } from '../../src/app/changedElsewhere';
 import { CreateDeal } from '../../src/app/commands/deals';
@@ -319,4 +320,32 @@ it('recognizes a full or overfull Excel cell while permitting the last character
   expect(atLimit('x'.repeat(TEXT_MAX - 1))).toBe(false);
   expect(atLimit('x'.repeat(TEXT_MAX))).toBe(true);
   expect(atLimit('x'.repeat(TEXT_MAX + 1))).toBe(true);
+});
+
+it('captures live fields in registration order before flushing their drafts to storage', async () => {
+  const local = new MemoryLocal();
+  const { initializeKeptText } = await import('../../src/app/keptText');
+  initializeKeptText(local);
+  const { registerFieldExit, flushFieldDrafts, unsavedFields } = await import('../../src/app/fieldDrafts');
+  const captured: string[] = [];
+  const register = (name: string) => registerFieldExit(() => {
+    captured.push(name);
+    unsavedFields.set(name, { text: captured.join(' '), base: '', rev: 1 });
+  });
+  const first = register('question');
+  const disposed = register('removed');
+  const last = register('response');
+  disposed();
+  flushFieldDrafts();
+  expect(captured).toEqual(['question', 'response']);
+  expect(local.read(KEPT_TEXT_KEY)).toEqual({
+    'edit-field': [
+      ['question', { text: 'question', base: '', rev: 1 }],
+      ['response', { text: 'question response', base: '', rev: 1 }],
+    ],
+  });
+  first();
+  last();
+  flushFieldDrafts();
+  expect(captured).toEqual(['question', 'response']);
 });
