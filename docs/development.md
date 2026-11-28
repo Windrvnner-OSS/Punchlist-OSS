@@ -80,10 +80,10 @@ An allowance is `{ file, kind, line, count, issue }` or `{ file, kind, line, cou
 `line` is the trimmed text of the matching line, and `count` is how many times it matches in that file.
 For a model name `line` is the model name, and for a skipped test it is the test's full name.
 The vendor-name test reads the string literals, template parts, and JSX text of `src/ui/**/*.ts(x)` and
-`src/app/**/*.ts(x)`, plus the model names each connector returns.
-Code that names a provider elsewhere is not flagged.
-Text written outside `src/ui` and `src/app` that can still reach a screen is not scanned, such as the control-file
-startup errors in `src/control.ts` and backend error messages; the known lines are tracked in #1241.
+`src/app/**/*.ts(x)`. It also checks that the session gives Settings and the composer the generic tier labels,
+while retaining provider model IDs for routing.
+Text written outside `src/ui` and `src/app` can still reach a screen, such as control-file startup errors and
+backend error messages. The source scan covers only the two directories above.
 It does not read comments, html, css, or json files, names held only in identifiers, names split by concatenation,
 or names with a digit attached (`gpt4o`, `claude3`).
 Exactly one of `issue` (an open issue number) or `decision` (a line of `docs/decisions.md` that is on
