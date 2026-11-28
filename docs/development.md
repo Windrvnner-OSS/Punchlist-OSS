@@ -148,6 +148,10 @@ After `npm run check:all`, `npm run browser:times` rewrites the file from that r
 and lists what changed: commit it with any pull request that adds a suite or makes one noticeably slower.
 `npm run browser:times -- out/gate/<time>` takes the times of an earlier run instead.
 
+Vitest divides its discovered files using the measured durations in `tests/unit-times.json`. To refresh the file,
+take `endTime - startTime` in milliseconds from each file in a complete `vitest.json`. Record the median across
+all files and keep durations of at least five seconds keyed by repository-relative path. Untimed files use the median.
+
 The Store is the object that holds the app's state and runs its commands; see [architecture.md](architecture.md).
 
 Each `npm run check:all` run writes its stage times and test results to `out/gate/<time>/`: `gate.json` (each stage's
@@ -157,7 +161,8 @@ command, seconds and exit status), `vitest.json`, `browser.json` (each suite's c
 smoke check or stage that passed before is missing, skipped or failing after, or if a browser suite has fewer checks
 or passes. It lists the browser PASS lines seen only before, since their notes can change between runs. Both folders
 must be under `out/gate/`; the scripts read and write run folders nowhere else. Standalone commands write nothing
-there.
+there. The full gate starts native smoke alongside the longest browser suite in the same two-slot queue.
+Its stage time overlaps the browser stage, so use `gate.json`'s `wallSecs` for the elapsed time of the whole gate.
 
 ### Linux test runner troubleshooting
 
