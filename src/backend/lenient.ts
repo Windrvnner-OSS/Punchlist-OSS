@@ -28,6 +28,21 @@ function blocks(reply: string): string[] {
   return out;
 }
 
+/** The complete objects at the start of an array, even if the reply ends before the list closes. */
+export function completeObjects(text: string): unknown[] {
+  const out: unknown[] = [];
+  if (!text.startsWith('[')) return out;
+  let rest = text.slice(1).trimStart();
+  for (const block of blocks(rest)) {
+    if (!rest.startsWith(block)) break;
+    out.push(parse(block));
+    rest = rest.slice(block.length).trimStart();
+    if (!rest.startsWith(',')) break;
+    rest = rest.slice(1).trimStart();
+  }
+  return out;
+}
+
 /**
  * The object in a reply. `keys` are the fields that were asked for: of the objects found, the first that has one of them
  * is the answer, so an aside in braces is not mistaken for it. A reply that is nothing but a list is taken as the
