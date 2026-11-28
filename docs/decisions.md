@@ -290,6 +290,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Synonyms and abbreviations come from a library in the control file (`lists.synonyms`).
 - Only documents that are read get a description, which is tried at most three times.
 - Files identified by a site-lease title or folder are described when a check or question reads them (#1442).
+  A named lease folder identifies files labeled as leases or parcels. A separately titled notice stays eligible up front.
 - Each call carries at most `limits.docsPerCall` documents (default 8, range 1 to 20).
 - The app keeps at most 500 of its own files per person in the model service's file store and never touches other files.
 

@@ -75,10 +75,13 @@ function tidy(file: string) {
 }
 
 const LEASES = control.lists.synonyms.find((group) => group.includes('ground lease')) ?? ['ground lease'];
-const PARCEL = String.raw`(?:\s*[-–—]\s*|\s+)(?:for\s+)?(?:parcel|lot)\s+[a-z0-9]+(?:[.-][a-z0-9]+)*`;
+const PARCEL_LABEL = String.raw`(?:parcel|lot)[\s-]+[a-z0-9]+(?:[.-][a-z0-9]+)*`;
+const PARCEL = String.raw`(?:\s*[-–—]\s*|\s+)(?:for\s+)?${PARCEL_LABEL}`;
+const LEASE_LABEL = String.raw`leases?(?:\s+agreements?)?`;
 const NAMED_LEASE = new RegExp(`^(?:${alt(['site lease', ...LEASES.filter((name) => name !== 'lease agreement')])})`
   + `(?:\\s+agreements?)?(?:${PARCEL})?$`, 'i');
-const PARCEL_LEASE = new RegExp(`^leases?(?:\\s+agreements?)?${PARCEL}$`, 'i');
+const PARCEL_LEASE = new RegExp(`^${LEASE_LABEL}${PARCEL}$`, 'i');
+const LEASE_FOLDER_FILE = new RegExp(`^(?:${LEASE_LABEL}|${PARCEL_LABEL})$`, 'i');
 const leaseTitle = (file: string) => tidy(file).cased.replace(
   /^(?:draft |form (?:of )?)| (?:\((?:draft|form)\)|draft|form)$/gi, '',
 ).trim();
@@ -88,8 +91,7 @@ export function siteLease(doc: { folder: string; rel: string; name: string }): b
   const parts = roomPath(doc).split(/[\\/]/);
   const title = leaseTitle(parts.pop() ?? '');
   if (NAMED_LEASE.test(title) || PARCEL_LEASE.test(title)) return true;
-  if (/\bleases?\b/i.test(title)) return false;
-  return parts.some((folder) => NAMED_LEASE.test(leaseTitle(folder)));
+  return LEASE_FOLDER_FILE.test(title) && parts.some((folder) => NAMED_LEASE.test(leaseTitle(folder)));
 }
 
 /** a related document's name, read: `strong` when the relation word is used as one on its own (Schedule 3, First Amendment);
