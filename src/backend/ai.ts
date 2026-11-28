@@ -1013,12 +1013,12 @@ export function nodeAi(o: AiOptions) {
 
   // ── what a document is: asked only of documents that are read ───────────────────────────────────────────────────────
   const DESCRIPTION = '"summary": two or three sentences: what it is, the parties, its date, what it covers.\n'
-    + '"keywords": up to thirty terms someone would search for to find it. Include the other words people use for the '
-    + 'same things (for a permit: consent, license, licence, approval), since it is found by these words.';
+    + '"keywords": a short list of terms someone would search for to find it. Include the other words people use for '
+    + 'the same things (for a permit: consent, license, licence, approval), since it is found by these words.';
   function reviewOf(value: unknown): Review | null {
     if (!isObject(value) || typeof value.summary !== 'string' || !value.summary.trim()) return null;
     const keywords = typeof value.keywords === 'string' ? value.keywords.split(/[,;\n]/) : value.keywords;
-    return { summary: value.summary, keywords: strings(keywords).slice(0, 30) };
+    return { summary: value.summary, keywords: strings(keywords) };
   }
 
   /** What a document is, said by the fast model from the document itself. Null when its reply cannot be used. Throws when the service fails. */

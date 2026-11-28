@@ -1,7 +1,8 @@
 /** Screen newly indexed documents against settled checklist items and findings. */
+import { basename, extname } from 'node:path';
 import { control } from '../control';
 import type { DocRecord } from './documents';
-import { roomPath } from './families';
+import { roomPath, versionOf } from './families';
 import { completeObjects, isObject, list, readJson, replyFields, strings } from './lenient';
 import { isCutOff, isTooLong, tokensOf, UNREAD_REPLY } from './limits';
 import { inParts, partSize, type PartReply, type PartsDone } from './parts';
@@ -11,8 +12,12 @@ export const ARRIVAL_FILES_REFUSED = Symbol('Arrival files could not be sent tog
 const ARRIVALS = 100; // arrivals listed by metadata in one question
 
 export function siteLease(doc: DocRecord): boolean {
-  const lease = /^[\d. -]*(?:(?:draft|executed|final) +)?(?:site|ground|land|solar|wind)[ -]+leases?\b/i;
-  return roomPath(doc).split(/[\\/]/).some((part) => lease.test(part.replace(/_/g, ' ')));
+  const path = roomPath(doc).split(/[\\/]/);
+  const file = path.pop() ?? '';
+  const title = versionOf(file)?.base ?? basename(file, extname(file));
+  const prefix = /^[\d. _-]*(?:(?:draft|executed|final)[ _-]+)?/i;
+  const lease = /^(?:site|ground|land|solar|wind)[ -]+leases?(?:[ -]+agreement)?(?:$|[ -]+(?:for|parcel)\b)/i;
+  return [...path, title].some((part) => lease.test(part.replace(prefix, '').replace(/_/g, ' ')));
 }
 
 type Finding = { id: string; title: string; closed?: boolean };
@@ -71,40 +76,46 @@ class DescriptionWriteError extends Error {
   constructor(cause: unknown) { super('The description could not be saved.', { cause }); }
 }
 
-function saveDescriptions(attached: ArrivalFiles, descriptions: unknown, save: Screening['saveDescription']) {
+function saveDescriptions(
+  attached: ArrivalFiles, descriptions: unknown, shownIds: string[], save: Screening['saveDescription'],
+) {
   if (!Array.isArray(descriptions)) return;
   const ids = new Set(attached.got.map((s) => s.rec.docId));
   for (const value of descriptions.filter(isObject)) {
     if (typeof value.docId !== 'string' || !ids.has(value.docId)) continue;
+    if (!namesOnlyShown(JSON.stringify(value), shownIds)) continue;
     try { if (save(value.docId, value)) ids.delete(value.docId); }
     catch (e) { throw new DescriptionWriteError(e); }
   }
 }
 
 /** Keep closed descriptions and recoverable impact pairs independently when a reply cuts off. */
-function readCutoff(text: string, keys: string[], attached: ArrivalFiles, save: Screening['saveDescription']) {
+function readCutoff(text: string, keys: string[], save: (descriptions: unknown) => void) {
   const fields = replyFields(text, keys);
   const descriptions = fields.get('descriptions');
   if (descriptions) {
     const values = descriptions.complete ? descriptions.value : completeObjects(descriptions.text);
-    saveDescriptions(attached, values, save);
+    save(values);
   }
   const affected = fields.get('affected');
   return { affected: affected?.value, cut: !affected?.complete };
 }
 
 async function readReply(
-  kit: Screening, prompt: string, unusable: (text: string) => boolean, attached?: ArrivalFiles,
+  kit: Screening, prompt: string, unusable: (text: string) => boolean, shownIds: string[], attached?: ArrivalFiles,
 ) {
   const keys = attached ? ['descriptions', 'affected'] : ['affected'];
+  const save = (descriptions: unknown) => {
+    if (attached) saveDescriptions(attached, descriptions, shownIds, kit.saveDescription);
+  };
   try {
     const reply = await kit.ask(prompt, keys, attached?.files, attached ? undefined : unusable);
-    if (attached) saveDescriptions(attached, reply?.descriptions, kit.saveDescription);
+    save(reply?.descriptions);
     return { affected: reply?.affected, cut: false };
   } catch (e) {
     if (!isCutOff(e)) throw e;
     const { partial, text = '' } = e as { partial?: ArrivalReply | null; text?: string };
-    if (attached) return readCutoff(text, keys, attached, kit.saveDescription);
+    if (attached) return readCutoff(text, keys, save);
     return { affected: partial?.affected, cut: true };
   }
 }
@@ -140,7 +151,7 @@ async function askAffected(
       || unknownInPairs(list(affected), ids, docIds).length > 0;
   };
   const prompt = affectsPrompt(part, targets, kit, attached);
-  const { affected, cut } = await readReply(kit, prompt, unusable, attached);
+  const { affected, cut } = await readReply(kit, prompt, unusable, docIds, attached);
   const pairs = impactPairs(affected, cut, ids, docIds);
   if (attached && (!pairs || (cut && !pairs.length))) return askAffected(kit, kit.current(part), targets);
   if (!pairs) throw Object.assign(new Error(UNREAD_REPLY), { code: 'unread' });

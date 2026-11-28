@@ -101,7 +101,9 @@ describe('describing arrivals during screening', () => {
     expect(s.rechecked()).toEqual(['Point 12 of the finance documents is in order']);
   });
 
-  it.each(['Notice of Ground Lease Termination.pdf', 'Construction loan redline.pdf'])(
+  it.each([
+    'Notice of Ground Lease Termination.pdf', 'Ground Lease Termination Notice.pdf', 'Construction loan redline.pdf',
+  ])(
     'describes a standalone arrival named %s', async (name) => {
       const file = doc(61, name);
       const described = { ...description, docId: file.docId };
@@ -110,6 +112,23 @@ describe('describing arrivals during screening', () => {
       expect(s.affectCalls.map(sentNames)).toEqual([[name]]);
       expect(s.record(file)).toMatchObject(described);
     });
+
+  it('keeps valid impact when a description names an unseen document', async () => {
+    const unseen = doc(500, 'Agreement in another deal.pdf').docId;
+    const s = await arrivalCheck({ affects: () => ({
+      descriptions: [{ ...description, summary: `This replaces ${unseen}.` }], affected: [impact],
+    }) });
+    await s.arrive(draft);
+    expect(s.record(draft).summary ?? '').not.toContain(unseen);
+    expect(s.rechecked()).toEqual([point8]);
+  });
+
+  it('keeps the search terms in a usable description', async () => {
+    const keywords = Array.from({ length: 31 }, (_, i) => `closing condition ${i + 1}`);
+    const s = await arrivalCheck({ affects: () => ({ descriptions: [{ ...description, keywords }], affected: [] }) });
+    await s.arrive(draft);
+    expect(s.record(draft).keywords).toEqual(keywords);
+  });
 
   it('retries a refused attachment with fewer checklist items before falling back to metadata', async () => {
     const s = await arrivalCheck({
