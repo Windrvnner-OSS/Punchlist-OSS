@@ -137,7 +137,8 @@ async function askAffected(
   const shownIds = [...ids, ...docIds];
   const unusable = (text: string) => {
     const affected = readAffected(text);
-    return affected === null || !namesOnlyShown(text, shownIds)
+    const missing = affected === undefined && readJson(text, []) !== null;
+    return affected === null || missing || !namesOnlyShown(text, shownIds)
       || unknownInPairs(list(affected), ids, docIds).length > 0;
   };
   const prompt = affectsPrompt(part, targets, kit, attached);

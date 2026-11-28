@@ -84,7 +84,7 @@ const LEASE_LABEL = String.raw`leases?(?:\s+agreements?)?`;
 const NAMED_LEASE = new RegExp(`^(?:${alt(['site lease', ...LEASES.filter((name) => name !== 'lease agreement')])})`
   + `(?:\\s+agreements?)?(?:${PARCEL})?$`, 'i');
 const PARCEL_LEASE = new RegExp(`^${LEASE_LABEL}${PARCEL}$`, 'i');
-const LEASE_FOLDER_FILE = new RegExp(`^(?:${LEASE_LABEL}|${PARCEL_LABEL})$`, 'i');
+const LEASE_FOLDER_FILE = new RegExp(`^(?:${LEASE_LABEL}(?:\\s+${ID})?|${PARCEL_LABEL})$`, 'i');
 function leaseTitle(file: string): string {
   const incidental = /^[\s,;:/&+–—-]*(?:copy|\d+)?[\s,;:/&+–—-]*$/i;
   const name = tidy(file, { preserveNoteWords: true }).cased

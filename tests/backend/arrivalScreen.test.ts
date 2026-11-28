@@ -76,10 +76,23 @@ describe('describing arrivals during screening', () => {
     expect(s.describeCalls).toEqual([]);
   });
 
+  it('uses the normal retries when the metadata reply omits impact', async () => {
+    let metadataCalls = 0;
+    const s = await arrivalCheck({ affects: (call) => {
+      if (call.files.length) return { descriptions: [description] };
+      return ++metadataCalls === 1 ? {} : { affected: [impact] };
+    } });
+    await s.arrive(draft);
+    expect(s.record(draft)).toMatchObject(description);
+    expect(s.affectCalls.map(sentNames)).toEqual([[draft.name], [], []]);
+    expect(s.affectCalls.at(-1)?.prompt).toContain(description.summary);
+    expect(s.rechecked()).toEqual([point8]);
+  });
+
   it.each([
     '02_Site_Lease_Parcel_7.pdf', 'Executed Site Leases/Parcel 7.pdf', 'Site Lease (Executed).pdf',
     'Site Lease v2 (Executed).pdf', 'Ground lease (form).pdf', 'Site Lease Agreements/Parcel 5.pdf',
-    'Form of Ground Lease.pdf', 'Ground Lease (final, signed).pdf',
+    'Form of Ground Lease.pdf', 'Ground Lease (final, signed).pdf', 'Site Lease Agreements/Lease Agreement No. 2.pdf',
   ])(
     'uses valid impact while deferring drafts and leases in %s', async (path) => {
       const older = doc(61, 'Merger Agreement v3.docx');
