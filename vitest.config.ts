@@ -13,10 +13,13 @@ const serialScaleFiles = [
   'tests/backend/cut-off.test.ts',
 ];
 export default defineConfig({ plugins: [preact()], test: { environment: 'jsdom',
-  projects: [
+  ...(gateDir ? { projects: [
     { extends: true, test: { name: 'parallel', include: testInclude, exclude: serialScaleFiles } },
-    { extends: true, test: { name: 'scale', include: serialScaleFiles, fileParallelism: false } },
-  ],
+    ...serialScaleFiles.map((file, index) => ({
+      extends: true as const,
+      test: { name: path.basename(file, '.test.ts'), include: [file], sequence: { groupOrder: index + 1 } },
+    })),
+  ] } : { include: testInclude }),
   sequence: { sequencer: TimedShards },
   // the live tests and the AI check make paid calls: scripts/vitest-files.mjs says when they run
   exclude: [...configDefaults.exclude, ...liveExclude(process.env)],
