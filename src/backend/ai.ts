@@ -3213,7 +3213,22 @@ export function nodeAi(o: AiOptions) {
       if (was && (result === 'gap' || (result === 'unsettled' && more.why !== UNSAVED))) { result = was.result; more = was.why ? { why: was.why } : {}; if (was.need) needOf.set(it.id, was.need); else needOf.delete(it.id); }
       const where = result === 'ok' ? (more.where ?? []).flatMap((x) => (x.docId ? [{ docId: x.docId, loc: x.loc, ...(x.quote ? { quote: x.quote } : {}) }] : [])) : [];
       // the documents a satisfied item was settled on count among those it was read against, so that one of them going is noticed
-      const line = { item: it.id, text: it.text, result, run, ...(round ? { round: round.def.id } : {}), docs: [...new Set([...(readFor.get(it.id) ?? []), ...where.map((x) => x.docId)])], ...(result === 'gap' && needOf.get(it.id) ? { need: needOf.get(it.id) } : {}), ...(finding ? { finding } : {}), ...(where.length ? { where } : {}), ...(result === 'unsettled' && more.why ? { why: more.why } : {}), ...(trailOf.get(it.id)?.length ? { trail: trailOf.get(it.id)! } : result === 'gap' && searched(it) ? { trail: prior.get(it.id)!.trail } : {}) };
+      const trail = trailOf.get(it.id)?.length
+        ? { trail: trailOf.get(it.id)! }
+        : result === 'gap' && searched(it) ? { trail: prior.get(it.id)!.trail } : {};
+      const line = {
+        item: it.id,
+        text: it.text,
+        result,
+        run,
+        ...(round ? { round: round.def.id } : {}),
+        docs: [...new Set([...(readFor.get(it.id) ?? []), ...where.map((x) => x.docId)])],
+        ...(result === 'gap' && needOf.get(it.id) ? { need: needOf.get(it.id) } : {}),
+        ...(finding ? { finding } : {}),
+        ...(where.length ? { where } : {}),
+        ...(result === 'unsettled' && more.why ? { why: more.why } : {}),
+        ...trail,
+      };
       await say(dealId, line); latest.set(it.id, { v: 1, at: '', ...line });
     };
     /** the findings there are now, live and deleted: another run, on this PC or another, may have written since this one started */

@@ -89,14 +89,19 @@ describe('checks on the search agent', () => {
 
   it('a gap keeps every search its item made, not only the latest eight (#1170)', async () => {
     // one ask gives an item three searches; the hedging item is asked four times, so it makes twelve in all
-    const words = ['amber', 'birch', 'cedar', 'dune', 'ember', 'fjord', 'grove', 'heath', 'iris', 'jade', 'kelp', 'lotus'];
+    const words = [
+      'amber', 'birch', 'cedar', 'dune', 'ember', 'fjord', 'grove', 'heath', 'iris', 'jade', 'kelp', 'lotus',
+    ];
     const hedge = (n: number) => words.slice(n * 3, n * 3 + 3).map((word) => `hedge swap ISDA ${word}`);
     const twelve = Array.from({ length: 4 }, (_, n) => hedge(n)).flat();
+    const searchesAsked = (text: string, n: number) => (/hedg/i.test(text) ? hedge(n - 1) : searchesFor(text));
     const query = (c: Call, n: number) => ({
-      queries: Object.fromEntries(queriedIn(c).map((x) => [x.tag, /hedg/i.test(x.text) ? hedge(n - 1) : searchesFor(x.text)])),
+      queries: Object.fromEntries(queriedIn(c).map((x) => [x.tag, searchesAsked(x.text, n)])),
     });
     const shared = new Mem();
-    const s = setup(answer, { d1: room }, { shared, installId: 'pc', checklist, query, pick: pickFound, pickFor: pickForFound });
+    const s = setup(answer, { d1: room }, {
+      shared, installId: 'pc', checklist, query, pick: pickFound, pickFor: pickForFound,
+    });
     await deal(s.repo); val(await s.ai.firstPass('d1'));
     expect(s.queryCalls.length).toBe(4);
     const expected = twelve.map((q) => ({ q, n: 0 }));
