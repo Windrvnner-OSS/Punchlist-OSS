@@ -3,6 +3,7 @@
 // still needs, the sample, who owns what, fixed finding ids and codes, and liveness by this PC's own clock.
 import { describe, it, expect } from 'vitest';
 import { view, factsOf, need, undone, sampled, counts, owner, blockOf, unitOf, findingIdFor, docsHash, Observer, type RLine, type RoundDef, type Piece } from '../../src/backend/rounds';
+import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 
 let n = 0; const L = (o: Partial<RLine>, pc = 'a'): RLine => ({ at: '2026-11-12T09:00:00.000Z', n: ++n, pc, ...o });
 const item = (id: string, stage: Piece['stage'] = 'check'): Piece => ({ key: `item:${id}`, text: id, reason: 'new', stage });
@@ -43,6 +44,24 @@ describe('what each piece still needs', () => {
     expect(need(kept, facts, known)).toBeNull();
     expect(need(kept, facts, pending)).toBe('check');
     expect([...kept.ids].sort()).toEqual(['A', 'B', 'C']);
+  });
+
+  it.each(['source first', 'destination first'])('keeps pending pieces added by a nested merge (%s)', (order) => {
+    const items = portfolioQuestions().map((text, index) => ({ ...item(`q${index}`), text }));
+    const shared = items.slice(0, -120);
+    const extra = items.slice(-120);
+    const initial = [
+      L({ plan: plan('A', 'quick', shared) }),
+      L({ plan: plan('B', 'quick', shared) }, 'b'),
+      L({ plan: plan('C', 'quick', items) }, 'c'),
+      ...shared.map((piece) => L({ item: piece.key.slice(5), result: 'ok', round: 'C' }, 'c')),
+    ];
+    const intoB = { round: 'C', into: 'B', extra };
+    const intoA = { round: 'B', into: 'A', extra: [] };
+    const merges = order === 'source first' ? [intoB, intoA] : [intoA, intoB];
+    const log = view([...initial, ...merges.map((merged) => L({ merged })), L({ merged: intoB }, 'b')]);
+    const kept = log.rounds.get('A')!;
+    expect(undone(kept, factsOf(log, kept))).toEqual(extra);
   });
 
   it('keeps a merge into an opening once the kept round is planned', () => {

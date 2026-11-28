@@ -132,19 +132,19 @@ export interface View {
   lines: RLine[];
 }
 
-type MergeSources = Map<string, Set<string>>;
+type Merges = Map<string, { sources: Set<string>; extra: Map<string, Piece> }>;
 
 /** the state of every round, from the deal's lines in order */
 export function view(lines: RLine[]): View {
   const out: View = { rounds: new Map(), openings: new Map(), wanted: [], dues: [], lines };
-  const merges: MergeSources = new Map();
+  const merges: Merges = new Map();
   for (const line of lines) readRoundLine(out, line, merges);
-  readMergedIds(out.rounds, merges);
+  readMergedWork(out.rounds, merges);
   return out;
 }
 
 /** What one line says about the rounds. A line says one thing: the first of these it has is the one read. */
-function readRoundLine(out: View, line: RLine, merges: MergeSources) {
+function readRoundLine(out: View, line: RLine, merges: Merges) {
   const n = line.n ?? 0;
   if (line.opening) {
     if (!out.openings.has(line.opening.id)) out.openings.set(line.opening.id, { ...line.opening, n, ended: false });
@@ -198,33 +198,42 @@ function readMember(out: View, member: NonNullable<RLine['member']>, n: number) 
 }
 
 /** a round merged into another: its lines count for that one, and its extra pieces join that one's list */
-function readMerged(out: View, merged: NonNullable<RLine['merged']>, merges: MergeSources) {
+function readMerged(out: View, merged: NonNullable<RLine['merged']>, merges: Merges) {
   endOpening(out, merged.round);
   const round = out.rounds.get(merged.round);
   if (round && !round.end) round.end = { kind: 'merged', into: merged.into };
-  let sources = merges.get(merged.into);
-  if (!sources) {
-    sources = new Set();
-    merges.set(merged.into, sources);
+  let work = merges.get(merged.into);
+  if (!work) {
+    work = { sources: new Set(), extra: new Map() };
+    merges.set(merged.into, work);
   }
-  sources.add(merged.round);
-  const into = out.rounds.get(merged.into);
-  if (!into) return;
-  for (const piece of merged.extra ?? []) {
-    if (!into.pieces.some((x) => x.key === piece.key)) into.pieces.push(piece);
+  work.sources.add(merged.round);
+  addMergePieces(work.extra, merged.extra ?? []);
+}
+
+function addMergePieces(extra: Map<string, Piece>, pieces: Iterable<Piece>) {
+  for (const piece of pieces) {
+    if (!extra.has(piece.key)) extra.set(piece.key, piece);
   }
 }
 
 /** A round merges into a lower ID. Read its sources first, regardless of merge line order (#466). */
-function readMergedIds(rounds: View['rounds'], merges: MergeSources) {
+function readMergedWork(rounds: View['rounds'], merges: Merges) {
   for (const targetId of [...merges.keys()].sort().reverse()) {
-    const sources = merges.get(targetId)!;
+    const { sources, extra } = merges.get(targetId)!;
     for (const sourceId of [...sources]) {
-      for (const inheritedId of merges.get(sourceId) ?? []) sources.add(inheritedId);
+      const source = merges.get(sourceId);
+      if (!source) continue;
+      for (const inheritedId of source.sources) sources.add(inheritedId);
+      addMergePieces(extra, source.extra.values());
     }
     const round = rounds.get(targetId);
-    if (round) {
-      for (const sourceId of sources) round.ids.add(sourceId);
+    if (!round) continue;
+    for (const sourceId of sources) round.ids.add(sourceId);
+    if (!extra.size) continue;
+    const planned = new Set(round.pieces.map((piece) => piece.key));
+    for (const [key, piece] of extra) {
+      if (!planned.has(key)) round.pieces.push(piece);
     }
   }
 }
