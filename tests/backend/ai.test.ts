@@ -1483,6 +1483,18 @@ describe('what a document is', () => {
     expect(await core(reports)).toMatchObject([{ files: 4, core: 1 }]);
   });
 
+  it('keeps the existing core places for a minutes series with a January draft (#432)', async () => {
+    const filings = [
+      ['2025-01-04', 'January'], ['2025-01-09', 'January'], ['2025-02-04', 'February'], ['2025-03-04', 'March'],
+    ];
+    const docs = filings.map(([date, month], i) => {
+      const name = `Board Minutes ${month} 2025.pdf`;
+      return doc(100 + i, name, { rel: `Operations/${date}/${name}` });
+    });
+    const s = setup(() => ({}), { d1: docs }, { library: [['board minutes']] });
+    expect(val(await s.ai.progress('d1')).folders).toMatchObject([{ files: 4, core: 3 }]);
+  });
+
   it.each([
     ['Monthly Compliance Report Required by Credit Agreement', 'Operations', ['']],
     ['Plant Performance', 'Operations/Monthly Reports', ['']],

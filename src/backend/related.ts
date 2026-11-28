@@ -21,8 +21,8 @@ export interface FamilyInput {
   docs: FamilyDoc[];
   /** documents that are never an agreement, a member or a series member: blacklines (they count through their clean draft) */
   skip?: Set<string>;
-  /** Older revisions may still be related to instruments but do not count toward a core series. */
-  earlierDrafts?: ReadonlySet<string>;
+  /** Earlier drafts and their replacements, as used by the core set. */
+  draftReplacements?: ReadonlyMap<string, string | null>;
   /** the synonyms library, as the core set uses it */
   library: string[][];
   filler: Set<string>;
@@ -283,14 +283,15 @@ function seriesFor(docs: Doc[], rd: ReturnType<typeof reader>, input: FamilyInpu
   const kinds = alt(input.series.flatMap((w) => w.split(/\s+/).slice(-1)));
   const record = new RegExp(`^(?:${kinds}|daily|weekly|monthly|quarterly|annual|yearly)$`);
   for (const d of docs) {
-    if (d.out || d.versioned || input.earlierDrafts?.has(d.docId)) continue;
+    if (d.out || d.versioned) continue;
     const report = datedReport(d.path.split(/[\\/]/).filter(Boolean));
     const parent = d.dirs.slice(0, -1).join('/');
     if (report) {
+      if (input.draftReplacements?.has(d.docId)) continue;
       reports.set(d, report);
       const title = report.titlePeriod;
-      push(keys, `report\u0000${parent}\u0000${report.label}\u0000${title?.seriesName ?? d.pl}`, d);
-      if (title) push(keys, `${d.dirs.join('/')}\u0000${title.seriesName}`, d);
+      push(keys, `\u0000folder\u0000${parent}\u0000${report.label}\u0000${title?.seriesName ?? d.pl}`, d);
+      if (title) push(keys, `\u0000title\u0000${d.dirs.join('/')}\u0000${title.seriesName}`, d);
       continue;
     }
     if (d.rel || rd.REL_WORD.test(d.pl) || rd.isInstrument(d.pl, d.name, d.cased) || !rd.SERIES.test(d.pl)) continue;
@@ -302,21 +303,25 @@ function seriesFor(docs: Doc[], rd: ReturnType<typeof reader>, input: FamilyInpu
     }
   }
   // Choose the largest series first. Break ties by key so input order cannot change the result.
-  const seriesOf = new Map<Doc, { members: Doc[]; dated: boolean }>();
+  const seriesOf = new Map<Doc, { members: Doc[]; dated: boolean; report: boolean }>();
   const periodOf = (d: Doc, dated: boolean) => dated ? reports.get(d)?.period : reports.get(d)?.titlePeriod?.key;
   const enough = (members: Doc[], dated: boolean) =>
     new Set(members.map((member) => periodOf(member, dated) ?? member)).size >= 3;
-  const eligible = [...keys].filter(([key, members]) => enough(members, key.startsWith('report\u0000')));
+  const eligible = [...keys].filter(([key, members]) => enough(members, key.startsWith('\u0000folder\u0000')));
   eligible.sort((a, b) => b[1].length - a[1].length || (a[0] < b[0] ? -1 : 1));
   for (const [key, members] of eligible) {
-    const dated = key.startsWith('report\u0000');
+    const dated = key.startsWith('\u0000folder\u0000');
     const free = members.filter((d) => !seriesOf.has(d));
     if (enough(free, dated)) {
-      const series = { members: free, dated };
+      const series = { members: free, dated, report: key.startsWith('\u0000') };
       for (const d of free) seriesOf.set(d, series);
     }
   }
-  return [...new Set(seriesOf.values())].map(({ members, dated }) => {
+  // Existing series keep the draft's place when the same document belongs to both groups.
+  const drafted = new Set([...(input.draftReplacements ?? [])].flat());
+  const selected = [...new Set(seriesOf.values())].filter(({ members, report }) =>
+    report || !members.some((member) => drafted.has(member.docId)));
+  return selected.map(({ members, dated }) => {
     const yy = twoDigitYears(members);
     return members.map((d) => {
       const report = reports.get(d);

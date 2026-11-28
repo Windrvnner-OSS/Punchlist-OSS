@@ -53,6 +53,7 @@ describe('reported periods in the findings sweep (#432)', () => {
     ['Monthly Operating Report (Issued 2025-04-10).pdf', ['2025-01', '2025-02', '2025-03']],
     ['Monthly Operating Report (Issue Date 2025-04-10).pdf', dates],
     ['Monthly Compliance Report under Credit Agreement (dated 2024-04-15).pdf', dates],
+    ['Monthly Compliance Report under Credit Agreement (2024-04-15).pdf', dates],
     ['Monthly Compliance Report Required by Credit Agreement.pdf', dates],
     ['Monthly Compliance Report - Credit Agreement.pdf', dates],
     ['Monthly Compliance Report re Credit Agreement.pdf', dates],

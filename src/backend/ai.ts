@@ -1169,7 +1169,7 @@ export function nodeAi(o: AiOptions) {
     // complete families (part 2): a series takes one place, its newest member's; schedules, exhibits and amendments come in with their agreement; no blackline is in either
     const L = control.lists;
     const fams = docFamilies({
-      docs, skip: new Set(pairs.keys()), earlierDrafts: new Set(standIn.keys()), library: groups,
+      docs, skip: new Set(pairs.keys()), draftReplacements: standIn, library: groups,
       filler: CORE_FILLER, relation: L.relationWords, instrument: L.instrumentWords,
       series: L.seriesWords, part: L.partWords,
     });

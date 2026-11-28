@@ -171,6 +171,8 @@ function periodInTitle(stem: string, cadence: string) {
   const phrases = stem.split(titleParts);
   let found: ReturnType<typeof periodInPhrase>;
   for (let index = 0; index < phrases.length; index += 2) {
+    const previous = phrases[index - 2];
+    if (phrases[index - 1] === '(' && previous && reportPhrase(previous) !== previous) continue;
     const phrase = phrases[index];
     const period = periodInPhrase(phrase, cadence);
     if (!period) continue;
