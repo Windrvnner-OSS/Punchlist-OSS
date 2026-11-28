@@ -116,9 +116,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Each deal has one consolidated Q&A log, in the team's own folder and format; the app keeps no copy and never gates it. One file is one deal's Q&A log: a file another deal already uses as its log can't be imported into a second deal (#38).
 - An import can make a spreadsheet the deal's log ("Make this the deal's Q&A log", checked for a file with two or more parties). If there is no log, the first update creates one in the app's layout, in a folder a person picks. A later party's file only adds and updates questions and is never written to.
 - Updates add no columns and never write to a formula cell. To reply to one party, use Export filtered by Submitted By.
-- A linked Q&A log follows the exact selected headers when columns move. For an unnamed Response, exact previously
-  recorded answers on the same matched questions must identify one column. If the mapping is unclear, Update Q&A Log
-  asks for review in Import Q&A Log before writing. Retained cells in unnamed columns stay in the archive (#282).
+- A linked Q&A log follows the exact selected headings when columns move. A selected unnamed column needs a heading
+  and review in Import Q&A Log before Update Q&A Log writes to the file. Update Q&A Log also asks for review if a saved
+  heading is missing or a moved heading cannot be identified. Retained cells in unnamed columns stay in the archive (#282).
 - **Update Q&A Log** brings every column up to date and first saves the old version to the folder's archive; it never deletes anything else. A log open elsewhere is retried every 30 seconds for 20 minutes; the notice names who has it open only when the lock file does.
 - An edit made in the log wins over the app's value, exactly as written: a cell is compared character for character, so a "?" stays a "?". Only the file's own storage (line breaks kept as one "\n", an .xlsx keeps control characters exactly, through Excel's own "_xHHHH_" codes (#1149), and other formats keep their own storage) is allowed for. Matching a row to a question only picks the row and never changes text. Where both changed, the question is in two versions.
 - A Q&A log cell is written exactly as given, in every format; a CSV cell that starts with =, +, - or @ gets no added character (#1107).

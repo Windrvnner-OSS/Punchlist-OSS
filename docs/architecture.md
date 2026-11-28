@@ -242,9 +242,9 @@ A deal's checklist is made up of its own item records, linked to the findings an
 
 - **The Q&A log** (`src/app/qaLog.ts`, `src/backend/qaLogs.ts`) is the team's own spreadsheet; the deal records its location and selected columns. An update reads the log as it is, works out the cells to change (`logWrite` in `src/domain/logWrite.ts`, which finds each question's row with the import's own lookup, `matchQuestions` in `src/domain/qaMatch.ts`), and writes them into a copy (`editLog` in `src/backend/spreadsheets.ts`). It then checks that only those cells changed, archives the old version, and saves the copy over the log (`src/backend/qaLogFolder.ts`). An edit saved to the log just before an update moved it is merged back in cell by cell (`mergeKept` in `src/domain/keptMerge.ts`), with its rows lined up by the same lookup.
   The link stores the chosen mapping and headings with their worksheet positions. The update resolves the mapping on
-  the file it read before planning writes (`src/domain/qaLogLayout.ts`). For an unnamed Response column, it uses exact
-  previously recorded answers on the matched question rows. Retained cells follow exact headings across the saved
-  versions. The write uses the mapping resolved before retained edits are applied.
+  the file it read before planning writes (`src/domain/qaLogLayout.ts`). A selected unnamed column prompts for
+  remapping. Retained cells also follow exact headings across saved versions. The write uses the mapping resolved
+  before retained edits are applied.
 - **Q&A import** reads and proposes a table layout through `src/app/transfer.ts`. Its preview uses prepared dates
   where available. `src/app/qaImportLayout.ts` publishes the selected table and its accepted matches together. The
   preview and `src/app/qaImport.ts` both send the accepted matches and prepared rows to `ImportQuestions`. The
