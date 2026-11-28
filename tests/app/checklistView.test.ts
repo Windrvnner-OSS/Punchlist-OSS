@@ -2,7 +2,9 @@
 import { expect, it } from 'vitest';
 import { checklistDrafts } from '../../src/app/checklistDrafts';
 import { checklistQuestionTarget } from '../../src/app/checklistQuestion';
-import { foldedChecklistFilters, checklistSourcePreview, findingsRaisedOnItem, checklistView, gapSearches } from '../../src/app/checklistView';
+import {
+  checklistSourcePreview, foldedChecklistFilters, findingsRaisedOnItem, checklistView, gapSearches,
+} from '../../src/app/checklistView';
 import { initialState, type State } from '../../src/app/state';
 import { itemId, type Item } from '../../src/domain/checklist';
 import type { ChecklistRow } from '../../src/ports';
@@ -236,7 +238,8 @@ it('previews the first citation or up to two documents and counts the remainder'
 
 it('folds only the available rare filter entries, keeping their labels and order', () => {
   const filters: [Filter, string][] = [
-    ['all', 'All 20'], ['person', 'Resolved by a Person 8'], ['satisfied', 'Satisfied 9'], ['gone', 'Finding Deleted 3'],
+    ['all', 'All 20'], ['person', 'Resolved by a Person 8'],
+    ['satisfied', 'Satisfied 9'], ['gone', 'Finding Deleted 3'],
   ];
   expect(foldedChecklistFilters(filters, true)).toEqual([filters[1], filters[3]]);
   expect(foldedChecklistFilters(filters, false)).toEqual([]);
