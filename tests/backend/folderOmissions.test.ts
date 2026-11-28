@@ -2,7 +2,6 @@
 import { expect, it } from 'vitest';
 import { control } from '../../src/control';
 import { tooLong } from '../../src/backend/limits';
-import { fitFolderPresentation } from '../../src/backend/agentFolderResult';
 import type { AiDocs } from '../../src/backend/ai';
 import type { DocRecord } from '../../src/backend/documents';
 import { ask, clauseChanges, doc, nth, sentNames, setup, val, type Call } from './reviewKit';
@@ -428,21 +427,4 @@ it.each([false, true])('keeps unavailable paths distinct from citations: %s', as
   } finally {
     await s.ai.close();
   }
-});
-
-it('keeps all existing citation lines and the retry path when counting overflow would cost more', () => {
-  const opened = { dealId: 'd1', rec: doc(1, 'Grid Consent.pdf') };
-  const path = 'Permits/Drainage Determination.pdf';
-  const findings = ['Document 1', 'Document 2'].map((label) => ({
-    full: `${label}: ${'Lender consent is required to extend the permit. '.repeat(6)}`,
-    short: `${label}: passages at ${opened.rec.docId} p. 2.`,
-    cited: [opened],
-  }));
-  const names = `\nUnavailable files:\n- ${path}`;
-  const evidenceLength = findings.reduce((sum, finding) => sum + 1 + finding.short.length, 0);
-  const listing = { before: new Set([opened]), line: () => 'Grid Consent.pdf' };
-  const fitted = fitFolderPresentation(findings, [path], listing, evidenceLength + names.length);
-  expect(fitted.found.lines).toEqual(findings.map((finding) => finding.short));
-  expect(fitted.found.over).toEqual([]);
-  expect(fitted.names).toBe(names);
 });

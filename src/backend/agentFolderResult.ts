@@ -22,7 +22,8 @@ export function fitFolderPresentation(
   const reserved = retryReserve(paths, room - evidenceRoom);
   const findingRoom = room - reserved;
   let found = boundedFindings(findings, listing, findingRoom, room);
-  if (!found.shown.size && compact.used <= findingRoom) found = compact;
+  // Optional excerpts must not displace compact citations when those citations and the retry paths fit together.
+  if (compact.used <= findingRoom && found.over.length && (reserved || !found.shown.size)) found = compact;
   const names = retryNames(paths, room - found.used);
   return { names, found };
 }
@@ -30,13 +31,16 @@ export function fitFolderPresentation(
 /** Evidence fits as one line with the rest counted, or as all its compact lines. */
 function evidenceFloor(findings: FolderFinding[], listing: Listing, compactCost: number, room: number): number {
   if (!findings.length) return 0;
+  const overflow = findings.length > 1 ? moreCost(findings.length - 1) : 0;
+  const fullLimit = (room - overflow) / 2;
   let smallest = Infinity;
   for (const finding of findings) {
     const docs = finding.cited.filter((doc) => !listing.before.has(doc));
     const prefix = 1 + listingCost(docs, listing, false);
-    smallest = Math.min(smallest, prefix + finding.short.length, 2 * (prefix + finding.full.length));
+    const full = prefix + finding.full.length;
+    const short = prefix + finding.short.length;
+    smallest = Math.min(smallest, short, full <= fullLimit ? full : Infinity);
   }
-  const overflow = findings.length > 1 ? moreCost(findings.length - 1) : 0;
   const evidence = Math.min(smallest + overflow, compactCost);
   return evidence <= room ? evidence : moreCost(findings.length);
 }
