@@ -6,7 +6,17 @@ import { isAiCheck, isLive, liveExclude, testInclude } from './scripts/vitest-fi
 import { TimedShards } from './scripts/vitest-shard.ts';
 // check:all sets this folder so the run leaves a machine-readable result (scripts/gate-compare.mjs)
 const gateDir = insideGate(process.env.PUNCHLIST_GATE_DIR);
-export default defineConfig({ plugins: [preact()], test: { include: testInclude, environment: 'jsdom',
+// These scale cases miss their existing deadlines when they share the CPU with other test files (#95).
+const serialScaleFiles = [
+  'tests/app/attachmentsRecovered.test.ts',
+  'tests/backend/check-fill-scale.test.ts',
+  'tests/backend/cut-off.test.ts',
+];
+export default defineConfig({ plugins: [preact()], test: { environment: 'jsdom',
+  projects: [
+    { extends: true, test: { name: 'parallel', include: testInclude, exclude: serialScaleFiles } },
+    { extends: true, test: { name: 'scale', include: serialScaleFiles, fileParallelism: false } },
+  ],
   sequence: { sequencer: TimedShards },
   // the live tests and the AI check make paid calls: scripts/vitest-files.mjs says when they run
   exclude: [...configDefaults.exclude, ...liveExclude(process.env)],
