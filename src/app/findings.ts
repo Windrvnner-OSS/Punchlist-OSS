@@ -28,7 +28,7 @@ export function findingHistory(state: Pick<State, 'audit'>, findingId: string) {
   return {
     last: status || newest,
     closedBy: closing?.actor.split(' · ')[0] ?? '',
-    previous,
+    previous: previous && { at: previous.at, text: (previous.from as string[]).join(' ').replace(/\s*\[\d+\]/g, '') },
     previousReview: (review?.from as Finding['reviewed'] | undefined) ?? null,
   };
 }

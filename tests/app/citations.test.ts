@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   byDocument, pageOf, canAddToSources, fewDocuments, inSources,
-  menuSections, newerThan, popDocuments, shownDrafts, sourceChips,
+  citedPassages, menuSections, newerThan, popDocuments, shownDrafts, sourceChips,
 } from '../../src/app/citations';
 import type { DocRef } from '../../src/app/conversations';
 import type { Source } from '../../src/domain/model';
@@ -143,4 +143,11 @@ it('reads numeric pages while reading-mode groups distinguish the original digit
   const source = { doc: 'Permit.pdf', docId: 'permit', loc: 'p. 0012' };
   const doc = { ...source, from: 'From the finding' };
   expect(findDoc([{ ...doc, loc: 'p. 12' }, doc], source)).toBe(1);
+});
+
+it('resolves one-based references in marker order and preserves out-of-range brackets as written', () => {
+  const sources = dealCitations(2);
+  expect(citedPassages('See [0] and [3] [2] [1].', sources)).toEqual([
+    { text: 'See [0] and [3]', sources: [sources[1], sources[0]] }, { text: '.', sources: [] },
+  ]);
 });

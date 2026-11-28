@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { initialState, listedFindings, findingListed, workstreamHead, type State } from '../../src/app/state';
 import '../ui/keptTextSession';
+import { responseQuestions } from '../../src/app/findingsView';
 import { markText } from '../../src/ui/findings';
 import { findingRowsFor } from '../../src/app/transfer';
 import type { Finding } from '../../src/domain/model';
@@ -96,4 +97,12 @@ describe('Export holds what the filtered Findings list shows', () => {
       expect(listed).toBeGreaterThan(100);
     }
   });
+});
+
+it('previews the first three surviving question numbers in recorded order', () => {
+  const finding = f(1, { updatedOn: { questions: ['c', 'removed', 'd', 'a', 'b'] } });
+  const questions = { a: { n: 9 }, b: { n: 2 }, c: { n: 5 }, d: { n: 7 } };
+  expect(responseQuestions(finding, questions)).toEqual({ shown: ['Q5', 'Q7', 'Q9'], more: 1 });
+  expect(responseQuestions(finding, { d: { n: 7 } })).toEqual({ shown: ['Q7'], more: 0 });
+  expect(responseQuestions(finding)).toEqual({ shown: [], more: 0 });
 });

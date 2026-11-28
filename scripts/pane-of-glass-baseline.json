@@ -114,13 +114,6 @@
   {
     "file": "src/ui/checklist.tsx",
     "kind": "limit",
-    "line": "const first = r.sources?.[0]; const where = first ? `${first.doc}, ${first.loc}${r.sources!.length > 1 ? ` and ${r.sources!.length - 1} more` : ''}` : r.docs.slice(0, 2).map((x) => x.name).join(', ') + (r.docs.length > 2 ? ` and ${r.docs.length - 2} more` : '');",
-    "count": 2,
-    "issue": 1292
-  },
-  {
-    "file": "src/ui/checklist.tsx",
-    "kind": "limit",
     "line": "{searched.length > 0 && <> Searched for {searched.map((x, i) => <Fragment key={x.q}>{i ? (i === searched.length - 1 ? ' and ' : ', ') : ''}<span title={said(x.n)} aria-description={said(x.n)}>“{x.q}”</span></Fragment>)}.</>}",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
@@ -149,13 +142,6 @@
   {
     "file": "src/ui/checklist.tsx",
     "kind": "list",
-    "line": "const first = r.sources?.[0]; const where = first ? `${first.doc}, ${first.loc}${r.sources!.length > 1 ? ` and ${r.sources!.length - 1} more` : ''}` : r.docs.slice(0, 2).map((x) => x.name).join(', ') + (r.docs.length > 2 ? ` and ${r.docs.length - 2} more` : '');",
-    "count": 1,
-    "issue": 1298
-  },
-  {
-    "file": "src/ui/checklist.tsx",
-    "kind": "list",
     "line": "const hidden = folded.some(([k]) => k === on);   // the filter that is on is in the menu",
     "count": 1,
     "issue": 1394
@@ -166,13 +152,6 @@
     "line": "const index = shown.findIndex(({ row }) => row.id === activeId);",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/checklist.tsx",
-    "kind": "list",
-    "line": "const short = mode >= 1; const folded = mode >= 2 ? filters.filter(([k]) => RARE.includes(k)) : [];",
-    "count": 1,
-    "issue": 1298
   },
   {
     "file": "src/ui/citedEditor.tsx",
@@ -527,13 +506,6 @@
   {
     "file": "src/ui/deleted.tsx",
     "kind": "list",
-    "line": "lists.some((list) => list.doc === request.confirmation.input.doc);",
-    "count": 1,
-    "issue": 1286
-  },
-  {
-    "file": "src/ui/deleted.tsx",
-    "kind": "list",
     "line": "requestAnimationFrame(() => buttons().find((button) => button.dataset.restore === request?.key)?.focus());",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
@@ -827,13 +799,6 @@
   },
   {
     "file": "src/ui/findings.tsx",
-    "kind": "limit",
-    "line": "const why = qs.length ? `Response received on ${qs.slice(0, 3).join(', ')}${qs.length > 3 ? ` and ${qs.length - 3} more` : ''}` : f.updatedWhy === CHECK_REASON ? `Found by the check on ${fmtDate(localYmd(f.updatedAt))}` : f.updatedWhy;",
-    "count": 1,
-    "issue": 1290
-  },
-  {
-    "file": "src/ui/findings.tsx",
     "kind": "list",
     "line": "const open = () => { if (onFinding) onFinding(f); else location.hash = findingHref(f).slice(1); };",
     "count": 1,
@@ -845,34 +810,6 @@
     "line": "const out = c?.left ? [c.left.items ? n(c.left.items, 'checklist item', 'checklist items') : '', c.left.findings ? n(c.left.findings, 'finding', 'findings') : ''].filter(Boolean).join(' and ') : '';",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/findings.tsx",
-    "kind": "list",
-    "line": "const src = part.refs.map((n) => sources[n - 1]).filter(Boolean);",
-    "count": 1,
-    "issue": 1302
-  },
-  {
-    "file": "src/ui/findings.tsx",
-    "kind": "list",
-    "line": "const why = qs.length ? `Response received on ${qs.slice(0, 3).join(', ')}${qs.length > 3 ? ` and ${qs.length - 3} more` : ''}` : f.updatedWhy === CHECK_REASON ? `Found by the check on ${fmtDate(localYmd(f.updatedAt))}` : f.updatedWhy;",
-    "count": 1,
-    "issue": 1302
-  },
-  {
-    "file": "src/ui/findings.tsx",
-    "kind": "pattern",
-    "line": "{prev && <details class=\"prev\"><summary>Previous version · {fmtDate(localYmd(prev.at))}{wasReviewed ? ` · reviewed by ${wasReviewed.by}` : ''}</summary><p class=\"dtxt\">{(prev.from as string[]).join(' ').replace(/\\s*\\[\\d+\\]/g, '')}</p></details>}",
-    "count": 1,
-    "issue": 1361
-  },
-  {
-    "file": "src/ui/findingsHead.tsx",
-    "kind": "list",
-    "line": "const hasExtraFilters = [FF.workstream, FF.reviewed].some(Boolean);",
-    "count": 1,
-    "issue": 1316
   },
   {
     "file": "src/ui/firmChecklistRead.tsx",
@@ -1969,13 +1906,6 @@
   {
     "file": "src/ui/search.tsx",
     "kind": "pattern",
-    "line": "const PAGES = /^(Q\\d+|(pp?\\.|pages?) ?\\d[\\d,;–—\\- ]*)$/i;",
-    "count": 1,
-    "issue": 1283
-  },
-  {
-    "file": "src/ui/search.tsx",
-    "kind": "pattern",
     "line": "const clipAt = bare.split(/\\s+/)[0].length > 15 ? name.length - bare.length : undefined;",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
@@ -2007,69 +1937,6 @@
     "line": "return <>{[...text.matchAll(/ *[^ ]+/g)].map(({ 0: word, index: start }) => {",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/searchMark.tsx",
-    "kind": "limit",
-    "line": "for (let i = 0; i < text.length; i++) {",
-    "count": 1,
-    "issue": 1287
-  },
-  {
-    "file": "src/ui/searchMark.tsx",
-    "kind": "list",
-    "line": "for (let at = folded.indexOf(q); at >= 0; at = folded.indexOf(q, at + q.length)) {",
-    "count": 2,
-    "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/searchMark.tsx",
-    "kind": "list",
-    "line": "out.push(text.slice(shown));",
-    "count": 1,
-    "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/searchMark.tsx",
-    "kind": "list",
-    "line": "out.push(text.slice(shown, start), <b key={start}>{text.slice(start, end)}</b>);",
-    "count": 2,
-    "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/searchMark.tsx",
-    "kind": "loop",
-    "line": "for (const c of one) {",
-    "count": 1,
-    "issue": 1291
-  },
-  {
-    "file": "src/ui/searchMark.tsx",
-    "kind": "loop",
-    "line": "for (let at = folded.indexOf(q); at >= 0; at = folded.indexOf(q, at + q.length)) {",
-    "count": 1,
-    "issue": 1291
-  },
-  {
-    "file": "src/ui/searchMark.tsx",
-    "kind": "loop",
-    "line": "for (let i = 0; i < text.length; i++) {",
-    "count": 1,
-    "issue": 1291
-  },
-  {
-    "file": "src/ui/searchMark.tsx",
-    "kind": "pattern",
-    "line": "const one = space ? ' ' : text[i].normalize('NFD').replace(/\\p{M}+/gu, '').toLowerCase();",
-    "count": 1,
-    "issue": 1294
-  },
-  {
-    "file": "src/ui/searchMark.tsx",
-    "kind": "pattern",
-    "line": "const space = /\\s/.test(text[i]);",
-    "count": 1,
-    "issue": 1294
   },
   {
     "file": "src/ui/sidePane.tsx",

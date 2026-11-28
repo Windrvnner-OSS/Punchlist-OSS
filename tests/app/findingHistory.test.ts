@@ -58,7 +58,7 @@ it('pairs the cleared review with the last reassessment that changed the words',
   const state = initialState();
   dealRecords(state, deal.id);
   state.findings[finding.id] = finding;
-  const from = ['The term sheet gives a 1.30x lock-up test.'];
+  const from = ['The term sheet [2] gives a 1.30x lock-up test.', 'Clause [draft] applies [999].'];
   const to = ['The executed agreement sets the lock-up test at 1.25x.'];
   const previous = audit('reassessed', 'update-from-documents', { from, to });
   const previousReview = { by: 'sroe', at: '2026-11-16T10:00:00.000Z' };
@@ -68,7 +68,9 @@ it('pairs the cleared review with the last reassessment that changed the words',
     previous, audit('unreviewed', 'update-from-documents', { from: previousReview }),
     unchanged, audit('unreviewed', 'checked-again', { from: { by: 'broe', at } }), note,
   ];
-  expect(findingHistory(state, finding.id)).toMatchObject({ last: note, previous, previousReview });
+  expect(findingHistory(state, finding.id)).toMatchObject({ last: note, previousReview,
+    previous: { at, text: 'The term sheet gives a 1.30x lock-up test. Clause [draft] applies.' },
+  });
 });
 
 it('looks up the exact deal, question and two same-title findings after the creates land', async () => {

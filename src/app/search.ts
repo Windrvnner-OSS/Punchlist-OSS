@@ -20,6 +20,11 @@ export interface Place {
   at: string;
 }
 
+/** Question numbers and page ranges stay whole in a search result. */
+export function isWholeSearchPlace(place: string): boolean {
+  return /^(Q\d+|(pp?\.|pages?) ?\d[\d,;–—\- ]*)$/i.test(place);
+}
+
 export interface Hit {
   key: string;
   kind: HitKind;
@@ -44,8 +49,52 @@ export const GROUP_LABEL: Record<HitKind, string> = {
   deal: 'Deals', finding: 'Findings', item: 'Checklist Items', question: 'Questions', document: 'Documents',
 };
 
+const foldLetters = (text: string) => text.normalize('NFD').replace(/\p{M}+/gu, '').toLowerCase();
 /** Compare without case, accents or stray spacing: "resume" finds "Résumé", "lock  up" finds "lock up". */
-export const fold = (x: string) => x.normalize('NFD').replace(/\p{M}+/gu, '').toLowerCase().replace(/\s+/g, ' ').trim();
+export const fold = (x: string) => foldLetters(x).replace(/\s+/g, ' ').trim();
+
+/** Each folded character retains its position in the result's original wording. */
+function foldedWithPlaces(text: string) {
+  let folded = '';
+  const from: number[] = [];
+  for (let i = 0; i < text.length; i++) {
+    const space = /\s/.test(text[i]);
+    if (space && (!folded || folded.endsWith(' '))) continue;
+    for (const character of space ? ' ' : foldLetters(text[i])) {
+      folded += character;
+      from.push(i);
+    }
+  }
+  return { folded, from };
+}
+
+/** Matches in the original text. A hit found only by dropping hyphens or spaces stays unbolded. */
+export function searchMatchRanges(text: string, query: string) {
+  const needle = fold(query);
+  const ranges: { start: number; end: number }[] = [];
+  if (!needle) return ranges;
+  const { folded, from } = foldedWithPlaces(text);
+  let shown = 0;
+  for (let at = folded.indexOf(needle); at >= 0; at = folded.indexOf(needle, at + needle.length)) {
+    const start = from[at];
+    const end = from[at + needle.length - 1] + 1;
+    if (start < shown) continue;
+    ranges.push({ start, end });
+    shown = end;
+  }
+  return ranges;
+}
+
+export function searchMatchParts(text: string, query: string) {
+  const parts: { text: string; start?: number }[] = [];
+  let shown = 0;
+  for (const { start, end } of searchMatchRanges(text, query)) {
+    parts.push({ text: text.slice(shown, start) }, { text: text.slice(start, end), start });
+    shown = end;
+  }
+  parts.push({ text: text.slice(shown) });
+  return parts;
+}
 /** letters and digits only, for matching across hyphens and spaces */
 const squash = (x: string) => x.replace(/[^\p{L}\p{N}]+/gu, '');
 /**
