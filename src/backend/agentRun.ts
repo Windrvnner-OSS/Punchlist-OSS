@@ -10,12 +10,10 @@ import type { AgentKit, AgentQuestion, DealDoc, Run, Sent } from './agentKit';
 import { oneLine } from './agentPrompts';
 import { questionIdsIn } from './qaRow';
 import { docHandle } from './recordIds';
+import { sameDoc } from './agentBatches';
 
 /** a document's key across deals, as a folder read keeps what it has read */
 export const dealDocKey = (doc: { dealId: string; rec: DocRecord }) => `${doc.dealId}|${doc.rec.docId}`;
-/** whether two documents are the same document of the same deal */
-export const sameDoc = (a: { dealId: string; rec: DocRecord }, b: { dealId: string; rec: DocRecord }) =>
-  a.dealId === b.dealId && a.rec.docId === b.rec.docId;
 /** whether a source cites this document */
 export const cites = (source: Source, doc: Sent) => source.dealId === doc.dealId && source.docId === doc.rec.docId;
 /** a source as a step shows it: where it is and the words it quotes */
@@ -78,6 +76,12 @@ export class AgentRun {
     return docHandle(doc, this.spansDeals);
   }
 
+  /** a document as listed to the main model, by the handle it cites */
+  docLine(doc: Sent): string {
+    const pages = doc.rec.pages ? ` (${doc.rec.pages} pages)` : '';
+    return `${this.idOf(doc)}: ${this.kit.where(doc.rec)}${pages}`;
+  }
+
   get steps(): ResearchStep[] {
     return this.progress.steps;
   }
@@ -124,12 +128,6 @@ export class AgentRun {
       }
     }
     return numbers;
-  }
-
-  /** a document opened for a model that was not given it after all: it is not opened, nor counted */
-  unopen(sent: Sent): void {
-    this.opened.splice(this.opened.indexOf(sent), 1);
-    this.touched.delete(sent);
   }
 
   /** the ids of the documents these sources cite, '?' for one not given to a model */
