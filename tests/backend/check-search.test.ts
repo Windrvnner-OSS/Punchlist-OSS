@@ -91,8 +91,14 @@ describe('checks on the search agent', () => {
     const long = 'hedge swap ISDA master agreement interest rate cap collar counterparty confirmation schedule credit '
       + 'support annex board approval minutes';
     const shared = new Mem();
-    const longQueries = (c: Call) => ({ queries: Object.fromEntries(queriedIn(c).map((x) => [x.tag, /hedg/i.test(x.text) ? [long] : searchesFor(x.text)])) });
-    const s = setup(answer, { d1: room }, { shared, installId: 'pc', checklist, query: longQueries, pick: pickFound, pickFor: pickForFound });
+    const longQueries = (c: Call) => ({
+      queries: Object.fromEntries(
+        queriedIn(c).map((x) => [x.tag, /hedg/i.test(x.text) ? [long] : searchesFor(x.text)]),
+      ),
+    });
+    const s = setup(answer, { d1: room }, {
+      shared, installId: 'pc', checklist, query: longQueries, pick: pickFound, pickFor: pickForFound,
+    });
     await deal(s.repo); val(await s.ai.firstPass('d1'));
     expect(long.length).toBeGreaterThan(120);
     expect(val(await s.ai.checklist('d1')).find((x) => x.id === 'h1')!.searched?.[0]).toEqual({ q: long, n: 0 });
