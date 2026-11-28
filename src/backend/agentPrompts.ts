@@ -24,8 +24,8 @@ const SEARCH_HELP = 'A helper searches the documents by their words, file names 
   + 'the best matches, and returns passages with document and page. "findings" and "qa" search the deal\'s findings '
   + 'and its questions and responses. Search in other words, or for a document by the name it is likely to have, when '
   + 'a search finds nothing useful. Results come a page at a time: give "page" for the next one.';
-const readHelp = (width: number) => `Have up to ${width} documents attached to your next turn, by id or by path, so `
-  + 'that you can look through them yourself. Do this when the passages a search returned are not enough to answer.';
+const readHelp = (width: number) => `Have up to ${width} documents attached to your next turn so you can read them. `
+  + 'Use opened ids, listed retry handles, or unique paths when the passages returned by search are not enough.';
 const FOLDER_WHEN = 'Have every document in a folder read, the most important first, when you are asked to read or '
   + 'review a folder, or when the answer needs all of a folder rather than a few documents from it.';
 const FOLDER_NAMED = 'Name the folder as it is named in the data room, or as the question names it.';
@@ -115,7 +115,10 @@ export const toolSpecs = (width: number): ToolSpec[] => [
     description: readHelp(width),
     parameters: {
       type: 'object',
-      properties: { docs: { type: 'array', items: { type: 'string' }, description: 'Ids or paths.' }, notes },
+      properties: {
+        docs: { type: 'array', items: { type: 'string' }, description: 'Opened ids, retry handles, or unique paths.' },
+        notes,
+      },
       required: ['docs'],
     },
   },

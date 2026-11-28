@@ -65,7 +65,8 @@ function queryWords(run: AgentRun, query: string): Set<string> {
 /** a page of the documents' keyword ranking, read by the search helper: what it says and the passages it cites */
 async function searchDocuments(run: AgentRun, asked: Asked, query: string, report: Report): Promise<void> {
   const { kit, question } = run;
-  const ranking = await kit.ranking(question.deals, query);
+  const ranked = await kit.ranking(question.deals, query);
+  const ranking = kit.readable?.(ranked) ?? ranked;
   const shown = documentPage(run, ranking, asked.page);
   if (!shown.items.length) {
     const none = 'Documents: none answers to these words.';
@@ -79,7 +80,8 @@ async function searchDocuments(run: AgentRun, asked: Asked, query: string, repor
     if (looked.error.kind === 'unreachable') {
       throw Object.assign(new Error(looked.error.message), { code: 'unreachable' });
     }
-    report.out.push(`Documents: ${looked.error.message}.`);
+    const missing = notOpened(run, shown.items, []);
+    report.out.push(`Documents: ${looked.error.message}.${missing}\n${pageLine('documents', asked, shown)}`);
     report.said.push(looked.error.message);
     return;
   }
@@ -102,7 +104,7 @@ async function searchDocuments(run: AgentRun, asked: Asked, query: string, repor
 
 /** page `page` of the documents' ranking: one call's batch of it, cut as a folder read's batches are */
 function documentPage(run: AgentRun, ranking: DealDoc[], page: number): Page<DealDoc> {
-  const batches = batchesOf(ranking, run.kit.cleanDrafts, run.pages.width);
+  const batches = batchesOf(ranking, run.kit.cleanDrafts, run.pages.width, !!run.kit.readable);
   return { items: batches[page - 1]?.recs ?? [], page, pages: batches.length, total: ranking.length };
 }
 
@@ -113,9 +115,8 @@ function documentPage(run: AgentRun, ranking: DealDoc[], page: number): Page<Dea
 function notOpened(run: AgentRun, page: DealDoc[], sent: DealDoc[]): string {
   const left = page.filter((d) => !sent.some((s) => s.dealId === d.dealId && s.rec.docId === d.rec.docId));
   if (!left.length) return '';
-  const paths = left.map((d) => run.kit.where(d.rec)).join('; ');
   const why = 'could not be opened on this PC, or too long to read with the others';
-  return `\nNot opened (${why}): ${paths}. Read them by name to see them.`;
+  return `\nNot opened (${why}). Ask to read them by retry handle:\n${run.readList(left)}`;
 }
 
 /** the deal's findings ranked by the query's words, a page of them, each whole */

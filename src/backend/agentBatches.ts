@@ -13,12 +13,12 @@ export const sameDoc = (a: { dealId: string; rec: DocRecord }, b: { dealId: stri
  * pair. Each batch keeps the places in the list of the first and last document it reads. A folder read's batches, and
  * the pages of the chat's document search (agentSearch.ts).
  */
-export function batchesOf(todo: DealDoc[], cleanDrafts: AgentKit['cleanDrafts'], width: number): Batch[] {
+export function batchesOf(todo: DealDoc[], cleanDrafts: AgentKit['cleanDrafts'], width: number, chain = false): Batch[] {
   const batches: Batch[] = [];
   const cleansOf = new Map<string, Map<string, DocRecord>>();
   for (let i = 0; i < todo.length; i++) {
     const doc = todo[i];
-    const pair = [...withCleanDraft(doc, cleanDrafts, cleansOf), doc];
+    const pair = withCleanDraft(doc, cleanDrafts, cleansOf, chain);
     let current = batches.at(-1);
     const notIn = (batch: Batch) => pair.filter((p) => !batch.recs.some((y) => sameDoc(y, p)));
     const full = !!current && current.recs.length > 0 && current.recs.length + notIn(current).length > width;
@@ -34,13 +34,19 @@ export function batchesOf(todo: DealDoc[], cleanDrafts: AgentKit['cleanDrafts'],
 
 /** a document's clean draft, when it is a blackline that has one; each deal's pairs looked up once (`cleansOf`) */
 function withCleanDraft(doc: DealDoc, cleanDrafts: AgentKit['cleanDrafts'],
-  cleansOf: Map<string, Map<string, DocRecord>>): DealDoc[] {
-  if (!cleanDrafts) return [];
+  cleansOf: Map<string, Map<string, DocRecord>>, chain: boolean): DealDoc[] {
+  if (!cleanDrafts) return [doc];
   let cleans = cleansOf.get(doc.dealId);
   if (!cleans) {
     cleans = cleanDrafts(doc.dealId);
     cleansOf.set(doc.dealId, cleans);
   }
-  const clean = cleans.get(doc.rec.docId);
-  return clean ? [{ dealId: doc.dealId, rec: clean }] : [];
+  const group = [doc.rec];
+  const seen = new Set([doc.rec.docId]);
+  for (let clean = cleans.get(doc.rec.docId); clean && !seen.has(clean.docId); clean = cleans.get(clean.docId)) {
+    group.push(clean);
+    if (!chain) break;
+    seen.add(clean.docId);
+  }
+  return group.reverse().map((rec) => ({ dealId: doc.dealId, rec }));
 }
