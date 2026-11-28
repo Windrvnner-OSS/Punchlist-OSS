@@ -186,7 +186,8 @@ The code is in `src/backend/ai.ts`, `agent.ts`, and `lenient.ts`.
   draft in the current call or as a whole file already accepted by the retained model conversation. Search and folder
   helpers have their own calls. A new or compacted conversation rechecks which files it can attach. Chat names deferred
   or unavailable documents from attachments, read and search with exact retry handles. The tool accepts a retry handle
-  for another read and citation checks still require opened evidence (#1213, #1430).
+  for another read. Citations need opened evidence. A citation by name or path must be unique in the indexed deals
+  in the question, including documents outside the current batch or page (#1213, #1430).
   The folder tool reconciles all batch outcomes before it records successful reads and counts each requested
   document once. A later citation can bring a previously quiet document into the model's visible listing.
   The final attachment attempt from each batch determines the unavailable-file count. The tool reserves space

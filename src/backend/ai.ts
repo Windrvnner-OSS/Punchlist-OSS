@@ -78,7 +78,7 @@ import type { ChangeList } from './convert';
 import { chatAgent, type AgentKit, type Sent, type Cited } from './agent';
 import { AI_DRAFTED, questionIdsIn, questionsForIds, responseHeader } from './qaRow';
 import { citesUnsent, docHandle, docsUnusable, namesOnlyShown, sentAs, unknownIds, unknownInPairs } from './recordIds';
-import { wasSentWhole, type DealDoc, type Looked, type Unusable, type WholeFiles } from './agentKit';
+import { indexedDocuments, wasSentWhole, type DealDoc, type Looked, type Unusable, type WholeFiles } from './agentKit';
 import {
   RATINGS, riskGroups, keyRisksOf, unratedFindings, type Grouped, type Rating, type RiskGroup,
 } from '../domain/memo';
@@ -1824,10 +1824,12 @@ export function nodeAi(o: AiOptions) {
     turns: o.turns ?? control.limits.chatTurns, width, compactAt,
     folderDocs: o.folderDocs ?? control.limits.folderDocs, searchPage: o.searchPage ?? control.limits.searchPage,
   };
+  const documentsInScope = (deals: string[]) => indexedDocuments(deals, (dealId) => o.docs.records(dealId));
   /** the chat agent */
   const agent = chatAgent({
     ...agentKit,
     readable: chatReadable,
+    citationScope: documentsInScope,
     send: chatSend,
     folder: async (deals, said, what) => {
       const found = await folderList(deals, said, what);
@@ -1884,13 +1886,13 @@ export function nodeAi(o: AiOptions) {
     unusable: (text: string) => boolean; using: string; canRetry: boolean; page?: SearchReadPage;
   };
 
-  /** A search page still knows about candidates withheld from the request, including duplicate paths (#1430). */
+  /** A citation in a search helper reply must be unambiguous across the deals being asked about (#1430). */
   function readAsking(request: Pick<ReadAsking, 'kind' | 'ask' | 'shape' | 'deals' | 'again' | 'page'>,
     model: string, sent: Sent[]): ReadAsking {
     const { shape, deals, again, page } = request;
     const keys = [...shape.matchAll(/"([a-z]+)":/g)].map((match) => match[1]).concat('need');
-    const unread = page?.interactive ? page.docs : undefined;
-    const unusable = docsUnusable(sent, deals.length > 1, keys, where, again?.shown, undefined, unread);
+    const scope = page?.interactive ? () => documentsInScope(deals) : undefined;
+    const unusable = docsUnusable(sent, deals.length > 1, keys, where, again?.shown, undefined, scope);
     return { ...request, keys, unusable, using: model, canRetry: readCanRetry(model, again) };
   }
 

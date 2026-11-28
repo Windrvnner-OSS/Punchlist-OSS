@@ -7,7 +7,7 @@ import type { ModelThread, ResearchStep } from '../ports';
 import type { Source } from '../domain/model';
 import type { DocRecord } from './documents';
 import {
-  wasSentWhole, type AgentKit, type AgentQuestion, type DealDoc, type Run, type Sent, type WholeFiles,
+  indexedDocuments, wasSentWhole, type AgentKit, type AgentQuestion, type DealDoc, type Run, type Sent, type WholeFiles,
 } from './agentKit';
 import { oneLine } from './agentPrompts';
 import { questionIdsIn } from './qaRow';
@@ -181,8 +181,7 @@ export class AgentRun {
 
   /** the read tool: attach documents to the main session from its next turn; what it found, for the prompt */
   read(named: string[], width: number): string {
-    const recs = this.question.deals.flatMap((dealId) =>
-      this.kit.records(dealId).map((rec) => ({ dealId, rec })));
+    const recs = indexedDocuments(this.question.deals, (dealId) => this.kit.records(dealId));
     const picked: DealDoc[] = [];
     const missing: string[] = [];
     for (const name of named) {
@@ -257,11 +256,6 @@ export class AgentRun {
       const pages = doc.rec.pages ? `${doc.rec.pages} pages` : '';
       this.steps.push({ kind: 'read', text: `Reviewed ${doc.rec.name}`, result: pages, done: true });
     }
-  }
-
-  /** The unread evidence already shown or about to be offered for retry. */
-  retryDocuments(attachment: ReadAttachment): DealDoc[] {
-    return [...this.readTargets.values(), ...attachment.missing];
   }
 
   /** Name unread files and allow those exact files to be requested again. */

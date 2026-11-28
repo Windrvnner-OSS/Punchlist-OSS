@@ -275,7 +275,8 @@ class FolderPass {
     }
     const prompt = this.ask(reading, listing);
     // a reply citing a document the batch was not given is asked again (#1162)
-    const unusable = docsUnusable(got, this.run.spansDeals, BATCH_KEYS, kit.where);
+    const scope = kit.citationScope ? () => kit.citationScope!(this.run.question.deals) : undefined;
+    const unusable = docsUnusable(got, this.run.spansDeals, BATCH_KEYS, kit.where, undefined, undefined, scope);
     const ask = { kind: 'folder', model: this.fast, system: kit.rules, files, prompt, unusable };
     return { got, reply: await kit.askJson(ask, BATCH_KEYS, '{"text": "…", "sources": […]}') };
   }

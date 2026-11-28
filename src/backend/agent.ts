@@ -289,8 +289,8 @@ class Answering {
    */
   private namesUnopenedDoc(text: string, attachment: ReadAttachment): boolean {
     const { kit, run } = this;
-    const unread = run.retryDocuments(attachment);
-    return docsUnusable(attachment.opened, run.spansDeals, REPLY_KEYS, kit.where, undefined, run.gone, unread)(text);
+    const scope = kit.citationScope ? () => kit.citationScope!(this.question.deals) : undefined;
+    return docsUnusable(attachment.opened, run.spansDeals, REPLY_KEYS, kit.where, undefined, run.gone, scope)(text);
   }
 
   /** the turn's whole prompt; `history`: with the conversation's last messages and its transcript */

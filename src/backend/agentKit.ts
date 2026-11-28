@@ -11,6 +11,8 @@ import type { ChangeShare } from './limits';
 export interface Sent { dealId: string; rec: DocRecord }
 /** a document of a deal, before it is given to a model */
 export interface DealDoc { dealId: string; rec: DocRecord }
+export const indexedDocuments = (deals: readonly string[], records: (dealId: string) => DocRecord[]): DealDoc[] =>
+  deals.flatMap((dealId) => records(dealId).map((rec) => ({ dealId, rec })));
 /** Whole files accepted by the same model conversation before this chat turn. */
 export type WholeFiles = readonly ModelThread['opened'][number][];
 export const wasSentWhole = (prior: WholeFiles | undefined, dealId: string, docId: string): boolean =>
@@ -74,6 +76,8 @@ export interface AgentKit {
   words(text: string, dealId?: string): Set<string>;
   /** Interactive chat ignores comparisons without a known clean draft. */
   readable?(docs: DealDoc[]): DealDoc[];
+  /** Interactive chat resolves citation names against all indexed files in its deals. */
+  citationScope?(deals: string[]): DealDoc[];
   /**
    * put documents in the store and list them for a prompt, each by its id (`spansDeals`: with its deal), a draft's
    * tracked changes as `share` leaves them (#1381); `got` are those really there. A paired blackline needs a clean

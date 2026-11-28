@@ -114,6 +114,34 @@ describe('a blackline needs its clean draft in the same model context (#1430)', 
     expect(s.turns[0].prompt).toContain(`${retry(other, 'd2')} (vdr/${other.name})`);
   });
 
+  it.each(['search', 'folder'])('rejects a %s citation that also names a skipped comparison', async (tool) => {
+    const other = doc(10, blackline.name);
+    const text = 'The second deal has first-priority security.';
+    const help = { text: `${text} [1]`, sources: [{ doc: `vdr/${blackline.name}`, page: 2 }] };
+    const tools = tool === 'folder' ? [{ tool: 'folder', folder: 'vdr' }] : [];
+    const s = setupIn(room, tools, Infinity, help, { d2: [other] });
+    const result = await s.ai.answer({
+      message: tool === 'search' ? 'Credit Agreement' : 'Summarize.', history: [],
+      model: 'standard', dealIds: ['d1', 'd2'],
+    });
+    expect(result.ok).toBe(true);
+    expect(s.reads[0].files.map(({ name }) => fromStoreName(name)?.docId)).not.toContain(other.docId);
+    expect(s.turns.at(-1)?.prompt).not.toContain(text);
+  });
+
+  it('rejects a search citation that also names a file on a later page', async () => {
+    const other = doc(10, clean.name);
+    const text = 'The other facility is subordinated.';
+    const help = { text: `${text} [1]`, sources: [{ doc: `vdr/${clean.name}`, page: 2 }] };
+    const s = setupIn([clean], [], Infinity, help, { d2: [other] }, [], undefined, 1);
+    const result = await s.ai.answer({
+      message: 'Credit Agreement', history: [], model: 'standard', dealIds: ['d1', 'd2'],
+    });
+    expect(result.ok).toBe(true);
+    expect(s.reads[0].files).toHaveLength(1);
+    expect(s.turns[0].prompt).not.toContain(text);
+  });
+
   it('names omitted folder evidence and reads the pair when files become available again', async () => {
     const other = doc(7, 'Board Minutes.pdf');
     const unavailable = [clean.docId];

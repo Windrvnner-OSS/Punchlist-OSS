@@ -49,10 +49,13 @@ export function citedDocs(reply: unknown): unknown[] {
     (key === 'doc' || key === 'document' ? [value] : citedDocs(value)));
 }
 
-/** the one document these that has this whole name or path, in any case, a wrapping quote taken off (#1018) */
-function byName<T extends ShownDoc>(said: string, sent: readonly T[], where: (rec: DocRecord) => string) {
-  const low = said.trim().replace(/^["'`]+|["'`]+$/g, '').toLowerCase();
-  const named = sent.filter((x) => x.rec.name.toLowerCase() === low || where(x.rec).toLowerCase() === low);
+/** citations can quote the whole name or path, with wrapping quotes and any case (#1018) */
+const citationName = (said: string): string => said.trim().replace(/^["'`]+|["'`]+$/g, '').toLowerCase();
+const matchesName = (low: string, rec: DocRecord, where: (rec: DocRecord) => string): boolean =>
+  rec.name.toLowerCase() === low || where(rec).toLowerCase() === low;
+
+function byName<T extends ShownDoc>(low: string, sent: readonly T[], where: (rec: DocRecord) => string) {
+  const named = sent.filter(({ rec }) => matchesName(low, rec, where));
   return named.length === 1 ? named[0] : undefined;
 }
 
@@ -60,25 +63,29 @@ function byName<T extends ShownDoc>(said: string, sent: readonly T[], where: (re
 export function sentAs<T extends ShownDoc>(doc: unknown, sent: readonly T[], where: (rec: DocRecord) => string) {
   if (typeof doc !== 'string') return undefined;
   const byId = sent.filter((x) => doc === docHandle(x, false) || doc === docHandle(x, true));
-  return byId.length === 1 ? byId[0] : byName(doc, sent, where);
+  return byId.length === 1 ? byId[0] : byName(citationName(doc), sent, where);
 }
 
 /**
  * Whether a reply cites a document it was not given: a citation must name one by the id the prompt showed it by,
  * exactly, or by its whole name or path (#1162). `gone`: the ids of documents it was shown that are no longer there,
- * which it may still cite (the citation is then dropped, not the reply). `unread`: candidates whose name or path
- * could be mistaken for an opened document (#1430).
+ * which it may still cite (the citation is then dropped, not the reply). `scope` includes all indexed documents
+ * of the deals being asked about, so a name must be unique even when one match was not selected (#1430).
  */
 export function citesUnsent(reply: unknown, sent: readonly ShownDoc[], spansDeals: boolean,
-  where: (rec: DocRecord) => string, gone: readonly string[] = [], unread: readonly ShownDoc[] = []): boolean {
+  where: (rec: DocRecord) => string, gone: readonly string[] = [], scope?: () => readonly ShownDoc[]): boolean {
   const ids = [...sent.map((x) => docHandle(x, spansDeals)), ...gone];
+  let indexed: readonly ShownDoc[] | undefined;
   return citedDocs(reply).some((doc) => {
     if (typeof doc !== 'string') return true;
     if (ids.includes(doc)) return false;
-    const source = byName(doc, sent, where);
-    return !source || unread.some((other) => {
+    const name = citationName(doc);
+    const source = byName(name, sent, where);
+    if (!source) return true;
+    indexed ??= scope?.() ?? [];
+    return indexed.some((other) => {
       const same = other.dealId === source.dealId && other.rec.docId === source.rec.docId;
-      return !same && !!byName(doc, [other], where);
+      return !same && matchesName(name, other.rec, where);
     });
   });
 }
@@ -97,10 +104,10 @@ type GoneDoc = { dealId: string; docId: string };
  */
 export const docsUnusable = (sent: readonly ShownDoc[], spansDeals: boolean, keys: string[],
   where: (rec: DocRecord) => string, shown?: readonly string[], gone: readonly GoneDoc[] = [],
-  unread?: readonly ShownDoc[]) =>
+  scope?: () => readonly ShownDoc[]) =>
   (text: string): boolean => {
     const docIds = [...sent.map((x) => x.rec.docId), ...gone.map((g) => g.docId)];
     const named = shown ? namesOnlyShown(text, [...shown, ...docIds]) : namesOnlySentDocs(text, docIds);
     const goneIds = gone.map((g) => (spansDeals ? `${g.dealId}/${g.docId}` : g.docId));
-    return !named || citesUnsent(readJson(text, keys), sent, spansDeals, where, goneIds, unread);
+    return !named || citesUnsent(readJson(text, keys), sent, spansDeals, where, goneIds, scope);
   };
