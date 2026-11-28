@@ -12,7 +12,7 @@ import { docKey, ownFilesId, type Question, type Source } from '../domain/model'
 import { CreateQuestion, UseAsResponse } from './commands/questions';
 import { findQuestions } from '../domain/suggest';
 import { proposeQuestion, suggestedFor } from './suggestedQuestion';
-import { withoutMarkers } from '../domain/cite';
+import { pageOf, withoutMarkers } from '../domain/cite';
 import type { Research } from '../ports';
 import { TITLE_MAX } from './commands/findings';
 import { chipsSendable, dealCopied, filesSendable } from './attachments';
@@ -441,6 +441,17 @@ export function conversationDocs(s: State, scope: Scope): DocRef[] {
 /** Where a source sits in the list, or -1 when it is not part of it. */
 export const findDoc = (docs: DocRef[], src: Source) => docs.findIndex((d) => docKey(d) === docKey(src) && pageKey(d.loc.split(' · ')[0]) === pageKey(src.loc || ''));
 export const docIndex = (docs: DocRef[], src: Source) => Math.max(0, findDoc(docs, src));
+
+/** The page a citation names in its first location. */
+export const pageNo = (loc: string): number | null => pageOf(loc.split(' · ')[0]);
+
+export function findCitingPage(docs: DocRef[], current: DocRef, page: number): number {
+  return docs.findIndex((doc) => docKey(doc) === docKey(current) && pageNo(doc.loc) === page);
+}
+
+export function findDraftEntry(docs: DocRef[], docId: string): number {
+  return docs.findIndex((doc) => doc.docId === docId);
+}
 
 export const pageKeyFor = (dealId: string, ref: { doc: string; docId: string; loc: string }) => `${dealId}|${docKey(ref)}|${ref.loc}`;
 /** Load a page for reading mode; cached in state so the panel is a pure view. */

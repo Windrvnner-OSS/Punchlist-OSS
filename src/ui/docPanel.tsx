@@ -9,9 +9,9 @@ import { CachedMark } from './cached';
 import { DocName } from './docName';
 import { DocMenu } from './docMenu';
 import { useDrafts, draftDate, DraftsButton, DraftsMenu } from './drafts';
-import { newerThan, pageOf } from '../app/citations';
+import { newerThan } from '../app/citations';
 import { closeDocument } from './nav';
-import { loadPage, pageKeyFor, type DocRef } from '../app/conversations';
+import { findCitingPage, findDraftEntry, loadPage, pageKeyFor, pageNo, type DocRef } from '../app/conversations';
 import type { PageState } from '../app/state';
 import type { DraftRef, PageView } from '../ports';
 import { docKey } from '../domain/model';
@@ -20,9 +20,6 @@ import { PageControls, placePageControls, zoomStep } from './pageControls';
 
 type PanelRef = RefObject<HTMLElement | null>;
 type SheetView = Extract<PageView, { kind: 'sheet' }>;
-
-/** The page a citation's place names, from its first place */
-const pageNo = (loc: string) => pageOf(loc.split(' · ')[0]);
 
 const docBody = (panel: PanelRef) => panel.current?.querySelector<HTMLElement>('.docbody');
 
@@ -177,7 +174,7 @@ function usePageTurns(store: Store, docs: DocRef[], current: DocRef, page: PageS
       setPageAt(null);
       return;
     }
-    const citing = docs.findIndex((doc) => docKey(doc) === docKey(current) && pageNo(doc.loc) === to);
+    const citing = findCitingPage(docs, current, to);
     if (citing >= 0) store.ui({ doc: citing, docAside: null });
     else setPageAt(to);
   };
@@ -234,7 +231,7 @@ function useDocMenus(store: Store, docs: DocRef[], current: DocRef) {
   // a draft the list already cites opens there; another opens on its own, at its first page (drafts are paged
   // differently), and no page of it is cited
   const openDraft = (draft: { doc: string; docId: string }) => {
-    const listed = docs.findIndex((doc) => doc.docId === draft.docId);
+    const listed = findDraftEntry(docs, draft.docId);
     setDraftsOpen(false);
     if (listed >= 0) store.ui({ doc: listed, docAside: null });
     else if (draft.docId !== current.docId) store.ui({ docAside: draftAside(draft, current) });
