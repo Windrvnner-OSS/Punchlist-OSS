@@ -52,3 +52,13 @@ export function findingsView(state: State, dealId: string) {
       || removableIssuesLists(state, dealId).length > 0,
   };
 }
+
+/** The first three current question numbers behind a finding's response mark, in the mark's saved order. */
+export function responseQuestions(finding: Finding, questions?: Record<string, { n: number } | undefined>) {
+  const numbers = (finding.updatedOn?.questions ?? []).flatMap((id) => {
+    const question = questions?.[id];
+    return question ? [`Q${question.n}`] : [];
+  });
+  const shown = numbers.slice(0, 3);
+  return { shown, more: numbers.length - shown.length };
+}
