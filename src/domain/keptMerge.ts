@@ -62,19 +62,26 @@ function keys(columns: string[]): string[] {
   });
 }
 
-/** Retained edits follow exact headings. Repeated and unnamed headings need the same sheet positions (#282). */
+/** Retained edits follow exact headings. Repeated headings need the same sheet positions (#282). */
 function sameKeptColumn(heading: string, base: KeptTable, kept: KeptTable, log: KeptTable) {
+  if (!heading.trim()) return false;
   const positions = ({ columns, cols }: KeptTable) =>
     columns.flatMap((label, index) => label === heading ? [cols[index]] : []);
   const current = positions(log);
   const earlier = [positions(base), positions(kept)];
-  if (heading.trim() && current.length === 1 && earlier.every((columns) => columns.length <= 1)) return true;
+  if (current.length === 1 && earlier.every((columns) => columns.length <= 1)) return true;
   return earlier.every((columns) => columns.length === current.length
     && columns.every((column, index) => column === current[index]));
 }
 
 type ColumnChoice = string | number;
 type KeptColumnChoices = { text: ColumnChoice; number: ColumnChoice; by: ColumnChoice };
+
+/** A cleared unnamed column can disappear from the compact table. Its retained edit still gets reported (#282). */
+function clearedUnnamedColumns(base: KeptTable, kept: KeptTable): number {
+  const present = new Set(kept.cols.filter((_, index) => !kept.columns[index].trim()));
+  return base.cols.filter((column, index) => !base.columns[index].trim() && !present.has(column)).length;
+}
 
 function keptColumns(base: KeptTable, kept: KeptTable, log: KeptTable, choices: KeptColumnChoices) {
   const kb = keys(base.columns);
@@ -276,7 +283,8 @@ export function mergeKept(
   formula: (row: number, col: number) => string | boolean = () => false,
   number: ColumnChoice = '', baseFormula?: (row: number, col: number) => string | boolean, by: ColumnChoice = '',
 ): KeptMerge {
-  const out: KeptMerge = { steps: [], clashes: [], cells: 0, added: 0, left: 0, ask: [] };
+  const left = clearedUnnamedColumns(base, kept);
+  const out: KeptMerge = { steps: [], clashes: [], cells: 0, added: 0, left, ask: [] };
   const columns = keptColumns(base, kept, log, { text, number, by });
   // With no shared question column or an ambiguous selected key, the edit stays in the archive (#282).
   if (!columns) {
