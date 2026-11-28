@@ -21,8 +21,8 @@ export function fitFolderPresentation(
   const reserved = paths.length ? retryReserve(paths, room - evidenceFloor(findings, listing, room)) : [];
   const findingRoom = room - retryCost(reserved);
   const evidence = boundedEvidence(findings, listing, findingRoom);
-  const found = expandEvidence(evidence, findingRoom);
-  const names = retryNames(paths, reserved, room - found.used);
+  const names = retryNames(paths, reserved, room - evidence.used);
+  const found = expandEvidence(evidence, room - names.length);
   return { names, found };
 }
 

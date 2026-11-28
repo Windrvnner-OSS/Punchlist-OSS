@@ -60,7 +60,8 @@ it.each([false, true])('fits the result for a 2,000-document folder with availab
     const prompt = s.turns[1].prompt;
     const report = prompt.split(/\n\n(?:Documents opened since|This is turn)/)[0];
     if (mixed) {
-      expect(report).toContain(quote);
+      const found = result.research?.steps.flatMap((step) => step.found ?? []);
+      expect(found?.some((source) => source.quote.includes(quote))).toBe(true);
       expect(report).toMatch(/doc_\d{24} p\. 2/);
       const displayed = report.match(/^Documents \d+–\d+:/gm)?.length ?? 0;
       const beyond = Number(/(\d+) more batches found passages/.exec(report)?.[1] ?? 0);
@@ -293,42 +294,33 @@ it('names a single unavailable file when its name and a citation fit together', 
   }
 });
 
-it('reports a missing path that fits even if another missing path does not', async () => {
-  const available = doc(1, 'Grid Consent.pdf', { rel: 'Permits/Grid Consent.pdf' });
-  const short = doc(2, 'Drainage Determination.pdf', { rel: 'Permits/Drainage Determination.pdf' });
+it('keeps retry paths that fit alongside compact citations before showing excerpts', async () => {
+  const consent = doc(1, 'Grid Consent.pdf', { rel: 'Permits/Grid Consent.pdf' });
+  const drainage = doc(2, 'Drainage Determination.pdf', { rel: 'Permits/Drainage Determination.pdf' });
+  const stormwater = doc(3, 'Stormwater Approval.pdf', { rel: 'Permits/Stormwater Approval.pdf' });
   const directory = 'Planning consents and determinations for applications awaiting review';
-  const rel = `Permits/${Array(5).fill(directory).join('/')}/Wetland Approval.pdf`;
-  const deep = doc(3, 'Wetland Approval.pdf', { rel });
-  const turns: Call[] = [];
-  const { ai, svc } = setup((call) => {
-    if (call.system?.includes('You work in turns')) {
-      turns.push(call);
-      if (turns.length === 1) return { tool: 'folder', folder: 'Permits', lookFor: 'extension' };
-      return { text: 'Reviewed the available files.', sources: [] };
-    }
-    if (call.prompt.includes('which is being read a batch at a time')) {
-      const quote = 'Lender consent is required to extend it.';
-      return { text: `${quote} [1]`, sources: [{ doc: nth(call, 1), page: 2, quote }] };
-    }
-    return { text: '', sources: [] };
-  }, { d1: [available, short, deep] }, {
-    library: [], compactAt: 340, width: 1,
-    wanted: async (_, ids) => ids.includes(available.docId)
-      ? [{ docId: available.docId, name: available.name, read: () => new TextEncoder().encode(available.name) }]
-      : [],
+  const wetlands = doc(4, 'Wetland Approval.pdf', {
+    rel: `Permits/${Array(8).fill(directory).join('/')}/Wetland Approval.pdf`,
   });
-  svc.tokensPerChar = 0;
+  const quote = 'Lender consent is required to extend it.';
+  const s = readPermits([consent, drainage, stormwater, wetlands], async (_, ids) => ids.includes(consent.docId)
+    ? [{ docId: consent.docId, name: consent.name, read: () => new TextEncoder().encode(consent.name) }]
+    : [], {
+    compactAt: 350,
+    width: 1,
+    reply: () => ({ text: `${quote} [1]`, sources: [{ doc: consent.docId, page: 2, quote }] }),
+  });
   try {
-    val(await ai.answer(ask('Anything to add?')));
-    const turn = turns[1].prompt;
-    const actual = turn.slice(0, turn.lastIndexOf('\n\nThis is turn')).length;
-    expect(turn).toContain(`${available.docId} p. 2`);
-    expect(turn).toContain('2 unavailable files.');
-    expect(actual).toBeLessThanOrEqual(510);
-    expect(turn).toContain(short.rel);
-    expect(turn).not.toContain(deep.rel);
+    val(await s.ai.answer(ask('Anything to add?')));
+    const prompt = s.turns[1].prompt;
+    expect(prompt).toContain('3 unavailable files.');
+    expect(prompt).toContain(`${consent.docId} p. 2`);
+    expect(prompt).toContain(`- vdr/${drainage.rel}`);
+    expect(prompt).toContain(`- vdr/${stormwater.rel}`);
+    expect(prompt).not.toContain(wetlands.rel);
+    expect(prompt.slice(0, prompt.lastIndexOf('\n\nThis is turn')).length).toBeLessThanOrEqual(s.room);
   } finally {
-    await ai.close();
+    await s.ai.close();
   }
 });
 
