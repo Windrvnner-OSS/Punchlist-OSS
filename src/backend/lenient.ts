@@ -17,25 +17,30 @@ function parse(text: string): unknown {
   try { return JSON.parse(jsonrepair(text)); } catch { return undefined; }
 }
 
+/** Structural characters outside the JSON strings being read. */
+function* delimiters(reply: string, reading: () => boolean) {
+  let inString = false;
+  for (let i = 0; i < reply.length; i++) {
+    const ch = reply[i];
+    if (inString) { if (ch === '\\') i++; else if (ch === '"') inString = false; continue; }
+    if (ch === '"') inString = reading();
+    if ('{}[]'.includes(ch)) yield [ch, i] as const;
+  }
+}
+
 /** Balanced blocks, in order. List entries stop at the enclosing closing bracket. */
 function blocks(reply: string, { open = '{', close = '}', listEntries = false } = {}): string[] {
   const out: string[] = [];
   let depth = 0;
   let nestedLists = 0;
   let start = -1;
-  let inString = false;
-  for (let i = 0; i < reply.length; i++) {
-    const ch = reply[i];
-    if (inString) { if (ch === '\\') i++; else if (ch === '"') inString = false; continue; }
-    if (ch === '"') { inString = depth > 0 || listEntries; continue; }
-    if (listEntries && !depth) {
-      if (ch === '[') nestedLists++;
-      if (ch === ']') {
-        if (!nestedLists) break;
-        nestedLists--;
-      }
-      if (nestedLists) continue;
+  for (const [ch, i] of delimiters(reply, () => listEntries || depth > 0)) {
+    if (listEntries && !depth && (ch === '[' || ch === ']')) {
+      nestedLists += ch === '[' ? 1 : -1;
+      if (nestedLists < 0) break;
+      continue;
     }
+    if (nestedLists) continue;
     if (ch === open) { if (!depth) start = i; depth++; }
     else if (ch === close && depth && !--depth) out.push(reply.slice(start, i + 1));
   }
