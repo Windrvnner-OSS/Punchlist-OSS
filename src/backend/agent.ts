@@ -60,7 +60,7 @@ import { ok, fail, type Result } from '../domain/result';
 import type { ModelThread, Research } from '../ports';
 import type { Source } from '../domain/model';
 import type { DocRecord } from './documents';
-import { readJson, strings, prose, list as listOf } from './lenient';
+import { strings, prose, list as listOf } from './lenient';
 import { TOO_LONG_ASK, TOO_LONG_REPLY, UNREAD_REPLY, withFewerChanges, type ChangeShare } from './limits';
 import { control, SERVICE } from '../control';
 import { codeOf, type AgentKit, type AgentOptions, type AgentQuestion } from './agentKit';
@@ -71,7 +71,7 @@ import { FolderMemory, FolderReader } from './agentFolder';
 import { KeptConversation, type Turn } from './agentTalk';
 import { inlineTools } from './agentPrompts';
 import { questionIdsIn, questionsForIds } from './qaRow';
-import { citedDocs, docsUnusable } from './recordIds';
+import { docsUnusable } from './recordIds';
 
 export type { AgentKit, AgentOptions, AgentQuestion, Cited, Sent, ToolMode } from './agentKit';
 
@@ -289,9 +289,8 @@ class Answering {
    */
   private namesUnopenedDoc(text: string, attachment: ReadAttachment): boolean {
     const { kit, run } = this;
-    const invalidDoc = docsUnusable(attachment.opened, run.spansDeals, REPLY_KEYS, kit.where, undefined, run.gone);
-    return invalidDoc(text)
-      || citedDocs(readJson(text, REPLY_KEYS)).some((value) => run.ambiguousCitation(value, attachment));
+    const unread = run.retryDocuments(attachment);
+    return docsUnusable(attachment.opened, run.spansDeals, REPLY_KEYS, kit.where, undefined, run.gone, unread)(text);
   }
 
   /** the turn's whole prompt; `history`: with the conversation's last messages and its transcript */

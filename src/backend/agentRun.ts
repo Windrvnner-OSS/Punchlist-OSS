@@ -11,7 +11,7 @@ import {
 } from './agentKit';
 import { oneLine } from './agentPrompts';
 import { questionIdsIn } from './qaRow';
-import { docHandle, sentAs } from './recordIds';
+import { docHandle } from './recordIds';
 import { batchesOf, sameDoc } from './agentBatches';
 
 const RETRY_HANDLE = /^retry\/[^/]+\/[0-9a-f]{24}$/;
@@ -259,14 +259,9 @@ export class AgentRun {
     }
   }
 
-  /** A path that also names unread evidence cannot stand in for the opened document's exact id. */
-  ambiguousCitation(value: unknown, attachment: ReadAttachment): boolean {
-    if (typeof value !== 'string') return false;
-    if (RETRY_HANDLE.test(value)) return true;
-    const opened = sentAs(value, attachment.opened, this.kit.where);
-    if (!opened || this.idOf(opened) === value) return false;
-    return [...this.readTargets.values(), ...attachment.missing].some((target) =>
-      !sameDoc(opened, target) && !!sentAs(value, [target], this.kit.where));
+  /** The unread evidence already shown or about to be offered for retry. */
+  retryDocuments(attachment: ReadAttachment): DealDoc[] {
+    return [...this.readTargets.values(), ...attachment.missing];
   }
 
   /** Name unread files and allow those exact files to be requested again. */

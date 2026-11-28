@@ -1883,6 +1883,17 @@ export function nodeAi(o: AiOptions) {
     kind: string; ask: string; shape: string; keys: string[]; deals: string[]; again?: ReadAgain;
     unusable: (text: string) => boolean; using: string; canRetry: boolean; page?: SearchReadPage;
   };
+
+  /** A search page still knows about candidates withheld from the request, including duplicate paths (#1430). */
+  function readAsking(request: Pick<ReadAsking, 'kind' | 'ask' | 'shape' | 'deals' | 'again' | 'page'>,
+    model: string, sent: Sent[]): ReadAsking {
+    const { shape, deals, again, page } = request;
+    const keys = [...shape.matchAll(/"([a-z]+)":/g)].map((match) => match[1]).concat('need');
+    const unread = page?.interactive ? page.docs : undefined;
+    const unusable = docsUnusable(sent, deals.length > 1, keys, where, again?.shown, undefined, unread);
+    return { ...request, keys, unusable, using: model, canRetry: readCanRetry(model, again) };
+  }
+
   /**
    * One round of an answer's read: `sent` is sent and the question asked. A request refused as too long lists fewer
    * tracked changes, while it lists any, before `read` leaves a document out (#1381). What cannot be opened on this PC
@@ -1939,7 +1950,6 @@ export function nodeAi(o: AiOptions) {
     kind: string, deals: string[], model: string, ask: string, lookFor: string, must: Record<string, string[]>,
     shape: string, again?: ReadAgain, page?: SearchReadPage,
   ): Promise<Result<{ reply: Record<string, unknown>; sent: Sent[] }>> {
-    const keys = [...shape.matchAll(/"([a-z]+)":/g)].map((m) => m[1]).concat('need');                // the fields this question asks for
     const sent: Sent[] = [];
     const add = (dealId: string, recs: DocRecord[]) => {
       for (const rec of withClean(dealId, recs)) {
@@ -1952,12 +1962,7 @@ export function nodeAi(o: AiOptions) {
     catch (e) { return failure(e, 'The documents could not be read'); }
     if (!sent.length) return ok({ reply: {}, sent });
     let pool: Sent[] | undefined;
-    // checked on every reply, whether or not it can be sent back: it names only the ids it was shown, and cites only
-    // the documents it was given (#1105, #1162)
-    const unusable = docsUnusable(sent, deals.length > 1, keys, where, again?.shown);
-    const asking: ReadAsking = {
-      kind, ask, shape, keys, deals, again, unusable, using: model, canRetry: readCanRetry(model, again), page,
-    };
+    const asking = readAsking({ kind, ask, shape, deals, again, page }, model, sent);
     for (let round = 1; ; round++) {
       let reply: Record<string, unknown> | null;
       try {

@@ -66,13 +66,21 @@ export function sentAs<T extends ShownDoc>(doc: unknown, sent: readonly T[], whe
 /**
  * Whether a reply cites a document it was not given: a citation must name one by the id the prompt showed it by,
  * exactly, or by its whole name or path (#1162). `gone`: the ids of documents it was shown that are no longer there,
- * which it may still cite (the citation is then dropped, not the reply)
+ * which it may still cite (the citation is then dropped, not the reply). `unread`: candidates whose name or path
+ * could be mistaken for an opened document (#1430).
  */
 export function citesUnsent(reply: unknown, sent: readonly ShownDoc[], spansDeals: boolean,
-  where: (rec: DocRecord) => string, gone: readonly string[] = []): boolean {
+  where: (rec: DocRecord) => string, gone: readonly string[] = [], unread: readonly ShownDoc[] = []): boolean {
   const ids = [...sent.map((x) => docHandle(x, spansDeals)), ...gone];
-  return citedDocs(reply).some((doc) =>
-    typeof doc !== 'string' || (!ids.includes(doc) && !byName(doc, sent, where)));
+  return citedDocs(reply).some((doc) => {
+    if (typeof doc !== 'string') return true;
+    if (ids.includes(doc)) return false;
+    const source = byName(doc, sent, where);
+    return !source || unread.some((other) => {
+      const same = other.dealId === source.dealId && other.rec.docId === source.rec.docId;
+      return !same && !!byName(doc, [other], where);
+    });
+  });
 }
 
 /** whether every document id in a model's text is one of these it was sent */
@@ -88,10 +96,11 @@ type GoneDoc = { dealId: string; docId: string };
  * reply is read for. `gone`: documents it was shown before that are no longer there, which it may still name.
  */
 export const docsUnusable = (sent: readonly ShownDoc[], spansDeals: boolean, keys: string[],
-  where: (rec: DocRecord) => string, shown?: readonly string[], gone: readonly GoneDoc[] = []) =>
+  where: (rec: DocRecord) => string, shown?: readonly string[], gone: readonly GoneDoc[] = [],
+  unread?: readonly ShownDoc[]) =>
   (text: string): boolean => {
     const docIds = [...sent.map((x) => x.rec.docId), ...gone.map((g) => g.docId)];
     const named = shown ? namesOnlyShown(text, [...shown, ...docIds]) : namesOnlySentDocs(text, docIds);
     const goneIds = gone.map((g) => (spansDeals ? `${g.dealId}/${g.docId}` : g.docId));
-    return !named || citesUnsent(readJson(text, keys), sent, spansDeals, where, goneIds);
+    return !named || citesUnsent(readJson(text, keys), sent, spansDeals, where, goneIds, unread);
   };

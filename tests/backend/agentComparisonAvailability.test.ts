@@ -100,6 +100,20 @@ describe('a blackline needs its clean draft in the same model context (#1430)', 
     expect(result).toMatchObject({ ok: true, value: { text, sources: [] } });
   });
 
+  it.each([false, true])('requires an opened id for an ambiguous helper citation (exact: %s)', async (exact) => {
+    const other = doc(10, clean.name);
+    const text = 'The facility has first-priority security.';
+    const cite = exact ? `d1/${clean.docId}` : `vdr/${clean.name}`;
+    const helper = { text: `${text} [1]`, sources: [{ doc: cite, page: 2 }] };
+    const s = setupIn([clean], [], Infinity, helper, { d2: [other] }, [other.docId]);
+    const result = await s.ai.answer({
+      message: 'Credit Agreement', history: [], model: 'standard', dealIds: ['d1', 'd2'],
+    });
+    expect(result.ok).toBe(true);
+    expect(s.turns[0].prompt.includes(text)).toBe(exact);
+    expect(s.turns[0].prompt).toContain(`${retry(other, 'd2')} (vdr/${other.name})`);
+  });
+
   it('names omitted folder evidence and reads the pair when files become available again', async () => {
     const other = doc(7, 'Board Minutes.pdf');
     const unavailable = [clean.docId];
