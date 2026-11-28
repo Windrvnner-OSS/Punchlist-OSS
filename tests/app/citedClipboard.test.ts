@@ -20,8 +20,8 @@ it('renumbers by the first exact document ID and location and preserves literal 
   const one: Source = { docId: 'one', loc: 'p. 1', doc: 'Copy.pdf' };
   const two = { ...one, docId: 'two' };
   const destinations = [two, { ...one, loc: 'p. 2' }, { ...one, doc: 'Renamed.pdf' }, one];
-  const clip = { text: 'A [1] B [2] [0] [3].', sources: [one, two] };
-  expect(clipForFinding(clip, destinations)).toBe('A [3] B [1] [0] [3].');
+  const clip = { text: 'A [1] B [2] [0] [5].', sources: [one, two] };
+  expect(clipForFinding(clip, destinations)).toBe('A [3] B [1] [0] [5].');
 });
 
 it('removes an unavailable marker and only the horizontal whitespace immediately before it', () => {
