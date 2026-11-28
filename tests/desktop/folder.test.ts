@@ -2,6 +2,7 @@
 // This PC's Punchlist folder (folderKeeper in src/desktop/host.ts) on the real backend and stand-in folders: a folder that
 // cannot be used never costs what a person saved, and never leaves the app unable to save or to start.
 import { describe, it, expect, afterEach, vi } from 'vitest';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { composeBackend, type Backend } from '../../src/backend/compose';
 import { StandInService } from '../../src/backend/service';
@@ -10,6 +11,29 @@ import { folderKeeper, saveSharedFolder, unusable, plainReason, REOPEN_EVERY_MS 
 const dirs: string[] = []; const keepers: { backend(): Backend | null }[] = [];
 afterEach(async () => { for (const k of keepers.splice(0)) await k.backend()?.close(); for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true }); });
 const tmp = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'dil-folder-')); dirs.push(d); return d; };
+
+function withDeniedAccess(folder: string, denied: 'list' | 'create', check: () => void) {
+  fs.mkdirSync(folder);
+  const windows = process.platform === 'win32';
+  const everyone = '*S-1-1-0';
+  try {
+    if (windows) {
+      const right = denied === 'list' ? 'RD' : 'WD';
+      execFileSync('icacls.exe', [folder, '/deny', `${everyone}:(${right})`], {
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+    } else {
+      fs.chmodSync(folder, denied === 'list' ? 0o300 : 0o500);
+    }
+    check();
+  } finally {
+    if (windows) {
+      execFileSync('icacls.exe', [folder, '/remove:d', everyone], { stdio: ['ignore', 'pipe', 'pipe'] });
+    } else {
+      fs.chmodSync(folder, 0o700);
+    }
+  }
+}
 
 /** a PC: its local folder, and a keeper whose backend is the real one; `bad` names folders the backend throws on, as it starts */
 function pc(root: string, o: { bad?: () => string[]; usable?: (f: string) => string | null; now?: () => number } = {}) {
@@ -57,12 +81,21 @@ describe('the Punchlist folder', () => {
     expect(await names(running)).toEqual(['After', 'Before']);
   });
 
-  // run as an ordinary user: the folder of the bug report, which exists and cannot be listed (root reads any folder, so it is skipped there)
-  it.skipIf(process.getuid?.() === 0 || process.platform === 'win32')('finds a folder it cannot list, and one it cannot write to, by trying', () => {
-    const root = tmp(); const noList = path.join(root, 'no list'), noWrite = path.join(root, 'no write');
-    fs.mkdirSync(noList, { mode: 0o300 }); fs.mkdirSync(noWrite, { mode: 0o500 });
-    try { expect(unusable(noList)).toBe('you don’t have permission to it'); expect(unusable(noWrite)).toBe('you don’t have permission to it'); }
-    finally { fs.chmodSync(noList, 0o700); fs.chmodSync(noWrite, 0o700); }
+  // Root bypasses POSIX mode checks. Windows uses the ACL of each temporary folder.
+  it.skipIf(process.getuid?.() === 0)('finds a folder it cannot list, and one it cannot write to, by trying', () => {
+    const root = tmp();
+    const noList = path.join(root, 'no list');
+    const noWrite = path.join(root, 'no write');
+    const permissionDenied = expect.objectContaining({ code: expect.stringMatching(/^(EACCES|EPERM)$/) });
+    withDeniedAccess(noList, 'list', () => {
+      expect(() => fs.readdirSync(noList)).toThrow(permissionDenied);
+      expect(unusable(noList)).toBe('you don’t have permission to it');
+    });
+    withDeniedAccess(noWrite, 'create', () => {
+      expect(fs.readdirSync(noWrite)).toEqual([]);
+      expect(() => fs.writeFileSync(path.join(noWrite, 'probe'), '')).toThrow(permissionDenied);
+      expect(unusable(noWrite)).toBe('you don’t have permission to it');
+    });
   });
 
   it('tries a folder by writing to it, and leaves nothing behind', () => {
