@@ -9,6 +9,10 @@
  * Dates are read month first, as en-US writes them (03-04-2026 is March 4); a date that is valid only day first
  * (13-04-2026) is read that way. Nothing here asks a model.
  */
+import { folderDate } from './documentDates';
+
+export { folderDate } from './documentDates';
+
 /** where a file a person attached in the app is kept (documents.ts): in no deal folder, under its document's id */
 export const ATTACHED = '@attachments';
 /** a document's path as the data room shows it: the data room's own folder name, then its path inside; an attached file by the name it was attached under */
@@ -20,28 +24,6 @@ export const roomPath = (r: { folder: string; rel: string; name?: string }) => {
 export const PRECEDENTS = /^[\d\s._)-]*precedents?(?:\s+documents?)?$/i;
 /** whether a path, from the data room's own folder, runs through a precedents folder (the data room's own folder counts) */
 export const inPrecedents = (path: string) => path.split(/[\\/]/).slice(0, -1).some((p) => PRECEDENTS.test(p.trim()));
-const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
-const monthOf = (w: string) => { const i = MONTHS.indexOf(w.slice(0, 3).toLowerCase()); return i < 0 || (w.length > 3 && !/^(january|february|march|april|may|june|july|august|september|sept|october|november|december)$/i.test(w)) ? 0 : i + 1; };
-const valid = (y: number, m: number, d: number) => m >= 1 && m <= 12 && d >= 1 && d <= new Date(Date.UTC(y, m, 0)).getUTCDate();
-const year = (y: string) => (y.length === 2 ? 2000 + +y : +y);
-const iso = (y: number, m: number, d: number) => `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-
-/** The date in a folder's name, as YYYY-MM-DD (a month alone counts as its first day), or null when it has none that can be read. */
-export function folderDate(name: string): string | null {
-  let m = /(?:^|\D)(\d{4})[-_. ]?(\d{2})[-_. ]?(\d{2})(?!\d)/.exec(name);                                   // 2026-03-01, 2026_03_01, 20260301
-  if (m && valid(+m[1], +m[2], +m[3])) return iso(+m[1], +m[2], +m[3]);
-  m = /(?:^|\D)(\d{1,2})[-_. ](\d{1,2})[-_. ](\d{4}|\d{2})(?!\d)/.exec(name);                              // 03-04-2026: month first, unless only day first is a date
-  if (m) { const y = year(m[3]); if (valid(y, +m[1], +m[2])) return iso(y, +m[1], +m[2]); if (valid(y, +m[2], +m[1])) return iso(y, +m[2], +m[1]); }
-  m = /(?:^|[^\p{L}])(\p{L}{3,9})\.? (\d{1,2})(?:st|nd|rd|th)?,? (\d{4})(?!\d)/iu.exec(name);               // March 4, 2026
-  if (m && monthOf(m[1]) && valid(+m[3], monthOf(m[1]), +m[2])) return iso(+m[3], monthOf(m[1]), +m[2]);
-  m = /(?:^|\D)(\d{1,2})(?:st|nd|rd|th)? (\p{L}{3,9})\.?,? (\d{4})(?!\d)/iu.exec(name);                    // 4 March 2026
-  if (m && monthOf(m[2]) && valid(+m[3], monthOf(m[2]), +m[1])) return iso(+m[3], monthOf(m[2]), +m[1]);
-  m = /(?:^|[^\p{L}])(\p{L}{3,9})\.? (\d{4})(?!\d)/iu.exec(name);                                           // March 2026
-  if (m && monthOf(m[1])) return iso(+m[2], monthOf(m[1]), 1);
-  m = /(?:^|\D)(\d{4})[-_.](\d{2})(?!\d|[-_.]\d)/.exec(name);                                                     // 2026-03
-  if (m && +m[2] >= 1 && +m[2] <= 12) return iso(+m[1], +m[2], 1);
-  return null;
-}
 
 /** what families need of a document: its id, its path inside the data room (folders and name), and when the app first saw it */
 export interface Draft { docId: string; path: string; seen?: string }
