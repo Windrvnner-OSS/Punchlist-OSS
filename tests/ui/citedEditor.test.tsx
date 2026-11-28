@@ -91,6 +91,14 @@ describe('the finding editor', () => {
     expect(editorText(box)).toBe('One.[1]\nTwo.\n\n\n\nThree.');
   });
 
+  it('uses only the text from HTML-only paste, omitting scripts and styles', async () => {
+    const { box } = await mount('', []);
+    const html = '<p>First <b>word</b><script>discard script</script></p><style>discard style</style> tail ';
+    const inserted = capturePaste(box, { 'text/html': html });
+    expect(editorText(inserted)).toBe('First word tail ');
+    expect(inserted.childElementCount).toBe(0);
+  });
+
   it('prefers cited passages and falls back to exact plain text for a malformed passage', async () => {
     const { box } = await mount('', []);
     const types = {
