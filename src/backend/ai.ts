@@ -56,7 +56,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { ulid } from 'ulid';
 import { coversPrompt, readCovers, tagsFor } from './covers';
 import {
-  readJson, unfinished, list as listOf, strings, prose, PARAGRAPH_SEAM, int, pageOf, word, isObject,
+  readJson, replyFields, unfinished, list as listOf, strings, prose, PARAGRAPH_SEAM, int, pageOf, word, isObject,
 } from './lenient';
 import { listReadPrompt, listReply, readListInParts } from './listReadAi';
 import { cutOff, isCutOff, isTooLong, tokensOf, tooLong, TOO_LONG_REPLY, TOO_LONG_ASK,
@@ -3717,20 +3717,24 @@ export function nodeAi(o: AiOptions) {
     const input: Ask = { kind: 'affects', split: true, model, system: JSON_ONLY, prompt, unusable };
     let reply: { affected?: unknown } | null;
     let cut = false;
+    let recovered = false;
     try {
       reply = await askJson<{ affected?: unknown }>(input, ['affected']);
     } catch (e) {
       if (!isCutOff(e)) throw e;
-      cut = true;
-      reply = (e as { partial?: { affected?: unknown } | null }).partial ?? null;
+      const { text = '', partial } = e as { text?: string; partial?: { affected?: unknown } | null };
+      const field = replyFields(text, ['affected']).get('affected');
+      cut = !field?.complete;
+      recovered = true;
+      reply = field ? { affected: field.value } : partial ?? null;
     }
     const unread = () => Object.assign(new Error(UNREAD_REPLY), { code: 'unread' });
     if (!reply || !('affected' in reply)) throw unread();
-    const pairs = strings(reply.affected);
+    const pairs = listOf(reply.affected);
     const whole = cut ? pairs.slice(0, -1) : pairs;
-    if (cut && await unusable(JSON.stringify({ affected: whole }))) throw unread();
+    if (recovered && unusable(JSON.stringify({ affected: whole }))) throw unread();
     const got = new Map<number, DocRecord[] | null>(cut ? [] : these.map((_, k) => [k, null]));
-    for (const pair of whole) {
+    for (const pair of strings(whole)) {
       const [target, ...named] = pair.split(' ');
       const k = ids.indexOf(target);
       if (k < 0) continue;

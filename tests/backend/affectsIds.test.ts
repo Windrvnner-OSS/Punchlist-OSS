@@ -50,6 +50,16 @@ describe('the fast model names what new documents affect by permanent ids (#1162
     expect(after.map((c) => itemsIn(c).map((it) => it.text))).toEqual([['The offtake agreement is signed']]);
   });
 
+  it.each(['list', 'pair'])('keeps a complete %s in a cut-off reply after an unrelated object', async (shape) => {
+    const pair = `i2 ${NOTICE.docId}`;
+    const answer = JSON.stringify({ affected: shape === 'list' ? [pair] : pair }).slice(0, -1);
+    const { s, after } = await arrive((_call, n) => n === 1
+      ? `I considered {"option":"a"} and rejected it.\n${answer}`
+      : { affected: [] });
+    expect(s.affectCalls).toHaveLength(1);
+    expect(after.map((c) => itemsIn(c).map((it) => it.text))).toEqual([['The margin is agreed']]);
+  });
+
   it('asks again, with the same prompt, when a reply names a label or an id it was not shown', async () => {
     const replies = [['F1 N1'], [`f_1 ${NOTICE.docId}x`], [`f_1 ${NOTICE.docId}`]];
     const { s, pass } = await arrive((_c, n) => ({ affected: replies[n - 1] }));
