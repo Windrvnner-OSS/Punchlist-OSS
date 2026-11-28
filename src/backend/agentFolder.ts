@@ -323,10 +323,13 @@ class FolderPass {
     }
     const ids = this.run.idsOf(sources);
     const handles = cited.map((doc) => this.run.idOf(doc)).join(', ');
-    const places = [...new Set(sources.map((source, index) => `${ids[index]} ${source.loc}`))].join(', ');
+    const places = [...new Set(sources.map((source, index) => `${ids[index]} ${source.loc}`))];
+    const excerpt = withPlaces(text, ids, sources);
+    const unmarked = places.filter((place) => !excerpt.includes(`[${place}]`));
+    const otherPlaces = unmarked.length ? ` Passages at ${unmarked.join(', ')}.` : '';
     this.findings[index] = {
-      full: `${at}: ${handles}. ${withPlaces(text, ids, sources)}`,
-      short: `${at}: passages at ${places}.`,
+      full: `${at}: ${handles}. ${excerpt}${otherPlaces}`,
+      short: `${at}: passages at ${places.join(', ')}.`,
       cited,
     };
   }

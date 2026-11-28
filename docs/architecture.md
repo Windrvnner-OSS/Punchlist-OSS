@@ -183,9 +183,9 @@ The code is in `src/backend/ai.ts`, `agent.ts`, and `lenient.ts`.
   The folder tool reconciles all batch outcomes before it records successful reads and counts each requested
   document once. A later citation can bring a previously quiet document into the model's visible listing.
   The final attachment attempt from each batch determines the unavailable-file count. The tool reserves space
-  for readable retry paths alongside verified citations before adding optional detail. Paths contain no internal
-  citation IDs. The same folder and query retry unread files. The result accounts for actual citation lines and
-  can omit individual paths that exceed the room (#480, #1430).
+  for readable retry paths alongside compact citations. It chooses the locations and actual document listing lines
+  before fitting excerpts. An excerpt carries the same verified locations, including any the helper left out of
+  its prose. Retry paths use readable names, and the same folder and query retry unread files (#480, #1430).
 - **No model call starts on a timer.** Background retries only continue work that a person or an event started.
 
 ## Checks, and how PCs share them
