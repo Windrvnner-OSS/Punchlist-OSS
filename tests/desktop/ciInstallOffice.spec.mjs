@@ -16,7 +16,7 @@ const attempts = fs.readFileSync(log, 'utf8').trimEnd().split('\\n').length;
 const failures = Number(process.env.PUNCHLIST_INSTALL_FAILURES);
 if (attempts <= failures) process.exit(1);
 if (attempts > failures + Number(process.env.PUNCHLIST_INSTALL_MISSING_EXE)) {
-  const program = path.join(process.env.ProgramFiles, 'LibreOffice', 'program');
+  const program = path.join(process.env.PUNCHLIST_TEST_PROGRAM_FILES, 'LibreOffice', 'program');
   fs.mkdirSync(program, { recursive: true });
   fs.writeFileSync(path.join(program, 'soffice.exe'), '');
 }
@@ -39,13 +39,19 @@ function runInstaller(context, { failures = 0, missingExe = 0 } = {}) {
       { mode: 0o755 });
   }
   const pathKey = Object.keys(process.env).find((key) => key.toLowerCase() === 'path') ?? 'PATH';
+  // Windows uses case-insensitive names when building the child environment.
+  const overridden = ['path', 'programfiles', 'github_path'];
+  const inherited = Object.fromEntries(
+    Object.entries(process.env).filter(([key]) => !overridden.includes(key.toLowerCase())),
+  );
   const result = spawnSync('pwsh', ['-NoProfile', '-File', installer], {
     encoding: 'utf8',
     env: {
-      ...process.env,
-      [pathKey]: [room, process.env[pathKey]].join(path.delimiter),
+      ...inherited,
+      PATH: [room, process.env[pathKey]].join(path.delimiter),
       ProgramFiles: programFiles,
       GITHUB_PATH: githubPath,
+      PUNCHLIST_TEST_PROGRAM_FILES: programFiles,
       PUNCHLIST_TEST_NODE: process.execPath,
       PUNCHLIST_TEST_STUB: stubFile,
       PUNCHLIST_INSTALL_LOG: calls,
