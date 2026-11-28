@@ -216,7 +216,7 @@ export function NewDealDialog() {
         <input class="field" id="nd-name" placeholder="Project name" maxLength={dealNameRoom(nd.name)} value={nd.name}
           onInput={(e) => set({ name: (e.currentTarget as HTMLInputElement).value })} onKeyDown={enterToBrowse} /></div>
         <div><label class="lbl" for="nd-cp">Counterparty</label>
-        <input class="field" id="nd-cp" maxLength={80} value={nd.counterparty ?? ''}
+        <input class="field" id="nd-cp" value={nd.counterparty ?? ''}
           onInput={(e) => set({ counterparty: (e.currentTarget as HTMLInputElement).value })}
           onKeyDown={enterToBrowse} /></div></div>
         <Kinds kinds={nd.kinds ?? {}} set={(k) => set({ kinds: { ...nd.kinds, ...k } })} /></>}
