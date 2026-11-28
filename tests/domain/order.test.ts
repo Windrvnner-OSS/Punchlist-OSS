@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { alphabetical, byName, workstreamChoices } from '../../src/domain/order';
 import { WORKSTREAMS } from '../../src/domain/model';

@@ -1,3 +1,4 @@
+// @vitest-environment node
 // What the app writes back into a counterparty's own Q&A log: the questions it adds and the answers it adds, and nothing else.
 import { describe, it, expect } from 'vitest';
 import { logHolds, logWrite } from '../../src/domain/logWrite';
