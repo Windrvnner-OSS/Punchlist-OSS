@@ -9,6 +9,7 @@
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { Source } from '../domain/model';
 import { markerPieces, withoutMarkers } from '../domain/cite';
+import { type CitedClip, readClip } from '../app/citedClipboard';
 import { citedRoom, planCitedInsert } from '../app/citedEditing';
 import { limitClass, limitTitle } from './limit';
 import { docTitle, displayName, graphemes } from './docName';
@@ -87,19 +88,6 @@ function insertCited(text: string, box: HTMLElement, sources: Source[]) {
 
 /** the clipboard type that carries copied words with the sources their markers name, for a paste in the app */
 const CITED_TYPE = 'application/x-punchlist-cited';
-type CitedClip = { text: string; sources: Source[] };
-
-/** a copied passage as it came back from the clipboard, or null when it is missing or not one of ours */
-function readClip(raw: string): CitedClip | null {
-  try {
-    const clip = raw ? JSON.parse(raw) : null;
-    const sourcesOk = Array.isArray(clip?.sources)
-      && clip.sources.every((x: Source) => typeof x?.docId === 'string' && typeof x?.loc === 'string');
-    return typeof clip?.text === 'string' && sourcesOk ? clip : null;
-  } catch {
-    return null;
-  }
-}
 
 /** A copied passage's markers numbered for this finding's sources. One naming a source it does not cite is left
  *  out, so a sentence never shows a source it was not cited from. */

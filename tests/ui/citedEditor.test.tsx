@@ -91,6 +91,18 @@ describe('the finding editor', () => {
     expect(editorText(box)).toBe('One.[1]\nTwo.\n\n\n\nThree.');
   });
 
+  it('prefers cited passages and falls back to exact plain text for a malformed passage', async () => {
+    const { box } = await mount('', []);
+    const types = {
+      'application/x-punchlist-cited': '{"text":"  cited  ","sources":[]}',
+      'text/plain': '  plain  ',
+      'text/html': '<b>formatted</b>',
+    };
+    expect(editorText(capturePaste(box, types))).toBe('  cited  ');
+    types['application/x-punchlist-cited'] = '{"text":"incomplete"}';
+    expect(editorText(capturePaste(box, types))).toBe('  plain  ');
+  });
+
   it.each([
     ['a literal opening bracket', '[see schedule]', 1, 1, '['],
     ['an unfinished number', '[1 left open', 2, 1, '[1'],
