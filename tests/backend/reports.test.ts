@@ -40,10 +40,10 @@ const where = (r: DocRecord) => `Relecloud VDR/${r.rel}`;
 
 describe('reported periods in the findings sweep (#432)', () => {
   const dates = ['2025-01-31', '2025-02-28'];
-  function candidates(name: string, folders: string[]) {
+  function candidates(name: string, folders: string[], parent = 'Operations/Monthly Reports') {
     const docs = folders.map((folder, i) => ({
       docId: String(i), hash: String(i), name, folder: 'VDR',
-      rel: `Operations/Monthly Reports/${folder}/${name}`, size: 1,
+      rel: `${parent}/${folder}/${name}`, size: 1,
     }));
     return reportCandidates(docs, { where, shut: new Set(), blacklines: new Set() });
   }
@@ -52,6 +52,7 @@ describe('reported periods in the findings sweep (#432)', () => {
     ['Monthly Operating Report.pdf', ['2025-01', '2025-02', '2025-03']],
     ['Monthly Operating Report (Issued 2025-04-10).pdf', ['2025-01', '2025-02', '2025-03']],
     ['Monthly Operating Report (Issue Date 2025-04-10).pdf', dates],
+    ['Monthly Operating Report (2025-04-10 Issued).pdf', dates],
     ['Monthly Operating Report (Issued: 2025-04-10).pdf', dates],
     ['Monthly Operating Report (Issued - 2025-04-10).pdf', dates],
     ['Monthly Operating Report January 2025 February 2025 North Plant.pdf', dates],
@@ -78,6 +79,11 @@ describe('reported periods in the findings sweep (#432)', () => {
     expect(result.docs.map((d) => d.docId)).toEqual(folders.map((_, i) => String(i)));
     expect(result.earlier.size).toBe(0);
   });
+  it.each(['Operating Report - Monthly.pdf', 'Operating Report (Monthly).pdf'])(
+    'sweeps each period of %s with the cadence in the title', (name) => {
+      expect(candidates(name, dates, 'Operations').docs.map((d) => d.docId)).toEqual(['0', '1']);
+    },
+  );
 
   it.each([
     ['Monthly Report Retention Policy.pdf', dates],
@@ -89,6 +95,7 @@ describe('reported periods in the findings sweep (#432)', () => {
     ['Agreement for Monthly Operating Reports.pdf', dates],
     ['Disclosure Schedule.docx', dates],
     ['Monthly Report Jan-2025.pdf', ['2025-01-31', '2025-02-03']],
+    ['Monthly Operating Report No. 27.pdf', ['2025-01-31', '2025-02-03']],
     ['Monthly Operating Report January 2025 North Plant.pdf', ['2025-01-31', '2025-02-03']],
     ['Monthly Operating Report North Plant January 2025.pdf', ['2025-01-31', '2025-02-03']],
     ['January 2025 Monthly Report.pdf', ['2025-01-31', '2025-02-03']],
@@ -112,6 +119,8 @@ describe('reported periods in the findings sweep (#432)', () => {
     ['Quarterly Operating Report - Q1 FY25.pdf', ['2025-03-31', '2025-04-02']],
     ['Quarterly Operating Report - FY25 Q1.pdf', ['2025-03-31', '2025-04-02']],
     ['Quarterly Operating Report - First Quarter 2025.pdf', ['2025-03-31', '2025-04-03']],
+    ['Quarterly Operating Report - 1st Quarter 2025.pdf', ['2025-03-31', '2025-04-03']],
+    ['Quarterly Operating Report - Q1.2025.pdf', ['2025-03-31', '2025-04-03']],
     ['Quarterly Operating Report for the Three Months Ended March 31, 2025.pdf', ['2025-03-31', '2025-04-03']],
     ['Quarterly Operating Report - Quarter 1 2025.pdf', ['2025-03-31', '2025-04-03']],
     ['Daily Operating Report - Jan-31-2025.pdf', ['2025-01-31', '2025-02-01']],

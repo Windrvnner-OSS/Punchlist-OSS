@@ -60,7 +60,9 @@ const NAMED_QUARTER = /\b(?:quarter[ -]+([1-4])|(first|second|third|fourth)[ -]+
 
 /** Give explicit report-title quarter spellings the same form as Q1 2025. */
 function quarterTitle(title: string): string {
-  return title.replace(/\bfy[\s-]*(\d{2}|\d{4})\b/g, (_, fiscal: string) => String(year(fiscal)))
+  return title.replaceAll('.', ' ')
+    .replace(/\bfy[\s-]*(\d{2}|\d{4})\b/g, (_, fiscal: string) => String(year(fiscal)))
+    .replace(/\b([1-4])(?:st|nd|rd|th)[ -]+quarter\b/g, 'q$1')
     .replace(NAMED_QUARTER, (_, number: string | undefined, ordinal: string) =>
       `q${number ?? ORDINALS.indexOf(ordinal) + 1}`);
 }

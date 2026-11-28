@@ -49,7 +49,8 @@ const titleParts = /(\s[-–—]\s|[()])/;
 const titlePattern = termPattern([...kinds.keys(), ...subjectWords]);
 const subjectBreak = new RegExp(`(?<![\\p{L}\\p{N}])(?:${subjectWords.join('|')})(?![\\p{L}\\p{N}])`, 'giu');
 const filingNote = new RegExp(
-  String.raw`(?<![\p{L}\p{N}])(?:issued|filed|published|printed|(?:issue|filing|publication) date)`
+  String.raw`(?<![\p{L}\p{N}])(?:issued|filed|published|printed|(?:issue|filing|publication) date`
+    + String.raw`|date of (?:issue|filing|publication))`
     + String.raw`(?![\p{L}\p{N}])`, 'iu',
 );
 
@@ -73,10 +74,15 @@ function titlePhrase(words: string) {
 /** A report's subject or a title suffix can name an instrument without changing the document kind (#432). */
 function documentTitle(name: string) {
   let cadence: string | undefined;
-  for (const phrase of name.split(titleBreak)) {
+  const phrases = name.split(titleBreak);
+  for (const [index, phrase] of phrases.entries()) {
     const title = titlePhrase(titleWords(phrase));
     cadence ??= title.cadence;
-    if (title.kind) return { kind: title.kind, cadence };
+    if (!title.kind) continue;
+    if (title.kind === 'record' && !cadence) {
+      cadence = phrases.slice(index + 1).map(titleWords).find((word) => CADENCE.exec(word)?.[0] === word);
+    }
+    return { kind: title.kind, cadence };
   }
   return { cadence };
 }
@@ -92,9 +98,21 @@ const startsWithInstrument = (words: string) => {
   return first !== undefined && instruments.has(first);
 };
 
+/** A filing date can follow its label or sit immediately before it. */
+function filingDate(phrase: string, label?: RegExpExecArray | null) {
+  const from = label ? label.index + label[0].length : 0;
+  const after = dateInReportTitle(phrase.slice(from));
+  if (after) return { start: from + after.start, end: from + after.end };
+  if (!label) return undefined;
+  const before = phrase.slice(0, label.index).trimEnd();
+  const date = dateInReportTitle(before);
+  return date?.end === before.length ? date : undefined;
+}
+
 /** Read the period from the report's own phrases, leaving the instrument subject out (#432). */
 function reportPhrase(phrase: string): string {
-  phrase = phrase.split(filingNote)[0];
+  const note = filingNote.exec(phrase);
+  if (note) phrase = phrase.slice(0, Math.min(note.index, filingDate(phrase, note)?.start ?? note.index));
   const words = titleWords(phrase);
   if (startsWithInstrument(words) && titlePhrase(words).kind !== 'record') return '';
   for (const boundary of phrase.matchAll(subjectBreak)) {
@@ -145,7 +163,7 @@ function periodExpression(
   return number ? { key: `number:${Number(number[1])}` } : undefined;
 }
 
-const periodCue = new RegExp('(?:^| )(?:for|as of|through|(?:for )?(?:the )?'
+const periodCue = new RegExp('(?:^| )(?:for|as (?:of|at)|through|(?:for )?(?:the )?'
   + '(?:(?:\\d+|three|six|nine|twelve) )?(?:period|month|quarter|year|week|day) (?:ended|ending))$');
 
 function hasPeriodPrefix(text: string): boolean {
@@ -207,9 +225,8 @@ function seriesTitle(phrases: string[]): string {
     const previous = (phrases[index - 2] ?? '').trim();
     const continuesNote = phrases[index - 1] !== ')' && previous.match(filingNote)?.[0] === previous;
     if (!label && !continuesNote) return phrase;
-    const from = label ? label.index + label[0].length : 0;
-    const date = dateInReportTitle(phrase.slice(from));
-    return date ? `${phrase.slice(0, from + date.start)}#${phrase.slice(from + date.end)}` : phrase;
+    const date = filingDate(phrase, label);
+    return date ? `${phrase.slice(0, date.start)}#${phrase.slice(date.end)}` : phrase;
   }).join('').toLowerCase();
 }
 
@@ -271,10 +288,12 @@ export function datedReport(parts: string[], dated = dateIn(parts.at(-2) ?? ''))
   const seriesName = titlePeriod?.seriesName ?? seriesTitle(stem.split(titleParts));
   const folder = parts[parts.length - 2];
   const filingPeriod = cadence === 'monthly' ? reportingPeriod(dated.date, cadence) : dated.date;
+  const period = titlePeriod?.date ?? filingPeriod;
   return {
     titlePeriod,
     seriesName,
-    period: titlePeriod?.date ?? filingPeriod,
+    period,
+    draftPeriod: titlePeriod?.key.startsWith('number:') ? titlePeriod.key : period,
     label: reportFolderLabel(folder, dated, cadence),
   };
 }
@@ -294,7 +313,7 @@ export function families(docs: Draft[]): Family[] {
     if (!dated) continue;
     const name = `${parts.slice(0, -2).join('/')}\u0000${parts.at(-1)}`;
     const report = datedReport(parts, dated);
-    const key = (report ? `${name}\u0000${report.label}\u0000${report.period}` : name).toLowerCase();
+    const key = (report ? `${name}\u0000${report.label}\u0000${report.draftPeriod}` : name).toLowerCase();
     const siblings = groups.get(key) ?? [];
     siblings.push({ ...doc, date: dated.date });
     groups.set(key, siblings);
