@@ -19,8 +19,6 @@ export const LAYER_NAMES: Record<Layer, { one: string; many: string }> = {
   broad: { one: 'General', many: 'General' }, product: { one: 'Structure', many: 'Structures' },
   sector: { one: 'Sector', many: 'Sectors' }, technology: { one: 'Technology', many: 'Technologies' },
 };
-/** a structure, sector or technology is named in about 24 characters or fewer (decisions page) */
-export const LIST_NAME_MAX = 24;
 
 /**
  * A wording folded for comparing only, never for storing or showing (the app keeps and shows every wording exactly as it

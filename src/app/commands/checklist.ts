@@ -10,7 +10,7 @@ import { z } from 'zod';
 import { define, type Plan, type PlanCtx, type Upsert } from '../command';
 import { DealId } from '../../domain/model';
 import { ok, fail, notFound, rejected, type Result } from '../../domain/result';
-import { FirmLayerList, type FirmList, ListId, ListRecord, Item, ItemFrom, ItemId, LIST_NAME_MAX, LAYER_NAMES, firmOf, itemId, itemsFor, key, listId, dealLayers, type Layer } from '../../domain/checklist';
+import { FirmLayerList, type FirmList, ListId, ListRecord, Item, ItemFrom, ItemId, LAYER_NAMES, firmOf, itemId, itemsFor, key, listId, dealLayers, type Layer } from '../../domain/checklist';
 import { type State, conflictLabel, versionsWord } from '../state';
 import { sameContent } from '../../domain/versions';
 
@@ -185,7 +185,6 @@ export const BringInList = define({
   plan(state, input, ctx) {
     const l = input.list; const name = l.layer === 'broad' ? '' : l.name;
     if (l.layer !== 'broad' && !key(name)) return fail(rejected(`Give the ${LAYER_NAMES[l.layer].one.toLowerCase()} list a name`));
-    if (name.length > LIST_NAME_MAX) return fail(rejected(`Keep the name to ${LIST_NAME_MAX} characters`));
     const items = l.items.filter((it) => key(it.text));
     if (!items.length) return fail(rejected('This list has no items'));
     const id = listId(l.layer, name); const cur = state.firmList[id];

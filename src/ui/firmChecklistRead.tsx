@@ -4,7 +4,7 @@
  */
 import { Modal, LeaveFoot } from './dialogs';
 import type { ChecklistMapping } from '../domain/checklistImport';
-import { LAYERS, LAYER_NAMES, LIST_NAME_MAX, type Layer } from '../domain/checklist';
+import { LAYERS, LAYER_NAMES, type Layer } from '../domain/checklist';
 import { SERVICE } from '../control';
 import type { ChecklistImportView } from '../app/checklistImportSession';
 import { NOT_DONE } from '../app/checklistOutcome';
@@ -72,7 +72,7 @@ function listRow({ target, setLayer, setName }: ImportView) {
           onClick={() => setLayer(each)}>{LAYER_NAMES[each].one}</button>))}</div>
       {layer !== 'broad' && <div class="cl-name">
         <input class="field" id="cl-name" title={nameNote} list="cl-names" aria-label={`Name of the ${one}`}
-          maxLength={LIST_NAME_MAX} placeholder={namePlaceholder(layer)} value={name}
+          placeholder={namePlaceholder(layer)} value={name}
           onInput={(e) => setName((e.currentTarget as HTMLInputElement).value)} />
         <datalist id="cl-names">{listNames.map((listName) => <option key={listName} value={listName} />)}</datalist>
       </div>}

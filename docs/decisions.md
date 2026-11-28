@@ -204,7 +204,6 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   point lacks. A pair it does not confirm, or a service that cannot check, makes no offer and the point is asked as a
   new question. A person ticks each offer; nothing is linked automatically. A link a person approved is kept (#88).
 - **Add All Unresolved to Q&A…** sizes its calls to the model's limits and retries quietly; whatever still fails is offered for Retry.
-- Names of structures, sectors, and technologies stay at about 24 characters or fewer.
 
 ## Conversations
 
