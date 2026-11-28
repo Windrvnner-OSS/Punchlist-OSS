@@ -1458,6 +1458,18 @@ describe('deal memo model replies', () => {
 });
 
 describe('what a document is', () => {
+  it('counts current reporting periods rather than files toward a core series (#432)', async () => {
+    const name = 'Monthly Operating Report.pdf';
+    const reports = ['2025-01-10', '2025-01-25', '2025-02-18', '2025-03-15'].map((date, index) =>
+      doc(100 + index, name, { rel: `Operations/${date}/${name}` }));
+    const core = async (docs: DocRecord[]) => {
+      const s = setup(() => ({}), { d1: docs }, { library: [['monthly operating report']] });
+      return val(await s.ai.progress('d1')).folders;
+    };
+    expect(await core(reports.slice(0, 3))).toMatchObject([{ files: 3, core: 2 }]);
+    expect(await core(reports)).toMatchObject([{ files: 4, core: 1 }]);
+  });
+
   it('nothing is described at indexing: the core documents are described once they are chosen, by the fast model from the document itself, and no other until it is read', async () => {
     const s = setup(() => ({ text: 'ok', sources: [] }), BARE(), { describes: true });
     val(await s.ai.answer(ask('What is the lock-up ratio?'))); await s.ai.described('d1');

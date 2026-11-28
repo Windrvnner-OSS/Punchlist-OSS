@@ -87,7 +87,10 @@ Only documents of a kind in `lists.seriesWords`, periodic or running records, ma
 
 A series takes one place in the core set, held by its newest member: by the date or period in its name or folder ("Q1 2025" after "Q4 2024"; "01-2025" after "12-2024"), else the highest number, else the path. Every member stays searchable and is read whenever the per-item search ranks it.
 
-Monthly reports in dated folders under one name ("Monthly Reports/2025-03/Monthly Report.pdf") are already a draft family under `families.ts`; for the core set, the result is the same: the newest only. The app labels the earlier months as earlier drafts; that is filed separately as #432 and is not changed by this design.
+A recognized reporting cadence in a record's title or reporting folder keeps distinct periods and asset folders
+outside the same draft family (#432). A named period in the file takes precedence over the filing date. Dated
+revisions within one period can still form a family. Its newest revision counts once toward the three-member minimum
+for a core series and stays eligible for the reports sweep alongside the other periods.
 
 ## Prototype
 

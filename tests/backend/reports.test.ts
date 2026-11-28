@@ -21,6 +21,7 @@ import type { Sent, Cited } from '../../src/backend/agent';
 import type { Unusable } from '../../src/backend/agentKit';
 import { paths } from './fixtures/relecloudRoom';
 import { setup, deal, val, itemsIn, OK, Mem, clauseChanges, wasLines, type Call } from './reviewKit';
+import { reportCandidates } from '../../src/backend/reportsKit';
 import { fromStoreName } from '../../src/backend/storeKeeper';
 import type { Finding } from '../../src/domain/model';
 
@@ -36,6 +37,52 @@ const room = (): DocRecord[] =>
     pages: 80,
   }));
 const where = (r: DocRecord) => `Relecloud VDR/${r.rel}`;
+
+describe('reported periods in the findings sweep (#432)', () => {
+  const dates = ['2025-01-31', '2025-02-28'];
+  function candidates(name: string, folders: string[]) {
+    const docs = folders.map((folder, i) => ({
+      docId: String(i), hash: String(i), name, folder: 'VDR',
+      rel: `Operations/Monthly Reports/${folder}/${name}`, size: 1,
+    }));
+    return reportCandidates(docs, { where, shut: new Set(), blacklines: new Set() });
+  }
+
+  it.each([
+    ['Monthly Operating Report.pdf', ['2025-01', '2025-02', '2025-03']],
+    ['Monthly Compliance Report Required by Credit Agreement.pdf', dates],
+    ['Quarterly Report.pdf', ['2025-03-31', '2025-06-30']],
+    ['Annual Report.pdf', ['2024-12-31', '2025-12-31']],
+    ['Daily Log.pdf', ['2025-01-30', '2025-01-31']],
+    ['Weekly Report.pdf', ['2025-01-20', '2025-01-27']],
+    ['Plant Performance.pdf', dates],
+    ['Monthly Report.pdf', ['North Plant 2025-01', 'South Plant 2025-01']],
+  ])('sweeps every independent record of %s', (name, folders) => {
+    const result = candidates(name, folders);
+    expect(result.docs.map((d) => d.docId)).toEqual(folders.map((_, i) => String(i)));
+    expect(result.earlier.size).toBe(0);
+  });
+
+  it.each([
+    ['Monthly Report Retention Policy.pdf', dates],
+    ['PPA (Executed).pdf', dates],
+    ['Letter of Credit.pdf', dates],
+    ['Agreement for Monthly Operating Reports.pdf', dates],
+    ['Disclosure Schedule.docx', dates],
+    ['Monthly Report Jan-2025.pdf', ['2025-01-31', '2025-02-03']],
+    ['Quarterly Operating Report_Q1_2025.pdf', ['2025-03-31', '2025-04-02']],
+    ['Monthly Report - Project-2024 - January 2025.pdf', ['2025-01-31', '2025-02-03']],
+  ])('sweeps only the newest revision of %s', (name, folders) => {
+    const result = candidates(name, folders);
+    expect(result.docs.map((d) => d.docId)).toEqual(['1']);
+    expect(result.earlier.get('1')).toEqual(['0']);
+  });
+  it('sweeps the current January revision along with February and March', () => {
+    const result = candidates('Monthly Report.pdf', ['2025-01-10', '2025-01-25', '2025-02-18', '2025-03-15']);
+    expect(result.docs.map((d) => d.docId)).toEqual(['1', '2', '3']);
+    expect([...result.earlier]).toEqual([['1', ['0']]]);
+  });
+});
 
 /**
  * what a stand-in advisor raises in each report, by file name: issues of a realistic deal, enough of them to take

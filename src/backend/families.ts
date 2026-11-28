@@ -2,13 +2,19 @@
  * Document families: drafts of one agreement, ordered by when they were prepared.
  *
  * Same-name files in two or more dated sibling folders form a family, ordered by folder date.
- * Undated siblings stay independent.
+ * Undated siblings and distinct reporting periods stay independent.
  * Versions in one folder form a family when an explicit mark (v3, version 3, draft 3, rev 3, Rev A)
  * establishes the order. Byte-identical copies are already one document.
  *
  * Dates are read month first, as en-US writes them (03-04-2026 is March 4); a date that is valid only day first
  * (13-04-2026) is read that way. Nothing here asks a model.
  */
+import { control } from '../control';
+import { dateIn, periodDate } from './documentDates';
+import { fold, tokens } from './words';
+
+export { folderDate } from './documentDates';
+
 /** where a file a person attached in the app is kept (documents.ts): in no deal folder, under its document's id */
 export const ATTACHED = '@attachments';
 /** a document's path as the data room shows it: the data room's own folder name, then its path inside; an attached file by the name it was attached under */
@@ -20,33 +26,73 @@ export const roomPath = (r: { folder: string; rel: string; name?: string }) => {
 export const PRECEDENTS = /^[\d\s._)-]*precedents?(?:\s+documents?)?$/i;
 /** whether a path, from the data room's own folder, runs through a precedents folder (the data room's own folder counts) */
 export const inPrecedents = (path: string) => path.split(/[\\/]/).slice(0, -1).some((p) => PRECEDENTS.test(p.trim()));
-const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
-const monthOf = (w: string) => { const i = MONTHS.indexOf(w.slice(0, 3).toLowerCase()); return i < 0 || (w.length > 3 && !/^(january|february|march|april|may|june|july|august|september|sept|october|november|december)$/i.test(w)) ? 0 : i + 1; };
-const valid = (y: number, m: number, d: number) => m >= 1 && m <= 12 && d >= 1 && d <= new Date(Date.UTC(y, m, 0)).getUTCDate();
-const year = (y: string) => (y.length === 2 ? 2000 + +y : +y);
-const iso = (y: number, m: number, d: number) => `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-
-/** The date in a folder's name, as YYYY-MM-DD (a month alone counts as its first day), or null when it has none that can be read. */
-export function folderDate(name: string): string | null {
-  let m = /(?:^|\D)(\d{4})[-_. ]?(\d{2})[-_. ]?(\d{2})(?!\d)/.exec(name);                                   // 2026-03-01, 2026_03_01, 20260301
-  if (m && valid(+m[1], +m[2], +m[3])) return iso(+m[1], +m[2], +m[3]);
-  m = /(?:^|\D)(\d{1,2})[-_. ](\d{1,2})[-_. ](\d{4}|\d{2})(?!\d)/.exec(name);                              // 03-04-2026: month first, unless only day first is a date
-  if (m) { const y = year(m[3]); if (valid(y, +m[1], +m[2])) return iso(y, +m[1], +m[2]); if (valid(y, +m[2], +m[1])) return iso(y, +m[2], +m[1]); }
-  m = /(?:^|[^\p{L}])(\p{L}{3,9})\.? (\d{1,2})(?:st|nd|rd|th)?,? (\d{4})(?!\d)/iu.exec(name);               // March 4, 2026
-  if (m && monthOf(m[1]) && valid(+m[3], monthOf(m[1]), +m[2])) return iso(+m[3], monthOf(m[1]), +m[2]);
-  m = /(?:^|\D)(\d{1,2})(?:st|nd|rd|th)? (\p{L}{3,9})\.?,? (\d{4})(?!\d)/iu.exec(name);                    // 4 March 2026
-  if (m && monthOf(m[2]) && valid(+m[3], monthOf(m[2]), +m[1])) return iso(+m[3], monthOf(m[2]), +m[1]);
-  m = /(?:^|[^\p{L}])(\p{L}{3,9})\.? (\d{4})(?!\d)/iu.exec(name);                                           // March 2026
-  if (m && monthOf(m[1])) return iso(+m[2], monthOf(m[1]), 1);
-  m = /(?:^|\D)(\d{4})[-_.](\d{2})(?!\d|[-_.]\d)/.exec(name);                                                     // 2026-03
-  if (m && +m[2] >= 1 && +m[2] <= 12) return iso(+m[1], +m[2], 1);
-  return null;
-}
-
 /** what families need of a document: its id, its path inside the data room (folders and name), and when the app first saw it */
 export interface Draft { docId: string; path: string; seen?: string }
 /** one family: its drafts, newest first, each with the date read from its folder, if any */
 export interface Family { name: string; drafts: { docId: string; date: string | null }[] }
+
+const CADENCE = /\b(daily|weekly|monthly|quarterly|annual|yearly)\b/;
+const titleWords = (text: string) => tokens(text).map(fold).join(' ');
+const kinds = new Map<string, 'record' | 'instrument'>();
+for (const kind of control.lists.seriesWords) kinds.set(titleWords(kind), 'record');
+for (const kind of [...control.lists.instrumentWords, ...control.lists.relationWords]) {
+  kinds.set(titleWords(kind), 'instrument');
+}
+const titleTerms = [...kinds.keys(), ...control.lists.indexFiller.map(titleWords)];
+const titlePattern = new RegExp(`(?<!\\S)(?:${titleTerms.sort((a, b) => b.length - a.length).join('|')})(?!\\S)`, 'g');
+
+/** Read the kind in the title before its subject, using the index's existing connector words (#432). */
+function documentTitle(words: string) {
+  let kind: 'record' | 'instrument' | undefined;
+  for (const match of words.matchAll(titlePattern)) {
+    const next = kinds.get(match[0]);
+    if (next) kind = next;
+    else if (kind) return { kind, cadence: CADENCE.exec(words.slice(0, match.index))?.[1] };
+  }
+  return { kind, cadence: CADENCE.exec(words)?.[1] };
+}
+
+const instrumentAliases = new Set(control.lists.synonyms.map((group) => group.map(titleWords))
+  .filter((group) => group.some((name) => documentTitle(name).kind === 'instrument')).flat());
+const STATUS = /\b(execution version|executed version|conformed copy|executed|signed|conformed|final|clean)\b/gi;
+
+/** Which calendar period a dated folder represents for a periodic record (#432). */
+function reportingPeriod(date: string, cadence: string): string {
+  if (cadence === 'annual' || cadence === 'yearly') return date.slice(0, 4);
+  if (cadence === 'quarterly') return `${date.slice(0, 4)}-Q${Math.ceil(Number(date.slice(5, 7)) / 3)}`;
+  if (cadence === 'monthly') return date.slice(0, 7);
+  if (cadence === 'weekly') {
+    const day = new Date(date);
+    day.setUTCDate(day.getUTCDate() - ((day.getUTCDay() + 6) % 7));
+    return day.toISOString().slice(0, 10);
+  }
+  return date;
+}
+
+/** Dated siblings can be revisions only within the same reporting period and folder label (#432). */
+function reportGroup(parts: string[], dated: NonNullable<ReturnType<typeof dateIn>>): string {
+  const file = parts[parts.length - 1];
+  const stem = file.replace(/\.[a-z0-9]{1,5}$/i, '');
+  const title = documentTitle(titleWords(stem));
+  if (title.kind === 'instrument') return '';
+  if (!title.kind) {
+    const alias = titleWords((versionOf(file)?.base ?? stem).replace(STATUS, ' '));
+    if (instrumentAliases.has(alias)) return '';
+  }
+
+  const context = parts.slice(0, -1).reverse().map((folder) => documentTitle(titleWords(folder)))
+    .find((folder) => folder.cadence);
+  const cadence = title.cadence ?? context?.cadence;
+  if (!cadence || (title.kind !== 'record' && context?.kind !== 'record')) return '';
+
+  const named = periodDate(stem, {
+    yearMayBePeriod: cadence === 'annual' || cadence === 'yearly',
+    filingYear: cadence === 'monthly' ? Number(dated.date.slice(0, 4)) : undefined,
+  });
+  const folder = parts[parts.length - 2];
+  const period = reportingPeriod(named || dated.date, cadence);
+  return `\u0000${period}\u0000${folder.slice(0, dated.start)}\u0000${folder.slice(dated.end)}`;
+}
 
 /** Compare paths and identifiers the same way on every PC. */
 const compareText = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
@@ -59,11 +105,12 @@ export function families(docs: Draft[]): Family[] {
   for (const doc of docs) {
     const parts = doc.path.split(/[\\/]/).filter(Boolean);
     const folder = parts.at(-2);
-    const date = folder ? folderDate(folder) : null;
-    if (!date) continue;
-    const key = `${parts.slice(0, -2).join('/')}\u0000${parts.at(-1)}`.toLowerCase();
+    const dated = folder ? dateIn(folder) : null;
+    if (!dated) continue;
+    const name = `${parts.slice(0, -2).join('/')}\u0000${parts.at(-1)}`;
+    const key = `${name}${reportGroup(parts, dated)}`.toLowerCase();
     const siblings = groups.get(key) ?? [];
-    siblings.push({ ...doc, date });
+    siblings.push({ ...doc, date: dated.date });
     groups.set(key, siblings);
   }
   const out: Family[] = [];
