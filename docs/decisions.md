@@ -288,7 +288,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Core documents are worked out on each PC without a model; see docs/core-documents-design.md.
 - When an agreement is core, its whole family is core too: schedules, exhibits, annexes, amendments, side letters, signature pages, and change orders, identified from names and paths only; see docs/core-families-design.md.
 - Synonyms and abbreviations come from a library in the control file (`lists.synonyms`).
-- Only documents that are read get a description, which is tried at most three times.
+- Incremental arrival screening returns descriptions and possible checklist impact in one reply. Descriptions are saved independently of impact (#1442).
+- Known earlier drafts and files identified by a site-lease name or folder are described when a check or question reads them (#1442). Descriptions on read are tried at most three times.
 - Each call carries at most `limits.docsPerCall` documents (default 8, range 1 to 20).
 - The app keeps at most 500 of its own files per person in the model service's file store and never touches other files.
 
@@ -334,8 +335,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A model is used only for work that needs language understanding. Parsing, matching, numbering, dates and periods, sorting, counting, and formatting are done in code, including the selecting, matching, formatting, and checking around an AI feature's model call; a model sees saved records (questions, earlier responses, documents, findings and checklist items) by their permanent ids, never their numbers or labels; texts that are not saved records (such as a pair of texts) are named by neutral tags, never numbers, and a model's prose is never confused with an identifier (#286, #1105, #1162, #1218).
 - A model reply naming an id it was not shown, or one that must name a question and names none, is a failed
   reply and is asked again (#1105, #1162).
-- A reply cut off at the output limit keeps the entries before its last; one of those entries naming an id the call
-  did not show fails the reply as a whole reply naming one does, and none of it is kept (#1162).
+- A reply cut off at the output limit keeps the entries before the last in an unfinished list. In a combined arrival
+  screening reply, complete descriptions and a complete impact field can each be read in full (#1442).
+  A recovered entry naming an ID the call did not show fails the reply (#1162).
 - A part of items sent to a model is sized with every id counted as it is written, the documents listed beside it
   included. When new documents arrive, each part of findings and checklist items is sized by the arrivals it lists and
   by a reply naming each item with one arrival; the answers of the parts that came whole are kept when another part
