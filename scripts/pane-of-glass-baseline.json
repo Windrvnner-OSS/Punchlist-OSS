@@ -434,20 +434,6 @@
     "issue": 1407
   },
   {
-    "file": "src/ui/conversation.tsx",
-    "kind": "limit",
-    "line": "for (let i = 0; i < thread.length; i += 2) pairs.push([thread[i], thread[i + 1]]);",
-    "count": 1,
-    "issue": 1253
-  },
-  {
-    "file": "src/ui/conversation.tsx",
-    "kind": "loop",
-    "line": "for (let i = 0; i < thread.length; i += 2) pairs.push([thread[i], thread[i + 1]]);",
-    "count": 1,
-    "issue": 1253
-  },
-  {
     "file": "src/ui/deal.tsx",
     "kind": "limit",
     "line": "const fits = (k: number) => { h.textContent = k >= letters.length ? name : `${letters.slice(0, k).join('').trimEnd()}…${tail}`; return h.scrollWidth <= room; };",
