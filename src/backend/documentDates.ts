@@ -13,7 +13,7 @@ const filingDates = namedDates('\\p{L}{3,9}', ' ');
 const reportingDates = namedDates(MONTH_NAME, '[-_. ]+');
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 const MONTH_WORD = new RegExp(`^${MONTH_NAME}$`, 'i');
-const monthOf = (word: string) => MONTH_WORD.test(word) ? MONTHS.indexOf(word.slice(0, 3).toLowerCase()) + 1 : 0;
+export const monthOf = (word: string) => MONTH_WORD.test(word) ? MONTHS.indexOf(word.slice(0, 3).toLowerCase()) + 1 : 0;
 const valid = (y: number, m: number, d: number) =>
   m >= 1 && m <= 12 && d >= 1 && d <= new Date(Date.UTC(y, m, 0)).getUTCDate();
 const year = (y: string) => (y.length === 2 ? 2000 + +y : +y);
@@ -54,6 +54,16 @@ const MARKED_MONTH_YY = new RegExp(`\\b(${MONTH_NAME})\\.?\\s*(?:['’]|-\\s*)${
 const MM_YYYY = new RegExp(`(?<!\\b${MONTH_NAME}\\.?[\\s-])\\b(\\d{1,2})[-/]((?:19|20)\\d{2})\\b`);
 const YYYY = '((?:19|20)\\d{2})';
 const QUARTER = new RegExp(`\\b(?:q([1-4])[\\s-]*${YYYY}|${YYYY}[\\s-]*q([1-4]))\\b`);
+const ORDINALS = ['first', 'second', 'third', 'fourth'];
+const NAMED_QUARTER = /\b(?:quarter[ -]+([1-4])|(first|second|third|fourth)[ -]+quarter)\b/g;
+
+/** Give explicit report-title quarter spellings the same form as Q1 2025. */
+function quarterTitle(title: string): string {
+  return title.replace(/\bfy[\s-]*(\d{2}|\d{4})\b/g, (_, fiscal: string) => String(year(fiscal)))
+    .replace(NAMED_QUARTER, (_, number: string | undefined, ordinal: string) =>
+      `q${number ?? ORDINALS.indexOf(ordinal) + 1}`);
+}
+
 /** Read the period for core ordering. A known report cadence also permits report-title date formats (#432). */
 export function periodDate(
   name: string, { twoDigitYear, cadence }: { twoDigitYear?: boolean; cadence?: string } = {},
@@ -64,8 +74,7 @@ export function periodDate(
   if (cadence) lower = lower.replaceAll('_', ' ');
   const shortMonth = (twoDigitYear ? MONTH_YY : cadence === 'monthly' ? MARKED_MONTH_YY : null)?.exec(lower);
   if (shortMonth) return iso(year(shortMonth[2]), monthOf(shortMonth[1]), 1);
-  if (cadence === 'quarterly') lower = lower.replace(/\bfy[\s-]*(\d{2}|\d{4})\b/g, (_, fiscal) => String(year(fiscal)));
-  const quarter = QUARTER.exec(lower);
+  const quarter = QUARTER.exec(cadence === 'quarterly' ? quarterTitle(lower) : lower);
   if (quarter) return iso(Number(quarter[2] ?? quarter[3]), (Number(quarter[1] ?? quarter[4]) - 1) * 3 + 1, 1);
   const half = /\bh([12])[\s-]*((?:19|20)\d{2})\b/.exec(lower);
   if (half) return iso(Number(half[2]), half[1] === '1' ? 1 : 7, 1);

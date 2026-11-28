@@ -10,7 +10,7 @@
  * (13-04-2026) is read that way. Nothing here asks a model.
  */
 import { control } from '../control';
-import { dateIn, periodDate } from './documentDates';
+import { dateIn, monthOf, periodDate } from './documentDates';
 import type { DocRecord } from './documents';
 import { fold, tokens } from './words';
 
@@ -48,6 +48,7 @@ const subjectWords = [
 const titleBreak = /\s[-–—]\s|[():]/;
 const titlePattern = termPattern([...kinds.keys(), ...subjectWords]);
 const subjectBreak = new RegExp(`(?<![\\p{L}\\p{N}])(?:${subjectWords.join('|')})(?![\\p{L}\\p{N}])`, 'giu');
+const filingNote = /(?<![\p{L}\p{N}])(?:issued|filed|published|printed)(?![\p{L}\p{N}])/iu;
 
 function titlePhrase(words: string) {
   let kind: 'record' | 'instrument' | undefined;
@@ -83,6 +84,7 @@ const startsWithInstrument = (words: string) => {
 
 /** Read the period from the report's own phrases, leaving the instrument subject out (#432). */
 function reportPhrase(phrase: string): string {
+  phrase = phrase.split(filingNote)[0];
   const words = titleWords(phrase);
   if (startsWithInstrument(words) && titlePhrase(words).kind !== 'record') return '';
   for (const boundary of phrase.matchAll(subjectBreak)) {
@@ -112,11 +114,6 @@ function reportingPeriod(date: string, cadence: string): string {
     return `${date.slice(0, 4)}-${String(month).padStart(2, '0')}-01`;
   }
   if (cadence === 'monthly') return `${date.slice(0, 7)}-01`;
-  if (cadence === 'weekly') {
-    const day = new Date(date);
-    day.setUTCDate(day.getUTCDate() - ((day.getUTCDay() + 6) % 7));
-    return day.toISOString().slice(0, 10);
-  }
   return date;
 }
 
@@ -138,11 +135,13 @@ export function datedReport(parts: string[], dated = dateIn(parts.at(-2) ?? ''))
   const folder = parts[parts.length - 2];
   const before = folder.slice(0, dated.start);
   const after = folder.slice(dated.end);
-  const stage = `${before} ${after}`.replace(/^[\s._–—-]+|[\s._–—-]+$/g, '');
+  const label = `${before} ${after}`.replace(/^[\s._–—-]+|[\s._–—-]+$/g, '');
+  const repeatsMonth = cadence === 'monthly' && monthOf(label) === Number(dated.date.slice(5, 7));
+  const filingPeriod = cadence === 'monthly' ? reportingPeriod(dated.date, cadence) : dated.date;
   return {
     namedPeriod,
-    period: namedPeriod ?? reportingPeriod(dated.date, cadence),
-    label: isStageFolder(stage) ? '\u0000' : `${before}\u0000${after}`.toLowerCase(),
+    period: namedPeriod ?? filingPeriod,
+    label: isStageFolder(label) || repeatsMonth ? '\u0000' : `${before}\u0000${after}`.toLowerCase(),
   };
 }
 

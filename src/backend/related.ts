@@ -12,7 +12,7 @@
  */
 import { tokens, fold, indexWords } from './words';
 import { datedReport, isStageFolder, MARK, roomPath, versionOf } from './families';
-import { folderDate, MONTH_NAME as MONTH, periodDate } from './documentDates';
+import { folderDate, MONTH_NAME as MONTH, monthOf, periodDate } from './documentDates';
 import { compile, groupsIn, type Library } from './core';
 import { isBlackline } from './blacklines';
 import { control } from '../control';
@@ -387,13 +387,11 @@ const order = (d: Doc, twoDigitYear: boolean, reportPeriod?: string) => {
   const nums = `${folder} ${d.pl}`.match(/\d+/g)?.map((n) => n.padStart(8, '0')).join('') ?? '';
   const month = MONTH_WORD.exec(d.pl)?.[0];
   const date = reportPeriod ?? (periodDate(d.pl, { twoDigitYear }) || periodDate(folder));
-  return `${date}|${String(month ? monthNo(month) : 0).padStart(2, '0')}|${nums}|${d.path}`;
+  return `${date}|${String(month ? monthOf(month) : 0).padStart(2, '0')}|${nums}|${d.path}`;
 };
 /** whether a series names months with a two-digit year ("Nov 24" to "Feb 25"): the numbers after its months repeat, a
  * year's worth of months to each, as years do and days don't ("May 31", "Jun 10", "Jun 11"); members with a four-digit year aside */
 const twoDigitYears = (l: Doc[]) => { const ns = l.flatMap((d) => MONTH_NN.exec(d.pl)?.[1] ?? []); return ns.length >= 2 && new Set(ns).size <= Math.max(2, Math.ceil(ns.length / 6)); };
-/** a month's number, from its name or short name */
-const monthNo = (w: string) => ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'].indexOf(w.slice(0, 3).toLowerCase()) + 1;
 
 /** one agreement however many drafts and copies: one name, each in the folder of another or beneath it once dated
  * folders are set aside ("PPA/" and "PPA/Drafts/2024-09-10/"), not two projects' contracts of one name */
