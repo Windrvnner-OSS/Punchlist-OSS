@@ -31,12 +31,12 @@ function DocRow({ g, current, pick, dealId }: RowProps) {
   const store = useStore(); const s = useAppState(); const deal = g.ref.dealId ?? dealId;
   useEffect(() => { void store.loadPlaces(deal, g.ref.docId); }, [deal, g.ref.docId]);
   const also = alsoIn(s.places[`${deal}|${g.ref.docId}`] ?? []);
-  const { selected, pickIndex, singlePage } = g;
+  const { selected, pickIndex, singlePage: single } = g;
   const pages = g.pages;
   const many = pages.length > 3;
   const buttons = pages.map((it) => <button type="button" role="menuitem" key={it.x.loc} class={`dm-p ${it.i === current ? 'on' : ''}`} aria-current={it.i === current ? 'page' : undefined} aria-label={`${g.ref.doc}, ${it.x.loc}`} onClick={(e) => { e.stopPropagation(); pick(it.i); }}>{it.x.loc || '—'}</button>);
   return (
-    <div class={`dm-r ${selected ? 'on' : ''} ${many ? 'many' : ''} ${singlePage ? 'single' : ''} ${also ? 'also' : ''}`}
+    <div class={`dm-r ${selected ? 'on' : ''} ${many ? 'many' : ''} ${single ? 'single' : ''} ${also ? 'also' : ''}`}
       onClick={() => pick(pickIndex)}>
       {also ? <span class="nmw"><span class="nm"><DocName name={g.ref.doc} /><CachedMark doc={g.ref} /></span><span class="alsoat" title={also.title}>{also.text}</span></span>
         : <span class="nm"><DocName name={g.ref.doc} /><CachedMark doc={g.ref} /></span>}
