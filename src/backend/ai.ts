@@ -2388,7 +2388,7 @@ export function nodeAi(o: AiOptions) {
       const key = open.map((f) => `${f.id}:${f.rev}`).join('|'); const had = briefs.get(dealId); if (had?.key === key) return ok({ paragraphs: had.paragraphs });       // nothing changed: not asked again
       const ids = new Set(open.map((f) => f.id));
       const parasOf = (reply: { paragraphs?: unknown } | null) => prose(reply?.paragraphs)
-        .flatMap((p) => p.split(/\n\s*\n/)).filter((p) => p.trim()).slice(0, 2)
+        .flatMap((p) => p.split(/\n\s*\n/)).filter((p) => p.trim())
         // a link to a finding that is not there becomes plain words
         .map((p) =>
           p
@@ -2533,7 +2533,7 @@ export function nodeAi(o: AiOptions) {
         return `(${finding.workstream || 'no workstream'}) ${plain(finding)}`;
       });
       const parasOf = (reply: { paragraphs?: unknown } | null) => prose(reply?.paragraphs)
-        .map((p) => unid(withoutMemoMarks(p), ids)).filter((p) => p.trim()).slice(0, 2);
+        .map((p) => unid(withoutMemoMarks(p), ids)).filter((p) => p.trim());
       const summary = await readMemoSummary(dealId, m, prompt, facts, parasOf, advises);
       if (!summary.ok) return summary;
       return ok({ summary: summary.value, ratings, risks });

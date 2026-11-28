@@ -1119,13 +1119,17 @@ describe('drafts, reassessments, the brief, the import layout and whether an ans
   });
 
   it('the brief is written by the standard model, links only to findings that exist, and is not asked for again until a finding changes', async () => {
-    const said = ['The {lock-up mismatch|f_1} matters most. [1]', 'Also {something else|f_1}.', 'A third paragraph.'];
+    const said = ['The {lock-up mismatch|f_1} matters most. [1]', 'Also {something else|f_1}.', 'A third paragraph.',
+      'A fourth.', 'A fifth.', 'A sixth, with {a late one|f_200}.'];
     const s = setup(() => ({ paragraphs: said }));
     await deal(s.repo);
     expect(val(await s.ai.dealBrief('d1'))).toEqual({ paragraphs: [] }); expect(s.calls.length).toBe(0);                                              // no findings: nothing to say, nothing asked
     await finding(s.repo, 'f_1', 'Lock-up differs'); await finding(s.repo, 'f_2', 'Closed already', { status: 'closed' });
+    for (let n = 3; n <= 200; n++) await finding(s.repo, `f_${n}`, `Open finding ${n}`);                                  // a deal's worth of open findings (#1222)
     const b = val(await s.ai.dealBrief('d1'));
-    expect(b.paragraphs).toEqual(['The {lock-up mismatch|f_1} matters most.', 'Also {something else|f_1}.']);
+    // every paragraph the model wrote is kept (#1222), links to findings among the 200 open ones included
+    expect(b.paragraphs).toEqual(['The {lock-up mismatch|f_1} matters most.', 'Also {something else|f_1}.', 'A third paragraph.',
+      'A fourth.', 'A fifth.', 'A sixth, with {a late one|f_200}.']);
     expect(s.calls[0].model).toBe('standard'); expect(s.calls[0].files).toEqual([]); expect(s.calls[0].prompt).toContain('f_1 (Legal): Lock-up differs'); expect(s.calls[0].prompt).not.toContain('Closed already');
     val(await s.ai.dealBrief('d1')); expect(s.calls.length).toBe(1); expect(s.coreCalls.length).toBe(0);                                              // written from the findings as stored: no document is read
     val(await s.repo.transaction({ writes: [{ kind: 'finding', id: 'f_1', data: { id: 'f_1', dealId: 'd1', title: 'Lock-up differs', workstream: 'Legal', status: 'open', body: ['Rewritten.'], sources: [] }, expectedRev: 1 }] }));
@@ -1256,8 +1260,12 @@ const distributionRisk = {
   title: 'Distribution terms differ from the term sheet', findings: [lockUp.id, testPeriod.id],
 };
 
-async function setupMemoReplies(groups: unknown[], write: (call: Call, attempt: number) => unknown = () => ({})) {
+async function setupMemoReplies(
+  groups: unknown[], write: (call: Call, attempt: number) => unknown = () => ({}),
+  summary: (attempt: number) => string[] = () => ['The deal finances a solar project.'],
+) {
   let writes = 0;
+  let summaries = 0;
   const byId = new Map(openMemoFindings.slice(0, -1).map(({ id }) => [id, 'Low']));
   byId.set(lockUp.id, 'High');
   byId.delete(testPeriod.id);
@@ -1271,7 +1279,7 @@ async function setupMemoReplies(groups: unknown[], write: (call: Call, attempt: 
     }
     if (call.prompt.startsWith('These are the open findings on a deal, each with')) return { risks: groups };
     if (memoWrite(call)) return write(call, ++writes);
-    return { paragraphs: ['The deal finances a solar project.'], sources: [] };
+    return { paragraphs: summary(++summaries), sources: [] };
   }, { d1: [FA, TS] });
   await deal(standIn.repo, 'd1', memoDeal.name);
   for (const { id, title, workstream, status, body, sources } of memoFindings) {
@@ -1392,6 +1400,23 @@ describe('deal memo model replies', () => {
     expect(memo.risks![0]).toEqual({
       ...distributionRisk, body: valid, sources: [...lockUp.sources, ...testPeriod.sources],
     });
+  });
+
+  it('keeps every paragraph of the memo summary and checks all of them for advice (#1222)', async () => {
+    const facts = ['A solar project.', 'Financed by a term loan.', 'Timetable runs to closing.', 'Offtake is signed.'];
+    const advising = [...facts.slice(0, 3), 'The lenders should insist on a higher ratio.'];
+    const standIn = await setupMemoReplies([distributionRisk], undefined, (attempt) => (attempt === 1 ? advising : facts));
+    const memo = val(await standIn.ai.memo!('d1'));
+    expect(standIn.calls.filter((call) => call.prompt.includes('Write the summary of a deal memo')).length)
+      .toBeGreaterThan(1);                      // the advice in the fourth paragraph sent the summary back
+    expect(memo.summary).toEqual(facts);
+  });
+
+  it('keeps all six paragraphs of a key risk write-up that stays over the limit (#1222)', async () => {
+    const six = Array.from({ length: 6 }, (_, n) => `${termWords} [${(n % 2) + 1}]`);
+    const standIn = await setupMemoReplies([distributionRisk], (call) => citedRiskReply(call, six));
+    const memo = val(await standIn.ai.memo!('d1'));
+    expect(memo.risks![0].body).toEqual(six);
   });
 
   it('keeps the last deal memo key risk write-up as given when every reply is over the limit (#806)', async () => {
