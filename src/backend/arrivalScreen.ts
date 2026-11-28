@@ -16,8 +16,9 @@ export function siteLease(doc: DocRecord): boolean {
   const file = path.pop() ?? '';
   const title = versionOf(file)?.base ?? basename(file, extname(file));
   const prefix = /^[\d. _-]*(?:(?:draft|executed|final)[ _-]+)?/i;
+  const suffix = /[ _-]+\((?:draft|executed|final)\)$/i;
   const lease = /^(?:site|ground|land|solar|wind)[ -]+leases?(?:[ -]+agreement)?(?:$|[ -]+(?:for|parcel)\b)/i;
-  return [...path, title].some((part) => lease.test(part.replace(prefix, '').replace(/_/g, ' ')));
+  return [...path, title].some((part) => lease.test(part.replace(prefix, '').replace(suffix, '').replace(/_/g, ' ')));
 }
 
 type Finding = { id: string; title: string; closed?: boolean };
@@ -145,13 +146,14 @@ async function askAffected(
 ): Promise<Impact> {
   const ids = targets.map((t) => t.id);
   const docIds = part.map((r) => r.docId);
+  const shownIds = [...ids, ...docIds];
   const unusable = (text: string) => {
     const affected = readAffected(text);
-    return affected === null || !namesOnlyShown(text, [...ids, ...docIds])
+    return affected === null || !namesOnlyShown(text, shownIds)
       || unknownInPairs(list(affected), ids, docIds).length > 0;
   };
   const prompt = affectsPrompt(part, targets, kit, attached);
-  const { affected, cut } = await readReply(kit, prompt, unusable, docIds, attached);
+  const { affected, cut } = await readReply(kit, prompt, unusable, shownIds, attached);
   const pairs = impactPairs(affected, cut, ids, docIds);
   if (attached && (!pairs || (cut && !pairs.length))) return askAffected(kit, kit.current(part), targets);
   if (!pairs) throw Object.assign(new Error(UNREAD_REPLY), { code: 'unread' });

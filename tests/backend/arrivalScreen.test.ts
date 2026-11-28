@@ -53,13 +53,17 @@ describe('describing arrivals during screening', () => {
     expect(s.describeCalls).toEqual([]);
   });
 
-  it.each(['invalid ID', 'cut off', 'JSON preface'])('retries only impact after %s', async (failure) => {
+  it.each(['invalid ID', 'cut off', 'JSON preface', 'brace in prose'])('retries only impact after %s', async (failure) => {
     const s = await arrivalCheck({
       checklist: () => ({ broad: [TWELVE.broad[7]], product: [], sector: [] }),
       affects: (c) => {
         if (!c.files.length) return { affected: [impact] };
         if (failure === 'invalid ID') return { descriptions: [description], affected: [`i_unknown ${draft.docId}`] };
-        const preface = failure === 'JSON preface' ? 'I considered {"option":"a"} and rejected it.\n' : '';
+        const prefaces: Record<string, string> = {
+          'JSON preface': 'I considered {"option":"a"} and rejected it.\n',
+          'brace in prose': 'Fields start with { in JSON.\n',
+        };
+        const preface = prefaces[failure] ?? '';
         return `${preface}{"descriptions":${JSON.stringify([description])},"affected":[`;
       },
     });
@@ -71,7 +75,7 @@ describe('describing arrivals during screening', () => {
     expect(s.describeCalls).toEqual([]);
   });
 
-  it.each(['02_Site_Lease_Parcel_7.pdf', 'Executed Site Leases/Parcel 7.pdf'])(
+  it.each(['02_Site_Lease_Parcel_7.pdf', 'Executed Site Leases/Parcel 7.pdf', 'Site Lease (Executed).pdf'])(
     'uses valid impact while deferring drafts and leases in %s', async (path) => {
       const older = doc(61, 'Merger Agreement v3.docx');
       const lease = doc(62, path.split('/').at(-1)!, { rel: path });
@@ -120,6 +124,18 @@ describe('describing arrivals during screening', () => {
     }) });
     await s.arrive(draft);
     expect(s.record(draft).summary ?? '').not.toContain(unseen);
+    expect(s.rechecked()).toEqual([point8]);
+  });
+
+  it('accepts a description that names a checklist ID shown in the prompt', async () => {
+    const id = `i_${'8'.repeat(24)}`;
+    const named = { ...description, summary: `This sets the conditions for ${id}.` };
+    const s = await arrivalCheck({
+      checklist: () => ({ broad: [{ id, text: point8 }], product: [], sector: [] }),
+      affects: () => ({ descriptions: [named], affected: [`${id} ${draft.docId}`] }),
+    });
+    await s.arrive(draft);
+    expect(s.record(draft)).toMatchObject(named);
     expect(s.rechecked()).toEqual([point8]);
   });
 

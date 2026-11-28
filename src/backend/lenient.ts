@@ -30,12 +30,15 @@ function* delimiters(reply: string, reading: () => boolean) {
 }
 
 /** Closed objects and the unfinished object at the end, in reply order. */
-function* objects(reply: string) {
+function* objects(reply: string, opener?: RegExp) {
   let depth = 0;
   let start = -1;
   for (const [ch, i] of delimiters(reply, () => depth > 0)) {
     if (ch === '{') {
-      if (!depth) start = i;
+      if (!depth) {
+        if (opener && !opener.test(reply.slice(i))) continue;
+        start = i;
+      }
       depth++;
     }
     if (ch !== '}' || !depth) continue;
@@ -90,7 +93,9 @@ function fieldsIn(object: string): Map<string, ReplyField> {
 
 /** The first object naming a requested field, with the completeness of each top-level value. */
 export function replyFields(reply: string, keys: string[]): Map<string, ReplyField> {
-  for (const { text } of objects(reply)) {
+  // Ignore a literal opening brace in prose before the answer.
+  const keyed = /^\{\s*(?:["'“‘]|[\w-]+\s*:)/;
+  for (const { text } of objects(reply, keyed)) {
     const fields = fieldsIn(text);
     if (keys.some((key) => fields.has(key))) return fields;
   }
