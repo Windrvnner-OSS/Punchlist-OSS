@@ -68,7 +68,17 @@ function standInConverter(id = 'stand-in') { const calls: string[] = []; const c
 function pc(root: string, name: string, svc = new StandInService(), o: { limit?: number; folders?: string[]; foldersNow?: () => string[] | null; convert?: Converter | null; shared?: Folder; atOnce?: number; index?: boolean } = {}) {
   const sharedPath = path.join(root, 'shared'); const shared = o.shared ?? nodeFolder(sharedPath), local = nodeFolder(path.join(root, `local-${name}`)); const workPath = path.join(root, `work-${name}`);
   const keeper = new StoreKeeper(svc, local, { limit: o.limit ?? 500, clock, recheckMs: 0 }); const done: string[] = []; const conv = standInConverter();
-  const docs = nodeDocuments({ shared, local, sharedPath, installId: name, keeper, clock, workPath, ...(o.convert === null ? {} : { convert: o.convert ?? conv.convert }), folders: async () => o.folders ?? [path.join(root, 'vdr')], ...(o.foldersNow ? { foldersNow: o.foldersNow } : {}), onIndexed: (d) => done.push(d), ...(o.atOnce ? { atOnce: o.atOnce } : {}), ...(o.index ? { index: wordIndex(local) } : {}) });
+  // a short settle wait: the default 2 s is slept for real by every look that finds a change (#1441)
+  const docs = nodeDocuments({
+    settleMs: 50,
+    shared, local, sharedPath, installId: name, keeper, clock, workPath,
+    ...(o.convert === null ? {} : { convert: o.convert ?? conv.convert }),
+    folders: async () => o.folders ?? [path.join(root, 'vdr')],
+    ...(o.foldersNow ? { foldersNow: o.foldersNow } : {}),
+    onIndexed: (d) => done.push(d),
+    ...(o.atOnce ? { atOnce: o.atOnce } : {}),
+    ...(o.index ? { index: wordIndex(local) } : {}),
+  });
   const work = () => (fs.existsSync(workPath) ? fs.readdirSync(workPath) : []);
   return { docs, svc, keeper, done, shared, local, converted: conv.calls, work };
 }
