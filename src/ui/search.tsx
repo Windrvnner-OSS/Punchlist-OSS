@@ -9,7 +9,8 @@ import type { Store } from '../app/store';
 import { revealChecklistRow } from './checklist';
 import { navigate } from './nav';
 import {
-  isWholeSearchPlace, searchGroups, loadAllForSearch, ownDealsLoading, GROUP_PAGE, type Hit, type HitGroup, type HitKind,
+  isWholeSearchPlace, searchGroups, loadAllForSearch, ownDealsLoading, GROUP_PAGE,
+  type Hit, type HitGroup, type HitKind,
 } from '../app/search';
 import { TwinLabel } from './dealLabel';
 import { bareDealName } from '../app/commands/deals';
@@ -355,6 +356,7 @@ function Where({ h }: { h: Hit }) {
       <TwinLabel text={twin} focus={p.focus}><Words text={twin} /></TwinLabel>
     </span>}
     <SearchDealName name={p.deal} hasTwin={!!twin} />
-    {p.at && <><span class="sr-only"> · </span><span class={isWholeSearchPlace(p.at) ? 'wat' : 'wat long'}>{p.at}</span></>}
+    {p.at && <><span class="sr-only"> · </span>
+      <span class={isWholeSearchPlace(p.at) ? 'wat' : 'wat long'}>{p.at}</span></>}
   </span>;
 }
