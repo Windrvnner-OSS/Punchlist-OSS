@@ -54,8 +54,12 @@ function used(grid: string[][]): { table: string[][]; first: number } | null {
   return a < b ? { table: grid.slice(a, b), first: a + 1 } : null;
 }
 
-/** `cols[i]` is the sheet column (from 0) of `columns[i]`: columns with neither a heading nor a value are left out, so the two can differ */
-export type ReadTable = { columns: string[]; cols: number[]; rows: string[][]; lines: number[]; sheets: string[]; sheet: string; headerRow: number; lastRow: number; previews: SheetPreview[] };
+/** Source column positions before dropping columns with neither a heading nor a value. */
+export type ReadTable = {
+  columns: string[]; cols: number[]; rows: string[][]; lines: number[];
+  sheets: string[]; sheet: string; headerRow: number; lastRow: number; previews: SheetPreview[];
+};
+export type SheetReadOptions = { sheet?: string; headerRow?: number; preserveWhitespace?: boolean };
 /**
  * One step of an edit to a spreadsheet, in order. Rows and columns count from 0 on the sheet. `rows` inserts `count`
  * empty rows below `after`, each formatted like it; `cell` sets one cell, a number as a number and anything else as text.
@@ -69,17 +73,19 @@ export type SheetEdit = { kind: 'rows'; after: number; count: number } | { kind:
  * (findHeaderRow). Rows above it are titles and padding; columns with neither a heading nor a value are left out. Blank
  * rows are dropped, and each kept row remembers its row number in the sheet, so an error can point at it.
  */
-export function tableFrom(all: Sheet[], opts?: { sheet?: string; headerRow?: number }): ReadTable | null {
+export function tableFrom(all: Sheet[], opts?: SheetReadOptions): ReadTable | null {
   const grids = new Map(all.map((s) => [s.name, used(s.grid)] as const));
   const sheets = all.map((s) => s.name).filter((n) => grids.get(n));
   if (!sheets.length) return null;
   const sheet = opts?.sheet && sheets.includes(opts.sheet) ? opts.sheet : sheets.find((n) => { const g = grids.get(n)!; return suggestMapping(g.table[findHeaderRow(g.table)]).text != null; }) ?? sheets[0];
   const { table, first } = grids.get(sheet)!;
-  const width = Math.max(...table.map((r) => r.length)); const square = table.map((r) => [...r, ...Array(width - r.length).fill('')]);
+  const width = Math.max(...table.map((row) => row.length));
+  const square = table.map((row) => [...row, ...Array(width - row.length).fill('')]);
   const h = opts?.headerRow != null ? Math.max(0, Math.min(square.length - 1, Math.round(opts.headerRow) - first)) : findHeaderRow(square);
   const header = square[h];
   const kept = square.slice(h + 1).map((r, i) => ({ r, line: first + h + 1 + i })).filter((x) => x.r.some((c) => c.trim()));
-  const keep = header.map((c, ci) => !!c.trim() || kept.some((x) => !!x.r[ci]?.trim()));
+  const hasValue = (value: string) => opts?.preserveWhitespace ? value !== '' : value.trim() !== '';
+  const keep = header.map((label, column) => !!label.trim() || kept.some(({ r }) => hasValue(r[column])));
   const cut = (r: string[]) => r.filter((_, ci) => keep[ci]);
   return {
     columns: cut(header), cols: header.map((_, ci) => ci).filter((ci) => keep[ci]), rows: kept.map((x) => cut(x.r)), lines: kept.map((x) => x.line), sheets, sheet, headerRow: first + h, lastRow: first + table.length - 1,
@@ -209,7 +215,7 @@ export function isWorkbook(b: Uint8Array): boolean {
 }
 
 /** A .csv read as text: raw strings, no number or date guessing. One sheet. */
-export function readCsv(bytes: Uint8Array, opts?: { sheet?: string; headerRow?: number }) {
+export function readCsv(bytes: Uint8Array, opts?: SheetReadOptions) {
   if (isWorkbook(bytes)) {
     const message = 'That file is a workbook saved with a .csv name. Rename it to .xlsx and try again';
     return fail({ kind: 'invalid' as const, message });
