@@ -81,6 +81,13 @@ describe('complete families: what the design promises', () => {
     const f = read(['PPA/Power Purchase Agreement v1.pdf', 'PPA/Power Purchase Agreement v2.pdf', 'PPA/Schedule 1 - Pricing.pdf', 'PPA/Schedule 2 - Metering.pdf']);
     expect(f.of.get('PPA/Schedule 1 - Pricing.pdf')).toHaveLength(2); expect(f.alone.has('PPA/Schedule 1 - Pricing.pdf')).toBe(true);
   });
+  it('keeps the words identifying a separate document when removing agreement statuses', () => {
+    const lease = 'Real Estate/Ground Lease (final, signed).pdf';
+    const notice = 'Real Estate/Ground Lease (Signed Termination Notice).pdf';
+    const schedule = 'Real Estate/Schedule 1 to Ground Lease.pdf';
+    const family = read([lease, notice, schedule]);
+    expect(family.of.get(schedule)).toEqual([lease]);
+  });
   it('a series varies by a period only: each asset\'s reports stay apart', () => {
     const solar = read(['Ops/Q1 2025 Quarterly Report - Solar 1.pdf', 'Ops/Q1 2025 Quarterly Report - Solar 2.pdf', 'Ops/Q1 2025 Quarterly Report - Solar 3.pdf']);
     expect(solar.series).toEqual([]);

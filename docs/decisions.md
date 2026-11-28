@@ -287,6 +287,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - "Read" means given to the model in a check that came to a result.
 - Core documents are worked out on each PC without a model; see docs/core-documents-design.md.
 - When an agreement is core, its whole family is core too: schedules, exhibits, annexes, amendments, side letters, signature pages, and change orders, identified from names and paths only; see docs/core-families-design.md.
+- Agreement title matching ignores execution status while retaining other words in parentheses (#1442).
 - Synonyms and abbreviations come from a library in the control file (`lists.synonyms`).
 - Only documents that are read get a description, which is tried at most three times.
 - Each call carries at most `limits.docsPerCall` documents (default 8, range 1 to 20).
