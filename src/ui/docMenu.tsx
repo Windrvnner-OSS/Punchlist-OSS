@@ -7,7 +7,7 @@
  */
 import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import type { DocRef } from '../app/conversations';
-import { menuSections, type MenuGroup } from '../app/citations';
+import { alternateDocumentPlaces, menuSections, type MenuGroup } from '../app/citations';
 import { DocName } from './docName';
 import { CachedMark } from './cached';
 import { ChoiceCheck } from './moreMenu';
@@ -19,9 +19,11 @@ import type { DocPlaceRef } from '../ports';
  * is in the document's own folder. The full paths are the tooltip.
  */
 export function alsoIn(all: DocPlaceRef[]): { text: string; title: string } | null {
-  if (all.length < 2) return null;
-  const [first, ...rest] = all; const names = [...new Set(rest.map((p) => (p.folder === first.folder ? p.name : p.folder.split('/').pop() || p.folder)))];
-  return { text: names.length === 1 ? `Also in ${names[0]}` : `Also in ${names.length} more folders: ${names.join(', ')}`, title: rest.map((p) => [...p.folder.split('/').filter(Boolean), p.name].join(' › ')).join('\n') };
+  const places = alternateDocumentPlaces(all);
+  if (!places) return null;
+  const { count, names, singleName, paths } = places;
+  const text = singleName === null ? `Also in ${count} more folders: ${names.join(', ')}` : `Also in ${singleName}`;
+  return { text, title: paths.map((path) => path.join(' › ')).join('\n') };
 }
 
 type RowProps = { g: MenuGroup; current: number; pick: (i: number) => void; dealId: string };

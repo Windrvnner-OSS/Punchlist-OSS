@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  byDocument, pageOf, canAddToSources, currentDraft, fewDocuments, inSources,
+  alternateDocumentPlaces, byDocument, pageOf, canAddToSources, currentDraft, fewDocuments, inSources,
   menuSections, newerThan, popDocuments, shownDrafts, sourceChips,
 } from '../../src/app/citations';
 import { sheetCitation, type DocRef } from '../../src/app/conversations';
@@ -101,6 +101,33 @@ describe('the reading-mode document list', () => {
     expect(rows.flatMap((g) => g.items.map((x) => x.i)).sort((a, b) => a - b)).toEqual(docs.map((_, i) => i));
     for (const s of sections) expect(new Set(s.groups.map((g) => g.key)).size).toBe(s.groups.length);
     expect(rows.some((g) => g.ref.docId === 'doc_ca3_archive')).toBe(true);
+  });
+});
+
+describe('alternate places for the same document', () => {
+  const at = (folder: string, name = 'TA report.pdf') => ({ folder, name });
+  const original = at('vdr/Technical');
+
+  it('has no alternate place when only the original is available', () => {
+    expect(alternateDocumentPlaces([])).toBeNull();
+    expect(alternateDocumentPlaces([original])).toBeNull();
+  });
+
+  it('names one alternate in the same folder by filename', () => {
+    const copy = at('vdr/Technical', 'TA report (1).pdf');
+    expect(alternateDocumentPlaces([original, copy])).toEqual({
+      count: 1, names: ['TA report (1).pdf'], singleName: 'TA report (1).pdf',
+      paths: [['vdr', 'Technical', 'TA report (1).pdf']],
+    });
+  });
+
+  it('deduplicates alternate folder names while retaining the full paths in copy order', () => {
+    const copies = [at('vdr/Archive'), at('vdr/Superseded'), at('vdr/Archive', 'Copy.pdf')];
+    expect(alternateDocumentPlaces([original, ...copies])).toEqual({
+      count: 2, names: ['Archive', 'Superseded'], singleName: null,
+      paths: [['vdr', 'Archive', 'TA report.pdf'], ['vdr', 'Superseded', 'TA report.pdf'],
+        ['vdr', 'Archive', 'Copy.pdf']],
+    });
   });
 });
 

@@ -645,31 +645,10 @@
   },
   {
     "file": "src/ui/docMenu.tsx",
-    "kind": "limit",
-    "line": "if (all.length < 2) return null;",
-    "count": 1,
-    "issue": 1312
-  },
-  {
-    "file": "src/ui/docMenu.tsx",
-    "kind": "limit",
-    "line": "return { text: names.length === 1 ? `Also in ${names[0]}` : `Also in ${names.length} more folders: ${names.join(', ')}`, title: rest.map((p) => [...p.folder.split('/').filter(Boolean), p.name].join(' › ')).join('\\n') };",
-    "count": 1,
-    "issue": 1312
-  },
-  {
-    "file": "src/ui/docMenu.tsx",
     "kind": "list",
     "line": "const on = g.items.some((it) => it.i === current);",
     "count": 1,
     "issue": 1312
-  },
-  {
-    "file": "src/ui/docMenu.tsx",
-    "kind": "list",
-    "line": "return { text: names.length === 1 ? `Also in ${names[0]}` : `Also in ${names.length} more folders: ${names.join(', ')}`, title: rest.map((p) => [...p.folder.split('/').filter(Boolean), p.name].join(' › ')).join('\\n') };",
-    "count": 1,
-    "issue": 1317
   },
   {
     "file": "src/ui/docName.tsx",

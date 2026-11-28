@@ -6,7 +6,7 @@
 import { pageOf } from '../domain/cite';
 import { docKey, type Finding, type Source } from '../domain/model';
 import type { DocRef } from './conversations';
-import type { DraftRef } from '../ports';
+import type { DocPlaceRef, DraftRef } from '../ports';
 
 export { pageOf };
 
@@ -103,6 +103,17 @@ export function menuSections(docs: DocRef[], aside: DocRef | null): MenuSection[
   const sections = [...buckets].map(([key, b]) => ({ key, title: b.title, groups: menuGroups(b.items) }));
   if (aside) sections.push({ key: 'aside', title: heading(aside), groups: menuGroups([{ x: aside, i: -1 }]) });
   return sections;
+}
+
+/** Alternate names once, in copy order, with every full path kept for the tooltip. */
+export function alternateDocumentPlaces(all: DocPlaceRef[]) {
+  if (all.length < 2) return null;
+  const [first, ...rest] = all;
+  const names = [...new Set(rest.map((place) =>
+    place.folder === first.folder ? place.name : place.folder.split('/').pop() || place.folder))];
+  const paths = rest.map((place) => [...place.folder.split('/').filter(Boolean), place.name]);
+  const singleName = names.length === 1 ? names[0] : null;
+  return { count: names.length, names, singleName, paths };
 }
 
 /** Document navigation and the open citation's position in the list. */
