@@ -450,13 +450,6 @@
   {
     "file": "src/ui/deal.tsx",
     "kind": "limit",
-    "line": "<span class=\"tfacts\"><ReadOnlyContext.Provider value={locked}><EditField keep={`${d.id}:counterparty`} read={readDeal(d.id, 'counterparty')} label=\"Counterparty\" placeholder=\"Counterparty\" className=\"edit inl\" cap={{ cls: 'lift', icon: <Icon name=\"building\" size={14} /> }} value={d.counterparty} rev={d.rev} maxLength={80} commit={(v, over) => store.dispatch(EditDeal, { dealId: d.id, counterparty: v }, { quiet: true, over })} /></ReadOnlyContext.Provider></span></div>",
-    "count": 1,
-    "issue": 1257
-  },
-  {
-    "file": "src/ui/deal.tsx",
-    "kind": "limit",
     "line": "const fits = (k: number) => { h.textContent = k >= letters.length ? name : `${letters.slice(0, k).join('').trimEnd()}…${tail}`; return h.scrollWidth <= room; };",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
@@ -565,13 +558,6 @@
     "line": "requestAnimationFrame(() => buttons().find((button) => button.dataset.restore === request?.key)?.focus());",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/dialogs.tsx",
-    "kind": "limit",
-    "line": "<input class=\"field\" id=\"nd-cp\" maxLength={80} value={nd.counterparty ?? ''}",
-    "count": 1,
-    "issue": 1293
   },
   {
     "file": "src/ui/dialogs.tsx",
