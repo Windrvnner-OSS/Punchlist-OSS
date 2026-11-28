@@ -36,12 +36,13 @@ A blackline is called this deal's own only when that is confirmed; otherwise the
 - Part 1's precedent-folder rule: a folder named Precedent, Precedents or Precedent Documents once a leading number and punctuation are taken off ("12. Precedents", never "Conditions Precedent").
 - The "reading" tag, its chip and tooltip ([`ResearchView`](../src/ui/research.tsx)), and the rule in [`check`](../src/backend/ai.ts).
 - [`blacklineLine`](../src/backend/ai.ts) and the listing lines in [`send`](../src/backend/ai.ts).
-- [`batchesOf`](../src/backend/agentBatches.ts) keeps a blackline and its clean draft together in chat searches,
+- [`batchesOf`](../src/backend/agentBatches.ts) gathers a blackline's full clean-draft chain in chat searches,
   folder reads, the `read` tool, and first-turn attachments. In the `read` tool and first-turn attachments,
   chat names deferred or unavailable files by id for another read (#1213). Chat sends a paired blackline when its
   clean draft is also sent or the same model context already received it whole. A fresh context or helper call
   needs the clean file in its final attachment set. A withheld blackline stays out of the read count. Helper results
-  give exact retry IDs, and a folder result keeps the unavailable-file count even when an ID cannot fit (#480, #1430).
+  give exact retry IDs. A folder result reserves one unavailable-file count and fits passages before optional failure
+  details or retry IDs. Interactive chat skips blacklines without an identified clean draft (#480, #1430).
 - The parent design's cap of two places in any pick for a document of another project.
 
 ## New
@@ -50,7 +51,9 @@ A blackline is called this deal's own only when that is confirmed; otherwise the
 
 A document is of another project when every place it is in (`roomPath` of its main place and of each copy, so the deal folder's own name counts: a deal folder "X:\Precedents" is one) has a precedents folder on it. A precedent copied into a working folder, or this deal's executed agreement also filed in Precedents, is this deal's own. "Form", "Forms" and "Templates" are not used (this deal's own forms and filings). The test uses names and paths only, so the result is the same on every PC.
 
-A document of another project is never in a family and never a clean draft. A blackline that is itself of another project gets no clean draft from this deal: `cleanDrafts` maps it to `false` (read on its own, as a standalone blackline already is), and it is told as a blackline made on another project (D).
+A document of another project is never in a family and never a clean draft. `cleanDrafts` maps a blackline made on
+another project to `false`. Interactive chat skips it. Other document reads can send it on its own, marked as a
+blackline made on another project (D).
 
 ### B. What a blackline was compared against
 
@@ -104,7 +107,9 @@ Before this design, [`cleanOf`](../src/backend/ai.ts) was worked out again on ev
 
 Tested on the repo's realistic names and the generated 1,779-file data room, with blacklines and precedents placed as a deal team would place them:
 - **Own:** "SPA v3 Redline to SPA v2.pdf" beside "SPA v3.docx"; "Project Tailwind SPA v4 vs Project Tailwind SPA v3.pdf" beside v4; "EPC Contract blackline.pdf" with a Litera cover of "EPC Contract v6.docx" and "EPC Contract v7.docx"; a blackline in a dated draft folder against its earlier dated draft.
-- **Another project:** a Workshare cover naming "C:\Precedents\Fabrikam PPA.docx"; a blackline against a document in "12. Precedents"; "12. Precedents/PPA blackline.pdf", which gets no clean draft from this deal (`false`), is read on its own, and is told as a blackline made on another project.
+- **Another project:** a Workshare cover naming "C:\Precedents\Fabrikam PPA.docx"; a blackline against a document in
+  "12. Precedents"; "12. Precedents/PPA blackline.pdf", which has no clean draft from this deal (`false`). Interactive
+  chat skips it. Other document reads can send it on its own, marked as a blackline made on another project.
 - **Not known:** "PPA redline.pdf" with no cover, and a blackline in a dated draft folder with no cover naming its original (as built, "own" needs the original to be named, by cover or by name; a date written with a month name is not yet taken off, so such a pair is not known, which is the safe side); a cover naming "Beta SPA executed.docx" against "SPA v3.docx".
 - **This deal's own, not blacklines:** "Budget vs Actual Q3.pdf" beside "Budget.xlsx", "Landlord vs Tenant dispute summary.pdf" beside "Landlord.pdf", "Gas Transportation Precedent Agreement.pdf", "Conditions Precedent Checklist.xlsx", a folder "Conditions Precedent", and an executed agreement in both "03 Legal" and "Precedents". The existing blackline tests pass unchanged.
 - "Drafts/2026-03-01/PPA.docx", "Drafts/2026-04-15/PPA.docx" and "Drafts/Precedents/PPA.docx": the precedent is in no family and is no blackline's clean draft.

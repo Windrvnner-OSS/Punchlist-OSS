@@ -228,12 +228,13 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - While chat works, it shows "Researching" with the full trace; once it has answered, it shows "Researched · N steps · N of M documents searched · time", never "read" (option D).
 - Tool calls run inline by default; the hybrid and native modes are set by `models.toolCalls`.
 - The chat's search gives its results a page at a time, ranked by one keyword scoring (BM25): documents `limits.docsPerCall` a page from the ranking, findings and Q&A `limits.searchPage` a page, or fewer when that many would hold more than half of what the kept conversation holds before it is compacted, each record whole and each Q&A row in full. The model asks for any page (#1102, #1091).
-- The chat's `read` tool and first-turn attachments use the same batches as a folder read. A batch boundary keeps a
-  blackline with its clean draft. The tool names deferred and unavailable files by id. Only files sent count (#1213).
+- The chat's `read` tool and first-turn attachments use the same batches as a folder read. A batch gathers a
+  blackline's full clean-draft chain, subject to `limits.docsPerCall`. The tool names deferred and unavailable files
+  by id. Only files sent count (#1213).
   A paired blackline needs its clean draft in the same model context. Chat can use the clean file it already gave
   that context. Search and folder helpers need the clean file in their own call. They give exact retry IDs for
-  unavailable files. A folder result keeps its unavailable-file count and shares its existing room among the named
-  files and the passages it found (#480, #1430).
+  unavailable files. A folder result gives one unavailable-file count, then fits passages and any remaining failure
+  details or retry IDs in its existing room (#480, #1430).
 - A question asked across deals reaches only the person's own deals.
 - A chat is one conversation on the model service; past its limit, it is compacted into an uploaded transcript.
 - Each PC keeps its own word index of the data room; nothing is added to the shared folder.
@@ -285,7 +286,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A deal's folders are checked for changes every 5 minutes.
 - LibreOffice, bundled with the app, is the only document converter; a converted document that has tracked changes shows them as markup, and one with none is converted as it is.
 - For tracked changes and blacklines, a Word file's own tracked changes are fact, and the clean draft is the source of truth for the deal's terms. A blackline is the model's reading: it never settles an item or closes a finding by itself. A control-file switch selects pipeline A (the default) or pipeline B. What a blackline was compared against is determined from its cover and name, never guessed (docs/other-project-documents-design.md).
-- A blackline whose clean draft neither its cover nor its name finds stands alone and is read on its own; a file that only shares a word of its name never makes it unclear (#1018).
+- Interactive chat skips blacklines without an identified clean draft. Other document reads can read standalone
+  blacklines as comparisons. A file that only shares a word of a blackline's name never makes it unclear (#1018, #1430).
 - An "A vs B" blackline pairs only when both names share their first index word: numbers and short tokens count, filler words and plural endings follow the index split, and names with no index word share none (#1224).
 - A deleted or replaced document leaves the deal under the rules in architecture.md; nothing linked to it is deleted (#413).
 - A folder that this person may not open doesn't stop indexing, and a check that couldn't read it says "Not complete".

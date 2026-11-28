@@ -163,7 +163,7 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `officeText.ts`, `wordI
   - A file that is simply missing is removed only if a read a day or more later still doesn't find it.
 - **Drafts form families** (`families.ts`), grouped by name across dated sibling folders or by explicit version marks. The newest draft is read first.
 - **Blacklines** (`blacklines.ts`) are read with their clean draft or after it in the same model context. Their
-  citations are marked as the model's reading.
+  citations are marked as the model's reading. Interactive chat skips comparisons with an unresolved clean draft.
 - **Core documents** (`core.ts`) are each checklist item's top documents by name, path, and words. They are worked out in the same way on every PC, with no model. See [core-documents-design.md](core-documents-design.md).
 - **Uploaded files have a retention limit.** On routes with a provider file store, the app uploads documents when
   first needed and removes its least recently used files when it exceeds `limits.storedFiles` (500 by default).
@@ -182,12 +182,12 @@ The code is in `src/backend/ai.ts`, `agent.ts`, and `lenient.ts`.
   after Standard fails twice. Chat can use Thorough if it is enabled in the picker.
 - **The chat agent** (`src/backend/agent.ts`) works in turns on the model the person chose, calling its `search`, `read`, `folder`, and `brief` tools until it answers, within `limits.chatTurns` turns. Before its first turn, code attaches the first batch of files given with the question (a finding's own documents among them) and searches everything once with the question's own words; after that the model chooses each tool and what to search. Every search is ranked by the same keyword scoring (BM25, `bm25` in `wordIndex.ts`) and comes a page at a time: a document page is the next batch of the ranking's matches, at most `limits.docsPerCall`, cut as a folder read's batches are (a blackline with its clean draft), which a helper on the fast model reads with no pick of its own, naming any it could not open, and findings and Q&A come `limits.searchPage` records a page, each whole, or fewer when that many would hold more than half of what the kept conversation holds before it is compacted (`limits.compactAt`), so that a search of everything fits its page of each. What one folder read hands back, heading and all, is bounded by half of what is left of that room once what the model holds is counted, a kept conversation's tokens among it (`AgentRun.room`), never by a fixed size. The model asks for any page. `brief` returns each deal's brief on its open findings (`dealBrief`), written once until a finding changes. Its steps are shown live and kept with the answer. The answer may carry an `offer` (new deal, open page, add unresolved, log question), which `src/app/answerOffer.ts` checks against the deals and the conversation, keeps with the answer, and runs only when the person presses its button. The composer's slash commands are in `src/app/slashCommands.ts`. The checks hand what they would otherwise leave as a gap to the same agent.
   First-turn attachments and the `read` tool select their batch through `agentBatches.ts`, as folder reads do. The
-  batch keeps a blackline with its clean draft. The model gets each deferred or unavailable file's id and path.
+  batch gathers a blackline's known clean-draft chain. The model gets each deferred or unavailable file's id and path.
   Chat records whole files when the provider accepts a turn. The saved `ModelThread.whole` identifies whole drafts in
   that provider context. A new context, including a fallback or compaction, prepares its own attachments. Search and
   folder helper calls each check their final attached files and return exact retry IDs for missing files. Folder
-  results reserve the unavailable-file count before fitting passage text and retry IDs in the existing budget
-  (#480, #1430).
+  results reserve one unavailable-file count and a failed-batch count before fitting passages. Failure details and
+  exact retry IDs use the room left over (#480, #1430).
   Only files returned by the send enter the searched count and citation list. A listed id can be used in a new read.
 - **No model call starts on a timer.** Background retries only continue work that a person or an event started.
 
