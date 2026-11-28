@@ -4,18 +4,9 @@
  * they are: no fast-model pick, and a blackline's clean draft beside it, within the 8 (#1102).
  */
 import { describe, it, expect } from 'vitest';
-import { nodeAi } from '../../src/backend/ai';
-import { StandInService } from '../../src/backend/service';
-import { StoreKeeper } from '../../src/backend/storeKeeper';
-import { memRepo, Mem } from '../adapters/memRepo';
-import { tooLong } from '../../src/backend/limits';
 import type { DocRecord } from '../../src/backend/documents';
+import { ask, doc, names, retry, setupIn } from './agentDocumentFixture';
 
-type Call = { model: string; system?: string; prompt: string };
-let t = 0;
-const clock = () => new Date(Date.UTC(2026, 10, 26, 9, 0, 0, t++)).toISOString();
-const doc = (n: number, name: string): DocRecord =>
-  ({ docId: `doc_${String(n).padStart(24, '0')}`, hash: 'h', name, folder: 'vdr', rel: name, size: 1, pages: 4 });
 const two = (i: number) => String(i).padStart(2, '0');
 /** 30 turbine warranties, a blackline of one of them, and 30 permits that share no word with the query */
 const roomWith = (blacklined: string): DocRecord[] => [
@@ -24,46 +15,9 @@ const roomWith = (blacklined: string): DocRecord[] => [
   ...Array.from({ length: 30 }, (_v, i) => doc(i + 40, `Permit ${two(i + 1)}.pdf`)),
 ];
 const ROOM = roomWith('05');
-const isTurn = (c: Call) => !!c.system?.includes('You work in turns');
-const isPick = (c: Call) => c.prompt.includes('Which of them should be read');
-const isRead = (c: Call) => c.prompt.startsWith('Documents:\n');
-const answer = { text: 'ok', sources: [] };
-
 const setup = (...tools: Record<string, unknown>[]) => setupIn(ROOM, tools);
-const NO_HELP = { text: '', sources: [] };
-
-/** `refuseOver`: a read of more documents than this is refused as too long, as a service refuses one */
-function setupIn(
-  room: DocRecord[],
-  tools: Record<string, unknown>[],
-  refuseOver = Infinity,
-  help: Record<string, unknown> = NO_HELP,
-) {
-  const turns: Call[] = []; const reads: Call[] = []; const picks: Call[] = [];
-  const svc = new StandInService(async (c) => {
-    const call = c as Call;
-    if (isTurn(call)) { turns.push(call); return JSON.stringify(tools[turns.length - 1] ?? answer); }
-    if (isPick(call)) picks.push(call);
-    if (isRead(call) && names(call).length > refuseOver) throw tooLong('too long', 400);
-    if (isRead(call)) reads.push(call);
-    return JSON.stringify(help);
-  });
-  (svc as { converse?: unknown }).converse = undefined;
-  const keeper = new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock });
-  const docs = {
-    records: () => room,
-    wanted: async (_d: string, ids: string[]) => room.filter((r) => ids.includes(r.docId))
-      .map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) })),
-  };
-  const ai = nodeAi({ service: svc, keeper, repo: memRepo(clock), clock, docs, width: 8, library: [] });
-  return { ai, turns, reads, picks };
-}
-/** the documents a read was given, in the order it lists them */
-const names = (c: Call) =>
-  [...c.prompt.matchAll(/^(?:\w+\/)?doc_[0-9a-f]{24}: (?:.*\/)?(.+?\.pdf)/gm)].map((m) => m[1]);
 const docs = (page?: number) =>
   ({ tool: 'search', what: 'documents', query: 'turbine warranty', ...(page ? { page } : {}) });
-const ask = (message: string) => ({ dealId: 'd1', message, history: [], model: 'standard' });
 const RANKED = ['01', '02', '03', '04', '05', '05 (blackline)', '06', '07', '08', '09', '10', '11', '12', '13', '14',
   '15',
   ...Array.from({ length: 15 }, (_v, i) => two(i + 16))].map((x) => `Turbine warranty ${x}.pdf`);
@@ -101,8 +55,9 @@ describe('searching documents from the chat, a page at a time', () => {
     const s = setupIn(ROOM, [docs()], 4);
     expect((await s.ai.answer(ask('Hello'))).ok).toBe(true);
     expect(names(s.reads[s.reads.length - 1])).toEqual(RANKED.slice(0, 4));
-    const left = RANKED.slice(4, 8).map((name) => `vdr/${name}`).join('; ');
-    expect(s.turns[1].prompt).toContain(`with the others): ${left}. Read them by name`);
+    const left = RANKED.slice(4, 8).map((name) => ROOM.find((rec) => rec.name === name)!);
+    expect(s.turns[1].prompt).toContain('with the others). Ask to read them by retry handle:');
+    for (const doc of left) expect(s.turns[1].prompt).toContain(`- ${retry(doc)} (vdr/${doc.name})`);
   }, 60_000);
 
   it('can be asked for the last page first: it holds the last 7', async () => {
