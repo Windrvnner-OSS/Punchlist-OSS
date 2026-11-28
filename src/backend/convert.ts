@@ -534,7 +534,7 @@ export function libreOfficeConverter(o: { soffice?: string; timeoutMs?: number; 
   return Object.assign(convert, { id: 'libreoffice', changes, sheets, workbook, edit, document, text });
 }
 
-/** A PDF's text, line by line as the file breaks its lines, pages one after another: a list brought in from a PDF. */
+/** Extracts a PDF's text in page order, preserving the line breaks reported by PDF.js. */
 export async function pdfLines(bytes: Uint8Array): Promise<string> {
   const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
   const doc = await pdfjs.getDocument({ data: new Uint8Array(bytes), useSystemFonts: false, isEvalSupported: false, verbosity: 0 }).promise;
