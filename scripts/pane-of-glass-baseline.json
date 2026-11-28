@@ -876,13 +876,6 @@
   },
   {
     "file": "src/ui/findings.tsx",
-    "kind": "list",
-    "line": "const src = part.refs.map((n) => sources[n - 1]).filter(Boolean);",
-    "count": 1,
-    "issue": 1302
-  },
-  {
-    "file": "src/ui/findings.tsx",
     "kind": "pattern",
     "line": "{prev && <details class=\"prev\"><summary>Previous version · {fmtDate(localYmd(prev.at))}{wasReviewed ? ` · reviewed by ${wasReviewed.by}` : ''}</summary><p class=\"dtxt\">{(prev.from as string[]).join(' ').replace(/\\s*\\[\\d+\\]/g, '')}</p></details>}",
     "count": 1,

@@ -12,7 +12,7 @@ import { afterDeletingFinding } from './nav';
 import { Icon } from './icons';
 import { ChoiceCheck } from './moreMenu';
 import { Ref } from './ref';
-import { byDocument, fewDocuments } from '../app/citations';
+import { byDocument, citedPassages, fewDocuments } from '../app/citations';
 import { DocName } from './docName';
 import { FindingsHead } from './findingsHead';
 import { NO_WORKSTREAM, workstreamChoices } from '../domain/order';
@@ -26,7 +26,7 @@ import { SetFindingStatus, ReviewFinding, DeleteFinding, TITLE_MAX } from '../ap
 import { findingHistory, reassess, type FindingHistoryEvent } from '../app/findings';
 import type { Deal, Finding, Source } from '../domain/model';
 import { localYmd, CHECK_REASON } from '../domain/model';
-import { restsOnAllSources, splitCited } from '../domain/cite';
+import { restsOnAllSources } from '../domain/cite';
 import { SERVICE } from '../control';
 import { keptDrafts, hasTexts } from '../app/keptText';
 import { useSaveOut } from './saveOut';
@@ -55,10 +55,10 @@ export function Cited({ text, sources, onOpen, whole, onMore }: { text: string; 
   // text that came with sources but no markers (an answer saved as a finding) is supported by all of them, as the answer was
   if (whole && sources.length) return <Ref text={text} sources={sources} onOpen={onOpen ? () => onOpen(sources[0]) : undefined} onMore={onMore} />;
   // a marker supports the sentence before it (domain/cite.ts); that sentence is the phrase you hover
-  return <>{splitCited(text, sources.length).map((part, i) => {
-    const src = part.refs.map((n) => sources[n - 1]).filter(Boolean);
-    if (!src.length) return <span key={i}>{part.text}</span>;
-    return <Ref key={i} text={part.text} sources={src} onOpen={onOpen ? () => onOpen(src[0]) : undefined} onMore={onMore} />;
+  return <>{citedPassages(text, sources).map(({ text: phrase, sources: cited }, i) => {
+    if (!cited.length) return <span key={i}>{phrase}</span>;
+    return <Ref key={i} text={phrase} sources={cited}
+      onOpen={onOpen ? () => onOpen(cited[0]) : undefined} onMore={onMore} />;
   })}</>;
 }
 
