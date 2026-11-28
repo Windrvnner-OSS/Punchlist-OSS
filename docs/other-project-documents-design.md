@@ -8,7 +8,7 @@ A redline (also called a blackline: a document that shows the changes from one d
 
 ## What was already built
 
-Much of this was already built for every blackline (see "Tracked changes and blacklines" in [decisions.md](decisions.md#documents-and-indexing)). A blackline, recognized by its name or by a comparison tool's cover page, is:
+Much of this was already built for every blackline (see "Tracked changes and blacklines" in [decisions.md](decisions.md#documents-and-indexing)). A blackline recognized from its name and the files around it is:
 - read only together with, or after, its clean draft, which is the truth for the deal's terms ([`withClean`](../src/backend/ai.ts));
 - told to the model as the model's reading, never as fact ([`blacklineLine`](../src/backend/ai.ts));
 - cited with the "reading" tag ([`fit`](../src/backend/ai.ts)), and a checklist item whose only citations carry it is never settled ([`check`](../src/backend/ai.ts)); it never closes a finding by itself (same decision).
@@ -24,14 +24,14 @@ Nothing in this design guesses at names to call something another project's:
 - **Capitalized names after "compared to" or "vs"** would flag this deal's own blacklines: "SPA v3 Redline to SPA v2" names "SPA v2".
 - **Other deals' names** depended on which deals a person has and how far start-up has loaded them (startup in [architecture.md](architecture.md#storage-shared-between-pcs)), so people got different answers.
 - **Documents 3 or more other deals hold** (`SHARED_BY`, `ai.ts`; this design's first draft): with four deals made from one data room, `alsoIn` drops every document 3 others hold ([`alsoIn`](../src/backend/ai.ts)), so the whole room would be another project's; and it depends on loaded deals.
-- **"A vs B" with different first words** (this design's second draft): it made "Budget vs Actual Q3.pdf" and "Base Case vs Downside Case.pdf" into blacklines, and "Doe vs Roe judgment.pdf" and "Landlord vs Tenant dispute summary.pdf" too, against the cases in [`blacklines.test.ts`](../tests/backend/blacklines.test.ts). A comparison tool's output is a blackline by its cover page whatever its name, so only an uncovered, oddly named comparison is missed, and it is read as now.
+- **"A vs B" with different first words** (this design's second draft): it made "Budget vs Actual Q3.pdf" and "Base Case vs Downside Case.pdf" into blacklines, and "Doe vs Roe judgment.pdf" and "Landlord vs Tenant dispute summary.pdf" too, against the cases in [`blacklines.test.ts`](../tests/backend/blacklines.test.ts).
 - **"Precedent" in a file's name** (second draft): "Gas Transportation Precedent Agreement.pdf" is this deal's own contract.
 
 A blackline is called this deal's own only when that is confirmed; otherwise the rule for another project's blackline is applied, since which it is cannot be told. A wrong call costs no more than a more careful sentence to the model, and a source that only supports, never a source used as the deal's terms.
 
 ## Reused
 
-- `blacklines.ts`: `isBlackline`, `cleanDrafts` (clean, unclear or standalone), `coverOf` and the kept cover, and the name forms "A Redline to B" and "A vs B" (`wants`, `VS`). A blackline whose cover and name find no clean draft stands alone; a file that only shares a word of its name no longer makes it unclear.
+- `blacklines.ts`: `isBlackline`, `cleanDrafts` (clean, unclear or standalone), and the name forms "A Redline to B" and "A vs B" (`wants`, `VS`). A blackline whose name finds no clean draft stands alone; a file that only shares a word of its name no longer makes it unclear.
 - `families.ts`: drafts in sibling dated folders; with part 1, versions in one folder; `roomPath`.
 - Part 1's precedent-folder rule: a folder named Precedent, Precedents or Precedent Documents once a leading number and punctuation are taken off ("12. Precedents", never "Conditions Precedent").
 - The "reading" tag, its chip and tooltip ([`ResearchView`](../src/ui/research.tsx)), and the rule in [`check`](../src/backend/ai.ts).
@@ -48,15 +48,13 @@ A document of another project is never in a family and never a clean draft. A bl
 
 ### B. What a blackline was compared against
 
-One new function in `blacklines.ts`, `againstOf`, beside `cleanDrafts`, asks no model and reads only names, paths, and the kept cover. It finds the original:
-- on a cover, the first file name it gives, with its path. This is new parsing (`namedAt` and `namedLater` find only names of files in the data room), tested on Litera's ("Original filename:"), Workshare's ("Document 1 ID file://…") and Word's compare covers, within the 1,500 characters kept;
-- else B in "A Redline to B", "A blackline against B" or "A vs B" (the forms `cleanDrafts` already reads);
-- else none.
+`againstOf` uses names and folders. The original is B in "A Redline to B", "A blackline against B" or "A vs B".
+When the filename gives no original, its provenance is unknown. Extracted cover text is not saved or used (#434).
 
 It returns one of three answers, checked in this order:
-- **Another project:** the blackline or its original is of another project (A), or the cover's path for the original runs through a precedents folder ("C:\Precedents\Fabrikam PPA.docx").
-- **Own:** it has a clean draft, and the original is a draft of the same document: in the clean draft's family, or its name is the clean draft's once version marks, dates, status words (execution version, executed, signed, conformed, final, clean), bracket characters (never the words inside them) and the blackline words are taken off. "SPA v3 Redline to SPA v2" beside "SPA v3.docx": own. A cover of "SPA v2.docx" and "SPA v3.docx": own. A precedent saved as "PPA.docx" outside a precedents folder and compared against "PPA v3.docx" also reads as own; that cannot be told from names, and own blacklines still never settle an item or close a finding by themselves.
-- **Not known:** anything else, including "SPA redline.pdf" with no cover, a standalone or unclear blackline, and an original named differently from the clean draft ("Beta SPA executed.docx" against "SPA v3.docx").
+- **Another project:** the blackline or its original is of another project (A).
+- **Own:** it has a clean draft, and the original is a draft of the same document: in the clean draft's family, or its name is the clean draft's once version marks, dates, status words (execution version, executed, signed, conformed, final, clean), bracket characters (never the words inside them) and the blackline words are taken off. "SPA v3 Redline to SPA v2" beside "SPA v3.docx": own. A precedent saved as "PPA.docx" outside a precedents folder and compared against "PPA v3.docx" also reads as own; that cannot be told from names, and own blacklines still never settle an item or close a finding by themselves.
+- **Not known:** anything else, including "SPA redline.pdf" without a named original, a standalone or unclear blackline, and an original named differently from the clean draft ("Beta SPA executed.docx" against "SPA v3.docx").
 
 ### C. Never a main source
 
@@ -83,7 +81,7 @@ Every secondary source takes at most two places in any pick (the parent design's
 
 ### E. Unclear blacklines
 
-A blackline whose cover or name finds more than one possible clean draft, even with its folder path, stays out of every choice, as before ([`ranked`](../src/backend/ai.ts)). A blackline misread is a far greater risk than one missed.
+A blackline whose name finds more than one possible clean draft, even with its folder path, stays out of every choice, as before ([`ranked`](../src/backend/ai.ts)). A blackline misread is a far greater risk than one missed.
 
 ### F. Speed
 
@@ -97,10 +95,11 @@ Before this design, [`cleanOf`](../src/backend/ai.ts) was worked out again on ev
 ## Acceptance criteria
 
 Tested on the repo's realistic names and the generated 1,779-file data room, with blacklines and precedents placed as a deal team would place them:
-- **Own:** "SPA v3 Redline to SPA v2.pdf" beside "SPA v3.docx"; "Project Tailwind SPA v4 vs Project Tailwind SPA v3.pdf" beside v4; "EPC Contract blackline.pdf" with a Litera cover of "EPC Contract v6.docx" and "EPC Contract v7.docx"; a blackline in a dated draft folder against its earlier dated draft.
-- **Another project:** a Workshare cover naming "C:\Precedents\Fabrikam PPA.docx"; a blackline against a document in "12. Precedents"; "12. Precedents/PPA blackline.pdf", which gets no clean draft from this deal (`false`), is read on its own, and is told as a blackline made on another project.
-- **Not known:** "PPA redline.pdf" with no cover, and a blackline in a dated draft folder with no cover naming its original (as built, "own" needs the original to be named, by cover or by name; a date written with a month name is not yet taken off, so such a pair is not known, which is the safe side); a cover naming "Beta SPA executed.docx" against "SPA v3.docx".
-- **This deal's own, not blacklines:** "Budget vs Actual Q3.pdf" beside "Budget.xlsx", "Landlord vs Tenant dispute summary.pdf" beside "Landlord.pdf", "Gas Transportation Precedent Agreement.pdf", "Conditions Precedent Checklist.xlsx", a folder "Conditions Precedent", and an executed agreement in both "03 Legal" and "Precedents". The existing blackline tests pass unchanged.
+- **Own:** "SPA v3 Redline to SPA v2.pdf" beside "SPA v3.docx", or "Project Tailwind SPA v4 vs Project Tailwind SPA v3.pdf"
+  beside the v4 file.
+- **Another project:** a blackline naming an original in "12. Precedents", or a blackline filed in that folder.
+- **Unknown:** "PPA redline.pdf" or a blackline in a dated draft folder whose filename does not identify the original.
+- **This deal's own, not blacklines:** "Budget vs Actual Q3.pdf" beside "Budget.xlsx", "Landlord vs Tenant dispute summary.pdf" beside "Landlord.pdf", "Gas Transportation Precedent Agreement.pdf", "Conditions Precedent Checklist.xlsx", a folder "Conditions Precedent", and an executed agreement in both "03 Legal" and "Precedents".
 - "Drafts/2026-03-01/PPA.docx", "Drafts/2026-04-15/PPA.docx" and "Drafts/Precedents/PPA.docx": the precedent is in no family and is no blackline's clean draft.
 - A deal folder named "Precedents": its documents are another project's.
 - For each kind of secondary source: a checklist item, a raised finding, a reassessment and a Q&A draft citing only it are not settled, raised, offered or drafted; with one of this deal's documents cited beside it, they are. An own blackline behaves exactly as it did before this design.

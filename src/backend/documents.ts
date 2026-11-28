@@ -39,7 +39,6 @@ import { countWords, WordTally, type WordIndex } from './wordIndex';
 import { eachCsvCell } from './csvFile';
 import { officeText, DIRECT } from './officeText';
 import { families, roomPath, ATTACHED } from './families';
-import { coverOf } from './blacklines';
 import { insideRoot } from './insideRoot';
 import { appendOwn, dealFiles, healOwn, wholeLines } from './ownFile';
 import { randomUUID } from 'node:crypto';
@@ -67,9 +66,44 @@ export interface DocPlace { folder: string; rel: string; name: string }
  * `folder`, `rel` and `name` are the document's first place still seen; `copies` are the other places the same file (the same
  * bytes, so the same id) sits in the data room. A copy is the same document: indexed, read and sent once.
  */
-export interface DocRecord { docId: string; hash: string; name: string; folder: string; rel: string; copies?: DocPlace[]; size: number; pages?: number; via?: string; tracked?: number; words?: string[]; /** for a PDF whose first page is a comparison tool's cover: that page's text, which names the files compared (blacklines.ts) */ cover?: string; summary?: string; keywords?: string[]; undescribed?: { tries: number; at: string }; /** when any PC first saw it, at any place */ seen?: string }
+export interface DocRecord extends DocPlace {
+  docId: string;
+  hash: string;
+  copies?: DocPlace[];
+  size: number;
+  pages?: number;
+  via?: string;
+  tracked?: number;
+  words?: string[];
+  summary?: string;
+  keywords?: string[];
+  undescribed?: { tries: number; at: string };
+  /** when any PC first saw it, at any place */
+  seen?: string;
+}
 export interface Review { summary: string; keywords: string[] }
-interface DocLine { v: 1; pc: string; at: string; docId: string; hash?: string; name?: string; folder?: string; rel?: string; size?: number; pages?: number; via?: string; tracked?: number; words?: string[]; cover?: string; summary?: string; keywords?: string[]; tried?: number; gone?: boolean; /** this PC no longer finds the document at this place (it may still be at another) */ left?: { folder: string; rel: string }; /** this PC read the whole folder and the document is not at this place, so these PCs, which have not read the folder for timings.folderIdle, no longer see it there (see the end of `run`) */ cleared?: { folder: string; rel: string; by: string[] }; /** this PC finished reading this folder (docId is '') */ read?: string; /** with `read`: the folders inside it, by their path within it, that this PC may not open */ shut?: string[]; /** with `read`: of the folders another PC said it may not open, those this PC's reading took in */ opened?: string[]; /** this PC read the whole folder and found no file at this place, where only PCs no longer used see the document: it is cleared if it is still not there on a read a day later */ missed?: { folder: string; rel: string } }
+interface DocLine extends Partial<Pick<DocRecord,
+  'hash' | 'name' | 'folder' | 'rel' | 'size' | 'pages' | 'via' | 'tracked' | 'words' | 'summary' | 'keywords'
+>> {
+  v: 1;
+  pc: string;
+  at: string;
+  docId: string;
+  tried?: number;
+  gone?: boolean;
+  /** this PC no longer finds the document at this place */
+  left?: { folder: string; rel: string };
+  /** this PC read the folder and the document is absent at a place only PCs idle past timings.folderIdle still see */
+  cleared?: { folder: string; rel: string; by: string[] };
+  /** this PC finished reading this folder (docId is '') */
+  read?: string;
+  /** with `read`: paths of folders this person may not open */
+  shut?: string[];
+  /** with `read`: paths of folders this PC opened that another PC could not */
+  opened?: string[];
+  /** an absent place seen only by idle PCs is cleared when another read a day later still finds it absent */
+  missed?: { folder: string; rel: string };
+}
 /** How a candidate folder on this PC compares with a folder the deal already has: of `checked` recorded documents, `matched` are there. */
 export interface FolderMatch { folder: string; matched: number; checked: number }
 
@@ -334,7 +368,16 @@ export function nodeDocuments(o: DocumentsOptions) {
     if (l.cleared) { const p = sg.places.get(placeKey(l.cleared.folder, l.cleared.rel)); for (const pc of l.cleared.by ?? []) p?.by.delete(pc); if (p) delete p.missed; sg.left = true; }      // until one of them sees it there again
     if (l.missed) { const p = sg.places.get(placeKey(l.missed.folder, l.missed.rel)); if (p && !p.missed) p.missed = l.at; }
     if (l.gone) { for (const p of sg.places.values()) p.by.delete(l.pc); sg.left = true; }      // an older line: it left every place this PC had seen it at
-    if (l.rel !== undefined && l.folder !== undefined) Object.assign(d, { hash: l.hash ?? d.hash, size: l.size ?? d.size, ...(l.pages !== undefined ? { pages: l.pages } : {}), ...(l.via !== undefined ? { via: l.via } : {}), ...(l.tracked !== undefined ? { tracked: l.tracked } : {}), ...(l.words !== undefined ? { words: l.words } : {}), ...(l.cover !== undefined ? { cover: l.cover } : {}) });
+    if (l.rel !== undefined && l.folder !== undefined) {
+      Object.assign(d, {
+        hash: l.hash ?? d.hash,
+        size: l.size ?? d.size,
+        ...(l.pages !== undefined ? { pages: l.pages } : {}),
+        ...(l.via !== undefined ? { via: l.via } : {}),
+        ...(l.tracked !== undefined ? { tracked: l.tracked } : {}),
+        ...(l.words !== undefined ? { words: l.words } : {}),
+      });
+    }
     // its pages, made when it was first converted after indexing (a Word or PowerPoint file is indexed from its text): said with no place, since it is not about where it is
     else if (l.pages !== undefined) Object.assign(d, { pages: l.pages, ...(l.via !== undefined ? { via: l.via } : {}), ...(l.tracked !== undefined ? { tracked: l.tracked } : {}) });
     // where it is: its first place still seen, and the others as copies; with none seen, the last place it was seen at
@@ -536,7 +579,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     return topWords(look.text);
   }
   /**
-   * A paged document read as a PDF: its pages, its words (`lookWords`), its first page's text, and what converting it
+   * A paged document read as a PDF: its pages, its words (`lookWords`), and what converting it
    * said when it was converted. Throws when it cannot be turned into a PDF or opened.
    */
   async function readAsPdf(dealId: string, doc: { docId: string; name: string; via?: string }, file: string) {
@@ -545,7 +588,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     try {
       const look = await pdfLook(fs.readFileSync(pdf), Infinity);
       const converted = pdf !== file ? info : undefined;
-      return { pages: look.pages, words: lookWords(dealId, doc.docId, look), first: look.first, converted };
+      return { pages: look.pages, words: lookWords(dealId, doc.docId, look), converted };
     } finally { if (pdf !== file) discard(doc.docId); }
   }
   /** a converted document's converter, and its tracked changes when the conversion counted any */
@@ -628,14 +671,13 @@ export function nodeDocuments(o: DocumentsOptions) {
 
   /** what reading a file gave; `stuck`: it did not turn into pages; `unpageable`: it would not this time */
   interface FileRead {
-    pages?: number; via?: string; tracked?: number; words?: string[]; cover?: string;
+    pages?: number; via?: string; tracked?: number; words?: string[];
     stuck: boolean; unpageable: boolean; textUnread: boolean;
   }
-  /** what a record line says of a file read: the pages, words and cover it has */
+  /** what a record line says of a file read: the pages and words it has */
   const readOf = (r: FileRead) => ({
     ...(r.pages !== undefined ? { pages: r.pages } : {}), ...(r.via !== undefined ? { via: r.via } : {}),
     ...(r.tracked !== undefined ? { tracked: r.tracked } : {}), ...(r.words !== undefined ? { words: r.words } : {}),
-    ...(r.cover !== undefined ? { cover: r.cover } : {}),
   });
   /** a Word or PowerPoint file's words, read straight from the file into `r`; false when it cannot be read so */
   function readDirect(dealId: string, docId: string, name: string, src: string, r: FileRead): boolean {
@@ -659,7 +701,6 @@ export function nodeDocuments(o: DocumentsOptions) {
     r.pages = read.pages;
     r.words = read.words;
     r.textUnread = read.words === undefined;
-    if (!r.textUnread && PDF.test(name)) r.cover = coverOf(read.first) ?? undefined;
   }
   /**
    * Read a file's pages and words on this PC, as far as its record (`had`) lacks them or this PC's own index lacks the
@@ -670,7 +711,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     dealId: string, docId: string, name: string, src: string,
     had: DocRecord | undefined, failed: boolean,
   ): Promise<FileRead> {
-    const r: FileRead = { pages: had?.pages, via: had?.via, tracked: had?.tracked, words: had?.words, cover: had?.cover,
+    const r: FileRead = { pages: had?.pages, via: had?.via, tracked: had?.tracked, words: had?.words,
       stuck: false, unpageable: false, textUnread: false };
     // this PC keeps its own index, so it reads the words of every file in its copy once
     const unindexed = !!o.index && !o.index.has(dealId, docId);
@@ -819,7 +860,7 @@ export function nodeDocuments(o: DocumentsOptions) {
             // nothing is uploaded and no model is asked here: the file is counted, and its words are, on this PC
             let asPages = true; const t0 = Date.now();
             const fileRead = await readFile(dealId, docId, name, src, had, !!failed);
-            const { pages, words, cover, stuck, unpageable, textUnread } = fileRead;
+            const { pages, words, stuck, unpageable, textUnread } = fileRead;
             if (unpageable) unpagedHere.set(f.abs, { size: f.size, mtimeMs: f.mtimeMs });
             if (stuck && pages === undefined) {   // pages it already had stay; only its words are missing
               asPages = false;
@@ -832,7 +873,7 @@ export function nodeDocuments(o: DocumentsOptions) {
             if (asPages) {
               // said once per place: a copy of a file already known is a second place for the same document, not a new one, and is not said again each run
               const changed = !had || had.pages !== pages || had.size !== bytesRead || wordsChanged(had.words, words)
-                || (had.cover === undefined && cover !== undefined) || !seenHereAt(dealId, docId, folder.path, f.rel);
+                || !seenHereAt(dealId, docId, folder.path, f.rel);
               if (changed) {
                 told.add(folder.path);
                 const line = { docId, hash, name, folder: folder.path, rel: f.rel, size: bytesRead };

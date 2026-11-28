@@ -1035,12 +1035,18 @@ fs.appendFileSync(${JSON.stringify(seen)}, src + '\\t' + fs.readFileSync(src).le
     expect(val(await a.docs.drafts('d1', idOf(old)))).toEqual([{ doc: 'SPA.pdf', docId: idOf(now), date: '2026-04-15', folder: 'vdr/Drafts/2026-04-15' }, { doc: 'SPA.pdf', docId: idOf(mid), date: '2026-03-20', folder: 'vdr/Drafts/03-20-2026' }, { doc: 'SPA.pdf', docId: idOf(old), date: '2026-03-01', folder: 'vdr/Drafts/2026-03-01' }]);
     expect(val(await a.docs.drafts('d1', idOf(FA)))).toEqual([]);
   });
-  it("keeps a comparison cover page with the PDF that starts with one, for every PC, and nothing for any other", async () => {
-    const root = tmp(); const vdr = path.join(root, 'vdr'); const bl = pdf('Comparison of SPA v2.docx and SPA v3.docx. Insertions 4 Deletions 2');
-    put(vdr, 'SPA v3 v v2.pdf', bl); put(vdr, 'Other.pdf', FA);
-    const a = pc(root, 'office'); await indexAll(a, vdr);
-    const recs = a.docs.records('d1'); expect(recs.find((r) => r.docId === idOf(bl))?.cover).toMatch(/^Comparison of SPA v2\.docx and SPA v3\.docx/); expect(recs.find((r) => r.docId === idOf(FA))?.cover).toBeUndefined();
-    const b = pc(root, 'home'); expect(b.docs.records('d1').find((r) => r.docId === idOf(bl))?.cover).toMatch(/^Comparison of/);
+  it('indexes words from a comparison PDF without saving its cover text', async () => {
+    const root = tmp();
+    const vdr = path.join(root, 'vdr');
+    const bl = pdf('Comparison of SPA v2.docx and SPA v3.docx. Insertions 4 Deletions 2');
+    put(vdr, 'SPA v3 vs SPA v2.pdf', bl);
+    const a = pc(root, 'office');
+    await indexAll(a, vdr);
+    const record = a.docs.records('d1').find((r) => r.docId === idOf(bl));
+    expect(record?.words).toContain('comparison');
+    expect(record).not.toHaveProperty('cover');
+    const b = pc(root, 'home');
+    expect(b.docs.records('d1').find((r) => r.docId === idOf(bl))).not.toHaveProperty('cover');
   });
   it('two documents with one name are told apart by id', async () => {
     const root = tmp(); const vdr = path.join(root, 'vdr'); const one = pdf('one'), two = pdf('two'); put(vdr, 'a/Report.pdf', one); put(vdr, 'b/Report.pdf', two);

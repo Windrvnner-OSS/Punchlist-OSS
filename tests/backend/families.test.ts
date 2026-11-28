@@ -18,13 +18,14 @@ describe('document families', () => {
     ]);
     expect(f).toEqual([{ name: 'SPA.docx', drafts: [{ docId: 'b', date: '2026-04-15' }, { docId: 'a', date: '2026-03-01' }, { docId: 'c', date: '2026-01-04' }] }]);   // 01-04-2026 is January 4
   });
-  it('places a draft whose folder has no date by when the app first saw it, and breaks a tie the same way', () => {
+  it('keeps undated siblings independent and orders equal folder dates by path', () => {
     const f = families([
       { docId: 'old', path: 'Drafts/2026-02-01/EPC.pdf', seen: '2026-02-03T09:00:00.000Z' },
       { docId: 'latest', path: 'Drafts/Latest/EPC.pdf', seen: '2026-11-10T09:00:00.000Z' },
-      { docId: 'tieA', path: 'Drafts/2026-06-01 v1/EPC.pdf', seen: '2026-06-02T09:00:00.000Z' }, { docId: 'tieB', path: 'Drafts/2026-06-01 v2/EPC.pdf', seen: '2026-06-03T09:00:00.000Z' },
+      { docId: 'tieA', path: 'Drafts/2026-06-01 v1/EPC.pdf', seen: '2026-06-03T09:00:00.000Z' },
+      { docId: 'tieB', path: 'Drafts/2026-06-01 v2/EPC.pdf', seen: '2026-06-02T09:00:00.000Z' },
     ]);
-    expect(f[0].drafts.map((d) => d.docId)).toEqual(['latest', 'tieB', 'tieA', 'old']); expect(f[0].drafts[0].date).toBeNull();
+    expect(f[0].drafts.map((d) => d.docId)).toEqual(['tieB', 'tieA', 'old']);
   });
   it('makes a family of versions in one folder only from an explicit mark, newest mark first', () => {
     expect(['SPA v3.docx', 'SPA v.3.docx', 'SPA_v3.1.docx', 'SPA version 3.docx', 'SPA draft 3.docx', 'SPA rev 3.docx', 'SPA Rev A.docx'].map((n) => versionOf(n)?.base)).toEqual(['spa', 'spa', 'spa', 'spa', 'spa', 'spa', 'spa']);
