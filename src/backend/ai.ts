@@ -1219,7 +1219,10 @@ export function nodeAi(o: AiOptions) {
   const SECONDARY_AHEAD = 2;
   let kinds = new Map<string, { key: string; pairs: Map<string, string | null | false>; against: Map<string, Against>; precedents: Set<string>; secondary: Set<string> }>();
   function kindsOf(dealId: string, recs = o.docs.records(dealId)) {
-    const key = recs.map((r) => `${r.docId}|${r.folder}|${r.rel}|${r.name}|${r.seen ?? ''}|${(r.copies ?? []).map((c) => `${c.folder}/${c.rel}`).join('|')}|${r.cover?.length ?? ''}`).join('\n');
+    const key = recs.map((r) => {
+      const copies = (r.copies ?? []).map((c) => `${c.folder}/${c.rel}`).join('|');
+      return `${r.docId}|${r.folder}|${r.rel}|${r.name}|${r.seen ?? ''}|${copies}`;
+    }).join('\n');
     const had = kinds.get(dealId); if (had?.key === key) return had;
     const pairs = cleanDrafts(recs); const against = againstOf(recs, pairs);
     // another project's documents: those of them that are blacklines are told and tagged as blacklines
@@ -1561,7 +1564,7 @@ export function nodeAi(o: AiOptions) {
       : rec
         ? `its clean draft is ${where(rec)}, which is not given here. The terms are what that clean draft says`
       : cleanId === false
-        ? 'no clean draft of it was found by its cover or name. '
+        ? 'no clean draft of it was found by name. '
           + 'What it shows is not confirmed as the deal\'s terms: say so wherever you rely on it'
         : 'which clean draft it goes with is not clear. The terms are what a clean draft says';
     const sees = (o.blackline ?? control.blackline.pipeline) === 'A' ? ' Its strike-through and colors may not come through to you, so deleted words can read as if they were kept: be careful which wording is the new one.' : ' Struck-through words are deleted and colored words are inserted.';
