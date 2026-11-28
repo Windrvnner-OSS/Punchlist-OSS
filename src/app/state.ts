@@ -285,6 +285,10 @@ export const initialState = (can = capabilities()): State => ({
   },
 });
 
+export function canChooseModel(state: Pick<State, 'models'>) {
+  return state.models.length > 1;
+}
+
 export const dealQuestions = (s: State, dealId: string): Question[] =>
   Object.values(s.questions).filter((q) => q.dealId === dealId).sort((a, b) => a.n - b.n);
 

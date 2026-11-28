@@ -3,7 +3,7 @@ import { expect, it, vi } from 'vitest';
 import { checkedOffer } from '../../src/app/answerOffer';
 import { ask } from '../../src/app/conversations';
 import { allHits, loadAllForSearch } from '../../src/app/search';
-import { dealUiOnRouteChange, initialState, myDeals } from '../../src/app/state';
+import { canChooseModel, dealUiOnRouteChange, initialState, myDeals } from '../../src/app/state';
 import { pickNames } from '../../src/app/dealUi';
 import { Item, itemId } from '../../src/domain/checklist';
 import { firstMember } from '../../src/domain/model';
@@ -25,6 +25,15 @@ it('retains same-deal filters and clears them across a deal boundary with explic
   }
   expect(dealUiOnRouteChange(home, here, { selectedChecklist: 'item', checklistFilter: 'gap' }))
     .toMatchObject({ selectedChecklist: 'item', checklistFilter: 'gap', selectedQuestion: null });
+});
+
+it('offers the default-model choice only when multiple models are available', () => {
+  const state = initialState();
+  expect(canChooseModel(state)).toBe(false);
+  state.models.push({ id: 'fast', name: 'Fast' });
+  expect(canChooseModel(state)).toBe(false);
+  state.models.push({ id: 'careful', name: 'Careful' });
+  expect(canChooseModel(state)).toBe(true);
 });
 
 it('sorts pick names naturally and matches the trimmed query without changing the names or accents', () => {

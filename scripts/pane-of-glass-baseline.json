@@ -2135,13 +2135,6 @@
     "issue": 1294
   },
   {
-    "file": "src/ui/settings.tsx",
-    "kind": "limit",
-    "line": "{s.models.length > 1 && <div class=\"srow\" id=\"s-modelrow\"><div class=\"k\">Default Model</div><div class=\"seg\"",
-    "count": 1,
-    "issue": 1296
-  },
-  {
     "file": "src/ui/sidePane.tsx",
     "kind": "list",
     "line": "<div class=\"qmeta\"><b>Q{q.n}</b><span class=\"st\">{STATUS_LABEL[q.status]}</span>{[q.workstream, q.priority, q.askedBy].filter(Boolean).map((x) => <span key={x}>{x}</span>)}</div>",
