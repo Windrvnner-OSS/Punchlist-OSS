@@ -79,7 +79,7 @@ function tidy(file: string, { preserveNoteWords = false } = {}) {
 
 const LEASES = control.lists.synonyms.find((group) => group.includes('ground lease')) ?? ['ground lease'];
 const PARCEL_LABEL = String.raw`(?:parcel|lot)[\s-]+[a-z0-9]+(?:[.-][a-z0-9]+)*`;
-const PARCEL = String.raw`(?:\s*[-–—]\s*|\s+)(?:for\s+)?${PARCEL_LABEL}`;
+const PARCEL = String.raw`(?:\s*[-–—]\s*|\s+)(?:for\s+)?${PARCEL_LABEL}(?:\s+\(${PARCEL_LABEL}\))?`;
 const LEASE_LABEL = String.raw`leases?(?:\s+agreements?)?`;
 const NAMED_LEASE = new RegExp(`^(?:${alt(['site lease', ...LEASES.filter((name) => name !== 'lease agreement')])})`
   + `(?:\\s+agreements?)?(?:${PARCEL})?$`, 'i');

@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import type { DocRecord } from '../../src/backend/documents';
 import { clock, deal, doc, itemsIn, listedIds, Mem, OK, sentNames, setup, val } from './reviewKit';
+import { paths as room } from './fixtures/relecloudRoom';
 
 const FA = doc(1, 'Credit Agreement.pdf', { summary: 'Senior lending agreement.' });
 const TS = doc(2, 'Term Sheet.pdf', { summary: 'Financing terms.' });
@@ -109,6 +110,15 @@ describe('describing arrivals during screening', () => {
     expect(s.rechecked()).toEqual(['Point 12 of the finance documents is in order']);
   });
 
+  it('screens all parcel leases in the VDR fixture by metadata', async () => {
+    const leases = room.filter((path) => path.includes('/Solar Lease Agreement - Parcel '))
+      .map((rel, index) => doc(200 + index, rel.split('/').at(-1)!, { rel }));
+    const s = await arrivalCheck({ affects: () => ({ affected: [] }) });
+    await s.arrive(...leases);
+    expect(s.affectCalls.flatMap(sentNames)).toEqual([]);
+    expect(new Set(s.affectCalls.flatMap(listedIds))).toEqual(new Set(leases.map((lease) => lease.docId)));
+  });
+
   it.each([
     'Notice of Ground Lease Termination.pdf', 'Ground Lease Termination Notice.pdf', 'Construction loan redline.pdf',
   ])(
@@ -197,7 +207,7 @@ describe('describing arrivals during screening', () => {
     expect(s.describeCalls).toEqual([]);
   });
 
-  it.each(['', '}'])('keeps the complete description before an unfinished entry %j', async (partial) => {
+  it.each(['', '}', '}]}'])('keeps the complete description before an unfinished entry %j', async (partial) => {
     const second = doc(61, 'Transition agreement.pdf');
     const s = await arrivalCheck({ affects: (c) => c.files.length
       ? `{"descriptions":[${JSON.stringify(description)},{"docId":"${second.docId}","summary":"Cut off ${partial}`

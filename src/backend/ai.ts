@@ -617,6 +617,7 @@ export function nodeAi(o: AiOptions) {
   /** a call: what it is for (`kind`, for the usage log), and with `split`, a caller that asks about less when a reply is cut off rather than for a shorter reply */
   // `unusable`: a reply its caller cannot use however it reads, asked again as an empty one is (#1105)
   type Ask = Parameters<ModelService['complete']>[0] & { kind: string; split?: boolean; unusable?: Unusable };
+  type JsonAsk = Ask & { strictCutoff?: boolean };
   /** the most tokens one reply from this model may hold, and one call to it may send, as the service says (limits.ts) */
   const outLimit = (model: string) => o.service.outputLimit?.(model) ?? control.limits.outputTokens;
   const inLimit = (model: string) => o.service.inputLimit?.(model) ?? control.limits.inputTokens;
@@ -906,14 +907,18 @@ export function nodeAi(o: AiOptions) {
     if (unusable && await unusable(text)) return { got: null, unusable: true };
     return { got: json<T>(text, ...keys), unusable: false };
   }
-  async function askJson<T = Record<string, unknown>>(input: Ask, keys: string[], shape?: string, fix = true): Promise<T | null> {
+  async function askJson<T = Record<string, unknown>>(
+    input: JsonAsk, keys: string[], shape?: string, fix = true,
+  ): Promise<T | null> {
     const raw = await whole(input, keys);
     const read = await usableJson<T>(raw, keys, input.unusable);
     if (read.got || read.unusable || !fix || !String(raw ?? '').trim()) return read.got;
     let fixed: string;
     try { fixed = await complete({ kind: 'fix', model: input.model, system: JSON_ONLY, prompt: `The reply below was meant to be one JSON object${shape ? ` in this shape: ${shape}` : ` with these fields: ${keys.join(', ')}`}. It cannot be read as written. Send it again as valid JSON, changing nothing else. If it is not an answer at all, reply {}.\n\n${raw}` }); }
     catch (e) { if (isCutOff(e)) throw cutReply(e, keys); if (unreachable(e)) throw e; return null; }
-    if (unfinished(fixed)) throw cutReply(cutOff('The repaired reply stopped before its end', fixed), keys);
+    if (unfinished(fixed, input.strictCutoff)) {
+      throw cutReply(cutOff('The repaired reply stopped before its end', fixed), keys);
+    }
     return (await usableJson<T>(fixed, keys, input.unusable)).got;
   }
   /**
@@ -927,12 +932,12 @@ export function nodeAi(o: AiOptions) {
    * the caller asks about less instead (`split`); one cut off still throws (`cutReply`). A cut reply is never sent on to
    * be repaired, as its repair would read as whole.
    */
-  async function whole(input: Ask, keys: string[]): Promise<string> {
+  async function whole({ strictCutoff, ...input }: JsonAsk, keys: string[]): Promise<string> {
     for (let shorter = false; ; shorter = true) {
       let raw: string;
       try { raw = await complete(shorter ? { ...input, prompt: `${input.prompt}\n\n${SHORTER}` } : input); }
       catch (e) { if (!isCutOff(e)) throw e; if (input.split || shorter) throw cutReply(e, keys); continue; }
-      if (!unfinished(raw)) return raw;
+      if (!unfinished(raw, strictCutoff)) return raw;
       if (input.split || shorter) throw cutReply(cutOff('The reply stopped before its end', raw), keys);
     }
   }
@@ -3732,8 +3737,9 @@ export function nodeAi(o: AiOptions) {
       describe: DESCRIPTION,
       current: (part) => currentArrivals(dealId, part),
       withFiles: (part, oneTarget, ask) => withArrivalFiles(dealId, part, oneTarget, ask),
-      ask: (prompt, keys, files, unusable) =>
-        askJson({ kind: 'affects', split: true, model, system: JSON_ONLY, prompt, files, unusable }, keys),
+      ask: (prompt, keys, files, unusable) => askJson({
+        kind: 'affects', split: true, model, system: JSON_ONLY, prompt, files, unusable, strictCutoff: !!files?.length,
+      }, keys),
       saveDescription: (id, value) => {
         const review = reviewOf(value);
         if (!review) return false;

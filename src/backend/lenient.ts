@@ -140,7 +140,7 @@ export function readJson(reply: string, keys: string[]): Record<string, unknown>
  * service that does not say so looks like this; `readJson` would still read what came before the cut, so the caller has
  * to ask about the rest (limits.ts).
  */
-export function unfinished(reply: string): boolean {
+export function unfinished(reply: string, strict = false): boolean {
   // words before the first block, between blocks and after the last one has closed are not looked at
   const text = String(reply ?? ''); const lead = /^\s*(```[a-zA-Z0-9]*\s*)?\[/.test(text); const keyed = text.search(/\{\s*"/); const start = lead ? text.indexOf('[') : keyed >= 0 ? keyed : text.indexOf('{'); if (start < 0) return false;   // an object with a key, so a stray { in words before it is passed over
   // counted twice, minding quotes and not: a stray quote in a whole reply (36" for inches) throws the first count off but
@@ -154,7 +154,7 @@ export function unfinished(reply: string): boolean {
     if (ch === '"') inString = true; else if (ch === '{' || ch === '[') depth++; else if ((ch === '}' || ch === ']') && !--depth) bare = 0;   // it closed: this block is whole
   }
   // a closing bracket inside a string can balance the second count by chance: then a reply that does not end on one is cut off all the same
-  return depth > 0 && (bare > 0 || !/[}\]]\s*(```)?\s*$/.test(text));
+  return depth > 0 && (strict || bare > 0 || !/[}\]]\s*(```)?\s*$/.test(text));
 }
 
 /** a list, whatever was sent: a list as it is, one thing as a list of one, nothing as an empty list */
