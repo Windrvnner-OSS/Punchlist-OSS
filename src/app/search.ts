@@ -8,6 +8,7 @@ import {
   type State, type UiState, dealQuestions, dealFindings, dealHash, dealTwinLabels, pageHash, myDeals,
 } from './state';
 import { conversationDocs, docIndex, scopeHash } from './conversations';
+import { findingTextWithoutNumericMarkers } from '../domain/cite';
 import { docKey } from '../domain/model';
 import type { Item } from '../domain/checklist';
 
@@ -190,7 +191,9 @@ function gather(s: State, query: string, itemsShown: number): { hits: Hit[]; ite
     };
     for (const f of dealFindings(s, d.id)) {
       const hash = scopeHash({ kind: 'finding', dealId: d.id, findingId: f.id });
-      if (has(f.title, f.workstream, f.body.join(' ').replace(/\s*\[\d+\]/g, ''))) out.push({ key: f.id, kind: 'finding', title: f.title, ...inDeal(), hash });
+      if (has(f.title, f.workstream, findingTextWithoutNumericMarkers(f.body))) {
+        out.push({ key: f.id, kind: 'finding', title: f.title, ...inDeal(), hash });
+      }
       const docs = conversationDocs(s, { kind: 'finding', dealId: d.id, findingId: f.id });
       const seen = new Set<string>();
       for (const src of f.sources) {
