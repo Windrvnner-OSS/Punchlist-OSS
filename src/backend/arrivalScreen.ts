@@ -104,7 +104,8 @@ async function readReply(
   } catch (e) {
     if (!isCutOff(e)) throw e;
     const { partial, text = '' } = e as { partial?: ArrivalReply | null; text?: string };
-    return attached ? readCutoff(text, keys, attached, kit.saveDescription) : { affected: partial?.affected, cut: true };
+    if (attached) return readCutoff(text, keys, attached, kit.saveDescription);
+    return { affected: partial?.affected, cut: true };
   }
 }
 
