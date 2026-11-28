@@ -324,11 +324,16 @@ describe('EditField', () => {
 
   it('a value the record refuses says why, offers no pointless Retry, and typing stops at the limit', async () => {
     const host = document.createElement('div'); document.body.appendChild(host);
-    await act(() => { render(<EditField label="Counterparty" value="" rev={1} maxLength={80} debounceMs={10} commit={async () => ({ ok: false, error: { kind: 'invalid', message: 'Keep it under 80 characters' } })} />, host); });
-    const el = host.querySelector('input')!; expect(el.maxLength).toBe(80);
+    const error = { kind: 'invalid' as const, message: 'Keep it under 10 characters' };
+    const refuse = async () => ({ ok: false as const, error });
+    await act(() => {
+      render(<EditField label="Code" value="" rev={1} maxLength={10} debounceMs={10} commit={refuse} />, host);
+    });
+    const el = host.querySelector('input')!; expect(el.maxLength).toBe(10);
     await act(() => { el.dispatchEvent(new FocusEvent('focus')); el.value = 'x'; el.dispatchEvent(new Event('input', { bubbles: true })); });
     await act(() => new Promise<void>((r) => setTimeout(r, 40)));
-    expect(host.textContent).toContain('Not saved: Keep it under 80 characters'); expect(host.textContent).not.toContain('Retry');
+    expect(host.textContent).toContain('Not saved: Keep it under 10 characters');
+    expect(host.textContent).not.toContain('Retry');
   });
 
   it('a save a rule of the record refuses says why, with no Retry (clearing an Answered response, a date past 9999)', async () => {
