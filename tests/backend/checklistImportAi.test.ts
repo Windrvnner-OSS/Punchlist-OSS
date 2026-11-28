@@ -37,7 +37,7 @@ describe('rewording a checklist being brought in', () => {
     const out = val(await s.ai.reword!({ items: ['Wetlands delineation complete; any Section 404 permit in hand', 'Insurance in place'] }));
     const also = ['  Section 404 permit in hand (if applicable).'];
     const text = 'Wetlands delineation complete (if applicable).';
-    expect(out).toEqual([{ at: 0, text, also, why: 'two conditions' }]);
+    expect(out).toEqual([{ at: 0, text, also }]);
     expect(s.calls.find(isReword)!.prompt).toContain('never to every item');
   });
   it('a reply that cannot be read fails the whole review, so nothing half-asked is shown', async () => {
@@ -559,10 +559,11 @@ describe('model-written text is kept whole up to one Excel cell (#1104)', () => 
     const s = setup((c) => (isReword(c) ? { items: [{ n: 1, text, why: 'unclear' }] } : {}), {}, stand);
     expect(val(await s.ai.reword!({ items: ['Wetlands'] }))[0].text).toBe(text);
   });
-  it('keeps the reason the model gives for a rewording as written, with no cut', async () => {
+  it('asks for no reason on a rewording, and returns none even when the model gives one', async () => {
     const why = ` clear\n  reason ${'long '.repeat(40)}\t`;
     const s = setup((c) => (isReword(c) ? { items: [{ n: 1, text: 'Wetlands delineation is complete', why }] } : {}), {}, stand);
-    expect(val(await s.ai.reword!({ items: ['Wetlands'] }))[0].why).toBe(why);
+    expect(val(await s.ai.reword!({ items: ['Wetlands'] }))).toEqual([{ at: 0, text: 'Wetlands delineation is complete' }]);
+    expect(s.calls.find(isReword)!.prompt).not.toContain('"why"');
   });
   it('keeps all eight parts of a split item', async () => {
     const texts = Array.from({ length: 8 }, (_, k) => `Condition ${k + 1} is met`);

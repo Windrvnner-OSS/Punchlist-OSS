@@ -122,7 +122,6 @@ export interface Pair { a: number; b: number; inAgainst: boolean; why: string }
 export interface Rewording {
   at: number;
   text: string;
-  why: string;
   earlier?: boolean;
   /** the further items an item split into */
   also?: string[];
@@ -208,7 +207,7 @@ function makeReview(input: ReviewInput): { review: Review; checked: Set<number> 
   // a rewording taken last time comes back checked, in place of anything the model suggests for that row
   const earlier = input.earlier
     .filter((rewording) => offered(rewording.at))
-    .map((rewording) => ({ ...rewording, why: '', earlier: true }));
+    .map((rewording) => ({ ...rewording, earlier: true }));
   const checked = new Set(earlier.map((rewording) => rewording.at));
   const suggested = rewordReply?.ok
     ? rewordReply.value.filter((rewording) => offered(rewording.at) && !checked.has(rewording.at))

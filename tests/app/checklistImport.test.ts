@@ -77,10 +77,10 @@ async function preparePaste(app: Awaited<ReturnType<typeof readyApp>>, questions
 
 function modelReview(app: Awaited<ReturnType<typeof readyApp>>) {
   const reword = vi.fn<NonNullable<typeof app.store.services.ai.reword>>(async () => ok([
-    { at: 1, text: 'Confirm the agreement assignment to the project company', why: 'Use a direct request' },
-    { at: 2, text: 'Provide the current net yield estimate', why: 'Separate the requests',
+    { at: 1, text: 'Confirm the agreement assignment to the project company' },
+    { at: 2, text: 'Provide the current net yield estimate',
       also: ['Identify the preparer of the energy yield report'] },
-    { at: 2_376, text: 'Provide alternative wording for the repeated request', why: 'Use a direct request' },
+    { at: 2_376, text: 'Provide alternative wording for the repeated request' },
   ]));
   const pair = { a: 3, b: 4, inAgainst: false, why: 'Requests the same agreement' };
   const sameMeaning = vi.fn<NonNullable<typeof app.store.services.ai.sameMeaning>>(async ({ only }) =>
@@ -123,7 +123,7 @@ it('ties out, reviews, and brings in a pasted portfolio checklist without a comp
     expect(selected.counts).toEqual({ items: 2_377, reworded: 1, split: 1, removed: 1 });
     expect(selected.items.slice(1, 4).map(({ was }) => was)).toEqual([questions[1], questions[2], questions[2]]);
 
-    const refreshed = { at: 3, text: 'List current permits and appeals', why: 'Use a direct request' };
+    const refreshed = { at: 3, text: 'List current permits and appeals' };
     reword.mockResolvedValueOnce(ok([refreshed]));
     await session.wording(retried.review, show);
     const wording = shownReview(show.mock.lastCall?.[0], 'retry');
@@ -492,7 +492,7 @@ it('keeps duplicate retry failures and cancels an older wording reply after Back
       .mockResolvedValueOnce(fail({ kind: 'failed', message: 'The retry failed' }));
     store.services.ai.reword = vi.fn<NonNullable<typeof store.services.ai.reword>>()
       .mockResolvedValueOnce(fail({ kind: 'unreachable', message: 'The model is unavailable' }))
-      .mockResolvedValueOnce(ok([{ at: 6, text: 'Obtain the site title report', why: 'Use a direct request' }]));
+      .mockResolvedValueOnce(ok([{ at: 6, text: 'Obtain the site title report' }]));
     const state = store.get();
     const target = listTarget(state, firmOf(state.firmList), 'broad', '');
     const requests = checklistRequests();
@@ -563,7 +563,7 @@ it('keeps a wording retry through a General update and discards it for changed i
   try {
     const { store } = app;
     const items = portfolioQuestions().map((text) => ({ text }));
-    const suggestion = { at: 0, text: 'Obtain the signed EPC contract and changes', why: 'Use a direct request' };
+    const suggestion = { at: 0, text: 'Obtain the signed EPC contract and changes' };
     type Wording = NonNullable<typeof store.services.ai.reword>;
     let finish!: (reply: Awaited<ReturnType<Wording>>) => void;
     const wording = vi.fn<Wording>()

@@ -421,9 +421,9 @@ export const mockAi = (opts: MockOptions = {}, repo?: Repository): AiService => 
     // two conditions joined by ";" are two items; "(if applicable)" only on a permit that may not be needed
     const sentence = (y: string) => { y = y.trim().replace(/^any\s+/i, ''); y = y.charAt(0).toUpperCase() + y.slice(1); return /[.?!]$/.test(y) ? y : `${y}.`; };
     const parts = x.split(/\s*;\s*/).filter(Boolean).map((y) => (/\bpermit\b/i.test(y) && /^any\b/i.test(y.trim()) ? sentence(y).replace(/\.$/, ' (if applicable).') : sentence(y)));
-    if (parts.length > 1) return [{ at, text: parts[0], why: 'Two conditions in one item', also: parts.slice(1) }];
+    if (parts.length > 1) return [{ at, text: parts[0], also: parts.slice(1) }];
     if (x === t.trim()) return [];
-    return [{ at, text: sentence(x), why: 'Shorthand spelled out' }];
+    return [{ at, text: sentence(x) }];
   })),
   // Stand-in for the fast model phrasing questions for the counterparty: asks for what is needed, or about the finding
   phrase: (i) => gate(opts, 'phrase', () => i.items.map((x) => {
