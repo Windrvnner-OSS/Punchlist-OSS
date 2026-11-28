@@ -6,7 +6,8 @@ import {
   CreateQuestion, DeleteQuestion, EditQuestionField, SetQuestionStatus, SetResponse,
 } from '../../src/app/commands/questions';
 import { answerPickerTags, ask, convKey, suggestions, type Scope } from '../../src/app/conversations';
-import { suggestedQuestions } from '../../src/app/suggestedQuestion';
+import { suggestedInPane, suggestedQuestions } from '../../src/app/suggestedQuestion';
+import type { Message } from '../../src/app/state';
 import { fail, ok } from '../../src/domain/result';
 import type { AiService } from '../../src/ports';
 import { val } from '../backend/reviewKit';
@@ -219,4 +220,18 @@ it('offers question-picker tags in status and response order', async () => {
   expect(answerPickerTags({ ...question, status: 'closed', response: '  ' })).toEqual(['Closed']);
   expect(answerPickerTags({ ...question, status: 'open', response: ANSWER })).toEqual(['Has a response']);
   expect(answerPickerTags({ ...question, status: 'open', response: '' })).toEqual([]);
+});
+
+it('opens the suggested question with the exact completed message', async () => {
+  const env = await fixture(async () => ok([]));
+  const question = env.byText(OPERATING);
+  const answer: Message = { id: 'answer', role: 'ai', state: 'done', text: ANSWER, at: question.createdAt };
+  const another = { ...answer, id: 'other' };
+  const pending: Message = { ...answer, state: 'pending' };
+  const resolve = (thread: Message[], questionId = question.id) =>
+    suggestedInPane(env.store.get(), thread, questionId, answer.id);
+  expect(resolve([another, answer])).toEqual({ question, answer });
+  expect(resolve([another, pending])).toEqual({ question, answer: undefined });
+  expect(resolve([another])).toEqual({ question, answer: undefined });
+  expect(resolve([answer], 'q_missing')).toEqual({ question: undefined, answer });
 });

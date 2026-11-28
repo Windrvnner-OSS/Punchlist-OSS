@@ -2135,13 +2135,6 @@
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
   },
   {
-    "file": "src/ui/sidePane.tsx",
-    "kind": "list",
-    "line": "const q = s.questions[side.id]; const answer = thread.find((m) => m.id === side.answer && m.state === 'done');",
-    "count": 1,
-    "issue": 1300
-  },
-  {
     "file": "src/ui/tip.ts",
     "kind": "loop",
     "line": "if (!wired) { wired = true; for (const ev of ['keydown', 'mousedown', 'wheel', 'hashchange', 'blur'] as const) window.addEventListener(ev, () => hideTip(), true); }",
