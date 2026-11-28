@@ -84,6 +84,18 @@ describe('skipped tests in a Vitest report', () => {
   });
 });
 
+describe('the repo-relative test path (#1382)', () => {
+  it.each([
+    ['/home/ci/tests/a/repo/tests/app/x.test.ts', 'tests/app/x.test.ts'],
+    ['/home/ci/b/repo/tests/app/x.test.ts', 'tests/app/x.test.ts'],
+    ['C:\\work\\tests\\Punchlist\\tests\\desktop\\x.test.ts', 'tests/desktop/x.test.ts'],
+    ['/home/mytests/repo/tests/app/x.test.ts', 'tests/app/x.test.ts'],
+  ])('reads %s as %s', (name, expected) => {
+    const results = vitestResults(report(['passed'], name));
+    expect(results.map((result: { file: string }) => result.file)).toEqual([expected]);
+  });
+});
+
 describe('test files Vitest never runs', () => {
   it('refuses a test file that Vitest does not list', () => {
     const problems = unrunTestFiles(['tests/ui/a.test.ts', 'tests/ui/b.test.tsx'], ['tests/ui/b.test.tsx']);
