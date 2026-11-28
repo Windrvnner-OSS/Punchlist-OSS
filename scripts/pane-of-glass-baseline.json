@@ -625,30 +625,9 @@
   {
     "file": "src/ui/docMenu.tsx",
     "kind": "limit",
-    "line": "<div class={`dm-r ${on ? 'on' : ''} ${many ? 'many' : ''} ${pages.length === 1 ? 'single' : ''} ${also ? 'also' : ''}`} onClick={() => pick(on ? current : pages[0].i)}>",
-    "count": 1,
-    "issue": 1312
-  },
-  {
-    "file": "src/ui/docMenu.tsx",
-    "kind": "limit",
     "line": "const many = pages.length > 3;",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/docMenu.tsx",
-    "kind": "limit",
-    "line": "const secs = menuSections(docs, aside); const current = aside ? -1 : index ?? 0; const titled = headed || secs.length > 1;",
-    "count": 1,
-    "issue": 1312
-  },
-  {
-    "file": "src/ui/docMenu.tsx",
-    "kind": "list",
-    "line": "const on = g.items.some((it) => it.i === current);",
-    "count": 1,
-    "issue": 1312
   },
   {
     "file": "src/ui/docName.tsx",

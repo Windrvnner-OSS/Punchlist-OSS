@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   alternateDocumentPlaces, byDocument, pageOf, canAddToSources, currentDraft, fewDocuments, inSources,
-  menuSections, newerThan, popDocuments, shownDrafts, sourceChips,
+  menuSections, newerThan, popDocuments, readingMenu, shownDrafts, sourceChips,
 } from '../../src/app/citations';
 import { sheetCitation, type DocRef } from '../../src/app/conversations';
 import type { Source } from '../../src/domain/model';
@@ -91,6 +91,29 @@ describe('the reading-mode document list', () => {
     expect(row.pages.map((x) => [x.x.loc, x.i])).toEqual([['p. 9', 4], ['p. 27', 3], ['p. 142', 0], ['cl. 7.2', 2]]);
     expect(row.items.map((x) => x.i)).toEqual([0, 2, 3, 4]);
   });
+  it('keeps the selected row on its current page and picks the first sorted page of another row', () => {
+    const docs = [R('Agreement.pdf', 'p. 142'), R('Model.xlsx', 'Ops!F12'), R('Agreement.pdf', 'p. 4'),
+      R('Term sheet.pdf', 'p. 8', 'From answer 1', 'What are the terms?')];
+    const menu = readingMenu(docs, null, null);
+    expect(menu.current).toBe(0);
+    expect(menu.multipleSections).toBe(true);
+    expect(menu.sections[0].groups.map(({ selected, pickIndex, singlePage }) => [selected, pickIndex, singlePage]))
+      .toEqual([[true, 0, false], [false, 1, true]]);
+    const anotherSection = readingMenu(docs, 3, null);
+    expect(anotherSection.sections[0].groups[0]).toMatchObject({ selected: false, pickIndex: 2 });
+    expect(anotherSection.sections[1].groups[0]).toMatchObject({ selected: true, pickIndex: 3 });
+  });
+
+  it('selects an aside without selecting its matching row in the list', () => {
+    const citation = R('Agreement.pdf', 'p. 142');
+    const aside = { ...citation, ask: 'Follow-up?' };
+    const menu = readingMenu([citation], 0, aside);
+    expect(menu.current).toBe(-1);
+    expect(menu.sections[0].groups[0]).toMatchObject({ selected: false, pickIndex: 0 });
+    expect(menu.sections[1].groups[0]).toMatchObject({ selected: true, pickIndex: -1 });
+    expect(readingMenu([citation], 0, null).multipleSections).toBe(false);
+  });
+
   it('keeps two documents of the same name apart, and groups 2,000 answers by question', () => {
     const docs = dealCitations(2_000).map((x, n) =>
       R(x.doc, x.loc, `From answer ${Math.floor(n / 4) + 1}`, `Question ${Math.floor(n / 4) + 1}?`, x.docId));

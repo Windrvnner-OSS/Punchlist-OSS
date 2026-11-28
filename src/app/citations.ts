@@ -105,6 +105,27 @@ export function menuSections(docs: DocRef[], aside: DocRef | null): MenuSection[
   return sections;
 }
 
+export interface ReadingMenuGroup extends MenuGroup {
+  selected: boolean;
+  pickIndex: number;
+  singlePage: boolean;
+}
+
+function readingMenuGroup(group: MenuGroup, current: number): ReadingMenuGroup {
+  const selected = group.items.some((item) => item.i === current);
+  const pickIndex = selected ? current : group.pages[0].i;
+  return { ...group, selected, pickIndex, singlePage: group.pages.length === 1 };
+}
+
+/** Reading menu sections with the selected row and the page picked by each row. */
+export function readingMenu(docs: DocRef[], index: number | null, aside: DocRef | null) {
+  const current = aside ? -1 : index ?? 0;
+  const sections = menuSections(docs, aside).map((section) => ({
+    ...section, groups: section.groups.map((group) => readingMenuGroup(group, current)),
+  }));
+  return { sections, current, multipleSections: sections.length > 1 };
+}
+
 /** Alternate names once, in copy order, with every full path kept for the tooltip. */
 export function alternateDocumentPlaces(all: DocPlaceRef[]) {
   if (all.length < 2) return null;
