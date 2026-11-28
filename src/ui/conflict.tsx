@@ -6,7 +6,7 @@
 import { useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import { useAppState, useStore, fmtDate, fmtDateTime } from './hooks';
-import { type Conflict, type State, conflictLabel, versionsWord } from '../app/state';
+import { type Conflict, type State, conflictLabel, conflictTitle, versionsWord } from '../app/state';
 import { ResolveConflict } from '../app/commands/conflicts';
 import { GROUP_LABEL } from '../app/commands/deals';
 import { withoutMarkers } from '../domain/cite';
@@ -96,15 +96,6 @@ function versionItemWords(label: string, items: ReturnType<typeof compareCheckli
     ...items.names.map((text) => `· ${text}`),
     ...(items.more ? [`and ${items.more.toLocaleString('en-US')} more`] : []),
   ];
-}
-
-/** the record's own title, as its page shows it: a question's text, a finding's title, an item's words */
-function conflictTitle(s: State, c: Conflict): string {
-  const data = (c.versions.find((v) => v.data)?.data ?? null) as { title?: string; text?: string } | null;
-  if (c.kind === 'finding') return s.findings[c.id]?.title ?? data?.title ?? '';
-  if (c.kind === 'question') return s.questions[c.id]?.text ?? data?.text ?? '';
-  if (c.kind === 'item') return s.items[c.id]?.text ?? data?.text ?? '';
-  return conflictLabel(s, c);
 }
 
 /** what happened, in a sentence: the "Two Versions" line's tooltip (no helper text on screen) */
