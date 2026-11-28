@@ -60,15 +60,13 @@ export const otherProject = (d: { folder: string; rel: string; name?: string; co
 /** whether a document is a blackline: a PDF explicitly named as a blackline */
 export const isBlackline = (d: { name: string }) => PDF.test(d.name) && NAMED.test(base(d.name));
 
-/**
- * The fallback is unclear if a separate file matches the name of a dated family (#433).
- * A family order establishes priority only among its own members.
- */
+/** A separate same-name file makes the dated-family fallback unclear (#433). */
 function familyCleanDraft(families: Family[], candidates: BlacklineDoc[]): string | null {
   if (families.length !== 1) return null;
-  const [newest, ...earlier] = families[0].drafts;
+  const { drafts } = families[0];
+  const newest = drafts[0];
   if (newest.date === null) return newest.docId;
-  const members = new Set([newest, ...earlier].map((draft) => draft.docId));
+  const members = new Set(drafts.map((draft) => draft.docId));
   return candidates.some((doc) => !members.has(doc.docId)) ? null : newest.docId;
 }
 

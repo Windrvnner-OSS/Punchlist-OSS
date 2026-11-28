@@ -66,12 +66,9 @@ export interface DocPlace { folder: string; rel: string; name: string }
  * `folder`, `rel` and `name` are the document's first place still seen; `copies` are the other places the same file (the same
  * bytes, so the same id) sits in the data room. A copy is the same document: indexed, read and sent once.
  */
-export interface DocRecord {
+export interface DocRecord extends DocPlace {
   docId: string;
   hash: string;
-  name: string;
-  folder: string;
-  rel: string;
   copies?: DocPlace[];
   size: number;
   pages?: number;
@@ -85,22 +82,13 @@ export interface DocRecord {
   seen?: string;
 }
 export interface Review { summary: string; keywords: string[] }
-interface DocLine {
+interface DocLine extends Partial<Pick<DocRecord,
+  'hash' | 'name' | 'folder' | 'rel' | 'size' | 'pages' | 'via' | 'tracked' | 'words' | 'summary' | 'keywords'
+>> {
   v: 1;
   pc: string;
   at: string;
   docId: string;
-  hash?: string;
-  name?: string;
-  folder?: string;
-  rel?: string;
-  size?: number;
-  pages?: number;
-  via?: string;
-  tracked?: number;
-  words?: string[];
-  summary?: string;
-  keywords?: string[];
   tried?: number;
   gone?: boolean;
   /** this PC no longer finds the document at this place */

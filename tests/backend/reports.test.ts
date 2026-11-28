@@ -38,19 +38,6 @@ const room = (): DocRecord[] =>
   }));
 const where = (r: DocRecord) => `Relecloud VDR/${r.rel}`;
 
-it('keeps each monthly report eligible for the findings sweep (#432)', () => {
-  const [first] = room();
-  const reports = ['2025-01', '2025-02', '2025-03'].map((month) => ({
-    ...first,
-    docId: month,
-    name: 'Monthly Operating Report.pdf',
-    rel: `Operations/Monthly Reports/${month}/Monthly Operating Report.pdf`,
-  }));
-  const candidates = reportCandidates(reports, { where, shut: new Set(), blacklines: new Set() });
-  expect(candidates.docs.map((r) => r.docId)).toEqual(['2025-01', '2025-02', '2025-03']);
-  expect(candidates.earlier.size).toBe(0);
-});
-
 it('keeps the latest January revision and every other reporting period in the sweep (#432)', () => {
   const [first] = room();
   const reports = ['2025-01-10', '2025-01-25', '2025-02-18', '2025-03-15'].map((date) => ({

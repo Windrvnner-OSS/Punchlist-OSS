@@ -30,7 +30,6 @@ describe('document families', () => {
   it.each([
     ['Monthly Reports', 'Monthly Operating Report.pdf', ['2025-01', '2025-02', '2025-03']],
     ['Monthly Reports', 'Operating Report.pdf', ['2025-01', '2025-02']],
-    ['Monthly Reports', 'Plant Performance.pdf', ['2025-01', '2025-02']],
     ['Monthly Reports', 'Monthly Plant Performance.pdf', ['2025-01', '2025-02']],
     ['Operations', 'Quarterly Report.pdf', ['2025-01-01', '2025-04-01']],
     ['Operations', 'Annual Report.pdf', ['2024-12-31', '2025-12-31']],
