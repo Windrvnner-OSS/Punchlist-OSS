@@ -2532,8 +2532,9 @@ export function nodeAi(o: AiOptions) {
         const finding = byId.get(id)!;
         return `(${finding.workstream || 'no workstream'}) ${plain(finding)}`;
       });
+      // the memo's first page is its one-page summary, laid out for two paragraphs (decisions: deal memo; #1222)
       const parasOf = (reply: { paragraphs?: unknown } | null) => prose(reply?.paragraphs)
-        .map((p) => unid(withoutMemoMarks(p), ids)).filter((p) => p.trim());
+        .map((p) => unid(withoutMemoMarks(p), ids)).filter((p) => p.trim()).slice(0, 2);
       const summary = await readMemoSummary(dealId, m, prompt, facts, parasOf, advises);
       if (!summary.ok) return summary;
       return ok({ summary: summary.value, ratings, risks });

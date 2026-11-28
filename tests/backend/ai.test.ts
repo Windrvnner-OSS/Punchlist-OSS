@@ -1260,12 +1260,8 @@ const distributionRisk = {
   title: 'Distribution terms differ from the term sheet', findings: [lockUp.id, testPeriod.id],
 };
 
-async function setupMemoReplies(
-  groups: unknown[], write: (call: Call, attempt: number) => unknown = () => ({}),
-  summary: (attempt: number) => string[] = () => ['The deal finances a solar project.'],
-) {
+async function setupMemoReplies(groups: unknown[], write: (call: Call, attempt: number) => unknown = () => ({})) {
   let writes = 0;
-  let summaries = 0;
   const byId = new Map(openMemoFindings.slice(0, -1).map(({ id }) => [id, 'Low']));
   byId.set(lockUp.id, 'High');
   byId.delete(testPeriod.id);
@@ -1279,7 +1275,7 @@ async function setupMemoReplies(
     }
     if (call.prompt.startsWith('These are the open findings on a deal, each with')) return { risks: groups };
     if (memoWrite(call)) return write(call, ++writes);
-    return { paragraphs: summary(++summaries), sources: [] };
+    return { paragraphs: ['The deal finances a solar project.'], sources: [] };
   }, { d1: [FA, TS] });
   await deal(standIn.repo, 'd1', memoDeal.name);
   for (const { id, title, workstream, status, body, sources } of memoFindings) {
@@ -1400,16 +1396,6 @@ describe('deal memo model replies', () => {
     expect(memo.risks![0]).toEqual({
       ...distributionRisk, body: valid, sources: [...lockUp.sources, ...testPeriod.sources],
     });
-  });
-
-  it('keeps every paragraph of the memo summary and checks all of them for advice (#1222)', async () => {
-    const facts = ['A solar project.', 'Financed by a term loan.', 'Timetable runs to closing.', 'Offtake is signed.'];
-    const advising = [...facts.slice(0, 3), 'The lenders should insist on a higher ratio.'];
-    const standIn = await setupMemoReplies([distributionRisk], undefined, (attempt) => (attempt === 1 ? advising : facts));
-    const memo = val(await standIn.ai.memo!('d1'));
-    expect(standIn.calls.filter((call) => call.prompt.includes('Write the summary of a deal memo')).length)
-      .toBeGreaterThan(1);                      // the advice in the fourth paragraph sent the summary back
-    expect(memo.summary).toEqual(facts);
   });
 
   it('keeps all six paragraphs of a key risk write-up that stays over the limit (#1222)', async () => {
