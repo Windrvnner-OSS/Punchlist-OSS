@@ -25,6 +25,37 @@ describe('the state of a round, from its lines', () => {
 });
 
 describe('what each piece still needs', () => {
+  it.each(['source first', 'destination first'])('keeps completed work through two merges (%s)', (order) => {
+    const known = item('known');
+    const pending = item('pending');
+    const initial = ['A', 'B', 'C'].map((id) => L({ plan: plan(id, 'quick', [known, pending]) }));
+    initial.push(L({ item: 'known', result: 'ok', round: 'C' }, 'c'));
+    const intoB = { round: 'C', into: 'B', extra: [] };
+    const intoA = { round: 'B', into: 'A', extra: [] };
+    const single = view([...initial, L({ merged: intoB })]);
+    const middle = single.rounds.get('B')!;
+    expect(need(middle, factsOf(single, middle), known)).toBeNull();
+
+    const merges = order === 'source first' ? [intoB, intoA] : [intoA, intoB];
+    const nested = view([...initial, ...merges.map((merged) => L({ merged })), L({ merged: intoB }, 'b')]);
+    const kept = nested.rounds.get('A')!;
+    const facts = factsOf(nested, kept);
+    expect(need(kept, facts, known)).toBeNull();
+    expect(need(kept, facts, pending)).toBe('check');
+    expect([...kept.ids].sort()).toEqual(['A', 'B', 'C']);
+  });
+
+  it('keeps a merge into an opening once the kept round is planned', () => {
+    const log = view([
+      L({ opening: { id: 'A', kind: 'first', by: 'a' } }),
+      L({ opening: { id: 'B', kind: 'first', by: 'b' } }, 'b'),
+      L({ merged: { round: 'B', into: 'A', extra: [] } }, 'b'),
+      L({ plan: plan('A', 'first', [item('known')]) }),
+    ]);
+    expect(log.openings.get('B')?.ended).toBe(true);
+    expect([...log.rounds.get('A')!.ids].sort()).toEqual(['A', 'B']);
+  });
+
   it('a first pass: an item is done by its result line; one to revisit is looked at first; a finding by the fast model, then the standard where it doubts', () => {
     const P = plan('r', 'first', [item('x'), item('y', 'revisit'), { key: 'finding:f1' }, { key: 'finding:f2' }]);
     const base = [L({ plan: P })]; let v = view(base); let R = v.rounds.get('r')!;
