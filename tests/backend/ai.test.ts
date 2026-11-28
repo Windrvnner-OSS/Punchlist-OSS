@@ -1512,7 +1512,10 @@ describe('what a document is', () => {
   it.each([
     ['Monthly Operating Report', ['January', 'February', 'March']],
     ['Monthly Operating Report', ['Jan 25', 'Feb 25', 'Mar 25']],
-    ['Monthly Operating Report', ['January', 'February', 'March'].map((month) => `${month} 2025 (Issued 2025-04-10)`)],
+    ['Monthly Operating Report', [
+      'January 2025 (Issued 2025-02-02)', 'February 2025 (Issued 2025-03-04)', 'March 2025 (Issued 2025-04-06)',
+    ]],
+    ['Monthly Operating Report', ['January 2025 North Plant', 'February 2025 North Plant', 'March 2025 North Plant']],
     ['Quarterly Operating Report for the Quarter Ended', ['2025-03-31', '2025-06-30', '2025-09-30']],
   ])('uses the named periods of %s in one dated filing folder (#432)', async (title, periods) => {
     const docs = periods.map((period, i) => {

@@ -10,7 +10,7 @@
  * (13-04-2026) is read that way. Nothing here asks a model.
  */
 import { control } from '../control';
-import { dateIn, MONTH_NAME, monthOf, periodDate } from './documentDates';
+import { dateIn, dateInReportTitle, MONTH_NAME, monthOf, periodDate } from './documentDates';
 import { fold, tokens } from './words';
 
 export { folderDate } from './documentDates';
@@ -55,10 +55,17 @@ const filingNote = new RegExp(
 
 function titlePhrase(words: string) {
   let kind: 'record' | 'instrument' | undefined;
+  let kindEnd = -1;
   for (const match of words.matchAll(titlePattern)) {
     const next = kinds.get(match[0]);
-    if (next) kind = next;
-    else if (kind) return { kind, cadence: CADENCE.exec(words.slice(0, match.index))?.[1] };
+    const end = match.index + match[0].length;
+    const reference = kind === 'record' && next === 'instrument' && match.index === kindEnd + 1
+      && /^ (?:no \d+|number \d+|\d{5,})(?: |$)/.test(words.slice(end));
+    if (kind && (!next || reference)) return { kind, cadence: CADENCE.exec(words.slice(0, match.index))?.[1] };
+    if (next) {
+      kind = next;
+      kindEnd = end;
+    }
   }
   return { kind, cadence: CADENCE.exec(words)?.[1] };
 }
@@ -111,12 +118,13 @@ function reportCadence(stem: string, dirs: string[]): string | undefined {
 
 /** First calendar date of the reporting period, used for grouping and series order. */
 function reportingPeriod(date: string, cadence: string): string {
-  if (cadence === 'annual' || cadence === 'yearly') return `${date.slice(0, 4)}-01-01`;
+  const [year, month] = date.split('-');
+  if (cadence === 'annual' || cadence === 'yearly') return `${year}-01-01`;
   if (cadence === 'quarterly') {
-    const month = Math.floor((Number(date.slice(5, 7)) - 1) / 3) * 3 + 1;
-    return `${date.slice(0, 4)}-${String(month).padStart(2, '0')}-01`;
+    const firstMonth = Math.floor((Number(month) - 1) / 3) * 3 + 1;
+    return `${year}-${String(firstMonth).padStart(2, '0')}-01`;
   }
-  if (cadence === 'monthly') return `${date.slice(0, 7)}-01`;
+  if (cadence === 'monthly') return `${year}-${month}-01`;
   return date;
 }
 
@@ -148,6 +156,24 @@ function hasPeriodPrefix(text: string): boolean {
   return end !== undefined && end.index + end[0].length === words.length && kinds.get(end[0]) === 'record';
 }
 
+const assetEnding = new RegExp(`(?:^| )(?:${control.lists.partWords.map(titleWords).join('|')})`
+  + '(?: (?:no |number )?\\d+)?$');
+const endsInAsset = (text: string) => assetEnding.test(titleWords(text));
+
+/** A complete date may sit before or after an explicit asset label. */
+function periodBesideAsset(text: string, cadence: string) {
+  const match = dateInReportTitle(text);
+  if (!match) return undefined;
+  const before = text.slice(0, match.start).trim();
+  const after = text.slice(match.end).trim();
+  if (dateInReportTitle(before) || dateInReportTitle(after)) return undefined;
+  const beforeAsset = endsInAsset(before);
+  const assetAfterPeriod = endsInAsset(after) && (!before || hasPeriodPrefix(before) || beforeAsset);
+  if (!(beforeAsset && !after) && !assetAfterPeriod) return undefined;
+  const date = reportingPeriod(match.date, cadence);
+  return { key: date, date, start: match.start, end: match.end };
+}
+
 /** A named period stands on its own or adjoins the record's name. */
 function periodInPhrase(phrase: string, cadence: string) {
   const title = reportPhrase(phrase).trimEnd();
@@ -171,7 +197,20 @@ function periodInPhrase(phrase: string, cadence: string) {
       if (period) relative ??= { ...period, start, end: boundary.index };
     }
   }
-  return relative;
+  return periodBesideAsset(title, cadence) ?? relative;
+}
+
+/** Keep issuance notes in the name while masking dates they explicitly label. */
+function seriesTitle(phrases: string[]): string {
+  return phrases.map((phrase, index) => {
+    const label = filingNote.exec(phrase);
+    const previous = (phrases[index - 2] ?? '').trim();
+    const continuesNote = phrases[index - 1] !== ')' && previous.match(filingNote)?.[0] === previous;
+    if (!label && !continuesNote) return phrase;
+    const from = label ? label.index + label[0].length : 0;
+    const date = dateInReportTitle(phrase.slice(from));
+    return date ? `${phrase.slice(0, from + date.start)}#${phrase.slice(from + date.end)}` : phrase;
+  }).join('').toLowerCase();
 }
 
 /** Use the same matched title expression for draft identity and for the core-series name. */
@@ -190,7 +229,7 @@ function periodInTitle(stem: string, cadence: string) {
     found = period;
     phrases[index] = `${phrase.slice(0, period.start)}#${phrase.slice(period.end)}`;
   }
-  return found && { key: found.key, date: found.date, seriesName: phrases.join('').toLowerCase() };
+  return found && { key: found.key, date: found.date, seriesName: seriesTitle(phrases) };
 }
 
 /** Folders named for a revision stage do not identify an asset or agreement. */
@@ -211,7 +250,7 @@ function reportFolderLabel(folder: string, dated: NonNullable<ReturnType<typeof 
   let before = folder.slice(0, dated.start);
   let after = folder.slice(dated.end);
   if (cadence === 'monthly') {
-    const month = Number(dated.date.slice(5, 7));
+    const month = Number(dated.date.split('-')[1]);
     const leading = monthAfterDate.exec(after);
     const trailing = monthBeforeDate.exec(before);
     if (leading && monthInLabel(leading[1]) === month) after = after.slice(leading[0].length);
@@ -229,10 +268,12 @@ export function datedReport(parts: string[], dated = dateIn(parts.at(-2) ?? ''))
   const cadence = reportCadence(stem, parts.slice(0, -1));
   if (!cadence) return undefined;
   const titlePeriod = periodInTitle(stem, cadence);
+  const seriesName = titlePeriod?.seriesName ?? seriesTitle(stem.split(titleParts));
   const folder = parts[parts.length - 2];
   const filingPeriod = cadence === 'monthly' ? reportingPeriod(dated.date, cadence) : dated.date;
   return {
     titlePeriod,
+    seriesName,
     period: titlePeriod?.date ?? filingPeriod,
     label: reportFolderLabel(folder, dated, cadence),
   };

@@ -18,7 +18,7 @@ const valid = (y: number, m: number, d: number) =>
   m >= 1 && m <= 12 && d >= 1 && d <= new Date(Date.UTC(y, m, 0)).getUTCDate();
 const year = (y: string) => (y.length === 2 ? 2000 + +y : +y);
 const iso = (y: number, m: number, d: number) =>
-  `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+  `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 
 const foundDate = (match: RegExpExecArray, y: number, m: number, d: number) => ({
   date: iso(y, m, d), start: match.index, end: match.index + match[0].length,
@@ -47,6 +47,7 @@ export function dateIn(name: string, named = filingDates) {
 
 /** The date in a folder name, as YYYY-MM-DD (a month alone counts as its first day), or null. */
 export const folderDate = (name: string): string | null => dateIn(name)?.date ?? null;
+export const dateInReportTitle = (name: string) => dateIn(name, reportingDates);
 
 const SHORT_YEAR = '(\\d{2})(?!\\d)(?![\\s,-]*(?:19|20)\\d{2})';
 const MONTH_YY = new RegExp(`\\b(${MONTH_NAME})\\.?[\\s-]${SHORT_YEAR}`);
@@ -68,7 +69,7 @@ function quarterTitle(title: string): string {
 export function periodDate(
   name: string, { twoDigitYear, cadence }: { twoDigitYear?: boolean; cadence?: string } = {},
 ): string {
-  const found = dateIn(name, cadence ? reportingDates : filingDates);
+  const found = cadence ? dateInReportTitle(name) : dateIn(name);
   if (found && (!cadence || (found.start === 0 && found.end === name.length))) return found.date;
   let lower = name.toLowerCase();
   if (cadence) lower = lower.replaceAll('_', ' ');

@@ -290,7 +290,7 @@ function seriesFor(docs: Doc[], rd: ReturnType<typeof reader>, input: FamilyInpu
       if (input.draftReplacements?.has(d.docId)) continue;
       reports.set(d, report);
       const title = report.titlePeriod;
-      push(keys, `\u0000folder\u0000${parent}\u0000${report.label}\u0000${title?.seriesName ?? d.pl}`, d);
+      push(keys, `\u0000folder\u0000${parent}\u0000${report.label}\u0000${report.seriesName}`, d);
       if (title) push(keys, `\u0000title\u0000${d.dirs.join('/')}\u0000${title.seriesName}`, d);
       continue;
     }
