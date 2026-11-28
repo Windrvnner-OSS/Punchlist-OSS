@@ -68,11 +68,15 @@ type ReplyField = { text: string; value: unknown; complete: boolean };
 function fieldsIn(object: string): Map<string, ReplyField> {
   const fields = new Map<string, ReplyField>();
   for (const entry of entries(object.slice(1), '}')) {
-    const key = /^\s*"([^"\\]*)"\s*:\s*/.exec(entry.text);
+    const colon = entry.text.indexOf(':');
+    if (colon < 0) continue;
+    const name = parse(`{${entry.text.slice(0, colon)}:null}`);
+    if (!isObject(name)) continue;
+    const key = Object.keys(name)[0];
     if (!key) continue;
-    const text = entry.text.slice(key[0].length);
+    const text = entry.text.slice(colon + 1).trimStart();
     const value = parse(text, entry.closed);
-    fields.set(key[1], { text, value: value === undefined ? parse(text) : value,
+    fields.set(key, { text, value: value === undefined ? parse(text) : value,
       complete: entry.closed || value !== undefined });
   }
   return fields;

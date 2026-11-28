@@ -614,7 +614,12 @@ export function nodeAi(o: AiOptions) {
   }
   /** a call: what it is for (`kind`, for the usage log), and with `split`, a caller that asks about less when a reply is cut off rather than for a shorter reply */
   // `unusable`: a reply its caller cannot use however it reads, asked again as an empty one is (#1105)
-  type Ask = Parameters<ModelService['complete']>[0] & { kind: string; split?: boolean; unusable?: Unusable };
+  type Ask = Parameters<ModelService['complete']>[0] & {
+    kind: string;
+    split?: boolean;
+    unusable?: Unusable;
+    recoverCutoff?: (text: string) => string | undefined;
+  };
   /** the most tokens one reply from this model may hold, and one call to it may send, as the service says (limits.ts) */
   const outLimit = (model: string) => o.service.outputLimit?.(model) ?? control.limits.outputTokens;
   const inLimit = (model: string) => o.service.inputLimit?.(model) ?? control.limits.inputTokens;
@@ -641,12 +646,23 @@ export function nodeAi(o: AiOptions) {
    */
   const failedReply = async (text: string, unusable?: Unusable) =>
     !text.trim() || (!!unusable && !unfinished(text) && await unusable(text));
-  const complete = async ({ kind, split: _split, unusable, ...input }: Ask): Promise<string> => {
+  const complete = async ({ kind, split: _split, unusable, recoverCutoff, ...input }: Ask): Promise<string> => {
     const b = kind === 'describe' ? undefined : budget.getStore();
     // each try is counted in the usage log and against a search's calls, since each is paid for; a search out of calls is not asked again
     return retried(async () => {
       spend(b);
-      let reply = ''; try { reply = await o.service.complete(input); return reply; } finally { count(kind, input, String(reply ?? '')); }
+      let reply = '';
+      try {
+        reply = await o.service.complete(input);
+        return recoverCutoff && unfinished(reply) ? recoverCutoff(reply) ?? reply : reply;
+      } catch (e) {
+        if (!recoverCutoff || !isCutOff(e)) throw e;
+        const recovered = recoverCutoff((e as { text?: string }).text ?? '');
+        if (recovered === undefined) throw e;
+        return recovered;
+      } finally {
+        count(kind, input, String(reply ?? ''));
+      }
     }, (r) => failedReply(String(r ?? ''), unusable));
   };
   /**
@@ -3676,7 +3692,8 @@ export function nodeAi(o: AiOptions) {
     });
   }
   /** the values an affects reply gives under "affected" */
-  const affectedIn = (text: string) => listOf(json<{ affected?: unknown }>(text, 'affected')?.affected);
+  const readAffected = (text: string) => json<{ affected?: unknown }>(text, 'affected')?.affected;
+  const affectedIn = (text: string) => listOf(readAffected(text));
   /** a finding as the affects prompt lists it: by its id, with its title */
   const findingLine = (f: Raised) => `${f.id}: ${f.title}${f.closed ? ' (closed)' : ''}`;
   /** a settled checklist item as the affects prompt lists it: by its id, with its words */
@@ -3698,21 +3715,10 @@ export function nodeAi(o: AiOptions) {
     return `${blocks.join('\n\n')}\n\n${question}\nReply as JSON: {"affected": ["<finding or item id> <document id>"]}`;
   }
 
-  /** Recover impact on every attempt, including a retry after an unusable completed field (#1442). */
-  async function readImpact(input: Ask) {
-    for (let retry = true; ; retry = false) {
-      try {
-        return { reply: await askJson<{ affected?: unknown }>(input, ['affected']), cut: false };
-      } catch (e) {
-        if (!isCutOff(e)) throw e;
-        const { text = '', partial } = e as { text?: string; partial?: { affected?: unknown } | null };
-        const field = replyFields(text, ['affected']).get('affected');
-        const reply = field ? { affected: field.value } : partial ?? null;
-        if (!field?.complete) return { reply, cut: true };
-        if (field.value != null && !await input.unusable?.(JSON.stringify(reply))) return { reply, cut: false };
-        if (!retry) return { reply: null, cut: false };
-      }
-    }
+  /** Send a complete impact field through the usual validation and retry policy (#1442). */
+  function recoverImpact(text: string): string | undefined {
+    const field = replyFields(text, ['affected']).get('affected');
+    return field?.complete ? JSON.stringify({ affected: field.value ?? null }) : undefined;
   }
 
   /**
@@ -3727,15 +3733,27 @@ export function nodeAi(o: AiOptions) {
   ): Promise<PartReply<DocRecord[] | null>> {
     const ids = these.map((t) => t.id);
     const docIds = part.map((r) => r.docId);
-    const unusable = (text: string) => !namesOnlyShown(text, [...ids, ...docIds])
-      || unknownInPairs(affectedIn(text), ids, docIds).length > 0;
+    const unusable = (text: string) => {
+      const affected = readAffected(text);
+      return affected === null || !namesOnlyShown(text, [...ids, ...docIds])
+        || unknownInPairs(listOf(affected), ids, docIds).length > 0;
+    };
     const findings = these.flatMap((t) => (t.finding ? [t.finding] : []));
     const items = these.flatMap((t) => (t.item ? [t.item] : []));
     const prompt = affectsPrompt(part, findings, items);
-    const input: Ask = { kind: 'affects', split: true, model, system: JSON_ONLY, prompt, unusable };
-    const { reply, cut } = await readImpact(input);
+    const input: Ask = { kind: 'affects', split: true, model, system: JSON_ONLY, prompt, unusable,
+      recoverCutoff: recoverImpact };
     const unread = () => Object.assign(new Error(UNREAD_REPLY), { code: 'unread' });
-    if (!reply || !('affected' in reply) || (!cut && reply.affected == null)) throw unread();
+    let reply: { affected?: unknown } | null;
+    let cut = false;
+    try {
+      reply = await askJson<{ affected?: unknown }>(input, ['affected']);
+    } catch (e) {
+      if (!isCutOff(e)) throw e;
+      cut = true;
+      reply = (e as { partial?: { affected?: unknown } | null }).partial ?? null;
+    }
+    if (!reply || !('affected' in reply)) throw unread();
     const pairs = listOf(reply.affected);
     const whole = cut ? pairs.slice(0, -1) : pairs;
     if (cut && unusable(JSON.stringify({ affected: whole }))) throw unread();

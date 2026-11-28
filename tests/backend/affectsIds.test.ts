@@ -85,6 +85,27 @@ describe('the fast model names what new documents affect by permanent ids (#1162
     expect(after.flatMap((c) => itemsIn(c).map((it) => it.text))).toContain('The margin is agreed');
   });
 
+  it.each(['unfinished JSON', 'cutoff error'])('uses both retries for an unknown ID in %s', async (cut) => {
+    const pair = `i2 ${NOTICE.docId}`;
+    const { s, after } = await arrive((_call, n) => {
+      if (n === 3) return { affected: [pair] };
+      const text = `{"affected":["${pair}x"],"description":"unfinished`;
+      if (cut === 'cutoff error') throw Object.assign(new Error('cut off'), { code: 'cutoff', text });
+      return text;
+    });
+    expect(s.affectCalls).toHaveLength(3);
+    expect(after.flatMap((c) => itemsIn(c).map((it) => it.text))).toContain('The margin is agreed');
+  });
+
+  it.each(['"affect\\u0065d"', 'affected', "'affected'"])('keeps the completed field %s', async (key) => {
+    const pair = `i2 ${NOTICE.docId}`;
+    const { s, after } = await arrive((_call, n) => n === 1
+      ? `{${key}:["${pair}"],"description":"unfinished`
+      : { affected: [] });
+    expect(s.affectCalls).toHaveLength(1);
+    expect(after.flatMap((c) => itemsIn(c).map((it) => it.text))).toContain('The margin is agreed');
+  });
+
   it('asks again, with the same prompt, when a reply names a label or an id it was not shown', async () => {
     const replies = [['F1 N1'], [`f_1 ${NOTICE.docId}x`], [`f_1 ${NOTICE.docId}`]];
     const { s, pass } = await arrive((_c, n) => ({ affected: replies[n - 1] }));
