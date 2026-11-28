@@ -17,30 +17,42 @@ function parse(text: string): unknown {
   try { return JSON.parse(jsonrepair(text)); } catch { return undefined; }
 }
 
-/** every stretch of the reply that opens with `{` and closes at its own level, in order; quotes inside strings are respected */
-function blocks(reply: string): string[] {
-  const out: string[] = []; let depth = 0, start = -1, inString = false;
+/** Balanced blocks, in order. List entries stop at the enclosing closing bracket. */
+function blocks(reply: string, { open = '{', close = '}', listEntries = false } = {}): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let nestedLists = 0;
+  let start = -1;
+  let inString = false;
   for (let i = 0; i < reply.length; i++) {
     const ch = reply[i];
     if (inString) { if (ch === '\\') i++; else if (ch === '"') inString = false; continue; }
-    if (ch === '"') { if (depth) inString = true; } else if (ch === '{') { if (!depth) start = i; depth++; } else if (ch === '}' && depth) { depth--; if (!depth) out.push(reply.slice(start, i + 1)); }
+    if (ch === '"') { inString = depth > 0 || listEntries; continue; }
+    if (listEntries && !depth) {
+      if (ch === '[') nestedLists++;
+      if (ch === ']') {
+        if (!nestedLists) break;
+        nestedLists--;
+      }
+      if (nestedLists) continue;
+    }
+    if (ch === open) { if (!depth) start = i; depth++; }
+    else if (ch === close && depth && !--depth) out.push(reply.slice(start, i + 1));
   }
   return out;
 }
 
-/** The complete objects at the start of an array, even if the reply ends before the list closes. */
+/** The complete object entries of an array, even if the reply ends before the array closes. */
 export function completeObjects(text: string): unknown[] {
-  const out: unknown[] = [];
-  if (!text.startsWith('[')) return out;
-  let rest = text.slice(1).trimStart();
-  for (const block of blocks(rest)) {
-    if (!rest.startsWith(block)) break;
-    out.push(parse(block));
-    rest = rest.slice(block.length).trimStart();
-    if (!rest.startsWith(',')) break;
-    rest = rest.slice(1).trimStart();
-  }
-  return out;
+  return text.startsWith('[') ? blocks(text.slice(1), { listEntries: true }).map(parse) : [];
+}
+
+/** An array that closes before the rest of its reply ends. */
+export function completeArray(text: string): unknown[] | null {
+  if (!text.startsWith('[')) return null;
+  const closed = blocks(text, { open: '[', close: ']' })[0];
+  const value = closed ? parse(closed) : null;
+  return Array.isArray(value) ? value : null;
 }
 
 /**

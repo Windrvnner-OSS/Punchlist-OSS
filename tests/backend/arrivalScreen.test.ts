@@ -169,6 +169,34 @@ describe('describing arrivals during screening', () => {
     expect(s.record(second).summary).toBeUndefined();
   });
 
+  it('keeps complete impact and skips invalid entries when descriptions come last and cut off', async () => {
+    const second = doc(61, 'Transition agreement.pdf');
+    const s = await arrivalCheck({ affects: (c) => c.files.length
+      ? `{"affected":["${impact}"],"descriptions":[null,${JSON.stringify(description)},`
+        + `{"docId":"${second.docId}","summary":"Cut off`
+      : { affected: [] } });
+    await s.arrive(draft, second);
+    expect(s.record(draft)).toMatchObject(description);
+    expect(s.record(second).summary ?? '').not.toContain('Cut off');
+    expect(s.affectCalls.map(sentNames)).toEqual([[draft.name, second.name]]);
+    expect(s.rechecked()).toEqual([point8]);
+  });
+
+  it('leaves an arrival pending when its description cannot be saved', async () => {
+    const s = await arrivalCheck({ affects: () => ({ descriptions: [description], affected: [] }) });
+    const save = s.docs.describe!;
+    let writes = 0;
+    s.docs.describe = (...args) => {
+      if (++writes === 1) throw Object.assign(new Error('disk full'), { code: 'ENOSPC' });
+      save(...args);
+    };
+    s.recs.d1.push(draft);
+    expect((await s.ai.firstPass('d1')).ok).toBe(false);
+    await s.arrive();
+    expect(writes).toBe(2);
+    expect(s.record(draft)).toMatchObject(description);
+  });
+
   it.each([false, true])('accepts a single impact pair with descriptions enabled = %s', async (describes) => {
     const s = await arrivalCheck({ describes, affects: () => ({ affected: impact }) });
     await s.arrive(draft);

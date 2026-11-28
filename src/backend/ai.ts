@@ -3735,8 +3735,7 @@ export function nodeAi(o: AiOptions) {
       saveDescription: (id, value) => {
         const review = reviewOf(value);
         if (!review) return false;
-        try { o.docs.describe?.(dealId, id, review); }
-        catch { /* The description can still be saved on a later read. */ }
+        o.docs.describe?.(dealId, id, review);
         return true;
       },
     }, arrived, findings, items, arrivalDescriptionIds(dealId, arrived));

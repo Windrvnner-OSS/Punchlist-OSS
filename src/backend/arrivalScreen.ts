@@ -2,7 +2,7 @@
 import { control } from '../control';
 import type { DocRecord } from './documents';
 import { roomPath } from './families';
-import { completeObjects, isObject, list, readJson, strings } from './lenient';
+import { completeArray, completeObjects, isObject, list, readJson, strings } from './lenient';
 import { isCutOff, isTooLong, tokensOf, UNREAD_REPLY } from './limits';
 import { inParts, partSize, type PartReply, type PartsDone } from './parts';
 import { namesOnlyShown, unknownInPairs } from './recordIds';
@@ -66,16 +66,22 @@ function affectsPrompt(part: DocRecord[], targets: Target[], kit: Screening, att
   ].join('\n\n');
 }
 
-function completeDescriptions(text: string): unknown[] {
-  const start = /\{\s*"descriptions"\s*:\s*(?=\[)/.exec(text);
-  return start ? completeObjects(text.slice(start.index + start[0].length)) : [];
+function arrayField(text: string, field: keyof ArrivalReply): string {
+  const start = new RegExp(`[{,]\\s*"${field}"\\s*:\\s*(?=\\[)`).exec(text);
+  return start ? text.slice(start.index + start[0].length) : '';
+}
+
+class DescriptionWriteError extends Error {
+  constructor(cause: unknown) { super('The description could not be saved.', { cause }); }
 }
 
 function saveDescriptions(attached: ArrivalFiles, descriptions: unknown, save: Screening['saveDescription']) {
   if (!Array.isArray(descriptions)) return;
   const ids = new Set(attached.got.map((s) => s.rec.docId));
   for (const value of descriptions.filter(isObject)) {
-    if (typeof value.docId === 'string' && ids.has(value.docId) && save(value.docId, value)) ids.delete(value.docId);
+    if (typeof value.docId !== 'string' || !ids.has(value.docId)) continue;
+    try { if (save(value.docId, value)) ids.delete(value.docId); }
+    catch (e) { throw new DescriptionWriteError(e); }
   }
 }
 
@@ -91,8 +97,10 @@ async function readReply(
   } catch (e) {
     if (!isCutOff(e)) throw e;
     const { partial, text = '' } = e as { partial?: ArrivalReply | null; text?: string };
-    if (attached) saveDescriptions(attached, completeDescriptions(text), kit.saveDescription);
-    return { affected: (attached ? readJson(text, ['affected']) : partial)?.affected, cut: true };
+    if (!attached) return { affected: partial?.affected, cut: true };
+    saveDescriptions(attached, completeObjects(arrayField(text, 'descriptions')), kit.saveDescription);
+    const affected = completeArray(arrayField(text, 'affected'));
+    return affected ? { affected, cut: false } : { affected: readJson(text, ['affected'])?.affected, cut: true };
   }
 }
 
@@ -193,7 +201,8 @@ export async function screenArrivals(
       size = Math.ceil(part.length / 2);
       continue;
     }
-    if (kit.unreachable(done.stopped)) throw done.stopped;
+    // Keep the arrival pending if its description could not be written.
+    if (kit.unreachable(done.stopped) || done.stopped instanceof DescriptionWriteError) throw done.stopped;
     keepBatch(done, targets, out);
     remaining = remaining.slice(part.length);
     if (stoppedEarly(done.stopped)) {
