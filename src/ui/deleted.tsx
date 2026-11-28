@@ -6,7 +6,7 @@ import { RestoreFinding } from '../app/commands/findings';
 import { RestoreQuestion } from '../app/commands/questions';
 import { RemoveIssuesList } from '../app/commands/issuesList';
 import {
-  deletedGroups, deletedIssuesLists, issuesListRemoval, visibleDeletedNotes, type DeletedRow,
+  deletedGroups, deletedIssuesLists, issuesListRemoval, removalTargetPresent, visibleDeletedNotes, type DeletedRow,
 } from '../app/deletedView';
 import { type Finding, type Question } from '../domain/model';
 import { RestoreVersion } from '../app/commands/keptVersions';
@@ -32,8 +32,7 @@ function useListRemoval(
   lists: ReturnType<typeof deletedIssuesLists>, dealId: string, remove: (input: RemovalInput, at: number) => void,
 ) {
   const [request, setRequest] = useState<{ confirmation: RemovalConfirmation; key: string; at: number } | null>(null);
-  const valid = request?.confirmation.input.dealId === dealId &&
-    lists.some((list) => list.doc === request.confirmation.input.doc);
+  const valid = request && removalTargetPresent(lists, dealId, request.confirmation.input);
   const dismiss = () => {
     setRequest(null);
     requestAnimationFrame(() => buttons().find((button) => button.dataset.restore === request?.key)?.focus());
