@@ -1431,7 +1431,6 @@ export function nodeAi(o: AiOptions) {
    * Throws only when the service cannot be reached.
    */
   type Trail = { q: string; n: number }[];
-  const cut = (t: string, n: number) => (t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t);
   /** words a model gives in place of a search when it has none ("None", "not applicable", "TBD"); a search of only these, or of nothing the index keeps, is no search */
   // folded as the index folds words (`kept`), so each entry matches the form a reply's words take; "n" and "a" are the
   // words of "N/A" and "n.a.", which `kept` keeps whatever their length
@@ -1488,7 +1487,7 @@ export function nodeAi(o: AiOptions) {
       // a "search" with no word the index can look for ("N/A", "-", only filler words), or only placeholders ("None", "TBD"), is how a model gives none: it is not counted as one
       for (const [k, v] of Object.entries(reply.queries as Record<string, unknown>)) {
         const t = them.find((x) => x.id === k);
-        const said = strings(v).map((x) => cut(x.replace(/\s+/g, ' ').trim(), 60));
+        const said = strings(v).map((x) => x.replace(/\s+/g, ' ').trim());
         if (t) out.set(t.id, said.filter((x) => isSearch(x)).slice(0, SEARCHES));
       }
       return out;
