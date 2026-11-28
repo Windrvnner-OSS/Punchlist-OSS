@@ -2,6 +2,7 @@
 import { expect, it } from 'vitest';
 import { control } from '../../src/control';
 import { tooLong } from '../../src/backend/limits';
+import { fitFolderPresentation } from '../../src/backend/agentFolderResult';
 import type { AiDocs } from '../../src/backend/ai';
 import type { DocRecord } from '../../src/backend/documents';
 import { ask, clauseChanges, doc, nth, sentNames, setup, val, type Call } from './reviewKit';
@@ -93,7 +94,7 @@ it('keeps an unavailable file retryable when passages fill the folder result', a
     const result = val(await s.ai.answer(ask('Anything to add?')));
     expect(result.research?.read).toEqual({ docs: 49, of: 50 });
     expect(s.turns[1].prompt).toContain('1 unavailable file.');
-    expect(s.turns[1].prompt).toContain(`- ${missing.docId} (vdr/${missing.rel})`);
+    expect(s.turns[1].prompt).toContain(`- vdr/${missing.rel}`);
     expect(s.turns[1].prompt).toContain(quote);
     expect(s.turns[1].prompt).toMatch(/doc_\d{24} p\. 2/);
     const report = s.turns[1].prompt.split(/\n\n(?:Documents opened since|This is turn)/)[0];
@@ -127,7 +128,7 @@ it('reports both kinds of failure and retries only the unread files', async () =
     const result = val(await s.ai.answer(ask('Anything to add?')));
     expect(s.turns[1].prompt).toContain('1 batch could not be read.');
     expect(s.turns[1].prompt).toContain('1 unavailable file.');
-    expect(s.turns[1].prompt).toContain(`- ${missed.docId} (vdr/${missed.rel})`);
+    expect(s.turns[1].prompt).toContain(`- vdr/${missed.rel}`);
     expect(result.research?.read).toEqual({ docs: 3, of: 3 });
     expect(sentNames(s.batches.at(-1)!)).toEqual([unread.name, missed.name]);
   } finally {
@@ -158,8 +159,8 @@ it('does not name a shared clean draft as unavailable after another batch reads 
     expect(s.batches).toHaveLength(1);
     expect(s.turns[1].prompt).toContain('1 of 2 were read');
     expect(s.turns[1].prompt).toContain('1 unavailable file.');
-    expect(s.turns[1].prompt).toContain(`- ${unavailable.docId} (vdr/${unavailable.rel})`);
-    expect(s.turns[1].prompt).not.toContain(`- ${clean.docId} (vdr/${clean.rel})`);
+    expect(s.turns[1].prompt).toContain(`- vdr/${unavailable.rel}`);
+    expect(s.turns[1].prompt).not.toContain(`- vdr/${clean.rel}`);
   } finally {
     await s.ai.close();
   }
@@ -373,4 +374,75 @@ it('retains independent evidence when a later citation has an oversized document
   } finally {
     await ai.close();
   }
+});
+
+it('retains a retryable path in competition with optional evidence when an oversized path cannot fit', async () => {
+  const consent = doc(1, 'Grid Consent.pdf', { rel: 'Permits/Grid Consent.pdf' });
+  const other = doc(2, 'Land Access Consent.pdf', { rel: 'Permits/Land Access Consent.pdf' });
+  const missing = doc(3, 'Drainage Determination.pdf', {
+    rel: 'Permits/Consents pending archaeological review/Drainage Determination.pdf',
+  });
+  const long = 'Planning consents and determinations for applications awaiting review';
+  const deep = doc(4, 'Wetland Approval.pdf', { rel: `Permits/${Array(8).fill(long).join('/')}/Wetland Approval.pdf` });
+  const records = [consent, other, missing, deep];
+  const wanted: AiDocs['wanted'] = async (_, ids) => [consent, other].filter((r) => ids.includes(r.docId))
+    .map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) }));
+  const quote = 'Lender consent is required to extend it.';
+  const reply = (call: Call) => ({ text: `${quote} [1]`, sources: [{ doc: nth(call, 1), page: 2, quote }] });
+  const s = readPermits(records, wanted, { width: 1, compactAt: 415, reply });
+  try {
+    val(await s.ai.answer(ask('Anything to add?')));
+    const prompt = s.turns[1].prompt;
+    expect(prompt).toContain(missing.rel);
+    expect(prompt).not.toContain(deep.rel);
+    expect(prompt).toContain('2 unavailable files.');
+    expect(prompt).toMatch(/doc_\d{24} p\. 2/);
+    expect(prompt.slice(0, prompt.lastIndexOf('\n\nThis is turn')).length).toBeLessThanOrEqual(s.room);
+  } finally {
+    await s.ai.close();
+  }
+});
+
+it.each([false, true])('keeps unavailable paths distinct from citations: %s', async (citeUnread) => {
+  const missing = doc(1, 'Drainage Determination.pdf', { rel: 'Permits/Drainage Determination.pdf' });
+  const path = `vdr/${missing.rel}`;
+  const s = readPermits([missing], async () => [], {
+    next: (turn) => {
+      const previous = s.turns[turn - 1].prompt;
+      const id = previous.includes(missing.docId) ? ` (${missing.docId})` : '';
+      return {
+        text: `I could not open ${path}${id}.`,
+        sources: citeUnread ? [{ doc: path, page: 2 }] : [],
+      };
+    },
+  });
+  try {
+    const result = await s.ai.answer(ask('Anything to add?'));
+    expect(s.turns[1].prompt).toContain(path);
+    expect(result.ok).toBe(!citeUnread);
+    if (result.ok) {
+      expect(result.value.text).toBe(`I could not open ${path}.`);
+      expect(result.value.sources).toEqual([]);
+    }
+    expect(s.turns[1].prompt).not.toContain(missing.docId);
+  } finally {
+    await s.ai.close();
+  }
+});
+
+it('keeps all existing citation lines and the retry path when counting overflow would cost more', () => {
+  const opened = { dealId: 'd1', rec: doc(1, 'Grid Consent.pdf') };
+  const path = 'Permits/Drainage Determination.pdf';
+  const findings = ['Document 1', 'Document 2'].map((label) => ({
+    full: `${label}: ${'Lender consent is required to extend the permit. '.repeat(6)}`,
+    short: `${label}: passages at ${opened.rec.docId} p. 2.`,
+    cited: [opened],
+  }));
+  const names = `\nUnavailable files:\n- ${path}`;
+  const evidenceLength = findings.reduce((sum, finding) => sum + 1 + finding.short.length, 0);
+  const listing = { before: new Set([opened]), line: () => 'Grid Consent.pdf' };
+  const fitted = fitFolderPresentation(findings, [path], listing, evidenceLength + names.length);
+  expect(fitted.found.lines).toEqual(findings.map((finding) => finding.short));
+  expect(fitted.found.over).toEqual([]);
+  expect(fitted.names).toBe(names);
 });
