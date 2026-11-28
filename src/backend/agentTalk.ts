@@ -6,8 +6,8 @@
  */
 import type { ModelThread } from '../ports';
 import { curable } from './retry';
-import { dealDocKey, type AgentRun } from './agentRun';
-import { codeOf, type Sent, type TalkAsk, type ToolMode, type Unusable } from './agentKit';
+import { dealDocKey, type AgentRun, type ReadAttachment } from './agentRun';
+import { codeOf, type Sent, type TalkAsk, type ToolMode, type Unusable, type WholeFiles } from './agentKit';
 import { NATIVE_TOOLS, toolSpecs } from './agentPrompts';
 
 /** one turn of the main session, as the agent's loop puts it together */
@@ -20,6 +20,7 @@ export interface Turn {
   /** the documents attached to the main session, as the store has them, and as listed for its prompt */
   files: string[];
   listing: string;
+  attachment: ReadAttachment;
   /** the turn's number, and whether it is the last */
   turnLine: string;
   /** a document as listed to the main session, to be cited by its id */
@@ -33,7 +34,8 @@ export interface Turn {
 }
 
 /** a turn's message to the kept conversation */
-type Message = { prompt: string; results?: { id: string; text: string }[]; files: string[] };
+type Message = { prompt: string; results?: { id: string; text: string }[]; files: string[]; whole: Sent[] };
+type PrepareTurn = (prior: WholeFiles) => Promise<Turn>;
 
 export class KeptConversation {
   /** the service's conversation: carried on unless it is full or the person changed model */
@@ -47,9 +49,11 @@ export class KeptConversation {
   /** how much of the run's results the conversation has been told; -1 before its first turn in this run */
   private told = -1;
   /** the documents actually listed in this model context */
-  private readonly listed = new Set<Sent>();
+  private readonly listed = new Set<string>();
   /** the documents attached to it last, by deal and docId */
   private attached = '';
+  /** Whole files accepted by the service in this context, independently of helper search citations. */
+  private whole: ModelThread['opened'];
   /** how tools are called; it steps down when the model refuses */
   private mode: ToolMode;
   /** the model's tool calls still to be answered: the last answer's, at first */
@@ -65,6 +69,7 @@ export class KeptConversation {
     const kept = Array.isArray(question.thread?.opened) ? question.thread : undefined;
     const was = kit.talk && kept?.model === question.model ? kept : undefined;
     this.id = was && was.tokens < compactAt(question.model) ? was.id : undefined;
+    this.whole = this.id ? [...(was?.whole ?? [])] : [];
     this.tokens = this.id ? was!.tokens : 0;
     this.transcript = kit.talk ? kept?.transcript : undefined;
     this.mode = kit.talk ? kit.toolMode?.(question.model) ?? 'inline' : 'inline';
@@ -78,18 +83,19 @@ export class KeptConversation {
   held(turn: Turn, charsPerToken: number): number {
     const kept = this.id && this.tokens < this.compactAt(this.run.question.model);
     if (!kept) return turn.full(true).length;
-    const now = this.run.whole.map(dealDocKey).join(',');
+    const now = turn.attachment.got.map(dealDocKey).join(',');
     return this.tokens * charsPerToken + this.message(turn, false, now).prompt.length;
   }
 
   /** one turn in the kept conversation: in full when it is new (or this question is), else only what is new since */
-  async ask(turn: Turn, tried = 0): Promise<Record<string, unknown> | null> {
+  async ask(prepare: PrepareTurn, tried = 0): Promise<Record<string, unknown> | null> {
     const { kit, question } = this.run;
     // full: carried on in a new conversation
-    if (this.id && this.tokens >= this.compactAt(question.model)) this.id = undefined;
+    if (this.id && this.tokens >= this.compactAt(question.model)) this.forget();
     const fresh = !this.id;
-    const now = this.run.whole.map(dealDocKey).join(',');
     if (fresh) await this.keepTranscript();
+    const turn = await prepare(this.whole);
+    const now = turn.attachment.got.map(dealDocKey).join(',');
     const message = this.message(turn, fresh, now);
     const system = this.mode !== 'inline' ? `${NATIVE_TOOLS}\n\n${kit.rules}` : turn.system;
     const input: TalkAsk = {
@@ -105,16 +111,19 @@ export class KeptConversation {
     };
     try {
       const talked = await kit.talk!(input, turn.keys, turn.shape);
+      if (!talked.reply) return null;
+      this.run.attached(turn.attachment);
+      this.keepWhole(message.whole);
       this.id = talked.conversation;
       if (talked.tokens !== undefined) this.tokens = talked.tokens;
       this.told = this.run.done.length;
       if (fresh) this.listed.clear();
-      for (const doc of this.run.shown()) this.listed.add(doc);
+      for (const doc of this.run.shown()) this.listed.add(dealDocKey(doc));
       this.attached = now;
       this.calls = talked.calls ?? [];
       return talked.reply;
     } catch (e) {
-      return this.afterFailure(e, turn, fresh, !!message.results, tried);
+      return this.afterFailure(e, prepare, fresh, !!message.results, tried);
     }
   }
 
@@ -128,9 +137,18 @@ export class KeptConversation {
       model: question.model,
       tokens: this.tokens,
       opened: kept,
+      ...(this.whole.length ? { whole: this.whole } : {}),
       ...(this.transcript ? { transcript: this.transcript } : {}),
       ...(this.calls[0] ? { call: this.calls[0] } : {}),
     };
+  }
+
+  private keepWhole(sent: Sent[]): void {
+    for (const { dealId, rec } of sent) {
+      if (!this.whole.some((doc) => doc.dealId === dealId && doc.docId === rec.docId)) {
+        this.whole.push({ dealId, docId: rec.docId });
+      }
+    }
   }
 
   /** compacted: the conversation so far goes in the store as a file, once a run, and the last one's is taken out */
@@ -153,14 +171,16 @@ export class KeptConversation {
    * attached to it: a document goes again only in a new conversation or a new read.
    */
   private message(turn: Turn, fresh: boolean, now: string): Message {
-    const found = this.told < 0 ? '' : this.run.done.slice(this.told).join('\n\n');
+    const found = this.told < 0 ? '' : turn.attachment.done.slice(this.told).join('\n\n');
     const asResult = this.mode === 'native' && !fresh && this.calls.length > 0;
     const results = asResult ? this.results(found) : undefined;
     const rest = this.newSince(turn, now);
     const prompt = fresh ? turn.full(true) : this.told < 0 ? turn.full(false) : asResult ? rest : `${found}\n\n${rest}`;
-    const documents = fresh || now !== this.attached ? turn.files : [];
+    const attaches = fresh || now !== this.attached;
+    const whole = attaches ? turn.attachment.got : [];
+    const documents = attaches ? turn.files : [];
     const files = [...documents, ...(fresh && this.transcript ? [this.transcript] : [])];
-    return { prompt, files, ...(results ? { results } : {}) };
+    return { prompt, files, whole, ...(results ? { results } : {}) };
   }
 
   /** the results of the model's tool calls: what the last tool found, for the first; one tool is run at a time */
@@ -172,7 +192,7 @@ export class KeptConversation {
 
   /** what is new since the last turn besides what the last tool found: documents opened and attached, and the turn */
   private newSince(turn: Turn, now: string): string {
-    const newDocs = this.run.shown().filter((doc) => !this.listed.has(doc));
+    const newDocs = turn.attachment.shown.filter((doc) => !this.listed.has(dealDocKey(doc)));
     const opensSince = newDocs.length
       ? `Documents opened since (cite them by id):\n${newDocs.map(turn.docLine).join('\n')}\n\n`
       : '';
@@ -181,7 +201,7 @@ export class KeptConversation {
   }
 
   /** a turn that failed: asked again the way the failure calls for, or thrown on */
-  private async afterFailure(error: unknown, turn: Turn, fresh: boolean, hadResults: boolean, tried: number) {
+  private async afterFailure(error: unknown, prepare: PrepareTurn, fresh: boolean, hadResults: boolean, tried: number) {
     const { kit, question } = this.run;
     const code = codeOf(error);
     // tool results refused: sent as a message, in the same conversation. A 500 may be a passing error rather than a
@@ -191,32 +211,33 @@ export class KeptConversation {
       const sure = [400, 422].includes((error as { status?: number })?.status as number);
       this.mode = 'hybrid';
       kit.steppedDown?.(question.model, this.mode, sure);
-      return this.ask(turn, tried + 1);   // the turn's try in the conversation
+      return this.ask(prepare, tried + 1);   // the turn's try in the conversation
     }
     if (code === 'tools' && this.mode !== 'inline') {
       // tool calls refused: the JSON block, in a new conversation
       this.mode = 'inline';
       kit.steppedDown?.(question.model, this.mode);
       this.forget();
-      return this.ask(turn, tried);
+      return this.ask(prepare, tried);
     }
     if (!fresh && curable(error) && tried < (kit.retries?.() ?? 0)) {
       // a passing failure inside the conversation (decisions: Retries): the service may already hold the failed turn,
       // so it is asked again as a new conversation, in full, as when the service has lost one; that one is retried as
       // any call is, counting the tries made here, and only while the retry policy has retries (none when set to 0)
       this.forget();
-      return this.ask(turn, tried + 1);
+      return this.ask(prepare, tried + 1);
     }
     if ((code !== 'gone' && code !== 'toolong') || fresh) throw error;
     // no longer kept, or grown past what one call may send: compacted into a new one
     this.forget();
-    return this.ask(turn, tried);
+    return this.ask(prepare, tried);
   }
 
   /** start a new conversation at the next turn */
   private forget(): void {
     this.id = undefined;
     this.tokens = 0;
+    this.whole = [];
     this.calls = [];
   }
 }
