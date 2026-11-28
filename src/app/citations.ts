@@ -105,6 +105,14 @@ export function menuSections(docs: DocRef[], aside: DocRef | null): MenuSection[
   return sections;
 }
 
+/** Document navigation and the open citation's position in the list. */
+export function readingNavigation(docs: DocRef[], index: number | null, aside: DocRef | null) {
+  const total = docs.length;
+  const canStep = aside ? total > 0 : total > 1;
+  const position = !aside && canStep ? { number: (index ?? 0) + 1, total } : null;
+  return { canStep, position };
+}
+
 /** A document's drafts as shown: none unless it has an earlier or later draft. */
 export const shownDrafts = (drafts: DraftRef[] | undefined) => (drafts && drafts.length > 1 ? drafts : []);
 
