@@ -1645,16 +1645,15 @@ export function nodeAi(o: AiOptions) {
   const chatSend: AgentKit['send'] = (sent, spansDeals, share, prior = []) => {
     // An oversized chain can continue once the retained context holds the earlier files.
     const batch = sent.length > width ? sent.filter((doc) => !wasSentWhole(prior, doc.dealId, doc.rec.docId)) : sent;
-    return send(batch.slice(0, width), spansDeals, share, { chat: prior });
+    return send(batch.slice(0, width), spansDeals, share, prior);
   };
 
   /**
    * Put documents in the store and list those available. For an interactive read, the listing and files share the
    * same set of available companions. Tracked changes are listed as `share` leaves them (#1381).
    */
-  async function send(
-    sent: Sent[], spansDeals: boolean, share: ChangeShare, options: { describe?: boolean; chat?: WholeFiles } = {},
-  ): Promise<{ files: string[]; listing: string; got: Sent[] }> {
+  async function send(sent: Sent[], spansDeals: boolean, share: ChangeShare, prior?: WholeFiles):
+    Promise<{ files: string[]; listing: string; got: Sent[] }> {
     const files: string[] = [];
     const lines: string[] = [];
     const got: Sent[] = [];
@@ -1664,16 +1663,14 @@ export function nodeAi(o: AiOptions) {
       const mine = sent.filter((doc) => doc.dealId === dealId);
       const ids = await o.keeper.ensure(await o.docs.wanted(dealId, mine.map((doc) => doc.rec.docId)));
       const loaded = mine.filter((doc) => ids[doc.rec.docId]);
-      const available = options.chat ? chatAvailable(dealId, loaded, options.chat) : loaded;
-      if (options.describe !== false) {
-        const withheld = new Set(loaded.filter((doc) => !available.includes(doc)));
-        describeSoon(dealId, mine.filter((doc) => !withheld.has(doc)).map((doc) => doc.rec.docId));
-      }
-      const listed = options.chat ? available : mine;
+      const available = prior ? chatAvailable(dealId, loaded, prior) : loaded;
+      const withheld = new Set(loaded.filter((doc) => !available.includes(doc)));
+      describeSoon(dealId, mine.filter((doc) => !withheld.has(doc)).map((doc) => doc.rec.docId));
+      const listed = prior ? available : mine;
       for (const doc of available) {
         files.push(ids[doc.rec.docId]);
         got.push(doc);
-        lines.push(...await documentListing(doc, listed, idOf, share, options.chat));
+        lines.push(...await documentListing(doc, listed, idOf, share, prior));
       }
     }
     return { files, listing: lines.join('\n'), got };
