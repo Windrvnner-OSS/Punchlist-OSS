@@ -1,20 +1,17 @@
 /**
  * Document families: drafts of one agreement, ordered by when they were prepared.
  *
- * A family is the same file name in sibling dated folders: folders with one parent whose names carry a date, such as
- * "Drafts/2026-03-01/SPA.docx" and "Drafts/2026-04-15/SPA.docx". It takes at least two dated folders: one dated folder
- * beside an undated one ("Lenders/Bank A" and "Lenders/2026-03 Bank B") is as likely to hold two different documents. Drafts are ordered by their folder's date, and where a
- * folder's date cannot be read, by when the app first saw each draft. The newest is read and cited first; the earlier
- * drafts are listed under it and never hidden. Byte-identical copies are already one document, so are never two drafts.
- *
- * Versions in one folder are a family too, but only by an explicit mark (v3, version 3, draft 3, rev 3, Rev A):
- * the highest mark is the newest. A number in brackets (a download copy) or a date is no mark, so a dated series
- * (monthly reports) is never taken for drafts, and a file of the same name with no mark stays apart, as it cannot be told
- * to be an earlier draft.
+ * Same-name files in two or more dated sibling folders form a family, ordered by folder date.
+ * Undated files and records from distinct reporting periods stay independent.
+ * Versions in one folder form a family when an explicit mark (v3, version 3, draft 3, rev 3, Rev A)
+ * establishes the order. Byte-identical copies are already one document.
  *
  * Dates are read month first, as en-US writes them (03-04-2026 is March 4); a date that is valid only day first
  * (13-04-2026) is read that way. Nothing here asks a model.
  */
+import { control } from '../control';
+import { fold, tokens } from './words';
+
 /** where a file a person attached in the app is kept (documents.ts): in no deal folder, under its document's id */
 export const ATTACHED = '@attachments';
 /** a document's path as the data room shows it: the data room's own folder name, then its path inside; an attached file by the name it was attached under */
@@ -30,23 +27,59 @@ const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', '
 const monthOf = (w: string) => { const i = MONTHS.indexOf(w.slice(0, 3).toLowerCase()); return i < 0 || (w.length > 3 && !/^(january|february|march|april|may|june|july|august|september|sept|october|november|december)$/i.test(w)) ? 0 : i + 1; };
 const valid = (y: number, m: number, d: number) => m >= 1 && m <= 12 && d >= 1 && d <= new Date(Date.UTC(y, m, 0)).getUTCDate();
 const year = (y: string) => (y.length === 2 ? 2000 + +y : +y);
-const iso = (y: number, m: number, d: number) => `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+const iso = (y: number, m: number, d: number) =>
+  `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 
-/** The date in a folder's name, as YYYY-MM-DD (a month alone counts as its first day), or null when it has none that can be read. */
-export function folderDate(name: string): string | null {
-  let m = /(?:^|\D)(\d{4})[-_. ]?(\d{2})[-_. ]?(\d{2})(?!\d)/.exec(name);                                   // 2026-03-01, 2026_03_01, 20260301
-  if (m && valid(+m[1], +m[2], +m[3])) return iso(+m[1], +m[2], +m[3]);
-  m = /(?:^|\D)(\d{1,2})[-_. ](\d{1,2})[-_. ](\d{4}|\d{2})(?!\d)/.exec(name);                              // 03-04-2026: month first, unless only day first is a date
-  if (m) { const y = year(m[3]); if (valid(y, +m[1], +m[2])) return iso(y, +m[1], +m[2]); if (valid(y, +m[2], +m[1])) return iso(y, +m[2], +m[1]); }
-  m = /(?:^|[^\p{L}])(\p{L}{3,9})\.? (\d{1,2})(?:st|nd|rd|th)?,? (\d{4})(?!\d)/iu.exec(name);               // March 4, 2026
-  if (m && monthOf(m[1]) && valid(+m[3], monthOf(m[1]), +m[2])) return iso(+m[3], monthOf(m[1]), +m[2]);
-  m = /(?:^|\D)(\d{1,2})(?:st|nd|rd|th)? (\p{L}{3,9})\.?,? (\d{4})(?!\d)/iu.exec(name);                    // 4 March 2026
-  if (m && monthOf(m[2]) && valid(+m[3], monthOf(m[2]), +m[1])) return iso(+m[3], monthOf(m[2]), +m[1]);
-  m = /(?:^|[^\p{L}])(\p{L}{3,9})\.? (\d{4})(?!\d)/iu.exec(name);                                           // March 2026
-  if (m && monthOf(m[1])) return iso(+m[2], monthOf(m[1]), 1);
-  m = /(?:^|\D)(\d{4})[-_.](\d{2})(?!\d|[-_.]\d)/.exec(name);                                                     // 2026-03
-  if (m && +m[2] >= 1 && +m[2] <= 12) return iso(+m[1], +m[2], 1);
+const foundDate = (match: RegExpExecArray, y: number, m: number, d: number) => ({
+  date: iso(y, m, d), start: match.index, end: match.index + match[0].length,
+});
+
+/** The date in a folder name, along with the position of the date within its name. */
+function dateIn(name: string) {
+  let m = /(?<!\d)(\d{4})[-_. ]?(\d{2})[-_. ]?(\d{2})(?!\d)/.exec(name);
+  if (m && valid(+m[1], +m[2], +m[3])) return foundDate(m, +m[1], +m[2], +m[3]);
+  m = /(?<!\d)(\d{1,2})[-_. ](\d{1,2})[-_. ](\d{4}|\d{2})(?!\d)/.exec(name);
+  if (m) {
+    const y = year(m[3]);
+    if (valid(y, +m[1], +m[2])) return foundDate(m, y, +m[1], +m[2]);
+    if (valid(y, +m[2], +m[1])) return foundDate(m, y, +m[2], +m[1]);
+  }
+  m = /(?<!\p{L})(\p{L}{3,9})\.? (\d{1,2})(?:st|nd|rd|th)?,? (\d{4})(?!\d)/iu.exec(name);
+  if (m && monthOf(m[1]) && valid(+m[3], monthOf(m[1]), +m[2])) return foundDate(m, +m[3], monthOf(m[1]), +m[2]);
+  m = /(?<!\d)(\d{1,2})(?:st|nd|rd|th)? (\p{L}{3,9})\.?,? (\d{4})(?!\d)/iu.exec(name);
+  if (m && monthOf(m[2]) && valid(+m[3], monthOf(m[2]), +m[1])) return foundDate(m, +m[3], monthOf(m[2]), +m[1]);
+  m = /(?<!\p{L})(\p{L}{3,9})\.? (\d{4})(?!\d)/iu.exec(name);
+  if (m && monthOf(m[1])) return foundDate(m, +m[2], monthOf(m[1]), 1);
+  m = /(?<!\d)(\d{4})[-_.](\d{2})(?!\d|[-_.]\d)/.exec(name);
+  if (m && +m[2] >= 1 && +m[2] <= 12) return foundDate(m, +m[1], +m[2], 1);
   return null;
+}
+
+/** The date in a folder name, as YYYY-MM-DD (a month alone counts as its first day), or null. */
+export const folderDate = (name: string): string | null => dateIn(name)?.date ?? null;
+
+export const MONTH_NAME = '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?'
+  + '|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
+const MONTH_YY = new RegExp(`\\b(${MONTH_NAME})\\.?[\\s-](\\d{2})(?!\\d)(?![\\s,-]*(?:19|20)\\d{2})`);
+const MM_YYYY = new RegExp(`(?<!\\b${MONTH_NAME}\\.?[\\s-])\\b(\\d{1,2})[-/]((?:19|20)\\d{2})\\b`);
+/** The calendar period explicitly named in a record or folder, shared with core-series ordering. */
+export function periodDate(
+  name: string, { twoDigitYear = false, yearMayBePeriod = true } = {},
+): string {
+  const date = folderDate(name);
+  if (date) return date;
+  const lower = name.toLowerCase();
+  const shortMonth = twoDigitYear ? MONTH_YY.exec(lower) : null;
+  if (shortMonth) return iso(2000 + Number(shortMonth[2]), monthOf(shortMonth[1]), 1);
+  const quarter = /\b(?:q([1-4])[\s-]*((?:19|20)\d{2})|((?:19|20)\d{2})[\s-]*q([1-4]))\b/.exec(lower);
+  if (quarter) return iso(Number(quarter[2] ?? quarter[3]), (Number(quarter[1] ?? quarter[4]) - 1) * 3 + 1, 1);
+  const half = /\bh([12])[\s-]*((?:19|20)\d{2})\b/.exec(lower);
+  if (half) return iso(Number(half[2]), half[1] === '1' ? 1 : 7, 1);
+  const month = MM_YYYY.exec(lower);
+  if (month && +month[1] >= 1 && +month[1] <= 12) return iso(+month[2], +month[1], 1);
+  if (!yearMayBePeriod) return '';
+  const annual = /\bfy\s?((?:19|20)?\d{2})\b/.exec(lower) ?? /\b((?:19|20)\d{2})\b/.exec(lower);
+  return annual ? iso(year(annual[1]), 12, 31) : '';
 }
 
 /** what families need of a document: its id, its path inside the data room (folders and name), and when the app first saw it */
@@ -54,27 +87,79 @@ export interface Draft { docId: string; path: string; seen?: string }
 /** one family: its drafts, newest first, each with the date read from its folder, if any */
 export interface Family { name: string; drafts: { docId: string; date: string | null }[] }
 
-/**
- * The families among these documents. Files of one name in sibling folders make a family when at least two of those
- * folders have a date; a draft in an undated sibling folder joins it, placed by when the app first saw it. A document in no family is left out.
- */
-export function families(docs: Draft[]): Family[] {
-  const groups = new Map<string, (Draft & { date: string | null })[]>();
-  // another project's document is never a draft of this deal's (docs/other-project-documents-design.md), nor is its own earlier version
-  docs = docs.filter((d) => !inPrecedents(d.path));
-  for (const d of docs) {
-    const parts = d.path.split(/[\\/]/).filter(Boolean); if (parts.length < 2) continue;
-    // the family is the parent of the folder the file is in, and the file's name, compared without case
-    const key = `${parts.slice(0, -2).join('/')}\u0000${parts[parts.length - 1]}`.toLowerCase();
-    const g = groups.get(key) ?? []; g.push({ ...d, date: folderDate(parts[parts.length - 2]) }); groups.set(key, g);
+const CADENCE = /\b(daily|weekly|monthly|quarterly|annual|yearly)\b/;
+const nameWords = (name: string) => tokens(name).map(fold).join(' ');
+const recordKinds = control.lists.seriesWords.map(nameWords);
+const instrumentKinds = control.lists.instrumentWords.map(nameWords);
+const hasKind = (name: string, kinds: string[]) => kinds.some((kind) => ` ${name} `.includes(` ${kind} `));
+const agreementNames = control.lists.synonyms
+  .map((group) => group.map(nameWords))
+  .filter((group) => group.some((name) => hasKind(name, instrumentKinds)))
+  .flat();
+const relationKinds = control.lists.relationWords.map(nameWords);
+
+/** Which calendar period a dated folder represents for a periodic record (#432). */
+function reportingPeriod(date: string, cadence: string): string {
+  if (cadence === 'annual' || cadence === 'yearly') return date.slice(0, 4);
+  if (cadence === 'quarterly') return `${date.slice(0, 4)}-Q${Math.ceil(Number(date.slice(5, 7)) / 3)}`;
+  if (cadence === 'monthly') return date.slice(0, 7);
+  if (cadence === 'weekly') {
+    const day = new Date(date);
+    day.setUTCDate(day.getUTCDate() - ((day.getUTCDay() + 6) % 7));
+    return day.toISOString().slice(0, 10);
   }
-  // the date it is ordered by: its folder's, else the day the app first saw it (both read as YYYY-MM-DD…, so they compare as text)
-  const when = (d: Draft & { date: string | null }) => d.date ?? d.seen ?? '';
+  return date;
+}
+
+/**
+ * Periodic records form draft families only within the same reporting period and asset (#432).
+ * A period named in the file takes precedence over the folder date, which can be a later filing date.
+ */
+function reportGroup(parts: string[], dated: NonNullable<ReturnType<typeof dateIn>>): string {
+  const file = parts.at(-1)!.replace(/\.[a-z0-9]{1,5}$/i, '');
+  const name = nameWords(file);
+  if (hasKind(name, instrumentKinds)) return '';
+  const contexts = parts.slice(0, -1).reverse().map(nameWords);
+  const context = contexts.find((words) => CADENCE.test(words)) ?? '';
+  const interval = (CADENCE.exec(name) ?? CADENCE.exec(context))?.[1];
+  if (!interval) return '';
+  // A reporting folder can identify an otherwise unnamed report, unless its filename identifies an agreement or part.
+  if (!hasKind(name, recordKinds)) {
+    if (!hasKind(context, recordKinds) || hasKind(name, agreementNames) || hasKind(name, relationKinds)) return '';
+  }
+  const folder = parts.at(-2)!;
+  const named = periodDate(file, { yearMayBePeriod: interval === 'annual' || interval === 'yearly' });
+  const period = reportingPeriod(named || dated.date, interval);
+  const before = folder.slice(0, dated.start).trimEnd();
+  const after = folder.slice(dated.end).trimStart();
+  return `\u0000${interval}\u0000${period}\u0000${before}\u0000${after}`;
+}
+
+/** Compare paths and identifiers the same way on every PC. */
+const compareText = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
+
+/** Families evidenced by dated sibling folders or explicit version marks. */
+export function families(docs: Draft[]): Family[] {
+  const groups = new Map<string, (Draft & { date: string })[]>();
+  // Another project's document is never a draft of this deal's.
+  docs = docs.filter((d) => !inPrecedents(d.path));
+  for (const doc of docs) {
+    const parts = doc.path.split(/[\\/]/).filter(Boolean);
+    const folder = parts.at(-2);
+    const dated = folder ? dateIn(folder) : null;
+    if (!dated) continue;
+    const siblingName = `${parts.slice(0, -2).join('/')}\u0000${parts.at(-1)}`;
+    const key = `${siblingName}${reportGroup(parts, dated)}`.toLowerCase();
+    const siblings = groups.get(key) ?? [];
+    siblings.push({ ...doc, date: dated.date });
+    groups.set(key, siblings);
+  }
   const out: Family[] = [];
-  for (const g of groups.values()) {
-    if (g.filter((d) => d.date).length < 2) continue;
-    g.sort((a, b) => (when(a) !== when(b) ? (when(a) < when(b) ? 1 : -1) : (a.seen ?? '') !== (b.seen ?? '') ? ((a.seen ?? '') < (b.seen ?? '') ? 1 : -1) : a.path < b.path ? 1 : -1));
-    out.push({ name: g[0].path.split(/[\\/]/).pop()!, drafts: g.map((d) => ({ docId: d.docId, date: d.date })) });
+  for (const drafts of groups.values()) {
+    if (drafts.length < 2) continue;
+    drafts.sort((a, b) => compareText(b.date, a.date) || compareText(b.path, a.path) || compareText(a.docId, b.docId));
+    const name = drafts[0].path.split(/[\\/]/).pop()!;
+    out.push({ name, drafts: drafts.map(({ docId, date }) => ({ docId, date })) });
   }
   // versions in one folder: only an explicit mark counts, never a download copy "(1)" or a dated series
   const inFamily = new Set(out.flatMap((f) => f.drafts.map((d) => d.docId)));

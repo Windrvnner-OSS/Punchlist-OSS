@@ -6,7 +6,7 @@
  * Its clean draft is the matching file beside it, or the newest draft of a matching family.
  * If more than one file would do, the clean draft is unclear. With no match, the blackline stands alone.
  */
-import { families, roomPath, inPrecedents, versionOf } from './families';
+import { families, roomPath, inPrecedents, versionOf, type Family } from './families';
 import { indexWords } from './words';
 
 const PDF = /\.pdf$/i;
@@ -61,6 +61,18 @@ export const otherProject = (d: { folder: string; rel: string; name?: string; co
 export const isBlackline = (d: { name: string }) => PDF.test(d.name) && NAMED.test(base(d.name));
 
 /**
+ * The fallback is unclear if a separate file matches the name of a dated family (#433).
+ * A family order establishes priority only among its own members.
+ */
+function familyCleanDraft(families: Family[], candidates: BlacklineDoc[]): string | null {
+  if (families.length !== 1) return null;
+  const [newest, ...earlier] = families[0].drafts;
+  if (newest.date === null) return newest.docId;
+  const members = new Set([newest, ...earlier].map((draft) => draft.docId));
+  return candidates.some((doc) => !members.has(doc.docId)) ? null : newest.docId;
+}
+
+/**
  * Each blackline among these documents, by id, with its clean draft's id; null when which one is not clear; false when
  * its name finds none (a standalone blackline, read on its own). Documents that are not blacklines
  * are left out:
@@ -84,7 +96,12 @@ export function cleanDrafts(docs: BlacklineDoc[]): Map<string, string | null | f
     for (const want of wants(b.name)) {
       const here = one(clean.filter((d) => dir(d) === dir(b) && bn(d) === want));
       if (here !== null) { out.set(b.docId, here ?? null); found = true; break; }
-      const fam = fams.filter((f) => base(f.name) === want); if (fam.length) { out.set(b.docId, fam.length === 1 ? fam[0].drafts[0].docId : null); found = true; break; }
+      const matching = fams.filter((family) => base(family.name) === want);
+      if (matching.length) {
+        out.set(b.docId, familyCleanDraft(matching, clean.filter((d) => bn(d) === want)));
+        found = true;
+        break;
+      }
     }
     // With no clean draft by name, it stands alone, read on its own, whatever else shares a word of its name
     if (!found) out.set(b.docId, false);

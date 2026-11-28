@@ -67,6 +67,16 @@ describe('blacklines', () => {
     ]);
     expect(Object.fromEntries(m)).toEqual({ nm: 'fa', ts: 't', fam: 'e2' });
   });
+  it('leaves the family fallback unclear when a same-name undated sibling remains plausible', () => {
+    const docs = [
+      doc('march', 'Drafts/2026-03-01/PPA.docx', { seen: '2026-03-02' }),
+      doc('april', 'Drafts/2026-04-15/PPA.docx', { seen: '2026-04-16' }),
+      doc('b', 'Legal/PPA blackline.pdf'),
+    ];
+    expect(cleanDrafts(docs).get('b')).toBe('april');
+    docs.push(doc('sponsor', 'Drafts/From Sponsor/PPA.docx', { seen: '2026-05-02' }));
+    expect(cleanDrafts(docs).get('b')).toBeNull();
+  });
   it('leaves the clean draft unclear when it matches two families', () => {
     const m = cleanDrafts([
       doc('b3', 'Legal/Lease (redline).pdf'), doc('l1', 'One/Drafts/2026-01-01/Lease.pdf'), doc('l2', 'One/Drafts/2026-02-01/Lease.pdf'), doc('l3', 'Two/Drafts/2026-01-01/Lease.pdf'), doc('l4', 'Two/Drafts/2026-02-01/Lease.pdf'),

@@ -21,6 +21,7 @@ import type { Sent, Cited } from '../../src/backend/agent';
 import type { Unusable } from '../../src/backend/agentKit';
 import { paths } from './fixtures/relecloudRoom';
 import { setup, deal, val, itemsIn, OK, Mem, clauseChanges, wasLines, type Call } from './reviewKit';
+import { reportCandidates } from '../../src/backend/reportsKit';
 import { fromStoreName } from '../../src/backend/storeKeeper';
 import type { Finding } from '../../src/domain/model';
 
@@ -36,6 +37,32 @@ const room = (): DocRecord[] =>
     pages: 80,
   }));
 const where = (r: DocRecord) => `Relecloud VDR/${r.rel}`;
+
+it('keeps each monthly report eligible for the findings sweep (#432)', () => {
+  const [first] = room();
+  const reports = ['2025-01', '2025-02', '2025-03'].map((month) => ({
+    ...first,
+    docId: month,
+    name: 'Monthly Operating Report.pdf',
+    rel: `Operations/Monthly Reports/${month}/Monthly Operating Report.pdf`,
+  }));
+  const candidates = reportCandidates(reports, { where, shut: new Set(), blacklines: new Set() });
+  expect(candidates.docs.map((r) => r.docId)).toEqual(['2025-01', '2025-02', '2025-03']);
+  expect(candidates.earlier.size).toBe(0);
+});
+
+it('keeps the latest January revision and every other reporting period in the sweep (#432)', () => {
+  const [first] = room();
+  const reports = ['2025-01-10', '2025-01-25', '2025-02-18', '2025-03-15'].map((date) => ({
+    ...first,
+    docId: date,
+    name: 'Operating Report.pdf',
+    rel: `Operations/Monthly Reports/Plant A/${date}/Operating Report.pdf`,
+  }));
+  const candidates = reportCandidates(reports, { where, shut: new Set(), blacklines: new Set() });
+  expect(candidates.docs.map((r) => r.docId)).toEqual(['2025-01-25', '2025-02-18', '2025-03-15']);
+  expect([...candidates.earlier]).toEqual([['2025-01-25', ['2025-01-10']]]);
+});
 
 /**
  * what a stand-in advisor raises in each report, by file name: issues of a realistic deal, enough of them to take

@@ -288,7 +288,10 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - An "A vs B" blackline pairs only when both names share their first index word: numbers and short tokens count, filler words and plural endings follow the index split, and names with no index word share none (#1224).
 - A deleted or replaced document leaves the deal under the rules in architecture.md; nothing linked to it is deleted (#413).
 - A folder that this person may not open doesn't stop indexing, and a check that couldn't read it says "Not complete".
-- The app never deletes documents. Drafts of one agreement form a family: the newest is read first, and reading mode shows a draft's date and lists its family's drafts, any two of which can be compared. Versions in one folder count only with an explicit mark such as v3 or Rev A.
+- The app never deletes documents. Drafts of one agreement form a family: the newest is read first, and reading mode shows a
+  draft's date and lists its family's drafts, any two of which can be compared.
+  Versions in one folder count only with an explicit mark such as v3 or Rev A. Undated siblings stay independent of a
+  dated family. An independent file of the same name makes a blackline's dated-family fallback unclear (#433).
 - A document-page error and its **Retry** use the paper text color. **Retry** is always underlined (#439).
 - "Read" means given to the model in a check that came to a result.
 - Core documents are worked out on each PC without a model; see docs/core-documents-design.md.
@@ -483,7 +486,9 @@ These decisions are built and wait to be confirmed:
 - Two versions and kept log edits share the update notice.
 - Once two PCs' imports of one list have synced, the second PC's Undo of its import is refused.
 - The recovered copy of a deal deleted elsewhere is built, including who sees it, what it holds, and its notice's wording (#220).
-- Periodic records whose names differ only by a period are a series and take one place in the core set, their newest member's; every document stays searchable (docs/core-families-design.md).
+- Periodic records whose names or folders differ only by a period are independent evidence, even with two periods.
+  A series of three or more takes one core place. Each period stays searchable and eligible for the reports sweep
+  (#432, docs/core-families-design.md).
 - An issues list or an advisor report is read like the app's other documents: the model reads the whole file once and returns each issues-list point in the list's own words, never reworded, with its spacing and line breaks as written (#1059), and each advisor-report issue with its place in the file. There is no paging and no stop rule (#1026).
 - A document's word index and a search no longer drop a word or number for its length, and a Word file is indexed from
   its body and all its header, footer, footnote and endnote parts (#1025).

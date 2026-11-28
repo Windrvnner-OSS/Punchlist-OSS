@@ -18,13 +18,59 @@ describe('document families', () => {
     ]);
     expect(f).toEqual([{ name: 'SPA.docx', drafts: [{ docId: 'b', date: '2026-04-15' }, { docId: 'a', date: '2026-03-01' }, { docId: 'c', date: '2026-01-04' }] }]);   // 01-04-2026 is January 4
   });
-  it('places a draft whose folder has no date by when the app first saw it, and breaks a tie the same way', () => {
+  it('keeps undated siblings independent and orders equal folder dates by path', () => {
     const f = families([
       { docId: 'old', path: 'Drafts/2026-02-01/EPC.pdf', seen: '2026-02-03T09:00:00.000Z' },
       { docId: 'latest', path: 'Drafts/Latest/EPC.pdf', seen: '2026-11-10T09:00:00.000Z' },
-      { docId: 'tieA', path: 'Drafts/2026-06-01 v1/EPC.pdf', seen: '2026-06-02T09:00:00.000Z' }, { docId: 'tieB', path: 'Drafts/2026-06-01 v2/EPC.pdf', seen: '2026-06-03T09:00:00.000Z' },
+      { docId: 'tieA', path: 'Drafts/2026-06-01 v1/EPC.pdf', seen: '2026-06-03T09:00:00.000Z' },
+      { docId: 'tieB', path: 'Drafts/2026-06-01 v2/EPC.pdf', seen: '2026-06-02T09:00:00.000Z' },
     ]);
-    expect(f[0].drafts.map((d) => d.docId)).toEqual(['latest', 'tieB', 'tieA', 'old']); expect(f[0].drafts[0].date).toBeNull();
+    expect(f[0].drafts.map((d) => d.docId)).toEqual(['tieB', 'tieA', 'old']);
+  });
+  it.each([
+    ['Monthly Reports', 'Monthly Operating Report.pdf', ['2025-01', '2025-02', '2025-03']],
+    ['Monthly Reports', 'Operating Report.pdf', ['2025-01', '2025-02']],
+    ['Monthly Reports', 'Plant Performance.pdf', ['2025-01', '2025-02']],
+    ['Monthly Reports', 'Monthly Plant Performance.pdf', ['2025-01', '2025-02']],
+    ['Operations', 'Quarterly Report.pdf', ['2025-01-01', '2025-04-01']],
+    ['Operations', 'Annual Report.pdf', ['2024-12-31', '2025-12-31']],
+  ])('keeps distinct reporting periods in %s independent (%s)', (parent, file, dates) => {
+    const docs = dates.map((date) => ({ docId: date, path: `Operations/${parent}/${date}/${file}` }));
+    expect(families(docs)).toEqual([]);
+  });
+  it('keeps dated revisions of a report within one period', () => {
+    const docs = ['2025-01-04', '2025-01-27'].map((date) => ({
+      docId: date,
+      path: `Operations/${date}/Monthly Report.pdf`,
+    }));
+    expect(families(docs)[0]?.drafts.map((d) => d.docId)).toEqual(['2025-01-27', '2025-01-04']);
+  });
+  it.each(['Reporting Agreement.docx', 'PPA.docx', 'Disclosure Schedule.docx'])(
+    'keeps dated revisions of %s in a reporting folder',
+    (name) => {
+      const docs = ['2025-01-04', '2025-02-01'].map((date) => ({
+        docId: date,
+        path: `Monthly Reports/${date}/${name}`,
+      }));
+      expect(families(docs)[0]?.drafts.map((d) => d.docId)).toEqual(['2025-02-01', '2025-01-04']);
+    },
+  );
+  it('reads a cadence from dated folder names and keeps each asset independent', () => {
+    const docs = [
+      { docId: 'jan', path: 'Ops/Monthly Reports 2025-01/Operating Report.pdf' },
+      { docId: 'feb', path: 'Ops/Monthly Reports 2025-02/Operating Report.pdf' },
+      { docId: 'north', path: 'Ops/North Plant 2025-01/Monthly Report.pdf' },
+      { docId: 'south', path: 'Ops/South Plant 2025-01/Monthly Report.pdf' },
+    ];
+    expect(families(docs)).toEqual([]);
+  });
+  it.each([
+    ['Monthly Report - January 2025.pdf', '2025-01-31', '2025-02-01'],
+    ['Quarterly Report Q1 2025.pdf', '2025-03-31', '2025-04-02'],
+    ['Annual Report FY2024.pdf', '2024-12-31', '2025-01-02'],
+  ])('uses the period named in %s when a correction lands later', (name, first, correction) => {
+    const docs = [first, correction].map((date) => ({ docId: date, path: `Ops/${date}/${name}` }));
+    expect(families(docs)[0]?.drafts.map((d) => d.docId)).toEqual([correction, first]);
   });
   it('makes a family of versions in one folder only from an explicit mark, newest mark first', () => {
     expect(['SPA v3.docx', 'SPA v.3.docx', 'SPA_v3.1.docx', 'SPA version 3.docx', 'SPA draft 3.docx', 'SPA rev 3.docx', 'SPA Rev A.docx'].map((n) => versionOf(n)?.base)).toEqual(['spa', 'spa', 'spa', 'spa', 'spa', 'spa', 'spa']);
