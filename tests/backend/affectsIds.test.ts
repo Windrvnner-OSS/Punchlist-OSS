@@ -75,6 +75,16 @@ describe('the fast model names what new documents affect by permanent ids (#1162
     expect(after.flatMap((c) => itemsIn(c).map((it) => it.text))).toContain('The margin is agreed');
   });
 
+  it('keeps a complete impact list when the retry also cuts off', async () => {
+    const replies = [
+      '{"affected":null,"description":"unfinished',
+      JSON.stringify({ affected: [`i2 ${NOTICE.docId}`] }).slice(0, -1),
+    ];
+    const { s, after } = await arrive((_call, n) => replies[n - 1] ?? { affected: [] });
+    expect(s.affectCalls).toHaveLength(2);
+    expect(after.flatMap((c) => itemsIn(c).map((it) => it.text))).toContain('The margin is agreed');
+  });
+
   it('asks again, with the same prompt, when a reply names a label or an id it was not shown', async () => {
     const replies = [['F1 N1'], [`f_1 ${NOTICE.docId}x`], [`f_1 ${NOTICE.docId}`]];
     const { s, pass } = await arrive((_c, n) => ({ affected: replies[n - 1] }));

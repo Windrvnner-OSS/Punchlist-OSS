@@ -3697,6 +3697,24 @@ export function nodeAi(o: AiOptions) {
       + 'document that could change it.';
     return `${blocks.join('\n\n')}\n\n${question}\nReply as JSON: {"affected": ["<finding or item id> <document id>"]}`;
   }
+
+  /** Recover impact on every attempt, including a retry after an unusable completed field (#1442). */
+  async function readImpact(input: Ask) {
+    for (let retry = true; ; retry = false) {
+      try {
+        return { reply: await askJson<{ affected?: unknown }>(input, ['affected']), cut: false };
+      } catch (e) {
+        if (!isCutOff(e)) throw e;
+        const { text = '', partial } = e as { text?: string; partial?: { affected?: unknown } | null };
+        const field = replyFields(text, ['affected']).get('affected');
+        const reply = field ? { affected: field.value } : partial ?? null;
+        if (!field?.complete) return { reply, cut: true };
+        if (field.value != null && !await input.unusable?.(JSON.stringify(reply))) return { reply, cut: false };
+        if (!retry) return { reply: null, cut: false };
+      }
+    }
+  }
+
   /**
    * The fast model's answer on some arrivals and targets, by place in `these`: for each target the answer covers, the
    * arrivals named beside it, or null when it was not named. A reply naming any id it was not shown, on either side of
@@ -3715,20 +3733,7 @@ export function nodeAi(o: AiOptions) {
     const items = these.flatMap((t) => (t.item ? [t.item] : []));
     const prompt = affectsPrompt(part, findings, items);
     const input: Ask = { kind: 'affects', split: true, model, system: JSON_ONLY, prompt, unusable };
-    let reply: { affected?: unknown } | null;
-    let cut = false;
-    try {
-      reply = await askJson<{ affected?: unknown }>(input, ['affected']);
-    } catch (e) {
-      if (!isCutOff(e)) throw e;
-      const { text = '', partial } = e as { text?: string; partial?: { affected?: unknown } | null };
-      const field = replyFields(text, ['affected']).get('affected');
-      cut = !field?.complete;
-      reply = field ? { affected: field.value } : partial ?? null;
-      if (field?.complete && (field.value == null || unusable(JSON.stringify(reply)))) {
-        reply = await askJson<{ affected?: unknown }>(input, ['affected']);
-      }
-    }
+    const { reply, cut } = await readImpact(input);
     const unread = () => Object.assign(new Error(UNREAD_REPLY), { code: 'unread' });
     if (!reply || !('affected' in reply) || (!cut && reply.affected == null)) throw unread();
     const pairs = listOf(reply.affected);
