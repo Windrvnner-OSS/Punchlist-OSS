@@ -569,13 +569,6 @@
   {
     "file": "src/ui/dialogs.tsx",
     "kind": "limit",
-    "line": ": <input class=\"field\" id={`nd-${k}`} aria-labelledby={`nd-${k}-l`} placeholder=\"Not set\" maxLength={80} value={kinds[k] ?? ''} onInput={(e) => set({ [k]: (e.currentTarget as HTMLInputElement).value })} />}</div>);",
-    "count": 1,
-    "issue": 1293
-  },
-  {
-    "file": "src/ui/dialogs.tsx",
-    "kind": "limit",
     "line": "<input class=\"field\" id=\"nd-cp\" maxLength={80} value={nd.counterparty ?? ''}",
     "count": 1,
     "issue": 1293
@@ -1265,13 +1258,6 @@
     "line": "const firstWords = (n: number) => words.slice(0, n).join(' ').replace(/,$/, '');",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/overview.tsx",
-    "kind": "limit",
-    "line": ": <EditField keep={`${d.id}:${k}`} read={readDeal(d.id, k)} label={label} placeholder=\"Not set\" className=\"edit inl\" cap={{}} value={d[k]} rev={d.rev} maxLength={80} commit={(v, over) => store.dispatch(EditDeal, { dealId: d.id, [k]: v }, { quiet: true, over })} />}</div>);",
-    "count": 1,
-    "issue": 1315
   },
   {
     "file": "src/ui/overview.tsx",

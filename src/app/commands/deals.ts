@@ -61,9 +61,9 @@ export const CreateDeal = define({
     folders: z.array(FolderInput).min(0),
     indexHere: IndexHere,
     counterparty: z.string().trim().max(80, 'Keep it under 80 characters').optional(),
-    product: z.string().trim().max(80, 'Keep it under 80 characters').optional(),
-    sector: z.string().trim().max(80, 'Keep it under 80 characters').optional(),
-    technology: z.string().trim().max(80, 'Keep it under 80 characters').optional(),
+    product: z.string().trim().optional(),
+    sector: z.string().trim().optional(),
+    technology: z.string().trim().optional(),
   }),
   targets: () => [],
   plan(state, input, ctx) {
@@ -268,9 +268,9 @@ export const EditDeal = define({
       .optional(),
     group: DealGroup.optional(),
     counterparty: z.string().trim().max(80, 'Keep it under 80 characters').optional(),
-    product: z.string().trim().max(80, 'Keep it under 80 characters').optional(),
-    sector: z.string().trim().max(80, 'Keep it under 80 characters').optional(),
-    technology: z.string().trim().max(80, 'Keep it under 80 characters').optional(),
+    product: z.string().trim().optional(),
+    sector: z.string().trim().optional(),
+    technology: z.string().trim().optional(),
     /** relabel one folder, named by its path */
     folder: z.object({ path: z.string().min(1), label: LabelText }).optional(),
     /**

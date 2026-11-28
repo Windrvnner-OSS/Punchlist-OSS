@@ -54,6 +54,8 @@ await checkChecklistHeadings(start, say);
     say('Esc closes an import and keeps it, review and check marks, and Back keeps them too', closes && kept && back, JSON.stringify({ closes, kept, back }));
   });
   const lists = await page.evaluate(() => Object.values(store.get().firmList).sort((a, b) => ['broad', 'product', 'sector', 'technology'].indexOf(a.layer) - ['broad', 'product', 'sector', 'technology'].indexOf(b.layer)).map((l) => [l.layer, l.name, l.items.map((i) => i.text)]));
+  const shelfTip = await page.evaluate(() => document.querySelector('.fl-row[data-list=Solar] .nm')?.title);
+  say('a list shown in the shelf carries its whole name as a tooltip', shelfTip === 'Solar', String(shelfTip));
   say('the general list is on the deal at once; a technology list is not, until the deal has that technology', afterGeneral.length === 2 && (await itemsOf(page, id)).length === 2, JSON.stringify(afterGeneral));
   say('only what was checked is reworded or removed', JSON.stringify(lists[1]) === JSON.stringify(['technology', 'Solar', ['Interconnection agreement executed; conditions to energization identified', 'Network upgrade costs allocated and capped', 'Inverter supply and long-term service agreement in place.', 'Site control covers the whole array and the gen-tie']]), JSON.stringify(lists));
   await page.keyboard.press('Escape');
@@ -298,6 +300,15 @@ await checkStaleReviewKeyboard(start, say);
   // why Next is off shows on hover, not only in its title
   await page.click('[data-layer=technology]'); const unnamed = await page.evaluate(() => { const b = document.querySelector('#cl-next'); const r = b.getBoundingClientRect(); const hover = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('[title]')?.getAttribute('title'); return hover === b.title ? b.title : `hover: ${hover}`; }); await page.fill('#cl-name', 'Solar');
   const named = await page.evaluate((unnamed) => ({ note: !!document.querySelector('#cl-namenote'), tip: document.querySelector('#cl-name').title, unnamed, next: document.querySelector('#cl-next').title }), unnamed);
+  const longName = `Long list name ${'kept whole '.repeat(30)}`.trim();
+  await page.fill('#cl-name', longName);
+  const kept = await page.evaluate(() => {
+    const box = document.querySelector('#cl-name');
+    return { max: box.maxLength, value: box.value };
+  });
+  say('a list name of any length is typed and kept whole, the name field has no length limit',
+    kept.max === -1 && kept.value === longName, JSON.stringify(kept.max));
+  await page.fill('#cl-name', 'Solar');
   await page.click('[data-layer=broad]');
   say('what a list name does is the name field’s tooltip, and why Next waits for one is Next’s, not lines beside them', !named.note && named.tip === 'A new technology list' && named.unnamed === 'Name the technology, as deals will pick it' && !named.next, JSON.stringify(named));
   say('the import counts in en-US, has no Cancel button (the × closes it) and no line under the general list', mapStep.line === '2,400 items' && /2,400 rows/.test(mapStep.file) && JSON.stringify(mapStep.buttons) === '["Next"]' && !mapStep.note, JSON.stringify(mapStep));
