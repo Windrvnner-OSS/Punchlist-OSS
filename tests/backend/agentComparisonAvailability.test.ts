@@ -92,7 +92,9 @@ describe('a blackline needs its clean draft in the same model context (#1430)', 
       { text: 'The second deal is secured. [1]', sources: [{ doc: path, page: 2 }] },
       { text, sources: [] },
     ], Infinity, NO_HELP, { d2: [other] }, [other.docId]);
-    const result = await s.ai.answer({ message: 'Credit Agreement', history: [], model: 'standard', dealIds: ['d1', 'd2'] });
+    const result = await s.ai.answer({
+      message: 'Credit Agreement', history: [], model: 'standard', dealIds: ['d1', 'd2'],
+    });
     expect(s.turns[0].prompt).toContain(`${handle} (${path})`);
     expect(s.turns[0].prompt).toContain(`d1/${clean.docId}: ${path}`);
     expect(result).toMatchObject({ ok: true, value: { text, sources: [] } });
@@ -187,6 +189,17 @@ describe('a blackline needs its clean draft in the same model context (#1430)', 
     expect(result).toMatchObject({ ok: true, value: { sources: [], research: { read: { docs: 0, of: 1 } } } });
   });
 
+  it('skips a comparison whose companion is another comparison with no identified clean draft', async () => {
+    const priorDraft = doc(13, 'Credit Agreement v2.pdf');
+    const ambiguous = doc(14, 'Credit Agreement v3 vs Credit Agreement v2.pdf');
+    const outer = doc(15, 'Credit Agreement v3 vs Credit Agreement v2 (blackline).pdf');
+    const s = setupIn([priorDraft, ambiguous, outer], []);
+    const result = await s.ai.answer({ ...ask('Summarize.'), attachments: attachments([outer]) });
+    expect(sentNames(s.turns[0])).toEqual([]);
+    expect(s.svc.uploads).toBe(0);
+    expect(result).toMatchObject({ ok: true, value: { research: { read: { docs: 0, of: 3 } } } });
+  });
+
   it('a stateless call cannot use a previous turn’s clean draft', async () => {
     const unavailable: string[] = [];
     const s = setupIn(room, [read(clean), {
@@ -198,7 +211,7 @@ describe('a blackline needs its clean draft in the same model context (#1430)', 
     expect(result).toMatchObject({ ok: true, value: { research: { read: { docs: 1, of: 2 } } } });
   });
 
-  it.each([true, false])('rechecks the active read after in-run compaction (clean available: %s)', async (recovered) => {
+  it.each([true, false])('rechecks the active read after compaction (clean available: %s)', async (recovered) => {
     const missing: string[] = [];
     const s = setupIn(room, [read(clean), {
       toJSON() { missing.push(clean.docId); return read(blackline); },

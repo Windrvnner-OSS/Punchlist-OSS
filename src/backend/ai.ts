@@ -1349,7 +1349,8 @@ export function nodeAi(o: AiOptions) {
   function readSearchPage(budgetOf: { left: number }, deals: string[], model: string, ask: string,
     docs: DealDoc[], interactive = false): Promise<Looked> {
     const shape = '{"text": "what they say, with [n] markers", "sources": [...]}';
-    return budget.run(budgetOf, () => read('search', deals, model, ask, '', {}, shape, undefined, { docs, interactive }));
+    const page = { docs, interactive };
+    return budget.run(budgetOf, () => read('search', deals, model, ask, '', {}, shape, undefined, page));
   }
   /**
    * The documents in a folder a person named, in the order to read them for something, across the deals asked
@@ -1558,23 +1559,35 @@ export function nodeAi(o: AiOptions) {
     idOf: (x: Sent) => string, prior?: WholeFiles): string {
     const id = idOf(s);
     const of = cleanDraftLine(s, mine, cleanId, idOf, prior);
-    const sees = (o.blackline ?? control.blackline.pipeline) === 'A' ? ' Its strike-through and colors may not come through to you, so deleted words can read as if they were kept: be careful which wording is the new one.' : ' Struck-through words are deleted and colored words are inserted.';
-    // what it was compared against (docs/other-project-documents-design.md): only this deal's own earlier draft makes its changes the deal's
-    const vs = against === 'own' ? '' : against === 'other' && cleanId === false
-      ? ` ${id} was made on another project: neither side of it is this deal's. Use it only to compare, and cite it `
-        + 'only beside a document of this deal.'
-      : against === 'other'
-        ? ` ${id} compares this deal's draft with another project's document. Its deleted wording is the other `
-          + 'project\'s, not an earlier draft of this deal: never report a deletion or insertion as a change made in '
-          + 'this deal.'
-      : ` ${id} compares its clean draft with another document, which may be an earlier draft of this deal or another `
-        + 'project\'s. Do not report a difference as a change made in this deal unless a draft of this deal shows it.';
-    const alone = against === 'own' ? '' : ` By itself it never shows that a finding is put right or that its problem is back.`;
+    const sees = (o.blackline ?? control.blackline.pipeline) === 'A'
+      ? ' Its strike-through and colors may not come through to you, so deleted words can read as if they were kept: '
+        + 'be careful which wording is the new one.'
+      : ' Struck-through words are deleted and colored words are inserted.';
+    const vs = comparedWith(id, against, cleanId === false);
+    const alone = against === 'own' ? ''
+      : ' By itself it never shows that a finding is put right or that its problem is back.';
     const compared = against === 'own' ? 'drafts' : 'documents';
     return `  ${id} is a blackline: a comparison of two ${compared} with the changes marked, made by a comparison `
       + `tool; ${of}. Read ${id} only for what changed, and give each change as what ${id} appears to show, citing `
       + `its page.${sees}${vs}${alone}`;
   }
+  /** A comparison against another draft or project cannot by itself prove a change in this deal. */
+  function comparedWith(id: string, against: Against, standalone: boolean): string {
+    if (against === 'own') return '';
+    if (against === 'other' && standalone) {
+      return ` ${id} was made on another project: neither side of it is this deal's. Use it only to compare, `
+        + 'and cite it only beside a document of this deal.';
+    }
+    if (against === 'other') {
+      return ` ${id} compares this deal's draft with another project's document. Its deleted wording is the other `
+        + 'project\'s, not an earlier draft of this deal: never report a deletion or insertion as a change made in '
+        + 'this deal.';
+    }
+    return ` ${id} compares its clean draft with another document, which may be an earlier draft of this deal `
+      + 'or another project\'s. Do not report a difference as a change made in this deal unless a draft of this deal '
+      + 'shows it.';
+  }
+
   function cleanDraftLine(s: Sent, mine: Sent[], cleanId: string | null | false,
     idOf: (x: Sent) => string, prior?: WholeFiles): string {
     if (cleanId === false) {
@@ -1594,16 +1607,26 @@ export function nodeAi(o: AiOptions) {
   /** Chat skips unresolved comparisons before choosing a batch or page (#1430). */
   function chatReadable(docs: DealDoc[]): DealDoc[] {
     const pairs = new Map([...new Set(docs.map(({ dealId }) => dealId))].map((dealId) => [dealId, cleanOf(dealId)]));
-    return docs.filter(({ dealId, rec }) => {
-      const clean = pairs.get(dealId)?.get(rec.docId);
-      return clean !== null && clean !== false;
-    });
+    return docs.filter(({ dealId, rec }) => hasIdentifiedDraft(rec.docId, pairs.get(dealId)));
+  }
+
+  /** A chain must lead to an ordinary draft before batching can include its comparisons (#1430). */
+  function hasIdentifiedDraft(docId: string, pairs?: ReadonlyMap<string, string | null | false>): boolean {
+    const seen = new Set<string>();
+    let clean = pairs?.get(docId);
+    while (clean !== undefined) {
+      if (clean === null || clean === false || seen.has(clean)) return false;
+      seen.add(clean);
+      clean = pairs?.get(clean);
+    }
+    return true;
   }
 
   /** A comparison is attachable only when its clean draft is available in this request or its retained context. */
   function chatAvailable(dealId: string, loaded: Sent[], prior: WholeFiles): Sent[] {
     const pairs = cleanOf(dealId);
-    const inCall = new Set(loaded.map(({ rec }) => rec.docId));
+    const eligible = loaded.filter(({ rec }) => hasIdentifiedDraft(rec.docId, pairs));
+    const inCall = new Set(eligible.map(({ rec }) => rec.docId));
     // Some of a comparison's prerequisites can themselves be comparisons.
     let changed = true;
     while (changed) {
@@ -1629,8 +1652,9 @@ export function nodeAi(o: AiOptions) {
    * Put documents in the store and list those available. For an interactive read, the listing and files share the
    * same set of available companions. Tracked changes are listed as `share` leaves them (#1381).
    */
-  async function send(sent: Sent[], spansDeals: boolean, share: ChangeShare,
-    options: { describe?: boolean; chat?: WholeFiles } = {}): Promise<{ files: string[]; listing: string; got: Sent[] }> {
+  async function send(
+    sent: Sent[], spansDeals: boolean, share: ChangeShare, options: { describe?: boolean; chat?: WholeFiles } = {},
+  ): Promise<{ files: string[]; listing: string; got: Sent[] }> {
     const files: string[] = [];
     const lines: string[] = [];
     const got: Sent[] = [];
@@ -1840,13 +1864,14 @@ export function nodeAi(o: AiOptions) {
     return !!again && (model !== again.escalate || again.retrySharedModel === true);
   }
 
+  type SearchReadPage = { docs: DealDoc[]; interactive: boolean };
   /**
    * What a read sends first: a page of the chat's document search as it is, with no pick and no second round
    * (#1102); or else, for a draft or a reassessment, one deal's documents, what it must have and then the pick.
    */
   async function firstRead(deals: string[], lookFor: string, must: Record<string, string[]>,
-    core: Record<string, string[]>, page?: DealDoc[]): Promise<{ dealId: string; recs: DocRecord[] }[]> {
-    if (page) return page.map((x) => ({ dealId: x.dealId, recs: [x.rec] }));
+    core: Record<string, string[]>, page?: SearchReadPage): Promise<{ dealId: string; recs: DocRecord[] }[]> {
+    if (page) return page.docs.map((x) => ({ dealId: x.dealId, recs: [x.rec] }));
     const dealId = deals[0];
     return [{ dealId, recs: await start(dealId, lookFor, must[dealId] ?? [], width, core[dealId]) }];
   }
@@ -1856,7 +1881,7 @@ export function nodeAi(o: AiOptions) {
   };
   type ReadAsking = {
     kind: string; ask: string; shape: string; keys: string[]; deals: string[]; again?: ReadAgain;
-    unusable: (text: string) => boolean; using: string; canRetry: boolean; interactive?: boolean;
+    unusable: (text: string) => boolean; using: string; canRetry: boolean; page?: SearchReadPage;
   };
   /**
    * One round of an answer's read: `sent` is sent and the question asked. A request refused as too long lists fewer
@@ -1867,7 +1892,7 @@ export function nodeAi(o: AiOptions) {
     Promise<Result<Record<string, unknown> | null>> {
     const unopened = { kind: 'failed', message: 'The documents for this could not be opened on this PC' } as const;
     return withFewerChanges(async (share) => {
-      const sendRound = asking.interactive ? chatSend : send;
+      const sendRound = asking.page?.interactive ? chatSend : send;
       const { files, listing, got } = await sendRound(sent, asking.deals.length > 1, share);
       // a finding is not reassessed on part of what was chosen while the rest is out of reach
       if (asking.kind === 'reassess' && lostSome(sent, got)) return fail(unopened);
@@ -1912,7 +1937,7 @@ export function nodeAi(o: AiOptions) {
    */
   async function read(
     kind: string, deals: string[], model: string, ask: string, lookFor: string, must: Record<string, string[]>,
-    shape: string, again?: ReadAgain, page?: { docs: DealDoc[]; interactive: boolean },
+    shape: string, again?: ReadAgain, page?: SearchReadPage,
   ): Promise<Result<{ reply: Record<string, unknown>; sent: Sent[] }>> {
     const keys = [...shape.matchAll(/"([a-z]+)":/g)].map((m) => m[1]).concat('need');                // the fields this question asks for
     const sent: Sent[] = [];
@@ -1923,7 +1948,7 @@ export function nodeAi(o: AiOptions) {
     };
     const core: Record<string, string[]> = {};
     await Promise.all(deals.map(async (d) => { core[d] = await coreOf(d); }));
-    try { for (const x of await firstRead(deals, lookFor, must, core, page?.docs)) add(x.dealId, x.recs); }
+    try { for (const x of await firstRead(deals, lookFor, must, core, page)) add(x.dealId, x.recs); }
     catch (e) { return failure(e, 'The documents could not be read'); }
     if (!sent.length) return ok({ reply: {}, sent });
     let pool: Sent[] | undefined;
@@ -1931,7 +1956,7 @@ export function nodeAi(o: AiOptions) {
     // the documents it was given (#1105, #1162)
     const unusable = docsUnusable(sent, deals.length > 1, keys, where, again?.shown);
     const asking: ReadAsking = {
-      kind, ask, shape, keys, deals, again, unusable, using: model, canRetry: readCanRetry(model, again), interactive: page?.interactive,
+      kind, ask, shape, keys, deals, again, unusable, using: model, canRetry: readCanRetry(model, again), page,
     };
     for (let round = 1; ; round++) {
       let reply: Record<string, unknown> | null;

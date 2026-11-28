@@ -13,7 +13,8 @@ export const sameDoc = (a: { dealId: string; rec: DocRecord }, b: { dealId: stri
  * pair. Each batch keeps the places in the list of the first and last document it reads. A folder read's batches, and
  * the pages of the chat's document search (agentSearch.ts).
  */
-export function batchesOf(todo: DealDoc[], cleanDrafts: AgentKit['cleanDrafts'], width: number, chain = false): Batch[] {
+export function batchesOf(todo: DealDoc[], cleanDrafts: AgentKit['cleanDrafts'], width: number,
+  chain = false): Batch[] {
   const batches: Batch[] = [];
   const cleansOf = new Map<string, Map<string, DocRecord>>();
   for (let i = 0; i < todo.length; i++) {
