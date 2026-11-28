@@ -78,7 +78,7 @@ The vendor-name test and the skipped-test gate use the same format
 in `scripts/vendor-names-allowance.json` and `scripts/skipped-tests-allowance.json`.
 An allowance is `{ file, kind, line, count, issue }` or `{ file, kind, line, count, decision }`.
 `line` is the trimmed text of the matching line, and `count` is how many times it matches in that file.
-For a model name `line` is the model name, and for a skipped test it is the test's full name.
+For a skipped test `line` is the test's full name.
 The vendor-name test reads the string literals, template parts, and JSX text of `src/ui/**/*.ts(x)` and
 `src/app/**/*.ts(x)`. It also checks that the session gives Settings and the composer the generic tier labels,
 while retaining provider model IDs for routing.

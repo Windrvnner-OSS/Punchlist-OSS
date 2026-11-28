@@ -8,6 +8,7 @@ import type { ModelService } from '../../src/backend/service';
 import { nodeSession } from '../../src/backend/session';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { Mem } from '../adapters/memRepo';
+import { northStandIn } from '../backend/northStandIn';
 import { screenVendorMatches, srcSources, VENDOR } from './vendorNamesKit';
 // @ts-expect-error the script is plain JavaScript
 import { allowanceProblems, decisionEntries } from '../../scripts/allowance.mjs';
@@ -61,21 +62,18 @@ describe('vendor names in screen code and in the shown model list', () => {
   });
 
   it.each([false, true])('uses tier labels for returned model metadata (legacy: %s)', async (legacy) => {
-    const service = northService({
-      address: 'https://models.example', token: tokenHolder({ token: 'test' }), models: vendorTiers,
-      fetch: async (input) => {
-        const route = new URL(String(input)).pathname;
-        if (route === '/api/v1/users/me') return Response.json({ first_name: 'Tester' });
-        if (legacy && route === '/api/v1/models') return Response.json([{ id: 'gpt-model' }, { id: 'gpt-plain' }]);
-        if (route === '/api/v2/models') {
-          if (legacy) return new Response(null, { status: 404 });
-          return Response.json({ data: [{ name: 'gpt-model', display_name: 'GPT Model' }, { name: 'gpt-plain' }] });
-        }
-        throw new Error(`Unexpected model service route: ${route}`);
-      },
+    const north = await northStandIn({
+      models: [{ name: 'gpt-model', display_name: 'GPT Model' }, { name: 'gpt-plain' }],
     });
-    expect(await shownModels(service)).toEqual([
-      { id: 'gpt-model', name: 'Fast' }, { id: 'gpt-plain', name: 'Standard' },
-    ]);
+    try {
+      if (legacy) north.faults.push({ path: '/v2/models', status: 404 });
+      const token = tokenHolder({ token: 'good-token' });
+      const service = northService({ address: north.address, token, models: vendorTiers });
+      expect(await shownModels(service)).toEqual([
+        { id: 'gpt-model', name: 'Fast' }, { id: 'gpt-plain', name: 'Standard' },
+      ]);
+    } finally {
+      await north.close();
+    }
   });
 });
