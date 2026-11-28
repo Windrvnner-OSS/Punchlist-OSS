@@ -8,10 +8,14 @@ A redline (also called a blackline: a document that shows the changes from one d
 
 ## What was already built
 
-Much of this was already built for every blackline (see "Tracked changes and blacklines" in [decisions.md](decisions.md#documents-and-indexing)). A blackline recognized from its name and the files around it is:
+Much of this was already built for every blackline (see "Tracked changes and blacklines" in [decisions.md](decisions.md#documents-and-indexing)). A blackline with a clean draft identified by name and folder is:
 - read only together with, or after, its clean draft, which is the truth for the deal's terms ([`withClean`](../src/backend/ai.ts));
 - told to the model as the model's reading, never as fact ([`blacklineLine`](../src/backend/ai.ts));
 - cited with the "reading" tag ([`fit`](../src/backend/ai.ts)), and a checklist item whose only citations carry it is never settled ([`check`](../src/backend/ai.ts)); it never closes a finding by itself (same decision).
+
+Interactive Chat sends the comparison only when its clean draft is in the same call or was sent whole in the
+retained model conversation. A separate search or folder helper needs the draft in its own call. Chat skips a
+comparison whose clean draft is unidentified. It names unavailable known evidence for retry (#1213, #1430).
 
 Before this design, three things were missing for a redline against another project:
 1. **Findings and Q&A.** A finding could be raised or reassessed on blackline pages alone ([`check`](../src/backend/ai.ts), [`reassess`](../src/backend/ai.ts)), and a Q&A response could be drafted from them alone ([`draft`](../src/backend/ai.ts)).
@@ -31,7 +35,8 @@ A blackline is called this deal's own only when that is confirmed; otherwise the
 
 ## Reused
 
-- `blacklines.ts`: `isBlackline`, `cleanDrafts` (clean, unclear or standalone), and the name forms "A Redline to B" and "A vs B" (`wants`, `VS`). A blackline whose name finds no clean draft stands alone; a file that only shares a word of its name no longer makes it unclear.
+- `blacklines.ts`: `isBlackline`, `cleanDrafts` (clean, unclear or standalone), and the name forms "A Redline to B" and "A vs B" (`wants`, `VS`). Outside interactive Chat a blackline whose name finds no clean draft stands alone. A shared word alone does not make
+  its clean draft unclear.
 - `families.ts`: drafts in sibling dated folders; with part 1, versions in one folder; `roomPath`.
 - Part 1's precedent-folder rule: a folder named Precedent, Precedents or Precedent Documents once a leading number and punctuation are taken off ("12. Precedents", never "Conditions Precedent").
 - The "reading" tag, its chip and tooltip ([`ResearchView`](../src/ui/research.tsx)), and the rule in [`check`](../src/backend/ai.ts).

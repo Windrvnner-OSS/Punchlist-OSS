@@ -284,8 +284,11 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   A control-file switch selects pipeline A (the default) or pipeline B.
   Blackline recognition, clean-draft pairing and original identification use file names and folders (#434).
   The index stores no extracted cover text (docs/other-project-documents-design.md).
-- A blackline whose name finds no clean draft stands alone and is read on its own. A shared word alone does not
-  make the clean draft unclear (#1018).
+- Outside interactive Chat, a blackline whose name finds no clean draft stands alone and is read on its own.
+  A shared word alone does not make the clean draft unclear (#1018).
+- Chat skips blacklines with no identified clean draft. It reads a paired blackline with its clean draft or after
+  the same model conversation has received the draft. It names requested files it could not attach for retry and
+  counts only files a model received (#1213, #1430).
 - An "A vs B" blackline pairs only when both names share their first index word: numbers and short tokens count, filler words and plural endings follow the index split, and names with no index word share none (#1224).
 - A deleted or replaced document leaves the deal under the rules in architecture.md; nothing linked to it is deleted (#413).
 - A folder that this person may not open doesn't stop indexing, and a check that couldn't read it says "Not complete".
