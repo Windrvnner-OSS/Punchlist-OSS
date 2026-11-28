@@ -20,7 +20,7 @@ The design has these goals:
 
 These are reused as they are:
 - `families.ts`: drafts in sibling dated folders, newest first; `draftsInOrder` and the `earlier` map.
-- `blacklines.ts`: a blackline by name or by its cover page (`cover`, kept at indexing), its clean draft, standalone ones.
+- `blacklines.ts`: blackline recognition and clean-draft pairing from names and folders.
 - `sameRoom.ts`: whether a new deal's folders hold a data room a deal already has.
 - The checks' search agent (`searchFor`; the first pass and Check again in [decisions.md](decisions.md#ai-and-models)): the fast model's searches per item, each item's trail of its latest 8 searches on its result, and "a gap already searched for on the same documents and wording is not searched again".
 - Checklist items' `section` and `subsection` headings ([`src/domain/checklist.ts`](../src/domain/checklist.ts)).
@@ -60,7 +60,7 @@ The set is ordered with (2) first, then the rest of (1) by their best rank, then
 
 ## Documents of another project
 
-Part 3 is built; its design is in [other-project-documents-design.md](other-project-documents-design.md). A document is another project's when every place it is in runs through a precedents folder. From its cover and name, with no guessing at names, a blackline is classed as compared against this deal's own earlier draft, against another project's document, or against a document that is not known. Another project's documents, and blacklines not shown to be against this deal's own draft, are read but never a main source, never core, and take at most two places ahead of this deal's own documents in a ranking.
+Part 3 is built; its design is in [other-project-documents-design.md](other-project-documents-design.md). A document is another project's when every place it is in runs through a precedents folder. From names and folders, a blackline is classed as compared against this deal's own earlier draft, against another project's document, or against a document that is not known. Another project's documents, and blacklines not shown to be against this deal's own draft, are read but never a main source, never core, and take at most two places ahead of this deal's own documents in a ranking.
 
 ## Synonyms and abbreviations library
 

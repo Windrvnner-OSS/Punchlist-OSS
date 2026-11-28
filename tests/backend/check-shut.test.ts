@@ -58,11 +58,16 @@ describe('a check while a folder may not be opened by this person', () => {
   });
 
   it('a blackline whose clean draft is closed is out of reach too: it is never sent without it', async () => {
-    const DOCS = [SHUT(1, 'PPA v2.docx'), OPEN(2, 'Compare.pdf', { cover: 'Comparison of PPA v1 docx and PPA v2 docx' }), OPEN(3, 'Datum.pdf'), OPEN(4, 'Coho.pdf')];
-    const s = kit(DOCS, ['Datum is signed', 'Coho is signed'], () => ['Compare', 'Datum', 'Coho'], (w) => (w.startsWith('Datum') ? ['Compare', 'Datum'] : first(w)));
+    const DOCS = [
+      SHUT(1, 'PPA.docx', { rel: 'Legal/Drafts/2026-04-15/PPA.docx' }),
+      SHUT(5, 'PPA.docx', { rel: 'Legal/Drafts/2026-03-01/PPA.docx' }),
+      OPEN(2, 'PPA blackline to PPA v1.pdf'), OPEN(3, 'Datum.pdf'), OPEN(4, 'Coho.pdf'),
+    ];
+    const s = kit(DOCS, ['Datum is signed', 'Coho is signed'], () => ['blackline', 'Datum', 'Coho'],
+      (w) => (w.startsWith('Datum') ? ['blackline', 'Datum'] : first(w)));
     await deal(s.repo); val(await s.ai.firstPass('d1'));
     expect(await results(s)).toEqual([['c1', 'unsettled', FOLDER], ['c2', 'satisfied']]);
-    for (const c of s.calls) expect(c.files.map((f) => f.name).join(' ')).not.toContain('Compare');
+    for (const c of s.calls) expect(c.files.map((f) => f.name).join(' ')).not.toContain('blackline');
   });
 
   it('a core document in the closed folder is not offered and holds back no item', async () => {
