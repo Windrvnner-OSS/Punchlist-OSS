@@ -1,5 +1,7 @@
 import { scopeHash } from '../app/conversations';
-import { findingsRaisedOnItem, checklistView, gapSearches, type ChecklistHeading } from '../app/checklistView';
+import {
+  checklistSourcePreview, findingsRaisedOnItem, checklistView, gapSearches, type ChecklistHeading,
+} from '../app/checklistView';
 import { titleStyle } from './titleStyle';
 import { Fragment, type ComponentChildren, type RefObject } from 'preact';
 import { createPortal } from 'preact/compat';
@@ -286,7 +288,8 @@ function Row({ r, dealId, wide, flaggedAbove, unlisted, on, off, tab, group, ope
   const asked = askedAbout(s, dealId, r.id, f).map((q) => `Q${q.n} ${STATUS[q.status]}`).join(' · ');
   useEffect(() => { if (k === 'person' && f) void store.loadAudit(f.id); }, [k, f?.id]);   // who closed its finding
   const by = k === 'person' && f ? findingHistory(s, f.id).closedBy : '';
-  const first = r.sources?.[0]; const where = first ? `${first.doc}, ${first.loc}${r.sources!.length > 1 ? ` and ${r.sources!.length - 1} more` : ''}` : r.docs.slice(0, 2).map((x) => x.name).join(', ') + (r.docs.length > 2 ? ` and ${r.docs.length - 2} more` : '');
+  const { parts, more } = checklistSourcePreview(r);
+  const where = parts.join(', ') + (more ? ` and ${more} more` : '');
   return (
     <button type="button" class={`li ckrow ${on ? 'on' : ''} ${off ? 'off' : ''}`} role="option" aria-selected={on} data-item={r.id} data-result={off ? 'off' : r.result} tabIndex={tab ? 0 : -1} aria-description={group} onClick={open}>
       <span class={`mk ${off ? 'k-off' : `k-${k}`}`}>{!off && (k === 'satisfied' || k === 'person') && <Icon name="check" size={14} />}</span>

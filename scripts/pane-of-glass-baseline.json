@@ -114,13 +114,6 @@
   {
     "file": "src/ui/checklist.tsx",
     "kind": "limit",
-    "line": "const first = r.sources?.[0]; const where = first ? `${first.doc}, ${first.loc}${r.sources!.length > 1 ? ` and ${r.sources!.length - 1} more` : ''}` : r.docs.slice(0, 2).map((x) => x.name).join(', ') + (r.docs.length > 2 ? ` and ${r.docs.length - 2} more` : '');",
-    "count": 2,
-    "issue": 1292
-  },
-  {
-    "file": "src/ui/checklist.tsx",
-    "kind": "limit",
     "line": "{searched.length > 0 && <> Searched for {searched.map((x, i) => <Fragment key={x.q}>{i ? (i === searched.length - 1 ? ' and ' : ', ') : ''}<span title={said(x.n)} aria-description={said(x.n)}>“{x.q}”</span></Fragment>)}.</>}",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
@@ -145,13 +138,6 @@
     "line": "const cut = [...b.querySelectorAll(':scope > .ckp')].map((c) => c.getBoundingClientRect()).find((x) => x.top < top && x.bottom > top);",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/checklist.tsx",
-    "kind": "list",
-    "line": "const first = r.sources?.[0]; const where = first ? `${first.doc}, ${first.loc}${r.sources!.length > 1 ? ` and ${r.sources!.length - 1} more` : ''}` : r.docs.slice(0, 2).map((x) => x.name).join(', ') + (r.docs.length > 2 ? ` and ${r.docs.length - 2} more` : '');",
-    "count": 1,
-    "issue": 1298
   },
   {
     "file": "src/ui/checklist.tsx",
