@@ -134,9 +134,9 @@ describe('reading a whole folder from the chat', () => {
     expect(new Set(order).size).toBe(400); expect(order.every((p) => p.startsWith('VDR/07. Permits/'))).toBe(true);
     expect(order[0]).toBe('VDR/07. Permits/Interconnection permit.pdf');
     expect(s.turns[3].prompt).toContain('You had all 400 documents in VDR/07. Permits read for “expiry dates”, the most important first; 400 were read.');
-    expect(s.turns[3].prompt).toMatch(
-      new RegExp(String.raw`What they say:\nDocuments 1–8: doc_\w+(, doc_\w+){7}\. It expires on March 1, 2031\. `
-        + String.raw`\[doc_\w+ p\. 1\]\n49 batches said nothing about it`),
+    expect(s.turns[3].prompt).toContain(
+      `What they say:\nDocuments 1–8: ${seen.tag}. It expires on March 1, 2031. `
+        + `[${seen.tag} p. 1]\n49 batches said nothing about it`,
     );
     // only the document that said something is listed to cite; the 399 that said nothing are not
     expect(s.turns[3].prompt).toContain(`${seen.tag}: VDR/07. Permits/Interconnection permit.pdf`); expect(s.turns[3].prompt).not.toContain('Local/Permit 001.pdf');
