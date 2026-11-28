@@ -87,6 +87,18 @@ export function replyFields(reply: string, keys: string[]): Map<string, ReplyFie
   return new Map();
 }
 
+function replyCandidates(text: string, fenced: string[]): Set<string> {
+  const open = text.indexOf('{');
+  const close = text.lastIndexOf('}');
+  const closed = Array.from(objects(text)).filter((part) => part.closed).map((part) => part.text);
+  return new Set([
+    ...fenced.filter((part) => part.startsWith('{')),
+    ...closed,
+    ...(open >= 0 && close > open ? [text.slice(open, close + 1)] : []),
+    ...(open >= 0 ? [text.slice(open)] : []),
+  ]);
+}
+
 /**
  * The object in a reply. `keys` are the fields that were asked for: of the objects found, the first that has one of them
  * is the answer, so an aside in braces is not mistaken for it. A reply that is nothing but a list is taken as the
@@ -97,10 +109,8 @@ export function readJson(reply: string, keys: string[]): Record<string, unknown>
   const fenced = [...text.matchAll(/```[a-zA-Z0-9]*\s*([\s\S]*?)(?:```|$)/g)].map((m) => m[1].trim()).filter(Boolean);
   // a reply that is a list and nothing else
   for (const whole of [text, ...fenced]) if (whole.startsWith('[')) { const v = parse(whole); if (Array.isArray(v)) return { [keys[0]]: v }; }
-  const open = text.indexOf('{'); const close = text.lastIndexOf('}');
-  const candidates = [...fenced.filter((f) => f.startsWith('{')), ...Array.from(objects(text)).filter((part) => part.closed).map((part) => part.text), ...(open >= 0 && close > open ? [text.slice(open, close + 1)] : []), ...(open >= 0 ? [text.slice(open)] : [])];   // the last is a reply cut off before it closed
   let fallback: Record<string, unknown> | null = null;
-  for (const c of candidates.filter((x, i, all) => all.indexOf(x) === i)) {
+  for (const c of replyCandidates(text, fenced)) {
     const v = parse(c); if (!isObject(v)) continue;
     if (keys.some((k) => k in v)) return v;
     fallback ??= v;
