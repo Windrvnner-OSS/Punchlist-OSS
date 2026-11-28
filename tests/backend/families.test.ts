@@ -29,9 +29,11 @@ describe('document families', () => {
   });
   it.each([
     ['Monthly Reports', 'Monthly Operating Report.pdf', ['2025-01', '2025-02', '2025-03']],
+    ['Monthly Reports', 'Monthly Report Required by Construction Permit.pdf', ['2025-01-31', '2025-02-28']],
     ['Monthly Reports', 'Monthly Compliance Report for Construction Permit.pdf', ['2025-01-31', '2025-02-28']],
     ['Monthly Reports', 'Monthly Report on Permit Compliance.pdf', ['2025-01-31', '2025-02-28']],
     ['Monthly Reports', 'Permit Compliance Monthly Report.pdf', ['2025-01-31', '2025-02-28']],
+    ['Monthly Reports', 'Monthly Report Jan-28.pdf', ['2025-01', '2025-02']],
     ['Monthly Reports', 'Operating Report.pdf', ['2025-01', '2025-02']],
     ['Monthly Reports', 'Monthly Plant Performance.pdf', ['2025-01', '2025-02']],
     ['Operations', 'Quarterly Report.pdf', ['2025-01-01', '2025-04-01']],
@@ -48,7 +50,8 @@ describe('document families', () => {
     expect(families(docs)[0]?.drafts.map((d) => d.docId)).toEqual(['2025-01-27', '2025-01-04']);
   });
   it.each(['Reporting Agreement.docx', 'Monthly Reporting Services Agreement.docx',
-    'Monthly Report Services Agreement (Executed).pdf', 'PPA.docx', 'Disclosure Schedule.docx'])(
+    'Agreement for Monthly Operating Reports.pdf', 'Monthly Report Services Agreement (Executed).pdf',
+    'Monthly Report Services Agreement v2.pdf', 'PPA.docx', 'Disclosure Schedule.docx'])(
     'keeps dated revisions of %s in a reporting folder',
     (name) => {
       const docs = ['2025-01-04', '2025-02-01'].map((date) => ({
@@ -68,6 +71,8 @@ describe('document families', () => {
     expect(families(docs)).toEqual([]);
   });
   it.each([
+    ['Monthly Report Jan-25.pdf', '2025-01-28', '2025-02-03'],
+    ['Quarterly Operating Report_Q1_2025.pdf', '2025-03-31', '2025-04-02'],
     ['Monthly Report - Jan_2025.pdf', '2025-01-28', '2025-02-03'],
     ['Monthly Report - Jan-2025.pdf', '2025-01-28', '2025-02-03'],
     ['Monthly Report - Project-2024 - January 2025.pdf', '2025-01-31', '2025-02-01'],

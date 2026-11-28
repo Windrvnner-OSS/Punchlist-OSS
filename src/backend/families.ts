@@ -65,13 +65,20 @@ const MONTH_YY = new RegExp(`\\b(${MONTH_NAME})\\.?[\\s-](\\d{2})(?!\\d)(?![\\s,
 const MM_YYYY = new RegExp(`(?<!\\b${MONTH_NAME}\\.?[\\s-])\\b(\\d{1,2})[-/]((?:19|20)\\d{2})\\b`);
 /** The calendar period explicitly named in a record or folder, shared with core-series ordering. */
 export function periodDate(
-  name: string, { twoDigitYear = false, yearMayBePeriod = true } = {},
+  name: string, options: { twoDigitYear?: boolean; filingYear?: number; yearMayBePeriod?: boolean } = {},
 ): string {
+  const { twoDigitYear, filingYear, yearMayBePeriod = true } = options;
   const date = folderDate(name);
   if (date) return date;
-  const lower = name.toLowerCase();
-  const shortMonth = twoDigitYear ? MONTH_YY.exec(lower) : null;
-  if (shortMonth) return iso(2000 + Number(shortMonth[2]), monthOf(shortMonth[1]), 1);
+  const lower = name.toLowerCase().replaceAll('_', ' ');
+  const shortMonth = twoDigitYear || filingYear !== undefined ? MONTH_YY.exec(lower) : null;
+  if (shortMonth) {
+    const namedYear = year(shortMonth[2]);
+    // Without series evidence, a short year needs the filing year or the preceding one.
+    if (twoDigitYear || filingYear === namedYear || filingYear === namedYear + 1) {
+      return iso(namedYear, monthOf(shortMonth[1]), 1);
+    }
+  }
   const quarter = /\b(?:q([1-4])[\s-]*((?:19|20)\d{2})|((?:19|20)\d{2})[\s-]*q([1-4]))\b/.exec(lower);
   if (quarter) return iso(Number(quarter[2] ?? quarter[3]), (Number(quarter[1] ?? quarter[4]) - 1) * 3 + 1, 1);
   const half = /\bh([12])[\s-]*((?:19|20)\d{2})\b/.exec(lower);
@@ -119,12 +126,13 @@ function reportingPeriod(date: string, cadence: string): string {
  * A period named in the file takes precedence over the folder date, which can be a later filing date.
  */
 function reportGroup(parts: string[], dated: NonNullable<ReturnType<typeof dateIn>>): string {
-  const file = parts.at(-1)!.replace(/\.[a-z0-9]{1,5}$/i, '');
+  const filename = parts.at(-1)!;
+  const file = filename.replace(/\.[a-z0-9]{1,5}$/i, '');
   const name = nameWords(file);
   const recordNamed = hasKind(name, recordKinds);
-  // An instrument used as the title is different from an instrument discussed in a report.
-  const title = name.split(/ (?:on|about|for|of) /, 1)[0].replace(DRAFT_STATUS, ' ').trim();
-  if (instrumentKinds.some((kind) => title.endsWith(` ${kind}`))) return '';
+  // A named report can discuss other instruments. An agreement title still identifies the agreement itself.
+  const title = (versionOf(filename)?.base ?? name).split(/ (?:on|about|for|of) /, 1)[0];
+  if (/\b(?:agreement|contract|deed)$/.test(title.replace(DRAFT_STATUS, ' ').trim())) return '';
   if (!recordNamed && hasKind(name, instrumentKinds)) return '';
   const contexts = parts.slice(0, -1).reverse().map(nameWords);
   const context = contexts.find((words) => CADENCE.test(words)) ?? '';
@@ -135,7 +143,10 @@ function reportGroup(parts: string[], dated: NonNullable<ReturnType<typeof dateI
     if (!hasKind(context, recordKinds) || hasKind(name, agreementNames) || hasKind(name, relationKinds)) return '';
   }
   const folder = parts.at(-2)!;
-  const named = periodDate(file, { yearMayBePeriod: interval === 'annual' || interval === 'yearly' });
+  const named = periodDate(file, {
+    yearMayBePeriod: interval === 'annual' || interval === 'yearly',
+    filingYear: interval === 'monthly' ? Number(dated.date.slice(0, 4)) : undefined,
+  });
   const period = reportingPeriod(named || dated.date, interval);
   const before = folder.slice(0, dated.start).trimEnd();
   const after = folder.slice(dated.end).trimStart();
