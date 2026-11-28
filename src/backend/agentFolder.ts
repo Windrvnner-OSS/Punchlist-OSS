@@ -5,6 +5,7 @@
  */
 import { prose } from './lenient';
 import { folderKey } from './folderList';
+import { fitFolderPresentation, type FolderFinding } from './agentFolderResult';
 import type { AgentRun } from './agentRun';
 import { cites, dealDocKey, foundAt, withPlaces } from './agentRun';
 import { batchesOf, sameDoc, type Batch } from './agentBatches';
@@ -19,8 +20,6 @@ import { withFewerChanges, type ChangeShare } from './limits';
 const AT_ONCE = 3;
 /** the fields a batch's reply is read for */
 const BATCH_KEYS = ['text', 'sources'];
-/** room for the listing's heading and its separation from the other prompt blocks */
-const LISTING_HEADING_CHARS = '\n\nDocuments opened so far (cite them by id):\n'.length;
 /** how many conversations the agent keeps folder reads and asks for */
 const KEPT = 30;
 
@@ -31,9 +30,6 @@ const KEPT = 30;
 type Place = { read: Set<string>; agreed: boolean };
 /** a folder as listed for this run, by the folder's own name (or names, `; `-separated) */
 type FolderList = { label: string; docs: DealDoc[] };
-/** what a batch found, for the main session */
-type BatchFinding = { at: string; ids: string; text: string; places: string; cited: Sent[] };
-type FittedFindings = { lines: string[]; over: Sent[][]; shown: Set<Sent>; used: number };
 type BatchAnswer = { at: string; got: Sent[]; text: string; sources: Source[] };
 /** A batch resolves its own final attachment attempt and the reply on it. */
 type BatchOutcome = { attached?: Set<string>; answer?: BatchAnswer; failure?: string };
@@ -200,7 +196,7 @@ class FolderPass {
   /** one outcome per started batch, applied to the conversation in order after the workers finish */
   private readonly outcomes: BatchOutcome[] = [];
   /** what each batch found, in the batches' order, whichever finishes first */
-  private readonly findings: (BatchFinding | undefined)[] = [];
+  private readonly findings: (FolderFinding | undefined)[] = [];
   /** the batches that found nothing */
   private quietBatches = 0;
   /** the next batch to start */
@@ -326,11 +322,11 @@ class FolderPass {
       return;
     }
     const ids = this.run.idsOf(sources);
+    const handles = cited.map((doc) => this.run.idOf(doc)).join(', ');
+    const places = [...new Set(sources.map((source, index) => `${ids[index]} ${source.loc}`))].join(', ');
     this.findings[index] = {
-      at,
-      ids: cited.map((doc) => this.run.idOf(doc)).join(', '),
-      text: withPlaces(text, ids, sources),
-      places: [...new Set(sources.map((x, i) => `${ids[i]} ${x.loc}`))].join(', '),
+      full: `${at}: ${handles}. ${withPlaces(text, ids, sources)}`,
+      short: `${at}: passages at ${places}.`,
       cited,
     };
   }
@@ -363,25 +359,14 @@ class FolderPass {
       : unread ? '\nNone of the files read says anything about it.' : '\nNone of them says anything about it.');
     const notes = (hasFindings ? quiet : '') + unread;
     const room = this.room - said.length - notes.length;
-    const { names, found } = this.fitResult(room, missing, hasFindings);
+    const findings = this.findings.filter((finding) => finding !== undefined);
+    const paths = [...missing.values()].map((doc) => this.run.kit.where(doc.rec));
+    const listing = { before: this.before, line: (doc: Sent) => this.run.docLine(doc) };
+    const { names, found } = fitFolderPresentation(findings, paths, listing, room);
     for (const doc of found.over.flat()) if (!found.shown.has(doc)) this.run.quiet.add(doc);
     const reasons = failures.length ? `\nNot read: ${failures.join('; ')}.` : '';
     const details = reasons.length <= room - names.length - found.used ? reasons : '';
     return `${said}${found.lines.map((x) => `\n${x}`).join('')}${notes}${names}${details}`;
-  }
-
-  /** Give all names room if they fit with cited evidence. Otherwise add names alongside the fitted passages. */
-  private fitResult(room: number, missing: Map<string, DealDoc>, hasFindings: boolean) {
-    const retry = this.retryNames(missing, room);
-    if (!retry.names || !hasFindings) {
-      return { names: retry.names, found: this.boundedFindings(room - retry.names.length) };
-    }
-    if (retry.count === missing.size) {
-      const found = this.boundedFindings(room - retry.names.length);
-      if (found.shown.size) return { names: retry.names, found };
-    }
-    const found = this.boundedFindings(room);
-    return { names: this.retryNames(missing, room - found.used).names, found };
   }
 
   /** Only batches that resolved their attachments know which files were unavailable. */
@@ -392,96 +377,12 @@ class FolderPass {
     return new Map(unavailable.map((doc) => [dealDocKey(doc), doc]));
   }
 
-  /** Each name uses its actual length. Skip longer paths so shorter ones can still fit. */
-  private retryNames(missing: Map<string, DealDoc>, room: number): { names: string; count: number } {
-    const heading = '\nUnavailable files:';
-    const lines: string[] = [];
-    let left = room - heading.length;
-    for (const doc of missing.values()) {
-      const line = `\n- ${this.run.idOf(doc)} (${this.run.kit.where(doc.rec)})`;
-      if (line.length <= left) {
-        lines.push(line);
-        left -= line.length;
-      }
-    }
-    return { names: lines.length ? heading + lines.join('') : '', count: lines.length };
-  }
-
-  /**
-   * What was found, within `room` characters: in full for the first half of it, then by its places alone; a batch
-   * past it is counted, and its documents are not listed to the model, so the prompt stays bounded however large the
-   * folder. The line counting them takes room too, so the findings are fitted again until it fits beside them.
-   */
-  private boundedFindings(room: number): FittedFindings {
-    let reserve = 0;
-    let fit = this.fitFindings(room);
-    // fewer findings fit beside a longer line, which counts more of them: the reserve only grows, up to the line that
-    // counts every batch, so this ends with the line within what it reserved
-    while (fit.over.length && reserve < moreCost(fit.over.length)) {
-      reserve = moreCost(fit.over.length);
-      fit = this.fitFindings(room - reserve);
-    }
-    if (fit.over.length) {
-      fit.lines.push(moreLine(fit.over.length));
-      fit.used += moreCost(fit.over.length);
-    }
-    return fit;
-  }
-
-  /**
-   * the batches' findings that fit `room`, each line with the line break before it and the documents it newly lists;
-   * past it, the new documents of each batch left over
-   */
-  private fitFindings(room: number): FittedFindings {
-    let used = 0;
-    const lines: string[] = [];
-    const over: Sent[][] = [];
-    const shown = new Set<Sent>();
-    let listed = false;
-    for (const finding of this.findings) {
-      if (!finding) continue;
-      const full = `${finding.at}: ${finding.ids}. ${finding.text}`;
-      const short = `${finding.at}: passages at ${finding.places}.`;
-      const newDocs = finding.cited.filter((doc) => !this.before.has(doc) && !shown.has(doc));
-      const heading = !listed && newDocs.length ? LISTING_HEADING_CHARS : 0;
-      const listing = newDocs.reduce((sum, doc) => sum + this.run.docLine(doc).length + 1, heading);
-      const line = fittingLine(full, short, used + 1 + listing, room);
-      if (line) {
-        lines.push(line);
-        used += 1 + line.length + listing;
-        listed ||= newDocs.length > 0;
-        for (const doc of finding.cited) shown.add(doc);
-      } else {
-        over.push(newDocs);
-      }
-    }
-    return { lines, over, shown, used };
-  }
 }
 
 function readCoverage(read: number, requested: number): string {
   if (read < requested) return `${read} of ${requested} were read`;
   if (read === 1) return '1 was read';
   return `${read} were read`;
-}
-
-/** what the line counting the batches past the room adds to the result, with the line break before it */
-function moreCost(over: number): number {
-  return 1 + moreLine(over).length;
-}
-
-/** the line counting the batches that found something past the room */
-function moreLine(over: number): string {
-  return `${over} more ${noun(over, 'batch', 'batches')} found passages, past what fits here: search the folder for `
-    + 'what they hold.';
-}
-
-/**
- * the line that fits the room after `used` characters: in full within half of it, else by its places within all of it
- */
-function fittingLine(full: string, short: string, used: number, room: number): string {
-  if (used + full.length <= room / 2) return full;
-  return used + short.length <= room ? short : '';
 }
 
 /** a step done, with its result */
