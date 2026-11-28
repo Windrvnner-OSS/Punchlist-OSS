@@ -250,11 +250,7 @@ class Answering {
   /** the pieces of this turn's prompt */
   private turnOf(turnNumber: number, last: boolean, files: string[], listing: string): Turn {
     const { kit, question } = this;
-    const docLine = (s: Sent) => {
-      const pages = s.rec.pages ? ` (${s.rec.pages} pages)` : '';
-      // the id names the deal too when the conversation may span deals (#1162)
-      return `${this.run.idOf(s)}: ${kit.where(s.rec)}${pages}`;
-    };
+    const docLine = (s: Sent) => this.run.docLine(s);
     const ending = this.stopped
       ? ' The person stopped the research: answer now from what you have, with no tool, and say what was not looked at.'
       : last ? ' It is your last: answer now from what you have, with no tool.' : '';
