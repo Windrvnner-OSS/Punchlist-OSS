@@ -28,3 +28,73 @@ describe('the read tool finds a document by the name it has', () => {
     expect(runOver(['SPA.docx']).read(['[Lease.pdf]'], 5)).toContain('Not found: Lease.pdf');
   });
 });
+
+/** a run over one deal: `count` documents, every third a blackline whose clean draft is the document after it */
+function runWithBlacklines(count: number, width = 8) {
+  const recs = Array.from({ length: count }, (_, i) => ({ docId: `d${i}`, name: `Doc ${i}.pdf`, pages: 1 }));
+  const cleans = new Map(recs.flatMap((r, i) => (i % 3 === 0 && recs[i + 1] ? [[r.docId, recs[i + 1]] as const] : [])));
+  const kit = {
+    records: () => recs,
+    where: (rec: { name: string }) => rec.name,
+    cleanDrafts: () => cleans,
+  } as unknown as AgentKit;
+  const run = new AgentRun(kit, { deals: ['deal'] } as never, { steps: [] } as never,
+    { width, searchPage: 25, chars: 375_000, limit: 750_000 });
+  return { run, recs, cleans };
+}
+
+describe('the read tool keeps a blackline with its clean draft and drops nothing silently (#1213)', () => {
+  it('ends the batch before an overflowing pair, names what was left, and attaches it when asked again', () => {
+    const { run, recs } = runWithBlacklines(24);
+    // seven plain documents, then blackline d21, whose clean draft d22 would be the ninth
+    const names = [2, 5, 8, 11, 14, 17, 20, 21].map((i) => recs[i].name);
+    const notice = run.read(names, 8);
+    const attached = run.whole.map((s) => s.rec.name);
+    expect(attached.length).toBeLessThanOrEqual(8);
+    expect(attached).not.toContain(recs[21].name);
+    expect(notice).toContain(`Not attached: ${recs[21].name}`);
+    expect(run.touched.size).toBe(run.whole.length);
+    expect(run.opened.map((s) => s.rec.name).sort()).toEqual([...attached].sort());
+    run.read([recs[21].name], 8);
+    expect(run.whole.map((s) => s.rec.name)).toEqual([recs[22].name, recs[21].name]);
+  });
+
+  it('reads 120 documents with 40 blacklines in batches that never split a pair and lose none', () => {
+    const { run, recs, cleans } = runWithBlacklines(200);
+    const wanted = recs.slice(0, 120).map((r) => r.name);
+    const seen: string[] = [];
+    let left = wanted;
+    for (let guard = 0; left.length && guard < 200; guard++) {
+      const notice = run.read(left, 8);
+      const batch = run.whole.map((s) => s.rec.docId);
+      expect(batch.length).toBeLessThanOrEqual(8);
+      for (const blackline of batch.filter((id) => cleans.has(id))) {
+        expect(batch).toContain(cleans.get(blackline)!.docId);
+      }
+      seen.push(...batch);
+      const named = notice.match(/Not attached: (.*?)\. Ask for/)?.[1];
+      left = named ? named.split('; ') : [];
+    }
+    expect(left).toEqual([]);
+    expect(wanted.every((n) => seen.includes(recs.find((r) => r.name === n)!.docId))).toBe(true);
+  });
+
+  it('attaches nothing and says so when no document is named', () => {
+    expect(runWithBlacklines(3).run.read([], 8)).toContain('No document was attached');
+  });
+
+  it('counts only the attached of a person\'s given files as searched, and names the rest', () => {
+    const { run, recs } = runWithBlacklines(40);
+    const notice = run.readDocs(recs.slice(0, 12).map((rec) => ({ dealId: 'deal', rec })), 8);
+    expect(run.whole.length).toBeLessThanOrEqual(8);
+    expect(run.touched.size).toBe(run.whole.length);
+    expect(run.opened.length).toBe(run.whole.length);
+    expect(notice).toContain('Not attached:');
+  });
+
+  it('attaches a pair alone when the width is one', () => {
+    const { run, recs } = runWithBlacklines(6, 1);
+    run.read([recs[0].name, recs[2].name], 1);
+    expect(run.whole.map((s) => s.rec.name)).toEqual([recs[1].name, recs[0].name]);
+  });
+});
