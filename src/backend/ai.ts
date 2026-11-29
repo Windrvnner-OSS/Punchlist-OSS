@@ -3126,6 +3126,8 @@ export function nodeAi(o: AiOptions) {
     const closed: Raised[] = have.value.map((l) => ({ rev: l.rev, ...(l.envelope.data as { id: string; title: string; body?: string[]; sources?: Source[]; status?: string }) })).filter((f) => f.status === 'closed').map((f) => ({ id: f.id, rev: f.rev, title: f.title, body: f.body ?? [], sources: f.sources ?? [], closed: true as const }));
     /** an item whose finding a person now owns, live or deleted: the first pass does not look at it again */
     const owned = (it: ChecklistItem) => { const l = latest.get(it.id); return l?.result === 'finding' && !!l.finding && settled.has(l.finding); };
+    /** an item whose check raised a finding, which a person may not have received yet: it is not checked into a second one */
+    const hasFinding = (it: ChecklistItem) => { const l = latest.get(it.id); return l?.result === 'finding' && !!l.finding; };
     /**
      * Why an item would be looked at in a run of the first pass, if at all.
      *   'new'   it has never been settled: it is new, reworded, or was left unsettled. It gets the full check.
@@ -3136,6 +3138,7 @@ export function nodeAi(o: AiOptions) {
     const why = (it: ChecklistItem): 'new' | 'gone' | null => {
       const l = latest.get(it.id); if (!l) return 'new';
       if (owned(it)) return null;                                                      // a person's, however the item is worded now: a reworded item is not checked into a second finding (see `reworded`)
+      if (hasFinding(it)) return null;                                                 // its finding may not have synced yet
       if (l.text !== it.text || l.result === 'unsettled') return 'new';
       if (l.run === run) return null;                                                  // already checked against the documents as they are now                                     // a person's, or already checked against the documents as they are now
       if (l.result !== 'gap' && (l.docs ?? []).some((id) => !current.has(id))) return 'gone';   // a document going cannot fill a gap, but it can undo what was satisfied
@@ -3494,11 +3497,14 @@ export function nodeAi(o: AiOptions) {
       return full ? say(dealId, { full }) : undefined;
     };
     /** settled by an earlier run that never got to the end, against documents that are not the ones there now: to be looked at again, since nothing says what has arrived since */
-    const stale = (it: ChecklistItem) => { const l = latest.get(it.id); return !!l && l.text === it.text && l.result !== 'unsettled' && !owned(it) && l.run !== run; };
+    const stale = (it: ChecklistItem) => {
+      const l = latest.get(it.id);
+      return !!l && l.text === it.text && l.result !== 'unsettled' && !hasFinding(it) && l.run !== run;
+    };
     /** items worded differently from when their finding was raised: the finding is a person's, so the item is not checked again; `renote` records the new wording */
     const reworded = () => list.filter((it) => owned(it) && latest.get(it.id)!.text !== it.text);
     const renote = async (it: ChecklistItem) => { const l = latest.get(it.id)!; readFor.set(it.id, new Set(l.docs ?? [])); await note(it, 'finding', l.finding); };
-    return ok({ about, recs, list, m, latest, prior, known, fresh, current, findings, closed, owned, why, stale, written, work, glance, finish, reworded, renote, here, have: have.value, tombs: tombs.value, gaps: () => gapsOf(latest, done), unsettled: () => list.filter((it) => latest.get(it.id)?.result === 'unsettled').map((it) => it.id), first: !known, everChecked });
+    return ok({ about, recs, list, m, latest, prior, known, fresh, current, findings, closed, owned, hasFinding, why, stale, written, work, glance, finish, reworded, renote, here, have: have.value, tombs: tombs.value, gaps: () => gapsOf(latest, done), unsettled: () => list.filter((it) => latest.get(it.id)?.result === 'unsettled').map((it) => it.id), first: !known, everChecked });
   }
   /** what `affects` found: what the arrivals touch, and the targets (by id) the model gave no answer on */
   type Affected = { findings: Map<string, DocRecord[]>; items: Set<string>; unsaid: Set<string> };
@@ -4409,10 +4415,8 @@ export function nodeAi(o: AiOptions) {
         for (const f of x.findings) if (f.sources.some((src) => src.docId && !x.current.has(src.docId)) && await mark(f.id, 'A document it cites is no longer in the data room')) marked.push(f.id);
         revisit = x.list.filter((it) => x.why(it) === 'gone');
         if (x.fresh.length) {
-          // an item whose finding has not synced yet is not looked at again: that would raise a second finding
-          const hasFinding = (it: ChecklistItem) => x.latest.get(it.id)?.result === 'finding';
           const settledItems = x.list.filter(
-            (it) => !x.owned(it) && !hasFinding(it) && x.why(it) !== 'new' && !!x.latest.get(it.id),
+            (it) => !x.hasFinding(it) && x.why(it) !== 'new' && !!x.latest.get(it.id),
           );
           const open = x.findings.filter((f) => !marked.includes(f.id));
           const hit = await affects(dealId, x.fresh, [...open, ...x.closed], settledItems);
