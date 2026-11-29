@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { atLimit, TEXT_MAX } from '../../src/domain/importExport';
 import { MemoryLocal } from '../../src/adapters/local';
 import { CHANGED_ELSEWHERE } from '../../src/app/changedElsewhere';
 import { CreateDeal } from '../../src/app/commands/deals';
@@ -312,4 +313,10 @@ it('keeps a two-version record refusal on an edit field waiting for Retry', asyn
   await saving;
   expect(save.view).toMatchObject({ external: false, status: 'failed' });
   expect(unsavedFields.get(key)).toMatchObject({ text: firstEdit, base: original });
+});
+
+it('recognizes a full or overfull Excel cell while permitting the last character', () => {
+  expect(atLimit('x'.repeat(TEXT_MAX - 1))).toBe(false);
+  expect(atLimit('x'.repeat(TEXT_MAX))).toBe(true);
+  expect(atLimit('x'.repeat(TEXT_MAX + 1))).toBe(true);
 });
