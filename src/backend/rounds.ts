@@ -14,6 +14,7 @@
  */
 import { createHash } from 'node:crypto';
 import type { Source } from '../domain/model';
+import { lookOf, inPool } from './roundsLook';
 
 export type RoundKind = 'first' | 'quick' | 'deep' | 'rest';
 /**
@@ -430,7 +431,7 @@ export const unitOf = (blocks: Map<string, number>, p: Piece) =>
  * means not known yet.
  */
 export function sampled(r: RoundState, facts: Map<string, PieceFacts>, key: string): boolean | null {
-  if (r.def.kind !== 'quick') return false;
+  if (r.def.kind === 'deep') return false;
   const drawn = sampleOf(r, facts);
   return drawn === null ? null : drawn.has(key);
 }
@@ -462,16 +463,18 @@ function lookPieces(r: RoundState, facts: Map<string, PieceFacts>): Piece[] {
 const lookedFor = new WeakMap<Map<string, PieceFacts>, Kept<boolean>>();
 /** whether every look in the round is in, worked out once for a round and its facts (`keptFor`) */
 function allLooked(r: RoundState, facts: Map<string, PieceFacts>): boolean {
-  return keptFor(lookedFor, r, facts, () => lookPieces(r, facts).every((p) => facts.get(p.key)?.glance));
+  return keptFor(lookedFor, r, facts, () => lookPieces(r, facts).every((p) => lookDone(facts.get(p.key))));
 }
+/** a piece is looked at once its look is in, or its result, which a look written before it may not have reached us */
+const lookDone = (known: PieceFacts | undefined) => !!known && (!!lookOf(known) || !!known.result);
 function draw(r: RoundState, facts: Map<string, PieceFacts>): Set<string> | null {
   const looks = lookPieces(r, facts);
   const findings = r.pieces.filter((p) => !isItem(p) && !facts.get(p.key)?.skipped);
   if (!allLooked(r, facts)) return null;
   if (findings.some((p) => !facts.get(p.key)?.fast)) return null;
   const pool = [
-    ...looks.filter((p) => facts.get(p.key)!.glance!.same),
-    ...findings.filter((p) => facts.get(p.key)!.fast!.stands === true),
+    ...looks.filter((p) => inPool(facts.get(p.key)!)),
+    ...(r.def.kind === 'quick' ? findings.filter((p) => facts.get(p.key)!.fast!.stands === true) : []),
   ];
   const size = Math.min(pool.length, Math.max(5, Math.ceil(pool.length / 10)));
   const hashed = pool.map((p) => ({ key: p.key, hash: hex(`${r.def.id}\u0000${p.key}`) }));
@@ -489,10 +492,11 @@ export function need(r: RoundState, facts: Map<string, PieceFacts>, p: Piece): N
 
 function itemNeed(r: RoundState, facts: Map<string, PieceFacts>, p: Piece, known: PieceFacts): Need {
   const kind = r.def.kind;
-  if (kind === 'first') return firstPassItemNeed(p, known);
-  if (kind === 'deep' || p.stage !== 'glance') return known.result ? null : 'check';
-  if (!known.glance) return 'glance';
-  if (!known.glance.same) return flaggedNeed(r, facts, known);
+  if (kind === 'deep' || (kind === 'first' && p.stage !== 'glance')) return firstOrDeepNeed(p, known, kind);
+  if (p.stage !== 'glance') return known.result ? null : 'check';
+  const look = lookOf(known);
+  if (!look) return known.result ? null : 'glance';
+  if (!look.same) return flaggedNeed(r, facts, known);
   const inSample = sampled(r, facts, p.key);
   if (inSample === null) return 'wait';
   return inSample && !known.sample ? 'sample' : null;
@@ -507,10 +511,10 @@ function flaggedNeed(r: RoundState, facts: Map<string, PieceFacts>, known: Piece
   return allLooked(r, facts) ? 'check' : 'wait';
 }
 
-/** a first pass checks each item, after a look first at one a change may have touched */
-function firstPassItemNeed(p: Piece, known: PieceFacts): Need {
+/** a deep check checks each item in full; a first pass planned by an older build looks first only at `revisit` ones */
+function firstOrDeepNeed(p: Piece, known: PieceFacts, kind: RoundKind): Need {
   if (known.result) return null;
-  return p.stage === 'revisit' && !known.glance ? 'glance' : 'check';
+  return kind === 'first' && p.stage === 'revisit' && !lookOf(known) ? 'glance' : 'check';
 }
 
 function findingNeed(r: RoundState, facts: Map<string, PieceFacts>, p: Piece, known: PieceFacts): Need {

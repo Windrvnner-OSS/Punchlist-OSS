@@ -2,7 +2,7 @@
 // Rounds, worked out from the check log's lines alone (src/backend/rounds.ts): the state of each round, what each piece
 // still needs, the sample, who owns what, fixed finding ids and codes, and liveness by this PC's own clock.
 import { describe, it, expect } from 'vitest';
-import { view, factsOf, need, undone, sampled, counts, owner, blockOf, unitOf, findingIdFor, docsHash, Observer, type RLine, type RoundDef, type Piece } from '../../src/backend/rounds';
+import { view, factsOf, need, undone, sampled, counts, owner, blockOf, unitOf, findingIdFor, docsHash, Observer, type RLine, type LookedItem, type RoundDef, type Piece } from '../../src/backend/rounds';
 import { roundOfWork } from '../../src/backend/roundsObserver';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 
@@ -177,6 +177,61 @@ describe('the looked line (#1553)', () => {
     expect(look).toMatchObject({ result: 'finding', same: false, docs: ['d1'], pc: 'a' });
     expect(look.where).toEqual(found.where);
     expect(roundOfWork(low)).toBe('r');
+  });
+});
+
+describe('a look leads every check but a deep one (#1553)', () => {
+  type Result = LookedItem['result'];
+  const lookOf = (id: string, result: Result, same = result === 'ok' || result === 'gap'): LookedItem =>
+    ({ item: id, result, same, docs: result === 'weak' ? [] : ['d1'] });
+  const lines = (round: string, items: LookedItem[], pc = 'a') => L({ looked: { round, items } }, pc);
+  const needs = (kind: RoundDef['kind'], pieces: Piece[], ...more: RLine[]) => {
+    const v = view([L({ plan: plan('r', kind, pieces, { block: 1000 }) }), ...more]); const R = v.rounds.get('r')!; const f = factsOf(v, R);
+    return R.pieces.map((p) => need(R, f, p));
+  };
+  const fresh = (count: number) => Array.from({ length: count }, (_, i) => item(`i${i}`, 'glance'));
+
+  it.each(['first', 'quick', 'rest'] as const)('a %s round starts each item at its look; a flagged one waits for every look', (kind) => {
+    const pieces = fresh(2);
+    expect(needs(kind, pieces)).toEqual(['glance', 'glance']);
+    expect(needs(kind, pieces, lines('r', [lookOf('i0', 'finding')]))).toEqual(['wait', 'glance']);
+    expect(needs(kind, pieces, lines('r', [lookOf('i0', 'finding'), lookOf('i1', 'ok')]))).toEqual(['check', 'sample']);
+  });
+
+  it('a first pass samples its passes: at least five of 40, a tenth of 2,000, the same on every PC', () => {
+    for (const [count, drawn] of [[40, 5], [2000, 200]] as const) {
+      const pieces = fresh(count); const ok = lines('r', pieces.map((p) => lookOf(p.key.slice(5), 'ok')));
+      const alone = needs('first', pieces, ok); expect(alone.filter((x) => x === 'sample').length).toBe(drawn);
+      expect(alone.every((x) => x === 'sample' || x === null)).toBe(true);
+      expect(needs('first', pieces, lines('r', pieces.map((p) => lookOf(p.key.slice(5), 'ok')), 'b'))).toEqual(alone);
+    }
+  });
+
+  it('a gap look is sampled like a pass; a held or weak look and a deep check are not', () => {
+    const pieces = fresh(10);
+    const all = lines('r', pieces.map((p, i) => lookOf(p.key.slice(5), i < 6 ? 'gap' : i < 8 ? 'held' : 'weak')));
+    const out = needs('quick', pieces, all);
+    expect(out.slice(0, 6).filter((x) => x === 'sample').length).toBe(5);
+    expect(out.slice(6)).toEqual(['check', 'check', 'check', 'check']);
+    expect(needs('deep', [item('x', 'check')])).toEqual(['check']);
+    expect(needs('deep', [item('x', 'check')], L({ item: 'x', result: 'ok', round: 'r' }))).toEqual([null]);
+  });
+
+  it('a first pass of old plans (check and revisit stages) is unchanged, and a glanced line still counts as a look', () => {
+    expect(needs('first', [item('a', 'check'), item('b', 'revisit')])).toEqual(['check', 'glance']);
+    expect(needs('first', [item('b', 'revisit')], L({ glanced: { round: 'r', items: [{ item: 'b', same: true, was: 'ok' }] } }))).toEqual(['check']);
+  });
+
+  it('a result with no look counts as looked: the sample is still known', () => {
+    const pieces = fresh(2);
+    expect(needs('first', pieces, lines('r', [lookOf('i0', 'ok')]), L({ item: 'i1', result: 'ok', round: 'r' }))).not.toContain('wait');
+  });
+
+  it('a look from the lower PC id that arrives after another PC checked the item does not sample it again', () => {
+    const pieces = fresh(20); const by = (pc: string, id: string, r: Result) => lines('r', [lookOf(id, r)], pc);
+    const base = [by('b', 'i0', 'finding'), L({ item: 'i0', result: 'ok', round: 'r' }, 'b'), ...pieces.slice(1).map((p) => by('b', p.key.slice(5), 'ok'))];
+    const out = needs('first', pieces, ...base, by('a', 'i0', 'ok'));
+    expect(out[0]).toBeNull();
   });
 });
 
