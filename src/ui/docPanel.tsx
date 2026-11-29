@@ -8,10 +8,12 @@ import { Icon } from './icons';
 import { CachedMark } from './cached';
 import { DocName } from './docName';
 import { DocMenu } from './docMenu';
-import { useDrafts, draftDate, DraftsButton, DraftsMenu } from './drafts';
-import { newerThan, pageOf } from '../app/citations';
+import { useDrafts, DraftsButton, DraftsMenu } from './drafts';
+import { draftDate, newerThan, readingNavigation } from '../app/citations';
 import { closeDocument } from './nav';
-import { loadPage, pageKeyFor, type DocRef } from '../app/conversations';
+import {
+  findCitingPage, findDraftEntry, loadPage, pageKeyFor, citedPageOf, sheetCitation, type DocRef,
+} from '../app/conversations';
 import type { PageState } from '../app/state';
 import type { DraftRef, PageView } from '../ports';
 import { docKey } from '../domain/model';
@@ -20,9 +22,6 @@ import { PageControls, placePageControls, zoomStep } from './pageControls';
 
 type PanelRef = RefObject<HTMLElement | null>;
 type SheetView = Extract<PageView, { kind: 'sheet' }>;
-
-/** The page a citation's place names, from its first place */
-const pageNo = (loc: string) => pageOf(loc.split(' · ')[0]);
 
 const docBody = (panel: PanelRef) => panel.current?.querySelector<HTMLElement>('.docbody');
 
@@ -165,7 +164,7 @@ function usePageTurns(store: Store, docs: DocRef[], current: DocRef, page: PageS
   const shown = pdf ? (pageAt ?? pdf.page) : null;
   // a document opened at no cited page (from the conversation with no place, or another draft) has no "Not cited":
   // only its page
-  const cited = pageNo(current.loc) !== null;
+  const cited = citedPageOf(current.loc) !== null;
   const offCite = cited && pdf !== null && shown !== pdf.page;
   const place = pdf && (offCite || !cited) ? `p. ${shown}${pageCount ? ` of ${pageCount}` : ''}` : current.loc;
   // the up and down arrows step through the pages; a page the list cites is that citation, so the count says which
@@ -177,7 +176,7 @@ function usePageTurns(store: Store, docs: DocRef[], current: DocRef, page: PageS
       setPageAt(null);
       return;
     }
-    const citing = docs.findIndex((doc) => docKey(doc) === docKey(current) && pageNo(doc.loc) === to);
+    const citing = findCitingPage(docs, current, to);
     if (citing >= 0) store.ui({ doc: citing, docAside: null });
     else setPageAt(to);
   };
@@ -234,7 +233,7 @@ function useDocMenus(store: Store, docs: DocRef[], current: DocRef) {
   // a draft the list already cites opens there; another opens on its own, at its first page (drafts are paged
   // differently), and no page of it is cited
   const openDraft = (draft: { doc: string; docId: string }) => {
-    const listed = docs.findIndex((doc) => doc.docId === draft.docId);
+    const listed = findDraftEntry(docs, draft.docId);
     setDraftsOpen(false);
     if (listed >= 0) store.ui({ doc: listed, docAside: null });
     else if (draft.docId !== current.docId) store.ui({ docAside: draftAside(draft, current) });
@@ -272,7 +271,7 @@ export function DocPanel({ dealId, docs, index, aside, headed }: {
   }, docChanged);
   useEffect(() => () => dropPdf(), []);                // the file PDF.js holds goes when reading mode closes
   // the arrows step through the list; from a document opened on its own they step back into it
-  const canStep = aside ? docs.length > 0 : docs.length > 1;
+  const { canStep, position } = readingNavigation(docs, index, aside);
   const step = (delta: number) => {
     if (!canStep) return;
     const from = index ?? 0;
@@ -288,7 +287,7 @@ export function DocPanel({ dealId, docs, index, aside, headed }: {
   }, [index, typeof page]);
   usePageScroll(panel, zoom, paged ? `${dealId}|${docKey(current)}` : null, pages.pageAt, current.loc, toFoot);
   useZoomInput(panel, zoomBy, pageKey);
-  const citationCount = !aside && docs.length > 1 ? `Citation ${(index ?? 0) + 1} of ${docs.length}` : null;
+  const citationCount = position && `Citation ${position.number} of ${position.total}`;
   return (
     <aside class="docpanel" aria-label="Document" ref={panel}>
       <div class="docstage"><div class="docbody">
@@ -401,9 +400,9 @@ function DocPage({ page, dealId, current, shown, zoom, onPages }: {
 
 /** A spreadsheet's cells around the cited one, which is highlighted with its column and row headings. */
 function SheetGrid({ page }: { page: Omit<SheetView, 'kind' | 'name'> }) {
-  const cited = page.cell ? /^([A-Z]+)(\d+)$/.exec(page.cell) : null;
-  const citedColumn = cited ? cited[1] : null;
-  const citedRow = cited ? +cited[2] : null;
+  const cited = sheetCitation(page.cell);
+  const citedColumn = cited?.column ?? null;
+  const citedRow = cited?.row ?? null;
   const isNumber = (cell: string) => /^[\d.,()%-]+$/.test(cell);
   return (
     <table class="sheet grid">

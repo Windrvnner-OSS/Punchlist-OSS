@@ -1,6 +1,8 @@
 import type { Deal, Operation } from '../domain/model';
 import { GROUP_HEADING } from './commands/deals';
 import { isMine } from './commands/members';
+import { indexingTotals } from './dealCounts';
+import { indexingStopped } from './indexing';
 import { isCorrelatedQaImport } from './qaImport';
 import type { State } from './state';
 
@@ -21,6 +23,26 @@ export function dealRows(state: DealState, view: 'add' | 'rail' | 'home', query 
   }
   const mine = rows.filter((row) => row.mine);
   return view === 'rail' ? mine.sort((a, b) => newestFirst(a.deal, b.deal)) : mine;
+}
+
+export type DealFact =
+  | string
+  | { kind: 'indexing'; stalled: boolean; indexed: number }
+  | { kind: 'folders'; count: number };
+
+/** The facts shown beside the deal breadcrumb, in reading order. */
+export function dealFacts(
+  state: Pick<State, 'indexing' | 'ui'>,
+  deal: Pick<Deal, 'id' | 'stage' | 'target' | 'side' | 'milestone' | 'folders'>,
+): DealFact[] {
+  const { folders, indexed } = indexingTotals(state, deal);
+  const facts: DealFact[] = [];
+  if (deal.target) facts.push(deal.target);
+  if (deal.side) facts.push(deal.side);
+  if (deal.stage === 'indexing') facts.push({ kind: 'indexing', stalled: indexingStopped(state, deal), indexed });
+  if (deal.milestone) facts.push(deal.milestone);
+  if (folders) facts.push({ kind: 'folders', count: folders });
+  return facts;
 }
 
 const GROUPS = ['live', 'monitor', 'pitch', 'closed'] as const;

@@ -17,7 +17,7 @@ import { RevertImport } from '../../src/app/commands/importQuestions';
 import { CreateFinding } from '../../src/app/commands/findings';
 import { registry, Undo } from '../../src/app/commands/undo';
 import { bringIn, undoBringIn } from '../../src/app/checklistImport';
-import { conflictLabel } from '../../src/app/state';
+import { conflictLabel } from '../../src/app/recordLabel';
 import { itemId, firmOf, listId, type Layer } from '../../src/domain/checklist';
 import { searchGroups, allHits, loadAllForSearch, GROUP_SHOWN, GROUP_PAGE, type HitKind } from '../../src/app/search';
 import { ITEMS } from '../fixtures/pastedList';
