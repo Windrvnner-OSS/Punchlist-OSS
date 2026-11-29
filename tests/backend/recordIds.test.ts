@@ -78,7 +78,7 @@ describe('documents by their permanent id (#1162)', () => {
     expect(citedDocs(null)).toEqual([]);
   });
 
-  it('takes a citation by its id, exactly, or by its whole name or path', () => {
+  it('takes a citation by its id, exactly, or by its whole path', () => {
     expect(sentAs(doc, [fa], where)).toBe(fa);
     expect(sentAs(`d_2/${doc}`, [fa, copy], where)).toBe(copy);
     expect(sentAs(doc.toUpperCase(), [fa], where)).toBeUndefined();
@@ -86,9 +86,15 @@ describe('documents by their permanent id (#1162)', () => {
     expect(sentAs('D1', [fa], where)).toBeUndefined();
   });
 
-  it('a reply cites only documents it was given, by the id it was shown or a name or path', () => {
+  it('never takes a citation by a bare file name, even when only one document has it', () => {
+    expect(sentAs('Credit Agreement.pdf', [fa], where)).toBeUndefined();
+    expect(sentAs('credit agreement.PDF', [fa], where)).toBeUndefined();
+  });
+
+  it('a reply cites only documents it was given, by the id it was shown or a path', () => {
     expect(citesUnsent({ sources: [{ doc }] }, [fa], false, where)).toBe(false);
-    expect(citesUnsent({ sources: [{ doc: 'Credit Agreement.pdf' }] }, [fa], false, where)).toBe(false);
+    expect(citesUnsent({ sources: [{ doc: 'vdr/Credit Agreement.pdf' }] }, [fa], false, where)).toBe(false);
+    expect(citesUnsent({ sources: [{ doc: 'Credit Agreement.pdf' }] }, [fa], false, where)).toBe(true);
     expect(citesUnsent({ sources: [{ doc: `doc_${HEX.slice(0, 23)}` }] }, [fa], false, where)).toBe(true);
     expect(citesUnsent({ sources: [{ doc }] }, [fa, copy], true, where)).toBe(true);
     expect(citesUnsent({ sources: [{ doc: `d_2/${doc}` }] }, [fa, copy], true, where)).toBe(false);

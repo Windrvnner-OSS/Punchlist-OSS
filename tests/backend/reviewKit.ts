@@ -6,6 +6,7 @@ import { StoreKeeper, fromStoreName } from '../../src/backend/storeKeeper';
 import { memRepo, Mem } from '../adapters/memRepo';
 import type { Repository } from '../../src/ports';
 import type { DocRecord } from '../../src/backend/documents';
+import { roomPath } from '../../src/backend/families';
 
 export { Mem };
 /** A disk that fills part way through a write: `tear` keeps that many characters of the next append, then throws. */
@@ -126,7 +127,7 @@ export const agentReads = (recs: Record<string, DocRecord[]>, flags?: Flags) => 
   return (c: Call) => {
     // a kept conversation sends only what is new after its first turn, so the items are kept from the first
     if (/This is turn 1 of/.test(c.prompt)) items = itemsOfAgentAsk(c);
-    const names = Object.values(recs).flat().slice(0, 4).map((r) => r.name);
+    const names = Object.values(recs).flat().slice(0, 4).map((r) => roomPath(r));
     if (/This is turn 1 of/.test(c.prompt) && names.length) return { tool: 'read', docs: names };
     return citeEach(c, items, flags);
   };

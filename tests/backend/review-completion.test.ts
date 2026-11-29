@@ -125,7 +125,7 @@ describe('what is recorded and shown as checked', () => {
   it('when the fast model says a new document touches a finding, the check that follows is given that document, and the reason on the mark names it', async () => {
     const recs: Record<string, DocRecord[]> = room(); const LIST = { broad: [{ id: 'k1', text: 'The margin is as in the term sheet' }], product: [], sector: [] };
     const usual = agentReads(recs);
-    const notice = 'Notice March 14.pdf';
+    const notice = 'vdr/Notice March 14.pdf';
     // the agent of the re-check reads the scanned notice when it is there
     const agent = (c: Call) => {
       if (!/raised on the deal earlier/.test(c.prompt)) return usual(c);

@@ -6,6 +6,7 @@ import { describe, it, expect } from 'vitest';
 import { setup, doc, val, deal, Mem, OK, LISTED_ID, type Call } from './reviewKit';
 import type { AiDocs } from '../../src/backend/ai';
 import type { DocRecord } from '../../src/backend/documents';
+import { roomPath } from '../../src/backend/families';
 
 /** a document in "Legal", the folder this person may not open, in an open one, or on a drive that dropped */
 const at = (folder: string) => (n: number, name: string, extra: Partial<DocRecord> = {}) =>
@@ -19,14 +20,16 @@ const FOLDER = 'The folder Legal could not be opened on this PC.';
  * The stand-in agent: for each item it finds the first word of the document it wants, reads every wanted document, and
  * cites the ones it was given; an item with none is a gap. `want` says which documents an item's words call for.
  */
-function agentOf(want: (text: string) => string[], onAnswer?: () => void) {
+function agentOf(want: (text: string) => string[], DOCS: DocRecord[], onAnswer?: () => void) {
+  /** a wanted document by its whole path: a document is read by id or path, never by name */
+  const pathOf = (name: string) => roomPath(DOCS.find((r) => r.name === name)!);
   let items: { id: string; text: string }[] = [];
   return (c: Call) => {
     const turn = +/This is turn (\d+) of/.exec(c.prompt)![1];
     if (turn === 1) items = [...c.prompt.matchAll(/^(c\d+): (.*)$/gm)].map((m) => ({ id: m[1], text: m[2] }));
     const first = (it: { text: string }) => want(it.text)[0].replace(/\.\w+$/, '');
     if (turn <= items.length) return { tool: 'find', query: first(items[turn - 1]) };
-    if (turn === items.length + 1) return { tool: 'read', docs: items.flatMap((it) => want(it.text)) };
+    if (turn === items.length + 1) return { tool: 'read', docs: items.flatMap((it) => want(it.text).map(pathOf)) };
     const listed = new RegExp(`^(${LISTED_ID}): (?:.*/)?([^/\\n]*?)(?: \\(\\d+ pages\\))?$`, 'gm');
     const opened = new Map([...c.prompt.matchAll(listed)]
       .map((m) => [m[2], m[1]]));
@@ -61,7 +64,7 @@ function kit(DOCS: DocRecord[], items: string[], want: (text: string) => string[
     return { id: m[1], ...(id ? { result: 'ok', where } : OK(c)) };
   }) });
   return setup(script, { d1: DOCS }, {
-    shared: new Mem(), installId: 'pc', docs, agent: agentOf(want, o.onAnswer), coreFor: () => [],
+    shared: new Mem(), installId: 'pc', docs, agent: agentOf(want, DOCS, o.onAnswer), coreFor: () => [],
     checklist: () => ({ broad: items.map((text, i) => ({ id: `c${i + 1}`, text })), product: [], sector: [] }),
   } as never);
 }
