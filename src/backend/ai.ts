@@ -3490,7 +3490,9 @@ export function nodeAi(o: AiOptions) {
    * sized to the limits (`affectsSize`, parts.ts). What the parts that answered named is kept when another part cannot
    * be read: the targets that part held are `unsaid`, for the caller to place by shared words.
    */
-  async function affects(arrived: DocRecord[], findings: Raised[], items: ChecklistItem[]): Promise<Affected> {
+  async function affects(
+    dealId: string, arrived: DocRecord[], findings: Raised[], items: ChecklistItem[],
+  ): Promise<Affected> {
     const out: Affected = { findings: new Map(), items: new Set(), unsaid: new Set() };
     if (!arrived.length || (!findings.length && !items.length)) return out;
     const fast = (await models()).fast;
@@ -3505,13 +3507,24 @@ export function nodeAi(o: AiOptions) {
         continue;
       }
       const part = arrived.slice(at, at + ARRIVALS);
-      const done = await inParts(targets, affectsSize(part, targets, fast), (these) => askAffected(part, these, fast));
+      const done = await askArrivals(dealId, part, targets, fast);
       if (done.stopped !== undefined && unreachable(done.stopped)) throw done.stopped;
       for (const k of [...done.left, ...done.unasked]) out.unsaid.add(targets[k].id);
       failed = done.stopped !== undefined && !isCutOff(done.stopped) && !isTooLong(done.stopped);
       for (const [k, named] of done.got) takeAffected(named, targets[k], out);
     }
     return out;
+  }
+  /** one batch of arrivals put to the fast model in parts of targets; the files go with the first part only (#1442) */
+  function askArrivals(dealId: string, part: DocRecord[], targets: Target[], model: string) {
+    return withDescribed(dealId, part, (attached) => {
+      let files = attached;
+      return inParts(targets, affectsSize(part, targets, model), (these) => {
+        const sent = files;
+        files = undefined;
+        return askAffected(currentOf(dealId, part), these, model, sent);
+      });
+    });
   }
   /** the new documents an affects prompt lists, one line each, by docId */
   const arrivalLines = (part: DocRecord[]) => part.map((r) => `${r.docId}: ${shown(r)}`);
@@ -3535,7 +3548,7 @@ export function nodeAi(o: AiOptions) {
   /** a settled checklist item as the affects prompt lists it: by its id, with its words */
   const itemLine = (it: ChecklistItem) => `${it.id}: ${it.text}`;
   /** the affects prompt for some arrivals, findings and items, each listed by its permanent id (#1162) */
-  function affectsPrompt(part: DocRecord[], findings: Raised[], items: ChecklistItem[]) {
+  function affectsPrompt(part: DocRecord[], findings: Raised[], items: ChecklistItem[], attached?: Attached) {
     const closed = findings.some((f) => f.closed)
       ? ', and findings a person has closed, marked (closed), which new documents may bring into question' : '';
     const arrivals = arrivalLines(part).join('\n');
@@ -3548,7 +3561,14 @@ export function nodeAi(o: AiOptions) {
     const question = 'Which of them could the new documents change? Think of knock-on effects, not only of matching '
       + 'words: a contract that ends changes everything that rested on it. Name each by its id, with the id of the new '
       + 'document that could change it.';
-    return `${blocks.join('\n\n')}\n\n${question}\nReply as JSON: {"affected": ["<finding or item id> <document id>"]}`;
+    const impact = '"affected": ["<finding or item id> <document id>"]';
+    if (!attached) return `${blocks.join('\n\n')}\n\n${question}\nReply as JSON: {${impact}}`;
+    const describe = `Describe each attached document, by its document id, in the same reply.\n${DESCRIBE_FIELDS}`;
+    const row = '{"docId": "<document id>", "summary": "…", "keywords": ["…"]}';
+    return [
+      ...blocks, `Attached documents:\n${attached.listing}`, describe, question,
+      `Reply as JSON, the impact first: {${impact}, "descriptions": [${row}]}`,
+    ].join('\n\n');
   }
   /**
    * The fast model's answer on some arrivals and targets, by place in `these`: for each target the answer covers, the
@@ -3558,8 +3578,11 @@ export function nodeAi(o: AiOptions) {
    * target a cut reply does not name is not known to be unaffected.
    */
   async function askAffected(
-    part: DocRecord[], these: Target[], model: string,
+    part: DocRecord[], these: Target[], model: string, attached?: Attached,
   ): Promise<PartReply<DocRecord[] | null>> {
+    // with the documents attached the reply carries their descriptions too; what it cannot give is asked as before
+    const combined = attached && await askWithDescriptions(part, these, model, attached);
+    if (combined) return combined;
     const ids = these.map((t) => t.id);
     const docIds = part.map((r) => r.docId);
     const unusable = (text: string) => !namesOnlyShown(text, [...ids, ...docIds])
@@ -3582,8 +3605,15 @@ export function nodeAi(o: AiOptions) {
     const pairs = strings(reply.affected);
     const whole = cut ? pairs.slice(0, -1) : pairs;
     if (cut && await unusable(JSON.stringify({ affected: whole }))) throw unread();
+    return affectedPart(part, these, whole, cut);
+  }
+  /** what the pairs of an affects reply say, by place in `these`; with `cut`, only the targets they name */
+  function affectedPart(
+    part: DocRecord[], these: Target[], pairs: string[], cut: boolean,
+  ): PartReply<DocRecord[] | null> {
+    const ids = these.map((t) => t.id);
     const got = new Map<number, DocRecord[] | null>(cut ? [] : these.map((_, k) => [k, null]));
-    for (const pair of whole) {
+    for (const pair of pairs) {
       const [target, ...named] = pair.split(' ');
       const k = ids.indexOf(target);
       if (k < 0) continue;
@@ -3593,6 +3623,124 @@ export function nodeAi(o: AiOptions) {
       got.set(k, had);
     }
     return { got, ...(cut ? { cut: these.map((_, k) => k).filter((k) => !got.has(k)) } : {}) };
+  }
+  /** documents attached to an affects question so the same reply describes them (#1442) */
+  type Attached = { dealId: string; listing: string; files: string[]; docs: DocRecord[] };
+  /**
+   * The affects answer from a call that carries the arrivals' files, the impact first so that a reply cut off inside
+   * the descriptions still has all of it (the reader keeps what is written before the cut, `lenient.ts`). Each usable
+   * description is kept as it is read, whatever the impact says; the last entry of a cut reply may be short and is
+   * dropped, as for impact alone. Undefined when the impact cannot be used (missing, naming an id not shown, or no
+   * reply): the caller asks for it again without the files.
+   */
+  async function askWithDescriptions(
+    part: DocRecord[], these: Target[], model: string, attached: Attached,
+  ): Promise<PartReply<DocRecord[] | null> | undefined> {
+    const findings = these.flatMap((t) => (t.finding ? [t.finding] : []));
+    const items = these.flatMap((t) => (t.item ? [t.item] : []));
+    const prompt = affectsPrompt(part, findings, items, attached);
+    const input = { kind: 'affects', split: true, model, system: JSON_ONLY, prompt, files: attached.files };
+    const asked = await askCombined(input);
+    if (!asked?.reply) return undefined;
+    const { reply, cut } = asked;
+    const described = listOf(reply.descriptions);
+    saveDescriptions(attached, cut ? described.slice(0, -1) : described);
+    if (!('affected' in reply)) return undefined;
+    // the impact came whole when the cut fell in the descriptions after it
+    const impactCut = cut && !('descriptions' in reply);
+    const pairs = strings(reply.affected);
+    const whole = impactCut ? pairs.slice(0, -1) : pairs;
+    return shownOnly(whole, these, part) ? affectedPart(part, these, whole, impactCut) : undefined;
+  }
+  type Combined = { descriptions?: unknown; affected?: unknown };
+  /** the reply to a question that carries files, as far as it was written; undefined if it failed, the service apart */
+  async function askCombined(input: Ask): Promise<{ reply: Combined | null; cut: boolean } | undefined> {
+    try {
+      return { reply: await askJson<Combined>(input, ['descriptions', 'affected']), cut: false };
+    } catch (e) {
+      if (unreachable(e)) throw e;
+      if (!isCutOff(e)) return undefined;
+      return { reply: (e as { partial?: Combined | null }).partial ?? null, cut: true };
+    }
+  }
+  /** whether impact pairs name only the targets and arrivals the question showed */
+  function shownOnly(pairs: string[], these: Target[], part: DocRecord[]): boolean {
+    const ids = these.map((t) => t.id);
+    const docIds = part.map((r) => r.docId);
+    const named = namesOnlyShown(JSON.stringify({ affected: pairs }), [...ids, ...docIds]);
+    return named && !unknownInPairs(pairs, ids, docIds).length;
+  }
+  /** keep each usable description of an attached document, once; a row for any other document is not looked at */
+  function saveDescriptions(attached: Attached, rows: unknown[]) {
+    const open = new Set(attached.docs.map((r) => r.docId));
+    for (const row of rows) {
+      if (!isObject(row) || typeof row.docId !== 'string' || !open.has(row.docId)) continue;
+      const review = reviewOf(row);
+      if (!review) continue;
+      try {
+        o.docs.describe?.(attached.dealId, row.docId, review);
+        open.delete(row.docId);
+      } catch { /* counted as a failed try */ }
+    }
+  }
+  /** arrivals as the record has them now, so a description just kept shows in the next question */
+  function currentOf(dealId: string, part: DocRecord[]): DocRecord[] {
+    const now = new Map(o.docs.records(dealId).map((r) => [r.docId, r]));
+    return part.map((r) => now.get(r.docId) ?? r);
+  }
+  /**
+   * The arrivals whose description this question may ask for: undescribed and not resting, not an earlier draft or a
+   * blackline (as for reports; those are described when read), and not held by another PC. Their claims are taken.
+   */
+  async function describable(dealId: string, part: DocRecord[]): Promise<DocRecord[]> {
+    if (!o.docs.describe) return [];
+    const now = Date.parse(clock());
+    const due = part.filter((r) => canDescribe(dealId, r, now));
+    if (!due.length) return [];
+    let shut = new Map<string, string>();
+    try { shut = o.docs.shut?.(dealId, due.map((r) => r.docId)) ?? shut; } catch { /* none known */ }
+    const candidates = reportCandidates(o.docs.records(dealId), { where, shut, blacklines: cleanOf(dealId) });
+    const readable = new Set(candidates.docs.map((r) => r.docId));
+    const wanted = due.filter((r) => readable.has(r.docId)).slice(0, width);
+    const free = new Set(await claimFree(dealId, wanted.map((r) => descriptionClaim(r.docId))));
+    return wanted.filter((r) => !o.shared || free.has(descriptionClaim(r.docId)));
+  }
+  /**
+   * Run `run` with the files of the arrivals that can be described, sent once. They are held while it runs, so no
+   * other describe call is made for them; one the reply gave no usable description for is a failed try.
+   */
+  async function withDescribed<T>(
+    dealId: string, part: DocRecord[], run: (attached?: Attached) => Promise<T>,
+  ): Promise<T> {
+    const docs = await describable(dealId, part);
+    if (!docs.length) return run();
+    const keys = docs.map((r) => descriptionKey(dealId, r.docId));
+    for (const key of keys) asked.add(key);
+    try {
+      const done = await withFewerChanges(async (share) => {
+        const attached = await attach(dealId, docs, share);
+        return { result: await run(attached), attached };
+      });
+      for (const r of done.attached?.docs ?? []) noteIfUndescribed(dealId, r.docId);
+      return done.result;
+    } finally {
+      for (const key of keys) asked.delete(key);
+      await release(dealId, docs.map((r) => descriptionClaim(r.docId))).catch(() => undefined);
+    }
+  }
+  /** the files of `docs` put in the store, or undefined when none could be (their descriptions wait for a read) */
+  async function attach(dealId: string, docs: DocRecord[], share: ChangeShare): Promise<Attached | undefined> {
+    const sent = await send(sentOf(dealId, docs), false, share).catch((e) => {
+      if (unreachable(e)) throw e;
+      return undefined;
+    });
+    if (!sent?.got.length) return undefined;
+    return { dealId, listing: sent.listing, files: sent.files, docs: sent.got.map((s) => s.rec) };
+  }
+  /** a failed try for an attached document the reply gave no usable description of */
+  function noteIfUndescribed(dealId: string, docId: string) {
+    const now = o.docs.records(dealId).find((r) => r.docId === docId);
+    if (now?.summary === undefined) missedDescription(dealId, docId, now);
   }
   /** what an answer on one target puts in the result: a finding with the arrivals beside it, or an item */
   function takeAffected(named: DocRecord[] | null, target: Target, out: Affected) {
@@ -4222,7 +4370,7 @@ export function nodeAi(o: AiOptions) {
         revisit = x.list.filter((it) => x.why(it) === 'gone');
         if (x.fresh.length) {
           const settledItems = x.list.filter((it) => !x.owned(it) && x.why(it) !== 'new' && !!x.latest.get(it.id)); const open = x.findings.filter((f) => !marked.includes(f.id));
-          const hit = await affects(x.fresh, [...open, ...x.closed], settledItems);
+          const hit = await affects(dealId, x.fresh, [...open, ...x.closed], settledItems);
           const nearTo = (f: Raised) => { const q = words(`${f.title} ${f.body.join(' ')}`, dealId); return x.fresh.map((r) => ({ r, n: score(r, q, dealId) })).sort((a, b) => b.n - a.n); };
           // what the model gave no answer on (all of it, when it could not say) goes by shared words
           const byWords = x.list.filter((it) => hit.unsaid.has(it.id) && x.why(it) === 'word');
