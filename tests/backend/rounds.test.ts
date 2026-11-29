@@ -3,6 +3,7 @@
 // still needs, the sample, who owns what, fixed finding ids and codes, and liveness by this PC's own clock.
 import { describe, it, expect } from 'vitest';
 import { view, factsOf, need, undone, sampled, counts, owner, blockOf, unitOf, findingIdFor, docsHash, Observer, type RLine, type RoundDef, type Piece } from '../../src/backend/rounds';
+import { roundOfWork } from '../../src/backend/roundsObserver';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 
 let n = 0; const L = (o: Partial<RLine>, pc = 'a'): RLine => ({ at: '2026-11-12T09:00:00.000Z', n: ++n, pc, ...o });
@@ -161,6 +162,21 @@ describe('finding ids', () => {
   it('a fixed id is ULID-shaped and the same for the same deal, documents and item', () => {
     const id = findingIdFor('d1', docsHash(['doc_1', 'doc_2']), 'b1'); expect(id).toMatch(/^f_[0-7][0-9A-HJKMNP-TV-Z]{25}$/);
     expect(findingIdFor('d1', docsHash(['doc_2', 'doc_1']), 'b1')).toBe(id); expect(findingIdFor('d1', docsHash(['doc_1']), 'b1')).not.toBe(id); expect(findingIdFor('d2', docsHash(['doc_1', 'doc_2']), 'b1')).not.toBe(id);
+  });
+});
+
+describe('the looked line (#1553)', () => {
+  const found = { item: 'x', result: 'finding' as const, same: false, docs: ['d1'], where: [{ doc: 'a.pdf', docId: 'd1', loc: 'p. 1', quote: 'q' }] };
+
+  it('gives each item its look: result, documents and places; of two PCs the lower id counts; it counts as a step and as work', () => {
+    const P = plan('r', 'first', [item('x', 'glance')]);
+    const high = L({ looked: { round: 'r', items: [{ item: 'x', result: 'ok', same: true, docs: ['d9'] }] } }, 'b');
+    const low = L({ looked: { round: 'r', items: [found] } }, 'a');
+    const v = view([L({ plan: P }), high, low]); const R = v.rounds.get('r')!;
+    const look = factsOf(v, R).get('item:x')!.look!;
+    expect(look).toMatchObject({ result: 'finding', same: false, docs: ['d1'], pc: 'a' });
+    expect(look.where).toEqual(found.where);
+    expect(roundOfWork(low)).toBe('r');
   });
 });
 

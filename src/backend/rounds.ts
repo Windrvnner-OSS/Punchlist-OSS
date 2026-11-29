@@ -13,6 +13,7 @@
  * other PC's file grow (`Observer`).
  */
 import { createHash } from 'node:crypto';
+import type { Source } from '../domain/model';
 
 export type RoundKind = 'first' | 'quick' | 'deep' | 'rest';
 /**
@@ -23,6 +24,19 @@ export type RoundKind = 'first' | 'quick' | 'deep' | 'rest';
  *           result.
  */
 export type ItemStage = 'check' | 'glance' | 'revisit';
+/**
+ * What the fast model's look said of one item (#1553): `result` is its answer ('gap' when it found nothing, 'held' when
+ * a folder was closed or a document unread, 'weak' when it could not tell), `docs` and `where` are what it cited or read,
+ * so that another PC can settle a flagged item from the log alone.
+ */
+export interface LookedItem {
+  item: string;
+  result: 'ok' | 'finding' | 'gap' | 'held' | 'weak';
+  same: boolean;
+  was?: Outcome;
+  docs: string[];
+  where?: Source[];
+}
 /**
  * One piece of a round: a checklist item (`item:<id>`, with its wording and why it is looked at) or an open finding
  * (`finding:<id>`, with the arrivals it is read against).
@@ -71,6 +85,7 @@ export interface RLine {
   opening?: { id: string; kind: RoundKind; by: string; label?: string; who?: string };
   member?: { round: string; pc: string; label?: string; who?: string; epoch: number; ok: boolean };
   left?: { round: string; pc: string };
+  looked?: { round: string; items: LookedItem[] };
   glanced?: { round: string; items: { item: string; same: boolean; was?: Outcome }[] };
   verified?: { round: string; stage: 'fast' | 'standard'; findings: VerifiedFinding[] };
   sample?: { round: string; key: string; before?: Outcome; after?: Outcome };
@@ -275,6 +290,7 @@ type Verdict = { stands: boolean | null; marked: boolean; pc?: string };
 export interface PieceFacts {
   result?: RLine;
   glance?: { same: boolean; was?: Outcome; pc?: string };
+  look?: Omit<LookedItem, 'item'> & { pc?: string };
   sample?: RLine;
   skipped?: RLine;
   fast?: Verdict;
@@ -304,6 +320,8 @@ function readFacts(line: RLine, r: RoundState, factsFor: (key: string) => PieceF
   if (line.item && line.result && line.round && r.ids.has(line.round)) {
     const facts = factsFor(`item:${line.item}`);
     facts.result = facts.result ? counts(facts.result, line, (y) => y.result === 'finding') : line;
+  } else if (line.looked && r.ids.has(line.looked.round)) {
+    readLooks(line, line.looked.items, factsFor);
   } else if (line.glanced && r.ids.has(line.glanced.round)) {
     readGlances(line, line.glanced.items, factsFor);
   } else if (line.verified && r.ids.has(line.verified.round)) {
@@ -314,6 +332,15 @@ function readFacts(line: RLine, r: RoundState, factsFor: (key: string) => PieceF
   } else if (line.skipped && r.ids.has(line.skipped.round)) {
     const facts = factsFor(line.skipped.key);
     facts.skipped ??= line;
+  }
+}
+
+function readLooks(line: RLine, looks: LookedItem[], factsFor: (key: string) => PieceFacts) {
+  for (const { item, ...look } of looks) {
+    const facts = factsFor(`item:${item}`);
+    // of two PCs' looks, the one from the PC whose id sorts first counts, the same on every PC
+    const replaces = !facts.look || (sortsFirst(line.pc, facts.look.pc) && facts.look.pc !== line.pc);
+    if (replaces) facts.look = { ...look, pc: line.pc };
   }
 }
 
@@ -364,6 +391,7 @@ export function finishedAt(v: View, r: RoundState): string | undefined {
 /** the steps of the round's pieces a line took, each named by its stage and piece */
 function stepsOf(line: RLine, r: RoundState): string[] {
   if (line.item && line.result && line.round && r.ids.has(line.round)) return [`item:${line.item}`];
+  if (line.looked && r.ids.has(line.looked.round)) return line.looked.items.map((g) => `look:${g.item}`);
   if (line.glanced && r.ids.has(line.glanced.round)) return line.glanced.items.map((g) => `glance:${g.item}`);
   if (line.verified && r.ids.has(line.verified.round)) {
     const stage = line.verified.stage;
