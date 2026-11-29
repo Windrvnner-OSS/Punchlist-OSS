@@ -6,12 +6,12 @@
 import { describe, it, expect } from 'vitest';
 import { nodeAi } from '../../src/backend/ai';
 import { StandInService } from '../../src/backend/service';
-import { StoreKeeper } from '../../src/backend/storeKeeper';
+import { fromStoreName, StoreKeeper } from '../../src/backend/storeKeeper';
 import { memRepo, Mem } from '../adapters/memRepo';
 import { tooLong } from '../../src/backend/limits';
 import type { DocRecord } from '../../src/backend/documents';
 
-type Call = { model: string; system?: string; prompt: string };
+type Call = { model: string; system?: string; prompt: string; files: { text: string; name: string }[] };
 let t = 0;
 const clock = () => new Date(Date.UTC(2026, 10, 26, 9, 0, 0, t++)).toISOString();
 const doc = (n: number, name: string): DocRecord =>
@@ -38,24 +38,34 @@ function setupIn(
   tools: Record<string, unknown>[],
   refuseOver = Infinity,
   help: Record<string, unknown> = NO_HELP,
+  options: {
+    unavailable?: DocRecord; answerLimit?: number; native?: boolean; rooms?: Record<string, DocRecord[]>;
+  } = {},
 ) {
   const turns: Call[] = []; const reads: Call[] = []; const picks: Call[] = [];
   const svc = new StandInService(async (c) => {
     const call = c as Call;
-    if (isTurn(call)) { turns.push(call); return JSON.stringify(tools[turns.length - 1] ?? answer); }
+    if (isTurn(call)) {
+      turns.push(call);
+      if (call.files.length > (options.answerLimit ?? Infinity)) throw tooLong('request is too long', 413);
+      return JSON.stringify(tools[turns.length - 1] ?? answer);
+    }
     if (isPick(call)) picks.push(call);
     if (isRead(call) && names(call).length > refuseOver) throw tooLong('too long', 400);
     if (isRead(call)) reads.push(call);
     return JSON.stringify(help);
   });
-  (svc as { converse?: unknown }).converse = undefined;
+  if (!options.native) (svc as { converse?: unknown }).converse = undefined;
   const keeper = new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock });
+  const records = (dealId: string) => options.rooms?.[dealId] ?? room;
   const docs = {
-    records: () => room,
-    wanted: async (_d: string, ids: string[]) => room.filter((r) => ids.includes(r.docId))
+    records,
+    wanted: async (dealId: string, ids: string[]) => records(dealId)
+      .filter((r) => ids.includes(r.docId) && r !== options.unavailable)
       .map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) })),
   };
-  const ai = nodeAi({ service: svc, keeper, repo: memRepo(clock), clock, docs, width: 8, library: [] });
+  const ai = nodeAi({ service: svc, keeper, repo: memRepo(clock), clock, docs, width: 8, library: [],
+    ...(options.native ? { toolCalls: 'native' } : {}), retry: { sleep: async () => {} } });
   return { ai, turns, reads, picks };
 }
 /** the documents a read was given, in the order it lists them */
@@ -134,4 +144,112 @@ describe('what the search helper writes is kept as written', () => {
     expect(s.turns[1].prompt).toContain('opened');
     expect(s.turns[1].prompt).toContain(' Helper words.\t');
   }, 60_000);
+});
+
+describe('one extra Chat file for a clean draft and blackline (#1213)', () => {
+  const ordinary = [
+    'Term Sheet.pdf', 'Land Lease.pdf', 'Side Letter.pdf', 'Board Minutes.pdf', 'Power Purchase Agreement.pdf',
+    'Environmental Permit.pdf', 'Grid Connection Agreement.pdf', 'Insurance Schedule.pdf', 'Closing Checklist.pdf',
+  ].map((name, index) => doc(index + 1, name));
+  const clean = doc(10, 'Credit Agreement.pdf');
+  const blackline = doc(11, 'Credit Agreement (blackline).pdf');
+  const pair = [clean, blackline];
+  const attach = (files: DocRecord[]) => files.map(({ name, docId }) => ({ doc: name, docId }));
+  const sent = (call: Call) => call.files.map(({ text }) => text);
+  const read = (files: DocRecord[]) => ({ tool: 'read', docs: files.map(({ name }) => `vdr/${name}`) });
+
+  it.each([false, true])('uses one nine-file request for the pair (native read: %s)', async (native) => {
+    const first = ordinary.slice(0, 7);
+    const requested = [...first, blackline];
+    const cited = { text: 'The margin changed. [1]', sources: [{ doc: blackline.docId, page: 2 }] };
+    const s = setupIn([...first, ...pair], native ? [read(requested), cited] : [cited], Infinity, NO_HELP, { native });
+    const question = ask('Summarize.');
+    const result = await s.ai.answer(native ? question : { ...question, attachments: attach(requested) });
+    expect(s.turns.map(sent)).toEqual([
+      ...(native ? [[]] : []), [...first, ...pair].map(({ name }) => name),
+    ]);
+    expect(result).toMatchObject({ ok: true, value: {
+      sources: [{ docId: blackline.docId, loc: 'p. 2' }], research: { read: { docs: 9, of: 9 } },
+    } });
+    if (native) {
+      expect(s.turns[1].prompt).toContain('Attached for reading');
+      expect(result).toMatchObject({ value: { thread: { opened: expect.arrayContaining([
+        { dealId: 'd1', docId: blackline.docId },
+      ]) } } });
+    }
+  });
+
+  it('uses the extra slot when the clean draft is already in the batch', async () => {
+    const room = [...ordinary.slice(0, 7), ...pair];
+    const s = setupIn(room, []);
+    const result = await s.ai.answer({ ...ask('Summarize.'), attachments: attach(room) });
+    expect(sent(s.turns[0])).toEqual(room.map(({ name }) => name));
+    expect(result).toMatchObject({ ok: true, value: { research: { read: { docs: 9, of: 9 } } } });
+  });
+
+  it('names every deferred ordinary file and counts the eight it sent', async () => {
+    const last = doc(12, 'Construction Schedule.pdf');
+    const room = [...ordinary, last];
+    const s = setupIn(room, []);
+    const result = await s.ai.answer({ ...ask('Summarize.'), attachments: attach(room) });
+    expect(sent(s.turns[0])).toEqual(room.slice(0, 8).map(({ name }) => name));
+    expect(s.turns[0].prompt).toContain(`vdr/${ordinary[8].name}`);
+    expect(s.turns[0].prompt).toContain(`vdr/${last.name}`);
+    expect(result).toMatchObject({ ok: true, value: { research: { read: { docs: 8, of: 10 } } } });
+  });
+
+  it('defers a separate pair that would take the batch to ten and opens it on the next read', async () => {
+    const first = ordinary.slice(0, 8);
+    const s = setupIn([...first, ...pair], [read([blackline])]);
+    const result = await s.ai.answer({ ...ask('Summarize.'), attachments: attach([...first, blackline]) });
+    expect(s.turns.map(sent)).toEqual([first.map(({ name }) => name), pair.map(({ name }) => name)]);
+    expect(s.turns[0].prompt).toContain(`vdr/${blackline.name}`);
+    expect(s.turns[0].prompt).not.toContain(`${blackline.docId}:`);
+    expect(result).toMatchObject({ ok: true, value: { research: { read: { docs: 10, of: 10 } } } });
+  });
+
+  it.each([false, true])('retries the exact file when deals share a path (native: %s)', async (native) => {
+    const own = 'me_00112233aabbccdd';
+    const selected = ordinary[8];
+    const copy = doc(20, selected.name);
+    const path = `vdr/${selected.name}`;
+    const handle = `retry/${own}/${selected.docId.slice(4)}`;
+    const reply = { text: 'The checklist names the missing approval. [1]',
+      sources: [{ doc: `${own}/${selected.docId}`, page: 2 }] };
+    const s = setupIn(ordinary, [{ tool: 'read', docs: [handle] }, reply], Infinity, NO_HELP,
+      { native, rooms: { d1: [copy] } });
+    const result = await s.ai.answer({ message: 'Summarize.', history: [], model: 'standard',
+      dealIds: ['d1'], files: own, attachments: attach(ordinary) });
+    expect(s.turns[0].prompt).toContain(`${path} (read by ${handle})`);
+    expect(s.turns[1].files.map(({ name }) => fromStoreName(name)?.docId)).toEqual([selected.docId]);
+    expect(result).toMatchObject({ ok: true, value: { sources: [{ dealId: own, docId: selected.docId }] } });
+  });
+
+  it('names the unread pair if the service refuses its nine-file request', async () => {
+    const first = ordinary.slice(0, 7);
+    const s = setupIn([...first, ...pair], [], Infinity, NO_HELP, { answerLimit: 8 });
+    const result = await s.ai.answer({ ...ask('Summarize.'), attachments: attach([...first, blackline]) });
+    expect(s.turns.map((call) => call.files.length)).toEqual([9]);
+    expect(result).toMatchObject({
+      ok: false, error: { message: expect.stringContaining('could not be read together') },
+    });
+    if (!result.ok) {
+      expect(result.error.message).toContain(clean.name);
+      expect(result.error.message).toContain(blackline.name);
+    }
+  });
+
+  it('keeps an unavailable file out of the count and citation list', async () => {
+    const room = ordinary.slice(0, 2);
+    const [available, unavailable] = room;
+    const reply = { text: 'The permit changed. [1]', sources: [{ doc: unavailable.docId, page: 1 }] };
+    const s = setupIn(room, [reply, answer], Infinity, NO_HELP, { unavailable });
+    const result = await s.ai.answer({ ...ask('Summarize.'), attachments: attach(room) });
+    expect(sent(s.turns[0])).toEqual([available.name]);
+    expect(s.turns[0].prompt).toContain(`vdr/${unavailable.name}`);
+    expect(s.turns[0].prompt).not.toContain(`${unavailable.docId}:`);
+    expect(result).toMatchObject({ ok: true, value: {
+      text: answer.text, sources: [], research: { read: { docs: 1, of: 2 } },
+    } });
+  });
 });
