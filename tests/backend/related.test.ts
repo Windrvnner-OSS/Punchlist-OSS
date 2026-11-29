@@ -82,6 +82,14 @@ describe('complete families: what the design promises', () => {
     expect(families.members.get(agreement)).toEqual(schedules);
     expect(families.series).toEqual([]);
   });
+  it.each([
+    ['2025-04-22', '2025-04-22 Filed', '2025-04-22 Issued'],
+    ['2025-04-15', '2025-04-18', '2025-04-11'],
+  ] as const)('orders dated weekly reports by their running periods (#432)', (...folders) => {
+    const reports = [1, 2, 10].map((week, index) =>
+      `Operations/${folders[index]}/Weekly Operating Report - Week ${week}.pdf`);
+    expect(read(reports).series).toContainEqual([...reports].reverse());
+  });
   it('a blackline or a precedent is in no family and no series, and is never an agreement', () => {
     const f = read(['PPA/Power Purchase Agreement.pdf', 'PPA/Power Purchase Agreement (blackline).pdf', 'PPA/Exhibit A.pdf', 'Precedents/Power Purchase Agreement.pdf', 'Precedents/Exhibit B to Power Purchase Agreement.pdf', 'PPA/PPA vs Other Deal.pdf'], new Set(['PPA/PPA vs Other Deal.pdf']));
     expect(f.members.get('PPA/Power Purchase Agreement.pdf')).toEqual(['PPA/Exhibit A.pdf']);

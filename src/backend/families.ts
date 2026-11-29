@@ -117,8 +117,11 @@ interface NameSpan { start: number; end: number }
 /** Read the period from the report's own phrases, leaving the instrument subject out (#432). */
 function reportPhrase(phrase: string, filingDate?: NameSpan): string {
   const note = filingNote.exec(phrase);
-  if (note) phrase = phrase.slice(0, Math.min(note.index, filingDate?.start ?? note.index));
-  else if (filingDate) return '';
+  if (filingDate) {
+    const start = Math.min(note?.index ?? filingDate.start, filingDate.start);
+    const end = Math.max(note ? note.index + note[0].length : filingDate.end, filingDate.end);
+    phrase = phrase.slice(0, start) + ' '.repeat(end - start) + phrase.slice(end);
+  } else if (note) phrase = phrase.slice(0, note.index);
   const words = titleWords(phrase);
   if (startsWithInstrument(words) && titlePhrase(words).kind !== 'record') return '';
   for (const boundary of phrase.matchAll(subjectBreak)) {
@@ -173,7 +176,7 @@ function periodExpression(text: string, cadence: string): { key: string; date?: 
     return { key: date, date };
   }
   const number = runningPeriod.exec(text);
-  return number ? { key: `number:${Number(number[1])}` } : undefined;
+  return number ? { key: `number:${number[1].padStart(4, '0')}` } : undefined;
 }
 
 const periodCue = new RegExp('(?:^| )(?:for|as (?:of|at)|through|reporting period|(?:for )?(?:the )?'
@@ -319,11 +322,11 @@ function periodInTitle(stem: string, cadence: string) {
     if (instrumentDate(phrase, previous, separator, cadence)) continue;
     const period = periodInPhrase(reportPhrase(phrase, notes.get(index)), cadence);
     if (!period) continue;
-    if (found && found.key !== period.key) return { name, period: undefined, seriesName: name };
+    if (found && found.key !== period.key) return { name, period: undefined };
     found = period;
     periods.set(index, period);
   }
-  return { name, period: found, seriesName: found ? maskedTitle(phrases, notes, periods) : name };
+  return { name: found ? maskedTitle(phrases, notes, periods) : name, period: found };
 }
 
 /** Folders named for a revision stage do not identify an asset or agreement. */
@@ -365,12 +368,10 @@ export function datedReport(parts: string[], dated = dateIn(parts.at(-2) ?? ''))
   const title = periodInTitle(stem, cadence);
   const folder = parts[parts.length - 2];
   const filingPeriod = cadence === 'monthly' ? reportingPeriod(dated.date, cadence) : dated.date;
-  const period = title.period?.date ?? filingPeriod;
   return {
-    seriesName: title.seriesName,
+    seriesName: title.name,
     draftName: `${title.name}${file.slice(stem.length)}`,
-    period,
-    draftPeriod: title.period?.key.startsWith('number:') ? title.period.key : period,
+    period: title.period?.key ?? filingPeriod,
     label: reportFolderLabel(folder, dated, cadence),
   };
 }
@@ -390,7 +391,7 @@ export function families(docs: Draft[]): Family[] {
     if (!dated) continue;
     const report = datedReport(parts, dated);
     const name = `${parts.slice(0, -2).join('/')}\u0000${report?.draftName ?? parts.at(-1)}`;
-    const key = (report ? `${name}\u0000${report.label}\u0000${report.draftPeriod}` : name).toLowerCase();
+    const key = (report ? `${name}\u0000${report.label}\u0000${report.period}` : name).toLowerCase();
     const siblings = groups.get(key) ?? [];
     siblings.push({ ...doc, date: dated.date, folder: folder.toLowerCase() });
     groups.set(key, siblings);

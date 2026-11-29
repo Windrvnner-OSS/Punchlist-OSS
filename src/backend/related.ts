@@ -309,7 +309,8 @@ function seriesGroups(docs: Doc[], rd: ReturnType<typeof reader>, input: FamilyI
     if (report) {
       if (input.draftReplacements?.has(d.docId)) continue;
       periods.set(d, report.period);
-      push(keys, `\u0000${parent}\u0000${report.label}\u0000${report.seriesName}`, d);
+      const periodKind = report.period.startsWith('number:') ? 'number' : 'date';
+      push(keys, `\u0000${parent}\u0000${report.label}\u0000${periodKind}\u0000${report.seriesName}`, d);
     }
     if (rd.REL_WORD.test(d.pl) || rd.isInstrument(d.pl, d.name, d.cased)) continue;
     addSeriesKeys(keys, d, record, rd.PART, !!report);

@@ -24,30 +24,39 @@ const foundDate = (match: RegExpExecArray, y: number, m: number, d: number, prec
   date: iso(y, m, d), start: match.index, end: match.index + match[0].length, precision,
 });
 
-/** The date in a folder name, along with the position of the date within its name. */
-export function dateIn(name: string, named = filingDates) {
+function* calendarDates(name: string, named: ReturnType<typeof namedDates>) {
   let m = /(?<!\d)(\d{4})[-_. ]?(\d{2})[-_. ]?(\d{2})(?!\d)/.exec(name);
-  if (m && valid(+m[1], +m[2], +m[3])) return foundDate(m, +m[1], +m[2], +m[3]);
+  if (m && valid(+m[1], +m[2], +m[3])) yield foundDate(m, +m[1], +m[2], +m[3]);
   m = /(?<!\d)(\d{1,2})[-_. ](\d{1,2})[-_. ](\d{4}|\d{2})(?!\d)/.exec(name);
   if (m) {
     const y = year(m[3]);
-    if (valid(y, +m[1], +m[2])) return foundDate(m, y, +m[1], +m[2]);
-    if (valid(y, +m[2], +m[1])) return foundDate(m, y, +m[2], +m[1]);
+    if (valid(y, +m[1], +m[2])) yield foundDate(m, y, +m[1], +m[2]);
+    else if (valid(y, +m[2], +m[1])) yield foundDate(m, y, +m[2], +m[1]);
   }
   m = named.monthDayYear.exec(name);
-  if (m && valid(+m[3], monthOf(m[1]), +m[2])) return foundDate(m, +m[3], monthOf(m[1]), +m[2]);
+  if (m && valid(+m[3], monthOf(m[1]), +m[2])) yield foundDate(m, +m[3], monthOf(m[1]), +m[2]);
   m = named.dayMonthYear.exec(name);
-  if (m && valid(+m[3], monthOf(m[2]), +m[1])) return foundDate(m, +m[3], monthOf(m[2]), +m[1]);
+  if (m && valid(+m[3], monthOf(m[2]), +m[1])) yield foundDate(m, +m[3], monthOf(m[2]), +m[1]);
   m = named.monthYear.exec(name);
-  if (m && monthOf(m[1])) return foundDate(m, +m[2], monthOf(m[1]), 1, 'month');
+  if (m && monthOf(m[1])) yield foundDate(m, +m[2], monthOf(m[1]), 1, 'month');
   m = /(?<!\d)(\d{4})[-_.](\d{2})(?!\d|[-_.]\d)/.exec(name);
-  if (m && +m[2] >= 1 && +m[2] <= 12) return foundDate(m, +m[1], +m[2], 1, 'month');
-  return null;
+  if (m && +m[2] >= 1 && +m[2] <= 12) yield foundDate(m, +m[1], +m[2], 1, 'month');
+}
+
+/** The date in a folder name, along with the position of the date within its name. */
+export function dateIn(name: string) {
+  const first = calendarDates(name, filingDates).next();
+  return first.done ? null : first.value;
 }
 
 /** The date in a folder name, as YYYY-MM-DD (a month alone counts as its first day), or null. */
 export const folderDate = (name: string): string | null => dateIn(name)?.date ?? null;
-export const dateInReportTitle = (name: string) => dateIn(name, reportingDates);
+
+/** A label in a report title names the first date that follows it, in any accepted format. */
+export function dateInReportTitle(name: string) {
+  const dates = [...calendarDates(name, reportingDates)];
+  return dates.sort((a, b) => a.start - b.start || b.end - a.end)[0] ?? null;
+}
 
 const SHORT_YEAR = '(\\d{2})(?!\\d)(?![\\s,-]*(?:19|20)\\d{2})';
 const MONTH_YY = new RegExp(`\\b(${MONTH_NAME})\\.?[\\s-]${SHORT_YEAR}`);
