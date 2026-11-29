@@ -442,6 +442,12 @@ export function conversationDocs(s: State, scope: Scope): DocRef[] {
 export const findDoc = (docs: DocRef[], src: Source) => docs.findIndex((d) => docKey(d) === docKey(src) && pageKey(d.loc.split(' · ')[0]) === pageKey(src.loc || ''));
 export const docIndex = (docs: DocRef[], src: Source) => Math.max(0, findDoc(docs, src));
 
+/** Coordinates inside the sheet preview, when the citation identifies a cell. */
+export function sheetCitation(cell: string | undefined): { column: string; row: number } | null {
+  const match = cell ? /^([A-Z]+)(\d+)$/.exec(cell) : null;
+  return match ? { column: match[1], row: Number(match[2]) } : null;
+}
+
 export const pageKeyFor = (dealId: string, ref: { doc: string; docId: string; loc: string }) => `${dealId}|${docKey(ref)}|${ref.loc}`;
 /** Load a page for reading mode; cached in state so the panel is a pure view. */
 export async function loadPage(store: Store, dealId: string, ref: { doc: string; docId: string; loc: string }) {

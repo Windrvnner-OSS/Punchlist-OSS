@@ -11,7 +11,7 @@ import { DocMenu } from './docMenu';
 import { useDrafts, draftDate, DraftsButton, DraftsMenu } from './drafts';
 import { newerThan, pageOf } from '../app/citations';
 import { closeDocument } from './nav';
-import { loadPage, pageKeyFor, type DocRef } from '../app/conversations';
+import { loadPage, pageKeyFor, sheetCitation, type DocRef } from '../app/conversations';
 import type { PageState } from '../app/state';
 import type { DraftRef, PageView } from '../ports';
 import { docKey } from '../domain/model';
@@ -401,9 +401,9 @@ function DocPage({ page, dealId, current, shown, zoom, onPages }: {
 
 /** A spreadsheet's cells around the cited one, which is highlighted with its column and row headings. */
 function SheetGrid({ page }: { page: Omit<SheetView, 'kind' | 'name'> }) {
-  const cited = page.cell ? /^([A-Z]+)(\d+)$/.exec(page.cell) : null;
-  const citedColumn = cited ? cited[1] : null;
-  const citedRow = cited ? +cited[2] : null;
+  const cited = sheetCitation(page.cell);
+  const citedColumn = cited?.column ?? null;
+  const citedRow = cited?.row ?? null;
   const isNumber = (cell: string) => /^[\d.,()%-]+$/.test(cell);
   return (
     <table class="sheet grid">

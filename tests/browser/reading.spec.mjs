@@ -243,6 +243,12 @@ async function workbookSwitch() {
   await page.waitForSelector('.docbody .sheet', { timeout: 8000 });
   const arrows = await page.locator('#page-prev, #page-next').count();
   say('a-spreadsheet-has-no-page-arrows', arrows === 0, String(arrows));
+  const aligned = await page.locator('.docbody .sheet td.hl').evaluate((cell) => {
+    const label = cell.parentElement.querySelector('td');
+    return cell.textContent === '140.0' && getComputedStyle(cell).textAlign === 'right'
+      && label.textContent === 'Referenced line' && ['left', 'start'].includes(getComputedStyle(label).textAlign);
+  });
+  say('a-spreadsheet-aligns-numbers-right-and-text-left', aligned);
   await ctx.close(); }
 
 // 11 the page arrows and close stay where they are while pages are stepped through and the zoom comes and goes (design.md: repeatedly clicked controls keep their place)
