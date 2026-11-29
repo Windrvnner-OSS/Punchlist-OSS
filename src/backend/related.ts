@@ -254,14 +254,18 @@ export function docFamilies(input: FamilyInput): DocFamilies {
     if (n * 3 >= l.length * 2) for (const d of l) d.parents = win.split(',').map(Number);
   }
 
-  const series = seriesFor(docs, rd, input);
-
   const members = new Map<string, string[]>(); const of = new Map<string, string[]>(); const alone = new Set<string>();
   for (const d of docs) if (d.parents.length) {
-    of.set(d.docId, d.parents.map((i) => docs[i].docId)); if (oneAgreement(d.parents.map((i) => docs[i]))) alone.add(d.docId);
-    for (const i of d.parents) { const l = members.get(docs[i].docId); if (l) l.push(d.docId); else members.set(docs[i].docId, [d.docId]); }
+    const parents = d.parents.map((index) => docs[index]);
+    of.set(d.docId, parents.map((parent) => parent.docId));
+    if (oneAgreement(parents)) alone.add(d.docId);
+    for (const parent of parents) {
+      const attached = members.get(parent.docId) ?? [];
+      attached.push(d.docId);
+      members.set(parent.docId, attached);
+    }
   }
-  return { members, of, series, alone };
+  return { members, of, series: seriesFor(docs, rd, input), alone };
 }
 
 function push(groups: Map<string, Doc[]>, key: string, doc: Doc): void {
@@ -270,15 +274,27 @@ function push(groups: Map<string, Doc[]>, key: string, doc: Doc): void {
   else groups.set(key, [doc]);
 }
 
-/** Core series share one place after three periods. Earlier drafts do not count. */
-function seriesFor(docs: Doc[], rd: ReturnType<typeof reader>, input: FamilyInput): string[][] {
+/** The existing series keys for files with their own running names or period folders. */
+function addSeriesKeys(keys: Map<string, Doc[]>, doc: Doc, record: RegExp, part: RegExp, hasDatedReport: boolean) {
+  if (partNumbered(doc.pl, part)) return;
+  const name = tmpl(doc.pl, record);
+  if (name.includes('#') && periodic(doc.pl)) push(keys, `${doc.dirs.join('/')}\u0000${name}`, doc);
+  if (hasDatedReport) return;
+  const folder = doc.dirs.at(-1)?.toLowerCase() ?? '';
+  const template = tmpl(folder, record);
+  if (template !== folder.replace(/\s+/g, ' ').trim() && periodic(folder) && !partNumbered(folder, part)) {
+    push(keys, `${doc.dirs.slice(0, -1).join('/')}\u0000${template}/${name}`, doc);
+  }
+}
+
+function seriesGroups(docs: Doc[], rd: ReturnType<typeof reader>, input: FamilyInput) {
   const keys = new Map<string, Doc[]>();
   const periods = new Map<Doc, string>();
   /** a record's own word, or how often it is made: the word a running number follows ("Report 7", "Monthly 7") */
   const kinds = alt(input.series.flatMap((w) => w.split(/\s+/).slice(-1)));
   const record = new RegExp(`^(?:${kinds}|daily|weekly|monthly|quarterly|annual|yearly)$`);
   for (const d of docs) {
-    if (d.out || d.versioned || d.rel) continue;
+    if (d.out || d.versioned || d.rel || !rd.SERIES.test(d.pl)) continue;
     const report = datedReport(d.path.split(/[\\/]/).filter(Boolean));
     const parent = d.dirs.slice(0, -1).join('/');
     if (report) {
@@ -286,14 +302,15 @@ function seriesFor(docs: Doc[], rd: ReturnType<typeof reader>, input: FamilyInpu
       periods.set(d, report.period);
       push(keys, `\u0000${parent}\u0000${report.label}\u0000${report.seriesName}`, d);
     }
-    if (rd.REL_WORD.test(d.pl) || rd.isInstrument(d.pl, d.name, d.cased) || !rd.SERIES.test(d.pl)) continue;
-    const f = (d.dirs.at(-1) ?? '').toLowerCase(); const part = partNumbered(d.pl, rd.PART);
-    const tn = tmpl(d.pl, record), tf = tmpl(f, record);
-    if (tn.includes('#') && !part && periodic(d.pl)) push(keys, `${d.dirs.join('/')}\u0000${tn}`, d);
-    if (!report && tf !== f.replace(/\s+/g, ' ').trim() && periodic(f) && !partNumbered(f, rd.PART) && !part) {
-      push(keys, `${parent}\u0000${tf}/${tn}`, d);
-    }
+    if (rd.REL_WORD.test(d.pl) || rd.isInstrument(d.pl, d.name, d.cased)) continue;
+    addSeriesKeys(keys, d, record, rd.PART, !!report);
   }
+  return { keys, periods };
+}
+
+/** Core series share one place after three periods. Earlier drafts do not count. */
+function seriesFor(docs: Doc[], rd: ReturnType<typeof reader>, input: FamilyInput): string[][] {
+  const { keys, periods } = seriesGroups(docs, rd, input);
   // Choose the largest series first. Break ties by key so input order cannot change the result.
   const seriesOf = new Map<Doc, { members: Doc[]; dated: boolean }>();
   const enough = (members: Doc[], dated: boolean) =>

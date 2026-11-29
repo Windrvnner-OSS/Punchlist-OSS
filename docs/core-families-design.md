@@ -90,8 +90,9 @@ A series takes one place in the core set, held by its newest member: by the date
 
 A recognized reporting cadence in a record's title or reporting folder keeps distinct periods and asset folders
 outside the same draft family (#432). A named period in the file takes precedence over the filing date. Dated
-revisions within one period can still form a family. Its newest revision counts once toward the three-member minimum
-for a core series and stays eligible for the reports sweep alongside the other periods. The series uses the
+revisions within one period can still form a family. A series still requires a listed record kind in the file name.
+Each period's newest revision counts once toward the three-member minimum for a core series and stays eligible
+for the reports sweep alongside the other periods. The series uses the
 same reporting period and asset label as the draft-family rule.
 
 ## Prototype

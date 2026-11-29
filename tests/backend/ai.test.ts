@@ -1497,7 +1497,6 @@ describe('what a document is', () => {
 
   it.each([
     ['Monthly Compliance Report Required by Credit Agreement', 'Operations', ['']],
-    ['Plant Performance', 'Operations/Monthly Reports', ['']],
     ['Monthly Operating Report', 'Operations', ['Plant 1 ', 'Plant 2 ']],
     ['Monthly Operating Report', 'Operations', ['Plant No. 1 ', 'Plant No. 2 ']],
   ])('gives each asset one core place for its three periods of %s (#432)', async (title, parent, assets) => {
@@ -1507,6 +1506,14 @@ describe('what a document is', () => {
     const docs = paths.map((rel, index) => doc(100 + index, name, { rel }));
     const s = setup(() => ({}), { d1: docs }, { library: [[title.toLowerCase()]] });
     expect(val(await s.ai.progress('d1')).folders).toMatchObject([{ files: docs.length, core: assets.length }]);
+  });
+
+  it('keeps independent core places when only the folder supplies a record kind (#432)', async () => {
+    const name = 'Plant Performance.pdf';
+    const docs = ['2025-01', '2025-02', '2025-03'].map((date, index) =>
+      doc(100 + index, name, { rel: `Operations/Monthly Reports/${date}/${name}` }));
+    const s = setup(() => ({}), { d1: docs }, { library: [['plant performance']] });
+    expect(val(await s.ai.progress('d1')).folders).toMatchObject([{ files: 3, core: 3 }]);
   });
 
   it.each([
