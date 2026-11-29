@@ -1027,14 +1027,25 @@ export function nodeAi(o: AiOptions) {
   }
 
   // ── what a document is: asked only of documents that are read ───────────────────────────────────────────────────────
-  /** What a document is, said by the fast model from the document itself. Null when its reply cannot be used. Throws when the service fails. */
-  async function review(doc: DocRecord, fileId: string): Promise<Review | null> {
-    const reply = await askJson<{ summary?: unknown; keywords?: unknown }>({ kind: 'describe', model: (await models()).fast, system: JSON_ONLY, files: [fileId],
-      // 'licence' is the UK spelling on purpose: other parties name documents that way, and search must find them
-      prompt: `Describe the document ${doc.name}.\n"summary": two or three sentences: what it is, the parties, its date, what it covers.\n"keywords": up to thirty terms someone would search for to find it. Include the other words people use for the same things (for a permit: consent, license, licence, approval), since it is found by these words.\nReply as JSON: {"summary": "…", "keywords": ["…"]}` }, ['summary', 'keywords']);
+  // 'licence' is the UK spelling on purpose: other parties name documents that way, and search must find them
+  const DESCRIBE_FIELDS = '"summary": two or three sentences: what it is, the parties, its date, what it covers.\n'
+    + '"keywords": up to thirty terms someone would search for to find it. Include the other words people use for '
+    + 'the same things (for a permit: consent, license, licence, approval), since it is found by these words.';
+  /** a description as a reply gave it, or null when it has no summary */
+  function reviewOf(reply: { summary?: unknown; keywords?: unknown } | null | undefined): Review | null {
     if (!reply || typeof reply.summary !== 'string' || !reply.summary.trim()) return null;
     const keywords = typeof reply.keywords === 'string' ? reply.keywords.split(/[,;\n]/) : reply.keywords;
     return { summary: reply.summary, keywords: strings(keywords).slice(0, 30) };
+  }
+  /**
+   * What a document is, said by the fast model from the document itself. Null when its reply cannot be used. Throws
+   * when the service fails.
+   */
+  async function review(doc: DocRecord, fileId: string): Promise<Review | null> {
+    const prompt = `Describe the document ${doc.name}.\n${DESCRIBE_FIELDS}\n`
+      + 'Reply as JSON: {"summary": "…", "keywords": ["…"]}';
+    const input = { kind: 'describe', model: (await models()).fast, system: JSON_ONLY, files: [fileId], prompt };
+    return reviewOf(await askJson<{ summary?: unknown; keywords?: unknown }>(input, ['summary', 'keywords']));
   }
   const AT_ONCE = 4;                                                             // documents described at a time
   const TRIES = 3;                                                               // a document the model cannot describe is asked about this many times, and then left alone for good
@@ -1042,6 +1053,22 @@ export function nodeAi(o: AiOptions) {
   const asked = new Set<string>();                                               // documents queued or being described now
   const failed = new Map<string, { tries: number; at: string }>();               // failures seen by this run of the app, for when there is nowhere shared to count them
   const waiting = new Map<string, { ids: string[]; run: Promise<void> | null }>();
+  const descriptionKey = (dealId: string, docId: string) => `${dealId}/${docId}`;
+  /** the claim that keeps two PCs from describing one document at once */
+  const descriptionClaim = (docId: string) => `describe:${docId}`;
+  /** whether a document may be described now: no description, not queued, and not resting after failed tries */
+  function canDescribe(dealId: string, r: DocRecord, now: number): boolean {
+    if (r.summary !== undefined || asked.has(descriptionKey(dealId, r.docId))) return false;
+    const mine = failed.get(descriptionKey(dealId, r.docId));
+    const f = mine && (!r.undescribed || mine.tries > r.undescribed.tries) ? mine : r.undescribed;
+    return !f || (f.tries < TRIES && now - Date.parse(f.at) >= REST_MS * 5 ** (f.tries - 1));
+  }
+  /** one more failed try to describe a document, counted here and, where it can be, on every PC */
+  function missedDescription(dealId: string, id: string, was?: DocRecord) {
+    const k = descriptionKey(dealId, id);
+    failed.set(k, { tries: Math.max(failed.get(k)?.tries ?? 0, was?.undescribed?.tries ?? 0) + 1, at: clock() });
+    try { o.docs.undescribed?.(dealId, id); } catch { /* counted here all the same */ }
+  }
   /**
    * Have these documents described, if they have not been: in the background, a few at a time, as a run of its own in
    * the usage log. Nothing waits for it unless it asks to (`described`).
@@ -1053,11 +1080,16 @@ export function nodeAi(o: AiOptions) {
    */
   function describeSoon(dealId: string, docIds: string[]) {
     if (!o.docs.describe) return;
-    const recs = new Map(o.docs.records(dealId).map((r) => [r.docId, r])); const key = (id: string) => `${dealId}/${id}`; const now = Date.parse(clock());
-    const due = (r: DocRecord) => { const mine = failed.get(key(r.docId)); const f = mine && (!r.undescribed || mine.tries > r.undescribed.tries) ? mine : r.undescribed; return !f || (f.tries < TRIES && now - Date.parse(f.at) >= REST_MS * 5 ** (f.tries - 1)); };
-    const add = docIds.filter((id, i, all) => { const r = recs.get(id); return all.indexOf(id) === i && !!r && r.summary === undefined && !asked.has(key(id)) && due(r); }); if (!add.length) return;
+    const recs = new Map(o.docs.records(dealId).map((r) => [r.docId, r]));
+    const now = Date.parse(clock());
+    const add = [...new Set(docIds)].filter((id) => {
+      const r = recs.get(id);
+      return !!r && canDescribe(dealId, r, now);
+    });
+    if (!add.length) return;
+    const key = (id: string) => descriptionKey(dealId, id);
     for (const id of add) asked.add(key(id));
-    const miss = (id: string, was?: DocRecord) => { const k = key(id); failed.set(k, { tries: Math.max(failed.get(k)?.tries ?? 0, was?.undescribed?.tries ?? 0) + 1, at: clock() }); try { o.docs.undescribed?.(dealId, id); } catch { /* counted here all the same */ } };
+    const miss = (id: string, was?: DocRecord) => missedDescription(dealId, id, was);
     const q = waiting.get(dealId) ?? { ids: [], run: null }; waiting.set(dealId, q); q.ids.push(...add);
     q.run ??= runs.exit(() => logged('describe', dealId, async () => {
       await null;                                                                // so that `q.run` is set before anything below can clear it
@@ -1066,8 +1098,10 @@ export function nodeAi(o: AiOptions) {
         try {
           const at = new Map(o.docs.records(dealId).map((r) => [r.docId, r])); const open = group.filter((id) => at.get(id) && at.get(id)!.summary === undefined);   // another PC may have described it meanwhile
           // and another PC may be describing it now: it is left to that PC, and asked about again the next time it is read
-          const elsewhere = o.shared ? await claimedElsewhere(dealId, open.map((id) => `describe:${id}`)) : new Map<string, string>(); const todo = open.filter((id) => !elsewhere.has(`describe:${id}`));
-          if (o.shared) await claim(dealId, todo.map((id) => `describe:${id}`));
+          const elsewhere = o.shared
+            ? await claimedElsewhere(dealId, open.map(descriptionClaim)) : new Map<string, string>();
+          const todo = open.filter((id) => !elsewhere.has(descriptionClaim(id)));
+          if (o.shared) await claim(dealId, todo.map(descriptionClaim));
           await Promise.all(todo.map(async (id) => {
             let r: Review | null = null; let fileId: string | undefined;
             try { fileId = (await o.keeper.ensure(await o.docs.wanted(dealId, [id])))[id]; } catch (e) { if (unreachable(e)) throw e; }                      // could not be sent: a failed try for this one, and no other
@@ -1075,7 +1109,7 @@ export function nodeAi(o: AiOptions) {
             if (r) o.docs.describe!(dealId, id, r); else miss(id, at.get(id));
           }));
           for (const id of group) asked.delete(key(id));
-          if (o.shared) await release(dealId, todo.map((id) => `describe:${id}`)).catch(() => undefined);
+          if (o.shared) await release(dealId, todo.map(descriptionClaim)).catch(() => undefined);
         } catch {                                                                // the service cannot be reached, or a description could not be kept: stop here
           for (const id of [...group, ...q.ids.splice(0)]) asked.delete(key(id)); break;
         }
@@ -1092,8 +1126,8 @@ export function nodeAi(o: AiOptions) {
   });
   /** sweep a deal's reports in the background, after a check gets to the end and after a first pass */
   const reportsSoon = (dealId: string) => reportSweeps.soon(dealId);
-  /** this PC's claims on a deal's report work: only another PC's claim keeps it out */
-  async function claimReports(dealId: string, keys: string[]) {
+  /** this PC's claims on a deal's work by key (reports, descriptions): only another PC's claim keeps it out */
+  async function claimFree(dealId: string, keys: string[]) {
     if (!o.shared) return keys;
     const elsewhere = await claimedElsewhere(dealId, keys);
     const free = keys.filter((k) => !elsewhere.has(k));
@@ -1112,7 +1146,7 @@ export function nodeAi(o: AiOptions) {
       workstreams: WORKSTREAMS, workstreamOf, fitParas,
       lines: async () => (await lines(dealId)).flatMap((l) => (l.report ? [l.report] : [])),
       say: async (report) => { await say(dealId, { report }); },
-      claim: (keys) => claimReports(dealId, keys),
+      claim: (keys) => claimFree(dealId, keys),
       release: async (keys) => { if (o.shared) await release(dealId, keys).catch(() => undefined); },
       ask: (input, keys) => askJson(input, keys),
       unusable: (sent, keys, shown) => docsUnusable(sent, false, keys, where, shown),
