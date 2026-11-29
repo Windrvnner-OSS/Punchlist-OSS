@@ -2665,7 +2665,8 @@ describe('documents by their permanent id (#1162)', () => {
     expect(r.sources).toEqual([{ doc: 'Credit Agreement.pdf', loc: 'p. 3', docId: FA.docId }]);
   });
 
-  it.each([['an id it was not given', SIDE.docId], ['its own id upper-cased', FA.docId.toUpperCase()]])(
+  it.each([['an id it was not given', SIDE.docId], ['its own id upper-cased', FA.docId.toUpperCase()],
+    ['a bare file name', 'Credit Agreement.pdf']])(
     'a reply citing %s is asked again, and the next reply is taken', async (_label, wrong) => {
     const cite = (n: number) => [{ doc: n === 1 ? wrong : FA.docId, page: 3 }];
     const s = setup((_c, n) => ({ status: 'found', text: 'It is 1.25x. [1]', sources: cite(n) }), { d1: [FA, SIDE] },
@@ -2673,6 +2674,16 @@ describe('documents by their permanent id (#1162)', () => {
     const r = val(await draftOf(s, 'What is the lock-up ratio?'));
     expect(s.calls.length).toBe(2);
     expect(s.calls[1].prompt).toBe(s.calls[0].prompt);
+    expect(r.sources.map((x) => x.docId)).toEqual([FA.docId]);
+  });
+
+  it('a chat answer citing a document by its bare file name is asked again, and the next reply is taken', async () => {
+    const cite = (n: number) => [{ doc: n === 1 ? 'Credit Agreement.pdf' : FA.docId, page: 3 }];
+    const s = setup(citeAll, { d1: [FA] }, {
+      turn: (_c, n) => (n === 1 ? searchFor('lock-up ratio') : { text: 'It is 1.25x. [1]', sources: cite(n - 1) }) });
+    const r = val(await s.ai.answer(ask('What is the lock-up ratio?')));
+    expect(s.turns.length).toBe(3);
+    expect(s.turns[2].prompt).toBe(s.turns[1].prompt);
     expect(r.sources.map((x) => x.docId)).toEqual([FA.docId]);
   });
 
