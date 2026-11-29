@@ -110,15 +110,35 @@ type Hook = (c: Call, n: number) => unknown;
 export const isFillAsk = (c: { prompt: string }) => c.prompt.includes('were not settled by the documents first chosen for them');
 /** what the stand-in says when a check fills its gaps, unless a test says otherwise: the agent finds nothing more */
 const nothingMore = (c: Call) => (c.system?.includes('You work in turns') ? { text: 'Nothing in the data room settles them.', sources: [] } : { text: '', sources: [] });
+/** a turn of the check agent, which finds the documents for the items a check has none recorded for */
+export const isAgentAsk = (c: { system?: string }) => !!c.system?.includes('You are checking a batch of due-diligence');
+/**
+ * What the stand-in check agent says unless a test says otherwise: it reads the first four documents the deal has, then cites
+ * the first of them for every item as satisfied, so that the standard model, which `settle` asks next, decides.
+ */
+export const agentReads = (recs: Record<string, DocRecord[]>) => {
+  let items: string[] = [];
+  return (c: Call) => {
+    // a kept conversation sends only what is new after its first turn, so the items are kept from the first
+    if (/This is turn 1 of/.test(c.prompt)) items = [...c.prompt.split('\n\n').slice(1, 2)[0].matchAll(/^(\S+): /gm)].map((m) => m[1]);
+    const names = Object.values(recs).flat().slice(0, 4).map((r) => r.name);
+    if (/This is turn 1 of/.test(c.prompt) && names.length) return { tool: 'read', docs: names };
+    const opened = new Map([...c.prompt.matchAll(new RegExp(`^(${LISTED_ID}): ([^\\n]*)$`, 'gm'))].map((m) => [m[1], m[2]]));
+    const place = (id: string, name: string) => (/\.(xlsx|xlsm|xlsb|xls|ods|csv)\b/i.test(name)
+      ? { doc: id, sheet: 'Sheet1', cell: 'A1' } : { doc: id, page: 1, quote: 'As the item requires.' });
+    const where = [...opened].map(([id, name]) => place(id, name));
+    return { items: items.map((id) => ({ id, result: where.length ? 'ok' : 'gap', where })) };
+  };
+};
 /** what a test may give `setup` besides the app's own options; `changes`: a Word draft's tracked changes */
 type SetupMore = Partial<AiOptions> & {
-  pick?: Hook; fix?: Hook; affects?: Hook; verify?: Hook; hears?: Hook; pickFor?: Hook; query?: Hook; fill?: Hook;
+  agent?: Hook; pick?: Hook; fix?: Hook; affects?: Hook; verify?: Hook; hears?: Hook; pickFor?: Hook; query?: Hook; fill?: Hook;
   describes?: boolean; describe?: Hook; wanted?: AiDocs['wanted']; away?: AiDocs['away']; changes?: AiDocs['changes'];
 };
 export function setup(script: Hook, recs: Record<string, DocRecord[]>, more: SetupMore = {}) {
-  const calls: Call[] = []; const coreCalls: Call[] = []; const pickCalls: Call[] = []; const fixCalls: Call[] = []; const affectCalls: Call[] = []; const verifyCalls: Call[] = []; const hearCalls: Call[] = []; const pickForCalls: Call[] = []; const queryCalls: Call[] = []; const describeCalls: Call[] = []; const fillCalls: Call[] = []; const usage: UsageEntry[] = []; const all: Call[] = [];
-  const { pick = () => 'I cannot say', fix = () => '{}', affects = () => 'I cannot say', verify = () => ({ stands: true }), hears = () => ({ affected: [] }), pickFor = () => 'I cannot say', query = () => 'I cannot say', fill = nothingMore, describes = false, describe = (c: Call) => ({ summary: `This is ${/Describe the document (.*)\.\n/.exec(c.prompt)![1]}.`, keywords: ['described'] }), wanted, away, ...options } = more;
-  const svc = new StandInService((c) => { const call = c as Call; all.push(call); const r = isFillAsk(call) ? (fillCalls.push(call), fill(call, fillCalls.length)) : isFixAsk(call) ? (fixCalls.push(call), fix(call, fixCalls.length)) : isDescribeAsk(call) ? (describeCalls.push(call), describe(call, describeCalls.length)) : isHearAsk(call) ? (hearCalls.push(call), hears(call, hearCalls.length)) : isAffectsAsk(call) ? (affectCalls.push(call), affects(call, affectCalls.length)) : isVerifyAsk(call) ? (verifyCalls.push(call), verify(call, verifyCalls.length)) : isCoreAsk(call) ? (coreCalls.push(call), {}) : isQueryAsk(call) ? (queryCalls.push(call), query(call, queryCalls.length)) : isPickForAsk(call) ? (pickForCalls.push(call), pickFor(call, pickForCalls.length)) : isPickAsk(call) ? (pickCalls.push(call), pick(call, pickCalls.length)) : (calls.push(call), script(call, calls.length)); return typeof r === 'string' ? r : JSON.stringify(r); });
+  const calls: Call[] = []; const coreCalls: Call[] = []; const pickCalls: Call[] = []; const fixCalls: Call[] = []; const affectCalls: Call[] = []; const verifyCalls: Call[] = []; const hearCalls: Call[] = []; const pickForCalls: Call[] = []; const queryCalls: Call[] = []; const describeCalls: Call[] = []; const fillCalls: Call[] = []; const agentCalls: Call[] = []; const usage: UsageEntry[] = []; const all: Call[] = [];
+  const { agent = agentReads(recs), pick = () => 'I cannot say', fix = () => '{}', affects = () => 'I cannot say', verify = () => ({ stands: true }), hears = () => ({ affected: [] }), pickFor = () => 'I cannot say', query = () => 'I cannot say', fill = nothingMore, describes = false, describe = (c: Call) => ({ summary: `This is ${/Describe the document (.*)\.\n/.exec(c.prompt)![1]}.`, keywords: ['described'] }), wanted, away, ...options } = more;
+  const svc = new StandInService((c) => { const call = c as Call; all.push(call); const r = isAgentAsk(call) ? (agentCalls.push(call), agent(call, agentCalls.length)) : isFillAsk(call) ? (fillCalls.push(call), fill(call, fillCalls.length)) : isFixAsk(call) ? (fixCalls.push(call), fix(call, fixCalls.length)) : isDescribeAsk(call) ? (describeCalls.push(call), describe(call, describeCalls.length)) : isHearAsk(call) ? (hearCalls.push(call), hears(call, hearCalls.length)) : isAffectsAsk(call) ? (affectCalls.push(call), affects(call, affectCalls.length)) : isVerifyAsk(call) ? (verifyCalls.push(call), verify(call, verifyCalls.length)) : isCoreAsk(call) ? (coreCalls.push(call), {}) : isQueryAsk(call) ? (queryCalls.push(call), query(call, queryCalls.length)) : isPickForAsk(call) ? (pickForCalls.push(call), pickFor(call, pickForCalls.length)) : isPickAsk(call) ? (pickCalls.push(call), pick(call, pickCalls.length)) : (calls.push(call), script(call, calls.length)); return typeof r === 'string' ? r : JSON.stringify(r); });
   const keeper = new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock });
   const docs: AiDocs = { records: (d) => recs[d] ?? [], wanted: wanted ?? (async (d, ids) => (recs[d] ?? []).filter((r) => ids.includes(r.docId)).map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) }))),
     ...(away ? { away } : {}),
@@ -126,7 +146,7 @@ export function setup(script: Hook, recs: Record<string, DocRecord[]>, more: Set
     ...(describes ? { describe: (d: string, id: string, r: { summary: string; keywords: string[] }) => { recs[d] = recs[d].map((x) => (x.docId !== id || x.summary !== undefined ? x : { ...x, ...r })); } } : {}) };
   const repo = options.repo ?? memRepo(clock); let n = 0;
   const ai = nodeAi({ service: svc, docs, keeper, usage: (e) => usage.push(e), clock, newId: () => `01HZZZZZZZZZZZZZZZZ${String(n++).padStart(7, '0')}`, retry: { sleep: async () => {} }, ...options, repo });
-  return { ai, svc, all, calls, fillCalls, coreCalls, pickCalls, pickForCalls, queryCalls, fixCalls, affectCalls, verifyCalls, hearCalls, describeCalls, usage, repo, recs };
+  return { ai, svc, all, calls, agentCalls, fillCalls, coreCalls, pickCalls, pickForCalls, queryCalls, fixCalls, affectCalls, verifyCalls, hearCalls, describeCalls, usage, repo, recs };
 }
 /** `count` changed passages of a Word draft, about 120 characters a line in the prompt (#1092) */
 export const clauseChanges = (count: number): AiDocs['changes'] => async () => {

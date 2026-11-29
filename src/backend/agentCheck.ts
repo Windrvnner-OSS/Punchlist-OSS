@@ -21,7 +21,7 @@ export interface CheckRun {
 }
 export type Trail = { q: string; n: number }[];
 export type BatchResult =
-  | { kind: 'ok' | 'finding'; where: Source[]; read: string[] }
+  | { kind: 'ok' | 'finding'; where: Source[]; read: string[]; trail: Trail }
   | { kind: 'gap'; need?: string; trail: Trail; read: string[]; closed?: string[] }
   | { kind: 'weak'; why: string };
 
@@ -51,7 +51,7 @@ function resultOf(done: Checked, id: string): BatchResult {
   });
   if (!got || got.result === 'gap') return gap(got?.need || undefined);
   if (!got.where.length) return { kind: 'weak', why: NO_PLACE };
-  return { kind: got.result, where: got.where, read: done.docs };
+  return { kind: got.result, where: got.where, read: done.docs, trail: done.trail };
 }
 
 /** a batch of items checked; throws only when the service cannot be reached */

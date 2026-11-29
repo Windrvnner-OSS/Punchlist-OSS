@@ -276,6 +276,7 @@ const SPEC = {
     ),
     shortlist: count(100, 'Best-ranked documents the fast model picks a call\'s documents from.', 8, 1000),
     itemsPerCall: count(20, 'Checklist items checked in one call.', 1, 50),
+    checkBatch: count(4, 'Checklist items one run of the check agent works on together.', 1, 20),
     inputTokens: count(180_000, 'Most tokens one model call may send, documents included. Batches of items are '
       + 'sized to fit and a chat is compacted before it outgrows it. Documents are read by the service, so the app '
       + 'cannot count them: a call the service refuses as too long is asked again with fewer of its drafts\' tracked '
