@@ -120,6 +120,8 @@ export interface AgentKit {
  */
 export type ToolMode = 'inline' | 'hybrid' | 'native';
 export interface AgentOptions {
+  /** Start the automated checklist gap run with a search for the outstanding items. */
+  initialGapSearch?: boolean;
   /** about how many turns the main session takes before it is asked to answer with what it has (25) */
   turns?: number;
   /** most documents attached in one read, and in one batch of a folder review (8) */

@@ -183,13 +183,13 @@ The code is in `src/backend/ai.ts`, `agent.ts`, and `lenient.ts`.
 - **Model tiers.** The fast model sorts and the standard model answers. For automated checks, Thorough is a fallback
   after Standard fails twice. Chat can use Thorough if it is enabled in the picker.
 - **The chat agent** (`src/backend/agent.ts`) works in turns on the model the person chose, calling its `search`,
-  `read`, `folder`, and `brief` tools until it answers, within `limits.chatTurns` turns. Code attaches the files given
-  with the question (a finding's own documents among them) before the first turn. From the first turn, the model uses
-  the conversation to decide whether to search and what to search for. Every search is ranked by the same keyword
-  scoring (BM25, `bm25` in `wordIndex.ts`) and comes a page at a time: a document page is the next batch of the
-  ranking's matches, at most `limits.docsPerCall`, cut as a folder read's batches are (a blackline with its clean
-  draft), which a helper on the fast model reads with no pick of its own, naming any it could not open, and findings and
-  Q&A come `limits.searchPage` records a page, each whole, or fewer when that many would hold more than half of what the
+  `read`, `folder`, and `brief` tools until it answers, within `limits.chatTurns` turns (at least two for interactive
+  chat). Code prepares the files given with the question (a finding's own documents among them) for the first turn.
+  From the first turn of interactive chat, the model uses the conversation to decide whether to search and what to
+  search for. Every search is ranked by the same keyword scoring (BM25, `bm25` in `wordIndex.ts`) and comes a page at a
+  time. A document page is the next batch of the ranking's matches, at most `limits.docsPerCall`, cut as a folder
+  read's batches are (a blackline with its clean draft). A helper on the fast model reads it with no pick of its own
+  and names any document it could not open. Findings and Q&A come `limits.searchPage` records a page, each whole, or fewer when that many would hold more than half of what the
   kept conversation holds before it is compacted (`limits.compactAt`), so that a search of everything fits its page of
   each. What one folder read hands back, heading and all, is bounded by half of what is left of that room once what the
   model holds is counted, a kept conversation's tokens among it (`AgentRun.room`), never by a fixed size. The model asks
@@ -197,7 +197,8 @@ The code is in `src/backend/ai.ts`, `agent.ts`, and `lenient.ts`.
   changes. Its steps are shown live and kept with the answer. The answer may carry an `offer` (new deal, open page, add
   unresolved, log question), which `src/app/answerOffer.ts` checks against the deals and the conversation, keeps with
   the answer, and runs only when the person presses its button. The composer's slash commands are in
-  `src/app/slashCommands.ts`. The checks hand what they would otherwise leave as a gap to the same agent.
+  `src/app/slashCommands.ts`. The checks hand what they would otherwise leave as a gap to the same agent and start
+  that run with a search for the outstanding checklist items.
   The folder tool reconciles all batch outcomes before it records successful reads and counts each requested
   document once. A later citation can bring a previously quiet document into the model's visible listing.
   The final attachment attempt from each batch determines the unavailable-file count. The tool reserves space

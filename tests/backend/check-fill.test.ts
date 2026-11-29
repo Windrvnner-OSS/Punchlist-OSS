@@ -18,31 +18,15 @@ const PLAN = doc(16, 'DEC-77.pdf',
 
 it('an item the documents the agent cites leave open, cited for another item of its run, is written exactly as the check left it', async () => {
   const X1 = { id: 'x1', text: 'Decommissioning is provided for' }; const X2 = { id: 'x2', text: 'Insurance is in place' }; const X3 = { id: 'x3', text: 'Water rights are secured' };
-  const fill = (c: Call) => {
-    if (!isTurn(c) && c.prompt.startsWith('Documents:')) {
-      return { text: 'It is the plan. [1]', sources: [{ doc: tag(c, PLAN), page: 1, quote: 'The plan' }] };
-    }
-    if (c.prompt.includes('This is turn 1 of')) {
-      return { tool: 'search', what: 'documents', query: 'decommissioning DEC-77' };
-    }
-    return { text: 'DEC-77 is the plan. [1] Nothing on the others.', sources: [{ doc: tag(c, PLAN), page: 1 }] };
-  };
-  // x1 needs the plan. x2 is unsettled, and x3 is a gap. Against the plan, x2 and x3 would still need something else.
-  const check = (c: Call) => ({ items: itemsIn(c).map(({ tag: id, text }) => {
-    if (has(c, PLAN)) {
-      return text.startsWith('Decom') ? { id, ...OK(c) } : { id, result: 'more', need: 'something else' };
-    }
-    if (text.startsWith('Decom')) return { id, result: 'more', need: 'a decommissioning plan' };
-    if (text.startsWith('Insurance')) return { id, result: 'banana' };
-    return { id, result: 'more', need: 'the water rights' };
-  }) });
-  const s = setup((c) => (isTurn(c) ? fill(c) : check(c)), { d1: [FA, TS, PLAN] }, {
+  // x1 needs the plan; x2's reply could never be used, so it is not settled; x3 is a gap; against the plan, x2 and x3 would say they need something else
+  const s = setup((c) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, ...(it.text.startsWith('Decom') ? (has(c, PLAN) ? OK(c) : { result: 'more', need: 'a decommissioning plan' }) : has(c, PLAN) ? { result: 'more', need: 'something else' } : it.text.startsWith('Insurance') ? { result: 'banana' } : { result: 'more', need: 'the water rights' }) })) }), { d1: [FA, TS, PLAN] }, {
     checklist: () => ({ broad: [X1, X2, X3], product: [], sector: [] }),
-    pick: (c) => ({ read: idsOf(c, FA) }), pickFor: () => ({ read: {} }), fill,
-  });
+    pick: (c) => ({ read: idsOf(c, FA) }), pickFor: () => ({ read: {} }),
+    fill: (c) => (isTurn(c)
+      ? { text: 'DEC-77 is the plan. [1] Nothing on the others.', sources: [{ doc: tag(c, PLAN), page: 1 }] }
+      : { text: 'It is the plan. [1]', sources: [{ doc: tag(c, PLAN), page: 1, quote: 'The plan' }] }) });
   await deal(s.repo); val(await s.ai.firstPass('d1'));
-  // The plan was read against all three items.
-  expect(s.calls.some((c) => itemsIn(c).length === 3 && has(c, PLAN))).toBe(true);
+  expect(s.calls.some((c) => itemsIn(c).length === 3 && has(c, PLAN))).toBe(true);                       // the plan was read against all three
   const rows = val(await s.ai.checklist('d1')); const row = (id: string) => rows.find((x) => x.id === id)!;
   expect(row('x1')).toMatchObject({ result: 'satisfied' });
   // still tried again by the next check
@@ -94,8 +78,8 @@ it('the gap filler\'s own search stops at limits.searchCalls', async () => {
   });
   await deal(s.repo);
   val(await s.ai.firstPass('d1'));
-  // the one search asks the helper once, where an unlimited search would retry
-  expect(s.all.filter(isSearchRead)).toHaveLength(1);
+  // two page reads, one call each, where an unlimited search makes four
+  expect(s.all.filter(isSearchRead).length).toBe(2);
 });
 
 it('each search the gap filler makes has its own limits.searchCalls, so more calls than that run in all', async () => {

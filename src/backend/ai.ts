@@ -3507,7 +3507,7 @@ export function nodeAi(o: AiOptions) {
      * that has failed hands no more items over. A gap already searched for on these documents and
      * wording (`searched`) is not held, so not handed over again.
      */
-    const filler = chatAgent(agentKit, agentOpts);
+    const filler = chatAgent(agentKit, { ...agentOpts, initialGapSearch: true });
     let filling = true;
     /** an item as a plain line of the fill message: no number, as no reply is mapped back to a line (#1162) */
     const fillLine = (it: ChecklistItem) => {

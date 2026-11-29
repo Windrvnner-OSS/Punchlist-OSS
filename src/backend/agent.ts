@@ -24,7 +24,7 @@
  * eight calls (a pick and a read, and one more of each when the helper says what is still missing, plus a repair
  * each), under the 15 a search run may make.
  *
- * From the first turn, the main model decides whether to search and what to look for using the conversation.
+ * In interactive chat, the main model uses the conversation to decide whether to search and what to look for.
  * The person's attachments and a finding's own documents are attached from the first turn.
  *
  * The person can stop an answer while it is worked on (`stop`): no new batch of a folder read and no new
@@ -85,7 +85,12 @@ type Answered = {
 };
 /** the agent's limits, its options with their defaults */
 type Limits = {
-  turns: number; width: number; folderDocs: number; searchPage: number; compactAt: (model: string) => number;
+  turns: number;
+  width: number;
+  folderDocs: number;
+  searchPage: number;
+  compactAt: (model: string) => number;
+  initialGapSearch: boolean;
 };
 
 const SEARCHES: readonly What[] = ['documents', 'findings', 'qa', 'all'];
@@ -94,8 +99,11 @@ const REPLY_SHAPE = '{"tool": …} or {"text": "…", "sources": […], "offer":
 const REPLY_KEYS = ['tool', 'text'];
 
 export function chatAgent(kit: AgentKit, opts: AgentOptions = {}) {
+  const initialGapSearch = opts.initialGapSearch ?? false;
   const limits: Limits = {
-    turns: Math.max(1, opts.turns ?? 25),
+    // Chat needs room for a tool call followed by an answer.
+    turns: Math.max(initialGapSearch ? 1 : 2, opts.turns ?? 25),
+    initialGapSearch,
     width: Math.max(1, opts.width ?? 8),
     folderDocs: Math.max(1, opts.folderDocs ?? 200),
     searchPage: Math.max(1, opts.searchPage ?? 25),
@@ -179,6 +187,10 @@ class Answering {
   async work(): Promise<Result<Answered>> {
     try {
       this.attachGivenDocuments();
+      if (this.limits.initialGapSearch && !this.stopped) {
+        const { run, question } = this;
+        run.done.push(await search(run, 'all', question.message));
+      }
       for (let turnNumber = 1; turnNumber <= this.limits.turns; turnNumber++) {
         const answered = await this.turn(turnNumber);
         if (answered) return answered;

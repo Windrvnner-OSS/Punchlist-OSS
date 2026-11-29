@@ -580,6 +580,19 @@ describe('the chat agent', () => {
     sources: listedIds(c).map((doc, i) => ({ doc, page: 1, quote: `words ${i + 1}` })),
   });
 
+  it('allows a model-directed search and answer with a one-turn configuration', async () => {
+    const s = setup(helper, undefined, {
+      turns: 1,
+      turn: (call, n) => n === 1
+        ? searchFor('board minutes hedging')
+        : { text: 'The board approved it. [1]', sources: [{ doc: tag(call, MINUTES), page: 1 }] },
+    });
+    const answer = val(await s.ai.answer(ask('Did they approve it?')));
+    expect(s.turns).toHaveLength(2);
+    expect(s.calls).toHaveLength(1);
+    expect(answer.sources.map((source) => source.doc)).toEqual([MINUTES.name]);
+  });
+
   it('reads a document only by its whole path or name, never by the end of another name', async () => {
     const s = setup(helper, undefined, { pick: () => ({ read: [] }), turn: (_c, n) => n === 1
       ? { tool: 'read', docs: ['Agreement.pdf', 'credit agreement.PDF'] }
@@ -1957,14 +1970,9 @@ describe('the first pass', () => {
     const s = setup((c) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, ...(has(c, PLAN) ? OK(c) : { result: 'more', need: 'a decommissioning plan' }) })) }), { d1: [FA, TS, PLAN] }, { checklist: () => ({ broad: [DECOM], product: [], sector: [] }),
       pick: (c) => ({ read: idsOf(c, FA) }), pickFor: () => ({ read: { x1: [] } }),
       // the agent's search finds the plan by its words, its helper reads it, and the agent's answer cites it
-      fill: (c) => {
-        if (!isTurn(c)) {
-          return { text: 'It is the plan. [1]', sources: [{ doc: tag(c, PLAN), page: 1, quote: 'The plan' }] };
-        }
-        if (isFirstTurn(c)) return searchFor('decommissioning plan');
-        return { text: 'DEC-77 is the decommissioning plan. [1]', sources: [{ doc: tag(c, PLAN), page: 1 }] };
-      },
-    });
+      fill: (c) => (isTurn(c)
+        ? { text: 'DEC-77 is the decommissioning plan. [1]', sources: [{ doc: tag(c, PLAN), page: 1 }] }
+        : { text: 'It is the plan. [1]', sources: [{ doc: tag(c, PLAN), page: 1, quote: 'The plan' }] }) });
     await deal(s.repo);
     const r = val(await s.ai.firstPass('d1'));
     const turn = s.fillCalls.find((c) => isTurn(c))!; expect(turn.model).toBe('standard');                                             // the check's model runs the agent
