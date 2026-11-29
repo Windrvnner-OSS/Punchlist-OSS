@@ -8,6 +8,7 @@ import {
   type State, type UiState, dealQuestions, dealFindings, dealHash, dealTwinLabels, pageHash, myDeals,
 } from './state';
 import { conversationDocs, docIndex, scopeHash } from './conversations';
+import { findingTextWithoutNumericMarkers } from '../domain/cite';
 import { docKey } from '../domain/model';
 import type { Item } from '../domain/checklist';
 
@@ -127,9 +128,7 @@ function gather(s: State, query: string, itemsShown: number): { hits: Hit[]; ite
       });
     }
     if (!l) continue;
-    // a hit inside a deal names it, and where another deal has the same name, its counterparty and the day it was made
-    // whole in `where` (the hover); the row, short of room, shows only what differs, as the sidebar does
-    // Work out the labels only for deals with a match.
+    // For the first hit within a deal, prepare a full hover label and a short label distinguishing same-name deals.
     let twins: [string, string, TwinFocus?] | undefined;
     const inDeal = (place = ''): Pick<Hit, 'where' | 'place'> => {
       const [twin, short, focus] = twins ??= [twinOf(d), twinOf(d, true), twinOf(d, 'focus')];
@@ -141,7 +140,9 @@ function gather(s: State, query: string, itemsShown: number): { hits: Hit[]; ite
     };
     for (const f of dealFindings(s, d.id)) {
       const hash = scopeHash({ kind: 'finding', dealId: d.id, findingId: f.id });
-      if (has(f.title, f.workstream, f.body.join(' ').replace(/\s*\[\d+\]/g, ''))) out.push({ key: f.id, kind: 'finding', title: f.title, ...inDeal(), hash });
+      if (has(f.title, f.workstream, findingTextWithoutNumericMarkers(f.body))) {
+        out.push({ key: f.id, kind: 'finding', title: f.title, ...inDeal(), hash });
+      }
       const docs = conversationDocs(s, { kind: 'finding', dealId: d.id, findingId: f.id });
       const seen = new Set<string>();
       for (const src of f.sources) {

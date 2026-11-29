@@ -400,7 +400,6 @@ export function FindingOpening({ dealId, findingId, onOpen, pane }: { dealId: st
     return <div class="opening"><div class="lbl fmeta"><span>{f.workstream}</span></div>{clash}{typing}</div>;
   }
   const { last, previous: prev, previousReview: wasReviewed } = findingHistory(s, f.id);
-  const lastText = last ? historyText(last) : '';
   const busy = s.ui.reassessing.includes(f.id);
   // with no markers in any paragraph, the whole detail rests on all its sources
   const whole = restsOnAllSources(f.body, f.sources.length, f.ownWords);
@@ -418,7 +417,7 @@ export function FindingOpening({ dealId, findingId, onOpen, pane }: { dealId: st
       <div class="opening">
         <div class="lbl fmeta"><span>{f.workstream}{dot(f)}{raised}
           {f.reviewed ? ` · reviewed by ${f.reviewed.by}, ${fmtDate(localYmd(f.reviewed.at))}` : ''}
-          {last ? ` · ${lastText} · ${whenInSentence(last.at)}` : ''}<OnListMark f={f} /></span>
+          {last ? ` · ${historyText(last)} · ${whenInSentence(last.at)}` : ''}<OnListMark f={f} /></span>
           <span class="fctl">
             {/* each control keeps its place and its width whatever the finding's state, so the hand finds it without looking */}
             <button type="button" class={`btn sm rev ${f.reviewed ? 'on' : ''}`} id="f-review" aria-pressed={!!f.reviewed} onClick={() => void store.dispatch(ReviewFinding, { dealId, findingId, reviewed: !f.reviewed }, { idempotencyKey: 'frev-' + f.id })}><Icon name={f.reviewed ? 'check' : 'checkbox'} size={14} /> Reviewed</button>
@@ -457,7 +456,8 @@ export function FindingOpening({ dealId, findingId, onOpen, pane }: { dealId: st
               {x.loc || 'Open'}</button>)}</span>
           </div>)}</div></details>}
         {f.note && <><div class="lbl" style="margin-top:12px">Note</div><p class="dtxt" style="white-space:pre-wrap">{f.note}</p></>}
-        {prev && <details class="prev"><summary>Previous version · {fmtDate(localYmd(prev.at))}{wasReviewed ? ` · reviewed by ${wasReviewed.by}` : ''}</summary><p class="dtxt">{(prev.from as string[]).join(' ').replace(/\s*\[\d+\]/g, '')}</p></details>}
+        {prev && <details class="prev"><summary>Previous version · {fmtDate(localYmd(prev.at))}
+          {wasReviewed ? ` · reviewed by ${wasReviewed.by}` : ''}</summary><p class="dtxt">{prev.text}</p></details>}
         </>}
         {/* drawn afresh for each finding, so a question still saving for one never touches the next one's */}
         <FindingLinks key={f.id} dealId={dealId} f={f} pane={pane} />

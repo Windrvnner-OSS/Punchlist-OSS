@@ -903,13 +903,6 @@
     "issue": 1302
   },
   {
-    "file": "src/ui/findings.tsx",
-    "kind": "pattern",
-    "line": "{prev && <details class=\"prev\"><summary>Previous version · {fmtDate(localYmd(prev.at))}{wasReviewed ? ` · reviewed by ${wasReviewed.by}` : ''}</summary><p class=\"dtxt\">{(prev.from as string[]).join(' ').replace(/\\s*\\[\\d+\\]/g, '')}</p></details>}",
-    "count": 1,
-    "issue": 1361
-  },
-  {
     "file": "src/ui/findingsHead.tsx",
     "kind": "list",
     "line": "const hasExtraFilters = [FF.workstream, FF.reviewed].some(Boolean);",
