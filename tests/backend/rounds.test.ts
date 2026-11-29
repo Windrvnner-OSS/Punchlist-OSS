@@ -2,7 +2,10 @@
 // Rounds, worked out from the check log's lines alone (src/backend/rounds.ts): the state of each round, what each piece
 // still needs, the sample, who owns what, fixed finding ids and codes, and liveness by this PC's own clock.
 import { describe, it, expect } from 'vitest';
-import { view, factsOf, need, undone, sampled, counts, owner, blockOf, unitOf, findingIdFor, docsHash, Observer, type RLine, type RoundDef, type Piece } from '../../src/backend/rounds';
+import {
+  view, keptRound, resultGroups, factsOf, need, undone, sampled, counts, owner, blockOf, unitOf, findingIdFor,
+  docsHash, Observer, type RLine, type RoundDef, type Piece,
+} from '../../src/backend/rounds';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 
 let n = 0; const L = (o: Partial<RLine>, pc = 'a'): RLine => ({ at: '2026-11-12T09:00:00.000Z', n: ++n, pc, ...o });
@@ -10,6 +13,17 @@ const item = (id: string, stage: Piece['stage'] = 'check'): Piece => ({ key: `it
 const plan = (id: string, kind: RoundDef['kind'], pieces: Piece[], more: Partial<RoundDef> = {}): RoundDef => ({ id, kind, by: 'a', docs: 'h', docList: [], core: { key: 'c', ids: [] }, block: 2, pieces, ...more });
 
 describe('the state of a round, from its lines', () => {
+  it('does not follow a nonstring merge destination from a damaged log', () => {
+    const invalidId: string = JSON.parse('1');
+    const lines = [
+      L({ plan: plan('2', 'quick', []) }),
+      L({ plan: plan(invalidId, 'quick', []) }),
+      L({ merged: { round: '2', into: invalidId, extra: [] } }),
+    ];
+    expect(keptRound(view(lines), '2')).toBeUndefined();
+    expect(resultGroups(lines)('2')).toBe('2');
+  });
+
   it('an opening ends with its round line, a done that names it, a merge or an abandonment; a round ends done, merged or abandoned', () => {
     const v = view([L({ opening: { id: 'r1', kind: 'first', by: 'a' } }), L({ opening: { id: 'r2', kind: 'quick', by: 'b' } }, 'b'), L({ opening: { id: 'r3', kind: 'first', by: 'a' } }),
       L({ plan: plan('r1', 'first', [item('x')]) }), L({ done: { items: [], opening: 'r2' } }, 'b'), L({ merged: { round: 'r3', into: 'r1', extra: [item('y')] } })]);

@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { expect, it, vi } from 'vitest';
 import { docsHash, type RLine, type RoundDef } from '../../src/backend/rounds';
-import { checkLines, deal, doc, itemsIn, Mem, OK, setup } from './reviewKit';
+import { checkLines, deal, doc, itemsIn, Mem, nth, OK, setup, val } from './reviewKit';
 
 const OFFICE = 'office';
 const PEER = 'peer';
@@ -97,6 +97,57 @@ it('drops a late merged result when the PC wakes between reading the round and c
     mayReturn.resolve();
     expect((await run).ok).toBe(true);
     expect(log().filter((line) => line.pc === OFFICE && line.item === item.id)).toEqual([]);
+  } finally {
+    await close();
+  }
+});
+
+it.each([
+  { name: '51 merges', depth: 51, competing: false },
+  { name: 'competing merge records', depth: 1, competing: true },
+])('keeps a held finding after $name (#1457)', async ({ depth, competing }) => {
+  const batch = await heldBatch((call) => ({
+    items: itemsIn(call).map(({ tag }) => ({
+      id: tag, result: 'finding', title: 'Credit margin exceeds the agreed rate', workstream: 'Legal',
+      body: ['The margin is 3.25%. [1]'], next: '', sources: [{ doc: nth(call, 1), page: 1 }],
+    })),
+  }));
+  const { ai, close, claimed, docList, item, log, mayClaim, mayReturn, plan, read, run, say } = batch;
+  try {
+    await read.promise;
+    mayClaim.resolve(true);
+    await claimed.promise;
+    say(PEER, { plan: plan(KEPT, PEER) });
+    await vi.advanceTimersByTimeAsync(WATCH);
+    expect(log().some((line) => line.member?.round === KEPT && line.pc === OFFICE)).toBe(true);
+
+    let target = KEPT;
+    for (let index = depth; index > 0; index--) {
+      const next = `r_0${String(index).padStart(3, '0')}`;
+      say(next, { plan: plan(next, next) });
+      say(next, { merged: { round: target, into: next, extra: [] } });
+      target = next;
+    }
+    const passed = { item: item.id, result: 'ok' as const, docs: docList };
+    if (competing) {
+      const earlier = 'r_0000';
+      // An older plan arrives with a competing merge, after the office has already joined KEPT.
+      say(earlier, { n: 1, plan: plan(earlier, earlier) });
+      say(PEER, { ...passed, round: target });
+      say(PEER, { done: { round: target, items: [item.id], docs: docList } });
+      say(earlier, { merged: { round: KEPT, into: earlier, extra: [] } });
+      target = earlier;
+    }
+    const pass = { ...passed, round: target };
+    say(PEER, pass);
+    say(PEER, { done: { round: target, items: [item.id], docs: docList } });
+    await vi.advanceTimersByTimeAsync(WATCH);
+
+    mayReturn.resolve();
+    val(await run);
+    expect(log().some((line) => line.pc === OFFICE && line.item === item.id && line.result === 'finding')).toBe(true);
+    say(PEER, pass);
+    expect(val(await ai.checklist('d1')).find((row) => row.id === item.id)?.result).toBe('finding');
   } finally {
     await close();
   }

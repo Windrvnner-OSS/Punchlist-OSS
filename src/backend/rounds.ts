@@ -134,6 +134,36 @@ export interface View {
 
 type Merges = Map<string, { sources: Set<string>; extra: Map<string, Piece> }>;
 
+function isLowerRoundId(target: unknown, source: unknown): boolean {
+  return typeof target === 'string' && typeof source === 'string' && target < source;
+}
+
+/** Which round a result belongs to, even if another PC recorded the merge after the source ended (#1457). */
+export function resultGroups(lines: RLine[]) {
+  const targets = new Map<string, string>();
+  for (const { merged } of lines) {
+    // As in checklist replay, the last merge for a source is the one read. A writer only merges into a lower ID.
+    if (merged && isLowerRoundId(merged.into, merged.round)) targets.set(merged.round, merged.into);
+  }
+  for (const source of [...targets.keys()].sort()) {
+    const target = targets.get(source)!;
+    // Any link from the target was resolved earlier because the target sorts first.
+    targets.set(source, targets.get(target) ?? target);
+  }
+  return (id?: string) => id === undefined ? undefined : targets.get(id) ?? id;
+}
+
+/** Follow the recorded end of each round when checking whether a held batch can still write (#1457). */
+export function keptRound(v: View, id?: string): RoundState | undefined {
+  let round = id === undefined ? undefined : v.rounds.get(id);
+  while (round?.end?.kind === 'merged') {
+    const target = round.end.into;
+    if (!isLowerRoundId(target, round.def.id)) return undefined;
+    round = v.rounds.get(target);
+  }
+  return round;
+}
+
 /** the state of every round, from the deal's lines in order */
 export function view(lines: RLine[]): View {
   const out: View = { rounds: new Map(), openings: new Map(), wanted: [], dues: [], lines };

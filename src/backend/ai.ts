@@ -83,7 +83,11 @@ import {
   RATINGS, riskGroups, keyRisksOf, unratedFindings, type Grouped, type Rating, type RiskGroup,
 } from '../domain/memo';
 import { SERVICE, control } from '../control';
-import { view, openRounds, serves, factsOf, finishedAt, need, undone, blockOf, unitOf, owner, findingIdFor, docsHash, isItem, itemOf, findingOf, counts, Observer, type View, type RoundState, type RoundKind, type RoundDef, type Piece, type RLine, type PieceFacts } from './rounds';
+import {
+  view, openRounds, serves, factsOf, finishedAt, need, undone, blockOf, unitOf, owner, findingIdFor, docsHash,
+  isItem, itemOf, findingOf, counts, keptRound, resultGroups, Observer,
+  type View, type RoundState, type RoundKind, type RoundDef, type Piece, type RLine, type PieceFacts,
+} from './rounds';
 import { retrier, type RetryOptions } from './retry';
 
 /** One thing the first pass checks. `id` is the checklist's own and must stay the same from run to run. */
@@ -2049,12 +2053,11 @@ export function nodeAi(o: AiOptions) {
    * changes nothing unless it carries an effect.
    */
   const keep = (latest: Map<string, CheckLine>, l: CheckLine, group: (id?: string) => string | undefined = (id) => id) => { if (!l.item || !l.result) return; const cur = latest.get(l.item); latest.set(l.item, cur && cur.round && group(cur.round) === group(l.round) ? counts(cur, l, (y) => y.result === 'finding') : l); };
-  /** which round each round's lines count for: itself, or the round it was merged into */
-  const groupsOf = (all: CheckLine[]) => { const into = new Map<string, string>(); for (const l of all) if (l.merged) into.set(l.merged.round, l.merged.into); return (id?: string) => { let x = id; for (let i = 0; x && into.has(x) && i < 50; i++) x = into.get(x); return x; }; };
   /** the latest outcome of each item, and the items of the last run that got to the end */
   async function outcomes(dealId: string, all?: CheckLine[]) {
     const latest = new Map<string, CheckLine>(); let done: string[] | undefined; let known: string[] | undefined; let full: (FullCheck & { at: string; round?: string }) | undefined;
-    const rows = all ?? await lines(dealId); const group = groupsOf(rows);
+    const rows = all ?? await lines(dealId);
+    const group = resultGroups(rows);
     let fullPc: string | undefined;
     for (const l of rows) { if (l.full) { if (!(full && l.full.round && full.round === l.full.round && (fullPc ?? '') <= (l.pc ?? ''))) { full = { ...l.full, at: l.full.done ?? l.at }; fullPc = l.pc; } } else if (l.done) { done = l.done.items; known = l.done.docs ?? known; } else keep(latest, l, group); }
     return { latest, done, known, full };
@@ -3844,7 +3847,7 @@ export function nodeAi(o: AiOptions) {
     async progress(dealId: string): Promise<Result<DealProgress>> {
       try {
         const all = await lines(dealId); const read = new Set<string>(); const latest = new Map<string, CheckLine>(); let done: string[] | undefined; let core: string[] = [];
-        const group = groupsOf(all);
+        const group = resultGroups(all);
         for (const l of all) { if (l.item) { keep(latest, l, group); if (l.result && l.result !== 'unsettled') for (const id of l.docs ?? []) read.add(id); } else if (l.done) done = l.done.items; }
         core = await coreOf(dealId, true);   // worked out as a check would, with nothing described for it
         const isCore = new Set(core); const folders = new Map<string, { folder: string; files: number; read: number; core: number; coreRead: number; copies?: number }>();
@@ -3868,7 +3871,8 @@ export function nodeAi(o: AiOptions) {
     async checklist(dealId: string): Promise<Result<ChecklistRow[]>> {
       try {
         const latest = new Map<string, CheckLine>(); let done: string[] | undefined;
-        const all = await lines(dealId); const group = groupsOf(all);
+        const all = await lines(dealId);
+        const group = resultGroups(all);
         for (const l of all) { if (l.item) keep(latest, l, group); else if (l.done) done = l.done.items; }
         const recs = o.docs.records(dealId); const name = new Map(recs.map((r) => [r.docId, r.name]));
         // a document with no readable text (a scan, most often) was given but could not be read: a gap never counts it as checked
@@ -4035,8 +4039,6 @@ export function nodeAi(o: AiOptions) {
   }
   const heart = setInterval(beat, T.watch);
   (heart as { unref?: () => void }).unref?.();
-  /** the most merges followed from one round to the round it ended in, in case the lines ever loop */
-  const MERGES_MAX = 50;
   const preparing = new Set<string>();                                           // openings this PC is preparing now
   const background = new Set<Promise<unknown>>();
   const later = (go: () => Promise<unknown>) => { const p = go().catch(() => undefined); background.add(p); void p.finally(() => background.delete(p)); };
@@ -4172,10 +4174,9 @@ export function nodeAi(o: AiOptions) {
    */
   async function lastRound(dealId: string, roundId: string) {
     const v = view(await lines(dealId));
-    let R = v.rounds.get(roundId);
-    for (let i = 0; R?.end?.kind === 'merged' && i < MERGES_MAX; i++) R = v.rounds.get(R.end.into);
-    const kept = R;
-    return !!kept && ![...v.rounds.values()].some((x) => !kept.ids.has(x.def.id) && x.n > kept.n) && !liveOpening(v);
+    const kept = keptRound(v, roundId);
+    if (!kept || liveOpening(v)) return false;
+    return ![...v.rounds.values()].some((round) => round.n > kept.n && !kept.ids.has(round.def.id));
   }
   /** say this PC is still in the round; after a gap longer than a lapse (it slept) that is a new epoch */
   async function renew(dealId: string, R: RoundState) {
@@ -4662,7 +4663,7 @@ export function nodeAi(o: AiOptions) {
     // a check wanted while out of touch that no round has met, with none under way that could still meet it: once back in
     // touch it is started (in place of an older "told it did not start")
     if (n.wanted && !id) { if (openRounds(v).some((r) => !r.end) || liveOpening(v)) return undefined; forget(); return n.kind === 'first' ? undefined : { restart: n.kind }; }
-    let R = id ? v.rounds.get(id) : undefined; while (R?.end?.kind === 'merged') R = v.rounds.get(R.end.into);
+    const R = keptRound(v, id);
     if (!R?.end) return undefined;
     forget();
     return R.end.kind === 'done' ? { summary: summaryOf(dealId, v, R) } : { failed: COULD_NOT };
