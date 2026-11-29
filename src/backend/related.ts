@@ -11,7 +11,7 @@
  * or folded into a series misleads. The word lists come from the control file (lists.relationWords and the rest).
  */
 import { tokens, fold, indexWords } from './words';
-import { datedReport, isStageFolder, MARK, versionOf } from './families';
+import { datedReport, MARK, versionOf } from './families';
 import { folderDate, MONTH_NAME as MONTH, monthOf, periodDate } from './documentDates';
 import {
   nameAlternatives as alt, RELATION_CONNECTOR as CONN, RELATION_ID as ID, RELATION_ORDINAL as ORD,
@@ -386,7 +386,7 @@ const twoDigitYears = (l: Doc[]) => { const ns = l.flatMap((d) => MONTH_NN.exec(
  * folders are set aside ("PPA/" and "PPA/Drafts/2024-09-10/"), not two projects' contracts of one name */
 const oneAgreement = (l: Doc[]) => {
   if (agreements(l) !== 1) return false;
-  const at = l.map((p) => `${p.dirs.filter((f) => !folderDate(f) && !isStageFolder(f)).join('/')}/`)
+  const at = l.map((p) => `${p.dirs.filter((f) => !folderDate(f)).join('/')}/`)
     .sort((a, b) => a.length - b.length);
   return at.every((x) => x.startsWith(at[0]));
 };

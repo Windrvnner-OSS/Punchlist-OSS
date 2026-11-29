@@ -139,8 +139,6 @@ describe('reported periods in the findings sweep (#432)', () => {
     ['Monthly Operating Report January 2025 North Plant.pdf', ['2025-01-31', '2025-02-03']],
     ['Monthly Operating Report North Plant January 2025.pdf', ['2025-01-31', '2025-02-03']],
     ['January 2025 Monthly Report.pdf', ['2025-01-31', '2025-02-03']],
-    ['Monthly Report - January 2025.pdf', ['Draft 2025-01-31', 'Final 2025-02-03']],
-    ['Monthly Report January 2025.pdf', ['Draft 2025-01-31', 'Issued 2025-02-03']],
     ['Monthly Report January 2025.pdf', ['North Plant 2025-01-31', '2025-02-03 North Plant']],
     ['Monthly Operating Report for the month ended January 31, 2025.pdf', ['2025-01-31', '2025-02-03']],
     ['Monthly Operating Report for the month of January 2025.pdf', ['2025-01-31', '2025-02-03']],
@@ -148,7 +146,6 @@ describe('reported periods in the findings sweep (#432)', () => {
     ['Monthly Operating Report for (January 2025) Issued for Review.pdf', ['2025-01-31', '2025-02-03']],
     ['Monthly Operating Report for January 31, 2025 (Issued).pdf', ['2025-01-31', '2025-02-03']],
     ['Quarterly Operating Report for the quarter ended March 31, 2025.pdf', ['2025-03-31', '2025-04-03']],
-    ['Monthly Report - January 2025.pdf', ['Draft - 2025-01-31', '2025-02-03 - Final']],
     ['Monthly Operating Report (January 2025 - Issued 2025-02-03).pdf', ['2025-01-31', '2025-02-03']],
     ['Monthly Operating Report (January 2025 - Credit Agreement dated 2024-04-15).pdf',
       ['2025-01-31', '2025-02-03']],
@@ -177,6 +174,15 @@ describe('reported periods in the findings sweep (#432)', () => {
     const result = candidates(name, folders);
     expect(result.docs.map((d) => d.docId)).toEqual(['1']);
     expect(result.earlier.get('1')).toEqual(['0']);
+  });
+  it.each([
+    ['Monthly Report - January 2025.pdf', ['Draft 2025-01-31', 'Final 2025-02-03']],
+    ['Monthly Report January 2025.pdf', ['Draft 2025-01-31', 'Issued 2025-02-03']],
+    ['Monthly Report - January 2025.pdf', ['Draft - 2025-01-31', '2025-02-03 - Final']],
+  ])('sweeps every report whose dated folders carry different labels: %s %j', (name, folders) => {
+    const result = candidates(name, folders);
+    expect(result.docs.map((d) => d.docId)).toEqual(['0', '1']);
+    expect(result.earlier.size).toBe(0);
   });
   it('sweeps the current report when its labeled issuance date changed', () => {
     const names = ['2025-01-31', '2025-02-03']

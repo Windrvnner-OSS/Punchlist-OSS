@@ -151,9 +151,9 @@ describe('complete families: what the design promises', () => {
     expect(read(['August', 'September', 'October'].map((m) => `R/FY2025 Reports/Monthly Report ${m}.pdf`)).series.map((s) => last(s[0]))).toEqual(['Monthly Report October.pdf']);
     expect(read(['Nov 24', 'Dec 24', 'Jan 25', 'Feb 25'].map((m) => `R/Monthly Report ${m}.pdf`)).series.map((s) => last(s[0]))).toEqual(['Monthly Report Feb 25.pdf']);
   });
-  it('an executed copy and drafts in sibling stage folders are one agreement', () => {
+  it('folders named Executed and Drafts are ordinary folders: a copy in each is not one agreement', () => {
     const f = read(['EPC/Executed/EPC Contract.pdf', 'EPC/Drafts/2024-09-10/EPC Contract.docx', 'EPC/Schedule 1 to EPC Contract.pdf']);
-    expect(f.of.get('EPC/Schedule 1 to EPC Contract.pdf')).toHaveLength(2); expect(f.alone.has('EPC/Schedule 1 to EPC Contract.pdf')).toBe(true);
+    expect(f.of.get('EPC/Schedule 1 to EPC Contract.pdf')).toHaveLength(2); expect(f.alone.has('EPC/Schedule 1 to EPC Contract.pdf')).toBe(false);
   });
   it('a change order written "Co" first in its name is one; "Co" after a name is a company', () => {
     const f = read(['EPC/EPC Contract.pdf', 'EPC/Co 12 - Fence.pdf', 'EPC/Co. 13 - Gate.pdf', 'EPC/Change Orders/co 1.pdf', 'EPC/EPC Co 14 - Gate.pdf', 'EPC/Contoso Co 2 - Officer Certificate.pdf']);
