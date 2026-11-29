@@ -7,7 +7,7 @@
  */
 import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import type { DocRef } from '../app/conversations';
-import { menuSections, type MenuGroup } from '../app/citations';
+import { readingMenu, type ReadingMenuGroup } from '../app/citations';
 import { DocName } from './docName';
 import { CachedMark } from './cached';
 import { ChoiceCheck } from './moreMenu';
@@ -24,21 +24,22 @@ export function alsoIn(all: DocPlaceRef[]): { text: string; title: string } | nu
   return { text: names.length === 1 ? `Also in ${names[0]}` : `Also in ${names.length} more folders: ${names.join(', ')}`, title: rest.map((p) => [...p.folder.split('/').filter(Boolean), p.name].join(' › ')).join('\n') };
 }
 
-type RowProps = { g: MenuGroup; current: number; pick: (i: number) => void; dealId: string };
+type RowProps = { g: ReadingMenuGroup; current: number; pick: (i: number) => void; dealId: string };
 function DocRow({ g, current, pick, dealId }: RowProps) {
   const store = useStore(); const s = useAppState(); const deal = g.ref.dealId ?? dealId;
   useEffect(() => { void store.loadPlaces(deal, g.ref.docId); }, [deal, g.ref.docId]);
   const also = alsoIn(s.places[`${deal}|${g.ref.docId}`] ?? []);
-  const on = g.items.some((it) => it.i === current);
+  const { selected, pickIndex, singlePage: single } = g;
   const pages = g.pages;
   const many = pages.length > 3;
   const buttons = pages.map((it) => <button type="button" role="menuitem" key={it.x.loc} class={`dm-p ${it.i === current ? 'on' : ''}`} aria-current={it.i === current ? 'page' : undefined} aria-label={`${g.ref.doc}, ${it.x.loc}`} onClick={(e) => { e.stopPropagation(); pick(it.i); }}>{it.x.loc || '—'}</button>);
   return (
-    <div class={`dm-r ${on ? 'on' : ''} ${many ? 'many' : ''} ${pages.length === 1 ? 'single' : ''} ${also ? 'also' : ''}`} onClick={() => pick(on ? current : pages[0].i)}>
+    <div class={`dm-r ${selected ? 'on' : ''} ${many ? 'many' : ''} ${single ? 'single' : ''} ${also ? 'also' : ''}`}
+      onClick={() => pick(pickIndex)}>
       {also ? <span class="nmw"><span class="nm"><DocName name={g.ref.doc} /><CachedMark doc={g.ref} /></span><span class="alsoat" title={also.title}>{also.text}</span></span>
         : <span class="nm"><DocName name={g.ref.doc} /><CachedMark doc={g.ref} /></span>}
       {!many && <span class="pgs">{buttons}</span>}
-      <span class="dtk"><ChoiceCheck on={on} /></span>
+      <span class="dtk"><ChoiceCheck on={selected} /></span>
       {many && <span class="flow">{buttons}</span>}
     </div>);
 }
@@ -47,7 +48,8 @@ export function DocMenu({ docs, index, aside, headed, pick, dealId }: { docs: Do
   const root = useRef<HTMLDivElement>(null);
   // open with the page being read in view, however long the list is
   useLayoutEffect(() => { root.current?.querySelector('.dm-r.on')?.scrollIntoView({ block: 'nearest' }); }, []);
-  const secs = menuSections(docs, aside); const current = aside ? -1 : index ?? 0; const titled = headed || secs.length > 1;
+  const { sections: secs, current, multipleSections } = readingMenu(docs, index, aside);
+  const titled = headed || multipleSections;
   return (
     <div class="docmenu dm" role="menu" ref={root}>{secs.map((sec) => (
       <div class="dm-sec" key={sec.key} role="group" aria-label={sec.title}>
