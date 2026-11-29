@@ -101,3 +101,10 @@ export function issuesListRemoval(list: ReturnType<typeof deletedIssuesLists>[nu
   const input = { dealId, doc: list.doc, approvedImpact: removalImpact(dealId, list.doc, list) };
   return { ask: `Remove ${name}?`, text: deleted + marks, input };
 }
+
+/** Whether the confirmation's deal is the open one and the list it names is still there. */
+export function removalTargetPresent(
+  lists: readonly { doc: string }[], dealId: string, input: { dealId: string; doc: string },
+) {
+  return input.dealId === dealId && lists.some((list) => list.doc === input.doc);
+}

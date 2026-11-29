@@ -9,6 +9,10 @@ import type { State, UiState } from './state';
 import type { Store } from './store';
 
 export type DealForm = NonNullable<UiState['newDeal']>;
+export function removeWaitingFolder(folders: DealForm['folders'], index: number) {
+  return folders.filter((_, at) => at !== index);
+}
+
 type FolderName = Pick<Folder, 'path' | 'label'>;
 
 /** A folder's own name, the last part of its path, whole. */

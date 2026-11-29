@@ -8,14 +8,7 @@ import type { DraftRef } from '../ports';
 import { useAppState, useStore } from './hooks';
 import { Icon } from './icons';
 import { ChoiceCheck } from './moreMenu';
-import { shownDrafts } from '../app/citations';
-
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-/** "Apr 15", or with the year "Apr 15, 2026"; a draft whose folder has no date is named by its folder */
-export const draftDate = (d: DraftRef, year = false) => {
-  const m = d.date ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(d.date) : null;
-  return m ? `${MONTHS[+m[2] - 1]} ${+m[3]}${year ? `, ${m[1]}` : ''}` : d.folder.split('/').pop() || d.folder;
-};
+import { currentDraft, draftDate, shownDrafts } from '../app/citations';
 
 /** the document's drafts, read the first time it is shown; none until then, and none when it has no family */
 export function useDrafts(dealId: string, docId: string): DraftRef[] {
@@ -26,7 +19,8 @@ export function useDrafts(dealId: string, docId: string): DraftRef[] {
 
 /** The bar's drafts control: the open draft's date, opening the list. */
 export function DraftsButton({ drafts, docId, open, setOpen }: { drafts: DraftRef[]; docId: string; open: boolean; setOpen: (v: boolean) => void }) {
-  const cur = drafts.find((d) => d.docId === docId); if (!cur) return null;
+  const cur = currentDraft(drafts, docId);
+  if (!cur) return null;
   return (
     <button type="button" id="doc-drafts" class={`drafts ${open ? 'on' : ''}`} title={`${drafts.length} drafts`} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
       <Icon name="stack" size={15} /><span>{draftDate(cur)}</span><Icon name={open ? 'chev' : 'chevup'} size={13} />

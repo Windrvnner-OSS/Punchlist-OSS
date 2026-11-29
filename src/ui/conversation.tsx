@@ -14,6 +14,7 @@ import {
   composerScope, composerText, convKey, dealIdOf, suggestions, conversationDocs, findDoc, filesDealOf, scopeValid,
   sendTyped, setComposerText, type Scope,
 } from '../app/conversations';
+import { displayPairs } from '../app/threads';
 import { isOwnFiles, type Deal, type Question, type Source } from '../domain/model';
 import { attachFiles, composerChips } from '../app/attachments';
 import { type Message, type State, isReading, askAbout, askAcross, myDeals } from '../app/state';
@@ -187,8 +188,7 @@ function Messages({ scope, thread, onOpen }: {
   scope: Scope; thread: Message[]; onOpen: (src: Source, ask?: string) => void;
 }) {
   const state = useAppState();
-  const pairs: [Message, Message | undefined][] = [];
-  for (let i = 0; i < thread.length; i += 2) pairs.push([thread[i], thread[i + 1]]);
+  const pairs = displayPairs(thread);
   const suggested = suggestions(state, scope);
   // an answer under way while nobody is signed in waits for the sign-in, and says so rather than "Researching";
   // it carries on after

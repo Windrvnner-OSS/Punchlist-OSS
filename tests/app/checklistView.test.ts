@@ -2,7 +2,9 @@
 import { expect, it } from 'vitest';
 import { checklistDrafts } from '../../src/app/checklistDrafts';
 import { checklistQuestionTarget } from '../../src/app/checklistQuestion';
-import { findingsRaisedOnItem, checklistView, gapSearches } from '../../src/app/checklistView';
+import {
+  checklistSourcePreview, foldedChecklistFilters, findingsRaisedOnItem, checklistView, gapSearches,
+} from '../../src/app/checklistView';
 import { initialState, type State } from '../../src/app/state';
 import { itemId, type Item } from '../../src/domain/checklist';
 import type { ChecklistRow } from '../../src/ports';
@@ -220,4 +222,26 @@ it('groups list-backed and legacy rows according to the effective filter and fla
   expect(viewFor(state, 'finding')).toMatchObject({ grouped: false, flaggedAbove: true });
   expect(viewFor(state, 'gap')).toMatchObject({ grouped: false, flaggedAbove: false });
   expect(viewFor(state, 'off')).toMatchObject({ on: 'all', grouped: true, flaggedAbove: true });
+});
+
+it('previews the first citation or up to two documents and counts the remainder', () => {
+  const docs = ['Agreement.pdf', 'Model.xlsx', 'Lease.pdf'].map((name) => ({ docId: name, name }));
+  const sources = docs.map(({ docId, name }) => ({ doc: name, docId, loc: 'p. 4' }));
+  expect(checklistSourcePreview({ docs: [] })).toEqual({ parts: [], more: 0 });
+  expect(checklistSourcePreview({ docs: docs.slice(0, 2) }))
+    .toEqual({ parts: ['Agreement.pdf', 'Model.xlsx'], more: 0 });
+  expect(checklistSourcePreview({ docs, sources: [] })).toEqual({ parts: ['Agreement.pdf', 'Model.xlsx'], more: 1 });
+  expect(checklistSourcePreview({ docs, sources: sources.slice(1, 2) }))
+    .toEqual({ parts: ['Model.xlsx', 'p. 4'], more: 0 });
+  expect(checklistSourcePreview({ docs, sources })).toEqual({ parts: ['Agreement.pdf', 'p. 4'], more: 2 });
+});
+
+it('folds only the available rare filter entries, keeping their labels and order', () => {
+  const filters: [Filter, string][] = [
+    ['all', 'All 20'], ['person', 'Resolved by a Person 8'],
+    ['satisfied', 'Satisfied 9'], ['gone', 'Finding Deleted 3'],
+  ];
+  expect(foldedChecklistFilters(filters, true)).toEqual([filters[1], filters[3]]);
+  expect(foldedChecklistFilters(filters, false)).toEqual([]);
+  expect(foldedChecklistFilters([['off', 'Turned Off 1']], true)).toEqual([['off', 'Turned Off 1']]);
 });
