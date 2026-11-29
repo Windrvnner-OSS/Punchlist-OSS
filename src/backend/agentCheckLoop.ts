@@ -203,8 +203,7 @@ class CheckLoop {
     }
     if (tool === 'read') {
       const names = listOf(reply.docs).map(String);
-      const left = names.length > limits.width ? ` Only the first ${limits.width} were read: ask for the rest next.` : '';
-      return run.read(names.slice(0, limits.width), limits.width) + left;
+      return run.read(names, limits.width);
     }
     return `There is no tool "${tool}": use "open_folder", "find" or "read", or answer.`;
   }

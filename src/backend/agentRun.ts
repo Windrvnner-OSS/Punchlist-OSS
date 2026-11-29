@@ -175,7 +175,7 @@ export class AgentRun {
       // quote is found; only when nothing matches is the model's wrapping quote or bracket taken off
       const said = name.trim();
       const unwrapped = said.replace(/^["'`[]+|["'`\]]+$/g, '');
-      const found = this.opened.find((x) => this.idOf(x) === name)
+      const found = this.opened.find((x) => this.idOf(x) === name) ?? recs.find((x) => this.idOf(x) === name)
         ?? this.byPath(said, recs) ?? this.byPath(unwrapped, recs);
       if (found && !picked.some((x) => sameDoc(x, found))) picked.push(found);
       else if (!found) missing.push(unwrapped);
@@ -198,9 +198,9 @@ export class AgentRun {
     const attached = this.whole.length
       ? `You asked to read ${this.whole.map((s) => this.idOf(s)).join(', ')}: they are attached to this message.`
       : 'No document was attached.';
-    const left = docs.filter((d) => !this.whole.some((s) => sameDoc(s, d))).map((d) => this.kit.where(d.rec));
+    const left = docs.filter((d) => !this.whole.some((s) => sameDoc(s, d))).map((d) => this.idOf(d));
     const notAttached = left.length
-      ? ` Not attached: ${left.join('; ')}. Ask for them next, by path as listed: ${width} at most at a time.`
+      ? ` Not attached: ${left.join('; ')}. Ask for them next, by id: ${width} at most at a time.`
       : '';
     const notFound = missing.length
       ? ` Not found: ${missing.join('; ')}. Name a document by its id or its path as listed.`

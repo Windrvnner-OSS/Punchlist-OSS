@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { AgentRun } from '../../src/backend/agentRun';
 import type { AgentKit } from '../../src/backend/agentKit';
+import type { DocRecord } from '../../src/backend/documents';
 
 /** a run over one deal whose documents have these names, with only what the read tool uses */
 function runOver(names: string[]) {
@@ -52,10 +53,10 @@ describe('the read tool keeps a blackline with its clean draft and drops nothing
     const attached = run.whole.map((s) => s.rec.name);
     expect(attached.length).toBeLessThanOrEqual(8);
     expect(attached).not.toContain(recs[21].name);
-    expect(notice).toContain(`Not attached: ${recs[21].name}`);
+    expect(notice).toContain(`Not attached: ${recs[21].docId}`);
     expect(run.touched.size).toBe(run.whole.length);
     expect(run.opened.map((s) => s.rec.name).sort()).toEqual([...attached].sort());
-    run.read([recs[21].name], 8);
+    run.read([recs[21].docId], 8);
     expect(run.whole.map((s) => s.rec.name)).toEqual([recs[22].name, recs[21].name]);
   });
 
@@ -85,7 +86,7 @@ describe('the read tool keeps a blackline with its clean draft and drops nothing
 
   it('counts only the attached of a person\'s given files as searched, and names the rest', () => {
     const { run, recs } = runWithBlacklines(40);
-    const notice = run.readDocs(recs.slice(0, 12).map((rec) => ({ dealId: 'deal', rec })), 8);
+    const notice = run.readDocs(recs.slice(0, 12).map((rec) => ({ dealId: 'deal', rec: rec as DocRecord })), 8);
     expect(run.whole.length).toBeLessThanOrEqual(8);
     expect(run.touched.size).toBe(run.whole.length);
     expect(run.opened.length).toBe(run.whole.length);
@@ -96,5 +97,19 @@ describe('the read tool keeps a blackline with its clean draft and drops nothing
     const { run, recs } = runWithBlacklines(6, 1);
     run.read([recs[0].name, recs[2].name], 1);
     expect(run.whole.map((s) => s.rec.name)).toEqual([recs[1].name, recs[0].name]);
+  });
+});
+
+describe('the read tool re-asks for a document left out, by the id it was named by (#1213)', () => {
+  it('reaches the second of two same-named documents in two deals', () => {
+    const rec = (docId: string) => ({ docId, name: 'SPA.pdf', pages: 1 }) as DocRecord;
+    const where = (r: { name: string }) => r.name;
+    const kit = { records: (deal: string) => [rec(`${deal}1`)], where } as unknown as AgentKit;
+    const run = new AgentRun(kit, { deals: ['a', 'b'] } as never, { steps: [] } as never,
+      { width: 1, searchPage: 25, chars: 375_000, limit: 750_000 });
+    const notice = run.readDocs([{ dealId: 'a', rec: rec('a1') }, { dealId: 'b', rec: rec('b1') }], 1);
+    const id = notice.match(/Not attached: (.*?)\. Ask for/)![1];
+    run.read([id], 1);
+    expect(run.whole.map((s) => s.dealId)).toEqual(['b']);
   });
 });
