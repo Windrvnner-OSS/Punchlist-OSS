@@ -262,6 +262,18 @@ describe('searching findings from the chat, a page at a time', () => {
   }, 60_000);
 });
 
+describe('a search the model gives the chat agent', () => {
+  it('is shown whole, however long, in the message back to the model (#1452)', async () => {
+    const long = 'hedge swap ISDA master agreement interest rate cap collar counterparty confirmation schedule credit '
+      + 'support annex board approval minutes';
+    const s = setup(calls({ tool: 'search', what: 'findings', query: long }));
+    await findings(s.repo, 40);
+    expect((await s.ai.answer(ask('What is outstanding?'))).ok).toBe(true);
+    expect(long.length).toBeGreaterThan(120);
+    expect(result(s, 2)).toContain(`You searched findings for “${long}”`);
+  }, 60_000);
+});
+
 describe('the page a search asks for', () => {
   it('reads "2" as page 2, and anything that is not a whole number of 1 or more as page 1', () => {
     expect(pageNumber('2')).toBe(2);

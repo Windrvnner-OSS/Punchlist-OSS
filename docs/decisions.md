@@ -160,7 +160,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - With no lists, the **Firm’s Checklist** dialog shows one 160px drop area, "Drop a checklist here, or choose a file…"; an import under way reopens as it was left.
 - A deal has no "Add an item": the checklist stays based on the master checklist.
 - **Turn Off Item** is in an item's ⋯ menu; a turned-off item stays in place, dimmed.
-- Paste a checklist or import a clearly laid-out Word, RTF, PDF, OpenDocument text (`.odt`), or plain text file (#1393).
+- Paste a checklist or import a clearly laid-out Word, RTF, OpenDocument text (`.odt`), or plain text file (#1393, #118).
   The model reads it, every line is accounted for, and lines left out are listed with a checkbox to bring them in.
   A line brought in comes in exactly as written, its bullet or number included. The app keeps every item's wording
   as written and stores every line the model reads with its edge spaces and tabs. Here accuracy comes
@@ -223,7 +223,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Answers cite sources sentence by sentence with a dotted underline, without numbered markers (#636). While a finding is being edited, each citation shows as a tag of at most 30 characters after its sentence (#636). An answer can become a finding, a question, or a response.
 - Cited phrases show the pointer cursor when they open a source. Hover-only citations keep the default cursor (#440).
 - Source chips keep the cited location and tags whole. The name shortens to fit and appears in full on hover (#441).
-- Chat is an agent with search, read, folder, and brief tools. Its answer may offer one action, which the app checks against the deals and the conversation before it shows the button, and checks that its deal still exists when it is pressed. A deal the answer names must be in the person's own list, by its exact name, which no other deal there has (#1054). The brief tool catches up on a deal with the deal brief, two AI paragraphs on its open findings (#1017). A folder read always covers the whole folder; reading more than `limits.folderDocs` documents asks first, and **Stop** answers from what was found.
+- Chat is an agent with search, read, folder, and brief tools. Its answer may offer one action, which the app checks against the deals and the conversation before it shows the button, and checks that its deal still exists when it is pressed. A deal the answer names must be in the person's own list, by its exact name, which no other deal there has (#1054). The brief tool catches up on a deal with the deal brief, the AI paragraphs on its open findings, asked for two and all kept as written (#1017, #1222). A folder read always covers the whole folder; reading more than `limits.folderDocs` documents asks first, and **Stop** answers from what was found.
+  Folder results count unavailable files once across batches and fit retry paths alongside compact citations.
+  Excerpts use remaining room and keep the selected locations. The same folder and query retry unread files (#480, #1430).
 - While chat works, it shows "Researching" with the full trace; once it has answered, it shows "Researched · N steps · N of M documents searched · time", never "read" (option D).
 - Tool calls run inline by default; the hybrid and native modes are set by `models.toolCalls`.
 - The chat's search gives its results a page at a time, ranked by one keyword scoring (BM25): documents `limits.docsPerCall` a page from the ranking, findings and Q&A `limits.searchPage` a page, or fewer when that many would hold more than half of what the kept conversation holds before it is compacted, each record whole and each Q&A row in full. The model asks for any page (#1102, #1091).
@@ -296,10 +298,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Core documents are worked out on each PC without a model; see docs/core-documents-design.md.
 - When an agreement is core, its whole family is core too: schedules, exhibits, annexes, amendments, side letters, signature pages, and change orders, identified from names and paths only; see docs/core-families-design.md.
 - Synonyms and abbreviations come from a library in the control file (`lists.synonyms`).
-- Incremental arrival screening returns descriptions and possible checklist impact in one reply. Descriptions are saved independently of impact (#1442).
-- Known earlier drafts are described when a check or question reads them (#1442). Descriptions on read are tried at most three times.
-- Files identified by a site-lease title or folder are described when a check or question reads them (#1442).
-  A named lease folder identifies files labeled as leases or parcels. A separately titled notice stays eligible up front.
+- Only documents that are read get a description, which is tried at most three times.
 - Each call carries at most `limits.docsPerCall` documents (default 8, range 1 to 20).
 - The app keeps at most 500 of its own files per person in the model service's file store and never touches other files.
 
@@ -345,9 +344,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A model is used only for work that needs language understanding. Parsing, matching, numbering, dates and periods, sorting, counting, and formatting are done in code, including the selecting, matching, formatting, and checking around an AI feature's model call; a model sees saved records (questions, earlier responses, documents, findings and checklist items) by their permanent ids, never their numbers or labels; texts that are not saved records (such as a pair of texts) are named by neutral tags, never numbers, and a model's prose is never confused with an identifier (#286, #1105, #1162, #1218).
 - A model reply naming an id it was not shown, or one that must name a question and names none, is a failed
   reply and is asked again (#1105, #1162).
-- A reply cut off at the output limit keeps the entries before the last in an unfinished list. In a combined arrival
-  screening reply, complete descriptions and a complete impact field can each be read in full (#1442).
-  A recovered entry naming an ID the call did not show fails the reply (#1162).
+- A reply cut off at the output limit keeps the entries before its last; one of those entries naming an id the call
+  did not show fails the reply as a whole reply naming one does, and none of it is kept (#1162).
 - A part of items sent to a model is sized with every id counted as it is written, the documents listed beside it
   included. When new documents arrive, each part of findings and checklist items is sized by the arrivals it lists and
   by a reply naming each item with one arrival; the answers of the parts that came whole are kept when another part
@@ -372,8 +370,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A model reply may hold up to 32,000 tokens (`limits.outputTokens`): a temporary hold until real reply sizes are
   measured (#1079).
 - For deal document analysis, send PDFs whole so the model can read the pages directly. Use extracted
-  word counts to rank and select documents. Checklist import currently reads the PDF's text. Sending the original
-  PDF for checklist import is planned (#118). If a service refuses a PDF as too large, the planned fallback is
+  word counts to rank and select documents. PDF checklist uploads are disabled until the model can read the original
+  PDF during import (#118). If a service refuses a PDF as too large, the planned fallback is
   to send sections of up to 200 pages with a 10-page overlap (#119).
 - The model service sits behind one connector interface, chosen by `models.service`.
 - Intelligence sign-in is by API key or single sign-on, each turned on or off in the control file. Sign-in comes first; with nobody signed in, the app is read-only and keeps everything typed.
@@ -490,6 +488,13 @@ These decisions are built and wait to be confirmed:
 - Once two PCs' imports of one list have synced, the second PC's Undo of its import is refused.
 - The recovered copy of a deal deleted elsewhere is built, including who sees it, what it holds, and its notice's wording (#220).
 - Periodic records whose names differ only by a period are a series and take one place in the core set, their newest member's; every document stays searchable (docs/core-families-design.md).
+- Reports with a named cadence in their title or reporting folder stay independent across periods. Dated revisions of
+  the same report within a period still group. A report title can state its period with a full date, an expression
+  for the stated cadence, or an explicitly labeled running period. Skip dates labeled as filing or issuance and
+  dates in an agreement the report discusses. A reporting period after a filing date in the same phrase needs
+  a reporting label.
+  Without a named period, use the filing month for monthly reports and the exact filing date for other cadences.
+  The sweep considers each period's current report (#432).
 - An issues list or an advisor report is read like the app's other documents: the model reads the whole file once and returns each issues-list point in the list's own words, never reworded, with its spacing and line breaks as written (#1059), and each advisor-report issue with its place in the file. There is no paging and no stop rule (#1026).
 - A document's word index and a search no longer drop a word or number for its length, and a Word file is indexed from
   its body and all its header, footer, footnote and endnote parts (#1025).

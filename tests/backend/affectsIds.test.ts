@@ -16,7 +16,7 @@ const marked = async (repo: any, id: string) => val<any>(await repo.get('finding
 /** a deal checked once, with one open finding, to which the notice then arrives; `affects` answers the fast model */
 async function arrive(affects: (c: Call, n: number) => unknown, more: Parameters<typeof setup>[2] = {}) {
   const s = setup(okAll, { d1: [FA] }, { shared: new Mem(), installId: 'pc', checklist, affects,
-    verify: () => ({ stands: false, why: 'The notice ends the offtake.' }), ...more });
+    verify: () => ({ stands: false }), ...more });
   await deal(s.repo);
   val(await s.ai.firstPass('d1'));
   await finding(s.repo, 'f_1', 'Offtake may end early', { sources: [{ doc: FA.name, loc: 'p. 2', docId: FA.docId }] });
@@ -79,7 +79,7 @@ async function dealScale(o: Scale = {}) {
     text: `Point ${k + 1} of the finance documents is in order and agreed` }));
   const s = setup(okAll, { d1: [FA] }, { shared: new Mem(), installId: 'pc',
     checklist: () => ({ broad: items, product: [], sector: [] }), affects: o.affects ?? (() => ({ affected: [] })),
-    verify: () => ({ stands: false, why: 'The notice ends the offtake.' }) });
+    verify: () => ({ stands: false }) });
   if (o.limit) s.svc.inputLimit = () => o.limit!;
   if (o.out) s.svc.outputLimit = () => o.out!;
   await deal(s.repo);
@@ -152,7 +152,7 @@ describe('the affects prompt at deal scale (#1162)', () => {
 
 /** a deal with two open findings and one answered question tied to neither; `hears` answers the fast model */
 async function heard(hears: (c: Call, n: number) => unknown) {
-  const s = setup(() => ({}), { d1: [FA] }, { hears, verify: () => ({ stands: false, why: 'settled' }) });
+  const s = setup(() => ({}), { d1: [FA] }, { hears, verify: () => ({ stands: false }) });
   await deal(s.repo);
   const src = [{ doc: FA.name, loc: 'p. 14', docId: FA.docId }];
   await finding(s.repo, 'f_1', 'Lock-up differs', { sources: src });
@@ -192,6 +192,6 @@ describe('the affects prompt size at deal scale (#1162)', () => {
     const labelled = [...findings.map((id, k) => [id, `F${k + 1}`]), ...items.map((id, k) => [id, `C${k + 1}`]),
       [NOTICE.docId, 'N1']].reduce((text, [id, label]) => text.replace(`\n${id}: `, `\n${label}: `), prompt);
     // 300 findings and 500 items: about 15,500 tokens with labels, 21,650 with ids, well within one call's share
-    expect([tokensOf(labelled), tokensOf(prompt)]).toEqual([15_496, 21_643]);
+    expect([tokensOf(labelled), tokensOf(prompt)]).toEqual([15_502, 21_649]);
   }, 60_000);
 });

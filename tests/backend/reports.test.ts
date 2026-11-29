@@ -21,6 +21,7 @@ import type { Sent, Cited } from '../../src/backend/agent';
 import type { Unusable } from '../../src/backend/agentKit';
 import { paths } from './fixtures/relecloudRoom';
 import { setup, deal, val, itemsIn, OK, Mem, clauseChanges, wasLines, type Call } from './reviewKit';
+import { reportCandidates } from '../../src/backend/reportsKit';
 import { fromStoreName } from '../../src/backend/storeKeeper';
 import type { Finding } from '../../src/domain/model';
 
@@ -36,6 +37,212 @@ const room = (): DocRecord[] =>
     pages: 80,
   }));
 const where = (r: DocRecord) => `Relecloud VDR/${r.rel}`;
+
+describe('reported periods in the findings sweep (#432)', () => {
+  const dates = ['2025-01-31', '2025-02-28'];
+  function candidates(names: string | string[], folders: string[], parent = 'Operations/Monthly Reports') {
+    const docs = folders.map((folder, i) => {
+      const name = typeof names === 'string' ? names : names[i];
+      return { docId: String(i), hash: String(i), name, folder: 'VDR', rel: `${parent}/${folder}/${name}`, size: 1 };
+    });
+    return reportCandidates(docs, { where, shut: new Set(), blacklines: new Set() });
+  }
+
+  it.each([
+    ['Monthly Operating Report.pdf', ['2025-01', '2025-02', '2025-03']],
+    ['Monthly Operating Report 2025.pdf', dates],
+    ['Monthly Operating Report (Issued 2025-04-10).pdf', ['2025-01', '2025-02', '2025-03']],
+    ['Monthly Operating Report (Issue Date 2025-04-10).pdf', dates],
+    ['Monthly Operating Report (2025-04-10 Issued).pdf', dates],
+    ['Monthly Operating Report - 2025-04-10 - Issued.pdf', dates],
+    ['Monthly Operating Report - 2025-04-10 - Issued for review.pdf', dates],
+    ['Monthly Operating Report - 2025-04-10 - Release Date.pdf', dates],
+    ['Monthly Operating Report - Issue Date (2025-04-10).pdf', dates],
+    ['Monthly Operating Report - 2025-04-10 (Issued).pdf', dates],
+    ['Monthly Operating Report 2025-04-10 [Filed].pdf', dates],
+    ['Monthly Operating Report - Schedule for Planned Maintenance.pdf', dates],
+    ['Monthly Operating Report (Issued: 2025-04-10).pdf', dates],
+    ['Monthly Operating Report (Issued - 2025-04-10).pdf', dates],
+    ['Monthly Operating Report January 2025 February 2025 North Plant.pdf', dates],
+    ['Monthly Compliance Report under Credit Agreement (dated 2024-04-15).pdf', dates],
+    ['Monthly Compliance Report under Credit Agreement (2024-04-15).pdf', dates],
+    ['Monthly Compliance Report under Credit Agreement (Dated: 2024-04-15).pdf', dates],
+    ['Monthly Compliance Report under Credit Agreement - 2024-04-15.pdf', dates],
+    ['Monthly Compliance Report Required by Credit Agreement.pdf', dates],
+    ['Monthly Compliance Report - Credit Agreement.pdf', dates],
+    ['Monthly Compliance Report - Schedule of PPA Deliverables.pdf', dates],
+    ['Monthly Compliance Report re Credit Agreement.pdf', dates],
+    ['Monthly Compliance Report Permit 20481.pdf', dates],
+    ['Monthly Compliance Report for PPA dated 2024-04-15.pdf', dates],
+    ['Monthly Compliance Report_for_PPA dated 2024-04-15.pdf', dates],
+    ['Quarterly Report.pdf', ['2025-03-31', '2025-06-30']],
+    ['Quarterly Operating Report 2025.pdf', ['2025-03-31', '2025-06-30']],
+    ['Quarterly Report.pdf', ['2025-03-24', '2025-03-31']],
+    ['Quarterly Operating Report - March 2025.pdf', ['2025-03-31', '2025-06-30']],
+    ['Quarterly Operating Report - H1 2025.pdf', ['2025-03-31', '2025-06-30']],
+    ['Annual Report.pdf', ['2024-12-31', '2025-12-31']],
+    ['Annual Operating Report - H1 2025.pdf', ['2025-12-31', '2026-12-31']],
+    ['Annual Operating Report - Q1 2025.pdf', ['2025-12-31', '2026-12-31']],
+    ['Annual Operating Report - March 2025.pdf', ['2025-12-31', '2026-12-31']],
+    ['Daily Log.pdf', ['2025-01-30', '2025-01-31']],
+    ['Daily Operating Report - January 2025.pdf', ['2025-01-10', '2025-01-11']],
+    ['Weekly Report.pdf', ['2025-01-20', '2025-01-27']],
+    ['Weekly Report.pdf', ['2025-01-20', '2025-01-21']],
+    ['Weekly Safety Report - January 2025.pdf', ['2025-01-10', '2025-01-17']],
+    ['Monthly Operating Report - Q1 2025.pdf', dates],
+    ['Monthly Operating Report 27.pdf', dates],
+    ['Plant Performance.pdf', dates],
+    ['Monthly Report.pdf', ['North Plant 2025-01', 'South Plant 2025-01']],
+    ['Ground Lease.pdf', ['North Parcel - Jan-2025', 'South Parcel - Feb-2025']],
+  ])('sweeps every independent record of %s', (name, folders) => {
+    const result = candidates(name, folders);
+    expect(result.docs.map((d) => d.docId)).toEqual(folders.map((_, i) => String(i)));
+    expect(result.earlier.size).toBe(0);
+  });
+  it.each([
+    ['Operating Report - Monthly.pdf', dates],
+    ['Operating Report (Monthly).pdf', dates],
+    ['Operating Report (Monthly Update).pdf', dates],
+    ['Operating Report (Prepared Monthly).pdf', dates],
+    ['Environmental Compliance Statement (Quarterly Filing).pdf', ['2025-03-31', '2025-06-30']],
+  ])(
+    'sweeps each period of %s with the cadence in the title', (name, folders) => {
+      expect(candidates(name, folders, 'Operations').docs.map((d) => d.docId)).toEqual(['0', '1']);
+    },
+  );
+
+  it('sweeps each period under a folder named Monthly Reporting', () => {
+    expect(candidates('Operating Report.pdf', dates, 'Operations/Monthly Reporting').docs.map((d) => d.docId))
+      .toEqual(['0', '1']);
+  });
+
+  it.each([
+    ['Monthly Report Retention Policy.pdf', dates],
+    ['Monthly Report Retention Policy No. 2.pdf', dates],
+    ['Monthly Report Policy No. 2.pdf', dates],
+    ['Monthly Operating Report - Schedule 2 to Power Purchase Agreement.pdf', dates],
+    ['Monthly Operating Report - Schedule 2 for Power Purchase Agreement.pdf', dates],
+    ['Monthly Operating Report - Schedule_2_to_Power_Purchase_Agreement.pdf', dates],
+    ['Monthly Operating Report - Schedule-2-to-Power-Purchase-Agreement.pdf', dates],
+    ['Monthly Operating Report - Schedule 1.1(a) for Power Purchase Agreement.pdf', dates],
+    ['Monthly Operating Report - First Amendment to Credit Agreement.pdf', dates],
+    ['Annual Operating Report for Fiscal Year 2024.pdf', dates],
+    ['Weekly Safety Report - Week of January 20, 2025.pdf', ['2025-01-24', '2025-02-03']],
+    ['Monthly Report and Records Retention Policy.pdf', dates],
+    ['North Plant PPA (Executed).pdf', dates],
+    ['PPA (Executed).pdf', dates],
+    ['Letter of Credit.pdf', dates],
+    ['Agreement for Monthly Operating Reports.pdf', dates],
+    ['Disclosure Schedule.docx', dates],
+    ['Monthly Report Jan-2025.pdf', ['2025-01-31', '2025-02-03']],
+    ['Monthly Operating Report No. 27.pdf', ['2025-01-31', '2025-02-03']],
+    ['Monthly Operating Report January 2025 North Plant.pdf', ['2025-01-31', '2025-02-03']],
+    ['Monthly Operating Report North Plant January 2025.pdf', ['2025-01-31', '2025-02-03']],
+    ['January 2025 Monthly Report.pdf', ['2025-01-31', '2025-02-03']],
+    ['Monthly Report January 2025.pdf', ['North Plant 2025-01-31', '2025-02-03 North Plant']],
+    ['Monthly Operating Report for the month ended January 31, 2025.pdf', ['2025-01-31', '2025-02-03']],
+    ['Monthly Operating Report for the month of January 2025.pdf', ['2025-01-31', '2025-02-03']],
+    ['Monthly Operating Report - Reporting Period: January 2025.pdf', ['2025-01-31', '2025-02-03']],
+    ['Monthly Operating Report for (January 2025) Issued for Review.pdf', ['2025-01-31', '2025-02-03']],
+    ['Monthly Operating Report for January 31, 2025 (Issued).pdf', ['2025-01-31', '2025-02-03']],
+    ['Quarterly Operating Report for the quarter ended March 31, 2025.pdf', ['2025-03-31', '2025-04-03']],
+    ['Monthly Operating Report (January 2025 - Issued 2025-02-03).pdf', ['2025-01-31', '2025-02-03']],
+    ['Monthly Operating Report (January 2025 - Credit Agreement dated 2024-04-15).pdf',
+      ['2025-01-31', '2025-02-03']],
+    ['Monthly Operating Report (North Plant (Unit 1)) January 2025.pdf', ['2025-01-31', '2025-02-03']],
+    ['Monthly Compliance Report for January 2025 under Credit Agreement dated 2024-04-15.pdf',
+      ['2025-01-31', '2025-02-03']],
+    ['Monthly Compliance Report (PPA) - January 2025.pdf', ['2025-01-31', '2025-02-03']],
+    ['Monthly Compliance Report under Credit Agreement (January 2025).pdf', ['2025-01-31', '2025-02-03']],
+    ['Monthly Compliance Report - PPA dated 2024-04-15 - January 2025.pdf', ['2025-01-31', '2025-02-03']],
+    ['Monthly Operating Report - January ’25.pdf', ['2025-01-31', '2025-02-03']],
+    ['Monthly Operating Report - Jan-25.pdf', ['2025-01-31', '2027-02-03']],
+    ['Quarterly Operating Report - Q1 FY2025.pdf', ['2025-03-31', '2025-04-03']],
+    ['Quarterly Operating Report - Q1 FY25.pdf', ['2025-03-31', '2025-04-02']],
+    ['Quarterly Operating Report - FY25 Q1.pdf', ['2025-03-31', '2025-04-02']],
+    ['Quarterly Operating Report - First Quarter 2025.pdf', ['2025-03-31', '2025-04-03']],
+    ['Quarterly Operating Report - 1st Quarter 2025.pdf', ['2025-03-31', '2025-04-03']],
+    ['Quarterly Operating Report Q1 2025 Wind Farm 1.pdf', ['2025-03-31', '2025-04-03']],
+    ['Quarterly Operating Report Wind Farm Alpha Q1 2025.pdf', ['2025-03-31', '2025-04-03']],
+    ['Quarterly Operating Report - Q1.2025.pdf', ['2025-03-31', '2025-04-03']],
+    ['Quarterly Operating Report for the Three Months Ended March 31, 2025.pdf', ['2025-03-31', '2025-04-03']],
+    ['Quarterly Operating Report - Quarter 1 2025.pdf', ['2025-03-31', '2025-04-03']],
+    ['Daily Operating Report - Jan-31-2025.pdf', ['2025-01-31', '2025-02-01']],
+    ['Quarterly Operating Report_Q1_2025.pdf', ['2025-03-31', '2025-04-02']],
+    ['Monthly Report - Project-2024 - January 2025.pdf', ['2025-01-31', '2025-02-03']],
+  ])('sweeps only the newest revision of %s', (name, folders) => {
+    const result = candidates(name, folders);
+    expect(result.docs.map((d) => d.docId)).toEqual(['1']);
+    expect(result.earlier.get('1')).toEqual(['0']);
+  });
+  it.each([
+    ['Monthly Report - January 2025.pdf', ['Draft 2025-01-31', 'Final 2025-02-03']],
+    ['Monthly Report January 2025.pdf', ['Draft 2025-01-31', 'Issued 2025-02-03']],
+    ['Monthly Report - January 2025.pdf', ['Draft - 2025-01-31', '2025-02-03 - Final']],
+  ])('sweeps every report whose dated folders carry different labels: %s %j', (name, folders) => {
+    const result = candidates(name, folders);
+    expect(result.docs.map((d) => d.docId)).toEqual(['0', '1']);
+    expect(result.earlier.size).toBe(0);
+  });
+  it('sweeps the current report when its labeled issuance date changed', () => {
+    const names = ['2025-01-31', '2025-02-03']
+      .map((date) => `Monthly Operating Report - January 2025 (Issued ${date}).pdf`);
+    const result = candidates(names, ['2025-01-31', '2025-02-03']);
+    expect(result.docs.map((d) => d.docId)).toEqual(['1']);
+    expect(result.earlier.get('1')).toEqual(['0']);
+  });
+  it('sweeps the current report when an issuance date in brackets changed', () => {
+    const folders = ['2025-01-31', '2025-02-03'];
+    const names = folders.map((date) => `Monthly Operating Report - January 2025 [Issued ${date}].pdf`);
+    const result = candidates(names, folders);
+    expect(result.docs.map((d) => d.docId)).toEqual(['1']);
+    expect(result.earlier.get('1')).toEqual(['0']);
+  });
+  it('sweeps both reported periods when one title phrase also gives their issue date', () => {
+    const names = ['2025-01-31', '2025-02-28']
+      .map((date) => `Monthly Operating Report (Issued March 31, 2025, period ending ${date}).pdf`);
+    const result = candidates(names, ['2025-04-01', '2025-04-02']);
+    expect(result.docs.map((d) => d.docId)).toEqual(['0', '1']);
+    expect(result.earlier.size).toBe(0);
+  });
+  it.each(['reviewed', 'published'])('keeps one current period when a title is also %s', (status) => {
+    const names = ['April 30, 2025', 'May 1, 2025'].map((date) =>
+      `Monthly Operating Report (period ending 2025-03-31 Issued ${date} ${status} May 3, 2025).pdf`);
+    const result = candidates(names, ['2025-04-30', '2025-05-01']);
+    expect(result.docs.map((d) => d.docId)).toEqual(['1']);
+    expect(result.earlier.get('1')).toEqual(['0']);
+  });
+  it('sweeps one current report when only the spelling of the same period changed', () => {
+    const names = ['January 2025', '2025-01'].map((period) => `Monthly Operating Report - ${period}.pdf`);
+    const result = candidates(names, ['2025-04-01', '2025-04-02']);
+    expect(result.docs.map((d) => d.docId)).toEqual(['1']);
+    expect(result.earlier.get('1')).toEqual(['0']);
+  });
+  it('keeps the ordinary draft family in a folder named Monthly Archive', () => {
+    const result = candidates('Technical Due Diligence Report.pdf', dates, 'Operations/Monthly Archive');
+    expect(result.docs.map((d) => d.docId)).toEqual(['1']);
+    expect(result.earlier.get('1')).toEqual(['0']);
+  });
+  it('sweeps one current report when both labeled issue dates are in its filing month', () => {
+    const folders = ['2025-01-23', '2025-01-31'];
+    const names = folders.map((date) => `Monthly Operating Report (Issued ${date}).pdf`);
+    const result = candidates(names, folders);
+    expect(result.docs.map((d) => d.docId)).toEqual(['1']);
+    expect(result.earlier.get('1')).toEqual(['0']);
+  });
+  it.each(['Filed', 'Filed for Review'])('sweeps the current report with a %s date after its period', (label) => {
+    const names = ['2025-01-31', '2025-02-03']
+      .map((date) => `Monthly Operating Report for January 2025 ${label} - ${date}.pdf`);
+    const result = candidates(names, ['2025-01-31', '2025-02-03']);
+    expect(result.docs.map((d) => d.docId)).toEqual(['1']);
+    expect(result.earlier.get('1')).toEqual(['0']);
+  });
+  it('sweeps the current January revision along with February and March', () => {
+    const result = candidates('Monthly Report.pdf', ['2025-01-10', '2025-01-25', '2025-02-18', '2025-03-15']);
+    expect(result.docs.map((d) => d.docId)).toEqual(['1', '2', '3']);
+    expect([...result.earlier]).toEqual([['1', ['0']]]);
+  });
+});
 
 /**
  * what a stand-in advisor raises in each report, by file name: issues of a realistic deal, enough of them to take

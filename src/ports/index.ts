@@ -237,7 +237,7 @@ export interface AiService {
    * where it may not apply to every deal. Proposals only: each is shown beside its wording and used only if a person
    * checks it. No model is named: this is the fast model's job.
    */
-  reword?(input: { items: string[] }): Promise<Result<{ at: number; text: string; why: string; also?: string[] }[]>>;
+  reword?(input: { items: string[] }): Promise<Result<{ at: number; text: string; also?: string[] }[]>>;
   /**
    * Optional. What each line of a list is, as a firm's list is brought in, read whole in one call: a section or
    * subsection heading, an item, the rest of the item above it, a table's heading row, or not an item; and for a table,
@@ -583,7 +583,7 @@ export interface SpreadsheetCodec {
   }>>;
   /** an export: the file's bytes, and the kind of file they make */
   write(sheetName: string, rows: (string | number)[][]): Promise<Result<{ bytes: Uint8Array; ext: 'xlsx' | 'csv' }>>;
-  /** Optional: a document's text as lines, for a list brought in from a Word file, an OpenDocument or RTF text, or a PDF. Without it only spreadsheets and plain text can be brought in. */
+  /** Optional: reads a Word, OpenDocument text, or RTF file as lines for checklist import. */
   text?(bytes: Uint8Array, fileName: string): Promise<Result<string>>;
   /** Optional: the deal memo, given as an OpenDocument text in one file (domain/memoDoc), as a Word file and a PDF. Without it the memo is saved as that file. */
   document?(fodt: string): Promise<Result<{ docx: Uint8Array; pdf: Uint8Array }>>;

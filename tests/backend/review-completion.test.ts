@@ -93,7 +93,7 @@ describe('what is recorded and shown as checked', () => {
 
   it('when the fast model says a new document touches a finding, the check that follows is given that document, and the reason on the mark names it', async () => {
     const recs: Record<string, DocRecord[]> = room(); const LIST = { broad: [{ id: 'k1', text: 'The margin is as in the term sheet' }], product: [], sector: [] };
-    const s = setup(okAll, recs, { checklist: () => LIST, verify: (c) => ({ stands: c.files.some((f) => f.name.includes('Notice')), why: 'x' }).stands ? { stands: false, why: 'the offtaker has terminated' } : (c.model === 'fast' ? { stands: true, why: 'nothing new' } : { stands: true, why: 'nothing new' }),
+    const s = setup(okAll, recs, { checklist: () => LIST, verify: (c) => ({ stands: c.files.some((f) => f.name.includes('Notice')) }).stands ? { stands: false } : (c.model === 'fast' ? { stands: true } : { stands: true }),
       affects: () => ({ affected: ['f_1'] }) });
     await deal(s.repo); await finding(s.repo, 'f_1', 'Revenue contract covers less capacity than the base case assumes', { body: ['The offtake contract covers part of the capacity only. [1]'], sources: [{ doc: IM.name, loc: 'p. 2', docId: IM.docId }] });
     val(await s.ai.firstPass('d1'));
@@ -101,7 +101,7 @@ describe('what is recorded and shown as checked', () => {
     const r = val(await s.ai.firstPass('d1'));
     expect(s.verifyCalls.map((c) => c.model)).toEqual(['fast', 'standard']); expect(sentNames(s.verifyCalls[0])).toContain('Notice March 14.pdf'); expect(r.marked).toEqual(['f_1']);   // the model named the finding and no document: the arrival that words cannot place goes first
     // and when the model names the document, that is the one the check is given and the one the reason names, however little its words say
-    const s2 = setup(okAll, recs, { checklist: () => LIST, verify: () => ({ stands: false, why: 'terminated' }),
+    const s2 = setup(okAll, recs, { checklist: () => LIST, verify: () => ({ stands: false }),
       affects: () => ({ affected: [`f_1 ${doc(14, '').docId}`] }) });
     recs.d1 = [FA, TS, IM]; await deal(s2.repo); await finding(s2.repo, 'f_1', 'Revenue contract covers less capacity than the base case assumes', { body: ['The offtake contract covers part of the capacity only. [1]'], sources: [{ doc: IM.name, loc: 'p. 2', docId: IM.docId }] });
     val(await s2.ai.firstPass('d1')); recs.d1.push(doc(11, 'Capacity study.pdf', { words: ['capacity', 'base', 'case'] }), doc(14, 'Notice March 14.pdf', { words: [] }));
@@ -111,7 +111,7 @@ describe('what is recorded and shown as checked', () => {
     expect(sentNames(s2.verifyCalls[0])).toContain('Notice March 14.pdf');
     expect(f.updatedWhy).toBe('Notice March 14.pdf arrived');
     // the document the model names is the one, even when another arrival has no words to go by
-    const s3 = setup(okAll, recs, { checklist: () => LIST, verify: () => ({ stands: false, why: 'superseded' }),
+    const s3 = setup(okAll, recs, { checklist: () => LIST, verify: () => ({ stands: false }),
       affects: () => ({ affected: [`f_1 ${doc(11, '').docId}`] }) });
     recs.d1 = [FA, TS, IM]; await deal(s3.repo); await finding(s3.repo, 'f_1', 'Revenue contract covers less capacity than the base case assumes', { sources: [{ doc: IM.name, loc: 'p. 2', docId: IM.docId }] });
     val(await s3.ai.firstPass('d1')); recs.d1.push(doc(11, 'Capacity study.pdf', { words: ['capacity', 'base', 'case'] }), doc(14, 'Notice March 14.pdf', { words: [] })); val(await s3.ai.firstPass('d1'));
@@ -141,7 +141,7 @@ describe('what is recorded and shown as checked', () => {
     expect(r).toEqual({ heard: ['q_7'], marked: [] }); expect(again.heard).toEqual(['q_7']); expect(s.hearCalls.length).toBe(2); expect(checkLines(shared).filter((l) => l.heard).every((l) => !l.heard.against.includes('f_1'))).toBe(true);   // tried again, since no model gave an answer on the finding
     // no open finding yet: the response is recorded as heard with no model asked; a finding raised afterwards never meets it
     const sh2 = new Mem();
-    const settles = () => ({ stands: false, why: 'the response settles it' });
+    const settles = () => ({ stands: false });
     const t = setup(() => 'x', room(), { shared: sh2, installId: 'pc', hears, verify: settles });
     await deal(t.repo); await question(t.repo, 'q_7', 7, 'What margin was agreed?', 'The margin was corrected to 2.25% in the signed credit agreement.');
     const r1 = val(await t.ai.responses('d1')); await finding(t.repo, 'f_1', 'Margin differs between the credit agreement and the term sheet', { sources: [{ doc: FA.name, loc: 'p. 2', docId: FA.docId }] });

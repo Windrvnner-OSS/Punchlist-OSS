@@ -56,9 +56,6 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { ulid } from 'ulid';
 import { coversPrompt, readCovers, tagsFor } from './covers';
 import {
-  affectedIn, ARRIVAL_FILES_REFUSED, screenArrivals, type ArrivalFiles,
-} from './arrivalScreen';
-import {
   readJson, unfinished, list as listOf, strings, prose, PARAGRAPH_SEAM, int, pageOf, word, isObject,
 } from './lenient';
 import { listReadPrompt, listReply, readListInParts } from './listReadAi';
@@ -68,15 +65,15 @@ import { UNREAD_REPLY, UNUSABLE_REPLY, UNREACHED, CUT_ON_IT, CUT_BEFORE_IT, UNUS
 import { inParts, partSize, type PartReply, type PartsDone } from './parts';
 import { tokens, fold, indexWords } from './words';
 import type { WordIndex } from './wordIndex';
-import { families, readableDrafts, roomPath } from './families';
+import { families, roomPath, type Draft } from './families';
 import { foldersOf, matchFolders, inside } from './folderList';
 import { cleanDrafts, againstOf, otherProject, isBlackline, type Against } from './blacklines';
 import { coreSet, shortNamesIn, BEST as CORE_BEST } from './core';
 import { sweep as sweepReports, type ReportLine } from './reports';
 import {
-  ReportSweeps, knownFindings, raiseFinding, citeFinding, reportFindingId,
+  ReportSweeps, knownFindings, raiseFinding, citeFinding, reportFindingId, reportCandidates,
 } from './reportsKit';
-import { docFamilies, siteLease } from './related';
+import { docFamilies } from './related';
 import type { ChangeList } from './convert';
 import { chatAgent, type AgentKit, type Sent, type Cited } from './agent';
 import { AI_DRAFTED, questionIdsIn, questionsForIds, responseHeader } from './qaRow';
@@ -210,6 +207,22 @@ const STOP = new Set(control.lists.searchFiller.map((w) => w.toLowerCase()));   
 /** words never matched when the core set is worked out: both filler lists (core.ts) */
 const CORE_FILLER = new Set([...control.lists.searchFiller, ...control.lists.indexFiller].map((w) => w.toLowerCase()));
 const ASK_WORDS = new Set(control.lists.askWords.map((w) => w.toLowerCase()));
+
+/** Drafts and series each take one core place, held by their newest member. */
+function coreFamilies(docs: Draft[], library: string[][], blacklines: Iterable<string>) {
+  const standIn = new Map<string, string | null>();
+  for (const family of families(docs)) {
+    for (const draft of family.drafts.slice(1)) standIn.set(draft.docId, family.drafts[0].docId);
+  }
+  const lists = control.lists;
+  const fams = docFamilies({
+    docs, skip: new Set(blacklines), draftReplacements: standIn, library, filler: CORE_FILLER,
+    relation: lists.relationWords, instrument: lists.instrumentWords, series: lists.seriesWords, part: lists.partWords,
+  });
+  for (const series of fams.series) for (const id of series.slice(1)) standIn.set(id, series[0]);
+  return { fams, standIn };
+}
+
 /** the library's abbreviations, each with the first long name in its group: searched as their long forms too, as a deal's own short names are */
 const libraryShort: Record<string, string> = Object.fromEntries((control.lists.synonyms as string[][]).flatMap((g) => { const long = g.find((m) => /\s/.test(m) || !/^[A-Z][A-Z0-9&]*[A-Z0-9]s?$/.test(m)); return long ? g.filter((m) => m !== long && /^[A-Z][A-Z0-9&]*[A-Z0-9]s?$/.test(m)).map((m) => [m, long]) : []; }));
 const SHEET = /\.(xlsx|xlsm|xlsb|xls|ods|csv)$/i;
@@ -344,10 +357,10 @@ const OVERTURNED = 0.2;
 const ALSO_LEAST = 10, SHARE = 0.6, SHARED_BY = 3, ALSO_MS = 10 * 60_000, ALSO_MAX = 2;
 /** a folder holding less than this part of this deal's documents is not judged on its own */
 const FOLDER_PART = 0.25;
+const ARRIVALS = 100;                                              // new documents put to the fast model in one question
 const UNSAVED = 'The finding it raised could not be saved.';
 const GAPS_AT_ONCE = 4;                                             // items handed to the chat agent in one of its runs when a check fills its gaps
 const SECOND_LOOKS = 5;                                            // items whose second look is asked for in one question to the fast model
-const TRAIL = 8;                                                   // searches an item's result keeps, the latest
 const deeper = (f: FullCheck | undefined) => (f?.mode === 'quick' && f.sample && f.sample.size > 0 && f.sample.overturned / f.sample.size > OVERTURNED ? f.sample : null);
 /** `weak` is a reply on an item that cannot be used: `why` says what is wrong with it, in words fit to send back, and `said` is what was sent */
 /** `where` are the places an "ok" rests on (none when the fast model was only asked whether an item still stands). On a weak reply, `why` is what the model is told and `reason` what a person is told if the item ends up not settled. */
@@ -617,7 +630,6 @@ export function nodeAi(o: AiOptions) {
   /** a call: what it is for (`kind`, for the usage log), and with `split`, a caller that asks about less when a reply is cut off rather than for a shorter reply */
   // `unusable`: a reply its caller cannot use however it reads, asked again as an empty one is (#1105)
   type Ask = Parameters<ModelService['complete']>[0] & { kind: string; split?: boolean; unusable?: Unusable };
-  type JsonAsk = Ask & { strictCutoff?: boolean };
   /** the most tokens one reply from this model may hold, and one call to it may send, as the service says (limits.ts) */
   const outLimit = (model: string) => o.service.outputLimit?.(model) ?? control.limits.outputTokens;
   const inLimit = (model: string) => o.service.inputLimit?.(model) ?? control.limits.inputTokens;
@@ -907,18 +919,14 @@ export function nodeAi(o: AiOptions) {
     if (unusable && await unusable(text)) return { got: null, unusable: true };
     return { got: json<T>(text, ...keys), unusable: false };
   }
-  async function askJson<T = Record<string, unknown>>(
-    input: JsonAsk, keys: string[], shape?: string, fix = true,
-  ): Promise<T | null> {
+  async function askJson<T = Record<string, unknown>>(input: Ask, keys: string[], shape?: string, fix = true): Promise<T | null> {
     const raw = await whole(input, keys);
     const read = await usableJson<T>(raw, keys, input.unusable);
     if (read.got || read.unusable || !fix || !String(raw ?? '').trim()) return read.got;
     let fixed: string;
     try { fixed = await complete({ kind: 'fix', model: input.model, system: JSON_ONLY, prompt: `The reply below was meant to be one JSON object${shape ? ` in this shape: ${shape}` : ` with these fields: ${keys.join(', ')}`}. It cannot be read as written. Send it again as valid JSON, changing nothing else. If it is not an answer at all, reply {}.\n\n${raw}` }); }
     catch (e) { if (isCutOff(e)) throw cutReply(e, keys); if (unreachable(e)) throw e; return null; }
-    if (unfinished(fixed, input.strictCutoff)) {
-      throw cutReply(cutOff('The repaired reply stopped before its end', fixed), keys);
-    }
+    if (unfinished(fixed)) throw cutReply(cutOff('The repaired reply stopped before its end', fixed), keys);
     return (await usableJson<T>(fixed, keys, input.unusable)).got;
   }
   /**
@@ -932,12 +940,12 @@ export function nodeAi(o: AiOptions) {
    * the caller asks about less instead (`split`); one cut off still throws (`cutReply`). A cut reply is never sent on to
    * be repaired, as its repair would read as whole.
    */
-  async function whole({ strictCutoff, ...input }: JsonAsk, keys: string[]): Promise<string> {
+  async function whole(input: Ask, keys: string[]): Promise<string> {
     for (let shorter = false; ; shorter = true) {
       let raw: string;
       try { raw = await complete(shorter ? { ...input, prompt: `${input.prompt}\n\n${SHORTER}` } : input); }
       catch (e) { if (!isCutOff(e)) throw e; if (input.split || shorter) throw cutReply(e, keys); continue; }
-      if (!unfinished(raw, strictCutoff)) return raw;
+      if (!unfinished(raw)) return raw;
       if (input.split || shorter) throw cutReply(cutOff('The reply stopped before its end', raw), keys);
     }
   }
@@ -1017,21 +1025,14 @@ export function nodeAi(o: AiOptions) {
   }
 
   // ── what a document is: asked only of documents that are read ───────────────────────────────────────────────────────
-  const DESCRIPTION = '"summary": two or three sentences: what it is, the parties, its date, what it covers.\n'
-    + '"keywords": a short list of terms someone would search for to find it. Include the other words people use for '
-    + 'the same things (for a permit: consent, license, licence, approval), since it is found by these words.';
-  function reviewOf(value: unknown): Review | null {
-    if (!isObject(value) || typeof value.summary !== 'string' || !value.summary.trim()) return null;
-    const keywords = typeof value.keywords === 'string' ? value.keywords.split(/[,;\n]/) : value.keywords;
-    return { summary: value.summary, keywords: strings(keywords) };
-  }
-
   /** What a document is, said by the fast model from the document itself. Null when its reply cannot be used. Throws when the service fails. */
   async function review(doc: DocRecord, fileId: string): Promise<Review | null> {
-    const prompt = `Describe the document ${doc.name}.\n${DESCRIPTION}\n`
-      + 'Reply as JSON: {"summary": "…", "keywords": ["…"]}';
-    const input = { kind: 'describe', model: (await models()).fast, system: JSON_ONLY, files: [fileId], prompt };
-    return reviewOf(await askJson(input, ['summary', 'keywords']));
+    const reply = await askJson<{ summary?: unknown; keywords?: unknown }>({ kind: 'describe', model: (await models()).fast, system: JSON_ONLY, files: [fileId],
+      // 'licence' is the UK spelling on purpose: other parties name documents that way, and search must find them
+      prompt: `Describe the document ${doc.name}.\n"summary": two or three sentences: what it is, the parties, its date, what it covers.\n"keywords": up to thirty terms someone would search for to find it. Include the other words people use for the same things (for a permit: consent, license, licence, approval), since it is found by these words.\nReply as JSON: {"summary": "…", "keywords": ["…"]}` }, ['summary', 'keywords']);
+    if (!reply || typeof reply.summary !== 'string' || !reply.summary.trim()) return null;
+    const keywords = typeof reply.keywords === 'string' ? reply.keywords.split(/[,;\n]/) : reply.keywords;
+    return { summary: reply.summary, keywords: strings(keywords).slice(0, 30) };
   }
   const AT_ONCE = 4;                                                             // documents described at a time
   const TRIES = 3;                                                               // a document the model cannot describe is asked about this many times, and then left alone for good
@@ -1039,20 +1040,6 @@ export function nodeAi(o: AiOptions) {
   const asked = new Set<string>();                                               // documents queued or being described now
   const failed = new Map<string, { tries: number; at: string }>();               // failures seen by this run of the app, for when there is nowhere shared to count them
   const waiting = new Map<string, { ids: string[]; run: Promise<void> | null }>();
-  const descriptionKey = (dealId: string, docId: string) => `${dealId}/${docId}`;
-  const descriptionClaim = (docId: string) => `describe:${docId}`;
-  async function unclaimedDescriptions(dealId: string, ids: string[]): Promise<string[]> {
-    const elsewhere = await claimedElsewhere(dealId, ids.map(descriptionClaim));
-    return ids.filter((id) => !elsewhere.has(descriptionClaim(id)));
-  }
-
-  function canDescribe(dealId: string, doc: DocRecord, now: number) {
-    const key = descriptionKey(dealId, doc.docId);
-    if (doc.summary !== undefined || asked.has(key)) return false;
-    const mine = failed.get(key);
-    const failure = mine && (!doc.undescribed || mine.tries > doc.undescribed.tries) ? mine : doc.undescribed;
-    return !failure || (failure.tries < TRIES && now - Date.parse(failure.at) >= REST_MS * 5 ** (failure.tries - 1));
-  }
   /**
    * Have these documents described, if they have not been: in the background, a few at a time, as a run of its own in
    * the usage log. Nothing waits for it unless it asks to (`described`).
@@ -1062,15 +1049,11 @@ export function nodeAi(o: AiOptions) {
    * about again, on any PC: it is still found by its path and its words. A service that cannot be reached is not a
    * failure of the document: the round stops, and what was left is queued again the next time it is read.
    */
-  function describeSoon(dealId: string, docIds: string[], { upfront = false } = {}) {
+  function describeSoon(dealId: string, docIds: string[]) {
     if (!o.docs.describe) return;
-    const recs = new Map(o.docs.records(dealId).map((r) => [r.docId, r])); const now = Date.parse(clock());
-    const key = (id: string) => descriptionKey(dealId, id);
-    const add = [...new Set(docIds)].filter((id) => {
-      const doc = recs.get(id);
-      return doc && (!upfront || !siteLease(doc)) && canDescribe(dealId, doc, now);
-    });
-    if (!add.length) return;
+    const recs = new Map(o.docs.records(dealId).map((r) => [r.docId, r])); const key = (id: string) => `${dealId}/${id}`; const now = Date.parse(clock());
+    const due = (r: DocRecord) => { const mine = failed.get(key(r.docId)); const f = mine && (!r.undescribed || mine.tries > r.undescribed.tries) ? mine : r.undescribed; return !f || (f.tries < TRIES && now - Date.parse(f.at) >= REST_MS * 5 ** (f.tries - 1)); };
+    const add = docIds.filter((id, i, all) => { const r = recs.get(id); return all.indexOf(id) === i && !!r && r.summary === undefined && !asked.has(key(id)) && due(r); }); if (!add.length) return;
     for (const id of add) asked.add(key(id));
     const miss = (id: string, was?: DocRecord) => { const k = key(id); failed.set(k, { tries: Math.max(failed.get(k)?.tries ?? 0, was?.undescribed?.tries ?? 0) + 1, at: clock() }); try { o.docs.undescribed?.(dealId, id); } catch { /* counted here all the same */ } };
     const q = waiting.get(dealId) ?? { ids: [], run: null }; waiting.set(dealId, q); q.ids.push(...add);
@@ -1081,9 +1064,8 @@ export function nodeAi(o: AiOptions) {
         try {
           const at = new Map(o.docs.records(dealId).map((r) => [r.docId, r])); const open = group.filter((id) => at.get(id) && at.get(id)!.summary === undefined);   // another PC may have described it meanwhile
           // and another PC may be describing it now: it is left to that PC, and asked about again the next time it is read
-          const todo = o.shared ? await unclaimedDescriptions(dealId, open) : open;
-          const keys = todo.map(descriptionClaim);
-          if (o.shared) await claim(dealId, keys);
+          const elsewhere = o.shared ? await claimedElsewhere(dealId, open.map((id) => `describe:${id}`)) : new Map<string, string>(); const todo = open.filter((id) => !elsewhere.has(`describe:${id}`));
+          if (o.shared) await claim(dealId, todo.map((id) => `describe:${id}`));
           await Promise.all(todo.map(async (id) => {
             let r: Review | null = null; let fileId: string | undefined;
             try { fileId = (await o.keeper.ensure(await o.docs.wanted(dealId, [id])))[id]; } catch (e) { if (unreachable(e)) throw e; }                      // could not be sent: a failed try for this one, and no other
@@ -1091,7 +1073,7 @@ export function nodeAi(o: AiOptions) {
             if (r) o.docs.describe!(dealId, id, r); else miss(id, at.get(id));
           }));
           for (const id of group) asked.delete(key(id));
-          if (o.shared) await release(dealId, keys).catch(() => undefined);
+          if (o.shared) await release(dealId, todo.map((id) => `describe:${id}`)).catch(() => undefined);
         } catch {                                                                // the service cannot be reached, or a description could not be kept: stop here
           for (const id of [...group, ...q.ids.splice(0)]) asked.delete(key(id)); break;
         }
@@ -1121,7 +1103,7 @@ export function nodeAi(o: AiOptions) {
     if (!all.length) return;
     let shut = new Map<string, string>();
     try { shut = o.docs.shut?.(dealId, all.map((r) => r.docId)) ?? shut; } catch { /* none known */ }
-    const { docs, earlier } = readableDrafts(all, { shut, blacklines: cleanOf(dealId) });
+    const { docs, earlier } = reportCandidates(all, { where, shut, blacklines: cleanOf(dealId) });
     const m = await models();
     await sweepReports({
       dealId, docs, earlier, where, system: RULES, models: { fast: m.fast, standard: m.standard },
@@ -1175,14 +1157,9 @@ export function nodeAi(o: AiOptions) {
    * draft. The deal's short names (the library's abbreviations, and those its own paths spell out) are taken in here too.
    */
   let cores = new Map<string, { key: string; ids: string[]; best: number }>();
-
   async function coreOf(dealId: string, quiet = false): Promise<string[]> {
     const all = o.docs.records(dealId); if (!all.length) return [];
-    if (o.coreFor) {
-      const ids = o.coreFor(dealId);
-      if (!quiet) describeSoon(dealId, ids.slice(0, CORE_BEST), { upfront: true });
-      return ids;
-    }
+    if (o.coreFor) { const ids = o.coreFor(dealId); if (!quiet) describeSoon(dealId, ids.slice(0, CORE_BEST)); return ids; }
     // Overview's figures go by the set already worked out, if any: the searches kept on items change with every result of a check, and the set is worked out again when a check or question next needs it
     const had = cores.get(dealId); if (quiet && had) return had.ids;
     // a document in a folder this person may not open is never core: core documents are kept out of every choice there, so an item that names one waits for it as its own.
@@ -1196,29 +1173,19 @@ export function nodeAi(o: AiOptions) {
     const docs = all.map((r) => ({ docId: r.docId, path: where(r), ...(r.words ? { words: r.words } : {}), ...(r.seen ? { seen: r.seen } : {}) }));
     const pairs = cleanOf(dealId); const clean = [...pairs].filter(([, c]) => c !== false).sort();
     const key = createHash('sha256').update(JSON.stringify([docs.slice().sort((x, y) => (x.docId < y.docId ? -1 : x.docId > y.docId ? 1 : 0)), input, clean, [...shut.keys()].sort()])).digest('hex').slice(0, 24);
-    if (had?.key === key) {
-      if (!quiet) describeSoon(dealId, had.ids.slice(0, had.best), { upfront: true });
-      return had.ids;
-    }
+    if (had?.key === key) { if (!quiet) describeSoon(dealId, had.ids.slice(0, had.best)); return had.ids; }
     // the deal's own short names sit beside the library and never replace one of its names
     const learned = shortNamesIn(docs.map((d) => d.path)); learnShort(dealId, { ...learned, ...libraryShort }, key);
     const library = o.library ?? (control.lists.synonyms as string[][]); const known = new Set(library.flat());
     const groups = [...library, ...Object.entries(learned).filter(([k]) => !known.has(k)).map(([k, v]) => [k, v])];
-    // an earlier draft gives its place to the newest; a blackline to its clean draft, or to none when that is unclear; a closed document to none
-    const standIn = new Map<string, string | null>();
-    for (const f of families(docs)) for (const d of f.drafts.slice(1)) standIn.set(d.docId, f.drafts[0].docId);
-    // complete families (part 2): a series takes one place, its newest member's; schedules, exhibits and amendments come in with their agreement; no blackline is in either
-    const L = control.lists; const fams = docFamilies({ docs, skip: new Set(pairs.keys()), library: groups, filler: CORE_FILLER, relation: L.relationWords, instrument: L.instrumentWords, series: L.seriesWords, part: L.partWords });
-    // a series any of whose members is already a draft of another (monthly reports in dated folders) is left to its drafts, so the two never point at each other
-    const drafted = new Set([...standIn].flatMap(([a, b]) => [a, b ?? a]));
-    for (const s of fams.series) if (!s.some((id) => drafted.has(id))) for (const id of s.slice(1)) standIn.set(id, s[0]);
+    const { fams, standIn } = coreFamilies(docs, groups, pairs.keys());
     for (const [id, c] of clean) standIn.set(id, c as string | null);
     // a blackline with no clean draft here (standalone, or made on another project) takes no place; one with a clean draft stands in for it above, and precedents are left out by core.ts
     for (const [id, c] of cleanOf(dealId)) if (c === false) standIn.set(id, null);
     for (const id of shut.keys()) standIn.set(id, null);
     const set = coreSet({ docs, items: input, standIn, library: groups, filler: CORE_FILLER, ask: ASK_WORDS, families: fams });
     cores.set(dealId, { key, ids: set.ids, best: set.best }); if (cores.size > 200) cores = new Map([...cores].slice(-100));
-    if (!quiet) describeSoon(dealId, set.ids.slice(0, set.best), { upfront: true });
+    if (!quiet) describeSoon(dealId, set.ids.slice(0, set.best));
     return set.ids;
   }
   /** the core documents marked for the fast model when it picks: the best 100, which come first in the set */
@@ -1379,7 +1346,7 @@ export function nodeAi(o: AiOptions) {
   /**
    * The chat's document search as fixed pages (#1102): the keyword ranking as `top` gives it with no room set, only the
    * documents that answer to a word of the query, best first, across deals in turn as `folderList` takes them. A page
-   * of it is cut as a folder read's batches are (agentFolder.ts `batchesOf`).
+   * of it is cut as a folder read's batches are (agentBatches.ts `batchesOf`).
    */
   async function searchRanking(deals: string[], query: string): Promise<DealDoc[]> {
     const per = await Promise.all(deals.map(async (dealId) =>
@@ -1475,7 +1442,6 @@ export function nodeAi(o: AiOptions) {
    * Throws only when the service cannot be reached.
    */
   type Trail = { q: string; n: number }[];
-  const cut = (t: string, n: number) => (t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t);
   /** words a model gives in place of a search when it has none ("None", "not applicable", "TBD"); a search of only these, or of nothing the index keeps, is no search */
   // folded as the index folds words (`kept`), so each entry matches the form a reply's words take; "n" and "a" are the
   // words of "N/A" and "n.a.", which `kept` keeps whatever their length
@@ -1532,7 +1498,7 @@ export function nodeAi(o: AiOptions) {
       // a "search" with no word the index can look for ("N/A", "-", only filler words), or only placeholders ("None", "TBD"), is how a model gives none: it is not counted as one
       for (const [k, v] of Object.entries(reply.queries as Record<string, unknown>)) {
         const t = them.find((x) => x.id === k);
-        const said = strings(v).map((x) => cut(x.replace(/\s+/g, ' ').trim(), 60));
+        const said = strings(v).map((x) => x.replace(/\s+/g, ' ').trim());
         if (t) out.set(t.id, said.filter((x) => isSearch(x)).slice(0, SEARCHES));
       }
       return out;
@@ -1631,7 +1597,7 @@ export function nodeAi(o: AiOptions) {
    * draft's tracked changes are listed as `share` leaves them (#1381). `spansDeals`: the prompt spans several deals,
    * so each document is named with its deal (#1162).
    */
-  async function send(sent: Sent[], spansDeals: boolean, share: ChangeShare, options: { describe?: boolean } = {}):
+  async function send(sent: Sent[], spansDeals: boolean, share: ChangeShare):
     Promise<{ files: string[]; listing: string; got: Sent[] }> {
     const files: string[] = []; const lines: string[] = []; const got: Sent[] = [];
     const idOf = (s: Sent) => docHandle(s, spansDeals);
@@ -1639,7 +1605,7 @@ export function nodeAi(o: AiOptions) {
     share.listed = 0;
     for (const dealId of new Set(sent.map((s) => s.dealId))) {
       const mine = sent.filter((s) => s.dealId === dealId); const ids = await o.keeper.ensure(await o.docs.wanted(dealId, mine.map((s) => s.rec.docId)));
-      if (options.describe !== false) describeSoon(dealId, mine.map((s) => s.rec.docId));
+      describeSoon(dealId, mine.map((s) => s.rec.docId));                          // a document that is read is worth describing: once, and not waited for
       for (const s of mine) {
         const id = ids[s.rec.docId]; if (!id) continue; files.push(id); got.push(s);
         const rec = o.docs.records(dealId).find((r) => r.docId === s.rec.docId) ?? s.rec;          // a Word file's pages are counted when it is first sent, just now
@@ -2064,19 +2030,6 @@ export function nodeAi(o: AiOptions) {
   }
   async function claim(dealId: string, keys: string[]) { if (o.shared && keys.length) await say(dealId, { claim: { keys, pc: o.installId ?? 'local', ...(o.label ? { label: o.label } : {}), until: new Date(Date.parse(clock()) + CLAIM_MS).toISOString() } }); }
   async function release(dealId: string, keys: string[]) { if (o.shared && keys.length) await say(dealId, { release: { keys, pc: o.installId ?? 'local' } }); }
-
-  async function holdClaims<T>(dealId: string, keys: string[], work: () => Promise<T>): Promise<T> {
-    if (!o.shared) return work();
-    await claim(dealId, keys);
-    const timer = setInterval(() => void claim(dealId, keys).catch(() => undefined), RENEW_MS);
-    (timer as { unref?: () => void }).unref?.();
-    try { return await work(); }
-    finally {
-      clearInterval(timer);
-      await release(dealId, keys).catch(() => undefined);
-    }
-  }
-
   /**
    * Run `go` as work claimed for this deal (`key`), so that two PCs never run it at once: when another PC holds a live
    * claim, `busy` says so instead. A long run renews its claim; a run that ends releases it; a PC that stops part-way
@@ -2085,8 +2038,9 @@ export function nodeAi(o: AiOptions) {
   const claimed = <A, R>(key: string, busy: (a: A, who: string) => Promise<R> | R, go: (a: A) => Promise<R>) => async (a: A): Promise<R> => {
     const d = dealOf(a); if (!d || !o.shared) return go(a);
     const other = (await claimedElsewhere(d, [key])).get(key); if (other) return busy(a, other);
+    await claim(d, [key]); const timer = setInterval(() => void claim(d, [key]).catch(() => undefined), RENEW_MS); (timer as { unref?: () => void }).unref?.();
     // signed out mid-run: fail after the cap and let go of the claim, so another PC's run is not held until someone signs in here
-    return holdClaims(d, [key], () => withSignInCap(T.giveUp, () => go(a)));
+    try { return await withSignInCap(T.giveUp, () => go(a)); } finally { clearInterval(timer); await release(d, [key]).catch(() => undefined); }
   };
 
   /**
@@ -2444,7 +2398,7 @@ export function nodeAi(o: AiOptions) {
       const key = open.map((f) => `${f.id}:${f.rev}`).join('|'); const had = briefs.get(dealId); if (had?.key === key) return ok({ paragraphs: had.paragraphs });       // nothing changed: not asked again
       const ids = new Set(open.map((f) => f.id));
       const parasOf = (reply: { paragraphs?: unknown } | null) => prose(reply?.paragraphs)
-        .flatMap((p) => p.split(/\n\s*\n/)).filter((p) => p.trim()).slice(0, 2)
+        .flatMap((p) => p.split(/\n\s*\n/)).filter((p) => p.trim())
         // a link to a finding that is not there becomes plain words
         .map((p) =>
           p
@@ -2588,6 +2542,7 @@ export function nodeAi(o: AiOptions) {
         const finding = byId.get(id)!;
         return `(${finding.workstream || 'no workstream'}) ${plain(finding)}`;
       });
+      // the memo's first page is its one-page summary, laid out for two paragraphs (decisions: deal memo; #1222)
       const parasOf = (reply: { paragraphs?: unknown } | null) => prose(reply?.paragraphs)
         .map((p) => unid(withoutMemoMarks(p), ids)).filter((p) => p.trim()).slice(0, 2);
       const summary = await readMemoSummary(dealId, m, prompt, facts, parasOf, advises);
@@ -2621,7 +2576,7 @@ export function nodeAi(o: AiOptions) {
       } catch (e) { return failure(e, UNREACHED); }
       const verdict = verdictOf(reply);
       if (!verdict) return fail({ kind: 'failed', message: UNREAD_REPLY });
-      // one short line on the card, however much it wrote
+      // the card shows the line as the model wrote it
       return ok({ verdict, why: prose(reply!.why)[0] ?? '' });
     },
     /**
@@ -2714,13 +2669,13 @@ export function nodeAi(o: AiOptions) {
       const done = await inParts(i.items, partSize({ cap: CHECKLIST_BATCH, out: control.limits.rewordReplyTokens, outLimit: outLimit(fast), in: tokensEach(i.items), inLimit: inLimit(fast) }), async (part) => {
         let reply: { items?: unknown } | null; let cut = false;
         // the items come as texts with no record ids, so they are numbered per prompt (#1162)
-        try { reply = await askJson({ kind: 'reword', split: true, model: fast, system: JSON_ONLY, prompt: `These are items of a due diligence checklist for project-finance deals. Each will be checked against a deal's documents, so each should say plainly one thing that must be true.\n${part.map((t, n) => `${n + 1}: ${t.replace(/\s+/g, ' ')}`).join('\n')}\n\nPropose new wording only for an item that is unclear (shorthand, an abbreviation a reader may not know, a bare noun) or that joins two conditions (with "and", ";" or "/"). Keep its meaning exactly: add nothing, drop nothing, keep every figure. Write each item as one plain sentence saying what must be true. An item that joins two conditions becomes two or more items in "texts", one condition each; add "(if applicable)" only to one that may not apply to every deal, such as "Wetlands delineation complete (if applicable)" for a site that may have no wetlands, never to every item. Leave out every item that reads well already. "why": a few words on what was unclear.\nReply as JSON: {"items": [{"n": 3, "text": "…", "why": "…"}, {"n": 5, "texts": ["…", "…"], "why": "…"}]}` }, ['items']); }
+        try { reply = await askJson({ kind: 'reword', split: true, model: fast, system: JSON_ONLY, prompt: `These are items of a due diligence checklist for project-finance deals. Each will be checked against a deal's documents, so each should say plainly one thing that must be true.\n${part.map((t, n) => `${n + 1}: ${t.replace(/\s+/g, ' ')}`).join('\n')}\n\nPropose new wording only for an item that is unclear (shorthand, an abbreviation a reader may not know, a bare noun) or that joins two conditions (with "and", ";" or "/"). Keep its meaning exactly: add nothing, drop nothing, keep every figure. Write each item as one plain sentence saying what must be true. An item that joins two conditions becomes two or more items in "texts", one condition each; add "(if applicable)" only to one that may not apply to every deal, such as "Wetlands delineation complete (if applicable)" for a site that may have no wetlands, never to every item. Leave out every item that reads well already.\nReply as JSON: {"items": [{"n": 3, "text": "…"}, {"n": 5, "texts": ["…", "…"]}]}` }, ['items']); }
         catch (e) { if (!isCutOff(e)) throw e; cut = true; reply = (e as { partial?: { items?: unknown } | null }).partial ?? null; }
         if (!cut && (!reply || !Array.isArray(reply.items))) {
           throw Object.assign(new Error(UNREAD_REPLY), { code: 'unread' });
         }
-        const rows = listOf(reply?.items) as { n?: unknown; text?: unknown; texts?: unknown; why?: unknown }[]; const kept = cut ? rows.slice(0, -1) : rows;
-        const got = new Map<number, { text: string; why: string; also?: string[] }>(); let last = 0; let inOrder = true;
+        const rows = listOf(reply?.items) as { n?: unknown; text?: unknown; texts?: unknown }[]; const kept = cut ? rows.slice(0, -1) : rows;
+        const got = new Map<number, { text: string; also?: string[] }>(); let last = 0; let inOrder = true;
         for (const x of kept) {
           // an item split in two comes as "texts"; one reworded as "text"
           const n = int(x?.n);
@@ -2729,7 +2684,7 @@ export function nodeAi(o: AiOptions) {
           if (n === null || n < 1 || n > part.length) continue; if (n <= last) inOrder = false; last = Math.max(last, n);
           const unchanged = texts.length === 1 && texts[0].trim() === part[n - 1].trim();
           if (!texts.length || unchanged || got.has(n - 1)) continue;
-          got.set(n - 1, { text: texts[0], why: prose(x.why)[0] ?? '', ...(texts.length > 1 ? { also: texts.slice(1) } : {}) });
+          got.set(n - 1, { text: texts[0], ...(texts.length > 1 ? { also: texts.slice(1) } : {}) });
         }
         // a cut reply listed in order has dealt with every item up to its last whole one; out of order, every item it did not reword is asked again
         return { got, ...(cut ? { cut: inOrder ? range(last, part.length) : range(0, part.length).filter((k) => !got.has(k)) } : {}) };
@@ -3047,24 +3002,24 @@ export function nodeAi(o: AiOptions) {
       }
       const prompt = `Documents:\n${listing}\n\n${ask}`;
       const asked = { kind: 'verify', model, system: JSON_ONLY, files, prompt };
-      return askJson<{ stands?: unknown; why?: unknown }>(asked, ['stands', 'why']);
+      return askJson<{ stands?: unknown }>(asked, ['stands']);
     });
   }
   /**
    * Whether a finding still stands as written, going by the documents now (its own, any given in `also`, and what the
    * pick adds) and by the responses that bear on it, with any given in `heard`. Null when there is nothing to read it against, none of it can be opened on this PC, or the reply cannot be used. Throws when the service fails.
    */
-  async function verify(dealId: string, f: Raised, model: string, core: string[], also: string[] = [], heard: Asked[] = []): Promise<{ stands: boolean; why: string } | null> {
+  async function verify(dealId: string, f: Raised, model: string, core: string[], also: string[] = [], heard: Asked[] = []): Promise<{ stands: boolean } | null> {
     const docs = await sendable(dealId, await start(dealId, `${f.title} ${f.body.join(' ')}`, [...also, ...f.sources.map((x) => x.docId).filter((x): x is string => !!x)]   /* what prompted the re-check first: the cap never drops it */, width, core)); if (!docs.length) return null;
     // a closed finding is asked the other way round: "stands" is whether it stays closed
-    const ask = f.closed ? `This finding was raised on the deal earlier, and a person has closed it.\nTitle: ${f.title}\nAs written: ${f.body.join(' ').replace(/\s*\[\d+\]/g, '')}\n\nGoing by the documents as they are now, does it stay closed? It does not if a document now shows the problem again, shows it was not settled, or makes it worse.\nReply as JSON: {"stands": true, "why": "one line"}`
-      : `This finding was raised on the deal earlier.\nTitle: ${f.title}\nAs written: ${f.body.join(' ').replace(/\s*\[\d+\]/g, '')}${await responsesOn(dealId, f.id, heard)}\n\nGoing by the documents as they are now, and any responses above, does it still stand as written? It does not if a document or a response now says otherwise, settles it, or makes it worse.\nReply as JSON: {"stands": true, "why": "one line"}`;
+    const ask = f.closed ? `This finding was raised on the deal earlier, and a person has closed it.\nTitle: ${f.title}\nAs written: ${f.body.join(' ').replace(/\s*\[\d+\]/g, '')}\n\nGoing by the documents as they are now, does it stay closed? It does not if a document now shows the problem again, shows it was not settled, or makes it worse.\nReply as JSON: {"stands": true}`
+      : `This finding was raised on the deal earlier.\nTitle: ${f.title}\nAs written: ${f.body.join(' ').replace(/\s*\[\d+\]/g, '')}${await responsesOn(dealId, f.id, heard)}\n\nGoing by the documents as they are now, and any responses above, does it still stand as written? It does not if a document or a response now says otherwise, settles it, or makes it worse.\nReply as JSON: {"stands": true}`;
     const reply = await verifyAsk(sentOf(dealId, docs), model, ask);
     if (reply === undefined) {
       return null;
     }
     const said = typeof reply?.stands === 'boolean' ? reply.stands : ['true', 'yes'].includes(word(reply?.stands)) ? true : ['false', 'no'].includes(word(reply?.stands)) ? false : null;
-    return said === null ? null : { stands: said, why: typeof reply!.why === 'string' ? reply!.why : '' };
+    return said === null ? null : { stands: said };
   }
   /**
    * Mark an open finding as one to reassess, with the reason in a few plain words. This is the one thing the backend
@@ -3270,7 +3225,22 @@ export function nodeAi(o: AiOptions) {
       if (was && (result === 'gap' || (result === 'unsettled' && more.why !== UNSAVED))) { result = was.result; more = was.why ? { why: was.why } : {}; if (was.need) needOf.set(it.id, was.need); else needOf.delete(it.id); }
       const where = result === 'ok' ? (more.where ?? []).flatMap((x) => (x.docId ? [{ docId: x.docId, loc: x.loc, ...(x.quote ? { quote: x.quote } : {}) }] : [])) : [];
       // the documents a satisfied item was settled on count among those it was read against, so that one of them going is noticed
-      const line = { item: it.id, text: it.text, result, run, ...(round ? { round: round.def.id } : {}), docs: [...new Set([...(readFor.get(it.id) ?? []), ...where.map((x) => x.docId)])], ...(result === 'gap' && needOf.get(it.id) ? { need: needOf.get(it.id) } : {}), ...(finding ? { finding } : {}), ...(where.length ? { where } : {}), ...(result === 'unsettled' && more.why ? { why: more.why } : {}), ...(trailOf.get(it.id)?.length ? { trail: trailOf.get(it.id)!.slice(-TRAIL) } : result === 'gap' && searched(it) ? { trail: prior.get(it.id)!.trail } : {}) };
+      const trail = trailOf.get(it.id)?.length
+        ? { trail: trailOf.get(it.id)! }
+        : result === 'gap' && searched(it) ? { trail: prior.get(it.id)!.trail } : {};
+      const line = {
+        item: it.id,
+        text: it.text,
+        result,
+        run,
+        ...(round ? { round: round.def.id } : {}),
+        docs: [...new Set([...(readFor.get(it.id) ?? []), ...where.map((x) => x.docId)])],
+        ...(result === 'gap' && needOf.get(it.id) ? { need: needOf.get(it.id) } : {}),
+        ...(finding ? { finding } : {}),
+        ...(where.length ? { where } : {}),
+        ...(result === 'unsettled' && more.why ? { why: more.why } : {}),
+        ...trail,
+      };
       await say(dealId, line); latest.set(it.id, { v: 1, at: '', ...line });
     };
     /** the findings there are now, live and deleted: another run, on this PC or another, may have written since this one started */
@@ -3682,74 +3652,128 @@ export function nodeAi(o: AiOptions) {
     const renote = async (it: ChecklistItem) => { const l = latest.get(it.id)!; readFor.set(it.id, new Set(l.docs ?? [])); await note(it, 'finding', l.finding); };
     return ok({ about, recs, list, m, latest, prior, known, fresh, current, findings, closed, owned, why, stale, written, work, glance, finish, reworded, renote, here, have: have.value, tombs: tombs.value, gaps: () => gapsOf(latest, done), unsettled: () => list.filter((it) => latest.get(it.id)?.result === 'unsettled').map((it) => it.id), first: !known, everChecked });
   }
-  function arrivalDescriptionIds(dealId: string, arrived: DocRecord[]): Set<string> {
-    if (!o.docs.describe) return new Set();
-    const now = Date.parse(clock());
-    const possible = new Set(arrived.filter((r) => canDescribe(dealId, r, now) && !siteLease(r))
-      .map((r) => r.docId));
-    if (!possible.size) return possible;
-    const all = o.docs.records(dealId);
-    const shut = o.docs.shut?.(dealId, [...possible]);
-    const { pairs, precedents } = kindsOf(dealId, all);
-    // A standalone blackline can be read on its own (#1018).
-    const blacklines = { has: (id: string) => pairs.has(id) && pairs.get(id) !== false };
-    const { docs } = readableDrafts(all, { shut, blacklines, precedents });
-    return new Set(docs.map((r) => r.docId).filter((id) => possible.has(id)));
+  /** what `affects` found: what the arrivals touch, and the targets (by id) the model gave no answer on */
+  type Affected = { findings: Map<string, DocRecord[]>; items: Set<string>; unsaid: Set<string> };
+  /** a finding or a settled item an affects call may name: its id, the line that lists it, and what it is */
+  type Target = { id: string; line: string; finding?: Raised; item?: ChecklistItem };
+  /**
+   * Which of a deal's open findings and settled items some new documents could affect, and for each finding which of
+   * the new documents it is: the fast model's view, knock-on effects included. A hundred arrivals to a question, so a
+   * large folder arriving is several questions and not one too long to answer, and the findings and items in parts
+   * sized to the limits (`affectsSize`, parts.ts). What the parts that answered named is kept when another part cannot
+   * be read: the targets that part held are `unsaid`, for the caller to place by shared words.
+   */
+  async function affects(arrived: DocRecord[], findings: Raised[], items: ChecklistItem[]): Promise<Affected> {
+    const out: Affected = { findings: new Map(), items: new Set(), unsaid: new Set() };
+    if (!arrived.length || (!findings.length && !items.length)) return out;
+    const fast = (await models()).fast;
+    const targets: Target[] = [
+      ...findings.map((f) => ({ id: f.id, line: findingLine(f), finding: f })),
+      ...items.map((it) => ({ id: it.id, line: itemLine(it), item: it })),
+    ];
+    let failed = false;
+    for (let at = 0; at < arrived.length; at += ARRIVALS) {
+      if (failed) {
+        for (const t of targets) out.unsaid.add(t.id);
+        continue;
+      }
+      const part = arrived.slice(at, at + ARRIVALS);
+      const done = await inParts(targets, affectsSize(part, targets, fast), (these) => askAffected(part, these, fast));
+      if (done.stopped !== undefined && unreachable(done.stopped)) throw done.stopped;
+      for (const k of [...done.left, ...done.unasked]) out.unsaid.add(targets[k].id);
+      failed = done.stopped !== undefined && !isCutOff(done.stopped) && !isTooLong(done.stopped);
+      for (const [k, named] of done.got) takeAffected(named, targets[k], out);
+    }
+    return out;
   }
-
-  function currentArrivals(dealId: string, part: DocRecord[]): DocRecord[] {
-    const current = new Map(o.docs.records(dealId).map((r) => [r.docId, r]));
-    return part.map((r) => current.get(r.docId) ?? r);
+  /** the new documents an affects prompt lists, one line each, by docId */
+  const arrivalLines = (part: DocRecord[]) => part.map((r) => `${r.docId}: ${shown(r)}`);
+  /**
+   * How many targets one affects call takes: as many as fit the input limit beside the arrivals it lists, and as
+   * have a reply that fits the output limit when each is named with one arrival, as the ids are written (#1162). A
+   * target named with more is a longer reply: cut off, it is asked again in smaller parts, keeping what came whole.
+   */
+  function affectsSize(part: DocRecord[], targets: Target[], model: string): number {
+    const share = control.limits.partShare / 100;
+    const room = Math.max(1, inLimit(model) - Math.ceil(tokensOf(arrivalLines(part).join('\n')) / share));
+    return partSize({
+      cap: targets.length, out: tokensEach(targets.map((t) => `"${t.id} ${part[0].docId}", `)),
+      outLimit: outLimit(model), in: tokensEach(targets.map((t) => t.line)), inLimit: room,
+    });
   }
-
-  async function withArrivalFiles(
-    dealId: string, candidates: DocRecord[], oneTarget: boolean,
-    ask: (attached?: ArrivalFiles) => Promise<PartReply<DocRecord[] | null>>,
-  ) {
-    const available = new Set(await unclaimedDescriptions(dealId, candidates.map((r) => r.docId)));
-    const now = Date.parse(clock());
-    const todo = o.docs.records(dealId).filter((r) => available.has(r.docId) && canDescribe(dealId, r, now));
-    if (!todo.length) return ask();
-    const keys = todo.map((r) => descriptionClaim(r.docId));
-    for (const r of todo) asked.add(descriptionKey(dealId, r.docId));
-    let attachedFiles = false;
+  /** the values an affects reply gives under "affected" */
+  const affectedIn = (text: string) => listOf(json<{ affected?: unknown }>(text, 'affected')?.affected);
+  /** a finding as the affects prompt lists it: by its id, with its title */
+  const findingLine = (f: Raised) => `${f.id}: ${f.title}${f.closed ? ' (closed)' : ''}`;
+  /** a settled checklist item as the affects prompt lists it: by its id, with its words */
+  const itemLine = (it: ChecklistItem) => `${it.id}: ${it.text}`;
+  /** the affects prompt for some arrivals, findings and items, each listed by its permanent id (#1162) */
+  function affectsPrompt(part: DocRecord[], findings: Raised[], items: ChecklistItem[]) {
+    const closed = findings.some((f) => f.closed)
+      ? ', and findings a person has closed, marked (closed), which new documents may bring into question' : '';
+    const arrivals = arrivalLines(part).join('\n');
+    const blocks = [
+      `These documents have just arrived in the data room of a project-finance deal:\n${arrivals}`,
+      ...(findings.length ? [`These are the deal's open findings${closed}:\n${findings.map(findingLine).join('\n')}`]
+        : []),
+      ...(items.length ? [`These are the checklist items already settled:\n${items.map(itemLine).join('\n')}`] : []),
+    ];
+    const question = 'Which of them could the new documents change? Think of knock-on effects, not only of matching '
+      + 'words: a contract that ends changes everything that rested on it. Name each by its id, with the id of the new '
+      + 'document that could change it.';
+    return `${blocks.join('\n\n')}\n\n${question}\nReply as JSON: {"affected": ["<finding or item id> <document id>"]}`;
+  }
+  /**
+   * The fast model's answer on some arrivals and targets, by place in `these`: for each target the answer covers, the
+   * arrivals named beside it, or null when it was not named. A reply naming any id it was not shown, on either side of
+   * a pair, is a failed reply, asked again (#1162), and fails the part when its tries run out. A reply cut off keeps
+   * the targets named in its whole entries, as the last entry may be cut short, and the rest are asked again; a
+   * target a cut reply does not name is not known to be unaffected.
+   */
+  async function askAffected(
+    part: DocRecord[], these: Target[], model: string,
+  ): Promise<PartReply<DocRecord[] | null>> {
+    const ids = these.map((t) => t.id);
+    const docIds = part.map((r) => r.docId);
+    const unusable = (text: string) => !namesOnlyShown(text, [...ids, ...docIds])
+      || unknownInPairs(affectedIn(text), ids, docIds).length > 0;
+    const findings = these.flatMap((t) => (t.finding ? [t.finding] : []));
+    const items = these.flatMap((t) => (t.item ? [t.item] : []));
+    const prompt = affectsPrompt(part, findings, items);
+    const input: Ask = { kind: 'affects', split: true, model, system: JSON_ONLY, prompt, unusable };
+    let reply: { affected?: unknown } | null;
+    let cut = false;
     try {
-      return await holdClaims(dealId, keys, () => withFewerChanges(async (share) => {
-        const sent = await send(sentOf(dealId, todo), false, share, { describe: false }).catch((e) => {
-          if (unreachable(e)) throw e;
-          throw ARRIVAL_FILES_REFUSED;
-        });
-        attachedFiles = sent.files.length > 0;
-        return ask(attachedFiles ? sent : undefined);
-      }));
+      reply = await askJson<{ affected?: unknown }>(input, ['affected']);
     } catch (e) {
-      if (attachedFiles && oneTarget && isTooLong(e)) throw ARRIVAL_FILES_REFUSED;
-      throw e;
-    } finally {
-      for (const r of todo) asked.delete(descriptionKey(dealId, r.docId));
+      if (!isCutOff(e)) throw e;
+      cut = true;
+      reply = (e as { partial?: { affected?: unknown } | null }).partial ?? null;
     }
+    const unread = () => Object.assign(new Error(UNREAD_REPLY), { code: 'unread' });
+    if (!reply || !('affected' in reply)) throw unread();
+    const pairs = strings(reply.affected);
+    const whole = cut ? pairs.slice(0, -1) : pairs;
+    if (cut && await unusable(JSON.stringify({ affected: whole }))) throw unread();
+    const got = new Map<number, DocRecord[] | null>(cut ? [] : these.map((_, k) => [k, null]));
+    for (const pair of whole) {
+      const [target, ...named] = pair.split(' ');
+      const k = ids.indexOf(target);
+      if (k < 0) continue;
+      const had = got.get(k) ?? [];
+      for (const r of part.filter((x) => named.includes(x.docId))) if (!had.includes(r)) had.push(r);
+      got.delete(k);   // so the named come in the order the reply gave them
+      got.set(k, had);
+    }
+    return { got, ...(cut ? { cut: these.map((_, k) => k).filter((k) => !got.has(k)) } : {}) };
   }
-
-  async function affects(dealId: string, arrived: DocRecord[], findings: Raised[], items: ChecklistItem[]) {
-    if (!arrived.length || (!findings.length && !items.length)) {
-      return { findings: new Map<string, DocRecord[]>(), items: new Set<string>(), unsaid: new Set<string>() };
-    }
-    const model = (await models()).fast;
-    return screenArrivals({
-      width, inputLimit: inLimit(model), outputLimit: outLimit(model), tokensEach, shown, unreachable,
-      describe: DESCRIPTION,
-      current: (part) => currentArrivals(dealId, part),
-      withFiles: (part, oneTarget, ask) => withArrivalFiles(dealId, part, oneTarget, ask),
-      ask: (prompt, keys, files, unusable) => askJson({
-        kind: 'affects', split: true, model, system: JSON_ONLY, prompt, files, unusable, strictCutoff: !!files?.length,
-      }, keys),
-      saveDescription: (id, value) => {
-        const review = reviewOf(value);
-        if (!review) return false;
-        o.docs.describe?.(dealId, id, review);
-        return true;
-      },
-    }, arrived, findings, items, arrivalDescriptionIds(dealId, arrived));
+  /** what an answer on one target puts in the result: a finding with the arrivals beside it, or an item */
+  function takeAffected(named: DocRecord[] | null, target: Target, out: Affected) {
+    if (!named) return;
+    if (target.item) out.items.add(target.id);
+    const had = out.findings.get(target.id) ?? [];
+    for (const r of named) if (!had.includes(r)) had.push(r);
+    if (target.finding) out.findings.set(target.id, had);
   }
 
   const extras = {
@@ -4007,6 +4031,7 @@ export function nodeAi(o: AiOptions) {
     const now = nowMs();
     if (now - awake.beat > T.lapse) awake.woke = now;
     awake.beat = now;
+    return now;
   }
   const heart = setInterval(beat, T.watch);
   (heart as { unref?: () => void }).unref?.();
@@ -4191,6 +4216,8 @@ export function nodeAi(o: AiOptions) {
   async function shareRun(dealId: string, roundId: string): Promise<'done' | 'ended' | 'out'> {
     let x: Ctx | undefined; let xFor = -1;                                       // opened once a run, again when the round's pieces change (a merge)
     for (;;) {
+      // Account for a wake before reading the batch's view of the round (#823).
+      const takenAt = beat();
       const { v, ob, touch } = await look(dealId); const R = v.rounds.get(roundId); if (!R || R.end) return 'ended';
       const st = mine.get(dealId); if (!st || st.round !== roundId || st.left) return 'ended';
       if (st.rejoin) await renew(dealId, R);
@@ -4200,7 +4227,6 @@ export function nodeAi(o: AiOptions) {
       const ts = pickBatch(R, todo, facts, owners.length); const units = [...new Set(ts.map((t) => `${R.def.id}:${t.u}`))];
       await claim(dealId, units);
       const epoch = st.epoch;
-      const takenAt = nowMs();
       try {
         if (!x || xFor !== R.pieces.length) { const c = await open(dealId, R); if (!c.ok) throw Object.assign(new Error(c.error.message), { kind: c.error.kind, code: c.error.kind === 'unreachable' ? 'unreachable' : undefined }); x = c.value; xFor = R.pieces.length; }
         guards.set(dealId, () => guard(dealId, st, epoch, takenAt));
@@ -4369,7 +4395,7 @@ export function nodeAi(o: AiOptions) {
         revisit = x.list.filter((it) => x.why(it) === 'gone');
         if (x.fresh.length) {
           const settledItems = x.list.filter((it) => !x.owned(it) && x.why(it) !== 'new' && !!x.latest.get(it.id)); const open = x.findings.filter((f) => !marked.includes(f.id));
-          const hit = await affects(dealId, x.fresh, [...open, ...x.closed], settledItems);
+          const hit = await affects(x.fresh, [...open, ...x.closed], settledItems);
           const nearTo = (f: Raised) => { const q = words(`${f.title} ${f.body.join(' ')}`, dealId); return x.fresh.map((r) => ({ r, n: score(r, q, dealId) })).sort((a, b) => b.n - a.n); };
           // what the model gave no answer on (all of it, when it could not say) goes by shared words
           const byWords = x.list.filter((it) => hit.unsaid.has(it.id) && x.why(it) === 'word');

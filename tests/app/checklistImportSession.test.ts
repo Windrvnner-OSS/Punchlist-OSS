@@ -39,7 +39,7 @@ function open(initial: ConstructorParameters<typeof ChecklistImportSession>[1] =
 it('keeps draft wording choices when identical offers become saved approvals (#56)', async () => {
   const questions = portfolioQuestions().slice(0, 2_000);
   const offers = questions.slice(0, 120).map((text, at) => ({
-    at, text: `${text} Include supporting records.`, why: '',
+    at, text: `${text} Include supporting records.`,
   }));
   const split = { ...offers[0], also: ['Provide the latest independent energy yield report.'] };
   const destination = { layer: 'technology' as const, name: 'Wind' };
@@ -95,7 +95,7 @@ async function reviewPortfolio() {
   ai.readList = async ({ lines }) => ok({
     lines: lines.slice(0, -1).map((_, index) => ({ n: index + 1, k: index ? 'item' : 'section' })),
   });
-  ai.reword = async () => ok([{ at: 0, text: 'Provide the executed EPC contract and all amendments.', why: '' }]);
+  ai.reword = async () => ok([{ at: 0, text: 'Provide the executed EPC contract and all amendments.' }]);
   ai.sameMeaning = async () => ok({ pairs: [{ a: 0, b: requests.length - 1, inAgainst: false, why: '' }] });
   const session = open();
   const paste = ['Portfolio due diligence', ...requests].join('\n');

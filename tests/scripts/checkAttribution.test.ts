@@ -30,7 +30,7 @@ function repo() {
   git('config', 'user.email', 't@example.com');
   git('config', 'user.name', 't');
   const commit = (message: string) => git('commit', '-q', '--allow-empty', '-m', message);
-  const track = (file: string, text: string) => {
+  const track = (file: string, text: string | Buffer) => {
     fs.writeFileSync(path.join(dir, file), text);
     git('add', file);
   };
@@ -173,5 +173,41 @@ describe('the attribution check on the history and the committed files', () => {
     const out = spawnSync('node', [script], { cwd: dir, encoding: 'utf8' });
     expect(out.status).toBe(1);
     expect(out.stderr).toContain('git ls-tree failed (exit 128): fatal: not a git repository');
+  });
+});
+
+describe('the attribution check on binary files (#1383)', () => {
+  // A NUL byte first, so a check that skips "binary" files passes the file unread.
+  const binary = (text: string) => Buffer.concat([Buffer.from('\0\x01\n'), Buffer.from(text), Buffer.alloc(9000)]);
+
+  it.each(Object.entries(refused))('refuses a tracked binary file that holds the %s', (_name, text) => {
+    const r = repo();
+    r.track('a.bin', binary(text));
+    r.commit('Add files');
+    const out = r.check();
+    expect(out.status).toBe(1);
+    expect(out.stderr).toContain('a.bin');
+    expect(out.stderr).not.toContain(text);
+  });
+
+  it('passes a clean binary file', () => {
+    const r = repo();
+    r.track('a.bin', Buffer.from(Array.from({ length: 20000 }, (_, i) => (i * 7919) % 256)));
+    r.commit('Add a file');
+    expect(r.check().status).toBe(0);
+  });
+
+  it('refuses attribution added to a binary file and removed in the next commit', () => {
+    const r = repo();
+    r.track('a.bin', Buffer.from('\0clean'));
+    r.commit('Start');
+    r.git('checkout', '-q', '-b', 'topic');
+    r.track('a.bin', binary(refused.credit));
+    r.commit('Add a file');
+    r.track('a.bin', Buffer.from('\0clean'));
+    r.commit('Remove the text');
+    const out = r.check();
+    expect(out.status).toBe(1);
+    expect(out.stderr).toContain('a.bin');
   });
 });
