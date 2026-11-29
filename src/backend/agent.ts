@@ -24,9 +24,8 @@
  * eight calls (a pick and a read, and one more of each when the helper says what is still missing, plus a repair
  * each), under the 15 a search run may make.
  *
- * Before the first turn the question itself is searched for in everything, so that the first turn (on the dearer
- * model) already has something to go on, and the person's attachments and a finding's own documents are attached from
- * the first turn.
+ * From the first turn, the main model decides whether to search and what to look for using the conversation.
+ * The person's attachments and a finding's own documents are attached from the first turn.
  *
  * The person can stop an answer while it is worked on (`stop`): no new batch of a folder read and no new
  * tool is started, and the main session is asked at once to answer from what it has found so far.
@@ -179,7 +178,7 @@ class Answering {
 
   async work(): Promise<Result<Answered>> {
     try {
-      await this.firstSteps();
+      this.attachGivenDocuments();
       for (let turnNumber = 1; turnNumber <= this.limits.turns; turnNumber++) {
         const answered = await this.turn(turnNumber);
         if (answered) return answered;
@@ -190,18 +189,14 @@ class Answering {
     }
   }
 
-  /**
-   * What the person gave (attachments, a finding's own documents) is attached from the first turn, and the question
-   * itself is searched for in everything.
-   */
-  private async firstSteps(): Promise<void> {
+  /** Attach the person's files and a finding's own documents for the first turn. */
+  private attachGivenDocuments(): void {
     const { kit, question, run } = this;
     const must = question.deals.flatMap((dealId) => (question.must[dealId] ?? [])
       .map((docId) => kit.records(dealId).find((r) => r.docId === docId))
       .filter((r): r is DocRecord => !!r)
       .map((rec) => run.idOf(run.open(dealId, rec))));
     if (must.length) run.done.push(run.read(must, this.limits.width));
-    if (!this.stopped) run.done.push(await search(run, 'all', question.message));
   }
 
   /** one turn of the main session: the answer when it gives one, else null once its tool has been used */
@@ -306,7 +301,7 @@ class Answering {
       `Question: ${question.message}\n\n`,
       shown.length ? `Documents opened so far (cite them by id):\n${shown.map(docLine).join('\n')}\n\n` : '',
       run.whole.length ? `Given to you whole with this message:\n${listing}\n\n` : '',
-      `What you have done so far:\n${doneSoFar}`,
+      doneSoFar ? `What you have done so far:\n${doneSoFar}` : '',
       run.notes ? `\n\nYour notes so far: ${run.notes}` : '',
       `\n\n${turnLine}`,
     ].join('');
