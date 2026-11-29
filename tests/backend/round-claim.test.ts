@@ -31,7 +31,7 @@ function roundLog(shared: Mem, docList: string[], item: { id: string; text: stri
   return { log, plan, say };
 }
 
-it('drops a late merged result when the PC wakes between reading the round and claiming the batch (#823)', async () => {
+async function heldBatch(reply: Parameters<typeof setup>[0]) {
   const shared = new Mem();
   const document = doc(1, 'Credit Agreement.pdf');
   const item = { id: 'margin', text: 'The margin is as agreed' };
@@ -41,15 +41,13 @@ it('drops a late merged result when the PC wakes between reading the round and c
   const mayClaim = deferred<boolean>();
   const claimed = deferred<void>();
   const mayReturn = deferred<void>();
-  let now = Date.parse(AT);
+  const time = { now: Date.parse(AT) };
   let paused = false;
 
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
-  const { ai, repo } = setup((call) => ({ items: itemsIn(call).map((it) => ({ id: it.tag, ...OK(call) })) }), {
-    d1: [document],
-  }, {
+  const { ai, repo } = setup(reply, { d1: [document] }, {
     shared, installId: OFFICE, checklist: () => ({ broad: [item], product: [], sector: [] }),
-    now: () => now, timing: { watch: WATCH, renew: WATCH, lapse: LAPSE },
+    now: () => time.now, timing: { watch: WATCH, renew: WATCH, lapse: LAPSE },
     inTouch: () => {
       // The first batch look has read the log once the office is a member of the existing round.
       if (paused || !log().some((line) => line.member?.round === SOURCE && line.pc === OFFICE)) return true;
@@ -68,9 +66,22 @@ it('drops a late merged result when the PC wakes between reading the round and c
   await deal(repo);
   say(OFFICE, { plan: plan(SOURCE, OFFICE) });
   const run = ai.firstPass('d1');
+  const close = async () => {
+    mayClaim.resolve(true);
+    mayReturn.resolve();
+    await ai.close();
+    await run;
+    vi.useRealTimers();
+  };
+  return { ai, close, claimed, docList, item, log, mayClaim, mayReturn, plan, read, run, say, time };
+}
+
+it('drops a late merged result when the PC wakes between reading the round and claiming the batch (#823)', async () => {
+  const batch = await heldBatch((call) => ({ items: itemsIn(call).map((it) => ({ id: it.tag, ...OK(call) })) }));
+  const { claimed, close, docList, item, log, mayClaim, mayReturn, plan, read, run, say, time } = batch;
   try {
     await read.promise;
-    now += LAPSE + 1;
+    time.now += LAPSE + 1;
     await vi.advanceTimersByTimeAsync(WATCH);
     expect(log().some((line) => line.member?.round === SOURCE && line.member.epoch === 2)).toBe(true);
     mayClaim.resolve(true);
@@ -87,10 +98,6 @@ it('drops a late merged result when the PC wakes between reading the round and c
     expect((await run).ok).toBe(true);
     expect(log().filter((line) => line.pc === OFFICE && line.item === item.id)).toEqual([]);
   } finally {
-    mayClaim.resolve(true);
-    mayReturn.resolve();
-    await ai.close();
-    await run;
-    vi.useRealTimers();
+    await close();
   }
 });
