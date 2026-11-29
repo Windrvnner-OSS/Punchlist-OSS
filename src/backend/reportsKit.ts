@@ -1,10 +1,12 @@
 /**
  * What the backend gives the third-party reports sweep (reports.ts): the deal's findings as the sweep compares a report
- * with them, the writes it makes to them, and when it runs.
+ * with them, the writes it makes to them, the documents it may read, and when it runs.
  */
 import type { Repository } from '../ports';
 import type { Source } from '../domain/model';
 import { derivedId } from '../domain/derivedId';
+import type { DocRecord } from './documents';
+import { families, inPrecedents } from './families';
 import type { Known, Issue } from './reports';
 
 /** what the finding writes need beside the store */
@@ -109,6 +111,34 @@ export async function citeFinding(w: FindingWrites, id: string, add: Source[]): 
 /** a report's finding's fixed id: the same on every PC for the same deal, report and issue title */
 export const reportFindingId = (dealId: string, doc: string, title: string, n: number) =>
   derivedId('f', [dealId, 'report', doc, title.toLowerCase().replace(/\s+/g, ' '), String(n)]);
+
+/** what tells which of a deal's documents the sweep may read */
+export interface Candidates {
+  where: (rec: DocRecord) => string;
+  /** documents in a folder this person may not open */
+  shut: { has: (docId: string) => boolean };
+  /** blacklines: a comparison of two drafts */
+  blacklines: { has: (docId: string) => boolean };
+  precedents?: { has: (docId: string) => boolean };
+}
+
+/**
+ * The documents that may be reports, and each newest draft's earlier drafts. Only the newest draft of a report is read,
+ * compared with what an earlier draft raised; a blackline, another project's precedent and a document in a closed
+ * folder are not read.
+ */
+export function reportCandidates(all: DocRecord[], c: Candidates) {
+  const earlier = new Map<string, string[]>();
+  const older = new Set<string>();
+  const paths = all.map((r) => ({ docId: r.docId, path: c.where(r), ...(r.seen ? { seen: r.seen } : {}) }));
+  for (const f of families(paths)) {
+    const drafts = f.drafts.slice(1).map((d) => d.docId);
+    earlier.set(f.drafts[0].docId, drafts);
+    for (const d of drafts) older.add(d);
+  }
+  const readable = (r: DocRecord) => !c.shut.has(r.docId) && !c.blacklines.has(r.docId) && !older.has(r.docId);
+  return { docs: all.filter((r) => readable(r) && !(c.precedents?.has(r.docId) ?? inPrecedents(c.where(r)))), earlier };
+}
 
 /** what running sweeps in the background needs */
 export interface SweepRunner {

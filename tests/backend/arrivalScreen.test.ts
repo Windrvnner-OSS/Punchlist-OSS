@@ -1,7 +1,9 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import type { DocRecord } from '../../src/backend/documents';
-import { clock, deal, doc, itemsIn, Mem, OK, sentNames, setup, val } from './reviewKit';
+import { cutOff } from '../../src/backend/limits';
+import { paths } from './fixtures/relecloudRoom';
+import { affectsShown, clock, deal, doc, itemsIn, Mem, OK, sentNames, setup, val } from './reviewKit';
 
 const FA = doc(1, 'Credit Agreement.pdf', { summary: 'Senior lending agreement.' });
 const TS = doc(2, 'Term Sheet.pdf', { summary: 'Financing terms.' });
@@ -37,6 +39,38 @@ describe('describing arrivals during screening', () => {
   const description = { docId: draft.docId, summary: 'The draft sets the closing conditions.', keywords: ['merger'] };
   const impact = `i8 ${draft.docId}`;
   const point8 = 'Point 8 of the finance documents is in order';
+
+  it.each([false, true])('retries only the unresolved arrival batch after later impact = %s', async (recheck) => {
+    const files = paths.filter((path) => path.includes('Title Commitment')).slice(0, 101)
+      .map((rel, n) => doc(100 + n, rel.split('/').at(-1)!, { rel, pages: 201 }));
+    const first = files[0].docId;
+    const last = files.at(-1)!;
+    const text = 'Borrower delivers hedging confirmation from investment-grade counterparties.';
+    const checklist = () => ({ broad: [{ id: 'i8', text }], product: [], sector: [] });
+    let refuse = true;
+    const s = await arrivalCheck({ checklist, affects: (call) => {
+      const docs = new Set(affectsShown(call).docs);
+      const rows = files.filter((file) => docs.has(file.docId) && sentNames(call).includes(file.name))
+        .map((file) => ({ ...description, docId: file.docId }));
+      if (refuse && docs.has(first)) return rows.length ? { results: rows } : {};
+      const affected = recheck && docs.has(last.docId) ? [`i8 ${last.docId}`] : [];
+      return rows.length ? { results: [...rows, { affected }] } : { affected };
+    } });
+    await s.arrive(...files);
+    const failedBatch = affectsShown(s.affectCalls[0]).docs;
+    expect(files.filter((file) => s.record(file).summary)).toHaveLength(101);
+    expect(s.affectCalls.flatMap(sentNames)).toContain(last.name);
+    expect(s.rechecked()).toEqual(recheck ? [text] : []);
+    if (!recheck) val(await s.ai.checkAll({ dealId: 'd1' }));
+    refuse = false;
+    const prior = s.affectCalls.length;
+    await s.arrive();
+    expect([...new Set(s.affectCalls.slice(prior).flatMap((call) => affectsShown(call).docs))]).toEqual(failedBatch);
+    expect(s.affectCalls.slice(prior).flatMap(sentNames)).toEqual([]);
+    const finished = s.affectCalls.length;
+    await s.arrive();
+    expect(s.affectCalls).toHaveLength(finished);
+  });
 
   it('stores the 101st description with no impact and reuses it when a copy appears', async () => {
     const archive = Array.from({ length: 96 }, (_, index) =>
@@ -80,16 +114,36 @@ describe('describing arrivals during screening', () => {
     expect(s.describeCalls).toEqual([]);
   });
 
-  it('keeps complete impact pairs before a cut and retries the rest', async () => {
+  it.each(['"i_01HZ', ''])('keeps complete impact pairs before a cut at %j', async (last) => {
     const pairs = JSON.stringify([impact, `i9 ${draft.docId}`]).slice(0, -1);
     const s = await arrivalCheck({
-      affects: (c) => c.files.length
-        ? `[${JSON.stringify(description)},{"affected":${pairs},"i_01HZ`
-        : { affected: [] },
+      affects: (c) => {
+        if (c.files.length) throw cutOff('cut off', `[${JSON.stringify(description)},{"affected":${pairs},${last}`);
+        return { affected: [] };
+      },
     });
     await s.arrive(draft);
     expect(s.record(draft)).toMatchObject(description);
     expect(s.rechecked()).toEqual([point8, 'Point 9 of the finance documents is in order']);
+  });
+
+  it.each(['unseen ID', 'open impact object'])('retries impact after %s and keeps the description', async (failure) => {
+    const s = await arrivalCheck({ affects: (call) => {
+      if (!call.files.length) return { affected: [impact] };
+      if (failure === 'open impact object') return `[${JSON.stringify(description)},{"affected":[]`;
+      return { results: [description, { affected: [], reason: `References doc_${'f'.repeat(24)}` }] };
+    } });
+    await s.arrive(draft);
+    expect(s.record(draft)).toMatchObject(description);
+    expect(s.rechecked()).toEqual([point8]);
+  });
+
+  it('queues a missing description after the attached file was read', async () => {
+    const s = await arrivalCheck({ affects: () => ({ results: [{ affected: [] }] }) });
+    await s.arrive(draft);
+    expect(s.record(draft).summary).toBe(`This is ${draft.name}.`);
+    expect(s.affectCalls).toHaveLength(1);
+    expect(s.describeCalls.map(sentNames)).toEqual([[draft.name]]);
   });
 
   it('uses the normal retries when the metadata reply omits impact', async () => {
@@ -217,7 +271,8 @@ describe('describing arrivals during screening', () => {
     });
     await s.arrive(draft, second);
     expect(s.record(draft)).toMatchObject(description);
-    expect(s.record(second).summary).toBeUndefined();
+    expect(s.record(second).summary).toBe(`This is ${second.name}.`);
+    expect(s.describeCalls.map(sentNames)).toEqual([[second.name]]);
   });
 
   it('keeps complete impact and skips invalid entries when descriptions come last and cut off', async () => {
@@ -237,6 +292,8 @@ describe('describing arrivals during screening', () => {
     'scalar impact': `[{"affected":${JSON.stringify(impact)}},${JSON.stringify(description)}, {`,
     'nested field': `[{"docId":"${draft.docId}","affected":[]},{"affected":[${JSON.stringify(impact)}]}`,
     'unrelated array': `{"results":[{"affected":[${JSON.stringify(impact)}]}],"discarded":[{"affected":[]}`,
+    'preceding field': `{"note":"Screening results","results":[${JSON.stringify(description)},`
+      + `{"affected":[${JSON.stringify(impact)}]},{"docId":"unfinished`,
   };
   it.each(Object.entries(results))('uses only the intended result after %s', async (_shape, reply) => {
     const s = await arrivalCheck({ affects: (c) => c.files.length ? reply : { affected: [] } });

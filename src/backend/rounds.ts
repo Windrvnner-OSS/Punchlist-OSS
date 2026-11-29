@@ -45,6 +45,8 @@ export interface RoundDef {
   /** a hash of the documents the starter had, and the list itself (the finisher writes it on `done`) */
   docs: string;
   docList: string[];
+  /** arrivals whose checklist impact still needs screening */
+  pendingImpact?: string[];
   /** the round's core documents, so no member asks for a core of its own */
   core: { key: string; ids: string[] };
   /** how many item pieces make one block; blocks are what members own */
@@ -82,6 +84,7 @@ export interface RLine {
   done?: {
     items: string[];
     docs?: string[];
+    pendingImpact?: string[];
     round?: string;
     opening?: string;
     unchecked?: { items: number; findings: number };

@@ -55,8 +55,9 @@ import { ListRecord, Item, firmOf, orderItems, key } from '../domain/checklist';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { ulid } from 'ulid';
 import { coversPrompt, readCovers, tagsFor } from './covers';
+import { replyRows } from './jsonBoundaries';
 import {
-  replyRows, readJson, unfinished, list as listOf, strings, prose, PARAGRAPH_SEAM, int, pageOf, word, isObject,
+  readJson, unfinished, list as listOf, strings, prose, PARAGRAPH_SEAM, int, pageOf, word, isObject,
 } from './lenient';
 import { listReadPrompt, listReply, readListInParts } from './listReadAi';
 import { cutOff, isCutOff, isTooLong, tokensOf, tooLong, TOO_LONG_REPLY, TOO_LONG_ASK,
@@ -65,13 +66,13 @@ import { UNREAD_REPLY, UNUSABLE_REPLY, UNREACHED, CUT_ON_IT, CUT_BEFORE_IT, UNUS
 import { inParts, partSize, type PartReply, type PartsDone } from './parts';
 import { tokens, fold, indexWords } from './words';
 import type { WordIndex } from './wordIndex';
-import { families, readableDrafts, roomPath, type Draft } from './families';
+import { families, roomPath, type Draft } from './families';
 import { foldersOf, matchFolders, inside } from './folderList';
 import { cleanDrafts, againstOf, otherProject, isBlackline, type Against } from './blacklines';
 import { coreSet, shortNamesIn, BEST as CORE_BEST } from './core';
 import { sweep as sweepReports, type ReportLine } from './reports';
 import {
-  ReportSweeps, knownFindings, raiseFinding, citeFinding, reportFindingId,
+  ReportSweeps, knownFindings, raiseFinding, citeFinding, reportFindingId, reportCandidates,
 } from './reportsKit';
 import { docFamilies } from './related';
 import type { ChangeList } from './convert';
@@ -1136,7 +1137,7 @@ export function nodeAi(o: AiOptions) {
     if (!all.length) return;
     let shut = new Map<string, string>();
     try { shut = o.docs.shut?.(dealId, all.map((r) => r.docId)) ?? shut; } catch { /* none known */ }
-    const { docs, earlier } = readableDrafts(all, { shut, blacklines: cleanOf(dealId) });
+    const { docs, earlier } = reportCandidates(all, { where, shut, blacklines: cleanOf(dealId) });
     const m = await models();
     await sweepReports({
       dealId, docs, earlier, where, system: RULES, models: { fast: m.fast, standard: m.standard },
@@ -2098,11 +2099,31 @@ export function nodeAi(o: AiOptions) {
   const groupsOf = (all: CheckLine[]) => { const into = new Map<string, string>(); for (const l of all) if (l.merged) into.set(l.merged.round, l.merged.into); return (id?: string) => { let x = id; for (let i = 0; x && into.has(x) && i < 50; i++) x = into.get(x); return x; }; };
   /** the latest outcome of each item, and the items of the last run that got to the end */
   async function outcomes(dealId: string, all?: CheckLine[]) {
-    const latest = new Map<string, CheckLine>(); let done: string[] | undefined; let known: string[] | undefined; let full: (FullCheck & { at: string; round?: string }) | undefined;
+    const latest = new Map<string, CheckLine>();
+    let done: string[] | undefined;
+    let known: string[] | undefined;
+    let pendingImpact: string[] = [];
+    let full: (FullCheck & { at: string; round?: string }) | undefined;
     const rows = all ?? await lines(dealId); const group = groupsOf(rows);
+    const pendingByRound = new Map<string, string[]>();
     let fullPc: string | undefined;
-    for (const l of rows) { if (l.full) { if (!(full && l.full.round && full.round === l.full.round && (fullPc ?? '') <= (l.pc ?? ''))) { full = { ...l.full, at: l.full.done ?? l.at }; fullPc = l.pc; } } else if (l.done) { done = l.done.items; known = l.done.docs ?? known; } else keep(latest, l, group); }
-    return { latest, done, known, full };
+    for (const l of rows) {
+      if (l.plan?.pendingImpact) pendingByRound.set(l.plan.id, l.plan.pendingImpact);
+      if (l.full) {
+        if (full && l.full.round && full.round === l.full.round && (fullPc ?? '') <= (l.pc ?? '')) continue;
+        full = { ...l.full, at: l.full.done ?? l.at };
+        fullPc = l.pc;
+      } else if (l.done) {
+        done = l.done.items;
+        if (l.done.docs) {
+          known = l.done.docs;
+          pendingImpact = l.done.pendingImpact ?? pendingByRound.get(l.done.round ?? '') ?? [];
+        }
+      } else {
+        keep(latest, l, group);
+      }
+    }
+    return { latest, done, known, pendingImpact, full };
   }
   const gapsOf = (latest: Map<string, CheckLine>, done: string[] | undefined) => (done ?? [...latest.keys()]).map((id) => latest.get(id)).filter((l): l is CheckLine => l?.result === 'gap').map((l) => ({ title: l.text ?? '' }));
   /**
@@ -3198,9 +3219,17 @@ export function nodeAi(o: AiOptions) {
     catch { return fail<never>({ kind: 'failed', message: 'The checklist could not be read' }); }
     const [have, tombs] = [await o.repo.list('finding', dealId), await o.repo.list('tombstone', dealId)]; if (!have.ok) return have; if (!tombs.ok) return tombs;
     let m: Awaited<ReturnType<typeof models>>; let latest: Map<string, CheckLine>; let done: string[] | undefined; let known: string[] | undefined;
+    let pending: string[];
     let everChecked = false;
     let prior = new Map<string, CheckLine>();
-    try { m = await models(); const all = await lines(dealId); const was = await outcomes(dealId, all); ({ latest, done, known } = was); everChecked = !!was.full; prior = round ? (await outcomes(dealId, all.filter((l) => !(l.round && round.ids.has(l.round))))).latest : latest; } catch (e) { return failure(e, 'The check could not start'); }
+    try {
+      m = await models();
+      const all = await lines(dealId);
+      const was = await outcomes(dealId, all);
+      ({ latest, done, known, pendingImpact: pending } = was);
+      everChecked = !!was.full;
+      prior = round ? (await outcomes(dealId, all.filter((l) => !(l.round && round.ids.has(l.round))))).latest : latest;
+    } catch (e) { return failure(e, 'The check could not start'); }
     // An item whose id has changed but whose wording has not (the checklist was brought in again) is the same item. What was
     // recorded under the old id is carried to the new one, without asking anything, so that it is not checked again and
     // cannot raise its finding a second time. Only an old id that is no longer on the list is carried from.
@@ -3211,7 +3240,9 @@ export function nodeAi(o: AiOptions) {
         try { await say(dealId, line); } catch (e) { return failure(e, 'The checklist results could not be saved'); }
         latest.set(it.id, { ...l, ...line }); } }
     const here = recs.map((r) => r.docId).sort(); const run = round?.def.docs ?? docsHash(here); const current = new Set(here);
-    const fresh = known ? recs.filter((r) => !known!.includes(r.docId)) : recs;       // what has arrived since a run last got to the end
+    const pendingImpact = new Set(pending.filter((id) => current.has(id)));
+    const screened = new Set(known);
+    const fresh = recs.filter((r) => !screened.has(r.docId) || pendingImpact.has(r.docId));
     const settled = new Set([...have.value, ...tombs.value].map((l) => l.id));
     const findings: Raised[] = have.value.map((l) => ({ rev: l.rev, ...(l.envelope.data as { id: string; title: string; body?: string[]; sources?: Source[]; status?: string }) })).filter((f) => (f.status ?? 'open') === 'open').map((f) => ({ id: f.id, rev: f.rev, title: f.title, body: f.body ?? [], sources: f.sources ?? [] }));
     const closed: Raised[] = have.value.map((l) => ({ rev: l.rev, ...(l.envelope.data as { id: string; title: string; body?: string[]; sources?: Source[]; status?: string }) })).filter((f) => f.status === 'closed').map((f) => ({ id: f.id, rev: f.rev, title: f.title, body: f.body ?? [], sources: f.sources ?? [], closed: true as const }));
@@ -3226,13 +3257,14 @@ export function nodeAi(o: AiOptions) {
      * Null for everything else: what is settled and untouched is not asked about again, and an item with a finding,
      * live or deleted, is a person's to reassess.
      */
-    const why = (it: ChecklistItem): 'new' | 'gone' | 'word' | null => {
+    const why = (it: ChecklistItem, arrivals = fresh): 'new' | 'gone' | 'word' | null => {
       const l = latest.get(it.id); if (!l) return 'new';
       if (owned(it)) return null;                                                      // a person's, however the item is worded now: a reworded item is not checked into a second finding (see `reworded`)
       if (l.text !== it.text || l.result === 'unsettled') return 'new';
       if (l.run === run) return null;                                                  // already checked against the documents as they are now                                     // a person's, or already checked against the documents as they are now
       if (l.result !== 'gap' && (l.docs ?? []).some((id) => !current.has(id))) return 'gone';   // a document going cannot fill a gap, but it can undo what was satisfied
-      const q = words(`${it.text} ${l.need ?? ''}`, dealId); return fresh.some((r) => score(r, q, dealId) > 0) ? 'word' : null;
+      const q = words(`${it.text} ${l.need ?? ''}`, dealId);
+      return arrivals.some((r) => score(r, q, dealId) > 0) ? 'word' : null;
     };
     /**
      * The findings each checklist item has raised, and what a new problem from that item does. A finding is matched
@@ -3683,19 +3715,18 @@ export function nodeAi(o: AiOptions) {
       }
       return { passed, flagged, looks };
     };
-    /** write that the run got to the end, and with `full` that it was a check of everything */
-    const finish = async (full?: FullCheck) => {
-      const ids = list.map((it) => it.id);
-      if (!done || done.join('\n') !== ids.join('\n') || (known ?? []).join(',') !== here.join(',') || written.length || full) await say(dealId, { done: { items: ids, docs: here } });
-      done = ids;
-      return full ? say(dealId, { full }) : undefined;
-    };
     /** settled by an earlier run that never got to the end, against documents that are not the ones there now: to be looked at again, since nothing says what has arrived since */
     const stale = (it: ChecklistItem) => { const l = latest.get(it.id); return !!l && l.text === it.text && l.result !== 'unsettled' && !owned(it) && l.run !== run; };
     /** items worded differently from when their finding was raised: the finding is a person's, so the item is not checked again; `renote` records the new wording */
     const reworded = () => list.filter((it) => owned(it) && latest.get(it.id)!.text !== it.text);
     const renote = async (it: ChecklistItem) => { const l = latest.get(it.id)!; readFor.set(it.id, new Set(l.docs ?? [])); await note(it, 'finding', l.finding); };
-    return ok({ about, recs, list, m, latest, prior, known, fresh, current, findings, closed, owned, why, stale, written, work, glance, finish, reworded, renote, here, have: have.value, tombs: tombs.value, gaps: () => gapsOf(latest, done), unsettled: () => list.filter((it) => latest.get(it.id)?.result === 'unsettled').map((it) => it.id), first: !known, everChecked });
+    return ok({
+      about, recs, list, m, latest, prior, known, fresh, pendingImpact, current, findings, closed, owned, why,
+      stale, written, work, glance, reworded, renote, here, have: have.value, tombs: tombs.value,
+      gaps: () => gapsOf(latest, done),
+      unsettled: () => list.filter((it) => latest.get(it.id)?.result === 'unsettled').map((it) => it.id),
+      first: !known, everChecked,
+    });
   }
   function arrivalDescriptionIds(dealId: string, arrived: DocRecord[]): Set<string> {
     if (!o.docs.describe) return new Set();
@@ -3703,11 +3734,11 @@ export function nodeAi(o: AiOptions) {
     const possible = new Set(arrived.filter((r) => canDescribe(dealId, r, now)).map((r) => r.docId));
     if (!possible.size) return possible;
     const all = o.docs.records(dealId);
-    const shut = o.docs.shut?.(dealId, [...possible]);
+    const shut = o.docs.shut?.(dealId, [...possible]) ?? new Map();
     const { pairs, precedents } = kindsOf(dealId, all);
     // A standalone blackline can be read on its own (#1018).
     const blacklines = { has: (id: string) => pairs.has(id) && pairs.get(id) !== false };
-    const { docs } = readableDrafts(all, { shut, blacklines, precedents });
+    const { docs } = reportCandidates(all, { where, shut, blacklines, precedents });
     return new Set(docs.map((r) => r.docId).filter((id) => possible.has(id)));
   }
 
@@ -3716,7 +3747,7 @@ export function nodeAi(o: AiOptions) {
     return part.map((r) => current.get(r.docId) ?? r);
   }
 
-  type ArrivalFiles = Awaited<ReturnType<typeof send>>;
+  type ArrivalFiles = Awaited<ReturnType<typeof send>> & { read?: boolean };
   const ARRIVAL_FILES_REFUSED = Symbol('Arrival files refused');
   class DescriptionWriteError extends Error {
     constructor(cause: unknown) {
@@ -3735,28 +3766,68 @@ export function nodeAi(o: AiOptions) {
     const keys = todo.map((r) => descriptionClaim(r.docId));
     // Reserve these descriptions before send can queue them separately.
     for (const r of todo) asked.add(descriptionKey(dealId, r.docId));
-    let attachedFiles = false;
+    let sent: ArrivalFiles | undefined;
     try {
       return await holdClaims(dealId, keys, () => withFewerChanges(async (share) => {
-        const sent = await send(sentOf(dealId, todo), false, share).catch((e) => {
+        sent = await send(sentOf(dealId, todo), false, share).catch((e) => {
           if (unreachable(e)) throw e;
           throw ARRIVAL_FILES_REFUSED;
         });
-        attachedFiles = sent.files.length > 0;
-        return ask(attachedFiles ? sent : undefined);
+        try {
+          return await ask(sent.files.length ? sent : undefined);
+        } finally {
+          if (sent.read) share.listed = 0;
+        }
       }));
     } catch (e) {
-      if (attachedFiles && oneTarget && isTooLong(e)) throw ARRIVAL_FILES_REFUSED;
+      if (sent?.files.length && !sent.read && oneTarget && isTooLong(e)) throw ARRIVAL_FILES_REFUSED;
+      if (e instanceof DescriptionWriteError) sent = undefined;
       throw e;
     } finally {
       for (const r of todo) asked.delete(descriptionKey(dealId, r.docId));
+      if (sent?.read) describeSoon(dealId, sent.got.map(({ rec }) => rec.docId));
     }
   }
 
   /** what `affects` found: what the arrivals touch, and the targets (by id) the model gave no answer on */
-  type Affected = { findings: Map<string, DocRecord[]>; items: Set<string>; unsaid: Set<string> };
+  type Affected = { findings: Map<string, DocRecord[]>; items: Set<string>; unsaid: Set<string>; pending: string[] };
   /** a finding or a settled item an affects call may name: its id, the line that lists it, and what it is */
   type Target = { id: string; line: string; finding?: Raised; item?: ChecklistItem };
+
+  function screenArrivalBatch(dealId: string, part: DocRecord[], candidates: DocRecord[], targets: Target[],
+    model: string) {
+    let current = part;
+    let attach = candidates.length > 0;
+    return inParts(targets, affectsSize(part, targets, model), async (these) => {
+      if (!attach) return askAffected(dealId, current, these, model);
+      const result = await withArrivalFiles(dealId, candidates, these.length === 1,
+        (files) => askAffected(dealId, part, these, model, files));
+      attach = false;
+      current = currentArrivals(dealId, part);
+      return result;
+    });
+  }
+
+  async function* screenedArrivalBatches(dealId: string, arrived: DocRecord[], targets: Target[], model: string) {
+    const describe = arrivalDescriptionIds(dealId, arrived);
+    let size = ARRIVALS;
+    for (let at = 0; at < arrived.length;) {
+      const batch = arrived.slice(at, at + size);
+      const extra = batch.filter((r) => describe.has(r.docId))[Math.max(1, width)];
+      const part = extra ? batch.slice(0, batch.indexOf(extra)) : batch;
+      const candidates = part.filter((r) => describe.has(r.docId));
+      const done = await screenArrivalBatch(dealId, part, candidates, targets, model);
+      if (done.stopped === ARRIVAL_FILES_REFUSED) {
+        if (part.length === 1) describe.delete(part[0].docId);
+        size = Math.ceil(part.length / 2);
+        continue;
+      }
+      if (unreachable(done.stopped) || done.stopped instanceof DescriptionWriteError) throw done.stopped;
+      yield { part, done };
+      at += part.length;
+      size = ARRIVALS;
+    }
+  }
   /**
    * Which of a deal's open findings and settled items some new documents could affect, and for each finding which of
    * the new documents it is: the fast model's view, knock-on effects included. A hundred arrivals to a question, so a
@@ -3765,44 +3836,18 @@ export function nodeAi(o: AiOptions) {
    * be read: the targets that part held are `unsaid`, for the caller to place by shared words.
    */
   async function affects(dealId: string, arrived: DocRecord[], findings: Raised[], items: ChecklistItem[]) {
-    const out: Affected = { findings: new Map(), items: new Set(), unsaid: new Set() };
-    if (!arrived.length || (!findings.length && !items.length)) return out;
-    const fast = (await models()).fast;
+    const out: Affected = { findings: new Map(), items: new Set(), unsaid: new Set(), pending: [] };
     const targets: Target[] = [
       ...findings.map((f) => ({ id: f.id, line: findingLine(f), finding: f })),
       ...items.map((it) => ({ id: it.id, line: itemLine(it), item: it })),
     ];
-    const describe = arrivalDescriptionIds(dealId, arrived);
-    let size = ARRIVALS;
-    for (let at = 0; at < arrived.length;) {
-      const batch = arrived.slice(at, at + size);
-      const extra = batch.filter((r) => describe.has(r.docId))[Math.max(1, width)];
-      const part = extra ? batch.slice(0, batch.indexOf(extra)) : batch;
-      const candidates = part.filter((r) => describe.has(r.docId));
-      let current = part;
-      let attach = candidates.length > 0;
-      const done = await inParts(targets, affectsSize(part, targets, fast), async (these) => {
-        if (!attach) return askAffected(dealId, current, these, fast);
-        const result = await withArrivalFiles(dealId, candidates, these.length === 1,
-          (files) => askAffected(dealId, part, these, fast, files));
-        attach = false;
-        current = currentArrivals(dealId, part);
-        return result;
-      });
-      if (done.stopped === ARRIVAL_FILES_REFUSED) {
-        if (part.length === 1) describe.delete(part[0].docId);
-        size = Math.ceil(part.length / 2);
-        continue;
-      }
-      if (unreachable(done.stopped) || done.stopped instanceof DescriptionWriteError) throw done.stopped;
-      for (const k of [...done.left, ...done.unasked]) out.unsaid.add(targets[k].id);
+    if (!arrived.length || !targets.length) return out;
+    const fast = (await models()).fast;
+    for await (const { part, done } of screenedArrivalBatches(dealId, arrived, targets, fast)) {
+      const unanswered = [...done.left, ...done.unasked];
+      if (unanswered.length) out.pending.push(...part.map((doc) => doc.docId));
+      for (const k of unanswered) out.unsaid.add(targets[k].id);
       for (const [k, named] of done.got) takeAffected(named, targets[k], out);
-      at += part.length;
-      if (done.stopped !== undefined && !isCutOff(done.stopped) && !isTooLong(done.stopped)) {
-        if (at < arrived.length) for (const t of targets) out.unsaid.add(t.id);
-        break;
-      }
-      size = ARRIVALS;
     }
     return out;
   }
@@ -3852,19 +3897,23 @@ export function nodeAi(o: AiOptions) {
     ].join('\n\n');
   }
 
-  async function combinedImpact(dealId: string, input: Ask, attached: ArrivalFiles, shownIds: string[]) {
-    let rows: unknown;
-    let tail: string | undefined;
+  async function readArrivalReply(input: Ask, attached: ArrivalFiles) {
     try {
       const reply = await askJson({ ...input, files: attached.files, framed: true }, ['results']);
-      rows = reply?.results;
+      attached.read = true;
+      return { rows: listOf(reply?.results).filter(isObject), tail: undefined };
     } catch (e) {
       if (!isCutOff(e)) throw e;
-      ({ rows, tail } = replyRows((e as { text?: string }).text ?? ''));
+      attached.read = true;
+      const { rows, tail } = replyRows((e as { text?: string }).text ?? '');
+      return { rows: rows.filter(isObject), tail };
     }
+  }
+
+  function saveArrivalDescriptions(dealId: string, attached: ArrivalFiles, rows: Record<string, unknown>[],
+    shownIds: string[]) {
     const pending = new Set(attached.got.map(({ rec }) => rec.docId));
-    const records = listOf(rows).filter(isObject);
-    for (const row of records) {
+    for (const row of rows) {
       if (typeof row.docId !== 'string' || !pending.has(row.docId)) continue;
       if (!namesOnlyShown(JSON.stringify(row), shownIds)) continue;
       const description = reviewOf(row);
@@ -3873,15 +3922,15 @@ export function nodeAi(o: AiOptions) {
       catch (e) { throw new DescriptionWriteError(e); }
       pending.delete(row.docId);
     }
-    const impact = records.find((row) => !('docId' in row) && 'affected' in row);
-    if (impact) return { pairs: impact.affected, cut: false };
-    if (!tail || !/^\{\s*"affected"\s*:/.test(tail)) return { pairs: undefined, cut: false };
-    try {
-      return { pairs: JSON.parse(tail + '}').affected as unknown, cut: false };
-    } catch {
-      const partial = json<{ affected?: unknown }>(tail, 'affected');
-      return { pairs: listOf(partial?.affected).slice(0, -1), cut: true };
-    }
+  }
+
+  async function combinedImpact(dealId: string, input: Ask, attached: ArrivalFiles, shownIds: string[]) {
+    const { rows, tail } = await readArrivalReply(input, attached);
+    saveArrivalDescriptions(dealId, attached, rows, shownIds);
+    const impact = rows.find((row) => !('docId' in row) && 'affected' in row);
+    if (impact && namesOnlyShown(JSON.stringify(impact), shownIds)) return { pairs: impact.affected, cut: false };
+    const pairs = tail && namesOnlyShown(tail, shownIds) ? replyRows(tail, 'affected').rows : [];
+    return { pairs, cut: true };
   }
   /**
    * The fast model's answer on some arrivals and targets, by place in `these`: for each target the answer covers, the
@@ -4491,12 +4540,21 @@ export function nodeAi(o: AiOptions) {
     const v2 = view(await lines(dealId)); const R2 = v2.rounds.get(R.def.id); if (!R2 || R2.end) return true;
     const facts = factsOf(v2, R2); if (undone(R2, facts).length) return false;
     const c = await open(dealId, R2); if (!c.ok) return false; const x = c.value; const t = tally(dealId, R2, facts);
-    await say(dealId, { done: { items: x.list.map((it) => it.id), docs: R2.def.docList, round: R2.def.id, unchecked: t.unchecked } });
-    // a folder in the data room that no PC could open has never been read: a check is not of everything while there is one
-    const full: FullCheck | undefined = o.docs.unread?.(dealId).length ? undefined : R2.def.kind === 'first' ? (!x.everChecked && x.list.length && !x.unsettled().length ? { mode: 'first', items: x.list.length, findings: x.findings.length } : undefined)
-      : t.unchecked.items || t.unchecked.findings ? undefined
-      : R2.def.kind === 'rest' ? completes(dealId, v2, R2)
-      : { mode: R2.def.kind, items: t.items, findings: t.findings, ...(t.sample ? { sample: t.sample } : {}) };
+    const { pendingImpact } = R2.def;
+    await say(dealId, { done: {
+      items: x.list.map((it) => it.id), docs: R2.def.docList, pendingImpact, round: R2.def.id, unchecked: t.unchecked,
+    } });
+    // An unread folder prevents the round from counting as a check of everything.
+    let full: FullCheck | undefined;
+    const mode = R2.def.kind;
+    if (!o.docs.unread?.(dealId).length) {
+      if (mode === 'first' && !pendingImpact?.length && !x.everChecked && x.list.length && !x.unsettled().length) {
+        full = { mode, items: x.list.length, findings: x.findings.length };
+      } else if (mode !== 'first' && !t.unchecked.items && !t.unchecked.findings) {
+        full = mode === 'rest' ? completes(dealId, v2, R2)
+          : { mode, items: t.items, findings: t.findings, ...(t.sample ? { sample: t.sample } : {}) };
+      }
+    }
     const at = finishedAt(v2, R2); if (full) await say(dealId, { full: { ...full, round: R2.def.id, ...(at ? { done: at } : {}) } });
     if (t.raised.length) later(() => entries.responses(dealId));               // a finding raised now may already be answered by a response given earlier
     reportsSoon(dealId);                       // every issue an outside advisor raises is a finding
@@ -4563,6 +4621,8 @@ export function nodeAi(o: AiOptions) {
     await payOwed(dealId, marked); await markReworded(x, marked);
     const item = (it: ChecklistItem, stage: Piece['stage'], reason: string): Piece => ({ key: `item:${it.id}`, text: it.text, reason, stage });
     if (kind === 'first') {
+      const alreadyPending = new Set(x.pendingImpact);
+      x.pendingImpact.clear();
       if (!x.recs.length || (!x.list.length && !x.findings.length)) return [];
       const must = x.list.filter((it) => x.why(it) === 'new'); let revisit: ChecklistItem[] = []; let look: { f: Raised; also: DocRecord[] }[] = [];
       if (x.first) revisit = x.list.filter(x.stale);                                                      // an earlier run stopped part-way, and the documents have changed since
@@ -4573,9 +4633,14 @@ export function nodeAi(o: AiOptions) {
         if (x.fresh.length) {
           const settledItems = x.list.filter((it) => !x.owned(it) && x.why(it) !== 'new' && !!x.latest.get(it.id)); const open = x.findings.filter((f) => !marked.includes(f.id));
           const hit = await affects(dealId, x.fresh, [...open, ...x.closed], settledItems);
-          const nearTo = (f: Raised) => { const q = words(`${f.title} ${f.body.join(' ')}`, dealId); return x.fresh.map((r) => ({ r, n: score(r, q, dealId) })).sort((a, b) => b.n - a.n); };
-          // what the model gave no answer on (all of it, when it could not say) goes by shared words
-          const byWords = x.list.filter((it) => hit.unsaid.has(it.id) && x.why(it) === 'word');
+          for (const id of hit.pending) x.pendingImpact.add(id);
+          // A pending arrival already had its word-based fallback when it first failed screening.
+          const fallback = x.fresh.filter((r) => x.pendingImpact.has(r.docId) && !alreadyPending.has(r.docId));
+          const nearTo = (f: Raised, arrivals = x.fresh) => {
+            const q = words(`${f.title} ${f.body.join(' ')}`, dealId);
+            return arrivals.map((r) => ({ r, n: score(r, q, dealId) })).sort((a, b) => b.n - a.n);
+          };
+          const byWords = x.list.filter((it) => hit.unsaid.has(it.id) && x.why(it, fallback) === 'word');
           const seenItems = [...hit.items].map((id) => settledItems.find((it) => it.id === id)!);
           revisit = [...revisit, ...seenItems, ...byWords].filter((it, i, all) => all.indexOf(it) === i);
           // each finding with the arrivals named beside it. Where the model named the finding and no arrival, the arrivals that words cannot place
@@ -4589,8 +4654,10 @@ export function nodeAi(o: AiOptions) {
           };
           const named = [...hit.findings].map(asNamed);
           const unsaid = open.filter((f) => hit.unsaid.has(f.id) && !hit.findings.has(f.id));
-          const nearer = unsaid.filter((f) => nearTo(f).some((y) => y.n > 0))
-            .map((f) => ({ f, also: nearTo(f).slice(0, 3).map((y) => y.r) }));
+          const nearer = unsaid.flatMap((f) => {
+            const hints = nearTo(f, fallback);
+            return hints[0]?.n > 0 ? [{ f, also: hints.slice(0, 3).map((y) => y.r) }] : [];
+          });
           look = [...named, ...nearer];
         }
       }
@@ -4634,9 +4701,17 @@ export function nodeAi(o: AiOptions) {
       const { v, ob } = await look(dealId);
       const rival = rivalOf(dealId, v, ob, kind, id, known);
       if (rival) { await say(dealId, { merged: { round: id, into: rival, extra: [] } }); return { yielded: rival, mine: pieces.length > 0 }; }
-      if (!pieces.length && !marked.length) { await say(dealId, { done: { items: x.list.map((it) => it.id), docs: x.here, opening: id } }); return { empty: true }; }
+      const pendingImpact = x.pendingImpact.size ? [...x.pendingImpact] : undefined;
+      if (!pieces.length && !marked.length) {
+        await say(dealId, { done: { items: x.list.map((it) => it.id), docs: x.here, pendingImpact, opening: id } });
+        return { empty: true };
+      }
       const of = kind === 'rest' ? leftOf(v, x.latest)?.round.def.id : undefined;
-      const def: RoundDef = { id, kind, by: me, ...whoAmI(), docs: docsHash(x.here), docList: x.here, core: { key: docsHash(core), ids: core }, block: batch, pieces, ...(marked.length ? { marked } : {}), ...(of ? { of } : {}) };
+      const def: RoundDef = {
+        id, kind, by: me, ...whoAmI(), docs: docsHash(x.here), docList: x.here, pendingImpact,
+        core: { key: docsHash(core), ids: core }, block: batch, pieces, ...(marked.length ? { marked } : {}),
+        ...(of ? { of } : {}),
+      };
       await say(dealId, { plan: def });
       const made = (await look(dealId)).v.rounds.get(id); if (made) await join(dealId, made);   // a member at once, so no PC (this one included) takes the round for one nobody is in
       return { round: id };

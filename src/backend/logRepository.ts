@@ -23,6 +23,7 @@ import { Combined, isLine, recKey, type Line, type RecChange, type RecState } fr
 import { lineSchema, type Ver } from './changeLines';
 import { shareOwn, wholeLines } from './ownFile';
 import { LocalChanges } from './localChanges';
+import { objectEnd, stringEnd } from './jsonBoundaries';
 import { recoveredWriteClashes } from './recoveredWrite';
 import {
   changedOnto, recoveredDeal, recoveredId, recoveredIds, remap, removedFields, type Had,
@@ -314,24 +315,6 @@ function keyAt(text: string, at: number, end: number) {
   }
   return false;
 }
-/** the index just past the end of the JSON string that opens at `at`, or -1 when it does not end */
-function stringEnd(text: string, at: number) {
-  for (let i = at + 1; i < text.length; i++) { if (text[i] === '\\') i++; else if (text[i] === '"') return i + 1; else if (text[i] === '\n') return -1; }
-  return -1;
-}
-/** the index just past the end of the JSON object that opens at `at`, or -1 when there is none or it does not end */
-function objectEnd(text: string, at: number) {
-  if (text[at] !== '{') return -1;
-  let depth = 0;
-  for (let i = at; i < text.length; i++) {
-    const c = text[i];
-    if (c === '"') { i = stringEnd(text, i) - 1; if (i < 0) return -1; }
-    else if (c === '{' || c === '[') depth++;
-    else if ((c === '}' || c === ']') && --depth === 0) return i + 1;
-  }
-  return -1;
-}
-
 /** A record last written by a newer build of the app is not changed by this one: it would drop or contradict what the newer build knows. */
 /** what a read or write is told when a deal's files are needed and the shared folder cannot be listed just now */
 const UNREADABLE = { kind: 'unreachable' as const, message: 'The Punchlist folder cannot be read' };

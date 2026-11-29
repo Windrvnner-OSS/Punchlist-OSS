@@ -298,7 +298,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Core documents are worked out on each PC without a model; see docs/core-documents-design.md.
 - When an agreement is core, its whole family is core too: schedules, exhibits, annexes, amendments, side letters, signature pages, and change orders, identified from names and paths only; see docs/core-families-design.md.
 - Synonyms and abbreviations come from a library in the control file (`lists.synonyms`).
-- Incremental arrival screening returns descriptions and possible checklist impact in one reply. Descriptions are saved independently of impact (#1442).
+- Incremental arrival screening returns descriptions and possible checklist impact in one reply. Descriptions are
+  saved independently of impact. Unresolved batches remain pending for the next first pass (#1442).
 - Known earlier drafts are described when a check or question reads them (#1442). Descriptions on read are tried at most three times.
 - The best 100 core documents are described up front. A document also gets a description when first read by a check or question.
 - Each call carries at most `limits.docsPerCall` documents (default 8, range 1 to 20).
