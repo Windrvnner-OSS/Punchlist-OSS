@@ -146,6 +146,50 @@ describe('describing arrivals during screening', () => {
     expect(s.describeCalls.map(sentNames)).toEqual([[draft.name]]);
   });
 
+  it('uses the impact record when an invalid description also contains an impact field', async () => {
+    const s = await arrivalCheck({
+      affects: () => ({ results: [{ summary: 'Missing document ID', affected: [] }, { affected: [impact] }] }),
+    });
+    await s.arrive(draft);
+    expect(s.rechecked()).toEqual([point8]);
+    expect(s.affectCalls).toHaveLength(1);
+  });
+
+  it('splits an oversized metadata retry and reuses the saved descriptions', async () => {
+    const second = doc(62, 'Transition Agreement.pdf');
+    const s = await arrivalCheck({
+      checklist: () => ({ broad: [TWELVE.broad[7]], product: [], sector: [] }),
+      affects: (call) => {
+        if (call.files.length) return { results: [description, { ...description, docId: second.docId }] };
+        const docs = affectsShown(call).docs;
+        if (docs.length > 1) throw Object.assign(new Error('too long'), { code: 'toolong' });
+        return { affected: docs.includes(draft.docId) ? [impact] : [] };
+      },
+    });
+    await s.arrive(draft, second);
+    expect(s.affectCalls.filter((call) => !call.files.length).map((call) => affectsShown(call).docs))
+      .toEqual([[draft.docId, second.docId], [draft.docId], [second.docId]]);
+    expect(s.affectCalls.flatMap(sentNames)).toEqual([draft.name, second.name]);
+    expect(s.rechecked()).toEqual([point8]);
+  });
+
+  it('uses a description saved between unsuccessful impact passes for matching', async () => {
+    const file = doc(62, 'Revised Offtake Agreement.pdf');
+    const text = 'Borrower delivers investment-grade hedging confirmation.';
+    const checklist = () => ({ broad: [{ id: 'i8', text }], product: [], sector: [] });
+    const shared = new Mem();
+    shared.append('checks-other-d1.jsonl', `${JSON.stringify({ v: 1, at: clock(), pc: 'other', claim: {
+      pc: 'other', keys: [`describe:${file.docId}`], until: '2026-11-11T00:00:00.000Z',
+    } })}\n`);
+    const s = await arrivalCheck({ checklist, shared, installId: 'local', affects: () => ({}) });
+    await s.arrive(file);
+    expect(s.rechecked()).toEqual([]);
+    expect(s.record(file).summary).toBeUndefined();
+    s.docs.describe!('d1', file.docId, { summary: 'A hedging confirmation is mandatory.', keywords: [] });
+    await s.arrive();
+    expect(s.rechecked()).toEqual([text]);
+  });
+
   it('uses the normal retries when the metadata reply omits impact', async () => {
     let metadataCalls = 0;
     const s = await arrivalCheck({ affects: (call) => {

@@ -2108,7 +2108,7 @@ export function nodeAi(o: AiOptions) {
     const pendingByRound = new Map<string, string[]>();
     let fullPc: string | undefined;
     for (const l of rows) {
-      if (l.plan?.pendingImpact) pendingByRound.set(l.plan.id, l.plan.pendingImpact);
+      if (l.plan?.pendingImpact?.length) pendingByRound.set(l.plan.id, l.plan.pendingImpact);
       if (l.full) {
         if (full && l.full.round && full.round === l.full.round && (fullPc ?? '') <= (l.pc ?? '')) continue;
         full = { ...l.full, at: l.full.done ?? l.at };
@@ -3055,7 +3055,8 @@ export function nodeAi(o: AiOptions) {
   }
   const sentOf = (dealId: string, docs: DocRecord[]): Sent[] => docs.map((rec) => ({ dealId, rec }));
   /** a finding as the checks see it; `closed`: a person closed it, and documents may bring that into question */
-  type Raised = { id: string; rev: number; title: string; body: string[]; sources: Source[]; closed?: true };
+  type Raised = { id: string; rev: number; title: string; body: string[]; sources: Source[];
+    closed?: true; markedRound?: string };
   /**
    * A re-check's reply on `sent`, listing fewer tracked changes while a refusal as too long can be met that way
    * (#1381). Undefined when a folder stopped answering since they were chosen: it is not judged on the rest.
@@ -3244,8 +3245,14 @@ export function nodeAi(o: AiOptions) {
     const screened = new Set(known);
     const fresh = recs.filter((r) => !screened.has(r.docId) || pendingImpact.has(r.docId));
     const settled = new Set([...have.value, ...tombs.value].map((l) => l.id));
-    const findings: Raised[] = have.value.map((l) => ({ rev: l.rev, ...(l.envelope.data as { id: string; title: string; body?: string[]; sources?: Source[]; status?: string }) })).filter((f) => (f.status ?? 'open') === 'open').map((f) => ({ id: f.id, rev: f.rev, title: f.title, body: f.body ?? [], sources: f.sources ?? [] }));
-    const closed: Raised[] = have.value.map((l) => ({ rev: l.rev, ...(l.envelope.data as { id: string; title: string; body?: string[]; sources?: Source[]; status?: string }) })).filter((f) => f.status === 'closed').map((f) => ({ id: f.id, rev: f.rev, title: f.title, body: f.body ?? [], sources: f.sources ?? [], closed: true as const }));
+    const existing = have.value.map(({ rev, envelope }) => {
+      const { id, title, status, body, sources, markedRound } = envelope.data as Raised & { status?: string };
+      const finding: Raised = { id, rev, title, body: body ?? [], sources: sources ?? [], markedRound };
+      return { status: status ?? 'open', finding };
+    });
+    const findings = existing.filter(({ status }) => status === 'open').map(({ finding }) => finding);
+    const closed = existing.filter(({ status }) => status === 'closed')
+      .map(({ finding }) => ({ ...finding, closed: true as const }));
     /** an item whose finding a person now owns, live or deleted: the first pass does not look at it again */
     const owned = (it: ChecklistItem) => { const l = latest.get(it.id); return l?.result === 'finding' && !!l.finding && settled.has(l.finding); };
     /**
@@ -3817,13 +3824,14 @@ export function nodeAi(o: AiOptions) {
       const part = extra ? batch.slice(0, batch.indexOf(extra)) : batch;
       const candidates = part.filter((r) => describe.has(r.docId));
       const done = await screenArrivalBatch(dealId, part, candidates, targets, model);
-      if (done.stopped === ARRIVAL_FILES_REFUSED) {
+      if (unreachable(done.stopped) || done.stopped instanceof DescriptionWriteError) throw done.stopped;
+      const split = done.stopped === ARRIVAL_FILES_REFUSED || (part.length > 1 && isTooLong(done.stopped));
+      yield { part, got: done.got, unanswered: split ? [] : [...done.left, ...done.unasked] };
+      if (split) {
         if (part.length === 1) describe.delete(part[0].docId);
         size = Math.ceil(part.length / 2);
         continue;
       }
-      if (unreachable(done.stopped) || done.stopped instanceof DescriptionWriteError) throw done.stopped;
-      yield { part, done };
       at += part.length;
       size = ARRIVALS;
     }
@@ -3843,11 +3851,10 @@ export function nodeAi(o: AiOptions) {
     ];
     if (!arrived.length || !targets.length) return out;
     const fast = (await models()).fast;
-    for await (const { part, done } of screenedArrivalBatches(dealId, arrived, targets, fast)) {
-      const unanswered = [...done.left, ...done.unasked];
+    for await (const { part, got, unanswered } of screenedArrivalBatches(dealId, arrived, targets, fast)) {
       if (unanswered.length) out.pending.push(...part.map((doc) => doc.docId));
       for (const k of unanswered) out.unsaid.add(targets[k].id);
-      for (const [k, named] of done.got) takeAffected(named, targets[k], out);
+      for (const [k, named] of got) takeAffected(named, targets[k], out);
     }
     return out;
   }
@@ -3927,7 +3934,8 @@ export function nodeAi(o: AiOptions) {
   async function combinedImpact(dealId: string, input: Ask, attached: ArrivalFiles, shownIds: string[]) {
     const { rows, tail } = await readArrivalReply(input, attached);
     saveArrivalDescriptions(dealId, attached, rows, shownIds);
-    const impact = rows.find((row) => !('docId' in row) && 'affected' in row);
+    const impact = rows.find((row) => 'affected' in row
+      && !['docId', 'summary', 'keywords'].some((key) => key in row));
     if (impact && namesOnlyShown(JSON.stringify(impact), shownIds)) return { pairs: impact.affected, cut: false };
     const pairs = tail && namesOnlyShown(tail, shownIds) ? replyRows(tail, 'affected').rows : [];
     return { pairs, cut: true };
@@ -4530,6 +4538,20 @@ export function nodeAi(o: AiOptions) {
     } catch { /* the next tick tries again */ }
     finally { st.ticking = false; }
   }
+  function fullCheckOf(dealId: string, v: View, round: RoundState, x: Ctx, result: ReturnType<typeof tally>):
+    FullCheck | undefined {
+    if (o.docs.unread?.(dealId).length) return undefined;
+    const { kind: mode, pendingImpact } = round.def;
+    if (mode === 'first') {
+      const complete = !pendingImpact?.length && !x.everChecked && x.list.length && !x.unsettled().length;
+      return complete ? { mode, items: x.list.length, findings: x.findings.length } : undefined;
+    }
+    if (result.unchecked.items || result.unchecked.findings) return undefined;
+    if (mode === 'rest') return completes(dealId, v, round);
+    const { items, findings, sample } = result;
+    return { mode, items, findings, ...(sample ? { sample } : {}) };
+  }
+
   /**
    * The round is finished when every piece is done. Whoever sees that first reads the log again and writes `done`
    * (and `full` when everything was checked), and hears the responses if the round raised findings. Two PCs may both
@@ -4544,17 +4566,7 @@ export function nodeAi(o: AiOptions) {
     await say(dealId, { done: {
       items: x.list.map((it) => it.id), docs: R2.def.docList, pendingImpact, round: R2.def.id, unchecked: t.unchecked,
     } });
-    // An unread folder prevents the round from counting as a check of everything.
-    let full: FullCheck | undefined;
-    const mode = R2.def.kind;
-    if (!o.docs.unread?.(dealId).length) {
-      if (mode === 'first' && !pendingImpact?.length && !x.everChecked && x.list.length && !x.unsettled().length) {
-        full = { mode, items: x.list.length, findings: x.findings.length };
-      } else if (mode !== 'first' && !t.unchecked.items && !t.unchecked.findings) {
-        full = mode === 'rest' ? completes(dealId, v2, R2)
-          : { mode, items: t.items, findings: t.findings, ...(t.sample ? { sample: t.sample } : {}) };
-      }
-    }
+    const full = fullCheckOf(dealId, v2, R2, x, t);
     const at = finishedAt(v2, R2); if (full) await say(dealId, { full: { ...full, round: R2.def.id, ...(at ? { done: at } : {}) } });
     if (t.raised.length) later(() => entries.responses(dealId));               // a finding raised now may already be answered by a response given earlier
     reportsSoon(dealId);                       // every issue an outside advisor raises is a finding
@@ -4616,64 +4628,100 @@ export function nodeAi(o: AiOptions) {
     for (const [oid, op] of v.openings) if (!known.has(oid) && op.kind === kind && oid < id && op.by !== me && (v.rounds.has(oid) || v.lines.some((l) => l.done?.opening === oid))) return oid;
     return undefined;
   };
-  /** what a round of `kind` would work, from how things stand now; the marks that need no model are made here */
-  async function prepare(dealId: string, kind: RoundKind, x: Ctx, marked: string[]): Promise<Piece[]> {
-    await payOwed(dealId, marked); await markReworded(x, marked);
-    const item = (it: ChecklistItem, stage: Piece['stage'], reason: string): Piece => ({ key: `item:${it.id}`, text: it.text, reason, stage });
-    if (kind === 'first') {
-      const alreadyPending = new Set(x.pendingImpact);
-      x.pendingImpact.clear();
-      if (!x.recs.length || (!x.list.length && !x.findings.length)) return [];
-      const must = x.list.filter((it) => x.why(it) === 'new'); let revisit: ChecklistItem[] = []; let look: { f: Raised; also: DocRecord[] }[] = [];
-      if (x.first) revisit = x.list.filter(x.stale);                                                      // an earlier run stopped part-way, and the documents have changed since
-      else {
-        // a finding whose document has gone: no model is needed to see that
-        for (const f of x.findings) if (f.sources.some((src) => src.docId && !x.current.has(src.docId)) && await mark(f.id, 'A document it cites is no longer in the data room')) marked.push(f.id);
-        revisit = x.list.filter((it) => x.why(it) === 'gone');
-        if (x.fresh.length) {
-          const settledItems = x.list.filter((it) => !x.owned(it) && x.why(it) !== 'new' && !!x.latest.get(it.id)); const open = x.findings.filter((f) => !marked.includes(f.id));
-          const hit = await affects(dealId, x.fresh, [...open, ...x.closed], settledItems);
-          for (const id of hit.pending) x.pendingImpact.add(id);
-          // A pending arrival already had its word-based fallback when it first failed screening.
-          const fallback = x.fresh.filter((r) => x.pendingImpact.has(r.docId) && !alreadyPending.has(r.docId));
-          const nearTo = (f: Raised, arrivals = x.fresh) => {
-            const q = words(`${f.title} ${f.body.join(' ')}`, dealId);
-            return arrivals.map((r) => ({ r, n: score(r, q, dealId) })).sort((a, b) => b.n - a.n);
-          };
-          const byWords = x.list.filter((it) => hit.unsaid.has(it.id) && x.why(it, fallback) === 'word');
-          const seenItems = [...hit.items].map((id) => settledItems.find((it) => it.id === id)!);
-          revisit = [...revisit, ...seenItems, ...byWords].filter((it, i, all) => all.indexOf(it) === i);
-          // each finding with the arrivals named beside it. Where the model named the finding and no arrival, the arrivals that words cannot place
-          // (a scan has none) come first, then the nearest in words; where it could not say at all, the nearest in words
-          const blind = x.fresh.filter((r) => !r.words?.length && !r.summary);
-          const everyFinding = [...open, ...x.closed];
-          const nameless = (f: Raised) => [...blind, ...nearTo(f).map((y) => y.r).filter((r) => !blind.includes(r))];
-          const asNamed = ([id, by]: [string, DocRecord[]]) => {
-            const f = everyFinding.find((y) => y.id === id)!;
-            return { f, also: (by.length ? by : nameless(f)).slice(0, 3) };
-          };
-          const named = [...hit.findings].map(asNamed);
-          const unsaid = open.filter((f) => hit.unsaid.has(f.id) && !hit.findings.has(f.id));
-          const nearer = unsaid.flatMap((f) => {
-            const hints = nearTo(f, fallback);
-            return hints[0]?.n > 0 ? [{ f, also: hints.slice(0, 3).map((y) => y.r) }] : [];
-          });
-          look = [...named, ...nearer];
-        }
-      }
-      return [...must.map((it) => item(it, 'check', x.why(it) ?? 'new')), ...revisit.filter((it) => !must.includes(it)).map((it) => item(it, 'revisit', x.why(it) ?? 'touched')), ...look.map(({ f, also }) => ({ key: `finding:${f.id}`, also: also.map((r) => r.docId) }))];
+  const itemPiece = (it: ChecklistItem, stage: Piece['stage'], reason: string): Piece =>
+    ({ key: `item:${it.id}`, text: it.text, reason, stage });
+
+  type ArrivalFinding = { f: Raised; also: DocRecord[] };
+
+  /** A pending screening retry can identify the same evidence a prior round already marked. */
+  async function newArrivalFindings(dealId: string, found: ArrivalFinding[], pending: Set<string>) {
+    if (!pending.size || !found.length) return found;
+    const previous = new Map((await lines(dealId)).flatMap(({ plan }) =>
+      plan?.kind === 'first' ? [[plan.id, plan.pieces] as const] : []));
+    return found.filter(({ f, also }) => {
+      const prior = previous.get(f.markedRound ?? '')?.find((piece) => piece.key === `finding:${f.id}`);
+      return !prior || also.some((doc) => !pending.has(doc.docId) || !prior.also?.includes(doc.docId));
+    });
+  }
+
+  async function arrivalWork(dealId: string, x: Ctx, marked: string[], pending: Set<string>) {
+    const settled = x.list.filter((it) => !x.owned(it) && x.why(it) !== 'new' && x.latest.has(it.id));
+    const open = x.findings.filter((f) => !marked.includes(f.id));
+    const findings = [...open, ...x.closed];
+    const hit = await affects(dealId, x.fresh, findings, settled);
+    for (const id of hit.pending) x.pendingImpact.add(id);
+
+    const fresh = currentArrivals(dealId, x.fresh);
+    const fallback = fresh.filter((doc) => x.pendingImpact.has(doc.docId));
+    const items = [...hit.items].map((id) => settled.find((it) => it.id === id)!);
+    items.push(...x.list.filter((it) => hit.unsaid.has(it.id) && x.why(it, fallback) === 'word'));
+    const nearTo = (f: Raised, docs: DocRecord[]) => {
+      const q = words(`${f.title} ${f.body.join(' ')}`, dealId);
+      return docs.map((r) => ({ r, score: score(r, q, dealId) })).sort((a, b) => b.score - a.score);
+    };
+    const blind = fresh.filter((doc) => !doc.words?.length && !doc.summary);
+    const named = [...hit.findings].map(([id, docs]) => {
+      const f = findings.find((finding) => finding.id === id)!;
+      const inferred = () => [...blind, ...nearTo(f, fresh).map(({ r }) => r).filter((r) => !blind.includes(r))];
+      return { f, also: (docs.length ? docs : inferred()).slice(0, 3) };
+    });
+    const unsaid = open.filter((f) => hit.unsaid.has(f.id) && !hit.findings.has(f.id));
+    const nearer = unsaid.flatMap((f) => {
+      const hints = nearTo(f, fallback);
+      return hints[0]?.score > 0 ? [{ f, also: hints.slice(0, 3).map(({ r }) => r) }] : [];
+    });
+    const look = await newArrivalFindings(dealId, [...named, ...nearer], pending);
+    return { items, look };
+  }
+
+  async function firstPieces(dealId: string, x: Ctx, marked: string[]): Promise<Piece[]> {
+    const pending = new Set(x.pendingImpact);
+    x.pendingImpact.clear();
+    if (!x.recs.length || (!x.list.length && !x.findings.length)) return [];
+    const must = x.list.filter((it) => x.why(it) === 'new');
+    const initial = must.map((it) => itemPiece(it, 'check', x.why(it) ?? 'new'));
+    if (x.first) {
+      const stale = x.list.filter((it) => x.stale(it) && !must.includes(it));
+      return [...initial, ...stale.map((it) => itemPiece(it, 'revisit', x.why(it) ?? 'touched'))];
     }
+    for (const f of x.findings) {
+      const missing = f.sources.some((source) => source.docId && !x.current.has(source.docId));
+      if (missing && await mark(f.id, 'A document it cites is no longer in the data room')) marked.push(f.id);
+    }
+    const gone = x.list.filter((it) => x.why(it) === 'gone');
+    const { items, look } = x.fresh.length ? await arrivalWork(dealId, x, marked, pending) : { items: [], look: [] };
+    const revisit = [...new Set([...gone, ...items])].filter((it) => !must.includes(it));
+    return [
+      ...initial, ...revisit.map((it) => itemPiece(it, 'revisit', x.why(it) ?? 'touched')),
+      ...look.map(({ f, also }) => ({ key: `finding:${f.id}`, also: also.map((r) => r.docId) })),
+    ];
+  }
+
+  /** Prepare a round, including the marks that need no model. */
+  async function prepare(dealId: string, kind: RoundKind, x: Ctx, marked: string[]): Promise<Piece[]> {
+    await payOwed(dealId, marked);
+    await markReworded(x, marked);
+    if (kind === 'first') return firstPieces(dealId, x, marked);
     if (kind === 'rest') {
       // only what the latest check left out, and only while the documents are the ones it checked
       const lo = leftOf(view(await lines(dealId)), x.latest); if (!lo || lo.round.def.docs !== docsHash(x.here)) return [];
       const open = new Set([...x.findings, ...x.closed].map((f) => f.id));
       const its = lo.items.map((p) => x.list.find((it) => it.id === itemOf(p))).filter((it): it is ChecklistItem => !!it && !x.owned(it));
-      return [...its.map((it) => item(it, 'check', 'left out')), ...lo.findings.filter((p) => open.has(findingOf(p))).map((p) => ({ key: p.key }))];
+      const remainingFindings = lo.findings.filter((p) => open.has(findingOf(p))).map((p) => ({ key: p.key }));
+      return [...its.map((it) => itemPiece(it, 'check', 'left out')), ...remainingFindings];
     }
     const items = x.list.filter((it) => !x.owned(it)); const findings = [...x.findings, ...x.closed].map((f) => ({ key: `finding:${f.id}` }));   // closed findings are checked too
-    if (kind === 'deep') return [...items.map((it) => item(it, 'check', 'deep')), ...findings];
+    if (kind === 'deep') return [...items.map((it) => itemPiece(it, 'check', 'deep')), ...findings];
     const there = new Set(x.here); const settled = (it: ChecklistItem) => { const l = x.latest.get(it.id); return !!l && l.text === it.text && (l.result === 'ok' || l.result === 'gap') && !unmoored(l, (d) => there.has(d)); };
-    return [...items.map((it) => (settled(it) ? item(it, 'glance', 'settled') : item(it, 'check', 'unsettled'))), ...findings];
+    const pieces = items.map((it) => settled(it) ? itemPiece(it, 'glance', 'settled') : itemPiece(it, 'check', 'unsettled'));
+    return [...pieces, ...findings];
+  }
+
+  async function finishOpening(dealId: string, id: string, x: Ctx) {
+    await say(dealId, { done: {
+      items: x.list.map((it) => it.id), docs: x.here, pendingImpact: [...x.pendingImpact], opening: id,
+    } });
+    return { empty: true } as const;
   }
   /**
    * Start a round: `opening`, the preparation, then the round line. A round of the same kind that another PC opened
@@ -4701,14 +4749,10 @@ export function nodeAi(o: AiOptions) {
       const { v, ob } = await look(dealId);
       const rival = rivalOf(dealId, v, ob, kind, id, known);
       if (rival) { await say(dealId, { merged: { round: id, into: rival, extra: [] } }); return { yielded: rival, mine: pieces.length > 0 }; }
-      const pendingImpact = x.pendingImpact.size ? [...x.pendingImpact] : undefined;
-      if (!pieces.length && !marked.length) {
-        await say(dealId, { done: { items: x.list.map((it) => it.id), docs: x.here, pendingImpact, opening: id } });
-        return { empty: true };
-      }
+      if (!pieces.length && !marked.length) return await finishOpening(dealId, id, x);
       const of = kind === 'rest' ? leftOf(v, x.latest)?.round.def.id : undefined;
       const def: RoundDef = {
-        id, kind, by: me, ...whoAmI(), docs: docsHash(x.here), docList: x.here, pendingImpact,
+        id, kind, by: me, ...whoAmI(), docs: docsHash(x.here), docList: x.here, pendingImpact: [...x.pendingImpact],
         core: { key: docsHash(core), ids: core }, block: batch, pieces, ...(marked.length ? { marked } : {}),
         ...(of ? { of } : {}),
       };
