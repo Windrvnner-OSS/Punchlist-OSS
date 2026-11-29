@@ -475,7 +475,9 @@ function memoGroupRows(value: unknown, ids: Set<string>): RiskGroup[] {
   })).filter((group) => group.findings.length);
 }
 
-const withoutMemoMarks = (text: string, space = '') => text.replace(/\s*\[\d+\]/g, space)
+/** a text without its [n] source markers, each replaced by `space` */
+const withoutMarks = (text: string, space = '') => text.replace(/\s*\[\d+\]/g, space);
+const withoutMemoMarks = (text: string, space = '') => withoutMarks(text, space)
   .replace(/\{([^{}|]+)\|[^{}]*\}/g, '$1');
 const MEMO_RISK_WORDS = 200;
 const MEMO_RISK_SHAPE = '{"paragraphs": ["one paragraph per string, with [n] markers"], "sources": [...]}';
@@ -2403,17 +2405,15 @@ export function nodeAi(o: AiOptions) {
         .flatMap((p) => p.split(/\n\s*\n/)).filter((p) => p.trim())
         // a link to a finding that is not there becomes plain words
         .map((p) =>
-          p
-            .replace(/\{([^{}|]+)\|([^{}]*)\}/g, (_m, phrase, id) =>
-              ids.has(String(id).trim()) ? `{${phrase}|${String(id).trim()}}` : phrase,
-            )
-            .replace(/\s*\[\d+\]/g, ''),
+          withoutMarks(p.replace(/\{([^{}|]+)\|([^{}]*)\}/g, (_m, phrase, id) =>
+            ids.has(String(id).trim()) ? `{${phrase}|${String(id).trim()}}` : phrase,
+          )),
         )
         // an id written outside a link is never shown
         .map((p) => unid(p, ids));
       let paragraphs: string[];
       try {
-        const m = await models(); const prompt = `These are the open findings on a deal:\n${open.map((f) => `${f.id} (${f.workstream}): ${f.title}. ${f.body.join(' ').replace(/\s*\[\d+\]/g, '')}`).join('\n')}\n\nWrite two short paragraphs for someone opening the deal: what matters most and why. To point at a finding, write {a few of your own words|its id}. Never write an id anywhere else.\nReply as JSON: {"paragraphs": ["…", "…"]}`;
+        const m = await models(); const prompt = `These are the open findings on a deal:\n${open.map((f) => `${f.id} (${f.workstream}): ${f.title}. ${withoutMarks(f.body.join(' '))}`).join('\n')}\n\nWrite two short paragraphs for someone opening the deal: what matters most and why. To point at a finding, write {a few of your own words|its id}. Never write an id anywhere else.\nReply as JSON: {"paragraphs": ["…", "…"]}`;
         // a link naming a finding by an id it was not shown is a failed reply, asked again (#1162)
         const unusable = memoUnusable([...ids], linkedIds);
         const brief = (model: string, text: string, fix = false) => askJson<{ paragraphs?: unknown }>(
@@ -2440,7 +2440,7 @@ export function nodeAi(o: AiOptions) {
     async memo(dealId) {
       const all = await o.repo.list('finding', dealId); if (!all.ok) return all;
       const open = all.value.map((l) => l.envelope.data as { id: string; title: string; workstream: string; status: string; body: string[]; raisedAt?: string; sources?: Source[] }).filter((f) => f.status === 'open');
-      const plain = (f: (typeof open)[number]) => `${f.title}. ${f.body.join(' ').replace(/\s*\[\d+\]/g, '')}`;
+      const plain = (f: (typeof open)[number]) => `${f.title}. ${withoutMarks(f.body.join(' '))}`;
       const keyOf = (f: (typeof open)[number]) => createHash('sha256').update(JSON.stringify([f.title, f.workstream, f.body])).digest('hex').slice(0, 16);
       const ratings: Record<string, Rating> = {}; const kept = new Map<string, { key: string; rating: Rating }>();
       try { for (const l of await lines(dealId)) for (const x of l.rated ?? []) kept.set(x.id, x); } catch { /* an unreadable log: rate afresh */ }
@@ -2823,7 +2823,7 @@ export function nodeAi(o: AiOptions) {
       if (!read.length) return fail({ kind: 'failed', message: 'No points were found in it' });
       // a point the list numbers nothing is known by its place
       const points = read.map((p, k) => ({ ...p, n: p.n.trim() ? p.n : String(k + 1) }));
-      const fs = i.findings.map((f) => `${f.title.replace(/\s+/g, ' ')}${f.text ? `: ${clean(f.text.replace(/\s*\[\d+\]/g, ''))}` : ''}`);
+      const fs = i.findings.map((f) => `${f.title.replace(/\s+/g, ' ')}${f.text ? `: ${clean(withoutMarks(f.text))}` : ''}`);
       const ws = new Map(i.workstreams.map((w) => [w.toLowerCase(), w]));
       const sorted = new Map<number, { title: string; workstream: string; same?: { finding: string } | { point: number } }>();
       // A part's call holds its own points, every point before them (an earlier point it may repeat) and the findings, so
@@ -2922,7 +2922,7 @@ export function nodeAi(o: AiOptions) {
       // A "same" named from opening words or titles may be the wrong one: two points can open
       // alike and ask opposite things, as can a revised point and the finding its first version made. Each is confirmed in a call that shows both in full, a part at a time (parts.ts); one not confirmed, or
       // cut off even alone, is not joined, and its point becomes a finding of its own. A call that fails fails the import.
-      const full = (f: { title: string; text?: string }) => `${f.title.replace(/\s+/g, ' ')}${f.text ? `: ${clean(f.text.replace(/\s*\[\d+\]/g, ''))}` : ''}`;
+      const full = (f: { title: string; text?: string }) => `${f.title.replace(/\s+/g, ' ')}${f.text ? `: ${clean(withoutMarks(f.text))}` : ''}`;
       const byId = new Map(i.findings.map((f) => [f.id, f]));
       const pairs = [...loose].sort((a, b) => a - b).map((k) => { const same = sorted.get(k)!.same!; return { k, a: points[k].text, b: 'finding' in same ? `the finding ${full(byId.get(same.finding)!)}` : `the earlier point ${points[same.point].text}` }; });
       if (pairs.length) {
@@ -3014,8 +3014,8 @@ export function nodeAi(o: AiOptions) {
   async function verify(dealId: string, f: Raised, model: string, core: string[], also: string[] = [], heard: Asked[] = []): Promise<{ stands: boolean } | null> {
     const docs = await sendable(dealId, await start(dealId, `${f.title} ${f.body.join(' ')}`, [...also, ...f.sources.map((x) => x.docId).filter((x): x is string => !!x)]   /* what prompted the re-check first: the cap never drops it */, width, core)); if (!docs.length) return null;
     // a closed finding is asked the other way round: "stands" is whether it stays closed
-    const ask = f.closed ? `This finding was raised on the deal earlier, and a person has closed it.\nTitle: ${f.title}\nAs written: ${f.body.join(' ').replace(/\s*\[\d+\]/g, '')}\n\nGoing by the documents as they are now, does it stay closed? It does not if a document now shows the problem again, shows it was not settled, or makes it worse.\nReply as JSON: {"stands": true}`
-      : `This finding was raised on the deal earlier.\nTitle: ${f.title}\nAs written: ${f.body.join(' ').replace(/\s*\[\d+\]/g, '')}${await responsesOn(dealId, f.id, heard)}\n\nGoing by the documents as they are now, and any responses above, does it still stand as written? It does not if a document or a response now says otherwise, settles it, or makes it worse.\nReply as JSON: {"stands": true}`;
+    const ask = f.closed ? `This finding was raised on the deal earlier, and a person has closed it.\nTitle: ${f.title}\nAs written: ${withoutMarks(f.body.join(' '))}\n\nGoing by the documents as they are now, does it stay closed? It does not if a document now shows the problem again, shows it was not settled, or makes it worse.\nReply as JSON: {"stands": true}`
+      : `This finding was raised on the deal earlier.\nTitle: ${f.title}\nAs written: ${withoutMarks(f.body.join(' '))}${await responsesOn(dealId, f.id, heard)}\n\nGoing by the documents as they are now, and any responses above, does it still stand as written? It does not if a document or a response now says otherwise, settles it, or makes it worse.\nReply as JSON: {"stands": true}`;
     const reply = await verifyAsk(sentOf(dealId, docs), model, ask);
     if (reply === undefined) {
       return null;
