@@ -4,7 +4,7 @@ import { Icon } from './icons';
 import { Modal } from './dialogs';
 import { Fragment } from 'preact';
 import { useMemo } from 'preact/hooks';
-import { DEAL_PAGES } from '../app/state';
+import { canChooseModel, DEAL_PAGES } from '../app/state';
 import { SharedFolderRow } from './connect';
 import { firmOf } from '../domain/checklist';
 import { checklistTotals } from '../app/checklistImport';
@@ -58,7 +58,7 @@ export function SettingsDialog() {
       <div class="srow"><div class="k">Checklist</div><div class="imfile" id="s-checklist">{checklist} <button
         type="button" class="linkb" id="s-checklist-open"
         onClick={() => store.ui({ settings: false, firmChecklist: { step: 'lists' } })}>Open</button></div></div>
-      {s.models.length > 1 && <div class="srow" id="s-modelrow"><div class="k">Default Model</div><div class="seg"
+      {canChooseModel(s) && <div class="srow" id="s-modelrow"><div class="k">Default Model</div><div class="seg"
         id="s-model" role="group" aria-label="Default model">{s.models.map((m) => <button type="button" key={m.id}
         class={s.model === m.id ? 'on' : ''} aria-pressed={s.model === m.id}
         onClick={() => store.setPrefs({ model: m.id })}>{m.name}</button>)}</div></div>}
