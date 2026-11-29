@@ -80,6 +80,8 @@ export interface RLine {
   pc?: string;
   item?: string;
   result?: Outcome;
+  /** a result the fast look wrote (#1553): a sample may settle the item again, and that later line counts */
+  pass?: true;
   finding?: string;
   round?: string;
   plan?: RoundDef;
@@ -276,10 +278,12 @@ export function serves(have: RoundKind, want: RoundKind): boolean {
 
 /**
  * Of two lines that settle the same piece in the same round, the one that counts: the one whose effect was written (a
- * finding raised, a mark made), otherwise the one from the PC whose id sorts first. The same everywhere, so every PC
+ * finding raised, a mark made), otherwise the one from the PC whose id sorts first. A look's pass never counts over
+ * a line that settled the item after it. The same everywhere, so every PC
  * shows the same.
  */
 export function counts<T extends RLine>(a: T, b: T, effect: (l: T) => boolean): T {
+  if (!!a.pass !== !!b.pass) return a.pass ? b : a;
   const effectA = effect(a);
   const effectB = effect(b);
   if (effectA !== effectB) return effectA ? a : b;

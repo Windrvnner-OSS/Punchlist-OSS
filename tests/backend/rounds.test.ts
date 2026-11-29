@@ -235,6 +235,26 @@ describe('a look leads every check but a deep one (#1553)', () => {
   });
 });
 
+describe('a sample settles again an item its look passed (#1553)', () => {
+  const at = (o: Partial<RLine>, pc = 'a') => L({ item: 'x', round: 'r', ...o }, pc);
+  const resultOf = (...lines: RLine[]) => {
+    const v = view([L({ plan: plan('r', 'first', [item('x', 'glance')]) }), ...lines]); const R = v.rounds.get('r')!;
+    return factsOf(v, R).get('item:x')!.result!.result;
+  };
+
+  it('a later line from the same PC beats the look\'s pass, whichever order they are read in; a finding still beats a pass', () => {
+    const pass = at({ result: 'ok', pass: true }); const gap = at({ result: 'gap' }); const found = at({ result: 'finding' });
+    expect(resultOf(pass, gap)).toBe('gap');
+    expect(resultOf(gap, pass)).toBe('gap');
+    expect(resultOf(pass, found)).toBe('finding');
+  });
+
+  it('a pass from the PC that sorts first does not beat another PC\'s settled line; two passes go by PC id', () => {
+    expect(resultOf(at({ result: 'ok', pass: true }, 'a'), at({ result: 'unsettled' }, 'b'))).toBe('unsettled');
+    expect(resultOf(at({ result: 'ok', pass: true }, 'b'), at({ result: 'gap', pass: true }, 'a'))).toBe('gap');
+  });
+});
+
 describe('liveness, by this PC\'s own clock', () => {
   it('a PC is live while its lines grow; work in a round is judged by piece lines, not renewals; what was seen is kept across a restart', () => {
     let t = 1000; const kept = { text: null as string | null }; const keep = { read: () => kept.text, write: (s: string) => { kept.text = s; } };

@@ -3111,7 +3111,7 @@ export function nodeAi(o: AiOptions) {
     // a gap already searched for on these same documents is not searched again: nothing has arrived that a search could find (cost)
     // (and worded the same: a reworded item is searched for afresh, and never shows the old wording's searches)
     const searched = (it: ChecklistItem) => { const l = prior.get(it.id); return l?.result === 'gap' && l.run === run && l.text === it.text && !!l.trail?.length; };
-    const note = async (it: ChecklistItem, result: Outcome, finding?: string, more: { where?: Source[] | CheckLine['where']; why?: string } = {}) => {
+    const note = async (it: ChecklistItem, result: Outcome, finding?: string, more: { where?: Source[] | CheckLine['where']; why?: string; pass?: true } = {}) => {
       const where = result === 'ok' ? (more.where ?? []).flatMap((x) => (x.docId ? [{ docId: x.docId, loc: x.loc, ...(x.quote ? { quote: x.quote } : {}) }] : [])) : [];
       // the documents a satisfied item was settled on count among those it was read against, so that one of them going is noticed
       const trail = trailOf.get(it.id)?.length
@@ -3128,6 +3128,7 @@ export function nodeAi(o: AiOptions) {
         ...(finding ? { finding } : {}),
         ...(where.length ? { where } : {}),
         ...(result === 'unsettled' && more.why ? { why: more.why } : {}),
+        ...(more.pass ? { pass: true as const } : {}),
         ...trail,
       };
       await say(dealId, line); latest.set(it.id, { v: 1, at: '', ...line });
@@ -3410,8 +3411,8 @@ export function nodeAi(o: AiOptions) {
       const l = prior.get(it.id); const base = baselineOf(it);
       readFor.set(it.id, new Set(docs));
       if (base && l?.need) needOf.set(it.id, l.need);
-      if (result === 'gap') { await note(it, 'gap'); return; }
-      await note(it, 'ok', undefined, { where: base ? l?.where : where });
+      if (result === 'gap') { await note(it, 'gap', undefined, { pass: true }); return; }
+      await note(it, 'ok', undefined, { where: base ? l?.where : where, pass: true });
     };
     /**
      * The quick look at settled items by the fast model: does each still come out as recorded? Those that do are
