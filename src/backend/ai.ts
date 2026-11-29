@@ -4409,7 +4409,12 @@ export function nodeAi(o: AiOptions) {
         for (const f of x.findings) if (f.sources.some((src) => src.docId && !x.current.has(src.docId)) && await mark(f.id, 'A document it cites is no longer in the data room')) marked.push(f.id);
         revisit = x.list.filter((it) => x.why(it) === 'gone');
         if (x.fresh.length) {
-          const settledItems = x.list.filter((it) => !x.owned(it) && x.why(it) !== 'new' && !!x.latest.get(it.id)); const open = x.findings.filter((f) => !marked.includes(f.id));
+          // an item whose finding has not synced yet is not looked at again: that would raise a second finding
+          const hasFinding = (it: ChecklistItem) => x.latest.get(it.id)?.result === 'finding';
+          const settledItems = x.list.filter(
+            (it) => !x.owned(it) && !hasFinding(it) && x.why(it) !== 'new' && !!x.latest.get(it.id),
+          );
+          const open = x.findings.filter((f) => !marked.includes(f.id));
           const hit = await affects(dealId, x.fresh, [...open, ...x.closed], settledItems);
           // what the model gave no answer on (all of it, when it could not say) is looked at again by the agent
           const unsaidItems = settledItems.filter((it) => hit.unsaid.has(it.id));
