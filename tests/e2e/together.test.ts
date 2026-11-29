@@ -66,8 +66,8 @@ describe('two PCs on one data room at once', () => {
     const settles = (svc: typeof svcA) => svc.calls.filter((c) => itemsIn(c as any).length).length;
     const checks = settles(svcA) + settles(svcB);
     const one = [...svcA.calls, ...svcB.calls].filter((c) => isDescribeAsk(c as any)).length;
-    // two items are passes of a pool under five, so both are sampled: one standard call settles both; the one it left open
-    // goes back to the agent and is settled once more. All of it is done by one PC, none by the other.
+    // two items are passes of a pool under five, so both are sampled: one standard call settles both; the one it left
+    // open goes back to the agent and is settled once more. All of it is done by one PC, none by the other.
     expect(checks).toBe(2); expect(Math.min(settles(svcA), settles(svcB))).toBe(0); expect(one).toBeLessThanOrEqual(2);
     // both PCs show the same results
     await A.store.refreshChecklist(dealId); await B.store.refreshChecklist(dealId);

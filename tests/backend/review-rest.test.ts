@@ -63,7 +63,9 @@ describe('the document service on real folders', () => {
     await deal(repo); await finding(repo, 'f_1', 'Side letter limits step-in', { sources: [{ doc: 'Side letter.pdf', loc: 'p. 1', docId: b.docs.records('d1')[0].docId }] });
     val(await ai.firstPass('d1')); const n = svc.calls.length; gone = true; fs.rmSync(path.join(vdr2, 'Side letter.pdf')); put(vdr2, 'Other.pdf', pdf('canteen menu')); await indexAll(b, vdr2);
     const r = val(await ai.firstPass('d1')); const f = val(await repo.get('finding', 'f_1'))!.envelope.data as any;
-    expect(r.marked).toEqual(['f_1']); expect(f).toMatchObject({ updated: true, updatedWhy: 'A document it cites is no longer in the data room' }); // the first pass's ok, the sample's ok that re-settles it (a pool under five is all sampled), then the gap
+    expect(r.marked).toEqual(['f_1']);
+    expect(f).toMatchObject({ updated: true, updatedWhy: 'A document it cites is no longer in the data room' });
+    // the first pass's ok, the sample's ok that re-settles it (a pool under five is all sampled), then the gap
     expect(checkLines(shared).filter((l) => l.item).map((l) => l.result)).toEqual(['ok', 'ok', 'gap']);
     expect(r.gaps).toEqual([{ title: 'The side letter gives step-in rights' }]);
   });
@@ -102,8 +104,13 @@ describe('other', () => {
       pick: () => ({ read: [1, 2] }) });
     const r2 = val(await home.ai.firstPass('d1'));
     expect(r2.gaps).toEqual([]); expect(val(await home.ai.gaps('d1'))).toEqual([]); expect(val(await office.ai.gaps('d1'))).toEqual([]);
-    expect(checkLines(shared).filter((l) => l.item).map((l) => [l.at.slice(11, 16), l.result, l.n > 0])).toEqual([['09:05', 'ok', true], ['09:05', 'gap', true], ['09:00', 'ok', true]]);
-    // office: the agent's pass, then the sample's gap that replaces it; home's ok is written later, stamped earlier, and still the later one
+    expect(checkLines(shared).filter((l) => l.item).map((l) => [l.at.slice(11, 16), l.result, l.n > 0])).toEqual([
+      ['09:05', 'ok', true],
+      ['09:05', 'gap', true],
+      ['09:00', 'ok', true],
+    ]);
+    // office: the agent's pass, then the sample's gap that replaces it; home's ok is written later, stamped earlier,
+    // and still the later one
   });
 
   it('"Check again" pressed while the first pass is starting: the two share one round, and no finding is written twice', async () => {

@@ -469,8 +469,8 @@ const lookedFor = new WeakMap<Map<string, PieceFacts>, Kept<boolean>>();
 function allLooked(r: RoundState, facts: Map<string, PieceFacts>): boolean {
   return keptFor(lookedFor, r, facts, () => lookPieces(r, facts).every((p) => lookDone(facts.get(p.key))));
 }
-/** a piece is looked at once its look is in, or its result, which a look written before it may not have reached us */
-const lookDone = (known: PieceFacts | undefined) => !!known && (!!lookOf(known) || !!known.result);
+/** a piece is looked at once its look is in, or a result other than a pass (a pass has its look on the log first) */
+const lookDone = (known: PieceFacts | undefined) => !!known && (!!lookOf(known) || (!!known.result && !known.result.pass));
 function draw(r: RoundState, facts: Map<string, PieceFacts>): Set<string> | null {
   const looks = lookPieces(r, facts);
   const findings = r.pieces.filter((p) => !isItem(p) && !facts.get(p.key)?.skipped);
@@ -501,9 +501,20 @@ function itemNeed(r: RoundState, facts: Map<string, PieceFacts>, p: Piece, known
   const look = lookOf(known);
   if (!look) return known.result ? null : 'glance';
   if (!look.same) return flaggedNeed(r, facts, known);
+  if (passUnwritten(r, look, known)) return 'glance';
   const inSample = sampled(r, facts, p.key);
   if (inSample === null) return 'wait';
   return inSample && !known.sample ? 'sample' : null;
+}
+
+/**
+ * A look that passed an item whose result never reached the log (the PC wrote the look and then slept or failed) is
+ * taken again, so that its pass is written. A recorded result stands in a quick check, which writes none.
+ */
+function passUnwritten(r: RoundState, look: NonNullable<PieceFacts['look']>, known: PieceFacts): boolean {
+  const passed = look.result === 'ok' || look.result === 'gap';
+  // an older build's `glanced` line wrote no result for a pass, and never needs one
+  return !!known.look && passed && !known.result && (r.def.kind === 'first' || !look.was);
 }
 
 /**
@@ -511,7 +522,8 @@ function itemNeed(r: RoundState, facts: Map<string, PieceFacts>, p: Piece, known
  * items it owns together rather than one call per block as the looks arrive from either PC (#131).
  */
 function flaggedNeed(r: RoundState, facts: Map<string, PieceFacts>, known: PieceFacts): Need {
-  if (known.result) return null;
+  // another PC's pass on an item the counted look flagged does not settle it: the standard model still must
+  if (known.result && !known.result.pass) return null;
   return allLooked(r, facts) ? 'check' : 'wait';
 }
 

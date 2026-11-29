@@ -2,7 +2,24 @@
 // Rounds, worked out from the check log's lines alone (src/backend/rounds.ts): the state of each round, what each piece
 // still needs, the sample, who owns what, fixed finding ids and codes, and liveness by this PC's own clock.
 import { describe, it, expect } from 'vitest';
-import { view, factsOf, need, undone, sampled, counts, owner, blockOf, unitOf, findingIdFor, docsHash, Observer, type RLine, type LookedItem, type RoundDef, type Piece } from '../../src/backend/rounds';
+import {
+  view,
+  factsOf,
+  need,
+  undone,
+  sampled,
+  counts,
+  owner,
+  blockOf,
+  unitOf,
+  findingIdFor,
+  docsHash,
+  Observer,
+  type RLine,
+  type LookedItem,
+  type RoundDef,
+  type Piece,
+} from '../../src/backend/rounds';
 import { roundOfWork } from '../../src/backend/roundsObserver';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 
@@ -166,9 +183,16 @@ describe('finding ids', () => {
 });
 
 describe('the looked line (#1553)', () => {
-  const found = { item: 'x', result: 'finding' as const, same: false, docs: ['d1'], where: [{ doc: 'a.pdf', docId: 'd1', loc: 'p. 1', quote: 'q' }] };
+  const found = {
+    item: 'x',
+    result: 'finding' as const,
+    same: false,
+    docs: ['d1'],
+    where: [{ doc: 'a.pdf', docId: 'd1', loc: 'p. 1', quote: 'q' }],
+  };
 
-  it('gives each item its look: result, documents and places; of two PCs the lower id counts; it counts as a step and as work', () => {
+  it('gives each item its look: result, documents and places; of two PCs the lower id counts; '
+    + 'it counts as a step and as work', () => {
     const P = plan('r', 'first', [item('x', 'glance')]);
     const high = L({ looked: { round: 'r', items: [{ item: 'x', result: 'ok', same: true, docs: ['d9'] }] } }, 'b');
     const low = L({ looked: { round: 'r', items: [found] } }, 'a');
@@ -183,15 +207,22 @@ describe('the looked line (#1553)', () => {
 describe('a look leads every check but a deep one (#1553)', () => {
   type Result = LookedItem['result'];
   const lookOf = (id: string, result: Result, same = result === 'ok' || result === 'gap'): LookedItem =>
-    ({ item: id, result, same, docs: result === 'weak' ? [] : ['d1'] });
+    ({ item: id, result, same, docs: result === 'weak' ? [] : ['d1'], ...(same ? { was: result as 'ok' | 'gap' } : {}) });
   const lines = (round: string, items: LookedItem[], pc = 'a') => L({ looked: { round, items } }, pc);
+  /** a look's pass is written as a result right after the look line, as the PC that looked does (`lookAt`) */
+  const passesOf = (more: RLine[]) => more.flatMap((l) => (l.looked?.items ?? [])
+    .filter((x) => x.same && (x.result === 'ok' || x.result === 'gap'))
+    .map((x) => L({ item: x.item, result: x.result as 'ok' | 'gap', round: 'r', pass: true }, l.pc)));
   const needs = (kind: RoundDef['kind'], pieces: Piece[], ...more: RLine[]) => {
-    const v = view([L({ plan: plan('r', kind, pieces, { block: 1000 }) }), ...more]); const R = v.rounds.get('r')!; const f = factsOf(v, R);
+    const v = view([L({ plan: plan('r', kind, pieces, { block: 1000 }) }), ...more, ...passesOf(more)]);
+    const R = v.rounds.get('r')!;
+    const f = factsOf(v, R);
     return R.pieces.map((p) => need(R, f, p));
   };
   const fresh = (count: number) => Array.from({ length: count }, (_, i) => item(`i${i}`, 'glance'));
 
-  it.each(['first', 'quick', 'rest'] as const)('a %s round starts each item at its look; a flagged one waits for every look', (kind) => {
+  it.each(['first', 'quick', 'rest'] as const)(
+    'a %s round starts each item at its look; a flagged one waits for every look', (kind) => {
     const pieces = fresh(2);
     expect(needs(kind, pieces)).toEqual(['glance', 'glance']);
     expect(needs(kind, pieces, lines('r', [lookOf('i0', 'finding')]))).toEqual(['wait', 'glance']);
@@ -217,20 +248,27 @@ describe('a look leads every check but a deep one (#1553)', () => {
     expect(needs('deep', [item('x', 'check')], L({ item: 'x', result: 'ok', round: 'r' }))).toEqual([null]);
   });
 
-  it('a first pass of old plans (check and revisit stages) is unchanged, and a glanced line still counts as a look', () => {
+  it('a first pass of old plans (check and revisit stages) is unchanged, '
+    + 'and a glanced line still counts as a look', () => {
     expect(needs('first', [item('a', 'check'), item('b', 'revisit')])).toEqual(['check', 'glance']);
-    expect(needs('first', [item('b', 'revisit')], L({ glanced: { round: 'r', items: [{ item: 'b', same: true, was: 'ok' }] } }))).toEqual(['check']);
+    const glanced = { round: 'r', items: [{ item: 'b', same: true, was: 'ok' as const }] };
+    expect(needs('first', [item('b', 'revisit')], L({ glanced }))).toEqual(['check']);
   });
 
   it('a result with no look counts as looked: the sample is still known', () => {
     const pieces = fresh(2);
-    expect(needs('first', pieces, lines('r', [lookOf('i0', 'ok')]), L({ item: 'i1', result: 'ok', round: 'r' }))).not.toContain('wait');
+    const settledOne = L({ item: 'i1', result: 'ok', round: 'r' });
+    expect(needs('first', pieces, lines('r', [lookOf('i0', 'ok')]), settledOne)).not.toContain('wait');
   });
 
   it('the sample does not change as results arrive, whichever PC wrote them', () => {
-    const pieces = fresh(60); const looks = pieces.map((p) => lines('r', [lookOf(p.key.slice(5), 'ok')], 'a'));
-    const drawn = (...more: RLine[]) => needs('first', pieces, ...looks, ...more).map((x, i) => (x === 'sample' ? i : -1)).filter((i) => i >= 0);
-    const before = drawn(); expect(before.length).toBe(6);
+    const pieces = fresh(60);
+    const looks = pieces.map((p) => lines('r', [lookOf(p.key.slice(5), 'ok')], 'a'));
+    const drawn = (...more: RLine[]) => needs('first', pieces, ...looks, ...more)
+      .map((x, i) => (x === 'sample' ? i : -1))
+      .filter((i) => i >= 0);
+    const before = drawn();
+    expect(before.length).toBe(6);
     // a sample settled by the other PC: its line replaces the look's pass, and the item stays in the sample
     const settled = before.map((i) => L({ item: pieces[i].key.slice(5), result: 'ok', round: 'r' }, 'b'));
     expect(drawn(...settled)).toEqual(before);
@@ -244,8 +282,11 @@ describe('a sample settles again an item its look passed (#1553)', () => {
     return factsOf(v, R).get('item:x')!.result!.result;
   };
 
-  it('a later line from the same PC beats the look\'s pass, whichever order they are read in; a finding still beats a pass', () => {
-    const pass = at({ result: 'ok', pass: true }); const gap = at({ result: 'gap' }); const found = at({ result: 'finding' });
+  it('a later line from the same PC beats the look\'s pass, whichever order they are read in; '
+    + 'a finding still beats a pass', () => {
+    const pass = at({ result: 'ok', pass: true });
+    const gap = at({ result: 'gap' });
+    const found = at({ result: 'finding' });
     expect(resultOf(pass, gap)).toBe('gap');
     expect(resultOf(gap, pass)).toBe('gap');
     expect(resultOf(pass, found)).toBe('finding');

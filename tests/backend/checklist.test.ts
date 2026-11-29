@@ -115,8 +115,10 @@ describe('the checklist as it stands', () => {
     const quick = s.calls.slice(n);
     const looks = quick.filter((c) => c.model === 'fast');
     expect(looks.length).toBeGreaterThan(0);
-    expect(looks.every((c) => !c.prompt.includes('"where"'))).toBe(true);                                                  // the cheap look stays cheap
-    // the three passes are a pool under five, so all are sampled: the standard model re-settles each, and asks for places
+    // the cheap look stays cheap
+    expect(looks.every((c) => !c.prompt.includes('"where"'))).toBe(true);
+    // the three passes are a pool under five, so all are sampled: the standard model re-settles each, and asks for
+    // places
     const sample = quick.filter((c) => c.model === 'standard');
     expect(sample.length).toBeGreaterThan(0);
     expect(sample.every((c) => c.prompt.includes('"where"'))).toBe(true);

@@ -5,13 +5,24 @@ import { describe, it, expect } from 'vitest';
 import { tooLong, cutOff } from '../../src/backend/limits';
 import { setup, doc, val, deal, Mem, checkLines, itemsIn, OK, type Call } from './reviewKit';
 
-const room = () => ({ d1: [doc(1, 'Credit Agreement.pdf', { words: ['facility', 'agreement'] }), doc(2, 'Term sheet.pdf', { words: ['term'] })] });
-const items = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `c${i + 1}`, text: `Checklist point ${i + 1} about the credit agreement` }));
+const room = () => ({
+  d1: [
+    doc(1, 'Credit Agreement.pdf', { words: ['facility', 'agreement'] }),
+    doc(2, 'Term sheet.pdf', { words: ['term'] }),
+  ],
+});
+const items = (n: number) => Array.from({ length: n }, (_, i) => ({
+  id: `c${i + 1}`,
+  text: `Checklist point ${i + 1} about the credit agreement`,
+}));
+/** a checklist of n broad items */
+const listOf = (n: number) => () => ({ broad: items(n), product: [], sector: [] });
 
 describe('a sampled pass the standard model could not answer on', () => {
   it('a first pass: no sampled item counts as confirmed, and the sample says so', async () => {
     const shared = new Mem();
-    const s = setup(() => 'I am sorry, I cannot help with that.', room(), { shared, installId: 'pc', checklist: () => ({ broad: items(25), product: [], sector: [] }) });
+    const refusal = 'I am sorry, I cannot help with that.';
+    const s = setup(() => refusal, room(), { shared, installId: 'pc', checklist: listOf(25) });
     await deal(s.repo);
     val(await s.ai.firstPass('d1'));
     const lines = checkLines(shared);
@@ -24,7 +35,9 @@ describe('a sampled pass the standard model could not answer on', () => {
   it('a quick check: none of the sample counts as confirmed', async () => {
     const shared = new Mem(); let broken = false;
     const ok = (c: Call) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, ...OK(c) })) });
-    const s = setup((c) => (broken && c.model !== 'fast' ? 'I am sorry, I cannot help with that.' : ok(c)), room(), { shared, installId: 'pc', checklist: () => ({ broad: items(25), product: [], sector: [] }) });
+    const refusal = 'I am sorry, I cannot help with that.';
+    const reply = (c: Call) => (broken && c.model !== 'fast' ? refusal : ok(c));
+    const s = setup(reply, room(), { shared, installId: 'pc', checklist: listOf(25) });
     await deal(s.repo);
     val(await s.ai.firstPass('d1'));
     broken = true;
@@ -35,7 +48,11 @@ describe('a sampled pass the standard model could not answer on', () => {
   it('a quick check whose sample is refused as too long, even alone, does not count it as confirmed', async () => {
     let refuse = false;
     const ok = (c: Call) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, ...OK(c) })) });
-    const s = setup((c) => { if (refuse && c.model !== 'fast') throw tooLong('too long', 413); return ok(c); }, room(), { shared: new Mem(), installId: 'pc', checklist: () => ({ broad: items(25), product: [], sector: [] }) });
+    const reply = (c: Call) => {
+      if (refuse && c.model !== 'fast') throw tooLong('too long', 413);
+      return ok(c);
+    };
+    const s = setup(reply, room(), { shared: new Mem(), installId: 'pc', checklist: listOf(25) });
     await deal(s.repo);
     val(await s.ai.firstPass('d1'));
     refuse = true;
@@ -45,7 +62,8 @@ describe('a sampled pass the standard model could not answer on', () => {
 
   it('a first pass whose sample replies are all cut off does not count the sample as confirmed', async () => {
     const shared = new Mem();
-    const s = setup((c) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, ...OK(c) })) }), room(), { shared, installId: 'pc', checklist: () => ({ broad: items(25), product: [], sector: [] }) });
+    const reply = (c: Call) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, ...OK(c) })) });
+    const s = setup(reply, room(), { shared, installId: 'pc', checklist: listOf(25) });
     const orig = s.svc.complete.bind(s.svc);
     s.svc.complete = async (input) => {
       const r = await orig(input);

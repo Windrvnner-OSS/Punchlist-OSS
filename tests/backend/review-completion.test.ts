@@ -16,16 +16,26 @@ const okAll = (c: Call) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, ...OK
 // Each test here is a defect that was reproduced, then fixed, now asserting the behavior that fixes it.
 describe('what is recorded and shown as checked', () => {
   it('a first pass in which no reply could be used does not write "everything checked"', async () => {
-    const shared = new Mem(); // the fast agent is unusable too: the first pass's look, as well as the standard model, gets no reply that could be used
-    const s = setup(() => 'I am sorry, I cannot help with that.', room(), { shared, installId: 'pc', checklist: list(25), agent: () => 'Sorry?' }); await deal(s.repo);
+    // the fast agent is unusable too: the first pass's look, as well as the standard model, gets no reply that could
+    // be used
+    const shared = new Mem();
+    const s = setup(() => 'I am sorry, I cannot help with that.', room(), {
+      shared,
+      installId: 'pc',
+      checklist: list(25),
+      agent: () => 'Sorry?',
+    });
+    await deal(s.repo);
     const r = val(await s.ai.firstPass('d1')); const checked = val(await s.ai.checked('d1')); const gaps = val(await s.ai.gaps('d1'));
     const lines = checkLines(shared);
     expect(r.unsettled.length).toBe(25); expect(checked.at).toBeNull(); expect(gaps).toEqual([]); expect(lines.find((l) => l.full)).toBeUndefined();
     // nothing was read to a result, so nothing counts as read; and only the first attempt at each batch of four was sent back to be put right
     expect(val(await s.ai.progress('d1'))).toEqual({ folders: [{ folder: 'vdr', files: 3, read: 0, core: 1, coreRead: 0 }], checklist: { items: 25, satisfied: 0, findings: 0, gaps: 0, unsettled: 25 } });
-    // the agent looks at the 25 items in 7 batches of four, and each batch's unusable answer is sent back once to be put
-    // right; no look cited a document, so the standard model has nothing to settle and is never asked
-    const used = s.usage.find((u) => u.run === 'firstPass')!.calls.map((l) => `${l.kind}/${l.model} x${l.calls}`).sort();
+    // the agent looks at the 25 items in 7 batches of four, and each batch's unusable answer is sent back once to be
+    // put right; no look cited a document, so the standard model has nothing to settle and is never asked
+    const used = s.usage.find((u) => u.run === 'firstPass')!.calls
+      .map((l) => `${l.kind}/${l.model} x${l.calls}`)
+      .sort();
     expect(used).toEqual(['answer/fast x14', 'fix/fast x14']);
     // and when a later run settles them all, it is written then
     const t = setup(okAll, room(), { shared, installId: 'pc', repo: s.repo, checklist: list(25) }); expect(val(await t.ai.firstPass('d1')).unsettled).toEqual([]); expect(val(await t.ai.checked('d1')).at).not.toBeNull();
@@ -36,7 +46,10 @@ describe('what is recorded and shown as checked', () => {
     const a = await none.ai.checkAll({ dealId: 'd1' });
     expect(!a.ok && a.error).toEqual({ kind: 'rejected', message: 'There is nothing to check yet: this deal has no checklist items and no open findings' }); expect(val(await none.ai.checked('d1')).at).toBeNull(); expect(none.all.length).toBe(0);
 
-    const bad = setup(() => 'Sorry?', room(), { checklist: list(25), verify: () => 'Sorry?', agent: () => 'Sorry?' }); await deal(bad.repo); await finding(bad.repo, 'f_1', 'Margin differs', { sources: [{ doc: FA.name, loc: 'p. 2', docId: FA.docId }] });
+    const bad = setup(() => 'Sorry?', room(), { checklist: list(25), verify: () => 'Sorry?', agent: () => 'Sorry?' });
+    await deal(bad.repo);
+    const sources = [{ doc: FA.name, loc: 'p. 2', docId: FA.docId }];
+    await finding(bad.repo, 'f_1', 'Margin differs', { sources });
     const b = val(await bad.ai.checkAll({ dealId: 'd1' })); const b2 = val(await bad.ai.checkAll({ dealId: 'd1', deep: true }));
     expect(b).toMatchObject({ at: null, items: 25, findings: 1, toReassess: 0, newFindings: 0, offerDeep: false, unchecked: { items: 25, findings: 1 } }); expect(b2).toMatchObject({ at: null, unchecked: { items: 25, findings: 1 } }); expect(val(await bad.ai.checked('d1')).at).toBeNull();
   });
@@ -104,7 +117,8 @@ describe('what is recorded and shown as checked', () => {
     down = false; const second = val(await s.ai.firstPass('d1')); const third = val(await s.ai.firstPass('d1'));
     expect(second.gaps).toEqual([]); expect(third.gaps).toEqual([]);
     // g1: the agent's pass is written first, the sample's gap replaces it, and the new document settles it
-    expect(checkLines(shared).filter((l) => l.item === 'g1').map((l) => l.result)).toEqual(['ok', 'gap', 'ok']); expect(val(await s.ai.checked('d1')).at).not.toBeNull();
+    expect(checkLines(shared).filter((l) => l.item === 'g1').map((l) => l.result)).toEqual(['ok', 'gap', 'ok']);
+    expect(val(await s.ai.checked('d1')).at).not.toBeNull();
     const calls = s.all.length; val(await s.ai.firstPass('d1')); expect(s.all.length).toBe(calls);                                              // and with nothing changed, nothing more is asked
   });
 

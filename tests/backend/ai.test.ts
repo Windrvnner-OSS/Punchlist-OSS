@@ -77,9 +77,50 @@ const idsOf = (c: Call, ...docs: DocRecord[]) =>
  * Failed tries are then counted on the record; with `describes: 'here'` there is nowhere shared to count them.
  * `usage` is what each run reported of its calls. With `talks`, the service keeps conversations.
  */
-function setup(script: (c: Call, n: number) => unknown, recs: Record<string, DocRecord[]> = { d1: [FA, TS, IM, MODEL, SIDE, MINUTES], d2: [OTHER] }, more: Partial<AiOptions> & { agent?: (c: Call, n: number) => unknown; flags?: Flags; turn?: (c: Call, n: number) => unknown; pick?: (c: Call, n: number) => unknown; fix?: (c: Call, n: number) => unknown; affects?: (c: Call, n: number) => unknown; verify?: (c: Call, n: number) => unknown; hears?: (c: Call, n: number) => unknown; pickFor?: (c: Call, n: number) => unknown; query?: (c: Call, n: number) => unknown; fill?: (c: Call, n: number) => unknown; describes?: boolean | 'here'; describe?: (c: Call, n: number) => unknown; wordIndex?: WordIndex; changes?: AiDocs['changes']; talks?: boolean } = {}) {
+type Reply = (c: Call, n: number) => unknown;
+type SetupMore = Partial<AiOptions> & {
+  agent?: Reply;
+  flags?: Flags;
+  turn?: Reply;
+  pick?: Reply;
+  fix?: Reply;
+  affects?: Reply;
+  verify?: Reply;
+  hears?: Reply;
+  pickFor?: Reply;
+  query?: Reply;
+  fill?: Reply;
+  describes?: boolean | 'here';
+  describe?: Reply;
+  wordIndex?: WordIndex;
+  changes?: AiDocs['changes'];
+  talks?: boolean;
+};
+function setup(
+  script: Reply,
+  recs: Record<string, DocRecord[]> = { d1: [FA, TS, IM, MODEL, SIDE, MINUTES], d2: [OTHER] },
+  more: SetupMore = {},
+) {
   const calls: Call[] = []; const coreCalls: Call[] = []; const pickCalls: Call[] = []; const fixCalls: Call[] = []; const affectCalls: Call[] = []; const verifyCalls: Call[] = []; const hearCalls: Call[] = []; const describeCalls: Call[] = []; const turns: Call[] = []; const agentCalls: Call[] = []; const usage: UsageEntry[] = [];
-  const { flags, agent = agentReads(recs, flags), turn, pick = () => 'I cannot say', fix = () => '{}', affects = () => 'I cannot say', verify = () => ({ stands: true }), hears = () => ({ affected: [] }), describes = false, describe = (c: Call) => ({ summary: `This is ${/Describe the document (.*)\.\n/.exec(c.prompt)![1]}.`, keywords: ['described'] }), wordIndex, changes, talks = false, ...options } = more;
+  const {
+    flags,
+    agent = agentReads(recs, flags),
+    turn,
+    pick = () => 'I cannot say',
+    fix = () => '{}',
+    affects = () => 'I cannot say',
+    verify = () => ({ stands: true }),
+    hears = () => ({ affected: [] }),
+    describes = false,
+    describe = (c: Call) => ({
+      summary: `This is ${/Describe the document (.*)\.\n/.exec(c.prompt)![1]}.`,
+      keywords: ['described'],
+    }),
+    wordIndex,
+    changes,
+    talks = false,
+    ...options
+  } = more;
   const svc = new StandInService((c) => { const call = c as Call; const r = isAgentAsk(call) ? (agentCalls.push(call), agent(call, agentCalls.length)) : isFixAsk(call) ? (fixCalls.push(call), fix(call, fixCalls.length)) : isDescribeAsk(call) ? (describeCalls.push(call), describe(call, describeCalls.length)) : isHearAsk(call) ? (hearCalls.push(call), hears(call, hearCalls.length)) : isAffectsAsk(call) ? (affectCalls.push(call), affects(call, affectCalls.length)) : isVerifyAsk(call) ? (verifyCalls.push(call), verify(call, verifyCalls.length)) : isCoreAsk(call) ? (coreCalls.push(call), {}) : isPickAsk(call) ? (pickCalls.push(call), pick(call, pickCalls.length)) : isTurn(call) ? (turns.push(call), turn ? turn(call, turns.length) : asAnswer(script(call, calls.length + 1))) : (calls.push(call), script(call, calls.length)); return typeof r === 'string' ? r : JSON.stringify(r); });
   if (!talks) (svc as { converse?: unknown }).converse = undefined;      // a service that keeps no conversations, as most tests have it; `talks` for one that does
   const keeper = new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock });
@@ -1795,7 +1836,14 @@ describe('what a document is', () => {
 
 describe('the first pass', () => {
   it('the first pass checks the documents against the three layers of the checklist: a finding with its sources, a gap where there is no document, nothing for what is satisfied', async () => {
-    const asked: unknown[] = []; const s = setup(usual, undefined, { flags: USUAL_FLAGS, checklist: (d) => { asked.push(d); return LIST; } });
+    const asked: unknown[] = [];
+    const s = setup(usual, undefined, {
+      flags: USUAL_FLAGS,
+      checklist: (d) => {
+        asked.push(d);
+        return LIST;
+      },
+    });
     val(await s.repo.transaction({ writes: [{ kind: 'deal', id: 'd1', data: { id: 'd1', name: 'Project Proseware', product: 'Construction loan', sector: 'Onshore wind' }, expectedRev: null }], index: { dealId: '_', add: [{ kind: 'deal', id: 'd1' }] } })); val(await tomb(s.repo, 'f_gone', 'deleted by a person before', 'b4'));
     const r = val(await s.ai.firstPass('d1'));
     expect(asked).toEqual([{ id: 'd1', name: 'Project Proseware', product: 'Construction loan', sector: 'Onshore wind' }]);                                                             // the checklist is chosen outside: it is given the deal
@@ -1840,7 +1888,18 @@ describe('the first pass', () => {
     // two passes (fewer than five) are both sampled: the gap is searched for once more, and again nothing is found
     const again = { items: [{ id: 'x2', result: 'gap', need: 'interconnection facilities study' }] };
     const s = setup((c) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, result: 'finding', title: 'The environmental permit carries a noise condition', workstream: 'Environmental & social', body: ['Condition 4 limits night-time operation. [1] The scan repeats it. [2]'], next: 'Ask the technical advisor.', sources: [{ doc: tag(c, P1), page: 4 }, { doc: tag(c, P2), page: 1 }] })) }),
-      { d1: [FA, TS, IM, MODEL, P1, P2, LUNCH] }, { agent: (_c, n) => agent[n - 1] ?? again, checklist: () => ({ broad: [{ id: 'x1', text: 'Every consent is in place and unconditional' }, { id: 'x2', text: 'The link to the network is contracted' }], product: [], sector: [] }) }); await deal(s.repo);
+      { d1: [FA, TS, IM, MODEL, P1, P2, LUNCH] }, {
+        agent: (_c, n) => agent[n - 1] ?? again,
+        checklist: () => ({
+          broad: [
+            { id: 'x1', text: 'Every consent is in place and unconditional' },
+            { id: 'x2', text: 'The link to the network is contracted' },
+          ],
+          product: [],
+          sector: [],
+        }),
+      });
+    await deal(s.repo);
     const r = val(await s.ai.firstPass('d1'));
     expect(s.agentCalls[1].prompt).toContain('vdr/05 Permits/Scan 7.pdf');                       // the folder's own files are listed, found by where they are
     expect(s.agentCalls[1].prompt).not.toContain('Lunch menu.pdf');
@@ -1948,7 +2007,10 @@ describe('the first pass', () => {
   });
 
   it('a run changes nothing that has not changed: only what was left unsettled is tried again, and an item with a finding is never checked twice', async () => {
-    const recs = { d1: [FA, TS, IM, MODEL, SIDE, MINUTES] }; let reading = usual; const base = agentReads(recs, USUAL_FLAGS); let arrived = false;
+    const recs = { d1: [FA, TS, IM, MODEL, SIDE, MINUTES] };
+    let reading = usual;
+    const base = agentReads(recs, USUAL_FLAGS);
+    let arrived = false;
     // once the insurance report is there, the agent reads it and cites it for the insurance item alone
     const agent = (c: Call) => { const r = base(c) as { items?: { id: string; result: string; where?: unknown[] }[] }; if (!arrived) return r; if (/This is turn 1 of/.test(c.prompt)) return { tool: 'read', docs: ['Insurance advisor report.pdf'] };
       return { items: r.items!.map((i) => (i.id === 'b3' || i.id === 's3' ? i : { ...i, result: 'gap', where: [] })) }; };
@@ -1962,24 +2024,41 @@ describe('the first pass', () => {
     const INS = doc(10, 'Insurance advisor report.pdf', { summary: 'Report of the insurance advisor on the construction period.', keywords: ['insurance', 'advisor'] }); recs.d1.push(INS); arrived = true; const n2 = s.calls.length;
     reading = (c) => itemReply(c, (id) => (id === 'b3' ? (has(c, INS) ? OK(c) : { result: 'more', need: 'insurance advisor report' }) : id === 's3' ? OK(c) : usualFor(id, c)));
     const three = val(await s.ai.firstPass('d1'));
-    expect(s.calls.slice(n2).map((c) => [c.model, itemsIn(c).map((it) => idOf(it.text)).join()])).toEqual([['standard', 's3,b3']]);   // the agent looks at both (what was never settled, and the insurance gap, for which it now cites a document) and flags both, so the standard model settles them in one call. Not the capacity, the hedging or the grid permit: the agent has nothing new for them
+    // the agent looks at both (what was never settled, and the insurance gap, for which it now cites a document) and
+    // flags both, so the standard model settles them in one call. Not the capacity, the hedging or the grid permit:
+    // the agent has nothing new for them
+    expect(s.calls.slice(n2).map((c) => [c.model, itemsIn(c).map((it) => idOf(it.text)).join()]))
+      .toEqual([['standard', 's3,b3']]);
     expect(three).toEqual({ written: [], gaps: [{ title: 'Derivatives have been signed off by the directors' }, { title: 'The interconnection permit is in place' }], unsettled: [], marked: [] });   // the insurance report is there now, so that gap has gone; the agent found nothing new for the other two
     expect((await storedFindings(s.repo)).map((f) => f.title)).toEqual(['Debt sizing in the model departs from the term sheet']);
   });
 
   it('what is settled is looked at again when something that bears on it changes: its wording, or a document it was checked against going', async () => {
     const recs = { d1: [FA, TS, IM, MODEL, SIDE, MINUTES] }; let list: Checklist = { broad: [LIST.broad[1], LIST.broad[2]], product: [], sector: [] };
-    const s = setup((c) => itemReply(c, (id) => (id === 'b2' ? OK(c) : { result: 'more', need: 'insurance advisor report' })), recs, { flags: flagIds(['b3']), checklist: () => list }); await deal(s.repo);
+    const reply = (c: Call) => itemReply(
+      c,
+      (id) => (id === 'b2' ? OK(c) : { result: 'more', need: 'insurance advisor report' }),
+    );
+    const s = setup(reply, recs, { flags: flagIds(['b3']), checklist: () => list });
+    await deal(s.repo);
     expect(val(await s.ai.firstPass('d1')).gaps.length).toBe(1); const n1 = s.calls.length; const core1 = s.coreCalls.length;
     val(await s.ai.firstPass('d1')); expect(s.calls.length).toBe(n1); expect(s.coreCalls.length).toBe(core1);                                           // nothing has changed: nothing is asked, not even which documents are core
     // a document that says nothing to either item arrives: still nothing is asked
     recs.d1.push(doc(16, 'Lunch menu.pdf', { summary: 'Canteen menu.' })); val(await s.ai.firstPass('d1')); expect(s.calls.length).toBe(n1);
     // the memorandum the capacity item was checked against is withdrawn: that item is looked at again, the gap is not
-    recs.d1.splice(recs.d1.indexOf(IM), 1); val(await s.ai.firstPass('d1')); expect(s.calls.slice(n1).map((c) => [c.model, itemsIn(c).map((it) => idOf(it.text)).join()])).toEqual([['fast', 'b2'], ['standard', 'b2']]);   // the fast model looks at it again, and as the only pass (under five, so all are sampled) the standard model confirms it
+    recs.d1.splice(recs.d1.indexOf(IM), 1);
+    val(await s.ai.firstPass('d1'));
+    // the fast model looks at it again, and as the only pass (under five, so all are sampled) the standard model
+    // confirms it
+    expect(s.calls.slice(n1).map((c) => [c.model, itemsIn(c).map((it) => idOf(it.text)).join()]))
+      .toEqual([['fast', 'b2'], ['standard', 'b2']]);
     const n2 = s.calls.length;
     // the gap is reworded in the checklist: it is a new question
     list = { broad: [LIST.broad[1], { id: 'b3', text: 'An insurance advisor report covers construction and operation' }], product: [], sector: [] };
-    val(await s.ai.firstPass('d1')); expect(s.calls.slice(n2).map((c) => itemsIn(c).map((it) => it.text).join())).toEqual(Array(2).fill('An insurance advisor report covers construction and operation'));   // flagged, the standard model says other documents would settle it, so it is searched for and settled once more
+    val(await s.ai.firstPass('d1'));
+    // flagged, the standard model says other documents would settle it, so it is searched for and settled once more
+    expect(s.calls.slice(n2).map((c) => itemsIn(c).map((it) => it.text).join()))
+      .toEqual(Array(2).fill('An insurance advisor report covers construction and operation'));
     expect(val(await s.ai.gaps('d1'))).toEqual([{ title: 'An insurance advisor report covers construction and operation' }]);
   });
 
@@ -2052,7 +2131,9 @@ describe('the first pass', () => {
     expect(p.gaps).toEqual([{ title: 'An insurance advisor report covers the construction period' }]); expect(p.unsettled).toEqual(['b4']);                // the item that was cut off is not guessed at: it is asked again, and here never completes
     // what could be read was kept; only the cut item went round again, alone (parts.ts), and cut off even alone it
     // is not asked again; the item that needs other documents is looked for and settled once more, alone
-    expect(f.calls.map((c) => [c.model, itemsIn(c).length])).toEqual([['standard', 4], ['standard', 1], ['standard', 1]]); expect(fixesOf(f, 'items').length).toBe(0);
+    expect(f.calls.map((c) => [c.model, itemsIn(c).length]))
+      .toEqual([['standard', 4], ['standard', 1], ['standard', 1]]);
+    expect(fixesOf(f, 'items').length).toBe(0);
     // items keyed by id
     const k = setup((c) => ({ items: { b1: OK(c), b2: OK(c) } }), undefined, {
       checklist: () => ({ broad: LIST.broad.slice(0, 2), product: [], sector: [] }),
@@ -2064,7 +2145,9 @@ describe('the first pass', () => {
 
   it('every PC on the deal shows the same gaps, and a PC that did not run the first pass does not run it again', async () => {
     const shared = new Mem(); const repo = memRepo(clock); await deal(repo);
-    const office = setup(usual, undefined, { flags: USUAL_FLAGS, checklist: () => LIST, shared, installId: 'office', repo }); const home = setup(usual, undefined, { flags: USUAL_FLAGS, checklist: () => LIST, shared, installId: 'home', repo });
+    const both = { flags: USUAL_FLAGS, checklist: () => LIST, shared, repo };
+    const office = setup(usual, undefined, { ...both, installId: 'office' });
+    const home = setup(usual, undefined, { ...both, installId: 'home' });
     const r = val(await office.ai.firstPass('d1')); expect(shared.list()).toEqual(['checks-office-d1.jsonl']);
     expect(val(await home.ai.gaps('d1'))).toEqual(r.gaps); expect(home.calls.length).toBe(0);
     const again = val(await home.ai.firstPass('d1')); expect(home.calls.map((c) => itemsIn(c).map((it) => idOf(it.text)).join())).toEqual(['s3', 's3', 's3']); expect(again.gaps).toEqual(r.gaps);   // only the item left unsettled
@@ -2075,7 +2158,9 @@ describe('the first pass', () => {
 
   it('a copy of a check file that a sync client set aside in a conflict is read like any other, whatever it is called', async () => {
     const shared = new Mem(); const repo = memRepo(clock); await deal(repo);
-    const office = setup(usual, undefined, { flags: USUAL_FLAGS, checklist: () => LIST, shared, installId: 'office', repo }); const home = setup(usual, undefined, { flags: USUAL_FLAGS, checklist: () => LIST, shared, installId: 'home', repo });
+    const both = { flags: USUAL_FLAGS, checklist: () => LIST, shared, repo };
+    const office = setup(usual, undefined, { ...both, installId: 'office' });
+    const home = setup(usual, undefined, { ...both, installId: 'home' });
     const r = val(await office.ai.firstPass('d1')); expect(r.gaps.length).toBeGreaterThan(0);
     for (const copy of ['checks-office-d1-PC-A.jsonl', 'checks-office-d1 (1).jsonl', 'checks-office-d1 - Copy.jsonl']) {
       // the office's lines survive only in the copy: the main file is the cloud's older, empty one
@@ -2088,12 +2173,33 @@ describe('the first pass', () => {
   });
 
   it('a run always gets to the end; when the service cannot be reached it stops, and the next run carries on from there', async () => {
-    let down = false; const s = setup((c) => { if (down && itemsIn(c).some((it) => idOf(it.text) === 's1')) { const e: any = new Error('ECONNREFUSED'); e.code = 'unreachable'; throw e; } return usual(c); }, undefined, { flags: USUAL_FLAGS, checklist: () => LIST, batch: 4 }); await deal(s.repo);
+    let down = false;
+    const script = (c: Call) => {
+      if (down && itemsIn(c).some((it) => idOf(it.text) === 's1')) {
+        const e: any = new Error('ECONNREFUSED');
+        e.code = 'unreachable';
+        throw e;
+      }
+      return usual(c);
+    };
+    const s = setup(script, undefined, { flags: USUAL_FLAGS, checklist: () => LIST, batch: 4 });
+    await deal(s.repo);
     down = true; const r = await s.ai.firstPass('d1'); expect(!r.ok && r.error.kind).toBe('unreachable');
-    expect((await storedFindings(s.repo)).map((f) => f.title)).toEqual(['Lock-up ratio differs between the credit agreement and the term sheet', 'Deleted by a person before']);   // the first four items were dealt with (no person has deleted that title on this deal): the fast look took every item, then the standard model took the flagged ones four at a time, and the second four were not reached
-    expect(val(await s.ai.gaps('d1'))).toEqual([{ title: 'An insurance advisor report covers the construction period' }, { title: 'Derivatives have been signed off by the directors' }]);   // what is known so far
+    // the first four items were dealt with (no person has deleted that title on this deal): the fast look took every
+    // item, then the standard model took the flagged ones four at a time, and the second four were not reached
+    expect((await storedFindings(s.repo)).map((f) => f.title)).toEqual([
+      'Lock-up ratio differs between the credit agreement and the term sheet',
+      'Deleted by a person before',
+    ]);
+    // what is known so far
+    expect(val(await s.ai.gaps('d1'))).toEqual([
+      { title: 'An insurance advisor report covers the construction period' },
+      { title: 'Derivatives have been signed off by the directors' },
+    ]);
     down = false; const n = s.calls.length; const next = val(await s.ai.firstPass('d1'));
-    expect(itemsIn(s.calls[n]).map((it) => idOf(it.text))).toEqual(['s1', 's2', 's3']); expect(next.written.length).toBe(1); expect(next.gaps.length).toBe(3);
+    expect(itemsIn(s.calls[n]).map((it) => idOf(it.text))).toEqual(['s1', 's2', 's3']);
+    expect(next.written.length).toBe(1);
+    expect(next.gaps.length).toBe(3);
     // a call that fails for another reason does not stop the run: its items are left unsettled
     const broke = setup(() => { throw new Error('500'); }, undefined, { retry: { retries: 0 }, checklist: () => ({ broad: LIST.broad.slice(0, 2), product: [], sector: [] }) }); await deal(broke.repo);
     expect(val(await broke.ai.firstPass('d1'))).toEqual({ written: [], gaps: [], unsettled: ['b1', 'b2'], marked: [] }); expect(broke.calls.map((c) => c.model)).toEqual(['standard', 'standard', 'thorough']);
@@ -2107,7 +2213,19 @@ describe('the first pass', () => {
     const lost = setup(usual, undefined, { checklist: () => { throw new Error('file missing'); } }); await deal(lost.repo); const l = await lost.ai.firstPass('d1'); expect(!l.ok && l.error.message).toBe('The checklist could not be read');
     const noDeal = await setup(usual, undefined, { checklist: () => LIST }).ai.firstPass('d1'); expect(!noDeal.ok && noDeal.error.kind).toBe('notFound');
     // only minor documents: the agent reads them and cites them for the items
-    const minor = setup((c) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, ...(/hedging/.test(it.text) ? OK(c) : { result: 'more', need: 'insurance advisor report' }) })) }), { d1: [SIDE, MINUTES] }, { flags: flagIds(['b3']), checklist: () => ({ broad: [LIST.broad[2]], product: [{ id: 'h1', text: 'The hedging strategy has been approved' }], sector: [] }) }); await deal(minor.repo);
+    const minorReply = (c: Call) => ({
+      items: itemsIn(c).map((it) => ({
+        id: it.tag,
+        ...(/hedging/.test(it.text) ? OK(c) : { result: 'more', need: 'insurance advisor report' }),
+      })),
+    });
+    const minorList = () => ({
+      broad: [LIST.broad[2]],
+      product: [{ id: 'h1', text: 'The hedging strategy has been approved' }],
+      sector: [],
+    });
+    const minor = setup(minorReply, { d1: [SIDE, MINUTES] }, { flags: flagIds(['b3']), checklist: minorList });
+    await deal(minor.repo);
     expect(val(await minor.ai.firstPass('d1'))).toEqual({ written: [], gaps: [{ title: 'An insurance advisor report covers the construction period' }], unsettled: [], marked: [] });
     // the insurance item is flagged and the standard model says other documents would settle it, so it is settled
     // once more; the hedging item passes, and as the only pass (under five, so all are sampled) it is confirmed
@@ -2131,8 +2249,12 @@ describe('when something changes', () => {
   it('new documents are followed through: the fast model says what they could affect, and a finding that no longer stands is marked for a person', async () => {
     const recs = { d1: [FA, TS, IM, MODEL] }; const NOTICE = doc(30, 'Offtake termination notice.pdf', { rel: 'Notes/Offtake termination notice.pdf', pages: 2, summary: 'Notice terminating the offtake agreement.' });
     let stands = false;
-    const s = setup(twelve(), recs, { flags: LOCKUP_FLAG, checklist: () => TWELVE, affects: (c) => affectedAs(c, 'F1', 'C7'),
-      verify: () => ({ stands }) });
+    const s = setup(twelve(), recs, {
+      flags: LOCKUP_FLAG,
+      checklist: () => TWELVE,
+      affects: (c) => affectedAs(c, 'F1', 'C7'),
+      verify: () => ({ stands }),
+    });
     await deal(s.repo);
     const first = val(await s.ai.firstPass('d1')); expect(first.written.length).toBe(1); expect(first.marked).toEqual([]); expect(s.affectCalls.length + s.verifyCalls.length).toBe(0);   // nothing has changed yet: nothing to follow
     const f1 = first.written[0]; const n1 = s.calls.length; recs.d1.push(NOTICE);
@@ -2162,7 +2284,14 @@ describe('when something changes', () => {
   });
 
   it('a re-check always reads the new document that prompted it, even when the finding’s own sources fill the handful', async () => {
-    const recs = { d1: [FA, TS, IM, MODEL] }; const s = setup(twelve(), recs, { flags: LOCKUP_FLAG, width: 2, checklist: () => TWELVE, affects: () => ({ affected: ['F1'] }) }); await deal(s.repo);
+    const recs = { d1: [FA, TS, IM, MODEL] };
+    const s = setup(twelve(), recs, {
+      flags: LOCKUP_FLAG,
+      width: 2,
+      checklist: () => TWELVE,
+      affects: () => ({ affected: ['F1'] }),
+    });
+    await deal(s.repo);
     const f1 = val(await s.ai.firstPass('d1')).written[0]; expect(((await findingData(s.repo, f1)) as any).sources.length).toBeGreaterThanOrEqual(2);
     recs.d1.push(doc(35, 'Lock-up waiver letter.pdf', { summary: 'Lenders waive the lock-up ratio test.' })); val(await s.ai.firstPass('d1'));
     expect(s.verifyCalls.length).toBeGreaterThan(0); expect(s.verifyCalls[0].files.map((f) => fromStoreName(f.name)!.name)[0]).toBe('Lock-up waiver letter.pdf');
@@ -2234,11 +2363,15 @@ describe('when something changes', () => {
   });
 
   it('when the fast model cannot say, the keyword match decides; and a finding that cites a document no longer in the data room is marked without asking anyone', async () => {
-    const recs = { d1: [FA, TS, IM, MODEL] }; const s = setup(twelve(), recs, { flags: LOCKUP_FLAG, checklist: () => TWELVE, verify: () => ({ stands: false }) }); await deal(s.repo);
+    const recs = { d1: [FA, TS, IM, MODEL] };
+    const s = setup(twelve(), recs, { flags: LOCKUP_FLAG, checklist: () => TWELVE, verify: () => ({ stands: false }) });
+    await deal(s.repo);
     const f1 = val(await s.ai.firstPass('d1')).written[0];
     recs.d1.push(doc(32, 'Lunch menu.pdf', { summary: 'Canteen menu.' })); expect(val(await s.ai.firstPass('d1')).marked).toEqual([]); expect(s.verifyCalls.length).toBe(0);   // nothing in it answers to the finding
     recs.d1.push(doc(33, 'Lock-up waiver letter.pdf', { summary: 'Lenders waive the lock-up ratio test.' })); expect(val(await s.ai.firstPass('d1')).marked).toEqual([f1]); expect((await findingData(s.repo, f1)).updatedWhy).toBe('Lock-up waiver letter.pdf arrived');
-    const t = setup(twelve(), { d1: [FA, TS, IM, MODEL] }, { flags: LOCKUP_FLAG, checklist: () => TWELVE }); await deal(t.repo); const g1 = val(await t.ai.firstPass('d1')).written[0];
+    const t = setup(twelve(), { d1: [FA, TS, IM, MODEL] }, { flags: LOCKUP_FLAG, checklist: () => TWELVE });
+    await deal(t.repo);
+    const g1 = val(await t.ai.firstPass('d1')).written[0];
     t.recs.d1.splice(t.recs.d1.indexOf(TS), 1); const v = t.verifyCalls.length;
     expect(val(await t.ai.firstPass('d1')).marked).toEqual([g1]); expect((await findingData(t.repo, g1)).updatedWhy).toBe('A document it cites is no longer in the data room'); expect(t.verifyCalls.length).toBe(v);
   });
@@ -2485,7 +2618,12 @@ describe('when something changes', () => {
 });
 
 describe('checking everything again', () => {
-  const start = async (more: Parameters<typeof setup>[2] = {}, say?: Parameters<typeof twelve>[0]) => { const s = setup(twelve(say), { d1: [FA, TS, IM, MODEL] }, { flags: LOCKUP_FLAG, checklist: () => TWELVE, ...more }); await deal(s.repo); const first = val(await s.ai.firstPass('d1')); return { s, f1: first.written[0], n: s.calls.length }; };
+  const start = async (more: Parameters<typeof setup>[2] = {}, say?: Parameters<typeof twelve>[0]) => {
+    const s = setup(twelve(say), { d1: [FA, TS, IM, MODEL] }, { flags: LOCKUP_FLAG, checklist: () => TWELVE, ...more });
+    await deal(s.repo);
+    const first = val(await s.ai.firstPass('d1'));
+    return { s, f1: first.written[0], n: s.calls.length };
+  };
 
   it('the fast model goes over everything, the standard model confirms what it flags and checks a sample of what it passed', async () => {
     // on the second look the fast model doubts point 5; the standard model does not; in the sample the standard model finds the first point it was given has no document behind it
