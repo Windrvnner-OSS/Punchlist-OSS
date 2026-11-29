@@ -9,7 +9,7 @@
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { Source } from '../domain/model';
 import { markerPieces, withoutMarkers } from '../domain/cite';
-import { type CitedClip, readClip } from '../app/citedClipboard';
+import { clipForFinding, readClip } from '../app/citedClipboard';
 import { TEXT_MAX } from '../domain/importExport';
 import { limitClass, limitTitle } from './limit';
 import { docTitle, displayName, graphemes } from './docName';
@@ -108,20 +108,6 @@ function insertCited(text: string, box: HTMLElement, sources: Source[]) {
 
 /** the clipboard type that carries copied words with the sources their markers name, for a paste in the app */
 const CITED_TYPE = 'application/x-punchlist-cited';
-
-/** A copied passage's markers numbered for this finding's sources. One naming a source it does not cite is left
- *  out, so a sentence never shows a source it was not cited from. */
-function clipForFinding(clip: CitedClip, sources: Source[]): string {
-  let out = '';
-  for (const piece of markerPieces(clip.text, clip.sources.length)) {
-    const from = piece.ref ? clip.sources[piece.ref - 1] : null;
-    const at = from ? sources.findIndex((x) => x.docId === from.docId && x.loc === from.loc) : -1;
-    if (!from) out += piece.text;
-    else if (at >= 0) out += `[${at + 1}]`;
-    else out = out.replace(/[ \t]+$/, '');   // the space before a marker left out goes with it
-  }
-  return out;
-}
 
 /** What a paste or a drop brings: a passage copied in the app with its citations, else its plain text, else the
  *  words of formatted text that has no plain text. */

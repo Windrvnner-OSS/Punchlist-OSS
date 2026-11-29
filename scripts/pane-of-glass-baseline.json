@@ -219,13 +219,6 @@
   {
     "file": "src/ui/citedEditor.tsx",
     "kind": "list",
-    "line": "const at = from ? sources.findIndex((x) => x.docId === from.docId && x.loc === from.loc) : -1;",
-    "count": 1,
-    "issue": 1311
-  },
-  {
-    "file": "src/ui/citedEditor.tsx",
-    "kind": "list",
     "line": "if (start + piece.text.length > end) return text.slice(0, piece.ref ? start : end);",
     "count": 1,
     "issue": 1311
@@ -268,13 +261,6 @@
   {
     "file": "src/ui/citedEditor.tsx",
     "kind": "loop",
-    "line": "for (const piece of markerPieces(clip.text, clip.sources.length)) {",
-    "count": 1,
-    "issue": 1319
-  },
-  {
-    "file": "src/ui/citedEditor.tsx",
-    "kind": "loop",
     "line": "for (const piece of markerPieces(text, sourceCount)) {",
     "count": 1,
     "issue": 1319
@@ -290,13 +276,6 @@
     "file": "src/ui/citedEditor.tsx",
     "kind": "pattern",
     "line": "const words = fitted.replace(/\\n+$/, '');",
-    "count": 1,
-    "issue": 1324
-  },
-  {
-    "file": "src/ui/citedEditor.tsx",
-    "kind": "pattern",
-    "line": "else out = out.replace(/[ \\t]+$/, '');   // the space before a marker left out goes with it",
     "count": 1,
     "issue": 1324
   },
