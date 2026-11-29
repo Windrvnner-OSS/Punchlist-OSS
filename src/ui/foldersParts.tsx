@@ -11,7 +11,7 @@ import { readFolderLabel } from '../app/fieldDrafts';
 import { FolderCount, FolderRow, NameTip, RemoveX } from './folderRow';
 import { plural } from './counts';
 import { EditDeal, FOLDER_LABEL_MAX } from '../app/commands/deals';
-import { dealFolderRows } from '../app/dealFolders';
+import { dealFolderRows, removeWaitingFolder } from '../app/dealFolders';
 import type { Deal, Folder } from '../domain/model';
 
 type Removed = Deal['removed'][number];
@@ -113,7 +113,7 @@ function WaitingFolders({ folders, change }: { folders: Waiting[]; change: (fold
           </NameTip>
         );
         const count = <span class="cnt">{plural(f.files, 'file')} · {f.size}</span>;
-        const drop = () => change(folders.filter((_, j) => j !== i));
+        const drop = () => change(removeWaitingFolder(folders, i));
         return <FolderRow key={f.path} path={f.path} name={name} count={count}
           action={<RemoveX label={`Remove ${f.path}`} onClick={drop} />} />;
       })}</div>
