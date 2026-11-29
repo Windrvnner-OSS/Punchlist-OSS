@@ -78,7 +78,7 @@ import type { ChangeList } from './convert';
 import { chatAgent, type AgentKit, type Sent, type Cited } from './agent';
 import { AI_DRAFTED, questionIdsIn, questionsForIds, responseHeader } from './qaRow';
 import { citesUnsent, docHandle, docsUnusable, namesOnlyShown, sentAs, unknownIds, unknownInPairs } from './recordIds';
-import type { DealDoc, Looked, Unusable } from './agentKit';
+import type { DealDoc, ExtraPair, Looked, Unusable } from './agentKit';
 import {
   RATINGS, riskGroups, keyRisksOf, unratedFindings, type Grouped, type Rating, type RiskGroup,
 } from '../domain/memo';
@@ -1591,22 +1591,30 @@ export function nodeAi(o: AiOptions) {
       + `tool; ${of}. Read ${id} only for what changed, and give each change as what ${id} appears to show, citing `
       + `its page.${sees}${vs}${alone}`;
   }
+  /** A Chat blackline using the extra slot needs its draft in this call, including after file loading (#1213). */
+  function filesForSend(dealId: string, mine: Sent[], ids: Record<string, string>, extraPair?: ExtraPair): Sent[] {
+    const extra = extraPair?.blackline.dealId === dealId ? extraPair : undefined;
+    // A one-file description call cannot use the Chat pair slot.
+    const ordinary = extra ? mine.filter(({ rec }) => rec.docId !== extra.blackline.rec.docId) : mine;
+    describeSoon(dealId, ordinary.map(({ rec }) => rec.docId));
+    return extra && !ids[extra.clean.rec.docId] ? ordinary : mine;
+  }
   /**
    * Put these documents in the store and describe them for the prompt. `got` are the ones that are really there: a
    * document whose file cannot be found on this PC is left out, and nothing may be recorded as read from it. A
    * draft's tracked changes are listed as `share` leaves them (#1381). `spansDeals`: the prompt spans several deals,
    * so each document is named with its deal (#1162).
    */
-  async function send(sent: Sent[], spansDeals: boolean, share: ChangeShare):
+  async function send(sent: Sent[], spansDeals: boolean, share: ChangeShare, extraPair?: ExtraPair):
     Promise<{ files: string[]; listing: string; got: Sent[] }> {
     const files: string[] = []; const lines: string[] = []; const got: Sent[] = [];
     const idOf = (s: Sent) => docHandle(s, spansDeals);
     // the passages this request lists are counted afresh (#1381)
     share.listed = 0;
     for (const dealId of new Set(sent.map((s) => s.dealId))) {
-      const mine = sent.filter((s) => s.dealId === dealId); const ids = await o.keeper.ensure(await o.docs.wanted(dealId, mine.map((s) => s.rec.docId)));
-      describeSoon(dealId, mine.map((s) => s.rec.docId));                          // a document that is read is worth describing: once, and not waited for
-      for (const s of mine) {
+      const mine = sent.filter((doc) => doc.dealId === dealId);
+      const ids = await o.keeper.ensure(await o.docs.wanted(dealId, mine.map((doc) => doc.rec.docId)));
+      for (const s of filesForSend(dealId, mine, ids, extraPair)) {
         const id = ids[s.rec.docId]; if (!id) continue; files.push(id); got.push(s);
         const rec = o.docs.records(dealId).find((r) => r.docId === s.rec.docId) ?? s.rec;          // a Word file's pages are counted when it is first sent, just now
         lines.push(`${idOf(s)}: ${where(rec)}${rec.pages ? ` (${rec.pages} pages)` : ''}`);

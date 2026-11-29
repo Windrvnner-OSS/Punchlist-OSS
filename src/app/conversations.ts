@@ -306,6 +306,7 @@ async function answer(store: Store, scope: Scope, messageId: string, text: strin
   if (!list.some((m) => m.id === messageId && m.state === 'pending')) return;
   store.setThread(key, list.map((m) => (m.id !== messageId ? m : answered(store, scope, m, r))));
   if (r.ok) await proposeFor(store, scope, messageId);
+  else if (r.error.kind === 'rejected') store.toast(r.error.message, 'warn');
 }
 
 /** Once an answer on a deal's or a finding's conversation finishes, the model proposes an open question (#1120). */

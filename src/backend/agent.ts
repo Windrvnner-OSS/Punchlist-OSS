@@ -221,8 +221,8 @@ class Answering {
     } catch (error) {
       const pair = this.turnNow?.attachment.extraPair;
       if (codeOf(error) !== 'toolong' || !pair) throw error;
-      const message = `${TOO_LONG_ASK} The pair ${run.readPaths(pair)} could not be read together.`;
-      return fail({ kind: 'failed', message });
+      const names = run.readPaths([pair.clean, pair.blackline]);
+      return fail({ kind: 'rejected', message: `${names} could not be read together. ${TOO_LONG_ASK}` });
     }
     if (!reply) {
       return fail({ kind: 'failed', message: UNREAD_REPLY });
@@ -241,7 +241,7 @@ class Answering {
   private async reply(turnNumber: number, last: boolean, share: ChangeShare): Promise<Record<string, unknown> | null> {
     const { kit, question, run } = this;
     this.turnNow = undefined;
-    const { files, listing, got } = await kit.send(run.whole, run.spansDeals, share);
+    const { files, listing, got } = await kit.send(run.whole, run.spansDeals, share, run.extraPair);
     const turn = this.turnOf(turnNumber, last, files, listing, run.attachmentView(got));
     this.turnNow = turn;
     if (kit.talk) return this.conversation.ask(turn);

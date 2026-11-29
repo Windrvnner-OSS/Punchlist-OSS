@@ -231,12 +231,28 @@ describe('one extra Chat file for a clean draft and blackline (#1213)', () => {
     const result = await s.ai.answer({ ...ask('Summarize.'), attachments: attach([...first, blackline]) });
     expect(s.turns.map((call) => call.files.length)).toEqual([9]);
     expect(result).toMatchObject({
-      ok: false, error: { message: expect.stringContaining('could not be read together') },
+      ok: false, error: { kind: 'rejected', message: expect.stringContaining('could not be read together') },
     });
     if (!result.ok) {
       expect(result.error.message).toContain(clean.name);
       expect(result.error.message).toContain(blackline.name);
     }
+  });
+
+  it('withholds the extra-slot blackline if its clean draft is unavailable, then retries the pair', async () => {
+    const first = ordinary.slice(0, 7);
+    const availability: { unavailable?: DocRecord } = { unavailable: clean };
+    const s = setupIn([...first, ...pair], [{
+      toJSON() {
+        delete availability.unavailable;
+        return read([blackline]);
+      },
+    }], Infinity, NO_HELP, availability);
+    const result = await s.ai.answer({ ...ask('Summarize.'), attachments: attach([...first, blackline]) });
+    expect(s.turns.map(sent)).toEqual([first.map(({ name }) => name), pair.map(({ name }) => name)]);
+    expect(s.turns[0].prompt).toContain(`Could not be attached: vdr/${clean.name}; vdr/${blackline.name}.`);
+    expect(s.turns[0].prompt).not.toContain(`${blackline.docId}:`);
+    expect(result).toMatchObject({ ok: true, value: { research: { read: { docs: 9, of: 9 } } } });
   });
 
   it('keeps an unavailable file out of the count and citation list', async () => {

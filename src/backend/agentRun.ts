@@ -6,7 +6,7 @@
 import type { ModelThread, ResearchStep } from '../ports';
 import type { Source } from '../domain/model';
 import type { DocRecord } from './documents';
-import type { AgentKit, AgentQuestion, DealDoc, Run, Sent } from './agentKit';
+import type { AgentKit, AgentQuestion, DealDoc, ExtraPair, Run, Sent } from './agentKit';
 import { oneLine } from './agentPrompts';
 import { questionIdsIn } from './qaRow';
 import { docHandle } from './recordIds';
@@ -29,7 +29,7 @@ export type AttachmentView = {
   opened: Sent[];
   shown: Sent[];
   done: string[];
-  extraPair?: DealDoc[];
+  extraPair?: ExtraPair;
 };
 
 export class AgentRun {
@@ -49,7 +49,8 @@ export class AgentRun {
   /** what each tool found, in order: what the main session is told it has done so far */
   readonly done: string[] = [];
   private readResult: number | undefined;
-  private extraPair: DealDoc[] | undefined;
+  /** The pair using the extra slot in the current read. */
+  extraPair: ExtraPair | undefined;
   /** Exact retry targets for display paths that name more than one file. */
   private readonly retryDocs = new Map<string, DealDoc>();
   /** the searches made in this run, so that the same one is not made twice */

@@ -11,6 +11,8 @@ import type { ChangeShare } from './limits';
 export interface Sent { dealId: string; rec: DocRecord }
 /** a document of a deal, before it is given to a model */
 export interface DealDoc { dealId: string; rec: DocRecord }
+/** The pair that earned an additional Chat file slot. */
+export type ExtraPair = { clean: DealDoc; blackline: DealDoc };
 /** a citation as a model writes it */
 export interface Cited {
   doc?: unknown;
@@ -70,9 +72,10 @@ export interface AgentKit {
   words(text: string, dealId?: string): Set<string>;
   /**
    * put documents in the store and list them for a prompt, each by its id (`spansDeals`: with its deal), a draft's
-   * tracked changes as `share` leaves them (#1381); `got` are those really there
+   * tracked changes as `share` leaves them (#1381); `got` are those really there. An extra-slot blackline needs its
+   * clean draft in the request (#1213).
    */
-  send(sent: Sent[], spansDeals: boolean, share: ChangeShare):
+  send(sent: Sent[], spansDeals: boolean, share: ChangeShare, extraPair?: ExtraPair):
     Promise<{ files: string[]; listing: string; got: Sent[] }>;
   /** keep the citations that can be stood behind, renumbering the markers in the text */
   fit(text: string, cited: Cited[] | undefined, sent: Sent[], withDeal: boolean): { text: string; sources: Source[] };

@@ -202,6 +202,15 @@ describe('conversations', () => {
     expect(store.get().threads[convKey(scope)][1]).toMatchObject({ state: 'done', text: 'now fine' });
   });
 
+  it('shows the reason for a rejected answer while keeping it retryable', async () => {
+    const message = 'Credit Agreement.pdf and Credit Agreement (blackline).pdf could not be read together.';
+    const { store } = make({ ai: { answer: async () => fail({ kind: 'rejected', message }) } });
+    const scope = { kind: 'deal' as const, dealId: await deal(store) };
+    await ask(store, scope, 'Summarize.');
+    expect(store.get().threads[convKey(scope)].at(-1)?.state).toBe('failed');
+    expect(store.get().ui.toasts.at(-1)).toMatchObject({ text: message });
+  });
+
   it('an answer pending when the session ended is shown as failed on the next start', async () => {
     const local = new MemoryLocal(); const kv = disk();
     const { store } = make({ kv, local, ai: { answer: () => new Promise(() => {}) } }); const dealId = await deal(store);

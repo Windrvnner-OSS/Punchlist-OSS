@@ -1,8 +1,8 @@
-import type { AgentKit, DealDoc } from './agentKit';
+import type { AgentKit, DealDoc, ExtraPair } from './agentKit';
 import type { DocRecord } from './documents';
 
 /** the documents in one batch and the positions of its first and last requests */
-export type Batch = { first: number; last: number; recs: DealDoc[]; extraPair?: DealDoc[] };
+export type Batch = { first: number; last: number; recs: DealDoc[]; extraPair?: ExtraPair };
 /** whether two documents are the same document of the same deal */
 export const sameDoc = (a: { dealId: string; rec: DocRecord }, b: { dealId: string; rec: DocRecord }) =>
   a.dealId === b.dealId && a.rec.docId === b.rec.docId;
@@ -33,7 +33,7 @@ export function batchesOf(todo: DealDoc[], cleanDrafts: AgentKit['cleanDrafts'],
       batches.push(current);
     }
     current.recs.push(...(full ? pair : additions));
-    if (extra) current.extraPair = pair;
+    if (extra) current.extraPair = { clean: pair[0], blackline: doc };
     current.last = i + 1;
   }
   return batches;
