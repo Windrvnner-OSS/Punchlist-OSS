@@ -54,6 +54,17 @@ export const affectsShown = (c: { prompt: string }) => ({
   findings: affectsBlock(c, "These are the deal's open findings"),
   items: affectsBlock(c, 'These are the checklist items already settled'),
 });
+/**
+ * an affects reply naming each settled item or open finding whose words match `pattern`, with the first new document
+ * shown: the fast model's answer where a test needs it to place the arrivals as a person would
+ */
+export function affectedMatching(c: { prompt: string }, pattern: RegExp) {
+  const [doc] = affectsShown(c).docs;
+  const heads = ["These are the deal's open findings", 'These are the checklist items already settled'];
+  const blocks = c.prompt.split('\n\n').filter((b) => heads.some((h) => b.startsWith(h)));
+  const lines = blocks.flatMap((b) => b.split('\n').slice(1));
+  return { affected: lines.filter((l) => pattern.test(l)).map((l) => `${l.slice(0, l.indexOf(': '))} ${doc}`) };
+}
 /** a look at responses whose pairs name the nth finding its prompt lists (F1) by that finding's id (#1162) */
 export function heardAs(c: { prompt: string }, ...pairs: string[]) {
   const findings = affectsBlock(c, 'These are open findings on the deal');

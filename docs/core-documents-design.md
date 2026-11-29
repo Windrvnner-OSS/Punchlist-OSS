@@ -80,7 +80,14 @@ The deal's own short names are learned from paths with no model, and only from e
 
 ## Describing documents
 
-Describing a document means the fast model reads it for a summary and search terms. The best 100 are described up front, as they already are, and a check waits for those only (a queue of its own in [`describeSoon`](../src/backend/ai.ts), with `described(dealId, ids)`). Every other core document is described the first time a check or question reads it, as any document is. Only the best 100 are marked `*` in pick prompts. Nothing else uses the set beyond tie-breaks in [`ranked`](../src/backend/ai.ts) and the order of a folder read, so the rest of the set mostly sets the order of reading.
+Describing a document means the fast model reads it for a summary and search terms. The best 100 are described up
+front, as they already are, and a check waits for those only (a queue of its own in
+[`describeSoon`](../src/backend/ai.ts), with `described(dealId, ids)`). Every other core document is described the
+first time a check or question reads it, as any document is, or in the call that screens it as an arrival when it is
+the latest draft ([`withDescribed`](../src/backend/ai.ts), #1442). An earlier draft is described when it is read. Only
+the best 100 are marked `*` in pick prompts. Nothing else uses the set beyond tie-breaks in
+[`ranked`](../src/backend/ai.ts) and the order of a folder read, so the rest of the set mostly sets the order of
+reading.
 
 ## The check agent (part 4)
 

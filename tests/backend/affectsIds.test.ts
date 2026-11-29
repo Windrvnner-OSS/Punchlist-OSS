@@ -61,8 +61,8 @@ describe('the fast model names what new documents affect by permanent ids (#1162
   it('takes nothing from replies that still name an unknown id when the tries run out', async () => {
     const { s, after } = await arrive(() => ({ affected: [`i2 ${NOTICE.docId}x`] }));
     expect(s.affectCalls.length).toBe(3);
-    // the item it named is not looked at again: the run goes by shared words instead, as when the model cannot say
-    expect(after.flatMap((c) => itemsIn(c).map((it) => it.text))).not.toContain('The margin is agreed');
+    // nothing is taken from the reply: the item is looked at again by the agent, as when the model cannot say
+    expect(after.flatMap((c) => itemsIn(c).map((it) => it.text))).toContain('The margin is agreed');
   });
 });
 
