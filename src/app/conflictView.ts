@@ -1,6 +1,7 @@
 import { key, type ListItem, type ListRecord } from '../domain/checklist';
 import { differingFields, firstReadableVersionData } from '../domain/versions';
-import { conflictLabel, type Conflict, type State } from './state';
+import { type Conflict, type State } from './state';
+import { conflictLabel } from './recordLabel';
 
 /** The record's own title, as its page shows it. */
 export function conflictTitle(state: State, conflict: Conflict): string {

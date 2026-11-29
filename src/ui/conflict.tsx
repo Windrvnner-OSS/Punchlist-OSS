@@ -6,7 +6,8 @@
 import { useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import { useAppState, useStore, fmtDate, fmtDateTime } from './hooks';
-import { type Conflict, type State, conflictLabel, versionsWord } from '../app/state';
+import { type Conflict, type State, versionsWord } from '../app/state';
+import { conflictLabel } from '../app/recordLabel';
 import { ResolveConflict } from '../app/commands/conflicts';
 import { GROUP_LABEL } from '../app/commands/deals';
 import { withoutMarkers } from '../domain/cite';
