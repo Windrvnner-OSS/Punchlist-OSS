@@ -11,6 +11,7 @@
  */
 import { control } from '../control';
 import { dateIn, dateInReportTitle, MONTH_NAME, monthOf, periodDate } from './documentDates';
+import { nameAlternatives, namedRelation } from './documentRelations';
 import { fold, tokens } from './words';
 
 export { folderDate } from './documentDates';
@@ -121,11 +122,10 @@ function reportPhrase(phrase: string, filingDate?: NameSpan): string {
   return phrase;
 }
 
-const attachmentTitle = new RegExp(`^(?:${control.lists.relationWords.map(titleWords).join('|')})`
-  + '(?: (?:no )?(?:\\d+[a-z]?|[a-z]))? (?:to|of|re|under) ');
+const attachmentTitle = new RegExp('^' + namedRelation(nameAlternatives(control.lists.relationWords)) + '$', 'i');
 
 function reportCadence(stem: string, dirs: string[]): string | undefined {
-  if (stem.split(titleBreak).some((phrase) => attachmentTitle.test(titleWords(phrase)))) return undefined;
+  if (stem.split(titleBreak).some((phrase) => attachmentTitle.test(phrase.trim()))) return undefined;
   const title = documentTitle(stem);
   if (title.kind === 'instrument') return undefined;
   if (title.kind === 'record' && title.cadence) return title.cadence;
@@ -165,7 +165,7 @@ function periodExpression(
 }
 
 const periodCue = new RegExp('(?:^| )(?:for|as (?:of|at)|through|(?:for )?(?:the )?'
-  + '(?:(?:\\d+|three|six|nine|twelve) )?(?:period|month|quarter|year|week|day) (?:ended|ending))$');
+  + '(?:(?:\\d+|three|six|nine|twelve) )?(?:period|month|quarter|year|week|day) (?:of|ended|ending))$');
 
 function hasPeriodPrefix(text: string): boolean {
   const prefix = titleWords(text);
@@ -192,6 +192,19 @@ function periodAtStart(text: string, cadence: string, afterRecord = false) {
   return undefined;
 }
 
+function periodAfterTitle(left: string, right: string, cadence: string, start: number) {
+  const followsRecord = hasPeriodPrefix(left);
+  if (!followsRecord && !namesAsset(left)) return undefined;
+  const period = periodAtStart(right, cadence, followsRecord);
+  return period && { ...period, start, end: start + period.end };
+}
+
+function periodBeforeTitle(left: string, right: string, cadence: string, start: number, end: number) {
+  if (documentTitle(right).kind !== 'record') return undefined;
+  const period = periodExpression(left, cadence);
+  return period && { ...period, start, end };
+}
+
 /** A named period stands on its own or adjoins the record's name. */
 function periodInPhrase(phrase: string, cadence: string) {
   const title = phrase.trimEnd();
@@ -199,22 +212,16 @@ function periodInPhrase(phrase: string, cadence: string) {
   if (start < 0) return undefined;
   const prefix = periodAtStart(title.slice(start), cadence);
   if (prefix) return { ...prefix, start, end: start + prefix.end };
-  let relative: { key: string; date?: string; start: number; end: number } | undefined;
+  let relative: ReturnType<typeof periodBeforeTitle>;
   for (const boundary of title.matchAll(/[\s_:-]+/g)) {
     const left = title.slice(start, boundary.index);
     const rightAt = boundary.index + boundary[0].length;
     const right = title.slice(rightAt);
-    const followsRecord = hasPeriodPrefix(left);
-    if (followsRecord || namesAsset(left)) {
-      const period = periodAtStart(right, cadence, followsRecord);
-      if (period?.date) return { ...period, start: rightAt, end: rightAt + period.end };
-      if (period) relative ??= { ...period, start: rightAt, end: rightAt + period.end };
-    }
-    if (documentTitle(right).kind === 'record') {
-      const period = periodExpression(left, cadence);
-      if (period?.date) return { ...period, start, end: boundary.index };
-      if (period) relative ??= { ...period, start, end: boundary.index };
-    }
+    const trailing = periodAfterTitle(left, right, cadence, rightAt);
+    if (trailing?.date) return trailing;
+    const leading = periodBeforeTitle(left, right, cadence, start, boundary.index);
+    if (leading?.date) return leading;
+    relative ??= trailing ?? leading;
   }
   return relative;
 }
@@ -226,6 +233,12 @@ function calendarPhrase(phrase: string) {
 
 const isDash = (separator = '') => /^[-–—]$/.test(separator.trim());
 
+function adjacentFilingDate(phrases: string[], index: number, direction: -1 | 1) {
+  const separator = phrases[index + direction];
+  if (!isDash(separator) && separator !== (direction === 1 ? '(' : ')')) return undefined;
+  return calendarPhrase(phrases[index + 2 * direction] ?? '');
+}
+
 /** Assign filing dates to their labels before reading reporting periods. */
 function filingDates(phrases: string[]): Map<number, NameSpan> {
   const dates = new Map<number, NameSpan>();
@@ -235,11 +248,10 @@ function filingDates(phrases: string[]): Map<number, NameSpan> {
     if (!label) continue;
     const from = label.index + label[0].length;
     const inline = dateInReportTitle(phrase.slice(from));
-    const next = isDash(phrases[index + 1]) ? calendarPhrase(phrases[index + 2] ?? '') : undefined;
+    const next = adjacentFilingDate(phrases, index, 1);
     const before = phrase.slice(0, label.index).trimEnd();
     const previous = dateInReportTitle(before);
-    const previousPhrase = !before && isDash(phrases[index - 1])
-      ? calendarPhrase(phrases[index - 2] ?? '') : undefined;
+    const previousPhrase = before ? undefined : adjacentFilingDate(phrases, index, -1);
     if (inline) dates.set(index, { start: from + inline.start, end: from + inline.end });
     else if (next) dates.set(index + 2, next);
     else if (previous?.end === before.length) dates.set(index, previous);
@@ -257,6 +269,14 @@ function maskedTitle(phrases: string[], notes: Map<number, NameSpan>, periods?: 
   }).join('').toLowerCase();
 }
 
+/** A date attached to the named agreement usually describes that agreement. */
+function instrumentDate(phrase: string, previous: string, separator: string, cadence: string): boolean {
+  if (filingNote.test(previous) || reportPhrase(previous) === previous) return false;
+  const day = calendarPhrase(phrase)?.precision === 'day';
+  if (separator === '(') return day || !periodDate(phrase.trim(), { cadence });
+  return isDash(separator) && day && !dateInReportTitle(previous);
+}
+
 /** Use the same matched title expression for draft identity and for the core-series name. */
 function periodInTitle(stem: string, cadence: string) {
   const phrases = stem.split(titleParts);
@@ -268,11 +288,7 @@ function periodInTitle(stem: string, cadence: string) {
     const phrase = phrases[index];
     const separator = phrases[index - 1];
     const previous = (phrases[index - 2] ?? '').trim();
-    if (!filingNote.test(previous) && reportPhrase(previous) !== previous) {
-      const day = calendarPhrase(phrase)?.precision === 'day';
-      if (separator === '(' && (day || !periodDate(phrase.trim(), { cadence }))) continue;
-      if (isDash(separator) && day && !dateInReportTitle(previous)) continue;
-    }
+    if (instrumentDate(phrase, previous, separator, cadence)) continue;
     const period = periodInPhrase(reportPhrase(phrase, notes.get(index)), cadence);
     if (!period) continue;
     if (found && found.key !== period.key) return { name, period: undefined, seriesName: name };

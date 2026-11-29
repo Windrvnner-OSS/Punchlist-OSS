@@ -13,6 +13,9 @@
 import { tokens, fold, indexWords } from './words';
 import { datedReport, isStageFolder, MARK, versionOf } from './families';
 import { folderDate, MONTH_NAME as MONTH, monthOf, periodDate } from './documentDates';
+import {
+  nameAlternatives as alt, namedRelation, RELATION_CONNECTOR as CONN, RELATION_ID as ID,
+} from './documentRelations';
 import { compile, groupsIn, type Library } from './core';
 import { isBlackline } from './blacklines';
 
@@ -48,16 +51,8 @@ const STATUS = /\b(execution version|executed version|conformed copy|executed|si
 /** a date in a name, in any of the ways people write one, or "dated"; taken out before names are compared */
 const DATES = new RegExp(`\\bdated\\b|\\b\\d{4}[-_. ]\\d{1,2}[-_. ]\\d{1,2}\\b|\\b\\d{1,2}[-_. ]\\d{1,2}[-_. ]\\d{2,4}\\b|\\b\\d{1,2}(?:st|nd|rd|th)? ${MONTH},? \\d{4}\\b|\\b${MONTH}\\.? \\d{1,2}(?:st|nd|rd|th)?,? \\d{4}\\b|\\b${MONTH}\\.? \\d{4}\\b|\\b\\d{1,2}[-/]\\d{4}\\b|\\b(?:19|20)\\d{2}\\b`, 'gi');
 const ORD = '(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|thirteenth|fourteenth|fifteenth|\\d+(?:st|nd|rd|th))';
-/** what follows a relation word to say which part: 3, 1.1(a), A, A-1, IV, One, Part B, No. 2, #2 */
-const ID = '(?:(?:no\\.?|number|#)\\s*)?(?:\\d+(?:\\.\\d+)*[a-z]?(?:\\([a-z0-9]+\\))*|part\\s+[a-z0-9]+|[a-z](?:-\\d+)?|[ivxlc]+|one|two|three|four|five|six|seven|eight|nine|ten)(?![a-z0-9])';
-const CONN = '(?:to|of|re|under|for)';
 /** an index in front of a name, as closing sets number them ("1.03 ", "Tab 2 - ", "Doc 4 ", "01 - "); a dotted one keeps its first number as a hint (1.03 goes with 1.01) */
 const INDEX = /^(?:(?:tab|doc|document|item)\s*\d+[a-z]?|(\d{1,2})\.\d{1,3}|\d{1,3}\.?)(?:\s*[-–—.)]\s*|\s+)/i;
-const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-/** a word list as alternatives, longest first, each with an optional plural and period ("Sch.", "Exhibits") */
-const alt = (ws: string[]) => [...ws].sort((a, b) => b.length - a.length || (a < b ? -1 : 1)).map((w) => `${esc(w).replace(/\s+/g, '\\s+')}(?:e?s)?\\.?${TIGHT.has(w) ? '(?![0-9])' : ''}`).join('|');
-/** short relation words that a number never follows straight on: "CO #12" and "PCO-01" are change orders, "CO2" is carbon dioxide */
-const TIGHT = new Set(['co', 'pco', 'vo']);
 /** relation words for a part of an agreement: never the weak form ("Construction Schedule", "Credit Support Annex" are documents of their own) */
 const ATTACHED = new Set(['schedule', 'sch', 'sched', 'exhibit', 'exh', 'ex', 'annex', 'annexure', 'appendix', 'app', 'attachment', 'att']);
 
@@ -132,7 +127,7 @@ function reader(input: FamilyInput) {
     forms: [
       new RegExp(`^(?:part\\s+\\w+\\s+of\\s+)?(.*?)(?:^|\\s)(?:${ORD}\\s+)?${REL}\\s*-?\\s*${ID}(?:\\s+${CONN}\\s+(?:the\\s+)?(.*)|[\\s,]+\\S.*)?$`, 'i'),
       new RegExp(`^(.*?)\\b${ORD}\\s+${REL}(?:\\s+${CONN}\\s+(?:the\\s+)?(.*))?$`, 'i'),
-      new RegExp(`^()${REL}\\s+${CONN}\\s+(?:the\\s+)?(.+)$`, 'i'),
+      new RegExp('^()' + namedRelation(alt(input.relation)) + '$', 'i'),
       new RegExp(`^()(?:${ORD}\\s+)?${REL}$`, 'i'),
     ],
     weak: new RegExp(`^(.+?)\\s+(?:${ORD}\\s+)?${WEAK}$`, 'i'), after: new RegExp(`^(.+?)\\s+${REL}$`, 'i'),
