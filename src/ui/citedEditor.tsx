@@ -7,11 +7,14 @@
  * the browser's own Undo are never disturbed by a redraw.
  */
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { clipboardBodyText, editorText } from '../app/citedEditorText';
 import type { Source } from '../domain/model';
 import { markerPieces, withoutMarkers } from '../domain/cite';
-import { TEXT_MAX } from '../domain/importExport';
+import { clipForFinding, readClip } from '../app/citedClipboard';
+import { citedRoom, planCitedInsert } from '../app/citedEditing';
 import { limitClass, limitTitle } from './limit';
-import { docTitle, displayName, graphemes } from './docName';
+import { docTitle, displayName } from './docName';
+import { graphemes } from '../domain/graphemes';
 import { showTip, hideTip } from './tip';
 
 /** a tag shows at most this many characters of its source's name, the last of them "…" */
@@ -41,50 +44,11 @@ function citedNodes(text: string, sources: Source[]): Node[] {
     piece.ref ? citationTag(piece.text, sources[piece.ref - 1]) : document.createTextNode(piece.text));
 }
 
-/** Lines the browser may make of its own when text is typed or dropped: each starts a new line. */
-const LINE_ELEMENTS = new Set(['DIV', 'P']);
-
-/** The stored form of what the editor (or part of it) holds: its words, a tag as its marker, a line break as "\n". */
-export function editorText(root: Node): string {
-  let out = '';
-  for (const node of Array.from(root.childNodes)) out += nodeText(node);
-  return out;
-}
-
-function nodeText(node: Node): string {
-  if (node.nodeType === Node.TEXT_NODE) return node.nodeValue ?? '';
-  if (node.nodeType !== Node.ELEMENT_NODE) return '';
-  const element = node as HTMLElement;
-  if (element.dataset.marker) return element.dataset.marker;
-  if (element.tagName === 'BR') return '\n';
-  const inner = editorText(element);
-  return LINE_ELEMENTS.has(element.tagName) ? `\n${inner}` : inner;
-}
-
 /** what is selected now, in the stored form ("" with nothing selected) */
 function selectedText(): string {
   const selection = getSelection();
   if (!selection || selection.isCollapsed || !selection.rangeCount) return '';
   return editorText(selection.getRangeAt(0).cloneContents());
-}
-
-/**
- * what the box still has room for: whole characters only, so a letter or an emoji is never cut in half, and no
- * citation divided: one cut short is left out, while any other bracket (a literal "[" or "[1") stays (#343)
- */
-function fitTo(text: string, room: number, sourceCount: number): string {
-  if (text.length <= room) return text;
-  let end = 0;
-  for (const letter of graphemes(text)) {
-    if (end + letter.length > room) break;
-    end += letter.length;
-  }
-  let start = 0;
-  for (const piece of markerPieces(text, sourceCount)) {
-    if (start + piece.text.length > end) return text.slice(0, piece.ref ? start : end);
-    start += piece.text.length;
-  }
-  return text.slice(0, end);
 }
 
 /**
@@ -94,46 +58,18 @@ function fitTo(text: string, room: number, sourceCount: number): string {
  * the new line.
  */
 function insertCited(text: string, box: HTMLElement, sources: Source[]) {
-  const room = TEXT_MAX - editorText(box).length + selectedText().length;
-  const fitted = fitTo(text.replace(/\r\n?/g, '\n'), Math.max(0, room), sources.length);
-  const words = fitted.replace(/\n+$/, '');
+  const room = citedRoom(editorText(box), selectedText());
+  const { words, trailingBreak } = planCitedInsert(text, room, sources.length);
   if (words) {
     const holder = document.createElement('div');
     holder.append(...citedNodes(words, sources));
     document.execCommand('insertHTML', false, holder.innerHTML);
   }
-  if (fitted.length > words.length) document.execCommand('insertLineBreak');
+  if (trailingBreak) document.execCommand('insertLineBreak');
 }
 
 /** the clipboard type that carries copied words with the sources their markers name, for a paste in the app */
 const CITED_TYPE = 'application/x-punchlist-cited';
-type CitedClip = { text: string; sources: Source[] };
-
-/** a copied passage as it came back from the clipboard, or null when it is missing or not one of ours */
-function readClip(raw: string): CitedClip | null {
-  try {
-    const clip = raw ? JSON.parse(raw) : null;
-    const sourcesOk = Array.isArray(clip?.sources)
-      && clip.sources.every((x: Source) => typeof x?.docId === 'string' && typeof x?.loc === 'string');
-    return typeof clip?.text === 'string' && sourcesOk ? clip : null;
-  } catch {
-    return null;
-  }
-}
-
-/** A copied passage's markers numbered for this finding's sources. One naming a source it does not cite is left
- *  out, so a sentence never shows a source it was not cited from. */
-function clipForFinding(clip: CitedClip, sources: Source[]): string {
-  let out = '';
-  for (const piece of markerPieces(clip.text, clip.sources.length)) {
-    const from = piece.ref ? clip.sources[piece.ref - 1] : null;
-    const at = from ? sources.findIndex((x) => x.docId === from.docId && x.loc === from.loc) : -1;
-    if (!from) out += piece.text;
-    else if (at >= 0) out += `[${at + 1}]`;
-    else out = out.replace(/[ \t]+$/, '');   // the space before a marker left out goes with it
-  }
-  return out;
-}
 
 /** What a paste or a drop brings: a passage copied in the app with its citations, else its plain text, else the
  *  words of formatted text that has no plain text. */
@@ -144,8 +80,7 @@ function incomingText(data: DataTransfer | null, sources: Source[]): string {
   const plain = data.getData('text/plain');
   if (plain) return plain;
   const page = new DOMParser().parseFromString(data.getData('text/html'), 'text/html');
-  for (const code of Array.from(page.querySelectorAll('script, style'))) code.remove();
-  return page.body.textContent ?? '';
+  return clipboardBodyText(page);
 }
 
 function pasteCited(event: ClipboardEvent, box: HTMLElement, sources: Source[]) {
@@ -193,7 +128,7 @@ function guardInput(event: InputEvent, box: HTMLElement) {
     return;
   }
   const typing = kind === 'insertText' || kind === 'insertLineBreak' || kind === 'insertParagraph';
-  const full = editorText(box).length - selectedText().length >= TEXT_MAX;
+  const full = citedRoom(editorText(box), selectedText()) === 0;
   if (typing && full) {
     event.preventDefault();
     return;

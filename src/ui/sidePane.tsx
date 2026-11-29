@@ -11,6 +11,7 @@ import { FindingOpening, findingHref } from './findings';
 import { STATUS_LABEL } from './qa';
 import { navigate } from './nav';
 import { answerText, answerWasUsed, responseToReplace, useAnswer } from '../app/conversations';
+import { suggestedInPane } from '../app/suggestedQuestion';
 import { pageHash, type Message } from '../app/state';
 import type { Question, Source } from '../domain/model';
 
@@ -25,7 +26,7 @@ export function SidePane({ onOpen, thread }: { onOpen: (s: Source) => void; thre
   if (!side) return null;
   const close = () => store.ui({ side: null });
   if (side.kind === 'question') {
-    const q = s.questions[side.id]; const answer = thread.find((m) => m.id === side.answer && m.state === 'done');
+    const { question: q, answer } = suggestedInPane(s, thread, side.id, side.answer);
     return (
       <aside class="sidepane glass" id="sidepane" aria-label="Question" tabIndex={-1} ref={pane}>
         <div class="sphead"><span class="t">Question</span><span class="grow" />

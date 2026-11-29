@@ -89,6 +89,11 @@ export function distinctVersions<V extends { id: string; at: string; data: unkno
   return out;
 }
 
+/** The first version whose stored record could be read, in the given order. */
+export function firstReadableVersionData<Data>(versions: readonly { data: Data | null }[]) {
+  return versions.find((version) => version.data)?.data;
+}
+
 /** Which of the named fields differ between the versions, in the order given. */
 export function differingFields(versions: (Record<string, unknown> | null)[], fields: readonly string[]): string[] {
   const readable = versions.filter((v): v is Record<string, unknown> => !!v);

@@ -16,10 +16,11 @@ import { CONNECTED, SharedFolderConnection, SignInConnection } from './connectio
 import { CHANGED_ELSEWHERE } from './changedElsewhere';
 import { overLimit, TOO_LONG } from '../domain/importExport';
 import type { Command, Plan } from './command';
-import { fingerprint, sameContent } from '../domain/versions';
+import { fingerprint, firstReadableVersionData, sameContent } from '../domain/versions';
 import type { ShownNote, DeletedCopy } from './commands/keptVersions';
 import { settleChecklistFilter } from './checklistView';
-import { type State, type Message, type Prefs, type PageState, type Conflict, initialState, DEFAULT_PREFS, FIRM, conflictLabel, versionsWord, findingName, bucketOf, deleteWaits } from './state';
+import { type State, type Message, type Prefs, type PageState, type Conflict, initialState, DEFAULT_PREFS, FIRM, versionsWord, bucketOf, deleteWaits } from './state';
+import { conflictLabel, findingName } from './recordLabel';
 import { z } from 'zod';
 import type { Services, ConversationStore } from '../ports';
 import type { Transaction, Loaded, Version, CheckSummary } from '../ports';
@@ -1456,7 +1457,7 @@ export class Store {
       const drafts = v.drafts ? { drafts: v.drafts } : {};
       return { id: v.id, by: v.by, from: v.from, at: v.at, ...marks, data, raw: v.data, ...drafts };
     });
-    const first = read.find((v) => v.data)?.data as { dealId?: string } | undefined;
+    const first = firstReadableVersionData(read) as { dealId?: string } | null;
     return { kind: kind as Conflict['kind'], id, dealId: kind === 'deal' ? id : first?.dealId ?? '', versions: read };
   }
   /**
@@ -1467,7 +1468,7 @@ export class Store {
     const bucket = bucketOf(s, kind);
     if (!bucket) return;
     const c = this.conflictOf(kind, l.id, l.rev, l.conflict);
-    const shown = c?.versions.find((v) => v.data)?.data ?? null;
+    const shown = c ? firstReadableVersionData(c.versions) : null;
     if (c && !shown) this.unreadable++;
     const rec = c ? shown : this.parse(kind, l);
     if (rec) bucket[(rec as { id: string }).id] = kind === 'question' ? this.shownQuestion(rec as Question) : kind === 'tombstone' ? noteWithCopies(rec as Tombstone, l.conflict) : rec;

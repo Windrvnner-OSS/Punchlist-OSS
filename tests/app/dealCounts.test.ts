@@ -473,3 +473,15 @@ it('describes the standing segments and exactly which checklist filters they ope
   const plain = checklistStandingParts({ ...counts, person: 0, settled: 2016 });
   expect(plain.at(-1)).toEqual({ k: 'done', n: 2016, filter: 'satisfied' });
 });
+
+it('counts workstream and review as extra filters independently of finding status', () => {
+  const state = initialState();
+  for (const status of ['all', 'open'] as const) {
+    for (const [workstream, reviewed, expected] of [
+      ['', '', false], ['Legal', '', true], ['', 'no', true], ['Legal', 'yes', true],
+    ] as const) {
+      state.ui.findingFilter = { status, workstream, reviewed };
+      expect(findingsView(state, dealId).hasExtraFilters).toBe(expected);
+    }
+  }
+});

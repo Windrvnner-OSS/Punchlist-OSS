@@ -10,9 +10,10 @@ import { Brief, Cited } from './findings';
 import { ResearchView } from './research';
 import { closeOnEscape, focusOnce, focusOnceInPlace } from './focus';
 import {
-  answerQuestionChoices, answerText, askVerdict, dealIdOf, questionFromAnswer, responseToReplace, useAnswer,
-  withoutFindingLinks, type Scope,
+  answerPickerTags, answerQuestionChoices, answerText, askVerdict, dealIdOf, questionFromAnswer, responseToReplace,
+  useAnswer, withoutFindingLinks, type Scope,
 } from '../app/conversations';
+import { suggestedQuestions } from '../app/suggestedQuestion';
 import { restsOnAllSources } from '../domain/cite';
 import { DEAL_PAGES, type Message, type State } from '../app/state';
 import type { Deal, Question, Source } from '../domain/model';
@@ -80,7 +81,7 @@ export function Answer({ scope, message: answer, asked, onOpen, suggest }: {
     setCard(null);
     focusBack();
   };
-  const suggested = deal ? (suggest ?? []).map((id) => state.questions[id]).filter((q) => !!q) : [];
+  const suggested = suggestedQuestions(state, dealIdOf(scope), suggest);
   const plain = withoutFindingLinks(answer.text);
   // An answer is cited the way a finding is: [n] after a sentence points at the nth source. Without markers the whole
   // answer rests on all its sources. Text that leaves as a response or a question goes without the markers.
@@ -316,13 +317,6 @@ function keepActiveInView(list: HTMLElement) {
   }
 }
 
-/** What the list says beside a question: whether it has a response and, under All, a status other than Open */
-function tagOf(question: Question) {
-  if (question.status === 'answered') return 'Answered';
-  const tags = [question.status === 'closed' && 'Closed', responseToReplace(question) !== null && 'Has a response'];
-  return tags.filter(Boolean).join(' · ');
-}
-
 /**
  * "Use as response to a question…": the deal's open questions, number and text, to pick from (never a
  * number typed from memory). A filter in the Q&A tab's style shows all of them instead, the answered and closed too
@@ -404,7 +398,7 @@ function UsePicker({ id, deal, onPick, onClose }: {
 function UseOption({ id, question, active, onHover, onPick }: {
   id: string; question: Question; active: boolean; onHover: () => void; onPick: () => void;
 }) {
-  const tag = tagOf(question);
+  const tag = answerPickerTags(question).join(' · ');
   const hover = () => {
     if (!active) onHover();
   };
