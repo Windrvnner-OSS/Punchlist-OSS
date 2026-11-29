@@ -88,4 +88,21 @@ describe('rechecking findings when documents arrive (#1442)', () => {
     val(await s.ai.firstPass('d1'));
     expect(s.verifyCalls).toHaveLength(100);
   });
+
+  it('asks the agent again when the service was down at the first try', async () => {
+    let down = true;
+    const unreachable = () => Object.assign(new Error('The service could not be reached'), { code: 'unreachable' });
+    const { s, recs } = await dealWithFindings({
+      agent: (c) => {
+        if (isRecheck(c) && down) throw unreachable();
+        return recheckAgent({ d1: [CREDIT, TERMS] }, () => [])(c);
+      },
+      verify: () => ({ stands: true }),
+    });
+    recs.d1.push(arrival(30));
+    await s.ai.firstPass('d1').catch(() => undefined);
+    down = false;
+    val(await s.ai.firstPass('d1'));
+    expect(s.verifyCalls.length).toBeGreaterThan(0);
+  });
 });

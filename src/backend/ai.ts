@@ -2949,7 +2949,10 @@ export function nodeAi(o: AiOptions) {
     const text = `${f.title}. ${withoutMarks(f.body.join(' '))}`;
     const run = { agent: checkAgent(agentKit, agentOpts), model, dealId };
     const found = (async () => findDocuments(run, { id: f.id, text }))().catch((e: unknown) => {
-      if (unreachable(e)) throw e;
+      if (unreachable(e)) {
+        foundFor.delete(key);                                                      // a resumed round asks again
+        throw e;
+      }
       return [] as string[];
     });
     foundFor.set(key, found);
@@ -3796,9 +3799,9 @@ export function nodeAi(o: AiOptions) {
      *
      * When documents arrive after a run has finished, the pass follows the change through, as cheaply as it can without
      * leaving anything out. The fast model says which settled items and open findings the arrivals could affect, and
-     * for each finding which arrival (if it cannot say, the agent decides what to read). Every one it names is looked at, by
-     * the fast model first; only what that doubts goes to the standard model, which settles the item again or marks
-     * the finding for a person to reassess. A finding is looked at with the arrival that was named beside it, and the
+     * for each finding which arrival (if it cannot say, the agent decides what to read). Every one it names is looked
+     * at, by the fast model first; only what that doubts goes to the standard model, which settles the item again or
+     * marks the finding for a person to reassess. A finding is looked at with the arrival that was named beside it, and the
      * reason on its mark names that document. There is no cap on how many: the cost is kept down by who does the
      * looking, not by leaving some unlooked at. A finding that cites a document no longer in the data room is marked
      * without any call. No word of a finding is changed, and nothing written here sets off another round.
@@ -4134,11 +4137,17 @@ export function nodeAi(o: AiOptions) {
     if (!f) { await say(dealId, { skipped: { round: R.def.id, key: p.key, why: 'It is no longer on the deal' } }); return; }
     const named = p.also ?? []; let v: Awaited<ReturnType<typeof verify>> = null;
     const found = named.length ? [] : await findingDocs(dealId, R.def.id, f, x.m.fast);
-    try { v = await verify(dealId, f, nd === 'fast' ? x.m.fast : x.m.standard, core, [...named, ...found]); } catch (e) { if (unreachable(e)) throw e; }
+    const looker = nd === 'fast' ? x.m.fast : x.m.standard;
+    try {
+      v = await verify(dealId, f, looker, core, [...named, ...found]);
+    } catch (e) {
+      if (unreachable(e)) throw e;
+    }
     if (nd === 'standard' || v?.stands !== false) foundFor.delete(`${R.def.id}/${f.id}`);
     let marked = false;
     if (nd === 'standard' && v && !v.stands) {
-      const arrived = named.length && R.def.kind === 'first' ? `${x.recs.find((r) => r.docId === named[0])?.name ?? 'A document'} arrived` : CHECK_REASON;
+      const arrivedName = x.recs.find((r) => r.docId === named[0])?.name ?? 'A document';
+      const arrived = named.length && R.def.kind === 'first' ? `${arrivedName} arrived` : CHECK_REASON;
       await guards.get(dealId)?.();
       // a closed one is marked as one that may need reopening
       marked = await mark(f.id, arrived, { round: R.def.id }, !!f.closed);
