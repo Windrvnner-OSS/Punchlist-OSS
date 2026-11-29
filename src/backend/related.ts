@@ -174,7 +174,7 @@ const BLACKLINE = /\b(?:redline|blackline)\b/;   // besides blacklines.ts, which
 export function docFamilies(input: FamilyInput): DocFamilies {
   const rd = reader(input); const skip = input.skip ?? new Set<string>();
   /** a folder named only by a relation word ("Schedules", "02 Exhibits") says nothing about which agreement */
-  const GENERIC_DIR = new RegExp(`^(?:\\d+\\.?\\s*)?(?:${alt(input.relation)}|disclosure schedules?|part \\w+|contract documents)$`, 'i');
+  const GENERIC_DIR = new RegExp(`^(?:\\d+\\.?\\s*)?(?:${alt(input.relation)}|part \\w+)$`, 'i');
   const docs: Doc[] = [...input.docs].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : a.docId < b.docId ? -1 : 1)).map((d) => {
     const dirs = d.path.split(/[\\/]/).filter(Boolean); const file = dirs.pop() ?? '';
     const cased = /\p{Ll}/u.test(d.path); const t = rd.tidy(file); const withBrackets = rd.amp(t.cased); const name = withBrackets.replace(/[()]/g, ' ').replace(/\s+/g, ' ').trim();
