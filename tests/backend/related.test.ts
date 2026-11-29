@@ -72,6 +72,16 @@ describe('complete families: what the design promises', () => {
     const f = read(paths);
     expect(f.series).toEqual([]); expect(f.members.get('EPC/EPC Contract.pdf')).toHaveLength(22);
   });
+  it('keeps dated schedules attached to their agreement when the title also names a report (#432)', () => {
+    const agreement = 'Operations/Power Purchase Agreement.pdf';
+    const schedules = ['January', 'February', 'March'].map((month, index) => {
+      const name = `Monthly Operating Report - Schedule 2 to Power Purchase Agreement - ${month} 2025.pdf`;
+      return `Operations/2025-0${index + 1}/${name}`;
+    });
+    const families = read([agreement, ...schedules]);
+    expect(families.members.get(agreement)).toEqual(schedules);
+    expect(families.series).toEqual([]);
+  });
   it('a blackline or a precedent is in no family and no series, and is never an agreement', () => {
     const f = read(['PPA/Power Purchase Agreement.pdf', 'PPA/Power Purchase Agreement (blackline).pdf', 'PPA/Exhibit A.pdf', 'Precedents/Power Purchase Agreement.pdf', 'Precedents/Exhibit B to Power Purchase Agreement.pdf', 'PPA/PPA vs Other Deal.pdf'], new Set(['PPA/PPA vs Other Deal.pdf']));
     expect(f.members.get('PPA/Power Purchase Agreement.pdf')).toEqual(['PPA/Exhibit A.pdf']);

@@ -1,58 +1,93 @@
-/** Date expressions used in document paths and to order a core series. */
 export const MONTH_NAME = '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?'
   + '|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
+const namedDates = (month: string, separator: string) => ({
+  monthYear: new RegExp(`(?<!\\p{L})(${month})\\.?${separator}(\\d{4})(?!\\d)`, 'iu'),
+  monthDayYear: new RegExp(
+    `(?<!\\p{L})(${month})\\.?${separator}(\\d{1,2})(?:st|nd|rd|th)?,?${separator}(\\d{4})(?!\\d)`, 'iu',
+  ),
+  dayMonthYear: new RegExp(
+    `(?<!\\d)(\\d{1,2})(?:st|nd|rd|th)?${separator}(${month})\\.?,?${separator}(\\d{4})(?!\\d)`, 'iu',
+  ),
+});
+const filingDates = namedDates('\\p{L}{3,9}', ' ');
+const reportingDates = namedDates(MONTH_NAME, '[-_. ]+');
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 const MONTH_WORD = new RegExp(`^${MONTH_NAME}$`, 'i');
-export const monthNumber = (word: string) => MONTHS.indexOf(word.slice(0, 3).toLowerCase()) + 1;
-const monthOf = (word: string) => MONTH_WORD.test(word) ? monthNumber(word) : 0;
+export const monthOf = (word: string) => MONTH_WORD.test(word) ? MONTHS.indexOf(word.slice(0, 3).toLowerCase()) + 1 : 0;
+const valid = (y: number, m: number, d: number) =>
+  m >= 1 && m <= 12 && d >= 1 && d <= new Date(Date.UTC(y, m, 0)).getUTCDate();
+const year = (y: string) => (y.length === 2 ? 2000 + +y : +y);
+const iso = (y: number, m: number, d: number) =>
+  `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 
-const valid = (year: number, month: number, day: number) =>
-  month >= 1 && month <= 12 && day >= 1 && day <= new Date(Date.UTC(year, month, 0)).getUTCDate();
-const yearNumber = (year: string) => year.length === 2 ? 2000 + Number(year) : Number(year);
-const pad = (value: number) => String(value).padStart(2, '0');
-const iso = (year: number, month: number, day: number) => `${year}-${pad(month)}-${pad(day)}`;
+const foundDate = (match: RegExpExecArray, y: number, m: number, d: number, precision: 'day' | 'month' = 'day') => ({
+  date: iso(y, m, d), start: match.index, end: match.index + match[0].length, precision,
+});
 
-/** A folder date as YYYY-MM-DD. A month alone counts as its first day. */
-export function folderDate(name: string): string | null {
-  let match = /(?:^|\D)(\d{4})[-_. ]?(\d{2})[-_. ]?(\d{2})(?!\d)/.exec(name);
-  if (match && valid(+match[1], +match[2], +match[3])) return iso(+match[1], +match[2], +match[3]);
-  match = /(?:^|\D)(\d{1,2})[-_. ](\d{1,2})[-_. ](\d{4}|\d{2})(?!\d)/.exec(name);
-  if (match) {
-    const year = yearNumber(match[3]);
-    if (valid(year, +match[1], +match[2])) return iso(year, +match[1], +match[2]);
-    if (valid(year, +match[2], +match[1])) return iso(year, +match[2], +match[1]);
+/** The date in a folder name, along with the position of the date within its name. */
+export function dateIn(name: string, named = filingDates) {
+  let m = /(?<!\d)(\d{4})[-_. ]?(\d{2})[-_. ]?(\d{2})(?!\d)/.exec(name);
+  if (m && valid(+m[1], +m[2], +m[3])) return foundDate(m, +m[1], +m[2], +m[3]);
+  m = /(?<!\d)(\d{1,2})[-_. ](\d{1,2})[-_. ](\d{4}|\d{2})(?!\d)/.exec(name);
+  if (m) {
+    const y = year(m[3]);
+    if (valid(y, +m[1], +m[2])) return foundDate(m, y, +m[1], +m[2]);
+    if (valid(y, +m[2], +m[1])) return foundDate(m, y, +m[2], +m[1]);
   }
-  match = /(?:^|[^\p{L}])(\p{L}{3,9})\.? (\d{1,2})(?:st|nd|rd|th)?,? (\d{4})(?!\d)/iu.exec(name);
-  if (match && valid(+match[3], monthOf(match[1]), +match[2])) {
-    return iso(+match[3], monthOf(match[1]), +match[2]);
-  }
-  match = /(?:^|\D)(\d{1,2})(?:st|nd|rd|th)? (\p{L}{3,9})\.?,? (\d{4})(?!\d)/iu.exec(name);
-  if (match && valid(+match[3], monthOf(match[2]), +match[1])) {
-    return iso(+match[3], monthOf(match[2]), +match[1]);
-  }
-  match = /(?:^|[^\p{L}])(\p{L}{3,9})\.? (\d{4})(?!\d)/iu.exec(name);
-  if (match && monthOf(match[1])) return iso(+match[2], monthOf(match[1]), 1);
-  match = /(?:^|\D)(\d{4})[-_.](\d{2})(?!\d|[-_.]\d)/.exec(name);
-  if (match && +match[2] >= 1 && +match[2] <= 12) return iso(+match[1], +match[2], 1);
+  m = named.monthDayYear.exec(name);
+  if (m && valid(+m[3], monthOf(m[1]), +m[2])) return foundDate(m, +m[3], monthOf(m[1]), +m[2]);
+  m = named.dayMonthYear.exec(name);
+  if (m && valid(+m[3], monthOf(m[2]), +m[1])) return foundDate(m, +m[3], monthOf(m[2]), +m[1]);
+  m = named.monthYear.exec(name);
+  if (m && monthOf(m[1])) return foundDate(m, +m[2], monthOf(m[1]), 1, 'month');
+  m = /(?<!\d)(\d{4})[-_.](\d{2})(?!\d|[-_.]\d)/.exec(name);
+  if (m && +m[2] >= 1 && +m[2] <= 12) return foundDate(m, +m[1], +m[2], 1, 'month');
   return null;
 }
 
-const MONTH_YY = new RegExp(`\\b(${MONTH_NAME})\\.?[\\s-](\\d{2})(?!\\d)(?![\\s,-]*(?:19|20)\\d{2})`);
-const MM_YYYY = new RegExp(`(?<!\\b${MONTH_NAME}\\.?[\\s-])\\b(\\d{1,2})[-/]((?:19|20)\\d{2})\\b`);
-const QUARTER = /\b(?:q([1-4])[\s-]*((?:19|20)\d{2})|((?:19|20)\d{2})[\s-]*q([1-4]))\b/;
+/** The date in a folder name, as YYYY-MM-DD (a month alone counts as its first day), or null. */
+export const folderDate = (name: string): string | null => dateIn(name)?.date ?? null;
+export const dateInReportTitle = (name: string) => dateIn(name, reportingDates);
 
-/** A named period's date for ordering a series. */
-export function periodDate(name: string, twoDigitYear = false): string {
-  const date = folderDate(name);
-  if (date) return date;
-  const shortMonth = twoDigitYear ? MONTH_YY.exec(name) : null;
-  if (shortMonth) return iso(yearNumber(shortMonth[2]), monthNumber(shortMonth[1]), 1);
-  const quarter = QUARTER.exec(name);
-  if (quarter) return iso(+(quarter[2] ?? quarter[3]), (+(quarter[1] ?? quarter[4]) - 1) * 3 + 1, 1);
-  const half = /\bh([12])[\s-]*((?:19|20)\d{2})\b/.exec(name);
-  if (half) return iso(+half[2], half[1] === '1' ? 1 : 7, 1);
-  const month = MM_YYYY.exec(name);
+const SHORT_YEAR = '(\\d{2})(?!\\d)(?![\\s,-]*(?:19|20)\\d{2})';
+const MONTH_YY = new RegExp(`\\b(${MONTH_NAME})\\.?[\\s-]${SHORT_YEAR}`);
+const MARKED_MONTH_YY = new RegExp(`\\b(${MONTH_NAME})\\.?\\s*(?:['’]|-\\s*)${SHORT_YEAR}`);
+const MM_YYYY = new RegExp(`(?<!\\b${MONTH_NAME}\\.?[\\s-])\\b(\\d{1,2})[-/]((?:19|20)\\d{2})\\b`);
+const YYYY = '((?:19|20)\\d{2})';
+const QUARTER = new RegExp(`\\b(?:q([1-4])[\\s-]*${YYYY}|${YYYY}[\\s-]*q([1-4]))\\b`);
+const ORDINALS = ['first', 'second', 'third', 'fourth'];
+const NAMED_QUARTER = /\b(?:quarter[ -]+([1-4])|(first|second|third|fourth)[ -]+quarter)\b/g;
+
+/** Give explicit report-title quarter spellings the same form as Q1 2025. */
+function quarterTitle(title: string): string {
+  return title.replaceAll('.', ' ')
+    .replace(/\bfy[\s-]*(\d{2}|\d{4})\b/g, (_, fiscal: string) => String(year(fiscal)))
+    .replace(/\b([1-4])(?:st|nd|rd|th)[ -]+quarter\b/g, 'q$1')
+    .replace(NAMED_QUARTER, (_, number: string | undefined, ordinal: string) =>
+      `q${number ?? ORDINALS.indexOf(ordinal) + 1}`);
+}
+
+/** Read the period for core ordering. A known report cadence also permits report-title date formats (#432). */
+export function periodDate(
+  name: string, { twoDigitYear, cadence }: { twoDigitYear?: boolean; cadence?: string } = {},
+): string {
+  const found = cadence ? dateInReportTitle(name) : dateIn(name);
+  if (found && (!cadence || (found.start === 0 && found.end === name.length))) return found.date;
+  let lower = name.toLowerCase();
+  if (cadence) lower = lower.replaceAll('_', ' ');
+  const matchPeriod = (pattern: RegExp, text = lower) => {
+    const match = pattern.exec(text);
+    return !cadence || match?.[0] === text ? match : null;
+  };
+  const shortMonth = twoDigitYear ? matchPeriod(MONTH_YY) : cadence === 'monthly' ? matchPeriod(MARKED_MONTH_YY) : null;
+  if (shortMonth) return iso(year(shortMonth[2]), monthOf(shortMonth[1]), 1);
+  const quarter = matchPeriod(QUARTER, cadence === 'quarterly' ? quarterTitle(lower) : lower);
+  if (quarter) return iso(Number(quarter[2] ?? quarter[3]), (Number(quarter[1] ?? quarter[4]) - 1) * 3 + 1, 1);
+  const half = matchPeriod(/\bh([12])[\s-]*((?:19|20)\d{2})\b/);
+  if (half) return iso(Number(half[2]), half[1] === '1' ? 1 : 7, 1);
+  const month = matchPeriod(MM_YYYY);
   if (month && +month[1] >= 1 && +month[1] <= 12) return iso(+month[2], +month[1], 1);
-  const annual = /\bfy\s?((?:19|20)?\d{2})\b/.exec(name) ?? /\b((?:19|20)\d{2})\b/.exec(name);
-  return annual ? iso(yearNumber(annual[1]), 12, 31) : '';
+  if (cadence && cadence !== 'annual' && cadence !== 'yearly') return '';
+  const annual = matchPeriod(/\bfy\s?((?:19|20)?\d{2})\b/) ?? matchPeriod(/\b((?:19|20)\d{2})\b/);
+  return annual ? iso(year(annual[1]), 12, 31) : '';
 }

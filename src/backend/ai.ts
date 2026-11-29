@@ -1167,10 +1167,13 @@ export function nodeAi(o: AiOptions) {
     const standIn = new Map<string, string | null>();
     for (const f of families(docs)) for (const d of f.drafts.slice(1)) standIn.set(d.docId, f.drafts[0].docId);
     // complete families (part 2): a series takes one place, its newest member's; schedules, exhibits and amendments come in with their agreement; no blackline is in either
-    const L = control.lists; const fams = docFamilies({ docs, skip: new Set(pairs.keys()), library: groups, filler: CORE_FILLER, relation: L.relationWords, instrument: L.instrumentWords, series: L.seriesWords, part: L.partWords });
-    // a series any of whose members is already a draft of another (monthly reports in dated folders) is left to its drafts, so the two never point at each other
-    const drafted = new Set([...standIn].flatMap(([a, b]) => [a, b ?? a]));
-    for (const s of fams.series) if (!s.some((id) => drafted.has(id))) for (const id of s.slice(1)) standIn.set(id, s[0]);
+    const L = control.lists;
+    const fams = docFamilies({
+      docs, skip: new Set(pairs.keys()), draftReplacements: standIn, library: groups,
+      filler: CORE_FILLER, relation: L.relationWords, instrument: L.instrumentWords,
+      series: L.seriesWords, part: L.partWords,
+    });
+    for (const series of fams.series) for (const id of series.slice(1)) standIn.set(id, series[0]);
     for (const [id, c] of clean) standIn.set(id, c as string | null);
     // a blackline with no clean draft here (standalone, or made on another project) takes no place; one with a clean draft stands in for it above, and precedents are left out by core.ts
     for (const [id, c] of cleanOf(dealId)) if (c === false) standIn.set(id, null);
