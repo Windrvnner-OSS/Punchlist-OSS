@@ -43,6 +43,7 @@ export function findingsView(state: State, dealId: string) {
     counts,
     many,
     filter,
+    hasExtraFilters: Boolean(filter.workstream || filter.reviewed),
     statusOptions,
     showStatus: many || counts.closed > 0 || counts.reassess > 0 || status !== 'open',
     workstreams: findingWorkstreams(all),
