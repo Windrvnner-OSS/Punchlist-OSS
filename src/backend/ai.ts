@@ -1593,17 +1593,24 @@ export function nodeAi(o: AiOptions) {
   }
   /** A Chat blackline using the extra slot needs its draft in this call, including after file loading (#1213). */
   function filesForSend(dealId: string, mine: Sent[], ids: Record<string, string>, extraPair?: ExtraPair): Sent[] {
-    const extra = extraPair?.blackline.dealId === dealId ? extraPair : undefined;
-    const ordinary = extra ? mine.filter(({ rec }) => rec.docId !== extra.blackline.rec.docId) : mine;
-    describeSoon(dealId, ordinary.map(({ rec }) => rec.docId));
-    return extra && !ids[extra.clean.rec.docId] ? ordinary : mine;
-  }
-  /** The extra blackline should only be described if the provider accepted the larger Chat request. */
-  function describeSentExtra(got: Sent[], extraPair?: ExtraPair): (() => void) | undefined {
-    const blackline = extraPair?.blackline;
-    if (blackline && got.some(({ dealId, rec }) => dealId === blackline.dealId && rec.docId === blackline.rec.docId)) {
-      return () => describeSoon(blackline.dealId, [blackline.rec.docId]);
+    if (!extraPair) {
+      describeSoon(dealId, mine.map(({ rec }) => rec.docId));
+      return mine;
     }
+    const { clean, blackline } = extraPair;
+    return blackline.dealId === dealId && !ids[clean.rec.docId]
+      ? mine.filter(({ rec }) => rec.docId !== blackline.rec.docId)
+      : mine;
+  }
+  /** Queue descriptions for the whole extra-slot read only after its reply is accepted (#1213). */
+  function describeAfterRead(got: Sent[], extraPair?: ExtraPair): (() => void) | undefined {
+    if (!extraPair) return;
+    return () => {
+      for (const dealId of new Set(got.map((doc) => doc.dealId))) {
+        const ids = got.filter((doc) => doc.dealId === dealId).map(({ rec }) => rec.docId);
+        describeSoon(dealId, ids);
+      }
+    };
   }
   /**
    * Put these documents in the store and describe them for the prompt. `got` are the ones that are really there: a
@@ -1642,7 +1649,7 @@ export function nodeAi(o: AiOptions) {
         }
       }
     }
-    return { files, listing: lines.join('\n'), got, describeExtra: describeSentExtra(got, extraPair) };
+    return { files, listing: lines.join('\n'), got, describeOnAccept: describeAfterRead(got, extraPair) };
   }
   /** those of some documents that can be put in the store from this PC. A store that cannot take them is none of them; only a service that cannot be reached throws. */
   /** `unsent`, when given, is filled with the ids of those that could not be put in the store, so a reason names only them */

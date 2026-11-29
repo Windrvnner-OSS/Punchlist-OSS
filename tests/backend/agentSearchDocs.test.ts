@@ -46,9 +46,11 @@ function setupIn(
   const turns: Call[] = [];
   const reads: Call[] = [];
   const picks: Call[] = [];
+  const calls: Call[] = [];
   const described: string[] = [];
   const svc = new StandInService(async (c) => {
     const call = c as Call;
+    calls.push(call);
     if (isTurn(call)) {
       turns.push(call);
       if (call.files.length > (options.answerLimit ?? Infinity)) throw tooLong('request is too long', 413);
@@ -71,7 +73,8 @@ function setupIn(
   };
   const ai = nodeAi({ service: svc, keeper, repo: memRepo(clock), clock, docs, width: 8, library: [],
     ...(options.native ? { toolCalls: 'native' } : {}), retry: { sleep: async () => {} } });
-  return { ai, turns, reads, picks, described };
+  const descriptions = () => calls.filter((call) => call.prompt.startsWith('Describe the document '));
+  return { ai, turns, reads, picks, descriptions, described };
 }
 /** the documents a read was given, in the order it lists them */
 const names = (c: Call) =>
@@ -244,7 +247,7 @@ describe('one extra Chat file for a clean draft and blackline (#1213)', () => {
     expect(result).toMatchObject({ ok: true, value: { sources: [{ dealId: own, docId: selected.docId }] } });
   });
 
-  it.each([false, true])('names the unread pair and leaves a refused blackline undescribed (native: %s)',
+  it.each([false, true])('names the unread pair and makes no summaries from a refused request (native: %s)',
     async (native) => {
       const first = ordinary.slice(0, 7);
       const summary = { summary: 'The agreement sets out the credit terms.', keywords: ['credit'] };
@@ -259,7 +262,8 @@ describe('one extra Chat file for a clean draft and blackline (#1213)', () => {
         expect(result.error.message).toContain(blackline.name);
       }
       await s.ai.described('d1');
-      expect(s.described).not.toContain(blackline.docId);
+      expect(s.descriptions()).toHaveLength(0);
+      expect(s.described).toHaveLength(0);
     });
 
   it('withholds the extra-slot blackline if its clean draft is unavailable, then retries the pair', async () => {
@@ -278,17 +282,23 @@ describe('one extra Chat file for a clean draft and blackline (#1213)', () => {
     expect(result).toMatchObject({ ok: true, value: { research: { read: { docs: 9, of: 9 } } } });
   });
 
-  it.each([false, true])('describes the extra-slot blackline only after a successful read (draft available: %s)',
-    async (available) => {
-      const first = ordinary.slice(0, 7);
+  it.each([
+    { native: false, available: false }, { native: false, available: true },
+    { native: true, available: false }, { native: true, available: true },
+  ])('describes uncached files from an accepted read (native: $native, draft available: $available)',
+    async ({ native, available }) => {
+      const cached = { ...ordinary[0], summary: 'The term sheet sets out the proposed credit terms.' };
+      const first = [cached, ...ordinary.slice(1, 7)];
       const summary = { summary: 'The agreement sets out the credit terms.', keywords: ['credit'] };
       const s = setupIn([...first, ...pair], [], Infinity, summary, {
-        describe: true, ...(available ? {} : { unavailable: clean }),
+        describe: true, native, ...(available ? {} : { unavailable: clean }),
       });
       const result = await s.ai.answer({ ...ask('Summarize.'), attachments: attach([...first, blackline]) });
       expect(result.ok).toBe(true);
       await s.ai.described('d1');
-      expect(s.described.includes(blackline.docId)).toBe(available);
+      const uncached = [...first.slice(1), ...(available ? pair : [])];
+      expect(s.described.sort()).toEqual(uncached.map(({ docId }) => docId).sort());
+      expect(s.descriptions().flatMap(sent).sort()).toEqual(uncached.map(({ name }) => name).sort());
     });
 
   it('keeps an unavailable file out of the count and citation list', async () => {

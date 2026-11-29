@@ -254,7 +254,7 @@ class Answering {
   }
 
   /** the pieces of this turn's prompt */
-  private turnOf(turnNumber: number, last: boolean, { files, listing, got, describeExtra }: SentFiles): Turn {
+  private turnOf(turnNumber: number, last: boolean, { files, listing, got, describeOnAccept }: SentFiles): Turn {
     const { kit, question } = this;
     const attachment = this.run.attachmentView(got);
     const docLine = (s: Sent) => this.run.docLine(s);
@@ -269,7 +269,7 @@ class Answering {
       attachment,
       accept: () => {
         this.run.finishRead(attachment);
-        describeExtra?.();
+        describeOnAccept?.();
       },
       turnLine,
       docLine,
