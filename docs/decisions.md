@@ -177,7 +177,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A document opened from the Checklist opens in reading mode and returns to the same item.
 - A "Satisfied" result should cite a source that opens. A result the model can't place should be left not settled,
   as should one whose documents have all left the deal. Citation enforcement when tiers share a model is tracked
-  in #43. A check's unanswered item is a gap instead (see the check loop under AI and models).
+  in #43. Decided, not built yet: a check's unanswered item is a gap instead (see the check loop under AI and models).
 - A question can be linked to a checklist item, and **Add All Unresolved to Q&A…** offers one for each gap or open finding that has none. Closing settled questions is offered (**Close This Question**) but never done by the app (#2).
 - An item that is no longer in the current master checklist lists gets an icon, for information only (#2).
 - Linking the Checklist, Findings, and Q&A follows docs/linking-design.md, which covers only what is not yet built (#2). The next step is letting a person mark a gap resolved, with its source and with Undo. The rest waits until it is requested.
@@ -218,7 +218,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - There is no Conversations tab.
 - One run of the chat agent in a chat, or of the check agent on a batch of items, takes up to `limits.chatTurns` (25)
   turns, and one search run in a chat up to `limits.searchCalls` (15) calls. Both are inputs in the control file
-  (`src/control.ts`). The turn cap is the only stop on a check's calls; its cost per deal is not otherwise bounded (#1066).
+  (`src/control.ts`). The turn cap is the only stop on a check's calls; its cost per deal is not otherwise
+  bounded (#1066).
 - Conversations are kept per person in the shared folder and follow the person between PCs. In the app, each person sees only their own; the files are readable by anyone with access to the folder, and no encryption is planned.
 - Answers cite sources sentence by sentence with a dotted underline, without numbered markers (#636). While a finding is being edited, each citation shows as a tag of at most 30 characters after its sentence (#636). An answer can become a finding, a question, or a response.
 - Cited phrases show the pointer cursor when they open a source. Hover-only citations keep the default cursor (#440).
@@ -362,8 +363,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   is under it, each file with its summary); searches the whole tree by names, paths, and summaries, which returns full
   paths a page at a time; and reads a document. No whole tree is handed to it. A run is capped at a maximum number of
   steps, and an item the agent has not answered is a gap, never dropped.
-- The first pass checks the documents against the checklist in batches; a run never stops to ask a person. It runs the
-  check loop above.
+- The first pass checks the documents against the checklist in batches; a run never stops to ask a person. Decided,
+  not built yet: it runs the check loop above.
 - Check again runs the fast model on everything, then the standard model to confirm what it flags and a sample of what passed, and offers **Check Again in Depth** when too much is overturned. Decided, not built yet: it runs the check loop above on every item.
 - Check again is always in the deal's ⋯ menu. On Overview, a Check again line shows only when a check is due (running, incomplete, or with items not yet checked), and offers **Check the N Left Out** when that applies. A check requested while the PC is out of sync starts once it is back in sync.
 - A gap shows its search trail ("Searched for …").
