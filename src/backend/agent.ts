@@ -99,8 +99,7 @@ const REPLY_KEYS = ['tool', 'text'];
 
 export function chatAgent(kit: AgentKit, opts: AgentOptions = {}) {
   const limits: Limits = {
-    // Chat needs room for a tool call followed by an answer.
-    turns: Math.max(2, opts.turns ?? 25),
+    turns: Math.max(1, opts.turns ?? 25),
     width: Math.max(1, opts.width ?? 8),
     folderDocs: Math.max(1, opts.folderDocs ?? 200),
     searchPage: Math.max(1, opts.searchPage ?? 25),

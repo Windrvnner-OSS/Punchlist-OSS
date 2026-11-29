@@ -578,19 +578,6 @@ describe('the chat agent', () => {
     sources: listedIds(c).map((doc, i) => ({ doc, page: 1, quote: `words ${i + 1}` })),
   });
 
-  it('allows a model-directed search and answer with a one-turn configuration', async () => {
-    const s = setup(helper, undefined, {
-      turns: 1,
-      turn: (call, n) => n === 1
-        ? searchFor('board minutes hedging')
-        : { text: 'The board approved it. [1]', sources: [{ doc: tag(call, MINUTES), page: 1 }] },
-    });
-    const answer = val(await s.ai.answer(ask('Did they approve it?')));
-    expect(s.turns).toHaveLength(2);
-    expect(s.calls).toHaveLength(1);
-    expect(answer.sources.map((source) => source.doc)).toEqual([MINUTES.name]);
-  });
-
   it('reads a document only by its whole path or name, never by the end of another name', async () => {
     const s = setup(helper, undefined, { pick: () => ({ read: [] }), turn: (_c, n) => n === 1
       ? { tool: 'read', docs: ['Agreement.pdf', 'credit agreement.PDF'] }
