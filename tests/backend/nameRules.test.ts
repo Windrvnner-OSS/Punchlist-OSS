@@ -63,4 +63,28 @@ describe('no rule reads words in a file or folder name', () => {
       for (const word of nameWords) expect(list, word).not.toContain(word);
     }
   });
+  it('"executed" is dropped from a name and other status words are kept', () => {
+    const base = ['Legal/SPA.pdf', 'Legal/SPA Schedule 1.pdf'];
+    const executed = read([...base, 'Legal/SPA executed.pdf']);
+    expect([...(executed.of.get('Legal/SPA Schedule 1.pdf') ?? [])].sort())
+      .toEqual(['Legal/SPA executed.pdf', 'Legal/SPA.pdf']);
+    for (const word of ['signed', 'final', 'clean', 'conformed']) {
+      const f = read([...base, `Legal/SPA ${word}.pdf`]);
+      expect(f.of.get('Legal/SPA Schedule 1.pdf'), word).toEqual(['Legal/SPA.pdf']);
+    }
+  });
+  it('at deal scale, 2,000 documents with 150 blacklines in a Precedents folder are all ordinary', () => {
+    const kinds = ['PPA', 'EPC Contract', 'Credit Agreement', 'LTSA', 'Security Agreement'];
+    const docs: BlacklineDoc[] = [];
+    for (let i = 0; i < 1850; i++) docs.push(doc(`d${i}`, `Precedents/${kinds[i % 5]} Notice ${i}.docx`));
+    for (let i = 0; i < 150; i++) {
+      docs.push(doc(`b${i}`, `Precedents/${kinds[i % 5]} Notice ${i} Redline to ${kinds[i % 5]} Notice ${i}.pdf`));
+    }
+    const started = Date.now();
+    const pairs = cleanDrafts(docs);
+    const against = againstOf(docs, pairs);
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(pairs.size).toBe(150);
+    expect([...against.values()].every((a) => a === 'own')).toBe(true);
+  });
 });

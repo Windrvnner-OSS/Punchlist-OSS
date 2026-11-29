@@ -1203,8 +1203,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     sameRoom: safe(async (paths: string[], dealIds: string[]): Promise<Result<RoomMatch[]>> => {
       // the folders' files as the New deal form listed them, each with its path from the folder's own name
       const withRoom = (p: string) => listing(p).map((f) => ({ ...f, room: roomPath({ folder: p, rel: f.rel }) }));
-      const listed = paths.filter(isDir).flatMap(withRoom);
-      const files = listed;
+      const files = paths.filter(isDir).flatMap(withRoom);
       if (!files.length) return ok([]);
       const out: RoomMatch[] = [];
       for (const dealId of dealIds) {

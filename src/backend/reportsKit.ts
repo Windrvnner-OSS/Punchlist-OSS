@@ -135,7 +135,7 @@ export function reportCandidates(all: DocRecord[], c: Candidates) {
     for (const d of drafts) older.add(d);
   }
   const readable = (r: DocRecord) => !c.shut.has(r.docId) && !c.blacklines.has(r.docId) && !older.has(r.docId);
-  return { docs: all.filter((r) => readable(r)), earlier };
+  return { docs: all.filter(readable), earlier };
 }
 
 /** what running sweeps in the background needs */
