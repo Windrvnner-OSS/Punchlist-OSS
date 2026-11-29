@@ -71,6 +71,8 @@ function quarterTitle(title: string): string {
 export function periodDate(
   name: string, { twoDigitYear, cadence }: { twoDigitYear?: boolean; cadence?: string } = {},
 ): string {
+  if (cadence === 'weekly') name = name.replace(/^week (?:of|ending)[\s:-]+/i, '');
+  if (cadence === 'annual' || cadence === 'yearly') name = name.replace(/^(?:fiscal|calendar) year[\s:-]+/i, '');
   const found = cadence ? dateInReportTitle(name) : dateIn(name);
   if (found && (!cadence || (found.start === 0 && found.end === name.length))) return found.date;
   let lower = name.toLowerCase();

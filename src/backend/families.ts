@@ -49,8 +49,8 @@ const titleParts = /(\s[-–—]\s|[()])/;
 const titlePattern = termPattern([...kinds.keys(), ...subjectWords]);
 const subjectBreak = new RegExp(`(?<![\\p{L}\\p{N}])(?:${subjectWords.join('|')})(?![\\p{L}\\p{N}])`, 'giu');
 const filingNote = new RegExp(
-  String.raw`(?<![\p{L}\p{N}])(?:issued|filed|published|printed|(?:issue|filing|publication) date`
-    + String.raw`|date of (?:issue|filing|publication))`
+  String.raw`(?<![\p{L}\p{N}])(?:issued|filed|published|printed|released|(?:issue|filing|publication|release) date`
+    + String.raw`|date of (?:issue|filing|publication|release))`
     + String.raw`(?![\p{L}\p{N}])`, 'iu',
 );
 
@@ -121,7 +121,11 @@ function reportPhrase(phrase: string, filingDate?: NameSpan): string {
   return phrase;
 }
 
+const attachmentTitle = new RegExp(`^(?:${control.lists.relationWords.map(titleWords).join('|')})`
+  + '(?: (?:no )?(?:\\d+[a-z]?|[a-z]))? (?:to|of|re|under) ');
+
 function reportCadence(stem: string, dirs: string[]): string | undefined {
+  if (stem.split(titleBreak).some((phrase) => attachmentTitle.test(titleWords(phrase)))) return undefined;
   const title = documentTitle(stem);
   if (title.kind === 'instrument') return undefined;
   if (title.kind === 'record' && title.cadence) return title.cadence;
@@ -320,7 +324,7 @@ export function datedReport(parts: string[], dated = dateIn(parts.at(-2) ?? ''))
   const period = title.period?.date ?? filingPeriod;
   return {
     seriesName: title.seriesName,
-    draftName: title.period ? `${title.name}${file.slice(stem.length)}` : file,
+    draftName: `${title.name}${file.slice(stem.length)}`,
     period,
     draftPeriod: title.period?.key.startsWith('number:') ? title.period.key : period,
     label: reportFolderLabel(folder, dated, cadence),

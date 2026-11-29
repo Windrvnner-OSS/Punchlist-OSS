@@ -56,6 +56,7 @@ describe('reported periods in the findings sweep (#432)', () => {
     ['Monthly Operating Report (2025-04-10 Issued).pdf', dates],
     ['Monthly Operating Report - 2025-04-10 - Issued.pdf', dates],
     ['Monthly Operating Report - 2025-04-10 - Issued for review.pdf', dates],
+    ['Monthly Operating Report - 2025-04-10 - Release Date.pdf', dates],
     ['Monthly Operating Report (Issued: 2025-04-10).pdf', dates],
     ['Monthly Operating Report (Issued - 2025-04-10).pdf', dates],
     ['Monthly Operating Report January 2025 February 2025 North Plant.pdf', dates],
@@ -99,6 +100,9 @@ describe('reported periods in the findings sweep (#432)', () => {
     ['Monthly Report Retention Policy.pdf', dates],
     ['Monthly Report Retention Policy No. 2.pdf', dates],
     ['Monthly Report Policy No. 2.pdf', dates],
+    ['Monthly Operating Report - Schedule 2 to Power Purchase Agreement.pdf', dates],
+    ['Annual Operating Report for Fiscal Year 2024.pdf', dates],
+    ['Weekly Safety Report - Week of January 20, 2025.pdf', ['2025-01-24', '2025-02-03']],
     ['Monthly Report and Records Retention Policy.pdf', dates],
     ['North Plant PPA (Executed).pdf', dates],
     ['PPA (Executed).pdf', dates],
@@ -149,6 +153,13 @@ describe('reported periods in the findings sweep (#432)', () => {
     const names = ['2025-01-31', '2025-02-03']
       .map((date) => `Monthly Operating Report - January 2025 (Issued ${date}).pdf`);
     const result = candidates(names, ['2025-01-31', '2025-02-03']);
+    expect(result.docs.map((d) => d.docId)).toEqual(['1']);
+    expect(result.earlier.get('1')).toEqual(['0']);
+  });
+  it('sweeps one current report when both labeled issue dates are in its filing month', () => {
+    const folders = ['2025-01-23', '2025-01-31'];
+    const names = folders.map((date) => `Monthly Operating Report (Issued ${date}).pdf`);
+    const result = candidates(names, folders);
     expect(result.docs.map((d) => d.docId)).toEqual(['1']);
     expect(result.earlier.get('1')).toEqual(['0']);
   });
