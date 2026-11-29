@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
 import { commandPlace } from '../../src/app/commandLabels';
-import { dismissInterrupted, interruptedView } from '../../src/app/dealView';
+import { dealFacts, dismissInterrupted, interruptedView } from '../../src/app/dealView';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { initialState } from '../../src/app/state';
 import { derivedId } from '../../src/domain/derivedId';
@@ -11,6 +11,28 @@ import { ELSEWHERE } from '../adapters/memRepo';
 import { scaleMemoInput } from '../fixtures/memoScale';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { recoveryApp, recoveryDeal } from './recoveryKit';
+
+it('returns ordered nonempty deal facts and the current indexing status', () => {
+  const state = initialState();
+  const deal = {
+    id: 'd_first', stage: 'ready' as const, target: '', side: '', milestone: '', folders: [],
+  };
+  expect(dealFacts(state, deal)).toEqual([]);
+
+  const folder = { path: 'D:/Deals/Legal', label: 'Legal', files: 12, size: '1 GB', indexed: 0, reviewed: 0 };
+  const indexing = {
+    ...deal, stage: 'indexing' as const, target: 'Southridge', side: 'Buy side', milestone: 'Closing',
+    folders: [folder],
+  };
+  expect(dealFacts(state, indexing)).toEqual(['Southridge', 'Buy side', 'Indexing', 'Closing', '1 folder']);
+  state.ui.indexStalled = [deal.id];
+  expect(dealFacts(state, indexing)).toEqual(['Southridge', 'Buy side', 'Indexing not started', 'Closing', '1 folder']);
+  state.indexing[deal.id] = {
+    folders: [{ ...folder, indexed: 5 }], log: [],
+  };
+  const twoFolders = { ...indexing, folders: [folder, { ...folder, path: 'D:/Deals/Finance' }] };
+  expect(dealFacts(state, twoFolders)).toEqual(['Southridge', 'Buy side', 'Indexing stopped', 'Closing', '2 folders']);
+});
 
 it('retains each dismissed and overflowed action through recovery with 104 unresolved questions', async () => {
   const before = recoveryApp();
