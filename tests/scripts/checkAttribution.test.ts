@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { PUSHED_AGENT_TRAILER_COMMITS, withoutPushedCommits } from '../../scripts/pushed-commits.mjs';
 
 const script = path.resolve('scripts/check-attribution.mjs');
 const refused = {
@@ -209,5 +210,33 @@ describe('the attribution check on binary files (#1383)', () => {
     const out = r.check();
     expect(out.status).toBe(1);
     expect(out.stderr).toContain('a.bin');
+  });
+});
+
+describe('the pushed commits whose squash message carries the coding agent trailer (#1560)', () => {
+  const trailer = ['Co-authored-by: Windrvnner-Cod', 'ex <a', '@', 'privaterelay.appleid.com>'].join('');
+
+  it('names exactly two commits, by full id', () => {
+    expect([...PUSHED_AGENT_TRAILER_COMMITS].sort()).toEqual([
+      '50f130476fec3a4929fc48b8bd799e3a8b815377',
+      '7e48e9316072d1a75a8722b0b66e2a0b399d702d',
+    ]);
+  });
+
+  it('skips only the named ids, so the trailer and its email are not read for them', () => {
+    const records = [
+      { sha: 'a'.repeat(40), message: `Squash\n\n${trailer}` },
+      { sha: 'b'.repeat(40), message: `Squash\n\n${trailer}` },
+    ];
+    expect(withoutPushedCommits(records, new Set(['a'.repeat(40)]))).toEqual([records[1]]);
+  });
+
+  it('refuses a new commit with the trailer, and its relay email', () => {
+    const r = repo();
+    r.commit(`Squash\n\n${trailer}`);
+    const out = r.check();
+    expect(out.status).toBe(1);
+    expect(out.stderr).toContain('an AI co-author trailer');
+    expect(out.stderr).toContain('an email address');
   });
 });
