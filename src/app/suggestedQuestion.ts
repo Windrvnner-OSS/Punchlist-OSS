@@ -64,3 +64,9 @@ export function suggestedFor(s: State, dealId: string, list: Message[], answered
   }
   return out;
 }
+
+/** The suggested question cards whose records are still available, in the order supplied. */
+export function suggestedQuestions(s: State, dealId: string | undefined, ids: readonly string[] = []) {
+  if (!dealId || !s.deals[dealId]) return [];
+  return ids.map((id) => s.questions[id]).filter(Boolean);
+}
