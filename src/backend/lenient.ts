@@ -17,6 +17,17 @@ function parse(text: string): unknown {
   try { return JSON.parse(jsonrepair(text)); } catch { return undefined; }
 }
 
+const fencedJson = (text: string) =>
+  [...text.matchAll(/```[a-zA-Z0-9]*\s*([\s\S]*?)(?:```|$)/g)].map((m) => m[1].trim()).filter(Boolean);
+
+/** A complete JSON value as written, including inside a model's code fence. */
+export function wholeJson(text: string): unknown {
+  for (const candidate of [text, ...fencedJson(text)]) {
+    try { return JSON.parse(candidate); } catch { /* look for a complete value in a fence */ }
+  }
+  return undefined;
+}
+
 /** every stretch of the reply that opens with `{` and closes at its own level, in order; quotes inside strings are respected */
 function blocks(reply: string): string[] {
   const out: string[] = []; let depth = 0, start = -1, inString = false;
@@ -35,7 +46,7 @@ function blocks(reply: string): string[] {
  */
 export function readJson(reply: string, keys: string[]): Record<string, unknown> | null {
   const text = String(reply ?? '').replace(/^﻿/, '').trim(); if (!text) return null;
-  const fenced = [...text.matchAll(/```[a-zA-Z0-9]*\s*([\s\S]*?)(?:```|$)/g)].map((m) => m[1].trim()).filter(Boolean);
+  const fenced = fencedJson(text);
   // a reply that is a list and nothing else
   for (const whole of [text, ...fenced]) if (whole.startsWith('[')) { const v = parse(whole); if (Array.isArray(v)) return { [keys[0]]: v }; }
   const open = text.indexOf('{'); const close = text.lastIndexOf('}');

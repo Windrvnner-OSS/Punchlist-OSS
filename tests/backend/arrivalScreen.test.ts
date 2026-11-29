@@ -178,12 +178,18 @@ describe('describing arrivals during screening', () => {
     expect(s.affectCalls).toHaveLength(1);
   });
 
-  it.each(['alone', 'malformed description', 'output cutoff'])('keeps standalone impact after %s', async (shape) => {
+  const impactCases = ['alone', 'malformed description', 'invalid result', 'output cutoff', 'fenced cutoff'];
+  it.each(impactCases)('keeps standalone impact after %s', async (shape) => {
     const s = await arrivalCheck({
       affects: (call) => {
         if (!call.files.length) return { affected: [] };
-        if (shape === 'output cutoff') throw cutOff('cut off', JSON.stringify({ affected: [impact] }));
-        return { ...(shape === 'malformed description' ? { results: { affected: false } } : {}), affected: [impact] };
+        const affected = [impact];
+        const standalone = JSON.stringify({ affected });
+        if (shape === 'output cutoff') throw cutOff('cut off', standalone);
+        if (shape === 'fenced cutoff') throw cutOff('cut off', ['```json', standalone, '```'].join('\n'));
+        if (shape === 'malformed description') return { results: { affected: false }, affected };
+        if (shape === 'invalid result') return { results: [{ affected: false }], affected };
+        return { affected };
       },
     });
     await s.arrive(draft);
@@ -215,11 +221,31 @@ describe('describing arrivals during screening', () => {
     }, older);
     await finding(s.repo, id, 'Offtake termination security and cure rights', {
       sources: [{ doc: older[0].name, loc: 'p. 3', docId: older[0].docId }],
-  });
+    });
     s.recs.d1.push(...files, decisive);
     expect(val(await s.ai.firstPass('d1')).marked).toEqual([id]);
     expect(s.verifyCalls.flatMap(sentNames)).toContain(decisive.name);
+  });
+
+  it('reads a clean companion and the named evidence within the per-call file limit', async () => {
+    const width = 4;
+    const clean = doc(10, 'Offtake Agreement.pdf', { summary: 'Offtake termination and cure rights.' });
+    const blackline = doc(20, 'Offtake Agreement (blackline).pdf', { summary: 'Proposed changes to cure rights.' });
+    const files = [blackline, ...Array.from({ length: width - 1 }, (_, n) => doc(30 + n, `Closing notice ${n}.pdf`, {
+      summary: 'Closing correspondence.',
+    }))];
+    const id = 'f_01HZX3K9Q4V7M2B5N8C1D60001';
+    const s = await arrivalCheck({ width, affects: () => ({ affected: files.map((file) => `${id} ${file.docId}`) }) },
+      [clean]);
+    await finding(s.repo, id, 'Offtake termination and cure rights', {
+      sources: [{ doc: clean.name, loc: 'p. 3', docId: clean.docId }],
     });
+    await s.arrive(...files);
+    const batches = s.verifyCalls.map(sentNames);
+    expect(batches.flat()).toEqual(expect.arrayContaining(files.map((file) => file.name)));
+    expect(batches.find((names) => names.includes(blackline.name))).toContain(clean.name);
+    expect(Math.max(...batches.map((names) => names.length))).toBeLessThanOrEqual(width);
+  });
 
   it('splits an oversized metadata retry and reuses the saved descriptions', async () => {
     const second = doc(62, 'Transition Agreement.pdf');

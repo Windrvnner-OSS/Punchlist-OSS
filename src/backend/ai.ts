@@ -59,7 +59,7 @@ import { ulid } from 'ulid';
 import { coversPrompt, readCovers, tagsFor } from './covers';
 import { replyRows } from './jsonBoundaries';
 import {
-  readJson, unfinished, list as listOf, strings, prose, PARAGRAPH_SEAM, int, pageOf, word, isObject,
+  readJson, wholeJson, unfinished, list as listOf, strings, prose, PARAGRAPH_SEAM, int, pageOf, word, isObject,
 } from './lenient';
 import { listReadPrompt, listReply, readListInParts } from './listReadAi';
 import { cutOff, isCutOff, isTooLong, tokensOf, tooLong, TOO_LONG_REPLY, TOO_LONG_ASK,
@@ -3077,6 +3077,19 @@ export function nodeAi(o: AiOptions) {
       return askJson<{ stands?: unknown }>(asked, ['stands']);
     });
   }
+
+  function fitVerification(dealId: string, chosen: DocRecord[], arrivals: string[], skip: string[] = []) {
+    const pairs = cleanDraftsOf(dealId);
+    const required = new Set([...arrivals, ...arrivals.flatMap((id) => {
+      const clean = pairs.get(id);
+      return clean ? [clean.docId] : [];
+    })]);
+    const available = chosen.filter((doc) => !skip.includes(doc.docId));
+    const named = available.filter((doc) => required.has(doc.docId));
+    if (named.length > width) throw tooLong(TOO_LONG_ASK);
+    const context = available.filter((doc) => !required.has(doc.docId));
+    return [...named, ...context].slice(0, width);
+  }
   /**
    * Whether a finding still stands as written, going by the documents now (its own, any given in `also`, and what the
    * pick adds) and by the responses that bear on it, with any given in `heard`. Null when there is nothing to read it against, none of it can be opened on this PC, or the reply cannot be used. Throws when the service fails.
@@ -3089,7 +3102,7 @@ export function nodeAi(o: AiOptions) {
       .filter((id) => !room.skip?.includes(id));
     const chosen = room.only ? o.docs.records(dealId).filter((doc) => doc.docId === room.only)
       : await start(dealId, `${f.title} ${f.body.join(' ')}`, must, width, core, room.skip);
-    const docs = await sendable(dealId, chosen.filter((doc) => !room.skip?.includes(doc.docId)));
+    const docs = await sendable(dealId, room.only ? chosen : fitVerification(dealId, chosen, also, room.skip));
     if (!docs.length) return null;
     // a closed finding is asked the other way round: "stands" is whether it stays closed
     const ask = f.closed ? `This finding was raised on the deal earlier, and a person has closed it.\nTitle: ${f.title}\nAs written: ${f.body.join(' ').replace(/\s*\[\d+\]/g, '')}\n\nGoing by the documents as they are now, does it stay closed? It does not if a document now shows the problem again, shows it was not settled, or makes it worse.\nReply as JSON: {"stands": true}`
@@ -3923,6 +3936,7 @@ export function nodeAi(o: AiOptions) {
   }
   /** the values an affects reply gives under "affected" */
   const affectedIn = (text: string) => listOf(json<{ affected?: unknown }>(text, 'affected')?.affected);
+  const isImpactList = (value: unknown) => Array.isArray(value) || (typeof value === 'string' && !!value.trim());
   /** a finding as the affects prompt lists it: by its id, with its title */
   const findingLine = (f: Raised) => `${f.id}: ${f.title}${f.closed ? ' (closed)' : ''}`;
   /** a settled checklist item as the affects prompt lists it: by its id, with its words */
@@ -3968,12 +3982,10 @@ export function nodeAi(o: AiOptions) {
       if (!isCutOff(e)) throw e;
       attached.read = true;
       const text = (e as { text?: string }).text ?? '';
-      try {
-        return { rows: arrivalRows(JSON.parse(text)), tail: undefined };
-      } catch {
-        const { rows, tail } = replyRows(text);
-        return { rows: rows.filter(isObject), tail };
-      }
+      const whole = wholeJson(text);
+      if (whole !== undefined) return { rows: arrivalRows(whole), tail: undefined };
+      const { rows, tail } = replyRows(text);
+      return { rows: rows.filter(isObject), tail };
     }
   }
 
@@ -3994,7 +4006,7 @@ export function nodeAi(o: AiOptions) {
   async function combinedImpact(dealId: string, input: Ask, attached: ArrivalFiles, shownIds: string[]) {
     const { rows, tail } = await readArrivalReply(input, attached);
     saveArrivalDescriptions(dealId, attached, rows, shownIds);
-    const impact = rows.find((row) => 'affected' in row
+    const impact = rows.find((row) => isImpactList(row.affected)
       && !['docId', 'summary', 'keywords'].some((key) => key in row));
     if (impact && namesOnlyShown(JSON.stringify(impact), shownIds)) return { pairs: impact.affected, cut: false };
     const pairs = tail && namesOnlyShown(tail, shownIds) ? replyRows(tail, 'affected').rows : [];
@@ -4014,8 +4026,7 @@ export function nodeAi(o: AiOptions) {
     const docIds = part.map((r) => r.docId);
     const shownIds = [...ids, ...docIds];
     const validImpact = (value: unknown) =>
-      (Array.isArray(value) || (typeof value === 'string' && !!value.trim()))
-      && !unknownInPairs(listOf(value), ids, docIds).length;
+      isImpactList(value) && !unknownInPairs(listOf(value), ids, docIds).length;
     const unusable = (text: string) => {
       const value = json<{ affected?: unknown }>(text, 'affected')?.affected;
       return !namesOnlyShown(text, shownIds) || (!validImpact(value) && readJson(text, []) !== null);
