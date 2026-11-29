@@ -79,6 +79,7 @@ import { chatAgent, type AgentKit, type Sent, type Cited } from './agent';
 import { AI_DRAFTED, questionIdsIn, questionsForIds, responseHeader } from './qaRow';
 import { citesUnsent, docHandle, docsUnusable, namesOnlyShown, sentAs, unknownIds, unknownInPairs } from './recordIds';
 import type { DealDoc, Looked, Unusable } from './agentKit';
+import { checkLine } from './agentCheck';
 import { treeKit } from './agentTreeKit';
 import {
   RATINGS, riskGroups, keyRisksOf, unratedFindings, type Grouped, type Rating, type RiskGroup,
@@ -370,11 +371,6 @@ const deeper = (f: FullCheck | undefined) => (f?.mode === 'quick' && f.sample &&
 export const workstreamOf = (w: unknown) => (typeof w === 'string' ? WORKSTREAMS.find((x) => x.toLowerCase() === w.trim().toLowerCase()) ?? '' : '');
 /** what the model is told when it checks checklist items against documents; `redo` holds why its last replies failed */
 type Redo = Map<string, { why: string; said?: unknown }>;
-/**
- * A checklist item as a check prompt lists it: by its permanent id, never a running number its words could be
- * confused with, and its words; parts are sized by this line, id included (#1162)
- */
-const checkLine = (it: ChecklistItem) => `${it.id}: ${it.text}`;
 function checkPrompt(listing: string, items: ChecklistItem[], quick: boolean, redo?: Redo) {
   const where = quick ? '' : ' Add "where": the one or two places that show it, each naming a document you were given, '
     + 'by its id, and its page (or sheet and cell for a spreadsheet), with a short "quote" of the words there.';

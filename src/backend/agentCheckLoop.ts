@@ -32,8 +32,9 @@ export interface Checked {
   trail: { q: string; n: number }[];
   closed: string[];
   research: Research;
-  /** how many documents the model was given */
+  /** how many documents the model was given, and which */
   read: number;
+  docs: string[];
 }
 type CheckLimits = { turns: number; width: number; searchPage: number; compactAt: (model: string) => number };
 export type CheckOptions = Partial<Omit<CheckLimits, 'compactAt'>> & { compactAt?: number | CheckLimits['compactAt'] };
@@ -108,7 +109,8 @@ class CheckLoop {
   private ended(outcome: Checked['outcome'], items: CheckedItem[] = []): Checked {
     const { run, kit } = this;
     const research = { steps: run.steps.map((s) => ({ ...s })), ms: kit.now() - run.progress.t0 };
-    return { outcome, items, trail: [...run.finds], closed: [...run.closed], research, read: run.touched.size };
+    const docs = this.attached.map((s) => s.rec.docId);
+    return { outcome, items, trail: [...run.finds], closed: [...run.closed], research, read: run.touched.size, docs };
   }
 
   /** one turn's reply, the documents read so far attached as `share` leaves them */
