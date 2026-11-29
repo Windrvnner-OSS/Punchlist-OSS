@@ -2046,13 +2046,6 @@
   {
     "file": "src/ui/search.tsx",
     "kind": "pattern",
-    "line": "const PAGES = /^(Q\\d+|(pp?\\.|pages?) ?\\d[\\d,;–—\\- ]*)$/i;",
-    "count": 1,
-    "issue": 1283
-  },
-  {
-    "file": "src/ui/search.tsx",
-    "kind": "pattern",
     "line": "const clipAt = bare.split(/\\s+/)[0].length > 15 ? name.length - bare.length : undefined;",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
