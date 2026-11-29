@@ -208,9 +208,9 @@ export class AgentRun {
     return `${attached}${notAttached}${notFound}`;
   }
 
-  /** a document named by its whole path or its whole file name, in any case; anything else is not found */
+  /** a document named by its whole path, in any case; a bare file name, or anything else, is not found */
   private byPath(said: string, recs: DealDoc[]): DealDoc | undefined {
     const low = said.toLowerCase();
-    return recs.find((x) => this.kit.where(x.rec).toLowerCase() === low || x.rec.name.toLowerCase() === low);
+    return recs.find((x) => this.kit.where(x.rec).toLowerCase() === low);
   }
 }

@@ -578,13 +578,25 @@ describe('the chat agent', () => {
     sources: listedIds(c).map((doc, i) => ({ doc, page: 1, quote: `words ${i + 1}` })),
   });
 
-  it('reads a document only by its whole path or name, never by the end of another name', async () => {
+  it('reads a document only by its id or whole path, never by a bare name or the end of another name', async () => {
     const s = setup(helper, undefined, { pick: () => ({ read: [] }), turn: (_c, n) => n === 1
-      ? { tool: 'read', docs: ['Agreement.pdf', 'credit agreement.PDF'] }
+      ? { tool: 'read', docs: ['Agreement.pdf', 'Credit Agreement.pdf', 'VDR/credit agreement.PDF'] }
       : { text: 'Done.', sources: [] } });
     val(await s.ai.answer(ask('What does the agreement say?')));
     expect(sentNames(s.turns[1])).toEqual(['Credit Agreement.pdf']);
-    expect(s.turns[1].prompt).toContain('Not found: Agreement.pdf.');
+    expect(s.turns[1].prompt).toContain('Not found: Agreement.pdf; Credit Agreement.pdf.');
+  });
+  it('reads the one of two same-named documents that its path names, and neither by the bare name', async () => {
+    const early = doc(21, 'Report.pdf', { folder: 'vdr', rel: 'Early/Report.pdf' });
+    const late = doc(22, 'Report.pdf', { folder: 'vdr', rel: 'Late/Report.pdf' });
+    const asked = [['Report.pdf'], ['vdr/Late/Report.pdf']];
+    const turn = (_c: Call, n: number) => (n <= asked.length ? { tool: 'read', docs: asked[n - 1] } : { text: 'Done.', sources: [] });
+    const s = setup(helper, { d1: [early, late] }, { pick: () => ({ read: [] }), turn });
+    val(await s.ai.answer(ask('What does the report say?')));
+    const last = s.turns[s.turns.length - 1].prompt;
+    expect(last).toContain('No document was attached. Not found: Report.pdf.');
+    expect(last).toContain(`You asked to read ${late.docId}: they are attached`);
+    expect(last).not.toContain(early.docId);
   });
   it('a search finds a document by a one-letter word or one-digit number in its name', async () => {
     const recs = { d1: [doc(8, 'Schedule B.pdf'), doc(9, 'Section 5.pdf'), doc(10, 'Annex.pdf')] };

@@ -113,7 +113,7 @@ function notOpened(run: AgentRun, page: DealDoc[], sent: DealDoc[]): string {
   if (!left.length) return '';
   const paths = left.map((d) => run.kit.where(d.rec)).join('; ');
   const why = 'could not be opened on this PC, or too long to read with the others';
-  return `\nNot opened (${why}): ${paths}. Read them by name to see them.`;
+  return `\nNot opened (${why}): ${paths}. Read them by id or path to see them.`;
 }
 
 /** the deal's findings ranked by the query's words, a page of them, each whole */
