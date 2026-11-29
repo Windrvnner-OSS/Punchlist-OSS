@@ -177,7 +177,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A document opened from the Checklist opens in reading mode and returns to the same item.
 - A "Satisfied" result should cite a source that opens. A result the model can't place should be left not settled,
   as should one whose documents have all left the deal. Citation enforcement when tiers share a model is tracked
-  in #43. Decided, not built yet: a check's unanswered item is a gap instead (see the check loop under AI and models).
+  in #43. A check's unanswered item is a gap instead (see the check loop under AI and models).
 - A question can be linked to a checklist item, and **Add All Unresolved to Q&A…** offers one for each gap or open finding that has none. Closing settled questions is offered (**Close This Question**) but never done by the app (#2).
 - An item that is no longer in the current master checklist lists gets an icon, for information only (#2).
 - Linking the Checklist, Findings, and Q&A follows docs/linking-design.md, which covers only what is not yet built (#2). The next step is letting a person mark a gap resolved, with its source and with Undo. The rest waits until it is requested.
@@ -359,15 +359,15 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   after Standard fails twice.
 - Keep cost low by using the cheaper model, never by guessing. Batch work to fit the service's limits and report
   items left unchecked.
-- Decided, not built yet: the check loop. A check works through the checklist in small batches of items, each run
+- The check loop. A check works through the checklist in small batches of items, each run
   independently. The fast model runs the loop as an agent, and the standard model confirms its findings and a sample
   of its passes. The agent opens a folder, which shows only its direct contents (each subfolder with a count of what
   is under it, each file with its summary); searches the whole tree by names, paths, and summaries, which returns full
   paths a page at a time; and reads a document. No whole tree is handed to it. A run is capped at a maximum number of
   steps, and an item the agent has not answered is a gap, never dropped.
-- The first pass checks the documents against the checklist in batches; a run never stops to ask a person. Decided,
-  not built yet: it runs the check loop above.
-- Check again runs the fast model on everything, then the standard model to confirm what it flags and a sample of what passed, and offers **Check Again in Depth** when too much is overturned. Decided, not built yet: it runs the check loop above on every item.
+- The first pass checks the documents against the checklist in batches; a run never stops to ask a person. It runs
+  the check loop above.
+- Check again runs the fast model on everything, then the standard model to confirm what it flags and a sample of what passed, and offers **Check Again in Depth** when too much is overturned. It runs the check loop above on every item.
 - Check again is always in the deal's ⋯ menu. On Overview, a Check again line shows only when a check is due (running, incomplete, or with items not yet checked), and offers **Check the N Left Out** when that applies. A check requested while the PC is out of sync starts once it is back in sync.
 - A gap shows its search trail ("Searched for …").
 - For new documents and responses, one fast call says what they affect, and only that is looked at.
