@@ -61,7 +61,7 @@ export function qaRowDraft(question: Question, responseHidden: boolean) {
   const found = question.draft?.status === 'found' ? question.draft : undefined;
   const beside = !!found && !!question.response.trim();
   const waiting = found && !beside ? found.text : '';
-  return { waiting, beside, showRowNote: !!responseHidden && !!(waiting || beside) };
+  return { waiting, beside, showRowNote: responseHidden && !!(waiting || beside) };
 }
 
 /** Editing a question can keep a workstream named in the imported log. */
