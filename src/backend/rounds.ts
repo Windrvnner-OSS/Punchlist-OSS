@@ -26,9 +26,9 @@ export type RoundKind = 'first' | 'quick' | 'deep' | 'rest';
  */
 export type ItemStage = 'check' | 'glance' | 'revisit';
 /**
- * What the fast model's look said of one item (#1553): `result` is its answer ('gap' when it found nothing, 'held' when
- * a folder was closed or a document unread, 'weak' when it could not tell), `docs` and `where` are what it cited or read,
- * so that another PC can settle a flagged item from the log alone.
+ * What the fast model's look said of one item (#1553): `result` is its answer ('gap' when it found nothing, 'held'
+ * when a folder was closed or a document unread, 'weak' when it could not tell), `docs` and `where` are what it cited
+ * or read, so that another PC can settle a flagged item from the log alone.
  */
 export interface LookedItem {
   item: string;

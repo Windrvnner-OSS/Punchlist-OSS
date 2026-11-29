@@ -37,12 +37,16 @@ export function lookResult(now: string | undefined): LookedItem['result'] {
  * Anything else is flagged for the standard model, and a recorded finding or unsettled result is never replaced on the
  * fast model's word alone.
  */
-export function lookSame(was: 'ok' | 'gap' | 'finding' | 'unsettled' | undefined, isNew: boolean, result: LookedItem['result']): boolean {
+export function lookSame(
+  was: 'ok' | 'gap' | 'finding' | 'unsettled' | undefined,
+  isNew: boolean,
+  result: LookedItem['result'],
+): boolean {
   if (was === 'ok' || was === 'gap') return result === 'weak' || result === was;
   return isNew && (result === 'ok' || result === 'gap');
 }
 
-/** what a sampled item was recorded as before it was settled again: the look's recorded result, or what the look passed */
+/** what a sampled item was recorded as before it was settled again: the recorded result, or what the look passed */
 export function lookBefore(known: PieceFacts | undefined): 'ok' | 'gap' | undefined {
   const look = known && lookOf(known);
   if (!look) return undefined;

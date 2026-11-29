@@ -90,7 +90,11 @@ import {
   RATINGS, riskGroups, keyRisksOf, unratedFindings, type Grouped, type Rating, type RiskGroup,
 } from '../domain/memo';
 import { SERVICE, control } from '../control';
-import { view, openRounds, serves, factsOf, finishedAt, need, undone, blockOf, unitOf, owner, findingIdFor, docsHash, isItem, itemOf, findingOf, counts, Observer, type View, type RoundState, type RoundKind, type RoundDef, type Piece, type RLine, type PieceFacts, type LookedItem } from './rounds';
+import {
+  view, openRounds, serves, factsOf, finishedAt, need, undone, blockOf, unitOf, owner, findingIdFor, docsHash, isItem,
+  itemOf, findingOf, counts, Observer,
+  type View, type RoundState, type RoundKind, type RoundDef, type Piece, type RLine, type PieceFacts, type LookedItem,
+} from './rounds';
 import { lookResult, lookSame, lookOf, lookBefore } from './roundsLook';
 import { retrier, type RetryOptions } from './retry';
 
@@ -3111,7 +3115,12 @@ export function nodeAi(o: AiOptions) {
     // a gap already searched for on these same documents is not searched again: nothing has arrived that a search could find (cost)
     // (and worded the same: a reworded item is searched for afresh, and never shows the old wording's searches)
     const searched = (it: ChecklistItem) => { const l = prior.get(it.id); return l?.result === 'gap' && l.run === run && l.text === it.text && !!l.trail?.length; };
-    const note = async (it: ChecklistItem, result: Outcome, finding?: string, more: { where?: Source[] | CheckLine['where']; why?: string; pass?: true } = {}) => {
+    const note = async (
+      it: ChecklistItem,
+      result: Outcome,
+      finding?: string,
+      more: { where?: Source[] | CheckLine['where']; why?: string; pass?: true } = {},
+    ) => {
       const where = result === 'ok' ? (more.where ?? []).flatMap((x) => (x.docId ? [{ docId: x.docId, loc: x.loc, ...(x.quote ? { quote: x.quote } : {}) }] : [])) : [];
       // the documents a satisfied item was settled on count among those it was read against, so that one of them going is noticed
       const trail = trailOf.get(it.id)?.length
@@ -3391,7 +3400,10 @@ export function nodeAi(o: AiOptions) {
      */
     const work = async (todo: ChecklistItem[], recorded = false, from = new Map<string, string[]>()) => {
       // a flagged or sampled item starts from the documents its look cited, all of them or none (#1553)
-      const cited = (it: ChecklistItem) => { const ids = from.get(it.id) ?? []; return ids.length && ids.every((id) => byId.has(id)) ? ids.map((id) => byId.get(id)!) : []; };
+      const cited = (it: ChecklistItem) => {
+        const ids = from.get(it.id) ?? [];
+        return ids.length && ids.every((id) => byId.has(id)) ? ids.map((id) => byId.get(id)!) : [];
+      };
       const start0 = (it: ChecklistItem) => (from.has(it.id) ? cited(it) : recorded ? settledOn(it) : []);
       const own = new Map(todo.map((it) => [it.id, withClean(dealId, start0(it))] as const));
       const start = todo.filter((it) => own.get(it.id)!.length);
@@ -3399,14 +3411,14 @@ export function nodeAi(o: AiOptions) {
       for (const it of back) rejected.add(it.id);
       await search([...todo.filter((it) => !own.get(it.id)!.length), ...back]);
     };
-    /** the recorded result a look is compared with: an ok or a gap, worded as it was, with every document it rests on here (#1553) */
+    /** the result a look is compared with: an ok or a gap, worded as it was, every document it rests on still here */
     const baselineOf = (it: ChecklistItem) => {
       const l = prior.get(it.id);
       if (!l || l.text !== it.text) return undefined;
       if (l.result === 'gap') return l;
       return l.result === 'ok' && !!l.where?.length && l.where.every((w) => byId.has(w.docId)) ? l : undefined;
     };
-    /** a pass the look found is written as a result: an ok on the places it rests on, a gap on the trail of its searches */
+    /** a pass the look found is written as a result: an ok on the places it rests on, or a gap with its trail */
     const passWritten = async (it: ChecklistItem, result: 'ok' | 'gap', docs: string[], where?: Source[]) => {
       const l = prior.get(it.id); const base = baselineOf(it);
       readFor.set(it.id, new Set(docs));
@@ -3422,13 +3434,15 @@ export function nodeAi(o: AiOptions) {
     const glance = async (items: ChecklistItem[], record = false) => {
       const passed: ChecklistItem[] = []; const flagged: ChecklistItem[] = []; const looks: LookedItem[] = [];
       const writes: (() => Promise<void>)[] = [];
-      /** one item looked at: `now` is what the look said of it ('none' for a gap, undefined when it could not be had) */
+      /** one item looked at: `now` is what the look said ('none' for a gap, undefined when it could not be had) */
       const judge = (it: ChecklistItem, now: string | undefined, docs: string[], where?: Source[]) => {
         const l = prior.get(it.id); const base = baselineOf(it); const result = lookResult(now);
         const same = lookSame(base?.result, !l?.result, result);
         (same ? passed : flagged).push(it);
-        looks.push({ item: it.id, result, same, docs, ...(where ? { where } : {}), ...(base ? { was: base.result } : {}) });
-        if (same && (record || !base) && (result === 'ok' || result === 'gap')) writes.push(() => passWritten(it, result, docs, where));
+        const was = base ? { was: base.result } : {};
+        looks.push({ item: it.id, result, same, docs, ...(where ? { where } : {}), ...was });
+        const pass = result === 'ok' || result === 'gap';
+        if (same && (record || !base) && pass) writes.push(() => passWritten(it, result, docs, where));
       };
       // each satisfied item is looked at against the documents it was settled on; the others are searched for
       const own = new Map(items.map((it) => [it.id, baselineOf(it) ? withClean(dealId, settledOn(it)) : []] as const));
@@ -3933,9 +3947,28 @@ export function nodeAi(o: AiOptions) {
   /** the documents the fast model cited for the items whose look is on the log, to settle them on (#1553) */
   const citedByLooks = (on: ChecklistItem[], facts: Map<string, PieceFacts>) => {
     const out = new Map<string, string[]>();
-    for (const it of on) { const l = lookOf(facts.get(`item:${it.id}`) ?? {}); if (l && (l.result === 'ok' || l.result === 'finding') && l.docs.length) out.set(it.id, l.docs); }
+    for (const it of on) {
+      const l = lookOf(facts.get(`item:${it.id}`) ?? {});
+      if (l && (l.result === 'ok' || l.result === 'finding') && l.docs.length) out.set(it.id, l.docs);
+    }
     return out;
   };
+  /** the fast look at some items: its line first, then the passes it found as results (#1553) */
+  async function lookAt(dealId: string, R: RoundState, on: ChecklistItem[], x: Ctx) {
+    const g = await x.glance(on, R.def.kind === 'first');
+    await say(dealId, { looked: { round: R.def.id, items: g.looks } });
+    await g.write();
+  }
+  /** the standard model settles sampled passes again; each sample line says what the item came to */
+  async function sampleOf(dealId: string, R: RoundState, on: ChecklistItem[], x: Ctx, facts: Map<string, PieceFacts>) {
+    await x.work(on, true, citedByLooks(on, facts));
+    for (const it of on) {
+      const before = lookBefore(facts.get(`item:${it.id}`));
+      const after = x.latest.get(it.id)?.result;
+      const outcome = { ...(before ? { before } : {}), ...(after ? { after } : {}) };
+      await say(dealId, { sample: { round: R.def.id, key: `item:${it.id}`, ...outcome } });
+    }
+  }
   type Ctx = Extract<Awaited<ReturnType<typeof open>>, { ok: true }>['value'];
   /** One batch: what it writes belongs to the round; effects (a finding, a mark) are written before the line that says the piece is done. */
   async function runBatch(dealId: string, R: RoundState, ts: Todo[], x: Ctx, facts: Map<string, PieceFacts>) {
@@ -3944,9 +3977,10 @@ export function nodeAi(o: AiOptions) {
       const on: ChecklistItem[] = [];
       for (const t of ts) { const it = x.list.find((y) => y.id === itemOf(t.p)); if (it) on.push(it); else await say(dealId, { skipped: { round: R.def.id, key: t.p.key, why: 'It is no longer on the checklist' } }); }
       if (!on.length) return;
-      if (nd === 'check') await x.work(on, R.def.kind !== 'first' && ts[0].p.stage !== 'glance', citedByLooks(on, facts));
-      else if (nd === 'glance') { const g = await x.glance(on, R.def.kind === 'first'); await say(dealId, { looked: { round: R.def.id, items: g.looks } }); await g.write(); }
-      else if (nd === 'sample') { await x.work(on, true, citedByLooks(on, facts)); for (const it of on) { const before = lookBefore(facts.get(`item:${it.id}`)); const after = x.latest.get(it.id)?.result; await say(dealId, { sample: { round: R.def.id, key: `item:${it.id}`, ...(before ? { before } : {}), ...(after ? { after } : {}) } }); } }
+      const fullCheck = R.def.kind !== 'first' && ts[0].p.stage !== 'glance';
+      if (nd === 'check') await x.work(on, fullCheck, citedByLooks(on, facts));
+      else if (nd === 'glance') await lookAt(dealId, R, on, x);
+      else if (nd === 'sample') await sampleOf(dealId, R, on, x, facts);
       return;
     }
     const p = ts[0].p; const f = x.findings.find((y) => y.id === findingOf(p)) ?? x.closed.find((y) => y.id === findingOf(p));
@@ -4242,14 +4276,22 @@ export function nodeAi(o: AiOptions) {
           look = [...named, ...nearer];
         }
       }
-      return [...must.map((it) => item(it, 'glance', x.why(it) ?? 'new')), ...revisit.filter((it) => !must.includes(it)).map((it) => item(it, 'glance', x.why(it) ?? 'touched')), ...look.map(({ f, also }) => ({ key: `finding:${f.id}`, also: also.map((r) => r.docId) }))];
+      const touched = revisit.filter((it) => !must.includes(it));
+      return [
+        ...must.map((it) => item(it, 'glance', x.why(it) ?? 'new')),
+        ...touched.map((it) => item(it, 'glance', x.why(it) ?? 'touched')),
+        ...look.map(({ f, also }) => ({ key: `finding:${f.id}`, also: also.map((r) => r.docId) })),
+      ];
     }
     if (kind === 'rest') {
       // only what the latest check left out, and only while the documents are the ones it checked
       const lo = leftOf(view(await lines(dealId)), x.latest); if (!lo || lo.round.def.docs !== docsHash(x.here)) return [];
       const open = new Set([...x.findings, ...x.closed].map((f) => f.id));
       const its = lo.items.map((p) => x.list.find((it) => it.id === itemOf(p))).filter((it): it is ChecklistItem => !!it && !x.owned(it));
-      return [...its.map((it) => item(it, 'glance', 'left out')), ...lo.findings.filter((p) => open.has(findingOf(p))).map((p) => ({ key: p.key }))];
+      return [
+        ...its.map((it) => item(it, 'glance', 'left out')),
+        ...lo.findings.filter((p) => open.has(findingOf(p))).map((p) => ({ key: p.key })),
+      ];
     }
     const items = x.list.filter((it) => !x.owned(it)); const findings = [...x.findings, ...x.closed].map((f) => ({ key: `finding:${f.id}` }));   // closed findings are checked too
     if (kind === 'deep') return [...items.map((it) => item(it, 'check', 'deep')), ...findings];
