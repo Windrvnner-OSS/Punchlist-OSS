@@ -8,8 +8,8 @@ import { Icon } from './icons';
 import { CachedMark } from './cached';
 import { DocName } from './docName';
 import { DocMenu } from './docMenu';
-import { useDrafts, draftDate, DraftsButton, DraftsMenu } from './drafts';
-import { newerThan, readingNavigation } from '../app/citations';
+import { useDrafts, DraftsButton, DraftsMenu } from './drafts';
+import { draftDate, newerThan, readingNavigation } from '../app/citations';
 import { closeDocument } from './nav';
 import {
   findCitingPage, findDraftEntry, loadPage, pageKeyFor, pageNo, sheetCitation, type DocRef,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { draftDate } from '../../src/ui/drafts';
+import { draftDate } from '../../src/app/citations';
 
 const draft = { doc: 'Agreement.pdf', docId: 'agreement', folder: 'vdr/Archive' };
 

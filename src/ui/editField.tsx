@@ -14,6 +14,7 @@ import {
   type FieldAtFocus, type FieldCommit, type FieldComposition, FieldSave, type FieldSaveView,
 } from '../app/fieldSave';
 import { CONNECTED } from '../app/connection';
+import { isDayText } from '../domain/dateTime';
 import { fmtDate, StoreContext } from './hooks';
 import { createContext, type ComponentChildren, type JSX } from 'preact';
 import { useContext, useLayoutEffect, useRef, useState } from 'preact/hooks';
@@ -109,7 +110,7 @@ export function EditField({
 }
 
 function dateAtRest(type: 'date' | 'text', focused: boolean, half: boolean, value: string): string {
-  return type === 'date' && !focused && !half && /^\d{4}-\d{2}-\d{2}$/.test(value) ? fmtDate(value) : '';
+  return type === 'date' && !focused && !half && isDayText(value) ? fmtDate(value) : '';
 }
 
 function dateLabel(text: string, className: string | undefined) {

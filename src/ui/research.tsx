@@ -10,8 +10,8 @@ import { useEffect, useState } from 'preact/hooks';
 import { Icon } from './icons';
 import { AI_LABEL } from '../control';
 import { DocName } from './docName';
-import { useDrafts, draftDate } from './drafts';
-import { currentDraft, newerThan, sourceChips } from '../app/citations';
+import { useDrafts } from './drafts';
+import { currentDraft, draftDate, newerThan, sourceChips } from '../app/citations';
 import { docKey, type Source } from '../domain/model';
 import type { Research } from '../ports';
 

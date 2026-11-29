@@ -178,3 +178,10 @@ export function canAddToSources<F extends Pick<Finding, 'sources'>>(
   if (!finding || file.state === 'pending' || !file.doc || !file.docId) return false;
   return !inSources(finding, file.docId);
 }
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** "Apr 15", or with the year "Apr 15, 2026"; a draft whose folder has no date is named by its folder */
+export const draftDate = (d: DraftRef, year = false) => {
+  const m = d.date ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(d.date) : null;
+  return m ? `${MONTHS[+m[2] - 1]} ${+m[3]}${year ? `, ${m[1]}` : ''}` : d.folder.split('/').pop() || d.folder;
+};

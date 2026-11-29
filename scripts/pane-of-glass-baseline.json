@@ -511,20 +511,6 @@
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
   },
   {
-    "file": "src/ui/drafts.tsx",
-    "kind": "pattern",
-    "line": "const m = d.date ? /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(d.date) : null;",
-    "count": 1,
-    "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/editField.tsx",
-    "kind": "pattern",
-    "line": "return type === 'date' && !focused && !half && /^\\d{4}-\\d{2}-\\d{2}$/.test(value) ? fmtDate(value) : '';",
-    "count": 1,
-    "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
     "file": "src/ui/editField.tsx",
     "kind": "timer",
     "line": "input.compositionEnd.current = window.setTimeout(() => {",
