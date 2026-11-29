@@ -354,8 +354,9 @@ const SPEC = {
     searchFiller: words([
       'the', 'and', 'for', 'are', 'was', 'were', 'not', 'any', 'has', 'had', 'its', 'all', 'can', 'did', 'how', 'who', 'why', 'but', 'you', 'our', 'out', 'say', 'says', 'said',
       'each', 'more', 'most', 'some', 'than', 'then', 'them', 'they', 'been', 'being', 'will', 'still', 'what', 'which', 'where', 'when', 'does', 'have', 'that', 'this', 'with',
-      'from', 'about', 'please', 'confirm', 'provide', 'there', 'their', 'would', 'should', 'could', 'into', 'under', 'between', 'document', 'documents', 'of', 'to', 'in', 'on',
-      'at', 'by', 'is', 'it', 'as', 'an', 'or', 'be', 'we', 'no', 'do', 'if', 'so', 'up', 'us', 'he', 'me', 'my', 'pdf', 'doc', 'docx', 'xls', 'xlsx', 'xlsm', 'csv', 'ppt', 'pptx',
+      'from', 'about', 'please', 'confirm', 'provide', 'there', 'their', 'would', 'should', 'could', 'into', 'under',
+      'between', 'of', 'to', 'in', 'on',
+      'at', 'by', 'is', 'it', 'as', 'an', 'or', 'be', 'we', 'no', 'do', 'if', 'so', 'up', 'us', 'he', 'me', 'my',
     ], 'Filler words left out when a question is matched to documents (lower case).', 0, 2000),
     indexFiller: words(`a about above after again against all also am an and any are aren as at be because been before being below between both but by
 can cannot could couldn did didn do does doesn doing don down during each either else etc ever every few for from further had hadn has hasn have haven having he her here hers herself him himself his how however
@@ -363,7 +364,8 @@ i if in into is isn it its itself just let ll may me might more most much must m
 re same shan she should shouldn so some such than that the their theirs them themselves then there these they this those through thus to too under until up upon us ve very was wasn we were weren what when where
 whether which while who whom whose why will with within without won would wouldn yes yet you your yours yourself yourselves
 shall hereby herein hereof hereto hereunder thereof thereto therein thereby thereunder whereas whereby pursuant including include includes included
-page pages www http https com pdf doc docx xls xlsx`.split(/\s+/), "Filler words left out of a document's most-used words when it is indexed (lower case).", 0, 2000),
+page pages www http https com`.split(/\s+/),
+    "Filler words left out of a document's most-used words when it is indexed (lower case).", 0, 2000),
     askWords: words(['executed', 'execution', 'copy', 'copies', 'provided', 'provide', 'confirm', 'confirmed', 'party', 'parties', 'term', 'terms', 'lender', 'lenders', 'consent', 'consents',
       'default', 'evidence', 'required', 'requirement', 'requirements', 'satisfactory', 'relevant', 'material', 'applicable', 'full', 'force', 'effect', 'valid', 'place', 'review', 'details', 'summary', 'list', 'other'],
       "Words checklist items use to ask for something (\"an executed copy of\"), which say nothing about what a document is: left out when an item is matched to documents for the core set (lower case).", 0, 500),

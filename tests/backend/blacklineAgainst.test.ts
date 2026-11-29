@@ -1,25 +1,18 @@
 // @vitest-environment node
-// Documents of another project (docs/other-project-documents-design.md): precedents and blacklines against them
+// What a blackline was compared against (docs/blackline-provenance-design.md), from names and paths as written
 import { describe, it, expect } from 'vitest';
-import { cleanDrafts, againstOf, otherProject, type BlacklineDoc } from '../../src/backend/blacklines';
+import { cleanDrafts, againstOf, type BlacklineDoc } from '../../src/backend/blacklines';
 import { families, roomPath } from '../../src/backend/families';
 
 const doc = (docId: string, rel: string, extra: Partial<BlacklineDoc> = {}): BlacklineDoc => ({ docId, name: rel.split('/').pop()!, folder: '/n/Relecloud VDR', rel, ...extra });
 const kinds = (docs: BlacklineDoc[]) => { const pairs = cleanDrafts(docs); return { pairs: Object.fromEntries(pairs), against: Object.fromEntries(againstOf(docs, pairs)) }; };
 
-describe('documents of another project', () => {
-  it('is another project\'s only when every place it is in runs through a precedents folder', () => {
-    expect(otherProject(doc('p', '12. Precedents/Coho Solar/Coho PPA (executed).pdf'))).toBe(true);
-    expect(otherProject({ folder: 'X:\\Precedents', rel: 'Coho PPA.pdf' })).toBe(true);                                          // a deal folder that is a precedents folder
-    expect(otherProject(doc('c', '04 Finance/Conditions Precedent/CP Checklist.xlsx'))).toBe(false);
-    expect(otherProject(doc('g', '03 Legal/Gas Transportation Precedent Agreement.pdf'))).toBe(false);
-    expect(otherProject(doc('x', 'Precedents/Relecloud PPA (executed).pdf', { copies: [{ folder: '/n/Relecloud VDR', rel: '03 Legal/Relecloud PPA (executed).pdf' }] }))).toBe(false);   // also filed as this deal's
-  });
-
-  it('never makes a precedent a draft of this deal, so it is no blackline\'s clean draft', () => {
-    const docs = [doc('a', 'Drafts/2026-03-01/PPA.docx', { seen: '2026-11-18' }), doc('b', 'Drafts/2026-04-15/PPA.docx', { seen: '2026-11-18' }), doc('p', 'Drafts/Precedents/PPA.docx', { seen: '2026-11-18T09:00:00Z' }), doc('bl', '03 Legal/PPA blackline.pdf')];
-    expect(families(docs.map((d) => ({ docId: d.docId, path: roomPath(d), seen: d.seen })))[0].drafts.map((d) => d.docId)).toEqual(['b', 'a']);
-    expect(kinds(docs).pairs).toEqual({ bl: 'b' });
+describe('what a blackline was compared against', () => {
+  it('a document in a Precedents folder is ordinary: a clean draft and a blackline original like any other', () => {
+    const docs = [doc('p', 'Precedents/PPA.docx'), doc('r', 'Precedents/PPA redline to PPA.pdf')];
+    const { pairs, against } = kinds(docs);
+    expect(pairs).toEqual({ r: 'p' });
+    expect(against).toEqual({ r: 'own' });
   });
 
   it('tells this deal\'s own blacklines by what they were compared against', () => {
@@ -33,13 +26,12 @@ describe('documents of another project', () => {
     expect(against).toEqual({ r: 'own', vs: 'own', fb: 'unknown' });
   });
 
-  it('tells a blackline against another project\'s document, and one made on another project', () => {
-    const { pairs, against } = kinds([
-      doc('t', '03 Legal/LTSA Redline to Coho LTSA.pdf'), doc('l', '03 Legal/LTSA.docx'), doc('bl', '12. Precedents/Coho LTSA.pdf'),
-      doc('in', '12. Precedents/PPA blackline.pdf'), doc('pp', 'Drafts/2026-04-15/PPA.docx'), doc('pq', 'Drafts/2026-03-01/PPA.docx'),
+  it('reads "executed" as no part of a name, and every other status word as part of it', () => {
+    const { against } = kinds([
+      doc('e', '03 Legal/LTSA Redline to LTSA executed.pdf'), doc('l', '03 Legal/LTSA.docx'),
+      doc('s', '04 Finance/CA Redline to CA signed.pdf'), doc('c', '04 Finance/CA.docx'),
     ]);
-    expect(pairs).toMatchObject({ t: 'l', in: false });
-    expect(against).toEqual({ t: 'other', in: 'other' });
+    expect(against).toEqual({ e: 'own', s: 'unknown' });
   });
 
   it('does not know when it cannot be told, and never calls that own', () => {

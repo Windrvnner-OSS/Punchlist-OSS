@@ -160,7 +160,7 @@ const answered = (page) => page.waitForSelector('.msgs .ai:not(.pending):not(.fa
   say('failed-answer-retry', /^#chat-c[0-9a-z]+$/.test(await page.evaluate(() => location.hash)));
   // pending answer, navigate away and back: it lands on its own thread
   await page.goto(URL + '#chat-' + id);
-  await page.fill('#pask', 'How does the lock-up compare with the precedent?');
+  await page.fill('#pask', 'What changed in the lock-up?');
   await page.press('#pask', 'Enter');
   await page.waitForSelector('.msgs .ai.pending');
   await page.goto(URL + '#chat'); await page.waitForFunction((i) => store.get().threads['deal:' + i].every((m) => m.state === 'done'), id, { timeout: 8000 }).catch(() => undefined);

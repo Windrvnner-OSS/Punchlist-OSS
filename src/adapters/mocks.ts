@@ -322,8 +322,6 @@ export const mockAi = (opts: MockOptions = {}, repo?: Repository): AiService => 
       if (f) return { text: /question|draft/i.test(i.message) ? asked : said, sources: f.sources || [] };
     }
     if (!fs.length) return { text: `Nothing in the documents indexed for this deal answers “${i.message}” yet.`, sources: [] };
-    // a question about a precedent cites another project's document beside this deal's own: its chip says "precedent" (docs/other-project-documents-design.md)
-    if (/precedent/i.test(i.message)) { const fa = 'Credit agreement (draft 1).pdf', pre = 'Coho Solar credit agreement (executed).pdf'; return { text: 'The clean draft sets the lock-up at 1.25x. [1] The Coho Solar precedent had 1.10x. [2]', sources: [{ doc: fa, loc: 'p. 142', docId: mockDocId(i.dealId, fa) }, { doc: pre, loc: 'p. 88', docId: mockDocId(i.dealId, pre), precedent: true as const }] }; }
     // a question about what changed reads the credit agreement's blackline with its clean draft: the blackline's page is the model's reading
     if (/blackline|redline|what changed/i.test(i.message)) { const fa = 'Credit agreement (draft 1).pdf', bl = 'Credit agreement (blackline).pdf'; return { text: 'The blackline shows the lock-up moved from 1.20x to 1.25x. [1] The clean draft sets it at 1.25x. [2]', sources: [{ doc: bl, loc: 'p. 12', docId: mockDocId(i.dealId, bl), reading: true as const }, { doc: fa, loc: 'p. 142', docId: mockDocId(i.dealId, fa) }] }; }
     if (/biggest|issues|outstanding|contradict/i.test(i.message)) return { text: `The findings that matter most: ${fs.slice(0, 3).map((f) => findingLink(f)).join('; ')}.`, sources: [] };

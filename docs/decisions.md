@@ -56,7 +56,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Search uses the usual separator spacing after an ellipsized single-word counterparty (#790).
 - The New Deal form has Name and Counterparty; Structure, Sector, and Technology pick lists; and Folders. × closes it, and there is no Cancel. **Create** stays unavailable until there is a name.
 - Before a new deal is made, a duplicate check asks "Is this Project X?" when the folders' files, or the name and counterparty, match a team deal; nothing is refused.
-- The folders hold a deal's data room when every document of the deal has a file among them with the same name (in any case) and size, and the smallest of those files is identical by content. Files in a precedents folder, and files attached in the app, are not counted. (#1018)
+- The folders hold a deal's data room when every document of the deal has a file among them with the same name (in any case) and size, and the smallest of those files is identical by content. Files attached in the app are not counted. (#1018)
 - Each deal has a Deleted list for findings and questions, showing who deleted each and when, with **Restore**. A deleted record reached by a link says so and offers **Restore**; a question being typed on a deleted finding's page stays there, with **Log Question** off (#340). A deleted question's number is never reused. An imported issues list can be removed from the Deleted list. **Remove** asks first, naming the findings it deletes, the marks it takes off, and the findings it keeps; the removal applies only to that list as approved, so any change to the deal's findings or marks since refuses it and asks again (#410).
 - Notices stack, up to three at the top of the page, for 8 seconds each (paused on hover or focus), each with its own **Undo**, and only on the PC that acted.
 - Unseen changes that another PC made to a deal deleted elsewhere are kept on that PC as "Project X (recovered)", with a notice that stays until closed and says who deleted the original; keeping or deleting the copy is that person's call. Details still open are in GitHub Issues.
@@ -284,7 +284,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   truth for the deal's terms. A blackline is the model's reading and never settles an item or closes a finding by itself.
   A control-file switch selects pipeline A (the default) or pipeline B.
   Blackline recognition, clean-draft pairing and original identification use file names and folders (#434).
-  The index stores no extracted cover text (docs/other-project-documents-design.md).
+  The index stores no extracted cover text (docs/blackline-provenance-design.md).
 - A blackline whose name finds no clean draft stands alone and is read on its own. A shared word alone does not
   make the clean draft unclear (#1018).
 - An "A vs B" blackline pairs only when both names share their first index word: numbers and short tokens count, filler words and plural endings follow the index split, and names with no index word share none (#1224).
@@ -496,7 +496,7 @@ These decisions are built and wait to be confirmed:
 - Once two PCs' imports of one list have synced, the second PC's Undo of its import is refused.
 - The recovered copy of a deal deleted elsewhere is built, including who sees it, what it holds, and its notice's wording (#220).
 - Periodic records whose names differ only by a period are a series and take one place in the core set, their newest member's; every document stays searchable (docs/core-families-design.md).
-- Reports with a named cadence in their title or reporting folder stay independent across periods. Dated revisions of
+- Reports with a named cadence in their title or folder stay independent across periods. Dated revisions of
   the same report within a period still group. A report title can state its period with a full date, an expression
   for the stated cadence, or an explicitly labeled running period. Skip dates labeled as filing or issuance and
   dates in an agreement the report discusses. A reporting period after a filing date in the same phrase needs
