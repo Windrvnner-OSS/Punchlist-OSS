@@ -282,7 +282,7 @@ export const mockAi = (opts: MockOptions = {}, repo?: Repository): AiService => 
   }),
   gaps: (dealId) => gate(opts, 'gaps', async () => (await mockChecklist(repo, dealId)).filter((r) => r.result === 'gap').map((r) => ({ title: r.text }))),
   // The mock reads only the named deal's findings: the deal is the retrieval boundary. With no deal it has nothing to cite.
-  answer: async (i) => { const t0 = Date.now(); const steps: ResearchStep[] = [{ kind: 'search', text: `Searched documents, findings and Q&A for “${i.message.replace(/\s+/g, ' ').trim().slice(0, 80)}”`, result: '', done: false }];
+  answer: async (i) => { const t0 = Date.now(); const steps: ResearchStep[] = [{ kind: 'search', text: `Searched documents, findings and Q&A for “${i.message.replace(/\s+/g, ' ').trim()}”`, result: '', done: false }];
     const run = { steps, t0, stopped: false }; if (i.runId) researching.set(i.runId, run);
     // Stand-in for reading a whole folder: "review the permits folder" lists it, then reads it a batch at a time, slowly enough to stop
     const asked = /\b(?:read|review)\b.*?\b(?:the\s+)?([\w&-]+(?: [\w&-]+)?)\s+folder\b/i.exec(i.message);
@@ -321,7 +321,7 @@ export const mockAi = (opts: MockOptions = {}, repo?: Repository): AiService => 
       const said = `${f?.title}. ${String(f?.body[0] || '')}`;
       if (f) return { text: /question|draft/i.test(i.message) ? asked : said, sources: f.sources || [] };
     }
-    if (!fs.length) return { text: `Nothing in the documents indexed for this deal answers “${i.message.slice(0, 80)}” yet.`, sources: [] };
+    if (!fs.length) return { text: `Nothing in the documents indexed for this deal answers “${i.message}” yet.`, sources: [] };
     // a question about a precedent cites another project's document beside this deal's own: its chip says "precedent" (docs/other-project-documents-design.md)
     if (/precedent/i.test(i.message)) { const fa = 'Credit agreement (draft 1).pdf', pre = 'Coho Solar credit agreement (executed).pdf'; return { text: 'The clean draft sets the lock-up at 1.25x. [1] The Coho Solar precedent had 1.10x. [2]', sources: [{ doc: fa, loc: 'p. 142', docId: mockDocId(i.dealId, fa) }, { doc: pre, loc: 'p. 88', docId: mockDocId(i.dealId, pre), precedent: true as const }] }; }
     // a question about what changed reads the credit agreement's blackline with its clean draft: the blackline's page is the model's reading
@@ -421,9 +421,9 @@ export const mockAi = (opts: MockOptions = {}, repo?: Repository): AiService => 
     // two conditions joined by ";" are two items; "(if applicable)" only on a permit that may not be needed
     const sentence = (y: string) => { y = y.trim().replace(/^any\s+/i, ''); y = y.charAt(0).toUpperCase() + y.slice(1); return /[.?!]$/.test(y) ? y : `${y}.`; };
     const parts = x.split(/\s*;\s*/).filter(Boolean).map((y) => (/\bpermit\b/i.test(y) && /^any\b/i.test(y.trim()) ? sentence(y).replace(/\.$/, ' (if applicable).') : sentence(y)));
-    if (parts.length > 1) return [{ at, text: parts[0], why: 'Two conditions in one item', also: parts.slice(1) }];
+    if (parts.length > 1) return [{ at, text: parts[0], also: parts.slice(1) }];
     if (x === t.trim()) return [];
-    return [{ at, text: sentence(x), why: 'Shorthand spelled out' }];
+    return [{ at, text: sentence(x) }];
   })),
   // Stand-in for the fast model phrasing questions for the counterparty: asks for what is needed, or about the finding
   phrase: (i) => gate(opts, 'phrase', () => i.items.map((x) => {

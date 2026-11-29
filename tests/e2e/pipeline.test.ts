@@ -52,7 +52,7 @@ function model() {
     if (isHearAsk(c as any)) {
       return JSON.stringify({ affected: [...c.prompt.matchAll(/^(f_\w+):/gm)].map((m) => m[1]) });
     }
-    if (isVerifyAsk(c as any)) return JSON.stringify({ stands: false, why: 'The sponsor confirmed 1.30x, so the agreement draft will change.' });
+    if (isVerifyAsk(c as any)) return JSON.stringify({ stands: false });
     return JSON.stringify({
       text: 'The lock-up is 1.25x in the agreement. [1]',
       sources: [{ doc: ref('Credit Agreement.pdf') ?? nth(c, 1), page: 1 }],

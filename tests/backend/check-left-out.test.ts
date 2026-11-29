@@ -44,7 +44,7 @@ describe('checking only what the latest check left out', () => {
 
   it('a finding no model gave a usable answer on is left out too, and is looked at again on its own', async () => {
     let phase = 0;
-    const s = setup((c) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, ...OK(c) })) }), { d1: [FA, TS, IM] }, { shared: new Mem(), installId: 'pc', checklist: list(4), verify: () => (phase === 1 ? 'Sorry?' : { stands: true, why: '' }) });
+    const s = setup((c) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, ...OK(c) })) }), { d1: [FA, TS, IM] }, { shared: new Mem(), installId: 'pc', checklist: list(4), verify: () => (phase === 1 ? 'Sorry?' : { stands: true }) });
     await deal(s.repo); val(await s.ai.firstPass('d1'));
     await finding(s.repo, 'f_1', 'Margin differs', { sources: [{ doc: FA.name, loc: 'p. 2', docId: FA.docId }] });
     phase = 1; expect(val(await s.ai.checkAll({ dealId: 'd1', deep: true }))).toMatchObject({ unchecked: { items: 0, findings: 1 } }); phase = 2;
