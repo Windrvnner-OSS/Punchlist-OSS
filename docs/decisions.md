@@ -360,7 +360,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A check gives each batch of four items to the check agent, which opens folders, searches the whole data room tree and reads documents itself; no code picks documents for it. An item it leaves out is a gap with its search trail, and a failed run leaves its items not settled (#1553).
 - Check again runs the fast model on everything, then the standard model to confirm what it flags and a sample of what passed, and offers **Check Again in Depth** when too much is overturned.
 - Check again is always in the deal's ⋯ menu. On Overview, a Check again line shows only when a check is due (running, incomplete, or with items not yet checked), and offers **Check the N Left Out** when that applies. A check requested while the PC is out of sync starts once it is back in sync.
-- The first pass and Check again search the word index item by item, and hand anything that would be a gap to the chat agent's search. A gap shows its search trail ("Searched for …").
+- A gap shows the searches its batch made ("Searched for …"). A gap in a batch whose search touched a folder this person may not open waits, naming the folder, because what that folder holds cannot be known (#1553).
 - For new documents and responses, one fast call says what they affect, and only that is looked at.
 - An unreadable reply is repaired or sent back once; a thin reply is sent back with what is wrong.
 - Retryable model failures and empty replies are retried quietly, up to twice by default after 2 and 4 seconds.

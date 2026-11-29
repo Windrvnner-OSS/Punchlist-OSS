@@ -34,8 +34,7 @@ export interface Checked {
   /** documents the model asked to read that could not be put in the store just now */
   unread: string[];
   research: Research;
-  /** how many documents the model was given, and which */
-  read: number;
+  /** the documents the model was given */
   docs: string[];
 }
 type CheckLimits = { turns: number; width: number; searchPage: number; compactAt: (model: string) => number };
@@ -114,8 +113,7 @@ class CheckLoop {
     const research = { steps: run.steps.map((s) => ({ ...s })), ms: kit.now() - run.progress.t0 };
     const docs = this.attached.map((s) => s.rec.docId);
     return {
-      outcome, items, trail: [...run.finds], closed: [...run.closed], unread: [...this.unread], research,
-      read: run.touched.size, docs,
+      outcome, items, trail: [...run.finds], closed: [...run.closed], unread: [...this.unread], research, docs,
     };
   }
 
@@ -203,7 +201,11 @@ class CheckLoop {
       if (!query) return 'You asked to find without words: give "query".';
       return findTool(run, tree, query, pageNumber(reply.page));
     }
-    if (tool === 'read') return run.read(listOf(reply.docs).map(String).slice(0, limits.width), limits.width);
+    if (tool === 'read') {
+      const names = listOf(reply.docs).map(String);
+      const left = names.length > limits.width ? ` Only the first ${limits.width} were read: ask for the rest next.` : '';
+      return run.read(names.slice(0, limits.width), limits.width) + left;
+    }
     return `There is no tool "${tool}": use "open_folder", "find" or "read", or answer.`;
   }
 

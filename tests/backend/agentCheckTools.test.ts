@@ -187,6 +187,14 @@ describe('a check run', () => {
     expect(await unusable(cite(RECORDS[2].docId))).toBe(true);
   });
 
+  it('tells the model when it asked to read more documents than are attached at once', async () => {
+    const names = RECORDS.slice(0, 3).map((r) => r.rel);
+    const gap = answerOf({ id: ITEM, result: 'gap' });
+    const { kit, seen } = kitWith((n) => (n === 1 ? { tool: 'read', docs: names } : gap));
+    await agent(kit).check(question());
+    expect(resultOf(seen, 2)).toContain('Only the first 2 were read');
+  });
+
   it('keeps a document that could not be put in the store, tells the model, and cites nothing from it', async () => {
     const away = RECORDS[0].docId;
     const gap = answerOf({ id: ITEM, result: 'gap' });

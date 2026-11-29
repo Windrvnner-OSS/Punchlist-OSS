@@ -7,7 +7,9 @@ import { findPage } from '../../src/backend/agentBatches';
 import { families } from '../../src/backend/families';
 
 const deep = 'Room/a/b/c/d/e/f/g/h/i/j/k';
-const doc = (n: number, path: string, summary?: string): TreeDoc => ({ docId: `doc_${n}`, path, ...(summary ? { summary } : {}) });
+const doc = (n: number, path: string, summary?: string): TreeDoc => ({
+  docId: `doc_${n}`, path, ...(summary ? { summary } : {}),
+});
 /** a 12-level tree with 1,000 files in one leaf, and a folder holding 1,000 subfolders of one file each */
 const room = (): TreeDoc[] => [
   ...Array.from({ length: 1000 }, (_, i) => doc(i, `${deep}/leaf/file ${String(i).padStart(4, '0')}.pdf`)),
@@ -64,7 +66,7 @@ it('opens only the exact path when two folders share a name under different pare
 });
 
 it('marks the newest draft of a family families.ts finds and says where it is', () => {
-  const drafts = [doc(1, 'Room/2025-01-10/SPA.docx'), doc(2, 'Room/2025-02-10/SPA.docx'), doc(3, 'Room/2025-03-10/SPA.docx')];
+  const drafts = ['01', '02', '03'].map((month, i) => doc(i + 1, `Room/2025-${month}-10/SPA.docx`));
   const out = withFamilies(drafts, families(drafts.map((d) => ({ docId: d.docId, path: d.path }))));
   expect(out.map((d) => d.family?.drafts)).toEqual([3, 3, 3]);
   expect(out.filter((d) => d.family?.newest).map((d) => d.docId)).toEqual(['doc_3']);
@@ -77,7 +79,8 @@ it('leaves documents that families.ts does not group without a family note', () 
 });
 
 it('pages a ranking as the chat\'s document search does, a blackline kept with its clean draft', () => {
-  const rec = (n: number) => ({ docId: `doc_${n}`, name: `d${n}.pdf` }) as unknown as import('../../src/backend/documents').DocRecord;
+  type Rec = import('../../src/backend/documents').DocRecord;
+  const rec = (n: number) => ({ docId: `doc_${n}`, name: `d${n}.pdf` }) as unknown as Rec;
   const ranked = Array.from({ length: 20 }, (_, i) => ({ dealId: 'd1', rec: rec(i) }));
   const clean = new Map([['doc_3', rec(99)]]);
   const first = findPage(ranked, 1, 8, () => clean);

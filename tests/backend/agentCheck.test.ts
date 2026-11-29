@@ -17,7 +17,7 @@ const trail = [{ q: 'credit', n: 3 }, { q: 'permit', n: 0 }];
 function agentOf(done: Partial<Checked>) {
   const asked: CheckQuestion[] = [];
   const checked: Checked = {
-    outcome: 'answered', items: [], trail, closed: [], unread: [], research: { steps: [], ms: 0 }, read: 2,
+    outcome: 'answered', items: [], trail, closed: [], unread: [], research: { steps: [], ms: 0 },
     docs: ['doc_1', 'doc_2'], ...done,
   };
   const agent = { check: async (q: CheckQuestion) => (asked.push(q), checked) };
@@ -41,7 +41,7 @@ describe('one batch of checklist items', () => {
         given(ids[2], 'gap', [], 'the lease'), given(ids[3], 'ok', [place('doc_1')])],
     });
     const out = await checkBatch(run, items);
-    expect(out.get(ids[0])).toEqual({ kind: 'ok', where: [place('doc_1')], read: ['doc_1', 'doc_2'], trail });
+    expect(out.get(ids[0])).toEqual({ kind: 'ok', where: [place('doc_1')], trail });
     expect(out.get(ids[1])).toMatchObject({ kind: 'finding', where: [place('doc_2')] });
     expect(out.get(ids[2])).toEqual({ kind: 'gap', need: 'the lease', trail, read: ['doc_1', 'doc_2'] });
     expect(out.get(ids[3])).toMatchObject({ kind: 'ok' });

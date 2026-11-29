@@ -46,7 +46,9 @@ export function treeKit(input: TreeKitInput): TreeKit {
     ...(r.summary !== undefined ? { summary: r.summary } : {}),
     ...(r.words ? { words: r.words } : {}),
   }));
-  const found = families(open.map((r) => ({ docId: r.docId, path: input.where(r), ...(r.seen ? { seen: r.seen } : {}) })));
+  const found = families(open.map((r) => ({
+    docId: r.docId, path: input.where(r), ...(r.seen ? { seen: r.seen } : {}),
+  })));
   const everythingOpen = new Set(open.map((r) => r.docId));
   return {
     docs: withFamilies(listed, found),

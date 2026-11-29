@@ -43,7 +43,7 @@ describe('what is recorded and shown as checked', () => {
       ? okAll(c) : { text: 'The margin is 2.25%.', sources: [] }), room(),
       { shared, installId: 'pc', checklist: list(3), wanted: async () => [] });                         // as when the deal's folder is not at that path on this PC, or the files were replaced
     await deal(s.repo); const r = val(await s.ai.firstPass('d1')); const lines = checkLines(shared).filter((l) => l.item);
-    expect(s.calls.length).toBe(0); expect(s.pickForCalls.length).toBe(0); expect(r.unsettled.length).toBe(3); expect(lines.every((l) => l.result === 'unsettled' && l.docs.length === 0)).toBe(true); expect(val(await s.ai.checked('d1')).at).toBeNull();
+    expect(s.calls.length).toBe(0); expect(r.unsettled.length).toBe(3); expect(lines.every((l) => l.result === 'unsettled' && l.docs.length === 0)).toBe(true); expect(val(await s.ai.checked('d1')).at).toBeNull();
     const a = await s.ai.answer(ask('What is the margin in the credit agreement?'));
     // the chat agent's main session is told, and answers with nothing to cite: no document reached a model
     expect(a.ok && a.value.sources).toEqual([]); expect(s.calls.map((c) => c.files.length)).toEqual([0]); expect(s.calls[0].prompt).toContain('Documents: The documents for this could not be opened on this PC.');

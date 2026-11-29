@@ -8,7 +8,6 @@ import { tmp, put, pdf, carry, pcApp, newDeal, until, StandInService } from './k
 import {
   isAgentAsk,
   agentWalks,
-  isPickForAsk,
   isDescribeAsk,
   isAffectsAsk,
   isVerifyAsk,

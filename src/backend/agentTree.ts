@@ -1,7 +1,7 @@
 /**
- * The check agent's view of a deal's documents as a tree (docs/decisions.md, the check loop): a folder opened shows only
- * its direct contents, each subfolder with the count of documents under it and each file with its summary, a page at a
- * time, so that no whole tree is handed to the model. Nothing here asks a model or reads a name for meaning: a draft
+ * The check agent's view of a deal's documents as a tree (docs/decisions.md, the check loop): a folder opened
+ * shows only its direct contents, each subfolder with the count of documents under it and each file with its
+ * summary, a page at a time, so that no whole tree is handed to the model. Nothing here asks a model or reads a name for meaning: a draft
  * family is whatever `families()` (families.ts) found.
  */
 import type { Family } from './families';
@@ -50,10 +50,12 @@ export function withFamilies(docs: TreeDoc[], found: Family[]): DocLine[] {
 }
 
 /** a line's size in a page's character budget: its path and what is said of it */
-const lineOf = (doc: DocLine) => `${doc.path} ${doc.summary ?? doc.words?.join(' ') ?? ''}`;
+const lineSize = (doc: DocLine) => `${doc.path} ${doc.summary ?? doc.words?.join(' ') ?? ''}`;
 
 /** the direct contents of the folder at `path` ('' is the data room's top level), a page at a time */
-function listFolder(docs: DocLine[], counts: Map<string, number>, path: string, page: number, size: number, chars: number): FolderView {
+function listFolder(
+  docs: DocLine[], counts: Map<string, number>, path: string, page: number, size: number, chars: number,
+): FolderView {
   const prefix = path ? `${path}${SEPARATOR}` : '';
   const folders = new Map<string, FolderEntry>();
   const files: DocLine[] = [];
@@ -73,7 +75,7 @@ function listFolder(docs: DocLine[], counts: Map<string, number>, path: string, 
   return {
     path,
     folders: pageOf(sortedFolders, page, size, chars, (f) => `${f.path} ${f.docs}`),
-    files: pageOf(files, page, size, chars, lineOf),
+    files: pageOf(files, page, size, chars, lineSize),
   };
 }
 
@@ -81,7 +83,9 @@ function listFolder(docs: DocLine[], counts: Map<string, number>, path: string, 
  * Open the folder at `path`, exactly as a listing gave it. A path that is no folder of the deal gives the data room's
  * top-level listing, so that the agent finds its way from there.
  */
-export function openFolder(docs: DocLine[], path: string, page: number, size: number, chars: number): FolderView | NotAFolder {
+export function openFolder(
+  docs: DocLine[], path: string, page: number, size: number, chars: number,
+): FolderView | NotAFolder {
   const counts = countUnder(docs.map((d) => d.path));
   if (path && !counts.has(path)) return { notFound: path, root: listFolder(docs, counts, '', 1, size, chars) };
   return listFolder(docs, counts, path, page, size, chars);

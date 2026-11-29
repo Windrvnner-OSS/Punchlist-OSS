@@ -275,7 +275,7 @@ const SPEC = {
       20,
     ),
     shortlist: count(100, 'Best-ranked documents the fast model picks a call\'s documents from.', 8, 1000),
-    itemsPerCall: count(20, 'Checklist items checked in one call.', 1, 50),
+    itemsPerCall: count(20, 'Most checklist items the standard model is given in one call on documents a check already has.', 1, 50),
     checkBatch: count(4, 'Checklist items one run of the check agent works on together.', 1, 20),
     inputTokens: count(180_000, 'Most tokens one model call may send, documents included. Batches of items are '
       + 'sized to fit and a chat is compacted before it outgrows it. Documents are read by the service, so the app '
@@ -318,7 +318,7 @@ const SPEC = {
       100,
     ),
     searchCalls: count(15,
-      'About how many calls one search run, in a chat or in the checks, makes before it returns what it found.',
+      'About how many calls one search run in a chat makes before it returns what it found.',
       1, 50),
     sameFolder: count(70, "Percent of what is recorded in a deal folder that a PC must find unchanged in its copy before what it does not find there (deleted, or a new version saved over it) leaves the deal for every PC. Below it, the PC takes away only what it had seen itself, so a PC with part of a folder takes nothing from the others.", 51, 100),
     searchPage: count(

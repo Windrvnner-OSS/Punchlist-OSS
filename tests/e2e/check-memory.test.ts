@@ -11,7 +11,6 @@ import { tmp, put, pdf, pcApp, newDeal, StandInService } from './kit';
 import {
   isAgentAsk,
   agentWalks,
-  isPickForAsk,
   isDescribeAsk,
   isAffectsAsk,
   isVerifyAsk,
