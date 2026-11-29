@@ -48,9 +48,10 @@ const foldLetters = (text: string) => text.normalize('NFD').replace(/\p{M}+/gu, 
 /** Compare without case, accents or stray spacing: "resume" finds "Résumé", "lock  up" finds "lock up". */
 export const fold = (text: string) => foldLetters(text).replace(/\s+/g, ' ').trim();
 
-/** A single character in a result, folded without losing the space between matching words. */
-export function foldSearchCharacter(character: string): string {
-  return /\s/.test(character) ? ' ' : foldLetters(character);
+/** Fold a result character, keeping only one space between matching words. */
+export function foldSearchCharacter(character: string, folded: string): string {
+  if (!/\s/.test(character)) return foldLetters(character);
+  return folded && !folded.endsWith(' ') ? ' ' : '';
 }
 
 /** letters and digits only, for matching across hyphens and spaces */

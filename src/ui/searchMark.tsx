@@ -29,8 +29,7 @@ function foldedWithPlaces(text: string) {
   let folded = '';
   const from: number[] = [];
   for (let i = 0; i < text.length; i++) {
-    const one = foldSearchCharacter(text[i]);
-    if (one === ' ' && (!folded || folded.endsWith(' '))) continue;
+    const one = foldSearchCharacter(text[i], folded);
     for (const c of one) {
       folded += c;
       from.push(i);
