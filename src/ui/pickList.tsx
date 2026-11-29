@@ -51,8 +51,7 @@ export function PickList({
   const menu = useRef<HTMLDivElement>(null); const search = useRef<HTMLInputElement>(null);
   const close = () => setOpen(false);
   const searching = names.length >= SEARCH_FROM;
-  const known = names.some((x) => key(x.name) === key(cur));
-  const shown = pickNames(names, q);
+  const { known, shown } = pickNames(names, q, cur);
   const pick = (v: string) => { close(); (document.querySelector(`#${id} > button`) as HTMLElement | null)?.focus(); if (key(v) !== key(cur)) onPick(v); };
 
   // placed under its button and kept inside the window: a long list scrolls inside the menu, the search box and None stay

@@ -11,7 +11,8 @@ import { define, type Plan, type PlanCtx, type Upsert } from '../command';
 import { DealId } from '../../domain/model';
 import { ok, fail, notFound, rejected, type Result } from '../../domain/result';
 import { FirmLayerList, type FirmList, ListId, ListRecord, Item, ItemFrom, ItemId, LAYER_NAMES, firmOf, itemId, itemsFor, key, listId, dealLayers, type Layer } from '../../domain/checklist';
-import { type State, conflictLabel, versionsWord } from '../state';
+import { type State, versionsWord } from '../state';
+import { conflictLabel } from '../recordLabel';
 import { sameContent } from '../../domain/versions';
 
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;

@@ -60,10 +60,9 @@ export function FindingsHead({ view, adding, onNew, children }: {
   view: FindingsView; adding: boolean; onNew: () => void; children: ComponentChildren;
 }) {
   const store = useStore();
-  const { filter: FF, many, showStatus: choice, workstreams: wsl } = view;
+  const { filter: FF, many, hasExtraFilters, showStatus: choice, workstreams: wsl } = view;
   const set = (patch: Partial<typeof FF>) => store.ui({ findingFilter: { ...FF, ...patch } });
   const statuses = findingsStatusLabels(view);
-  const hasExtraFilters = [FF.workstream, FF.reviewed].some(Boolean);
   const more = many || hasExtraFilters;
   const { row, mode } = useFindingsHeadMode(choice, statuses, more);
   const icons = mode % 2 === 1;

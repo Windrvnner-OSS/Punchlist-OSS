@@ -10,7 +10,9 @@ import { ChoiceCheck } from './moreMenu';
 import { PageTop } from './deal';
 import { sharedNumbers, nextQuestionNumber, qaVersions, qaChanged, showsResponder, workstreamForNew, type State }
   from '../app/state';
-import { hasLogVersion, keepOpenQuestion, openQuestionFor, qaEditorWorkstreams, qaPageView } from '../app/qaView';
+import {
+  hasLogVersion, keepOpenQuestion, openQuestionFor, qaEditorWorkstreams, qaPageView, qaRowDraft, qaRowMark,
+} from '../app/qaView';
 import { settledQuestion } from '../app/settledView';
 import { SettledLine, CloseThisQuestion } from './closeSettled';
 import { ConflictView } from './conflict';
@@ -91,25 +93,12 @@ export function QaPage({ dealId }: { dealId: string }) {
     if (sel) markQaLogSeen(store, sel.id);
   }, [sel?.id]);
   const twice = sharedNumbers(s, dealId);                 // numbers two questions hold: both rows are marked
-  // What the row's look alone doesn't say goes in its tooltip (the Draft column is gone): a question in two versions,
-  // one sharing its number with another, or (dimmed) one shown although outside the filter. How two versions show is being designed.
-  const mark = (r: Question) => {
-    const versions = qaVersions(s, r);
-    if (versions) return `${versions}: open it to choose one`;
-    if (twice.has(r.n)) return 'Same number';
-    return r.id === outsideFilter ? 'Outside this filter' : '';
+  const mark = (r: Question) => qaRowMark(s, r, twice, outsideFilter);
+  const tip = (r: Question) => {
+    const label = mark(r);
+    const note = qaRowDraft(r, hide.response).showRowNote ? rowDraftNote(r) : '';
+    return label && note ? `${label} · ${note}` : label || note;
   };
-  /** a ready draft waiting in place of the response: shown in the Response cell after the AI mark, as the panel shows it in the response's place */
-  const waiting = (r: Question) => (r.draft?.status === 'found' && !r.response.trim() ? r.draft.text : '');
-  /**
-   * a ready draft waiting beside a response: the cell keeps the response's words, and the draft is on hover. The AI mark goes only on
-   * what the model wrote: a draft, or a response taken from one, until a person changes its words
-   */
-  const beside = (r: Question) =>
-    (r.draft?.status === 'found' && r.response.trim() ? `${rowDraftNote(r)}: ${r.draft.text}` : '');
-  /** the row's tooltip: its mark, and with the Response column switched off, the waiting draft's note too, so a draft is never unmarked */
-  const tip = (r: Question) =>
-    [mark(r), hide.response && (waiting(r) || beside(r)) ? rowDraftNote(r) : ''].filter(Boolean).join(' · ');
   // the rows' height, measured from those drawn, so the space standing in for the rest is about right; the open question stays drawn
   // Measured once, from the first rows drawn: a height that kept changing would move every row the space stands in for.
   const measured = useRef(false);
@@ -239,8 +228,7 @@ export function QaPage({ dealId }: { dealId: string }) {
                     else select(r.id);
                   }}>
                   <QaRow r={r} hide={hide} wide={wide} versions={qaVersions(s, r)} changed={qaChanged(s, r)}
-                    was={d.qaLogs[0]?.last?.changed?.[r.id]} mark={mark(r)} waiting={waiting(r)} beside={beside(r)}
-                    draftNote={waiting(r) ? rowDraftNote(r) : ''} />
+                    was={d.qaLogs[0]?.last?.changed?.[r.id]} mark={mark(r)} {...rowDraftProps(r)} />
                 </button>)), ...(big ? [<div key="vend" aria-hidden="true" style={{ height: `${(list.length - shownTo) * rowH.current}px` }} />, <Sizer key="vsize" list={list} wide={wide} hide={hide} />] : [])]
               : <p class="emptyline" id="qa-empty" style="padding:28px 12px">{view.hasQuestions ? <>Nothing matches
                 {F.text || F.workstream ? <>. <button type="button" class="linkb" id="qa-clear"
@@ -720,6 +708,12 @@ function draftSub(q: Question, ready = 'Draft Response'): string {
 }
 /** The same, in a table row's tooltips. */
 const rowDraftNote = (q: Question) => draftSub(q, 'Draft from the documents');
+
+function rowDraftProps(question: Question) {
+  const { waiting, beside } = qaRowDraft(question, false);
+  const note = waiting || beside ? rowDraftNote(question) : '';
+  return { waiting, beside: beside ? `${note}: ${question.draft!.text}` : '', draftNote: waiting ? note : '' };
+}
 
 /** What the label over a draft under the response box says. */
 function stackLabel(q: Question): string {

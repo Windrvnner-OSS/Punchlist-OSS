@@ -10,8 +10,8 @@ import { useEffect, useState } from 'preact/hooks';
 import { Icon } from './icons';
 import { AI_LABEL } from '../control';
 import { DocName } from './docName';
-import { useDrafts, draftDate } from './drafts';
-import { newerThan, sourceChips } from '../app/citations';
+import { useDrafts } from './drafts';
+import { currentDraft, draftDate, newerThan, sourceChips } from '../app/citations';
 import { docKey, type Source } from '../domain/model';
 import type { Research } from '../ports';
 
@@ -26,7 +26,9 @@ const now = (text: string) => text.replace(/^Searched /, 'Searching ').replace(/
  */
 /** an earlier draft's date beside its citation, the newest named in the tooltip */
 function DraftOf({ dealId, docId }: { dealId: string; docId: string }) {
-  const drafts = useDrafts(dealId, docId); const newer = newerThan(drafts, docId); const me = drafts.find((d) => d.docId === docId);
+  const drafts = useDrafts(dealId, docId);
+  const newer = newerThan(drafts, docId);
+  const me = currentDraft(drafts, docId);
   return newer && me ? <span class="dr" title={`An earlier draft; the newest is ${draftDate(newer, true)}`}>{draftDate(me)}</span> : null;
 }
 

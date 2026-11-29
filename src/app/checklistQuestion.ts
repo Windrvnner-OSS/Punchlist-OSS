@@ -1,7 +1,8 @@
 import type { Finding } from '../domain/model';
 import type { ChecklistRow } from '../ports';
 import { askBlock } from './asking';
-import { conflictLabel, versionsWord, type State } from './state';
+import { versionsWord, type State } from './state';
+import { conflictLabel } from './recordLabel';
 
 /** Turning an item off blocks a gap question. An open finding can still receive the question started on it. */
 function targetUnavailable(row: ChecklistRow, off: boolean, findingId: string | undefined, finding?: Finding) {
