@@ -47,7 +47,11 @@ describe('the fast model names what new documents affect by permanent ids (#1162
 
   it('maps a settled item named by its id back to that item, and looks at it again', async () => {
     const { after } = await arrive(() => ({ affected: [`i1 ${NOTICE.docId}`] }));
-    expect(after.map((c) => itemsIn(c).map((it) => it.text))).toEqual([['The offtake agreement is signed']]);
+    // the touched item is looked at again by the fast model; as a pass in a pool of fewer than five it is then
+    // sampled, so the standard model settles it too
+    expect(after.map((c) => [c.model, itemsIn(c).map((it) => it.text)])).toEqual([
+      ['fast', ['The offtake agreement is signed']], ['standard', ['The offtake agreement is signed']],
+    ]);
   });
 
   it('asks again, with the same prompt, when a reply names a label or an id it was not shown', async () => {
