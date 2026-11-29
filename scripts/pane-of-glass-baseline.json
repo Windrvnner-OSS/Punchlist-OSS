@@ -1563,13 +1563,6 @@
   {
     "file": "src/ui/qa.tsx",
     "kind": "list",
-    "line": "[mark(r), hide.response && (waiting(r) || beside(r)) ? rowDraftNote(r) : ''].filter(Boolean).join(' · ');",
-    "count": 1,
-    "issue": 1266
-  },
-  {
-    "file": "src/ui/qa.tsx",
-    "kind": "list",
     "line": "const at = can.indexOf(hi);   // -1 if the list opened on a value that cannot be picked now: the first arrow goes to an end",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
