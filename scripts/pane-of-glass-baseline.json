@@ -1435,20 +1435,6 @@
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
   },
   {
-    "file": "src/ui/placeKept.tsx",
-    "kind": "list",
-    "line": "const edit = a.cells.filter((c) => c.changed).map((c) => `${c.heading}: ${shown(c.theirs)}`).join(' · ');",
-    "count": 1,
-    "issue": 1248
-  },
-  {
-    "file": "src/ui/placeKept.tsx",
-    "kind": "list",
-    "line": "const left = chose.filter((c) => c === undefined).length;",
-    "count": 1,
-    "issue": 1248
-  },
-  {
     "file": "src/ui/popups.ts",
     "kind": "list",
     "line": "const by = (el.id && document.querySelector<HTMLElement>(`[aria-controls=\"${CSS.escape(el.id)}\"]`)) || [...(el.parentElement?.querySelectorAll<HTMLElement>('[aria-expanded=\"true\"]') ?? [])].find((b) => !el.contains(b)) || null;",
