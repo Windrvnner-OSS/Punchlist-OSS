@@ -27,11 +27,14 @@ function agentOf(want: (text: string) => string[]) {
     const first = (it: { text: string }) => want(it.text)[0].replace(/\.\w+$/, '');
     if (turn <= items.length) return { tool: 'find', query: first(items[turn - 1]) };
     if (turn === items.length + 1) return { tool: 'read', docs: items.flatMap((it) => want(it.text)) };
-    const opened = new Map([...c.prompt.matchAll(new RegExp(`^(${LISTED_ID}): (?:.*/)?([^/\\n]*?)(?: \\(\\d+ pages\\))?$`, 'gm'))]
+    const listed = new RegExp(`^(${LISTED_ID}): (?:.*/)?([^/\\n]*?)(?: \\(\\d+ pages\\))?$`, 'gm');
+    const opened = new Map([...c.prompt.matchAll(listed)]
       .map((m) => [m[2], m[1]]));
     return { items: items.map((it) => {
       const given = want(it.text).flatMap((name) => (opened.has(name) ? [opened.get(name)!] : []));
-      return given.length ? { id: it.id, result: 'ok', where: given.map((d) => ({ doc: d, page: 1 })) } : { id: it.id, result: 'gap' };
+      return given.length
+        ? { id: it.id, result: 'ok', where: given.map((d) => ({ doc: d, page: 1 })) }
+        : { id: it.id, result: 'gap' };
     }) };
   };
 }
@@ -46,13 +49,15 @@ function kit(DOCS: DocRecord[], items: string[], want: (text: string) => string[
     records: () => DOCS,
     wanted: async (_d, ids) => DOCS.filter((r) => ids.includes(r.docId) && readable(r))
       .map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) })),
-    away: (_d, ids) => ids,                                                        // of those not sent, every one that has not left
-    shut: (_d, ids) => new Map(ids.filter((id) => closed(DOCS.find((r) => r.docId === id)!)).map((id) => [id, folder(id)])),
+    away: (_d, ids) => ids,                                         // of those not sent, every one that has not left
+    shut: (_d, ids) => new Map(ids.filter((id) => closed(DOCS.find((r) => r.docId === id)!))
+      .map((id) => [id, folder(id)])),
   };
   // the standard model settles each item on the document its first word names
   const script = (c: Call) => (o.onAnswer?.(), { items: [...c.prompt.matchAll(/^(c\d+): (.*)$/gm)].map((m) => {
     const id = new RegExp(`^(${LISTED_ID}): (?:.*/)?${m[2].split(' ')[0]}\\.`, 'm').exec(c.prompt)?.[1];
-    return { id: m[1], ...(id ? { result: 'ok', where: [{ doc: id, page: 1, quote: 'As the item requires.' }] } : OK(c)) };
+    const where = [{ doc: id, page: 1, quote: 'As the item requires.' }];
+    return { id: m[1], ...(id ? { result: 'ok', where } : OK(c)) };
   }) });
   return setup(script, { d1: DOCS }, {
     shared: new Mem(), installId: 'pc', docs, agent: agentOf(want), coreFor: () => [],
@@ -79,7 +84,8 @@ describe('a check while a folder may not be opened by this person', () => {
       SHUT(5, 'PPA.docx', { rel: 'Legal/Drafts/2026-03-01/PPA.docx' }),
       OPEN(2, 'PPA blackline to PPA v1.pdf'), OPEN(3, 'Datum.pdf'),
     ];
-    const s = kit(DOCS, ['PPA is signed', 'Datum is signed'], (t) => (t.startsWith('PPA') ? ['PPA blackline to PPA v1.pdf'] : named(t)),
+    const wants = (t: string) => (t.startsWith('PPA') ? ['PPA blackline to PPA v1.pdf'] : named(t));
+    const s = kit(DOCS, ['PPA is signed', 'Datum is signed'], wants,
       { closed: (r) => r.rel.startsWith('Legal/'), readable: (r) => r.rel.startsWith('Open/') });
     await deal(s.repo); val(await s.ai.firstPass('d1'));
     expect(await results(s)).toEqual([['c1', 'unsettled', FOLDER], ['c2', 'satisfied']]);
@@ -106,12 +112,24 @@ describe('a check while a folder may not be opened by this person', () => {
   });
 
   it('a folder that opens again part-way through a check holds nothing back from then on', async () => {
-    let closedNow = true; const DOCS = [SHUT(1, 'PPA.pdf'), ...Array.from({ length: 5 }, (_, i) => OPEN(i + 2, `Doc${i}.pdf`))];
-    const items = ['Doc0 is signed', 'PPA term is 20 years', 'Doc1 is signed', 'Doc2 is signed', 'PPA tariff is fixed', 'Doc3 is signed'];
-    const s = kit(DOCS, items, named, { readable: (r) => r.rel.startsWith('Open/') || !closedNow, closed: (r) => closedNow && r.rel.startsWith('Legal/'), onAnswer: () => { closedNow = false; } });
+    let closedNow = true;
+    const DOCS = [SHUT(1, 'PPA.pdf'), ...Array.from({ length: 5 }, (_, i) => OPEN(i + 2, `Doc${i}.pdf`))];
+    const items = [
+      'Doc0 is signed', 'PPA term is 20 years', 'Doc1 is signed', 'Doc2 is signed', 'PPA tariff is fixed',
+      'Doc3 is signed',
+    ];
+    const s = kit(DOCS, items, named, {
+      readable: (r) => r.rel.startsWith('Open/') || !closedNow,
+      closed: (r) => closedNow && r.rel.startsWith('Legal/'),
+      onAnswer: () => { closedNow = false; },
+    });
     await deal(s.repo);
-    // the first four items are one run; the folder opens as the standard model first answers them, so the next run is not held
+    // the first four items are one run; the folder opens as the standard model first answers them,
+    // so the next run is not held
     val(await s.ai.firstPass('d1'));
-    expect(await results(s)).toEqual([['c1', 'satisfied'], ['c2', 'unsettled', FOLDER], ['c3', 'satisfied'], ['c4', 'satisfied'], ['c5', 'satisfied'], ['c6', 'satisfied']]);
+    expect(await results(s)).toEqual([
+      ['c1', 'satisfied'], ['c2', 'unsettled', FOLDER], ['c3', 'satisfied'], ['c4', 'satisfied'], ['c5', 'satisfied'],
+      ['c6', 'satisfied'],
+    ]);
   });
 });

@@ -1,6 +1,6 @@
 // @vitest-environment node
 // The check agent at the size of a real deal: the repo's 2,400-item checklist against a data room of about 1,000
-// documents in deep folders, some in several drafts, with 100+ planted conflicts and five subjects that have no document.
+// documents in deep folders, some in several drafts, with 100+ planted conflicts and five subjects with no document.
 // The stand-in agent finds each item's subject by name and the stand-in standard model judges what it cites.
 import { it, expect } from 'vitest';
 import { setup, doc, val, deal, Mem, LISTED_ID, type Call } from './reviewKit';
@@ -9,7 +9,9 @@ import { dealList } from './dealList';
 const { items: texts } = dealList();
 const SUBJECT = /the (.+?)(?: has| is| may| runs| needs| was| does| survives| counterparty| co| matches| permit|$)/i;
 const subjectOf = (text: string) => SUBJECT.exec(text)?.[1] ?? '';
-const MISSING = ['decommissioning plan', 'ALTA survey', 'water rights', 'NERC registration', 'major maintenance reserve'];
+const MISSING = [
+  'decommissioning plan', 'ALTA survey', 'water rights', 'NERC registration', 'major maintenance reserve',
+];
 const subjects = [...new Set(texts.map(subjectOf))].filter(Boolean);
 const present = subjects.filter((s) => !MISSING.some((m) => s.includes(m)));
 const nameOf = (subject: string) => `${subject}.pdf`;
@@ -19,7 +21,9 @@ const room = present.flatMap((s, i) => {
   const drafts = i % 4 ? [] : [`${s} v2.pdf`];
   return [nameOf(s), ...drafts].map((name) => ({ name, folder }));
 }).concat(Array.from({ length: 930 }, (_, i) => ({ name: `Filler ${i}.pdf`, folder: `Deal/Filler/Box ${i % 40}` })))
-  .map((d, i) => doc(i + 1, d.name, { rel: `${d.folder}/${d.name}`, words: d.name.toLowerCase().split(/\W+/).filter(Boolean) }));
+  .map((d, i) => doc(i + 1, d.name, {
+    rel: `${d.folder}/${d.name}`, words: d.name.toLowerCase().split(/\W+/).filter(Boolean),
+  }));
 const items = texts.map((text, i) => ({ id: `c${i + 1}`, text }));
 const hasDoc = (text: string) => present.includes(subjectOf(text));
 /** every 15th item that has a document is planted as a conflict */
@@ -34,7 +38,8 @@ function agent() {
     if (turn <= batch.length) return { tool: 'find', query: subjectOf(batch[turn - 1].text) };
     const wanted = [...new Set(batch.filter((it) => hasDoc(it.text)).map((it) => nameOf(subjectOf(it.text))))];
     if (turn === batch.length + 1 && wanted.length) return { tool: 'read', docs: wanted };
-    const opened = new Map([...c.prompt.matchAll(new RegExp(`^(${LISTED_ID}): (?:.*/)?([^/\\n]*?)(?: \\(\\d+ pages\\))?$`, 'gm'))]
+    const listed = new RegExp(`^(${LISTED_ID}): (?:.*/)?([^/\\n]*?)(?: \\(\\d+ pages\\))?$`, 'gm');
+    const opened = new Map([...c.prompt.matchAll(listed)]
       .map((m) => [m[2], m[1]]));
     return { items: batch.map((it) => {
       const id = opened.get(nameOf(subjectOf(it.text)));
@@ -46,15 +51,19 @@ function agent() {
 
 /** the standard model: a planted item is a conflict on the document it was given, the rest are satisfied */
 const standard = (c: Call) => ({ items: [...c.prompt.matchAll(/^(c\d+): (.*)$/gm)].map((m) => {
-  const doc = new RegExp(`^(${LISTED_ID}): (?:.*/)?${subjectOf(m[2]).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\.pdf`, 'm')
+  const subject = subjectOf(m[2]).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const doc = new RegExp(`^(${LISTED_ID}): (?:.*/)?${subject}\\.pdf`, 'm')
     .exec(c.prompt)?.[1];
   const where = [{ doc, page: 2, quote: 'As the item requires.' }];
   return planted.has(m[1])
-    ? { id: m[1], result: 'finding', title: `${m[2]} differs`, workstream: 'Legal', body: ['It differs. [1]'], sources: where }
+    ? {
+      id: m[1], result: 'finding', title: `${m[2]} differs`, workstream: 'Legal', body: ['It differs. [1]'],
+      sources: where,
+    }
     : { id: m[1], result: 'ok', where };
 }) });
 
-it('2,400 items against 1,000 documents: each item has one outcome, conflicts are findings, missing subjects are gaps', async () => {
+it('2,400 items, 1,000 documents: one outcome per item, conflicts are findings, missing subjects gaps', async () => {
   const s = setup(standard, { d1: room }, {
     shared: new Mem(), installId: 'pc', agent: agent(), checklist: () => ({ broad: items, product: [], sector: [] }),
   } as never);

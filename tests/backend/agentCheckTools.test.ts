@@ -191,7 +191,9 @@ describe('a check run', () => {
     const away = RECORDS[0].docId;
     const gap = answerOf({ id: ITEM, result: 'gap' });
     const { kit, seen } = kitWith((n) => (n === 1 ? { tool: 'read', docs: ['Finance/Credit Agreement.pdf'] } : gap), {
-      send: async (sent: { rec: DocRecord }[]) => ({ files: [], listing: '', got: sent.filter((s) => s.rec.docId !== away) }),
+      send: async (sent: { rec: DocRecord }[]) => ({
+        files: [], listing: '', got: sent.filter((s) => s.rec.docId !== away),
+      }),
     } as never);
     const done = await agent(kit).check(question());
     expect(done.unread).toEqual([away]);

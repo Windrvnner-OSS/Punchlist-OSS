@@ -113,7 +113,10 @@ class CheckLoop {
     const { run, kit } = this;
     const research = { steps: run.steps.map((s) => ({ ...s })), ms: kit.now() - run.progress.t0 };
     const docs = this.attached.map((s) => s.rec.docId);
-    return { outcome, items, trail: [...run.finds], closed: [...run.closed], unread: [...this.unread], research, read: run.touched.size, docs };
+    return {
+      outcome, items, trail: [...run.finds], closed: [...run.closed], unread: [...this.unread], research,
+      read: run.touched.size, docs,
+    };
   }
 
   /** one turn's reply, the documents read so far attached as `share` leaves them */
