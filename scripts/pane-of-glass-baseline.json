@@ -604,13 +604,6 @@
   {
     "file": "src/ui/dialogs.tsx",
     "kind": "list",
-    "line": "onClick={() => set({ folders: nd.folders.filter((_, at) => at !== index) })}>",
-    "count": 1,
-    "issue": 1299
-  },
-  {
-    "file": "src/ui/dialogs.tsx",
-    "kind": "list",
     "line": "xs.find((b) => b.getAttribute('aria-label') === `Remove ${path}`)?.focus();",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
