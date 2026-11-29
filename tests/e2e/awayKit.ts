@@ -69,6 +69,10 @@ export function model(onCheck: () => void = () => {}) {
     if (isAffectsAsk(c)) return JSON.stringify({ items: [], findings: [] });
     if (isHearAsk(c)) return JSON.stringify({ affected: [] });
     if (isVerifyAsk(c)) return JSON.stringify({ stands: true });
+    // the chat model chooses its first search itself (#1498); the answer then cites what that search found
+    if (/^This is turn 1 of at most /m.test(c.prompt)) {
+      return JSON.stringify({ tool: 'search', what: 'documents', query: 'agreement signed' });
+    }
     return JSON.stringify({ text: 'It is signed. [1]', sources: [{ doc: nth(c, 1), page: 1 }] });
   });
 }
