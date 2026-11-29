@@ -142,7 +142,7 @@ describe('a draft whose request is refused as too long later in a run', () => {
     const answer = (c: Call) => {
       if (!isTurn(c)) return { text: '', sources: [] };
       turn++;
-      return turn === 1 ? { tool: 'read', docs: [DRAFT.name] } : { text: 'The ratio is 1.20x.', sources: [] };
+      return turn === 1 ? { tool: 'read', docs: [`vdr/${DRAFT.rel}`] } : { text: 'The ratio is 1.20x.', sources: [] };
     };
     const s = setup(answer, { d1: [DRAFT, FA, TS] }, { changes: clauseChanges(PASSAGES), library: [] });
     await deal(s.repo);

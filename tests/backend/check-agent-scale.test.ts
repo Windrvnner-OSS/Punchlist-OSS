@@ -5,6 +5,7 @@
 import { it, expect } from 'vitest';
 import { setup, doc, val, deal, Mem, LISTED_ID, type Call } from './reviewKit';
 import { dealList } from './dealList';
+import { roomPath } from '../../src/backend/families';
 
 const { items: texts } = dealList();
 const SUBJECT = /the (.+?)(?: has| is| may| runs| needs| was| does| survives| counterparty| co| matches| permit|$)/i;
@@ -15,6 +16,8 @@ const MISSING = [
 const subjects = [...new Set(texts.map(subjectOf))].filter(Boolean);
 const present = subjects.filter((s) => !MISSING.some((m) => s.includes(m)));
 const nameOf = (subject: string) => `${subject}.pdf`;
+/** a subject's document, by its whole path in the data room: a document is read by id or path, never by name */
+const pathOf = (subject: string) => roomPath(room.find((r) => r.name === nameOf(subject))!);
 /** a document per subject four folders down, a second draft for every fourth, and filler documents around them */
 const room = present.flatMap((s, i) => {
   const folder = `Deal/${String(i % 12).padStart(2, '0')} Section/Group ${i % 7}/${s}`;
@@ -36,7 +39,7 @@ function agent() {
     const turn = +/This is turn (\d+) of/.exec(c.prompt)![1];
     if (turn === 1) batch = [...c.prompt.matchAll(/^(c\d+): (.*)$/gm)].map((m) => ({ id: m[1], text: m[2] }));
     if (turn <= batch.length) return { tool: 'find', query: subjectOf(batch[turn - 1].text) };
-    const wanted = [...new Set(batch.filter((it) => hasDoc(it.text)).map((it) => nameOf(subjectOf(it.text))))];
+    const wanted = [...new Set(batch.filter((it) => hasDoc(it.text)).map((it) => pathOf(subjectOf(it.text))))];
     if (turn === batch.length + 1 && wanted.length) return { tool: 'read', docs: wanted };
     const listed = new RegExp(`^(${LISTED_ID}): (?:.*/)?([^/\\n]*?)(?: \\(\\d+ pages\\))?$`, 'gm');
     const opened = new Map([...c.prompt.matchAll(listed)]

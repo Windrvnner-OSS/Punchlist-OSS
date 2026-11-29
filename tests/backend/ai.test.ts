@@ -1834,7 +1834,7 @@ describe('the first pass', () => {
 
   it('an item is not closed on a report of other documents: the agent opens the folder that holds them, reads them, and the standard model judges those', async () => {
     const P1 = doc(11, 'ENV-2024-0043.pdf', { rel: '05 Permits/ENV-2024-0043.pdf', pages: 6 }), P2 = doc(12, 'Scan 7.pdf', { rel: '05 Permits/Scan 7.pdf', pages: 3 }), LUNCH = doc(13, 'Lunch menu.pdf', { rel: '09 Misc/Lunch menu.pdf' });
-    const agent = [{ tool: 'open_folder', folder: 'vdr/05 Permits' }, { tool: 'read', docs: ['ENV-2024-0043.pdf', 'Scan 7.pdf'] },
+    const agent = [{ tool: 'open_folder', folder: 'vdr/05 Permits' }, { tool: 'read', docs: ['vdr/05 Permits/ENV-2024-0043.pdf', 'vdr/05 Permits/Scan 7.pdf'] },
       { items: [{ id: 'x1', result: 'ok', where: [{ doc: P1.docId, page: 4 }, { doc: P2.docId, page: 1 }] }, { id: 'x2', result: 'gap', need: 'interconnection facilities study' }] }];
     const s = setup((c) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, result: 'finding', title: 'The environmental permit carries a noise condition', workstream: 'Environmental & social', body: ['Condition 4 limits night-time operation. [1] The scan repeats it. [2]'], next: 'Ask the technical advisor.', sources: [{ doc: tag(c, P1), page: 4 }, { doc: tag(c, P2), page: 1 }] })) }),
       { d1: [FA, TS, IM, MODEL, P1, P2, LUNCH] }, { agent: (_c, n) => agent[n - 1], checklist: () => ({ broad: [{ id: 'x1', text: 'Every consent is in place and unconditional' }, { id: 'x2', text: 'The link to the network is contracted' }], product: [], sector: [] }) }); await deal(s.repo);
@@ -1942,7 +1942,7 @@ describe('the first pass', () => {
   it('a run changes nothing that has not changed: only what was left unsettled is tried again, and an item with a finding is never checked twice', async () => {
     const recs = { d1: [FA, TS, IM, MODEL, SIDE, MINUTES] }; let reading = usual; const base = agentReads(recs); let arrived = false;
     // once the insurance report is there, the agent reads it and cites it for the insurance item alone
-    const agent = (c: Call) => { const r = base(c) as { items?: { id: string; result: string; where?: unknown[] }[] }; if (!arrived) return r; if (/This is turn 1 of/.test(c.prompt)) return { tool: 'read', docs: ['Insurance advisor report.pdf'] };
+    const agent = (c: Call) => { const r = base(c) as { items?: { id: string; result: string; where?: unknown[] }[] }; if (!arrived) return r; if (/This is turn 1 of/.test(c.prompt)) return { tool: 'read', docs: ['vdr/Insurance advisor report.pdf'] };
       return { items: r.items!.map((i) => (i.id === 'b3' || i.id === 's3' ? i : { ...i, result: 'gap', where: [] })) }; };
     const s = setup((c) => reading(c), recs, { agent, checklist: () => LIST, affects: (c) => affectedMatching(c, /insurance/i) }); await deal(s.repo); val(await tomb(s.repo, 'f_gone', 'Deleted by a person before', 'b4'));
     const one = val(await s.ai.firstPass('d1')); const n1 = s.calls.length;
@@ -1986,7 +1986,7 @@ describe('the first pass', () => {
     // it is not asked to fix a reply that could be read, however loosely it was written
     const loose = searching(
       () =>
-        "```json\n{'text': 'It is 1.25x. [1]', 'sources': [{'doc': 'Credit Agreement.pdf', 'page': 'p. 14',},],}\n```",
+        "```json\n{'text': 'It is 1.25x. [1]', 'sources': [{'doc': 'vdr/Credit Agreement.pdf', 'page': 'p. 14',},],}\n```",
       'lock-up ratio',
     );
     expect(val(await loose.ai.answer(ask('What is the lock-up ratio?'))).sources.length).toBe(1);
@@ -2010,7 +2010,7 @@ describe('the first pass', () => {
         'Sure!\n{"text": ["It is 1.25x. [1]", "The term sheet agrees. [2] The model too. [3] And the memorandum. [4] '
         + 'Not this. [5] Nor this. [6]"], '
         + `"sources": [{"document": "${tag(c, FA)}", "page": "p. 14"}, `
-        + '{"doc": "Term sheet (signed).pdf", "page": "3-4"}, '
+        + '{"doc": "vdr/Term sheet (signed).pdf", "page": "3-4"}, '
         + `{"doc": "${tag(c, MODEL)}", "sheet": "Debt", "cell": "B20"}, `
         + '{"doc": "vdr/Information memorandum.pdf", "page": "7"}, '
         + `{"doc": "${tag(c, FA)}", "page": "clause 14.2"}, {"doc": "${tag(c, TS)}", "page": 99}], `
@@ -2589,7 +2589,7 @@ describe('documents and runners together, on a real folder', () => {
       const d = (name: string) => new RegExp(`^(${LISTED_ID}): (?:.*/)?${name}`, 'm').exec(call.prompt)?.[1];
       if (call.prompt.startsWith('Describe the document')) { const name = /Describe the document (.*)\.\n/.exec(call.prompt)![1]; return JSON.stringify({ summary: `This is ${name}.`, keywords: ['lock-up'] }); }
       if (isAgentAsk(call)) {   // the agent reads the agreement and the term sheet, and cites both for each item
-        if (/This is turn 1 of/.test(call.prompt)) return JSON.stringify({ tool: 'read', docs: ['Credit Agreement.pdf', 'Term sheet.pdf'] });
+        if (/This is turn 1 of/.test(call.prompt)) return JSON.stringify({ tool: 'read', docs: ['vdr/01 Finance/Credit Agreement.pdf', 'vdr/01 Finance/Term sheet.pdf'] });
         const where = [{ doc: d('Credit Agreement.pdf'), page: 14 }, { doc: d('Term sheet.pdf'), page: 3 }];
         return JSON.stringify({ items: ['b1', 's1'].map((id) => ({ id, result: 'ok', where })) });
       }
