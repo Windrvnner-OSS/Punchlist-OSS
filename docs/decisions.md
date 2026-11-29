@@ -370,6 +370,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - The first pass checks the documents against the checklist in batches; a run never stops to ask a person. It runs
   the check loop above.
 - Check again runs the fast model on everything, then the standard model to confirm what it flags and a sample of what passed, and offers **Check Again in Depth** when too much is overturned. It runs the check loop above on every item.
+- The standard model's sample of passes is a tenth of them, at least five, set by `limits.samplePercent` (10) and `limits.sampleLeast` (5) in the control file (#1553).
 - Check again is always in the deal's ⋯ menu. On Overview, a Check again line shows only when a check is due (running, incomplete, or with items not yet checked), and offers **Check the N Left Out** when that applies. A check requested while the PC is out of sync starts once it is back in sync.
 - A gap shows its search trail ("Searched for …").
 - For new documents and responses, one fast call says what they affect, and only that is looked at.

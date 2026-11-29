@@ -69,7 +69,13 @@ export interface RoundDef {
   marked?: string[];
   /** for `rest`: the check round whose left-out pieces this one works */
   of?: string;
+  /** the share of passes the standard model checks again, and the fewest, as set when the round started (#1553) */
+  sample?: SampleSize;
 }
+/** the size of a sample: a percent of the passes, rounded up, and at least `least` (all of them when fewer passed) */
+export interface SampleSize { percent: number; least: number }
+/** a round planned before the setting existed was drawn with a tenth of the passes, at least five */
+const SAMPLE_BEFORE_SETTING: SampleSize = { percent: 10, least: 5 };
 export type Outcome = 'ok' | 'finding' | 'gap' | 'unsettled';
 /** A finding's answer from a look: whether it still stands (null: can't tell), and whether it was marked. */
 export interface VerifiedFinding { finding: string; stands: boolean | null; marked: boolean }
@@ -431,9 +437,9 @@ export const unitOf = (blocks: Map<string, number>, p: Piece) =>
 
 /**
  * Which pieces a quick check samples: of everything the fast model passed (items it agreed with, and findings it let
- * stand), a tenth and at least five, as before, but chosen by hash from the round's id rather than at random, so every
- * PC draws the same sample whoever did the work. The sample is known once every look and every fast answer is in; null
- * means not known yet.
+ * stand), the round's share of them (`RoundDef.sample`, a tenth and at least five by default), chosen by hash from
+ * the round's id rather than at random, so every PC draws the same sample whoever did the work. The sample is
+ * known once every look and every fast answer is in; null means not known yet.
  */
 export function sampled(r: RoundState, facts: Map<string, PieceFacts>, key: string): boolean | null {
   if (r.def.kind === 'deep') return false;
@@ -481,7 +487,8 @@ function draw(r: RoundState, facts: Map<string, PieceFacts>): Set<string> | null
     ...looks.filter((p) => inPool(facts.get(p.key)!)),
     ...(r.def.kind === 'quick' ? findings.filter((p) => facts.get(p.key)!.fast!.stands === true) : []),
   ];
-  const size = Math.min(pool.length, Math.max(5, Math.ceil(pool.length / 10)));
+  const { percent, least } = r.def.sample ?? SAMPLE_BEFORE_SETTING;
+  const size = Math.min(pool.length, Math.max(least, Math.ceil((pool.length * percent) / 100)));
   const hashed = pool.map((p) => ({ key: p.key, hash: hex(`${r.def.id}\u0000${p.key}`) }));
   hashed.sort((a, b) => (a.hash < b.hash ? -1 : 1));
   return new Set(hashed.slice(0, size).map((x) => x.key));

@@ -321,6 +321,13 @@ const SPEC = {
       'About how many calls one search run in a chat makes before it returns what it found.',
       1, 50),
     sameFolder: count(70, "Percent of what is recorded in a deal folder that a PC must find unchanged in its copy before what it does not find there (deleted, or a new version saved over it) leaves the deal for every PC. Below it, the PC takes away only what it had seen itself, so a PC with part of a folder takes nothing from the others.", 51, 100),
+    samplePercent: count(10,
+      'Percent of what the fast model passes in a check that the standard model checks again as a sample, '
+      + 'never fewer than limits.sampleLeast. Every flagged item is checked in full regardless.',
+      1, 100),
+    sampleLeast: count(5,
+      'The fewest passes the standard model checks again as a sample (all of them when fewer passed).',
+      1, 100),
     searchPage: count(
       25,
       'Findings or questions one search of them gives the chat at a time; the chat asks for the next page. ' +

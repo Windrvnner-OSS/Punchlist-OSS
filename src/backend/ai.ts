@@ -166,6 +166,9 @@ export interface AiOptions {
   shortlist?: number;
   /** most calls one search run of the chat agent makes (default: control.limits.searchCalls) */
   searchCalls?: number;
+  /** percent of passes the standard model checks again, and the fewest it does (default: control.limits.sample*) */
+  samplePercent?: number;
+  sampleLeast?: number;
   /** a folder of more documents than this is read by the chat agent only once the person agrees (default: control.limits.folderDocs) */
   folderDocs?: number;
   /** findings or questions one search of them gives the chat agent a page (default: control.limits.searchPage) */
@@ -3873,9 +3876,10 @@ export function nodeAi(o: AiOptions) {
      *
      * The quick check: the fast model goes over everything. Whatever it does not confirm is put to the standard model
      * before anything changes: an item gets its full check, and a finding is marked for a person to reassess if the
-     * standard model agrees it no longer stands. Then a sample of what the fast model passed, a tenth of each block
-     * rounded up, is checked by the standard model too. Where they disagree the standard model's answer stands; and if
-     * it overturns more than one in five of the sample, `offerDeep` says so.
+     * standard model agrees it no longer stands. Then a sample of what the fast model passed, the share set by
+     * `control.limits.samplePercent` (at least `sampleLeast`), is checked by the standard model too. Where they
+     * disagree the standard model's answer stands; and if it overturns more than one in five of the sample,
+     * `offerDeep` says so.
      *
      * The deep check (`deep`): the standard model on everything, no sample.
      *
@@ -4526,6 +4530,11 @@ export function nodeAi(o: AiOptions) {
     // every item starts at the fast look; what it has no usable record for is looked for by the agent (#1553)
     return [...items.map((it) => item(it, 'glance', x.latest.get(it.id) ? 'settled' : 'unsettled')), ...findings];
   }
+  /** the size of the sample a round starts with, written into its plan so every PC draws the same (#1553) */
+  const sampleSetting = () => ({
+    percent: o.samplePercent ?? control.limits.samplePercent,
+    least: o.sampleLeast ?? control.limits.sampleLeast,
+  });
   /**
    * Start a round: `opening`, the preparation, then the round line. A round of the same kind that another PC opened
    * meanwhile with a lower id is joined instead (`yielded`); with nothing to work and no mark made, the opening ends
@@ -4554,7 +4563,20 @@ export function nodeAi(o: AiOptions) {
       if (rival) { await say(dealId, { merged: { round: id, into: rival, extra: [] } }); return { yielded: rival, mine: pieces.length > 0 }; }
       if (!pieces.length && !marked.length) { await say(dealId, { done: { items: x.list.map((it) => it.id), docs: x.here, opening: id } }); return { empty: true }; }
       const of = kind === 'rest' ? leftOf(v, x.latest)?.round.def.id : undefined;
-      const def: RoundDef = { id, kind, by: me, ...whoAmI(), docs: docsHash(x.here), docList: x.here, core: { key: docsHash(core), ids: core }, block: batch, pieces, ...(marked.length ? { marked } : {}), ...(of ? { of } : {}) };
+      const def: RoundDef = {
+        id,
+        kind,
+        by: me,
+        ...whoAmI(),
+        docs: docsHash(x.here),
+        docList: x.here,
+        core: { key: docsHash(core), ids: core },
+        block: batch,
+        pieces,
+        sample: sampleSetting(),
+        ...(marked.length ? { marked } : {}),
+        ...(of ? { of } : {}),
+      };
       await say(dealId, { plan: def });
       const made = (await look(dealId)).v.rounds.get(id); if (made) await join(dealId, made);   // a member at once, so no PC (this one included) takes the round for one nobody is in
       return { round: id };
