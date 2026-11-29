@@ -1,6 +1,6 @@
 // Fails when an allowance file grows relative to main: every entry, whether it cites an issue or a decision, may only
 // be kept, lowered or removed, and a decision must already be on main's scripts/verified-decisions.json.
-// Five unchanged display entries can switch from their original issues to the decision in #1384.
+// Three unchanged display entries can switch from their original issues to the decision in #1384.
 // A pane-of-glass issue entry may move to the new text of an edited line (scripts/allowance-moves.mjs).
 // Needs full history (CI's static job has it).
 import { existsSync, readFileSync } from 'node:fs';
@@ -16,9 +16,6 @@ const displayDecision = 'Formatting a value for display, and screen-only state s
 
 // Exact original entries reviewed under #1240, including the three matches on the research label's line.
 const reviewedDisplayEntries = [
-  [1319, 1, 'src/ui/citedEditor.tsx', 'loop',
-    "for (const code of Array.from(page.querySelectorAll('script, style'))) code.remove();"],
-  [1319, 1, 'src/ui/citedEditor.tsx', 'loop', 'for (const node of Array.from(root.childNodes)) out += nodeText(node);'],
   [1245, 1, 'src/ui/docPanel.tsx', 'pattern', 'const isNumber = (cell: string) => /^[\\d.,()%-]+$/.test(cell);'],
   [1250, 1, 'src/ui/drafts.tsx', 'pattern', 'const m = d.date ? /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(d.date) : null;'],
   [1376, 3, 'src/ui/research.tsx', 'pattern',
