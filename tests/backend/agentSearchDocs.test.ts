@@ -244,19 +244,23 @@ describe('one extra Chat file for a clean draft and blackline (#1213)', () => {
     expect(result).toMatchObject({ ok: true, value: { sources: [{ dealId: own, docId: selected.docId }] } });
   });
 
-  it('names the unread pair if the service refuses its nine-file request', async () => {
-    const first = ordinary.slice(0, 7);
-    const s = setupIn([...first, ...pair], [], Infinity, NO_HELP, { answerLimit: 8 });
-    const result = await s.ai.answer({ ...ask('Summarize.'), attachments: attach([...first, blackline]) });
-    expect(s.turns.map((call) => call.files.length)).toEqual([9]);
-    expect(result).toMatchObject({
-      ok: false, error: { kind: 'rejected', message: expect.stringContaining('could not be read together') },
+  it.each([false, true])('names the unread pair and leaves a refused blackline undescribed (native: %s)',
+    async (native) => {
+      const first = ordinary.slice(0, 7);
+      const summary = { summary: 'The agreement sets out the credit terms.', keywords: ['credit'] };
+      const s = setupIn([...first, ...pair], [], Infinity, summary, { answerLimit: 8, describe: true, native });
+      const result = await s.ai.answer({ ...ask('Summarize.'), attachments: attach([...first, blackline]) });
+      expect(s.turns.map((call) => call.files.length)).toEqual([9]);
+      expect(result).toMatchObject({
+        ok: false, error: { kind: 'rejected', message: expect.stringContaining('could not be read together') },
+      });
+      if (!result.ok) {
+        expect(result.error.message).toContain(clean.name);
+        expect(result.error.message).toContain(blackline.name);
+      }
+      await s.ai.described('d1');
+      expect(s.described).not.toContain(blackline.docId);
     });
-    if (!result.ok) {
-      expect(result.error.message).toContain(clean.name);
-      expect(result.error.message).toContain(blackline.name);
-    }
-  });
 
   it('withholds the extra-slot blackline if its clean draft is unavailable, then retries the pair', async () => {
     const first = ordinary.slice(0, 7);
@@ -274,7 +278,7 @@ describe('one extra Chat file for a clean draft and blackline (#1213)', () => {
     expect(result).toMatchObject({ ok: true, value: { research: { read: { docs: 9, of: 9 } } } });
   });
 
-  it.each([false, true])('describes the extra-slot blackline only if it can be sent (draft available: %s)',
+  it.each([false, true])('describes the extra-slot blackline only after a successful read (draft available: %s)',
     async (available) => {
       const first = ordinary.slice(0, 7);
       const summary = { summary: 'The agreement sets out the credit terms.', keywords: ['credit'] };

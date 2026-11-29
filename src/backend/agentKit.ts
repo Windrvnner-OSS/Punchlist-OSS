@@ -13,6 +13,7 @@ export interface Sent { dealId: string; rec: DocRecord }
 export interface DealDoc { dealId: string; rec: DocRecord }
 /** The pair that earned an additional Chat file slot. */
 export type ExtraPair = { clean: DealDoc; blackline: DealDoc };
+export type SentFiles = { files: string[]; listing: string; got: Sent[]; describeExtra?: () => void };
 /** a citation as a model writes it */
 export interface Cited {
   doc?: unknown;
@@ -73,10 +74,9 @@ export interface AgentKit {
   /**
    * put documents in the store and list them for a prompt, each by its id (`spansDeals`: with its deal), a draft's
    * tracked changes as `share` leaves them (#1381); `got` are those really there. An extra-slot blackline needs its
-   * clean draft in the request (#1213).
+   * clean draft in the request. Queue its description with `describeExtra` once the reply is usable (#1213).
    */
-  send(sent: Sent[], spansDeals: boolean, share: ChangeShare, extraPair?: ExtraPair):
-    Promise<{ files: string[]; listing: string; got: Sent[] }>;
+  send(sent: Sent[], spansDeals: boolean, share: ChangeShare, extraPair?: ExtraPair): Promise<SentFiles>;
   /** keep the citations that can be stood behind, renumbering the markers in the text */
   fit(text: string, cited: Cited[] | undefined, sent: Sent[], withDeal: boolean): { text: string; sources: Source[] };
   /** a document's path from its deal's folder, as prompts show it */

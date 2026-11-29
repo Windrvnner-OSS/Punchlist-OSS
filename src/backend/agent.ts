@@ -64,7 +64,7 @@ import { strings, prose, list as listOf } from './lenient';
 import { TOO_LONG_ASK, TOO_LONG_REPLY, UNREAD_REPLY, withFewerChanges, type ChangeShare } from './limits';
 import { control, SERVICE } from '../control';
 import { codeOf, type AgentKit, type AgentOptions, type AgentQuestion } from './agentKit';
-import type { Cited, Run, Sent } from './agentKit';
+import type { Cited, Run, Sent, SentFiles } from './agentKit';
 import { AgentRun, type AttachmentView } from './agentRun';
 import { catchUp, pageNumber, search, type What } from './agentSearch';
 import { FolderMemory, FolderReader } from './agentFolder';
@@ -241,12 +241,12 @@ class Answering {
   private async reply(turnNumber: number, last: boolean, share: ChangeShare): Promise<Record<string, unknown> | null> {
     const { kit, question, run } = this;
     this.turnNow = undefined;
-    const { files, listing, got } = await kit.send(run.whole, run.spansDeals, share, run.extraPair);
-    const turn = this.turnOf(turnNumber, last, files, listing, run.attachmentView(got));
+    const sent = await kit.send(run.whole, run.spansDeals, share, run.extraPair);
+    const turn = this.turnOf(turnNumber, last, sent);
     this.turnNow = turn;
     if (kit.talk) return this.conversation.ask(turn);
     const reply = await kit.askJson({
-      kind: 'answer', model: question.model, system: turn.system, prompt: turn.full(true), files,
+      kind: 'answer', model: question.model, system: turn.system, prompt: turn.full(true), files: turn.files,
       unusable: turn.unusable,
     }, turn.keys, turn.shape);
     if (reply) turn.accept();
@@ -254,9 +254,9 @@ class Answering {
   }
 
   /** the pieces of this turn's prompt */
-  private turnOf(turnNumber: number, last: boolean, files: string[], listing: string,
-    attachment: AttachmentView): Turn {
+  private turnOf(turnNumber: number, last: boolean, { files, listing, got, describeExtra }: SentFiles): Turn {
     const { kit, question } = this;
+    const attachment = this.run.attachmentView(got);
     const docLine = (s: Sent) => this.run.docLine(s);
     const ending = this.stopped
       ? ' The person stopped the research: answer now from what you have, with no tool, and say what was not looked at.'
@@ -267,7 +267,10 @@ class Answering {
       files,
       listing,
       attachment,
-      accept: () => this.run.finishRead(attachment),
+      accept: () => {
+        this.run.finishRead(attachment);
+        describeExtra?.();
+      },
       turnLine,
       docLine,
       system: `${inlineTools(this.limits.width)}\n\n${kit.rules}`,

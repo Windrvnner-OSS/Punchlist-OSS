@@ -78,7 +78,7 @@ import type { ChangeList } from './convert';
 import { chatAgent, type AgentKit, type Sent, type Cited } from './agent';
 import { AI_DRAFTED, questionIdsIn, questionsForIds, responseHeader } from './qaRow';
 import { citesUnsent, docHandle, docsUnusable, namesOnlyShown, sentAs, unknownIds, unknownInPairs } from './recordIds';
-import type { DealDoc, ExtraPair, Looked, Unusable } from './agentKit';
+import type { DealDoc, ExtraPair, Looked, SentFiles, Unusable } from './agentKit';
 import {
   RATINGS, riskGroups, keyRisksOf, unratedFindings, type Grouped, type Rating, type RiskGroup,
 } from '../domain/memo';
@@ -1594,11 +1594,16 @@ export function nodeAi(o: AiOptions) {
   /** A Chat blackline using the extra slot needs its draft in this call, including after file loading (#1213). */
   function filesForSend(dealId: string, mine: Sent[], ids: Record<string, string>, extraPair?: ExtraPair): Sent[] {
     const extra = extraPair?.blackline.dealId === dealId ? extraPair : undefined;
-    const chosen = extra && !ids[extra.clean.rec.docId]
-      ? mine.filter(({ rec }) => rec.docId !== extra.blackline.rec.docId)
-      : mine;
-    describeSoon(dealId, chosen.map(({ rec }) => rec.docId));
-    return chosen;
+    const ordinary = extra ? mine.filter(({ rec }) => rec.docId !== extra.blackline.rec.docId) : mine;
+    describeSoon(dealId, ordinary.map(({ rec }) => rec.docId));
+    return extra && !ids[extra.clean.rec.docId] ? ordinary : mine;
+  }
+  /** The extra blackline should only be described if the provider accepted the larger Chat request. */
+  function describeSentExtra(got: Sent[], extraPair?: ExtraPair): (() => void) | undefined {
+    const blackline = extraPair?.blackline;
+    if (blackline && got.some(({ dealId, rec }) => dealId === blackline.dealId && rec.docId === blackline.rec.docId)) {
+      return () => describeSoon(blackline.dealId, [blackline.rec.docId]);
+    }
   }
   /**
    * Put these documents in the store and describe them for the prompt. `got` are the ones that are really there: a
@@ -1607,7 +1612,7 @@ export function nodeAi(o: AiOptions) {
    * so each document is named with its deal (#1162).
    */
   async function send(sent: Sent[], spansDeals: boolean, share: ChangeShare, extraPair?: ExtraPair):
-    Promise<{ files: string[]; listing: string; got: Sent[] }> {
+    Promise<SentFiles> {
     const files: string[] = []; const lines: string[] = []; const got: Sent[] = [];
     const idOf = (s: Sent) => docHandle(s, spansDeals);
     // the passages this request lists are counted afresh (#1381)
@@ -1637,7 +1642,7 @@ export function nodeAi(o: AiOptions) {
         }
       }
     }
-    return { files, listing: lines.join('\n'), got };
+    return { files, listing: lines.join('\n'), got, describeExtra: describeSentExtra(got, extraPair) };
   }
   /** those of some documents that can be put in the store from this PC. A store that cannot take them is none of them; only a service that cannot be reached throws. */
   /** `unsent`, when given, is filled with the ids of those that could not be put in the store, so a reason names only them */
