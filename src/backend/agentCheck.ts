@@ -64,3 +64,18 @@ export async function checkBatch(run: CheckRun, items: CheckedItemText[]): Promi
   }
   return out;
 }
+
+const RECHECK = 'This finding was raised on the deal earlier. Find the documents that show whether it still stands as '
+  + 'written, the newest included, and read them before you answer. Answer with result "ok" when they show that it '
+  + 'still stands, "finding" when they show that it does not, "gap" when the data room has nothing on it.';
+
+/**
+ * The documents the agent reads to find out whether a finding still stands (`text`, its words as written), by id.
+ * Nothing is picked for it; what it opens is what it chose. A run that failed or ran out of turns gives what it had
+ * read by then; the service not being reachable throws.
+ */
+export async function findDocuments(run: CheckRun, finding: { id: string; text: string }): Promise<string[]> {
+  const question = questionFor(run, [finding]);
+  const done = await run.agent.check({ ...question, message: `${RECHECK}\n\n${checkLine(finding)}` });
+  return done.docs;
+}
