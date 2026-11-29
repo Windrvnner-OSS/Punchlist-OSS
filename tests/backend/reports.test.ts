@@ -50,6 +50,7 @@ describe('reported periods in the findings sweep (#432)', () => {
 
   it.each([
     ['Monthly Operating Report.pdf', ['2025-01', '2025-02', '2025-03']],
+    ['Monthly Operating Report 2025.pdf', dates],
     ['Monthly Operating Report (Issued 2025-04-10).pdf', ['2025-01', '2025-02', '2025-03']],
     ['Monthly Operating Report (Issue Date 2025-04-10).pdf', dates],
     ['Monthly Operating Report (2025-04-10 Issued).pdf', dates],
@@ -69,6 +70,7 @@ describe('reported periods in the findings sweep (#432)', () => {
     ['Monthly Compliance Report for PPA dated 2024-04-15.pdf', dates],
     ['Monthly Compliance Report_for_PPA dated 2024-04-15.pdf', dates],
     ['Quarterly Report.pdf', ['2025-03-31', '2025-06-30']],
+    ['Quarterly Operating Report 2025.pdf', ['2025-03-31', '2025-06-30']],
     ['Quarterly Report.pdf', ['2025-03-24', '2025-03-31']],
     ['Annual Report.pdf', ['2024-12-31', '2025-12-31']],
     ['Daily Log.pdf', ['2025-01-30', '2025-01-31']],
@@ -82,9 +84,14 @@ describe('reported periods in the findings sweep (#432)', () => {
     expect(result.docs.map((d) => d.docId)).toEqual(folders.map((_, i) => String(i)));
     expect(result.earlier.size).toBe(0);
   });
-  it.each(['Operating Report - Monthly.pdf', 'Operating Report (Monthly).pdf'])(
-    'sweeps each period of %s with the cadence in the title', (name) => {
-      expect(candidates(name, dates, 'Operations').docs.map((d) => d.docId)).toEqual(['0', '1']);
+  it.each([
+    ['Operating Report - Monthly.pdf', dates],
+    ['Operating Report (Monthly).pdf', dates],
+    ['Operating Report (Monthly Update).pdf', dates],
+    ['Environmental Compliance Statement (Quarterly Filing).pdf', ['2025-03-31', '2025-06-30']],
+  ])(
+    'sweeps each period of %s with the cadence in the title', (name, folders) => {
+      expect(candidates(name, folders, 'Operations').docs.map((d) => d.docId)).toEqual(['0', '1']);
     },
   );
 
@@ -116,6 +123,7 @@ describe('reported periods in the findings sweep (#432)', () => {
     ['Monthly Compliance Report for January 2025 under Credit Agreement dated 2024-04-15.pdf',
       ['2025-01-31', '2025-02-03']],
     ['Monthly Compliance Report (PPA) - January 2025.pdf', ['2025-01-31', '2025-02-03']],
+    ['Monthly Compliance Report under Credit Agreement (January 2025).pdf', ['2025-01-31', '2025-02-03']],
     ['Monthly Compliance Report - PPA dated 2024-04-15 - January 2025.pdf', ['2025-01-31', '2025-02-03']],
     ['Monthly Operating Report - January ’25.pdf', ['2025-01-31', '2025-02-03']],
     ['Monthly Operating Report - Jan-25.pdf', ['2025-01-31', '2027-02-03']],

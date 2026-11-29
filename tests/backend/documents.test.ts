@@ -1035,6 +1035,20 @@ fs.appendFileSync(${JSON.stringify(seen)}, src + '\\t' + fs.readFileSync(src).le
     expect(val(await a.docs.drafts('d1', idOf(old)))).toEqual([{ doc: 'SPA.pdf', docId: idOf(now), date: '2026-04-15', folder: 'vdr/Drafts/2026-04-15' }, { doc: 'SPA.pdf', docId: idOf(mid), date: '2026-03-20', folder: 'vdr/Drafts/03-20-2026' }, { doc: 'SPA.pdf', docId: idOf(old), date: '2026-03-01', folder: 'vdr/Drafts/2026-03-01' }]);
     expect(val(await a.docs.drafts('d1', idOf(FA)))).toEqual([]);
   });
+  it('opens monthly reporting periods without a draft family in reading mode (#432)', async () => {
+    const root = tmp();
+    const vdr = path.join(root, 'vdr');
+    const name = 'Monthly Operating Report.pdf';
+    const january = pdf('January recorded output of 100 MWh');
+    const february = pdf('February recorded output of 125 MWh');
+    put(vdr, `Operations/Monthly Reports/2025-01/${name}`, january);
+    put(vdr, `Operations/Monthly Reports/2025-02/${name}`, february);
+    const reader = pc(root, 'office');
+    await indexAll(reader, vdr);
+    for (const report of [january, february]) {
+      expect(val(await reader.docs.drafts('d1', idOf(report)))).toEqual([]);
+    }
+  });
   it('indexes words from a comparison PDF without saving its cover text', async () => {
     const root = tmp();
     const vdr = path.join(root, 'vdr');

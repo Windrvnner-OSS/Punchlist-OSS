@@ -71,6 +71,13 @@ function titlePhrase(words: string) {
   return { kind, cadence: CADENCE.exec(words)?.[1] };
 }
 
+/** A cadence can lead a separate report qualifier. */
+function cadenceQualifier(phrase: string): string | undefined {
+  const words = titleWords(phrase);
+  const cadence = CADENCE.exec(words);
+  return cadence?.index === 0 && titlePhrase(words).kind !== 'instrument' ? cadence[1] : undefined;
+}
+
 /** A report's subject or a title suffix can name an instrument without changing the document kind (#432). */
 function documentTitle(name: string) {
   let cadence: string | undefined;
@@ -80,7 +87,7 @@ function documentTitle(name: string) {
     cadence ??= title.cadence;
     if (!title.kind) continue;
     if (title.kind === 'record' && !cadence) {
-      cadence = phrases.slice(index + 1).map(titleWords).find((word) => CADENCE.exec(word)?.[0] === word);
+      cadence = phrases.slice(index + 1).map(cadenceQualifier).find(Boolean);
     }
     return { kind: title.kind, cadence };
   }
@@ -148,6 +155,7 @@ function periodExpression(
     const date = reportingPeriod(named, cadence);
     return { key: date, date };
   }
+  if (/^(?:19|20)\d{2}$/.test(text)) return undefined;
   const number = afterRecord || !/^\d+$/.test(text) ? runningPeriod.exec(text) : null;
   return number ? { key: `number:${Number(number[1])}` } : undefined;
 }
@@ -257,8 +265,9 @@ function periodInTitle(stem: string, cadence: string) {
     const separator = phrases[index - 1];
     const previous = (phrases[index - 2] ?? '').trim();
     if (!filingNote.test(previous) && reportPhrase(previous) !== previous) {
-      if (separator === '(') continue;
-      if (isDash(separator) && calendarPhrase(phrase)?.precision === 'day' && !dateInReportTitle(previous)) continue;
+      const day = calendarPhrase(phrase)?.precision === 'day';
+      if (separator === '(' && (day || !periodDate(phrase.trim(), { cadence }))) continue;
+      if (isDash(separator) && day && !dateInReportTitle(previous)) continue;
     }
     const period = periodInPhrase(reportPhrase(phrase, notes.get(index)), cadence);
     if (!period) continue;
