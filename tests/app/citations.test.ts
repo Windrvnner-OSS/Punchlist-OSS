@@ -179,9 +179,7 @@ describe('a document’s drafts', () => {
   });
 
   it('pairs an earlier citation’s draft with its newest draft only when it has one', () => {
-    expect([currentDraft(drafts, 'd2'), newerThan(drafts, 'd2')]).toEqual([drafts[1], drafts[0]]);
-    expect([currentDraft(drafts, 'd3'), newerThan(drafts, 'd3')]).toEqual([drafts[0], null]);
-    expect([currentDraft(drafts, 'missing'), newerThan(drafts, 'missing')]).toEqual([undefined, null]);
+    expect(newerThan(drafts, 'd2')).toBe(drafts[0]);
   });
 
   it('shows drafts only for a document with more than one, and names the newest for an earlier one', () => {

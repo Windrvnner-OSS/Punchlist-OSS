@@ -122,10 +122,6 @@ describe('allowance history', () => {
         file: 'src/ui/docPanel.tsx', kind: 'pattern', issue: 1245,
         line: 'const isNumber = (cell: string) => /^[\\d.,()%-]+$/.test(cell);',
       }),
-      entry(1, {
-        file: 'src/ui/drafts.tsx', kind: 'pattern', issue: 1250,
-        line: 'const m = d.date ? /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(d.date) : null;',
-      }),
       activeStep,
     ])('accepts and records the verified display decision for $file', (onMain) => {
       const entries: Entry[] = JSON.parse(readFileSync(baselineFile, 'utf8'));

@@ -12,7 +12,7 @@ import { useDrafts, DraftsButton, DraftsMenu } from './drafts';
 import { draftDate, newerThan, readingNavigation } from '../app/citations';
 import { closeDocument } from './nav';
 import {
-  findCitingPage, findDraftEntry, loadPage, pageKeyFor, pageNo, sheetCitation, type DocRef,
+  findCitingPage, findDraftEntry, loadPage, pageKeyFor, citedPageOf, sheetCitation, type DocRef,
 } from '../app/conversations';
 import type { PageState } from '../app/state';
 import type { DraftRef, PageView } from '../ports';
@@ -164,7 +164,7 @@ function usePageTurns(store: Store, docs: DocRef[], current: DocRef, page: PageS
   const shown = pdf ? (pageAt ?? pdf.page) : null;
   // a document opened at no cited page (from the conversation with no place, or another draft) has no "Not cited":
   // only its page
-  const cited = pageNo(current.loc) !== null;
+  const cited = citedPageOf(current.loc) !== null;
   const offCite = cited && pdf !== null && shown !== pdf.page;
   const place = pdf && (offCite || !cited) ? `p. ${shown}${pageCount ? ` of ${pageCount}` : ''}` : current.loc;
   // the up and down arrows step through the pages; a page the list cites is that citation, so the count says which

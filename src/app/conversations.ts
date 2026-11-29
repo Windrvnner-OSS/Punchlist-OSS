@@ -455,10 +455,10 @@ export const findDoc = (docs: DocRef[], src: Source) => docs.findIndex((d) => do
 export const docIndex = (docs: DocRef[], src: Source) => Math.max(0, findDoc(docs, src));
 
 /** The page a citation names in its first location. */
-export const pageNo = (loc: string): number | null => pageOf(loc.split(' · ')[0]);
+export const citedPageOf = (loc: string): number | null => pageOf(loc.split(' · ')[0]);
 
 export function findCitingPage(docs: DocRef[], current: DocRef, page: number): number {
-  return docs.findIndex((doc) => docKey(doc) === docKey(current) && pageNo(doc.loc) === page);
+  return docs.findIndex((doc) => docKey(doc) === docKey(current) && citedPageOf(doc.loc) === page);
 }
 
 export function findDraftEntry(docs: DocRef[], docId: string): number {

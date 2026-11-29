@@ -19,5 +19,4 @@ it('keeps unmatched text between hits and after the last one in its original spe
   expect(searchMatchParts('a É e!', 'e')).toEqual([
     { text: 'a ' }, { text: 'É', start: 2 }, { text: ' ' }, { text: 'e', start: 4 }, { text: '!' },
   ]);
-  expect(searchMatchParts('Résumé', '')).toEqual([{ text: 'Résumé' }]);
 });

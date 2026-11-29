@@ -169,7 +169,9 @@ function gather(s: State, query: string, itemsShown: number): { hits: Hit[]; ite
       });
     }
     if (!l) continue;
-    // For the first hit within a deal, prepare a full hover label and a short label distinguishing same-name deals.
+    // a hit inside a deal names it, and where another deal has the same name, its counterparty and the day it was made
+    // whole in `where` (the hover); the row, short of room, shows only what differs, as the sidebar does
+    // Work out the labels only for deals with a match.
     let twins: [string, string, TwinFocus?] | undefined;
     const inDeal = (place = ''): Pick<Hit, 'where' | 'place'> => {
       const [twin, short, focus] = twins ??= [twinOf(d), twinOf(d, true), twinOf(d, 'focus')];

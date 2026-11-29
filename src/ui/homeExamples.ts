@@ -6,8 +6,6 @@
 import type { RefObject } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 
-export { homeExamples } from '../app/homeExamples';
-
 /** how long each example shows, and how long its fade takes (matches .phfade in ui.css) */
 const SHOW_MS = 6000;
 const FADE_MS = 400;

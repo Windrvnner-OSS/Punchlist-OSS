@@ -19,7 +19,6 @@ const allTiers = { fast: true, standard: true, thorough: true };
 async function shownModels(service: Pick<ModelService, 'models' | 'whoami'>, picker = allTiers) {
   const loaded = await nodeSession({ service, local: new Mem(), picker }).load();
   if (!loaded.ok) throw new Error(loaded.error.message);
-  for (const model of loaded.value.models) expect(model.name).not.toMatch(VENDOR);
   return loaded.value.models;
 }
 

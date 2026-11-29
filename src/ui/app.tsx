@@ -30,12 +30,12 @@ import { LocateDialog } from './relink';
 import { PlaceKeptDialog } from './placeKept';
 import { SearchBox } from './search';
 import { TwinLabel } from './dealLabel';
-import { homeExamples } from './homeExamples';
+import { homeExamples } from '../app/homeExamples';
 import { AccountRow } from './connection';
 import { ReadOnlyContext, SignedOutContext } from './editField';
 import { SERVICE } from '../control';
 import { takeNavPatch, closeDocument, takeFocusAfter } from './nav';
-import { dealHash, dealTwinLabels, dealUiOnRouteChange, isReading, routeFromHash } from '../app/state';
+import { isReading, dealUiOnRouteChange, routeFromHash, dealHash, dealTwinLabels } from '../app/state';
 import { initialDealFromHash } from '../app/dealUi';
 import { num } from './counts';
 import { openNewDeal } from '../app/dealFolders';
@@ -81,7 +81,7 @@ function Shell() {
         if (b) { e.preventDefault(); if (!b.disabled) b.click(); return; }
       }
       if (document.querySelector('.scrim')) return; // a dialog owns the keyboard
-      // Ctrl Z takes back the last action with an Undo notice, the same as pressing its Undo button
+      // Ctrl Z takes back the last action while its message is still showing, the same as its Undo button
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'z' && !typing) {
         const t = latestUndoNotice(st);
         if (t) { e.preventDefault(); void undoFromNotice(store, t); }

@@ -17,7 +17,6 @@ const displayDecision = 'Formatting a value for display, and screen-only state s
 // Exact original entries reviewed under #1240, including the three matches on the research label's line.
 const reviewedDisplayEntries = [
   [1245, 1, 'src/ui/docPanel.tsx', 'pattern', 'const isNumber = (cell: string) => /^[\\d.,()%-]+$/.test(cell);'],
-  [1250, 1, 'src/ui/drafts.tsx', 'pattern', 'const m = d.date ? /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(d.date) : null;'],
   [1376, 3, 'src/ui/research.tsx', 'pattern',
     "const now = (text: string) => text.replace(/^Searched /, 'Searching ')"
     + ".replace(/^Reviewed /, 'Reviewing ').replace(/^Listed /, 'Listing ');"],

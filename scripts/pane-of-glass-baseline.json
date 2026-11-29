@@ -1619,13 +1619,6 @@
   {
     "file": "src/ui/search.tsx",
     "kind": "pattern",
-    "line": "const twin = p.twin.replace(/\\s+/g, ' ');",
-    "count": 1,
-    "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/search.tsx",
-    "kind": "pattern",
     "line": "return <>{[...text.matchAll(/ *[^ ]+/g)].map(({ 0: word, index: start }) => {",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."

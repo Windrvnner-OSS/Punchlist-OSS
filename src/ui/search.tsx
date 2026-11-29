@@ -3,7 +3,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/ho
 import { createPortal } from 'preact/compat';
 import { nameDir, useAppState, useStore } from './hooks';
 import { Icon } from './icons';
-import { DocName, graphemes } from './docName';
+import { DocName } from './docName';
+import { graphemes } from '../domain/graphemes';
 import { CachedMark } from './cached';
 import type { Store } from '../app/store';
 import { revealChecklistRow } from './checklist';
@@ -14,6 +15,7 @@ import {
 } from '../app/search';
 import { TwinLabel } from './dealLabel';
 import { bareDealName } from '../app/commands/deals';
+import { normalizeTwinLabel } from '../app/dealLabel';
 import { Marked } from './searchMark';
 
 /**
@@ -350,7 +352,7 @@ function Where({ h }: { h: Hit }) {
   if (!p) return <span class="where" title={h.tip ?? h.where}>
     <TwinLabel text={h.where} focus={h.twinFocus} />
   </span>;
-  const twin = p.twin.replace(/\s+/g, ' ');
+  const twin = normalizeTwinLabel(p.twin);
   return <span class="where parts" title={h.where}>
     {twin && <span class="wtwin">
       <TwinLabel text={twin} focus={p.focus}><Words text={twin} /></TwinLabel>

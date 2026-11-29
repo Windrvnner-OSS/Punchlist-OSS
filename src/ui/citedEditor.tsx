@@ -13,7 +13,8 @@ import { markerPieces, withoutMarkers } from '../domain/cite';
 import { clipForFinding, readClip } from '../app/citedClipboard';
 import { citedRoom, planCitedInsert } from '../app/citedEditing';
 import { limitClass, limitTitle } from './limit';
-import { docTitle, displayName, graphemes } from './docName';
+import { docTitle, displayName } from './docName';
+import { graphemes } from '../domain/graphemes';
 import { showTip, hideTip } from './tip';
 
 /** a tag shows at most this many characters of its source's name, the last of them "…" */

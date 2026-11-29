@@ -12,7 +12,6 @@
 import { useLayoutEffect, useRef } from 'preact/hooks';
 import { showTip, hideTip } from './tip';
 import { graphemes } from '../domain/graphemes';
-export { graphemes };
 
 /**
  * File names come from other people's data rooms and are not clean. For display only:

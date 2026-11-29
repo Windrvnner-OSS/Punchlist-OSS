@@ -1,7 +1,6 @@
 // @vitest-environment node
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { atLimit } from '../../src/app/textLimit';
-import { TEXT_MAX } from '../../src/domain/importExport';
+import { atLimit, TEXT_MAX } from '../../src/domain/importExport';
 import { KEPT_TEXT_KEY } from '../../src/ports';
 import { MemoryLocal } from '../../src/adapters/local';
 import { CHANGED_ELSEWHERE } from '../../src/app/changedElsewhere';
