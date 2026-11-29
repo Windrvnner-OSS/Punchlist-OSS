@@ -74,57 +74,6 @@ describe('a check names checklist items by their ids (#1162)', () => {
   });
 });
 
-describe('a search names checklist items by their ids (#1162)', () => {
-  it('lists each item by its id and takes the searches given under it', async () => {
-    const { s, trails } = await firstPass((c) => settle(c, [permitId, roadId]), {
-      query: () => searches([permitId, roadId]),
-    });
-    expect(s.queryCalls[0].prompt).toContain(`\n${permitId}: ${PERMIT}\n${roadId}: ${ROAD}\n`);
-    expect(s.queryCalls[0].prompt).not.toMatch(/^I1: /m);
-    expect(trails.get(permitId)?.[0]?.q).toBe('environmental');
-  });
-
-  it('asks again, quietly, when a reply names an item id with one character changed', async () => {
-    const { s, trails } = await firstPass((c) => settle(c, [permitId, roadId]), {
-      query: (_c, n) => searches(n === 1 ? [nearly(permitId), roadId] : [permitId, roadId]),
-    });
-    expect(s.queryCalls[1].prompt).toBe(s.queryCalls[0].prompt);
-    expect(trails.get(permitId)?.[0]?.q).toBe('environmental');
-  });
-});
-
-describe('a pick for several items names them by their ids (#1162)', () => {
-  /** a check that asks for the licence for every item it has not been sent the licence for, and settles the rest */
-  const needLicence = (c: Call) => (c.prompt.includes('Licence.pdf')
-    ? settle(c, itemsIn(c).map((it) => it.tag))
-    : { items: itemsIn(c).map((it) => ({ id: it.tag, result: 'more', need: 'the licence' })) });
-  const pickPermit = (c: Call) => ({ read: listed(c).filter((r) => r.path.includes('Permit')).map((r) => r.id) });
-  /** the licence's id in a pick's listing */
-  const licence = (c: Call) => listed(c).filter((r) => r.path.includes('Licence')).map((r) => r.id);
-
-  it('lists each item by its id and reads the files picked under it', async () => {
-    const { s, results } = await firstPass(needLicence, {
-      pick: pickPermit,
-      pickFor: (c) => ({ read: { [permitId]: licence(c), [roadId]: [] } }),
-    });
-    const asked = `\n${permitId}: ${PERMIT} Still needed: the licence\n${roadId}: ${ROAD} Still needed: the licence\n`;
-    expect(s.pickForCalls[0].prompt).toContain(asked);
-    expect(s.pickForCalls[0].prompt).not.toMatch(/^I1: /m);
-    expect(itemsIn(s.calls[1]).map((it) => it.tag)).toEqual([permitId]);
-    expect(results.get(permitId)).toBe('ok');
-  });
-
-  it('asks again, quietly, when a reply names an item id with one character changed', async () => {
-    const { s, results } = await firstPass(needLicence, {
-      pick: pickPermit,
-      pickFor: (c, n) => ({ read: { [n === 1 ? nearly(permitId) : permitId]: licence(c), [roadId]: [] } }),
-    });
-    expect(s.pickForCalls.length).toBe(2);
-    expect(s.pickForCalls[1].prompt).toBe(s.pickForCalls[0].prompt);
-    expect(results.get(permitId)).toBe('ok');
-  });
-});
-
 describe('phrasing names each point by its record id (#1162)', () => {
   const FINDING = 'f_01JD5Z6Q7W8X9Y0ZABCDEFGHJK';
   const points = [

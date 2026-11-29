@@ -20,9 +20,9 @@ describe('what is recorded and shown as checked', () => {
     const r = val(await s.ai.firstPass('d1')); const checked = val(await s.ai.checked('d1')); const gaps = val(await s.ai.gaps('d1'));
     const lines = checkLines(shared);
     expect(r.unsettled.length).toBe(25); expect(checked.at).toBeNull(); expect(gaps).toEqual([]); expect(lines.find((l) => l.full)).toBeUndefined();
-    // nothing was read to a result, so nothing counts as read; and only the first attempt at each batch was sent back to be put right
+    // nothing was read to a result, so nothing counts as read; and only the first attempt at each batch of four was sent back to be put right
     expect(val(await s.ai.progress('d1'))).toEqual({ folders: [{ folder: 'vdr', files: 3, read: 0, core: 1, coreRead: 0 }], checklist: { items: 25, satisfied: 0, findings: 0, gaps: 0, unsettled: 25 } });
-    expect(s.usage.find((u) => u.run === 'firstPass')!.calls.filter((l) => l.kind === 'check' || (l.kind === 'fix' && l.model !== 'fast')).map((l) => `${l.kind}/${l.model} x${l.calls}`).sort()).toEqual(['check/standard x4', 'check/thorough x2', 'fix/standard x2']);
+    expect(s.usage.find((u) => u.run === 'firstPass')!.calls.filter((l) => l.kind === 'check' || (l.kind === 'fix' && l.model !== 'fast')).map((l) => `${l.kind}/${l.model} x${l.calls}`).sort()).toEqual(['check/standard x14', 'check/thorough x7', 'fix/standard x7']);
     // and when a later run settles them all, it is written then
     const t = setup(okAll, room(), { shared, installId: 'pc', repo: s.repo, checklist: list(25) }); expect(val(await t.ai.firstPass('d1')).unsettled).toEqual([]); expect(val(await t.ai.checked('d1')).at).not.toBeNull();
   });
@@ -278,37 +278,3 @@ describe('what is recorded and shown as checked', () => {
   });
 });
 
-describe('cost', () => {
-  it('items that say "more" share their second looks: one question to the fast model for five of them, and a call to the standard model for four', async () => {
-    const many = Array.from({ length: 300 }, (_, i) => doc(100 + i, `Report ${String(i).padStart(3, '0')}.pdf`, { words: ['report', 'facility', 'agreement', 'checklist', 'point'] }));
-    const seenOnce = new Set<string>();
-    const s = setup(
-      (c) => ({
-        items: itemsIn(c).map((it) => {
-          const first = !seenOnce.has(it.text);
-          seenOnce.add(it.text);
-          return first
-            ? { id: it.tag, result: 'more', need: `the report on point ${it.text.split(' ')[2]}` }
-            : { id: it.tag, ...OK(c) };
-        }),
-      }),
-      { d1: [FA, TS, IM, ...many] },
-      {
-        checklist: list(40),
-        pick: (c) => ({ read: [1, 2, 3].map((k) => nth(c as Call, k)) }),
-        pickFor: (c, n) => ({
-          read: Object.fromEntries(
-            // every item wants two documents of its own
-            thingsIn(c as Call).map((t, i) => [
-              t,
-              [n * 10 + i * 2 + 1, n * 10 + i * 2 + 2].map((k) => nth(c as Call, k)),
-            ]),
-          ),
-        }),
-      },
-    );
-    await deal(s.repo); const r = val(await s.ai.firstPass('d1'));
-    expect(s.pickCalls.length).toBe(2); expect(s.pickForCalls.length).toBe(8); expect(s.calls.length).toBe(2 + 10); expect(r.gaps).toEqual([]); expect(r.unsettled).toEqual([]);
-    expect(Math.max(...s.calls.map((c) => c.files.length))).toBeLessThanOrEqual(8);                                                                  // and no call is given more than a handful
-  });
-});

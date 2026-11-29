@@ -184,7 +184,7 @@ describe('a draft whose request is refused as too long later in a run', () => {
     await deal(s.repo); refusing(s);
     const refusesThree = s.svc.complete.bind(s.svc);
     s.svc.complete = async (input) => {
-      if (isCheck(input.prompt) && (input.files?.length ?? 0) > 2) throw tooLong('too long', 400);
+      if (isCheck(input.prompt) && !input.system?.includes('You are checking a batch') && (input.files?.length ?? 0) > 2) throw tooLong('too long', 400);
       return refusesThree(input);
     };
     const r = val(await s.ai.firstPass('d1'));

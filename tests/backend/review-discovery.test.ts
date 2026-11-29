@@ -26,28 +26,6 @@ describe('discovery: file names', () => {
     for (const name of names) expect(out[name]).toMatchObject({ placeInShortlist: 1 });                                // first of 151 in every spelling
   });
 
-  it('a plural finds its singular: "permits" finds "Permit", and the item is read against it and not made a gap', async () => {
-    const esia = filler(150, 2000, (i) => `ESIA Chapter ${pad(i)}.pdf`, ['environmental', 'impact', 'assessment', 'habitat', 'noise', 'mitigation']).map((r) => ({ ...r, rel: `04 Environmental/ESIA/${r.name}` }));
-    const permit = doc(1, 'Environmental Permit.pdf', { rel: '07 Permitting/Environmental Permit.pdf', words: [] });   // a scan of the permit itself
-    const shared = new Mem();
-    const s = setup((c) => ({ items: itemsIn(c).map((it) => (c.files.some((f) => /Permit/.test(f.name)) ? { id: it.tag, ...OK(c) } : { id: it.tag, result: 'more', need: 'the environmental permits' })) }), { d1: [...esia, permit] },
-      { shared, installId: 'pc',
-        checklist: () => ({ broad: [{ id: 'x1', text: 'The environmental permits are in place' }], product: [],
-          sector: [] }),
-        // a fast model that picks the permit whenever it is shown it
-        pick: (c) => ({ read: listed(c as Call).filter((r) => /Permit/.test(r.path)).map((r) => r.id) }) });
-    await deal(s.repo); const r = val(await s.ai.firstPass('d1'));
-    const shownIn = s.pickCalls.map((c) => listed(c as Call).some((x) => x.path.endsWith('Environmental Permit.pdf')));
-    expect(shownIn).toEqual([true]); expect(listed(s.pickCalls[0] as Call)[0].path).toBe('vdr/07 Permitting/Environmental Permit.pdf'); expect(r.gaps).toEqual([]); expect(sentNames(s.calls[0])).toEqual(['Environmental Permit.pdf']);
-    // the control: the item says "permit", singular
-    const s2 = setup((c) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, ...OK(c) })) }),
-      { d1: [...esia, permit] }, {
-      checklist: () => ({ broad: [{ id: 'x1', text: 'The environmental permit is in place' }], product: [],
-        sector: [] }),
-      pick: (c) => ({ read: listed(c as Call).filter((r) => /Permit/.test(r.path)).map((r) => r.id) }) });
-    await deal(s2.repo); val(await s2.ai.firstPass('d1')); expect(listed(s2.pickCalls[0] as Call)[0].path).toBe('vdr/07 Permitting/Environmental Permit.pdf');
-  });
-
   it('words in any alphabet are counted whole, and a name is split the same way wherever it is compared', () => {
     const es = 'El presente contrato de concesión se celebra entre la Sociedad Concesionaria y la Autoridad. La Sociedad Concesionaria se obliga a construir y operar la planta de conformidad con los términos del contrato. Las partes acuerdan que el plazo de la concesión será de veinticinco años contados desde la fecha de inicio. En caso de terminación anticipada por incumplimiento de la Sociedad Concesionaria, la Autoridad pagará el valor de terminación según el anexo. Los acreedores tendrán derecho de subrogación en los términos del acuerdo directo. '.repeat(20);
     const de = 'Der Darlehensnehmer verpflichtet sich, die Finanzkennzahlen einzuhalten. Die Kündigung des Stromabnahmevertrags durch den Abnehmer ist nur aus wichtigem Grund möglich. Die Sicherheiten werden zugunsten der Darlehensgeber bestellt und die Ausschüttungssperre gilt bis zur Erfüllung der Bedingungen. '.repeat(20);

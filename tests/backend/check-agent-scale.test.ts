@@ -7,8 +7,8 @@ import { setup, doc, val, deal, Mem, LISTED_ID, type Call } from './reviewKit';
 import { dealList } from './dealList';
 
 const { items: texts } = dealList();
-const subjectOf = (text: string) => /the (.+?)(?: has| is| may| runs| needs| was| does| survives| counterparty| co| matches| permit|$)/i
-  .exec(text)?.[1] ?? '';
+const SUBJECT = /the (.+?)(?: has| is| may| runs| needs| was| does| survives| counterparty| co| matches| permit|$)/i;
+const subjectOf = (text: string) => SUBJECT.exec(text)?.[1] ?? '';
 const MISSING = ['decommissioning plan', 'ALTA survey', 'water rights', 'NERC registration', 'major maintenance reserve'];
 const subjects = [...new Set(texts.map(subjectOf))].filter(Boolean);
 const present = subjects.filter((s) => !MISSING.some((m) => s.includes(m)));
