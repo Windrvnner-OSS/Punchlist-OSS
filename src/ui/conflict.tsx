@@ -6,12 +6,12 @@
 import { useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import { useAppState, useStore, fmtDate, fmtDateTime } from './hooks';
-import { type Conflict, type State, conflictLabel, conflictTitle, versionsWord } from '../app/state';
+import { type Conflict, type State, conflictLabel, versionsWord } from '../app/state';
 import { ResolveConflict } from '../app/commands/conflicts';
 import { GROUP_LABEL } from '../app/commands/deals';
 import { withoutMarkers } from '../domain/cite';
 import type { Deal, Finding, Question, Source } from '../domain/model';
-import { compareChecklistVersion, comparedFields } from '../app/conflictView';
+import { compareChecklistVersion, comparedFields, conflictTitle } from '../app/conflictView';
 import type { ListRecord } from '../domain/checklist';
 import { AI_LABEL } from '../control';
 import { Icon } from './icons';

@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { comparedFields } from '../../src/app/conflictView';
-import { conflictTitle, initialState, type Conflict, type ConflictVersion } from '../../src/app/state';
+import { comparedFields, conflictTitle } from '../../src/app/conflictView';
+import { initialState, type Conflict, type ConflictVersion } from '../../src/app/state';
 import { Question } from '../../src/domain/model';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 

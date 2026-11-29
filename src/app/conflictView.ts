@@ -1,6 +1,16 @@
 import { key, type ListItem, type ListRecord } from '../domain/checklist';
-import { differingFields } from '../domain/versions';
-import type { Conflict, State } from './state';
+import { differingFields, firstReadableVersionData } from '../domain/versions';
+import { conflictLabel, type Conflict, type State } from './state';
+
+/** The record's own title, as its page shows it. */
+export function conflictTitle(state: State, conflict: Conflict): string {
+  const data = firstReadableVersionData(conflict.versions) as { title?: string; text?: string } | undefined;
+  const { id, kind } = conflict;
+  if (kind === 'finding') return state.findings[id]?.title ?? data?.title ?? '';
+  if (kind === 'question') return state.questions[id]?.text ?? data?.text ?? '';
+  if (kind === 'item') return state.items[id]?.text ?? data?.text ?? '';
+  return conflictLabel(state, conflict);
+}
 
 /** Count what this version holds and what a person would set aside by choosing it. */
 export function compareChecklistVersion(
