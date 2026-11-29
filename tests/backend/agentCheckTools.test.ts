@@ -192,7 +192,7 @@ describe('a check run', () => {
     const gap = answerOf({ id: ITEM, result: 'gap' });
     const { kit, seen } = kitWith((n) => (n === 1 ? { tool: 'read', docs: names } : gap));
     await agent(kit).check(question());
-    expect(resultOf(seen, 2)).toContain('Only the first 2 were read');
+    expect(resultOf(seen, 2)).toContain('Not attached:');
   });
 
   it('keeps a document that could not be put in the store, tells the model, and cites nothing from it', async () => {

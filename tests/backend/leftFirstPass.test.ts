@@ -135,4 +135,24 @@ describe('a first pass whose PCs have all gone, with documents added since', () 
     const open = all.filter((f) => f.itemId === 'c2' && f.status === 'open');
     expect(open.map((f) => f.id)).toEqual([old]);
   }, 30_000);
+
+  it('does not check an item into a second finding when the document its unsynced finding cites has gone', async () => {
+    const items = [{ id: 'c2', text: 'A decommissioning bond is in place' }];
+    const shared = new Mem();
+    const d1 = doc(1, 'Credit Agreement.pdf');
+    const d2 = doc(2, 'Term Sheet.pdf');
+    const recs = { d1: [d1, d2] };
+    const s = setup(bondFinding, recs, { shared, installId: 'pc', checklist: listOf(items) });
+    await deal(s.repo);
+    const old = findingIdFor('d1', docsHash([d1.docId, d2.docId]), 'c2');
+    leftFirst(shared, items, [d1.docId, d2.docId], [
+      { item: 'c2', text: items[0].text, result: 'finding', finding: old, where: [{ docId: d1.docId, loc: 'p. 1' }] },
+    ]);
+    recs.d1 = [d2];                                                              // the cited document has gone
+    val(await s.ai.firstPass('d1'));
+    await s.ai.settled();
+    await finding(s.repo, old, 'No decommissioning bond', { itemId: 'c2' });
+    const all = val(await s.repo.list('finding', 'd1')).map((l) => l.envelope.data as Finding);
+    expect(all.filter((f) => f.itemId === 'c2' && f.status === 'open').map((f) => f.id)).toEqual([old]);
+  }, 30_000);
 });

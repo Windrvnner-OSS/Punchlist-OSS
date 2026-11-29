@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
-import { setup, doc, val, ask, deal, finding, question, sentNames, itemsIn, thingsIn, Mem, checkLines, type Call, OK,
+import { setup, doc, val, ask, deal, finding, question, sentNames, itemsIn, thingsIn, Mem, checkLines, agentReads, type Call, OK,
   nth, heardAs } from './reviewKit';
 import type { DocRecord } from '../../src/backend/documents';
 import { tokenHolder } from '../../src/backend/signInToken';
@@ -124,13 +124,21 @@ describe('what is recorded and shown as checked', () => {
 
   it('when the fast model says a new document touches a finding, the check that follows is given that document, and the reason on the mark names it', async () => {
     const recs: Record<string, DocRecord[]> = room(); const LIST = { broad: [{ id: 'k1', text: 'The margin is as in the term sheet' }], product: [], sector: [] };
-    const s = setup(okAll, recs, { checklist: () => LIST, verify: (c) => ({ stands: c.files.some((f) => f.name.includes('Notice')) }).stands ? { stands: false } : (c.model === 'fast' ? { stands: true } : { stands: true }),
+    const usual = agentReads(recs);
+    const notice = 'Notice March 14.pdf';
+    // the agent of the re-check reads the scanned notice when it is there
+    const agent = (c: Call) => {
+      if (!/raised on the deal earlier/.test(c.prompt)) return usual(c);
+      const id = /^(f_\w+): /m.exec(c.prompt)![1];
+      return /This is turn 1 of/.test(c.prompt) ? { tool: 'read', docs: [notice] } : { items: [{ id, result: 'ok' }] };
+    };
+    const s = setup(okAll, recs, { agent, checklist: () => LIST, verify: (c) => ({ stands: c.files.some((f) => f.name.includes('Notice')) }).stands ? { stands: false } : (c.model === 'fast' ? { stands: true } : { stands: true }),
       affects: () => ({ affected: ['f_1'] }) });
     await deal(s.repo); await finding(s.repo, 'f_1', 'Revenue contract covers less capacity than the base case assumes', { body: ['The offtake contract covers part of the capacity only. [1]'], sources: [{ doc: IM.name, loc: 'p. 2', docId: IM.docId }] });
     val(await s.ai.firstPass('d1'));
     recs.d1.push(doc(11, 'Capacity study.pdf', { words: ['capacity', 'base', 'case'] }), doc(12, 'Revenue forecast.pdf', { words: ['revenue', 'capacity'] }), doc(13, 'Offtake pricing note.pdf', { words: ['offtake', 'contract'] }), doc(14, 'Notice March 14.pdf', { words: [] }));   // the last is a scanned termination notice
     const r = val(await s.ai.firstPass('d1'));
-    expect(s.verifyCalls.map((c) => c.model)).toEqual(['fast', 'standard']); expect(sentNames(s.verifyCalls[0])).toContain('Notice March 14.pdf'); expect(r.marked).toEqual(['f_1']);   // the model named the finding and no document: the arrival that words cannot place goes first
+    expect(s.verifyCalls.map((c) => c.model)).toEqual(['fast', 'standard']); expect(sentNames(s.verifyCalls[0])).toContain('Notice March 14.pdf'); expect(r.marked).toEqual(['f_1']);   // the model named the finding and no document: the agent reads the notice
     // and when the model names the document, that is the one the check is given and the one the reason names, however little its words say
     const s2 = setup(okAll, recs, { checklist: () => LIST, verify: () => ({ stands: false }),
       affects: () => ({ affected: [`f_1 ${doc(14, '').docId}`] }) });
