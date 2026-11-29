@@ -3,7 +3,8 @@ import { describe, it, expect, vi } from 'vitest';
 import { render } from 'preact';
 import { act } from 'preact/test-utils';
 import { markerPieces, splitCited } from '../../src/domain/cite';
-import { CitedEditor, editorText, tagLabel, TAG_MAX } from '../../src/ui/citedEditor';
+import { editorText } from '../../src/app/citedEditorText';
+import { CitedEditor, tagLabel, TAG_MAX } from '../../src/ui/citedEditor';
 import { TEXT_MAX } from '../../src/domain/importExport';
 import type { Source } from '../../src/domain/model';
 

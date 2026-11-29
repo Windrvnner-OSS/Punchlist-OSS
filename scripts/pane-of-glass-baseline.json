@@ -254,21 +254,7 @@
   {
     "file": "src/ui/citedEditor.tsx",
     "kind": "loop",
-    "line": "for (const code of Array.from(page.querySelectorAll('script, style'))) code.remove();",
-    "count": 1,
-    "issue": 1319
-  },
-  {
-    "file": "src/ui/citedEditor.tsx",
-    "kind": "loop",
     "line": "for (const letter of graphemes(text)) {",
-    "count": 1,
-    "issue": 1319
-  },
-  {
-    "file": "src/ui/citedEditor.tsx",
-    "kind": "loop",
-    "line": "for (const node of Array.from(root.childNodes)) out += nodeText(node);",
     "count": 1,
     "issue": 1319
   },

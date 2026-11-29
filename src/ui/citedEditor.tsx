@@ -7,6 +7,7 @@
  * the browser's own Undo are never disturbed by a redraw.
  */
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { clipboardBodyText, editorText } from '../app/citedEditorText';
 import type { Source } from '../domain/model';
 import { markerPieces, withoutMarkers } from '../domain/cite';
 import { TEXT_MAX } from '../domain/importExport';
@@ -39,26 +40,6 @@ function citationTag(marker: string, source: Source): HTMLSpanElement {
 function citedNodes(text: string, sources: Source[]): Node[] {
   return markerPieces(text, sources.length).map((piece) =>
     piece.ref ? citationTag(piece.text, sources[piece.ref - 1]) : document.createTextNode(piece.text));
-}
-
-/** Lines the browser may make of its own when text is typed or dropped: each starts a new line. */
-const LINE_ELEMENTS = new Set(['DIV', 'P']);
-
-/** The stored form of what the editor (or part of it) holds: its words, a tag as its marker, a line break as "\n". */
-export function editorText(root: Node): string {
-  let out = '';
-  for (const node of Array.from(root.childNodes)) out += nodeText(node);
-  return out;
-}
-
-function nodeText(node: Node): string {
-  if (node.nodeType === Node.TEXT_NODE) return node.nodeValue ?? '';
-  if (node.nodeType !== Node.ELEMENT_NODE) return '';
-  const element = node as HTMLElement;
-  if (element.dataset.marker) return element.dataset.marker;
-  if (element.tagName === 'BR') return '\n';
-  const inner = editorText(element);
-  return LINE_ELEMENTS.has(element.tagName) ? `\n${inner}` : inner;
 }
 
 /** what is selected now, in the stored form ("" with nothing selected) */
@@ -144,8 +125,7 @@ function incomingText(data: DataTransfer | null, sources: Source[]): string {
   const plain = data.getData('text/plain');
   if (plain) return plain;
   const page = new DOMParser().parseFromString(data.getData('text/html'), 'text/html');
-  for (const code of Array.from(page.querySelectorAll('script, style'))) code.remove();
-  return page.body.textContent ?? '';
+  return clipboardBodyText(page);
 }
 
 function pasteCited(event: ClipboardEvent, box: HTMLElement, sources: Source[]) {
