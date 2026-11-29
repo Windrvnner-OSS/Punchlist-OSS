@@ -31,7 +31,7 @@ function roundLog(shared: Mem, docList: string[], item: { id: string; text: stri
   return { log, plan, say };
 }
 
-async function heldBatch(reply: Parameters<typeof setup>[0]) {
+async function heldBatch(reply: Parameters<typeof setup>[0], openingNumber = 1) {
   const shared = new Mem();
   const document = doc(1, 'Credit Agreement.pdf');
   const item = { id: 'margin', text: 'The margin is as agreed' };
@@ -64,6 +64,7 @@ async function heldBatch(reply: Parameters<typeof setup>[0]) {
     },
   });
   await deal(repo);
+  say(OFFICE, { opening: { id: SOURCE, kind: 'first', by: OFFICE }, n: openingNumber });
   say(OFFICE, { plan: plan(SOURCE, OFFICE) });
   const run = ai.firstPass('d1');
   const close = async () => {
@@ -144,18 +145,45 @@ function finishCompetingMerges(batch: HeldBatch, alternateFirst: boolean, laterC
   return [alternatePass, originalPass];
 }
 
+function finishWithYieldedOpening(batch: HeldBatch) {
+  const { plan, say } = batch;
+  const yielded = 'r_Z';
+  const independent = 'r_deep';
+  // These lines arrive after the office already started the batch, with their original sequence numbers.
+  say(yielded, { opening: { id: yielded, kind: 'first', by: yielded }, n: 1 });
+  say(independent, { opening: { id: independent, kind: 'deep', by: independent }, n: 2 });
+  say(independent, { plan: { ...plan(independent, independent), kind: 'deep' }, n: 3 });
+  say(yielded, { merged: { round: yielded, into: KEPT, extra: [] } });
+  finishRound(batch, KEPT);
+  finishRound(batch, independent);
+  return [];
+}
+
 it.each([
-  { name: '51 merges', order: 'chain', laterCheck: false },
-  { name: 'competing merge records', order: 'original first', laterCheck: false },
-  { name: 'competing merges and a later check', order: 'original first', laterCheck: true },
-  { name: 'reversed competing merges and a later check', order: 'alternate first', laterCheck: true },
-])('decides whether to keep a held finding after $name (#1457)', async ({ order, laterCheck }) => {
+  { name: '51 merges', finish: finishChain, keep: true },
+  {
+    name: 'competing merge records',
+    finish: (batch: HeldBatch) => finishCompetingMerges(batch, false, false),
+    keep: true,
+  },
+  {
+    name: 'competing merges and a later check',
+    finish: (batch: HeldBatch) => finishCompetingMerges(batch, false, true),
+    keep: false,
+  },
+  {
+    name: 'reversed competing merges and a later check',
+    finish: (batch: HeldBatch) => finishCompetingMerges(batch, true, true),
+    keep: false,
+  },
+  { name: 'a yielded opening and a later check', finish: finishWithYieldedOpening, keep: false, openingNumber: 9 },
+])('decides whether to keep a held finding after $name (#1457)', async ({ finish, keep, openingNumber }) => {
   const batch = await heldBatch((call) => ({
     items: itemsIn(call).map(({ tag }) => ({
       id: tag, result: 'finding', title: 'Credit margin exceeds the agreed rate', workstream: 'Legal',
       body: ['The margin is 3.25%. [1]'], next: '', sources: [{ doc: nth(call, 1), page: 1 }],
     })),
-  }));
+  }), openingNumber);
   const { ai, close, claimed, item, log, mayClaim, mayReturn, plan, read, run, say } = batch;
   try {
     await read.promise;
@@ -165,20 +193,18 @@ it.each([
     await vi.advanceTimersByTimeAsync(WATCH);
     expect(log().some((line) => line.member?.round === KEPT && line.pc === OFFICE)).toBe(true);
 
-    const passes = order === 'chain'
-      ? finishChain(batch)
-      : finishCompetingMerges(batch, order === 'alternate first', laterCheck);
+    const passes = finish(batch);
     await vi.advanceTimersByTimeAsync(WATCH);
 
     mayReturn.resolve();
     val(await run);
     const wroteFinding = log().some((line) => line.pc === OFFICE && line.item === item.id && line.result === 'finding');
-    expect(wroteFinding).toBe(!laterCheck);
-    if (!laterCheck) {
+    expect(wroteFinding).toBe(keep);
+    if (keep) {
       for (const pass of passes) say(PEER, pass);
     }
     expect(val(await ai.checklist('d1')).find((row) => row.id === item.id)?.result)
-      .toBe(laterCheck ? 'satisfied' : 'finding');
+      .toBe(keep ? 'finding' : 'satisfied');
   } finally {
     await close();
   }

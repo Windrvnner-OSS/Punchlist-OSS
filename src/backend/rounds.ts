@@ -177,10 +177,15 @@ export function keptRound(v: View, id?: string): RoundState | undefined {
 export function isLatestCheck(view: View, roundId: string): boolean {
   const group = resultGroups(view.lines);
   const starts = new Map<string, number>();
-  for (const [id, round] of view.rounds) {
+  for (const [id, { n }] of view.rounds) {
     const check = group(id)!;
-    const started = view.openings.get(id)?.n ?? round.n;
-    starts.set(check, Math.min(starts.get(check) ?? started, started));
+    starts.set(check, Math.min(starts.get(check) ?? n, n));
+  }
+  // An opening can merge before it has a plan. Only checks with a plan can replace the held batch's results.
+  for (const [id, { n }] of view.openings) {
+    const check = group(id)!;
+    const started = starts.get(check);
+    if (started !== undefined && n < started) starts.set(check, n);
   }
   const started = starts.get(group(roundId)!);
   return started !== undefined && [...starts.values()].every((other) => other <= started);
