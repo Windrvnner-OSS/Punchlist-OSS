@@ -220,6 +220,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   turns, and one search run in a chat up to `limits.searchCalls` (15) calls. Both are inputs in the control file
   (`src/control.ts`). The turn cap is the only stop on a check's calls; its cost per deal is not otherwise
   bounded (#1066).
+  Interactive chat allows at least two turns so the model can use a tool and then answer (#1498).
 - Conversations are kept per person in the shared folder and follow the person between PCs. In the app, each person sees only their own; the files are readable by anyone with access to the folder, and no encryption is planned.
 - Answers cite sources sentence by sentence with a dotted underline, without numbered markers (#636). While a finding is being edited, each citation shows as a tag of at most 30 characters after its sentence (#636). An answer can become a finding, a question, or a response.
 - Cited phrases show the pointer cursor when they open a source. Hover-only citations keep the default cursor (#440).
@@ -227,8 +228,10 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Chat is an agent with search, read, folder, and brief tools. Its answer may offer one action, which the app checks against the deals and the conversation before it shows the button, and checks that its deal still exists when it is pressed. A deal the answer names must be in the person's own list, by its exact name, which no other deal there has (#1054). The brief tool catches up on a deal with the deal brief, the AI paragraphs on its open findings, asked for two and all kept as written (#1017, #1222). A folder read always covers the whole folder; reading more than `limits.folderDocs` documents asks first, and **Stop** answers from what was found. Decided, not built yet: opening a folder shows only its direct contents (see the check loop under AI and models).
   Folder results count unavailable files once across batches and fit retry paths alongside compact citations.
   Excerpts use remaining room and keep the selected locations. The same folder and query retry unread files (#480, #1430).
-- While chat works, it shows "Researching" with the full trace; once it has answered, it shows "Researched · N steps · N of M documents searched · time", never "read" (option D).
+- While chat works, it shows "Researching" with the full trace. A completed answer with research steps shows
+  "Researched · N steps · N of M documents searched · time" (option D, #1498).
 - Tool calls run inline by default; the hybrid and native modes are set by `models.toolCalls`.
+- From the first chat turn, the model uses the conversation to decide whether to search and what terms to use (#1498).
 - The chat's search gives its results a page at a time, ranked by one keyword scoring (BM25): documents `limits.docsPerCall` a page from the ranking, findings and Q&A `limits.searchPage` a page, or fewer when that many would hold more than half of what the kept conversation holds before it is compacted, each record whole and each Q&A row in full. The model asks for any page (#1102, #1091).
 - A question asked across deals reaches only the person's own deals.
 - A chat is one conversation on the model service; past its limit, it is compacted into an uploaded transcript.

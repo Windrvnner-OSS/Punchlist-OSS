@@ -112,17 +112,19 @@ describe('searching documents from the chat, a page at a time', () => {
     expect(s.turns[1].prompt).toContain('Page 4 of 4.');
   }, 60_000);
 
-  it('after the first-step search of everything, page 2 is the second 8', async () => {
-    const s = setup(docs(2));
+  it('after the model searches everything, page 2 of documents is the second 8', async () => {
+    const s = setup({ ...docs(), what: 'all' }, docs(2));
     expect((await s.ai.answer(ask('turbine warranty'))).ok).toBe(true);
-    expect(names(s.reads[0])).toEqual(RANKED.slice(0, 8));
-    expect(s.turns[0].prompt).toContain('Page 1 of 4. Ask for page 2 of "documents" for more.');
-    expect(names(s.reads[s.reads.length - 1])).toEqual(RANKED.slice(8, 16));
+    const footer = 'Page 1 of 4. Ask for page 2 of "documents" for more.';
+    expect(s.turns[0].prompt).not.toContain(footer);
+    expect(s.turns[1].prompt).toContain(footer);
+    expect(s.reads.map(names)).toEqual([RANKED.slice(0, 8), RANKED.slice(8, 16)]);
   }, 60_000);
 
   it('a page past the last says how many pages there are, and reads nothing', async () => {
     const s = setup(docs(9));
     expect((await s.ai.answer(ask('Hello'))).ok).toBe(true);
+    expect(s.reads).toHaveLength(0);
     expect(s.turns[1].prompt).toContain('Documents: no page 9: there are 4 pages.');
   }, 60_000);
 });

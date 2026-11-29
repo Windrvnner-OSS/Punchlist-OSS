@@ -39,23 +39,30 @@ describe('what is recorded and shown as checked', () => {
 
   it('documents that cannot be found on this PC are not read: no model is asked without them, nothing is recorded as satisfied against them, and an answer says so', async () => {
     const shared = new Mem();
-    const s = setup((c) => (c.prompt.includes('Check each of these')
-      ? okAll(c) : { text: 'The margin is 2.25%.', sources: [] }), room(),
+    const search = { tool: 'search', what: 'documents', query: 'credit agreement margin' };
+    const s = setup((c) => {
+      if (c.prompt.includes('Check each of these')) return okAll(c);
+      if (c.prompt.includes('This is turn 1 of')) return search;
+      return { text: 'The margin is 2.25%.', sources: [] };
+    }, room(),
       { shared, installId: 'pc', checklist: list(3), wanted: async () => [] });                         // as when the deal's folder is not at that path on this PC, or the files were replaced
     await deal(s.repo); const r = val(await s.ai.firstPass('d1')); const lines = checkLines(shared).filter((l) => l.item);
     expect(s.calls.length).toBe(0); expect(r.unsettled.length).toBe(3); expect(lines.every((l) => l.result === 'unsettled' && l.docs.length === 0)).toBe(true); expect(val(await s.ai.checked('d1')).at).toBeNull();
     const a = await s.ai.answer(ask('What is the margin in the credit agreement?'));
     // the chat agent's main session is told, and answers with nothing to cite: no document reached a model
-    expect(a.ok && a.value.sources).toEqual([]); expect(s.calls.map((c) => c.files.length)).toEqual([0]); expect(s.calls[0].prompt).toContain('Documents: The documents for this could not be opened on this PC.');
+    expect(a.ok && a.value.sources).toEqual([]);
+    expect(s.calls.map((c) => c.files.length)).toEqual([0, 0]);
+    expect(s.calls[1].prompt).toContain('The documents for this could not be opened on this PC.');
     // a finding whose documents cannot be opened is not asked about with nothing to read: it is reported as not checked
     await finding(s.repo, 'f_1', 'Margin differs', { sources: [{ doc: FA.name, loc: 'p. 2', docId: FA.docId }] }); const ca = val(await s.ai.checkAll({ dealId: 'd1' }));
     expect(s.verifyCalls.length).toBe(0); expect(ca).toMatchObject({ at: null, unchecked: { items: 3, findings: 1 } });
     // some can be opened and some cannot: only those that can are read, cited and recorded
     const part = setup(
-      (c) =>
-        c.prompt.includes('Check each of these')
-          ? okAll(c)
-          : { text: 'The term sheet agrees. [1]', sources: [{ doc: nth(c, 1), page: 3 }] },
+      (c) => {
+        if (c.prompt.includes('Check each of these')) return okAll(c);
+        if (c.prompt.includes('This is turn 1 of')) return search;
+        return { text: 'The term sheet agrees. [1]', sources: [{ doc: nth(c, 1), page: 3 }] };
+      },
       room(),
       {
         shared: new Mem(),
@@ -68,7 +75,11 @@ describe('what is recorded and shown as checked', () => {
             .map((x) => ({ docId: x.docId, name: x.name, read: () => new TextEncoder().encode(x.name) })),
       },
     );
-    await deal(part.repo); const b = val(await part.ai.answer(ask('What is the margin?'))); expect(sentNames(part.calls[0])).toEqual(['Term sheet.pdf']); expect(b.sources.map((x) => x.doc)).toEqual(['Term sheet.pdf']); expect(b.read).toEqual({ docs: 1, of: 3 });
+    await deal(part.repo);
+    const b = val(await part.ai.answer(ask('What is the margin?')));
+    expect(sentNames(part.calls[1])).toEqual(['Term sheet.pdf']);
+    expect(b.sources.map((x) => x.doc)).toEqual(['Term sheet.pdf']);
+    expect(b.read).toEqual({ docs: 1, of: 3 });
     val(await part.ai.firstPass('d1')); expect(val(await part.ai.progress('d1')).folders).toEqual([{ folder: 'vdr', files: 3, read: 1, core: 1, coreRead: 0 }]);
   });
 
