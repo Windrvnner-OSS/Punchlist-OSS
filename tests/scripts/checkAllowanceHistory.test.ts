@@ -117,9 +117,23 @@ describe('allowance history', () => {
     };
     const displayEntry = { ...activeStep, issue: undefined, decision };
 
-    it('accepts the three reviewed tense matches at their original count', () => {
-      const repo = repository({ [baselineFile]: [activeStep], [verifiedFile]: [decision] });
-      repo.write(baselineFile, [displayEntry]);
+    it.each([
+      entry(1, {
+        file: 'src/ui/docPanel.tsx', kind: 'pattern', issue: 1245,
+        line: 'const isNumber = (cell: string) => /^[\\d.,()%-]+$/.test(cell);',
+      }),
+      entry(1, {
+        file: 'src/ui/drafts.tsx', kind: 'pattern', issue: 1250,
+        line: 'const m = d.date ? /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(d.date) : null;',
+      }),
+      activeStep,
+    ])('accepts and records the verified display decision for $file', (onMain) => {
+      const entries: Entry[] = JSON.parse(readFileSync(baselineFile, 'utf8'));
+      const actual = entries.find((row) => row.file === onMain.file && row.kind === onMain.kind
+        && row.line === onMain.line);
+      if (actual) expect(actual.decision).toBe(decision);
+      const repo = repository({ [baselineFile]: [onMain], [verifiedFile]: [decision] });
+      repo.write(baselineFile, [{ ...onMain, issue: undefined, decision }]);
       const result = repo.run();
       expect(result.stderr).toBe('');
       expect(result.status).toBe(0);
@@ -149,6 +163,16 @@ describe('allowance history', () => {
     it('limits the switch to the pane-of-glass baseline', () => {
       const repo = repository({ [vendorFile]: [activeStep], [verifiedFile]: [decision] });
       repo.write(vendorFile, [displayEntry]);
+      expect(repo.run().status).toBe(1);
+    });
+
+    it.each([
+      ['HTML filtering', "for (const code of Array.from(page.querySelectorAll('script, style'))) code.remove();"],
+      ['editor serialization', 'for (const node of Array.from(root.childNodes)) out += nodeText(node);'],
+    ])('keeps %s under #1319', (_, line) => {
+      const onMain = { file: 'src/ui/citedEditor.tsx', kind: 'loop', issue: 1319, count: 1, line };
+      const repo = repository({ [baselineFile]: [onMain], [verifiedFile]: [decision] });
+      repo.write(baselineFile, [{ ...onMain, issue: undefined, decision }]);
       expect(repo.run().status).toBe(1);
     });
   });
