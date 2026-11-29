@@ -1,5 +1,5 @@
 import type { JSX } from 'preact';
-import { fold } from '../app/search';
+import { fold, foldSearchCharacter } from '../app/search';
 
 /**
  * A result's wording with what was typed in bold, so the eye finds why it matched.
@@ -29,9 +29,8 @@ function foldedWithPlaces(text: string) {
   let folded = '';
   const from: number[] = [];
   for (let i = 0; i < text.length; i++) {
-    const space = /\s/.test(text[i]);
-    if (space && (folded === '' || folded.endsWith(' '))) continue;   // a run of spaces folds to one; leading ones go
-    const one = space ? ' ' : text[i].normalize('NFD').replace(/\p{M}+/gu, '').toLowerCase();
+    const one = foldSearchCharacter(text[i]);
+    if (one === ' ' && (!folded || folded.endsWith(' '))) continue;
     for (const c of one) {
       folded += c;
       from.push(i);

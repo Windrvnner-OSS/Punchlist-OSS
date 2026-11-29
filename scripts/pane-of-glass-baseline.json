@@ -2135,20 +2135,6 @@
     "issue": 1291
   },
   {
-    "file": "src/ui/searchMark.tsx",
-    "kind": "pattern",
-    "line": "const one = space ? ' ' : text[i].normalize('NFD').replace(/\\p{M}+/gu, '').toLowerCase();",
-    "count": 1,
-    "issue": 1294
-  },
-  {
-    "file": "src/ui/searchMark.tsx",
-    "kind": "pattern",
-    "line": "const space = /\\s/.test(text[i]);",
-    "count": 1,
-    "issue": 1294
-  },
-  {
     "file": "src/ui/settings.tsx",
     "kind": "limit",
     "line": "{s.models.length > 1 && <div class=\"srow\" id=\"s-modelrow\"><div class=\"k\">Default Model</div><div class=\"seg\"",

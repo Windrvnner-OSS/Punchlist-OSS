@@ -44,8 +44,15 @@ export const GROUP_LABEL: Record<HitKind, string> = {
   deal: 'Deals', finding: 'Findings', item: 'Checklist Items', question: 'Questions', document: 'Documents',
 };
 
+const foldLetters = (text: string) => text.normalize('NFD').replace(/\p{M}+/gu, '').toLowerCase();
 /** Compare without case, accents or stray spacing: "resume" finds "Résumé", "lock  up" finds "lock up". */
-export const fold = (x: string) => x.normalize('NFD').replace(/\p{M}+/gu, '').toLowerCase().replace(/\s+/g, ' ').trim();
+export const fold = (text: string) => foldLetters(text).replace(/\s+/g, ' ').trim();
+
+/** A single character in a result, folded without losing the space between matching words. */
+export function foldSearchCharacter(character: string): string {
+  return /\s/.test(character) ? ' ' : foldLetters(character);
+}
+
 /** letters and digits only, for matching across hyphens and spaces */
 const squash = (x: string) => x.replace(/[^\p{L}\p{N}]+/gu, '');
 /**
