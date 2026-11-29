@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  byDocument, pageOf, canAddToSources, fewDocuments, inSources,
+  byDocument, pageOf, canAddToSources, currentDraft, fewDocuments, inSources,
   menuSections, newerThan, popDocuments, shownDrafts, sourceChips,
 } from '../../src/app/citations';
 import type { DocRef } from '../../src/app/conversations';
@@ -109,6 +109,15 @@ describe('a document’s drafts', () => {
     ({ doc: 'Credit agreement.pdf', docId, folder, date });
   const drafts = [draft('d3', 'vdr/2026-04-15', '2026-04-15'), draft('d2', 'vdr/2026-03-02', '2026-03-02'),
     draft('d1', 'vdr/Archive', null)];
+  it('finds the first matching draft when draft IDs repeat', () => {
+    const repeats = [...drafts, draft('d2', 'vdr/Archive', null)];
+    expect(currentDraft(repeats, 'd2')).toBe(drafts[1]);
+  });
+
+  it('has no current draft when the document is missing', () => {
+    expect(currentDraft(drafts, 'missing')).toBeUndefined();
+  });
+
   it('shows drafts only for a document with more than one, and names the newest for an earlier one', () => {
     expect(shownDrafts(undefined)).toEqual([]);
     expect(shownDrafts(drafts.slice(0, 1))).toEqual([]);
