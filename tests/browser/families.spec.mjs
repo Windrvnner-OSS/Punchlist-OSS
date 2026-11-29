@@ -184,9 +184,8 @@ for (const [scheme, w, h] of [['dark', 1280, 736], ['light', 1280, 736], ['dark'
     && taggedWorkbooks.every(({ chipOverflow, maxOverflow, detailsFit, tag: badge, tooltip }) =>
       chipOverflow <= maxOverflow && detailsFit && badge === 'reading' && tooltip)
     // The long locations already overflow on main (#818). The tooltip should still work without adding overflow.
-    // (The untagged chip is the answer's second one now, which sits 1px further out.)
     && wideTagged.tag === 'reading' && wideTagged.tooltip && wideTagged.chipOverflow <= 135
-    && wideUntagged.tag === '' && wideUntagged.tooltip && wideUntagged.chipOverflow <= 13,
+    && wideUntagged.tag === '' && wideUntagged.tooltip && wideUntagged.chipOverflow <= 12,
     JSON.stringify({ blackline, taggedWorkbooks, wideTagged, wideUntagged }));
   say(`${tag}:no-page-errors`, page.errors.length === 0, JSON.stringify(page.errors));
   await ctx.close();
