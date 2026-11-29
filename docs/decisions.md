@@ -284,6 +284,10 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   A control-file switch selects pipeline A (the default) or pipeline B.
   Blackline recognition, clean-draft pairing and original identification use file names and folders (#434).
   The index stores no extracted cover text (docs/blackline-provenance-design.md).
+  Names are compared as written: a blackline's original is matched to its clean draft by version mark, date, "executed"
+  and blackline words set aside, never by reading other words in a name or folder. A blackline not shown to be against
+  one of this deal's own drafts is a secondary source: never core, and never by itself the source of a settled item,
+  a raised or reassessed finding, or a Q&A response (docs/blackline-provenance-design.md).
 - A blackline whose name finds no clean draft stands alone and is read on its own. A shared word alone does not
   make the clean draft unclear (#1018).
 - An "A vs B" blackline pairs only when both names share their first index word: numbers and short tokens count, filler words and plural endings follow the index split, and names with no index word share none (#1224).
