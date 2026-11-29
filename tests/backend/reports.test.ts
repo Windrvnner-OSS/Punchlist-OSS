@@ -58,6 +58,8 @@ describe('reported periods in the findings sweep (#432)', () => {
     ['Monthly Operating Report - 2025-04-10 - Issued for review.pdf', dates],
     ['Monthly Operating Report - 2025-04-10 - Release Date.pdf', dates],
     ['Monthly Operating Report - Issue Date (2025-04-10).pdf', dates],
+    ['Monthly Operating Report - 2025-04-10 (Issued).pdf', dates],
+    ['Monthly Operating Report 2025-04-10 [Filed].pdf', dates],
     ['Monthly Operating Report - Schedule for Planned Maintenance.pdf', dates],
     ['Monthly Operating Report (Issued: 2025-04-10).pdf', dates],
     ['Monthly Operating Report (Issued - 2025-04-10).pdf', dates],
@@ -68,6 +70,7 @@ describe('reported periods in the findings sweep (#432)', () => {
     ['Monthly Compliance Report under Credit Agreement - 2024-04-15.pdf', dates],
     ['Monthly Compliance Report Required by Credit Agreement.pdf', dates],
     ['Monthly Compliance Report - Credit Agreement.pdf', dates],
+    ['Monthly Compliance Report - Schedule of PPA Deliverables.pdf', dates],
     ['Monthly Compliance Report re Credit Agreement.pdf', dates],
     ['Monthly Compliance Report Permit 20481.pdf', dates],
     ['Monthly Compliance Report for PPA dated 2024-04-15.pdf', dates],
@@ -75,14 +78,19 @@ describe('reported periods in the findings sweep (#432)', () => {
     ['Quarterly Report.pdf', ['2025-03-31', '2025-06-30']],
     ['Quarterly Operating Report 2025.pdf', ['2025-03-31', '2025-06-30']],
     ['Quarterly Report.pdf', ['2025-03-24', '2025-03-31']],
+    ['Quarterly Operating Report - March 2025.pdf', ['2025-03-31', '2025-06-30']],
     ['Quarterly Operating Report - H1 2025.pdf', ['2025-03-31', '2025-06-30']],
     ['Annual Report.pdf', ['2024-12-31', '2025-12-31']],
+    ['Annual Operating Report - H1 2025.pdf', ['2025-12-31', '2026-12-31']],
+    ['Annual Operating Report - Q1 2025.pdf', ['2025-12-31', '2026-12-31']],
+    ['Annual Operating Report - March 2025.pdf', ['2025-12-31', '2026-12-31']],
     ['Daily Log.pdf', ['2025-01-30', '2025-01-31']],
     ['Daily Operating Report - January 2025.pdf', ['2025-01-10', '2025-01-11']],
     ['Weekly Report.pdf', ['2025-01-20', '2025-01-27']],
     ['Weekly Report.pdf', ['2025-01-20', '2025-01-21']],
     ['Weekly Safety Report - January 2025.pdf', ['2025-01-10', '2025-01-17']],
     ['Monthly Operating Report - Q1 2025.pdf', dates],
+    ['Monthly Operating Report 27.pdf', dates],
     ['Plant Performance.pdf', dates],
     ['Monthly Report.pdf', ['North Plant 2025-01', 'South Plant 2025-01']],
     ['Ground Lease.pdf', ['North Parcel - Jan-2025', 'South Parcel - Feb-2025']],
@@ -95,12 +103,18 @@ describe('reported periods in the findings sweep (#432)', () => {
     ['Operating Report - Monthly.pdf', dates],
     ['Operating Report (Monthly).pdf', dates],
     ['Operating Report (Monthly Update).pdf', dates],
+    ['Operating Report (Prepared Monthly).pdf', dates],
     ['Environmental Compliance Statement (Quarterly Filing).pdf', ['2025-03-31', '2025-06-30']],
   ])(
     'sweeps each period of %s with the cadence in the title', (name, folders) => {
       expect(candidates(name, folders, 'Operations').docs.map((d) => d.docId)).toEqual(['0', '1']);
     },
   );
+
+  it('sweeps each period under a folder named Monthly Reporting', () => {
+    expect(candidates('Operating Report.pdf', dates, 'Operations/Monthly Reporting').docs.map((d) => d.docId))
+      .toEqual(['0', '1']);
+  });
 
   it.each([
     ['Monthly Report Retention Policy.pdf', dates],
@@ -132,6 +146,7 @@ describe('reported periods in the findings sweep (#432)', () => {
     ['Monthly Operating Report for the month of January 2025.pdf', ['2025-01-31', '2025-02-03']],
     ['Monthly Operating Report - Reporting Period: January 2025.pdf', ['2025-01-31', '2025-02-03']],
     ['Monthly Operating Report for (January 2025) Issued for Review.pdf', ['2025-01-31', '2025-02-03']],
+    ['Monthly Operating Report for January 31, 2025 (Issued).pdf', ['2025-01-31', '2025-02-03']],
     ['Quarterly Operating Report for the quarter ended March 31, 2025.pdf', ['2025-03-31', '2025-04-03']],
     ['Monthly Report - January 2025.pdf', ['Draft - 2025-01-31', '2025-02-03 - Final']],
     ['Monthly Operating Report (January 2025 - Issued 2025-02-03).pdf', ['2025-01-31', '2025-02-03']],

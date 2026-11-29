@@ -75,8 +75,9 @@ export function periodDate(
   if (cadence === 'annual' || cadence === 'yearly') name = name.replace(/^(?:fiscal|calendar) year[\s:-]+/i, '');
   const found = cadence ? dateInReportTitle(name) : dateIn(name);
   const date = cadence && (found?.start !== 0 || found.end !== name.length) ? null : found;
-  if (cadence === 'daily' || cadence === 'weekly') return date?.precision === 'day' ? date.date : '';
-  return date?.date ?? namedPeriod(name, twoDigitYear, cadence);
+  if (date?.precision === 'day' || (date && (!cadence || cadence === 'monthly'))) return date.date;
+  if (cadence === 'daily' || cadence === 'weekly') return '';
+  return namedPeriod(name, twoDigitYear, cadence);
 }
 
 /** Month, quarter, half-year and year expressions. */
@@ -88,17 +89,18 @@ function namedPeriod(name: string, twoDigitYear?: boolean, cadence?: string): st
     return !cadence || match?.[0] === text ? match : null;
   };
   const shortMonth = twoDigitYear ? matchPeriod(MONTH_YY) : cadence === 'monthly' ? matchPeriod(MARKED_MONTH_YY) : null;
-  if (shortMonth) return iso(year(shortMonth[2]), monthOf(shortMonth[1]), 1);
+  const permitsMonth = !cadence || cadence === 'monthly';
+  if (shortMonth && permitsMonth) return iso(year(shortMonth[2]), monthOf(shortMonth[1]), 1);
   const quarter = matchPeriod(QUARTER, cadence === 'quarterly' ? quarterTitle(lower) : lower);
-  if (quarter && cadence !== 'monthly') {
+  if (quarter && (!cadence || cadence === 'quarterly')) {
     return iso(Number(quarter[2] ?? quarter[3]), (Number(quarter[1] ?? quarter[4]) - 1) * 3 + 1, 1);
   }
   const half = matchPeriod(/\bh([12])[\s-]*((?:19|20)\d{2})\b/);
-  if (half && cadence !== 'monthly' && cadence !== 'quarterly') {
+  if (half && !cadence) {
     return iso(Number(half[2]), half[1] === '1' ? 1 : 7, 1);
   }
   const month = matchPeriod(MM_YYYY);
-  if (month && +month[1] >= 1 && +month[1] <= 12) return iso(+month[2], +month[1], 1);
+  if (permitsMonth && month && +month[1] >= 1 && +month[1] <= 12) return iso(+month[2], +month[1], 1);
   if (cadence && cadence !== 'annual' && cadence !== 'yearly') return '';
   const annual = matchPeriod(/\bfy\s?((?:19|20)?\d{2})\b/) ?? matchPeriod(/\b((?:19|20)\d{2})\b/);
   return annual ? iso(year(annual[1]), 12, 31) : '';

@@ -74,7 +74,7 @@ function titlePhrase(words: string) {
 
 /** A cadence can lead a separate report qualifier. */
 function cadenceQualifier(phrase: string): string | undefined {
-  const words = titleWords(phrase);
+  const words = titleWords(phrase).replace(/^prepared /, '');
   const cadence = CADENCE.exec(words);
   return cadence?.index === 0 && titlePhrase(words).kind !== 'instrument' ? cadence[1] : undefined;
 }
@@ -106,6 +106,12 @@ const startsWithInstrument = (words: string) => {
   return first !== undefined && instruments.has(first);
 };
 
+function namesInstrument(name: string): boolean {
+  const words = titleWords(name.split(/\bdated\b/i)[0]);
+  const last = [...words.matchAll(subjectPattern)].at(-1);
+  return last !== undefined && last.index + last[0].length === words.length && instruments.has(last[0]);
+}
+
 interface NameSpan { start: number; end: number }
 
 /** Read the period from the report's own phrases, leaving the instrument subject out (#432). */
@@ -131,7 +137,7 @@ function namesAgreementPart(stem: string): boolean {
   return stem.split(/\s[-–—]\s/).some((phrase) => {
     const name = phrase.replace(/(?<=\S)[_-]+(?=\S)/g, ' ');
     const part = attachmentTitle.exec(name);
-    return !!part && startsWithInstrument(titleWords(part[1]));
+    return !!part && namesInstrument(part[1]);
   });
 }
 
@@ -140,7 +146,8 @@ function reportCadence(stem: string, dirs: string[]): string | undefined {
   const title = documentTitle(stem);
   if (title.kind === 'instrument') return undefined;
   if (title.kind === 'record' && title.cadence) return title.cadence;
-  const context = dirs.reverse().map(documentTitle).find((folder) => folder.kind === 'record' && folder.cadence);
+  const context = dirs.reverse().map((folder) => documentTitle(folder.replace(/\breporting\s*$/i, 'reports')))
+    .find((folder) => folder.kind === 'record' && folder.cadence);
   if (title.kind === 'record') return context?.cadence;
   return context && !titleWords(stem).match(instrumentAliases) ? title.cadence ?? context.cadence : undefined;
 }
@@ -157,18 +164,15 @@ function reportingPeriod(date: string, cadence: string): string {
   return date;
 }
 
-const runningPeriod = /^(?:(?:no\.?|number|#|week|day|month|issue|period)\s*)?(\d{1,4})$/i;
+const runningPeriod = /^(?:no\.?|number|#|week|day|month|issue|period)\s*(\d{1,4})$/i;
 
-function periodExpression(
-  text: string, cadence: string, afterRecord = false,
-): { key: string; date?: string } | undefined {
+function periodExpression(text: string, cadence: string): { key: string; date?: string } | undefined {
   const named = periodDate(text, { cadence });
   if (named) {
     const date = reportingPeriod(named, cadence);
     return { key: date, date };
   }
-  if (/^(?:19|20)\d{2}$/.test(text)) return undefined;
-  const number = afterRecord || !/^\d+$/.test(text) ? runningPeriod.exec(text) : null;
+  const number = runningPeriod.exec(text);
   return number ? { key: `number:${Number(number[1])}` } : undefined;
 }
 
@@ -188,7 +192,7 @@ const namesAsset = (text: string) => !!titleWords(text).match(assetWords);
 
 /** Match a complete expression before any literal qualifier, preserving that qualifier in the name. */
 function periodAtStart(text: string, cadence: string, afterRecord = false) {
-  const whole = periodExpression(text, cadence, afterRecord);
+  const whole = periodExpression(text, cadence);
   if (whole) return { ...whole, end: text.length };
   for (const boundary of [...text.matchAll(/[\s_-]+/g)].reverse()) {
     const after = text.slice(boundary.index + boundary[0].length);
@@ -234,9 +238,20 @@ function periodInPhrase(phrase: string, cadence: string) {
   return relative;
 }
 
-function calendarPhrase(phrase: string) {
+function calendarDateAtEnd(phrase: string) {
   const date = dateInReportTitle(phrase);
-  return date && !phrase.slice(0, date.start).trim() && !phrase.slice(date.end).trim() ? date : undefined;
+  return date?.end === phrase.trimEnd().length ? date : undefined;
+}
+
+function calendarPhrase(phrase: string) {
+  const date = calendarDateAtEnd(phrase);
+  return date && !phrase.slice(0, date.start).trim() ? date : undefined;
+}
+
+/** An explicit report-period label takes precedence over a following filing note. */
+function trailingFilingDate(phrase: string) {
+  const date = calendarDateAtEnd(phrase);
+  return date && !periodCue.test(titleWords(phrase.slice(0, date.start))) ? date : undefined;
 }
 
 const isDash = (separator = '') => /^[-–—]$/.test(separator.trim());
@@ -244,8 +259,12 @@ const opensTitleNote = (separator: string) => separator === '(' || separator ===
 
 function adjacentFilingDate(phrases: string[], index: number, direction: -1 | 1) {
   const separator = phrases[index + direction];
-  if (!isDash(separator) && (direction === -1 || !opensTitleNote(separator))) return undefined;
-  return calendarPhrase(phrases[index + 2 * direction] ?? '');
+  const adjacent = phrases[index + 2 * direction] ?? '';
+  if (isDash(separator)) return calendarPhrase(adjacent);
+  if (!opensTitleNote(separator)) return undefined;
+  if (direction === 1) return calendarPhrase(adjacent);
+  const previous = trailingFilingDate(adjacent);
+  return previous?.precision === 'day' ? previous : undefined;
 }
 
 /** Assign filing dates to their labels before reading reporting periods. */
@@ -259,11 +278,11 @@ function filingDates(phrases: string[]): Map<number, NameSpan> {
     const inline = dateInReportTitle(phrase.slice(from));
     const next = adjacentFilingDate(phrases, index, 1);
     const before = phrase.slice(0, label.index).trimEnd();
-    const previous = dateInReportTitle(before);
+    const previous = trailingFilingDate(before);
     const previousPhrase = before ? undefined : adjacentFilingDate(phrases, index, -1);
     if (inline) dates.set(index, { start: from + inline.start, end: from + inline.end });
     else if (next) dates.set(index + 2, next);
-    else if (previous?.end === before.length) dates.set(index, previous);
+    else if (previous) dates.set(index, previous);
     else if (previousPhrase) dates.set(index - 2, previousPhrase);
   }
   return dates;
