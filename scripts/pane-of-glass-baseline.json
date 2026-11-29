@@ -2086,55 +2086,6 @@
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
   },
   {
-    "file": "src/ui/searchMark.tsx",
-    "kind": "limit",
-    "line": "for (let i = 0; i < text.length; i++) {",
-    "count": 1,
-    "issue": 1287
-  },
-  {
-    "file": "src/ui/searchMark.tsx",
-    "kind": "list",
-    "line": "for (let at = folded.indexOf(q); at >= 0; at = folded.indexOf(q, at + q.length)) {",
-    "count": 2,
-    "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/searchMark.tsx",
-    "kind": "list",
-    "line": "out.push(text.slice(shown));",
-    "count": 1,
-    "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/searchMark.tsx",
-    "kind": "list",
-    "line": "out.push(text.slice(shown, start), <b key={start}>{text.slice(start, end)}</b>);",
-    "count": 2,
-    "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/searchMark.tsx",
-    "kind": "loop",
-    "line": "for (const c of one) {",
-    "count": 1,
-    "issue": 1291
-  },
-  {
-    "file": "src/ui/searchMark.tsx",
-    "kind": "loop",
-    "line": "for (let at = folded.indexOf(q); at >= 0; at = folded.indexOf(q, at + q.length)) {",
-    "count": 1,
-    "issue": 1291
-  },
-  {
-    "file": "src/ui/searchMark.tsx",
-    "kind": "loop",
-    "line": "for (let i = 0; i < text.length; i++) {",
-    "count": 1,
-    "issue": 1291
-  },
-  {
     "file": "src/ui/settings.tsx",
     "kind": "limit",
     "line": "{s.models.length > 1 && <div class=\"srow\" id=\"s-modelrow\"><div class=\"k\">Default Model</div><div class=\"seg\"",

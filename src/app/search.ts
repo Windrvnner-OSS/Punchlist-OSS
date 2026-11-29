@@ -54,6 +54,40 @@ export function foldSearchCharacter(character: string, folded: string): string {
   return folded && !folded.endsWith(' ') ? ' ' : '';
 }
 
+/** Each folded character retains its position in the result's original wording. */
+function foldedWithPlaces(text: string) {
+  let folded = '';
+  const from: number[] = [];
+  for (let i = 0; i < text.length; i++) {
+    const one = foldSearchCharacter(text[i], folded);
+    for (const character of one) {
+      folded += character;
+      from.push(i);
+    }
+  }
+  return { folded, from };
+}
+
+type SearchMatchPart = { text: string; start?: number };
+
+/** Original text spans. A hit found only by dropping hyphens or spaces stays unbolded. */
+export function searchMatchParts(text: string, query: string): SearchMatchPart[] {
+  const needle = fold(query);
+  if (!needle) return [{ text }];
+  const parts: SearchMatchPart[] = [];
+  const { folded, from } = foldedWithPlaces(text);
+  let shown = 0;
+  for (let at = folded.indexOf(needle); at >= 0; at = folded.indexOf(needle, at + needle.length)) {
+    const start = from[at];
+    const end = from[at + needle.length - 1] + 1;
+    if (start < shown) continue;
+    parts.push({ text: text.slice(shown, start) }, { text: text.slice(start, end), start });
+    shown = end;
+  }
+  parts.push({ text: text.slice(shown) });
+  return parts;
+}
+
 /** letters and digits only, for matching across hyphens and spaces */
 const squash = (x: string) => x.replace(/[^\p{L}\p{N}]+/gu, '');
 /**
