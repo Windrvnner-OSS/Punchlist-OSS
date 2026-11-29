@@ -173,8 +173,6 @@ const BLACKLINE = /\b(?:redline|blackline)\b/;   // besides blacklines.ts, which
  */
 export function docFamilies(input: FamilyInput): DocFamilies {
   const rd = reader(input); const skip = input.skip ?? new Set<string>();
-  /** a folder named only by a relation word ("Schedules", "02 Exhibits") says nothing about which agreement */
-  const GENERIC_DIR = new RegExp(`^(?:\\d+\\.?\\s*)?(?:${alt(input.relation)}|part \\w+)$`, 'i');
   const docs: Doc[] = [...input.docs].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : a.docId < b.docId ? -1 : 1)).map((d) => {
     const dirs = d.path.split(/[\\/]/).filter(Boolean); const file = dirs.pop() ?? '';
     const cased = /\p{Ll}/u.test(d.path); const t = rd.tidy(file); const withBrackets = rd.amp(t.cased); const name = withBrackets.replace(/[()]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -198,7 +196,7 @@ export function docFamilies(input: FamilyInput): DocFamilies {
   for (const d of docs) if (d.agreement) for (let k = 0; k <= d.dirs.length; k++) push(under, d.dirs.slice(0, k).join('/'), d);
   // each folder's words, worked out once (".dir" stands for the extension tidy takes off, so a folder keeps its whole name)
   const fwCache = new Map<string, string[]>();
-  const fw = (f: string, cased: boolean) => { const k = `${+cased}${f}`; let w = fwCache.get(k); if (!w) { const t = rd.amp(rd.tidy(`${f}.dir`).cased); w = GENERIC_DIR.test(t) ? [] : rd.keyOf(t, cased); fwCache.set(k, w); } return w; };
+  const fw = (f: string, cased: boolean) => { const k = `${+cased}${f}`; let w = fwCache.get(k); if (!w) { const t = rd.amp(rd.tidy(`${f}.dir`).cased); w = rd.keyOf(t, cased); fwCache.set(k, w); } return w; };
   const frCache = new Map<string, string[]>();
   const folderRaw = (f: string, cased: boolean) => { const k = `${+cased}${f}`; let w = frCache.get(k); if (!w) frCache.set(k, (w = rd.rawOf(f, cased, true))); return w; };
   const ftCache = new Map<Doc, string[][]>();

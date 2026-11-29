@@ -136,6 +136,12 @@ describe('complete families: what the design promises', () => {
     expect(read([1, 2, 3].map((n) => `Rep/Wind Farm ${n} Monthly Reports/Report.pdf`)).series).toEqual([]);
     expect(read([1, 2, 3].map((n) => `Rep/Monthly Report ${n}.pdf`)).series.map((s) => last(s[0]))).toEqual(['Monthly Report 3.pdf']);
   });
+  it('every folder name counts as evidence, also one named by a relation word', () => {
+    const agreements = ['Credit Agreement', 'PPA', 'EPC Contract', 'Schedule of Rates Agreement'].map((n) => `Contracts/${n}.pdf`);
+    for (const schedule of ['Contracts/Schedules/Sub/Schedule 4.pdf', 'Schedules/Sub/Schedule 4.pdf']) {
+      expect(read([...agreements, schedule]).of.get(schedule), schedule).toEqual(['Contracts/Schedule of Rates Agreement.pdf']);
+    }
+  });
   it('a company\'s "Co" is no change order', () => {
     const f = read(['Corporate/LLC Agreement of Relecloud OpCo.pdf', 'Corporate/Relecloud Co 2 - Officer Certificate.pdf', 'G/Contoso Co. Guarantee.pdf', 'G/Schedule 1.pdf']);
     expect([...f.of.keys()]).toEqual(['G/Schedule 1.pdf']);
