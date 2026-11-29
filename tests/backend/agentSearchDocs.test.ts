@@ -40,9 +40,13 @@ function setupIn(
   help: Record<string, unknown> = NO_HELP,
   options: {
     unavailable?: DocRecord; answerLimit?: number; native?: boolean; rooms?: Record<string, DocRecord[]>;
+    describe?: boolean;
   } = {},
 ) {
-  const turns: Call[] = []; const reads: Call[] = []; const picks: Call[] = [];
+  const turns: Call[] = [];
+  const reads: Call[] = [];
+  const picks: Call[] = [];
+  const described: string[] = [];
   const svc = new StandInService(async (c) => {
     const call = c as Call;
     if (isTurn(call)) {
@@ -63,10 +67,11 @@ function setupIn(
     wanted: async (dealId: string, ids: string[]) => records(dealId)
       .filter((r) => ids.includes(r.docId) && r !== options.unavailable)
       .map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) })),
+    ...(options.describe ? { describe: (_deal: string, docId: string) => { described.push(docId); } } : {}),
   };
   const ai = nodeAi({ service: svc, keeper, repo: memRepo(clock), clock, docs, width: 8, library: [],
     ...(options.native ? { toolCalls: 'native' } : {}), retry: { sleep: async () => {} } });
-  return { ai, turns, reads, picks };
+  return { ai, turns, reads, picks, described };
 }
 /** the documents a read was given, in the order it lists them */
 const names = (c: Call) =>
@@ -198,6 +203,20 @@ describe('one extra Chat file for a clean draft and blackline (#1213)', () => {
     expect(result).toMatchObject({ ok: true, value: { research: { read: { docs: 8, of: 10 } } } });
   });
 
+  it('names every deferred request in an explicit read of twelve files with three blacklines', async () => {
+    const lease = [doc(20, 'Site Lease.pdf'), doc(21, 'Site Lease (blackline).pdf')];
+    const direct = [doc(22, 'Direct Agreement.pdf'), doc(23, 'Direct Agreement (blackline).pdf')];
+    const first = ordinary.slice(0, 5);
+    const deferred = [...ordinary.slice(5), direct[1]];
+    const requested = [...first, blackline, lease[1], ...deferred];
+    const room = [...ordinary, ...pair, ...lease, ...direct];
+    const s = setupIn(room, [read(requested)]);
+    const result = await s.ai.answer(ask('Summarize.'));
+    expect(sent(s.turns[1])).toEqual([...first, ...pair, ...lease].map(({ name }) => name));
+    for (const { name } of deferred) expect(s.turns[1].prompt).toContain(`vdr/${name}`);
+    expect(result).toMatchObject({ ok: true, value: { research: { read: { docs: 9, of: 15 } } } });
+  });
+
   it('defers a separate pair that would take the batch to ten and opens it on the next read', async () => {
     const first = ordinary.slice(0, 8);
     const s = setupIn([...first, ...pair], [read([blackline])]);
@@ -254,6 +273,19 @@ describe('one extra Chat file for a clean draft and blackline (#1213)', () => {
     expect(s.turns[0].prompt).not.toContain(`${blackline.docId}:`);
     expect(result).toMatchObject({ ok: true, value: { research: { read: { docs: 9, of: 9 } } } });
   });
+
+  it.each([false, true])('describes the extra-slot blackline only if it can be sent (draft available: %s)',
+    async (available) => {
+      const first = ordinary.slice(0, 7);
+      const summary = { summary: 'The agreement sets out the credit terms.', keywords: ['credit'] };
+      const s = setupIn([...first, ...pair], [], Infinity, summary, {
+        describe: true, ...(available ? {} : { unavailable: clean }),
+      });
+      const result = await s.ai.answer({ ...ask('Summarize.'), attachments: attach([...first, blackline]) });
+      expect(result.ok).toBe(true);
+      await s.ai.described('d1');
+      expect(s.described.includes(blackline.docId)).toBe(available);
+    });
 
   it('keeps an unavailable file out of the count and citation list', async () => {
     const room = ordinary.slice(0, 2);

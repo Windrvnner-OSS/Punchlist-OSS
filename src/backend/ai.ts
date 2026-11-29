@@ -1594,10 +1594,11 @@ export function nodeAi(o: AiOptions) {
   /** A Chat blackline using the extra slot needs its draft in this call, including after file loading (#1213). */
   function filesForSend(dealId: string, mine: Sent[], ids: Record<string, string>, extraPair?: ExtraPair): Sent[] {
     const extra = extraPair?.blackline.dealId === dealId ? extraPair : undefined;
-    // A one-file description call cannot use the Chat pair slot.
-    const ordinary = extra ? mine.filter(({ rec }) => rec.docId !== extra.blackline.rec.docId) : mine;
-    describeSoon(dealId, ordinary.map(({ rec }) => rec.docId));
-    return extra && !ids[extra.clean.rec.docId] ? ordinary : mine;
+    const chosen = extra && !ids[extra.clean.rec.docId]
+      ? mine.filter(({ rec }) => rec.docId !== extra.blackline.rec.docId)
+      : mine;
+    describeSoon(dealId, chosen.map(({ rec }) => rec.docId));
+    return chosen;
   }
   /**
    * Put these documents in the store and describe them for the prompt. `got` are the ones that are really there: a
