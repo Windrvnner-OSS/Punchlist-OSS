@@ -2936,7 +2936,8 @@ export function nodeAi(o: AiOptions) {
       return askJson<{ stands?: unknown }>(asked, ['stands']);
     });
   }
-  const foundFor = new Map<string, Promise<string[]>>();                          // by round and finding: read once for both stages
+  // by round and finding: read once for both stages
+  const foundFor = new Map<string, Promise<string[]>>();
   /**
    * The documents the check agent chooses to read for a finding no arrival was named for, once for the fast and the
    * standard look. Nothing is picked beforehand. Empty when the agent could not be run; throws when the service cannot
@@ -3683,7 +3684,6 @@ export function nodeAi(o: AiOptions) {
       return { reply, cut: false };
     } catch (e) {
       if (unreachable(e)) throw e;
-      if (isTooLong(e)) attached.replied = true;   // the service refused the files: a failed try for them
       if (!isCutOff(e)) return undefined;
       return { reply: (e as { partial?: Combined | null }).partial ?? null, cut: true };
     }
@@ -3801,9 +3801,9 @@ export function nodeAi(o: AiOptions) {
      * leaving anything out. The fast model says which settled items and open findings the arrivals could affect, and
      * for each finding which arrival (if it cannot say, the agent decides what to read). Every one it names is looked
      * at, by the fast model first; only what that doubts goes to the standard model, which settles the item again or
-     * marks the finding for a person to reassess. A finding is looked at with the arrival that was named beside it, and the
-     * reason on its mark names that document. There is no cap on how many: the cost is kept down by who does the
-     * looking, not by leaving some unlooked at. A finding that cites a document no longer in the data room is marked
+     * marks the finding for a person to reassess. A finding is looked at with the arrival that was named beside it,
+     * and the reason on its mark names that document. There is no cap on how many: the cost is kept down by who does
+     * the looking, not by leaving some unlooked at. A finding that cites a document no longer in the data room is marked
      * without any call. No word of a finding is changed, and nothing written here sets off another round.
      *
      * A run always gets to the end unless the service cannot be reached, and then the next run carries on from where it
@@ -4423,8 +4423,11 @@ export function nodeAi(o: AiOptions) {
           // each finding with the arrivals the model named beside it; where it named none, or could not say, the agent
           // finds what to read when the finding is looked at (`findingDocs`)
           const everyFinding = [...open, ...x.closed];
-          const named = [...hit.findings].map(([id, by]) => ({ f: everyFinding.find((y) => y.id === id)!, also: by.slice(0, 3) }));
-          const unsaid = open.filter((f) => hit.unsaid.has(f.id) && !hit.findings.has(f.id)).map((f) => ({ f, also: [] as DocRecord[] }));
+          const named = [...hit.findings].map(([id, by]) => (
+            { f: everyFinding.find((y) => y.id === id)!, also: by.slice(0, 3) }
+          ));
+          const unplaced = open.filter((f) => hit.unsaid.has(f.id) && !hit.findings.has(f.id));
+          const unsaid = unplaced.map((f) => ({ f, also: [] as DocRecord[] }));
           look = [...named, ...unsaid];
         }
       }

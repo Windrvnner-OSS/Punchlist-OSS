@@ -356,8 +356,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   included. When new documents arrive, each part of findings and checklist items is sized by the arrivals it lists and
   by a reply naming each item with one arrival; the answers of the parts that came whole are kept when another part
   cannot be read (#1162).
-- A finding or settled item that screening new documents cannot place is looked at again by the agent, which chooses what
-  to read; no document is picked for it by shared words (#1442).
+- A finding or settled item that screening new documents cannot place is looked at again by the agent, which chooses
+  what to read; no document is picked for it by shared words (#1442).
 - A saved conversation whose model thread names no opened documents (one saved before documents were named by id) keeps
   its messages; its next question starts a new model conversation from the history text (#1162).
 - There are three tiers, Fast, Standard, and Thorough, named only by tier. The control file sets each tier's model and which ones people can pick. For automated checks, Thorough is a fallback
