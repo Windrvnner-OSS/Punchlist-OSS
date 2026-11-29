@@ -27,8 +27,29 @@ if (args.slice(0, 3).join(' ') === 'run browser --') {
   fs.writeFileSync(path.join(cwd, 'npm.cmd'), `@"${process.execPath}" "%~dp0npm" %*\r\n`);
 }
 
+/** Hold each worker's response until both have started. The worker deadline bounds a serial run. */
+function fixtureServer(html: string) {
+  const started = new Map<string, http.ServerResponse>();
+  return http.createServer((request, response) => {
+    if (request.url === '/start/browser' || request.url === '/start/smoke') {
+      started.set(request.url, response);
+      if (started.size === 2) {
+        for (const worker of started.values()) worker.end();
+      }
+      return;
+    }
+    response.end(html);
+  });
+}
+
+function waitForOtherWorker(worker: 'browser' | 'smoke') {
+  return `await fetch('http://127.0.0.1:' + process.env.PUNCHLIST_PORT + '/start/${worker}', {
+    signal: AbortSignal.timeout(5_000),
+  });\n`;
+}
+
 /** Run the actual gate and browser entry points in a checkout-shaped fixture with no app build. */
-async function runGate({ browserFailed = false, smokeExit = 0, omitSmoke = false } = {}) {
+async function runGate({ browserFailed = false, smokeExit = 0, omitSmoke = false, verifyOverlap = false } = {}) {
   fs.mkdirSync('out', { recursive: true });
   const cwd = fs.mkdtempSync(path.resolve('out/check-all-test-'));
   onTestFinished(() => fs.rmSync(cwd, { recursive: true, force: true }));
@@ -44,15 +65,17 @@ async function runGate({ browserFailed = false, smokeExit = 0, omitSmoke = false
   write('scripts/check-skipped-tests.mjs', '');
   write('scripts/desktop-build.mjs', '');
   const browserOutput = browserFailed ? 'FAIL inventory\n0/1 passed' : 'PASS inventory\n1/1 passed';
-  write('tests/browser/inventory.spec.mjs', `console.log(${JSON.stringify(browserOutput)});`);
-  write('tests/desktop/smoke.spec.mjs', `process.exit(${smokeExit});`);
+  const browserStart = verifyOverlap ? waitForOtherWorker('browser') : '';
+  const smokeStart = verifyOverlap ? waitForOtherWorker('smoke') : '';
+  write('tests/browser/inventory.spec.mjs', `${browserStart}console.log(${JSON.stringify(browserOutput)});`);
+  write('tests/desktop/smoke.spec.mjs', `${smokeStart}process.exit(${smokeExit});`);
   write('tests/desktop/signin.spec.mjs', '');
   write('tests/desktop/qaLogRecovery.spec.mjs', '');
   const html = '<title>Disposable browser gate</title>';
   write('dist/index.html', html);
   stubNpm(cwd);
 
-  const server = http.createServer((_, response) => response.end(html));
+  const server = fixtureServer(html);
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   onTestFinished(() => new Promise<void>((resolve) => server.close(() => resolve())));
   const address = server.address();
@@ -90,6 +113,12 @@ it('continues to desktop sign-in after both browser and smoke pass', async () =>
   const { outcomes, status, stdout } = await runGate();
   expect([outcomes[browserCommand], outcomes[smokeCommand], outcomes[signinCommand], status]).toEqual([0, 0, 0, 0]);
   expect(stdout).toContain('check:all passed');
+}, 20_000);
+
+it('starts the first browser suite and desktop smoke together in the two-slot queue', async () => {
+  const { browser, status, stderr } = await runGate({ verifyOverlap: true });
+  expect(status, stderr).toBe(0);
+  expect(browser).toMatchObject({ jobs: 2, suites: [{ name: 'inventory', passed: 1, total: 1 }] });
 }, 20_000);
 
 it('stops at the browser failure when browser and smoke both fail', async () => {
