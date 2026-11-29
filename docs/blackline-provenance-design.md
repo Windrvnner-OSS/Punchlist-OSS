@@ -4,9 +4,9 @@ Status: built. This is part 3 of the [core-documents design](core-documents-desi
 
 ## The rule
 
-A redline (also called a blackline: a document that shows the changes from one document to another) is read, but it is a main source for findings, Q&A, or anything else only when it is shown to be against this deal's own earlier draft. Otherwise it is hard to tell apart from this deal's own terms, because its deleted wording may belong to some other document.
+A redline (also called a blackline: a document that shows the changes from one document to another) is read, but it is a main source for findings and Q&A drafts only when it is shown to be against this deal's own earlier draft. Otherwise it is hard to tell apart from this deal's own terms, because its deleted wording may belong to some other document.
 
-No rule here reads a folder name or guesses at one. A document's folder and file name are compared as written.
+No rule here reads words in a folder name. A document's folder and file name are compared as written; only dates in folder names place dated drafts.
 
 ## What was already built
 
@@ -19,7 +19,7 @@ Much of this was already built for every blackline (see "Tracked changes and bla
 
 - **Capitalized names after "compared to" or "vs"** would flag this deal's own blacklines.
 - **"A vs B" with different first words** would make "Budget vs Actual Q3.pdf" and "Doe vs Roe judgment.pdf" into blacklines, against the cases in [`blacklines.test.ts`](../tests/backend/blacklines.test.ts).
-- **Folder names** are not read: a blackline's original is compared with its clean draft by name and path as written.
+- **Words in folder names** are not read: a blackline's original is compared with its clean draft by name and path as written.
 
 ## Reused
 

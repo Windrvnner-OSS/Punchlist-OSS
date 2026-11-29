@@ -16,11 +16,11 @@ const last = (p: string) => p.split('/').pop()!;
 /** each placed document's agreements, and each series as "newest|size" */
 const seen = (f: DocFamilies) => ({ placed: new Map([...f.of].map(([d, a]) => [d, [...a].sort()])), series: f.series.map((s) => `${last(s[0])}|${s.length}`).sort() });
 
-/** where the module places more than the prototype did, and why */
 /** where the module places less than the prototype did: a status word other than "executed" is part of the name now */
 const LESS_DOCS: Record<string, string[]> = {
   x6: ['Finance/Security/Conformed Copy - Schedule 2 - Charged Accounts.pdf'],
 };
+/** where the module places more than the prototype did, and why */
 const MORE: Record<string, string[]> = {
   // a "Leases" folder over three numbered leases: the prototype did not fold "Leases" to "lease", so it saw nothing in common; the design ties it to all three
   x3: ['Real Estate/Leases/Amendment No. 1.pdf', 'Real Estate/Leases/Exhibit A - Legal Description.pdf'],
