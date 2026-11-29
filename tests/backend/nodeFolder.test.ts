@@ -122,8 +122,12 @@ describe('a folder on disk, when a file is held by another program', () => {
 
   it('a folder that stays refused (read-only for good) is waited for once, then tried once per write for a while', () => {
     const dir = tmp(); const f = nodeFolder(dir, [20, 20, 20]); const n = lock('openSync', 'changes.jsonl', 'EACCES', () => true);
-    const at = Date.now(); expect(() => f.append('changes.jsonl', 'one\n')).toThrow(/EACCES/); expect(n.tried).toBe(4); expect(Date.now() - at).toBeGreaterThanOrEqual(55);
-    expect(() => f.append('changes.jsonl', 'two\n')).toThrow(/EACCES/); expect(n.tried).toBe(5);
+    const at = Date.now();
+    expect(() => f.append('changes.jsonl', 'one\n')).toThrow(/EACCES/);
+    expect(n.tried).toBe(4);
+    expect(Date.now() - at).toBeGreaterThanOrEqual(55);
+    expect(() => f.append('changes.jsonl', 'two\n')).toThrow(/EACCES/);
+    expect(n.tried).toBe(5);
     vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 11_000);                            // 11 seconds on, it is waited for again
     expect(() => f.append('changes.jsonl', 'three\n')).toThrow(/EACCES/); expect(n.tried).toBe(9);
   });
