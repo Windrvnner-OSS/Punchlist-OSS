@@ -6,6 +6,7 @@ import { CreateDeal } from '../../src/app/commands/deals';
 import { EditFinding } from '../../src/app/commands/findings';
 import type { FieldCommit, FieldInput } from '../../src/app/fieldSave';
 import { cancelSave, pendingSave, sendSave, showSaveForm } from '../../src/app/saveOut';
+import { KEPT_TEXT_KEY } from '../../src/ports';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { make } from './importKit';
 
@@ -67,6 +68,34 @@ async function field(restored?: string) {
     text: () => text, replaceText: input.replaceText,
   };
 }
+
+it('captures live fields in registration order before flushing their drafts to storage', async () => {
+  const local = new MemoryLocal();
+  const { initializeKeptText } = await import('../../src/app/keptText');
+  initializeKeptText(local);
+  const { registerFieldExit, flushFieldDrafts, unsavedFields } = await import('../../src/app/fieldDrafts');
+  const captured: string[] = [];
+  const register = (name: string) => registerFieldExit(() => {
+    captured.push(name);
+    unsavedFields.set(name, { text: captured.join(' '), base: '', rev: 1 });
+  });
+  const first = register('question');
+  const disposed = register('removed');
+  const last = register('response');
+  disposed();
+  flushFieldDrafts();
+  expect(captured).toEqual(['question', 'response']);
+  expect(local.read(KEPT_TEXT_KEY)).toEqual({
+    'edit-field': [
+      ['question', { text: 'question', base: '', rev: 1 }],
+      ['response', { text: 'question response', base: '', rev: 1 }],
+    ],
+  });
+  first();
+  last();
+  flushFieldDrafts();
+  expect(captured).toEqual(['question', 'response']);
+});
 
 it('unlocks without sending restored text and still sends new typing after a lock', async () => {
   const { save, lock, type, pending, key, restoreFieldDraft } = await field(firstEdit);
