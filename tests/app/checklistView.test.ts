@@ -2,7 +2,9 @@
 import { expect, it } from 'vitest';
 import { checklistDrafts } from '../../src/app/checklistDrafts';
 import { checklistQuestionTarget } from '../../src/app/checklistQuestion';
-import { findingsRaisedOnItem, checklistView, gapSearches } from '../../src/app/checklistView';
+import {
+  foldedChecklistFilters, findingsRaisedOnItem, checklistView, gapSearches,
+} from '../../src/app/checklistView';
 import { initialState, type State } from '../../src/app/state';
 import { itemId, type Item } from '../../src/domain/checklist';
 import type { ChecklistRow } from '../../src/ports';
@@ -220,4 +222,14 @@ it('groups list-backed and legacy rows according to the effective filter and fla
   expect(viewFor(state, 'finding')).toMatchObject({ grouped: false, flaggedAbove: true });
   expect(viewFor(state, 'gap')).toMatchObject({ grouped: false, flaggedAbove: false });
   expect(viewFor(state, 'off')).toMatchObject({ on: 'all', grouped: true, flaggedAbove: true });
+});
+
+it('folds only the available rare filter entries, keeping their labels and order', () => {
+  const filters: [Filter, string][] = [
+    ['all', 'All 20'], ['person', 'Resolved by a Person 8'],
+    ['satisfied', 'Satisfied 9'], ['gone', 'Finding Deleted 3'],
+  ];
+  expect(foldedChecklistFilters(filters, true)).toEqual([filters[1], filters[3]]);
+  expect(foldedChecklistFilters(filters, false)).toEqual([]);
+  expect(foldedChecklistFilters([['off', 'Turned Off 1']], true)).toEqual([['off', 'Turned Off 1']]);
 });

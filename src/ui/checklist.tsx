@@ -1,5 +1,7 @@
 import { scopeHash } from '../app/conversations';
-import { findingsRaisedOnItem, checklistView, gapSearches, type ChecklistHeading } from '../app/checklistView';
+import {
+  foldedChecklistFilters, findingsRaisedOnItem, checklistView, gapSearches, type ChecklistHeading,
+} from '../app/checklistView';
 import { titleStyle } from './titleStyle';
 import { Fragment, type ComponentChildren, type RefObject } from 'preact';
 import { createPortal } from 'preact/compat';
@@ -60,7 +62,6 @@ function GapRead({ r }: { r: ChecklistRow }) {
  * the filters seldom used (Finding deleted, Resolved by a person, Turned off) in a menu, as the Findings header does, then
  * draws the rest closer; measured, since counts vary and a width breakpoint can't know.
  */
-const RARE: UiState['checklistFilter'][] = ['gone', 'person', 'off'];
 type Filter = UiState['checklistFilter'];
 
 /** The Checklist's seldom used filters, in the header's menu: the one on is checked (design.md, Menus). */
@@ -87,7 +88,8 @@ function CkHead({ filters, on, offOpen, seg, acts, more }: { filters: [UiState['
   });
   useEffect(() => { const el = row.current; if (!el || typeof ResizeObserver === 'undefined') return; const ro = new ResizeObserver(() => { if (el.clientWidth !== seen.current.w) again((n) => n + 1); }); ro.observe(el); void document.fonts?.ready.then(() => again((n) => n + 1)); return () => ro.disconnect(); }, []);
   const [menu, setMenu] = useState(false); useDismiss(menu, () => setMenu(false), '.ckhead .fwrap');
-  const short = mode >= 1; const folded = mode >= 2 ? filters.filter(([k]) => RARE.includes(k)) : [];
+  const short = mode >= 1;
+  const folded = foldedChecklistFilters(filters, mode >= 2);
   const label = (k: UiState['checklistFilter'], l: string) => (short && SHORT[k] ? l.replace(LABEL[k as Kind], SHORT[k]!) : l);
   const tip = (k: UiState['checklistFilter']) => (k === 'off' && offOpen ? `${offOpen} with an open finding` : null);
   const hidden = folded.some(([k]) => k === on);   // the filter that is on is in the menu

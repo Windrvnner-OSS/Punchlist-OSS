@@ -80,6 +80,12 @@ function placeRows(state: State, rows: ChecklistRow[]) {
 }
 
 type Filter = State['ui']['checklistFilter'];
+
+const rareFilters: Filter[] = ['gone', 'person', 'off'];
+
+export function foldedChecklistFilters(filters: [Filter, string][], folded: boolean) {
+  return folded ? filters.filter(([key]) => rareFilters.includes(key)) : [];
+}
 const standingOrder: ItemKind[] = ['finding', 'gone', 'gap', 'open', 'person', 'satisfied'];
 
 function uncheckedRow(item: Item): ChecklistRow {
