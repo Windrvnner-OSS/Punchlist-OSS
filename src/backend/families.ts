@@ -333,13 +333,6 @@ function periodInTitle(stem: string, cadence: string) {
   return { name: found ? maskedTitle(phrases, notes, periods) : name, period: found };
 }
 
-/** Folders named for a revision stage do not identify an asset or agreement. */
-const STAGE = new RegExp(
-  String.raw`^(?:\d+\.?\s*)?(?:executed|execution|signed|final|conformed|clean|drafts?|versions?)`
-    + String.raw`(?:\s+(?:copies|copy|versions?|documents?|drafts?))?$`, 'i',
-);
-export const isStageFolder = (name: string) => STAGE.test(name.trim());
-
 const DATE_SEPARATOR = '[\\s._–—-]';
 const MONTH_LABEL = `(${MONTH_NAME}|\\(${MONTH_NAME}\\))`;
 const monthAfterDate = new RegExp(`^${DATE_SEPARATOR}*${MONTH_LABEL}(?=$|${DATE_SEPARATOR})${DATE_SEPARATOR}*`, 'i');
@@ -358,7 +351,7 @@ function reportFolderLabel(folder: string, dated: NonNullable<ReturnType<typeof 
     if (trailing && monthInLabel(trailing[1]) === month) before = before.slice(0, trailing.index);
   }
   const label = `${before.trim()} ${after.trim()}`.replace(/^[\s._–—-]+|[\s._–—-]+$/g, '');
-  const filingStage = isStageFolder(label) || label.match(filingNote)?.[0] === label;
+  const filingStage = label.match(filingNote)?.[0] === label;
   return filingStage ? '' : label.toLowerCase();
 }
 
