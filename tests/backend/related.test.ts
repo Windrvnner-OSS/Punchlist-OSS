@@ -72,6 +72,24 @@ describe('complete families: what the design promises', () => {
     const f = read(paths);
     expect(f.series).toEqual([]); expect(f.members.get('EPC/EPC Contract.pdf')).toHaveLength(22);
   });
+  it('keeps dated schedules attached to their agreement when the title also names a report (#432)', () => {
+    const agreement = 'Operations/Power Purchase Agreement.pdf';
+    const schedules = ['January', 'February', 'March'].map((month, index) => {
+      const name = `Monthly Operating Report - Schedule 2 to Power Purchase Agreement - ${month} 2025.pdf`;
+      return `Operations/2025-0${index + 1}/${name}`;
+    });
+    const families = read([agreement, ...schedules]);
+    expect(families.members.get(agreement)).toEqual(schedules);
+    expect(families.series).toEqual([]);
+  });
+  it.each([
+    ['2025-04-22', '2025-04-22 Filed', '2025-04-22 Issued'],
+    ['2025-04-15', '2025-04-18', '2025-04-11'],
+  ] as const)('orders dated weekly reports by their running periods (#432)', (...folders) => {
+    const reports = [1, 2, 10].map((week, index) =>
+      `Operations/${folders[index]}/Weekly Operating Report - Week ${week}.pdf`);
+    expect(read(reports).series).toContainEqual([...reports].reverse());
+  });
   it('a blackline or a precedent is in no family and no series, and is never an agreement', () => {
     const f = read(['PPA/Power Purchase Agreement.pdf', 'PPA/Power Purchase Agreement (blackline).pdf', 'PPA/Exhibit A.pdf', 'Precedents/Power Purchase Agreement.pdf', 'Precedents/Exhibit B to Power Purchase Agreement.pdf', 'PPA/PPA vs Other Deal.pdf'], new Set(['PPA/PPA vs Other Deal.pdf']));
     expect(f.members.get('PPA/Power Purchase Agreement.pdf')).toEqual(['PPA/Exhibit A.pdf']);
@@ -117,6 +135,12 @@ describe('complete families: what the design promises', () => {
     expect(read([1, 2, 3].map((n) => `Rep/Monthly Report - Solar ${n}.pdf`)).series).toEqual([]);
     expect(read([1, 2, 3].map((n) => `Rep/Wind Farm ${n} Monthly Reports/Report.pdf`)).series).toEqual([]);
     expect(read([1, 2, 3].map((n) => `Rep/Monthly Report ${n}.pdf`)).series.map((s) => last(s[0]))).toEqual(['Monthly Report 3.pdf']);
+  });
+  it('every folder name counts as evidence, also one named by a relation word', () => {
+    const agreements = ['Credit Agreement', 'PPA', 'EPC Contract', 'Schedule of Rates Agreement'].map((n) => `Contracts/${n}.pdf`);
+    for (const schedule of ['Contracts/Schedules/Sub/Schedule 4.pdf', 'Schedules/Sub/Schedule 4.pdf']) {
+      expect(read([...agreements, schedule]).of.get(schedule), schedule).toEqual(['Contracts/Schedule of Rates Agreement.pdf']);
+    }
   });
   it('a company\'s "Co" is no change order', () => {
     const f = read(['Corporate/LLC Agreement of Relecloud OpCo.pdf', 'Corporate/Relecloud Co 2 - Officer Certificate.pdf', 'G/Contoso Co. Guarantee.pdf', 'G/Schedule 1.pdf']);

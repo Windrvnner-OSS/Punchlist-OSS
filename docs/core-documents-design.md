@@ -48,8 +48,14 @@ Each PC works out the core set with no model, from signals that every PC has ali
 2. **Best 100.** Documents are ranked by reciprocal-rank fusion over the items (each item gives 1/(rank + 10) to its top 10), and the best 100 are core, filled up again after drafts and series give way. Hubs and documents of another project are not ranked here.
 3. **Hubs.** A hub is a document named as an index, tracker, request list, or Q&A file, or one that (with at least 50 items that name anything) is in the top 3 of more than 20% of them across most sections while fewer than half of those items name it. A hub is core once, takes no item's place in (1), is not in the best 100, and is not marked `*`.
 4. **Families, complete:**
-   - Drafts: documents in dated sibling folders (`families.ts`, unchanged) and, new in this design, versions in one folder, whose names are the same once an explicit version mark is taken off: v3, v.3, version 3, draft 3, rev 3, Rev A. A number in brackets ("(1)", often a download copy) and a date are not version marks. The highest mark is the newest. A file of the same name with no mark beside marked ones cannot be told to be an earlier draft, so it is core too. Only the newest draft is core.
-   - Series: names that are the same except for a number or a date, in one folder (monthly reports, change orders, notices, survey sheets, leases by parcel, audited accounts by year). A series is neither drafts nor related documents; it takes one place as above and its members stay searchable.
+   - Draft families group same-name documents in dated sibling folders (`families.ts`). Reports from distinct periods
+     stay separate.
+     Explicit version marks in one folder also form drafts: v3, v.3, version 3, draft 3, rev 3, Rev A. A date or a
+     number in brackets such as `(1)` does not act as a version mark. The highest mark is the newest. A same-name file
+     with no mark keeps its own place. Only the newest draft in a family is core.
+   - Series group records whose names or dated sibling folders differ only by a period. Examples include monthly
+     reports, notices and audited accounts. The current revision can represent its reporting period. A series takes
+     one core place and all its members stay searchable. Related documents join their agreement's family.
    - Related documents: before comparing, a name loses its version mark, status words (execution version, executed, signed, conformed, final, clean), dates and brackets, and library members count as their group. A file in the same folder or the one beneath, whose name holds a core document's name as a whole phrase together with a relation word (amendment, amended, restated, schedule, exhibit, annex, appendix, side letter, joinder, waiver, supplement, novation, assignment), is related, and so is the other way round: a core amendment brings its base agreement. A series is never related; related documents do not bring in their own.
 5. **No checklist yet.** Each library group is taken as an item and matched against names and paths; (1) to (4) then run as above. No model call is made, which leaves one less failure path.
 
