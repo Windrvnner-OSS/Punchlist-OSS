@@ -175,9 +175,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Findings is the worklist and the Checklist is the coverage record; nothing is opened or closed on the Checklist.
 - An opened gap says what is needed and which documents were read, naming any that couldn't be read.
 - A document opened from the Checklist opens in reading mode and returns to the same item.
-- A "Satisfied" result should cite a source that opens. A result whose documents have all left the deal is left not
-  settled. Citation enforcement when tiers share a model is tracked in #43. An item a check cannot answer is a gap,
-  never dropped (decided, not built yet; see the check loop under AI and models).
+- A "Satisfied" result should cite a source that opens. A result the model can't place should be left not settled,
+  as should one whose documents have all left the deal. Citation enforcement when tiers share a model is tracked
+  in #43. Decided, not built yet: a check's unanswered item is a gap instead (see the check loop under AI and models).
 - A question can be linked to a checklist item, and **Add All Unresolved to Q&A…** offers one for each gap or open finding that has none. Closing settled questions is offered (**Close This Question**) but never done by the app (#2).
 - An item that is no longer in the current master checklist lists gets an icon, for information only (#2).
 - Linking the Checklist, Findings, and Q&A follows docs/linking-design.md, which covers only what is not yet built (#2). The next step is letting a person mark a gap resolved, with its source and with Undo. The rest waits until it is requested.
@@ -216,14 +216,14 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - **Past Conversations** in every composer opens a searchable list, set to This Deal or All Deals.
 - A **Log Question** that can't be saved goes back at the head of its box with the chip on, ahead of anything typed while it was saving, with a blank line between; sending the box then logs that question alone and leaves the rest in the box. One the app keeps to retry stays with **Retry** instead (#955).
 - There is no Conversations tab.
-- One run of the chat agent, in a chat or in a check, takes up to `limits.chatTurns` (25) turns, and one
+- One run of the chat agent, in a chat or in the checks' gap search, takes up to `limits.chatTurns` (25) turns, and one
   search run up to `limits.searchCalls` (15) calls. Both are inputs in the control file (`src/control.ts`) and are the
   only stops on a check's calls; its cost per deal is not otherwise bounded (#1066).
 - Conversations are kept per person in the shared folder and follow the person between PCs. In the app, each person sees only their own; the files are readable by anyone with access to the folder, and no encryption is planned.
 - Answers cite sources sentence by sentence with a dotted underline, without numbered markers (#636). While a finding is being edited, each citation shows as a tag of at most 30 characters after its sentence (#636). An answer can become a finding, a question, or a response.
 - Cited phrases show the pointer cursor when they open a source. Hover-only citations keep the default cursor (#440).
 - Source chips keep the cited location and tags whole. The name shortens to fit and appears in full on hover (#441).
-- Chat is an agent with search, read, folder, and brief tools. Its answer may offer one action, which the app checks against the deals and the conversation before it shows the button, and checks that its deal still exists when it is pressed. A deal the answer names must be in the person's own list, by its exact name, which no other deal there has (#1054). The brief tool catches up on a deal with the deal brief, the AI paragraphs on its open findings, asked for two and all kept as written (#1017, #1222). Opening a folder shows only its direct contents (decided, not built yet; see the check loop under AI and models).
+- Chat is an agent with search, read, folder, and brief tools. Its answer may offer one action, which the app checks against the deals and the conversation before it shows the button, and checks that its deal still exists when it is pressed. A deal the answer names must be in the person's own list, by its exact name, which no other deal there has (#1054). The brief tool catches up on a deal with the deal brief, the AI paragraphs on its open findings, asked for two and all kept as written (#1017, #1222). A folder read always covers the whole folder; reading more than `limits.folderDocs` documents asks first, and **Stop** answers from what was found. Decided, not built yet: opening a folder shows only its direct contents (see the check loop under AI and models).
   Folder results count unavailable files once across batches and fit retry paths alongside compact citations.
   Excerpts use remaining room and keep the selected locations. The same folder and query retry unread files (#480, #1430).
 - While chat works, it shows "Researching" with the full trace; once it has answered, it shows "Researched · N steps · N of M documents searched · time", never "read" (option D).
