@@ -131,7 +131,7 @@ describe('allowance history', () => {
       const entries: Entry[] = JSON.parse(readFileSync(baselineFile, 'utf8'));
       const actual = entries.find((row) => row.file === onMain.file && row.kind === onMain.kind
         && row.line === onMain.line);
-      if (actual) expect(actual.decision).toBe(decision);
+      expect(actual).toMatchObject({ count: onMain.count, decision });
       const repo = repository({ [baselineFile]: [onMain], [verifiedFile]: [decision] });
       repo.write(baselineFile, [{ ...onMain, issue: undefined, decision }]);
       const result = repo.run();
@@ -158,6 +158,14 @@ describe('allowance history', () => {
       expect(repo.run().status).toBe(1);
       repo.write(baselineFile, [{ ...displayEntry, count: 2 }]);
       expect(repo.run().status).toBe(1);
+    });
+
+    it('requires the same count on main even when the replacement count is the reviewed count', () => {
+      const repo = repository({ [baselineFile]: [{ ...activeStep, count: 4 }], [verifiedFile]: [decision] });
+      repo.write(baselineFile, [displayEntry]);
+      const result = repo.run();
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain("decision replaces main's issue 1376");
     });
 
     it('limits the switch to the pane-of-glass baseline', () => {
