@@ -35,8 +35,7 @@ export function ExportQaDialog({ dealId }: { dealId: string }) {
   const [filter, setFilter] = useState<QaExportFilter>(() => qaFilterFromPage(state, dealId));
   const change = (part: Partial<QaExportFilter>) => setFilter({ ...filter, ...part });
   const exporting = useExport(store, () => exportQuestions(store, dealId, filter), 'question');
-  const { firms, firmCounts, firmsTotal, total, workstreams } = qaExportView(state, dealId, filter);
-  const allFirms = firms.every((firm) => filter.askedBy.includes(firm));
+  const { firms, allFirms, firmCounts, firmsTotal, total, workstreams } = qaExportView(state, dealId, filter);
   const pickFirm = (firm: string, on: boolean) => {
     change({ askedBy: on ? [...filter.askedBy, firm] : filter.askedBy.filter((x) => x !== firm) });
   };
