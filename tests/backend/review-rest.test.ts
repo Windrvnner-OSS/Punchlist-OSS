@@ -75,10 +75,16 @@ describe('the document service on real folders', () => {
 describe('other', () => {
   it('a chat answer is told it holds a handful of the data room, and how many it read comes back with it', async () => {
     const many = Array.from({ length: 400 }, (_, i) => doc(100 + i, `Contract ${String(i).padStart(3, '0')}.pdf`, { words: ['contract', 'supplier', 'price', 'control'] }));
-    const s = setup(() => ({ text: 'None of the contracts in the data room contains a change of control clause.', sources: [] }), { d1: many }, { pick: () => ({ read: [1, 2, 3, 4, 5, 6, 7, 8] }) });
+    const s = setup((c) => (c.prompt.includes('This is turn 1 of')
+      ? { tool: 'search', what: 'documents', query: 'contract change of control' }
+      : { text: 'None of the documents I searched contains a change of control clause.', sources: [] }),
+    { d1: many });
     const a = val(await s.ai.answer(ask('Does any contract in the data room contain a change of control clause?')));
-    expect(s.calls[0].files.length).toBe(8); expect(a.read).toEqual({ docs: 8, of: 400 });
-    expect(s.calls[0].prompt).toContain('These are 8 of the 400 documents in the data room: the ones chosen as likeliest to bear on this. You have not seen the others, so do not say what the data room as a whole does or does not contain; say what these documents show.');
+    expect(s.calls[1].files.length).toBe(8);
+    expect(a.read).toEqual({ docs: 8, of: 400 });
+    expect(s.calls[1].prompt).toContain('These are 8 of the 400 documents in the data room: '
+      + 'the ones chosen as likeliest to bear on this. You have not seen the others, '
+      + 'so do not say what the data room as a whole does or does not contain; say what these documents show.');
   });
 
   it('two PCs whose clocks differ: the later result wins on both, whatever the clocks say', async () => {
@@ -122,7 +128,9 @@ describe('other', () => {
   it('one document that cannot be sent costs only itself a failed try at being described', async () => {
     const recs: Record<string, DocRecord[]> = { d1: [doc(1, 'Too large.pdf', { words: ['facility'] }), doc(2, 'Credit Agreement.pdf', { words: ['facility'] }), doc(3, 'Term sheet.pdf', { words: ['term'] }), doc(4, 'Information memorandum.pdf', { words: ['information'] })] };
     const tries = new Map<string, number>(); let now = Date.UTC(2026, 10, 10, 9, 0, 0); const at = () => new Date(now += 1).toISOString();
-    const s = setup(() => ({ text: 'x', sources: [] }), recs, { describes: true, clock: at, pick: () => ({ read: [] }),
+    const s = setup((c) => (c.prompt.includes('This is turn 1 of')
+      ? { tool: 'search', what: 'documents', query: 'facility term sheet information memorandum' }
+      : { text: 'x', sources: [] }), recs, { describes: true, clock: at, pick: () => ({ read: [] }),
       wanted: async (d, ids) => recs[d].filter((r) => ids.includes(r.docId)).map((r) => ({ docId: r.docId, name: r.name, read: () => { if (r.name === 'Too large.pdf') throw new Error('413 too large'); return new TextEncoder().encode(r.name); } })) });
     for (let round = 0; round < 3; round++) { val(await s.ai.answer(ask(`Round ${round}`))); await s.ai.described('d1'); recs.d1 = [...recs.d1, doc(50 + round, `New file ${round}.pdf`, { words: [] })]; now += 10 * 60_000; }   // the data room changes: the core documents are chosen again
     recs.d1 = recs.d1.filter((r) => r.name !== 'Too large.pdf'); now += 24 * 3600_000;                       // the file that could not be sent is taken out of the data room, and a day passes
