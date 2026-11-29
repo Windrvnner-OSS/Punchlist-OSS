@@ -84,6 +84,7 @@ The vendor-name test reads the string literals, template parts, and JSX text of 
 while retaining provider model IDs for routing.
 Text written outside `src/ui` and `src/app` can still reach a screen, such as control-file startup errors and
 backend error messages. The source scan covers only the two directories above.
+Issue #1241 tracks the vendor name shown in a startup error from `src/control.ts`.
 It does not read comments, html, css, or json files, names held only in identifiers, names split by concatenation,
 or names with a digit attached (`gpt4o`, `claude3`).
 Exactly one of `issue` (an open issue number) or `decision` (a line of `docs/decisions.md` that is on
