@@ -362,10 +362,11 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   is under it, each file with its summary); searches the whole tree by names, paths, and summaries, which returns full
   paths a page at a time; and reads a document. No whole tree is handed to it. A run is capped at a maximum number of
   steps, and an item the agent has not answered is a gap, never dropped.
-- The first pass runs the check loop over the documents; a run never stops to ask a person.
-- Check again runs the check loop on every item, and offers **Check Again in Depth** when too much is overturned.
+- The first pass checks the documents against the checklist in batches; a run never stops to ask a person. Decided,
+  not built yet: it runs the check loop above.
+- Check again runs the fast model on everything, then the standard model to confirm what it flags and a sample of what passed, and offers **Check Again in Depth** when too much is overturned. Decided, not built yet: it runs the check loop above on every item.
 - Check again is always in the deal's ⋯ menu. On Overview, a Check again line shows only when a check is due (running, incomplete, or with items not yet checked), and offers **Check the N Left Out** when that applies. A check requested while the PC is out of sync starts once it is back in sync.
-- A gap shows its search trail ("Searched for …").
+- The first pass and Check again search the word index item by item, and hand anything that would be a gap to the chat agent's search. A gap shows its search trail ("Searched for …"). Decided, not built yet: the check loop above replaces the word index search and the hand-off, and a gap keeps its search trail.
 - For new documents and responses, one fast call says what they affect, and only that is looked at.
 - An unreadable reply is repaired or sent back once; a thin reply is sent back with what is wrong.
 - Retryable model failures and empty replies are retried quietly, up to twice by default after 2 and 4 seconds.
