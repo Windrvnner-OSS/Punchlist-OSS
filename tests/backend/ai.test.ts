@@ -1637,7 +1637,8 @@ describe('what a document is', () => {
   });
 
   it('nothing is described at indexing: the core documents are described once they are chosen, by the fast model from the document itself, and no other until it is read', async () => {
-    const s = setup(() => ({ text: 'ok', sources: [] }), BARE(), { describes: true });
+    const query = (c: Call) => c.prompt.includes('And the margin?') ? 'margin' : 'lock-up ratio';
+    const s = searching(() => ({ text: 'ok', sources: [] }), query, BARE(), { describes: true });
     val(await s.ai.answer(ask('What is the lock-up ratio?'))); await s.ai.described('d1');
     // core was worked out from paths and most-used words alone, with no model
     expect(s.coreCalls.length).toBe(0);
@@ -1651,22 +1652,27 @@ describe('what a document is', () => {
     await s.ai.draft({ dealId: 'd1', questionId: 'q_1', questionText: 'And the margin?' });
     expect(s.pickCalls.at(-1)!.prompt).toContain('vdr/Credit Agreement.pdf — This is Credit Agreement.pdf.'); expect(s.pickCalls.at(-1)!.prompt).toContain('vdr/Side letter.pdf — words: step-in, lender');
     // a document outside the core is described the first time a call reads it
-    const t = setup(() => ({ text: 'ok', sources: [] }), BARE(), { describes: true });
+    const t = searching(() => ({ text: 'ok', sources: [] }), 'step-in rights', BARE(), { describes: true });
     val(await t.ai.answer(ask('Who has step-in rights?'))); await t.ai.described('d1');
     expect(t.describeCalls.map((c) => sentNames(c)[0]).sort()).toEqual(['Credit Agreement.pdf', 'Information memorandum.pdf', 'Model v12.xlsx', 'Side letter.pdf', 'Term sheet (signed).pdf']); expect(t.recs.d1.find((r) => r.name === 'Side letter.pdf')!.summary).toBe('This is Side letter.pdf.');
     // without somewhere to keep a description, none is asked for
-    const off = setup(() => ({ text: 'ok', sources: [] }), BARE()); val(await off.ai.answer(ask('What is the lock-up ratio?'))); await off.ai.described('d1'); expect(off.describeCalls.length).toBe(0);
+    const off = searching(() => ({ text: 'ok', sources: [] }), 'lock-up ratio', BARE());
+    val(await off.ai.answer(ask('What is the lock-up ratio?')));
+    await off.ai.described('d1');
+    expect(off.describeCalls).toEqual([]);
   });
 
   it('a search by words finds a document by the words it uses most, described or not', async () => {
-    const s = setup(() => ({ text: 'ok', sources: [] }), BARE(), { library: [] });                                           // no core, no pick: the ranking alone
+    const query = (c: Call) => c.prompt.includes('Who is the sponsor?') ? 'sponsor' : 'board hedging';
+    // Match against the ranking alone, without core documents.
+    const s = searching(() => ({ text: 'ok', sources: [] }), query, BARE(), { library: [] });
     val(await s.ai.answer(ask('What does the board say about hedging?'))); expect(sentNames(s.calls[0])).toEqual(['Board minutes March.pdf']);
     val(await s.ai.answer(ask('Who is the sponsor?'))); expect(sentNames(s.calls[1])).toEqual(['Information memorandum.pdf']);
   });
 
   it('a description is read loosely and capped; when the service cannot be reached, nothing is kept and the next read asks again', async () => {
     const bareTwo = { d1: [bare(FA, 'lender'), bare(SIDE, 'step-in')] };
-    const s = setup(() => ({ text: 'ok', sources: [] }), bareTwo, { describes: true,
+    const s = searching(() => ({ text: 'ok', sources: [] }), 'lender step-in', bareTwo, { describes: true,
       describe: () => ({ summary: ' A senior credit agreement. ', keywords: ['lock-up', ' covenant ', 7, '', ...Array.from({ length: 40 }, (_, i) => `k${i}`)], type: 'Credit agreement' }) });
     val(await s.ai.answer(ask('Lender step-in?'))); await s.ai.described('d1');
     const fa = s.recs.d1.find((r) => r.name === FA.name)!;
@@ -1680,7 +1686,9 @@ describe('what a document is', () => {
       if (down) throw Object.assign(new Error('offline'), { code: 'unreachable' });
       return { summary: 'Back.', keywords: [] };
     };
-    const u = setup(() => ({ text: 'ok', sources: [] }), { d1: [bare(FA, 'lender')] }, { describes: true, describe });
+    const u = searching(() => ({ text: 'ok', sources: [] }), 'lender', { d1: [bare(FA, 'lender')] }, {
+      describes: true, describe,
+    });
     val(await u.ai.answer(ask('Lender?')));
     await u.ai.described('d1');
     expect(u.recs.d1[0].summary).toBeUndefined();
@@ -1704,27 +1712,36 @@ describe('what a document is', () => {
       pick: (c: Call) => ({ read: idsOf(c, FA, SIDE) }),
       describe: (c: Call) => (/Side letter/.test(c.prompt) ? 'no' : { summary: 'A credit agreement.', keywords: [] }),
     };
-    const s = setup(() => ({ text: 'ok', sources: [] }), recs, opts); const side = () => recs.d1.find((r) => r.name === SIDE.name)!; const sideAsks = (x: { describeCalls: Call[] }) => x.describeCalls.filter((c) => /Side letter/.test(c.prompt)).length;
+    const s = searching(() => ({ text: 'ok', sources: [] }), 'lender step-in', recs, opts);
+    const side = () => recs.d1.find((r) => r.name === SIDE.name)!;
+    const sideAsks = (x: { describeCalls: Call[] }) =>
+      x.describeCalls.filter((c) => /Side letter/.test(c.prompt)).length;
     const read = async (x: typeof s) => { val(await x.ai.answer(ask('Lender step-in?'))); await x.ai.described('d1'); };
     await read(s); expect(sideAsks(s)).toBe(1); expect(s.fixCalls.length).toBe(1); expect(side()).toMatchObject({ undescribed: { tries: 1 } }); expect(side().summary).toBeUndefined();   // "no" was sent back once to be put right, and was not
     await read(s); now += 59_000; await read(s); expect(sideAsks(s)).toBe(1);                                                    // read again within the minute: not asked
     now += 2_000; await read(s); expect(sideAsks(s)).toBe(2); expect(side().undescribed!.tries).toBe(2);                         // a minute on: the second try
     now += 4 * MIN; await read(s); expect(sideAsks(s)).toBe(2);                                                                  // the rest is longer now: five minutes
     // another PC on the deal sees the same count: it does not start again from nothing, and the third try is the last anywhere
-    const home = setup(() => ({ text: 'ok', sources: [] }), recs, opts); await read(home); expect(sideAsks(home)).toBe(0);
+    const home = searching(() => ({ text: 'ok', sources: [] }), 'lender step-in', recs, opts);
+    await read(home);
+    expect(sideAsks(home)).toBe(0);
     now += MIN; await read(home); expect(sideAsks(home)).toBe(1); expect(side().undescribed!.tries).toBe(3);
     now += 24 * 60 * MIN; await read(home); await read(s); expect(sideAsks(home) + sideAsks(s)).toBe(3);                         // a day later, on either PC: left alone
     expect(recs.d1.find((r) => r.name === FA.name)!).toMatchObject({ summary: 'A credit agreement.' }); expect(recs.d1.find((r) => r.name === FA.name)!.undescribed).toBeUndefined();
     // with nowhere shared to count them, the tries are counted for this run of the app, by the same rule
     now = Date.UTC(2026, 10, 11, 9);
-    const lone = setup(
+    const lone = searching(
       () => ({ text: 'ok', sources: [] }),
+      'lender step-in',
       { d1: [bare(SIDE, 'step-in')] },
       { ...opts, describes: 'here', library: [], pick: (c: Call) => ({ read: idsOf(c, SIDE) }) },
     );
     await read(lone); await read(lone); expect(sideAsks(lone)).toBe(1); now += MIN; await read(lone); expect(sideAsks(lone)).toBe(2); now += 5 * MIN; await read(lone); expect(sideAsks(lone)).toBe(3); now += 60 * MIN; await read(lone); expect(sideAsks(lone)).toBe(3);
     // a document that cannot be sent at all is a failed try too, and costs no call
-    const lost = { d1: [bare(SIDE, 'step-in')] }; const gone = setup(() => ({ text: 'ok', sources: [] }), lost, { ...opts, library: [['side letter', 'letter agreement']] });   // the side letter is core here
+    const lost = { d1: [bare(SIDE, 'step-in')] };
+    const gone = searching(() => ({ text: 'ok', sources: [] }), 'lender step-in', lost, {
+      ...opts, library: [['side letter', 'letter agreement']],   // the side letter is core here
+    });
     gone.svc.upload = async () => { throw new Error('too large'); }; await gone.ai.answer(ask('Lender step-in?')); await gone.ai.described('d1'); expect(gone.describeCalls.length).toBe(0); expect(lost.d1[0].undescribed).toMatchObject({ tries: 1 });
   });
 
@@ -1732,23 +1749,25 @@ describe('what a document is', () => {
     // the search helper's first answer cannot be read: it is sent back once
     const fix = () => ({ text: 'ok', sources: [] });
     const reply = (_c: Call, n: number) => (n === 1 ? 'not json at all' : { text: 'ok', sources: [] });
-    const s = setup(reply, BARE(), { describes: true, fix });
+    const query = (c: Call) => c.prompt.includes('And the margin?') ? 'margin' : 'lock-up ratio';
+    const s = searching(reply, query, BARE(), { describes: true, fix });
     val(await s.ai.answer(ask('What is the lock-up ratio?'))); await s.ai.described('d1');
     const line = (e: UsageEntry) => e.calls.map((l) => `${l.kind}/${l.model} ×${l.calls} docs ${l.docs}`).sort();
     const run = (name: string, nth = 0) => s.usage.filter((e) => e.run === name)[nth];
     expect(s.usage.map((e) => [e.run, e.dealId]).sort()).toEqual([['answer', 'd1'], ['describe', 'd1']]); expect(run('answer').at).toMatch(/^2026-11-10T/);
-    // the search helper reads the documents on the fast model; the main session's turn, on the person's model, has none
+    // the search helper reads the documents on the fast model; both main-session turns have no attached documents
     expect(line(run('answer')))
-      .toEqual(['answer/thorough ×1 docs 0', 'fix/fast ×1 docs 0', 'search/fast ×1 docs 2']);
+      .toEqual(['answer/thorough ×2 docs 0', 'fix/fast ×1 docs 0', 'search/fast ×1 docs 2']);
     expect(line(run('describe'))).toEqual(['describe/fast ×4 docs 4']);
     const search = run('answer').calls.find((l) => l.kind === 'search')!; expect(search.sent).toBe(s.calls[0].prompt.length); expect(search.received).toBe('not json at all'.length);
-    const turn = run('answer').calls.find((l) => l.kind === 'answer')!; expect(turn.sent).toBe(s.turns[0].prompt.length);
+    const turn = run('answer').calls.find((l) => l.kind === 'answer')!;
+    expect(turn.sent).toBe(s.turns.reduce((sum, c) => sum + c.prompt.length, 0));
     // the same run, again
     val(await s.ai.answer(ask('And the margin?')));
-    expect(line(run('answer', 1))).toEqual(['answer/thorough ×1 docs 0', 'search/fast ×1 docs 1']);
+    expect(line(run('answer', 1))).toEqual(['answer/thorough ×2 docs 0', 'search/fast ×1 docs 1']);
     // and the whole, since the app started
     expect(s.ai.usage().map((l) => `${l.kind}/${l.model} ×${l.calls}`).sort())
-      .toEqual(['answer/thorough ×2', 'describe/fast ×4', 'fix/fast ×1', 'search/fast ×2']);
+      .toEqual(['answer/thorough ×4', 'describe/fast ×4', 'fix/fast ×1', 'search/fast ×2']);
     val(await s.ai.gaps('d1')); expect(s.usage.length).toBe(3);                                                                              // a run that asks no model reports nothing
   });
 });
@@ -1851,7 +1870,9 @@ describe('the first pass', () => {
   });
   it('more than two sources that are never a main one wait behind this deal’s own documents in a ranking', async () => {
     const pres = [1, 2, 3, 4].map((n) => doc(90 + n, `Coho Lock-up Memo ${n}.pdf`, { rel: `Precedents/Coho Lock-up Memo ${n}.pdf`, summary: 'Lock-up lock-up lock-up ratio.' }));
-    const s = setup(() => ({ text: 'ok', sources: [] }), { d1: [...pres, FA] }, { library: [], width: 3, pick: () => null });
+    const s = searching(() => ({ text: 'ok', sources: [] }), 'lock-up ratio', { d1: [...pres, FA] }, {
+      library: [], width: 3,
+    });
     val(await s.ai.answer(ask('What is the lock-up ratio?'))); expect(sentNames(s.calls[0])).toEqual([FA.name, pres[0].name, pres[1].name].sort());
   });
   it('twenty items are checked in a call unless set otherwise', async () => {
@@ -1936,9 +1957,14 @@ describe('the first pass', () => {
     const s = setup((c) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, ...(has(c, PLAN) ? OK(c) : { result: 'more', need: 'a decommissioning plan' }) })) }), { d1: [FA, TS, PLAN] }, { checklist: () => ({ broad: [DECOM], product: [], sector: [] }),
       pick: (c) => ({ read: idsOf(c, FA) }), pickFor: () => ({ read: { x1: [] } }),
       // the agent's search finds the plan by its words, its helper reads it, and the agent's answer cites it
-      fill: (c) => (isTurn(c)
-        ? { text: 'DEC-77 is the decommissioning plan. [1]', sources: [{ doc: tag(c, PLAN), page: 1 }] }
-        : { text: 'It is the plan. [1]', sources: [{ doc: tag(c, PLAN), page: 1, quote: 'The plan' }] }) });
+      fill: (c) => {
+        if (!isTurn(c)) {
+          return { text: 'It is the plan. [1]', sources: [{ doc: tag(c, PLAN), page: 1, quote: 'The plan' }] };
+        }
+        if (isFirstTurn(c)) return searchFor('decommissioning plan');
+        return { text: 'DEC-77 is the decommissioning plan. [1]', sources: [{ doc: tag(c, PLAN), page: 1 }] };
+      },
+    });
     await deal(s.repo);
     const r = val(await s.ai.firstPass('d1'));
     const turn = s.fillCalls.find((c) => isTurn(c))!; expect(turn.model).toBe('standard');                                             // the check's model runs the agent
@@ -2008,21 +2034,26 @@ describe('the first pass', () => {
 
   it('a reply that cannot be read is sent back to the model that wrote it, once, to be put right; only if that fails is it a failed run', async () => {
     const good = { text: 'It is 1.25x. [1]', sources: [{ doc: FA.docId, page: 14 }] };
-    const s = setup(() => 'Here you go: text = It is 1.25x [1], source D1 page 14', undefined, { fix: () => good });
+    const badReply = 'Here you go: text = It is 1.25x [1], source D1 page 14';
+    const s = searching(() => badReply, 'lock-up ratio', undefined, { fix: () => good });
     expect(val(await s.ai.answer(ask('What is the lock-up ratio?', { model: 'fast' }))).sources).toEqual([{ doc: 'Credit Agreement.pdf', loc: 'p. 14', docId: FA.docId }]);
     expect(s.calls.length).toBe(1); expect(fixesOf(s, 'text').map((c) => [c.model, c.files.length])).toEqual([['fast', 0], ['fast', 0]]);                     // the search helper's reading and the main session's turn: each by the same model, with no documents: a small call
     const shape = '{"tool": …} or {"text": "…", "sources": […], "offer": {…}}';
     expect(fixesOf(s, 'text')[1].prompt).toContain(`in this shape: ${shape}`);
     expect(fixesOf(s, 'text')[1].prompt).toContain('Here you go: text = It is 1.25x [1], source D1 page 14');
     // it is not asked to fix a reply that could be read, however loosely it was written
-    const loose = setup(
+    const loose = searching(
       () =>
         "```json\n{'text': 'It is 1.25x. [1]', 'sources': [{'doc': 'Credit Agreement.pdf', 'page': 'p. 14',},],}\n```",
+      'lock-up ratio',
     );
     expect(val(await loose.ai.answer(ask('What is the lock-up ratio?'))).sources.length).toBe(1);
     expect(fixesOf(loose, 'text').length).toBe(0);
     // the fix fails too: for a person's own choice of model that is the failure; for the backend's it is one failed run of two
-    const bad = setup(() => 'no'); const a = await bad.ai.answer(ask('lock-up')); expect(!a.ok && a.error.kind).toBe('failed'); expect([bad.calls.length, fixesOf(bad, 'text').length]).toEqual([1, 2]);
+    const bad = searching(() => 'no', 'lock-up');
+    const a = await bad.ai.answer(ask('lock-up'));
+    expect(!a.ok && a.error.kind).toBe('failed');
+    expect([bad.calls.length, fixesOf(bad, 'text').length]).toEqual([1, 2]);
     const re = setup(() => 'no'); await deal(re.repo); await finding(re.repo, 'f_1', 'Lock-up differs', { sources: [{ doc: FA.name, loc: 'p. 14', docId: FA.docId }] });
     expect((await re.ai.reassess({ dealId: 'd1', findingId: 'f_1' })).ok).toBe(false); expect(re.calls.map((c) => c.model)).toEqual(['standard', 'standard', 'thorough']); expect(fixesOf(re, 'body').map((c) => c.model)).toEqual(['standard']);   // the first attempt is sent back to be put right, which is the cheapest cure; the attempts after it are not, so one failure is not paid for three times
     // a reply that reads but is thin is not something a fix can mend: no fix is asked for
@@ -2032,7 +2063,7 @@ describe('the first pass', () => {
 
   it('replies are read for what they say, not how neatly: loose citations, lists, ids and words are understood, and the rules on what counts still hold', async () => {
     // a document by its id, by name or by path; a page as words; one source not in a list; a sheet and cell apart
-    const s = setup(
+    const s = searching(
       (c) =>
         'Sure!\n{"text": ["It is 1.25x. [1]", "The term sheet agrees. [2] The model too. [3] And the memorandum. [4] '
         + 'Not this. [5] Nor this. [6]"], '
@@ -2041,7 +2072,7 @@ describe('the first pass', () => {
         + `{"doc": "${tag(c, MODEL)}", "sheet": "Debt", "cell": "B20"}, `
         + '{"doc": "vdr/Information memorandum.pdf", "page": "7"}, '
         + `{"doc": "${tag(c, FA)}", "page": "clause 14.2"}, {"doc": "${tag(c, TS)}", "page": 99}], `
-        + '"need": "nothing more"}',
+        + '"need": "nothing more"}', 'lock-up ratio capacity',
     );
     const r = val(await s.ai.answer(ask('What is the lock-up ratio, and the capacity?')));
     expect(r.sources.map((x) => [x.doc, x.loc])).toEqual([['Credit Agreement.pdf', 'p. 14'], ['Term sheet (signed).pdf', 'p. 3'], ['Model v12.xlsx', 'Debt!B20'], ['Information memorandum.pdf', 'p. 7']]);
