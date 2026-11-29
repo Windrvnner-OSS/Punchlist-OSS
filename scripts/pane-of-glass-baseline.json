@@ -785,20 +785,6 @@
   },
   {
     "file": "src/ui/docPanel.tsx",
-    "kind": "list",
-    "line": "const citing = docs.findIndex((doc) => docKey(doc) === docKey(current) && pageNo(doc.loc) === to);",
-    "count": 1,
-    "issue": 969
-  },
-  {
-    "file": "src/ui/docPanel.tsx",
-    "kind": "list",
-    "line": "const listed = docs.findIndex((doc) => doc.docId === draft.docId);",
-    "count": 1,
-    "issue": 969
-  },
-  {
-    "file": "src/ui/docPanel.tsx",
     "kind": "pattern",
     "line": "<h4>{current.doc.replace(/\\.(pdf|xlsx?)$/i, '')}</h4>",
     "count": 1,

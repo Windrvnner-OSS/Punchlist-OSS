@@ -8,7 +8,7 @@ import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateQuestion, SetResponse } from '../../src/app/commands/questions';
 import { RequestDraft, ApplyDraft, RecoverDrafts } from '../../src/app/commands/drafts';
 import { registry } from '../../src/app/commands/undo';
-import { ask, conversationDocs, findDoc, convKey } from '../../src/app/conversations';
+import { ask, conversationDocs, findCitingPage, findDoc, findDraftEntry, convKey } from '../../src/app/conversations';
 import { dealFindings, dealQuestions } from '../../src/app/state';
 import { menuSections } from '../../src/app/citations';
 
@@ -68,6 +68,26 @@ describe('what the reading list covers', () => {
     expect(last.state).toBe('done'); expect(last.text).toMatch(/6 open findings across 2 deals/);
     expect(last.sources!.length).toBe(2); expect(last.sources!.every((s) => s.dealId === a || s.dealId === b)).toBe(true);
     expect(conversationDocs(m.store.get(), { kind: 'all' }).every((d) => !!d.dealId)).toBe(true);
+  });
+});
+
+describe('reading list lookups', () => {
+  const current = { doc: 'Agreement.pdf', docId: 'agreement', loc: 'p. 6', from: 'From the finding' };
+
+  it('finds the first numeric citing page in the same document', () => {
+    const cited = { ...current, loc: 'p. 007 · cl. 4' };
+    const docs = [{ ...cited, docId: 'other' }, cited, cited];
+
+    expect(findCitingPage(docs, current, 7)).toBe(1);
+    expect(findCitingPage(docs, current, 8)).toBe(-1);
+    expect(findCitingPage([{ ...current, loc: 'Ops!A1 · p. 7' }], current, 7)).toBe(-1);
+  });
+
+  it('finds the first entry for a picked draft', () => {
+    const docs = [current, { ...current, docId: 'draft' }, { ...current, docId: 'draft', loc: 'p. 9' }];
+
+    expect(findDraftEntry(docs, 'draft')).toBe(1);
+    expect(findDraftEntry(docs, 'missing')).toBe(-1);
   });
 });
 
