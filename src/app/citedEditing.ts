@@ -25,3 +25,10 @@ export function fitTo(text: string, room: number, sourceCount: number): string {
   }
   return text.slice(0, end);
 }
+
+/** A trailing break uses the browser's own line break so the next keystroke starts a new line. */
+export function planCitedInsert(text: string, room: number, sourceCount: number) {
+  const fitted = fitTo(text.replace(/\r\n?/g, '\n'), room, sourceCount);
+  const words = fitted.replace(/\n+$/, '');
+  return { words, trailingBreak: fitted.length > words.length };
+}
