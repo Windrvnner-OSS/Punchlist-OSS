@@ -359,13 +359,6 @@
   {
     "file": "src/ui/conflict.tsx",
     "kind": "list",
-    "line": "const data = (c.versions.find((v) => v.data)?.data ?? null) as { title?: string; text?: string } | null;",
-    "count": 1,
-    "issue": 1357
-  },
-  {
-    "file": "src/ui/conflict.tsx",
-    "kind": "list",
     "line": "const deletedOn = c.versions.filter((v) => v.deleted).map((v) => v.from).join(' and ');",
     "count": 1,
     "issue": 1395
