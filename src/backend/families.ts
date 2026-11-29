@@ -60,7 +60,7 @@ function titlePhrase(words: string) {
   for (const match of words.matchAll(titlePattern)) {
     const next = kinds.get(match[0]);
     const end = match.index + match[0].length;
-    const reference = kind === 'record' && next === 'instrument' && match.index === kindEnd + 1
+    const reference = kind === 'record' && /^(?:permit|licen[cs]e)$/.test(match[0]) && match.index === kindEnd + 1
       && /^ (?:no \d+|number \d+|\d{5,})(?: |$)/.test(words.slice(end));
     if (kind && (!next || reference)) return { kind, cadence: CADENCE.exec(words.slice(0, match.index))?.[1] };
     if (next) {
@@ -174,22 +174,22 @@ function hasPeriodPrefix(text: string): boolean {
   return end !== undefined && end.index + end[0].length === words.length && kinds.get(end[0]) === 'record';
 }
 
-const assetEnding = new RegExp(`(?:^| )(?:${control.lists.partWords.map(titleWords).join('|')})`
+const assetEnding = new RegExp(`(?:^| )(?:wind farm|${control.lists.partWords.map(titleWords).join('|')})`
   + '(?: (?:no |number )?\\d+)?$');
 const endsInAsset = (text: string) => assetEnding.test(titleWords(text));
 
-/** A complete date may sit before or after an explicit asset label. */
-function periodBesideAsset(text: string, cadence: string) {
-  const match = dateInReportTitle(text);
-  if (!match) return undefined;
-  const before = text.slice(0, match.start).trim();
-  const after = text.slice(match.end).trim();
-  if (dateInReportTitle(before) || dateInReportTitle(after)) return undefined;
-  const beforeAsset = endsInAsset(before);
-  const assetAfterPeriod = endsInAsset(after) && (!before || hasPeriodPrefix(before) || beforeAsset);
-  if (!(beforeAsset && !after) && !assetAfterPeriod) return undefined;
-  const date = reportingPeriod(match.date, cadence);
-  return { key: date, date, start: match.start, end: match.end };
+/** Match a complete expression before any literal qualifier, preserving that qualifier in the name. */
+function periodAtStart(text: string, cadence: string, afterRecord = false) {
+  const whole = periodExpression(text, cadence, afterRecord);
+  if (whole) return { ...whole, end: text.length };
+  for (const boundary of [...text.matchAll(/[\s_-]+/g)].reverse()) {
+    const after = text.slice(boundary.index + boundary[0].length);
+    if (!afterRecord && !endsInAsset(after)) continue;
+    if (dateInReportTitle(after) || periodDate(after, { cadence })) continue;
+    const period = periodExpression(text.slice(0, boundary.index), cadence);
+    if (period?.date) return { ...period, end: boundary.index };
+  }
+  return undefined;
 }
 
 /** A named period stands on its own or adjoins the record's name. */
@@ -197,17 +197,18 @@ function periodInPhrase(phrase: string, cadence: string) {
   const title = reportPhrase(phrase).trimEnd();
   const start = title.search(/\S/);
   if (start < 0) return undefined;
-  const whole = periodExpression(title.slice(start), cadence);
-  if (whole) return { ...whole, start, end: title.length };
+  const prefix = periodAtStart(title.slice(start), cadence);
+  if (prefix) return { ...prefix, start, end: start + prefix.end };
   let relative: { key: string; date?: string; start: number; end: number } | undefined;
   for (const boundary of title.matchAll(/[\s_:-]+/g)) {
     const left = title.slice(start, boundary.index);
     const rightAt = boundary.index + boundary[0].length;
     const right = title.slice(rightAt);
-    if (hasPeriodPrefix(left)) {
-      const period = periodExpression(right, cadence, true);
-      if (period?.date) return { ...period, start: rightAt, end: title.length };
-      if (period) relative ??= { ...period, start: rightAt, end: title.length };
+    const followsRecord = hasPeriodPrefix(left);
+    if (followsRecord || endsInAsset(left)) {
+      const period = periodAtStart(right, cadence, followsRecord);
+      if (period?.date) return { ...period, start: rightAt, end: rightAt + period.end };
+      if (period) relative ??= { ...period, start: rightAt, end: rightAt + period.end };
     }
     if (documentTitle(right).kind === 'record') {
       const period = periodExpression(left, cadence);
@@ -215,16 +216,28 @@ function periodInPhrase(phrase: string, cadence: string) {
       if (period) relative ??= { ...period, start, end: boundary.index };
     }
   }
-  return periodBesideAsset(title, cadence) ?? relative;
+  return relative;
+}
+
+function calendarPhrase(phrase: string) {
+  const text = phrase.trim();
+  const date = dateInReportTitle(text);
+  return date?.start === 0 && date.end === text.length ? date : undefined;
+}
+
+/** A date separated from an issuance label by punctuation still belongs to the label. */
+function separateFilingDate(phrases: string[], index: number) {
+  const previous = (phrases[index - 2] ?? '').trim();
+  const next = (phrases[index + 2] ?? '').trim();
+  if (phrases[index - 1] !== ')' && previous.match(filingNote)?.[0] === previous) return true;
+  return phrases[index + 1] !== ')' && next.match(filingNote)?.[0] === next && !!calendarPhrase(phrases[index]);
 }
 
 /** Keep issuance notes in the name while masking dates they explicitly label. */
 function seriesTitle(phrases: string[]): string {
   return phrases.map((phrase, index) => {
     const label = filingNote.exec(phrase);
-    const previous = (phrases[index - 2] ?? '').trim();
-    const continuesNote = phrases[index - 1] !== ')' && previous.match(filingNote)?.[0] === previous;
-    if (!label && !continuesNote) return phrase;
+    if (!label && !separateFilingDate(phrases, index)) return phrase;
     const date = filingDate(phrase, label);
     return date ? `${phrase.slice(0, date.start)}#${phrase.slice(date.end)}` : phrase;
   }).join('').toLowerCase();
@@ -238,8 +251,12 @@ function periodInTitle(stem: string, cadence: string) {
     const phrase = phrases[index];
     const separator = phrases[index - 1];
     const previous = (phrases[index - 2] ?? '').trim();
-    if (separator === '(' && reportPhrase(previous) !== previous) continue;
-    if (separator !== ')' && previous.match(filingNote)?.[0] === previous) continue;
+    if (separateFilingDate(phrases, index)) continue;
+    if (reportPhrase(previous) !== previous) {
+      if (separator === '(') continue;
+      if (separator?.trim().match(/^[-–—]$/) && calendarPhrase(phrase)?.precision === 'day'
+          && !dateInReportTitle(previous)) continue;
+    }
     const period = periodInPhrase(phrase, cadence);
     if (!period) continue;
     if (found && found.key !== period.key) return undefined;
@@ -281,17 +298,19 @@ function reportFolderLabel(folder: string, dated: NonNullable<ReturnType<typeof 
 /** The period and asset label of a report in a dated folder, shared by draft grouping and core series (#432). */
 export function datedReport(parts: string[], dated = dateIn(parts.at(-2) ?? '')) {
   if (!dated) return undefined;
-  const stem = parts[parts.length - 1].replace(/\.[a-z0-9]{1,5}$/i, '');
+  const file = parts[parts.length - 1];
+  const stem = file.replace(/\.[a-z0-9]{1,5}$/i, '');
   const cadence = reportCadence(stem, parts.slice(0, -1));
   if (!cadence) return undefined;
   const titlePeriod = periodInTitle(stem, cadence);
-  const seriesName = titlePeriod?.seriesName ?? seriesTitle(stem.split(titleParts));
+  const name = seriesTitle(stem.split(titleParts));
   const folder = parts[parts.length - 2];
   const filingPeriod = cadence === 'monthly' ? reportingPeriod(dated.date, cadence) : dated.date;
   const period = titlePeriod?.date ?? filingPeriod;
   return {
     titlePeriod,
-    seriesName,
+    seriesName: titlePeriod?.seriesName ?? name,
+    draftName: `${name}${file.slice(stem.length)}`,
     period,
     draftPeriod: titlePeriod?.key.startsWith('number:') ? titlePeriod.key : period,
     label: reportFolderLabel(folder, dated, cadence),
@@ -303,24 +322,24 @@ const compareText = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
 
 /** Families evidenced by dated sibling folders or explicit version marks. */
 export function families(docs: Draft[]): Family[] {
-  const groups = new Map<string, (Draft & { date: string })[]>();
+  const groups = new Map<string, (Draft & { date: string; folder: string })[]>();
   // Another project's document is never a draft of this deal's.
   docs = docs.filter((d) => !inPrecedents(d.path));
   for (const doc of docs) {
     const parts = doc.path.split(/[\\/]/).filter(Boolean);
-    const folder = parts.at(-2);
-    const dated = folder ? dateIn(folder) : null;
+    const folder = parts.at(-2) ?? '';
+    const dated = dateIn(folder);
     if (!dated) continue;
-    const name = `${parts.slice(0, -2).join('/')}\u0000${parts.at(-1)}`;
     const report = datedReport(parts, dated);
+    const name = `${parts.slice(0, -2).join('/')}\u0000${report?.draftName ?? parts.at(-1)}`;
     const key = (report ? `${name}\u0000${report.label}\u0000${report.draftPeriod}` : name).toLowerCase();
     const siblings = groups.get(key) ?? [];
-    siblings.push({ ...doc, date: dated.date });
+    siblings.push({ ...doc, date: dated.date, folder: folder.toLowerCase() });
     groups.set(key, siblings);
   }
   const out: Family[] = [];
   for (const drafts of groups.values()) {
-    if (drafts.length < 2) continue;
+    if (drafts.length < 2 || new Set(drafts.map((draft) => draft.folder)).size !== drafts.length) continue;
     drafts.sort((a, b) => compareText(b.date, a.date) || compareText(b.path, a.path) || compareText(a.docId, b.docId));
     const name = drafts[0].path.split(/[\\/]/).pop()!;
     out.push({ name, drafts: drafts.map(({ docId, date }) => ({ docId, date })) });

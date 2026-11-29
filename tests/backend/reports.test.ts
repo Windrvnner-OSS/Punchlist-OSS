@@ -40,11 +40,11 @@ const where = (r: DocRecord) => `Relecloud VDR/${r.rel}`;
 
 describe('reported periods in the findings sweep (#432)', () => {
   const dates = ['2025-01-31', '2025-02-28'];
-  function candidates(name: string, folders: string[], parent = 'Operations/Monthly Reports') {
-    const docs = folders.map((folder, i) => ({
-      docId: String(i), hash: String(i), name, folder: 'VDR',
-      rel: `${parent}/${folder}/${name}`, size: 1,
-    }));
+  function candidates(names: string | string[], folders: string[], parent = 'Operations/Monthly Reports') {
+    const docs = folders.map((folder, i) => {
+      const name = typeof names === 'string' ? names : names[i];
+      return { docId: String(i), hash: String(i), name, folder: 'VDR', rel: `${parent}/${folder}/${name}`, size: 1 };
+    });
     return reportCandidates(docs, { where, shut: new Set(), blacklines: new Set() });
   }
 
@@ -53,12 +53,14 @@ describe('reported periods in the findings sweep (#432)', () => {
     ['Monthly Operating Report (Issued 2025-04-10).pdf', ['2025-01', '2025-02', '2025-03']],
     ['Monthly Operating Report (Issue Date 2025-04-10).pdf', dates],
     ['Monthly Operating Report (2025-04-10 Issued).pdf', dates],
+    ['Monthly Operating Report - 2025-04-10 - Issued.pdf', dates],
     ['Monthly Operating Report (Issued: 2025-04-10).pdf', dates],
     ['Monthly Operating Report (Issued - 2025-04-10).pdf', dates],
     ['Monthly Operating Report January 2025 February 2025 North Plant.pdf', dates],
     ['Monthly Compliance Report under Credit Agreement (dated 2024-04-15).pdf', dates],
     ['Monthly Compliance Report under Credit Agreement (2024-04-15).pdf', dates],
     ['Monthly Compliance Report under Credit Agreement (Dated: 2024-04-15).pdf', dates],
+    ['Monthly Compliance Report under Credit Agreement - 2024-04-15.pdf', dates],
     ['Monthly Compliance Report Required by Credit Agreement.pdf', dates],
     ['Monthly Compliance Report - Credit Agreement.pdf', dates],
     ['Monthly Compliance Report re Credit Agreement.pdf', dates],
@@ -88,6 +90,7 @@ describe('reported periods in the findings sweep (#432)', () => {
   it.each([
     ['Monthly Report Retention Policy.pdf', dates],
     ['Monthly Report Retention Policy No. 2.pdf', dates],
+    ['Monthly Report Policy No. 2.pdf', dates],
     ['Monthly Report and Records Retention Policy.pdf', dates],
     ['North Plant PPA (Executed).pdf', dates],
     ['PPA (Executed).pdf', dates],
@@ -120,6 +123,7 @@ describe('reported periods in the findings sweep (#432)', () => {
     ['Quarterly Operating Report - FY25 Q1.pdf', ['2025-03-31', '2025-04-02']],
     ['Quarterly Operating Report - First Quarter 2025.pdf', ['2025-03-31', '2025-04-03']],
     ['Quarterly Operating Report - 1st Quarter 2025.pdf', ['2025-03-31', '2025-04-03']],
+    ['Quarterly Operating Report Q1 2025 Wind Farm 1.pdf', ['2025-03-31', '2025-04-03']],
     ['Quarterly Operating Report - Q1.2025.pdf', ['2025-03-31', '2025-04-03']],
     ['Quarterly Operating Report for the Three Months Ended March 31, 2025.pdf', ['2025-03-31', '2025-04-03']],
     ['Quarterly Operating Report - Quarter 1 2025.pdf', ['2025-03-31', '2025-04-03']],
@@ -128,6 +132,13 @@ describe('reported periods in the findings sweep (#432)', () => {
     ['Monthly Report - Project-2024 - January 2025.pdf', ['2025-01-31', '2025-02-03']],
   ])('sweeps only the newest revision of %s', (name, folders) => {
     const result = candidates(name, folders);
+    expect(result.docs.map((d) => d.docId)).toEqual(['1']);
+    expect(result.earlier.get('1')).toEqual(['0']);
+  });
+  it('sweeps the current report when its labeled issuance date changed', () => {
+    const names = ['2025-01-31', '2025-02-03']
+      .map((date) => `Monthly Operating Report - January 2025 (Issued ${date}).pdf`);
+    const result = candidates(names, ['2025-01-31', '2025-02-03']);
     expect(result.docs.map((d) => d.docId)).toEqual(['1']);
     expect(result.earlier.get('1')).toEqual(['0']);
   });

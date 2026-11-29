@@ -283,7 +283,7 @@ function seriesFor(docs: Doc[], rd: ReturnType<typeof reader>, input: FamilyInpu
   const kinds = alt(input.series.flatMap((w) => w.split(/\s+/).slice(-1)));
   const record = new RegExp(`^(?:${kinds}|daily|weekly|monthly|quarterly|annual|yearly)$`);
   for (const d of docs) {
-    if (d.out || d.versioned) continue;
+    if (d.out || d.versioned || d.rel) continue;
     const report = datedReport(d.path.split(/[\\/]/).filter(Boolean));
     const parent = d.dirs.slice(0, -1).join('/');
     if (report) {
@@ -294,7 +294,7 @@ function seriesFor(docs: Doc[], rd: ReturnType<typeof reader>, input: FamilyInpu
       if (title) push(keys, `\u0000title\u0000${d.dirs.join('/')}\u0000${title.seriesName}`, d);
       continue;
     }
-    if (d.rel || rd.REL_WORD.test(d.pl) || rd.isInstrument(d.pl, d.name, d.cased) || !rd.SERIES.test(d.pl)) continue;
+    if (rd.REL_WORD.test(d.pl) || rd.isInstrument(d.pl, d.name, d.cased) || !rd.SERIES.test(d.pl)) continue;
     const f = (d.dirs.at(-1) ?? '').toLowerCase(); const part = partNumbered(d.pl, rd.PART);
     const tn = tmpl(d.pl, record), tf = tmpl(f, record);
     if (tn.includes('#') && !part && periodic(d.pl)) push(keys, `${d.dirs.join('/')}\u0000${tn}`, d);

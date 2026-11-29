@@ -1522,6 +1522,7 @@ describe('what a document is', () => {
     ['Monthly Operating Report', ['January 2025 North Plant', 'February 2025 North Plant', 'March 2025 North Plant']],
     ['Quarterly Operating Report for the Quarter Ended', ['2025-03-31', '2025-06-30', '2025-09-30']],
     ['Quarterly Operating Report as at', ['2025-03-31', '2025-06-30', '2025-09-30']],
+    ['Quarterly Operating Report', ['Q1 2025 Wind Farm 1', 'Q2 2025 Wind Farm 1', 'Q3 2025 Wind Farm 1']],
   ])('uses the named periods of %s in one dated filing folder (#432)', async (title, periods) => {
     const docs = periods.map((period, i) => {
       const name = `${title} ${period}.pdf`;

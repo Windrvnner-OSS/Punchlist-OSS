@@ -20,8 +20,8 @@ const year = (y: string) => (y.length === 2 ? 2000 + +y : +y);
 const iso = (y: number, m: number, d: number) =>
   `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 
-const foundDate = (match: RegExpExecArray, y: number, m: number, d: number) => ({
-  date: iso(y, m, d), start: match.index, end: match.index + match[0].length,
+const foundDate = (match: RegExpExecArray, y: number, m: number, d: number, precision: 'day' | 'month' = 'day') => ({
+  date: iso(y, m, d), start: match.index, end: match.index + match[0].length, precision,
 });
 
 /** The date in a folder name, along with the position of the date within its name. */
@@ -39,9 +39,9 @@ export function dateIn(name: string, named = filingDates) {
   m = named.dayMonthYear.exec(name);
   if (m && valid(+m[3], monthOf(m[2]), +m[1])) return foundDate(m, +m[3], monthOf(m[2]), +m[1]);
   m = named.monthYear.exec(name);
-  if (m && monthOf(m[1])) return foundDate(m, +m[2], monthOf(m[1]), 1);
+  if (m && monthOf(m[1])) return foundDate(m, +m[2], monthOf(m[1]), 1, 'month');
   m = /(?<!\d)(\d{4})[-_.](\d{2})(?!\d|[-_.]\d)/.exec(name);
-  if (m && +m[2] >= 1 && +m[2] <= 12) return foundDate(m, +m[1], +m[2], 1);
+  if (m && +m[2] >= 1 && +m[2] <= 12) return foundDate(m, +m[1], +m[2], 1, 'month');
   return null;
 }
 
