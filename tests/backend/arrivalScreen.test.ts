@@ -178,9 +178,13 @@ describe('describing arrivals during screening', () => {
     expect(s.affectCalls).toHaveLength(1);
   });
 
-  it('keeps standalone impact on an attached read and queues the missing description', async () => {
+  it.each(['alone', 'malformed description', 'output cutoff'])('keeps standalone impact after %s', async (shape) => {
     const s = await arrivalCheck({
-      affects: (call) => ({ affected: call.files.length ? [impact] : [] }),
+      affects: (call) => {
+        if (!call.files.length) return { affected: [] };
+        if (shape === 'output cutoff') throw cutOff('cut off', JSON.stringify({ affected: [impact] }));
+        return { ...(shape === 'malformed description' ? { results: { affected: false } } : {}), affected: [impact] };
+      },
     });
     await s.arrive(draft);
     expect(s.rechecked()).toEqual([point8]);
@@ -188,7 +192,9 @@ describe('describing arrivals during screening', () => {
     expect(s.record(draft).summary).toBe(`This is ${draft.name}.`);
   });
 
-  it.each([4, 9])('reads decisive evidence beyond the first three of %i named files', async (count) => {
+  const evidenceCases = [{ count: 4, refused: false }, { count: 9, refused: false }, { count: 9, refused: true }];
+  it.each(evidenceCases)('reads decisive evidence among $count files, first refused = $refused', async (scenario) => {
+    const { count, refused } = scenario;
     const older = Array.from({ length: 8 }, (_, n) => doc(10 + n, `Offtake Security Amendment ${n}.pdf`, {
       summary: 'Offtake termination security and cure rights.',
     }));
@@ -199,15 +205,21 @@ describe('describing arrivals during screening', () => {
     const id = 'f_01HZX3K9Q4V7M2B5N8C1D60001';
     const s = await arrivalCheck({
       affects: () => ({ affected: [...files, decisive].map((file) => `${id} ${file.docId}`) }),
-      verify: (call) => ({ stands: !sentNames(call).includes(decisive.name) }),
+      verify: (call) => {
+        const names = sentNames(call);
+        if (refused && names.includes(files[0].name)) {
+          throw Object.assign(new Error('too long'), { code: 'toolong' });
+        }
+        return { stands: !names.includes(decisive.name) };
+      },
     }, older);
     await finding(s.repo, id, 'Offtake termination security and cure rights', {
       sources: [{ doc: older[0].name, loc: 'p. 3', docId: older[0].docId }],
-    });
+  });
     s.recs.d1.push(...files, decisive);
     expect(val(await s.ai.firstPass('d1')).marked).toEqual([id]);
     expect(s.verifyCalls.flatMap(sentNames)).toContain(decisive.name);
-  });
+    });
 
   it('splits an oversized metadata retry and reuses the saved descriptions', async () => {
     const second = doc(62, 'Transition Agreement.pdf');

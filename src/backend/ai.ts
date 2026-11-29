@@ -3081,8 +3081,16 @@ export function nodeAi(o: AiOptions) {
    * Whether a finding still stands as written, going by the documents now (its own, any given in `also`, and what the
    * pick adds) and by the responses that bear on it, with any given in `heard`. Null when there is nothing to read it against, none of it can be opened on this PC, or the reply cannot be used. Throws when the service fails.
    */
-  async function verify(dealId: string, f: Raised, model: string, core: string[], also: string[] = [], heard: Asked[] = []): Promise<{ stands: boolean } | null> {
-    const docs = await sendable(dealId, await start(dealId, `${f.title} ${f.body.join(' ')}`, [...also, ...f.sources.map((x) => x.docId).filter((x): x is string => !!x)]   /* what prompted the re-check first: the cap never drops it */, width, core)); if (!docs.length) return null;
+  async function verify(
+    dealId: string, f: Raised, model: string, core: string[], also: string[] = [], heard: Asked[] = [],
+    room: { only?: string; skip?: string[] } = {},
+  ): Promise<{ stands: boolean } | null> {
+    const must = [...also, ...f.sources.flatMap((source) => source.docId ? [source.docId] : [])]
+      .filter((id) => !room.skip?.includes(id));
+    const chosen = room.only ? o.docs.records(dealId).filter((doc) => doc.docId === room.only)
+      : await start(dealId, `${f.title} ${f.body.join(' ')}`, must, width, core, room.skip);
+    const docs = await sendable(dealId, chosen.filter((doc) => !room.skip?.includes(doc.docId)));
+    if (!docs.length) return null;
     // a closed finding is asked the other way round: "stands" is whether it stays closed
     const ask = f.closed ? `This finding was raised on the deal earlier, and a person has closed it.\nTitle: ${f.title}\nAs written: ${f.body.join(' ').replace(/\s*\[\d+\]/g, '')}\n\nGoing by the documents as they are now, does it stay closed? It does not if a document now shows the problem again, shows it was not settled, or makes it worse.\nReply as JSON: {"stands": true}`
       : `This finding was raised on the deal earlier.\nTitle: ${f.title}\nAs written: ${f.body.join(' ').replace(/\s*\[\d+\]/g, '')}${await responsesOn(dealId, f.id, heard)}\n\nGoing by the documents as they are now, and any responses above, does it still stand as written? It does not if a document or a response now says otherwise, settles it, or makes it worse.\nReply as JSON: {"stands": true}`;
@@ -3096,8 +3104,23 @@ export function nodeAi(o: AiOptions) {
 
   async function verifyArrivals(dealId: string, f: Raised, model: string, core: string[], docs: string[]) {
     if (!docs.length) return verify(dealId, f, model, core);
+    const refused: string[] = [];
+    const read = async (part: string[]) => {
+      try {
+        return await verify(dealId, f, model, core, part, [], { skip: refused });
+      } catch (error) {
+        if (part.length > 1 || !isTooLong(error)) throw error;
+        try {
+          return await verify(dealId, f, model, core, part, [], { only: part[0], skip: refused });
+        } catch (single) {
+          if (!isTooLong(single)) throw single;
+          refused.push(part[0]);
+          return null;
+        }
+      }
+    };
     const done = await inParts(docs, width, async (part) => {
-      const result = await verify(dealId, f, model, core, part);
+      const result = await read(part);
       return { got: new Map(part.map((_, k) => [k, result])) };
     });
     if (unreachable(done.stopped)) throw done.stopped;
@@ -3929,16 +3952,28 @@ export function nodeAi(o: AiOptions) {
     ].join('\n\n');
   }
 
+  function arrivalRows(reply: unknown) {
+    if (!isObject(reply)) return listOf(reply).filter(isObject);
+    const { results, ...standalone } = reply;
+    const rows = Array.isArray(results) ? results : [];
+    return [...rows, standalone].filter(isObject);
+  }
+
   async function readArrivalReply(input: Ask, attached: ArrivalFiles) {
     try {
       const reply = await askJson({ ...input, files: attached.files, framed: true }, ['results', 'affected']);
       attached.read = true;
-      return { rows: listOf(reply?.results ?? reply).filter(isObject), tail: undefined };
+      return { rows: arrivalRows(reply), tail: undefined };
     } catch (e) {
       if (!isCutOff(e)) throw e;
       attached.read = true;
-      const { rows, tail } = replyRows((e as { text?: string }).text ?? '');
-      return { rows: rows.filter(isObject), tail };
+      const text = (e as { text?: string }).text ?? '';
+      try {
+        return { rows: arrivalRows(JSON.parse(text)), tail: undefined };
+      } catch {
+        const { rows, tail } = replyRows(text);
+        return { rows: rows.filter(isObject), tail };
+      }
     }
   }
 
@@ -4386,7 +4421,9 @@ export function nodeAi(o: AiOptions) {
     const p = ts[0].p; const f = x.findings.find((y) => y.id === findingOf(p)) ?? x.closed.find((y) => y.id === findingOf(p));
     if (!f) { await say(dealId, { skipped: { round: R.def.id, key: p.key, why: 'It is no longer on the deal' } }); return; }
     const also = p.also ?? []; let v: Awaited<ReturnType<typeof verify>> = null;
-    try { v = await verifyArrivals(dealId, f, nd === 'fast' ? x.m.fast : x.m.standard, core, also); } catch (e) { if (unreachable(e)) throw e; }
+    try {
+      v = await verifyArrivals(dealId, f, nd === 'fast' ? x.m.fast : x.m.standard, core, also);
+    } catch (e) { if (unreachable(e)) throw e; }
     let marked = false;
     if (nd === 'standard' && v && !v.stands) {
       const why = R.def.kind === 'first' ? (also.length ? `${x.recs.find((r) => r.docId === also[0])?.name ?? 'A document'} arrived` : null) : CHECK_REASON;
