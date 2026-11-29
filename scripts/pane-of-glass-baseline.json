@@ -518,13 +518,6 @@
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
   },
   {
-    "file": "src/ui/dealLabel.tsx",
-    "kind": "pattern",
-    "line": "const label = text.replace(/\\s+/g, ' ');",
-    "count": 1,
-    "issue": 1276
-  },
-  {
     "file": "src/ui/deleted.tsx",
     "kind": "limit",
     "line": "{(groups.length > 1 || lists.length > 0) && (",
