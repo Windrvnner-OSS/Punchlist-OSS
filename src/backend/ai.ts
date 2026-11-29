@@ -65,7 +65,7 @@ import { UNREAD_REPLY, UNUSABLE_REPLY, UNREACHED, CUT_ON_IT, CUT_BEFORE_IT, UNUS
 import { inParts, partSize, type PartReply, type PartsDone } from './parts';
 import { tokens, fold, indexWords } from './words';
 import type { WordIndex } from './wordIndex';
-import { families, roomPath } from './families';
+import { families, roomPath, type Draft } from './families';
 import { foldersOf, matchFolders, inside } from './folderList';
 import { cleanDrafts, againstOf, otherProject, isBlackline, type Against } from './blacklines';
 import { coreSet, shortNamesIn, BEST as CORE_BEST } from './core';
@@ -207,6 +207,22 @@ const STOP = new Set(control.lists.searchFiller.map((w) => w.toLowerCase()));   
 /** words never matched when the core set is worked out: both filler lists (core.ts) */
 const CORE_FILLER = new Set([...control.lists.searchFiller, ...control.lists.indexFiller].map((w) => w.toLowerCase()));
 const ASK_WORDS = new Set(control.lists.askWords.map((w) => w.toLowerCase()));
+
+/** Drafts and series each take one core place, held by their newest member. */
+function coreFamilies(docs: Draft[], library: string[][], blacklines: Iterable<string>) {
+  const standIn = new Map<string, string | null>();
+  for (const family of families(docs)) {
+    for (const draft of family.drafts.slice(1)) standIn.set(draft.docId, family.drafts[0].docId);
+  }
+  const lists = control.lists;
+  const fams = docFamilies({
+    docs, skip: new Set(blacklines), draftReplacements: standIn, library, filler: CORE_FILLER,
+    relation: lists.relationWords, instrument: lists.instrumentWords, series: lists.seriesWords, part: lists.partWords,
+  });
+  for (const series of fams.series) for (const id of series.slice(1)) standIn.set(id, series[0]);
+  return { fams, standIn };
+}
+
 /** the library's abbreviations, each with the first long name in its group: searched as their long forms too, as a deal's own short names are */
 const libraryShort: Record<string, string> = Object.fromEntries((control.lists.synonyms as string[][]).flatMap((g) => { const long = g.find((m) => /\s/.test(m) || !/^[A-Z][A-Z0-9&]*[A-Z0-9]s?$/.test(m)); return long ? g.filter((m) => m !== long && /^[A-Z][A-Z0-9&]*[A-Z0-9]s?$/.test(m)).map((m) => [m, long]) : []; }));
 const SHEET = /\.(xlsx|xlsm|xlsb|xls|ods|csv)$/i;
@@ -1162,14 +1178,7 @@ export function nodeAi(o: AiOptions) {
     const learned = shortNamesIn(docs.map((d) => d.path)); learnShort(dealId, { ...learned, ...libraryShort }, key);
     const library = o.library ?? (control.lists.synonyms as string[][]); const known = new Set(library.flat());
     const groups = [...library, ...Object.entries(learned).filter(([k]) => !known.has(k)).map(([k, v]) => [k, v])];
-    // an earlier draft gives its place to the newest; a blackline to its clean draft, or to none when that is unclear; a closed document to none
-    const standIn = new Map<string, string | null>();
-    for (const f of families(docs)) for (const d of f.drafts.slice(1)) standIn.set(d.docId, f.drafts[0].docId);
-    // complete families (part 2): a series takes one place, its newest member's; schedules, exhibits and amendments come in with their agreement; no blackline is in either
-    const L = control.lists; const fams = docFamilies({ docs, skip: new Set(pairs.keys()), library: groups, filler: CORE_FILLER, relation: L.relationWords, instrument: L.instrumentWords, series: L.seriesWords, part: L.partWords });
-    // a series any of whose members is already a draft of another (monthly reports in dated folders) is left to its drafts, so the two never point at each other
-    const drafted = new Set([...standIn].flatMap(([a, b]) => [a, b ?? a]));
-    for (const s of fams.series) if (!s.some((id) => drafted.has(id))) for (const id of s.slice(1)) standIn.set(id, s[0]);
+    const { fams, standIn } = coreFamilies(docs, groups, pairs.keys());
     for (const [id, c] of clean) standIn.set(id, c as string | null);
     // a blackline with no clean draft here (standalone, or made on another project) takes no place; one with a clean draft stands in for it above, and precedents are left out by core.ts
     for (const [id, c] of cleanOf(dealId)) if (c === false) standIn.set(id, null);
