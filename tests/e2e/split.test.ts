@@ -5,17 +5,25 @@ import { describe, it, expect, afterAll } from 'vitest';
 import { control, SERVICE } from '../../src/control';
 import fs from 'node:fs';
 import {
-  pair, aiOf, stallFreeClock, roots, checks, verifies, logOf, roundsOf, allEnded, until, FAST, type Pair,
+  pair, aiOf, stallFreeClock, roots, checks, turns, looked, verifies, logOf, roundsOf, allEnded, until, FAST, type Pair,
 } from './splitKit';
 import { SetFindingStatus, DeleteFinding } from '../../src/app/commands/findings';
 import { view } from '../../src/backend/rounds';
 import { roundOfWork } from '../../src/backend/roundsObserver';
-import { itemsIn } from '../backend/reviewKit';
+import { isAgentAsk } from '../backend/reviewKit';
 
 afterAll(() => { for (const r of roots) fs.rmSync(r, { recursive: true, force: true }); });
 const val = <T>(r: { ok: true; value: T } | { ok: false; error: { message: string } }): T => { if (!r.ok) throw new Error(r.error.message); return r.value; };
 /** every item checked by the standard model, across both PCs, with how many times */
 const tally = (p: Pair) => { const all = [...checks(p.svcA), ...checks(p.svcB)].filter(([m]) => m !== 'fast').flatMap(([, ns]) => ns); const out = new Map<number, number>(); for (const n of all) out.set(n, (out.get(n) ?? 0) + 1); return out; };
+/**
+ * How many items the standard model settles in a first pass when the fast agent passes every item but `flagged` (#1553):
+ * each flagged item, and a sample of the passes (a tenth of them, at least five, as many as there are).
+ */
+const sampleOf = (passes: number) => Math.min(passes, Math.max(5, Math.ceil(passes / 10)));
+const settledOf = (items: number, flagged: number) => flagged + sampleOf(items - flagged);
+/** how many items have a result in the log, as the office has it: every item of a first pass gets one (#1553) */
+const resulted = (p: Pair) => new Set(logOf(p.sync.A, p.dealId).filter((l) => l.item && l.result).map((l) => l.item)).size;
 /** how one PC sees the deal's rounds, for a message when a test goes wrong */
 const state = (p: Pair, w: 'A' | 'B') => JSON.stringify([...roundsOf(p.sync[w], p.dealId).values()].map((x) => ({ id: x.def.id.slice(-6), kind: x.def.kind, end: x.end?.kind, members: [...x.members.keys()].map((k) => k.slice(0, 4)), left: [...x.left].map((k) => k.slice(0, 4)) })));
 const rows = async (P: Pair['A'], dealId: string) => val(await P.backend.ai.checklist!(dealId)).map((r) => `${r.id}:${r.result}${r.findingId ? ':' + r.findingId : ''}`).sort();
@@ -60,7 +68,7 @@ describe('two PCs share a deal\'s checks', () => {
       // if both opened a round before either saw the other's (within one sync gap), the two were merged, and what each did before then may have been done by both (accepted in the design); otherwise every item once
       const merged = [...roundsOf(p.sync.A, p.dealId).values()].some((r) => r.end?.kind === 'merged');
       // otherwise at most one block twice: two PCs can take the same unclaimed block within one sync gap, when one has been slow to show progress (bounded overlap, as designed)
-      const t = tally(p); expect(t.size).toBe(100); if (!merged) expect([...t.values()].filter((x) => x > 1).length, JSON.stringify([...t].filter(([, x]) => x > 1))).toBeLessThanOrEqual(10);
+      const t = tally(p); expect(t.size).toBe(settledOf(100, 11)); if (!merged) expect([...t.values()].filter((x) => x > 1).length, JSON.stringify([...t].filter(([, x]) => x > 1))).toBeLessThanOrEqual(10);
       const a = checks(p.svcA).filter(([m]) => m !== 'fast').length, b = checks(p.svcB).filter(([m]) => m !== 'fast').length; expect(a).toBeGreaterThan(0); expect(b).toBeGreaterThan(0);
       await p.A.backend.repo.sync!(); await p.B.backend.repo.sync!();
       expect(await rows(p.A, p.dealId)).toEqual(await rows(p.B, p.dealId)); expect((await rows(p.A, p.dealId)).filter((r) => r.includes(':finding:')).length).toBe(11);
@@ -74,18 +82,20 @@ describe('two PCs share a deal\'s checks', () => {
     const p = await pair({ items: 100, scriptA: { delay: 60 }, nowA: stallFreeClock(), nowB: stallFreeClock() });
     try {
       const a = aiOf(p.A).firstPass(p.dealId);
-      await until('the office to be part-way', () => checks(p.svcA).length >= 2);
-      // the office waits on its next call until the laptop has joined its round and checked a block of its own, so that
-      // "half-way" holds on a busy machine too: otherwise the office could finish every block left before the laptop's
-      // first batch (#131)
+      await until('the office to be part-way', () => turns(p.svcA).length >= 2);
+      // the office waits on its next call until the laptop has joined its round and the fast agent has taken a turn on a
+      // block of its own, so that "half-way" holds on a busy machine too: otherwise the office could look at every block
+      // left before the laptop's first batch (#131). Every item starts at the agent's look: the standard model comes only
+      // after every look is in (#1553)
       const bId = p.B.backend.installId;
-      const working = () => logOf(p.sync.A, p.dealId).some((l) => l.member?.pc === bId) && checks(p.svcB).length > 0;
-      const laptopWorking = () => until('the laptop to join the round and check a block', working, 30000);
+      const working = () => logOf(p.sync.A, p.dealId).some((l) => l.member?.pc === bId) && turns(p.svcB).length > 0;
+      const laptopWorking = () => until('the laptop to join the round and look at a block', working, 30000);
       p.svcA.set({ delay: 60, hold: () => (working() ? undefined : laptopWorking()) });
       await aiOf(p.B).firstPass(p.dealId); await a; await allEnded(p);
       // at most one block twice: the laptop can claim the block the office has just claimed before that claim reaches it, the known
       // limit in docs/decisions.md ("two PCs that claim the same work within one OneDrive sync delay can both run it"); seen on a busy machine (GitHub #131)
-      const t = tally(p); expect(t.size).toBe(100); expect([...t.values()].filter((x) => x > 1).length, JSON.stringify([...t].filter(([, x]) => x > 1))).toBeLessThanOrEqual(10); expect(checks(p.svcB).length).toBeGreaterThan(0);
+      // the agent passes every item, so the standard model settles only the sample
+      const t = tally(p); expect(t.size).toBe(settledOf(100, 0)); expect([...t.values()].filter((x) => x > 1).length, JSON.stringify([...t].filter(([, x]) => x > 1))).toBeLessThanOrEqual(10); expect(turns(p.svcB).length).toBeGreaterThan(0);
       // the laptop joined: it did not open a round of its own. The office renews its opening while it prepares, by the
       // clock, so a busy machine can write it more than once (#131)
       const openings = new Set(logOf(p.sync.A, p.dealId).filter((l) => l.opening).map((l) => l.opening!.id));
@@ -102,9 +112,17 @@ describe('two PCs share a deal\'s checks', () => {
     });
     try {
       const r = val(await aiOf(p.A).firstPass(p.dealId)); await allEnded(p);
-      const asked = checks(p.svcA);                                   // the items go four at a time, each once, in order
-      expect(asked.every(([model, ns]) => model === 'standard' && ns.length <= 4)).toBe(true);
-      expect(asked.flatMap(([, ns]) => ns)).toEqual(Array.from({ length: 25 }, (_, i) => i + 1));
+      // the agent looks at the items four at a time, each once, in order (#1553)
+      const looks = looked(p.svcA);
+      expect(looks.every((ns) => ns.length <= 4)).toBe(true);
+      expect(looks.flat()).toEqual(Array.from({ length: 25 }, (_, i) => i + 1));
+      // then the standard model settles the flagged item and the sample, each once
+      const asked = checks(p.svcA);
+      expect(asked.every(([model]) => model === 'standard')).toBe(true);
+      const settled = asked.flatMap(([, ns]) => ns);
+      expect(settled.length).toBe(settledOf(25, 1));
+      expect(new Set(settled).size).toBe(settled.length);
+      expect(settled).toContain(3);
       expect(r.written.length).toBe(1); expect(checks(p.svcB).length).toBe(0);
       // the third-party reports sweep claims its own work and writes its own lines (reports.ts): left out here, as it
       // runs beside the round
@@ -114,18 +132,22 @@ describe('two PCs share a deal\'s checks', () => {
         !!l.report || sweepKeys(l)?.every((k) => k.startsWith('reports:'));
       const kindOf = (l: object) => Object.keys(l).find((k) => !['v', 'at', 'n', 'pc'].includes(k));
       const roundLines = logOf(p.sync.A, p.dealId).filter((l) => !isSweeps(l));
-      expect(roundLines.filter((l) => kindOf(l) === 'item').length).toBe(25);
+      // a line for each item, and a later one for each item of the sample, which replaces its pass (#1553)
+      expect(roundLines.filter((l) => kindOf(l) === 'item').length).toBe(25 + sampleOf(24));
       // a slow machine may renew its membership, or its opening while it prepares, on the way: renewals are by the
       // clock, so only the first of each is pinned (#131)
       const firstMember = roundLines.findIndex((x) => x.member);
       const renewal = (l: (typeof roundLines)[number], i: number) => (!!l.member && firstMember < i)
         || (!!l.opening && roundLines.findIndex((x) => x.opening?.id === l.opening!.id) < i);
       const kinds = roundLines.filter((l, i) => kindOf(l) !== 'item' && !renewal(l, i)).map(kindOf);
-      // no 'core' line: the core set is worked out on each PC. The last two: hearing the responses, claimed, because
-      // the round raised a finding
+      // no 'core' line: the core set is worked out on each PC. After the plan: a claim, a `looked` line and a release
+      // for each of the three blocks of the agent's looks; a claim and release for the flagged item; a claim for the
+      // sample, a `sample` line for each of its items, and its release (#1553). The last two: hearing the responses,
+      // claimed, because the round raised a finding
+      const block = ['claim', 'looked', 'release'];
       expect(kinds).toEqual([
-        'opening', 'claim', 'release', 'plan', 'member', 'claim', 'release', 'claim', 'release', 'claim', 'release',
-        'done', 'full', 'claim', 'release',
+        'opening', 'claim', 'release', 'plan', 'member', ...block, ...block, ...block, 'claim', 'release',
+        'claim', ...Array(sampleOf(24)).fill('sample'), 'release', 'done', 'full', 'claim', 'release',
       ]);
     } finally { await p.close(); }
   }, 60000);
@@ -147,18 +169,21 @@ describe('two PCs share a deal\'s checks', () => {
       // machine is; otherwise the office could take its pieces over first (#131)
       const laptopDidABatch = () => logOf(p.sync.A, p.dealId).some((l) => l.pc === laptopId && l.item);
       const laptopsBatch = () => until('the laptop to finish a batch', laptopDidABatch, 30000);
-      const officeWaits = (c: Parameters<typeof itemsIn>[0]) => itemsIn(c).length > 0 && !laptopDidABatch();
+      const officeWaits = (c: Parameters<typeof isAgentAsk>[0]) => isAgentAsk(c) && !laptopDidABatch();
       p.svcA.set({ delay: 30, hold: (c) => (officeWaits(c as any) ? laptopsBatch() : undefined) });
-      // the laptop stops answering inside its second batch, and nothing more of it reaches the office; its first batch
-      // has reached the office, so the office must not do that one again
+      // the laptop stops answering inside its second batch of looks (the standard model comes only after every look is
+      // in, #1553), and nothing more of it reaches the office; its first batch has reached the office, so the office
+      // must not do that one again. A batch is the five items a claim holds, which the agent looks at four and one
       const dropOff = laptopDropsOff(p);
-      const inSecondBatch = (c: Parameters<typeof itemsIn>[0]) => itemsIn(c).length > 0 && checks(p.svcB).length >= 2;
+      const laptopClaims = () => logOf(p.sync.B, p.dealId)
+        .filter((l) => l.pc === laptopId && l.claim?.keys.some((k) => k.includes(':block:'))).length;
+      const inSecondBatch = (c: Parameters<typeof isAgentAsk>[0]) => isAgentAsk(c) && laptopClaims() >= 2;
       p.svcB.set({ delay: 30, hold: (c) => (inSecondBatch(c as any) ? dropOff.inBatch() : undefined) });
       const a = aiOf(p.A).firstPass(p.dealId);
       // the laptop starts once the office holds its first block, and the office has said so: it joins that round and
       // leaves the office's block alone, rather than the two taking the same first block before either has seen the
       // other (the known limit; #1230)
-      await until('the office to hold its first block', () => checks(p.svcA).length > 0);
+      await until('the office to hold its first block', () => looked(p.svcA).length > 0);
       p.net.now();
       void aiOf(p.B).firstPass(p.dealId);
       await until('the laptop to drop off', () => dropOff.at > 0);
@@ -175,14 +200,23 @@ describe('two PCs share a deal\'s checks', () => {
       const lastWork = Math.max(...work.map((l) => Date.parse(l.at)));
       expect(lastWork).toBeLessThanOrEqual(t0);
       expect(Date.now() - lastWork).toBeGreaterThanOrEqual(FAST.lapse! - 100);
+      // every item was looked at, and the standard model settled the sample of the passes, each once
+      const lookedTwice = new Map<number, number>();
+      for (const n of [...looked(p.svcA), ...looked(p.svcB)].flat()) lookedTwice.set(n, (lookedTwice.get(n) ?? 0) + 1);
+      expect(lookedTwice.size).toBe(100);
       const t = tally(p);
-      expect(t.size).toBe(100);
-      // the laptop's batch in flight, and nothing else, was done twice
-      const twice = [...t].filter(([, x]) => x > 1).map(([n]) => n).sort((x, y) => x - y);
-      const laptopBatches = checks(p.svcB);
-      expect(laptopBatches.length, JSON.stringify(laptopBatches)).toBe(2);
-      const inFlight = [...laptopBatches[1][1]].sort((x, y) => x - y);
-      expect(twice, JSON.stringify({ office: checks(p.svcA), laptop: laptopBatches })).toEqual(inFlight);
+      expect(t.size).toBe(settledOf(100, 0));
+      expect([...t.values()].filter((x) => x > 1)).toEqual([]);
+      // the laptop's batch in flight, and nothing else, was looked at twice
+      const twice = [...lookedTwice].filter(([, x]) => x > 1).map(([n]) => n).sort((x, y) => x - y);
+      // (what the laptop looked at, less the items it wrote down before it dropped off, which reached the office)
+      const laptopLooks = looked(p.svcB).flat();
+      const written = new Set(logOf(p.sync.A, p.dealId).filter((l) => l.pc === laptopId && l.item)
+        .map((l) => +l.item!.slice(1)));
+      const inFlight = laptopLooks.filter((n) => !written.has(n)).sort((x, y) => x - y);
+      expect(written.size, 'the laptop wrote its first batch').toBeGreaterThan(0);
+      expect(inFlight.length, 'the laptop was in a second batch').toBeGreaterThan(0);
+      expect(twice, JSON.stringify({ office: looked(p.svcA), laptop: looked(p.svcB) })).toEqual(inFlight);
     } finally { await p.close(); }
   }, 60000);
 
@@ -191,10 +225,13 @@ describe('two PCs share a deal\'s checks', () => {
     // a lapse far past the wait below: a take-over that waited for it would time out there, not slip under a clock bound
     try {
       const a = aiOf(p.A).firstPass(p.dealId); void aiOf(p.B).firstPass(p.dealId).catch(() => undefined);
-      await until('the laptop to have checked a block', () => checks(p.svcB).length >= 1);
+      await until('the laptop to have looked at a block', () => looked(p.svcB).length >= 1);
       p.B.backend.close(); await a;
       await until('the office to finish the round', () => [...roundsOf(p.sync.A, p.dealId).values()].some((r) => r.end?.kind === 'done'), 20000);
-      const t = tally(p); expect(t.size).toBe(100);
+      // the agent passes every item: the standard model settles the sample, which the office drew once every look was in
+      const t = tally(p);
+      expect(t.size).toBe(settledOf(100, 0));
+      expect(resulted(p)).toBe(100);
       // the laptop said it left, whichever PC planned the round (on a busy machine the laptop can be first) (#131)
       const bId = p.B.backend.installId;
       expect(logOf(p.sync.A, p.dealId).some((l) => l.pc === bId && l.left?.pc === bId)).toBe(true);
@@ -203,7 +240,8 @@ describe('two PCs share a deal\'s checks', () => {
 
   it('9. a quick check that ends with one item unsettled, on one PC and on two: the request ends, no `full` is written, and it says what was left', async () => {
     for (const both of [false, true]) {
-      const weak = { weak: (n: number, m: string) => n === 5 && m !== 'fast' };
+      // the agent flags item 5, so the standard model settles it in the first pass, and cannot (#1553)
+      const weak = { weak: (n: number, m: string) => n === 5 && m !== 'fast', flagged: (n: number) => n === 5 };
       const p = await pair({ items: 30, scriptA: weak, scriptB: weak, one: !both });
       try {
         val(await aiOf(p.A).firstPass(p.dealId)); await allEnded(p);
@@ -307,8 +345,9 @@ describe('two PCs share a deal\'s checks', () => {
   }, 90000);
   it('5. a PC that sleeps and wakes after its share was taken: its batch is thrown away, and nothing is written twice', async () => {
     // the laptop's lid closes during its first check call: the call hangs, and nothing more of the laptop reaches the office
-    let offset = 0; let gate: (() => void) | null = null; let k = 0; const { itemsIn } = await import('../backend/reviewKit');
-    const p = await pair({ meet: true, items: 100, scriptA: { delay: 40, finding: (n) => n % 10 === 0 }, scriptB: { delay: 40, finding: (n) => n % 10 === 0, hold: (c) => (itemsIn(c as any).length && ++k === 1 ? (p.net.pause('ba'), new Promise<void>((r) => { gate = r; })) : undefined) }, nowB: () => Date.now() + offset });
+    let offset = 0; let gate: (() => void) | null = null; let k = 0;
+    // the laptop's first call is the check agent's first turn: the standard model comes only after every look (#1553)
+    const p = await pair({ meet: true, items: 100, scriptA: { delay: 40, finding: (n) => n % 10 === 0 }, scriptB: { delay: 40, finding: (n) => n % 10 === 0, hold: (c) => (isAgentAsk(c as any) && ++k === 1 ? (p.net.pause('ba'), new Promise<void>((r) => { gate = r; })) : undefined) }, nowB: () => Date.now() + offset });
     try {
       const a = aiOf(p.A).firstPass(p.dealId); const b = aiOf(p.B).firstPass(p.dealId).catch(() => undefined);
       await until('the laptop to fall asleep', () => gate !== null);
@@ -316,7 +355,12 @@ describe('two PCs share a deal\'s checks', () => {
       offset += 3 * FAST.lapse!; gate!(); p.net.resume(); await b; await allEnded(p);                       // it wakes, much later by its own clock, and the reply arrives
       const lines = logOf(p.sync.A, p.dealId); const done = [...view(lines).rounds.values()].find((r) => r.end?.kind === 'done')!;
       const per = new Map<string, number>(); for (const l of lines) if (l.item && l.result && l.round && done.ids.has(l.round)) per.set(l.item, (per.get(l.item) ?? 0) + 1);
-      expect(per.size).toBe(100); expect([...per.values()].every((x) => x === 1)).toBe(true);              // the sleeper's batch was not written
+      // every item once, except the sample of the passes, whose later line replaces the pass (#1553): the sleeper's batch
+      // was not written, or more items than the sample would have two lines
+      expect(per.size).toBe(100);
+      const twice = [...per].filter(([, x]) => x > 1);
+      expect(twice.length, JSON.stringify(twice)).toBe(sampleOf(90));
+      expect(twice.every(([item, x]) => x === 2 && +item.slice(1) % 10 !== 0), 'only passes are sampled').toBe(true);
       const titles = val(await p.A.backend.repo.list('finding', p.dealId)).map((l) => (l.envelope.data as any).title); expect(titles.length).toBe(10); expect(new Set(titles).size).toBe(10);
     } finally { await p.close(); }
   }, 60000);

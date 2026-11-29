@@ -71,7 +71,7 @@ describe('every AI feature gets it', () => {
       // each call fails or comes back empty the first time it is asked
       const flaky = () => { if (how === 'fails') throw fail(); return ''; };
       const stand = agentReads(docs);
-      const s = setup((c) => { if (!itemsIn(c).length) return {}; const key = c.model + c.prompt; if (seen.has(key)) return reply(c); seen.add(key); return flaky(); }, docs, { checklist: () => big, shared: new Mem(), installId: 'pc', usage: (e) => usage.push(e as never), agent: (c, n) => (n % 2 ? flaky() : stand(c, n)) }); await deal(s.repo);
+      const s = setup((c) => { if (!itemsIn(c).length) return {}; const key = c.model + c.prompt; if (seen.has(key)) return reply(c); seen.add(key); return flaky(); }, docs, { checklist: () => big, shared: new Mem(), installId: 'pc', usage: (e) => usage.push(e as never), agent: (c, n) => (n % 2 ? flaky() : stand(c)) }); await deal(s.repo);
       const r = val(await s.ai.firstPass('d1'));
       expect(r.unsettled).toEqual([]); expect({ gaps: r.gaps.length, written: r.written.length }).toEqual({ gaps: expected.gaps.length, written: expected.written.length });   // as if nothing had failed
       const asked = s.calls.filter((c) => itemsIn(c).length);
