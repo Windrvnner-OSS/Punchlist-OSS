@@ -3389,7 +3389,9 @@ export function nodeAi(o: AiOptions) {
       for (const r of pack(items, own)) {
         const unsent: string[] = []; const docs = await sendable(dealId, r.docs, unsent); if (!r.docs.length || docs.length) { rounds.push({ items: r.items, chosen: r.docs, docs, unsent }); continue; }
         const gone = new Set(o.docs.away?.(dealId, unsent) ?? []); const rest: ChecklistItem[] = [];
-        for (const it of r.items) { const ids = (own.get(it.id) ?? []).map((x) => x.docId).filter((id) => gone.has(id)); if (ids.length || !gone.size) lost.push([it, ids.length ? ids : unsent]); else rest.push(it); }
+        // documents this PC has seen leave, none out of reach just now: the callers read on from other documents
+        if (!gone.size) { rounds.push({ items: r.items, chosen: r.docs, docs, unsent }); continue; }
+        for (const it of r.items) { const ids = (own.get(it.id) ?? []).map((x) => x.docId).filter((id) => gone.has(id)); if (ids.length) lost.push([it, ids]); else rest.push(it); }
         for (const r2 of pack(rest, own)) { const u2: string[] = []; const d2 = await sendable(dealId, r2.docs, u2); if (r2.docs.length && !d2.length) { for (const it of r2.items) lost.push([it, u2]); } else rounds.push({ items: r2.items, chosen: r2.docs, docs: d2, unsent: u2 }); }
       }
       return { rounds, lost };
@@ -3445,7 +3447,9 @@ export function nodeAi(o: AiOptions) {
         trailOf.set(it.id, r.trail);
         if (r.kind !== 'gap') { own.set(it.id, citedBy(r.where)); cited.push(it); continue; }
         readFor.set(it.id, new Set(r.read)); if (r.need) needOf.set(it.id, r.need);
-        await (r.closed ? note(it, 'unsettled', undefined, { why: closedWhy(r.closed) }) : note(it, 'gap'));
+        // a search that could not look in a closed folder, or a document that could not be read just now, is no gap
+        const why = r.closed ? closedWhy(r.closed) : r.unread ? awayWhy(dealId, r.unread) : '';
+        await (why ? note(it, 'unsettled', undefined, { why }) : note(it, 'gap'));
       }
       if (cited.length) await settleOwn(cited, own, true);
     };
@@ -3497,7 +3501,7 @@ export function nodeAi(o: AiOptions) {
         const out = await checkBatch(agentRun, part);
         for (const it of part) {
           const r = out.get(it.id)!;
-          const now = r.kind === 'gap' ? (r.closed ? 'closed' : 'none') : r.kind;
+          const now = r.kind === 'gap' ? (r.closed || r.unread ? 'held' : 'none') : r.kind;
           await judge(it, now, r.kind === 'gap' ? r.read : r.kind === 'weak' ? [] : r.where.map((x) => x.docId));
         }
       }

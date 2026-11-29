@@ -187,6 +187,18 @@ describe('a check run', () => {
     expect(await unusable(cite(RECORDS[2].docId))).toBe(true);
   });
 
+  it('keeps a document that could not be put in the store, tells the model, and cites nothing from it', async () => {
+    const away = RECORDS[0].docId;
+    const gap = answerOf({ id: ITEM, result: 'gap' });
+    const { kit, seen } = kitWith((n) => (n === 1 ? { tool: 'read', docs: ['Finance/Credit Agreement.pdf'] } : gap), {
+      send: async (sent: { rec: DocRecord }[]) => ({ files: [], listing: '', got: sent.filter((s) => s.rec.docId !== away) }),
+    } as never);
+    const done = await agent(kit).check(question());
+    expect(done.unread).toEqual([away]);
+    expect(resultOf(seen, 2)).toContain('could not be read just now');
+    expect(done.docs).toEqual([]);
+  });
+
   it('reads only what the person may open', async () => {
     const { kit, seen } = kitWith((n) => (n === 1
       ? { tool: 'read', docs: ['Permits/Permit.pdf'] } : answerOf({ id: ITEM, result: 'gap' })));

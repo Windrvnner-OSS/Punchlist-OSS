@@ -17,7 +17,7 @@ const trail = [{ q: 'credit', n: 3 }, { q: 'permit', n: 0 }];
 function agentOf(done: Partial<Checked>) {
   const asked: CheckQuestion[] = [];
   const checked: Checked = {
-    outcome: 'answered', items: [], trail, closed: [], research: { steps: [], ms: 0 }, read: 2,
+    outcome: 'answered', items: [], trail, closed: [], unread: [], research: { steps: [], ms: 0 }, read: 2,
     docs: ['doc_1', 'doc_2'], ...done,
   };
   const agent = { check: async (q: CheckQuestion) => (asked.push(q), checked) };
@@ -80,6 +80,13 @@ describe('one batch of checklist items', () => {
     const out = await checkBatch(run, items);
     expect(out.get(ids[1])).toMatchObject({ kind: 'gap', closed: ['Permits'] });
     expect(out.get(ids[0])).not.toHaveProperty('closed');
+  });
+
+  it('names the documents that could not be read on a gap, so the item is held and not called a gap', async () => {
+    const { run } = agentOf({ items: [given(ids[0], 'ok', [place('doc_1')])], unread: ['doc_9'] });
+    const out = await checkBatch(run, items);
+    expect(out.get(ids[1])).toMatchObject({ kind: 'gap', unread: ['doc_9'] });
+    expect(out.get(ids[0])).not.toHaveProperty('unread');
   });
 
   it('lets an unreachable service through', async () => {

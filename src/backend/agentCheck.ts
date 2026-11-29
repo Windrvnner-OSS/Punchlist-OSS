@@ -22,7 +22,7 @@ export interface CheckRun {
 export type Trail = { q: string; n: number }[];
 export type BatchResult =
   | { kind: 'ok' | 'finding'; where: Source[]; read: string[]; trail: Trail }
-  | { kind: 'gap'; need?: string; trail: Trail; read: string[]; closed?: string[] }
+  | { kind: 'gap'; need?: string; trail: Trail; read: string[]; closed?: string[]; unread?: string[] }
   | { kind: 'weak'; why: string };
 
 const ASK = 'Check each of these checklist items, each with its id, against the data room. Find the documents that '
@@ -48,6 +48,7 @@ function resultOf(done: Checked, id: string): BatchResult {
   const gap = (need?: string): BatchResult => ({
     kind: 'gap', ...(need ? { need } : {}), trail: done.trail, read: done.docs,
     ...(done.closed.length ? { closed: done.closed } : {}),
+    ...(done.unread.length ? { unread: done.unread } : {}),
   });
   if (!got || got.result === 'gap') return gap(got?.need || undefined);
   if (!got.where.length) return { kind: 'weak', why: NO_PLACE };

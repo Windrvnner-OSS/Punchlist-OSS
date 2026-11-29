@@ -31,6 +31,8 @@ export interface Checked {
   /** every find made, with how many documents answered it, and the closed folders that held some */
   trail: { q: string; n: number }[];
   closed: string[];
+  /** documents the model asked to read that could not be put in the store just now */
+  unread: string[];
   research: Research;
   /** how many documents the model was given, and which */
   read: number;
@@ -63,6 +65,7 @@ class CheckLoop {
   private readonly conversation: KeptConversation;
   /** the documents the model was given whole: all it may cite */
   private readonly attached: Sent[] = [];
+  private readonly unread = new Set<string>();
   private turnNow: Turn | undefined;
 
   constructor(
@@ -110,14 +113,14 @@ class CheckLoop {
     const { run, kit } = this;
     const research = { steps: run.steps.map((s) => ({ ...s })), ms: kit.now() - run.progress.t0 };
     const docs = this.attached.map((s) => s.rec.docId);
-    return { outcome, items, trail: [...run.finds], closed: [...run.closed], research, read: run.touched.size, docs };
+    return { outcome, items, trail: [...run.finds], closed: [...run.closed], unread: [...this.unread], research, read: run.touched.size, docs };
   }
 
   /** one turn's reply, the documents read so far attached as `share` leaves them */
   private async reply(turnNumber: number, share: ChangeShare): Promise<Record<string, unknown> | null> {
     const { kit, question, run } = this;
     const { files, listing, got } = await kit.send(run.whole, false, share);
-    if (got.length < run.whole.length) run.whole = got;
+    if (got.length < run.whole.length) this.dropUnread(got);
     for (const doc of run.whole) if (!this.attached.includes(doc)) this.attached.push(doc);
     const turn = this.turnOf(turnNumber, files, listing);
     this.turnNow = turn;
@@ -125,6 +128,19 @@ class CheckLoop {
     const ask = { kind: 'answer', model: question.model, system: turn.system, prompt: turn.full(true), files,
       unusable: turn.unusable };
     return kit.askJson(ask, turn.keys, turn.shape);
+  }
+
+  /** documents that could not be put in the store are told to the model, and kept: no item is called a gap for them */
+  private dropUnread(got: Sent[]): void {
+    const lost = this.run.whole.filter((doc) => !got.includes(doc));
+    for (const doc of lost) {
+      this.unread.add(doc.rec.docId);
+      this.run.opened.splice(this.run.opened.indexOf(doc), 1);   // never given to the model: not listed, not citable
+      this.run.touched.delete(doc);
+    }
+    const names = lost.map((d) => this.kit.where(d.rec)).join('; ');
+    this.run.done.push(`These could not be read just now, so nothing can be said from them: ${names}.`);
+    this.run.whole = got;
   }
 
   private turnOf(turnNumber: number, files: string[], listing: string): Turn {
