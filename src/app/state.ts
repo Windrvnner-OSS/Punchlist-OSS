@@ -616,4 +616,15 @@ export function dealLabel(s: Pick<State, 'deals'>, d: Deal): string {
   return twin ? `${d.name} (${twin})` : d.name;
 }
 
+/**
+ * Replace literal deal names in a notice with their display forms, in deal order.
+ * The notice keeps the original text for its tooltip.
+ */
+export function replaceNoticeDealNames(s: Pick<State, 'deals'>, text: string, displayName: (name: string) => string) {
+  for (const { name } of Object.values(s.deals)) {
+    if (text.includes(name)) text = text.split(name).join(displayName(name));
+  }
+  return text;
+}
+
 export const showsResponder = (q: Question) => q.status !== 'open' || !!q.respondedBy || !!q.response;
