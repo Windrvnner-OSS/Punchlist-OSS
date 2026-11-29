@@ -1384,39 +1384,6 @@ export function nodeAi(o: AiOptions) {
     return { folders, docs, near: folders.length ? [] : [...near].sort().slice(0, 40) };
   }
   /**
-   * The same two steps for several things at once, when each needs documents of its own: one ranking against all of
-   * them, and one question to the fast model, which says for each which files to read, `each` at most and none if none
-   * bears on it. One call in place of one per thing. Null when the model could not be asked or its reply could not be
-   * read; the caller then goes by the ranking, thing by thing. `found` are the documents a search found for each thing
-   * they head the list, each thing is told which they are, and the ranking fills the rest.
-   */
-  async function pickFor(dealId: string, things: { id: string; what: string; rankBy: string }[], not: Set<string>, each: number, core: string[], found?: Map<string, DocRecord[]>): Promise<Map<string, DocRecord[]> | null> {
-    const list = headed(found ? interleave(things.map((t) => found.get(t.id) ?? [])) : [], ranked(dealId, things.map((t) => t.rankBy).join(' '), not, core), not); const out = new Map<string, DocRecord[]>(things.map((t) => [t.id, []]));
-    const hint = (t: { id: string }) => {
-      const at = (found?.get(t.id) ?? []).filter((r) => list.includes(r)).map((r) => r.docId);
-      return found?.has(t.id) ? ` (its searches found ${at.length ? at.join(', ') : 'none of them'})` : '';
-    };
-    if (!list.length || each < 1 || !things.length) return out;
-    // each item is shown by its permanent id, never a running number its words could be confused with (#1162)
-    const asked = things.map((t) => `${t.id}: ${t.what.replace(/\n/g, ' ')}${hint(t)}`).join('\n');
-    const ask = `Which of them should be read for each of these?\n${asked}\n\nFor each, choose up to ${each}, the most `
-      + 'useful first. If none of the files bears on one, choose none for it.\n'
-      + `Reply as JSON: {"read": {"${things[0].id}": ["an id", "another id"]}}`;
-    const ids = things.map((t) => t.id);
-    const reply = await askPick(list, `${pickListing(list, core, dealId)}\n\n${ask}`, ids);
-    if (!reply || !('read' in reply) || !reply.read || typeof reply.read !== 'object') return null;
-    const picked = (v: unknown) => pickedFrom(list, v, each);
-    // one list for all of them: each is given it
-    if (Array.isArray(reply.read)) {
-      for (const t of things) out.set(t.id, picked(reply.read));
-      return out;
-    }
-    for (const [k, v] of Object.entries(reply.read as Record<string, unknown>)) {
-      if (out.has(k)) out.set(k, picked(v));
-    }
-    return out;
-  }
-  /**
    * Without the fast model's pick: the top of the ranking as it stands. Only files that answer to the words, and, when
    * `withCore`, core documents after them.
    */
