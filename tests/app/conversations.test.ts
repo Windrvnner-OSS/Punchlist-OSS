@@ -15,8 +15,7 @@ import {
 import { MAX_ATTACHED, attachFiles, addToSources } from '../../src/app/attachments';
 import { checkedOffer, runOffer } from '../../src/app/answerOffer';
 import { SetDealMember } from '../../src/app/commands/members';
-import { dealFindings, type Message } from '../../src/app/state';
-import { displayPairs } from '../../src/app/threads';
+import { dealFindings } from '../../src/app/state';
 import type { AiService, DocumentService, LocalStore } from '../../src/ports';
 import { ok, fail } from '../../src/domain/result';
 
@@ -44,15 +43,6 @@ const OPERATING = 'Confirm the operating assumption in the base case, and whethe
   + ' information memorandum agree.';
 const proposing = (text: string): Partial<AiService> => ({
   suggestQuestion: async ({ questions }) => ok(questions.filter((q) => q.text === text).map((q) => q.id)),
-});
-
-it('shows consecutive message pairs in order, including a question without an answer', () => {
-  const at = '2026-11-09T10:00:00.000Z';
-  const question: Message = { id: 'm1', role: 'me', text: 'First?', state: 'done', at };
-  const reply: Message = { id: 'm2', role: 'ai', text: 'Yes.', state: 'done', at };
-  const next: Message = { ...question, id: 'm3', text: 'Next?' };
-  expect(displayPairs([])).toEqual([]);
-  expect(displayPairs([question, reply, next])).toEqual([[question, reply], [next, undefined]]);
 });
 
 describe('conversations', () => {

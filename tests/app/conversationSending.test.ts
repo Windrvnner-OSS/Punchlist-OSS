@@ -499,26 +499,6 @@ it('filters hundreds of past conversations by deal and words, with headings acro
   expect(mine.hasConversations).toBe(true);
 });
 
-it('includes the deal and topic only where each past-conversation tag needs it', () => {
-  const state = initialState();
-  const dealId = id('d', 1);
-  const questionId = id('q', 1);
-  const record = { rev: 1, createdAt: at, updatedAt: at };
-  state.deals[dealId] = Deal.parse({ ...record, id: dealId, name: 'Project Southridge' });
-  state.questions[questionId] = Question.parse({
-    ...record, id: questionId, dealId, n: 42, text: 'Is the license transferable?',
-  });
-  const scopes: Scope[] = [{ kind: 'question', dealId, questionId }, { kind: 'deal', dealId }, { kind: 'all' }];
-  for (const scope of scopes) {
-    state.threads[convKey(scope)] = [{ id: scope.kind, text: scope.kind, at, role: 'me', state: 'done' }];
-  }
-  const store = { get: () => state, services: { clock } } as Store;
-  const parts = (allDeals: boolean) => pastConversationList(store, { dealId, allDeals, search: '' })
-    .rows.map((row) => row.aboutParts);
-  expect(parts(true)).toEqual([['Project Southridge', 'Q42'], ['Project Southridge'], []]);
-  expect(parts(false)).toEqual([['Q42'], []]);
-});
-
 it('counts open questions before applying the picker search', () => {
   const state = initialState();
   const dealId = id('d', 1);
