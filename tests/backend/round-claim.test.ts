@@ -103,9 +103,10 @@ it('drops a late merged result when the PC wakes between reading the round and c
 });
 
 it.each([
-  { name: '51 merges', depth: 51, competing: false },
-  { name: 'competing merge records', depth: 1, competing: true },
-])('keeps a held finding after $name (#1457)', async ({ depth, competing }) => {
+  { name: '51 merges', depth: 51, competing: false, laterCheck: false },
+  { name: 'competing merge records', depth: 1, competing: true, laterCheck: false },
+  { name: 'competing merges and a later check', depth: 1, competing: true, laterCheck: true },
+])('decides whether to keep a held finding after $name (#1457)', async ({ depth, competing, laterCheck }) => {
   const batch = await heldBatch((call) => ({
     items: itemsIn(call).map(({ tag }) => ({
       id: tag, result: 'finding', title: 'Credit margin exceeds the agreed rate', workstream: 'Legal',
@@ -121,33 +122,45 @@ it.each([
     await vi.advanceTimersByTimeAsync(WATCH);
     expect(log().some((line) => line.member?.round === KEPT && line.pc === OFFICE)).toBe(true);
 
+    const alternate = 'r_0000';
+    const independent = 'r_later';
+    if (competing) say(alternate, { opening: { id: alternate, kind: 'first', by: alternate } });
     let target = KEPT;
     for (let index = depth; index > 0; index--) {
       const next = `r_0${String(index).padStart(3, '0')}`;
       say(next, { plan: plan(next, next) });
+      if (laterCheck) say(PEER, { plan: { ...plan(independent, PEER), kind: 'deep' } });
+      if (competing) say(alternate, { plan: plan(alternate, alternate) });
       say(next, { merged: { round: target, into: next, extra: [] } });
       target = next;
     }
     const passed = { item: item.id, result: 'ok' as const, docs: docList };
+    const firstTarget = target;
     if (competing) {
-      const earlier = 'r_0000';
-      // An older plan arrives with a competing merge, after the office has already joined KEPT.
-      say(earlier, { n: 1, plan: plan(earlier, earlier) });
       say(PEER, { ...passed, round: target });
       say(PEER, { done: { round: target, items: [item.id], docs: docList } });
-      say(earlier, { merged: { round: KEPT, into: earlier, extra: [] } });
-      target = earlier;
+      say(alternate, { merged: { round: KEPT, into: alternate, extra: [] } });
+      target = alternate;
     }
     const pass = { ...passed, round: target };
     say(PEER, pass);
     say(PEER, { done: { round: target, items: [item.id], docs: docList } });
+    if (laterCheck) {
+      say(PEER, { ...passed, round: independent });
+      say(PEER, { done: { round: independent, items: [item.id], docs: docList } });
+    }
     await vi.advanceTimersByTimeAsync(WATCH);
 
     mayReturn.resolve();
     val(await run);
-    expect(log().some((line) => line.pc === OFFICE && line.item === item.id && line.result === 'finding')).toBe(true);
-    say(PEER, pass);
-    expect(val(await ai.checklist('d1')).find((row) => row.id === item.id)?.result).toBe('finding');
+    const wroteFinding = log().some((line) => line.pc === OFFICE && line.item === item.id && line.result === 'finding');
+    expect(wroteFinding).toBe(!laterCheck);
+    if (!laterCheck) {
+      say(PEER, pass);
+      if (competing) say(PEER, { ...passed, round: firstTarget });
+    }
+    expect(val(await ai.checklist('d1')).find((row) => row.id === item.id)?.result)
+      .toBe(laterCheck ? 'satisfied' : 'finding');
   } finally {
     await close();
   }

@@ -4173,10 +4173,12 @@ export function nodeAi(o: AiOptions) {
    * written then, and not once a later round has begun, whose results it would otherwise take the place of (#795).
    */
   async function lastRound(dealId: string, roundId: string) {
-    const v = view(await lines(dealId));
-    const kept = keptRound(v, roundId);
-    if (!kept || liveOpening(v)) return false;
-    return ![...v.rounds.values()].some((round) => round.n > kept.n && !kept.ids.has(round.def.id));
+    const roundView = view(await lines(dealId));
+    const kept = keptRound(roundView, roundId);
+    if (!kept || liveOpening(roundView)) return false;
+    const group = resultGroups(roundView.lines);
+    const keptGroup = group(kept.def.id);
+    return ![...roundView.rounds.values()].some((round) => round.n > kept.n && group(round.def.id) !== keptGroup);
   }
   /** say this PC is still in the round; after a gap longer than a lapse (it slept) that is a new epoch */
   async function renew(dealId: string, R: RoundState) {

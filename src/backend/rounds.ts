@@ -138,19 +138,28 @@ function isLowerRoundId(target: unknown, source: unknown): boolean {
   return typeof target === 'string' && typeof source === 'string' && target < source;
 }
 
-/** Which round a result belongs to, even if another PC recorded the merge after the source ended (#1457). */
+/** Recorded merges identify one check, including when the same round was merged into two destinations (#1457). */
 export function resultGroups(lines: RLine[]) {
-  const targets = new Map<string, string>();
+  const parents = new Map<string, string>();
+  function root(id: string) {
+    let kept = id;
+    while (parents.has(kept)) kept = parents.get(kept)!;
+    while (id !== kept) {
+      const parent = parents.get(id)!;
+      parents.set(id, kept);
+      id = parent;
+    }
+    return kept;
+  }
   for (const { merged } of lines) {
-    // As in checklist replay, the last merge for a source is the one read. A writer only merges into a lower ID.
-    if (merged && isLowerRoundId(merged.into, merged.round)) targets.set(merged.round, merged.into);
+    if (!merged || !isLowerRoundId(merged.into, merged.round)) continue;
+    const source = root(merged.round);
+    const target = root(merged.into);
+    // Join both groups under the lower ID. Parent links always descend, so no link can form a cycle.
+    if (source < target) parents.set(target, source);
+    else if (target < source) parents.set(source, target);
   }
-  for (const source of [...targets.keys()].sort()) {
-    const target = targets.get(source)!;
-    // Any link from the target was resolved earlier because the target sorts first.
-    targets.set(source, targets.get(target) ?? target);
-  }
-  return (id?: string) => id === undefined ? undefined : targets.get(id) ?? id;
+  return (id?: string) => id === undefined ? undefined : root(id);
 }
 
 /** Follow the recorded end of each round when checking whether a held batch can still write (#1457). */
