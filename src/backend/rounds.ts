@@ -173,6 +173,19 @@ export function keptRound(v: View, id?: string): RoundState | undefined {
   return round;
 }
 
+/** A merged check began with its first opening, independent of the order its plans and merges arrived (#795). */
+export function isLatestCheck(view: View, roundId: string): boolean {
+  const group = resultGroups(view.lines);
+  const starts = new Map<string, number>();
+  for (const [id, round] of view.rounds) {
+    const check = group(id)!;
+    const started = view.openings.get(id)?.n ?? round.n;
+    starts.set(check, Math.min(starts.get(check) ?? started, started));
+  }
+  const started = starts.get(group(roundId)!);
+  return started !== undefined && [...starts.values()].every((other) => other <= started);
+}
+
 /** the state of every round, from the deal's lines in order */
 export function view(lines: RLine[]): View {
   const out: View = { rounds: new Map(), openings: new Map(), wanted: [], dues: [], lines };

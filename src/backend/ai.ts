@@ -85,7 +85,7 @@ import {
 import { SERVICE, control } from '../control';
 import {
   view, openRounds, serves, factsOf, finishedAt, need, undone, blockOf, unitOf, owner, findingIdFor, docsHash,
-  isItem, itemOf, findingOf, counts, keptRound, resultGroups, Observer,
+  isItem, itemOf, findingOf, counts, keptRound, resultGroups, isLatestCheck, Observer,
   type View, type RoundState, type RoundKind, type RoundDef, type Piece, type RLine, type PieceFacts,
 } from './rounds';
 import { retrier, type RetryOptions } from './retry';
@@ -4175,10 +4175,7 @@ export function nodeAi(o: AiOptions) {
   async function lastRound(dealId: string, roundId: string) {
     const roundView = view(await lines(dealId));
     const kept = keptRound(roundView, roundId);
-    if (!kept || liveOpening(roundView)) return false;
-    const group = resultGroups(roundView.lines);
-    const keptGroup = group(kept.def.id);
-    return ![...roundView.rounds.values()].some((round) => round.n > kept.n && group(round.def.id) !== keptGroup);
+    return !!kept && !liveOpening(roundView) && isLatestCheck(roundView, kept.def.id);
   }
   /** say this PC is still in the round; after a gap longer than a lapse (it slept) that is a new epoch */
   async function renew(dealId: string, R: RoundState) {

@@ -3,7 +3,8 @@
 // still needs, the sample, who owns what, fixed finding ids and codes, and liveness by this PC's own clock.
 import { describe, it, expect } from 'vitest';
 import {
-  view, keptRound, resultGroups, factsOf, need, undone, sampled, counts, owner, blockOf, unitOf, findingIdFor,
+  view, keptRound, resultGroups, isLatestCheck, factsOf, need, undone, sampled, counts, owner,
+  blockOf, unitOf, findingIdFor,
   docsHash, Observer, type RLine, type RoundDef, type Piece,
 } from '../../src/backend/rounds';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
@@ -22,6 +23,17 @@ describe('the state of a round, from its lines', () => {
     ];
     expect(keptRound(view(lines), '2')).toBeUndefined();
     expect(resultGroups(lines)('2')).toBe('2');
+  });
+
+  it('orders checks by their openings when the older check plans later (#795)', () => {
+    const rounds = view([
+      L({ opening: { id: 'A', kind: 'deep', by: 'a' } }),
+      L({ opening: { id: 'B', kind: 'first', by: 'b' } }, 'b'),
+      L({ plan: plan('B', 'first', [], { by: 'b' }) }, 'b'),
+      L({ plan: plan('A', 'deep', []) }),
+    ]);
+    expect(isLatestCheck(rounds, 'A')).toBe(false);
+    expect(isLatestCheck(rounds, 'B')).toBe(true);
   });
 
   it('an opening ends with its round line, a done that names it, a merge or an abandonment; a round ends done, merged or abandoned', () => {

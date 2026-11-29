@@ -102,18 +102,61 @@ it('drops a late merged result when the PC wakes between reading the round and c
   }
 });
 
+type HeldBatch = Awaited<ReturnType<typeof heldBatch>>;
+
+function finishRound({ docList, item, say }: HeldBatch, round: string) {
+  const pass = { item: item.id, result: 'ok' as const, docs: docList, round };
+  say(PEER, pass);
+  say(PEER, { done: { round, items: [item.id], docs: docList } });
+  return pass;
+}
+
+function finishChain(batch: HeldBatch) {
+  const { plan, say } = batch;
+  let target = KEPT;
+  for (let index = 51; index > 0; index--) {
+    const next = `r_0${String(index).padStart(3, '0')}`;
+    say(next, { plan: plan(next, next) });
+    say(next, { merged: { round: target, into: next, extra: [] } });
+    target = next;
+  }
+  return [finishRound(batch, target)];
+}
+
+function finishCompetingMerges(batch: HeldBatch, alternateFirst: boolean, laterCheck: boolean) {
+  const { plan, say } = batch;
+  const original = 'r_0001';
+  const alternate = 'r_0000';
+  const independent = 'r_later';
+  const alternateMerge = { merged: { round: KEPT, into: alternate, extra: [] } };
+
+  say(alternate, { opening: { id: alternate, kind: 'first', by: alternate } });
+  say(original, { plan: plan(original, original) });
+  if (laterCheck) say(PEER, { plan: { ...plan(independent, PEER), kind: 'deep' } });
+  say(alternate, { plan: plan(alternate, alternate) });
+
+  if (alternateFirst) say(alternate, alternateMerge);
+  say(original, { merged: { round: KEPT, into: original, extra: [] } });
+  const originalPass = finishRound(batch, original);
+  if (!alternateFirst) say(alternate, alternateMerge);
+  const alternatePass = finishRound(batch, alternate);
+  if (laterCheck) finishRound(batch, independent);
+  return [alternatePass, originalPass];
+}
+
 it.each([
-  { name: '51 merges', depth: 51, competing: false, laterCheck: false },
-  { name: 'competing merge records', depth: 1, competing: true, laterCheck: false },
-  { name: 'competing merges and a later check', depth: 1, competing: true, laterCheck: true },
-])('decides whether to keep a held finding after $name (#1457)', async ({ depth, competing, laterCheck }) => {
+  { name: '51 merges', order: 'chain', laterCheck: false },
+  { name: 'competing merge records', order: 'original first', laterCheck: false },
+  { name: 'competing merges and a later check', order: 'original first', laterCheck: true },
+  { name: 'reversed competing merges and a later check', order: 'alternate first', laterCheck: true },
+])('decides whether to keep a held finding after $name (#1457)', async ({ order, laterCheck }) => {
   const batch = await heldBatch((call) => ({
     items: itemsIn(call).map(({ tag }) => ({
       id: tag, result: 'finding', title: 'Credit margin exceeds the agreed rate', workstream: 'Legal',
       body: ['The margin is 3.25%. [1]'], next: '', sources: [{ doc: nth(call, 1), page: 1 }],
     })),
   }));
-  const { ai, close, claimed, docList, item, log, mayClaim, mayReturn, plan, read, run, say } = batch;
+  const { ai, close, claimed, item, log, mayClaim, mayReturn, plan, read, run, say } = batch;
   try {
     await read.promise;
     mayClaim.resolve(true);
@@ -122,33 +165,9 @@ it.each([
     await vi.advanceTimersByTimeAsync(WATCH);
     expect(log().some((line) => line.member?.round === KEPT && line.pc === OFFICE)).toBe(true);
 
-    const alternate = 'r_0000';
-    const independent = 'r_later';
-    if (competing) say(alternate, { opening: { id: alternate, kind: 'first', by: alternate } });
-    let target = KEPT;
-    for (let index = depth; index > 0; index--) {
-      const next = `r_0${String(index).padStart(3, '0')}`;
-      say(next, { plan: plan(next, next) });
-      if (laterCheck) say(PEER, { plan: { ...plan(independent, PEER), kind: 'deep' } });
-      if (competing) say(alternate, { plan: plan(alternate, alternate) });
-      say(next, { merged: { round: target, into: next, extra: [] } });
-      target = next;
-    }
-    const passed = { item: item.id, result: 'ok' as const, docs: docList };
-    const firstTarget = target;
-    if (competing) {
-      say(PEER, { ...passed, round: target });
-      say(PEER, { done: { round: target, items: [item.id], docs: docList } });
-      say(alternate, { merged: { round: KEPT, into: alternate, extra: [] } });
-      target = alternate;
-    }
-    const pass = { ...passed, round: target };
-    say(PEER, pass);
-    say(PEER, { done: { round: target, items: [item.id], docs: docList } });
-    if (laterCheck) {
-      say(PEER, { ...passed, round: independent });
-      say(PEER, { done: { round: independent, items: [item.id], docs: docList } });
-    }
+    const passes = order === 'chain'
+      ? finishChain(batch)
+      : finishCompetingMerges(batch, order === 'alternate first', laterCheck);
     await vi.advanceTimersByTimeAsync(WATCH);
 
     mayReturn.resolve();
@@ -156,8 +175,7 @@ it.each([
     const wroteFinding = log().some((line) => line.pc === OFFICE && line.item === item.id && line.result === 'finding');
     expect(wroteFinding).toBe(!laterCheck);
     if (!laterCheck) {
-      say(PEER, pass);
-      if (competing) say(PEER, { ...passed, round: firstTarget });
+      for (const pass of passes) say(PEER, pass);
     }
     expect(val(await ai.checklist('d1')).find((row) => row.id === item.id)?.result)
       .toBe(laterCheck ? 'satisfied' : 'finding');
