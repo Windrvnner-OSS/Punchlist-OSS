@@ -1758,14 +1758,23 @@ describe('a data room that cannot be reached for a while', () => {
     const at = path.join(vdr, '03 Legal', 'Agreement 3.pdf');
     const openSync = fs.openSync;
     let refusals = 0;
-    const s1 = vi.spyOn(fs, 'openSync').mockImplementation(((p: fs.PathLike, ...r: unknown[]) => { if (p === at && refusals-- > 0) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); return (openSync as (...x: unknown[]) => number)(p, ...r); }) as never);
+    let opens = 0;
+    const refuse = () => Object.assign(new Error('EBUSY'), { code: 'EBUSY' });
+    const s1 = vi.spyOn(fs, 'openSync').mockImplementation(((p: fs.PathLike, ...r: unknown[]) => {
+      if (p === at) opens++;
+      if (p === at && refusals-- > 0) throw refuse();
+      return (openSync as (...x: unknown[]) => number)(p, ...r);
+    }) as never);
     try {
       fs.utimesSync(at, new Date(), new Date(Date.now() + 7000)); refusals = 3;
       expect((await a.docs.wanted('d1', [ids[3]])).map((w) => w.docId)).toEqual([ids[3]]);          // three refusals, then it opens: sent
       fs.utimesSync(at, new Date(), new Date(Date.now() + 8000)); refusals = Infinity;
+      opens = 0;
       let t = Date.now(); expect(await a.docs.wanted('d1', [ids[3]])).toEqual([]); const first = Date.now() - t;
-      t = Date.now(); expect(await a.docs.wanted('d1', [ids[3]])).toEqual([]); const second = Date.now() - t;
-      expect(first).toBeGreaterThanOrEqual(1000); expect(second).toBeLessThan(first);               // waited a second or so once; not again straight after
+      const triedFirst = opens; opens = 0;
+      expect(await a.docs.wanted('d1', [ids[3]])).toEqual([]);
+      expect(opens).toBeLessThan(triedFirst);                   // tries counted, not timed: busy machines differ
+      expect(first).toBeGreaterThanOrEqual(1000);               // waited a second or so once; not again straight after
       expect(a.docs.away('d1', [ids[3]])).toEqual([ids[3]]);
     } finally { s1.mockRestore(); }
   });
