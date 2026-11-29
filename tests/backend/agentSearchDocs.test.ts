@@ -8,7 +8,7 @@ import { nodeAi } from '../../src/backend/ai';
 import { StandInService } from '../../src/backend/service';
 import { fromStoreName, StoreKeeper } from '../../src/backend/storeKeeper';
 import { memRepo, Mem } from '../adapters/memRepo';
-import { tooLong } from '../../src/backend/limits';
+import { TOO_LONG_ASK, tooLong } from '../../src/backend/limits';
 import type { DocRecord } from '../../src/backend/documents';
 
 type Call = { model: string; system?: string; prompt: string; files: { text: string; name: string }[] };
@@ -39,7 +39,8 @@ function setupIn(
   refuseOver = Infinity,
   help: Record<string, unknown> = NO_HELP,
   options: {
-    unavailable?: DocRecord; answerLimit?: number; native?: boolean; rooms?: Record<string, DocRecord[]>;
+    unavailable?: DocRecord; native?: boolean; rooms?: Record<string, DocRecord[]>;
+    refuseTurn?: (call: Call, turn: number) => boolean;
     describe?: boolean;
   } = {},
 ) {
@@ -53,7 +54,7 @@ function setupIn(
     calls.push(call);
     if (isTurn(call)) {
       turns.push(call);
-      if (call.files.length > (options.answerLimit ?? Infinity)) throw tooLong('request is too long', 413);
+      if (options.refuseTurn?.(call, turns.length)) throw tooLong('request is too long', 413);
       return JSON.stringify(tools[turns.length - 1] ?? answer);
     }
     if (isPick(call)) picks.push(call);
@@ -251,7 +252,9 @@ describe('one extra Chat file for a clean draft and blackline (#1213)', () => {
     async (native) => {
       const first = ordinary.slice(0, 7);
       const summary = { summary: 'The agreement sets out the credit terms.', keywords: ['credit'] };
-      const s = setupIn([...first, ...pair], [], Infinity, summary, { answerLimit: 8, describe: true, native });
+      const s = setupIn([...first, ...pair], [], Infinity, summary, {
+        refuseTurn: (call) => call.files.length > 8, describe: true, native,
+      });
       const result = await s.ai.answer({ ...ask('Summarize.'), attachments: attach([...first, blackline]) });
       expect(s.turns.map((call) => call.files.length)).toEqual([9]);
       expect(result).toMatchObject({
@@ -264,6 +267,18 @@ describe('one extra Chat file for a clean draft and blackline (#1213)', () => {
       await s.ai.described('d1');
       expect(s.descriptions()).toHaveLength(0);
       expect(s.described).toHaveLength(0);
+    });
+
+  it.each([false, true])('does not call an accepted pair unread after a later turn fails (native: %s)',
+    async (native) => {
+      const first = ordinary.slice(0, 7);
+      const s = setupIn([...first, ...pair], [{ tool: 'brief' }], Infinity, NO_HELP, {
+        refuseTurn: (_call, turn) => turn > 1, native,
+      });
+      const result = await s.ai.answer({ ...ask('Summarize.'), attachments: attach([...first, blackline]) });
+      expect(sent(s.turns[0])).toEqual([...first, ...pair].map(({ name }) => name));
+      expect(s.turns.length).toBeGreaterThan(1);
+      expect(result).toEqual({ ok: false, error: { kind: 'failed', message: TOO_LONG_ASK } });
     });
 
   it('withholds the extra-slot blackline if its clean draft is unavailable, then retries the pair', async () => {

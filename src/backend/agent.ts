@@ -219,7 +219,7 @@ class Answering {
     try {
       reply = await withFewerChanges((share) => this.reply(turnNumber, last, share));
     } catch (error) {
-      const pair = this.turnNow?.attachment.extraPair;
+      const pair = run.readPending ? this.turnNow?.attachment.extraPair : undefined;
       if (codeOf(error) !== 'toolong' || !pair) throw error;
       const names = run.readPaths([pair.clean, pair.blackline]);
       return fail({ kind: 'rejected', message: `${names} could not be read together. ${TOO_LONG_ASK}` });

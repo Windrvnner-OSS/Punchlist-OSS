@@ -225,6 +225,10 @@ export class AgentRun {
     return { got, opened, shown, done, extraPair };
   }
 
+  get readPending(): boolean {
+    return this.readResult !== undefined;
+  }
+
   finishRead(view: AttachmentView): void {
     this.whole = view.got;
     this.extraPair = view.extraPair;
