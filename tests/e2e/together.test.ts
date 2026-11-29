@@ -6,7 +6,7 @@ import { describe, it, expect, afterAll } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { tmp, put, pdf, pcApp, until, StandInService } from './kit';
-import { isPickAsk, isPickForAsk, isDescribeAsk, itemsIn, listed, nth } from '../backend/reviewKit';
+import { isAgentAsk, agentWalks, isDescribeAsk, itemsIn, listed, nth } from '../backend/reviewKit';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { startIndexing } from '../../src/app/indexing';
 
@@ -15,16 +15,12 @@ const roots: string[] = []; afterAll(() => { for (const r of roots) fs.rmSync(r,
 
 /** a stand-in model that is slow enough for two PCs to overlap, and counts what it is asked */
 function model() {
+  const agent = agentWalks();
   const svc = new StandInService(async (c) => {
     await new Promise((r) => setTimeout(r, 40));
     const ref = (name: string) => new RegExp(`^(doc_[0-9a-f]{24}): (?:.*/)?${name}`, 'm').exec(c.prompt)?.[1];
     if (isDescribeAsk(c as any)) return JSON.stringify({ summary: 'A document.', keywords: [] });
-    if (isPickAsk(c as any) || isPickForAsk(c as any))
-      return JSON.stringify({
-        read: listed(c as any)
-          .slice(0, 2)
-          .map((r) => r.id),
-      });
+    if (isAgentAsk(c as any)) return JSON.stringify(agent(c as any));
     const items = itemsIn(c as any);
     if (items.length)
       return JSON.stringify({

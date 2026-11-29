@@ -6,7 +6,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { tmp, put, pdf, carry, pcApp, newDeal, until, StandInService } from './kit';
 import {
-  isPickAsk,
+  isAgentAsk,
+  agentWalks,
   isPickForAsk,
   isDescribeAsk,
   isAffectsAsk,
@@ -32,16 +33,12 @@ const LIST = () => ({
 
 /** the stand-in model: answers each kind of question the backend asks, the way a real model is told to */
 function model() {
+  const agent = agentWalks();
   return new StandInService((c) => {
     const ref = (name: string) =>
       new RegExp(`^(doc_[0-9a-f]{24}): (?:.*/)?${escapeRegExp(name)}`, 'm').exec(c.prompt)?.[1];
     if (isDescribeAsk(c as any)) { const name = /Describe the document (.*)\.\n/.exec(c.prompt)?.[1] ?? 'it'; return JSON.stringify({ summary: `This is ${name}.`, keywords: ['lock-up'] }); }
-    if (isPickAsk(c as any) || isPickForAsk(c as any))
-      return JSON.stringify({
-        read: listed(c as any)
-          .slice(0, 3)
-          .map((r) => r.id),
-      });
+    if (isAgentAsk(c as any)) return JSON.stringify(agent(c as any));
     const items = itemsIn(c as any);
     if (items.length) return JSON.stringify({ items: items.map((it) =>
       /lock-up/.test(it.text) ? { id: it.tag, result: 'finding', title: 'Lock-up differs between the credit agreement and the term sheet', workstream: 'Legal', body: ['The agreement says 1.25x. [1] The term sheet says 1.30x. [2]'], next: 'Ask counsel which is right.', sources: [{ doc: ref('Credit Agreement.pdf'), page: 1 }, { doc: ref('Term sheet (signed).pdf'), page: 1 }] }

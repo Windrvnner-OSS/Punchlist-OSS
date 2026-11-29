@@ -120,14 +120,49 @@ export const agentReads = (recs: Record<string, DocRecord[]>) => {
   let items: string[] = [];
   return (c: Call) => {
     // a kept conversation sends only what is new after its first turn, so the items are kept from the first
-    if (/This is turn 1 of/.test(c.prompt)) items = [...c.prompt.split('\n\n').slice(1, 2)[0].matchAll(/^(\S+): /gm)].map((m) => m[1]);
+    if (/This is turn 1 of/.test(c.prompt)) items = itemsOfAgentAsk(c);
     const names = Object.values(recs).flat().slice(0, 4).map((r) => r.name);
     if (/This is turn 1 of/.test(c.prompt) && names.length) return { tool: 'read', docs: names };
-    const opened = new Map([...c.prompt.matchAll(new RegExp(`^(${LISTED_ID}): ([^\\n]*)$`, 'gm'))].map((m) => [m[1], m[2]]));
-    const place = (id: string, name: string) => (/\.(xlsx|xlsm|xlsb|xls|ods|csv)\b/i.test(name)
-      ? { doc: id, sheet: 'Sheet1', cell: 'A1' } : { doc: id, page: 1, quote: 'As the item requires.' });
-    const where = [...opened].map(([id, name]) => place(id, name));
-    return { items: items.map((id) => ({ id, result: where.length ? 'ok' : 'gap', where })) };
+    return citeEach(c, items);
+  };
+};
+/** the items a check agent's first turn lists, by id */
+const itemsOfAgentAsk = (c: Call) => [...c.prompt.split('\n\n').slice(1, 2)[0].matchAll(/^(\S+): /gm)].map((m) => m[1]);
+/** the answer that cites every document opened so far for every item, or calls it a gap when none is */
+const citeEach = (c: Call, items: string[]) => {
+  const opened = new Map([...c.prompt.matchAll(new RegExp(`^(${LISTED_ID}): ([^\\n]*)$`, 'gm'))].map((m) => [m[1], m[2]]));
+  const place = (id: string, name: string) => (/\.(xlsx|xlsm|xlsb|xls|ods|csv)\b/i.test(name)
+    ? { doc: id, sheet: 'Sheet1', cell: 'A1' } : { doc: id, page: 1, quote: 'As the item requires.' });
+  const where = [...opened].map(([id, name]) => place(id, name));
+  return { items: items.map((id) => ({ id, result: where.length ? 'ok' : 'gap', where })) };
+};
+/**
+ * A stand-in check agent for a data room whose files are not known beforehand (end-to-end tests): it opens folders,
+ * the first subfolder at each level, until one lists files, reads up to eight, and cites them for every item.
+ */
+export const agentWalks = () => {
+  let items: string[] = [];
+  let reading = false;
+  const visited = new Set<string>();
+  return (c: Call) => {
+    if (/This is turn 1 of/.test(c.prompt)) {
+      items = itemsOfAgentAsk(c);
+      reading = false;
+      visited.clear();
+      return { tool: 'open_folder' };
+    }
+    if (reading) return citeEach(c, items);
+    const blocks = (heading: string) => [...c.prompt.matchAll(new RegExp(`${heading}:\\n((?:  .*\\n?)+)`, 'g'))]
+      .flatMap((m) => m[1].split('\n').filter(Boolean).map((l) => l.trim().split(' — ')[0]));
+    const files = blocks('Files');
+    if (files.length) {
+      reading = true;
+      return { tool: 'read', docs: files.slice(0, 8) };
+    }
+    const next = blocks('Subfolders').find((f) => !visited.has(f));
+    if (!next) return citeEach(c, items);
+    visited.add(next);
+    return { tool: 'open_folder', folder: next };
   };
 };
 /** what a test may give `setup` besides the app's own options; `changes`: a Word draft's tracked changes */
