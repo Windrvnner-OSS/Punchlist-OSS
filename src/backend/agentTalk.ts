@@ -6,7 +6,7 @@
  */
 import type { ModelThread } from '../ports';
 import { curable } from './retry';
-import { dealDocKey, type AgentRun } from './agentRun';
+import { dealDocKey, type AgentRun, type AttachmentView } from './agentRun';
 import { codeOf, type Sent, type TalkAsk, type ToolMode, type Unusable } from './agentKit';
 import { NATIVE_TOOLS, toolSpecs } from './agentPrompts';
 
@@ -20,6 +20,8 @@ export interface Turn {
   /** the documents attached to the main session, as the store has them, and as listed for its prompt */
   files: string[];
   listing: string;
+  attachment: AttachmentView;
+  accept(): void;
   /** the turn's number, and whether it is the last */
   turnLine: string;
   /** a document as listed to the main session, to be cited by its id */
@@ -78,7 +80,7 @@ export class KeptConversation {
   held(turn: Turn, charsPerToken: number): number {
     const kept = this.id && this.tokens < this.compactAt(this.run.question.model);
     if (!kept) return turn.full(true).length;
-    const now = this.run.whole.map(dealDocKey).join(',');
+    const now = turn.attachment.got.map(dealDocKey).join(',');
     return this.tokens * charsPerToken + this.message(turn, false, now).prompt.length;
   }
 
@@ -88,7 +90,7 @@ export class KeptConversation {
     // full: carried on in a new conversation
     if (this.id && this.tokens >= this.compactAt(question.model)) this.id = undefined;
     const fresh = !this.id;
-    const now = this.run.whole.map(dealDocKey).join(',');
+    const now = turn.attachment.got.map(dealDocKey).join(',');
     if (fresh) await this.keepTranscript();
     const message = this.message(turn, fresh, now);
     const system = this.mode !== 'inline' ? `${NATIVE_TOOLS}\n\n${kit.rules}` : turn.system;
@@ -105,6 +107,7 @@ export class KeptConversation {
     };
     try {
       const talked = await kit.talk!(input, turn.keys, turn.shape);
+      if (talked.reply) turn.accept();
       this.id = talked.conversation;
       if (talked.tokens !== undefined) this.tokens = talked.tokens;
       this.told = this.run.done.length;
@@ -153,7 +156,7 @@ export class KeptConversation {
    * attached to it: a document goes again only in a new conversation or a new read.
    */
   private message(turn: Turn, fresh: boolean, now: string): Message {
-    const found = this.told < 0 ? '' : this.run.done.slice(this.told).join('\n\n');
+    const found = this.told < 0 ? '' : turn.attachment.done.slice(this.told).join('\n\n');
     const asResult = this.mode === 'native' && !fresh && this.calls.length > 0;
     const results = asResult ? this.results(found) : undefined;
     const rest = this.newSince(turn, now);
@@ -172,7 +175,7 @@ export class KeptConversation {
 
   /** what is new since the last turn besides what the last tool found: documents opened and attached, and the turn */
   private newSince(turn: Turn, now: string): string {
-    const newDocs = this.run.shown().filter((doc) => !this.listed.has(doc));
+    const newDocs = turn.attachment.shown.filter((doc) => !this.listed.has(doc));
     const opensSince = newDocs.length
       ? `Documents opened since (cite them by id):\n${newDocs.map(turn.docLine).join('\n')}\n\n`
       : '';

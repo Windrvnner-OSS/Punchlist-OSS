@@ -124,6 +124,8 @@ export interface AgentOptions {
   turns?: number;
   /** most documents attached in one read, and in one batch of a folder review (8) */
   width?: number;
+  /** Chat attachments and reads may finish a pair with one extra file (#1213). */
+  pairSlot?: boolean;
   /** a folder of more documents than this is read only once the person has agreed (200) */
   folderDocs?: number;
   /** findings or questions one search of them gives a page (control.limits.searchPage: 25) */

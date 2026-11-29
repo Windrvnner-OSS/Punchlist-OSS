@@ -65,7 +65,7 @@ import { TOO_LONG_ASK, TOO_LONG_REPLY, UNREAD_REPLY, withFewerChanges, type Chan
 import { control, SERVICE } from '../control';
 import { codeOf, type AgentKit, type AgentOptions, type AgentQuestion } from './agentKit';
 import type { Cited, Run, Sent } from './agentKit';
-import { AgentRun } from './agentRun';
+import { AgentRun, type AttachmentView } from './agentRun';
 import { catchUp, pageNumber, search, type What } from './agentSearch';
 import { FolderMemory, FolderReader } from './agentFolder';
 import { KeptConversation, type Turn } from './agentTalk';
@@ -86,6 +86,7 @@ type Answered = {
 };
 /** the agent's limits, its options with their defaults */
 type Limits = {
+  pairSlot: boolean;
   turns: number; width: number; folderDocs: number; searchPage: number; compactAt: (model: string) => number;
 };
 
@@ -98,6 +99,7 @@ export function chatAgent(kit: AgentKit, opts: AgentOptions = {}) {
   const limits: Limits = {
     turns: Math.max(1, opts.turns ?? 25),
     width: Math.max(1, opts.width ?? 8),
+    pairSlot: opts.pairSlot ?? false,
     folderDocs: Math.max(1, opts.folderDocs ?? 200),
     searchPage: Math.max(1, opts.searchPage ?? 25),
     compactAt: (model) => (typeof opts.compactAt === 'function' ? opts.compactAt(model) : opts.compactAt ?? 125_000),
@@ -158,7 +160,7 @@ class Answering {
     const { width, searchPage } = limits;
     const limit = limits.compactAt(question.model) * control.limits.charsPerToken;
     // a page of findings or questions is half of it, the same each time it is asked for (recordSearch.ts `pageOf`)
-    this.run = new AgentRun(kit, question, progress, { width, searchPage, chars: limit / 2, limit });
+    this.run = new AgentRun(kit, question, progress, { width, searchPage, chars: limit / 2, limit }, limits.pairSlot);
     // what a tool result may add depends on what the model holds: a kept conversation's tokens count too (#480)
     this.run.held = () => this.held();
     this.folders = new FolderReader(this.run, folderMemory, limits);
@@ -199,8 +201,8 @@ class Answering {
     const must = question.deals.flatMap((dealId) => (question.must[dealId] ?? [])
       .map((docId) => kit.records(dealId).find((r) => r.docId === docId))
       .filter((r): r is DocRecord => !!r)
-      .map((rec) => run.idOf(run.open(dealId, rec))));
-    if (must.length) run.done.push(run.read(must, this.limits.width));
+      .map((rec) => ({ dealId, rec })));
+    if (must.length) run.done.push(run.readFiles(must, this.limits.width));
     if (!this.stopped) run.done.push(await search(run, 'all', question.message));
   }
 
@@ -213,7 +215,15 @@ class Answering {
       run.steps.push({ kind: 'stop', text: 'Stopped', result: 'answered from what was found', done: true });
     }
     // a turn refused as too long lists fewer tracked changes, while it lists any (#1381)
-    const reply = await withFewerChanges((share) => this.reply(turnNumber, last, share));
+    let reply: Record<string, unknown> | null;
+    try {
+      reply = await withFewerChanges((share) => this.reply(turnNumber, last, share));
+    } catch (error) {
+      const pair = this.turnNow?.attachment.extraPair;
+      if (codeOf(error) !== 'toolong' || !pair) throw error;
+      const message = `${TOO_LONG_ASK} The pair ${run.readPaths(pair)} could not be read together.`;
+      return fail({ kind: 'failed', message });
+    }
     if (!reply) {
       return fail({ kind: 'failed', message: UNREAD_REPLY });
     }
@@ -230,25 +240,22 @@ class Answering {
    */
   private async reply(turnNumber: number, last: boolean, share: ChangeShare): Promise<Record<string, unknown> | null> {
     const { kit, question, run } = this;
+    this.turnNow = undefined;
     const { files, listing, got } = await kit.send(run.whole, run.spansDeals, share);
-    // a document that cannot be opened on this PC was not read
-    if (got.length < run.whole.length) run.whole = got;
-    const turn = this.turnOf(turnNumber, last, files, listing);
+    const turn = this.turnOf(turnNumber, last, files, listing, run.attachmentView(got));
     this.turnNow = turn;
-    return kit.talk
-      ? this.conversation.ask(turn)
-      : kit.askJson(
-        {
-          kind: 'answer', model: question.model, system: turn.system, prompt: turn.full(true), files,
-          unusable: turn.unusable,
-        },
-        turn.keys,
-        turn.shape,
-      );
+    if (kit.talk) return this.conversation.ask(turn);
+    const reply = await kit.askJson({
+      kind: 'answer', model: question.model, system: turn.system, prompt: turn.full(true), files,
+      unusable: turn.unusable,
+    }, turn.keys, turn.shape);
+    if (reply) turn.accept();
+    return reply;
   }
 
   /** the pieces of this turn's prompt */
-  private turnOf(turnNumber: number, last: boolean, files: string[], listing: string): Turn {
+  private turnOf(turnNumber: number, last: boolean, files: string[], listing: string,
+    attachment: AttachmentView): Turn {
     const { kit, question } = this;
     const docLine = (s: Sent) => this.run.docLine(s);
     const ending = this.stopped
@@ -256,15 +263,17 @@ class Answering {
       : last ? ' It is your last: answer now from what you have, with no tool.' : '';
     const turnLine = `This is turn ${turnNumber} of at most ${this.limits.turns}.${ending}`;
     return {
-      full: (history) => this.prompt(history, listing, turnLine, docLine),
+      full: (history) => this.prompt(history, listing, turnLine, docLine, attachment),
       files,
       listing,
+      attachment,
+      accept: () => this.run.finishRead(attachment),
       turnLine,
       docLine,
       system: `${inlineTools(this.limits.width)}\n\n${kit.rules}`,
       keys: REPLY_KEYS,
       shape: REPLY_SHAPE,
-      unusable: async (text) => (await this.namesUnknownQuestion(text)) || this.namesUnopenedDoc(text),
+      unusable: async (text) => (await this.namesUnknownQuestion(text)) || this.namesUnopenedDoc(text, attachment),
     };
   }
 
@@ -284,18 +293,19 @@ class Answering {
    * opened: a failed reply, asked again (#1162). One it opened that is gone since counts as opened: `fit` drops its
    * citation.
    */
-  private namesUnopenedDoc(text: string): boolean {
+  private namesUnopenedDoc(text: string, attachment: AttachmentView): boolean {
     const { kit, run } = this;
-    return docsUnusable(run.opened, run.spansDeals, REPLY_KEYS, kit.where, undefined, run.gone)(text);
+    return docsUnusable(attachment.opened, run.spansDeals, REPLY_KEYS, kit.where, undefined, run.gone)(text);
   }
 
   /** the turn's whole prompt; `history`: with the conversation's last messages and its transcript */
-  private prompt(history: boolean, listing: string, turnLine: string, docLine: (s: Sent) => string): string {
+  private prompt(history: boolean, listing: string, turnLine: string, docLine: (s: Sent) => string,
+    attachment: AttachmentView): string {
     const { question, run } = this;
     const transcript = this.conversation.transcript;
-    const shown = run.shown();
+    const { shown, done, got } = attachment;
     // the turn's steps are numbered only to list them; nothing is mapped back by number (#1162)
-    const doneSoFar = run.done.map((x, i) => `${i + 1}. ${x}`).join('\n\n');
+    const doneSoFar = done.map((x, i) => `${i + 1}. ${x}`).join('\n\n');
     return [
       question.about ? `${question.about}\n` : '',
       history && question.history ? `Earlier in this conversation:\n${question.history}\n\n` : '',
@@ -305,7 +315,7 @@ class Answering {
         : '',
       `Question: ${question.message}\n\n`,
       shown.length ? `Documents opened so far (cite them by id):\n${shown.map(docLine).join('\n')}\n\n` : '',
-      run.whole.length ? `Given to you whole with this message:\n${listing}\n\n` : '',
+      got.length ? `Given to you whole with this message:\n${listing}\n\n` : '',
       `What you have done so far:\n${doneSoFar}`,
       run.notes ? `\n\nYour notes so far: ${run.notes}` : '',
       `\n\n${turnLine}`,

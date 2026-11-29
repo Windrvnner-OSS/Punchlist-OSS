@@ -1751,7 +1751,7 @@ export function nodeAi(o: AiOptions) {
     folderDocs: o.folderDocs ?? control.limits.folderDocs, searchPage: o.searchPage ?? control.limits.searchPage,
   };
   /** the chat agent */
-  const agent = chatAgent(agentKit, agentOpts);
+  const agent = chatAgent(agentKit, { ...agentOpts, pairSlot: true });
 
   /** A memo correction that does not fit goes to Thorough with the original request (#659). */
   async function askCorrection(input: Ask, keys: string[], shape: string) {

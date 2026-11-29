@@ -299,7 +299,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - When an agreement is core, its whole family is core too: schedules, exhibits, annexes, amendments, side letters, signature pages, and change orders, identified from names and paths only; see docs/core-families-design.md.
 - Synonyms and abbreviations come from a library in the control file (`lists.synonyms`).
 - Only documents that are read get a description, which is tried at most three times.
-- Each call carries at most `limits.docsPerCall` documents (default 8, range 1 to 20).
+- Each call carries at most `limits.docsPerCall` documents (default 8, range 1 to 20). Chat attachments and explicit
+  reads may use one extra slot to keep a blackline with its clean draft. Chat names the pair as unread when the
+  service refuses the extra-slot request as too large (#1213).
 - The app keeps at most 500 of its own files per person in the model service's file store and never touches other files.
 
 ## Storage and sharing between PCs
