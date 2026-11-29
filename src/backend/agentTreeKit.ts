@@ -1,0 +1,62 @@
+/**
+ * A deal's documents as the check agent's tree tools see them (agentTree.ts): what this person may open, with each
+ * document's summary and draft family. A document in a folder this person may not open is never listed or found, and a
+ * blackline whose clean draft is in one goes with it; the closed folders a search matched are named, so that an item
+ * left open by a search that could not look there is not called a gap. Nothing here asks a model.
+ */
+import type { DocRecord } from './documents';
+import type { DealDoc } from './agentKit';
+import { families } from './families';
+import { withFamilies, type DocLine } from './agentTree';
+
+export interface TreeKitInput {
+  dealId: string;
+  records: DocRecord[];
+  /** the documents out of reach because a folder they are in may not be opened, each with that folder */
+  shut: Map<string, string>;
+  /** each blackline's clean draft's id; null when that is unclear, false when it stands alone (blacklines.ts) */
+  clean: Map<string, string | null | false>;
+  /** a document's path from the data room's own folder, name last */
+  where(rec: DocRecord): string;
+  /** the deal's own keyword ranking of the documents that answer to the words, best first, leaving out `not` */
+  rank(not: Set<string>, query: string): DocRecord[];
+}
+export interface TreeKit {
+  docs: DocLine[];
+  /** the documents this person may open: what a read may name */
+  records: DealDoc[];
+  find(query: string): DealDoc[];
+  /** the closed folders holding documents that answer to the query, named once each */
+  closed(query: string): string[];
+}
+
+/** the ids a person cannot reach: documents in a closed folder, and blacklines whose clean draft is in one */
+function hiddenIds(input: TreeKitInput): Set<string> {
+  const hidden = new Set(input.shut.keys());
+  for (const [id, clean] of input.clean) if (typeof clean === 'string' && input.shut.has(clean)) hidden.add(id);
+  return hidden;
+}
+
+export function treeKit(input: TreeKitInput): TreeKit {
+  const hidden = hiddenIds(input);
+  const open = input.records.filter((r) => !hidden.has(r.docId));
+  const listed = open.map((r) => ({
+    docId: r.docId,
+    path: input.where(r),
+    ...(r.summary !== undefined ? { summary: r.summary } : {}),
+    ...(r.words ? { words: r.words } : {}),
+  }));
+  const found = families(open.map((r) => ({
+    docId: r.docId, path: input.where(r), ...(r.seen ? { seen: r.seen } : {}),
+  })));
+  const everythingOpen = new Set(open.map((r) => r.docId));
+  return {
+    docs: withFamilies(listed, found),
+    records: open.map((rec) => ({ dealId: input.dealId, rec })),
+    find: (query) => input.rank(hidden, query).map((rec) => ({ dealId: input.dealId, rec })),
+    closed: (query) => {
+      const matched = input.rank(everythingOpen, query).map((r) => input.shut.get(r.docId));
+      return [...new Set(matched.filter((folder): folder is string => !!folder))];
+    },
+  };
+}

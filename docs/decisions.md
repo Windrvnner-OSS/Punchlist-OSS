@@ -216,9 +216,10 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - **Past Conversations** in every composer opens a searchable list, set to This Deal or All Deals.
 - A **Log Question** that can't be saved goes back at the head of its box with the chip on, ahead of anything typed while it was saving, with a blank line between; sending the box then logs that question alone and leaves the rest in the box. One the app keeps to retry stays with **Retry** instead (#955).
 - There is no Conversations tab.
-- One run of the chat agent, in a chat or in the checks' gap search, takes up to `limits.chatTurns` (25) turns, and one
-  search run up to `limits.searchCalls` (15) calls. Both are inputs in the control file (`src/control.ts`) and are the
-  only stops on a check's calls; its cost per deal is not otherwise bounded (#1066).
+- One run of the chat agent in a chat, or of the check agent on a batch of items, takes up to `limits.chatTurns` (25)
+  turns, and one search run in a chat up to `limits.searchCalls` (15) calls. Both are inputs in the control file
+  (`src/control.ts`). The turn cap is the only stop on a check's calls; its cost per deal is not otherwise
+  bounded (#1066).
 - Conversations are kept per person in the shared folder and follow the person between PCs. In the app, each person sees only their own; the files are readable by anyone with access to the folder, and no encryption is planned.
 - Answers cite sources sentence by sentence with a dotted underline, without numbered markers (#636). While a finding is being edited, each citation shows as a tag of at most 30 characters after its sentence (#636). An answer can become a finding, a question, or a response.
 - Cited phrases show the pointer cursor when they open a source. Hover-only citations keep the default cursor (#440).
@@ -366,7 +367,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   not built yet: it runs the check loop above.
 - Check again runs the fast model on everything, then the standard model to confirm what it flags and a sample of what passed, and offers **Check Again in Depth** when too much is overturned. Decided, not built yet: it runs the check loop above on every item.
 - Check again is always in the deal's ⋯ menu. On Overview, a Check again line shows only when a check is due (running, incomplete, or with items not yet checked), and offers **Check the N Left Out** when that applies. A check requested while the PC is out of sync starts once it is back in sync.
-- The first pass and Check again search the word index item by item, and hand anything that would be a gap to the chat agent's search. A gap shows its search trail ("Searched for …"). Decided, not built yet: the check loop above replaces the word index search and the hand-off, and a gap keeps its search trail.
+- A gap shows its search trail ("Searched for …").
 - For new documents and responses, one fast call says what they affect, and only that is looked at.
 - An unreadable reply is repaired or sent back once; a thin reply is sent back with what is wrong.
 - Retryable model failures and empty replies are retried quietly, up to twice by default after 2 and 4 seconds.

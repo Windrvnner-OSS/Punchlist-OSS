@@ -101,7 +101,9 @@ describe('two PCs share a deal\'s checks', () => {
     });
     try {
       const t0 = Date.now(); const r = val(await aiOf(p.A).firstPass(p.dealId)); await allEnded(p);
-      expect(checks(p.svcA)).toEqual([['standard', Array.from({ length: 10 }, (_, i) => i + 1)], ['standard', Array.from({ length: 10 }, (_, i) => i + 11)], ['standard', [21, 22, 23, 24, 25]]]);
+      const asked = checks(p.svcA);                                   // the items go four at a time, each once, in order
+      expect(asked.every(([model, ns]) => model === 'standard' && ns.length <= 4)).toBe(true);
+      expect(asked.flatMap(([, ns]) => ns)).toEqual(Array.from({ length: 25 }, (_, i) => i + 1));
       expect(r.written.length).toBe(1); expect(checks(p.svcB).length).toBe(0);
       // the third-party reports sweep claims its own work and writes its own lines (reports.ts): left out here, as it
       // runs beside the round

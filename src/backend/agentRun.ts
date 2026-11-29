@@ -41,8 +41,14 @@ export class AgentRun {
   readonly done: string[] = [];
   /** the searches made in this run, so that the same one is not made twice */
   readonly searched = new Set<string>();
+  /** the check agent's finds, each with how many documents answered it: the trail an item left open is shown */
+  readonly finds: { q: string; n: number }[] = [];
+  /** the closed folders those finds matched documents in */
+  readonly closed = new Set<string>();
   /** what the main session has learned so far, as it last wrote it */
   notes = '';
+  /** the documents a read may name, when that is fewer than the deals' records (the check agent's) */
+  readable: DealDoc[] | undefined;
   /**
    * how many characters the model holds once the turn is sent again: the agent sets it, counting a kept conversation's
    * tokens (#480)
@@ -160,7 +166,7 @@ export class AgentRun {
 
   /** the read tool: attach documents to the main session from its next turn; what it found, for the prompt */
   read(named: string[], width: number): string {
-    const recs = this.question.deals.flatMap((dealId) =>
+    const recs = this.readable ?? this.question.deals.flatMap((dealId) =>
       this.kit.records(dealId).map((rec) => ({ dealId, rec })));
     const picked: Sent[] = [];
     const missing: string[] = [];
