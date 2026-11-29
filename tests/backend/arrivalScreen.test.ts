@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { DocRecord } from '../../src/backend/documents';
 import { cutOff } from '../../src/backend/limits';
 import { paths } from './fixtures/relecloudRoom';
-import { affectsShown, clock, deal, doc, itemsIn, Mem, OK, sentNames, setup, val } from './reviewKit';
+import { affectsShown, clock, deal, doc, finding, itemsIn, Mem, OK, sentNames, setup, val } from './reviewKit';
 
 const FA = doc(1, 'Credit Agreement.pdf', { summary: 'Senior lending agreement.' });
 const TS = doc(2, 'Term Sheet.pdf', { summary: 'Financing terms.' });
@@ -70,6 +70,29 @@ describe('describing arrivals during screening', () => {
     const finished = s.affectCalls.length;
     await s.arrive();
     expect(s.affectCalls).toHaveLength(finished);
+  });
+
+  it('keeps an unresolved arrival after a completion from an older PC', async () => {
+    const shared = new Mem();
+    let complete = false;
+    const s = await arrivalCheck({ shared, installId: 'newer', affects: (call) => {
+      if (call.files.length) return { results: [description] };
+      return complete ? { affected: [impact] } : {};
+    } });
+    await s.arrive(draft);
+    const before = s.affectCalls.length;
+    shared.append('checks-older-d1.jsonl', `${JSON.stringify({
+      v: 1, at: clock(), n: 1000, pc: 'older', done: {
+        items: TWELVE.broad.map((item) => item.id), docs: s.recs.d1.map((file) => file.docId), round: 'r_old',
+      },
+    })}\n`);
+    complete = true;
+    await s.arrive();
+    expect(s.affectCalls.slice(before).map((call) => affectsShown(call).docs)).toEqual([[draft.docId]]);
+    expect(s.affectCalls.at(-1)?.prompt).toContain(description.summary);
+    const after = s.affectCalls.length;
+    await s.arrive();
+    expect(s.affectCalls).toHaveLength(after);
   });
 
   it('stores the 101st description with no impact and reuses it when a copy appears', async () => {
@@ -155,21 +178,71 @@ describe('describing arrivals during screening', () => {
     expect(s.affectCalls).toHaveLength(1);
   });
 
+  it('keeps standalone impact on an attached read and queues the missing description', async () => {
+    const s = await arrivalCheck({
+      affects: (call) => ({ affected: call.files.length ? [impact] : [] }),
+    });
+    await s.arrive(draft);
+    expect(s.rechecked()).toEqual([point8]);
+    expect(s.affectCalls).toHaveLength(1);
+    expect(s.record(draft).summary).toBe(`This is ${draft.name}.`);
+  });
+
+  it.each([4, 9])('reads decisive evidence beyond the first three of %i named files', async (count) => {
+    const older = Array.from({ length: 8 }, (_, n) => doc(10 + n, `Offtake Security Amendment ${n}.pdf`, {
+      summary: 'Offtake termination security and cure rights.',
+    }));
+    const files = Array.from({ length: count - 1 }, (_, n) => doc(30 + n, `Record ${n}.pdf`, {
+      summary: 'Closing correspondence.',
+    }));
+    const decisive = doc(50, 'Termination Notice.pdf', { summary: 'Material correspondence.' });
+    const id = 'f_01HZX3K9Q4V7M2B5N8C1D60001';
+    const s = await arrivalCheck({
+      affects: () => ({ affected: [...files, decisive].map((file) => `${id} ${file.docId}`) }),
+      verify: (call) => ({ stands: !sentNames(call).includes(decisive.name) }),
+    }, older);
+    await finding(s.repo, id, 'Offtake termination security and cure rights', {
+      sources: [{ doc: older[0].name, loc: 'p. 3', docId: older[0].docId }],
+    });
+    s.recs.d1.push(...files, decisive);
+    expect(val(await s.ai.firstPass('d1')).marked).toEqual([id]);
+    expect(s.verifyCalls.flatMap(sentNames)).toContain(decisive.name);
+  });
+
   it('splits an oversized metadata retry and reuses the saved descriptions', async () => {
     const second = doc(62, 'Transition Agreement.pdf');
+    const transition = { ...description, docId: second.docId, summary: 'The transition takes two months.' };
     const s = await arrivalCheck({
       checklist: () => ({ broad: [TWELVE.broad[7]], product: [], sector: [] }),
       affects: (call) => {
-        if (call.files.length) return { results: [description, { ...description, docId: second.docId }] };
+        if (call.files.length) return { results: [description, transition] };
         const docs = affectsShown(call).docs;
         if (docs.length > 1) throw Object.assign(new Error('too long'), { code: 'toolong' });
-        return { affected: docs.includes(draft.docId) ? [impact] : [] };
+        return { affected: call.prompt.includes(description.summary) ? [impact] : [] };
       },
     });
     await s.arrive(draft, second);
-    expect(s.affectCalls.filter((call) => !call.files.length).map((call) => affectsShown(call).docs))
+    const metadata = s.affectCalls.filter((call) => !call.files.length);
+    expect(metadata.map((call) => affectsShown(call).docs))
       .toEqual([[draft.docId, second.docId], [draft.docId], [second.docId]]);
+    expect(metadata[1].prompt).toContain(description.summary);
+    expect(metadata[2].prompt).toContain(transition.summary);
     expect(s.affectCalls.flatMap(sentNames)).toEqual([draft.name, second.name]);
+    expect(s.rechecked()).toEqual([point8]);
+  });
+
+  it('keeps saved descriptions when a metadata retry splits the checklist targets', async () => {
+    const checklist = () => ({ broad: TWELVE.broad.slice(7, 9), product: [], sector: [] });
+    const s = await arrivalCheck({ checklist, affects: (call) => {
+      if (call.files.length) return { results: [description] };
+      const items = affectsShown(call).items;
+      if (items.length > 1) throw Object.assign(new Error('too long'), { code: 'toolong' });
+      return { affected: items.includes('i8') && call.prompt.includes(description.summary) ? [impact] : [] };
+    } });
+    await s.arrive(draft);
+    const metadata = s.affectCalls.filter((call) => !call.files.length);
+    expect(metadata.map((call) => affectsShown(call).items)).toEqual([['i8', 'i9'], ['i8'], ['i9']]);
+    expect(metadata.every((call) => call.prompt.includes(description.summary))).toBe(true);
     expect(s.rechecked()).toEqual([point8]);
   });
 

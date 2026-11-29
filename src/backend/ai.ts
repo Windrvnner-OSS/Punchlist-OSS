@@ -41,7 +41,9 @@ import { withoutDraftCredits } from './draftReply';
 import { MODEL_TEXT_MAX, fitText, fitParas } from '../domain/importExport';
 import { withoutMarkers } from '../domain/cite';
 import { ok, fail, type Failure, type Result } from '../domain/result';
-import type { AiService, Repository, CheckSummary, CheckState, DealProgress, ChecklistRow, PhraseItem } from '../ports';
+import type {
+  AiService, Repository, CheckSummary, CheckState, DealProgress, ChecklistRow, PhraseItem, Loaded,
+} from '../ports';
 import { WORKSTREAMS, CHECK_REASON, type Provenance, type Question, type Source } from '../domain/model';
 import type { ConverseInput, Conversed, ModelService } from './service';
 import type { ToolMode } from './agent';
@@ -920,7 +922,8 @@ export function nodeAi(o: AiOptions) {
   async function usableJson<T>(text: string, keys: string[], unusable?: Unusable, framed = false) {
     if (unusable && await unusable(text)) return { got: null, unusable: true };
     const got = json<T>(text, ...keys);
-    const rows = !got && framed ? replyRows(text).rows : [];
+    const framedResult = isObject(got) && keys[0] in got;
+    const rows = framed && !framedResult ? replyRows(text).rows : [];
     return { got: rows.length ? { [keys[0]]: rows } as T : got, unusable: false };
   }
   async function askJson<T = Record<string, unknown>>(
@@ -2108,7 +2111,7 @@ export function nodeAi(o: AiOptions) {
     const pendingByRound = new Map<string, string[]>();
     let fullPc: string | undefined;
     for (const l of rows) {
-      if (l.plan?.pendingImpact?.length) pendingByRound.set(l.plan.id, l.plan.pendingImpact);
+      if (l.plan?.pendingImpact) pendingByRound.set(l.plan.id, l.plan.pendingImpact);
       if (l.full) {
         if (full && l.full.round && full.round === l.full.round && (fullPc ?? '') <= (l.pc ?? '')) continue;
         full = { ...l.full, at: l.full.done ?? l.at };
@@ -2117,8 +2120,10 @@ export function nodeAi(o: AiOptions) {
         done = l.done.items;
         if (l.done.docs) {
           known = l.done.docs;
-          pendingImpact = l.done.pendingImpact ?? pendingByRound.get(l.done.round ?? '') ?? [];
+          // Older PCs write a done line without pending impact, even when they finish a newer plan.
+          pendingImpact = l.done.pendingImpact ?? pendingByRound.get(l.done.round ?? '') ?? pendingImpact;
         }
+        if (l.done.round) pendingByRound.delete(l.done.round);
       } else {
         keep(latest, l, group);
       }
@@ -3088,6 +3093,18 @@ export function nodeAi(o: AiOptions) {
     const said = typeof reply?.stands === 'boolean' ? reply.stands : ['true', 'yes'].includes(word(reply?.stands)) ? true : ['false', 'no'].includes(word(reply?.stands)) ? false : null;
     return said === null ? null : { stands: said };
   }
+
+  async function verifyArrivals(dealId: string, f: Raised, model: string, core: string[], docs: string[]) {
+    if (!docs.length) return verify(dealId, f, model, core);
+    const done = await inParts(docs, width, async (part) => {
+      const result = await verify(dealId, f, model, core, part);
+      return { got: new Map(part.map((_, k) => [k, result])) };
+    });
+    if (unreachable(done.stopped)) throw done.stopped;
+    const answers = [...done.got.values()];
+    if (answers.some((answer) => answer?.stands === false)) return { stands: false };
+    return answers.length === docs.length && answers.every((answer) => answer?.stands) ? { stands: true } : null;
+  }
   /**
    * Mark an open finding as one to reassess, with the reason in a few plain words. This is the one thing the backend
    * writes on a finding a person may have touched: it changes no word of the finding and nothing a person set.
@@ -3206,6 +3223,32 @@ export function nodeAi(o: AiOptions) {
     return markFailure(result.error, id, dealId);
   }
 
+  function raisedFindings(records: Loaded[]) {
+    const existing = records.map(({ rev, envelope }) => {
+      const { id, title, status, body, sources, markedRound } = envelope.data as Raised & { status?: string };
+      const finding: Raised = { id, rev, title, body: body ?? [], sources: sources ?? [], markedRound };
+      return { status: status ?? 'open', finding };
+    });
+    const findings = existing.filter(({ status }) => status === 'open').map(({ finding }) => finding);
+    const closed = existing.filter(({ status }) => status === 'closed')
+      .map(({ finding }) => ({ ...finding, closed: true as const }));
+    return { findings, closed };
+  }
+
+  async function openCheckState(dealId: string, recs: DocRecord[], round?: RoundState) {
+    const m = await models();
+    const all = await lines(dealId);
+    const { latest, done, known, pendingImpact: pending, full } = await outcomes(dealId, all);
+    const prior = round ? (await outcomes(dealId, all.filter((l) => !(l.round && round.ids.has(l.round))))).latest
+      : latest;
+    const here = recs.map((r) => r.docId).sort();
+    const current = new Set(here);
+    const pendingImpact = new Set(pending.filter((id) => current.has(id)));
+    const screened = new Set(known);
+    const fresh = recs.filter((r) => !screened.has(r.docId) || pendingImpact.has(r.docId));
+    return { m, latest, done, known, prior, here, current, fresh, pendingImpact, everChecked: !!full };
+  }
+
   /**
    * Everything a run over one deal's checklist and findings works with, read once at its start. With `round`, what it
    * writes belongs to that round: result lines carry its id and its documents, a finding it raises takes the round's
@@ -3219,18 +3262,10 @@ export function nodeAi(o: AiOptions) {
     try { list = runList.get(dealId) ?? (await dealItems(dealId)) ?? (o.checklist ? merge(await o.checklist({ ...about, id: dealId, name: String(about.name ?? ''), product: String(about.product ?? ''), sector: String(about.sector ?? '') })) : []); }
     catch { return fail<never>({ kind: 'failed', message: 'The checklist could not be read' }); }
     const [have, tombs] = [await o.repo.list('finding', dealId), await o.repo.list('tombstone', dealId)]; if (!have.ok) return have; if (!tombs.ok) return tombs;
-    let m: Awaited<ReturnType<typeof models>>; let latest: Map<string, CheckLine>; let done: string[] | undefined; let known: string[] | undefined;
-    let pending: string[];
-    let everChecked = false;
-    let prior = new Map<string, CheckLine>();
-    try {
-      m = await models();
-      const all = await lines(dealId);
-      const was = await outcomes(dealId, all);
-      ({ latest, done, known, pendingImpact: pending } = was);
-      everChecked = !!was.full;
-      prior = round ? (await outcomes(dealId, all.filter((l) => !(l.round && round.ids.has(l.round))))).latest : latest;
-    } catch (e) { return failure(e, 'The check could not start'); }
+    let state: Awaited<ReturnType<typeof openCheckState>>;
+    try { state = await openCheckState(dealId, recs, round); }
+    catch (e) { return failure(e, 'The check could not start'); }
+    const { m, latest, done, known, prior, here, current, fresh, pendingImpact, everChecked } = state;
     // An item whose id has changed but whose wording has not (the checklist was brought in again) is the same item. What was
     // recorded under the old id is carried to the new one, without asking anything, so that it is not checked again and
     // cannot raise its finding a second time. Only an old id that is no longer on the list is carried from.
@@ -3240,19 +3275,9 @@ export function nodeAi(o: AiOptions) {
         const { v: _v, at: _at, n: _n, ...rest } = l; const line = { ...rest, item: it.id, text: it.text };
         try { await say(dealId, line); } catch (e) { return failure(e, 'The checklist results could not be saved'); }
         latest.set(it.id, { ...l, ...line }); } }
-    const here = recs.map((r) => r.docId).sort(); const run = round?.def.docs ?? docsHash(here); const current = new Set(here);
-    const pendingImpact = new Set(pending.filter((id) => current.has(id)));
-    const screened = new Set(known);
-    const fresh = recs.filter((r) => !screened.has(r.docId) || pendingImpact.has(r.docId));
+    const run = round?.def.docs ?? docsHash(here);
     const settled = new Set([...have.value, ...tombs.value].map((l) => l.id));
-    const existing = have.value.map(({ rev, envelope }) => {
-      const { id, title, status, body, sources, markedRound } = envelope.data as Raised & { status?: string };
-      const finding: Raised = { id, rev, title, body: body ?? [], sources: sources ?? [], markedRound };
-      return { status: status ?? 'open', finding };
-    });
-    const findings = existing.filter(({ status }) => status === 'open').map(({ finding }) => finding);
-    const closed = existing.filter(({ status }) => status === 'closed')
-      .map(({ finding }) => ({ ...finding, closed: true as const }));
+    const { findings, closed } = raisedFindings(have.value);
     /** an item whose finding a person now owns, live or deleted: the first pass does not look at it again */
     const owned = (it: ChecklistItem) => { const l = latest.get(it.id); return l?.result === 'finding' && !!l.finding && settled.has(l.finding); };
     /**
@@ -3808,7 +3833,7 @@ export function nodeAi(o: AiOptions) {
     return inParts(targets, affectsSize(part, targets, model), async (these) => {
       if (!attach) return askAffected(dealId, current, these, model);
       const result = await withArrivalFiles(dealId, candidates, these.length === 1,
-        (files) => askAffected(dealId, part, these, model, files));
+        (files) => askAffected(dealId, currentArrivals(dealId, part), these, model, files));
       attach = false;
       current = currentArrivals(dealId, part);
       return result;
@@ -3906,9 +3931,9 @@ export function nodeAi(o: AiOptions) {
 
   async function readArrivalReply(input: Ask, attached: ArrivalFiles) {
     try {
-      const reply = await askJson({ ...input, files: attached.files, framed: true }, ['results']);
+      const reply = await askJson({ ...input, files: attached.files, framed: true }, ['results', 'affected']);
       attached.read = true;
-      return { rows: listOf(reply?.results).filter(isObject), tail: undefined };
+      return { rows: listOf(reply?.results ?? reply).filter(isObject), tail: undefined };
     } catch (e) {
       if (!isCutOff(e)) throw e;
       attached.read = true;
@@ -4361,7 +4386,7 @@ export function nodeAi(o: AiOptions) {
     const p = ts[0].p; const f = x.findings.find((y) => y.id === findingOf(p)) ?? x.closed.find((y) => y.id === findingOf(p));
     if (!f) { await say(dealId, { skipped: { round: R.def.id, key: p.key, why: 'It is no longer on the deal' } }); return; }
     const also = p.also ?? []; let v: Awaited<ReturnType<typeof verify>> = null;
-    try { v = await verify(dealId, f, nd === 'fast' ? x.m.fast : x.m.standard, core, also); } catch (e) { if (unreachable(e)) throw e; }
+    try { v = await verifyArrivals(dealId, f, nd === 'fast' ? x.m.fast : x.m.standard, core, also); } catch (e) { if (unreachable(e)) throw e; }
     let marked = false;
     if (nd === 'standard' && v && !v.stands) {
       const why = R.def.kind === 'first' ? (also.length ? `${x.recs.find((r) => r.docId === also[0])?.name ?? 'A document'} arrived` : null) : CHECK_REASON;
@@ -4663,12 +4688,12 @@ export function nodeAi(o: AiOptions) {
     const named = [...hit.findings].map(([id, docs]) => {
       const f = findings.find((finding) => finding.id === id)!;
       const inferred = () => [...blind, ...nearTo(f, fresh).map(({ r }) => r).filter((r) => !blind.includes(r))];
-      return { f, also: (docs.length ? docs : inferred()).slice(0, 3) };
+      return { f, also: docs.length ? docs : inferred().slice(0, width) };
     });
     const unsaid = open.filter((f) => hit.unsaid.has(f.id) && !hit.findings.has(f.id));
     const nearer = unsaid.flatMap((f) => {
       const hints = nearTo(f, fallback);
-      return hints[0]?.score > 0 ? [{ f, also: hints.slice(0, 3).map(({ r }) => r) }] : [];
+      return hints[0]?.score > 0 ? [{ f, also: hints.slice(0, width).map(({ r }) => r) }] : [];
     });
     const look = await newArrivalFindings(dealId, [...named, ...nearer], pending);
     return { items, look };
