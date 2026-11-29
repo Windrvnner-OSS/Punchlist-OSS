@@ -1884,13 +1884,6 @@
   },
   {
     "file": "src/ui/research.tsx",
-    "kind": "list",
-    "line": "const drafts = useDrafts(dealId, docId); const newer = newerThan(drafts, docId); const me = drafts.find((d) => d.docId === docId);",
-    "count": 1,
-    "issue": 1375
-  },
-  {
-    "file": "src/ui/research.tsx",
     "kind": "pattern",
     "line": "const now = (text: string) => text.replace(/^Searched /, 'Searching ').replace(/^Reviewed /, 'Reviewing ').replace(/^Listed /, 'Listing ');",
     "count": 3,
