@@ -25,3 +25,28 @@ export function inPool(known: PieceFacts): boolean {
   if (!look || !look.same || look.result === 'weak' || look.result === 'held') return false;
   return !known.result || known.result.pc === look.pc;
 }
+
+/** what a look said, in the words of the log: nothing at all (the fast model could not be had) is a weak look */
+export function lookResult(now: string | undefined): LookedItem['result'] {
+  if (now === 'none') return 'gap';
+  return now === 'ok' || now === 'finding' || now === 'held' ? now : 'weak';
+}
+
+/**
+ * Whether a look agrees with what is recorded. With a recorded ok or gap, it agrees when it says the same, and a weak
+ * look leaves the record as it was. With nothing recorded at all (a new item), an ok or a gap is a pass, to be sampled.
+ * Anything else is flagged for the standard model, and a recorded finding or unsettled result is never replaced on the
+ * fast model's word alone.
+ */
+export function lookSame(was: 'ok' | 'gap' | 'finding' | 'unsettled' | undefined, isNew: boolean, result: LookedItem['result']): boolean {
+  if (was === 'ok' || was === 'gap') return result === 'weak' || result === was;
+  return isNew && (result === 'ok' || result === 'gap');
+}
+
+/** what a sampled item was recorded as before it was settled again: the look's recorded result, or what the look passed */
+export function lookBefore(known: PieceFacts | undefined): 'ok' | 'gap' | undefined {
+  const look = known && lookOf(known);
+  if (!look) return undefined;
+  if (look.was === 'ok' || look.was === 'gap') return look.was;
+  return look.result === 'ok' || look.result === 'gap' ? look.result : undefined;
+}

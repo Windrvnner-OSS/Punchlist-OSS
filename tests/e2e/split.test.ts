@@ -278,8 +278,8 @@ describe('two PCs share a deal\'s checks', () => {
       // when each standard call is answered: how many items of this check have a look written down, on either PC
       const { itemsIn } = await import('../backend/reviewKit');
       const earlier = new Set(roundsOf(p.sync.A, p.dealId).keys());
-      const lookLines = (dir: string) => logOf(dir, p.dealId).filter((l) => l.glanced && !earlier.has(l.glanced.round));
-      const looks = () => [p.sync.A, p.sync.B].flatMap(lookLines).flatMap((l) => l.glanced!.items.map((g) => g.item));
+      const lookLines = (dir: string) => logOf(dir, p.dealId).filter((l) => l.looked && !earlier.has(l.looked.round));
+      const looks = () => [p.sync.A, p.sync.B].flatMap(lookLines).flatMap((l) => l.looked!.items.map((g) => g.item));
       const lookedNow = () => new Set(looks()).size;
       const lookedBy: number[] = [];
       const noted = (c: { model: string }) => {
