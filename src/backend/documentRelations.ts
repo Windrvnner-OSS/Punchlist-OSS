@@ -3,6 +3,7 @@ export const RELATION_ID = '(?:(?:no\\.?|number|#)\\s*)?'
   + '(?:\\d+(?:\\.\\d+)*[a-z]?(?:\\([a-z0-9]+\\))*|part\\s+[a-z0-9]+|[a-z](?:-\\d+)?'
   + '|[ivxlc]+|one|two|three|four|five|six|seven|eight|nine|ten)(?![a-z0-9])';
 export const RELATION_CONNECTOR = '(?:to|of|re|under|for)';
+export const RELATION_TARGET = RELATION_CONNECTOR + '\\s+(?:the\\s+)?';
 
 const escapePattern = (text: string) => text.replace(/[.*+?^$(){}|[\]\\]/g, '\\$&');
 /** These change-order abbreviations need a separator before the number. */
@@ -18,4 +19,4 @@ export function nameAlternatives(words: string[]): string {
 
 /** The name of an agreement part, followed by the agreement it names. */
 export const namedRelation = (words: string) =>
-  '(?:' + words + ')(?:\\s*-?\\s*' + RELATION_ID + ')?\\s+' + RELATION_CONNECTOR + '\\s+(?:the\\s+)?(.+)';
+  '(?:' + words + ')(?:\\s*-?\\s*' + RELATION_ID + ')?\\s+' + RELATION_TARGET + '(.+)';

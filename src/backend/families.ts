@@ -122,10 +122,21 @@ function reportPhrase(phrase: string, filingDate?: NameSpan): string {
   return phrase;
 }
 
-const attachmentTitle = new RegExp('^' + namedRelation(nameAlternatives(control.lists.relationWords)) + '$', 'i');
+const attachmentTitle = new RegExp(
+  '(?:^|[(:])\\s*' + namedRelation(nameAlternatives(control.lists.relationWords)), 'i',
+);
+
+/** Use an explicit relation to a named instrument as evidence of an attachment (#432). */
+function namesAgreementPart(stem: string): boolean {
+  return stem.split(/\s[-–—]\s/).some((phrase) => {
+    const name = phrase.replace(/(?<=\S)[_-]+(?=\S)/g, ' ');
+    const part = attachmentTitle.exec(name);
+    return !!part && startsWithInstrument(titleWords(part[1]));
+  });
+}
 
 function reportCadence(stem: string, dirs: string[]): string | undefined {
-  if (stem.split(titleBreak).some((phrase) => attachmentTitle.test(phrase.trim()))) return undefined;
+  if (namesAgreementPart(stem)) return undefined;
   const title = documentTitle(stem);
   if (title.kind === 'instrument') return undefined;
   if (title.kind === 'record' && title.cadence) return title.cadence;
@@ -235,7 +246,7 @@ const isDash = (separator = '') => /^[-–—]$/.test(separator.trim());
 
 function adjacentFilingDate(phrases: string[], index: number, direction: -1 | 1) {
   const separator = phrases[index + direction];
-  if (!isDash(separator) && separator !== (direction === 1 ? '(' : ')')) return undefined;
+  if (!isDash(separator) && (direction === -1 || separator !== '(')) return undefined;
   return calendarPhrase(phrases[index + 2 * direction] ?? '');
 }
 

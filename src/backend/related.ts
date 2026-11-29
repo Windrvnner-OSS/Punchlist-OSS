@@ -14,7 +14,7 @@ import { tokens, fold, indexWords } from './words';
 import { datedReport, isStageFolder, MARK, versionOf } from './families';
 import { folderDate, MONTH_NAME as MONTH, monthOf, periodDate } from './documentDates';
 import {
-  nameAlternatives as alt, namedRelation, RELATION_CONNECTOR as CONN, RELATION_ID as ID,
+  nameAlternatives as alt, RELATION_CONNECTOR as CONN, RELATION_ID as ID, RELATION_TARGET as TARGET,
 } from './documentRelations';
 import { compile, groupsIn, type Library } from './core';
 import { isBlackline } from './blacklines';
@@ -125,9 +125,12 @@ function reader(input: FamilyInput) {
     relId: new RegExp(`(?:^|\\s)${REL}\\s*-?\\s*${ID}`, 'gi'), ord: new RegExp(`\\b${ORD}\\b`, 'gi'), relWord: new RegExp(REL_WORD.source, 'gi'),
     whole: new RegExp(`^(?:${REL})(?:\\s+(?:no\\.?\\s*)?\\d+)?$`, 'i'),
     forms: [
-      new RegExp(`^(?:part\\s+\\w+\\s+of\\s+)?(.*?)(?:^|\\s)(?:${ORD}\\s+)?${REL}\\s*-?\\s*${ID}(?:\\s+${CONN}\\s+(?:the\\s+)?(.*)|[\\s,]+\\S.*)?$`, 'i'),
+      new RegExp(
+        `^(?:part\\s+\\w+\\s+of\\s+)?(.*?)(?:^|\\s)(?:${ORD}\\s+)?${REL}\\s*-?\\s*${ID}`
+          + `(?:\\s+${TARGET}(.*)|[\\s,]+\\S.*)?$`, 'i',
+      ),
       new RegExp(`^(.*?)\\b${ORD}\\s+${REL}(?:\\s+${CONN}\\s+(?:the\\s+)?(.*))?$`, 'i'),
-      new RegExp('^()' + namedRelation(alt(input.relation)) + '$', 'i'),
+      new RegExp(`^()${REL}\\s+${TARGET}(.+)$`, 'i'),
       new RegExp(`^()(?:${ORD}\\s+)?${REL}$`, 'i'),
     ],
     weak: new RegExp(`^(.+?)\\s+(?:${ORD}\\s+)?${WEAK}$`, 'i'), after: new RegExp(`^(.+?)\\s+${REL}$`, 'i'),
@@ -254,7 +257,13 @@ export function docFamilies(input: FamilyInput): DocFamilies {
     if (n * 3 >= l.length * 2) for (const d of l) d.parents = win.split(',').map(Number);
   }
 
-  const members = new Map<string, string[]>(); const of = new Map<string, string[]>(); const alone = new Set<string>();
+  return { ...placedMembers(docs), series: seriesFor(docs, rd, input) };
+}
+
+function placedMembers(docs: Doc[]) {
+  const members = new Map<string, string[]>();
+  const of = new Map<string, string[]>();
+  const alone = new Set<string>();
   for (const d of docs) if (d.parents.length) {
     const parents = d.parents.map((index) => docs[index]);
     of.set(d.docId, parents.map((parent) => parent.docId));
@@ -265,7 +274,7 @@ export function docFamilies(input: FamilyInput): DocFamilies {
       members.set(parent.docId, attached);
     }
   }
-  return { members, of, series: seriesFor(docs, rd, input), alone };
+  return { members, of, alone };
 }
 
 function push(groups: Map<string, Doc[]>, key: string, doc: Doc): void {
