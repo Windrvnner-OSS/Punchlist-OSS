@@ -491,7 +491,8 @@ These decisions are built and wait to be confirmed:
 - Reports with a named cadence in their title or reporting folder stay independent across periods. Dated revisions of
   the same report within a period still group. A report title can state its period with a full date, an expression
   for the stated cadence, or an explicitly labeled running period. Skip dates labeled as filing or issuance and
-  dates in an agreement the report discusses.
+  dates in an agreement the report discusses. A reporting period after a filing date in the same phrase needs
+  a reporting label.
   Without a named period, use the filing month for monthly reports and the exact filing date for other cadences.
   The sweep considers each period's current report (#432).
 - An issues list or an advisor report is read like the app's other documents: the model reads the whole file once and returns each issues-list point in the list's own words, never reworded, with its spacing and line breaks as written (#1059), and each advisor-report issue with its place in the file. There is no paging and no stop rule (#1026).

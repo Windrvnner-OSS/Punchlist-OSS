@@ -199,6 +199,13 @@ describe('reported periods in the findings sweep (#432)', () => {
     expect(result.docs.map((d) => d.docId)).toEqual(['0', '1']);
     expect(result.earlier.size).toBe(0);
   });
+  it.each(['reviewed', 'published'])('keeps one current period when a title is also %s', (status) => {
+    const names = ['April 30, 2025', 'May 1, 2025'].map((date) =>
+      `Monthly Operating Report (period ending 2025-03-31 Issued ${date} ${status} May 3, 2025).pdf`);
+    const result = candidates(names, ['2025-04-30', '2025-05-01']);
+    expect(result.docs.map((d) => d.docId)).toEqual(['1']);
+    expect(result.earlier.get('1')).toEqual(['0']);
+  });
   it('sweeps one current report when only the spelling of the same period changed', () => {
     const names = ['January 2025', '2025-01'].map((period) => `Monthly Operating Report - ${period}.pdf`);
     const result = candidates(names, ['2025-04-01', '2025-04-02']);

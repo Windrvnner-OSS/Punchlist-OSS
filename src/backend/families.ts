@@ -117,11 +117,8 @@ interface NameSpan { start: number; end: number }
 /** Read the period from the report's own phrases, leaving the instrument subject out (#432). */
 function reportPhrase(phrase: string, filingDate?: NameSpan): string {
   const note = filingNote.exec(phrase);
-  if (filingDate) {
-    const start = Math.min(note?.index ?? filingDate.start, filingDate.start);
-    const end = Math.max(note ? note.index + note[0].length : filingDate.end, filingDate.end);
-    phrase = phrase.slice(0, start) + ' '.repeat(end - start) + phrase.slice(end);
-  } else if (note) phrase = phrase.slice(0, note.index);
+  const end = Math.min(note?.index ?? phrase.length, filingDate?.start ?? phrase.length);
+  phrase = phrase.slice(0, end);
   const words = titleWords(phrase);
   if (startsWithInstrument(words) && titlePhrase(words).kind !== 'record') return '';
   for (const boundary of phrase.matchAll(subjectBreak)) {
@@ -308,6 +305,15 @@ function instrumentDate(phrase: string, previous: string, separator: string, cad
   return isDash(separator) && day && !dateInReportTitle(previous);
 }
 
+/** Read a period after a filing date only when a reporting label introduces it. */
+function periodAfterFilingDate(phrase: string, cadence: string, filingDate?: NameSpan) {
+  if (!filingDate) return undefined;
+  const suffix = phrase.slice(filingDate.end);
+  const period = periodInPhrase(reportPhrase(suffix), cadence);
+  if (!period || !periodCue.test(titleWords(suffix.slice(0, period.start)))) return undefined;
+  return { ...period, start: filingDate.end + period.start, end: filingDate.end + period.end };
+}
+
 /** Use the same matched title expression for draft identity and for the core-series name. */
 function periodInTitle(stem: string, cadence: string) {
   const phrases = stem.split(titleParts);
@@ -320,7 +326,9 @@ function periodInTitle(stem: string, cadence: string) {
     const separator = phrases[index - 1];
     const previous = (phrases[index - 2] ?? '').trim();
     if (instrumentDate(phrase, previous, separator, cadence)) continue;
-    const period = periodInPhrase(reportPhrase(phrase, notes.get(index)), cadence);
+    const filingDate = notes.get(index);
+    const period = periodInPhrase(reportPhrase(phrase, filingDate), cadence)
+      ?? periodAfterFilingDate(phrase, cadence, filingDate);
     if (!period) continue;
     if (found && found.key !== period.key) return { name, period: undefined };
     found = period;
