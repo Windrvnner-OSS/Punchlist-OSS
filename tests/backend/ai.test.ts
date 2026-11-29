@@ -83,7 +83,7 @@ const idsOf = (c: Call, ...docs: DocRecord[]) =>
  */
 function setup(script: (c: Call, n: number) => unknown, recs: Record<string, DocRecord[]> = { d1: [FA, TS, IM, MODEL, SIDE, MINUTES], d2: [OTHER] }, more: Partial<AiOptions> & { turn?: (c: Call, n: number) => unknown; pick?: (c: Call, n: number) => unknown; fix?: (c: Call, n: number) => unknown; affects?: (c: Call, n: number) => unknown; verify?: (c: Call, n: number) => unknown; hears?: (c: Call, n: number) => unknown; pickFor?: (c: Call, n: number) => unknown; query?: (c: Call, n: number) => unknown; fill?: (c: Call, n: number) => unknown; describes?: boolean | 'here'; describe?: (c: Call, n: number) => unknown; wordIndex?: WordIndex; changes?: AiDocs['changes']; talks?: boolean } = {}) {
   const calls: Call[] = []; const coreCalls: Call[] = []; const pickCalls: Call[] = []; const fixCalls: Call[] = []; const affectCalls: Call[] = []; const verifyCalls: Call[] = []; const hearCalls: Call[] = []; const pickForCalls: Call[] = []; const queryCalls: Call[] = []; const describeCalls: Call[] = []; const fillCalls: Call[] = []; const turns: Call[] = []; const usage: UsageEntry[] = [];
-  const { turn, pick = () => 'I cannot say', fix = () => '{}', affects = () => 'I cannot say', verify = () => ({ stands: true, why: '' }), hears = () => ({ affected: [] }), pickFor = () => 'I cannot say', query = () => 'I cannot say', fill = (c: Call) => (isTurn(c) ? { text: 'Nothing in the data room settles them.', sources: [] } : { text: '', sources: [] }), describes = false, describe = (c: Call) => ({ summary: `This is ${/Describe the document (.*)\.\n/.exec(c.prompt)![1]}.`, keywords: ['described'] }), wordIndex, changes, talks = false, ...options } = more;
+  const { turn, pick = () => 'I cannot say', fix = () => '{}', affects = () => 'I cannot say', verify = () => ({ stands: true }), hears = () => ({ affected: [] }), pickFor = () => 'I cannot say', query = () => 'I cannot say', fill = (c: Call) => (isTurn(c) ? { text: 'Nothing in the data room settles them.', sources: [] } : { text: '', sources: [] }), describes = false, describe = (c: Call) => ({ summary: `This is ${/Describe the document (.*)\.\n/.exec(c.prompt)![1]}.`, keywords: ['described'] }), wordIndex, changes, talks = false, ...options } = more;
   const svc = new StandInService((c) => { const call = c as Call; const r = isFillAsk(call) ? (fillCalls.push(call), fill(call, fillCalls.length)) : isFixAsk(call) ? (fixCalls.push(call), fix(call, fixCalls.length)) : isDescribeAsk(call) ? (describeCalls.push(call), describe(call, describeCalls.length)) : isHearAsk(call) ? (hearCalls.push(call), hears(call, hearCalls.length)) : isAffectsAsk(call) ? (affectCalls.push(call), affects(call, affectCalls.length)) : isVerifyAsk(call) ? (verifyCalls.push(call), verify(call, verifyCalls.length)) : isCoreAsk(call) ? (coreCalls.push(call), {}) : isQueryAsk(call) ? (queryCalls.push(call), query(call, queryCalls.length)) : isPickForAsk(call) ? (pickForCalls.push(call), pickFor(call, pickForCalls.length)) : isPickAsk(call) ? (pickCalls.push(call), pick(call, pickCalls.length)) : isTurn(call) ? (turns.push(call), turn ? turn(call, turns.length) : asAnswer(script(call, calls.length + 1))) : (calls.push(call), script(call, calls.length)); return typeof r === 'string' ? r : JSON.stringify(r); });
   if (!talks) (svc as { converse?: unknown }).converse = undefined;      // a service that keeps no conversations, as most tests have it; `talks` for one that does
   const keeper = new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock });
@@ -1119,13 +1119,20 @@ describe('drafts, reassessments, the brief, the import layout and whether an ans
   });
 
   it('the brief is written by the standard model, links only to findings that exist, and is not asked for again until a finding changes', async () => {
-    const said = ['The {lock-up mismatch|f_1} matters most. [1]', 'Also {something else|f_1}.', 'A third paragraph.'];
+    const said = ['The {lock-up mismatch|f_1} matters most. [1]', 'Also {something else|f_1}.', 'A third paragraph.',
+      'A fourth.', 'A fifth.', 'A sixth, with {a late one|f_200}.'];
     const s = setup(() => ({ paragraphs: said }));
     await deal(s.repo);
     expect(val(await s.ai.dealBrief('d1'))).toEqual({ paragraphs: [] }); expect(s.calls.length).toBe(0);                                              // no findings: nothing to say, nothing asked
     await finding(s.repo, 'f_1', 'Lock-up differs'); await finding(s.repo, 'f_2', 'Closed already', { status: 'closed' });
+    // a deal's worth of open findings (#1222)
+    for (let n = 3; n <= 200; n++) await finding(s.repo, `f_${n}`, `Open finding ${n}`);
     const b = val(await s.ai.dealBrief('d1'));
-    expect(b.paragraphs).toEqual(['The {lock-up mismatch|f_1} matters most.', 'Also {something else|f_1}.']);
+    // every paragraph the model wrote is kept (#1222), links to findings among the 200 open ones included
+    expect(b.paragraphs).toEqual([
+      'The {lock-up mismatch|f_1} matters most.', 'Also {something else|f_1}.', 'A third paragraph.',
+      'A fourth.', 'A fifth.', 'A sixth, with {a late one|f_200}.',
+    ]);
     expect(s.calls[0].model).toBe('standard'); expect(s.calls[0].files).toEqual([]); expect(s.calls[0].prompt).toContain('f_1 (Legal): Lock-up differs'); expect(s.calls[0].prompt).not.toContain('Closed already');
     val(await s.ai.dealBrief('d1')); expect(s.calls.length).toBe(1); expect(s.coreCalls.length).toBe(0);                                              // written from the findings as stored: no document is read
     val(await s.repo.transaction({ writes: [{ kind: 'finding', id: 'f_1', data: { id: 'f_1', dealId: 'd1', title: 'Lock-up differs', workstream: 'Legal', status: 'open', body: ['Rewritten.'], sources: [] }, expectedRev: 1 }] }));
@@ -1392,6 +1399,13 @@ describe('deal memo model replies', () => {
     expect(memo.risks![0]).toEqual({
       ...distributionRisk, body: valid, sources: [...lockUp.sources, ...testPeriod.sources],
     });
+  });
+
+  it('keeps all six paragraphs of a key risk write-up that stays over the limit (#1222)', async () => {
+    const six = Array.from({ length: 6 }, (_, n) => `${termWords} [${(n % 2) + 1}]`);
+    const standIn = await setupMemoReplies([distributionRisk], (call) => citedRiskReply(call, six));
+    const memo = val(await standIn.ai.memo!('d1'));
+    expect(memo.risks![0].body).toEqual(six);
   });
 
   it('keeps the last deal memo key risk write-up as given when every reply is over the limit (#806)', async () => {
@@ -1961,7 +1975,7 @@ describe('when something changes', () => {
     const recs = { d1: [FA, TS, IM, MODEL] }; const NOTICE = doc(30, 'Offtake termination notice.pdf', { rel: 'Notes/Offtake termination notice.pdf', pages: 2, summary: 'Notice terminating the offtake agreement.' });
     let stands = false;
     const s = setup(twelve(), recs, { checklist: () => TWELVE, affects: (c) => affectedAs(c, 'F1', 'C7'),
-      verify: () => ({ stands, why: 'The offtake has been terminated.' }) });
+      verify: () => ({ stands }) });
     await deal(s.repo);
     const first = val(await s.ai.firstPass('d1')); expect(first.written.length).toBe(1); expect(first.marked).toEqual([]); expect(s.affectCalls.length + s.verifyCalls.length).toBe(0);   // nothing has changed yet: nothing to follow
     const f1 = first.written[0]; const n1 = s.calls.length; recs.d1.push(NOTICE);
@@ -1979,6 +1993,7 @@ describe('when something changes', () => {
     expect(s.calls.slice(n1).map((c) => [c.model, itemsIn(c).map((it) => it.text).join()]))
       .toEqual([['fast', 'Point 8 of the finance documents is in order']]);
     expect(s.verifyCalls.map((c) => c.model)).toEqual(['fast', 'standard']); expect(sentNames(s.verifyCalls[1])).toEqual(expect.arrayContaining(['Credit Agreement.pdf', 'Term sheet (signed).pdf', 'Offtake termination notice.pdf']));   // the finding's own documents and the new one
+    expect(s.verifyCalls.every((c) => !c.prompt.includes('"why"'))).toBe(true);   // the re-check asks only whether it stands: no reason nobody reads
     expect(next.marked).toEqual([f1]); expect(s.announced).toContain(f1);
     expect(await findingData(s.repo, f1)).toMatchObject({ updated: true, updatedWhy: 'Offtake termination notice.pdf arrived', status: 'open', reviewed: null, body: ['The draft sets it at 1.25x. [1]', 'The term sheet has 1.30x. [2]'] });   // marked, and not a word of it changed
     // a finding that still stands is left alone
@@ -2000,7 +2015,7 @@ describe('when something changes', () => {
     const { ai, repo } = setup(twelve(), recs, {
       checklist: () => TWELVE,
       affects: () => ({ affected: ['F1'] }),
-      verify: () => ({ stands: false, why: 'The notice changes the covenant.' }),
+      verify: () => ({ stands: false }),
     });
     await deal(repo);
     const [id] = val(await ai.firstPass('d1')).written;
@@ -2026,7 +2041,7 @@ describe('when something changes', () => {
     const recs = { d1: [FA, TS, IM, MODEL] };
     const s = setup(twelve(), recs, { checklist: () => TWELVE,
       affects: (c, n) => (n === 1 ? affectedAs(c, 'F1') : { affected: [] }),
-      verify: (c) => ({ stands: c.model !== 'fast', why: '' }) });
+      verify: (c) => ({ stands: c.model !== 'fast' }) });
     await deal(s.repo);
     const f1 = val(await s.ai.firstPass('d1')).written[0]; recs.d1.push(doc(35, 'Lock-up waiver letter.pdf', { summary: 'Lenders waive the lock-up ratio test.' }));
     expect(val(await s.ai.firstPass('d1')).marked).toEqual([]); expect(s.verifyCalls.map((c) => c.model)).toEqual(['fast', 'standard']); expect((await findingData(s.repo, f1)).updated ?? false).toBe(false);
@@ -2038,7 +2053,7 @@ describe('when something changes', () => {
     const recs = { d1: [FA, TS, IM, MODEL] };
     const s = setup(twelve(), recs, { checklist: () => TWELVE,
       affects: (c) => affectedAs(c, 'F2', 'F1', 'F3', 'C4', 'C1', 'C9', 'C2', 'C6', 'C11'),
-      verify: (c) => ({ stands: !c.prompt.includes('Second finding'), why: '' }) });
+      verify: (c) => ({ stands: !c.prompt.includes('Second finding') }) });
     await deal(s.repo);
     const f1 = val(await s.ai.firstPass('d1')).written[0];
     await finding(s.repo, 'f_two', 'Second finding', { sources: [{ doc: IM.name, loc: 'p. 2', docId: IM.docId }] }); await finding(s.repo, 'f_three', 'Third finding', { sources: [{ doc: FA.name, loc: 'p. 9', docId: FA.docId }] });
@@ -2051,7 +2066,7 @@ describe('when something changes', () => {
   });
 
   it('when the fast model cannot say, the keyword match decides; and a finding that cites a document no longer in the data room is marked without asking anyone', async () => {
-    const recs = { d1: [FA, TS, IM, MODEL] }; const s = setup(twelve(), recs, { checklist: () => TWELVE, verify: () => ({ stands: false, why: '' }) }); await deal(s.repo);
+    const recs = { d1: [FA, TS, IM, MODEL] }; const s = setup(twelve(), recs, { checklist: () => TWELVE, verify: () => ({ stands: false }) }); await deal(s.repo);
     const f1 = val(await s.ai.firstPass('d1')).written[0];
     recs.d1.push(doc(32, 'Lunch menu.pdf', { summary: 'Canteen menu.' })); expect(val(await s.ai.firstPass('d1')).marked).toEqual([]); expect(s.verifyCalls.length).toBe(0);   // nothing in it answers to the finding
     recs.d1.push(doc(33, 'Lock-up waiver letter.pdf', { summary: 'Lenders waive the lock-up ratio test.' })); expect(val(await s.ai.firstPass('d1')).marked).toEqual([f1]); expect((await findingData(s.repo, f1)).updatedWhy).toBe('Lock-up waiver letter.pdf arrived');
@@ -2164,8 +2179,8 @@ describe('when something changes', () => {
     const s = setup((c) => ({ body: ['Settled by the response to Q12. [1]'], sources: [{ doc: tag(c, FA), page: 14 }] }), undefined, { shared, installId: 'office',
       hears: (_c, n) => ({ affected: n === 1 ? ['f_1 q_12', 'f_2 q_15'] : [] }),
       verify: (c) => (c.model === 'fast' && c.prompt.includes('Title: Lock-up differs')
-        ? { stands: false, why: 'the response settles it' }
-        : c.model === 'standard' ? { stands: false, why: 'agreed' } : { stands: true, why: '' }) });
+        ? { stands: false }
+        : c.model === 'standard' ? { stands: false } : { stands: true }) });
     await deal(s.repo); await finding(s.repo, 'f_1', 'Lock-up differs', { sources: src }); await finding(s.repo, 'f_2', 'Hedging not approved', { sources: src }); await finding(s.repo, 'f_3', 'Closed already', { status: 'closed', sources: src });
     val(await question(s.repo, 'q_12', { n: 12, text: 'Which lock-up ratio was agreed?', response: 'The agreed ratio is 1.25x; the term sheet is out of date.', respondedBy: 'Sponsor counsel', responded: '2026-11-10' }));
     val(await question(s.repo, 'q_13', { n: 13, text: 'Not answered yet', response: ' ' })); val(await question(s.repo, 'q_14', { n: 14, text: 'Tied to a finding', response: 'The app marks that one itself.', linkedFinding: 'f_2' })); val(await question(s.repo, 'q_15', { n: 15, text: 'Has the board approved the hedging?', response: 'Not yet.' }));
@@ -2210,7 +2225,7 @@ describe('when something changes', () => {
   it('a look at responses naming a question id it was not shown is a failed reply, asked again (#1105)', async () => {
     const src = [{ doc: FA.name, loc: 'p. 14', docId: FA.docId }];
     const named = (n: number) => ({ affected: [`f_1 ${n === 1 ? qid(99) : qid(12)}`] });
-    const verify = () => ({ stands: false, why: 'settled' });
+    const verify = () => ({ stands: false });
     const s = setup(() => ({}), undefined, { hears: (_c, n) => named(n), verify });
     await deal(s.repo);
     await finding(s.repo, 'f_1', 'Lock-up differs', { sources: src });
@@ -2228,7 +2243,7 @@ describe('when something changes', () => {
 
   it('a response mark adds its questions to an earlier one from responses, and leaves a mark set for another reason as it is', async () => {
     const src = [{ doc: FA.name, loc: 'p. 14', docId: FA.docId }];
-    const verify = (c: any) => ({ stands: c.model === 'never', why: 'the response settles it' });
+    const verify = (c: any) => ({ stands: c.model === 'never' });
     const opts = { hears: () => ({ affected: ['f_1 q_12'] }), verify };
     const data = async (s: any) => (val(await s.repo.get('finding', 'f_1')) as any).envelope.data as { updated?: boolean; updatedWhy?: string; updatedOn?: { questions: string[] } };
     // marked by a response to a question linked to it: the backend's mark adds Q12 to it
@@ -2243,7 +2258,7 @@ describe('when something changes', () => {
 
   it('a mark that cannot be written leaves the work undone: the response is set against the finding again next time, and the finding is marked then', async () => {
     const src = [{ doc: FA.name, loc: 'p. 14', docId: FA.docId }];
-    const verify = () => ({ stands: false, why: 'the response settles it' });
+    const verify = () => ({ stands: false });
     const s = setup(() => ({}), undefined, { hears: () => ({ affected: ['f_1 q_12'] }), verify });
     await deal(s.repo);
     await finding(s.repo, 'f_1', 'Lock-up differs', { sources: src });
@@ -2272,7 +2287,7 @@ describe('when something changes', () => {
     expect(val(await none.ai.responses('d1')).heard).toEqual([]);
     // the fast model doubts, the standard model does not: nothing is marked
     const doubt = setup(() => ({}), undefined, { hears: () => ({ affected: ['f_1'] }),
-      verify: (c) => ({ stands: c.model !== 'fast', why: '' }) });
+      verify: (c) => ({ stands: c.model !== 'fast' }) });
     await deal(doubt.repo);
     await finding(doubt.repo, 'f_1', 'Lock-up differs', { sources: src });
     val(await question(doubt.repo, 'q_12', q12));
@@ -2283,7 +2298,7 @@ describe('when something changes', () => {
     expect(val(await doubt.ai.responses('d1')).heard).toEqual([]);                                                                              // the standard model answered: that was a look
     // neither model gives a usable answer on the finding: that was not a look, and the next call tries again
     let ok = false;
-    const unsure = () => (ok ? { stands: false, why: 'settled' } : 'no idea');
+    const unsure = () => (ok ? { stands: false } : 'no idea');
     const mute = setup(() => ({}), undefined, { hears: () => ({ affected: ['f_1 q_12'] }), verify: unsure });
     await deal(mute.repo);
     await finding(mute.repo, 'f_1', 'Lock-up differs', { sources: src });
@@ -2322,16 +2337,16 @@ describe('checking everything again', () => {
   const s0 = { done: false };
 
   it('a finding the fast model doubts is marked only if the standard model agrees; the mark changes nothing else', async () => {
-    const { s, f1 } = await start({ verify: (c) => ({ stands: false, why: 'The term sheet has been replaced.' }) });
+    const { s, f1 } = await start({ verify: (c) => ({ stands: false }) });
     const r = val(await s.ai.checkAll({ dealId: 'd1' })); expect(s.verifyCalls.map((c) => c.model)).toEqual(['fast', 'standard']); expect(r.toReassess).toBe(1);
     expect(await findingData(s.repo, f1)).toMatchObject({ updated: true, updatedWhy: 'Check of everything', title: 'Lock-up ratio differs between the credit agreement and the term sheet', status: 'open' });
-    const calm = await start({ verify: (c) => ({ stands: c.model !== 'fast', why: '' }) }); const q = val(await calm.s.ai.checkAll({ dealId: 'd1' }));
+    const calm = await start({ verify: (c) => ({ stands: c.model !== 'fast' }) }); const q = val(await calm.s.ai.checkAll({ dealId: 'd1' }));
     expect(calm.s.verifyCalls.map((c) => c.model)).toEqual(['fast', 'standard']); expect(q.toReassess).toBe(0); expect((await findingData(calm.s.repo, calm.f1)).updated ?? false).toBe(false);
   });
 
   it('a later explicit check renews the finding warning while keeping the same reason (#326)', async () => {
     const { s: { ai, repo }, f1: findingId } = await start({
-      verify: () => ({ stands: false, why: 'The covenant still needs review.' }),
+      verify: () => ({ stands: false }),
     });
     const request = { dealId: 'd1' };
     expect(val(await ai.checkAll(request)).toReassess).toBe(1);
@@ -2346,7 +2361,7 @@ describe('checking everything again', () => {
     const shared = new Mem();
     const { s: { ai, repo }, f1: findingId } = await start({
       shared,
-      verify: () => ({ stands: false, why: 'The covenant still needs review.' }),
+      verify: () => ({ stands: false }),
     });
     const finding = await findingData(repo, findingId);
     repo.peer.edit('finding', findingId, { ...finding, note: 'The covenant is still under review.' }, {

@@ -34,7 +34,7 @@ const model = () => new StandInService((x) => {
   if (items.length) return JSON.stringify({ items: items.map((it) => ({ id: it.tag, ...OK(c) })) });
   if (isAffectsAsk(c)) return JSON.stringify({ items: [], findings: [] });
   if (isHearAsk(c)) return JSON.stringify({ affected: [] });
-  if (isVerifyAsk(c)) return JSON.stringify({ stands: true, why: '' });
+  if (isVerifyAsk(c)) return JSON.stringify({ stands: true });
   return JSON.stringify({ text: 'It is signed. [1]', sources: [{ doc: nth(c, 1), page: 1 }] });
 });
 

@@ -89,7 +89,7 @@ export function model(script: Script = {}) {
           .map((r) => r.id),
       });
     if (isAffectsAsk(c as any) || isHearAsk(c as any)) return JSON.stringify({ affected: [] });
-    if (isVerifyAsk(c as any)) { const title = /Title: (.*)/.exec(c.prompt)?.[1] ?? ''; const st = sc.stands ? sc.stands(title, c.model) : true; return st === null ? 'no idea' : JSON.stringify({ stands: st, why: st ? 'It stands.' : 'A document now settles it.' }); }
+    if (isVerifyAsk(c as any)) { const title = /Title: (.*)/.exec(c.prompt)?.[1] ?? ''; const st = sc.stands ? sc.stands(title, c.model) : true; return st === null ? 'no idea' : JSON.stringify({ stands: st }); }
     const items = itemsIn(c as any);
     if (items.length) return JSON.stringify({ items: items.map((it) => { const n = numOf(it.text);
       if (sc.weak?.(n, c.model)) return { id: it.tag, result: 'nonsense' };

@@ -10,8 +10,8 @@ export const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
 /** a text cut to at most `max` characters, ending in "…" when it was cut */
 export const shorten = (text: string, max: number) =>
   (text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text);
-/** a text as the agent's steps and messages quote it: on one line, in quotation marks, at most 80 characters */
-export const quoted = (text: string) => `“${shorten(oneLine(text), 80)}”`;
+/** a text as the agent's steps and messages quote it: on one line, in quotation marks, whole */
+export const quoted = (text: string) => `“${oneLine(text)}”`;
 /** a noun for a count: `many` when the count is not one */
 export const noun = (count: number, one: string, many = `${one}s`) => (count === 1 ? one : many);
 

@@ -1,6 +1,5 @@
 // @vitest-environment node
-// A list brought in from a document: its text, line by line, through LibreOffice (Word, OpenDocument, RTF) or
-// PDF.js (a PDF), as the app does it.
+// Exercises the document text codec directly with LibreOffice and PDF.js.
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { libreOfficeConverter } from '../../src/backend/convert';
