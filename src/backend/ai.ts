@@ -3124,10 +3124,13 @@ export function nodeAi(o: AiOptions) {
     const settled = new Set([...have.value, ...tombs.value].map((l) => l.id));
     const findings: Raised[] = have.value.map((l) => ({ rev: l.rev, ...(l.envelope.data as { id: string; title: string; body?: string[]; sources?: Source[]; status?: string }) })).filter((f) => (f.status ?? 'open') === 'open').map((f) => ({ id: f.id, rev: f.rev, title: f.title, body: f.body ?? [], sources: f.sources ?? [] }));
     const closed: Raised[] = have.value.map((l) => ({ rev: l.rev, ...(l.envelope.data as { id: string; title: string; body?: string[]; sources?: Source[]; status?: string }) })).filter((f) => f.status === 'closed').map((f) => ({ id: f.id, rev: f.rev, title: f.title, body: f.body ?? [], sources: f.sources ?? [], closed: true as const }));
+    /** an item whose check raised a finding, which may not have reached this PC yet: no second one is raised for it */
+    const hasFinding = (it: ChecklistItem) => {
+      const l = latest.get(it.id);
+      return l?.result === 'finding' && !!l.finding;
+    };
     /** an item whose finding a person now owns, live or deleted: the first pass does not look at it again */
-    const owned = (it: ChecklistItem) => { const l = latest.get(it.id); return l?.result === 'finding' && !!l.finding && settled.has(l.finding); };
-    /** an item whose check raised a finding, which a person may not have received yet: it is not checked into a second one */
-    const hasFinding = (it: ChecklistItem) => { const l = latest.get(it.id); return l?.result === 'finding' && !!l.finding; };
+    const owned = (it: ChecklistItem) => hasFinding(it) && settled.has(latest.get(it.id)!.finding!);
     /**
      * Why an item would be looked at in a run of the first pass, if at all.
      *   'new'   it has never been settled: it is new, reworded, or was left unsettled. It gets the full check.
@@ -3138,7 +3141,7 @@ export function nodeAi(o: AiOptions) {
     const why = (it: ChecklistItem): 'new' | 'gone' | null => {
       const l = latest.get(it.id); if (!l) return 'new';
       if (owned(it)) return null;                                                      // a person's, however the item is worded now: a reworded item is not checked into a second finding (see `reworded`)
-      if (hasFinding(it)) return null;                                                 // its finding may not have synced yet
+      if (hasFinding(it)) return null;                                                 // see `hasFinding`
       if (l.text !== it.text || l.result === 'unsettled') return 'new';
       if (l.run === run) return null;                                                  // already checked against the documents as they are now                                     // a person's, or already checked against the documents as they are now
       if (l.result !== 'gap' && (l.docs ?? []).some((id) => !current.has(id))) return 'gone';   // a document going cannot fill a gap, but it can undo what was satisfied
@@ -3809,8 +3812,8 @@ export function nodeAi(o: AiOptions) {
      * at, by the fast model first; only what that doubts goes to the standard model, which settles the item again or
      * marks the finding for a person to reassess. A finding is looked at with the arrival that was named beside it,
      * and the reason on its mark names that document. There is no cap on how many: the cost is kept down by who does
-     * the looking, not by leaving some unlooked at. A finding that cites a document no longer in the data room is marked
-     * without any call. No word of a finding is changed, and nothing written here sets off another round.
+     * the looking, not by leaving some unlooked at. A finding that cites a document no longer in the data room is
+     * marked without any call. No word of a finding is changed, and nothing written here sets off another round.
      *
      * A run always gets to the end unless the service cannot be reached, and then the next run carries on from where it
      * stopped: what the stopped run settled is looked at again, by the fast model first, if the documents are no longer
