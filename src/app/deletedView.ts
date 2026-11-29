@@ -101,3 +101,10 @@ export function issuesListRemoval(list: ReturnType<typeof deletedIssuesLists>[nu
   const input = { dealId, doc: list.doc, approvedImpact: removalImpact(dealId, list.doc, list) };
   return { ask: `Remove ${name}?`, text: deleted + marks, input };
 }
+
+/** A confirmation follows the imported document even when another revision shares its name. */
+export function removalTargetPresent(
+  lists: readonly { doc: string }[], dealId: string, input: { dealId: string; doc: string },
+) {
+  return input.dealId === dealId && lists.some((list) => list.doc === input.doc);
+}

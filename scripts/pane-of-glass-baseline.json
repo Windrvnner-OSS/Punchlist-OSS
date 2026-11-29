@@ -548,13 +548,6 @@
   {
     "file": "src/ui/deleted.tsx",
     "kind": "list",
-    "line": "lists.some((list) => list.doc === request.confirmation.input.doc);",
-    "count": 1,
-    "issue": 1286
-  },
-  {
-    "file": "src/ui/deleted.tsx",
-    "kind": "list",
     "line": "requestAnimationFrame(() => buttons().find((button) => button.dataset.restore === request?.key)?.focus());",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
