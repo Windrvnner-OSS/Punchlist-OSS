@@ -869,13 +869,6 @@
   },
   {
     "file": "src/ui/findings.tsx",
-    "kind": "limit",
-    "line": "const why = qs.length ? `Response received on ${qs.slice(0, 3).join(', ')}${qs.length > 3 ? ` and ${qs.length - 3} more` : ''}` : f.updatedWhy === CHECK_REASON ? `Found by the check on ${fmtDate(localYmd(f.updatedAt))}` : f.updatedWhy;",
-    "count": 1,
-    "issue": 1290
-  },
-  {
-    "file": "src/ui/findings.tsx",
     "kind": "list",
     "line": "const open = () => { if (onFinding) onFinding(f); else location.hash = findingHref(f).slice(1); };",
     "count": 1,
@@ -892,13 +885,6 @@
     "file": "src/ui/findings.tsx",
     "kind": "list",
     "line": "const src = part.refs.map((n) => sources[n - 1]).filter(Boolean);",
-    "count": 1,
-    "issue": 1302
-  },
-  {
-    "file": "src/ui/findings.tsx",
-    "kind": "list",
-    "line": "const why = qs.length ? `Response received on ${qs.slice(0, 3).join(', ')}${qs.length > 3 ? ` and ${qs.length - 3} more` : ''}` : f.updatedWhy === CHECK_REASON ? `Found by the check on ${fmtDate(localYmd(f.updatedAt))}` : f.updatedWhy;",
     "count": 1,
     "issue": 1302
   },

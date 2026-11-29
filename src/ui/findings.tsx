@@ -18,7 +18,7 @@ import { FindingsHead } from './findingsHead';
 import { NO_WORKSTREAM, workstreamChoices } from '../domain/order';
 import { versionsWord, type State } from '../app/state';
 import { checkLine } from '../app/dealCounts';
-import { findingsView } from '../app/findingsView';
+import { findingsView, responseQuestions } from '../app/findingsView';
 import { ConflictView } from './conflict';
 import { AskFirst } from './dialogs';
 import { FindingLinks, askKept } from './findingAsk';
@@ -39,9 +39,9 @@ import { CitedEditor } from './citedEditor';
 /** The mark on an open finding that something has happened since it was written: what it says, and why. */
 export const OUT_OF_DATE = 'May be out of date';
 export function markText(f: Finding, questions?: Record<string, { n: number } | undefined>): string {
-  // a mark that came from responses names the questions by the numbers they have now; one that has since been deleted is not named
-  const qs = questions ? (f.updatedOn?.questions ?? []).flatMap((id) => (questions[id] ? [`Q${questions[id]!.n}`] : [])) : [];
-  const why = qs.length ? `Response received on ${qs.slice(0, 3).join(', ')}${qs.length > 3 ? ` and ${qs.length - 3} more` : ''}` : f.updatedWhy === CHECK_REASON ? `Found by the check on ${fmtDate(localYmd(f.updatedAt))}` : f.updatedWhy;
+  const { shown, more } = responseQuestions(f, questions);
+  const why = shown.length ? `Response received on ${shown.join(', ')}${more ? ` and ${more} more` : ''}`
+    : f.updatedWhy === CHECK_REASON ? `Found by the check on ${fmtDate(localYmd(f.updatedAt))}` : f.updatedWhy;
   return why ? `${OUT_OF_DATE} · ${why}` : OUT_OF_DATE;
 }
 
