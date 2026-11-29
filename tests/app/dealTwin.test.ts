@@ -1,7 +1,8 @@
-import { distinguishingWords } from '../../src/app/dealLabel';
+import { distinguishingWords, normalizeTwinLabel } from '../../src/app/dealLabel';
 // Deals with the same name are told apart by their counterparty and the day they were made.
 import { describe, it, expect } from 'vitest';
 import { dealTwin, dealLabel } from '../../src/app/state';
+import { replaceNoticeDealNames } from '../../src/app/undoNotice';
 import type { Deal } from '../../src/domain/model';
 
 const deal = (id: string, name: string, counterparty: string, createdAt: string) => ({ id, name, counterparty, createdAt }) as unknown as Deal;
@@ -39,6 +40,18 @@ describe('telling same-named deals apart', () => {
   });
 });
 
+it('replaces each deal name literally in a notice and keeps its distinguishing line', () => {
+  const at = '2026-11-15T12:00:00.000Z';
+  const north = deal('d_a', 'Project North (New) [III]', 'Tailwind', at);
+  const south = deal('d_b', 'Project South [III]', 'Contoso', at);
+  const state = { deals: { [north.id]: north, [south.id]: south } };
+  const text = 'Moved Project North (New) [III] (Tailwind) · Project South [III] and Project North (New) [III]';
+  const shorter = (name: string) => (name === north.name ? 'Project North…[III]' : 'Project South…[III]');
+  expect(replaceNoticeDealNames(state, text, shorter))
+    .toBe('Moved Project North…[III] (Tailwind) · Project South…[III] and Project North…[III]');
+  expect(replaceNoticeDealNames(state, 'Saved without a deal name', shorter)).toBe('Saved without a deal name');
+});
+
 it('keeps the later distinguishing occurrence of a repeated phrase (#492)', () => {
   const prefix = 'Fund IV Fund V Example Infrastructure Partners ';
   const labels = [prefix + 'Fund IV (Lux) SCSp', prefix + 'Fund V (Lux) SCSp'];
@@ -47,4 +60,9 @@ it('keeps the later distinguishing occurrence of a repeated phrase (#492)', () =
     expect(focus?.start).toBe(prefix.length);
     expect(label.slice(focus?.start, focus?.end)).toBe(index ? 'Fund V' : 'Fund IV');
   }
+});
+
+it('uses a single space for each run of label whitespace', () => {
+  expect(normalizeTwinLabel('Example\t  Infrastructure   Fund\tIV (Lux) SCSp'))
+    .toBe('Example Infrastructure Fund IV (Lux) SCSp');
 });

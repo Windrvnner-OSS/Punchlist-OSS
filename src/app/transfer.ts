@@ -49,7 +49,8 @@ export function qaExportView(state: State, dealId: string, filter: QaExportFilte
     if (filter.askedBy.includes(row.askedBy)) total += shown;
   }
   const firms = [...firmCounts.keys()].sort();
-  return { firms, firmCounts, firmsTotal, total, workstreams: qaWorkstreamChoices(rows) };
+  const allFirms = firms.every((firm) => filter.askedBy.includes(firm));
+  return { firms, allFirms, firmCounts, firmsTotal, total, workstreams: qaWorkstreamChoices(rows) };
 }
 
 /** The workstream is compared as the Findings list heads it (trimmed, "No workstream" for none), so an export opened from a filtered list holds what the list shows. */

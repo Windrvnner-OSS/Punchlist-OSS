@@ -1,9 +1,9 @@
 // Finds the vendor and service names written in screen code, for tests/app/vendorNames.test.ts and
-// tests/app/vendorModelNames.test.ts (which also covers the model lists of the claude, openai and north connectors).
+// tests/app/vendorModelNames.test.ts (which also covers the model labels exposed by the session).
 // It reads the string literals, template parts and JSX text of src/ui/**/*.ts(x) and src/app/**/*.ts(x) as written.
 // Code that names a provider elsewhere is not flagged. Not scanned: text written outside src/ui and src/app that can
-// still reach a screen, such as the control-file startup errors in src/control.ts and backend error messages (the
-// known lines are tracked in #1241). Not read: comments, files that are not TypeScript (html, css, json), names
+// still reach a screen, such as the control-file startup errors in src/control.ts and backend error messages.
+// Not read: comments, files that are not TypeScript (html, css, json), names
 // reached through variables or identifiers, a name split across a concatenation, or a name with a digit attached
 // (`gpt4o`, `claude3`).
 import { readdirSync } from 'node:fs';
@@ -17,7 +17,7 @@ const NAMES = ['Cla' + 'ude', 'Anthropic', 'ChatGPT', 'GPT', 'OpenAI', 'Copilot'
 export const VENDOR = new RegExp(`\\b(${NAMES.join('|')})\\b`, 'i');
 const EACH_VENDOR = new RegExp(VENDOR.source, 'gi');
 
-/** A match for the allowance: `line` is the trimmed source line (or the model name), `number` is for display. */
+/** A match for the allowance: `line` is the trimmed source line, `number` is for display. */
 export interface VendorMatch { file: string; kind: string; line: string; number?: number }
 
 /**

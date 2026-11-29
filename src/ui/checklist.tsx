@@ -1,5 +1,8 @@
 import { scopeHash } from '../app/conversations';
-import { findingsRaisedOnItem, checklistView, gapSearches, type ChecklistHeading } from '../app/checklistView';
+import {
+  checklistSourcePreview, foldedChecklistFilters, findingsRaisedOnItem, checklistView, gapSearches,
+  type ChecklistHeading,
+} from '../app/checklistView';
 import { titleStyle } from './titleStyle';
 import { Fragment, type ComponentChildren, type RefObject } from 'preact';
 import { createPortal } from 'preact/compat';
@@ -60,7 +63,6 @@ function GapRead({ r }: { r: ChecklistRow }) {
  * the filters seldom used (Finding deleted, Resolved by a person, Turned off) in a menu, as the Findings header does, then
  * draws the rest closer; measured, since counts vary and a width breakpoint can't know.
  */
-const RARE: UiState['checklistFilter'][] = ['gone', 'person', 'off'];
 type Filter = UiState['checklistFilter'];
 
 /** The Checklist's seldom used filters, in the header's menu: the one on is checked (design.md, Menus). */
@@ -87,7 +89,8 @@ function CkHead({ filters, on, offOpen, seg, acts, more }: { filters: [UiState['
   });
   useEffect(() => { const el = row.current; if (!el || typeof ResizeObserver === 'undefined') return; const ro = new ResizeObserver(() => { if (el.clientWidth !== seen.current.w) again((n) => n + 1); }); ro.observe(el); void document.fonts?.ready.then(() => again((n) => n + 1)); return () => ro.disconnect(); }, []);
   const [menu, setMenu] = useState(false); useDismiss(menu, () => setMenu(false), '.ckhead .fwrap');
-  const short = mode >= 1; const folded = mode >= 2 ? filters.filter(([k]) => RARE.includes(k)) : [];
+  const short = mode >= 1;
+  const folded = foldedChecklistFilters(filters, mode >= 2);
   const label = (k: UiState['checklistFilter'], l: string) => (short && SHORT[k] ? l.replace(LABEL[k as Kind], SHORT[k]!) : l);
   const tip = (k: UiState['checklistFilter']) => (k === 'off' && offOpen ? `${offOpen} with an open finding` : null);
   const hidden = folded.some(([k]) => k === on);   // the filter that is on is in the menu
@@ -286,7 +289,8 @@ function Row({ r, dealId, wide, flaggedAbove, unlisted, on, off, tab, group, ope
   const asked = askedAbout(s, dealId, r.id, f).map((q) => `Q${q.n} ${STATUS[q.status]}`).join(' · ');
   useEffect(() => { if (k === 'person' && f) void store.loadAudit(f.id); }, [k, f?.id]);   // who closed its finding
   const by = k === 'person' && f ? findingHistory(s, f.id).closedBy : '';
-  const first = r.sources?.[0]; const where = first ? `${first.doc}, ${first.loc}${r.sources!.length > 1 ? ` and ${r.sources!.length - 1} more` : ''}` : r.docs.slice(0, 2).map((x) => x.name).join(', ') + (r.docs.length > 2 ? ` and ${r.docs.length - 2} more` : '');
+  const { parts, more } = checklistSourcePreview(r);
+  const where = parts.join(', ') + (more ? ` and ${more} more` : '');
   return (
     <button type="button" class={`li ckrow ${on ? 'on' : ''} ${off ? 'off' : ''}`} role="option" aria-selected={on} data-item={r.id} data-result={off ? 'off' : r.result} tabIndex={tab ? 0 : -1} aria-description={group} onClick={open}>
       <span class={`mk ${off ? 'k-off' : `k-${k}`}`}>{!off && (k === 'satisfied' || k === 'person') && <Icon name="check" size={14} />}</span>

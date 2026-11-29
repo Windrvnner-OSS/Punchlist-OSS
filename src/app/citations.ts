@@ -3,12 +3,20 @@
  * a cited phrase's pop and a finding's list of sources, the source chips under an answer, a finding or a question,
  * and whether an attached file can be added to a finding's sources. The screens only show what these return.
  */
-import { pageOf } from '../domain/cite';
+import { pageOf, splitCited } from '../domain/cite';
 import { docKey, type Finding, type Source } from '../domain/model';
 import type { DocRef } from './conversations';
-import type { DraftRef } from '../ports';
+import type { DocPlaceRef, DraftRef } from '../ports';
 
 export { pageOf };
+
+/** Each passage with its cited sources, in marker order. */
+export function citedPassages(text: string, sources: Source[]) {
+  return splitCited(text, sources.length).map((part) => ({
+    text: part.text,
+    sources: part.refs.map((number) => sources[number - 1]).filter(Boolean),
+  }));
+}
 
 /** Up to this many documents a pop lists them all; beyond it, with somewhere to send the rest, it lists POP_SHOWN. */
 export const POP_ALL = 4;
@@ -105,12 +113,55 @@ export function menuSections(docs: DocRef[], aside: DocRef | null): MenuSection[
   return sections;
 }
 
+export interface ReadingMenuGroup extends MenuGroup {
+  selected: boolean;
+  pickIndex: number;
+  singlePage: boolean;
+}
+
+function readingMenuGroup(group: MenuGroup, current: number): ReadingMenuGroup {
+  const selected = group.items.some((item) => item.i === current);
+  const pickIndex = selected ? current : group.pages[0].i;
+  return { ...group, selected, pickIndex, singlePage: group.pages.length === 1 };
+}
+
+/** Reading menu sections with the selected row and the page picked by each row. */
+export function readingMenu(docs: DocRef[], index: number | null, aside: DocRef | null) {
+  const current = aside ? -1 : index ?? 0;
+  const sections = menuSections(docs, aside).map((section) => ({
+    ...section, groups: section.groups.map((group) => readingMenuGroup(group, current)),
+  }));
+  return { sections, current, multipleSections: sections.length > 1 };
+}
+
+/** Alternate names once, in copy order, with every full path kept for the tooltip. */
+export function alternateDocumentPlaces(all: DocPlaceRef[]) {
+  if (all.length < 2) return null;
+  const [first, ...rest] = all;
+  const names = [...new Set(rest.map((place) =>
+    place.folder === first.folder ? place.name : place.folder.split('/').pop() || place.folder))];
+  const paths = rest.map((place) => [...place.folder.split('/').filter(Boolean), place.name]);
+  const singleName = names.length === 1 ? names[0] : null;
+  return { count: names.length, names, singleName, paths };
+}
+
+/** Document navigation and the open citation's position in the list. */
+export function readingNavigation(docs: DocRef[], index: number | null, aside: DocRef | null) {
+  const total = docs.length;
+  const canStep = aside ? total > 0 : total > 1;
+  const position = !aside && canStep ? { number: (index ?? 0) + 1, total } : null;
+  return { canStep, position };
+}
+
 /** A document's drafts as shown: none unless it has an earlier or later draft. */
 export const shownDrafts = (drafts: DraftRef[] | undefined) => (drafts && drafts.length > 1 ? drafts : []);
 
+/** The first draft entry for the open document. */
+export const currentDraft = (drafts: DraftRef[], docId: string) => drafts.find((draft) => draft.docId === docId);
+
 /** The newest draft, when this document is an earlier one. */
 export const newerThan = (drafts: DraftRef[], docId: string) =>
-  drafts.length > 1 && drafts[0].docId !== docId && drafts.some((d) => d.docId === docId) ? drafts[0] : null;
+  drafts.length > 1 && drafts[0].docId !== docId && currentDraft(drafts, docId) ? drafts[0] : null;
 
 /** Whether the document is among the finding's sources: the same document, not merely the same name. */
 export const inSources = (finding: Pick<Finding, 'sources'>, docId: string) =>
@@ -127,3 +178,10 @@ export function canAddToSources<F extends Pick<Finding, 'sources'>>(
   if (!finding || file.state === 'pending' || !file.doc || !file.docId) return false;
   return !inSources(finding, file.docId);
 }
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** "Apr 15", or with the year "Apr 15, 2026"; a draft whose folder has no date is named by its folder */
+export const draftDate = (d: DraftRef, year = false) => {
+  const m = d.date ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(d.date) : null;
+  return m ? `${MONTHS[+m[2] - 1]} ${+m[3]}${year ? `, ${m[1]}` : ''}` : d.folder.split('/').pop() || d.folder;
+};
