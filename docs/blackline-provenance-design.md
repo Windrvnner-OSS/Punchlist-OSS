@@ -68,11 +68,6 @@ A blackline whose name finds more than one possible clean draft, even with its f
 
 [`cleanOf`](../src/backend/ai.ts) and `againstOf` are kept per deal and worked out again only when the deal's documents change.
 
-## Changes to decisions
-
-- "Tracked changes and blacklines" ([decisions.md](decisions.md#documents-and-indexing)) is edited in place: a blackline that cannot be told to be against this deal's own earlier draft is never by itself the source of a settled item, a raised or reassessed finding, or a Q&A response.
-- "Core documents" ([decisions.md](decisions.md#documents-and-indexing)) is replaced by the core-documents design; secondary sources are never core. A blackline is not a draft, so this does not go against including a draft whose kind is unclear.
-
 ## Acceptance criteria
 
 Tested on the repo's realistic names and the generated 1,779-file data room, with blacklines placed as a deal team would place them:
