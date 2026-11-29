@@ -359,8 +359,12 @@ class Answering {
   /** an attached document's step shows the places the answer cites in it */
   private showCitedPlaces(sources: Source[]): void {
     for (const step of this.run.steps) {
-      if (step.kind !== 'read') continue;
-      const places = sources.filter((s) => step.text === `Reviewed ${s.doc}`).map((s) => s.loc);
+      const doc = this.run.stepDoc.get(step);
+      if (!doc) continue;
+      // a source names its deal only when the conversation may span deals (kit.fit's `withDeal`)
+      const places = sources
+        .filter((s) => s.docId === doc.rec.docId && (!this.question.withDeal || s.dealId === doc.dealId))
+        .map((s) => s.loc);
       if (places.length) step.result = [...new Set(places)].join(', ');
     }
   }
