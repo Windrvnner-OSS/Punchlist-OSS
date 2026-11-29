@@ -63,7 +63,7 @@ import { strings, prose, list as listOf } from './lenient';
 import { TOO_LONG_ASK, TOO_LONG_REPLY, UNREAD_REPLY, withFewerChanges, type ChangeShare } from './limits';
 import { control, SERVICE } from '../control';
 import { codeOf, type AgentKit, type AgentOptions, type AgentQuestion } from './agentKit';
-import type { Cited, Run, Sent } from './agentKit';
+import type { Cited, DealDoc, Run, Sent } from './agentKit';
 import { AgentRun } from './agentRun';
 import { catchUp, pageNumber, search, type What } from './agentSearch';
 import { FolderMemory, FolderReader } from './agentFolder';
@@ -196,11 +196,11 @@ class Answering {
   /** Attach the person's files and a finding's own documents for the first turn. */
   private attachGivenDocuments(): void {
     const { kit, question, run } = this;
-    const must = question.deals.flatMap((dealId) => (question.must[dealId] ?? [])
+    const must: DealDoc[] = question.deals.flatMap((dealId) => (question.must[dealId] ?? [])
       .map((docId) => kit.records(dealId).find((r) => r.docId === docId))
       .filter((r): r is DocRecord => !!r)
-      .map((rec) => run.idOf(run.open(dealId, rec))));
-    if (must.length) run.done.push(run.read(must, this.limits.width));
+      .map((rec) => ({ dealId, rec })));
+    if (must.length) run.done.push(run.readDocs(must, this.limits.width));
   }
 
   /** one turn of the main session: the answer when it gives one, else null once its tool has been used */
