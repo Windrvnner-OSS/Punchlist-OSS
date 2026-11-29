@@ -9,14 +9,10 @@
  *
  * A document attached in the app and in no deal folder is not part of the data room and is not counted.
  *
- * Files in a precedents folder (families.ts), on either side, are another project's and are not counted: a precedents
- * folder many deals read says nothing about which deal a data room is.
- *
  * A similar deal name never blocks (decisions: Deal names), and this only asks: the person chooses.
  */
 import type { DocRecord } from './documents';
-import { inPrecedents, ATTACHED } from './families';
-import { otherProject } from './blacklines';
+import { ATTACHED } from './families';
 import type { RoomMatch } from '../ports';
 export type { RoomMatch };
 
@@ -26,9 +22,6 @@ export interface RoomFile { room: string; size: number }
 /** a file name and size as the match compares them */
 const nameAndSize = (name: string, size: number) => `${name.toLowerCase()}|${size}`;
 const fileName = (filePath: string) => filePath.split(/[\\/]/).pop() ?? '';
-
-/** the new folders' files that are counted: every one outside a precedents folder */
-export const countedFiles = <T extends RoomFile>(files: T[]) => files.filter((file) => !inPrecedents(file.room));
 
 /** whether a document's only places are files attached in the app: it is in no data-room folder */
 const onlyAttached = (rec: DocRecord) => [rec, ...(rec.copies ?? [])].every((place) => place.folder === ATTACHED);
@@ -61,7 +54,7 @@ export function matchesIn<T extends RoomFile>(files: T[], recs: DocRecord[]): { 
 export function sameRoomAs<T extends RoomFile>(
   dealId: string, files: T[], recs: DocRecord[], hashOf: (file: T) => string | null,
 ): RoomMatch | null {
-  const own = recs.filter((r) => !otherProject(r) && !inPrecedents(r.rel) && !onlyAttached(r));
+  const own = recs.filter((r) => !onlyAttached(r));
   const matched = matchesIn(files, own);
   if (!own.length || matched.length !== own.length) return null;
   const smallest = matched.reduce((least, m) => (m.file.size < least.file.size ? m : least));

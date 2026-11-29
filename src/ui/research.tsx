@@ -78,7 +78,6 @@ export function SourceChips({ sources, onOpen, dealId }: {
           aria-label={`Open ${s.doc}${s.loc ? `, ${s.loc}` : ''}`}>
           <Icon name="doc" size={13} /><DocName name={s.doc} />{s.loc && <em>{s.loc}</em>}
           {s.reading && <span class="rdg" title={READING_TIP}>reading</span>}
-          {s.precedent && <span class="rdg" title="Another project's document, not this deal's terms.">precedent</span>}
           {(s.dealId ?? dealId) && <DraftOf dealId={(s.dealId ?? dealId)!} docId={s.docId} />}
         </button>
       ))}

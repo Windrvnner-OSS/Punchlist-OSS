@@ -18,7 +18,7 @@
  *      issues; an issue it no longer raises marks its finding "May be out of date", which never closes it (`read`,
  *      in reportRead.ts).
  *
- * Only the newest draft of a report is read; a blackline, a document in another project's precedents folder and one
+ * Only the newest draft of a report is read; a blackline and one
  * in a folder this person may not open are not. Reports are read one at a time, so a read is shown what the reads
  * before it raised. A report is read once: a read that stops partway (the service out of reach, a reply that cannot
  * be used, an issue with no page that opens) is not written, and is done again at the next sweep, where what it raised

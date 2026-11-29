@@ -42,7 +42,7 @@ import { families, roomPath, ATTACHED } from './families';
 import { insideRoot } from './insideRoot';
 import { appendOwn, dealFiles, healOwn, wholeLines } from './ownFile';
 import { randomUUID } from 'node:crypto';
-import { countedFiles, sameRoomAs, type RoomMatch } from './sameRoom';
+import { sameRoomAs, type RoomMatch } from './sameRoom';
 
 /**
  * What is kept about a document. `pages` is set for everything shown as pages, and `via` names the converter that made
@@ -1187,7 +1187,9 @@ export function nodeDocuments(o: DocumentsOptions) {
     unsendable: safe(async (dealId, docIds) => ok(await unsendable(dealId, docIds))),
     cached: safe(async () => ok(o.keeper.loaded())),
     drafts: safe(async (dealId, docId) => {
-      const all = [...records(dealId).values()]; const fam = families(all.map((r) => ({ docId: r.docId, path: roomPath(r), ...(r.seen ? { seen: r.seen } : {}) }))).find((f) => f.drafts.some((d) => d.docId === docId));
+      const all = [...records(dealId).values()];
+      const fam = families(all.map((r) => ({ docId: r.docId, path: roomPath(r), ...(r.seen ? { seen: r.seen } : {}) })))
+        .find((f) => f.drafts.some((d) => d.docId === docId));
       if (!fam) return ok([]);
       const at = new Map(all.map((r) => [r.docId, r]));
       return ok(fam.drafts.map((d) => { const r = at.get(d.docId)!; return { doc: r.name, docId: d.docId, date: d.date, folder: path.posix.dirname(roomPath(r).replace(/\\/g, '/')) }; }));
@@ -1195,14 +1197,14 @@ export function nodeDocuments(o: DocumentsOptions) {
     /**
      * Is the data room in these folders one a deal already has? Each of `dealIds` whose every data-room document
      * matches one of the folders' files by name and size, with the smallest match identical by content (sameRoom.ts).
-     * Files in a precedents folder, on either side, and documents only attached in the app are not counted. Only those
+     * Documents only attached in the app are not counted. Only those
      * deals come back, best first. Nothing is recorded and no model is asked.
      */
     sameRoom: safe(async (paths: string[], dealIds: string[]): Promise<Result<RoomMatch[]>> => {
       // the folders' files as the New deal form listed them, each with its path from the folder's own name
       const withRoom = (p: string) => listing(p).map((f) => ({ ...f, room: roomPath({ folder: p, rel: f.rel }) }));
       const listed = paths.filter(isDir).flatMap(withRoom);
-      const files = countedFiles(listed);
+      const files = listed;
       if (!files.length) return ok([]);
       const out: RoomMatch[] = [];
       for (const dealId of dealIds) {

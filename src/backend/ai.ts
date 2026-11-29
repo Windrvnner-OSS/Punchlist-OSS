@@ -67,7 +67,7 @@ import { tokens, fold, indexWords } from './words';
 import type { WordIndex } from './wordIndex';
 import { families, roomPath, type Draft } from './families';
 import { foldersOf, matchFolders, inside } from './folderList';
-import { cleanDrafts, againstOf, otherProject, isBlackline, type Against } from './blacklines';
+import { cleanDrafts, againstOf, type Against } from './blacklines';
 import { coreSet, shortNamesIn, BEST as CORE_BEST } from './core';
 import { sweep as sweepReports, type ReportLine } from './reports';
 import {
@@ -1180,7 +1180,7 @@ export function nodeAi(o: AiOptions) {
     const groups = [...library, ...Object.entries(learned).filter(([k]) => !known.has(k)).map(([k, v]) => [k, v])];
     const { fams, standIn } = coreFamilies(docs, groups, pairs.keys());
     for (const [id, c] of clean) standIn.set(id, c as string | null);
-    // a blackline with no clean draft here (standalone, or made on another project) takes no place; one with a clean draft stands in for it above, and precedents are left out by core.ts
+    // a blackline with no clean draft here (standalone) takes no place; one with a clean draft stands in for it above
     for (const [id, c] of cleanOf(dealId)) if (c === false) standIn.set(id, null);
     for (const id of shut.keys()) standIn.set(id, null);
     const set = coreSet({ docs, items: input, standIn, library: groups, filler: CORE_FILLER, ask: ASK_WORDS, families: fams });
@@ -1209,7 +1209,10 @@ export function nodeAi(o: AiOptions) {
    * first, never hidden. An earlier draft whose newest is not in the list keeps its own place.
    */
   function draftsInOrder(dealId: string, all: DocRecord[], order: DocRecord[]): DocRecord[] {
-    const marks = new Map<string, string>(); earlier.set(dealId, marks); const fams = families(all.map((r) => ({ docId: r.docId, path: where(r), ...(r.seen ? { seen: r.seen } : {}) }))); if (!fams.length) return order;
+    const marks = new Map<string, string>();
+    earlier.set(dealId, marks);
+    const fams = families(all.map((r) => ({ docId: r.docId, path: where(r), ...(r.seen ? { seen: r.seen } : {}) })));
+    if (!fams.length) return order;
     const byId = new Map(order.map((r) => [r.docId, r])); const after = new Map<string, DocRecord[]>(); const moved = new Set<string>(); const at = new Map(all.map((r) => [r.docId, r]));
     for (const f of fams) {
       const [newest, ...rest] = f.drafts; for (const d of rest) marks.set(d.docId, where(at.get(newest.docId)!));
@@ -1221,11 +1224,17 @@ export function nodeAi(o: AiOptions) {
   /** each blackline of a deal, by id, with its clean draft's id; null when that is unclear, false when it stands alone (blacklines.ts) */
   const cleanOf = (dealId: string) => kindsOf(dealId).pairs;
   /**
-   * A deal's blacklines, what each was compared against, and its documents of another project (docs/other-project-documents-design.md),
+   * A deal's blacklines, what each was compared against (docs/blackline-provenance-design.md),
    * worked out again only when the deal's documents change: every ranking and every answer asks for them.
    */
   const SECONDARY_AHEAD = 2;
-  let kinds = new Map<string, { key: string; pairs: Map<string, string | null | false>; against: Map<string, Against>; precedents: Set<string>; secondary: Set<string> }>();
+  interface Kinds {
+    key: string;
+    pairs: Map<string, string | null | false>;
+    against: Map<string, Against>;
+    secondary: Set<string>;
+  }
+  let kinds = new Map<string, Kinds>();
   function kindsOf(dealId: string, recs = o.docs.records(dealId)) {
     const key = recs.map((r) => {
       const copies = (r.copies ?? []).map((c) => `${c.folder}/${c.rel}`).join('|');
@@ -1233,16 +1242,16 @@ export function nodeAi(o: AiOptions) {
     }).join('\n');
     const had = kinds.get(dealId); if (had?.key === key) return had;
     const pairs = cleanDrafts(recs); const against = againstOf(recs, pairs);
-    // another project's documents: those of them that are blacklines are told and tagged as blacklines
-    const precedents = new Set(recs.filter((r) => !pairs.has(r.docId) && !isBlackline(r) && otherProject(r)).map((r) => r.docId));
-    // never a main source: another project's documents, and a blackline not shown to be against this deal's own earlier draft
-    const secondary = new Set([...precedents, ...[...against].filter(([, a]) => a !== 'own').map(([id]) => id)]);
-    const k = { key, pairs, against, precedents, secondary }; kinds.set(dealId, k); if (kinds.size > 50) kinds = new Map([...kinds].slice(-25));
+    // never a main source: a blackline not shown to be against this deal's own earlier draft
+    const secondary = new Set([...against].filter(([, a]) => a !== 'own').map(([id]) => id));
+    const k = { key, pairs, against, secondary };
+    kinds.set(dealId, k);
+    if (kinds.size > 50) kinds = new Map([...kinds].slice(-25));
     return k;
   }
   /** whether a source cited from these documents is one of this deal's own, which may be a main source */
   const mainIn = (sent: Sent[], x: Source) => { const sec = new Map<string, Set<string>>(); const of = (d: string) => sec.get(d) ?? (sec.set(d, kindsOf(d).secondary), sec.get(d)!); return sent.some((s) => s.rec.docId === x.docId && (!x.dealId || x.dealId === s.dealId) && !of(s.dealId).has(x.docId)); };
-  /** whether a source is never a main one: another project's document, or a blackline not shown to be against this deal's own draft */
+  /** whether a source is never a main one: a blackline not shown to be against this deal's own draft */
   const secondary = (dealId: string, docId: string) => kindsOf(dealId).secondary.has(docId);
   /**
    * each blackline of a deal, by id, with its clean draft's record, worked out once for a whole list: pairing each of
@@ -1280,8 +1289,8 @@ export function nodeAi(o: AiOptions) {
   }
   /**
    * Sources that are never a main one take at most `SECONDARY_AHEAD` places among this deal's own documents: the rest
-   * follow all of them, in their order, so a data room with a hundred blacklines or a precedents folder never crowds the
-   * deal's own documents out of a call, and nothing is left out of the ranking (docs/other-project-documents-design.md).
+   * follow all of them, in their order, so a data room with a hundred blacklines never crowds the
+   * deal's own documents out of a call, and nothing is left out of the ranking (docs/blackline-provenance-design.md).
    */
   function aside(dealId: string, order: DocRecord[], all?: DocRecord[]): DocRecord[] {
     const sec = kindsOf(dealId, all).secondary; if (!sec.size) return order;
@@ -1575,16 +1584,11 @@ export function nodeAi(o: AiOptions) {
           + 'What it shows is not confirmed as the deal\'s terms: say so wherever you rely on it'
         : 'which clean draft it goes with is not clear. The terms are what a clean draft says';
     const sees = (o.blackline ?? control.blackline.pipeline) === 'A' ? ' Its strike-through and colors may not come through to you, so deleted words can read as if they were kept: be careful which wording is the new one.' : ' Struck-through words are deleted and colored words are inserted.';
-    // what it was compared against (docs/other-project-documents-design.md): only this deal's own earlier draft makes its changes the deal's
-    const vs = against === 'own' ? '' : against === 'other' && cleanId === false
-      ? ` ${id} was made on another project: neither side of it is this deal's. Use it only to compare, and cite it `
-        + 'only beside a document of this deal.'
-      : against === 'other'
-        ? ` ${id} compares this deal's draft with another project's document. Its deleted wording is the other `
-          + 'project\'s, not an earlier draft of this deal: never report a deletion or insertion as a change made in '
-          + 'this deal.'
-      : ` ${id} compares its clean draft with another document, which may be an earlier draft of this deal or another `
-        + 'project\'s. Do not report a difference as a change made in this deal unless a draft of this deal shows it.';
+    // what it was compared against (docs/blackline-provenance-design.md): only this deal's own earlier draft
+    // makes its changes the deal's
+    const vs = against === 'own' ? ''
+      : ` ${id} compares its clean draft with another document, which may or may not be an earlier draft of this deal. `
+        + 'Do not report a difference as a change made in this deal unless a draft of this deal shows it.';
     const alone = against === 'own' ? '' : ` By itself it never shows that a finding is put right or that its problem is back.`;
     const compared = against === 'own' ? 'drafts' : 'documents';
     return `  ${id} is a blackline: a comparison of two ${compared} with the changes marked, made by a comparison `
@@ -1620,12 +1624,6 @@ export function nodeAi(o: AiOptions) {
         const k = kindsOf(dealId);
         const against = k.against.get(rec.docId) ?? 'own';
         if (k.pairs.has(rec.docId)) lines.push(blacklineLine(s, mine, k.pairs.get(rec.docId) ?? null, against, idOf));
-        // another project's document (docs/other-project-documents-design.md): read, never a main source
-        else if (k.precedents.has(rec.docId)) {
-          lines.push(`  ${idOf(s)} is another project's document, not this deal's. Its terms are never this deal's: `
-            + 'use it only to compare, and cite it only beside a document of this deal. By itself it never shows that '
-            + 'a finding is put right or that its problem is back.');
-        }
       }
     }
     return { files, listing: lines.join('\n'), got };
@@ -1660,7 +1658,6 @@ export function nodeAi(o: AiOptions) {
   /** Keep the sources we can stand behind, in order, and renumber the markers in the text to match. */
   function fit(text: string, cited: Cited[] | undefined, sent: Sent[], withDeal: boolean, once = false): { text: string; sources: Source[] } {
     const seen = new Map<string, Map<string, string | null | false>>(); const blacklines = (dealId: string) => { let m = seen.get(dealId); if (!m) { m = cleanOf(dealId); seen.set(dealId, m); } return m; };
-    const pre = new Map<string, Set<string>>(); const precedents = (dealId: string) => pre.get(dealId) ?? (pre.set(dealId, kindsOf(dealId).precedents), pre.get(dealId)!);
     const sources: Source[] = []; const renumber = new Map<number, number>(); const placed = new Map<string, number>();
     (listOf(cited) as Cited[]).forEach((c, i) => {
       const s = sentAs(c?.doc ?? c?.document, sent, where); if (!s) return;
@@ -1674,7 +1671,11 @@ export function nodeAi(o: AiOptions) {
       const key = `${s.dealId}|${s.rec.docId}|${loc.replace(/\$/g, '').toLowerCase()}`; const at = once ? placed.get(key) : undefined;
       if (at) { const had = sources[at - 1]; const q = typeof c.quote === 'string' ? c.quote : ''; if (!had.quote?.trim() && q.trim()) had.quote = q; renumber.set(i + 1, at); return; }
       placed.set(key, sources.length + 1); renumber.set(i + 1, sources.length + 1);
-      sources.push({ doc: s.rec.name, loc, docId: s.rec.docId, ...(typeof c.quote === 'string' && c.quote ? { quote: c.quote } : {}), ...(withDeal ? { dealId: s.dealId } : {}), ...(blacklines(s.dealId).has(s.rec.docId) ? { reading: true } : precedents(s.dealId).has(s.rec.docId) ? { precedent: true } : {}) } as Source);   // a blackline's page is the model's reading of it; another project's document is tagged so
+      sources.push({
+        doc: s.rec.name, loc, docId: s.rec.docId, ...(typeof c.quote === 'string' && c.quote ? { quote: c.quote } : {}),
+        ...(withDeal ? { dealId: s.dealId } : {}),
+        // a blackline's page is the model's reading of it
+        ...(blacklines(s.dealId).has(s.rec.docId) ? { reading: true } : {}) } as Source);
     });
     const out = String(text ?? '')
       .replace(/\s*\[(\d+)\]/g, (_m, n) => (renumber.has(+n) ? ` [${renumber.get(+n)}]` : ''))
@@ -1685,7 +1686,7 @@ export function nodeAi(o: AiOptions) {
   const dealIds = async (): Promise<string[]> => { const r = await o.repo.list('deal', '_'); return r.ok ? r.value.map((l) => l.id) : []; };
   /**
    * The other deals that hold most of this deal's documents: the same files, by content, in another deal's data room,
-   * found as this deal's folders are indexed. Documents `SHARED_BY` or more other deals hold too, such as a precedents folder many
+   * found as this deal's folders are indexed. Documents `SHARED_BY` or more other deals hold too, such as a folder many
    * deals read, are left out: what is counted is this
    * deal's own (`of`). Another deal must hold at least `ALSO_LEAST` of them and `SHARE` of them, and `SHARE` of each of this
    * deal's folders large enough to judge (`ALSO_LEAST` documents and `FOLDER_PART` of them), so one folder shared with a
@@ -2161,9 +2162,12 @@ export function nodeAi(o: AiOptions) {
       const result = word(r.result);
       if (result === 'ok') {
         const where = fit('', r.where as Cited[], sent, false).sources;
-        // a blackline's pages are the model's reading of a change, and another project's document is not this deal's:
-        // alone they never settle an item
-        if (!quick && where.length && where.every((x) => x.reading || x.precedent)) { out.set(it.id, { kind: 'none', need: `a document of this deal that shows it, not only a blackline or another project's document: ${it.text}` }); continue; }
+        // a blackline's pages are the model's reading of a change: alone they never settle an item
+        if (!quick && where.length && where.every((x) => x.reading)) {
+          const need = `a document of this deal that shows it, not only a blackline: ${it.text}`;
+          out.set(it.id, { kind: 'none', need });
+          continue;
+        }
         const why = 'As "ok" it needs "where": at least one place that shows it, naming a document you were given, '
           + 'by its id, and a page that document has (or a sheet and cell for a spreadsheet).';
         const reason = 'It was found satisfied, but no page that shows it could be pointed to.';
@@ -2173,9 +2177,14 @@ export function nodeAi(o: AiOptions) {
       else if (result === 'finding') {
         const title = typeof r.title === 'string' ? r.title : ''; const paras = prose(r.body);
         const fitted = fit(paras.join(PARAGRAPH_SEAM), r.sources as Cited[], sent, false, true);
-        // another project's document, or a blackline not shown to be against this deal's own draft, never raises a
+        // a blackline not shown to be against this deal's own draft never raises a
         // finding by itself
-        if (fitted.sources.length && !fitted.sources.some((x) => mainIn(sent, x))) { out.set(it.id, { kind: 'none', need: `a document of this deal that shows it, not only another project's document or a blackline against one: ${it.text}` }); continue; }
+        if (fitted.sources.length && !fitted.sources.some((x) => mainIn(sent, x))) {
+          const need = 'a document of this deal that shows it, not only a blackline not shown to be against one of '
+            + `this deal's drafts: ${it.text}`;
+          out.set(it.id, { kind: 'none', need });
+          continue;
+        }
         // a finding stands on one source we can open: what matters most is often said in a single place
         const needsCitation = 'it needs at least one citation naming a document you were given, by its id, '
           + 'and a page that document has (or a sheet and cell for a spreadsheet), and none of yours do';
@@ -2346,7 +2355,7 @@ export function nodeAi(o: AiOptions) {
       const quoted = reused.map((q) => `${asAnswered(q)}: ${q.response}`);
       // a sentence of the model's that names an earlier response by its id is a credit in its own words: dropped, with
       // any source only it cited. The model never sees question numbers, so a quarter (Q3 2027) is never one (#286).
-      // a draft rests only on this deal's own documents: another project's, or a blackline against one, never answers
+      // a draft rests only on this deal's own documents: a blackline not shown to be against one never answers
       // by itself
       const none = { text: '', sources: [] as typeof out.sources };
       const credited = earlier.map((q) => q.id);
@@ -2386,7 +2395,12 @@ export function nodeAi(o: AiOptions) {
       // a finding: a place cited twice is one source, as when it was raised
       const out = fit(paras.join(PARAGRAPH_SEAM), r.value.reply.sources as Cited[], r.value.sent, false, true);
       // a finding stays as written unless one of this deal's own documents bears it out
-      if (!out.sources.some((x) => mainIn(r.value.sent, x))) return fail({ kind: 'failed', message: out.sources.length ? 'Only another project’s documents or a blackline against one bear on it, so it stays as written' : 'No page of the deal’s documents bears it out, so it stays as written' });
+      if (!out.sources.some((x) => mainIn(r.value.sent, x))) {
+        const message = out.sources.length
+          ? 'Only a blackline not shown to be against one of the deal’s drafts bears on it, so it stays as written'
+          : 'No page of the deal’s documents bears it out, so it stays as written';
+        return fail({ kind: 'failed', message });
+      }
       return ok({ body: out.text.split(PARAGRAPH_SEAM).filter((p) => p.trim()), sources: out.sources });
     },
     async dealBrief(dealId) {
