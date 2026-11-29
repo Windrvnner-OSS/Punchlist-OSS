@@ -130,14 +130,14 @@
     "kind": "loop",
     "line": "for (const code of Array.from(page.querySelectorAll('script, style'))) code.remove();",
     "count": 1,
-    "issue": 1319
+    "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
   },
   {
     "file": "src/ui/citedEditor.tsx",
     "kind": "loop",
     "line": "for (const node of Array.from(root.childNodes)) out += nodeText(node);",
     "count": 1,
-    "issue": 1319
+    "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
   },
   {
     "file": "src/ui/closeSettled.tsx",
@@ -522,14 +522,14 @@
     "kind": "pattern",
     "line": "const isNumber = (cell: string) => /^[\\d.,()%-]+$/.test(cell);",
     "count": 1,
-    "issue": 1245
+    "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
   },
   {
     "file": "src/ui/drafts.tsx",
     "kind": "pattern",
     "line": "const m = d.date ? /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(d.date) : null;",
     "count": 1,
-    "issue": 1250
+    "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
   },
   {
     "file": "src/ui/editField.tsx",
@@ -1474,7 +1474,7 @@
     "kind": "pattern",
     "line": "const now = (text: string) => text.replace(/^Searched /, 'Searching ').replace(/^Reviewed /, 'Reviewing ').replace(/^Listed /, 'Listing ');",
     "count": 3,
-    "issue": 1376
+    "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
   },
   {
     "file": "src/ui/research.tsx",

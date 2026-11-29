@@ -107,6 +107,52 @@ describe('allowance history', () => {
     expect(decided.stderr).toContain("decision replaces main's issue 7");
   });
 
+  describe('the reviewed display entries under #1384', () => {
+    const decision = 'Formatting a value for display, and screen-only state such as focus, an open menu, '
+      + 'or scroll position, stay in `src/ui` (#1384).';
+    const activeStep = {
+      file: 'src/ui/research.tsx', kind: 'pattern', issue: 1376, count: 3,
+      line: "const now = (text: string) => text.replace(/^Searched /, 'Searching ')"
+        + ".replace(/^Reviewed /, 'Reviewing ').replace(/^Listed /, 'Listing ');",
+    };
+    const displayEntry = { ...activeStep, issue: undefined, decision };
+
+    it('accepts the three reviewed tense matches at their original count', () => {
+      const repo = repository({ [baselineFile]: [activeStep], [verifiedFile]: [decision] });
+      repo.write(baselineFile, [displayEntry]);
+      const result = repo.run();
+      expect(result.stderr).toBe('');
+      expect(result.status).toBe(0);
+    });
+
+    it.each([
+      ['different file', { file: screen }],
+      ['timer', { kind: 'timer' }],
+      ['another line of the same issue', { line: 'const now = /other/;' }],
+      ['different original issue', { issue: 7 }],
+      ['different original count', { count: 2 }],
+    ] as const)('refuses the display decision for a %s', (_, changed) => {
+      const onMain = { ...activeStep, ...changed };
+      const repo = repository({ [baselineFile]: [onMain], [verifiedFile]: [decision] });
+      repo.write(baselineFile, [{ ...onMain, issue: undefined, decision }]);
+      expect(repo.run().status).toBe(1);
+    });
+
+    it('refuses a different verified decision or a smaller count during the switch', () => {
+      const repo = repository({ [baselineFile]: [activeStep], [verifiedFile]: [decision, 'A decision.'] });
+      repo.write(baselineFile, [{ ...displayEntry, decision: 'A decision.' }]);
+      expect(repo.run().status).toBe(1);
+      repo.write(baselineFile, [{ ...displayEntry, count: 2 }]);
+      expect(repo.run().status).toBe(1);
+    });
+
+    it('limits the switch to the pane-of-glass baseline', () => {
+      const repo = repository({ [vendorFile]: [activeStep], [verifiedFile]: [decision] });
+      repo.write(vendorFile, [displayEntry]);
+      expect(repo.run().status).toBe(1);
+    });
+  });
+
   describe('an entry moved to the new text of an edited line', () => {
     const filler = ['const a = 1;', 'const b = 2;', 'const c = 3;', 'const d = 4;', 'const e = 5;'];
     const before = ['import x from "y";', 'store.services.ai', ...filler].join('\n');
