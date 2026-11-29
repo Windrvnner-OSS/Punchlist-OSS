@@ -219,13 +219,6 @@
   {
     "file": "src/ui/citedEditor.tsx",
     "kind": "list",
-    "line": "&& clip.sources.every((x: Source) => typeof x?.docId === 'string' && typeof x?.loc === 'string');",
-    "count": 1,
-    "issue": 1311
-  },
-  {
-    "file": "src/ui/citedEditor.tsx",
-    "kind": "list",
     "line": "const at = from ? sources.findIndex((x) => x.docId === from.docId && x.loc === from.loc) : -1;",
     "count": 1,
     "issue": 1311
