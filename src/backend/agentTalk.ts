@@ -8,7 +8,7 @@ import type { ModelThread } from '../ports';
 import { curable } from './retry';
 import { dealDocKey, type AgentRun } from './agentRun';
 import { codeOf, type Sent, type TalkAsk, type ToolMode, type Unusable } from './agentKit';
-import { NATIVE_TOOLS, toolSpecs } from './agentPrompts';
+import type { ToolSpec } from './service';
 
 /** one turn of the main session, as the agent's loop puts it together */
 export interface Turn {
@@ -26,6 +26,9 @@ export interface Turn {
   docLine(sent: Sent): string;
   /** the system prompt with the tools as JSON blocks, and what a reply must hold */
   system: string;
+  /** the system prompt of a native or hybrid turn, and the tools as the service's own function tools */
+  native: string;
+  specs: ToolSpec[];
   keys: string[];
   shape: string;
   /** a reply the answer cannot use however it reads: a failed reply, asked again (#1105) */
@@ -58,7 +61,6 @@ export class KeptConversation {
   constructor(
     private readonly run: AgentRun,
     private readonly compactAt: (model: string) => number,
-    private readonly width: number,
   ) {
     const { kit, question } = run;
     // a thread kept without `opened` is an older one, whose model-side history names documents by label (#1162)
@@ -91,14 +93,14 @@ export class KeptConversation {
     const now = this.run.whole.map(dealDocKey).join(',');
     if (fresh) await this.keepTranscript();
     const message = this.message(turn, fresh, now);
-    const system = this.mode !== 'inline' ? `${NATIVE_TOOLS}\n\n${kit.rules}` : turn.system;
+    const system = this.mode !== 'inline' ? `${turn.native}\n\n${kit.rules}` : turn.system;
     const input: TalkAsk = {
       kind: 'answer',
       model: question.model,
       ...(fresh ? { system } : { conversation: this.id }),
       prompt: message.prompt,
       ...(message.files.length ? { files: message.files } : {}),
-      ...(this.mode !== 'inline' ? { tools: toolSpecs(this.width) } : {}),
+      ...(this.mode !== 'inline' ? { tools: turn.specs } : {}),
       ...(message.results ? { results: message.results } : {}),
       ...(tried ? { tried } : {}),
       unusable: turn.unusable,

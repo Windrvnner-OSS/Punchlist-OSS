@@ -1,0 +1,66 @@
+/**
+ * One batch of checklist items put to the check agent (agentCheckLoop.ts): the agent finds the documents, and each item
+ * comes out as `ok` or a `finding` with the places it rests on, a `gap` with the searches that came up empty, or a
+ * `weak` look that could not be used. Nothing is dropped: an item the agent left out, or never got to, is a gap, and a
+ * run that failed is weak, never a gap. The caller (ai.ts) settles what the agent cites and writes what comes out.
+ */
+import type { Source } from '../domain/model';
+import type { Checked, CheckQuestion } from './agentCheckLoop';
+
+/** a checklist item as the check lists it: by its permanent id, never a running number, and its words (#1162) */
+export const checkLine = (it: { id: string; text: string }) => `${it.id}: ${it.text}`;
+
+/** a checklist item as the check needs it */
+type CheckedItemText = { id: string; text: string };
+
+/** what one batch is run through: the agent, the model it works on, and the deal */
+export interface CheckRun {
+  agent: { check(question: CheckQuestion): Promise<Checked> };
+  model: string;
+  dealId: string;
+}
+export type Trail = { q: string; n: number }[];
+export type BatchResult =
+  | { kind: 'ok' | 'finding'; where: Source[]; trail: Trail }
+  | { kind: 'gap'; need?: string; trail: Trail; read: string[]; closed?: string[]; unread?: string[] }
+  | { kind: 'weak'; why: string };
+
+const ASK = 'Check each of these checklist items, each with its id, against the data room. Find the documents that '
+  + 'settle each one yourself, and read a document before you cite it.';
+const FAILED = 'The documents could not be searched.';
+const NO_PLACE = 'The places it named could not be opened.';
+
+/** the question for a batch: its items by id; the deal's own tools are the agent's */
+const questionFor = (run: CheckRun, items: CheckedItemText[]): CheckQuestion => ({
+  deals: [run.dealId],
+  withDeal: false,
+  model: run.model,
+  message: `${ASK}\n\n${items.map(checkLine).join('\n')}`,
+  about: '',
+  history: '',
+  must: {},
+  items: items.map((it) => it.id),
+});
+
+/** one item's result from what the agent answered; an item it did not answer is a gap with the batch's trail */
+function resultOf(done: Checked, id: string): BatchResult {
+  const got = done.items.find((x) => x.id === id);
+  const gap = (need?: string): BatchResult => ({
+    kind: 'gap', ...(need ? { need } : {}), trail: done.trail, read: done.docs,
+    ...(done.closed.length ? { closed: done.closed } : {}),
+    ...(done.unread.length ? { unread: done.unread } : {}),
+  });
+  if (!got || got.result === 'gap') return gap(got?.need || undefined);
+  if (!got.where.length) return { kind: 'weak', why: NO_PLACE };
+  return { kind: got.result, where: got.where, trail: done.trail };
+}
+
+/** a batch of items checked; throws only when the service cannot be reached */
+export async function checkBatch(run: CheckRun, items: CheckedItemText[]): Promise<Map<string, BatchResult>> {
+  const done = await run.agent.check(questionFor(run, items));
+  const out = new Map<string, BatchResult>();
+  for (const it of items) {
+    out.set(it.id, done.outcome === 'failed' ? { kind: 'weak', why: FAILED } : resultOf(done, it.id));
+  }
+  return out;
+}

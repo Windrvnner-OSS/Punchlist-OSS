@@ -8,7 +8,7 @@ import { StoreKeeper } from '../../src/backend/storeKeeper';
 import { StandInService } from '../../src/backend/service';
 import { nodeAi } from '../../src/backend/ai';
 import { memRepo } from '../adapters/memRepo';
-import { setup, doc, val, ask, deal, finding, listed, itemsIn, Mem, checkLines, type Call, OK, nth, affectedAs }
+import { setup, doc, val, ask, deal, finding, listed, itemsIn, Mem, checkLines, type Call, OK, nth, affectedAs, agentReads, isAgentAsk }
   from './reviewKit';
 import type { DocRecord } from '../../src/backend/documents';
 
@@ -53,14 +53,15 @@ describe('the document service on real folders', () => {
     const wanted = await a.docs.wanted('d1', recs.map((r) => r.docId));
     expect(recs.map((r) => [r.name, r.pages, r.summary])).toEqual([['Credit Agreement.pdf', 4, undefined]]); expect(wanted.length).toBe(1);   // one credit agreement, the new draft; no side letter
     // with the real document service behind it, the first pass sees the document as gone: the finding that cites it is marked, and the item it satisfied is looked at again
-    const svc = new StandInService((c) => (c.prompt.includes('Check each of these')
+    let agentSays: ReturnType<typeof agentReads> | undefined; let gone = false;   // once the side letter is gone nothing in the room answers the item
+    const svc = new StandInService((c) => (isAgentAsk(c) ? JSON.stringify((gone ? { items: [{ id: 'k1', result: 'gap' }] } : (agentSays ??= agentReads({ d1: b.docs.records('d1') }))(c as never))) : c.prompt.includes('Check each of these')
       ? JSON.stringify({ items: [{ id: 'k1', result: 'ok', where: [{ doc: nth(c, 1), page: 1 }] }] })
       : c.prompt.includes('core documents') ? '{"core": []}' : 'I cannot say'));
     const keeper = new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock }); const repo = memRepo(clock); const shared = new Mem();
     const root2 = tmp(); const vdr2 = path.join(root2, 'vdr'); put(vdr2, 'Side letter.pdf', pdf('side letter step-in rights')); const b = pc(root2, 'office'); await indexAll(b, vdr2);
     const ai = nodeAi({ service: svc, docs: b.docs, keeper, repo, shared, installId: 'office', clock, checklist: () => ({ broad: [{ id: 'k1', text: 'The side letter gives step-in rights' }], product: [], sector: [] }) });
     await deal(repo); await finding(repo, 'f_1', 'Side letter limits step-in', { sources: [{ doc: 'Side letter.pdf', loc: 'p. 1', docId: b.docs.records('d1')[0].docId }] });
-    val(await ai.firstPass('d1')); const n = svc.calls.length; fs.rmSync(path.join(vdr2, 'Side letter.pdf')); put(vdr2, 'Other.pdf', pdf('canteen menu')); await indexAll(b, vdr2);
+    val(await ai.firstPass('d1')); const n = svc.calls.length; gone = true; fs.rmSync(path.join(vdr2, 'Side letter.pdf')); put(vdr2, 'Other.pdf', pdf('canteen menu')); await indexAll(b, vdr2);
     const r = val(await ai.firstPass('d1')); const f = val(await repo.get('finding', 'f_1'))!.envelope.data as any;
     expect(r.marked).toEqual(['f_1']); expect(f).toMatchObject({ updated: true, updatedWhy: 'A document it cites is no longer in the data room' }); expect(checkLines(shared).filter((l) => l.item).map((l) => l.result)).toEqual(['ok', 'gap']); expect(r.gaps).toEqual([{ title: 'The side letter gives step-in rights' }]);
   });

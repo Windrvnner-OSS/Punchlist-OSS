@@ -69,7 +69,7 @@ import { AgentRun } from './agentRun';
 import { catchUp, pageNumber, search, type What } from './agentSearch';
 import { FolderMemory, FolderReader } from './agentFolder';
 import { KeptConversation, type Turn } from './agentTalk';
-import { inlineTools } from './agentPrompts';
+import { inlineTools, NATIVE_TOOLS, toolSpecs } from './agentPrompts';
 import { questionIdsIn, questionsForIds } from './qaRow';
 import { docsUnusable } from './recordIds';
 
@@ -162,7 +162,7 @@ class Answering {
     // what a tool result may add depends on what the model holds: a kept conversation's tokens count too (#480)
     this.run.held = () => this.held();
     this.folders = new FolderReader(this.run, folderMemory, limits);
-    this.conversation = new KeptConversation(this.run, limits.compactAt, limits.width);
+    this.conversation = new KeptConversation(this.run, limits.compactAt);
   }
 
   /** how many characters the model holds once the turn is sent again: none before the first turn (#480) */
@@ -249,7 +249,7 @@ class Answering {
 
   /** the pieces of this turn's prompt */
   private turnOf(turnNumber: number, last: boolean, files: string[], listing: string): Turn {
-    const { kit, question } = this;
+    const { kit } = this;
     const docLine = (s: Sent) => this.run.docLine(s);
     const ending = this.stopped
       ? ' The person stopped the research: answer now from what you have, with no tool, and say what was not looked at.'
@@ -262,6 +262,8 @@ class Answering {
       turnLine,
       docLine,
       system: `${inlineTools(this.limits.width)}\n\n${kit.rules}`,
+      native: NATIVE_TOOLS,
+      specs: toolSpecs(this.limits.width),
       keys: REPLY_KEYS,
       shape: REPLY_SHAPE,
       unusable: async (text) => (await this.namesUnknownQuestion(text)) || this.namesUnopenedDoc(text),

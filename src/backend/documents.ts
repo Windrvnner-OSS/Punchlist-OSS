@@ -406,7 +406,6 @@ export function nodeDocuments(o: DocumentsOptions) {
     const seen = sight.get(docId);
     return !!seen && seen.left && seers(seen).size === 0;
   };
-  const seenHere = (dealId: string, docId: string) => seers(both(dealId).sight.get(docId)).has(o.installId);
   /** whether this PC has said it sees the document at this place, and still does */
   const seenHereAt = (dealId: string, docId: string, folder: string, rel: string) => !!both(dealId).sight.get(docId)?.places.get(placeKey(folder, rel))?.by.has(o.installId);
   /** the documents of a deal: those whose file is known (a review can arrive before the line that says where its document is) and has not gone */

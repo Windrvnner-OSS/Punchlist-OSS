@@ -5,8 +5,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { tmp, put, StandInService, type PcApp } from './kit';
 import {
-  isPickAsk,
-  isPickForAsk,
+  isAgentAsk,
+  LISTED_ID,
   isDescribeAsk,
   isAffectsAsk,
   isVerifyAsk,
@@ -19,12 +19,34 @@ import {
 
 export const N_ITEMS = 2000, N_DOCS = 120;
 export const LIST = () => ({ broad: Array.from({ length: N_ITEMS }, (_, i) => ({ id: `b${i}`, text: `Agreement number ${i} is signed and dated` })), product: [], sector: [] });
+/** the folder an agreement is in, as the room below lays it out */
+const pathOf = (n: number) => `vdr/Legal ${'ABCDEFGHIJKL'[n % 12]}/Agreement ${n}.pdf`;
+/** the agreement an item is read against: its own when the room has it, else the first */
+const agreementOf = (n: number) => (n < N_DOCS ? n : 0);
+/** a stand-in check agent: it searches for each item's agreement, reads them all and cites each item's own */
+function agentFinds() {
+  let items: { id: string; n: number }[] = [];
+  return (c: Call) => {
+    const turn = +(/This is turn (\d+) of/.exec(c.prompt)?.[1] ?? 1);
+    if (turn === 1) items = [...c.prompt.matchAll(/^(\S+): Agreement number (\d+)/gm)].map((m) => ({ id: m[1], n: +m[2] }));
+    if (turn <= items.length) return { tool: 'find', query: `Agreement ${agreementOf(items[turn - 1].n)}` };
+    if (turn === items.length + 1) return { tool: 'read', docs: items.map((it) => pathOf(agreementOf(it.n))) };
+    const opened = new Map([...c.prompt.matchAll(new RegExp(`^(${LISTED_ID}): (?:.*/)?(Agreement \\d+\\.pdf)`, 'gm'))]
+      .map((m) => [m[2], m[1]]));
+    return { items: items.map((it) => {
+      const doc = opened.get(`Agreement ${agreementOf(it.n)}.pdf`);
+      return doc ? { id: it.id, result: 'ok', where: [{ doc, page: 1, quote: 'As the item requires.' }] }
+        : { id: it.id, result: 'gap' };
+    }) };
+  };
+}
 /** a model that finds every item satisfied; `onCheck` is called before each reply on checklist items */
 export function model(onCheck: () => void = () => {}) {
+  const agent = agentFinds();
   return new StandInService((x) => {
     const c = x as Call;
     if (isDescribeAsk(c)) return JSON.stringify({ summary: 'An agreement.', keywords: ['agreement'] });
-    if (isPickAsk(c) || isPickForAsk(c)) return 'I cannot say';
+    if (isAgentAsk(c)) return JSON.stringify(agent(c));
     const items = itemsIn(c);
     // each item is settled on its own agreement when the call has it, as a real model would cite it (a Check again starts from it)
     if (items.length) {

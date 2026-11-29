@@ -25,11 +25,15 @@
  *     them. A description is a summary and search terms, written once and kept;
  *   - one call is given a handful of documents, eight unless set otherwise: more than about ten and answers get worse.
  *     More documents means more calls, not bigger ones;
- *   - which handful is settled in two steps. A keyword search ranks the deal's files against what is being asked: no
- *     model, the same answer every time. Then the fast model picks from the top hundred of that ranking, each shown by
- *     path and summary (or its most-used words, if it has not been described) with the best core documents marked. If
- *     it cannot be asked, the top of the ranking is read as it stands;
- *   - a further document is read only when the answering model says what is missing;
+ *   - a chat answer settles which handful in two steps. A keyword search ranks the deal's files against what is being
+ *     asked: no model, the same answer every time. Then the fast model picks from the top hundred of that ranking, each
+ *     shown by path and summary (or its most-used words, if it has not been described) with the best core documents
+ *     marked. If it cannot be asked, the top of the ranking is read as it stands;
+ *   - a check picks nothing beforehand: the check agent (agentCheckLoop.ts), on the fast model, takes a few items at a
+ *     time, opens folders, searches the whole tree by names, paths and summaries, and reads what it needs; the standard
+ *     model then judges each item on the documents the agent cites. An item the agent leaves out is a gap with its search
+ *     trail, never dropped;
+ *   - a chat answer reads a further document only when the answering model says what is missing;
  *   - the deal brief is asked for again only when the findings have changed; gaps cost no call at all.
  *
  * What it costs is counted: every call to the model service is tallied by what it was for and which model took it, and
@@ -79,6 +83,9 @@ import { chatAgent, type AgentKit, type Sent, type Cited } from './agent';
 import { AI_DRAFTED, questionIdsIn, questionsForIds, responseHeader } from './qaRow';
 import { citesUnsent, docHandle, docsUnusable, namesOnlyShown, sentAs, unknownIds, unknownInPairs } from './recordIds';
 import type { DealDoc, Looked, Unusable } from './agentKit';
+import { checkBatch, checkLine, type BatchResult } from './agentCheck';
+import { checkAgent } from './agentCheckLoop';
+import { treeKit } from './agentTreeKit';
 import {
   RATINGS, riskGroups, keyRisksOf, unratedFindings, type Grouped, type Rating, type RiskGroup,
 } from '../domain/memo';
@@ -152,7 +159,7 @@ export interface AiOptions {
   width?: number;
   /** how many of the best-ranked documents the fast model picks from (default: control.limits.shortlist) */
   shortlist?: number;
-  /** most calls one search run of the chat agent, or of the checks, makes (default: control.limits.searchCalls) */
+  /** most calls one search run of the chat agent makes (default: control.limits.searchCalls) */
   searchCalls?: number;
   /** a folder of more documents than this is read by the chat agent only once the person agrees (default: control.limits.folderDocs) */
   folderDocs?: number;
@@ -359,8 +366,6 @@ const ALSO_LEAST = 10, SHARE = 0.6, SHARED_BY = 3, ALSO_MS = 10 * 60_000, ALSO_M
 const FOLDER_PART = 0.25;
 const ARRIVALS = 100;                                              // new documents put to the fast model in one question
 const UNSAVED = 'The finding it raised could not be saved.';
-const GAPS_AT_ONCE = 4;                                             // items handed to the chat agent in one of its runs when a check fills its gaps
-const SECOND_LOOKS = 5;                                            // items whose second look is asked for in one question to the fast model
 const deeper = (f: FullCheck | undefined) => (f?.mode === 'quick' && f.sample && f.sample.size > 0 && f.sample.overturned / f.sample.size > OVERTURNED ? f.sample : null);
 /** `weak` is a reply on an item that cannot be used: `why` says what is wrong with it, in words fit to send back, and `said` is what was sent */
 /** `where` are the places an "ok" rests on (none when the fast model was only asked whether an item still stands). On a weak reply, `why` is what the model is told and `reason` what a person is told if the item ends up not settled. */
@@ -369,11 +374,6 @@ const deeper = (f: FullCheck | undefined) => (f?.mode === 'quick' && f.sample &&
 export const workstreamOf = (w: unknown) => (typeof w === 'string' ? WORKSTREAMS.find((x) => x.toLowerCase() === w.trim().toLowerCase()) ?? '' : '');
 /** what the model is told when it checks checklist items against documents; `redo` holds why its last replies failed */
 type Redo = Map<string, { why: string; said?: unknown }>;
-/**
- * A checklist item as a check prompt lists it: by its permanent id, never a running number its words could be
- * confused with, and its words; parts are sized by this line, id included (#1162)
- */
-const checkLine = (it: ChecklistItem) => `${it.id}: ${it.text}`;
 function checkPrompt(listing: string, items: ChecklistItem[], quick: boolean, redo?: Redo) {
   const where = quick ? '' : ' Add "where": the one or two places that show it, each naming a document you were given, '
     + 'by its id, and its page (or sheet and cell for a spreadsheet), with a short "quote" of the words there.';
@@ -478,7 +478,9 @@ function memoGroupRows(value: unknown, ids: Set<string>): RiskGroup[] {
   })).filter((group) => group.findings.length);
 }
 
-const withoutMemoMarks = (text: string, space = '') => text.replace(/\s*\[\d+\]/g, space)
+/** a text without its [n] source markers, each replaced by `space` */
+const withoutMarks = (text: string, space = '') => text.replace(/\s*\[\d+\]/g, space);
+const withoutMemoMarks = (text: string, space = '') => withoutMarks(text, space)
   .replace(/\{([^{}|]+)\|[^{}]*\}/g, '$1');
 const MEMO_RISK_WORDS = 200;
 const MEMO_RISK_SHAPE = '{"paragraphs": ["one paragraph per string, with [n] markers"], "sources": [...]}';
@@ -1251,8 +1253,6 @@ export function nodeAi(o: AiOptions) {
   }
   /** whether a source cited from these documents is one of this deal's own, which may be a main source */
   const mainIn = (sent: Sent[], x: Source) => { const sec = new Map<string, Set<string>>(); const of = (d: string) => sec.get(d) ?? (sec.set(d, kindsOf(d).secondary), sec.get(d)!); return sent.some((s) => s.rec.docId === x.docId && (!x.dealId || x.dealId === s.dealId) && !of(s.dealId).has(x.docId)); };
-  /** whether a source is never a main one: a blackline not shown to be against this deal's own draft */
-  const secondary = (dealId: string, docId: string) => kindsOf(dealId).secondary.has(docId);
   /**
    * each blackline of a deal, by id, with its clean draft's record, worked out once for a whole list: pairing each of
    * many documents on its own would look the deal's blacklines up again for every one of them
@@ -1339,12 +1339,11 @@ export function nodeAi(o: AiOptions) {
    * What to read for something, in two steps: the keyword ranking, then the fast model's pick from the top of it, each
    * file shown by its full path and summary with core documents marked. `room` at most, none if nothing bears on it.
    * `rankBy` is the words to rank by when `what` says more than them. Null when the model could not be asked or its
-   * reply could not be read; the caller then goes by the ranking alone. `found` are documents a search found for it
-   * they head the list, and the ranking fills the rest.
+   * reply could not be read; the caller then goes by the ranking alone.
    */
-  async function pick(dealId: string, what: string, not: Set<string>, room: number, core: string[], rankBy = what, found: DocRecord[] = []): Promise<DocRecord[] | null> {
-    // what searches found heads the list, still with two at most of the sources that are never a main one ahead
-    const list = aside(dealId, headed(found, ranked(dealId, rankBy, not, core), not)); if (!list.length || room < 1) return [];
+  async function pick(dealId: string, what: string, not: Set<string>, room: number, core: string[], rankBy = what): Promise<DocRecord[] | null> {
+    // two at most of the sources that are never a main one come ahead
+    const list = aside(dealId, headed(ranked(dealId, rankBy, not, core), not)); if (!list.length || room < 1) return [];
     const ask = `Which of them should be read for this?\n${what}\n\nChoose up to ${room}, the most useful first. `
       + 'Start from the core documents, and choose another only when this needs it. If none of them bears on it, '
       + 'choose none.\nReply as JSON: {"read": ["an id", "another id"]}';
@@ -1393,39 +1392,6 @@ export function nodeAi(o: AiOptions) {
     return { folders, docs, near: folders.length ? [] : [...near].sort().slice(0, 40) };
   }
   /**
-   * The same two steps for several things at once, when each needs documents of its own: one ranking against all of
-   * them, and one question to the fast model, which says for each which files to read, `each` at most and none if none
-   * bears on it. One call in place of one per thing. Null when the model could not be asked or its reply could not be
-   * read; the caller then goes by the ranking, thing by thing. `found` are the documents a search found for each thing
-   * they head the list, each thing is told which they are, and the ranking fills the rest.
-   */
-  async function pickFor(dealId: string, things: { id: string; what: string; rankBy: string }[], not: Set<string>, each: number, core: string[], found?: Map<string, DocRecord[]>): Promise<Map<string, DocRecord[]> | null> {
-    const list = headed(found ? interleave(things.map((t) => found.get(t.id) ?? [])) : [], ranked(dealId, things.map((t) => t.rankBy).join(' '), not, core), not); const out = new Map<string, DocRecord[]>(things.map((t) => [t.id, []]));
-    const hint = (t: { id: string }) => {
-      const at = (found?.get(t.id) ?? []).filter((r) => list.includes(r)).map((r) => r.docId);
-      return found?.has(t.id) ? ` (its searches found ${at.length ? at.join(', ') : 'none of them'})` : '';
-    };
-    if (!list.length || each < 1 || !things.length) return out;
-    // each item is shown by its permanent id, never a running number its words could be confused with (#1162)
-    const asked = things.map((t) => `${t.id}: ${t.what.replace(/\n/g, ' ')}${hint(t)}`).join('\n');
-    const ask = `Which of them should be read for each of these?\n${asked}\n\nFor each, choose up to ${each}, the most `
-      + 'useful first. If none of the files bears on one, choose none for it.\n'
-      + `Reply as JSON: {"read": {"${things[0].id}": ["an id", "another id"]}}`;
-    const ids = things.map((t) => t.id);
-    const reply = await askPick(list, `${pickListing(list, core, dealId)}\n\n${ask}`, ids);
-    if (!reply || !('read' in reply) || !reply.read || typeof reply.read !== 'object') return null;
-    const picked = (v: unknown) => pickedFrom(list, v, each);
-    // one list for all of them: each is given it
-    if (Array.isArray(reply.read)) {
-      for (const t of things) out.set(t.id, picked(reply.read));
-      return out;
-    }
-    for (const [k, v] of Object.entries(reply.read as Record<string, unknown>)) {
-      if (out.has(k)) out.set(k, picked(v));
-    }
-    return out;
-  }
-  /**
    * Without the fast model's pick: the top of the ranking as it stands. Only files that answer to the words, and, when
    * `withCore`, core documents after them.
    */
@@ -1433,102 +1399,13 @@ export function nodeAi(o: AiOptions) {
     const q = words(what, dealId); const isCore = withCore ? starred(core) : new Set<string>(); const list = ranked(dealId, what, not, core); const s = scores(dealId, list, q);
     return list.filter((r) => (s.get(r.docId) ?? 0) > 0 || isCore.has(r.docId)).slice(0, Math.max(0, room));
   }
-  /** documents a search found, first, then the ranking, with none twice and none of `not`: the list the fast model picks from, `shortlist` long */
-  const headed = (found: DocRecord[], rest: DocRecord[], not: Set<string>) => [...new Set([...found, ...rest])].filter((r) => !not.has(r.docId)).slice(0, shortlist);
+  /** the ranking without any of `not`, `shortlist` long: the list the fast model picks from */
+  const headed = (ranking: DocRecord[], not: Set<string>) => ranking.filter((r) => !not.has(r.docId)).slice(0, shortlist);
   /** several lists as one, taking each list's first, then each one's second, and so on: no list crowds out the others */
   const interleave = <T,>(lists: T[][]): T[] => { const out: T[] = []; for (let i = 0; lists.some((l) => i < l.length); i++) for (const l of lists) if (i < l.length && !out.includes(l[i])) out.push(l[i]); return out; };
 
-  // ── the checks' search agent ───────────────────────────────────────────────────────────────────────────────────
-  /**
-   * Finding the documents for checklist items, as the chat agent's search helper does: the fast model says what to search
-   * for, in the words the documents are likely to use (their usual names, defined terms, abbreviations), and each search
-   * runs on the word index with no model. Searches that find nothing are put once more in other words. What was searched
-   * for, and how many documents answered, is the item's search trail, kept on its result and shown on a gap.
-   *
-   * Calls are counted per search run (`searchCalls`). A search that cannot be made (the budget is spent, or
-   * the fast model's reply cannot be read) returns null, and the caller picks documents as it did before searches:
-   * a failed search is never taken to mean that nothing was found, so it never makes a gap by itself.
-   * Throws only when the service cannot be reached.
-   */
+  /** the searches made for an item and how many documents answered each: kept on its result, shown on a gap */
   type Trail = { q: string; n: number }[];
-  /** words a model gives in place of a search when it has none ("None", "not applicable", "TBD"); a search of only these, or of nothing the index keeps, is no search */
-  // folded as the index folds words (`kept`), so each entry matches the form a reply's words take; "n" and "a" are the
-  // words of "N/A" and "n.a.", which `kept` keeps whatever their length
-  const NO_SEARCH = new Set([
-    'additional', 'a', 'applicable', 'applies', 'apply', 'available', 'cannot', 'cant', 'empty', 'extra', 'find',
-    'found', 'further', 'given', 'idea', 'keyword', 'keywords', 'missing', 'more', 'n', 'na', 'nan', 'necessary',
-    'need', 'needed', 'needs', 'neither', 'never', 'nil', 'no', 'non', 'none', 'nor', 'not', 'nothing', 'null',
-    'other', 'others', 'pass', 'pending', 'placeholder', 'provided', 'queries', 'query', 'relevant', 'require',
-    'required', 'requires', 'result', 'results', 'search', 'searched', 'searches', 'searching', 'skip', 'skipped',
-    'specific', 'sure', 'tba', 'tbc', 'tbd', 'term', 'terms', 'unable', 'unclear', 'undefined', 'unknown', 'unsure',
-    'word', 'words'
-  ].map(fold));
-  const isSearch = (x: string) => kept(x).some((w) => !NO_SEARCH.has(w));
-  const SEARCHES = 3;                                                            // searches the fast model may give one item at a time
-  const FOUND = 12;                                                              // documents one item's searches put at the head of the pick list
-  /** a checklist item for a search, and the searches already made for it that found nothing */
-  const triedLine = (t: { id: string; what: string }, tried?: Map<string, Trail>) => {
-    const done = tried?.get(t.id) ?? [];
-    const before = done.length ? ` (searched already, finding nothing: ${done.map((x) => `"${x.q}"`).join(', ')})` : '';
-    // each item is shown by its permanent id, never a running number its words could be confused with (#1162)
-    return `${t.id}: ${t.what.replace(/\s+/g, ' ')}${before}`;
-  };
-  /** what the fast model is asked for the searches for some checklist items; `tried`, when it is asked once more */
-  const queryPrompt = (them: { id: string; what: string }[], tried?: Map<string, Trail>) => {
-    const again = tried ? ' Each has been searched for already and nothing answered: search in other words.' : '';
-    return [
-      'These are items of a due diligence checklist for a project-finance deal, each with its id:',
-      ...them.map((t) => triedLine(t, tried)),
-      '',
-      'The documents in the data room are searched by the words in their file names, folder names and text. For each'
-        + ` item, write up to ${SEARCHES} short searches, a few words each, for the documents that would settle it: the`
-        + ' names such documents usually have, and the words and defined terms they use. If you have no search for an'
-        + ` item, give it an empty list.${again}`,
-      `Reply as JSON: {"queries": {"${them[0].id}": ["…", "…"]}}`,
-    ].join('\n');
-  };
-  /** a search reply naming an item, in its words or as a key, by an id it was not shown is asked again (#1162) */
-  const queryUnusable = (ids: string[]) => (text: string) => {
-    const queries = readJson(text, ['queries'])?.queries;
-    return !namesOnlyShown(text, ids) || (isObject(queries) && unknownIds(Object.keys(queries), ids).length > 0);
-  };
-  async function searchFor(
-    dealId: string, things: { id: string; what: string }[], not: Set<string>, core: string[],
-  ): Promise<{ found: Map<string, DocRecord[]>; trails: Map<string, Trail> } | null> {
-    if (!things.length) return { found: new Map(), trails: new Map() };
-    const ask = async (them: typeof things, tried?: Map<string, Trail>): Promise<Map<string, string[]> | null> => {
-      let reply: { queries?: unknown } | null;
-      const input: Ask = { kind: 'query', model: (await models()).fast, system: JSON_ONLY,
-        prompt: queryPrompt(them, tried), unusable: queryUnusable(them.map((t) => t.id)) };
-      try { reply = await askJson(input, ['queries'], undefined, false); }
-      catch (e) { if (unreachable(e)) throw e; return null; }                  // out of calls for this search, or the call failed: no search
-      if (!reply?.queries || typeof reply.queries !== 'object' || Array.isArray(reply.queries)) return null;
-      const out = new Map<string, string[]>();
-      // a "search" with no word the index can look for ("N/A", "-", only filler words), or only placeholders ("None", "TBD"), is how a model gives none: it is not counted as one
-      for (const [k, v] of Object.entries(reply.queries as Record<string, unknown>)) {
-        const t = them.find((x) => x.id === k);
-        const said = strings(v).map((x) => x.replace(/\s+/g, ' ').trim());
-        if (t) out.set(t.id, said.filter((x) => isSearch(x)).slice(0, SEARCHES));
-      }
-      return out;
-    };
-    // a search's count is of every document that answers to it, read already or not, so a trail never says nothing answered when something did
-    const run = (q: string, pre: { all: DocRecord[]; bl: ReturnType<typeof cleanOf> }) => { const all = ranked(dealId, q, new Set(), core, true, pre); return { n: all.length, got: all.filter((r) => !not.has(r.docId)) }; };
-    const found = new Map<string, DocRecord[]>(); const trails = new Map<string, Trail>(); const hits = new Map<string, DocRecord[][]>();
-    // each search takes some milliseconds at data-room scale, so the backend yields between them rather than hold the app for a whole reply's searches
-    const take = async (said: Map<string, string[]>, them: typeof things) => { const pre = { all: o.docs.records(dealId), bl: cleanOf(dealId) }; for (const t of them) for (const q of said.get(t.id) ?? []) { await new Promise<void>((r) => setImmediate(r)); const { n, got } = run(q, pre); (hits.get(t.id) ?? hits.set(t.id, []).get(t.id)!).push(got); trails.set(t.id, [...(trails.get(t.id) ?? []), { q, n }]); } };
-    return budget.run({ left: o.searchCalls ?? control.limits.searchCalls }, async () => {
-      const first = await ask(things); if (!first) return null;
-      await take(first, things);
-      // an item the reply gave no searches for was not searched: it is left out of `found`, and is picked for as before
-      const given = (said: Map<string, string[]> | null, t: (typeof things)[number]) => !!said?.get(t.id)?.length;
-      const none = things.filter((t) => given(first, t) && !(hits.get(t.id) ?? []).some((l) => l.length));
-      // once more in other words; an item whose second search cannot be made, or is given none, is left out of `found` too
-      const again = none.length ? await ask(none, trails) : null; if (again) await take(again, none);
-      for (const t of things) if (given(first, t) && (!none.includes(t) || given(again, t))) found.set(t.id, interleave(hits.get(t.id) ?? []).slice(0, FOUND));
-      return { found, trails };
-    });
-  }
   /** the documents a question starts with: what it must have, then the fast model's pick from the ranking, or failing that the top of the ranking */
   async function start(dealId: string, question: string, must: string[], room: number, core: string[], skip: string[] = []): Promise<DocRecord[]> {
     // what it must have counts against the call's room too: the first `room` of them, in the order given (attachments come first)
@@ -1643,15 +1520,18 @@ export function nodeAi(o: AiOptions) {
   }
   /** whether, of the documents meant to be sent, one that was not is one whose folder cannot be reached just now */
   const lostSome = (sent: Sent[], got: Sent[]) => got.length < sent.length && [...new Set(sent.map((s) => s.dealId))].some((d) => awayAmong(d, sent.filter((s) => s.dealId === d && !got.includes(s)).map((s) => s.rec.docId)));
+  /** names as a reason lists them: the first three, then how many more */
+  const namesOf = (all: string[]) => { const shown = all.slice(0, 3); const more = all.length - shown.length; return more ? `${shown.join(', ')} and ${more} more` : shown.length > 1 ? `${shown.slice(0, -1).join(', ')} and ${shown[shown.length - 1]}` : shown[0]; };
+  /** the reason an item waits on documents in folders this person may not open: the folders are named, not each file in them */
+  const closedWhy = (folders: string[]) => `The folder${folders.length === 1 ? '' : 's'} ${namesOf(folders)} could not be opened on this PC.`;
   /** the reason an item could not be checked when some of its documents cannot be read just now, naming them (the first three, then how many more) */
   const awayWhy = (dealId: string, docIds: string[]) => {
     const ids = docIds.length ? [...new Set(o.docs.away?.(dealId, [...new Set(docIds)]) ?? [])] : []; if (!ids.length) return AWAY;
-    const listOf = (all: string[]) => { const shown = all.slice(0, 3); const more = all.length - shown.length; return more ? `${shown.join(', ')} and ${more} more` : shown.length > 1 ? `${shown.slice(0, -1).join(', ')} and ${shown[shown.length - 1]}` : shown[0]; };
     // out of reach because a folder may not be opened by this person: the folder is named, not each file in it
     const shut = o.docs.shut?.(dealId, ids) ?? new Map<string, string>(); const folders = [...new Set(shut.values())].filter(Boolean);
-    if (folders.length && shut.size === ids.length) return `The folder${folders.length === 1 ? '' : 's'} ${listOf(folders)} could not be opened on this PC.`;
+    if (folders.length && shut.size === ids.length) return closedWhy(folders);
     const names = new Map(o.docs.records(dealId).map((r) => [r.docId, r.name])); const all = [...new Set(ids.map((id) => names.get(id) ?? '').filter(Boolean))]; if (!all.length) return AWAY;
-    return `${AWAY.slice(0, -1)}: ${listOf(all)}.`;
+    return `${AWAY.slice(0, -1)}: ${namesOf(all)}.`;
   };
   /** whether any of these documents, which could not be sent, is one whose folder cannot be reached just now */
   const awayAmong = (dealId: string, docIds: string[]) => docIds.length > 0 && (o.docs.away?.(dealId, docIds).length ?? 0) > 0;
@@ -1716,6 +1596,10 @@ export function nodeAi(o: AiOptions) {
   const record = async <T>(kind: 'finding' | 'question', id: string): Promise<T | null> => { const r = await o.repo.get(kind, id); return r.ok && r.value ? (r.value.envelope.data as T) : null; };
   /** a deal's findings or questions; null when they cannot be read just now (a deal not read yet while the folder is out of reach) */
   const live = async <T>(kind: 'finding' | 'question', dealId: string): Promise<T[] | null> => { const r = await o.repo.list(kind, dealId); return r.ok ? r.value.map((l) => l.envelope.data as T) : null; };
+  /** the documents of a deal in a folder this person may not open, each with that folder; none when that cannot be known */
+  function shutOf(dealId: string): Map<string, string> {
+    try { return o.docs.shut?.(dealId, o.docs.records(dealId).map((r) => r.docId)) ?? new Map(); } catch { return new Map(); }
+  }
   /** what the chat agent is made of: the main session's turns, with search (the helper below reads on the fast model) and read; the checks reuse it to fill their gaps (`fill`) */
   const agentKit: AgentKit = {
     models, records: (d) => o.docs.records(d), words, send, fit, where, cleanDrafts: cleanDraftsOf, rules: RULES,
@@ -1733,6 +1617,7 @@ export function nodeAi(o: AiOptions) {
       ...(o.service.remove ? { drop: (fileId: string) => o.service.remove!(fileId) } : {}),
     } : {}),
     ranking: searchRanking,
+    tree: (d) => treeKit({ dealId: d, records: o.docs.records(d), shut: shutOf(d), clean: cleanOf(d), where, rank: (not, q) => ranked(d, q, not, [], true) }),
     readPage: (deals, model, ask, docs) =>
       readSearchPage({ left: o.searchCalls ?? control.limits.searchCalls }, deals, model, ask, docs),
     findings: async (d) => (await live<{ title?: string; body?: string[]; status?: string }>('finding', d))?.map((f) => ({ title: String(f.title ?? ''), body: strings(f.body), status: String(f.status ?? 'open') })) ?? null,
@@ -2415,17 +2300,15 @@ export function nodeAi(o: AiOptions) {
         .flatMap((p) => p.split(/\n\s*\n/)).filter((p) => p.trim())
         // a link to a finding that is not there becomes plain words
         .map((p) =>
-          p
-            .replace(/\{([^{}|]+)\|([^{}]*)\}/g, (_m, phrase, id) =>
-              ids.has(String(id).trim()) ? `{${phrase}|${String(id).trim()}}` : phrase,
-            )
-            .replace(/\s*\[\d+\]/g, ''),
+          withoutMarks(p.replace(/\{([^{}|]+)\|([^{}]*)\}/g, (_m, phrase, id) =>
+            ids.has(String(id).trim()) ? `{${phrase}|${String(id).trim()}}` : phrase,
+          )),
         )
         // an id written outside a link is never shown
         .map((p) => unid(p, ids));
       let paragraphs: string[];
       try {
-        const m = await models(); const prompt = `These are the open findings on a deal:\n${open.map((f) => `${f.id} (${f.workstream}): ${f.title}. ${f.body.join(' ').replace(/\s*\[\d+\]/g, '')}`).join('\n')}\n\nWrite two short paragraphs for someone opening the deal: what matters most and why. To point at a finding, write {a few of your own words|its id}. Never write an id anywhere else.\nReply as JSON: {"paragraphs": ["…", "…"]}`;
+        const m = await models(); const prompt = `These are the open findings on a deal:\n${open.map((f) => `${f.id} (${f.workstream}): ${f.title}. ${withoutMarks(f.body.join(' '))}`).join('\n')}\n\nWrite two short paragraphs for someone opening the deal: what matters most and why. To point at a finding, write {a few of your own words|its id}. Never write an id anywhere else.\nReply as JSON: {"paragraphs": ["…", "…"]}`;
         // a link naming a finding by an id it was not shown is a failed reply, asked again (#1162)
         const unusable = memoUnusable([...ids], linkedIds);
         const brief = (model: string, text: string, fix = false) => askJson<{ paragraphs?: unknown }>(
@@ -2452,7 +2335,7 @@ export function nodeAi(o: AiOptions) {
     async memo(dealId) {
       const all = await o.repo.list('finding', dealId); if (!all.ok) return all;
       const open = all.value.map((l) => l.envelope.data as { id: string; title: string; workstream: string; status: string; body: string[]; raisedAt?: string; sources?: Source[] }).filter((f) => f.status === 'open');
-      const plain = (f: (typeof open)[number]) => `${f.title}. ${f.body.join(' ').replace(/\s*\[\d+\]/g, '')}`;
+      const plain = (f: (typeof open)[number]) => `${f.title}. ${withoutMarks(f.body.join(' '))}`;
       const keyOf = (f: (typeof open)[number]) => createHash('sha256').update(JSON.stringify([f.title, f.workstream, f.body])).digest('hex').slice(0, 16);
       const ratings: Record<string, Rating> = {}; const kept = new Map<string, { key: string; rating: Rating }>();
       try { for (const l of await lines(dealId)) for (const x of l.rated ?? []) kept.set(x.id, x); } catch { /* an unreadable log: rate afresh */ }
@@ -2835,7 +2718,7 @@ export function nodeAi(o: AiOptions) {
       if (!read.length) return fail({ kind: 'failed', message: 'No points were found in it' });
       // a point the list numbers nothing is known by its place
       const points = read.map((p, k) => ({ ...p, n: p.n.trim() ? p.n : String(k + 1) }));
-      const fs = i.findings.map((f) => `${f.title.replace(/\s+/g, ' ')}${f.text ? `: ${clean(f.text.replace(/\s*\[\d+\]/g, ''))}` : ''}`);
+      const fs = i.findings.map((f) => `${f.title.replace(/\s+/g, ' ')}${f.text ? `: ${clean(withoutMarks(f.text))}` : ''}`);
       const ws = new Map(i.workstreams.map((w) => [w.toLowerCase(), w]));
       const sorted = new Map<number, { title: string; workstream: string; same?: { finding: string } | { point: number } }>();
       // A part's call holds its own points, every point before them (an earlier point it may repeat) and the findings, so
@@ -2934,7 +2817,7 @@ export function nodeAi(o: AiOptions) {
       // A "same" named from opening words or titles may be the wrong one: two points can open
       // alike and ask opposite things, as can a revised point and the finding its first version made. Each is confirmed in a call that shows both in full, a part at a time (parts.ts); one not confirmed, or
       // cut off even alone, is not joined, and its point becomes a finding of its own. A call that fails fails the import.
-      const full = (f: { title: string; text?: string }) => `${f.title.replace(/\s+/g, ' ')}${f.text ? `: ${clean(f.text.replace(/\s*\[\d+\]/g, ''))}` : ''}`;
+      const full = (f: { title: string; text?: string }) => `${f.title.replace(/\s+/g, ' ')}${f.text ? `: ${clean(withoutMarks(f.text))}` : ''}`;
       const byId = new Map(i.findings.map((f) => [f.id, f]));
       const pairs = [...loose].sort((a, b) => a - b).map((k) => { const same = sorted.get(k)!.same!; return { k, a: points[k].text, b: 'finding' in same ? `the finding ${full(byId.get(same.finding)!)}` : `the earlier point ${points[same.point].text}` }; });
       if (pairs.length) {
@@ -3026,8 +2909,8 @@ export function nodeAi(o: AiOptions) {
   async function verify(dealId: string, f: Raised, model: string, core: string[], also: string[] = [], heard: Asked[] = []): Promise<{ stands: boolean } | null> {
     const docs = await sendable(dealId, await start(dealId, `${f.title} ${f.body.join(' ')}`, [...also, ...f.sources.map((x) => x.docId).filter((x): x is string => !!x)]   /* what prompted the re-check first: the cap never drops it */, width, core)); if (!docs.length) return null;
     // a closed finding is asked the other way round: "stands" is whether it stays closed
-    const ask = f.closed ? `This finding was raised on the deal earlier, and a person has closed it.\nTitle: ${f.title}\nAs written: ${f.body.join(' ').replace(/\s*\[\d+\]/g, '')}\n\nGoing by the documents as they are now, does it stay closed? It does not if a document now shows the problem again, shows it was not settled, or makes it worse.\nReply as JSON: {"stands": true}`
-      : `This finding was raised on the deal earlier.\nTitle: ${f.title}\nAs written: ${f.body.join(' ').replace(/\s*\[\d+\]/g, '')}${await responsesOn(dealId, f.id, heard)}\n\nGoing by the documents as they are now, and any responses above, does it still stand as written? It does not if a document or a response now says otherwise, settles it, or makes it worse.\nReply as JSON: {"stands": true}`;
+    const ask = f.closed ? `This finding was raised on the deal earlier, and a person has closed it.\nTitle: ${f.title}\nAs written: ${withoutMarks(f.body.join(' '))}\n\nGoing by the documents as they are now, does it stay closed? It does not if a document now shows the problem again, shows it was not settled, or makes it worse.\nReply as JSON: {"stands": true}`
+      : `This finding was raised on the deal earlier.\nTitle: ${f.title}\nAs written: ${withoutMarks(f.body.join(' '))}${await responsesOn(dealId, f.id, heard)}\n\nGoing by the documents as they are now, and any responses above, does it still stand as written? It does not if a document or a response now says otherwise, settles it, or makes it worse.\nReply as JSON: {"stands": true}`;
     const reply = await verifyAsk(sentOf(dealId, docs), model, ask);
     if (reply === undefined) {
       return null;
@@ -3227,16 +3110,7 @@ export function nodeAi(o: AiOptions) {
     // a gap already searched for on these same documents is not searched again: nothing has arrived that a search could find (cost)
     // (and worded the same: a reworded item is searched for afresh, and never shows the old wording's searches)
     const searched = (it: ChecklistItem) => { const l = prior.get(it.id); return l?.result === 'gap' && l.run === run && l.text === it.text && !!l.trail?.length; };
-    const trailed = (trails: Map<string, Trail> | undefined) => { for (const [id, t] of trails ?? []) trailOf.set(id, [...(trailOf.get(id) ?? []), ...t]); };
-    /** items a full check would leave open, held back for the chat agent's search while `holding` (see `fill`) */
-    const held = new Map<string, { it: ChecklistItem; result: Outcome; why?: string }>(); let holding = false;
-    /** while the agent's documents are read against held items: what the check left each as, written again if they leave it open */
-    const kept = new Map<string, { result: Outcome; why?: string; need?: string }>();
     const note = async (it: ChecklistItem, result: Outcome, finding?: string, more: { where?: Source[] | CheckLine['where']; why?: string } = {}) => {
-      if (holding && ((result === 'gap' && !searched(it)) || (result === 'unsettled' && !isAway(more.why) && more.why !== UNSAVED))) { held.set(it.id, { it, result, ...(more.why ? { why: more.why } : {}) }); return; }
-      const was = kept.get(it.id);
-      // a problem found whose finding could not be saved is not hidden behind the old result
-      if (was && (result === 'gap' || (result === 'unsettled' && more.why !== UNSAVED))) { result = was.result; more = was.why ? { why: was.why } : {}; if (was.need) needOf.set(it.id, was.need); else needOf.delete(it.id); }
       const where = result === 'ok' ? (more.where ?? []).flatMap((x) => (x.docId ? [{ docId: x.docId, loc: x.loc, ...(x.quote ? { quote: x.quote } : {}) }] : [])) : [];
       // the documents a satisfied item was settled on count among those it was read against, so that one of them going is noticed
       const trail = trailOf.get(it.id)?.length
@@ -3385,55 +3259,6 @@ export function nodeAi(o: AiOptions) {
       }
       return wanting;
     };
-    /**
-     * Documents this person may not open: those in a closed folder, and a blackline whose clean draft is in one (it is
-     * never sent without it). Found over the whole deal the first time a batch's chosen documents cannot all be read and one
-     * of them is in such a folder, and again if another closes; null until then.
-     *
-     * Documents are chosen for a batch of items together, so one closed document would hold back every item in the batch.
-     * When the choice takes one in, each item's own documents are asked for instead, a few items to a question to the fast
-     * model (`pickFor`): an item whose own include one waits as "could not be checked", naming the folder, and the rest are
-     * checked on their own documents. Closed core documents are not offered: they would hold back every item. A document
-     * out of reach for any other reason (a drive that dropped) still holds back all the items it was chosen for.
-     */
-    let shutDocs: Set<string> | null = null; let shutFound: string[] = [];
-    const closedIn = (chosen: DocRecord[], docs: DocRecord[]): boolean => {
-      if (!o.docs.shut || !chosen.length) return false;
-      // One of the closed documents found can be opened now (of two closed folders, one opened, say), whether or not it was
-      // chosen this time: all are looked for again below. The folders on the way are listed; no file is opened.
-      if (shutDocs && o.docs.shut(dealId, shutFound).size < shutFound.length) { shutDocs = null; shutFound = []; }
-      if (chosen.some((r) => shutDocs?.has(r.docId))) return true;
-      if (docs.length) return false;
-      const away = o.docs.away?.(dealId, chosen.map((r) => r.docId)) ?? []; if (!away.length || !o.docs.shut(dealId, away).size) return false;
-      const found = new Set(o.docs.shut(dealId, o.docs.records(dealId).map((r) => r.docId)).keys()); shutFound = [...found];
-      for (const [bl, clean] of cleanOf(dealId)) if (clean && found.has(clean)) found.add(bl);
-      shutDocs = found; return chosen.some((r) => found.has(r.docId));
-    };
-    /** the core documents that are not closed to this person */
-    const openOf = (core: string[]) => (shutDocs?.size ? core.filter((id) => !shutDocs?.has(id)) : core);
-    /** and those that are: they are not offered at all */
-    const shutCore = (core: string[]) => (shutDocs?.size ? core.filter((id) => shutDocs?.has(id)) : []);
-    /** the reason an item waits on these closed documents: a blackline is out of reach through its clean draft, which names the folder */
-    const shutWhy = (ids: string[]) => awayWhy(dealId, toClean(ids));
-    /** these documents, a blackline out of reach through its clean draft given as that draft */
-    const toClean = (ids: string[]) => { const pairs = cleanOf(dealId); return ids.map((id) => { const c = pairs.get(id); return c && shutDocs?.has(c) ? c : id; }); };
-    /**
-     * Each item's own documents, when what was chosen for the batch takes in a closed one: the items whose own include one
-     * (`held`, with them), and each other item's own (`own`, a clean draft with its blackline). An item the fast model gives
-     * nothing for, or every item if it cannot be asked, goes by the ranking: that holds back more items, never fewer.
-     */
-    const ownChoice = async (group: ChecklistItem[], core: string[], given = false) => {
-      const no = shutDocs ?? new Set<string>(); const each = Math.max(1, Math.floor(width / 4)); const open = openOf(core); const skip = new Set(shutCore(core)); const own = new Map<string, DocRecord[]>();
-      // items started from the documents they were settled on have those as their own: nothing is asked
-      if (given) for (const it of group) own.set(it.id, withClean(dealId, settledOn(it)));
-      else for (let k = 0; k < group.length; k += SECOND_LOOKS) {
-        const part = group.slice(k, k + SECOND_LOOKS); const said = await pickFor(dealId, part.map((it) => ({ id: it.id, what: it.text, rankBy: it.text })), skip, each, open);
-        for (const it of part) { const got = said?.get(it.id); own.set(it.id, withClean(dealId, got?.length ? got : top(dealId, it.text, skip, each, open, false))); }
-      }
-      const held: [ChecklistItem, string[]][] = []; const clear: ChecklistItem[] = [];
-      for (const it of group) { const lost = (own.get(it.id) ?? []).filter((r) => no.has(r.docId)).map((r) => r.docId); if (lost.length) held.push([it, lost]); else clear.push(it); }
-      return { held, clear, own };
-    };
     /** items in rounds whose own documents together fit in one handful */
     const pack = (items: ChecklistItem[], own: Map<string, DocRecord[]>) => {
       const rounds: { items: ChecklistItem[]; docs: DocRecord[] }[] = []; let cur: { items: ChecklistItem[]; docs: DocRecord[] } = { items: [], docs: [] };
@@ -3455,199 +3280,153 @@ export function nodeAi(o: AiOptions) {
       for (const r of pack(items, own)) {
         const unsent: string[] = []; const docs = await sendable(dealId, r.docs, unsent); if (!r.docs.length || docs.length) { rounds.push({ items: r.items, chosen: r.docs, docs, unsent }); continue; }
         const gone = new Set(o.docs.away?.(dealId, unsent) ?? []); const rest: ChecklistItem[] = [];
-        for (const it of r.items) { const ids = (own.get(it.id) ?? []).map((x) => x.docId).filter((id) => gone.has(id)); if (ids.length || !gone.size) lost.push([it, ids.length ? ids : unsent]); else rest.push(it); }
+        // documents this PC has seen leave, none out of reach just now: the callers read on from other documents
+        if (!gone.size) { rounds.push({ items: r.items, chosen: r.docs, docs, unsent }); continue; }
+        for (const it of r.items) { const ids = (own.get(it.id) ?? []).map((x) => x.docId).filter((id) => gone.has(id)); if (ids.length) lost.push([it, ids]); else rest.push(it); }
         for (const r2 of pack(rest, own)) { const u2: string[] = []; const d2 = await sendable(dealId, r2.docs, u2); if (r2.docs.length && !d2.length) { for (const it of r2.items) lost.push([it, u2]); } else rounds.push({ items: r2.items, chosen: r2.docs, docs: d2, unsent: u2 }); }
       }
       return { rounds, lost };
     };
-    /**
-     * The items a closed folder does not hold back, read together in one call as a group is: on the documents chosen for
-     * the group that are not closed, and as many of each item's own as still fit in the handful, whole. Each item's second
-     * look brings what did not fit. Only if those cannot all be sent (a drive that dropped) are the items taken apart, each
-     * on its own documents (`sendOwn`).
-     */
-    const sendClear = async (items: ChecklistItem[], own: Map<string, DocRecord[]>, chosen: DocRecord[]) => {
-      if (!items.length) return { rounds: [], lost: [] as [ChecklistItem, string[]][] };
-      const docs = chosen.filter((r) => !shutDocs?.has(r.docId));
-      // by id: the records may have been read again since the group's choice (another PC wrote), as new objects
-      for (const it of items) { const more = (own.get(it.id) ?? []).filter((r) => !docs.some((x) => x.docId === r.docId)); if (docs.length + more.length <= width) docs.push(...more); }
-      const unsent: string[] = []; const sent = await sendable(dealId, docs, unsent);
-      if (!docs.length || sent.length) return { rounds: [{ items, chosen: docs, docs: sent, unsent }], lost: [] as [ChecklistItem, string[]][] };
-      return sendOwn(items, own);
-    };
-    /**
-     * The documents a group of items is checked against first: what their searches found heads the fast model's pick
-     * list, and the ranking of their words fills it; a search that cannot be made picks as before.
-     */
-    const found = async (group: ChecklistItem[], core: string[], skip: string[] = []): Promise<DocRecord[]> => {
-      // `skip`: closed core documents, never offered (see `shutDocs`)
-      const text = group.map((it) => it.text).join('\n'); const fresh = group.filter((it) => !searched(it)); const not = new Set(skip);
-      const things = fresh.map((it) => ({ id: it.id, what: it.text }));
-      const s = fresh.length ? await searchFor(dealId, things, not, core) : null;
-      trailed(s?.trails);
-      if (!s) return start(dealId, text, [], width, core, skip);
-      return withClean(dealId, (await pick(dealId, text, not, width, core, text, interleave(group.map((it) => s.found.get(it.id) ?? [])))) ?? top(dealId, text, not, width, core, true));
-    };
-    /**
-     * Items a check can start from the documents they were settled on: satisfied items, worded as they were, whose
-     * documents are here, the places they were settled on first. They are packed into calls of one handful of documents
-     * and `batch` items at most; `rest` have nothing to start from and are searched for.
-     */
     const byId = new Map(recs.map((r) => [r.docId, r]));
     /** the documents a satisfied item, worded as it was, was settled on and that are here, the places it was settled on first */
     const settledOn = (it: ChecklistItem): DocRecord[] => { const l = prior.get(it.id); return l?.result === 'ok' && l.text === it.text ? [...new Set((l.where ?? []).map((x) => x.docId))].map((id) => byId.get(id)).filter((r): r is DocRecord => !!r).slice(0, width) : []; };
-    const packed = (items: ChecklistItem[]) => {
-      const packs: { items: ChecklistItem[]; docs: DocRecord[] }[] = []; const rest: ChecklistItem[] = [];
-      for (const it of items) {
-        const mine = settledOn(it);
-        if (!mine.length) { rest.push(it); continue; }
-        const p = packs.find((x) => x.items.length < batch && new Set([...x.docs, ...mine]).size <= width);
-        if (p) { p.items.push(it); for (const r of mine) if (!p.docs.includes(r)) p.docs.push(r); } else packs.push({ items: [it], docs: [...mine] });
-      }
-      return { packs: packs.map((p) => ({ items: p.items, docs: withClean(dealId, p.docs) })), rest };
+    /**
+     * The check agent (agentCheck.ts) finds the documents for items that have none recorded: it opens folders, searches
+     * and reads, and answers each item. What it cites goes to the standard model (`settle`) as the check always did; a
+     * gap is written with the searches that came up empty, and a weak look keeps what an earlier check recorded.
+     */
+    const agentRun = { agent: checkAgent(agentKit, agentOpts), model: m.fast, dealId };
+    /** items in the batches the agent takes, `control.limits.checkBatch` at a time */
+    const batches = (items: ChecklistItem[]) => {
+      const size = control.limits.checkBatch;
+      return Array.from({ length: Math.ceil(items.length / size) }, (_x, k) => items.slice(k * size, (k + 1) * size));
+    };
+    /** the documents an answer cites, a handful of them, each with its clean draft */
+    const citedBy = (where: Source[]) => {
+      const cited = [...new Set(where.map((x) => x.docId))].map((id) => byId.get(id));
+      return withClean(dealId, cited.filter((x): x is DocRecord => !!x).slice(0, width));
     };
     /**
-     * Filling gaps (docs/core-documents-design.md, part 4): items a full check would leave as gaps, or not settled for
-     * any reason but a folder out of reach, are held back (`note`, while `holding`) and handed a few at a time to the
-     * chat agent (agent.ts), unchanged, with its own search, read, folder and brief tools: it searches and reads as
-     * often as it needs. The documents its answer cites are then read against those items by `settle`, as on their last
-     * look, so the outcome is written as the check writes any other, except that the agent only ever adds to what the
-     * check found: an item those documents still leave open (they may have been cited for another item of the run) is
-     * written as the check left it (`kept`). An item's first line in a round is the one that counts (rounds.ts,
-     * `counts`), which is why nothing is written for a held item until the agent has had its turn.
-     *
-     * The limit: the agent's own ceilings hold (about `limits.chatTurns` turns a run, `limits.searchCalls` a search),
-     * as in a chat; it runs outside any call budget, so each of its searches has `limits.searchCalls` of its own. A run
-     * that has failed hands no more items over. A gap already searched for on these documents and
-     * wording (`searched`) is not held, so not handed over again.
+     * Items settled by the standard model on their own documents, in rounds that fit a handful. Given back: the items
+     * that say other documents would settle them and, unless `last`, those whose documents have left this PC (not
+     * those out of reach just now, which wait as "could not be checked").
      */
-    const filler = chatAgent(agentKit, agentOpts);
-    let filling = true;
-    /** an item as a plain line of the fill message: no number, as no reply is mapped back to a line (#1162) */
-    const fillLine = (it: ChecklistItem) => {
-      const need = needOf.get(it.id);
-      const tried = (trailOf.get(it.id) ?? []).filter((t) => !t.n).map((t) => `"${t.q}"`);
-      const needed = need ? ` Still needed: ${need}` : '';
-      const searched = tried.length ? ` (searched already, finding nothing: ${tried.join(', ')})` : '';
-      return `- ${it.text.replace(/\s+/g, ' ')}${needed}${searched}`;
-    };
-    const fill = async () => {
-      const open = [...held.values()]; held.clear(); const byId = new Map(o.docs.records(dealId).map((r) => [r.docId, r]));
-      for (let k = 0; k < open.length; k += GAPS_AT_ONCE) {
-        const part = open.slice(k, k + GAPS_AT_ONCE); let docs: DocRecord[] = [];
-        if (filling) {
-          const listed = part.map(({ it }) => fillLine(it)).join('\n');
-          const message = 'These items of the due diligence checklist were not settled by the documents first chosen '
-            + `for them:\n${listed}\n\n`
-            + 'Find the documents in the data room that settle each item: those that show it is met, or that show a '
-            + 'problem with it. Search in the words and names such documents would use, and read the likeliest. Answer '
-            + 'by saying, item by item, what you found, citing the documents; say so for an item nothing in the data '
-            + 'room settles.';
-          const r = await filler.answer({
-            deals: [dealId], withDeal: false, model: m.standard, about: '', history: '', must: {}, message,
-          });
-          if (!r.ok && r.error.kind === 'unreachable') throw Object.assign(new Error(r.error.message), { code: 'unreachable' });
-          if (!r.ok) filling = false;                                              // a model whose replies cannot be used is not asked on and on in this check
-          // at most half a handful cited, so that each with its clean draft still fits in one: a cited blackline is never cut off its own clean draft
-          else docs = await sendable(dealId, withClean(dealId, [...new Set(r.value.sources.map((x) => x.docId))].map((id) => (id ? byId.get(id) : undefined)).filter((x): x is DocRecord => !!x).slice(0, Math.max(1, Math.floor(width / 2)))));
+    const settleOwn = async (
+      items: ChecklistItem[], own: Map<string, DocRecord[]>, last: boolean,
+    ): Promise<ChecklistItem[]> => {
+      const { rounds, lost } = await sendOwn(items, own); const back: ChecklistItem[] = [];
+      for (const [it, ids] of lost) await note(it, 'unsettled', undefined, { why: awayWhy(dealId, ids) });
+      for (const r of rounds) {
+        if (r.chosen.length && !r.docs.length) {
+          if (!last && !awayAmong(dealId, r.unsent)) { back.push(...r.items); continue; }
+          for (const it of r.items) await note(it, 'unsettled', undefined, { why: awayWhy(dealId, r.unsent) });
+          continue;
         }
-        if (docs.length) { for (const x of part) kept.set(x.it.id, { ...x, need: needOf.get(x.it.id) }); try { await settle(part.map((x) => x.it), docs, true); } finally { kept.clear(); } }
-        else for (const x of part) await note(x.it, x.result, undefined, x.why ? { why: x.why } : {});   // as the check left it
+        back.push(...(await settle(r.items, r.docs, last)).map((w) => w.it));
+      }
+      return back;
+    };
+    /** an item written again as an earlier check recorded it, with the documents it was read against */
+    const restore = async (it: ChecklistItem, l: CheckLine) => {
+      readFor.set(it.id, new Set(l.docs ?? []));
+      if (l.need) needOf.set(it.id, l.need);
+      const where = l.result === 'ok' ? { where: l.where } : {};
+      await note(it, l.result as Outcome, l.finding, where);
+    };
+    /** items the standard model said other documents would settle: a failed look at them keeps nothing recorded */
+    const rejected = new Set<string>();
+    /**
+     * A look that could not be used. The item keeps the result an earlier check gave it, as worded now, so that nothing
+     * recorded is lost; with none, or after the standard model turned the recorded result down, it is not settled.
+     */
+    const keep = async (it: ChecklistItem, why: string) => {
+      const l = prior.get(it.id);
+      if (!l || l.result === 'unsettled' || l.text !== it.text || rejected.has(it.id)) {
+        await note(it, 'unsettled', undefined, { why });
+        return;
+      }
+      await restore(it, l);
+    };
+    /** a gap held back: a search could not look in a closed folder, or a document could not be read just now */
+    const heldWhy = (r: { closed?: string[]; unread?: string[] }) =>
+      r.closed ? closedWhy(r.closed) : r.unread ? awayWhy(dealId, r.unread) : '';
+    /** what the agent made of a batch, written */
+    const place = async (part: ChecklistItem[], out: Map<string, BatchResult>) => {
+      const own = new Map<string, DocRecord[]>();
+      const cited: ChecklistItem[] = [];
+      for (const it of part) {
+        const r = out.get(it.id)!;
+        if (r.kind === 'weak') {
+          await keep(it, r.why);
+          continue;
+        }
+        trailOf.set(it.id, r.trail);
+        if (r.kind !== 'gap') {
+          own.set(it.id, citedBy(r.where));
+          cited.push(it);
+          continue;
+        }
+        readFor.set(it.id, new Set(r.read));
+        if (r.need) needOf.set(it.id, r.need);
+        const why = heldWhy(r);
+        await (why ? note(it, 'unsettled', undefined, { why }) : note(it, 'gap'));
+      }
+      if (cited.length) await settleOwn(cited, own, true);
+    };
+    /** a gap already searched for stays as it was: nothing has arrived that a search could find */
+    const keepGap = (it: ChecklistItem) => restore(it, prior.get(it.id)!);
+    /** items with no documents to start from, put to the agent a few at a time, one run after another */
+    const search = async (items: ChecklistItem[]) => {
+      for (const it of items.filter(searched)) await keepGap(it);
+      for (const part of batches(items.filter((it) => !searched(it)))) {
+        await place(part, await checkBatch(agentRun, part));
       }
     };
     /**
-     * The full check of some items by the standard model: core documents first, then whatever an item says would
-     * settle it. Documents that were chosen but cannot be opened on this PC are not read, and an item with nothing
-     * left to read it against is left unsettled: it is not satisfied and it is not a gap.
-     *
-     * The second look is asked for a few items at a time: one question to the fast model says which documents each of
-     * them needs, and items share a call to the standard model as long as their documents fit in one handful.
+     * The full check of some items: those with documents they were settled on start from those; the rest, and those
+     * the settled-on documents leave open, are searched for by the agent. An item with nothing left to read it against
+     * is left unsettled: it is not satisfied and it is not a gap.
      */
-    const work = async (todo: ChecklistItem[], core: string[], recorded = false, fills = true) => {
-      const each = Math.max(1, Math.floor(width / 4));                             // documents one item may bring to a second look: a quarter of a handful, so that four items share a call
-      // Check again starts from each satisfied item's recorded documents; the others are searched for
-      const { packs, rest } = recorded ? packed(todo) : { packs: [], rest: todo };
-      const groups = [...packs, ...Array.from({ length: Math.ceil(rest.length / batch) }, (_x, k) => ({ items: rest.slice(k * batch, (k + 1) * batch), docs: undefined }))];
-      for (const { items: group, docs: from } of groups) {
-        await fill();                                                              // 3. what the last group left open goes to the chat agent's search, before more is held
-        holding = fills;
-        try {
-        // 1. against the item's own documents, or the documents its searches found and the ranking, core ones first
-        const chosen = from ?? await found(group, openOf(core), shutCore(core)); const unsent: string[] = []; const docs = await sendable(dealId, chosen, unsent);
-        // a document an item was settled on that has left this PC's copy (not one out of reach just now): the items are searched for instead
-        if (from && unsent.length && !awayAmong(dealId, unsent)) { groups.push({ items: group, docs: undefined }); continue; }
-        let rounds = [{ items: group, chosen, docs, unsent }];
-        if (closedIn(chosen, docs)) {                                              // a closed document among them: each item's own (see `shutDocs`)
-          const own = await ownChoice(group, core, !!from); for (const [it, ids] of own.held) await note(it, 'unsettled', undefined, { why: shutWhy(ids) });
-          const sent = await sendClear(own.clear, own.own, chosen); for (const [it, ids] of sent.lost) await note(it, 'unsettled', undefined, { why: awayWhy(dealId, ids) });
-          rounds = sent.rounds;
-        }
-        for (const r of rounds) {
-          if (r.chosen.length && !r.docs.length) { const why = awayWhy(dealId, r.unsent); for (const it of r.items) await note(it, 'unsettled', undefined, { why }); continue; }
-          const wanting = r.docs.length ? await settle(r.items, r.docs, false) : r.items.map((it) => (needOf.set(it.id, it.text), { it, need: it.text }));
-          await second(wanting, new Set(r.docs.map((x) => x.docId)), core, each);
-        }
-        } catch (e) { held.clear(); throw e; } finally { holding = false; }
-      }
-      await fill();
-    };
-    /**
-     * 2. against the documents an item says would settle it: whatever in the data room answers to them, past those it was
-     * read against (`looked`). An item nothing answers to is a gap. Closed core documents are not offered (see `shutDocs`).
-     */
-    const second = async (wanting: { it: ChecklistItem; need: string }[], looked: Set<string>, core: string[], each: number) => {
-      const open = openOf(core); let round: ChecklistItem[] = []; let extra: DocRecord[] = [];
-      const go = async () => { if (round.length) await settle(round, extra, true); round = []; extra = []; };
-      const thing = (w: { it: ChecklistItem; need: string }) => ({ id: w.it.id, what: `${w.it.text} Still needed: ${w.need}`, rankBy: `${w.it.text} ${w.need}` });
-      // searched for, all of them in one question: an item none of whose searches found a document is a gap, with its trail;
-      // an item whose search could not be made, or that was searched for already on these documents, is picked for as before
-      const s = await searchFor(dealId, wanting.filter((w) => !searched(w.it)).map(thing), looked, open);
-      trailed(s?.trails);
-      const none = (id: string) => !!s && s.found.has(id) && !s.found.get(id)!.length;         // searched for, twice, and nothing answered
-      for (let k = 0; k < wanting.length; k += SECOND_LOOKS) {
-        const part = wanting.slice(k, k + SECOND_LOOKS); const things = part.map(thing);
-        const said = await pickFor(dealId, things.filter((t) => !none(t.id)), looked, each, open, s?.found);
-        for (const w of part) {
-          const got = none(w.it.id) ? [] : said ? said.get(w.it.id) ?? [] : top(dealId, w.need, looked, each, open, false);
-          if (!got.length) { await note(w.it, 'gap'); continue; }
-          const unsent: string[] = []; const here = await sendable(dealId, got, unsent);
-          if (!here.length) { await note(w.it, 'unsettled', undefined, { why: awayWhy(dealId, unsent) }); continue; }
-          o.trace?.({ dealId, reason: `${w.it.text}: ${w.need}`, docs: here.map((r) => r.docId) });
-          const more = here.filter((r) => !extra.includes(r)); if (extra.length + more.length > width) await go();       // a call is never given more than a handful: the rest go in the next one
-          extra.push(...here.filter((r) => !extra.includes(r))); round.push(w.it);
-        }
-      }
-      await go();
+    const work = async (todo: ChecklistItem[], recorded = false) => {
+      const own = new Map(todo.map((it) => [it.id, recorded ? withClean(dealId, settledOn(it)) : []] as const));
+      const start = todo.filter((it) => own.get(it.id)!.length);
+      const back = start.length ? await settleOwn(start, own, false) : [];
+      for (const it of back) rejected.add(it.id);
+      await search([...todo.filter((it) => !own.get(it.id)!.length), ...back]);
     };
     /**
      * The quick look at settled items by the fast model: does each still come out as recorded? Those that do are
      * `passed`; the rest are `flagged` for the standard model. With `record`, a pass is written down with the
      * documents it was read against, so the same look is not taken again while nothing changes.
      */
-    const glance = async (items: ChecklistItem[], core: string[], record = false) => {
+    const glance = async (items: ChecklistItem[], record = false) => {
       const passed: ChecklistItem[] = []; const flagged: ChecklistItem[] = []; const looks: { item: string; same: boolean; was?: Outcome }[] = [];
+      /** one item looked at: `now` is what the look said of it ('none' for a gap) */
+      const judge = async (it: ChecklistItem, now: string | undefined, docs: string[]) => {
+        const l = prior.get(it.id); const was = l?.result; const same = (was === 'ok' && now === 'ok') || (was === 'gap' && now === 'none');
+        (same ? passed : flagged).push(it); looks.push({ item: it.id, same, ...(was ? { was } : {}) });
+        if (same && record) { readFor.set(it.id, new Set(docs)); if (l?.need) needOf.set(it.id, l.need); await note(it, was as Outcome, undefined, was === 'ok' ? { where: l?.where } : {}); }   // still satisfied: the places it was settled on stand
+      };
       // each satisfied item is looked at against the documents it was settled on; the others are searched for
-      const { packs, rest } = packed(items);
-      const groups = [...packs, ...Array.from({ length: Math.ceil(rest.length / batch) }, (_x, k) => ({ items: rest.slice(k * batch, (k + 1) * batch), docs: undefined }))];
-      for (const { items: group, docs: from } of groups) {
-        const chosen = from ?? await found(group, openOf(core), shutCore(core)); const unsent: string[] = []; const docs = await sendable(dealId, chosen, unsent);
-        if (from && unsent.length && !awayAmong(dealId, unsent)) { groups.push({ items: group, docs: undefined }); continue; }      // as in `work`
-        let rounds = [{ items: group, chosen, docs }];
-        // as in `work`: an item whose own documents are closed to this person is looked at in full there, where it waits
-        if (closedIn(chosen, docs)) {
-          const own = await ownChoice(group, core, !!from); const sent = await sendClear(own.clear, own.own, chosen);
-          for (const [it] of [...own.held, ...sent.lost]) { const was = prior.get(it.id)?.result; flagged.push(it); looks.push({ item: it.id, same: false, ...(was ? { was } : {}) }); }
-          rounds = sent.rounds;
-        }
-        for (const r of rounds) {
-          // a pause that a run of long items caused, while replies were coming back whole, is cleared for each new handful, as in `settle`
-          const fast = room.get(m.fast); if (fast?.whole) fast.stuck = 0;
-          const seen = r.docs.length ? await ask(r.items, r.docs, m.fast) : null;
-          for (const it of r.items) {
-            const l = prior.get(it.id); const was = l?.result; const now = seen?.get(it.id)?.kind; const same = (was === 'ok' && now === 'ok') || (was === 'gap' && (now === 'none' || !r.chosen.length));
-            (same ? passed : flagged).push(it); looks.push({ item: it.id, same, ...(was ? { was } : {}) });
-            if (same && record) { readFor.set(it.id, new Set(r.docs.map((x) => x.docId))); if (l?.need) needOf.set(it.id, l.need); await note(it, was as Outcome, undefined, was === 'ok' ? { where: l?.where } : {}); }   // still satisfied: the places it was settled on stand
-          }
+      const own = new Map(items.map((it) => [it.id, withClean(dealId, settledOn(it))] as const));
+      const open = items.filter((it) => !own.get(it.id)!.length);
+      const { rounds, lost } = await sendOwn(items.filter((it) => own.get(it.id)!.length), own);
+      for (const [it] of lost) await judge(it, undefined, []);
+      for (const r of rounds) {
+        if (r.chosen.length && !r.docs.length && !awayAmong(dealId, r.unsent)) { open.push(...r.items); continue; }   // as in `settleOwn`
+        // a pause that a run of long items caused, while replies were coming back whole, is cleared for each new handful, as in `settle`
+        const fast = room.get(m.fast); if (fast?.whole) fast.stuck = 0;
+        const seen = r.docs.length ? await ask(r.items, r.docs, m.fast) : null;
+        for (const it of r.items) await judge(it, seen?.get(it.id)?.kind, r.docs.map((x) => x.docId));
+      }
+      for (const it of open.filter(searched)) await judge(it, 'none', prior.get(it.id)!.docs ?? []);
+      for (const part of batches(open.filter((it) => !searched(it)))) {
+        const out = await checkBatch(agentRun, part);
+        for (const it of part) {
+          const r = out.get(it.id)!;
+          if (r.kind !== 'weak') trailOf.set(it.id, r.trail);
+          const now = r.kind === 'gap' ? (r.closed || r.unread ? 'held' : 'none') : r.kind;
+          await judge(it, now, r.kind === 'gap' ? r.read : r.kind === 'weak' ? [] : r.where.map((x) => x.docId));
         }
       }
       return { passed, flagged, looks };
@@ -4133,9 +3912,9 @@ export function nodeAi(o: AiOptions) {
       const on: ChecklistItem[] = [];
       for (const t of ts) { const it = x.list.find((y) => y.id === itemOf(t.p)); if (it) on.push(it); else await say(dealId, { skipped: { round: R.def.id, key: t.p.key, why: 'It is no longer on the checklist' } }); }
       if (!on.length) return;
-      if (nd === 'check') await x.work(on, core, R.def.kind !== 'first');
-      else if (nd === 'glance') { const g = await x.glance(on, core, R.def.kind === 'first'); await say(dealId, { glanced: { round: R.def.id, items: g.looks } }); }
-      else if (nd === 'sample') { await x.work(on, core, true, false); for (const it of on) { const before = facts.get(`item:${it.id}`)?.glance?.was; const after = x.latest.get(it.id)?.result; await say(dealId, { sample: { round: R.def.id, key: `item:${it.id}`, ...(before ? { before } : {}), ...(after ? { after } : {}) } }); } }
+      if (nd === 'check') await x.work(on, R.def.kind !== 'first');
+      else if (nd === 'glance') { const g = await x.glance(on, R.def.kind === 'first'); await say(dealId, { glanced: { round: R.def.id, items: g.looks } }); }
+      else if (nd === 'sample') { await x.work(on, true); for (const it of on) { const before = facts.get(`item:${it.id}`)?.glance?.was; const after = x.latest.get(it.id)?.result; await say(dealId, { sample: { round: R.def.id, key: `item:${it.id}`, ...(before ? { before } : {}), ...(after ? { after } : {}) } }); } }
       return;
     }
     const p = ts[0].p; const f = x.findings.find((y) => y.id === findingOf(p)) ?? x.closed.find((y) => y.id === findingOf(p));

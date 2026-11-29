@@ -7,8 +7,8 @@ import { tmp, put, pdf, pcApp, until, StandInService, type PcApp } from './kit';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { startIndexing } from '../../src/app/indexing';
 import {
-  isPickAsk,
-  isPickForAsk,
+  isAgentAsk,
+  agentWalks,
   isDescribeAsk,
   isAffectsAsk,
   isVerifyAsk,
@@ -76,18 +76,14 @@ export interface Script {
 /** a stand-in model for one PC, with the script its replies follow (which can be changed during a test) */
 export function model(script: Script = {}) {
   const s = { script };
+  const agent = agentWalks();
   const svc = new StandInService(async (c) => {
     const sc = s.script; await new Promise((r) => setTimeout(r, sc.delay ?? 15)); const held = sc.hold?.(c); if (held) await held;
     if (sc.down?.()) throw Object.assign(new Error('ECONNREFUSED'), { code: 'unreachable' });
     if (sc.signedOut?.()) throw signedOut();
     const ref = (n: number) => nth(c, n);
     if (isDescribeAsk(c as any)) return JSON.stringify({ summary: 'A finance document.', keywords: ['finance'] });
-    if (isPickAsk(c as any) || isPickForAsk(c as any))
-      return JSON.stringify({
-        read: listed(c as any)
-          .slice(0, 2)
-          .map((r) => r.id),
-      });
+    if (isAgentAsk(c as any)) return JSON.stringify(agent(c as any));
     if (isAffectsAsk(c as any) || isHearAsk(c as any)) return JSON.stringify({ affected: [] });
     if (isVerifyAsk(c as any)) { const title = /Title: (.*)/.exec(c.prompt)?.[1] ?? ''; const st = sc.stands ? sc.stands(title, c.model) : true; return st === null ? 'no idea' : JSON.stringify({ stands: st }); }
     const items = itemsIn(c as any);
