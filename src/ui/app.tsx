@@ -2,7 +2,7 @@ import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } fro
 import { dealRows, dismissInterrupted, interruptedView, railDealGroups } from '../app/dealView';
 import { retryInterruptedImport } from '../app/qaImport';
 import { commandLabel, commandPlace } from '../app/commandLabels';
-import { latestUndoNotice, shownNotices, undoFromNotice } from '../app/undoNotice';
+import { latestUndoNotice, replaceNoticeDealNames, shownNotices, undoFromNotice } from '../app/undoNotice';
 import { StoreContext, useAppState, useStore, lastInput, nameDir } from './hooks';
 import { Icon } from './icons';
 import { Notice, NoticeWords } from './notice';
@@ -35,9 +35,8 @@ import { AccountRow } from './connection';
 import { ReadOnlyContext, SignedOutContext } from './editField';
 import { SERVICE } from '../control';
 import { takeNavPatch, closeDocument, takeFocusAfter } from './nav';
-import {
-  dealHash, dealTwinLabels, dealUiOnRouteChange, initialDealFromHash, isReading, replaceNoticeDealNames, routeFromHash,
-} from '../app/state';
+import { dealHash, dealTwinLabels, dealUiOnRouteChange, isReading, routeFromHash } from '../app/state';
+import { initialDealFromHash } from '../app/dealUi';
 import { num } from './counts';
 import { openNewDeal } from '../app/dealFolders';
 

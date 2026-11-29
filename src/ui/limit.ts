@@ -1,4 +1,5 @@
-import { atLimit, TOO_LONG } from '../domain/importExport';
+import { atLimit } from '../app/textLimit';
+import { TOO_LONG } from '../domain/importExport';
 
 /**
  * A text box whose text has reached the most one Excel cell holds shows a red outline, and the tooltip says why typing

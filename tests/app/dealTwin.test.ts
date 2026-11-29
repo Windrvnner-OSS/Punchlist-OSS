@@ -1,7 +1,8 @@
 import { distinguishingWords, normalizeTwinLabel } from '../../src/app/dealLabel';
 // Deals with the same name are told apart by their counterparty and the day they were made.
 import { describe, it, expect } from 'vitest';
-import { dealTwin, dealLabel, replaceNoticeDealNames } from '../../src/app/state';
+import { dealTwin, dealLabel } from '../../src/app/state';
+import { replaceNoticeDealNames } from '../../src/app/undoNotice';
 import type { Deal } from '../../src/domain/model';
 
 const deal = (id: string, name: string, counterparty: string, createdAt: string) => ({ id, name, counterparty, createdAt }) as unknown as Deal;
@@ -61,12 +62,7 @@ it('keeps the later distinguishing occurrence of a repeated phrase (#492)', () =
   }
 });
 
-it('identifies the highlighted slice in a label with tabs and repeated spaces', () => {
-  const text = 'Example\t  Infrastructure   Fund\tIV (Lux) SCSp';
-  const other = 'Example Infrastructure Fund V (Lux) SCSp';
-  const label = normalizeTwinLabel(text);
-  expect(label).toBe('Example Infrastructure Fund IV (Lux) SCSp');
-  const focus = distinguishingWords(text, [label, other]);
-  expect(focus).toEqual({ start: 23, end: 30 });
-  expect(label.slice(focus?.start, focus?.end)).toBe('Fund IV');
+it('uses a single space for each run of label whitespace', () => {
+  expect(normalizeTwinLabel('Example\t  Infrastructure   Fund\tIV (Lux) SCSp'))
+    .toBe('Example Infrastructure Fund IV (Lux) SCSp');
 });

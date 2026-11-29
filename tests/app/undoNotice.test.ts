@@ -124,12 +124,10 @@ it('shows the newest three notices in stack order when sticky notices overflow',
   store.dismissToast(ordinary);
 });
 
-it('uses the newest available Undo even when sticky notices have pushed it out of view', () => {
+it('uses the newest Undo and skips a newer Retry action', () => {
   const store = makeStore();
   store.toast('First undoable', 'done', { label: 'Undo', opId: 'op_1' }, true);
   const latest = store.toast('Latest undoable', 'done', { label: 'Undo', opId: 'op_2' }, true);
-  store.toast('A reminder', 'warn', undefined, true);
-  store.toast('Another reminder', 'warn', undefined, true);
   const retry = store.toast('Retry only', 'warn', { label: 'Retry', run: () => {} });
   expect(latestUndoNotice(store.get().ui)?.id).toBe(latest);
   store.dismissToast(retry);

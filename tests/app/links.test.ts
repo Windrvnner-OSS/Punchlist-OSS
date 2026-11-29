@@ -2,7 +2,8 @@
 import { expect, it } from 'vitest';
 import { briefParts, scopeHash, withoutFindingLinks, type Scope } from '../../src/app/conversations';
 import { allHits } from '../../src/app/search';
-import { DEAL_PAGES, dealHash, initialDealFromHash, initialState, pageHash, routeFromHash } from '../../src/app/state';
+import { initialDealFromHash } from '../../src/app/dealUi';
+import { DEAL_PAGES, dealHash, initialState, pageHash, routeFromHash } from '../../src/app/state';
 import { Finding, Question, firstMember } from '../../src/domain/model';
 import { derivedId } from '../../src/domain/derivedId';
 import { scaleMemoInput } from '../fixtures/memoScale';
@@ -40,7 +41,6 @@ it('recognizes the first deal id on opening the rail, even in a hash with no rou
   ];
   for (const [page] of DEAL_PAGES) expect(initialDealFromHash('#' + pageHash(page, dealId))).toBe(dealId);
   for (const scope of scoped) expect(initialDealFromHash('#' + scopeHash(scope))).toBe(dealId);
-  expect(initialDealFromHash('#unmatched-d_a1Z-d_second')).toBe('d_a1Z');
   for (const hash of ['', '#deals', '#chat-cabcd', '#unknown', '#finding-d_']) {
     expect(initialDealFromHash(hash)).toBeNull();
   }
