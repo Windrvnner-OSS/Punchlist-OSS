@@ -25,11 +25,15 @@
  *     them. A description is a summary and search terms, written once and kept;
  *   - one call is given a handful of documents, eight unless set otherwise: more than about ten and answers get worse.
  *     More documents means more calls, not bigger ones;
- *   - which handful is settled in two steps. A keyword search ranks the deal's files against what is being asked: no
- *     model, the same answer every time. Then the fast model picks from the top hundred of that ranking, each shown by
- *     path and summary (or its most-used words, if it has not been described) with the best core documents marked. If
- *     it cannot be asked, the top of the ranking is read as it stands;
- *   - a further document is read only when the answering model says what is missing;
+ *   - a chat answer settles which handful in two steps. A keyword search ranks the deal's files against what is being
+ *     asked: no model, the same answer every time. Then the fast model picks from the top hundred of that ranking, each
+ *     shown by path and summary (or its most-used words, if it has not been described) with the best core documents
+ *     marked. If it cannot be asked, the top of the ranking is read as it stands;
+ *   - a check picks nothing beforehand: the check agent (agentCheckLoop.ts), on the fast model, takes a few items at a
+ *     time, opens folders, searches the whole tree by names, paths and summaries, and reads what it needs; the standard
+ *     model then judges each item on the documents the agent cites. An item the agent leaves out is a gap with its search
+ *     trail, never dropped;
+ *   - a chat answer reads a further document only when the answering model says what is missing;
  *   - the deal brief is asked for again only when the findings have changed; gaps cost no call at all.
  *
  * What it costs is counted: every call to the model service is tallied by what it was for and which model took it, and
