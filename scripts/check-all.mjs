@@ -42,31 +42,35 @@ for (const [cmd, args, extraEnv] of steps) {
   const secs = Math.round((Date.now() - stepStarted) / 100) / 10;
   const step = { cmd: `${cmd} ${args.join(' ')}`, secs, status: r.status };
   gate.steps.push(step);
-  if (extraEnv?.PUNCHLIST_GATE_SMOKE && !recordSmokeStep() && step.status === 0) {
-    console.error('No passing desktop smoke result was recorded.');
-    step.status = 1;
-  }
-  if (step.status !== 0) {
-    finishGate();
-    console.error(`\ncheck:all stopped: ${cmd} ${args.join(' ')} failed`);
-    process.exit(step.status ?? 1);
-  }
+  const smoke = extraEnv?.PUNCHLIST_GATE_SMOKE ? recordSmokeStep(step.status === 0) : null;
+  if (step.status !== 0) stopGate(step);
+  if (smoke && smoke.status !== 0) stopGate(smoke);
 }
 finishGate();
 console.log('\ncheck:all passed');
 
-/** Record the smoke duration separately for comparisons, even though it used a browser slot. */
-function recordSmokeStep() {
+/** Record smoke separately for comparisons and require a result from a passing browser stage. */
+function recordSmokeStep(browserPassed) {
   const report = path.join(gateDir, 'browser.json');
+  let smoke;
   try {
-    const { smoke } = JSON.parse(fs.readFileSync(report, 'utf8'));
-    if (!smoke) return false;
-    gate.steps.push({ ...smoke, overlaps: true });
-    return smoke.status === 0;
+    ({ smoke } = JSON.parse(fs.readFileSync(report, 'utf8')));
   } catch (error) {
     if (error.code !== 'ENOENT') console.error(`Could not read the browser stage report: ${error.message}`);
-    return false;
   }
+  if (!smoke && browserPassed) {
+    console.error('No desktop smoke result was recorded.');
+    const [cmd, args] = desktopCommand('smoke');
+    smoke = { cmd: `${cmd} ${args.join(' ')}`, secs: 0, status: 1 };
+  }
+  if (smoke) gate.steps.push({ ...smoke, overlaps: true });
+  return smoke;
+}
+
+function stopGate(step) {
+  finishGate();
+  console.error(`\ncheck:all stopped: ${step.cmd} failed`);
+  process.exit(step.status ?? 1);
 }
 
 /** Writes gate.json, also after a failed step, and prints one line per step with its time. */

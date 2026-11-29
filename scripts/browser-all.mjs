@@ -212,7 +212,7 @@ if (bad.length) {
   console.log(`Failed: ${failed.join('; ')}`);
 }
 if (stopped) process.exit(2);
-if (bad.length || (smoke && smoke.status !== 0)) process.exit(1);
+if (bad.length) process.exit(1);
 
 /** Smoke shares the queue with the first browser suites. Browser retries wait for both slots. */
 async function runSmoke() {
@@ -224,8 +224,10 @@ async function runSmoke() {
     const child = spawn(cmd, args, { stdio: 'inherit' });
     child.on('error', (error) => console.error(`Could not start desktop smoke: ${error.message}`));
     child.on('close', (code, signal) => {
-      if (code !== 0) console.error(`Desktop smoke failed: ${signal ?? code ?? 'could not start'}`);
-      resolve(code);
+      // A failed spawn can close with a negative libuv error number instead of a process exit code.
+      const exitStatus = code < 0 ? null : code;
+      if (exitStatus !== 0) console.error(`Desktop smoke failed: ${signal ?? exitStatus ?? 'could not start'}`);
+      resolve(exitStatus);
     });
   });
   return { cmd: command, secs: Math.round((Date.now() - start) / 100) / 10, status };
