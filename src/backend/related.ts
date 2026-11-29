@@ -14,7 +14,8 @@ import { tokens, fold, indexWords } from './words';
 import { datedReport, isStageFolder, MARK, versionOf } from './families';
 import { folderDate, MONTH_NAME as MONTH, monthOf, periodDate } from './documentDates';
 import {
-  nameAlternatives as alt, RELATION_CONNECTOR as CONN, RELATION_ID as ID, RELATION_TARGET as TARGET,
+  nameAlternatives as alt, RELATION_CONNECTOR as CONN, RELATION_ID as ID, RELATION_ORDINAL as ORD,
+  RELATION_TARGET as TARGET,
 } from './documentRelations';
 import { compile, groupsIn, type Library } from './core';
 import { isBlackline } from './blacklines';
@@ -50,7 +51,6 @@ const GENERIC = new Set(['agreement', 'contract', 'deed', 'amended', 'restated',
 const STATUS = /\b(execution version|executed version|conformed copy|executed|signed|conformed|final|clean)\b/gi;
 /** a date in a name, in any of the ways people write one, or "dated"; taken out before names are compared */
 const DATES = new RegExp(`\\bdated\\b|\\b\\d{4}[-_. ]\\d{1,2}[-_. ]\\d{1,2}\\b|\\b\\d{1,2}[-_. ]\\d{1,2}[-_. ]\\d{2,4}\\b|\\b\\d{1,2}(?:st|nd|rd|th)? ${MONTH},? \\d{4}\\b|\\b${MONTH}\\.? \\d{1,2}(?:st|nd|rd|th)?,? \\d{4}\\b|\\b${MONTH}\\.? \\d{4}\\b|\\b\\d{1,2}[-/]\\d{4}\\b|\\b(?:19|20)\\d{2}\\b`, 'gi');
-const ORD = '(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|thirteenth|fourteenth|fifteenth|\\d+(?:st|nd|rd|th))';
 /** an index in front of a name, as closing sets number them ("1.03 ", "Tab 2 - ", "Doc 4 ", "01 - "); a dotted one keeps its first number as a hint (1.03 goes with 1.01) */
 const INDEX = /^(?:(?:tab|doc|document|item)\s*\d+[a-z]?|(\d{1,2})\.\d{1,3}|\d{1,3}\.?)(?:\s*[-–—.)]\s*|\s+)/i;
 /** relation words for a part of an agreement: never the weak form ("Construction Schedule", "Credit Support Annex" are documents of their own) */

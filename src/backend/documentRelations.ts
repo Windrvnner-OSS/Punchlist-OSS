@@ -1,4 +1,6 @@
 /** Patterns shared by the document-family readers for a part that names its instrument. */
+export const RELATION_ORDINAL = '(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth'
+  + '|eleventh|twelfth|thirteenth|fourteenth|fifteenth|\\d+(?:st|nd|rd|th))';
 export const RELATION_ID = '(?:(?:no\\.?|number|#)\\s*)?'
   + '(?:\\d+(?:\\.\\d+)*[a-z]?(?:\\([a-z0-9]+\\))*|part\\s+[a-z0-9]+|[a-z](?:-\\d+)?'
   + '|[ivxlc]+|one|two|three|four|five|six|seven|eight|nine|ten)(?![a-z0-9])';
@@ -19,4 +21,5 @@ export function nameAlternatives(words: string[]): string {
 
 /** The name of an agreement part, followed by the agreement it names. */
 export const namedRelation = (words: string) =>
-  '(?:' + words + ')(?:\\s*-?\\s*' + RELATION_ID + ')?\\s+' + RELATION_TARGET + '(.+)';
+  '(?:' + RELATION_ORDINAL + '\\s+)?(?:' + words + ')(?:\\s*-?\\s*' + RELATION_ID + ')?\\s+'
+    + RELATION_TARGET + '(.+)';

@@ -75,10 +75,14 @@ describe('reported periods in the findings sweep (#432)', () => {
     ['Quarterly Report.pdf', ['2025-03-31', '2025-06-30']],
     ['Quarterly Operating Report 2025.pdf', ['2025-03-31', '2025-06-30']],
     ['Quarterly Report.pdf', ['2025-03-24', '2025-03-31']],
+    ['Quarterly Operating Report - H1 2025.pdf', ['2025-03-31', '2025-06-30']],
     ['Annual Report.pdf', ['2024-12-31', '2025-12-31']],
     ['Daily Log.pdf', ['2025-01-30', '2025-01-31']],
+    ['Daily Operating Report - January 2025.pdf', ['2025-01-10', '2025-01-11']],
     ['Weekly Report.pdf', ['2025-01-20', '2025-01-27']],
     ['Weekly Report.pdf', ['2025-01-20', '2025-01-21']],
+    ['Weekly Safety Report - January 2025.pdf', ['2025-01-10', '2025-01-17']],
+    ['Monthly Operating Report - Q1 2025.pdf', dates],
     ['Plant Performance.pdf', dates],
     ['Monthly Report.pdf', ['North Plant 2025-01', 'South Plant 2025-01']],
     ['Ground Lease.pdf', ['North Parcel - Jan-2025', 'South Parcel - Feb-2025']],
@@ -107,6 +111,7 @@ describe('reported periods in the findings sweep (#432)', () => {
     ['Monthly Operating Report - Schedule_2_to_Power_Purchase_Agreement.pdf', dates],
     ['Monthly Operating Report - Schedule-2-to-Power-Purchase-Agreement.pdf', dates],
     ['Monthly Operating Report - Schedule 1.1(a) for Power Purchase Agreement.pdf', dates],
+    ['Monthly Operating Report - First Amendment to Credit Agreement.pdf', dates],
     ['Annual Operating Report for Fiscal Year 2024.pdf', dates],
     ['Weekly Safety Report - Week of January 20, 2025.pdf', ['2025-01-24', '2025-02-03']],
     ['Monthly Report and Records Retention Policy.pdf', dates],
@@ -125,6 +130,7 @@ describe('reported periods in the findings sweep (#432)', () => {
     ['Monthly Report January 2025.pdf', ['North Plant 2025-01-31', '2025-02-03 North Plant']],
     ['Monthly Operating Report for the month ended January 31, 2025.pdf', ['2025-01-31', '2025-02-03']],
     ['Monthly Operating Report for the month of January 2025.pdf', ['2025-01-31', '2025-02-03']],
+    ['Monthly Operating Report - Reporting Period: January 2025.pdf', ['2025-01-31', '2025-02-03']],
     ['Monthly Operating Report for (January 2025) Issued for Review.pdf', ['2025-01-31', '2025-02-03']],
     ['Quarterly Operating Report for the quarter ended March 31, 2025.pdf', ['2025-03-31', '2025-04-03']],
     ['Monthly Report - January 2025.pdf', ['Draft - 2025-01-31', '2025-02-03 - Final']],
@@ -161,6 +167,18 @@ describe('reported periods in the findings sweep (#432)', () => {
     const names = ['2025-01-31', '2025-02-03']
       .map((date) => `Monthly Operating Report - January 2025 (Issued ${date}).pdf`);
     const result = candidates(names, ['2025-01-31', '2025-02-03']);
+    expect(result.docs.map((d) => d.docId)).toEqual(['1']);
+    expect(result.earlier.get('1')).toEqual(['0']);
+  });
+  it('sweeps the current report when an issuance date in brackets changed', () => {
+    const folders = ['2025-01-31', '2025-02-03'];
+    const names = folders.map((date) => `Monthly Operating Report - January 2025 [Issued ${date}].pdf`);
+    const result = candidates(names, folders);
+    expect(result.docs.map((d) => d.docId)).toEqual(['1']);
+    expect(result.earlier.get('1')).toEqual(['0']);
+  });
+  it('keeps the ordinary draft family in a folder named Monthly Archive', () => {
+    const result = candidates('Technical Due Diligence Report.pdf', dates, 'Operations/Monthly Archive');
     expect(result.docs.map((d) => d.docId)).toEqual(['1']);
     expect(result.earlier.get('1')).toEqual(['0']);
   });

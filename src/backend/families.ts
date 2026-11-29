@@ -45,8 +45,8 @@ const termPattern = (terms: string[]) => new RegExp(
 const subjectWords = [
   'about', 'against', 'by', 'for', 'from', 'in', 'of', 'on', 're', 'regarding', 'to', 'under', 'with',
 ];
-const titleBreak = /\s[-–—]\s|[():]/;
-const titleParts = /(\s[-–—]\s|[()])/;
+const titleBreak = /\s[-–—]\s|[():[\]]/;
+const titleParts = /(\s[-–—]\s|[()[\]])/;
 const titlePattern = termPattern([...kinds.keys(), ...subjectWords]);
 const subjectBreak = new RegExp(`(?<![\\p{L}\\p{N}])(?:${subjectWords.join('|')})(?![\\p{L}\\p{N}])`, 'giu');
 const filingNote = new RegExp(
@@ -123,7 +123,7 @@ function reportPhrase(phrase: string, filingDate?: NameSpan): string {
 }
 
 const attachmentTitle = new RegExp(
-  '(?:^|[(:])\\s*' + namedRelation(nameAlternatives(control.lists.relationWords)), 'i',
+  '(?:^|[(:]|\\[)\\s*' + namedRelation(nameAlternatives(control.lists.relationWords)), 'i',
 );
 
 /** Use an explicit relation to a named instrument as evidence of an attachment (#432). */
@@ -140,12 +140,9 @@ function reportCadence(stem: string, dirs: string[]): string | undefined {
   const title = documentTitle(stem);
   if (title.kind === 'instrument') return undefined;
   if (title.kind === 'record' && title.cadence) return title.cadence;
-  const context = dirs.reverse().map(documentTitle).find((folder) => folder.cadence);
+  const context = dirs.reverse().map(documentTitle).find((folder) => folder.kind === 'record' && folder.cadence);
   if (title.kind === 'record') return context?.cadence;
-  if (context?.kind === 'record' && !titleWords(stem).match(instrumentAliases)) {
-    return title.cadence ?? context.cadence;
-  }
-  return undefined;
+  return context && !titleWords(stem).match(instrumentAliases) ? title.cadence ?? context.cadence : undefined;
 }
 
 /** First calendar date of the reporting period, used for grouping and series order. */
@@ -175,7 +172,7 @@ function periodExpression(
   return number ? { key: `number:${Number(number[1])}` } : undefined;
 }
 
-const periodCue = new RegExp('(?:^| )(?:for|as (?:of|at)|through|(?:for )?(?:the )?'
+const periodCue = new RegExp('(?:^| )(?:for|as (?:of|at)|through|reporting period|(?:for )?(?:the )?'
   + '(?:(?:\\d+|three|six|nine|twelve) )?(?:period|month|quarter|year|week|day) (?:of|ended|ending))$');
 
 function hasPeriodPrefix(text: string): boolean {
@@ -243,10 +240,11 @@ function calendarPhrase(phrase: string) {
 }
 
 const isDash = (separator = '') => /^[-–—]$/.test(separator.trim());
+const opensTitleNote = (separator: string) => separator === '(' || separator === '[';
 
 function adjacentFilingDate(phrases: string[], index: number, direction: -1 | 1) {
   const separator = phrases[index + direction];
-  if (!isDash(separator) && (direction === -1 || separator !== '(')) return undefined;
+  if (!isDash(separator) && (direction === -1 || !opensTitleNote(separator))) return undefined;
   return calendarPhrase(phrases[index + 2 * direction] ?? '');
 }
 
@@ -284,7 +282,7 @@ function maskedTitle(phrases: string[], notes: Map<number, NameSpan>, periods?: 
 function instrumentDate(phrase: string, previous: string, separator: string, cadence: string): boolean {
   if (filingNote.test(previous) || reportPhrase(previous) === previous) return false;
   const day = calendarPhrase(phrase)?.precision === 'day';
-  if (separator === '(') return day || !periodDate(phrase.trim(), { cadence });
+  if (opensTitleNote(separator)) return day || !periodDate(phrase.trim(), { cadence });
   return isDash(separator) && day && !dateInReportTitle(previous);
 }
 

@@ -74,7 +74,13 @@ export function periodDate(
   if (cadence === 'weekly') name = name.replace(/^week (?:of|ending)[\s:-]+/i, '');
   if (cadence === 'annual' || cadence === 'yearly') name = name.replace(/^(?:fiscal|calendar) year[\s:-]+/i, '');
   const found = cadence ? dateInReportTitle(name) : dateIn(name);
-  if (found && (!cadence || (found.start === 0 && found.end === name.length))) return found.date;
+  const date = cadence && (found?.start !== 0 || found.end !== name.length) ? null : found;
+  if (cadence === 'daily' || cadence === 'weekly') return date?.precision === 'day' ? date.date : '';
+  return date?.date ?? namedPeriod(name, twoDigitYear, cadence);
+}
+
+/** Month, quarter, half-year and year expressions. */
+function namedPeriod(name: string, twoDigitYear?: boolean, cadence?: string): string {
   let lower = name.toLowerCase();
   if (cadence) lower = lower.replaceAll('_', ' ');
   const matchPeriod = (pattern: RegExp, text = lower) => {
@@ -84,9 +90,13 @@ export function periodDate(
   const shortMonth = twoDigitYear ? matchPeriod(MONTH_YY) : cadence === 'monthly' ? matchPeriod(MARKED_MONTH_YY) : null;
   if (shortMonth) return iso(year(shortMonth[2]), monthOf(shortMonth[1]), 1);
   const quarter = matchPeriod(QUARTER, cadence === 'quarterly' ? quarterTitle(lower) : lower);
-  if (quarter) return iso(Number(quarter[2] ?? quarter[3]), (Number(quarter[1] ?? quarter[4]) - 1) * 3 + 1, 1);
+  if (quarter && cadence !== 'monthly') {
+    return iso(Number(quarter[2] ?? quarter[3]), (Number(quarter[1] ?? quarter[4]) - 1) * 3 + 1, 1);
+  }
   const half = matchPeriod(/\bh([12])[\s-]*((?:19|20)\d{2})\b/);
-  if (half) return iso(Number(half[2]), half[1] === '1' ? 1 : 7, 1);
+  if (half && cadence !== 'monthly' && cadence !== 'quarterly') {
+    return iso(Number(half[2]), half[1] === '1' ? 1 : 7, 1);
+  }
   const month = matchPeriod(MM_YYYY);
   if (month && +month[1] >= 1 && +month[1] <= 12) return iso(+month[2], +month[1], 1);
   if (cadence && cadence !== 'annual' && cadence !== 'yearly') return '';
