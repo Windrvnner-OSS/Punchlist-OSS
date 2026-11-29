@@ -7,7 +7,7 @@
 import type { ComponentChildren } from 'preact';
 import { useLayoutEffect, useRef } from 'preact/hooks';
 import { Icon } from './icons';
-import { graphemes } from './docName';
+import { graphemes } from '../domain/graphemes';
 
 export type Glyph = 'done' | 'warn';
 export interface NoticeAction { label: string; run: () => void; id?: string }

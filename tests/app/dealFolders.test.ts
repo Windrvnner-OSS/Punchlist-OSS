@@ -6,7 +6,7 @@ import {
 } from '../../src/app/commands/deals';
 import {
   addDealFolders, chosenDealFolder, droppedFolderPaths, pickDealFolders,
-  readDealFolder, restoreDealFolder, waitingFolderOverlap, type DealForm,
+  readDealFolder, removeWaitingFolder, restoreDealFolder, waitingFolderOverlap, type DealForm,
 } from '../../src/app/dealFolders';
 import { createDealFromForm, findDealTwin, openDeleteDeal } from '../../src/app/dealSetup';
 import { matchingDealKinds } from '../../src/app/dupes';
@@ -33,6 +33,14 @@ async function fixture() {
 beforeAll(() => initializeKeptText(new MemoryLocal()));
 
 describe('folder actions run without a window', () => {
+  it('removes only the chosen waiting folder when two labels are the same', () => {
+    const duplicateLabel = { ...permits, label: debt.label };
+    const waiting = [debt, duplicateLabel, insurance];
+    expect(removeWaitingFolder(waiting, 1)).toEqual([debt, insurance]);
+    expect(removeWaitingFolder(waiting, 0)).toEqual([duplicateLabel, insurance]);
+    expect(waiting).toEqual([debt, duplicateLabel, insurance]);
+  });
+
   it('uses the native picker and path service, with the same folder-input and drop fallbacks', async () => {
     const { store } = await fixture();
     const fs = store.services.fs;
