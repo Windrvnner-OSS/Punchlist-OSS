@@ -189,7 +189,7 @@ describe('another deal holding this deal’s documents', () => {
     recs.d1 = room.slice(0, 5); recs.d3 = room.slice(0, 5);                                          // too few documents to say anything
     expect(val(await s.ai.progress('d1')).alsoIn).toBeUndefined();
   });
-  it('a precedents folder dozens of deals read never makes them look alike, nor does a folder only two deals share', async () => {
+  it('a folder dozens of deals read never makes them look alike, nor does a folder only two deals share', async () => {
     const own = (k: number) => Array.from({ length: 20 }, (_, i) => doc(k * 100 + i, `Deal ${k} doc ${i}.pdf`));
     const prec = Array.from({ length: 100 }, (_, i) => doc(10_000 + i, `Precedent ${i}.pdf`, { folder: 'precedents' }));
     const forms = Array.from({ length: 50 }, (_, i) => doc(20_000 + i, `Form ${i}.pdf`, { folder: 'forms' }));

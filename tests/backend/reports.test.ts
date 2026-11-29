@@ -111,9 +111,11 @@ describe('reported periods in the findings sweep (#432)', () => {
     },
   );
 
-  it('sweeps each period under a folder named Monthly Reporting', () => {
-    expect(candidates('Operating Report.pdf', dates, 'Operations/Monthly Reporting').docs.map((d) => d.docId))
+  it('sweeps each period under a folder named Monthly Reports, and reads no cadence from "Reporting"', () => {
+    expect(candidates('Operating Report.pdf', dates, 'Operations/Monthly Reports').docs.map((d) => d.docId))
       .toEqual(['0', '1']);
+    expect(candidates('Operating Report.pdf', dates, 'Operations/Monthly Reporting').docs.map((d) => d.docId))
+      .toEqual(['1']);
   });
 
   it.each([
@@ -1004,8 +1006,8 @@ describe('third-party reports by their permanent ids (#1162)', () => {
 
 describe('third-party reports in the app’s checks', () => {
   /**
-   * the room's reports, two dated drafts of the IE report with a blackline, and another project's IE report among the
-   * precedents
+   * the room's reports, two dated drafts of the IE report with a blackline, and a second IE report in a Precedents
+   * folder, which is an ordinary folder
    */
   const recs = () => {
     const base = room().filter(
@@ -1042,7 +1044,7 @@ describe('third-party reports in the app’s checks', () => {
   });
 
   it('once the first pass gets to the end, each issue of every report is a finding on the deal, citing the '
-    + 'newest draft; precedents, earlier drafts and blacklines are not read', async () => {
+    + 'newest draft; earlier drafts and blacklines are not read', async () => {
     const shared = new Mem();
     const s = setupReports(script, { d1: recs() }, { shared, installId: 'pc1', checklist, reports: script });
     await deal(s.repo);
@@ -1053,7 +1055,8 @@ describe('third-party reports in the app’s checks', () => {
       .map((c) => `${fromStoreName(c.files[0].name)!.name}`);
     // 60 issues, one call, one draft
     expect(read.filter((n) => n === 'Independent Engineer Report.pdf').length).toBe(1);
-    expect(read.some((n) => /Project Coho|blackline/.test(n))).toBe(false);
+    expect(read.some((n) => /blackline/.test(n))).toBe(false);
+    expect(read.filter((n) => /Project Coho/.test(n)).length).toBe(1);   // a Precedents folder is read like any other
     const fs = val(await s.repo.list('finding', 'd1')).map((l) => l.envelope.data as Finding);
     const expected = Object.entries(ISSUES)
       .filter(([n]) => n !== 'Tax Opinion.pdf')

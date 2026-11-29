@@ -182,9 +182,12 @@ describe('answers', () => {
     const r = val(await s.ai.answer(ask('What changed in the lock-up?', { attachments: [{ doc: BL.name, docId: BL.docId }] })));
     expect(sentNames(s.turns[0])).toEqual(['Credit Agreement (blackline).pdf', 'Credit Agreement.pdf']);                       // the clean draft goes with it
     const [b, f] = [tag(s.turns[0], BL), tag(s.turns[0], FA)];
-    // its name says nothing of what it was compared against, so the model is told it may be another project's (docs/other-project-documents-design.md)
+    // its name says nothing of what it was compared against, so the model is told it may not be an earlier draft
+    // of this deal (docs/blackline-provenance-design.md)
     expect(s.turns[0].prompt).toContain(`${b} is a blackline: a comparison of two documents with the changes marked, made by a comparison tool; its clean draft is ${f}. ${f} is what the deal's terms are.`);
-    expect(s.turns[0].prompt).toContain(`${b} compares its clean draft with another document, which may be an earlier draft of this deal or another project's.`);
+    expect(s.turns[0].prompt).toContain(
+      `${b} compares its clean draft with another document, which may or may not be an earlier draft of this deal.`,
+    );
     expect(s.turns[0].prompt).toContain('Its strike-through and colors may not come through to you');                              // pipeline A, the default
     expect(r.sources.map((x) => [x.doc, x.reading])).toEqual([[BL.name, true], [FA.name, undefined]]);
     const sees = setup(() => ({ text: 'ok', sources: [] }), { d1: [FA, BL] }, { library: [], blackline: 'B' });
@@ -1055,13 +1058,30 @@ describe('drafts, reassessments, the brief, the import layout and whether an ans
     expect(s.calls[1].prompt).toMatch(/"text" must be under 30,000 characters/);
   });
 
-  it('a draft or a reassessment resting only on another project’s document is not offered', async () => {
-    const PRE = doc(88, 'Coho Credit Agreement.pdf', { rel: 'Precedents/Coho Credit Agreement.pdf', summary: 'Lock-up ratio on another project.' });
-    const only = setup((c) => ({ status: 'found', text: 'It is 1.10x. [1]', sources: [{ doc: tag(c, PRE), page: 2 }] }), { d1: [FA, PRE] });
+  const title =
+    'a draft or a reassessment resting only on a blackline ' +
+    'not shown to be against this deal’s draft is not offered';
+  it(title, async () => {
+    const BLU = doc(88, 'Credit Agreement (blackline).pdf', { summary: 'Lock-up ratio changes.' });
+    const only = setup(
+      (c) => ({ status: 'found', text: 'It is 1.10x. [1]', sources: [{ doc: tag(c, BLU), page: 2 }] }),
+      { d1: [FA, BLU] },
+    );
     expect(val(await only.ai.draft({ dealId: 'd1', questionId: 'q_1', questionText: 'Confirm the lock-up ratio.' }))).toEqual({ status: 'none', text: '', sources: [] });
-    const both = setup((c) => ({ status: 'found', text: 'It is 1.25x [1], against 1.10x on another project. [2]', sources: [{ doc: tag(c, FA), page: 14 }, { doc: tag(c, PRE), page: 2 }] }), { d1: [FA, PRE] });
+    const both = setup(
+      (c) => ({
+        status: 'found',
+        text: 'It is 1.25x [1], and moved from 1.10x. [2]',
+        sources: [{ doc: tag(c, FA), page: 14 }, { doc: tag(c, BLU), page: 2 }],
+      }),
+      { d1: [FA, BLU] },
+    );
     expect(val(await both.ai.draft({ dealId: 'd1', questionId: 'q_1', questionText: 'Confirm the lock-up ratio.' })).status).toBe('found');
-    const re = setup((c) => ({ body: ['Another project has 1.10x. [1]'], sources: [{ doc: tag(c, PRE), page: 2 }] }), { d1: [FA, PRE] }); await deal(re.repo);
+    const re = setup(
+      (c) => ({ body: ['It moved from 1.10x. [1]'], sources: [{ doc: tag(c, BLU), page: 2 }] }),
+      { d1: [FA, BLU] },
+    );
+    await deal(re.repo);
     await finding(re.repo, 'f_1', 'Lock-up differs', { sources: [{ doc: FA.name, loc: 'p. 14', docId: FA.docId }] });
     const r = await re.ai.reassess({ dealId: 'd1', findingId: 'f_1' }); expect(!r.ok && r.error.kind).toBe('failed');
   });
@@ -1743,33 +1763,53 @@ describe('the first pass', () => {
     const both = await run((c) => [{ doc: tag(c, BL), page: 2 }, { doc: tag(c, FA), page: 14 }]);
     expect(both.r).toEqual({ written: [], gaps: [], unsettled: [], marked: [] });
   });
-  it('another project’s document never settles an item or raises a finding by itself; ' +
-    'beside one of this deal’s own it may', async () => {
-    const PRE = doc(81, 'Coho Credit Agreement.pdf', { rel: '12. Precedents/Coho Credit Agreement.pdf', pages: 40, summary: 'The lock-up ratio agreed on another project.' }); const one = { broad: [{ id: 'k1', text: 'The lock-up ratio is agreed' }], product: [], sector: [] };
+  it('a blackline not shown to be against this deal’s draft never settles an item or raises a finding by itself; ' +
+    'beside one of this deal’s own documents it may', async () => {
+    const PRE = doc(81, 'Credit Agreement (blackline).pdf', { pages: 40, summary: 'The lock-up ratio changes.' });
+    const one = { broad: [{ id: 'k1', text: 'The lock-up ratio is agreed' }], product: [], sector: [] };
     const run = async (answer: (c: Call) => object) => { const s = setup((c) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, ...answer(c) })) }), { d1: [FA, PRE] }, { checklist: () => one }); await deal(s.repo); return { r: val(await s.ai.firstPass('d1')), s }; };
     const ok = (cite: (c: Call) => object[]) => (c: Call) => (c.prompt.includes('Add "where"') ? { result: 'ok', where: cite(c) } : { result: 'ok' });
     const only = await run(ok((c) => [{ doc: tag(c, PRE), page: 2 }]));
     expect(only.r).toEqual({ written: [], gaps: [{ title: 'The lock-up ratio is agreed' }], unsettled: [], marked: [] });
-    expect(only.s.calls[0].prompt).toMatch(
-      /doc_[0-9a-f]{24} is another project's document, not this deal's\. Its terms are never this deal's/,
-    );
     expect((await run(ok((c) => [{ doc: tag(c, PRE), page: 2 }, { doc: tag(c, FA), page: 14 }]))).r).toEqual({ written: [], gaps: [], unsettled: [], marked: [] });
     const finding = (cite: (c: Call) => object[]) => (c: Call) => ({ result: 'finding', title: 'Lock-up ratio is below market', workstream: 'Legal', body: ['It is 1.10x. [1]'], sources: cite(c) });
     expect((await run(finding((c) => [{ doc: tag(c, PRE), page: 2 }]))).r.written).toEqual([]);
     expect((await run(finding((c) => [{ doc: tag(c, PRE), page: 2 }, { doc: tag(c, FA), page: 14 }]))).r.written.length).toBe(1);
   });
-  it('tells this deal’s own blackline from one against another project, and keeps today’s rules for its own', async () => {
-    const V3 = doc(82, 'SPA v3.pdf'), V2 = doc(83, 'SPA v2.pdf'), OWN = doc(84, 'SPA v3 Redline to SPA v2.pdf', { pages: 30 });
-    const LT = doc(85, 'LTSA.pdf'), BETA = doc(86, 'Coho LTSA.pdf', { rel: 'Precedents/Coho LTSA.pdf' }), OTHER = doc(87, 'LTSA Redline to Coho LTSA.pdf', { pages: 30 });
-    const s = setup(() => ({ text: 'ok', sources: [] }), { d1: [V3, V2, OWN, LT, BETA, OTHER] }, { library: [], turn: (c) => ({ text: 'Caps moved. [1] [2]', sources: [{ doc: tag(c, OWN), page: 3 }, { doc: tag(c, BETA), page: 4 }] }) });
+  const title =
+    'tells this deal’s own blackline from one not shown to be against this deal’s draft, ' +
+    'and keeps today’s rules for its own';
+  it(title, async () => {
+    const OLD = doc(82, 'SPA.docx', { rel: 'Drafts/2026-03-01/SPA.docx' });
+    const NEW = doc(83, 'SPA.docx', { rel: 'Drafts/2026-04-15/SPA.docx' });
+    const OWN = doc(84, 'SPA Redline to SPA.pdf', { rel: 'Drafts/2026-04-15/SPA Redline to SPA.pdf', pages: 30 });
+    const LT = doc(85, 'LTSA.pdf');
+    const BETA = doc(86, 'Coho LTSA.pdf');
+    const OTHER = doc(87, 'LTSA Redline to Coho LTSA.pdf', { pages: 30 });
+    const s = setup(
+      () => ({ text: 'ok', sources: [] }),
+      { d1: [OLD, NEW, OWN, LT, BETA, OTHER] },
+      {
+        library: [],
+        turn: (c) => ({
+          text: 'Caps moved. [1] [2]',
+          sources: [{ doc: tag(c, OWN), page: 3 }, { doc: tag(c, BETA), page: 4 }],
+        }),
+      },
+    );
     const r = val(await s.ai.answer(ask('What changed?', { attachments: [{ doc: OWN.name, docId: OWN.docId }, { doc: OTHER.name, docId: OTHER.docId }, { doc: BETA.name, docId: BETA.docId }] })));
     const p = s.turns[0].prompt; const [own, other] = [tag(s.turns[0], OWN), tag(s.turns[0], OTHER)];
     expect(p).toContain(`${own} is a blackline: a comparison of two drafts with the changes marked`); expect(p).not.toContain(`${own} compares`);
-    expect(p).toContain(`${other} compares this deal's draft with another project's document. Its deleted wording is the other project's`);
-    expect(r.sources.map((x) => [x.doc, x.reading, x.precedent])).toEqual([[OWN.name, true, undefined], [BETA.name, undefined, true]]);   // the chat still answers from them, tagged
+    expect(p).toContain(
+      `${other} compares its clean draft with another document, ` +
+        'which may or may not be an earlier draft of this deal.',
+    );
+    expect(r.sources.map((x) => [x.doc, x.reading])).toEqual([[OWN.name, true], [BETA.name, undefined]]);
   });
   it('more than two sources that are never a main one wait behind this deal’s own documents in a ranking', async () => {
-    const pres = [1, 2, 3, 4].map((n) => doc(90 + n, `Coho Lock-up Memo ${n}.pdf`, { rel: `Precedents/Coho Lock-up Memo ${n}.pdf`, summary: 'Lock-up lock-up lock-up ratio.' }));
+    const pres = [1, 2, 3, 4].map((n) =>
+      doc(90 + n, `Lock-up Memo ${n} blackline.pdf`, { summary: 'Lock-up lock-up lock-up ratio.' }),
+    );
     const s = setup(() => ({ text: 'ok', sources: [] }), { d1: [...pres, FA] }, { library: [], width: 3, pick: () => null });
     val(await s.ai.answer(ask('What is the lock-up ratio?'))); expect(sentNames(s.calls[0])).toEqual([FA.name, pres[0].name, pres[1].name].sort());
   });

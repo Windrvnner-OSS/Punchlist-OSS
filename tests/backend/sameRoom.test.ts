@@ -5,7 +5,7 @@ import { nodeDocuments, docIdFor, hashBytes, type DocRecord } from '../../src/ba
 import { nodeFolder } from '../../src/backend/nodeFolder';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
 import { StandInService } from '../../src/backend/service';
-import { matchesIn, sameRoomAs, countedFiles } from '../../src/backend/sameRoom';
+import { matchesIn, sameRoomAs } from '../../src/backend/sameRoom';
 
 const made: string[] = []; afterAll(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
 const tmp = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'dil-same-')); made.push(d); return d; };
@@ -55,17 +55,13 @@ describe('matching a data room by its files', () => {
     const alsoFiled = { ...attached, copies: [{ folder: 'F', rel: 'notes.docx', name: 'notes.docx' }] };
     expect(sameRoomAs('d', room, [...recsOf(room), alsoFiled], sameHash)).toBeNull();
   });
-  it('leaves out files in a precedents folder on both sides, however many deals read them', () => {
-    const prec = files(100, 'Form', 'VDR/12. Precedents');
+  it('counts the files of every folder alike, whatever the folder is called', () => {
+    const shared = files(100, 'Form', 'VDR/12. Precedents');
     const own = files(8, 'Own');
-    const precRecs = prec.map((f) => ({ ...rec(nameOf(f), f.size), rel: `Precedents/${nameOf(f)}` }));
-    const dealRecs = [...recsOf(own), ...precRecs];
-    expect(countedFiles([...prec, ...own]).map((f) => f.room)).toEqual(own.map((f) => f.room));
-    expect(sameRoomAs('d', countedFiles([...prec, ...files(8, 'New')]), dealRecs, sameHash)).toBeNull();
-    // the deal's precedents are not counted either: a deal of precedents alone holds no room
-    expect(sameRoomAs('d', prec, precRecs, sameHash)).toBeNull();
-    const again = sameRoomAs('d', countedFiles([...prec, ...own]), dealRecs, sameHash);
-    expect(again).toEqual({ dealId: 'd', files: 8, matched: 8 });
+    const sharedRecs = shared.map((f) => ({ ...rec(nameOf(f), f.size), rel: `Precedents/${nameOf(f)}` }));
+    const dealRecs = [...recsOf(own), ...sharedRecs];
+    expect(sameRoomAs('d', [...shared, ...files(8, 'New')], dealRecs, sameHash)).toBeNull();
+    expect(sameRoomAs('d', [...shared, ...own], dealRecs, sameHash)).toEqual({ dealId: 'd', files: 108, matched: 108 });
   });
 });
 
@@ -114,7 +110,7 @@ describe('sameRoom on real folders', () => {
     for (const p of [other, lookalike, path.join(root, 'missing')]) { const r = await docs.sameRoom!([p], ['d_one']); expect(r.ok && r.value).toEqual([]); }
   });
 
-  it('a precedents folder dozens of deals read never makes a deal look like another (shared folders, PR review)', async () => {
+  it('a folder dozens of deals read never makes a deal look like another (shared folders, PR review)', async () => {
     const { root, vdr, docs } = setup();
     const prec = path.join(root, 'Precedents'); for (let i = 0; i < 60; i++) put(prec, `Form ${i}.csv`, `precedent ${i}`);
     for (let k = 0; k < 30; k++) {
@@ -122,15 +118,15 @@ describe('sameRoom on real folders', () => {
       await docs.index(`d_${k}`, [own, prec].map((p) => ({ path: p, label: path.basename(p), files: 0, size: '', indexed: 0, reviewed: 0 }))); await docs.settled(`d_${k}`);
     }
     const ids = Array.from({ length: 30 }, (_, k) => `d_${k}`);
-    // a new deal's own room with the shared precedents: no deal is like it
+    // a new deal's own room with the shared folder: no deal is like it
     const fresh = path.join(root, 'fresh'); for (let i = 0; i < 8; i++) put(fresh, `New ${i}.csv`, `new ${i}`);
     let r = await docs.sameRoom!([fresh, prec], ids); expect(r.ok && r.value).toEqual([]);
-    // the precedents copied inside the new data room: still nothing
+    // the shared files copied inside the new data room: still nothing
     for (let i = 0; i < 60; i++) put(fresh, `Precedents/Form ${i}.csv`, `precedent ${i}`);
     r = await docs.sameRoom!([fresh], ids); expect(r.ok && r.value).toEqual([]);
-    // deal 7's own room again, with the precedents: deal 7, counted on its own files
+    // deal 7's own room again, with the shared folder: deal 7, every file counted
     r = await docs.sameRoom!([path.join(root, 'room 7'), prec], ids);
-    expect(r.ok && r.value).toEqual([{ dealId: 'd_7', files: 8, matched: 8 }]);
+    expect(r.ok && r.value).toEqual([{ dealId: 'd_7', files: 68, matched: 68 }]);
     void vdr;
   }, 60_000);
 });
