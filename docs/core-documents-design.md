@@ -53,9 +53,9 @@ Each PC works out the core set with no model, from signals that every PC has ali
      Explicit version marks in one folder also form drafts: v3, v.3, version 3, draft 3, rev 3, Rev A. A date or a
      number in brackets such as `(1)` does not act as a version mark. The highest mark is the newest. A same-name file
      with no mark keeps its own place. Only the newest draft in a family is core.
-   - Series group records whose names or dated sibling folders differ only by a period, such as monthly reports, notices,
-     and audited accounts. The current revision can represent its reporting period. A series takes one core place and
-     all its members stay searchable. Related documents join their agreement's family.
+   - Series group records whose names or dated sibling folders differ only by a period. Examples include monthly
+     reports, notices and audited accounts. The current revision can represent its reporting period. A series takes
+     one core place and all its members stay searchable. Related documents join their agreement's family.
    - Related documents: before comparing, a name loses its version mark, status words (execution version, executed, signed, conformed, final, clean), dates and brackets, and library members count as their group. A file in the same folder or the one beneath, whose name holds a core document's name as a whole phrase together with a relation word (amendment, amended, restated, schedule, exhibit, annex, appendix, side letter, joinder, waiver, supplement, novation, assignment), is related, and so is the other way round: a core amendment brings its base agreement. A series is never related; related documents do not bring in their own.
 5. **No checklist yet.** Each library group is taken as an item and matched against names and paths; (1) to (4) then run as above. No model call is made, which leaves one less failure path.
 
