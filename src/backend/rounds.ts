@@ -343,8 +343,9 @@ function readFacts(line: RLine, r: RoundState, factsFor: (key: string) => PieceF
 function readLooks(line: RLine, looks: LookedItem[], factsFor: (key: string) => PieceFacts) {
   for (const { item, ...look } of looks) {
     const facts = factsFor(`item:${item}`);
-    // of two PCs' looks, the one from the PC whose id sorts first counts, the same on every PC
-    const replaces = !facts.look || (sortsFirst(line.pc, facts.look.pc) && facts.look.pc !== line.pc);
+    // of two PCs' looks, the one from the PC whose id sorts first counts, the same on every PC;
+    // a PC that looks again (its pass was never written) replaces its own earlier look
+    const replaces = !facts.look || facts.look.pc === line.pc || sortsFirst(line.pc, facts.look.pc);
     if (replaces) facts.look = { ...look, pc: line.pc };
   }
 }
@@ -469,8 +470,8 @@ const lookedFor = new WeakMap<Map<string, PieceFacts>, Kept<boolean>>();
 function allLooked(r: RoundState, facts: Map<string, PieceFacts>): boolean {
   return keptFor(lookedFor, r, facts, () => lookPieces(r, facts).every((p) => lookDone(facts.get(p.key))));
 }
-/** a piece is looked at once its look is in, or a result other than a pass (a pass has its look on the log first) */
-const lookDone = (known: PieceFacts | undefined) => !!known && (!!lookOf(known) || (!!known.result && !known.result.pass));
+/** a piece is looked at once its look is in: the sample draws from looks only, so it is the same on every PC */
+const lookDone = (known: PieceFacts | undefined) => !!known && !!lookOf(known);
 function draw(r: RoundState, facts: Map<string, PieceFacts>): Set<string> | null {
   const looks = lookPieces(r, facts);
   const findings = r.pieces.filter((p) => !isItem(p) && !facts.get(p.key)?.skipped);

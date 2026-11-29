@@ -255,10 +255,10 @@ describe('a look leads every check but a deep one (#1553)', () => {
     expect(needs('first', [item('b', 'revisit')], L({ glanced }))).toEqual(['check']);
   });
 
-  it('a result with no look counts as looked: the sample is still known', () => {
+  it('a result with no look yet leaves the sample unknown: every PC draws from the same pool', () => {
     const pieces = fresh(2);
     const settledOne = L({ item: 'i1', result: 'ok', round: 'r' });
-    expect(needs('first', pieces, lines('r', [lookOf('i0', 'ok')]), settledOne)).not.toContain('wait');
+    expect(needs('first', pieces, lines('r', [lookOf('i0', 'ok')]), settledOne)).toContain('wait');
   });
 
   it('the sample does not change as results arrive, whichever PC wrote them', () => {

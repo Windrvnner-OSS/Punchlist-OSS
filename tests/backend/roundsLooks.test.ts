@@ -30,6 +30,15 @@ describe('a look that passed an item but whose result was never written', () => 
   });
 });
 
+describe('a PC that looks again at an item whose pass was never written', () => {
+  it('a re-look that flags the item replaces its earlier look, so the item goes to the standard model', () => {
+    const pieces = many(1);
+    const first = looked([look('i0', 'ok', true)]);
+    const again = looked([look('i0', 'finding', false)]);
+    expect(needs('first', pieces, first, again)).toEqual(['check']);
+  });
+});
+
 describe('two PCs that looked at the same item and disagree', () => {
   it('a pass written by one PC does not settle an item the counted look flagged', () => {
     const pieces = many(1);
