@@ -177,7 +177,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A document opened from the Checklist opens in reading mode and returns to the same item.
 - A "Satisfied" result should cite a source that opens. A result the model can't place should be left not settled,
   as should one whose documents have all left the deal. Citation enforcement when tiers share a model is tracked
-  in #43.
+  in #43. Decided, not built yet: a check's unanswered item is a gap instead (see the check loop under AI and models).
 - A question can be linked to a checklist item, and **Add All Unresolved to Q&A…** offers one for each gap or open finding that has none. Closing settled questions is offered (**Close This Question**) but never done by the app (#2).
 - An item that is no longer in the current master checklist lists gets an icon, for information only (#2).
 - Linking the Checklist, Findings, and Q&A follows docs/linking-design.md, which covers only what is not yet built (#2). The next step is letting a person mark a gap resolved, with its source and with Undo. The rest waits until it is requested.
@@ -223,7 +223,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Answers cite sources sentence by sentence with a dotted underline, without numbered markers (#636). While a finding is being edited, each citation shows as a tag of at most 30 characters after its sentence (#636). An answer can become a finding, a question, or a response.
 - Cited phrases show the pointer cursor when they open a source. Hover-only citations keep the default cursor (#440).
 - Source chips keep the cited location and tags whole. The name shortens to fit and appears in full on hover (#441).
-- Chat is an agent with search, read, folder, and brief tools. Its answer may offer one action, which the app checks against the deals and the conversation before it shows the button, and checks that its deal still exists when it is pressed. A deal the answer names must be in the person's own list, by its exact name, which no other deal there has (#1054). The brief tool catches up on a deal with the deal brief, the AI paragraphs on its open findings, asked for two and all kept as written (#1017, #1222). A folder read always covers the whole folder; reading more than `limits.folderDocs` documents asks first, and **Stop** answers from what was found.
+- Chat is an agent with search, read, folder, and brief tools. Its answer may offer one action, which the app checks against the deals and the conversation before it shows the button, and checks that its deal still exists when it is pressed. A deal the answer names must be in the person's own list, by its exact name, which no other deal there has (#1054). The brief tool catches up on a deal with the deal brief, the AI paragraphs on its open findings, asked for two and all kept as written (#1017, #1222). A folder read always covers the whole folder; reading more than `limits.folderDocs` documents asks first, and **Stop** answers from what was found. Decided, not built yet: opening a folder shows only its direct contents (see the check loop under AI and models).
   Folder results count unavailable files once across batches and fit retry paths alongside compact citations.
   Excerpts use remaining room and keep the selected locations. The same folder and query retry unread files (#480, #1430).
 - While chat works, it shows "Researching" with the full trace; once it has answered, it shows "Researched · N steps · N of M documents searched · time", never "read" (option D).
@@ -354,12 +354,19 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   its messages; its next question starts a new model conversation from the history text (#1162).
 - There are three tiers, Fast, Standard, and Thorough, named only by tier. The control file sets each tier's model and which ones people can pick. For automated checks, Thorough is a fallback
   after Standard fails twice.
-- To manage cost, use the fast model for initial sorting and Standard for confirmation. Batch work to fit the
-  service's limits and report items left unchecked.
-- The first pass checks the documents against the checklist in batches; a run never stops to ask a person.
-- Check again runs the fast model on everything, then the standard model to confirm what it flags and a sample of what passed, and offers **Check Again in Depth** when too much is overturned.
+- Keep cost low by using the cheaper model, never by guessing. Batch work to fit the service's limits and report
+  items left unchecked.
+- Decided, not built yet: the check loop. A check works through the checklist in small batches of items, each run
+  independently. The fast model runs the loop as an agent, and the standard model confirms its findings and a sample
+  of its passes. The agent opens a folder, which shows only its direct contents (each subfolder with a count of what
+  is under it, each file with its summary); searches the whole tree by names, paths, and summaries, which returns full
+  paths a page at a time; and reads a document. No whole tree is handed to it. A run is capped at a maximum number of
+  steps, and an item the agent has not answered is a gap, never dropped.
+- The first pass checks the documents against the checklist in batches; a run never stops to ask a person. Decided,
+  not built yet: it runs the check loop above.
+- Check again runs the fast model on everything, then the standard model to confirm what it flags and a sample of what passed, and offers **Check Again in Depth** when too much is overturned. Decided, not built yet: it runs the check loop above on every item.
 - Check again is always in the deal's ⋯ menu. On Overview, a Check again line shows only when a check is due (running, incomplete, or with items not yet checked), and offers **Check the N Left Out** when that applies. A check requested while the PC is out of sync starts once it is back in sync.
-- The first pass and Check again search the word index item by item, and hand anything that would be a gap to the chat agent's search. A gap shows its search trail ("Searched for …").
+- The first pass and Check again search the word index item by item, and hand anything that would be a gap to the chat agent's search. A gap shows its search trail ("Searched for …"). Decided, not built yet: the check loop above replaces the word index search and the hand-off, and a gap keeps its search trail.
 - For new documents and responses, one fast call says what they affect, and only that is looked at.
 - An unreadable reply is repaired or sent back once; a thin reply is sent back with what is wrong.
 - Retryable model failures and empty replies are retried quietly, up to twice by default after 2 and 4 seconds.
