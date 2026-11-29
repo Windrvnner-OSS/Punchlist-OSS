@@ -79,6 +79,7 @@ import { chatAgent, type AgentKit, type Sent, type Cited } from './agent';
 import { AI_DRAFTED, questionIdsIn, questionsForIds, responseHeader } from './qaRow';
 import { citesUnsent, docHandle, docsUnusable, namesOnlyShown, sentAs, unknownIds, unknownInPairs } from './recordIds';
 import type { DealDoc, Looked, Unusable } from './agentKit';
+import { treeKit } from './agentTreeKit';
 import {
   RATINGS, riskGroups, keyRisksOf, unratedFindings, type Grouped, type Rating, type RiskGroup,
 } from '../domain/memo';
@@ -1715,6 +1716,10 @@ export function nodeAi(o: AiOptions) {
   const record = async <T>(kind: 'finding' | 'question', id: string): Promise<T | null> => { const r = await o.repo.get(kind, id); return r.ok && r.value ? (r.value.envelope.data as T) : null; };
   /** a deal's findings or questions; null when they cannot be read just now (a deal not read yet while the folder is out of reach) */
   const live = async <T>(kind: 'finding' | 'question', dealId: string): Promise<T[] | null> => { const r = await o.repo.list(kind, dealId); return r.ok ? r.value.map((l) => l.envelope.data as T) : null; };
+  /** the documents of a deal in a folder this person may not open, each with that folder; none when that cannot be known */
+  function shutOf(dealId: string): Map<string, string> {
+    try { return o.docs.shut?.(dealId, o.docs.records(dealId).map((r) => r.docId)) ?? new Map(); } catch { return new Map(); }
+  }
   /** what the chat agent is made of: the main session's turns, with search (the helper below reads on the fast model) and read; the checks reuse it to fill their gaps (`fill`) */
   const agentKit: AgentKit = {
     models, records: (d) => o.docs.records(d), words, send, fit, where, cleanDrafts: cleanDraftsOf, rules: RULES,
@@ -1732,6 +1737,7 @@ export function nodeAi(o: AiOptions) {
       ...(o.service.remove ? { drop: (fileId: string) => o.service.remove!(fileId) } : {}),
     } : {}),
     ranking: searchRanking,
+    tree: (d) => treeKit({ dealId: d, records: o.docs.records(d), shut: shutOf(d), clean: cleanOf(d), where, rank: (not, q) => ranked(d, q, not, [], true) }),
     readPage: (deals, model, ask, docs) =>
       readSearchPage({ left: o.searchCalls ?? control.limits.searchCalls }, deals, model, ask, docs),
     findings: async (d) => (await live<{ title?: string; body?: string[]; status?: string }>('finding', d))?.map((f) => ({ title: String(f.title ?? ''), body: strings(f.body), status: String(f.status ?? 'open') })) ?? null,
