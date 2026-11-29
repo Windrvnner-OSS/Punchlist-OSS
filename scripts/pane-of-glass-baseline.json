@@ -771,20 +771,6 @@
   },
   {
     "file": "src/ui/docPanel.tsx",
-    "kind": "limit",
-    "line": "const canStep = aside ? docs.length > 0 : docs.length > 1;",
-    "count": 1,
-    "issue": 1340
-  },
-  {
-    "file": "src/ui/docPanel.tsx",
-    "kind": "limit",
-    "line": "const citationCount = !aside && docs.length > 1 ? `Citation ${(index ?? 0) + 1} of ${docs.length}` : null;",
-    "count": 1,
-    "issue": 1340
-  },
-  {
-    "file": "src/ui/docPanel.tsx",
     "kind": "list",
     "line": "const citing = docs.findIndex((doc) => docKey(doc) === docKey(current) && pageNo(doc.loc) === to);",
     "count": 1,
