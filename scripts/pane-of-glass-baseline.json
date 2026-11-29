@@ -1402,13 +1402,6 @@
   {
     "file": "src/ui/pickList.tsx",
     "kind": "list",
-    "line": "const known = names.some((x) => key(x.name) === key(cur));",
-    "count": 1,
-    "issue": 1372
-  },
-  {
-    "file": "src/ui/pickList.tsx",
-    "kind": "list",
     "line": "const mark = (n: string) => { const t = q.trim(); const at = t ? n.toLowerCase().indexOf(t.toLowerCase()) : -1;",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
