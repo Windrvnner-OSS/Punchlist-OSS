@@ -64,3 +64,11 @@ export function suggestedFor(s: State, dealId: string, list: Message[], answered
   }
   return out;
 }
+
+/** The question can still be opened in Q&A even if the answer is no longer here. */
+export function suggestedInPane(s: State, thread: readonly Message[], questionId: string, answerId: string) {
+  return {
+    question: s.questions[questionId],
+    answer: thread.find((message) => message.id === answerId && message.state === 'done'),
+  };
+}

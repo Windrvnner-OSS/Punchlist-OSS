@@ -6,6 +6,8 @@ import {
   CreateQuestion, DeleteQuestion, EditQuestionField, SetQuestionStatus, SetResponse,
 } from '../../src/app/commands/questions';
 import { ask, convKey, suggestions, type Scope } from '../../src/app/conversations';
+import { suggestedInPane } from '../../src/app/suggestedQuestion';
+import type { Message } from '../../src/app/state';
 import { fail, ok } from '../../src/domain/result';
 import type { AiService } from '../../src/ports';
 import { val } from '../backend/reviewKit';
@@ -193,4 +195,18 @@ it('an id named twice is kept once', async () => {
   await ask(env.store, env.scope, 'What does the base case assume?');
   const [answer] = env.answers();
   expect(env.store.get().ui.proposed[answer.id]).toEqual([{ id: env.byText(OPERATING).id, text: OPERATING }]);
+});
+
+it('opens the suggested question with the exact completed message', async () => {
+  const env = await fixture(async () => ok([]));
+  const question = env.byText(OPERATING);
+  const answer: Message = { id: 'answer', role: 'ai', state: 'done', text: ANSWER, at: question.createdAt };
+  const another = { ...answer, id: 'other' };
+  const pending: Message = { ...answer, state: 'pending' };
+  const resolve = (thread: Message[], questionId = question.id) =>
+    suggestedInPane(env.store.get(), thread, questionId, answer.id);
+  expect(resolve([another, answer])).toEqual({ question, answer });
+  expect(resolve([another, pending])).toEqual({ question, answer: undefined });
+  expect(resolve([another])).toEqual({ question, answer: undefined });
+  expect(resolve([answer], 'q_missing')).toEqual({ question: undefined, answer });
 });
