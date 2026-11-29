@@ -9,7 +9,7 @@
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { Source } from '../domain/model';
 import { markerPieces, withoutMarkers } from '../domain/cite';
-import { TEXT_MAX } from '../domain/importExport';
+import { citedRoom } from '../app/citedEditing';
 import { limitClass, limitTitle } from './limit';
 import { docTitle, displayName, graphemes } from './docName';
 import { showTip, hideTip } from './tip';
@@ -94,7 +94,7 @@ function fitTo(text: string, room: number, sourceCount: number): string {
  * the new line.
  */
 function insertCited(text: string, box: HTMLElement, sources: Source[]) {
-  const room = TEXT_MAX - editorText(box).length + selectedText().length;
+  const room = citedRoom(editorText(box), selectedText());
   const fitted = fitTo(text.replace(/\r\n?/g, '\n'), Math.max(0, room), sources.length);
   const words = fitted.replace(/\n+$/, '');
   if (words) {
@@ -193,7 +193,7 @@ function guardInput(event: InputEvent, box: HTMLElement) {
     return;
   }
   const typing = kind === 'insertText' || kind === 'insertLineBreak' || kind === 'insertParagraph';
-  const full = editorText(box).length - selectedText().length >= TEXT_MAX;
+  const full = citedRoom(editorText(box), selectedText()) === 0;
   if (typing && full) {
     event.preventDefault();
     return;
