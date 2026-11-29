@@ -590,7 +590,8 @@ describe('the chat agent', () => {
     const early = doc(21, 'Report.pdf', { folder: 'vdr', rel: 'Early/Report.pdf' });
     const late = doc(22, 'Report.pdf', { folder: 'vdr', rel: 'Late/Report.pdf' });
     const asked = [['Report.pdf'], ['vdr/Late/Report.pdf']];
-    const turn = (_c: Call, n: number) => (n <= asked.length ? { tool: 'read', docs: asked[n - 1] } : { text: 'Done.', sources: [] });
+    const done = { text: 'Done.', sources: [] };
+    const turn = (_c: Call, n: number) => (n <= asked.length ? { tool: 'read', docs: asked[n - 1] } : done);
     const s = setup(helper, { d1: [early, late] }, { pick: () => ({ read: [] }), turn });
     val(await s.ai.answer(ask('What does the report say?')));
     const last = s.turns[s.turns.length - 1].prompt;
@@ -598,7 +599,7 @@ describe('the chat agent', () => {
     expect(last).toContain(`You asked to read ${late.docId}: they are attached`);
     expect(last).not.toContain(early.docId);
   });
-  it('shows the cited places only on the read step of the same-named document that was cited, not on both', async () => {
+  it('shows cited places only on the read step of the same-named document that was cited', async () => {
     const early = doc(21, 'Report.pdf', { folder: 'vdr', rel: 'Early/Report.pdf' });
     const late = doc(22, 'Report.pdf', { folder: 'vdr', rel: 'Late/Report.pdf' });
     const turn = (_c: Call, n: number) => (n === 1
@@ -1997,7 +1998,8 @@ describe('the first pass', () => {
     // it is not asked to fix a reply that could be read, however loosely it was written
     const loose = searching(
       () =>
-        "```json\n{'text': 'It is 1.25x. [1]', 'sources': [{'doc': 'vdr/Credit Agreement.pdf', 'page': 'p. 14',},],}\n```",
+        "```json\n{'text': 'It is 1.25x. [1]', "
+        + "'sources': [{'doc': 'vdr/Credit Agreement.pdf', 'page': 'p. 14',},],}\n```",
       'lock-up ratio',
     );
     expect(val(await loose.ai.answer(ask('What is the lock-up ratio?'))).sources.length).toBe(1);
