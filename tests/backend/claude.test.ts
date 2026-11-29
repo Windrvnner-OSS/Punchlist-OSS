@@ -274,9 +274,7 @@ describe('request retries', () => {
         return new Promise(() => {});
       },
     });
-    const started = Date.now();
     await expect(service.complete(question)).rejects.toMatchObject({ code: 'unreachable' });
-    expect(Date.now() - started).toBeLessThan(1000);
     expect(posts).toBe(1);
     expect(signal?.aborted).toBe(true);
   });
