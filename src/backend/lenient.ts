@@ -18,7 +18,7 @@ function parse(text: string): unknown {
 }
 
 /** every stretch of the reply that opens with `{` and closes at its own level, in order; quotes inside strings are respected */
-function blocks(reply: string, rows = false): string[] {
+function blocks(reply: string, array?: { firstOnly: boolean; tail?: string }): string[] {
   const out: string[] = [];
   let depth = 0;
   let arrays = 0;
@@ -26,32 +26,42 @@ function blocks(reply: string, rows = false): string[] {
   let inString = false;
   for (let i = 0; i < reply.length; i++) {
     const ch = reply[i];
+    if (array && !arrays) {
+      if (ch === '[' && /^\s*(?:[[{"\d\]-]|null\b|true\b|false\b)/.test(reply.slice(i + 1))) {
+        arrays = 1;
+        out.length = 0;
+      }
+      continue;
+    }
     if (inString) {
       if (ch === '\\') i++;
       else if (ch === '"') inString = false;
       continue;
     }
-    if (ch === '"') inString = depth > 0 || rows;
+    if (ch === '"') inString = depth > 0 || !!array;
     else if (ch === '{') {
-      if (!depth) start = !rows || arrays === 1 ? i : -1;
+      if (!depth) start = !array || arrays === 1 ? i : -1;
       depth++;
     } else if (ch === '}' && depth) {
       if (!--depth && start >= 0) out.push(reply.slice(start, i + 1));
-    } else if (rows && !depth) {
+    } else if (array && !depth) {
       if (ch === '[') arrays++;
-      else if (ch === ']' && !--arrays) break;
+      else if (ch === ']' && !--arrays && array.firstOnly) break;
     }
   }
+  if (array && depth && start >= 0) array.tail = reply.slice(start);
   return out;
 }
 
-/** Complete top-level objects of a cut-off reply array. Do not repair unfinished records. */
-export function closedRows(reply: string): unknown[] {
-  const start = reply.search(/\[\s*(?:\{|null\b)/);
-  if (start < 0) return [];
-  return blocks(reply.slice(start), true).flatMap((row) => {
+/** Read whole result records and return any unfinished record separately. */
+export function replyRows(reply: string) {
+  const field = /\{\s*"results"\s*:\s*(?=\[)/.exec(reply);
+  const array: { firstOnly: boolean; tail?: string } = { firstOnly: field !== null };
+  const contents = field ? reply.slice(field.index + field[0].length) : reply;
+  const rows = blocks(contents, array).flatMap((row) => {
     try { return [JSON.parse(row)]; } catch { return []; }
   });
+  return { rows, tail: array.tail };
 }
 
 /**

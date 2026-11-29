@@ -56,7 +56,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { ulid } from 'ulid';
 import { coversPrompt, readCovers, tagsFor } from './covers';
 import {
-  closedRows, readJson, unfinished, list as listOf, strings, prose, PARAGRAPH_SEAM, int, pageOf, word, isObject,
+  replyRows, readJson, unfinished, list as listOf, strings, prose, PARAGRAPH_SEAM, int, pageOf, word, isObject,
 } from './lenient';
 import { listReadPrompt, listReply, readListInParts } from './listReadAi';
 import { cutOff, isCutOff, isTooLong, tokensOf, tooLong, TOO_LONG_REPLY, TOO_LONG_ASK,
@@ -614,7 +614,7 @@ export function nodeAi(o: AiOptions) {
   /** a call: what it is for (`kind`, for the usage log), and with `split`, a caller that asks about less when a reply is cut off rather than for a shorter reply */
   // `unusable`: a reply its caller cannot use however it reads, asked again as an empty one is (#1105)
   type Ask = Parameters<ModelService['complete']>[0] & { kind: string; split?: boolean; unusable?: Unusable };
-  type JsonAsk = Ask & { strictCutoff?: boolean };
+  type JsonAsk = Ask & { framed?: boolean };
   /** the most tokens one reply from this model may hold, and one call to it may send, as the service says (limits.ts) */
   const outLimit = (model: string) => o.service.outputLimit?.(model) ?? control.limits.outputTokens;
   const inLimit = (model: string) => o.service.inputLimit?.(model) ?? control.limits.inputTokens;
@@ -900,23 +900,25 @@ export function nodeAi(o: AiOptions) {
     }
   }
   /** a reply read as JSON, or none (`unusable`) when its caller cannot use it once its tries ran out (#1105) */
-  async function usableJson<T>(text: string, keys: string[], unusable?: Unusable) {
+  async function usableJson<T>(text: string, keys: string[], unusable?: Unusable, framed = false) {
     if (unusable && await unusable(text)) return { got: null, unusable: true };
-    return { got: json<T>(text, ...keys), unusable: false };
+    const got = json<T>(text, ...keys);
+    const rows = !got && framed ? replyRows(text).rows : [];
+    return { got: rows.length ? { [keys[0]]: rows } as T : got, unusable: false };
   }
   async function askJson<T = Record<string, unknown>>(
     input: JsonAsk, keys: string[], shape?: string, fix = true,
   ): Promise<T | null> {
     const raw = await whole(input, keys);
-    const read = await usableJson<T>(raw, keys, input.unusable);
+    const read = await usableJson<T>(raw, keys, input.unusable, input.framed);
     if (read.got || read.unusable || !fix || !String(raw ?? '').trim()) return read.got;
     let fixed: string;
     try { fixed = await complete({ kind: 'fix', model: input.model, system: JSON_ONLY, prompt: `The reply below was meant to be one JSON object${shape ? ` in this shape: ${shape}` : ` with these fields: ${keys.join(', ')}`}. It cannot be read as written. Send it again as valid JSON, changing nothing else. If it is not an answer at all, reply {}.\n\n${raw}` }); }
     catch (e) { if (isCutOff(e)) throw cutReply(e, keys); if (unreachable(e)) throw e; return null; }
-    if (unfinished(fixed, input.strictCutoff)) {
+    if (unfinished(fixed, input.framed)) {
       throw cutReply(cutOff('The repaired reply stopped before its end', fixed), keys);
     }
-    return (await usableJson<T>(fixed, keys, input.unusable)).got;
+    return (await usableJson<T>(fixed, keys, input.unusable, input.framed)).got;
   }
   /**
    * A reply cut off at the output limit, whether the service said so or its JSON stops partway (limits.ts, decisions:
@@ -929,12 +931,12 @@ export function nodeAi(o: AiOptions) {
    * the caller asks about less instead (`split`); one cut off still throws (`cutReply`). A cut reply is never sent on to
    * be repaired, as its repair would read as whole.
    */
-  async function whole({ strictCutoff, ...input }: JsonAsk, keys: string[]): Promise<string> {
+  async function whole({ framed, ...input }: JsonAsk, keys: string[]): Promise<string> {
     for (let shorter = false; ; shorter = true) {
       let raw: string;
       try { raw = await complete(shorter ? { ...input, prompt: `${input.prompt}\n\n${SHORTER}` } : input); }
       catch (e) { if (!isCutOff(e)) throw e; if (input.split || shorter) throw cutReply(e, keys); continue; }
-      if (!unfinished(raw, strictCutoff)) return raw;
+      if (!unfinished(raw, framed)) return raw;
       if (input.split || shorter) throw cutReply(cutOff('The reply stopped before its end', raw), keys);
     }
   }
@@ -3836,21 +3838,20 @@ export function nodeAi(o: AiOptions) {
       ...blocks, `Attached documents in file order:\n${attached.listing}`,
       'Describe each attached document using its contents and exact document ID.',
       DESCRIPTION, question, 'Use an empty affected list if none could change.',
-      'Reply as a JSON array with one object per attached document, then one impact object.',
-      `[{"docId": "…", "summary": "…", "keywords": ["…"]}, ${impact}]`,
+      'Return one result object per attached document, then one impact object.',
+      `Reply as JSON: {"results": [{"docId": "…", "summary": "…", "keywords": ["…"]}, ${impact}]}`,
     ].join('\n\n');
   }
 
   async function combinedImpact(dealId: string, input: Ask, attached: ArrivalFiles, shownIds: string[]) {
     let rows: unknown;
+    let tail: string | undefined;
     try {
-      const reply = await askJson({
-        ...input, files: attached.files, system: 'Reply with a JSON array and nothing else.', strictCutoff: true,
-      }, ['results']);
+      const reply = await askJson({ ...input, files: attached.files, framed: true }, ['results']);
       rows = reply?.results;
     } catch (e) {
       if (!isCutOff(e)) throw e;
-      rows = closedRows((e as { text?: string }).text ?? '');
+      ({ rows, tail } = replyRows((e as { text?: string }).text ?? ''));
     }
     const pending = new Set(attached.got.map(({ rec }) => rec.docId));
     const records = listOf(rows).filter(isObject);
@@ -3863,7 +3864,15 @@ export function nodeAi(o: AiOptions) {
       catch (e) { throw new DescriptionWriteError(e); }
       pending.delete(row.docId);
     }
-    return records.find((row) => !('docId' in row) && 'affected' in row)?.affected;
+    const impact = records.find((row) => !('docId' in row) && 'affected' in row);
+    if (impact) return { pairs: impact.affected, cut: false };
+    if (!tail || !/^\{\s*"affected"\s*:/.test(tail)) return { pairs: undefined, cut: false };
+    try {
+      return { pairs: JSON.parse(tail + '}').affected as unknown, cut: false };
+    } catch {
+      const partial = json<{ affected?: unknown }>(tail, 'affected');
+      return { pairs: listOf(partial?.affected).slice(0, -1), cut: true };
+    }
   }
   /**
    * The fast model's answer on some arrivals and targets, by place in `these`: for each target the answer covers, the
@@ -3890,8 +3899,10 @@ export function nodeAi(o: AiOptions) {
     const prompt = affectsPrompt(part, findings, items, attached);
     const input: Ask = { kind: 'affects', split: true, model, system: JSON_ONLY, prompt };
     if (attached) {
-      const value = await combinedImpact(dealId, input, attached, shownIds);
-      if (validImpact(value)) return affectedPart(part, ids, strings(value), false);
+      const { pairs, cut } = await combinedImpact(dealId, input, attached, shownIds);
+      if (validImpact(pairs) && (!cut || listOf(pairs).length)) {
+        return affectedPart(part, ids, strings(pairs), cut);
+      }
       return askAffected(dealId, currentArrivals(dealId, part), these, model);
     }
     let reply: { affected?: unknown } | null;
@@ -3905,10 +3916,10 @@ export function nodeAi(o: AiOptions) {
     }
     const unread = () => Object.assign(new Error(UNREAD_REPLY), { code: 'unread' });
     if (!reply || (!cut && !validImpact(reply.affected)) || !('affected' in reply)) throw unread();
-    const pairs = strings(reply.affected);
+    const pairs = listOf(reply.affected);
     const whole = cut ? pairs.slice(0, -1) : pairs;
     if (cut && await unusable(JSON.stringify({ affected: whole }))) throw unread();
-    return affectedPart(part, ids, whole, cut);
+    return affectedPart(part, ids, strings(whole), cut);
   }
 
   function affectedPart(part: DocRecord[], ids: string[], pairs: string[], cut: boolean) {

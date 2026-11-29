@@ -41,8 +41,9 @@ describe('describing arrivals during screening', () => {
   it('stores the 101st description with no impact and reuses it when a copy appears', async () => {
     const archive = Array.from({ length: 96 }, (_, index) =>
       doc(100 + index, `Archive ${index}.pdf`, { summary: 'Previously described.' }));
-    const s = await arrivalCheck({ affects: () => [description, { affected: [] }] },
-      [FA, TS, IM, MODEL, ...archive]);
+    const s = await arrivalCheck({
+      affects: () => `Here are the results.\n${JSON.stringify([description, { affected: [] }])}`,
+    }, [FA, TS, IM, MODEL, ...archive]);
     await s.arrive(draft);
     expect(s.record(draft)).toMatchObject(description);
     expect(s.recs.d1.filter((r) => r.summary)).toHaveLength(101);
@@ -53,7 +54,8 @@ describe('describing arrivals during screening', () => {
     expect(s.describeCalls).toEqual([]);
   });
 
-  it.each(['invalid ID', 'cut off', 'JSON preface', 'prose brace'])('retries only impact after %s', async (failure) => {
+  const failures = ['invalid ID', 'cut off', 'JSON preface', 'prose brace', 'array preface', 'invalid first row'];
+  it.each(failures)('retries only impact after %s', async (failure) => {
     const s = await arrivalCheck({
       checklist: () => ({ broad: [TWELVE.broad[7]], product: [], sector: [] }),
       affects: (c) => {
@@ -62,9 +64,12 @@ describe('describing arrivals during screening', () => {
         const prefaces: Record<string, string> = {
           'JSON preface': 'I considered {"option":"a"} and rejected it.\n',
           'prose brace': 'Fields start with { in JSON.\n',
+          'array preface': 'I considered [{"affected":[]}] and rejected it.\n',
         };
         const preface = prefaces[failure] ?? '';
-        return `${preface}[${JSON.stringify(description)},{"affected":[`;
+        const invalidFirstRow = failure === 'invalid first row' ? '"unusable description",' : '';
+        const start = failure === 'cut off' ? '{"results":[' : '[';
+        return `${preface}${start}${invalidFirstRow}${JSON.stringify(description)},{"affected":[`;
       },
     });
     await s.arrive(draft);
@@ -73,6 +78,18 @@ describe('describing arrivals during screening', () => {
     expect(s.affectCalls[1].prompt).toContain(description.summary);
     expect(s.rechecked()).toEqual([point8]);
     expect(s.describeCalls).toEqual([]);
+  });
+
+  it('keeps complete impact pairs before a cut and retries the rest', async () => {
+    const pairs = JSON.stringify([impact, `i9 ${draft.docId}`]).slice(0, -1);
+    const s = await arrivalCheck({
+      affects: (c) => c.files.length
+        ? `[${JSON.stringify(description)},{"affected":${pairs},"i_01HZ`
+        : { affected: [] },
+    });
+    await s.arrive(draft);
+    expect(s.record(draft)).toMatchObject(description);
+    expect(s.rechecked()).toEqual([point8, 'Point 9 of the finance documents is in order']);
   });
 
   it('uses the normal retries when the metadata reply omits impact', async () => {
@@ -216,10 +233,12 @@ describe('describing arrivals during screening', () => {
     expect(s.rechecked()).toEqual([point8]);
   });
 
-  it.each(['scalar impact', 'nested field'])('uses only the complete top-level result after %s', async (shape) => {
-    const reply = shape === 'scalar impact'
-      ? `[{"affected":${JSON.stringify(impact)}},${JSON.stringify(description)}, {`
-      : `[{"docId":"${draft.docId}","affected":[]},{"affected":[${JSON.stringify(impact)}]}`;
+  const results = {
+    'scalar impact': `[{"affected":${JSON.stringify(impact)}},${JSON.stringify(description)}, {`,
+    'nested field': `[{"docId":"${draft.docId}","affected":[]},{"affected":[${JSON.stringify(impact)}]}`,
+    'unrelated array': `{"results":[{"affected":[${JSON.stringify(impact)}]}],"discarded":[{"affected":[]}`,
+  };
+  it.each(Object.entries(results))('uses only the intended result after %s', async (_shape, reply) => {
     const s = await arrivalCheck({ affects: (c) => c.files.length ? reply : { affected: [] } });
     await s.arrive(draft);
     expect(s.affectCalls.map(sentNames)).toEqual([[draft.name]]);

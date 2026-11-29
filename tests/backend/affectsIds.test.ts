@@ -139,11 +139,11 @@ describe('the affects prompt at deal scale (#1162)', () => {
     expect(pass.marked.length).toBeGreaterThan(1);
   }, 60_000);
 
-  it('keeps the whole entries of a reply cut off, and asks again for the rest', async () => {
+  it.each(['"f_01HZ', '{'])('keeps whole entries before a reply cuts off at %s', async (unfinished) => {
     const affects = (c: Call, n: number) => {
       const [first, second] = affectsShown(c).findings;
       const entry = (id: string) => JSON.stringify(`${id} ${NOTICE.docId}`);
-      return n === 1 ? `{"affected": [${entry(first)}, ${entry(second)}, "f_01HZ` : { affected: [] };
+      return n === 1 ? `{"affected": [${entry(first)}, ${entry(second)}, ${unfinished}` : { affected: [] };
     };
     const { pass, findings } = await dealScale({ findings: 5, items: 1, affects });
     expect(pass.marked.sort()).toEqual([findings[0], findings[1]]);
