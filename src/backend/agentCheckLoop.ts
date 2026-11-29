@@ -144,7 +144,7 @@ class CheckLoop {
   }
 
   private turnOf(turnNumber: number, files: string[], listing: string): Turn {
-    const { kit, question, limits } = this;
+    const { kit, limits } = this;
     const last = turnNumber === limits.turns;
     const ending = last
       ? ' It is your last: answer now from what you have, with no tool. An item with no document is a gap.'

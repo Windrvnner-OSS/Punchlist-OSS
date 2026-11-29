@@ -362,8 +362,6 @@ const ALSO_LEAST = 10, SHARE = 0.6, SHARED_BY = 3, ALSO_MS = 10 * 60_000, ALSO_M
 const FOLDER_PART = 0.25;
 const ARRIVALS = 100;                                              // new documents put to the fast model in one question
 const UNSAVED = 'The finding it raised could not be saved.';
-const GAPS_AT_ONCE = 4;                                             // items handed to the chat agent in one of its runs when a check fills its gaps
-const SECOND_LOOKS = 5;                                            // items whose second look is asked for in one question to the fast model
 const deeper = (f: FullCheck | undefined) => (f?.mode === 'quick' && f.sample && f.sample.size > 0 && f.sample.overturned / f.sample.size > OVERTURNED ? f.sample : null);
 /** `weak` is a reply on an item that cannot be used: `why` says what is wrong with it, in words fit to send back, and `said` is what was sent */
 /** `where` are the places an "ok" rests on (none when the fast model was only asked whether an item still stands). On a weak reply, `why` is what the model is told and `reason` what a person is told if the item ends up not settled. */
@@ -1242,8 +1240,6 @@ export function nodeAi(o: AiOptions) {
   }
   /** whether a source cited from these documents is one of this deal's own, which may be a main source */
   const mainIn = (sent: Sent[], x: Source) => { const sec = new Map<string, Set<string>>(); const of = (d: string) => sec.get(d) ?? (sec.set(d, kindsOf(d).secondary), sec.get(d)!); return sent.some((s) => s.rec.docId === x.docId && (!x.dealId || x.dealId === s.dealId) && !of(s.dealId).has(x.docId)); };
-  /** whether a source is never a main one: another project's document, or a blackline not shown to be against this deal's own draft */
-  const secondary = (dealId: string, docId: string) => kindsOf(dealId).secondary.has(docId);
   /**
    * each blackline of a deal, by id, with its clean draft's record, worked out once for a whole list: pairing each of
    * many documents on its own would look the deal's blacklines up again for every one of them
@@ -1396,97 +1392,8 @@ export function nodeAi(o: AiOptions) {
   /** several lists as one, taking each list's first, then each one's second, and so on: no list crowds out the others */
   const interleave = <T,>(lists: T[][]): T[] => { const out: T[] = []; for (let i = 0; lists.some((l) => i < l.length); i++) for (const l of lists) if (i < l.length && !out.includes(l[i])) out.push(l[i]); return out; };
 
-  // ── the checks' search agent ───────────────────────────────────────────────────────────────────────────────────
-  /**
-   * Finding the documents for checklist items, as the chat agent's search helper does: the fast model says what to search
-   * for, in the words the documents are likely to use (their usual names, defined terms, abbreviations), and each search
-   * runs on the word index with no model. Searches that find nothing are put once more in other words. What was searched
-   * for, and how many documents answered, is the item's search trail, kept on its result and shown on a gap.
-   *
-   * Calls are counted per search run (`searchCalls`). A search that cannot be made (the budget is spent, or
-   * the fast model's reply cannot be read) returns null, and the caller picks documents as it did before searches:
-   * a failed search is never taken to mean that nothing was found, so it never makes a gap by itself.
-   * Throws only when the service cannot be reached.
-   */
+  /** the searches made for an item and how many documents answered each: kept on its result, shown on a gap */
   type Trail = { q: string; n: number }[];
-  /** words a model gives in place of a search when it has none ("None", "not applicable", "TBD"); a search of only these, or of nothing the index keeps, is no search */
-  // folded as the index folds words (`kept`), so each entry matches the form a reply's words take; "n" and "a" are the
-  // words of "N/A" and "n.a.", which `kept` keeps whatever their length
-  const NO_SEARCH = new Set([
-    'additional', 'a', 'applicable', 'applies', 'apply', 'available', 'cannot', 'cant', 'empty', 'extra', 'find',
-    'found', 'further', 'given', 'idea', 'keyword', 'keywords', 'missing', 'more', 'n', 'na', 'nan', 'necessary',
-    'need', 'needed', 'needs', 'neither', 'never', 'nil', 'no', 'non', 'none', 'nor', 'not', 'nothing', 'null',
-    'other', 'others', 'pass', 'pending', 'placeholder', 'provided', 'queries', 'query', 'relevant', 'require',
-    'required', 'requires', 'result', 'results', 'search', 'searched', 'searches', 'searching', 'skip', 'skipped',
-    'specific', 'sure', 'tba', 'tbc', 'tbd', 'term', 'terms', 'unable', 'unclear', 'undefined', 'unknown', 'unsure',
-    'word', 'words'
-  ].map(fold));
-  const isSearch = (x: string) => kept(x).some((w) => !NO_SEARCH.has(w));
-  const SEARCHES = 3;                                                            // searches the fast model may give one item at a time
-  const FOUND = 12;                                                              // documents one item's searches put at the head of the pick list
-  /** a checklist item for a search, and the searches already made for it that found nothing */
-  const triedLine = (t: { id: string; what: string }, tried?: Map<string, Trail>) => {
-    const done = tried?.get(t.id) ?? [];
-    const before = done.length ? ` (searched already, finding nothing: ${done.map((x) => `"${x.q}"`).join(', ')})` : '';
-    // each item is shown by its permanent id, never a running number its words could be confused with (#1162)
-    return `${t.id}: ${t.what.replace(/\s+/g, ' ')}${before}`;
-  };
-  /** what the fast model is asked for the searches for some checklist items; `tried`, when it is asked once more */
-  const queryPrompt = (them: { id: string; what: string }[], tried?: Map<string, Trail>) => {
-    const again = tried ? ' Each has been searched for already and nothing answered: search in other words.' : '';
-    return [
-      'These are items of a due diligence checklist for a project-finance deal, each with its id:',
-      ...them.map((t) => triedLine(t, tried)),
-      '',
-      'The documents in the data room are searched by the words in their file names, folder names and text. For each'
-        + ` item, write up to ${SEARCHES} short searches, a few words each, for the documents that would settle it: the`
-        + ' names such documents usually have, and the words and defined terms they use. If you have no search for an'
-        + ` item, give it an empty list.${again}`,
-      `Reply as JSON: {"queries": {"${them[0].id}": ["…", "…"]}}`,
-    ].join('\n');
-  };
-  /** a search reply naming an item, in its words or as a key, by an id it was not shown is asked again (#1162) */
-  const queryUnusable = (ids: string[]) => (text: string) => {
-    const queries = readJson(text, ['queries'])?.queries;
-    return !namesOnlyShown(text, ids) || (isObject(queries) && unknownIds(Object.keys(queries), ids).length > 0);
-  };
-  async function searchFor(
-    dealId: string, things: { id: string; what: string }[], not: Set<string>, core: string[],
-  ): Promise<{ found: Map<string, DocRecord[]>; trails: Map<string, Trail> } | null> {
-    if (!things.length) return { found: new Map(), trails: new Map() };
-    const ask = async (them: typeof things, tried?: Map<string, Trail>): Promise<Map<string, string[]> | null> => {
-      let reply: { queries?: unknown } | null;
-      const input: Ask = { kind: 'query', model: (await models()).fast, system: JSON_ONLY,
-        prompt: queryPrompt(them, tried), unusable: queryUnusable(them.map((t) => t.id)) };
-      try { reply = await askJson(input, ['queries'], undefined, false); }
-      catch (e) { if (unreachable(e)) throw e; return null; }                  // out of calls for this search, or the call failed: no search
-      if (!reply?.queries || typeof reply.queries !== 'object' || Array.isArray(reply.queries)) return null;
-      const out = new Map<string, string[]>();
-      // a "search" with no word the index can look for ("N/A", "-", only filler words), or only placeholders ("None", "TBD"), is how a model gives none: it is not counted as one
-      for (const [k, v] of Object.entries(reply.queries as Record<string, unknown>)) {
-        const t = them.find((x) => x.id === k);
-        const said = strings(v).map((x) => x.replace(/\s+/g, ' ').trim());
-        if (t) out.set(t.id, said.filter((x) => isSearch(x)).slice(0, SEARCHES));
-      }
-      return out;
-    };
-    // a search's count is of every document that answers to it, read already or not, so a trail never says nothing answered when something did
-    const run = (q: string, pre: { all: DocRecord[]; bl: ReturnType<typeof cleanOf> }) => { const all = ranked(dealId, q, new Set(), core, true, pre); return { n: all.length, got: all.filter((r) => !not.has(r.docId)) }; };
-    const found = new Map<string, DocRecord[]>(); const trails = new Map<string, Trail>(); const hits = new Map<string, DocRecord[][]>();
-    // each search takes some milliseconds at data-room scale, so the backend yields between them rather than hold the app for a whole reply's searches
-    const take = async (said: Map<string, string[]>, them: typeof things) => { const pre = { all: o.docs.records(dealId), bl: cleanOf(dealId) }; for (const t of them) for (const q of said.get(t.id) ?? []) { await new Promise<void>((r) => setImmediate(r)); const { n, got } = run(q, pre); (hits.get(t.id) ?? hits.set(t.id, []).get(t.id)!).push(got); trails.set(t.id, [...(trails.get(t.id) ?? []), { q, n }]); } };
-    return budget.run({ left: o.searchCalls ?? control.limits.searchCalls }, async () => {
-      const first = await ask(things); if (!first) return null;
-      await take(first, things);
-      // an item the reply gave no searches for was not searched: it is left out of `found`, and is picked for as before
-      const given = (said: Map<string, string[]> | null, t: (typeof things)[number]) => !!said?.get(t.id)?.length;
-      const none = things.filter((t) => given(first, t) && !(hits.get(t.id) ?? []).some((l) => l.length));
-      // once more in other words; an item whose second search cannot be made, or is given none, is left out of `found` too
-      const again = none.length ? await ask(none, trails) : null; if (again) await take(again, none);
-      for (const t of things) if (given(first, t) && (!none.includes(t) || given(again, t))) found.set(t.id, interleave(hits.get(t.id) ?? []).slice(0, FOUND));
-      return { found, trails };
-    });
-  }
   /** the documents a question starts with: what it must have, then the fast model's pick from the ranking, or failing that the top of the ranking */
   async function start(dealId: string, question: string, must: string[], room: number, core: string[], skip: string[] = []): Promise<DocRecord[]> {
     // what it must have counts against the call's room too: the first `room` of them, in the order given (attachments come first)

@@ -249,7 +249,7 @@ class Answering {
 
   /** the pieces of this turn's prompt */
   private turnOf(turnNumber: number, last: boolean, files: string[], listing: string): Turn {
-    const { kit, question } = this;
+    const { kit } = this;
     const docLine = (s: Sent) => this.run.docLine(s);
     const ending = this.stopped
       ? ' The person stopped the research: answer now from what you have, with no tool, and say what was not looked at.'

@@ -3,7 +3,7 @@
  * a page of documents read by the search helper on the fast model, and the deal's findings and Q&A log, the records
  * the app holds, with no model call.
  */
-import { int, prose, strings } from './lenient';
+import { int, prose } from './lenient';
 import { pageOf, rankRecords, type Page } from './recordSearch';
 import { findPage } from './agentBatches';
 import { qaRow, qaText } from './qaRow';
