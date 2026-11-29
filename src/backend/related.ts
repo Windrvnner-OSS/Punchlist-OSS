@@ -177,7 +177,8 @@ export function docFamilies(input: FamilyInput): DocFamilies {
   const docs: Doc[] = [...input.docs].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : a.docId < b.docId ? -1 : 1)).map((d) => {
     const dirs = d.path.split(/[\\/]/).filter(Boolean); const file = dirs.pop() ?? '';
     const cased = /\p{Ll}/u.test(d.path); const t = rd.tidy(file); const withBrackets = rd.amp(t.cased); const name = withBrackets.replace(/[()]/g, ' ').replace(/\s+/g, ' ').trim();
-    const pl = name.toLowerCase(); const out = skip.has(d.docId) || BLACKLINE.test(pl) || isBlackline({ name: file });
+    const pl = name.toLowerCase();
+    const out = skip.has(d.docId) || BLACKLINE.test(pl) || isBlackline({ name: file });
     const key = rd.keyOf(name, cased);
     return {
       docId: d.docId, path: d.path, dirs, pl, name, key, keySet: new Set(key),

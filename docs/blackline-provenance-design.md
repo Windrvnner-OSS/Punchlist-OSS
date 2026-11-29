@@ -18,8 +18,6 @@ Much of this was already built for every blackline (see "Tracked changes and bla
 ## Rules not used, and why
 
 - **Capitalized names after "compared to" or "vs"** would flag this deal's own blacklines.
-- **Other deals' names** depend on which deals a person has and how far start-up has loaded them (startup in [architecture.md](architecture.md#storage-shared-between-pcs)), so people would get different answers.
-- **Documents several other deals hold** (`SHARED_BY`, `ai.ts`): with four deals made from one data room, `alsoIn` drops every document 3 others hold ([`alsoIn`](../src/backend/ai.ts)), so the whole room would be called foreign; and it depends on loaded deals.
 - **"A vs B" with different first words** would make "Budget vs Actual Q3.pdf" and "Doe vs Roe judgment.pdf" into blacklines, against the cases in [`blacklines.test.ts`](../tests/backend/blacklines.test.ts).
 - **Folder names** are not read: a blackline's original is compared with its clean draft by name and path as written.
 
@@ -73,7 +71,7 @@ A blackline whose name finds more than one possible clean draft, even with its f
 ## Changes to decisions
 
 - "Tracked changes and blacklines" ([decisions.md](decisions.md#documents-and-indexing)) is edited in place: a blackline that cannot be told to be against this deal's own earlier draft is never by itself the source of a settled item, a raised or reassessed finding, or a Q&A response.
-- "Core documents" ([decisions.md](decisions.md#documents-and-indexing)) is replaced by the core-documents design; this part adds that secondary sources are never core. A blackline is not a draft, so this does not go against including a draft whose kind is unclear.
+- "Core documents" ([decisions.md](decisions.md#documents-and-indexing)) is replaced by the core-documents design; secondary sources are never core. A blackline is not a draft, so this does not go against including a draft whose kind is unclear.
 
 ## Acceptance criteria
 
