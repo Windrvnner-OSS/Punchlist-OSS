@@ -2628,6 +2628,7 @@ describe('documents and runners together, on a real folder', () => {
       const d = (name: string) => new RegExp(`^(${LISTED_ID}): (?:.*/)?${name}`, 'm').exec(call.prompt)?.[1];
       if (call.prompt.startsWith('Describe the document')) { const name = /Describe the document (.*)\.\n/.exec(call.prompt)![1]; return JSON.stringify({ summary: `This is ${name}.`, keywords: ['lock-up'] }); }
       if (itemsIn(call).length) return JSON.stringify({ items: itemsIn(call).map((it) => (/lock-up/.test(it.text) ? { id: it.tag, result: 'finding', title: 'Lock-up differs', workstream: 'Legal', body: ['One says 1.25x. [1] The other 1.30x. [2]'], next: 'Ask counsel.', sources: [{ doc: d('Credit Agreement.pdf'), page: 14 }, { doc: d('Term sheet.pdf'), page: 3 }] } : { id: it.tag, result: 'more', need: 'model audit report' })) });
+      if (isTurn(call) && isFirstTurn(call) && !isFillAsk(call)) return JSON.stringify(searchFor('lock-up'));
       return JSON.stringify({ text: 'It is 1.25x in the agreement. [1]', sources: [{ doc: d('Credit Agreement.pdf'), page: 14 }] });
     });
     const shared = nodeFolder(path.join(root, 'shared')), local = nodeFolder(path.join(root, 'local')); const keeper = new StoreKeeper(svc, local, { recheckMs: 0 }); const repo = memRepo(); await deal(repo);
@@ -2697,13 +2698,15 @@ describe('documents by their permanent id (#1162)', () => {
   });
 
   it('a later question of a kept conversation may cite a document an earlier one opened, by the same id', async () => {
-    const turn = (c: Call) => (c.prompt.includes('Question: And the tenor?')
-      ? { text: 'The side letter says so. [1]', sources: [{ doc: SIDE.docId, page: 2 }] }
-      : { text: 'Step-in is allowed.', sources: [] });
+    const turn = (c: Call, n: number) => n === 1
+      ? searchFor('side letter step-in')
+      : c.prompt.includes('Question: And the tenor?')
+        ? { text: 'The side letter says so. [1]', sources: [{ doc: SIDE.docId, page: 2 }] }
+        : { text: 'Step-in is allowed.', sources: [] };
     const s = setup(citeAll, undefined, { talks: true, turn });
     const one = val(await s.ai.answer(ask('What does the side letter say about step-in?')));
     expect(one.thread!.opened).toContainEqual({ dealId: 'd1', docId: SIDE.docId });
-    expect(s.turns[0].prompt).toMatch(new RegExp(`^${SIDE.docId}: vdr/Side letter\\.pdf`, 'm'));
+    expect(s.turns[1].prompt).toContain(`${SIDE.docId} p. 1`);
     const later = { history: [{ role: 'me' as const, text: 'Step-in?' }], thread: one.thread };
     const two = val(await s.ai.answer(ask('And the tenor?', later)));
     expect(two.sources.map((x) => x.docId)).toEqual([SIDE.docId]);
@@ -2712,27 +2715,29 @@ describe('documents by their permanent id (#1162)', () => {
 
   it('on Home a document keeps the id it was first shown by when a second deal joins the conversation', async () => {
     const id = `d1/${SIDE.docId}`;
-    const turn = (c: Call) => (c.prompt.includes('Question: And the tenor?')
-      ? { text: 'The side letter says so. [1]', sources: [{ doc: id, page: 2 }] }
-      : { text: 'Step-in is allowed.', sources: [] });
+    const turn = (c: Call, n: number) => n === 1
+      ? searchFor('side letter step-in')
+      : c.prompt.includes('Question: And the tenor?')
+        ? { text: 'The side letter says so. [1]', sources: [{ doc: id, page: 2 }] }
+        : { text: 'Step-in is allowed.', sources: [] };
     const s = setup(citeAll, undefined, { talks: true, turn });
     const home = (message: string, dealIds: string[], extra: object = {}) =>
       ask(message, { dealId: undefined, dealIds, ...extra });
     const one = val(await s.ai.answer(home('What does the side letter say about step-in?', ['d1'])));
-    expect(s.turns[0].prompt).toMatch(new RegExp(`^${id}: vdr/Side letter\\.pdf`, 'm'));
+    expect(s.turns[1].prompt).toContain(`${id} p. 1`);
     const later = { history: [{ role: 'me' as const, text: 'Step-in?' }], thread: one.thread };
     const two = val(await s.ai.answer(home('And the tenor?', ['d1', 'd2'], later)));
     expect(two.sources.map((x) => x.docId)).toEqual([SIDE.docId]);
   });
 
   it('a chat reply citing a document it never opened is asked again', async () => {
-    const turn = (_c: Call, n: number) => ({
+    const turn = (_c: Call, n: number) => n === 1 ? searchFor('lock-up ratio') : {
       text: 'It is 1.25x. [1]',
-      sources: [{ doc: n === 1 ? OTHER.docId : FA.docId, page: 2 }],
-    });
+      sources: [{ doc: n === 2 ? OTHER.docId : FA.docId, page: 2 }],
+    };
     const s = setup(citeAll, undefined, { turn });
     const r = val(await s.ai.answer(ask('What is the lock-up ratio?')));
-    expect(s.turns.length).toBe(2);
+    expect(s.turns).toHaveLength(3);
     expect(r.sources.map((x) => x.docId)).toEqual([FA.docId]);
   });
 
@@ -2744,7 +2749,10 @@ describe('documents by their permanent id (#1162)', () => {
   });
 
   it('the same file in two deals is shown by two ids across deals, and each citation keeps its own deal', async () => {
-    const s = setup(citeAll, { d1: [FA], d2: [FA] }, { library: [], turn: () => ({ text: 'Done.', sources: [] }) });
+    const turn = (_c: Call, n: number) => n === 1
+      ? searchFor('lock-up ratio in the credit agreement')
+      : { text: 'Done.', sources: [] };
+    const s = setup(citeAll, { d1: [FA], d2: [FA] }, { library: [], turn });
     await deal(s.repo, 'd1');
     await deal(s.repo, 'd2', 'Project Wingtip');
     val(
@@ -2755,7 +2763,7 @@ describe('documents by their permanent id (#1162)', () => {
       }),
     );
     expect(listedIds(s.calls[0])).toEqual([`d1/${FA.docId}`, `d2/${FA.docId}`]);
-    expect(s.turns[0].prompt).toContain(`Passages:\nd1/${FA.docId} p. 1\nd2/${FA.docId} p. 1`);
+    expect(s.turns[1].prompt).toContain(`Passages:\nd1/${FA.docId} p. 1\nd2/${FA.docId} p. 1`);
   });
 
   it('a pick lists the ranking by docId and reads the documents the reply names by id', async () => {
