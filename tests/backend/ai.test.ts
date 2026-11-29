@@ -598,6 +598,17 @@ describe('the chat agent', () => {
     expect(last).toContain(`You asked to read ${late.docId}: they are attached`);
     expect(last).not.toContain(early.docId);
   });
+  it('shows the cited places only on the read step of the same-named document that was cited, not on both', async () => {
+    const early = doc(21, 'Report.pdf', { folder: 'vdr', rel: 'Early/Report.pdf' });
+    const late = doc(22, 'Report.pdf', { folder: 'vdr', rel: 'Late/Report.pdf' });
+    const turn = (_c: Call, n: number) => (n === 1
+      ? { tool: 'read', docs: ['vdr/Early/Report.pdf', 'vdr/Late/Report.pdf'] }
+      : { text: 'It says so. [1]', sources: [{ doc: late.docId, page: 3 }] });
+    const s = setup(helper, { d1: [early, late] }, { pick: () => ({ read: [] }), turn });
+    const answered = val(await s.ai.answer(ask('What does the report say?')));
+    const reads = answered.research!.steps.filter((x) => x.kind === 'read');
+    expect(reads.map((x) => x.result).sort()).toEqual(['40 pages', 'p. 3']);
+  });
   it('a search finds a document by a one-letter word or one-digit number in its name', async () => {
     const recs = { d1: [doc(8, 'Schedule B.pdf'), doc(9, 'Section 5.pdf'), doc(10, 'Annex.pdf')] };
     const queries = ['B', '5'];

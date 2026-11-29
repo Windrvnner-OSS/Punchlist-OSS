@@ -37,6 +37,8 @@ export class AgentRun {
   readonly gone: ModelThread['opened'] = [];
   /** the documents attached to the main session's turns, until the next read */
   whole: Sent[] = [];
+  /** the document each "Reviewed" step is for, so that its cited places are paired by document, never by name */
+  readonly stepDoc = new Map<ResearchStep, Sent>();
   /** what each tool found, in order: what the main session is told it has done so far */
   readonly done: string[] = [];
   /** the searches made in this run, so that the same one is not made twice */
@@ -193,7 +195,9 @@ export class AgentRun {
     this.whole = batch.map((d) => this.open(d.dealId, d.rec));
     for (const s of this.whole) {
       const pages = s.rec.pages ? `${s.rec.pages} pages` : '';
-      this.steps.push({ kind: 'read', text: `Reviewed ${s.rec.name}`, result: pages, done: true });
+      const step: ResearchStep = { kind: 'read', text: `Reviewed ${s.rec.name}`, result: pages, done: true };
+      this.steps.push(step);
+      this.stepDoc.set(step, s);
     }
     const attached = this.whole.length
       ? `You asked to read ${this.whole.map((s) => this.idOf(s)).join(', ')}: they are attached to this message.`
