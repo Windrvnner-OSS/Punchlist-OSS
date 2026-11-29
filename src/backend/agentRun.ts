@@ -10,7 +10,7 @@ import type { AgentKit, AgentQuestion, DealDoc, Run, Sent } from './agentKit';
 import { oneLine } from './agentPrompts';
 import { questionIdsIn } from './qaRow';
 import { docHandle } from './recordIds';
-import { sameDoc } from './agentBatches';
+import { batchesOf, sameDoc } from './agentBatches';
 
 /** a document's key across deals, as a folder read keeps what it has read */
 export const dealDocKey = (doc: { dealId: string; rec: DocRecord }) => `${doc.dealId}|${doc.rec.docId}`;
@@ -22,6 +22,15 @@ export const foundAt = (source: Source) =>
 /** a text's [n] markers as the main session reads them: the id and place of the source each one names */
 export const withPlaces = (text: string, ids: string[], sources: Source[]) =>
   text.replace(/\[(\d+)\]/g, (_m, n) => `[${ids[+n - 1] ?? '?'} ${sources[+n - 1]?.loc ?? ''}]`);
+
+/** The files and read result to show for this turn before its reply is accepted. */
+export type AttachmentView = {
+  got: Sent[];
+  opened: Sent[];
+  shown: Sent[];
+  done: string[];
+  extraPair?: DealDoc[];
+};
 
 export class AgentRun {
   /** every document a model was given in this conversation: what may be cited */
@@ -39,6 +48,10 @@ export class AgentRun {
   whole: Sent[] = [];
   /** what each tool found, in order: what the main session is told it has done so far */
   readonly done: string[] = [];
+  private readResult: number | undefined;
+  private extraPair: DealDoc[] | undefined;
+  /** Exact retry targets for display paths that name more than one file. */
+  private readonly retryDocs = new Map<string, DealDoc>();
   /** the searches made in this run, so that the same one is not made twice */
   readonly searched = new Set<string>();
   /** what the main session has learned so far, as it last wrote it */
@@ -59,6 +72,7 @@ export class AgentRun {
     readonly question: AgentQuestion,
     readonly progress: Run,
     readonly pages: { width: number; searchPage: number; chars: number; limit: number },
+    private readonly pairSlot = false,
   ) {
     if (kit.talk) this.keepOpened(question.thread?.opened ?? []);
   }
@@ -160,42 +174,119 @@ export class AgentRun {
 
   /** the read tool: attach documents to the main session from its next turn; what it found, for the prompt */
   read(named: string[], width: number): string {
-    const recs = this.question.deals.flatMap((dealId) =>
-      this.kit.records(dealId).map((rec) => ({ dealId, rec })));
-    const picked: Sent[] = [];
+    const recs = this.dealDocuments();
+    const picked: DealDoc[] = [];
     const missing: string[] = [];
     for (const name of named) {
       // a name is tried as the model wrote it first, so a document whose own name starts or ends with a bracket or
       // quote is found; only when nothing matches is the model's wrapping quote or bracket taken off
       const said = name.trim();
       const unwrapped = said.replace(/^["'`[]+|["'`\]]+$/g, '');
+      const retry = this.retryDocs.get(unwrapped);
       const sent = this.opened.find((x) => this.idOf(x) === name)
-        ?? this.byPath(said, recs) ?? this.byPath(unwrapped, recs);
-      if (sent && !picked.includes(sent)) picked.push(sent);
-      else if (!sent) missing.push(unwrapped);
+        ?? (retry ? recs.find((doc) => sameDoc(doc, retry)) : this.byPath(said, recs) ?? this.byPath(unwrapped, recs));
+      if (sent) picked.push(sent);
+      else missing.push(unwrapped);
     }
-    const paired = this.withCleanDrafts(picked);
+    const queued = this.readFiles(picked, width);
+    const notFound = missing.length
+      ? `Not found: ${missing.join('; ')}. Name a document by its id or its path as listed.`
+      : '';
+    return [queued, notFound].filter(Boolean).join(' ');
+  }
+
+  /** Initial attachments and an explicit read use the same selection. */
+  readFiles(picked: DealDoc[], width: number): string {
+    const unique = [...new Map(picked.map((doc) => [dealDocKey(doc), doc])).values()];
+    if (!this.pairSlot) return this.fillRead(unique, width);
+    const batch = batchesOf(unique, this.kit.cleanDrafts, width, true)[0];
+    this.whole = batch?.recs ?? [];
+    this.extraPair = batch?.extraPair;
+    this.readResult = this.done.length;
+    const deferred = this.notSent(unique, this.whole);
+    return deferred.length ? `Deferred to another read: ${this.retryNames(deferred)}.` : '';
+  }
+
+  /** A provisional list for citation checks and tool results. Only a usable reply commits it. */
+  attachmentView(got: Sent[]): AttachmentView {
+    const opened = this.pairSlot ? [...this.opened, ...this.notSent(got, this.opened)] : this.opened;
+    const shown = opened.filter((doc) =>
+      !this.quiet.has(doc) || (this.pairSlot && got.some((file) => sameDoc(file, doc))));
+    const done = [...this.done];
+    if (this.readResult !== undefined) {
+      const sent = got.length ? `Attached for reading: ${got.map((doc) => this.idOf(doc)).join(', ')}.`
+        : 'No document was attached.';
+      const missing = this.notSent(this.whole, got);
+      const unavailable = missing.length ? `Could not be attached: ${this.retryNames(missing)}.` : '';
+      done[this.readResult] = [sent, done[this.readResult], unavailable].filter(Boolean).join(' ');
+    }
+    const extraPair = this.whole.length === got.length ? this.extraPair : undefined;
+    return { got, opened, shown, done, extraPair };
+  }
+
+  finishRead(view: AttachmentView): void {
+    this.whole = view.got;
+    this.extraPair = view.extraPair;
+    if (this.readResult === undefined) return;
+    this.done[this.readResult] = view.done[this.readResult];
+    this.readResult = undefined;
+    this.recordRead(view.got);
+  }
+
+  private notSent(docs: DealDoc[], sent: DealDoc[]): DealDoc[] {
+    return docs.filter((doc) => !sent.some((file) => sameDoc(file, doc)));
+  }
+
+  readPaths(docs: DealDoc[]): string {
+    return docs.map(({ rec }) => this.kit.where(rec)).join(' and ');
+  }
+
+  private dealDocuments(): DealDoc[] {
+    return this.question.deals.flatMap((dealId) => this.kit.records(dealId).map((rec) => ({ dealId, rec })));
+  }
+
+  /** Use the document's exact identity when its path alone could retry a different file (#1213). */
+  private retryNames(docs: DealDoc[]): string {
+    const records = this.dealDocuments();
+    return docs.map((doc) => {
+      const path = this.kit.where(doc.rec);
+      const low = path.toLowerCase();
+      const shared = records.some((other) => !sameDoc(doc, other) && this.matchesPath(low, other));
+      if (!shared) return path;
+      // Retry handles are distinct from citation ids for documents already opened.
+      const handle = `retry/${doc.dealId}/${doc.rec.docId.replace(/^doc_/, '')}`;
+      this.retryDocs.set(handle, doc);
+      return `${path} (read by ${handle})`;
+    }).join('; ');
+  }
+
+  private recordRead(docs: DealDoc[]): void {
+    for (const { dealId, rec } of docs) {
+      this.open(dealId, rec);
+      const pages = rec.pages ? `${rec.pages} pages` : '';
+      this.steps.push({ kind: 'read', text: `Reviewed ${rec.name}`, result: pages, done: true });
+    }
+  }
+
+  /** The Diligence gap filler keeps its existing read path and width. */
+  private fillRead(picked: DealDoc[], width: number): string {
+    const paired = this.withCleanDrafts(picked.map(({ dealId, rec }) => this.open(dealId, rec)));
     this.whole = paired.slice(0, width);
-    for (const s of this.whole) this.touched.add(s);
-    for (const s of this.whole) {
-      const pages = s.rec.pages ? `${s.rec.pages} pages` : '';
-      this.steps.push({ kind: 'read', text: `Reviewed ${s.rec.name}`, result: pages, done: true });
-    }
+    this.recordRead(this.whole);
     const attached = this.whole.length
       ? `You asked to read ${this.whole.map((s) => this.idOf(s)).join(', ')}: they are attached to this message.`
       : 'No document was attached.';
     const capped = picked.length > width ? ` Only the first ${width} were attached: ${width} at most at a time.` : '';
-    const notFound = missing.length
-      ? ` Not found: ${missing.join('; ')}. Name a document by its id or its path as listed.`
-      : '';
-    return `${attached}${capped}${notFound}`;
+    return `${attached}${capped}`;
   }
 
   /** a document named by its whole path or its whole file name, in any case; anything else is not found */
-  private byPath(said: string, recs: DealDoc[]): Sent | undefined {
-    const low = said.toLowerCase();
-    const found = recs.find((x) => this.kit.where(x.rec).toLowerCase() === low || x.rec.name.toLowerCase() === low);
-    return found ? this.open(found.dealId, found.rec) : undefined;
+  private byPath(said: string, recs: DealDoc[]): DealDoc | undefined {
+    return recs.find((doc) => this.matchesPath(said.toLowerCase(), doc));
+  }
+
+  private matchesPath(low: string, { rec }: DealDoc): boolean {
+    return this.kit.where(rec).toLowerCase() === low || rec.name.toLowerCase() === low;
   }
 
   /** these documents with each blackline's clean draft put just before it, each once */

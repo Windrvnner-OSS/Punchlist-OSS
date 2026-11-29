@@ -2,7 +2,7 @@ import type { AgentKit, DealDoc } from './agentKit';
 import type { DocRecord } from './documents';
 
 /** the documents in one batch and the positions of its first and last requests */
-export type Batch = { first: number; last: number; recs: DealDoc[] };
+export type Batch = { first: number; last: number; recs: DealDoc[]; extraPair?: DealDoc[] };
 /** whether two documents are the same document of the same deal */
 export const sameDoc = (a: { dealId: string; rec: DocRecord }, b: { dealId: string; rec: DocRecord }) =>
   a.dealId === b.dealId && a.rec.docId === b.rec.docId;
@@ -13,20 +13,27 @@ export const sameDoc = (a: { dealId: string; rec: DocRecord }, b: { dealId: stri
  * pair. Each batch keeps the places in the list of the first and last document it reads. A folder read's batches, and
  * the pages of the chat's document search (agentSearch.ts).
  */
-export function batchesOf(todo: DealDoc[], cleanDrafts: AgentKit['cleanDrafts'], width: number): Batch[] {
+export function batchesOf(todo: DealDoc[], cleanDrafts: AgentKit['cleanDrafts'], width: number,
+  pairSlot = false): Batch[] {
   const batches: Batch[] = [];
   const cleansOf = new Map<string, Map<string, DocRecord>>();
   for (let i = 0; i < todo.length; i++) {
     const doc = todo[i];
     const pair = [...withCleanDraft(doc, cleanDrafts, cleansOf), doc];
     let current = batches.at(-1);
-    const notIn = (batch: Batch) => pair.filter((p) => !batch.recs.some((y) => sameDoc(y, p)));
-    const full = !!current && current.recs.length > 0 && current.recs.length + notIn(current).length > width;
+    const previous = current?.recs ?? [];
+    const additions = pair.filter((file) => !previous.some((sent) => sameDoc(file, sent)));
+    const total = previous.length + additions.length;
+    // Only Chat attachment and read calls take an extra file to finish a pair (#1213).
+    const extra = pairSlot && pair.length === 2 && additions.length > 0 && total === width + 1;
+    const needsRoom = !current?.extraPair || additions.length > 0;
+    const full = previous.length > 0 && total > width && !extra && needsRoom;
     if (!current || full) {
       current = { first: i + 1, last: i + 1, recs: [] };
       batches.push(current);
     }
-    current.recs.push(...notIn(current));
+    current.recs.push(...(full ? pair : additions));
+    if (extra) current.extraPair = pair;
     current.last = i + 1;
   }
   return batches;
