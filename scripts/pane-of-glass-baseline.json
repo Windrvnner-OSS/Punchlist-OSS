@@ -177,13 +177,6 @@
   {
     "file": "src/ui/citedEditor.tsx",
     "kind": "limit",
-    "line": "if (end + letter.length > room) break;",
-    "count": 1,
-    "issue": 1304
-  },
-  {
-    "file": "src/ui/citedEditor.tsx",
-    "kind": "limit",
     "line": "if (fitted.length > words.length) document.execCommand('insertLineBreak');",
     "count": 1,
     "issue": 1304
@@ -194,20 +187,6 @@
     "line": "if (letters.length <= TAG_MAX) return letters.join('');",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/citedEditor.tsx",
-    "kind": "limit",
-    "line": "if (start + piece.text.length > end) return text.slice(0, piece.ref ? start : end);",
-    "count": 1,
-    "issue": 1304
-  },
-  {
-    "file": "src/ui/citedEditor.tsx",
-    "kind": "limit",
-    "line": "if (text.length <= room) return text;",
-    "count": 1,
-    "issue": 1304
   },
   {
     "file": "src/ui/citedEditor.tsx",
@@ -226,35 +205,14 @@
   {
     "file": "src/ui/citedEditor.tsx",
     "kind": "list",
-    "line": "if (start + piece.text.length > end) return text.slice(0, piece.ref ? start : end);",
-    "count": 1,
-    "issue": 1311
-  },
-  {
-    "file": "src/ui/citedEditor.tsx",
-    "kind": "list",
     "line": "return `${letters.slice(0, TAG_MAX - 1).join('').trimEnd()}…`;",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
   },
   {
     "file": "src/ui/citedEditor.tsx",
-    "kind": "list",
-    "line": "return text.slice(0, end);",
-    "count": 1,
-    "issue": 1311
-  },
-  {
-    "file": "src/ui/citedEditor.tsx",
     "kind": "loop",
     "line": "for (const code of Array.from(page.querySelectorAll('script, style'))) code.remove();",
-    "count": 1,
-    "issue": 1319
-  },
-  {
-    "file": "src/ui/citedEditor.tsx",
-    "kind": "loop",
-    "line": "for (const letter of graphemes(text)) {",
     "count": 1,
     "issue": 1319
   },
@@ -269,13 +227,6 @@
     "file": "src/ui/citedEditor.tsx",
     "kind": "loop",
     "line": "for (const piece of markerPieces(clip.text, clip.sources.length)) {",
-    "count": 1,
-    "issue": 1319
-  },
-  {
-    "file": "src/ui/citedEditor.tsx",
-    "kind": "loop",
-    "line": "for (const piece of markerPieces(text, sourceCount)) {",
     "count": 1,
     "issue": 1319
   },
