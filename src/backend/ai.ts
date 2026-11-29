@@ -3625,7 +3625,7 @@ export function nodeAi(o: AiOptions) {
     return { got, ...(cut ? { cut: these.map((_, k) => k).filter((k) => !got.has(k)) } : {}) };
   }
   /** documents attached to an affects question so the same reply describes them (#1442) */
-  type Attached = { dealId: string; listing: string; files: string[]; docs: DocRecord[] };
+  type Attached = { dealId: string; listing: string; files: string[]; docs: DocRecord[]; replied: boolean };
   /**
    * The affects answer from a call that carries the arrivals' files, the impact first so that a reply cut off inside
    * the descriptions still has all of it (the reader keeps what is written before the cut, `lenient.ts`). Each usable
@@ -3640,7 +3640,7 @@ export function nodeAi(o: AiOptions) {
     const items = these.flatMap((t) => (t.item ? [t.item] : []));
     const prompt = affectsPrompt(part, findings, items, attached);
     const input = { kind: 'affects', split: true, model, system: JSON_ONLY, prompt, files: attached.files };
-    const asked = await askCombined(input);
+    const asked = await askCombined(input, attached);
     if (!asked?.reply) return undefined;
     const { reply, cut } = asked;
     const described = listOf(reply.descriptions);
@@ -3654,11 +3654,16 @@ export function nodeAi(o: AiOptions) {
   }
   type Combined = { descriptions?: unknown; affected?: unknown };
   /** the reply to a question that carries files, as far as it was written; undefined if it failed, the service apart */
-  async function askCombined(input: Ask): Promise<{ reply: Combined | null; cut: boolean } | undefined> {
+  async function askCombined(
+    input: Ask, attached: Attached,
+  ): Promise<{ reply: Combined | null; cut: boolean } | undefined> {
     try {
-      return { reply: await askJson<Combined>(input, ['descriptions', 'affected']), cut: false };
+      const reply = await askJson<Combined>(input, ['descriptions', 'affected']);
+      attached.replied = true;
+      return { reply, cut: false };
     } catch (e) {
       if (unreachable(e)) throw e;
+      if (isTooLong(e)) attached.replied = true;   // the service refused the files: a failed try for them
       if (!isCutOff(e)) return undefined;
       return { reply: (e as { partial?: Combined | null }).partial ?? null, cut: true };
     }
@@ -3702,8 +3707,18 @@ export function nodeAi(o: AiOptions) {
     const candidates = reportCandidates(o.docs.records(dealId), { where, shut, blacklines: cleanOf(dealId) });
     const readable = new Set(candidates.docs.map((r) => r.docId));
     const wanted = due.filter((r) => readable.has(r.docId)).slice(0, width);
-    const free = new Set(await claimFree(dealId, wanted.map((r) => descriptionClaim(r.docId))));
-    return wanted.filter((r) => !o.shared || free.has(descriptionClaim(r.docId)));
+    // held before the claim is awaited, so that a read of the same document meanwhile does not describe it too
+    for (const r of wanted) asked.add(descriptionKey(dealId, r.docId));
+    const unhold = (docs: DocRecord[]) => { for (const r of docs) asked.delete(descriptionKey(dealId, r.docId)); };
+    try {
+      const free = new Set(await claimFree(dealId, wanted.map((r) => descriptionClaim(r.docId))));
+      const mine = wanted.filter((r) => !o.shared || free.has(descriptionClaim(r.docId)));
+      unhold(wanted.filter((r) => !mine.includes(r)));
+      return mine;
+    } catch (e) {
+      unhold(wanted);
+      throw e;
+    }
   }
   /**
    * Run `run` with the files of the arrivals that can be described, sent once. They are held while it runs, so no
@@ -3714,17 +3729,16 @@ export function nodeAi(o: AiOptions) {
   ): Promise<T> {
     const docs = await describable(dealId, part);
     if (!docs.length) return run();
-    const keys = docs.map((r) => descriptionKey(dealId, r.docId));
-    for (const key of keys) asked.add(key);
     try {
       const done = await withFewerChanges(async (share) => {
         const attached = await attach(dealId, docs, share);
         return { result: await run(attached), attached };
       });
-      for (const r of done.attached?.docs ?? []) noteIfUndescribed(dealId, r.docId);
+      // a reply that never came (service down, cut off) says nothing about the document
+      if (done.attached?.replied) for (const r of done.attached.docs) noteIfUndescribed(dealId, r.docId);
       return done.result;
     } finally {
-      for (const key of keys) asked.delete(key);
+      for (const r of docs) asked.delete(descriptionKey(dealId, r.docId));
       await release(dealId, docs.map((r) => descriptionClaim(r.docId))).catch(() => undefined);
     }
   }
@@ -3735,7 +3749,7 @@ export function nodeAi(o: AiOptions) {
       return undefined;
     });
     if (!sent?.got.length) return undefined;
-    return { dealId, listing: sent.listing, files: sent.files, docs: sent.got.map((s) => s.rec) };
+    return { dealId, listing: sent.listing, files: sent.files, docs: sent.got.map((s) => s.rec), replied: false };
   }
   /** a failed try for an attached document the reply gave no usable description of */
   function noteIfUndescribed(dealId: string, docId: string) {

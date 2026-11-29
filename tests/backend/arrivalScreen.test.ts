@@ -158,4 +158,21 @@ describe('descriptions during arrival screening (#1442)', () => {
     expect(s.affectCalls.map((c) => sentNames(c))).toEqual([['Merger Agreement v4.pdf']]);
     expect(recs.d1.find((r) => r.name === 'Merger Agreement v3.pdf')?.summary).toBeUndefined();
   });
+
+  it('does not count a failed try against a document when the service could not be reached', async () => {
+    let down = true;
+    const unreachable = () => Object.assign(new Error('The service could not be reached'), { code: 'unreachable' });
+    const { s, recs } = await settledDeal({
+      affects: (c) => {
+        if (down && c.files.length) throw unreachable();
+        return describesAll('A notice.')(c);
+      },
+    });
+    recs.d1.push(arrival(30));
+    await s.ai.firstPass('d1');
+    expect(summaryOf(recs, 30)).toBeUndefined();
+    down = false;
+    val(await s.ai.firstPass('d1'));
+    expect(summaryOf(recs, 30)).toBe('A notice.');
+  });
 });
