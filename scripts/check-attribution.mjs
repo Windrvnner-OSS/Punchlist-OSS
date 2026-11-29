@@ -8,6 +8,7 @@ import { git, gitBytes } from './allowance.mjs';
 import { aiAttributionIn } from './aiAttribution.mjs';
 import { addedText, branchRange } from './branch-commits.mjs';
 import { personAttributionIn } from './personAttribution.mjs';
+import { withoutPushedCommits } from './pushed-commits.mjs';
 
 const cwd = process.cwd();
 const foundIn = (text, file) => [...aiAttributionIn(text), ...personAttributionIn(text, file)];
@@ -56,9 +57,11 @@ function addedProblems(range) {
 // Messages of commits this branch adds to main, or the latest 200 on main itself.
 function commitProblems(range) {
   const log = git(cwd, 'log', range ?? '-200', '--format=%H%x00%B%x01');
-  const records = log.split('\x01').map((record) => record.replace(/^\n/, '')).filter(Boolean);
-  return records.flatMap((record) => {
+  const records = log.split('\x01').map((record) => record.replace(/^\n/, '')).filter(Boolean).map((record) => {
     const [sha, message] = record.split('\0');
+    return { sha, message };
+  });
+  return withoutPushedCommits(records).flatMap(({ sha, message }) => {
     const found = [...aiAttributionIn(message), ...personAttributionIn(message)];
     return found.length ? [`commit ${sha.slice(0, 10)} holds ${found.join(', ')}`] : [];
   });
