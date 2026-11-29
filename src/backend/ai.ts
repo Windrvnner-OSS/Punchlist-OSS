@@ -4713,7 +4713,8 @@ export function nodeAi(o: AiOptions) {
     const items = x.list.filter((it) => !x.owned(it)); const findings = [...x.findings, ...x.closed].map((f) => ({ key: `finding:${f.id}` }));   // closed findings are checked too
     if (kind === 'deep') return [...items.map((it) => itemPiece(it, 'check', 'deep')), ...findings];
     const there = new Set(x.here); const settled = (it: ChecklistItem) => { const l = x.latest.get(it.id); return !!l && l.text === it.text && (l.result === 'ok' || l.result === 'gap') && !unmoored(l, (d) => there.has(d)); };
-    const pieces = items.map((it) => settled(it) ? itemPiece(it, 'glance', 'settled') : itemPiece(it, 'check', 'unsettled'));
+    const pieces = items.map((it) =>
+      settled(it) ? itemPiece(it, 'glance', 'settled') : itemPiece(it, 'check', 'unsettled'));
     return [...pieces, ...findings];
   }
 
