@@ -63,9 +63,12 @@ describe('two PCs on one data room at once', () => {
     expect(map.length).toBe(2); expect(map.find((d) => d.name === 'Term sheet.pdf' || d.name === 'Term sheet copy.pdf')!.copies?.length).toBe(1);
     expect(((B.backend.docs as any).records(dealId) as unknown[]).length).toBe(2);
     // the checklist was checked once, by one PC; each document read was described once
-    const checks = [...svcA.calls, ...svcB.calls].filter((c) => itemsIn(c as any).length).length;
+    const settles = (svc: typeof svcA) => svc.calls.filter((c) => itemsIn(c as any).length).length;
+    const checks = settles(svcA) + settles(svcB);
     const one = [...svcA.calls, ...svcB.calls].filter((c) => isDescribeAsk(c as any)).length;
-    expect(checks).toBe(1); expect(one).toBeLessThanOrEqual(2);
+    // two items are passes of a pool under five, so both are sampled: one standard call settles both; the one it left open
+    // goes back to the agent and is settled once more. All of it is done by one PC, none by the other.
+    expect(checks).toBe(2); expect(Math.min(settles(svcA), settles(svcB))).toBe(0); expect(one).toBeLessThanOrEqual(2);
     // both PCs show the same results
     await A.store.refreshChecklist(dealId); await B.store.refreshChecklist(dealId);
     const rowsOf = (P: typeof A) => { const r = P.store.get().checklists[dealId]; return Array.isArray(r) ? r.map((x) => `${x.id}:${x.result}`).sort() : r; };
