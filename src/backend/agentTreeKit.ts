@@ -23,6 +23,8 @@ export interface TreeKitInput {
 }
 export interface TreeKit {
   docs: DocLine[];
+  /** the documents this person may open: what a read may name */
+  records: DealDoc[];
   find(query: string): DealDoc[];
   /** the closed folders holding documents that answer to the query, named once each */
   closed(query: string): string[];
@@ -48,6 +50,7 @@ export function treeKit(input: TreeKitInput): TreeKit {
   const everythingOpen = new Set(open.map((r) => r.docId));
   return {
     docs: withFamilies(listed, found),
+    records: open.map((rec) => ({ dealId: input.dealId, rec })),
     find: (query) => input.rank(hidden, query).map((rec) => ({ dealId: input.dealId, rec })),
     closed: (query) => {
       const matched = input.rank(everythingOpen, query).map((r) => input.shut.get(r.docId));

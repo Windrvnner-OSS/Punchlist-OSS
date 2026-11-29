@@ -1,0 +1,196 @@
+// @vitest-environment node
+/**
+ * The check agent's tools (agentCheckLoop.ts): a folder opened shows only its direct contents, a find returns paths and
+ * summaries and never text, a read attaches documents, and a run that cannot answer says how it ended.
+ */
+import { describe, expect, it } from 'vitest';
+import { checkAgent, type CheckQuestion } from '../../src/backend/agentCheckLoop';
+import { inlineCheckTools, checkToolSpecs } from '../../src/backend/agentCheckTools';
+import { inlineTools, toolSpecs } from '../../src/backend/agentPrompts';
+import { treeKit } from '../../src/backend/agentTreeKit';
+import type { AgentKit, Ask } from '../../src/backend/agentKit';
+import type { DocRecord } from '../../src/backend/documents';
+
+const ITEM = `i_${'a'.repeat(24)}`;
+const ITEM_2 = `i_${'b'.repeat(24)}`;
+const rec = (n: number, rel: string, summary?: string): DocRecord => ({
+  docId: `doc_${String(n).padStart(24, '0')}`, hash: 'h', name: rel.split('/').pop()!, folder: 'D:/Room', rel,
+  size: 1, pages: 3, ...(summary ? { summary } : {}),
+});
+const RECORDS = [
+  rec(1, 'Finance/Credit Agreement.pdf', 'Senior facility, lock-up ratio 1.25x'),
+  rec(2, 'Finance/Facilities/Fee Letter.pdf', 'Arrangement fees'),
+  rec(3, 'Finance/Facilities/Hedging/ISDA.pdf'),
+  rec(4, 'Permits/Permit.pdf', 'Grid connection permit'),
+];
+
+type Reply = Record<string, unknown> | null;
+type Seen = { prompts: string[]; asks: Ask[] };
+
+/** a kit over RECORDS whose model says what `say` makes of each turn; `shut` are folders closed to the person */
+function kitWith(say: (n: number, seen: Seen) => Reply, extra: Partial<AgentKit> = {}) {
+  const seen: Seen = { prompts: [], asks: [] };
+  const where = (r: DocRecord) => r.rel;
+  const tree = () => treeKit({
+    dealId: 'd1',
+    records: RECORDS,
+    shut: new Map([[RECORDS[3].docId, 'Permits']]),
+    clean: new Map(),
+    where,
+    rank: (not, q) => RECORDS.filter((r) => !not.has(r.docId) && r.rel.toLowerCase().includes(q.toLowerCase())),
+  });
+  const kit = {
+    models: async () => ({ fast: 'fast' }),
+    askJson: async (ask: Ask) => {
+      seen.prompts.push(ask.prompt);
+      seen.asks.push(ask);
+      return say(seen.prompts.length, seen);
+    },
+    records: () => RECORDS,
+    where,
+    tree,
+    send: async (sent: { rec: DocRecord }[]) => ({
+      files: sent.map((s) => s.rec.docId), listing: sent.map((s) => s.rec.rel).join('\n'), got: sent,
+    }),
+    fit: (_text: string, cited: { doc?: unknown; page?: unknown; quote?: unknown }[] | undefined,
+      sent: { dealId: string; rec: DocRecord }[]) => ({
+      text: '',
+      sources: (cited ?? []).flatMap((c) => sent.filter((s) => s.rec.docId === c.doc).map((s) => ({
+        dealId: s.dealId, docId: s.rec.docId, doc: s.rec.rel, loc: `p. ${c.page}`, quote: String(c.quote ?? ''),
+      }))),
+    }),
+    rules: 'Rules.',
+    now: () => 0,
+    ...extra,
+  } as unknown as AgentKit;
+  return { kit, seen };
+}
+
+const question = (extra: Partial<CheckQuestion> = {}): CheckQuestion => ({
+  deals: ['d1'], withDeal: false, model: 'standard', message: `Items:\n${ITEM}: Credit agreement`, about: '',
+  history: '', must: {}, items: [ITEM, ITEM_2], ...extra,
+});
+const agent = (kit: AgentKit, turns = 6) => checkAgent(kit, { turns, width: 2, searchPage: 25 });
+const folder = (path?: string, page?: number) => ({ tool: 'open_folder', folder: path, page });
+const find = (query: string, page?: number) => ({ tool: 'find', query, page });
+const answerOf = (...items: Record<string, unknown>[]) => ({ items });
+/** what the tool handed back in turn `n`'s prompt: turn 2 holds turn 1's result */
+const resultOf = (seen: Seen, n: number) => seen.prompts[n - 1];
+
+describe('the check agent offers its own tools', () => {
+  it('names open_folder, find, read and answer, in the reply block and as function tools', () => {
+    const names = checkToolSpecs(8).map((t) => t.name);
+    expect(names).toEqual(['open_folder', 'find', 'read', 'answer']);
+    for (const name of names.filter((n) => n !== 'answer')) expect(inlineCheckTools(8)).toContain(`"${name}"`);
+  });
+
+  it('leaves the chat agent’s tools as they were', () => {
+    expect(toolSpecs(8).map((t) => t.name)).toEqual(['search', 'read', 'folder', 'brief', 'answer']);
+    expect(inlineTools(8)).toContain('"tool": "folder"');
+  });
+});
+
+describe('a check run', () => {
+  it('searches nothing before the first turn', async () => {
+    const { kit, seen } = kitWith(() => answerOf({ id: ITEM, result: 'gap', need: 'x' }));
+    await agent(kit).check(question());
+    expect(seen.prompts).toHaveLength(1);
+    expect(seen.prompts[0]).not.toContain('You searched');
+    expect(seen.prompts[0]).toContain(`${ITEM}: Credit agreement`);
+  });
+
+  it('opens a folder to its direct contents: subfolders with counts, files with summaries, no text', async () => {
+    const { kit, seen } = kitWith((n) => (n === 1 ? folder('Finance') : answerOf({ id: ITEM, result: 'gap' })));
+    await agent(kit).check(question());
+    const shown = resultOf(seen, 2);
+    expect(shown).toContain('Finance/Facilities — 2 documents');
+    expect(shown).toContain('Finance/Credit Agreement.pdf — Senior facility, lock-up ratio 1.25x');
+    expect(shown).not.toContain('Fee Letter.pdf');
+  });
+
+  it('gives the top level for a folder that is not there, and never opens a closed one', async () => {
+    const { kit, seen } = kitWith((n) => (n === 1 ? folder('Nowhere') : answerOf({ id: ITEM, result: 'gap' })));
+    await agent(kit).check(question());
+    expect(resultOf(seen, 2)).toContain('No folder “Nowhere”');
+    expect(resultOf(seen, 2)).toContain('Finance — 3 documents');
+    expect(resultOf(seen, 2)).not.toContain('Permits');
+  });
+
+  it('finds documents by their paths with summaries, and says a repeated find was made already', async () => {
+    const { kit, seen } = kitWith((n) => (n <= 2 ? find('facilities') : answerOf({ id: ITEM, result: 'gap' })));
+    await agent(kit).check(question());
+    expect(resultOf(seen, 2)).toContain('Finance/Facilities/Fee Letter.pdf — Arrangement fees');
+    expect(resultOf(seen, 3)).toContain('already');
+  });
+
+  it('names a closed folder whose documents answered the words, never what is in it', async () => {
+    const { kit, seen } = kitWith((n) => (n === 1 ? find('permit') : answerOf({ id: ITEM, result: 'gap' })));
+    const done = await agent(kit).check(question());
+    expect(resultOf(seen, 2)).toContain('Permits');
+    expect(resultOf(seen, 2)).not.toContain('Grid connection');
+    expect(done.closed).toEqual(['Permits']);
+    expect(done.trail).toEqual([{ q: 'permit', n: 0 }]);
+  });
+
+  it('answers with the places that stand, and ends “answered”', async () => {
+    const doc = RECORDS[0].docId;
+    const { kit } = kitWith((n) => (n === 1
+      ? { tool: 'read', docs: ['Finance/Credit Agreement.pdf'] }
+      : answerOf({ id: ITEM, result: 'ok', where: [{ doc, page: 2, quote: 'lock-up 1.25x' }] })));
+    const done = await agent(kit).check(question());
+    expect(done.outcome).toBe('answered');
+    expect(done.items).toHaveLength(1);
+    expect(done.items[0]).toMatchObject({ id: ITEM, result: 'ok' });
+    expect(done.items[0].where[0]).toMatchObject({ docId: doc, loc: 'p. 2' });
+  });
+
+  it('ends “capped”, with the steps it took, when its last turn still asks for a tool', async () => {
+    const { kit } = kitWith((n) => find(`word${n}`));
+    const done = await agent(kit, 3).check(question());
+    expect(done.outcome).toBe('capped');
+    expect(done.trail.map((t) => t.q)).toEqual(['word1', 'word2']);
+    expect(done.research.steps).toHaveLength(2);
+  });
+
+  it('ends “failed” for an empty reply and for an answer with no items', async () => {
+    expect((await agent(kitWith(() => null).kit).check(question())).outcome).toBe('failed');
+    expect((await agent(kitWith(() => answerOf()).kit).check(question())).outcome).toBe('failed');
+  });
+
+  it('ends “failed” when the service fails, and throws when it cannot be reached', async () => {
+    const broken = (code: string) => kitWith(() => null, {
+      askJson: async () => { throw Object.assign(new Error('x'), { code }); },
+    }).kit;
+    expect((await agent(broken('cutoff')).check(question())).outcome).toBe('failed');
+    await expect(agent(broken('unreachable')).check(question())).rejects.toThrow();
+  });
+
+  it('refuses a reply that names an item or a document it was not given, so it is asked again', async () => {
+    const { kit, seen } = kitWith(() => answerOf({ id: ITEM, result: 'gap' }));
+    await agent(kit).check(question());
+    const unusable = seen.asks[0].unusable!;
+    const stranger = `i_${'c'.repeat(24)}`;
+    expect(await unusable(JSON.stringify(answerOf({ id: stranger, result: 'gap' })))).toBe(true);
+    expect(await unusable(JSON.stringify(answerOf({ id: ITEM, result: 'ok', where: [{ doc: RECORDS[0].docId }] }))))
+      .toBe(true);
+    expect(await unusable(JSON.stringify(answerOf({ id: ITEM, result: 'gap' })))).toBe(false);
+  });
+
+  it('attaches no more than the width, and only an attached document can be cited', async () => {
+    const names = RECORDS.slice(0, 3).map((r) => r.rel);
+    const gap = answerOf({ id: ITEM, result: 'gap' });
+    const { kit, seen } = kitWith((n) => (n === 1 ? { tool: 'read', docs: names } : gap));
+    await agent(kit).check(question());
+    const unusable = seen.asks[1].unusable!;
+    const cite = (doc: string) => JSON.stringify(answerOf({ id: ITEM, result: 'ok', where: [{ doc, page: 1 }] }));
+    expect(await unusable(cite(RECORDS[1].docId))).toBe(false);
+    expect(await unusable(cite(RECORDS[2].docId))).toBe(true);
+  });
+
+  it('reads only what the person may open', async () => {
+    const { kit, seen } = kitWith((n) => (n === 1
+      ? { tool: 'read', docs: ['Permits/Permit.pdf'] } : answerOf({ id: ITEM, result: 'gap' })));
+    await agent(kit).check(question());
+    expect(resultOf(seen, 2)).toContain('Not found: Permits/Permit.pdf');
+  });
+});
