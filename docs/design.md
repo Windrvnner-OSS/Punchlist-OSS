@@ -207,7 +207,7 @@ See reference screenshots 02, 11, and 12.
 - **Source popovers** (a cited phrase on hover or focus): A source popover has one 12.5px row per document, with the name in `--ink` and its places after a "·" in `--ink-3`; the places give way first to an ellipsis (whole in the tooltip). The one action sits under a 1px `--line` rule, in `--accent`. The popover is 360px wide and hangs 14px below the line box of the phrase's last line. A finding's name lists up to four documents, or three and "N more".
 - A cited phrase uses the pointer cursor if it opens a source. A phrase with a hover-only popover uses the default
   cursor (#440).
-- A source chip keeps its page or location and its reading or precedent tag at full width. The document name uses the
+- A source chip keeps its page or location and its reading tag at full width. The document name uses the
   shared ellipsis and full-name tooltip when it runs out of room. When the tail alone fills the slot, it keeps the
   end of the name with a leading ellipsis. The document icon also shows the full filename on hover when space is
   tight (#441).

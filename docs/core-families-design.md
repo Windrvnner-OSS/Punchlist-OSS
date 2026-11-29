@@ -17,7 +17,7 @@ The rules must not fold an agreement's numbered schedules into one series, and m
 These are reused as they are:
 - `families.ts`: dated sibling folders as drafts; `folderDate` for a full date or a month in a name; `roomPath`.
 - `blacklines.ts`: `isBlackline`; a blackline takes part through its clean draft (part 1) and is never a family or series member itself.
-- Part 1's name folding (version marks, status words, download copies), its version marks as drafts, its synonyms library (`lists.synonyms`: "PPA Amendment No. 2" finds "Power Purchase Agreement", "Phase 2 PPA" is an agreement, "A&R" is amended and restated), its precedent-folder rule; `fold` (words.ts) for plurals.
+- Part 1's name folding (version marks, "executed", download copies), its version marks as drafts, its synonyms library (`lists.synonyms`: "PPA Amendment No. 2" finds "Power Purchase Agreement", "Phase 2 PPA" is an agreement, "A&R" is amended and restated); `fold` (words.ts) for plurals.
 
 These are new:
 - One pure function, `docFamilies` in `related.ts`, giving each agreement's members, each member's agreements, and the series, on names and paths only, with no model. Input is sorted by path first, and which documents can be agreements is settled before anything is placed, so every PC gets the same answer in whatever order it scanned its files.
@@ -31,18 +31,17 @@ These are new:
 
 ## Reading a name
 
-Before anything else, a name is stripped of whatever does not say what the document is: its extension, version mark, status words ("Execution Version"), a download copy's "(1)", and a closing-set index in front ("1.03 ", "Tab 2 - ", "Doc 4 "). A dotted index keeps its first number as a hint, so "1.03 Exhibit B" goes with "1.01 Credit Agreement" in a numbered set. "&" between words is "and". Words after "form of" describe the form, not the agreement the document belongs to: "Exhibit C - Form of Consent and Agreement" is an exhibit of whatever agreement holds it, never of a consent and agreement because of its title.
+Before anything else, a name is stripped of whatever does not say what the document is: its extension, version mark, "executed", a download copy's "(1)", and a closing-set index in front ("1.03 ", "Tab 2 - ", "Doc 4 "). A dotted index keeps its first number as a hint, so "1.03 Exhibit B" goes with "1.01 Credit Agreement" in a numbered set. "&" between words is "and". Words after "form of" describe the form, not the agreement the document belongs to: "Exhibit C - Form of Consent and Agreement" is an exhibit of whatever agreement holds it, never of a consent and agreement because of its title.
 
 ## Which test comes first
 
 Each document is tested in this order, and the first test that applies decides what it is:
 
 1. A blackline: through its clean draft (as built).
-2. A document of another project (part 1's precedent folders, and part 3): never core, and never in a family of this deal.
-3. A related document: a name with a relation word used as one (below). This test comes before drafts and series, so a schedule never falls into a series. One with version marks ("Schedule 3 - Price v2", "v3") is also a draft: its newest draft is the one that comes in with the family.
-4. A version mark (v3, rev A, draft 3): a draft (part 1); only the newest is core.
-5. A series member (below).
-6. Otherwise an ordinary document, ranked on its own.
+2. A related document: a name with a relation word used as one (below). This test comes before drafts and series, so a schedule never falls into a series. One with version marks ("Schedule 3 - Price v2", "v3") is also a draft: its newest draft is the one that comes in with the family.
+3. A version mark (v3, rev A, draft 3): a draft (part 1); only the newest is core.
+4. A series member (below).
+5. Otherwise an ordinary document, ranked on its own.
 
 ## Related documents
 
@@ -56,7 +55,7 @@ A relation word is used as one when it is:
 
 A name with a relation word used as one is never in a series. If its agreement is not found, or can't be told, it is an ordinary document. A relation word not used as one leaves the name ordinary: "Construction Schedule", "Payment Schedule", "Credit Support Annex".
 
-**Which documents can be an agreement:** a name with an instrument word, or a library name when the name is not a periodic record ("O&M Monthly Report" is a report), and no relation word; or an amended and restated agreement; or a name ending in agreement, contract or deed whose relation word has no number after it ("Schedule of Rates Agreement", "Side Letter Agreement", "Amendment and Restatement Agreement" can hold their own schedules). Never a "Form of" document, a precedent or a blackline. So an amendment is never placed under another amendment, and "Form of Note.pdf" never takes "Exhibit E - Form of Note". An amended and restated agreement takes only documents that name it as such ("First Amendment to Amended and Restated Credit Agreement"); its own unnamed exhibits go to the original, and the two families come in together.
+**Which documents can be an agreement:** a name with an instrument word, or a library name when the name is not a periodic record ("O&M Monthly Report" is a report), and no relation word; or an amended and restated agreement; or a name ending in agreement, contract or deed whose relation word has no number after it ("Schedule of Rates Agreement", "Side Letter Agreement", "Amendment and Restatement Agreement" can hold their own schedules). Never a "Form of" document or a blackline. So an amendment is never placed under another amendment, and "Form of Note.pdf" never takes "Exhibit E - Form of Note". An amended and restated agreement takes only documents that name it as such ("First Amendment to Amended and Restated Credit Agreement"); its own unnamed exhibits go to the original, and the two families come in together.
 
 **Where to look:** the document's own folder; then, one level at a time, everything beneath each folder above it, folders beside it included ("03 EPC/02 Schedules/Schedule 1" finds "03 EPC/01 Contract/EPC Contract"), up to the data room's top. The first level with an agreement that fits decides, and nothing above it is looked at.
 
@@ -88,7 +87,7 @@ Only documents of a kind in `lists.seriesWords`, periodic or running records, ma
 
 A series takes one place in the core set, held by its newest member: by the date or period in its name or folder ("Q1 2025" after "Q4 2024"; "01-2025" after "12-2024"), else the highest number, else the path. Every member stays searchable and is read whenever the per-item search ranks it.
 
-A recognized reporting cadence in a record's title or reporting folder keeps distinct periods and asset folders
+A recognized reporting cadence in a record's title or folder keeps distinct periods and asset folders
 outside the same draft family (#432). A named period in the file takes precedence over the filing date. Dated
 revisions within one period can still form a family. A series still requires a listed record kind in the file name.
 Each period's newest revision counts once toward the three-member minimum for a core series and stays eligible
