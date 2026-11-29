@@ -48,7 +48,8 @@ export interface DocFamilies {
 const MAX_TIED = 3;
 /** words every agreement shares, which say nothing about which agreement ("amended and restated", "A&R" among them) */
 const GENERIC = new Set(['agreement', 'contract', 'deed', 'amended', 'restated', 'ar']);
-const STATUS = /\b(execution version|executed version|conformed copy|executed|signed|conformed|final|clean)\b/gi;
+/** the one status word a name may carry, which does not change which agreement it is */
+const STATUS = /\bexecuted\b/gi;
 /** a date in a name, in any of the ways people write one, or "dated"; taken out before names are compared */
 const DATES = new RegExp(`\\bdated\\b|\\b\\d{4}[-_. ]\\d{1,2}[-_. ]\\d{1,2}\\b|\\b\\d{1,2}[-_. ]\\d{1,2}[-_. ]\\d{2,4}\\b|\\b\\d{1,2}(?:st|nd|rd|th)? ${MONTH},? \\d{4}\\b|\\b${MONTH}\\.? \\d{1,2}(?:st|nd|rd|th)?,? \\d{4}\\b|\\b${MONTH}\\.? \\d{4}\\b|\\b\\d{1,2}[-/]\\d{4}\\b|\\b(?:19|20)\\d{2}\\b`, 'gi');
 /** an index in front of a name, as closing sets number them ("1.03 ", "Tab 2 - ", "Doc 4 ", "01 - "); a dotted one keeps its first number as a hint (1.03 goes with 1.01) */
@@ -63,7 +64,8 @@ const ATTACHED = new Set(['schedule', 'sch', 'sched', 'exhibit', 'exh', 'ex', 'a
 interface Rel { strong: boolean; phrase: string[]; own: string[]; restated?: boolean; toRestated?: boolean }
 interface Doc {
   docId: string; path: string; dirs: string[];
-  /** its name as compared, lower case: extension, index, version mark, status words, download copy and brackets off; `name`: the same with its case kept */
+  /** its name as compared, lower case: extension, index, version mark, "executed", download copy and brackets off;
+   * `name`: the same with its case kept */
   pl: string; name: string;
   /** its words, library names as their group, a number joined to the word before it ("parcel#12") */
   key: string[]; keySet: Set<string>;
@@ -72,7 +74,8 @@ interface Doc {
   /** its own words without the generic ones, for telling a tie apart; `words`: all its own words, library phrases' included */
   raw: string[]; words: Set<string>;
   hint: string[]; rel: Rel | null;
-  /** it has a version mark (v3, Rev A); `out`: a blackline, a precedent or skipped, so in no family or series; `cased`: its path has lower-case letters */
+  /** it has a version mark (v3, Rev A); `out`: a blackline or skipped, so in no family or series;
+   * `cased`: its path has lower-case letters */
   versioned: boolean; out: boolean; cased: boolean;
   /** it can be an agreement others belong to; `parents`: the agreements it belongs to, by index */
   agreement: boolean; parents: number[];
@@ -112,8 +115,8 @@ function reader(input: FamilyInput) {
   const tidy = (file: string) => {
     let s = file.replace(/\.[a-z0-9]{1,5}$/i, '').replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim(); let hint: string[] = [];
     const m = INDEX.exec(s); if (m) { s = s.slice(m[0].length); if (m[1]) hint = [`idx#${+m[1]}`]; }
-    s = s.replace(new RegExp(MARK.source, 'gi'), ' ').replace(/\((?:\d+|copy|[^)]*\b(?:execution version|executed|signed|conformed|final|clean)\b[^)]*)\)/gi, ' ').replace(STATUS, ' ').replace(/\s+/g, ' ').trim();
-    s = s.replace(/(\b(?![A-Z0-9&]+\s)[A-Za-z][\w&]*\s+)(?:Co|co)\b\.?(?=\s|$)/g, '$1Company');   // after a name ("Relecloud Co 2", "Contoso Co."): a company; first in a name or after an abbreviation ("Co 12 - Fence", "EPC Co 12"): a change order
+    s = s.replace(new RegExp(MARK.source, 'gi'), ' ').replace(/\((?:\d+|copy|[^)]*\bexecuted\b[^)]*)\)/gi, ' ');
+    s = s.replace(STATUS, ' ').replace(/\s+/g, ' ').trim();   // version mark, "(1)", "(copy)", "(executed)", "executed"
     return { cased: s, hint };
   };
   /** "&" between words is "and", but O&M and A&R stay one word */
@@ -163,8 +166,6 @@ function reader(input: FamilyInput) {
   return { REL, REL_WORD, SERIES, PART, keyOf, rawOf, tidy, amp, relation, isInstrument };
 }
 
-/** a folder of precedents: documents from other deals, never an agreement or a member here */
-const PRECEDENT = /^(?:\d+\.?\s*)?precedents?(?: documents)?$/i;
 const BLACKLINE = /\b(?:redline|blackline)\b/;   // besides blacklines.ts, which reads only PDFs
 
 /**
@@ -176,9 +177,16 @@ export function docFamilies(input: FamilyInput): DocFamilies {
   const docs: Doc[] = [...input.docs].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : a.docId < b.docId ? -1 : 1)).map((d) => {
     const dirs = d.path.split(/[\\/]/).filter(Boolean); const file = dirs.pop() ?? '';
     const cased = /\p{Ll}/u.test(d.path); const t = rd.tidy(file); const withBrackets = rd.amp(t.cased); const name = withBrackets.replace(/[()]/g, ' ').replace(/\s+/g, ' ').trim();
-    const pl = name.toLowerCase(); const out = skip.has(d.docId) || BLACKLINE.test(pl) || isBlackline({ name: file }) || dirs.some((f) => PRECEDENT.test(f.trim()));
+    const pl = name.toLowerCase();
+    const out = skip.has(d.docId) || BLACKLINE.test(pl) || isBlackline({ name: file });
     const key = rd.keyOf(name, cased);
-    return { docId: d.docId, path: d.path, dirs, pl, name, key, keySet: new Set(key), stems: new Set(key.filter((w) => /^[^#]+#/.test(w)).map((w) => `${w.split('#')[0]}#`)), raw: rd.rawOf(name, cased), words: new Set(words(name.replace(DATES, ' '), input.filler)), hint: t.hint, rel: out ? null : rd.relation(withBrackets, cased), versioned: versionOf(file) !== null, agreement: false, parents: [], out, cased };
+    return {
+      docId: d.docId, path: d.path, dirs, pl, name, key, keySet: new Set(key),
+      stems: new Set(key.filter((w) => /^[^#]+#/.test(w)).map((w) => `${w.split('#')[0]}#`)),
+      raw: rd.rawOf(name, cased), words: new Set(words(name.replace(DATES, ' '), input.filler)), hint: t.hint,
+      rel: out ? null : rd.relation(withBrackets, cased), versioned: versionOf(file) !== null,
+      agreement: false, parents: [], out, cased,
+    };
   });
   // who can be an agreement is decided once, before any document is placed, so the order of placing changes nothing: an
   // instrument with no relation word (or an amended and restated one, or a name ending "Agreement" whose relation word
@@ -390,5 +398,6 @@ const oneAgreement = (l: Doc[]) => {
     .sort((a, b) => a.length - b.length);
   return at.every((x) => x.startsWith(at[0]));
 };
-/** drafts of one agreement (the same name once version marks and status words are off) count as one */
+/** drafts of one agreement (the same name once version marks, "executed" and a download copy's "(1)" are
+ * off) count as one */
 const agreements = (l: Doc[]) => new Set(l.map((p) => p.pl)).size;

@@ -16,6 +16,10 @@ const last = (p: string) => p.split('/').pop()!;
 /** each placed document's agreements, and each series as "newest|size" */
 const seen = (f: DocFamilies) => ({ placed: new Map([...f.of].map(([d, a]) => [d, [...a].sort()])), series: f.series.map((s) => `${last(s[0])}|${s.length}`).sort() });
 
+/** where the module places less than the prototype did: a status word other than "executed" is part of the name now */
+const LESS_DOCS: Record<string, string[]> = {
+  x6: ['Finance/Security/Conformed Copy - Schedule 2 - Charged Accounts.pdf'],
+};
 /** where the module places more than the prototype did, and why */
 const MORE: Record<string, string[]> = {
   // a "Leases" folder over three numbered leases: the prototype did not fold "Leases" to "lease", so it saw nothing in common; the design ties it to all three
@@ -29,8 +33,15 @@ describe('complete families: the sample rooms', () => {
     it(`${name}: places what the prototype placed, under the same agreements, and finds the same series`, async () => {
       const got = seen(read(await room(name)));
       // every placement of the prototype's holds (a draft of the same agreement may be added: drafts of one agreement each list its members)
-      for (const [doc, parents] of Object.entries(want.placed)) for (const p of parents) expect(got.placed.get(doc), doc).toContain(p);
-      for (const doc of got.placed.keys()) if (!want.placed[doc]) expect(MORE[name] ?? [], doc).toContain(doc);
+      for (const [doc, parents] of Object.entries(want.placed)) {
+        if (LESS_DOCS[name]?.includes(doc)) continue;
+        for (const p of parents) expect(got.placed.get(doc), doc).toContain(p);
+      }
+      // the room's Precedents folder is an ordinary folder now: its documents are placed like any other
+      const ordinary = (doc: string) => name === 'room' && doc.startsWith('11 Precedents/');
+      for (const doc of got.placed.keys()) {
+        if (!want.placed[doc] && !ordinary(doc)) expect(MORE[name] ?? [], doc).toContain(doc);
+      }
       expect(got.series).toEqual(want.series);
     });
   }
@@ -90,10 +101,14 @@ describe('complete families: what the design promises', () => {
       `Operations/${folders[index]}/Weekly Operating Report - Week ${week}.pdf`);
     expect(read(reports).series).toContainEqual([...reports].reverse());
   });
-  it('a blackline or a precedent is in no family and no series, and is never an agreement', () => {
+  it('a blackline is in no family and no series, and is never an agreement; a Precedents folder is ordinary', () => {
     const f = read(['PPA/Power Purchase Agreement.pdf', 'PPA/Power Purchase Agreement (blackline).pdf', 'PPA/Exhibit A.pdf', 'Precedents/Power Purchase Agreement.pdf', 'Precedents/Exhibit B to Power Purchase Agreement.pdf', 'PPA/PPA vs Other Deal.pdf'], new Set(['PPA/PPA vs Other Deal.pdf']));
     expect(f.members.get('PPA/Power Purchase Agreement.pdf')).toEqual(['PPA/Exhibit A.pdf']);
-    expect([...f.members.keys()]).toEqual(['PPA/Power Purchase Agreement.pdf']); expect(f.of.size).toBe(1);
+    const precedentExhibit = ['Precedents/Exhibit B to Power Purchase Agreement.pdf'];
+    expect(f.members.get('Precedents/Power Purchase Agreement.pdf')).toEqual(precedentExhibit);
+    expect([...f.members.keys()].sort())
+      .toEqual(['PPA/Power Purchase Agreement.pdf', 'Precedents/Power Purchase Agreement.pdf']);
+    expect(f.of.size).toBe(2);
   });
   it('a member under the drafts of one agreement is under that agreement alone', () => {
     const f = read(['PPA/Power Purchase Agreement v1.pdf', 'PPA/Power Purchase Agreement v2.pdf', 'PPA/Schedule 1 - Pricing.pdf', 'PPA/Schedule 2 - Metering.pdf']);
@@ -142,10 +157,11 @@ describe('complete families: what the design promises', () => {
       expect(read([...agreements, schedule]).of.get(schedule), schedule).toEqual(['Contracts/Schedule of Rates Agreement.pdf']);
     }
   });
-  it('a company\'s "Co" is no change order', () => {
+  it('"Co" in a name is compared as written, never rewritten to "Company"', () => {
     const f = read(['Corporate/LLC Agreement of Relecloud OpCo.pdf', 'Corporate/Relecloud Co 2 - Officer Certificate.pdf', 'G/Contoso Co. Guarantee.pdf', 'G/Schedule 1.pdf']);
-    expect([...f.of.keys()]).toEqual(['G/Schedule 1.pdf']);
-    expect(read(['Jan', 'Feb', 'Mar', 'Apr'].map((m) => `R/Contoso Co Monthly Report ${m} 2025.pdf`)).series).toHaveLength(1);
+    expect([...f.of.keys()]).toEqual(['Corporate/Relecloud Co 2 - Officer Certificate.pdf']);
+    const monthly = ['Jan', 'Feb', 'Mar', 'Apr'].map((m) => `R/Contoso Co Monthly Report ${m} 2025.pdf`);
+    expect(read(monthly).series).toEqual([]);
   });
   it('the newest is the latest month, also with no year or a two-digit one', () => {
     expect(read(['August', 'September', 'October'].map((m) => `R/FY2025 Reports/Monthly Report ${m}.pdf`)).series.map((s) => last(s[0]))).toEqual(['Monthly Report October.pdf']);

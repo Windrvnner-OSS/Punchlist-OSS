@@ -81,7 +81,7 @@ export interface SentDoc { files: string[]; listing: string; sent: Sent[] }
 
 export interface ReportKit {
   dealId: string;
-  /** the documents that may be reports: not a blackline, an earlier draft, another project's or a closed folder's */
+  /** the documents that may be reports: not a blackline, an earlier draft or a closed folder's */
   docs: DocRecord[];
   /** an earlier draft of a document, by the newest draft's id */
   earlier: Map<string, string[]>;

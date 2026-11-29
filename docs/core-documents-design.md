@@ -14,7 +14,7 @@ The design has these goals:
 - Keep a library of synonyms and abbreviations.
 - Make only the newest draft core.
 - When it cannot be told whether a document is an earlier draft, include it.
-- Read a redline (blackline) against another project, but never use it as a main source.
+- Read a redline (blackline) not shown to be against this deal's own draft, but never use it as a main source.
 
 ## Reused, and what is new
 
@@ -33,7 +33,7 @@ These are new:
 - Working out the core set with no model (below), replacing `askCore`, `limits.coreDocs`, and `limits.corePage`.
 - Versions in one folder recognized as drafts (an addition to `families.ts`).
 - Related documents of an agreement.
-- Documents of another project (precedents, and blacklines against another project), never a main source.
+- Blacklines not shown to be against this deal's own earlier draft, never a main source.
 - The synonyms and abbreviations library (`lists.synonyms`).
 - Learning the deal's short names from paths with no model, including checking the abbreviation against the phrase's initials, is handled by [`shortNamesIn`](../src/backend/core.ts); [`learnShort`](../src/backend/ai.ts) installs them for matching.
 
@@ -44,8 +44,8 @@ Each PC works out the core set with no model, from signals that every PC has ali
 **Scoring words.** A word in the file's name counts 10, in its folder path 3, and among its most-used words 1, each weighted by how rare it is among the documents. On the item side, an item's subject terms are its words that fewer than half the checklist's items use and that are not on the control file's list of checklist ask words (`lists.askWords`: executed, copy, provided, party, default, term, lenders, consent and the like). Before an item has kept searches, its section and subsection headings count as subject terms at full weight, and an item with no subject term falls back to its headings. A library group scores as the best of its group match and the member's own words, never instead of them. A blackline (a document that shows the changes from one document to another) whose clean draft is known counts through its clean draft and takes no place of its own.
 
 1. **Per item.** Each checklist item that is on is matched against every document. An item whose subject terms match no document's name or path adds nothing. Otherwise its top 3 are core. Ties are broken by fewest relation words in the name (below), then, among names that hold the item's subject phrase, the shortest name, then newest by version mark, then path. An earlier draft gives its place to its family's newest; members of one series (below) take one place between them, held by the newest; the next document takes any freed place.
-2. **Best 100.** Documents are ranked by reciprocal-rank fusion over the items (each item gives 1/(rank + 10) to its top 10), and the best 100 are core, filled up again after drafts and series give way. Hubs and documents of another project are not ranked here.
-3. **Hubs.** A hub is a document named as an index, tracker, request list, or Q&A file, or one that (with at least 50 items that name anything) is in the top 3 of more than 20% of them across most sections while fewer than half of those items name it. A hub is core once, takes no item's place in (1), is not in the best 100, and is not marked `*`.
+2. **Best 100.** Documents are ranked by reciprocal-rank fusion over the items (each item gives 1/(rank + 10) to its top 10), and the best 100 are core, filled up again after drafts and series give way. Hubs are not ranked here.
+3. **Hubs.** A hub is a document that (with at least 50 items that name anything) is in the top 3 of more than 20% of them across most sections while fewer than half of those items name it. A hub is core once, takes no item's place in (1), is not in the best 100, and is not marked `*`.
 4. **Families, complete:**
    - Draft families group same-name documents in dated sibling folders (`families.ts`). Reports from distinct periods
      stay separate.
@@ -55,7 +55,7 @@ Each PC works out the core set with no model, from signals that every PC has ali
    - Series group records whose names or dated sibling folders differ only by a period. Examples include monthly
      reports, notices and audited accounts. The current revision can represent its reporting period. A series takes
      one core place and all its members stay searchable. Related documents join their agreement's family.
-   - Related documents: before comparing, a name loses its version mark, status words (execution version, executed, signed, conformed, final, clean), dates and brackets, and library members count as their group. A file in the same folder or the one beneath, whose name holds a core document's name as a whole phrase together with a relation word (amendment, amended, restated, schedule, exhibit, annex, appendix, side letter, joinder, waiver, supplement, novation, assignment), is related, and so is the other way round: a core amendment brings its base agreement. A series is never related; related documents do not bring in their own.
+   - Related documents: before comparing, a name loses its version mark, "executed", dates and brackets, and library members count as their group. A file in the same folder or the one beneath, whose name holds a core document's name as a whole phrase together with a relation word (amendment, amended, restated, schedule, exhibit, annex, appendix, side letter, joinder, waiver, supplement, novation, assignment), is related, and so is the other way round: a core amendment brings its base agreement. A series is never related; related documents do not bring in their own.
 5. **No checklist yet.** Each library group is taken as an item and matched against names and paths; (1) to (4) then run as above. No model call is made, which leaves one less failure path.
 
 Punchlist identifies and reviews third-party reports in a separate pass. Reports can also qualify as core documents
@@ -63,9 +63,9 @@ under the standard rules above.
 
 The set is ordered with (2) first, then the rest of (1) by their best rank, then family members newest first, then by path.
 
-## Documents of another project
+## Blackline provenance
 
-Part 3 is built; its design is in [other-project-documents-design.md](other-project-documents-design.md). A document is another project's when every place it is in runs through a precedents folder. From names and folders, a blackline is classed as compared against this deal's own earlier draft, against another project's document, or against a document that is not known. Another project's documents, and blacklines not shown to be against this deal's own draft, are read but never a main source, never core, and take at most two places ahead of this deal's own documents in a ranking.
+Part 3 is built; its design is in [blackline-provenance-design.md](blackline-provenance-design.md). From names and folders, a blackline is classed as compared against this deal's own earlier draft or against a document that is not known. Blacklines not shown to be against this deal's own draft are read but never a main source, never core, and take at most two places ahead of this deal's own documents in a ranking.
 
 ## Synonyms and abbreviations library
 
@@ -97,7 +97,7 @@ listed or read; an item whose search could only have been answered there is held
 
 ## Cost on a 1,779-file data room and a 2,400-item checklist
 
-A simulation (names and paths only, with the repo's realistic 2,400-item checklist and a generated solar data room) put the set under the first draft of the rules at 300 to 460 documents, with whole series and precedents in it. The rules above are written to cut those out, and are to be measured again on that generated room, which is kept as a test fixture.
+A simulation (names and paths only, with the repo's realistic 2,400-item checklist and a generated solar data room) put the set under the first draft of the rules at 300 to 460 documents, with whole series in it. The rules above are written to cut those out, and are to be measured again on that generated room, which is kept as a test fixture.
 
 - **Choosing the set:** no model calls. The method this design replaces took about 7 calls of 300 paths and 3 to 4 merges, roughly 100,000 to 150,000 tokens, once.
 - **Describing up front:** 100 documents, as before. On the Claude path, each call sends the whole document ([`src/backend/claude.ts`](../src/backend/claude.ts)).
@@ -106,9 +106,9 @@ A simulation (names and paths only, with the repo's realistic 2,400-item checkli
 ## Parts
 
 The design is built in four parts, each in its own pull request:
-1. **Core set without a model or a cap** (this design, less what parts 2 and 3 hold): per-item top 3, the best 100 described up front, the rest described on first read, explicit version marks as drafts, hubs, the library and learned short names, precedent folders by name, and the no-checklist mode. It is built with two things narrower than described above: an item's searches are those already kept on its latest result (the trail); and the best 100 join the existing describe queue rather than a queue of their own. The prototype (names and paths only, 1,779 files and 2,400 items) chose 153 to 189 documents in 0.6 s. The PPA, EPC contract, credit agreement, LTSA, O&M, interconnection, and REC agreements were core in every mode, and no earlier version and no precedent was in the set.
+1. **Core set without a model or a cap** (this design, less what parts 2 and 3 hold): per-item top 3, the best 100 described up front, the rest described on first read, explicit version marks as drafts, hubs, the library and learned short names, and the no-checklist mode. It is built with two things narrower than described above: an item's searches are those already kept on its latest result (the trail); and the best 100 join the existing describe queue rather than a queue of their own. The prototype (names and paths only, 1,779 files and 2,400 items) chose 153 to 189 documents in 0.6 s. The PPA, EPC contract, credit agreement, LTSA, O&M, interconnection, and REC agreements were core in every mode, and no earlier version was in the set.
 2. **Complete families beyond drafts:** related documents (schedules, exhibits, and amendments, both ways) and series (monthly reports, letters), including series spread across folders. Built; the design is in [core-families-design.md](core-families-design.md).
-3. **Documents of another project:** built; the design is in [other-project-documents-design.md](other-project-documents-design.md), with no rule that guesses at names.
+3. **Blackline provenance:** built; the design is in [blackline-provenance-design.md](blackline-provenance-design.md).
 4. **The check agent:** it opens folders, searches the tree and reads documents for each batch of items (above). Built.
 
 ## Changes to decisions
@@ -125,9 +125,9 @@ The design is built in four parts, each in its own pull request:
 
 - The core set has no cap, and no model call chooses it.
 - The same documents, checklist, keywords, and library give the same set on every PC.
-- On a generated 1,779-file room (kept as a test fixture) and the repo's 2,400-item checklist (tests/backend/dealList.ts): the main agreements (PPA, EPC, credit agreement, LTSA, and the like) are core; no earlier version and no precedent is in the set (and at most one member per series: part 2); every item whose subject terms match has its top 3 in it; and the set's size and the items that add nothing are reported. The prototype of the second draft of the rules chose 203 documents in 357 ms.
+- On a generated 1,779-file room (kept as a test fixture) and the repo's 2,400-item checklist (tests/backend/dealList.ts): the main agreements (PPA, EPC, credit agreement, LTSA, and the like) are core; no earlier version is in the set (and at most one member per series: part 2); every item whose subject terms match has its top 3 in it; and the set's size and the items that add nothing are reported. The prototype of the second draft of the rules chose 203 documents in 357 ms.
 - Only the newest draft of a family is core, including versions in one folder.
-- (Part 3.) A document of another project never settles an item, raises or closes a finding, or answers a question on its own.
+- (Part 3.) A blackline not shown to be against this deal's own draft never settles an item, raises or closes a finding, or answers a question on its own.
 - The library validator rejects a member in two groups, a single ordinary word (checked against its word list), and the listed ambiguous abbreviations.
 - Working out the set takes under 10 seconds at that scale.
 
