@@ -87,6 +87,47 @@ describe('checks on the search agent', () => {
     expect(checkLines(shared).find((l) => l.item === 'p1')?.trail?.[0]).toEqual({ q: 'EPA consent', n: 1 });
   });
 
+  it('a gap keeps every search its item made, not only the latest eight (#1170)', async () => {
+    // one ask gives an item three searches; the hedging item is asked four times, so it makes twelve in all
+    const words = [
+      'amber', 'birch', 'cedar', 'dune', 'ember', 'fjord', 'grove', 'heath', 'iris', 'jade', 'kelp', 'lotus',
+    ];
+    const hedge = (n: number) => words.slice(n * 3, n * 3 + 3).map((word) => `hedge swap ISDA ${word}`);
+    const twelve = Array.from({ length: 4 }, (_, n) => hedge(n)).flat();
+    const searchesAsked = (text: string, n: number) => (/hedg/i.test(text) ? hedge(n - 1) : searchesFor(text));
+    const query = (c: Call, n: number) => ({
+      queries: Object.fromEntries(queriedIn(c).map((x) => [x.tag, searchesAsked(x.text, n)])),
+    });
+    const shared = new Mem();
+    const s = setup(answer, { d1: room }, {
+      shared, installId: 'pc', checklist, query, pick: pickFound, pickFor: pickForFound,
+    });
+    await deal(s.repo); val(await s.ai.firstPass('d1'));
+    expect(s.queryCalls.length).toBe(4);
+    const expected = twelve.map((q) => ({ q, n: 0 }));
+    expect(val(await s.ai.checklist('d1')).find((x) => x.id === 'h1')!.searched).toEqual(expected);
+    expect(checkLines(shared).filter((l) => l.item === 'h1').at(-1)?.trail).toEqual(expected);
+  });
+
+  it('a search longer than 60 characters is searched for and kept in the trail whole (#1452)', async () => {
+    const long = 'hedge swap ISDA master agreement interest rate cap collar counterparty confirmation schedule credit '
+      + 'support annex board approval minutes';
+    const shared = new Mem();
+    const longQueries = (c: Call) => ({
+      queries: Object.fromEntries(
+        queriedIn(c).map((x) => [x.tag, /hedg/i.test(x.text) ? [long] : searchesFor(x.text)]),
+      ),
+    });
+    const s = setup(answer, { d1: room }, {
+      shared, installId: 'pc', checklist, query: longQueries, pick: pickFound, pickFor: pickForFound,
+    });
+    await deal(s.repo); val(await s.ai.firstPass('d1'));
+    expect(long.length).toBeGreaterThan(120);
+    expect(val(await s.ai.checklist('d1')).find((x) => x.id === 'h1')!.searched?.[0]).toEqual({ q: long, n: 0 });
+    expect(checkLines(shared).find((l) => l.item === 'h1')?.trail?.[0].q).toBe(long);
+    expect(s.queryCalls[1].prompt).toContain(`searched already, finding nothing: "${long}"`);
+  });
+
   it('a search that cannot be made is never a gap by itself: documents are picked as they were before searches', async () => {
     const s = setup(
       answer,

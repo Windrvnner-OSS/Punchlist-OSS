@@ -65,7 +65,7 @@ await checkChecklistHeadings(start, say);
       checked: [...document.querySelectorAll('#cl-rewords input:checked')].map((i) => i.dataset.reword),
       tip: document.querySelector('#cl-rewords [data-reword="2"]')?.closest('label')?.title,
     }));
-    say('importing the same file again offers the earlier rewording checked, with why in its tooltip',
+    say('importing the same file again offers the earlier rewording checked, with its tooltip',
       JSON.stringify(again.checked) === '["2"]' && /last imported/.test(again.tip ?? ''), JSON.stringify(again));
     await page.click('#cl-pairs [data-remove="4"]');
     await page.evaluate(() => {

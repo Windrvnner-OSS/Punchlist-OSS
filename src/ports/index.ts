@@ -237,7 +237,7 @@ export interface AiService {
    * where it may not apply to every deal. Proposals only: each is shown beside its wording and used only if a person
    * checks it. No model is named: this is the fast model's job.
    */
-  reword?(input: { items: string[] }): Promise<Result<{ at: number; text: string; why: string; also?: string[] }[]>>;
+  reword?(input: { items: string[] }): Promise<Result<{ at: number; text: string; also?: string[] }[]>>;
   /**
    * Optional. What each line of a list is, as a firm's list is brought in, read whole in one call: a section or
    * subsection heading, an item, the rest of the item above it, a table's heading row, or not an item; and for a table,
