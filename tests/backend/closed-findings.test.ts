@@ -13,7 +13,7 @@ const stored = async (repo: any, id: string) => val<any>(await repo.get('finding
 
 describe('closed findings checked too', () => {
   it('on request: a closed finding the standard model says no longer stays closed is marked, and stays closed', async () => {
-    const s = setup(okAll, { d1: [FA, TS] }, { shared: new Mem(), installId: 'pc', checklist: list, verify: (c) => (closedAsk(c) ? { stands: c.model === 'fast', why: 'The amendment sets another margin' } : { stands: true, why: '' }) });
+    const s = setup(okAll, { d1: [FA, TS] }, { shared: new Mem(), installId: 'pc', checklist: list, verify: (c) => (closedAsk(c) ? { stands: c.model === 'fast' } : { stands: true }) });
     await deal(s.repo); val(await s.ai.firstPass('d1'));
     await finding(s.repo, 'f_1', 'Margin differs', { status: 'closed', sources: [{ doc: FA.name, loc: 'p. 2', docId: FA.docId }] });
     await finding(s.repo, 'f_2', 'Margin is high', { status: 'closed', sources: [{ doc: FA.name, loc: 'p. 3', docId: FA.docId }] });
@@ -27,7 +27,7 @@ describe('closed findings checked too', () => {
     let arrived = false;
     const s = setup(okAll, { d1: [FA, TS] }, { shared: new Mem(), installId: 'pc', checklist: list,
       affects: (c) => ({ affected: c.prompt.includes('(closed)') ? ['f_1 doc_000000000000000000000003'] : [] }),
-      verify: (c) => ({ stands: !(arrived && closedAsk(c)), why: 'The amendment changes the margin' }) });
+      verify: (c) => ({ stands: !(arrived && closedAsk(c)) }) });
     await deal(s.repo); val(await s.ai.firstPass('d1'));
     await finding(s.repo, 'f_1', 'Margin differs', { status: 'closed', sources: [{ doc: FA.name, loc: 'p. 2', docId: FA.docId }] });
     s.recs.d1 = [...s.recs.d1, doc(3, 'Amendment.pdf', { words: ['amendment', 'margin'] })]; arrived = true;

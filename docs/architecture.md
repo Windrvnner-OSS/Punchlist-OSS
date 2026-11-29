@@ -163,7 +163,8 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `officeText.ts`, `wordI
   - A folder that is out of reach, empty, or closed to this person removes nothing.
   - A PC speaks only for its own copy of a folder. Once at least `limits.sameFolder` (70%) of the folder is unchanged, it also speaks for PCs that haven't read the folder for `timings.folderIdle` (30 days).
   - A file that is simply missing is removed only if a read a day or more later still doesn't find it.
-- **Drafts form families** (`families.ts`), grouped by name across dated sibling folders or by explicit version marks. The newest draft is read first.
+- **Drafts form families** (`families.ts`), grouped by name across dated sibling folders or by explicit version marks.
+  Reports from distinct periods stay separate. The newest draft in each family is read first.
 - **Blacklines** (`blacklines.ts`) are always sent with their clean draft, and their citations are marked as the model's reading.
 - **Core documents** (`core.ts`) are each checklist item's top documents by name, path, and words. They are worked out in the same way on every PC, with no model. See [core-documents-design.md](core-documents-design.md).
 - **Uploaded files have a retention limit.** On routes with a provider file store, the app uploads documents when
@@ -182,6 +183,12 @@ The code is in `src/backend/ai.ts`, `agent.ts`, and `lenient.ts`.
 - **Model tiers.** The fast model sorts and the standard model answers. For automated checks, Thorough is a fallback
   after Standard fails twice. Chat can use Thorough if it is enabled in the picker.
 - **The chat agent** (`src/backend/agent.ts`) works in turns on the model the person chose, calling its `search`, `read`, `folder`, and `brief` tools until it answers, within `limits.chatTurns` turns. Before its first turn, code attaches the files given with the question (a finding's own documents among them) and searches everything once with the question's own words; after that the model chooses each tool and what to search. Every search is ranked by the same keyword scoring (BM25, `bm25` in `wordIndex.ts`) and comes a page at a time: a document page is the next batch of the ranking's matches, at most `limits.docsPerCall`, cut as a folder read's batches are (a blackline with its clean draft), which a helper on the fast model reads with no pick of its own, naming any it could not open, and findings and Q&A come `limits.searchPage` records a page, each whole, or fewer when that many would hold more than half of what the kept conversation holds before it is compacted (`limits.compactAt`), so that a search of everything fits its page of each. What one folder read hands back, heading and all, is bounded by half of what is left of that room once what the model holds is counted, a kept conversation's tokens among it (`AgentRun.room`), never by a fixed size. The model asks for any page. `brief` returns each deal's brief on its open findings (`dealBrief`), written once until a finding changes. Its steps are shown live and kept with the answer. The answer may carry an `offer` (new deal, open page, add unresolved, log question), which `src/app/answerOffer.ts` checks against the deals and the conversation, keeps with the answer, and runs only when the person presses its button. The composer's slash commands are in `src/app/slashCommands.ts`. The checks hand what they would otherwise leave as a gap to the same agent.
+  The folder tool reconciles all batch outcomes before it records successful reads and counts each requested
+  document once. A later citation can bring a previously quiet document into the model's visible listing.
+  The final attachment attempt from each batch determines the unavailable-file count. The tool reserves space
+  for readable retry paths alongside compact citations. It chooses the locations and actual document listing lines
+  before fitting excerpts. An excerpt carries the same verified locations, including any the helper left out of
+  its prose. Retry paths use readable names, and the same folder and query retry unread files (#480, #1430).
 - **No model call starts on a timer.** Background retries only continue work that a person or an event started.
 
 ## Checks, and how PCs share them
@@ -254,7 +261,7 @@ A deal's checklist is made up of its own item records, linked to the findings an
   entries. The form reports failures, and an interrupted-action notice reopens the correlated submission with its
   original choices. Starting over or replacing the file discards unfinished entries. Committed and discarded entries
   keep their correlation until local storage confirms removal, so a stale draft cannot write rows again.
-- **The master checklist** is pasted or imported from a Word, RTF, PDF, OpenDocument text (`.odt`), or plain text file.
+- **The master checklist** is pasted or imported from a Word, RTF, OpenDocument text (`.odt`), or plain text file.
   The model reads it whole in one call (in halves through `parts.ts` when the service refuses it as too long or cuts
   the reply off). The thorough model rereads any unplaced lines, and the app accounts for every line (`src/app/listRead.ts`,
   `src/domain/listRead.ts`). Its items go to every deal that uses the list and is not marked Closed, with one

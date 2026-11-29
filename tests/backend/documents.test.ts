@@ -68,7 +68,17 @@ function standInConverter(id = 'stand-in') { const calls: string[] = []; const c
 function pc(root: string, name: string, svc = new StandInService(), o: { limit?: number; folders?: string[]; foldersNow?: () => string[] | null; convert?: Converter | null; shared?: Folder; atOnce?: number; index?: boolean } = {}) {
   const sharedPath = path.join(root, 'shared'); const shared = o.shared ?? nodeFolder(sharedPath), local = nodeFolder(path.join(root, `local-${name}`)); const workPath = path.join(root, `work-${name}`);
   const keeper = new StoreKeeper(svc, local, { limit: o.limit ?? 500, clock, recheckMs: 0 }); const done: string[] = []; const conv = standInConverter();
-  const docs = nodeDocuments({ shared, local, sharedPath, installId: name, keeper, clock, workPath, ...(o.convert === null ? {} : { convert: o.convert ?? conv.convert }), folders: async () => o.folders ?? [path.join(root, 'vdr')], ...(o.foldersNow ? { foldersNow: o.foldersNow } : {}), onIndexed: (d) => done.push(d), ...(o.atOnce ? { atOnce: o.atOnce } : {}), ...(o.index ? { index: wordIndex(local) } : {}) });
+  // a short settle wait: the default 2 s is slept for real by every look that finds a change (#1441)
+  const docs = nodeDocuments({
+    settleMs: 50,
+    shared, local, sharedPath, installId: name, keeper, clock, workPath,
+    ...(o.convert === null ? {} : { convert: o.convert ?? conv.convert }),
+    folders: async () => o.folders ?? [path.join(root, 'vdr')],
+    ...(o.foldersNow ? { foldersNow: o.foldersNow } : {}),
+    onIndexed: (d) => done.push(d),
+    ...(o.atOnce ? { atOnce: o.atOnce } : {}),
+    ...(o.index ? { index: wordIndex(local) } : {}),
+  });
   const work = () => (fs.existsSync(workPath) ? fs.readdirSync(workPath) : []);
   return { docs, svc, keeper, done, shared, local, converted: conv.calls, work };
 }
@@ -1034,6 +1044,20 @@ fs.appendFileSync(${JSON.stringify(seen)}, src + '\\t' + fs.readFileSync(src).le
     const a = pc(root, 'office'); await indexAll(a, vdr);
     expect(val(await a.docs.drafts('d1', idOf(old)))).toEqual([{ doc: 'SPA.pdf', docId: idOf(now), date: '2026-04-15', folder: 'vdr/Drafts/2026-04-15' }, { doc: 'SPA.pdf', docId: idOf(mid), date: '2026-03-20', folder: 'vdr/Drafts/03-20-2026' }, { doc: 'SPA.pdf', docId: idOf(old), date: '2026-03-01', folder: 'vdr/Drafts/2026-03-01' }]);
     expect(val(await a.docs.drafts('d1', idOf(FA)))).toEqual([]);
+  });
+  it('opens monthly reporting periods without a draft family in reading mode (#432)', async () => {
+    const root = tmp();
+    const vdr = path.join(root, 'vdr');
+    const name = 'Monthly Operating Report.pdf';
+    const january = pdf('January recorded output of 100 MWh');
+    const february = pdf('February recorded output of 125 MWh');
+    put(vdr, `Operations/Monthly Reports/2025-01/${name}`, january);
+    put(vdr, `Operations/Monthly Reports/2025-02/${name}`, february);
+    const reader = pc(root, 'office');
+    await indexAll(reader, vdr);
+    for (const report of [january, february]) {
+      expect(val(await reader.docs.drafts('d1', idOf(report)))).toEqual([]);
+    }
   });
   it('indexes words from a comparison PDF without saving its cover text', async () => {
     const root = tmp();

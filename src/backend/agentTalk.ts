@@ -46,8 +46,8 @@ export class KeptConversation {
   private kept = false;
   /** how much of the run's results the conversation has been told; -1 before its first turn in this run */
   private told = -1;
-  /** how many of the opened documents the conversation has been told of */
-  private listed = 0;
+  /** the documents actually listed in this model context */
+  private readonly listed = new Set<Sent>();
   /** the documents attached to it last, by deal and docId */
   private attached = '';
   /** how tools are called; it steps down when the model refuses */
@@ -108,7 +108,8 @@ export class KeptConversation {
       this.id = talked.conversation;
       if (talked.tokens !== undefined) this.tokens = talked.tokens;
       this.told = this.run.done.length;
-      this.listed = this.run.opened.length;
+      if (fresh) this.listed.clear();
+      for (const doc of this.run.shown()) this.listed.add(doc);
       this.attached = now;
       this.calls = talked.calls ?? [];
       return talked.reply;
@@ -171,8 +172,7 @@ export class KeptConversation {
 
   /** what is new since the last turn besides what the last tool found: documents opened and attached, and the turn */
   private newSince(turn: Turn, now: string): string {
-    const { opened, quiet } = this.run;
-    const newDocs = opened.slice(this.listed).filter((s) => !quiet.has(s));
+    const newDocs = this.run.shown().filter((doc) => !this.listed.has(doc));
     const opensSince = newDocs.length
       ? `Documents opened since (cite them by id):\n${newDocs.map(turn.docLine).join('\n')}\n\n`
       : '';
