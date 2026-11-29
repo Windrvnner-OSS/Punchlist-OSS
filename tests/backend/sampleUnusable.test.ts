@@ -35,7 +35,7 @@ describe('a sampled pass the standard model could not answer on', () => {
   it('a quick check whose sample is refused as too long, even alone, does not count it as confirmed', async () => {
     let refuse = false;
     const ok = (c: Call) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, ...OK(c) })) });
-    const s = setup((c) => { if (refuse && c.model !== 'fast') throw tooLong(); return ok(c); }, room(), { shared: new Mem(), installId: 'pc', checklist: () => ({ broad: items(25), product: [], sector: [] }) });
+    const s = setup((c) => { if (refuse && c.model !== 'fast') throw tooLong('too long', 413); return ok(c); }, room(), { shared: new Mem(), installId: 'pc', checklist: () => ({ broad: items(25), product: [], sector: [] }) });
     await deal(s.repo);
     val(await s.ai.firstPass('d1'));
     refuse = true;
