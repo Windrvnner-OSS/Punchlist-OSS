@@ -19,7 +19,7 @@ import { signedOut } from '../../src/backend/signInToken';
 import { SERVICE } from '../../src/control';
 import { tokensOf } from '../../src/backend/limits';
 import {
-  qid, LISTED_ID, listedIds, listed, itemsIn, queriedIn, affectedAs, clauseChanges, wasLines, agentReads, isAgentAsk,
+  qid, LISTED_ID, listedIds, listed, itemsIn, queriedIn, affectedAs, affectedMatching, clauseChanges, wasLines, agentReads, isAgentAsk,
 } from './reviewKit';
 
 class Mem implements Folder { files = new Map<string, string>(); list() { return [...this.files.keys()]; } size(n: string) { return this.files.get(n)?.length ?? -1; } read(n: string) { return this.files.get(n) ?? null; } append(n: string, t: string) { this.files.set(n, (this.files.get(n) ?? '') + t); } write(n: string, t: string) { this.files.set(n, t); } }
@@ -1932,7 +1932,7 @@ describe('the first pass', () => {
     // once the insurance report is there, the agent reads it and cites it for the insurance item alone
     const agent = (c: Call) => { const r = base(c) as { items?: { id: string; result: string; where?: unknown[] }[] }; if (!arrived) return r; if (/This is turn 1 of/.test(c.prompt)) return { tool: 'read', docs: ['Insurance advisor report.pdf'] };
       return { items: r.items!.map((i) => (i.id === 'b3' || i.id === 's3' ? i : { ...i, result: 'gap', where: [] })) }; };
-    const s = setup((c) => reading(c), recs, { agent, checklist: () => LIST }); await deal(s.repo); val(await tomb(s.repo, 'f_gone', 'Deleted by a person before', 'b4'));
+    const s = setup((c) => reading(c), recs, { agent, checklist: () => LIST, affects: (c) => affectedMatching(c, /insurance/i) }); await deal(s.repo); val(await tomb(s.repo, 'f_gone', 'Deleted by a person before', 'b4'));
     const one = val(await s.ai.firstPass('d1')); const n1 = s.calls.length;
     const two = val(await s.ai.firstPass('d1'));
     expect(s.calls.slice(n1).map((c) => [c.model, itemsIn(c).map((it) => idOf(it.text)).join()])).toEqual([['standard', 's3'], ['standard', 's3'], ['thorough', 's3']]); expect(two).toEqual({ written: [], gaps: one.gaps, unsettled: ['s3'], marked: [] });
@@ -1949,7 +1949,7 @@ describe('the first pass', () => {
 
   it('what is settled is looked at again when something that bears on it changes: its wording, or a document it was checked against going', async () => {
     const recs = { d1: [FA, TS, IM, MODEL, SIDE, MINUTES] }; let list: Checklist = { broad: [LIST.broad[1], LIST.broad[2]], product: [], sector: [] };
-    const s = setup((c) => itemReply(c, (id) => (id === 'b2' ? OK(c) : { result: 'more', need: 'insurance advisor report' })), recs, { checklist: () => list }); await deal(s.repo);
+    const s = setup((c) => itemReply(c, (id) => (id === 'b2' ? OK(c) : { result: 'more', need: 'insurance advisor report' })), recs, { checklist: () => list, affects: () => ({ affected: [] }) }); await deal(s.repo);
     expect(val(await s.ai.firstPass('d1')).gaps.length).toBe(1); const n1 = s.calls.length; const core1 = s.coreCalls.length;
     val(await s.ai.firstPass('d1')); expect(s.calls.length).toBe(n1); expect(s.coreCalls.length).toBe(core1);                                           // nothing has changed: nothing is asked, not even which documents are core
     // a document that says nothing to either item arrives: still nothing is asked
@@ -2099,7 +2099,7 @@ describe('when something changes', () => {
   it('new documents are followed through: the fast model says what they could affect, and a finding that no longer stands is marked for a person', async () => {
     const recs = { d1: [FA, TS, IM, MODEL] }; const NOTICE = doc(30, 'Offtake termination notice.pdf', { rel: 'Notes/Offtake termination notice.pdf', pages: 2, summary: 'Notice terminating the offtake agreement.' });
     let stands = false;
-    const s = setup(twelve(), recs, { checklist: () => TWELVE, affects: (c) => affectedAs(c, 'F1', 'C7'),
+    const s = setup(twelve(), recs, { checklist: () => TWELVE, affects: (c) => affectedAs(c, 'F1 N1', 'C7'),
       verify: () => ({ stands }) });
     await deal(s.repo);
     const first = val(await s.ai.firstPass('d1')); expect(first.written.length).toBe(1); expect(first.marked).toEqual([]); expect(s.affectCalls.length + s.verifyCalls.length).toBe(0);   // nothing has changed yet: nothing to follow
@@ -2129,7 +2129,10 @@ describe('when something changes', () => {
   });
 
   it('a re-check always reads the new document that prompted it, even when the finding’s own sources fill the handful', async () => {
-    const recs = { d1: [FA, TS, IM, MODEL] }; const s = setup(twelve(), recs, { width: 2, checklist: () => TWELVE, affects: () => ({ affected: ['F1'] }) }); await deal(s.repo);
+    const recs = { d1: [FA, TS, IM, MODEL] };
+    const affects = (c: Call) => affectedMatching(c, /lock-up/i);
+    const s = setup(twelve(), recs, { width: 2, checklist: () => TWELVE, affects });
+    await deal(s.repo);
     const f1 = val(await s.ai.firstPass('d1')).written[0]; expect(((await findingData(s.repo, f1)) as any).sources.length).toBeGreaterThanOrEqual(2);
     recs.d1.push(doc(35, 'Lock-up waiver letter.pdf', { summary: 'Lenders waive the lock-up ratio test.' })); val(await s.ai.firstPass('d1'));
     expect(s.verifyCalls.length).toBeGreaterThan(0); expect(s.verifyCalls[0].files.map((f) => fromStoreName(f.name)!.name)[0]).toBe('Lock-up waiver letter.pdf');
@@ -2139,7 +2142,7 @@ describe('when something changes', () => {
     const recs = { d1: [FA, TS, IM, MODEL] };
     const { ai, repo } = setup(twelve(), recs, {
       checklist: () => TWELVE,
-      affects: () => ({ affected: ['F1'] }),
+      affects: (c) => affectedMatching(c, /lock-up/i),
       verify: () => ({ stands: false }),
     });
     await deal(repo);
@@ -2190,11 +2193,27 @@ describe('when something changes', () => {
     const again = s.calls.length + s.verifyCalls.length + s.affectCalls.length; expect(val(await s.ai.firstPass('d1')).marked).toEqual([]); expect(s.calls.length + s.verifyCalls.length + s.affectCalls.length).toBe(again);   // the mark it wrote, and the looks it took, start nothing further
   });
 
-  it('when the fast model cannot say, the keyword match decides; and a finding that cites a document no longer in the data room is marked without asking anyone', async () => {
-    const recs = { d1: [FA, TS, IM, MODEL] }; const s = setup(twelve(), recs, { checklist: () => TWELVE, verify: () => ({ stands: false }) }); await deal(s.repo);
+  it('the agent chooses what an unplaced finding is checked against; a vanished source is marked unasked', async () => {
+    const recs = { d1: [FA, TS, IM, MODEL] };
+    const WAIVER = 'Lock-up waiver letter.pdf';
+    const base = agentReads(recs);
+    // the agent of a re-check reads the waiver when it is there, and answers; the fast model never says what the arrivals affect
+    const agent = (c: Call) => {
+      if (!/raised on the deal earlier/.test(c.prompt)) return base(c);
+      const id = /^(f_\w+): /m.exec(c.prompt)![1];
+      return /This is turn 1 of/.test(c.prompt) ? { tool: 'read', docs: [WAIVER] } : { items: [{ id, result: 'ok' }] };
+    };
+    const verify = (c: Call) => ({ stands: !sentNames(c).includes(WAIVER) });
+    const s = setup(twelve(), recs, { checklist: () => TWELVE, agent, verify });
+    await deal(s.repo);
     const f1 = val(await s.ai.firstPass('d1')).written[0];
-    recs.d1.push(doc(32, 'Lunch menu.pdf', { summary: 'Canteen menu.' })); expect(val(await s.ai.firstPass('d1')).marked).toEqual([]); expect(s.verifyCalls.length).toBe(0);   // nothing in it answers to the finding
-    recs.d1.push(doc(33, 'Lock-up waiver letter.pdf', { summary: 'Lenders waive the lock-up ratio test.' })); expect(val(await s.ai.firstPass('d1')).marked).toEqual([f1]); expect((await findingData(s.repo, f1)).updatedWhy).toBe('Lock-up waiver letter.pdf arrived');
+    recs.d1.push(doc(32, 'Lunch menu.pdf', { summary: 'Canteen menu.' }));
+    expect(val(await s.ai.firstPass('d1')).marked).toEqual([]);
+    // looked at again, and it stands: the agent found nothing against it
+    expect(s.verifyCalls.length).toBeGreaterThan(0);
+    recs.d1.push(doc(33, WAIVER, { summary: 'Lenders waive the lock-up ratio test.' }));
+    expect(val(await s.ai.firstPass('d1')).marked).toEqual([f1]);
+    expect((await findingData(s.repo, f1)).updatedWhy).toBe('Check of everything');
     const t = setup(twelve(), { d1: [FA, TS, IM, MODEL] }, { checklist: () => TWELVE }); await deal(t.repo); const g1 = val(await t.ai.firstPass('d1')).written[0];
     t.recs.d1.splice(t.recs.d1.indexOf(TS), 1); const v = t.verifyCalls.length;
     expect(val(await t.ai.firstPass('d1')).marked).toEqual([g1]); expect((await findingData(t.repo, g1)).updatedWhy).toBe('A document it cites is no longer in the data room'); expect(t.verifyCalls.length).toBe(v);
