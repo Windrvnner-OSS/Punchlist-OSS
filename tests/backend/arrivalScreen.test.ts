@@ -41,7 +41,7 @@ describe('describing arrivals during screening', () => {
   it('stores the 101st description with no impact and reuses it when a copy appears', async () => {
     const archive = Array.from({ length: 96 }, (_, index) =>
       doc(100 + index, `Archive ${index}.pdf`, { summary: 'Previously described.' }));
-    const s = await arrivalCheck({ affects: () => ({ descriptions: [description], affected: [] }) },
+    const s = await arrivalCheck({ affects: () => [description, { affected: [] }] },
       [FA, TS, IM, MODEL, ...archive]);
     await s.arrive(draft);
     expect(s.record(draft)).toMatchObject(description);
@@ -58,13 +58,13 @@ describe('describing arrivals during screening', () => {
       checklist: () => ({ broad: [TWELVE.broad[7]], product: [], sector: [] }),
       affects: (c) => {
         if (!c.files.length) return { affected: [impact] };
-        if (failure === 'invalid ID') return { descriptions: [description], affected: [`i_unknown ${draft.docId}`] };
+        if (failure === 'invalid ID') return [description, { affected: [`i_unknown ${draft.docId}`] }];
         const prefaces: Record<string, string> = {
           'JSON preface': 'I considered {"option":"a"} and rejected it.\n',
           'prose brace': 'Fields start with { in JSON.\n',
         };
         const preface = prefaces[failure] ?? '';
-        return `${preface}{"descriptions":${JSON.stringify([description])},"affected":[`;
+        return `${preface}[${JSON.stringify(description)},{"affected":[`;
       },
     });
     await s.arrive(draft);
@@ -78,7 +78,7 @@ describe('describing arrivals during screening', () => {
   it('uses the normal retries when the metadata reply omits impact', async () => {
     let metadataCalls = 0;
     const s = await arrivalCheck({ affects: (call) => {
-      if (call.files.length) return { descriptions: [description] };
+      if (call.files.length) return [description];
       return ++metadataCalls === 1 ? {} : { affected: [impact] };
     } });
     await s.arrive(draft);
@@ -90,9 +90,9 @@ describe('describing arrivals during screening', () => {
 
   it('screens an earlier draft by metadata and describes the latest draft', async () => {
     const older = doc(61, 'Merger Agreement v3.docx');
-    const s = await arrivalCheck({ affects: () => ({
-      descriptions: [description, { ...description, docId: older.docId }], affected: [impact],
-    }) });
+    const s = await arrivalCheck({
+      affects: () => [description, { ...description, docId: older.docId }, { affected: [impact] }],
+    });
     await s.arrive(older, draft);
     expect(s.affectCalls.map(sentNames)).toEqual([[draft.name]]);
     expect(s.affectCalls[0].prompt).toContain(older.name);
@@ -102,10 +102,10 @@ describe('describing arrivals during screening', () => {
   });
 
   it('reuses the saved description in later checklist chunks', async () => {
-    const s = await arrivalCheck({ affects: (c) => ({
-      ...(c.files.length ? { descriptions: [description] } : {}),
-      affected: c.prompt.includes('\ni12: ') ? [`i12 ${draft.docId}`] : [],
-    }) });
+    const s = await arrivalCheck({ affects: (c) => {
+      const result = { affected: c.prompt.includes('\ni12: ') ? [`i12 ${draft.docId}`] : [] };
+      return c.files.length ? [description, result] : result;
+    } });
     Object.assign(s.svc, { outputLimit: () => 85 });
     await s.arrive(draft);
     expect(s.affectCalls.length).toBeGreaterThan(1);
@@ -116,9 +116,9 @@ describe('describing arrivals during screening', () => {
 
   it('keeps valid impact when a description names an unseen document', async () => {
     const unseen = doc(500, 'Agreement in another deal.pdf').docId;
-    const s = await arrivalCheck({ affects: () => ({
-      descriptions: [{ ...description, summary: `This replaces ${unseen}.` }], affected: [impact],
-    }) });
+    const s = await arrivalCheck({
+      affects: () => [{ ...description, summary: `This replaces ${unseen}.` }, { affected: [impact] }],
+    });
     await s.arrive(draft);
     expect(s.record(draft).summary ?? '').not.toContain(unseen);
     expect(s.rechecked()).toEqual([point8]);
@@ -129,7 +129,7 @@ describe('describing arrivals during screening', () => {
     const named = { ...description, summary: `This sets the conditions for ${id}.` };
     const s = await arrivalCheck({
       checklist: () => ({ broad: [{ id, text: point8 }], product: [], sector: [] }),
-      affects: () => ({ descriptions: [named], affected: [`${id} ${draft.docId}`] }),
+      affects: () => [named, { affected: [`${id} ${draft.docId}`] }],
     });
     await s.arrive(draft);
     expect(s.record(draft)).toMatchObject(named);
@@ -138,7 +138,7 @@ describe('describing arrivals during screening', () => {
 
   it('keeps the search terms in a usable description', async () => {
     const keywords = Array.from({ length: 31 }, (_, i) => `closing condition ${i + 1}`);
-    const s = await arrivalCheck({ affects: () => ({ descriptions: [{ ...description, keywords }], affected: [] }) });
+    const s = await arrivalCheck({ affects: () => [{ ...description, keywords }, { affected: [] }] });
     await s.arrive(draft);
     expect(s.record(draft).keywords).toEqual(keywords);
   });
@@ -150,7 +150,8 @@ describe('describing arrivals during screening', () => {
         const eighth = c.prompt.includes('\ni8: ');
         const ninth = c.prompt.includes('\ni9: ');
         if (c.files.length && eighth && ninth) throw Object.assign(new Error('too long'), { code: 'toolong' });
-        return { descriptions: c.files.length ? [description] : [], affected: eighth ? [impact] : [] };
+        const result = { affected: eighth ? [impact] : [] };
+        return c.files.length ? [description, result] : result;
       },
     });
     await s.arrive(draft);
@@ -164,7 +165,8 @@ describe('describing arrivals during screening', () => {
     const refused = doc(61, 'Offtake agreement.pdf');
     const s = await arrivalCheck({ affects: (c) => {
       if (sentNames(c).includes(refused.name)) throw Object.assign(new Error('too long'), { code: 'toolong' });
-      return { descriptions: c.files.length ? [description] : [], affected: [] };
+      const result = { affected: [] };
+      return c.files.length ? [description, result] : result;
     } });
     if (why === 'unavailable') {
       const wanted = s.docs.wanted;
@@ -193,7 +195,7 @@ describe('describing arrivals during screening', () => {
   it.each(['', '}', '}]}'])('keeps the complete description before an unfinished entry %j', async (partial) => {
     const second = doc(61, 'Transition agreement.pdf');
     const s = await arrivalCheck({ affects: (c) => c.files.length
-      ? `{"descriptions":[${JSON.stringify(description)},{"docId":"${second.docId}","summary":"Cut off ${partial}`
+      ? `[${JSON.stringify(description)},{"docId":"${second.docId}","summary":"Cut off ${partial}`
       : { affected: [] },
     });
     await s.arrive(draft, second);
@@ -204,7 +206,7 @@ describe('describing arrivals during screening', () => {
   it('keeps complete impact and skips invalid entries when descriptions come last and cut off', async () => {
     const second = doc(61, 'Transition agreement.pdf');
     const s = await arrivalCheck({ affects: (c) => c.files.length
-      ? `{"affected":["${impact}"],"descriptions":[null,${JSON.stringify(description)},`
+      ? `[{"affected":["${impact}"]},null,${JSON.stringify(description)},`
         + `{"docId":"${second.docId}","summary":"Cut off`
       : { affected: [] } });
     await s.arrive(draft, second);
@@ -216,8 +218,8 @@ describe('describing arrivals during screening', () => {
 
   it.each(['scalar impact', 'nested field'])('uses only the complete top-level result after %s', async (shape) => {
     const reply = shape === 'scalar impact'
-      ? `{"affected":${JSON.stringify(impact)},"descriptions":[${JSON.stringify(description)}, {`
-      : `{"descriptions":[{"affected":[]}],"affected":[${JSON.stringify(impact)}]`;
+      ? `[{"affected":${JSON.stringify(impact)}},${JSON.stringify(description)}, {`
+      : `[{"docId":"${draft.docId}","affected":[]},{"affected":[${JSON.stringify(impact)}]}`;
     const s = await arrivalCheck({ affects: (c) => c.files.length ? reply : { affected: [] } });
     await s.arrive(draft);
     expect(s.affectCalls.map(sentNames)).toEqual([[draft.name]]);
@@ -226,7 +228,7 @@ describe('describing arrivals during screening', () => {
 
   it('keeps both results when the repair reply cuts off after them', async () => {
     const raw = 'The draft could change the closing conditions.';
-    const repaired = JSON.stringify({ descriptions: [description], affected: [impact] }).slice(0, -1);
+    const repaired = JSON.stringify([description, { affected: [impact] }]).slice(0, -1);
     const s = await arrivalCheck({
       affects: (c) => c.files.length ? raw : { affected: [] },
       fix: (c) => c.prompt.includes(raw) ? repaired : {},
@@ -238,7 +240,7 @@ describe('describing arrivals during screening', () => {
   });
 
   it('leaves an arrival pending when its description cannot be saved', async () => {
-    const s = await arrivalCheck({ affects: () => ({ descriptions: [description], affected: [] }) });
+    const s = await arrivalCheck({ affects: () => [description, { affected: [] }] });
     const save = s.docs.describe!;
     let writes = 0;
     s.docs.describe = (...args) => {
@@ -253,7 +255,9 @@ describe('describing arrivals during screening', () => {
   });
 
   it.each([false, true])('accepts a single impact pair with descriptions enabled = %s', async (describes) => {
-    const s = await arrivalCheck({ describes, affects: () => ({ affected: impact }) });
+    const s = await arrivalCheck({
+      describes, affects: (c) => c.files.length ? [{ affected: impact }] : { affected: impact },
+    });
     await s.arrive(draft);
     expect(s.affectCalls).toHaveLength(1);
     expect(s.rechecked()).toEqual([point8]);

@@ -346,8 +346,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A model is used only for work that needs language understanding. Parsing, matching, numbering, dates and periods, sorting, counting, and formatting are done in code, including the selecting, matching, formatting, and checking around an AI feature's model call; a model sees saved records (questions, earlier responses, documents, findings and checklist items) by their permanent ids, never their numbers or labels; texts that are not saved records (such as a pair of texts) are named by neutral tags, never numbers, and a model's prose is never confused with an identifier (#286, #1105, #1162, #1218).
 - A model reply naming an id it was not shown, or one that must name a question and names none, is a failed
   reply and is asked again (#1105, #1162).
-- A reply cut off at the output limit keeps the entries before the last in an unfinished list. In a combined arrival
-  screening reply, complete descriptions and a complete impact field can each be read in full (#1442).
+- A reply cut off at the output limit keeps the entries before the last in an unfinished list. Combined arrival
+  screening saves each complete description object and uses a complete impact object. It retries incomplete impact
+  with the saved descriptions (#1442).
   A recovered entry naming an ID the call did not show fails the reply (#1162).
 - A part of items sent to a model is sized with every id counted as it is written, the documents listed beside it
   included. When new documents arrive, each part of findings and checklist items is sized by the arrivals it lists and

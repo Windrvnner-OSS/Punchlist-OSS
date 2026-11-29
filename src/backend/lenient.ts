@@ -12,106 +12,46 @@ import { jsonrepair } from 'jsonrepair';
 export const isObject = (x: unknown): x is Record<string, unknown> => !!x && typeof x === 'object' && !Array.isArray(x);
 
 /** JSON as written, or as repaired; undefined when neither can be read */
-function parse(text: string, repair = true): unknown {
+function parse(text: string): unknown {
   try { return JSON.parse(text); } catch { /* try it repaired */ }
-  if (!repair) return undefined;
   try { return JSON.parse(jsonrepair(text)); } catch { return undefined; }
 }
 
-/** Structural characters outside the JSON strings being read. */
-function* delimiters(reply: string, reading: () => boolean) {
+/** every stretch of the reply that opens with `{` and closes at its own level, in order; quotes inside strings are respected */
+function blocks(reply: string, rows = false): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let arrays = 0;
+  let start = -1;
   let inString = false;
   for (let i = 0; i < reply.length; i++) {
     const ch = reply[i];
-    if (inString) { if (ch === '\\') i++; else if (ch === '"') inString = false; continue; }
-    if (ch === '"') inString = reading();
-    if ('{}[],:'.includes(ch)) yield [ch, i] as const;
-  }
-}
-
-/** Closed objects and the unfinished object at the end, in reply order. */
-function* objects(reply: string, opener?: RegExp) {
-  let depth = 0;
-  let start = -1;
-  for (const [ch, i] of delimiters(reply, () => depth > 0)) {
-    if (ch === '{') {
-      if (!depth) {
-        if (opener && !opener.test(reply.slice(i))) continue;
-        start = i;
-      }
+    if (inString) {
+      if (ch === '\\') i++;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') inString = depth > 0 || rows;
+    else if (ch === '{') {
+      if (!depth) start = !rows || arrays === 1 ? i : -1;
       depth++;
-    }
-    if (ch !== '}' || !depth) continue;
-    depth--;
-    if (!depth) yield { text: reply.slice(start, i + 1), closed: true };
-  }
-  if (depth) yield { text: reply.slice(start), closed: false };
-}
-
-const nestingChange = (ch: string) => ch === '{' || ch === '[' ? 1 : ch === '}' || ch === ']' ? -1 : 0;
-
-/** Entries of an object or array, starting just after its opening bracket. */
-function* entries(text: string, close: '}' | ']') {
-  let depth = 0;
-  let start = 0;
-  for (const [ch, i] of delimiters(text, () => true)) {
-    if (!depth && (ch === ',' || ch === close)) {
-      yield { text: text.slice(start, i), closed: true };
-      if (ch === close) return;
-      start = i + 1;
-    } else {
-      depth += nestingChange(ch);
+    } else if (ch === '}' && depth) {
+      if (!--depth && start >= 0) out.push(reply.slice(start, i + 1));
+    } else if (rows && !depth) {
+      if (ch === '[') arrays++;
+      else if (ch === ']' && !--arrays) break;
     }
   }
-  if (start < text.length) yield { text: text.slice(start), closed: false };
+  return out;
 }
 
-/** The complete object entries of an array, even if the reply ends before the array closes. */
-export function completeObjects(text: string): unknown[] {
-  if (!text.startsWith('[')) return [];
-  return Array.from(entries(text.slice(1), ']'), (entry) => parse(entry.text, entry.closed)).filter(isObject);
-}
-
-type ReplyField = { text: string; value: unknown; complete: boolean };
-
-function fieldsIn(object: string): Map<string, ReplyField> {
-  const fields = new Map<string, ReplyField>();
-  for (const entry of entries(object.slice(1), '}')) {
-    const colon = entry.text.indexOf(':');
-    if (colon < 0) continue;
-    const name = parse(`{${entry.text.slice(0, colon)}:null}`);
-    if (!isObject(name)) continue;
-    const key = Object.keys(name)[0];
-    if (!key) continue;
-    const text = entry.text.slice(colon + 1).trimStart();
-    const value = parse(text, entry.closed);
-    fields.set(key, { text, value: value === undefined ? parse(text) : value,
-      complete: entry.closed || value !== undefined });
-  }
-  return fields;
-}
-
-/** The first object naming a requested field, with the completeness of each top-level value. */
-export function replyFields(reply: string, keys: string[]): Map<string, ReplyField> {
-  // Ignore a literal opening brace in prose before the answer.
-  const keyed = /^\{\s*(?:["'“‘]|[\w-]+\s*:)/;
-  for (const { text } of objects(reply, keyed)) {
-    const fields = fieldsIn(text);
-    if (keys.some((key) => fields.has(key))) return fields;
-  }
-  return new Map();
-}
-
-function replyCandidates(text: string, fenced: string[]): Set<string> {
-  const open = text.indexOf('{');
-  const close = text.lastIndexOf('}');
-  const closed = Array.from(objects(text)).filter((part) => part.closed).map((part) => part.text);
-  return new Set([
-    ...fenced.filter((part) => part.startsWith('{')),
-    ...closed,
-    ...(open >= 0 && close > open ? [text.slice(open, close + 1)] : []),
-    ...(open >= 0 ? [text.slice(open)] : []),
-  ]);
+/** Complete top-level objects of a cut-off reply array. Do not repair unfinished records. */
+export function closedRows(reply: string): unknown[] {
+  const start = reply.search(/\[\s*(?:\{|null\b)/);
+  if (start < 0) return [];
+  return blocks(reply.slice(start), true).flatMap((row) => {
+    try { return [JSON.parse(row)]; } catch { return []; }
+  });
 }
 
 /**
@@ -124,8 +64,10 @@ export function readJson(reply: string, keys: string[]): Record<string, unknown>
   const fenced = [...text.matchAll(/```[a-zA-Z0-9]*\s*([\s\S]*?)(?:```|$)/g)].map((m) => m[1].trim()).filter(Boolean);
   // a reply that is a list and nothing else
   for (const whole of [text, ...fenced]) if (whole.startsWith('[')) { const v = parse(whole); if (Array.isArray(v)) return { [keys[0]]: v }; }
+  const open = text.indexOf('{'); const close = text.lastIndexOf('}');
+  const candidates = [...fenced.filter((f) => f.startsWith('{')), ...blocks(text), ...(open >= 0 && close > open ? [text.slice(open, close + 1)] : []), ...(open >= 0 ? [text.slice(open)] : [])];   // the last is a reply cut off before it closed
   let fallback: Record<string, unknown> | null = null;
-  for (const c of replyCandidates(text, fenced)) {
+  for (const c of candidates.filter((x, i, all) => all.indexOf(x) === i)) {
     const v = parse(c); if (!isObject(v)) continue;
     if (keys.some((k) => k in v)) return v;
     fallback ??= v;
