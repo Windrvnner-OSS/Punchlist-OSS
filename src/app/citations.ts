@@ -3,12 +3,20 @@
  * a cited phrase's pop and a finding's list of sources, the source chips under an answer, a finding or a question,
  * and whether an attached file can be added to a finding's sources. The screens only show what these return.
  */
-import { pageOf } from '../domain/cite';
+import { pageOf, splitCited } from '../domain/cite';
 import { docKey, type Finding, type Source } from '../domain/model';
 import type { DocRef } from './conversations';
 import type { DraftRef } from '../ports';
 
 export { pageOf };
+
+/** Each passage with its cited sources, in marker order. */
+export function citedPassages(text: string, sources: Source[]) {
+  return splitCited(text, sources.length).map((part) => ({
+    text: part.text,
+    sources: part.refs.map((number) => sources[number - 1]).filter(Boolean),
+  }));
+}
 
 /** Up to this many documents a pop lists them all; beyond it, with somewhere to send the rest, it lists POP_SHOWN. */
 export const POP_ALL = 4;
