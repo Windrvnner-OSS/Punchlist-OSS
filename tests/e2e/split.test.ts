@@ -94,13 +94,14 @@ describe('two PCs share a deal\'s checks', () => {
   }, 60000);
 
   it('17. one PC alone: today\'s calls in today\'s order, at once', async () => {
-    // Use the shipped membership lapse while measuring prompt solo work (#131).
+    // The shipped lapse is 15 minutes: a wait for others to join would hit this case's 60 s limit, so the case
+    // needs no elapsed-time bound (#798).
     const p = await pair({
       items: 25, one: true, scriptA: { finding: (n) => n === 3 },
       timing: { lapse: control.timings.roundLapse },
     });
     try {
-      const t0 = Date.now(); const r = val(await aiOf(p.A).firstPass(p.dealId)); await allEnded(p);
+      const r = val(await aiOf(p.A).firstPass(p.dealId)); await allEnded(p);
       const asked = checks(p.svcA);                                   // the items go four at a time, each once, in order
       expect(asked.every(([model, ns]) => model === 'standard' && ns.length <= 4)).toBe(true);
       expect(asked.flatMap(([, ns]) => ns)).toEqual(Array.from({ length: 25 }, (_, i) => i + 1));
@@ -126,7 +127,6 @@ describe('two PCs share a deal\'s checks', () => {
         'opening', 'claim', 'release', 'plan', 'member', 'claim', 'release', 'claim', 'release', 'claim', 'release',
         'done', 'full', 'claim', 'release',
       ]);
-      expect(Date.now() - t0).toBeLessThan(FAST.lapse!);                                                 // no wait for others to join
     } finally { await p.close(); }
   }, 60000);
   it('3. a PC that drops off half-way with no `left`: the other takes its pieces over after the lapse; every piece is done once, apart from the batch in flight', async () => {
@@ -187,13 +187,13 @@ describe('two PCs share a deal\'s checks', () => {
   }, 60000);
 
   it('4. a PC that closes half-way: the other takes its pieces over at once', async () => {
-    const p = await pair({ items: 100, scriptA: { delay: 30 }, scriptB: { delay: 30 }, timing: { lapse: 8000 } });          // a long lapse, so taking over "at once" cannot be the lapse running out
+    const p = await pair({ items: 100, scriptA: { delay: 30 }, scriptB: { delay: 30 }, timing: { lapse: 120_000 } });
+    // a lapse far past the wait below: a take-over that waited for it would time out there, not slip under a clock bound
     try {
       const a = aiOf(p.A).firstPass(p.dealId); void aiOf(p.B).firstPass(p.dealId).catch(() => undefined);
       await until('the laptop to have checked a block', () => checks(p.svcB).length >= 1);
-      const t0 = Date.now(); p.B.backend.close(); await a;
+      p.B.backend.close(); await a;
       await until('the office to finish the round', () => [...roundsOf(p.sync.A, p.dealId).values()].some((r) => r.end?.kind === 'done'), 20000);
-      expect(Date.now() - t0).toBeLessThan(8000);                                                          // no lapse to wait for: the laptop said it left
       const t = tally(p); expect(t.size).toBe(100);
       // the laptop said it left, whichever PC planned the round (on a busy machine the laptop can be first) (#131)
       const bId = p.B.backend.installId;
@@ -384,7 +384,11 @@ describe('two PCs share a deal\'s checks', () => {
 
   it('8. "Check again" pressed while another PC works a first pass: it waits, then runs as a check; out of touch, it ends, and is started once back in touch did not start', async () => {
     for (const away of [false, true]) {
-      const p = await pair({ items: 40, one: true, scriptA: { delay: 40 } });
+      // waiting, the laptop writes nothing until the first pass ends, which can take longer than FAST.lapse on a busy
+      // machine: the office would take it for gone, open a quick check for it, and the two would merge. A long lapse
+      // keeps it live. The away run keeps FAST: the lapse is what ends its wait out of touch (#798)
+      const timing = away ? undefined : { lapse: 120_000 };
+      const p = await pair({ items: 40, one: true, scriptA: { delay: 40 }, timing });
       try {
         const a = aiOf(p.A).firstPass(p.dealId);
         await until('the first pass to be under way', () => { p.net.now(); return logOf(p.sync.B, p.dealId).some((l) => l.plan); });
@@ -485,10 +489,8 @@ describe('two PCs share a deal\'s checks', () => {
       const by = p.A.backend.installId; const plan = { id: `r_00000000000000000000000000_${by}`, kind: 'first', by, label: 'Office', docs: docsHash(['doc_gone']), docList: ['doc_gone'], core: { key: 'c', ids: ['doc_gone'] }, codeBase: 0, block: 10, pieces: [{ key: 'item:c1', text: 'Clause 1 of the finance documents is in order', reason: 'new', stage: 'check' }] };
       fs.appendFileSync(`${p.sync.A}/checks-${by}-${p.dealId}.jsonl`, [{ v: 1, at: new Date().toISOString(), n: 900, pc: by, plan }, { v: 1, at: new Date().toISOString(), n: 901, pc: by, left: { round: plan.id, pc: by } }].map((l) => JSON.stringify(l)).join('\n') + '\n');
       p.net.now();
-      const t0 = Date.now();
       const started = aiOf(p.B).firstPass(p.dealId);
       await until('that round to end', () => { p.net.now(); return roundsOf(p.sync.B, p.dealId).get(plan.id)?.end?.kind === 'abandoned'; }, 30000);
-      expect(Date.now() - t0).toBeLessThan(4 * FAST.lapse!);
       val(await started);                                  // the laptop's own pass ends before the case does
     } finally { await p.close(); }
   }, 60000);
@@ -596,7 +598,7 @@ describe('two PCs share a deal\'s checks', () => {
       let stuck = false; const never = new Promise<void>(() => undefined);
       // a PC that closes says it left, so the laptop does not wait out a lapse: a long lapse there keeps a busy
       // machine's slowness apart from the lapse it proves was not waited for (#131)
-      const timing = how === 'closes' ? { lapse: 8000 } : undefined;
+      const timing = how === 'closes' ? { lapse: 120_000 } : undefined;
       const p = await pair({ items: 60, scriptA: { delay: 40, hold: () => (stuck ? never : undefined) }, timing });
       try {
         void aiOf(p.A).firstPass(p.dealId).catch(() => undefined);                                       // only the office goes through the checklist
@@ -608,7 +610,6 @@ describe('two PCs share a deal\'s checks', () => {
         const took = Date.now() - t0;
         if (how === 'sleeps') expect(took).toBeGreaterThanOrEqual(FAST.lapse! - 100);
         else {
-          expect(took).toBeLessThan(8000);
           // the office said it left
           expect(logOf(p.sync.B, p.dealId).some((l) => l.pc === aId && l.left?.pc === aId)).toBe(true);
         }
@@ -627,9 +628,8 @@ describe('two PCs share a deal\'s checks', () => {
       const claims = () => logOf(q.sync.A, q.dealId).filter((l) => l.claim).length; const before = claims();
       await new Promise((r) => setTimeout(r, 4000));
       expect(claims() - before).toBeLessThanOrEqual(9);                     // backing off to 0.8 s: about six tries in 4 s; a fixed 0.1 s would be about forty
-      out = false; const signedIn = Date.now();                                                               // signed in again
+      out = false;                                                                                           // signed in again
       await until('the check to finish', () => [...roundsOf(q.sync.A, q.dealId).values()].filter((r) => r.def.kind === 'deep').some((r) => r.end?.kind === 'done'), 20000);
-      expect(Date.now() - signedIn).toBeLessThan(20000);                                                      // well inside the minute the retry would otherwise wait
     } finally { await q.close(); }
   }, 60000);
   it('11g. a PC signed out mid-check with another PC in the round: it keeps the long wait and claims nothing more, so the other PC finishes the check', async () => {

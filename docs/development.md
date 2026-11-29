@@ -68,6 +68,10 @@ On `main` itself the added text of past commits is not re-scanned for attributio
 the gate.
 Attribution still scans the latest 200 commit messages there.
 Attribution includes a role credited with a decision and an email address other than an example or no-reply one.
+Attribution refuses every AI co-author trailer, the repository's coding agent included; the agent may be a commit's
+author.
+Two squash commits already on `main` carry that trailer, and the commit message scan skips exactly those two
+(`scripts/pushed-commits.mjs`).
 The readability script also lists added `src/` lines that name a guess (overlap, fuzzy, fallback, repair and the like).
 After readability hints, `scripts/check-pane-of-glass.mjs` checks UI imports, service and repository access,
 browser storage, cookies, the Cache API, network calls, timers, list work, loops, length limits, dates, and patterns.
@@ -280,7 +284,9 @@ These rules hold for every batch, in addition:
 - When a fix touches saving, write its before-and-after tests for failed writes, restarts, and edits from another
   window first.
 - Apply these rules from the first pull request. Give every squash merge an explicit commit title and body, since a
-  generated body can fail the attribution check (#864). Run one local test command at a time on a machine, since
+  generated body can fail the attribution check (#864): GitHub adds a `Co-authored-by` line for each commit author
+  other than the merger, such as the coding agent (#1560). `merge_pull_request` takes `commit_title` and
+  `commit_message`; auto-merge takes none, so use the former. Run one local test command at a time on a machine, since
   timing-sensitive tests fail under load. A pull request that reaches the round limit in
   [review-prompt.md](review-prompt.md) stays open as a draft until it is cut or split, with its blocker noted on it
   and on the batch issue.

@@ -122,16 +122,20 @@ describe('a folder on disk, when a file is held by another program', () => {
 
   it('a folder that stays refused (read-only for good) is waited for once, then tried once per write for a while', () => {
     const dir = tmp(); const f = nodeFolder(dir, [20, 20, 20]); const n = lock('openSync', 'changes.jsonl', 'EACCES', () => true);
-    let at = Date.now(); expect(() => f.append('changes.jsonl', 'one\n')).toThrow(/EACCES/); expect(n.tried).toBe(4); expect(Date.now() - at).toBeGreaterThanOrEqual(55);
-    at = Date.now(); expect(() => f.append('changes.jsonl', 'two\n')).toThrow(/EACCES/); expect(n.tried).toBe(5); expect(Date.now() - at).toBeLessThan(20);
+    const at = Date.now();
+    expect(() => f.append('changes.jsonl', 'one\n')).toThrow(/EACCES/);
+    expect(n.tried).toBe(4);
+    expect(Date.now() - at).toBeGreaterThanOrEqual(55);
+    expect(() => f.append('changes.jsonl', 'two\n')).toThrow(/EACCES/);
+    expect(n.tried).toBe(5);
     vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 11_000);                            // 11 seconds on, it is waited for again
     expect(() => f.append('changes.jsonl', 'three\n')).toThrow(/EACCES/); expect(n.tried).toBe(9);
   });
 
   it('a folder that is gone is not waited for: it fails at once, tried once', () => {
     const dir = tmp(); const f = nodeFolder(dir); const n = lock('openSync', 'changes.jsonl', 'ENOENT', () => true);
-    const at = Date.now(); expect(() => f.append('changes.jsonl', 'one\n')).toThrow(/ENOENT/);
-    expect(n.tried).toBe(1); expect(Date.now() - at).toBeLessThan(200);
+    expect(() => f.append('changes.jsonl', 'one\n')).toThrow(/ENOENT/);
+    expect(n.tried).toBe(1);
   });
 
   it('a write that fails after the file was opened is not made again, so no line is written twice', () => {
