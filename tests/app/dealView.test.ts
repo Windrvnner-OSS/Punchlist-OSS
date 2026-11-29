@@ -12,7 +12,7 @@ import { scaleMemoInput } from '../fixtures/memoScale';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { recoveryApp, recoveryDeal } from './recoveryKit';
 
-it('returns ordered nonempty deal facts and the current indexing status', () => {
+it('returns ordered nonempty deal facts with raw indexing progress and folder counts', () => {
   const state = initialState();
   const deal = {
     id: 'd_first', stage: 'ready' as const, target: '', side: '', milestone: '', folders: [],
@@ -24,14 +24,26 @@ it('returns ordered nonempty deal facts and the current indexing status', () => 
     ...deal, stage: 'indexing' as const, target: 'Southridge', side: 'Buy side', milestone: 'Closing',
     folders: [folder],
   };
-  expect(dealFacts(state, indexing)).toEqual(['Southridge', 'Buy side', 'Indexing', 'Closing', '1 folder']);
+  expect(dealFacts(state, indexing)).toEqual([
+    'Southridge', 'Buy side', { kind: 'indexing', stalled: false, indexed: 0 },
+    'Closing', { kind: 'folders', count: 1 },
+  ]);
   state.ui.indexStalled = [deal.id];
-  expect(dealFacts(state, indexing)).toEqual(['Southridge', 'Buy side', 'Indexing not started', 'Closing', '1 folder']);
+  expect(dealFacts(state, indexing)).toEqual([
+    'Southridge', 'Buy side', { kind: 'indexing', stalled: true, indexed: 0 },
+    'Closing', { kind: 'folders', count: 1 },
+  ]);
   state.indexing[deal.id] = {
     folders: [{ ...folder, indexed: 5 }], log: [],
   };
   const twoFolders = { ...indexing, folders: [folder, { ...folder, path: 'D:/Deals/Finance' }] };
-  expect(dealFacts(state, twoFolders)).toEqual(['Southridge', 'Buy side', 'Indexing stopped', 'Closing', '2 folders']);
+  expect(dealFacts(state, twoFolders)).toEqual([
+    'Southridge', 'Buy side', { kind: 'indexing', stalled: true, indexed: 5 },
+    'Closing', { kind: 'folders', count: 2 },
+  ]);
+  expect(dealFacts(state, { ...twoFolders, stage: 'ready' })).toEqual([
+    'Southridge', 'Buy side', 'Closing', { kind: 'folders', count: 2 },
+  ]);
 });
 
 it('retains each dismissed and overflowed action through recovery with 104 unresolved questions', async () => {

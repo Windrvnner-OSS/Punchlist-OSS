@@ -11,7 +11,7 @@ import { MoreMenu, MenuItem } from './moreMenu';
 import { Pick } from './qa';
 import { dealFirstPassStatus, indexingStopped, resumeIndexing } from '../app/indexing';
 import { conflictVersionCount, findingCounts, indexingTotals, questionCounts } from '../app/dealCounts';
-import { dealFacts } from '../app/dealView';
+import { dealFacts, type DealFact } from '../app/dealView';
 import { EditField, ReadOnlyContext } from './editField';
 import { readDeal } from '../app/fieldDrafts';
 import { ConflictView } from './conflict';
@@ -52,6 +52,13 @@ export function useDealLock(d: Deal): string | null {
   return versions === undefined ? inherited : `${d.name} has ${versionsWord(versions).toLowerCase()}. Choose one first`;
 }
 
+function dealFactWords(fact: DealFact): string {
+  if (typeof fact === 'string') return fact;
+  if (fact.kind === 'folders') return `${fact.count} folder${fact.count > 1 ? 's' : ''}`;
+  if (!fact.stalled) return 'Indexing';
+  return fact.indexed ? 'Indexing stopped' : 'Indexing not started';
+}
+
 export function PageTop({ deal: d, route, placeholder, noAsk = false }: { deal: Deal; route: Landing; placeholder: string; noAsk?: boolean }) {
   const store = useStore(); const s = useAppState();
   const tabCounts = {
@@ -61,7 +68,7 @@ export function PageTop({ deal: d, route, placeholder, noAsk = false }: { deal: 
     overview: 0,
   };
   const rename = useDealRename(d.id);
-  const facts = dealFacts(s, d).join(' · ');
+  const facts = dealFacts(s, d).map(dealFactWords).join(' · ');
   // the deal's own details are in a clash: they are read-only until a version is chosen. Its questions and findings are not affected.
   const clash = s.conflicts[d.id];
   const locked = useDealLock(d);
