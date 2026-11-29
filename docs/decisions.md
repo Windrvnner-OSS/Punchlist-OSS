@@ -301,7 +301,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Core documents are worked out on each PC without a model; see docs/core-documents-design.md.
 - When an agreement is core, its whole family is core too: schedules, exhibits, annexes, amendments, side letters, signature pages, and change orders, identified from names and paths only; see docs/core-families-design.md.
 - Synonyms and abbreviations come from a library in the control file (`lists.synonyms`).
-- Only documents that are read get a description, which is tried at most three times.
+- Only documents that are read get a description, which is tried at most three times. The call that screens new
+  documents for impact reads the files of the latest drafts among them, up to `limits.docsPerCall` for each batch of arrivals, and returns
+  their descriptions with the impact; each usable description is kept whatever the impact says (#1442).
 - Each call carries at most `limits.docsPerCall` documents (default 8, range 1 to 20).
 - The app keeps at most 500 of its own files per person in the model service's file store and never touches other files.
 
@@ -370,7 +372,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Check again runs the fast model on everything, then the standard model to confirm what it flags and a sample of what passed, and offers **Check Again in Depth** when too much is overturned. Decided, not built yet: it runs the check loop above on every item.
 - Check again is always in the deal's ⋯ menu. On Overview, a Check again line shows only when a check is due (running, incomplete, or with items not yet checked), and offers **Check the N Left Out** when that applies. A check requested while the PC is out of sync starts once it is back in sync.
 - A gap shows its search trail ("Searched for …").
-- For new documents and responses, one fast call says what they affect, and only that is looked at.
+- For new documents and responses, one fast call says what they affect, and only that is looked at. When the call carries
+  files, an impact that cannot be used is asked again without them (#1442).
 - An unreadable reply is repaired or sent back once; a thin reply is sent back with what is wrong.
 - Retryable model failures and empty replies are retried quietly, up to twice by default after 2 and 4 seconds.
   An unreachable service follows its own recovery path. Keep everything the person typed.
