@@ -74,8 +74,8 @@ describe('the control file', () => {
   });
 
   it('reports every problem at once, and a value missing or of the wrong kind', () => {
-    const problems = checkControl(edited((c) => { c.limits.chatTurns = 0; delete c.limits.searchCalls; c.lists.searchFiller = 'agreement'; }));
-    expect(problems).toEqual(['limits.chatTurns must be a whole number from 1 to 100.', 'limits.searchCalls is missing.', 'lists.searchFiller must list 0 to 2000 entries.']);
+    const problems = checkControl(edited((c) => { c.limits.chatTurns = 1; delete c.limits.searchCalls; c.lists.searchFiller = 'agreement'; }));
+    expect(problems).toEqual(['limits.chatTurns must be a whole number from 2 to 100.', 'limits.searchCalls is missing.', 'lists.searchFiller must list 0 to 2000 entries.']);
   });
 
   it('binds a cloud sign-in to the address and sign-in fields, not to the model IDs', () => {

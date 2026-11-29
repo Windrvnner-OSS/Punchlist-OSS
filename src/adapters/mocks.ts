@@ -25,6 +25,13 @@ export interface MockOptions { latency?: [number, number]; failures?: Set<string
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const copy = <T>(v: T): T => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
 
+/** the mock chat's first research step: a search of the few words a model would choose, as a stand-in for its own */
+const firstSearch = (message: string): ResearchStep => {
+  const words = message.match(/[\p{L}\p{N}-]{5,}/gu) ?? [];
+  const query = (words.length ? words.slice(0, 3) : [message.replace(/\s+/g, ' ').trim()]).join(' ');
+  return { kind: 'search', text: `Searched documents, findings and Q&A for “${query}”`, result: '', done: false };
+};
+
 export function mockLatency(opts: MockOptions) {
   const [a, b] = opts.latency ?? [120, 400];
   return () => wait(a + Math.random() * (b - a));
@@ -282,7 +289,7 @@ export const mockAi = (opts: MockOptions = {}, repo?: Repository): AiService => 
   }),
   gaps: (dealId) => gate(opts, 'gaps', async () => (await mockChecklist(repo, dealId)).filter((r) => r.result === 'gap').map((r) => ({ title: r.text }))),
   // The mock reads only the named deal's findings: the deal is the retrieval boundary. With no deal it has nothing to cite.
-  answer: async (i) => { const t0 = Date.now(); const steps: ResearchStep[] = [{ kind: 'search', text: `Searched documents, findings and Q&A for “${i.message.replace(/\s+/g, ' ').trim()}”`, result: '', done: false }];
+  answer: async (i) => { const t0 = Date.now(); const steps: ResearchStep[] = [firstSearch(i.message)];
     const run = { steps, t0, stopped: false }; if (i.runId) researching.set(i.runId, run);
     // Stand-in for reading a whole folder: "review the permits folder" lists it, then reads it a batch at a time, slowly enough to stop
     const asked = /\b(?:read|review)\b.*?\b(?:the\s+)?([\w&-]+(?: [\w&-]+)?)\s+folder\b/i.exec(i.message);

@@ -238,15 +238,15 @@ describe('searching the Q&A log from the chat, a page at a time', () => {
     expect(result(s, 2)).toContain('Page 1 of 2.');
     expect((result(s, 3).match(/^Question: /gm) ?? []).length).toBe(15);
   }, 60_000);
-  it('the first-step search of everything gives page 1 of each kind, naming the kind to page by', async () => {
-    const s = setup(calls(qa(2)));
+  it('a search of everything gives page 1 of each kind, naming the kind to page by', async () => {
+    const s = setup(calls({ tool: 'search', what: 'all', query: 'lock-up ratio' }, qa(2)));
     await questions(s.repo, 40);
     await findings(s.repo, 40);
     expect((await s.ai.answer(ask('lock-up ratio'))).ok).toBe(true);
-    const first = s.turns[0].prompt;
+    const first = result(s, 2);
     expect(first).toContain('Page 1 of 2. Ask for page 2 of "qa" for more.');
     expect(first).toContain('Page 1 of 2. Ask for page 2 of "findings" for more.');
-    expect(result(s, 2)).toContain('Page 2 of 2.');
+    expect(result(s, 3)).toContain('Page 2 of 2.');
   }, 60_000);
 });
 

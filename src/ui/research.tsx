@@ -1,7 +1,7 @@
 /**
  * What the chat agent did to find an answer (decisions page, Conversations). While it works, a
  * "Researching" button with the time so far; answered, "Researched · N steps · N of M documents searched · time" (the
- * read count folds into this line). Either opens the full trace: each
+ * read count folds into this line) when there are steps to show. Either opens the full trace: each
  * step, with the passages a search found. Answered, the answer's sources sit under the button as compact one-line chips,
  * each opening its page. While it works, Stop beside the button has it answer at once from what it has
  * found so far; it reads "Stopping" until the answer comes.
@@ -40,19 +40,27 @@ export function ResearchView({ research, working, since, sources = [], onOpen, d
   const [, tick] = useState(0);
   useEffect(() => { if (!working) return; const t = setInterval(() => tick((n) => n + 1), 1000); return () => clearInterval(t); }, [working]);
   const steps = research?.steps ?? [];
+  const hasTrace = working || steps.length > 0;
+  if (!hasTrace && !sources.length) return null;
   const ms = working ? Date.now() - (since ? Date.parse(since) : Date.now()) : research?.ms ?? 0;
   /** the line's counts once answered: steps, documents searched and the time taken */
   const meta = `· ${steps.length} step${steps.length === 1 ? '' : 's'}${research?.read ? ` · ${research.read.docs.toLocaleString('en-US')} of ${research.read.of.toLocaleString('en-US')} document${research.read.of === 1 ? '' : 's'} searched` : ''} · ${took(ms)}`;
   return (
     <div class="rsch">
-      <div class="rsch-row"><button type="button" class={`rsch-pill ${open ? 'on' : ''}`} aria-expanded={open} title={working ? undefined : `Researched ${meta}`} onClick={() => setOpen(!open)}>
-        {working ? <span class="rsch-spin" aria-hidden="true" /> : <Icon name="check" size={13} />}
-        {working ? waiting ?? 'Researching' : 'Researched'}
-        <span class={`rsch-m ${working ? 'rsch-tm' : ''}`}>{working ? `· ${took(ms)}` : meta}</span>
-        <Icon name={open ? 'chevup' : 'chev'} size={13} />
-      </button>
-      {working && onStop && <button type="button" class="rsch-stop" id="rsch-stop" disabled={stopping} title={stopping ? undefined : 'Answer now from what has been found so far'} onClick={() => { setStopping(true); onStop(); }}><Icon name="stop" size={13} />{stopping ? 'Stopping' : 'Stop'}</button>}</div>
-      {open && <div class="rsch-trace">
+      {hasTrace && <div class="rsch-row">
+        <button type="button" class={`rsch-pill ${open ? 'on' : ''}`} aria-expanded={open}
+          title={working ? undefined : `Researched ${meta}`} onClick={() => setOpen(!open)}>
+          {working ? <span class="rsch-spin" aria-hidden="true" /> : <Icon name="check" size={13} />}
+          {working ? waiting ?? 'Researching' : 'Researched'}
+          <span class={`rsch-m ${working ? 'rsch-tm' : ''}`}>{working ? `· ${took(ms)}` : meta}</span>
+          <Icon name={open ? 'chevup' : 'chev'} size={13} />
+        </button>
+        {working && onStop && <button type="button" class="rsch-stop" id="rsch-stop" disabled={stopping}
+          title={stopping ? undefined : 'Answer now from what has been found so far'}
+          onClick={() => { setStopping(true); onStop(); }}><Icon name="stop" size={13} />
+          {stopping ? 'Stopping' : 'Stop'}</button>}
+      </div>}
+      {hasTrace && open && <div class="rsch-trace">
         {!steps.length && <div class="rsch-step now"><i><Icon name="search" size={14} /></i><span>Starting…</span><em /></div>}
         {steps.map((st, i) => <div key={i}>
           <div class={`rsch-step ${st.done ? '' : 'now'}`}><i><Icon name={st.kind === 'read' ? 'doc' : st.kind === 'stop' ? 'stop' : 'search'} size={14} /></i><span>{st.done ? st.text : now(st.text)}</span><em>{st.done ? st.result : ''}</em></div>

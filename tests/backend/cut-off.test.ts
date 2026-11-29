@@ -28,6 +28,16 @@ const LONG = 'The credit agreement sets the margin at 2.25% while the term sheet
 const isCheck = (p: string) => p.includes('Check each of these checklist items')
   && !p.includes('Find the documents that settle each one yourself');
 
+/** The chat model requests an indexed search before the fixture reads or cites a margin document. */
+function searchForMargin(reply: (call: Call) => unknown) {
+  return (call: Call) => {
+    if (call.system?.includes('You work in turns') && !call.prompt.includes('You searched documents for “margin”')) {
+      return { tool: 'search', what: 'documents', query: 'margin' };
+    }
+    return reply(call);
+  };
+}
+
 describe.each(['flagged', 'silent'] as Mode[])('a reply cut off at the length limit (%s)', (mode) => {
   it('the check keeps what came back whole and asks about the rest in smaller parts: all 240 items settle, findings whole', async () => {
     const shared = new Mem();
@@ -277,13 +287,13 @@ describe.each(['flagged', 'silent'] as Mode[])('a reply cut off at the length li
   it('a chat answer cut off is asked for once more, shorter; cut off again, it fails saying the reply was too long, and no cut text is shown', async () => {
     const short = 'The credit agreement sets 2.25%; the term sheet 2.00%. [1] [2]';
     const s = setup(
-      (c: Call) => ({
+      searchForMargin((c) => ({
         text: c.prompt.includes('about half as long') ? short : `${LONG} ${LONG} ${LONG}`,
         sources: [
           { doc: nth(c, 1), page: 3 },
           { doc: nth(c, 2), page: 1 },
         ],
-      }),
+      })),
       room(),
       { library: [] },
     );
@@ -291,7 +301,7 @@ describe.each(['flagged', 'silent'] as Mode[])('a reply cut off at the length li
     const a = val(await s.ai.answer({ dealId: 'd1', message: 'What margin applies under the credit agreement?', history: [], model: 'standard' }));
     expect((a as { text: string }).text).toContain('2.25%; the term sheet 2.00%');
     const t = setup(
-      (c: Call) => ({ text: `${LONG} ${LONG} ${LONG}`, sources: [{ doc: nth(c, 1), page: 3 }] }),
+      searchForMargin((c) => ({ text: `${LONG} ${LONG} ${LONG}`, sources: [{ doc: nth(c, 1), page: 3 }] })),
       room(),
       {
         library: [],
@@ -346,7 +356,7 @@ describe('limits the service sets', () => {
 
   it('a request refused as too long is asked again with the likeliest half of the documents', async () => {
     const s = setup(
-      (c: Call) => ({ text: 'The margin is 2.25%. [1]', sources: [{ doc: nth(c, 1), page: 3 }] }),
+      searchForMargin((c) => ({ text: 'The margin is 2.25%. [1]', sources: [{ doc: nth(c, 1), page: 3 }] })),
       room(),
       {
         library: [],
@@ -423,7 +433,7 @@ describe('faults found in the first build', () => {
 
   it('an answer whose likeliest document is too long on its own is given from the others', async () => {
     const s = setup(
-      (c: Call) => ({ text: 'The margin is as stated. [1]', sources: [{ doc: nth(c, 2), page: 1 }] }),
+      searchForMargin((c) => ({ text: 'The margin is as stated. [1]', sources: [{ doc: nth(c, 2), page: 1 }] })),
       { d1: [FA, TS, doc(3, 'Facility side letter.pdf', { words: ['facility', 'agreement', 'margin', 'lender'] })] },
       { library: [] },
     );
@@ -437,7 +447,7 @@ describe('faults found in the first build', () => {
 
   it('a kept chat conversation refused as too long carries on in a new one, compacted, and answers', async () => {
     const s = setup(
-      (c: Call) => ({ text: 'The margin is 2.25%. [1]', sources: [{ doc: nth(c, 1), page: 3 }] }),
+      () => ({ text: 'The margin is 2.25%.', sources: [] }),
       room(),
       {
         library: [],

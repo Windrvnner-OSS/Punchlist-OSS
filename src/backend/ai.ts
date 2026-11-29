@@ -970,7 +970,7 @@ export function nodeAi(o: AiOptions) {
   // empty turn some services refuse. Not a turn that answers tool calls either: its failure is how a model says it does not
   // take tool results (talkJson steps down to sending them in the message).
   const converse = async ({ kind, tried, unusable, ...input }: Talk) => {
-    // the gap filler's turns are limited by limits.chatTurns; a turn inside a search budget still counts against it
+    // a turn inside a search budget still counts against it
     const b = budget.getStore();
     const once = async () => {
       spend(b);
@@ -1600,7 +1600,7 @@ export function nodeAi(o: AiOptions) {
   function shutOf(dealId: string): Map<string, string> {
     try { return o.docs.shut?.(dealId, o.docs.records(dealId).map((r) => r.docId)) ?? new Map(); } catch { return new Map(); }
   }
-  /** what the chat agent is made of: the main session's turns, with search (the helper below reads on the fast model) and read; the checks reuse it to fill their gaps (`fill`) */
+  /** what the chat agent is made of: the main session's turns, with search (the helper below reads on the fast model) and read */
   const agentKit: AgentKit = {
     models, records: (d) => o.docs.records(d), words, send, fit, where, cleanDrafts: cleanDraftsOf, rules: RULES,
     now: () => Date.now(),
