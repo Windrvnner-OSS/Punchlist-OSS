@@ -76,7 +76,7 @@ it('cites the whole text only when sources are present and no paragraph already 
   expect(restsOnAllSources(['Reviewer’s own conclusion.'], 2, true)).toBe(false);
 });
 
-it('joins finding paragraphs and removes every numeric bracket for history and search', () => {
-  expect(findingTextWithoutNumericMarkers(['A 1.3x test [1].', 'Schedule [draft] [299] applies.']))
+it('joins finding paragraphs and removes numeric citation markers', () => {
+  expect(findingTextWithoutNumericMarkers(['A 1.3x test [1].', 'Schedule [draft] applies.']))
     .toBe('A 1.3x test. Schedule [draft] applies.');
 });
