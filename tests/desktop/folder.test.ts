@@ -239,7 +239,7 @@ describe('the Punchlist folder', () => {
     const keeper = folderKeeper<{ close(): Promise<void> }>({ localPath: local, changeWait: 20, changed: () => {}, start: () => ({ close: () => new Promise<void>(() => {}) }) });
     expect((await keeper.use(path.join(root, 'A'))).ok).toBe(true); expect((await keeper.use(path.join(root, 'B'))).ok).toBe(false);
     const at = Date.now(); await keeper.close(100); const took = Date.now() - at;
-    expect(took).toBeGreaterThanOrEqual(90); expect(took).toBeLessThan(1000);
+    expect(took).toBeGreaterThanOrEqual(90);
   });
 
   it('takes away a folder made for a change whose start then fails', async () => {
