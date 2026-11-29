@@ -58,7 +58,7 @@ it('pairs the cleared review with the last reassessment that changed the words',
   const state = initialState();
   dealRecords(state, deal.id);
   state.findings[finding.id] = finding;
-  const from = ['The term sheet [2] gives a 1.30x lock-up test.', 'Clause [draft] applies [999].'];
+  const from = ['The term sheet [2] gives a 1.30x lock-up test.', 'Clause [draft] applies.'];
   const to = ['The executed agreement sets the lock-up test at 1.25x.'];
   const previous = audit('reassessed', 'update-from-documents', { from, to });
   const previousReview = { by: 'sroe', at: '2026-11-16T10:00:00.000Z' };
