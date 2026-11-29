@@ -10,7 +10,7 @@ import {
 import { SetFindingStatus, DeleteFinding } from '../../src/app/commands/findings';
 import { view } from '../../src/backend/rounds';
 import { roundOfWork } from '../../src/backend/roundsObserver';
-import { isAgentAsk } from '../backend/reviewKit';
+import { isAgentAsk, itemsIn } from '../backend/reviewKit';
 
 afterAll(() => { for (const r of roots) fs.rmSync(r, { recursive: true, force: true }); });
 const val = <T>(r: { ok: true; value: T } | { ok: false; error: { message: string } }): T => { if (!r.ok) throw new Error(r.error.message); return r.value; };
@@ -69,7 +69,10 @@ describe('two PCs share a deal\'s checks', () => {
       const merged = [...roundsOf(p.sync.A, p.dealId).values()].some((r) => r.end?.kind === 'merged');
       // otherwise at most one block twice: two PCs can take the same unclaimed block within one sync gap, when one has been slow to show progress (bounded overlap, as designed)
       const t = tally(p); expect(t.size).toBe(settledOf(100, 11)); if (!merged) expect([...t.values()].filter((x) => x > 1).length, JSON.stringify([...t].filter(([, x]) => x > 1))).toBeLessThanOrEqual(10);
-      const a = checks(p.svcA).filter(([m]) => m !== 'fast').length, b = checks(p.svcB).filter(([m]) => m !== 'fast').length; expect(a).toBeGreaterThan(0); expect(b).toBeGreaterThan(0);
+      // the work is split in the looks, which every item starts with: the standard model settles the flagged items and the
+      // sample in a call or two, and one PC may take them all (#1553)
+      expect(looked(p.svcA).length).toBeGreaterThan(0);
+      expect(looked(p.svcB).length).toBeGreaterThan(0);
       await p.A.backend.repo.sync!(); await p.B.backend.repo.sync!();
       expect(await rows(p.A, p.dealId)).toEqual(await rows(p.B, p.dealId)); expect((await rows(p.A, p.dealId)).filter((r) => r.includes(':finding:')).length).toBe(11);
       const fa = await findings(p.A, p.dealId); expect(fa.length).toBe(11); expect(new Set(fa.map((x) => x.split(' ')[0])).size).toBe(11); expect(await findings(p.B, p.dealId)).toEqual(fa);
@@ -407,7 +410,23 @@ describe('two PCs share a deal\'s checks', () => {
   }, 60000);
 
   it('7 and 11d. two rounds opened while out of sync with each other: they end as one; what both did counts once, and a finding beats the other\'s pass on the same item', async () => {
-    const p = await pair({ items: 40, scriptA: { delay: 60, finding: (n) => n === 3 } , scriptB: { delay: 60 } });
+    let release = () => {};
+    // The standard model settles a flagged item, the office's item 3, once every look of its round is in, and the
+    // sample after it (#1553). Each PC's rounds are held at the standard calls that follow, so that neither round ends
+    // before the two hear of each other: the office's finding is written, and its sample call waits; the laptop's
+    // standard calls wait.
+    let resumed = false;
+    const mayAnswer = new Promise<void>((resolve) => { release = resolve; });
+    const standardCalls = { office: 0, laptop: 0 };
+    const holdAfter = (who: 'office' | 'laptop', first: number) => (c: { model: string; prompt: string }) => {
+      const settles = c.model === 'standard' && itemsIn(c as Parameters<typeof itemsIn>[0]).length > 0;
+      return settles && ++standardCalls[who] > first && !resumed ? mayAnswer : undefined;
+    };
+    const p = await pair({
+      items: 40,
+      scriptA: { delay: 60, finding: (n) => n === 3, hold: holdAfter('office', 1) },
+      scriptB: { delay: 60, hold: holdAfter('laptop', 0) },
+    });
     try {
       p.net.pause('both');
       const a = aiOf(p.A).firstPass(p.dealId), b = aiOf(p.B).firstPass(p.dealId);
@@ -416,7 +435,13 @@ describe('two PCs share a deal\'s checks', () => {
       // merged away is dropped, so resuming once the calls had only started could lose the office's finding (#131)
       const wroteItem3 = (dir: string) => logOf(dir, p.dealId).some((l) => l.item === 'c3' && l.result);
       await until('both to have checked item 3', () => wroteItem3(p.sync.A) && wroteItem3(p.sync.B));
-      p.net.resume(); await Promise.all([a, b]); await allEnded(p);
+      // the held calls are answered only once the PCs have heard of each other and merged, or a round would end first
+      p.net.resume();
+      await until('the two rounds to merge', () => logOf(p.sync.A, p.dealId).some((l) => l.merged));
+      resumed = true;
+      release();
+      await Promise.all([a, b]);
+      await allEnded(p);
       const ends = [...roundsOf(p.sync.A, p.dealId).values()].map((r) => r.end?.kind).sort(); expect(ends).toEqual(['done', 'merged']);
       await p.A.backend.repo.sync!(); await p.B.backend.repo.sync!();
       const ra = await rows(p.A, p.dealId), rb = await rows(p.B, p.dealId); expect(ra).toEqual(rb); expect(ra.length).toBe(40);
@@ -475,14 +500,18 @@ describe('two PCs share a deal\'s checks', () => {
     const p = await pair({ meet: true, items: 100, scriptA: { delay: 40, hold: () => (stuck ? never : undefined) }, scriptB: { delay: 40, down: () => down } });
     try {
       void aiOf(p.A).firstPass(p.dealId); const b = aiOf(p.B).firstPass(p.dealId);
-      await until('both to be at work', () => checks(p.svcA).length >= 1 && checks(p.svcB).length >= 1);
+      await until('both to be at work', () => turns(p.svcA).length >= 1 && turns(p.svcB).length >= 1);
       stuck = true; p.net.pause('ab'); down = true; await b;                                               // the office stops; the laptop's model service is away
       await new Promise((r) => setTimeout(r, FAST.lapse! + FAST.giveUp!));                                // longer than both: the laptop has given up waiting, and the office has gone
       expect(val(await p.B.backend.ai.checked!(p.dealId)).checking).toMatchObject({ away: true });
       expect([...roundsOf(p.sync.B, p.dealId).values()].every((r) => !r.end)).toBe(true);                  // not given up: the round stays open
       down = false;                                                                                          // the service is back
       await until('the laptop to finish the round', () => [...roundsOf(p.sync.B, p.dealId).values()].some((r) => r.end?.kind === 'done'), 30000);
-      expect(tally(p).size).toBe(100); expect(logOf(p.sync.B, p.dealId).some((l) => l.left && l.pc === p.B.backend.installId)).toBe(false);
+      // the office stopped at its first look, so the laptop looked at every item and its standard model settled
+      // the sample
+      expect(tally(p).size).toBe(settledOf(100, 0));
+      expect(resulted(p)).toBe(100);
+      expect(logOf(p.sync.B, p.dealId).some((l) => l.left && l.pc === p.B.backend.installId)).toBe(false);
     } finally { await p.close(); }
     // alone, with the service away for one call: the check ends as usual, even when the rest of it, once the service
     // is back, takes longer than the time a person is kept waiting (#131). Two items a call keep the rest over it.
@@ -550,16 +579,17 @@ describe('two PCs share a deal\'s checks', () => {
     });
     try {
       const laptopId = p.B.backend.installId;
-      // Hold the office's first checklist reply until the laptop starts a block and we simulate the disconnect.
+      // Hold the office's first look until the laptop starts a block and we simulate the disconnect: the fast agent's
+      // turns are what a PC does before the standard model settles anything (#1553).
       p.svcA.set({
         delay: 40,
-        hold: () => checks(p.svcA).length && !stuck ? until('the laptop to disconnect', () => stuck) : undefined,
+        hold: () => turns(p.svcA).length && !stuck ? until('the laptop to disconnect', () => stuck) : undefined,
       });
       const a = aiOf(p.A).firstPass(p.dealId);
       void aiOf(p.B).firstPass(p.dealId);
       await until('the laptop to start a block whose claim reached the office', () => {
         p.net.now();
-        return checks(p.svcB).length > 0 && logOf(p.sync.A, p.dealId).some(
+        return turns(p.svcB).length > 0 && logOf(p.sync.A, p.dealId).some(
           (line) => line.pc === laptopId && line.claim && Date.parse(line.claim.until) > Date.now() + ahead / 2,
         );
       });
@@ -567,7 +597,8 @@ describe('two PCs share a deal\'s checks', () => {
       p.net.pause('ba');
       await a;
       await until('the office to finish the round', () => [...roundsOf(p.sync.A, p.dealId).values()].some((r) => r.end?.kind === 'done'), 20000);
-      expect(tally(p).size).toBe(100);
+      expect(tally(p).size).toBe(settledOf(100, 0));
+      expect(resulted(p)).toBe(100);
     } finally { await p.close(); }
   }, 60000);
   it('11a. two checks opened out of sync with each other end as one round: both requests end, with the same summary', async () => {
@@ -586,7 +617,7 @@ describe('two PCs share a deal\'s checks', () => {
     const p = await pair({ items: 30, scriptA: { delay: 40, finding: (n) => n === 4 }, scriptB: { delay: 40, finding: (n) => n === 4 } });
     try {
       const a = aiOf(p.A).firstPass(p.dealId), b = aiOf(p.B).firstPass(p.dealId);
-      await until('the round to be under way', () => checks(p.svcA).length + checks(p.svcB).length >= 1);
+      await until('the round to be under way', () => turns(p.svcA).length + turns(p.svcB).length >= 1);
       const { put, pdf } = await import('./kit'); const { startIndexing } = await import('../../src/app/indexing');
       for (const [P, v] of [[p.A, 'vdr-A'], [p.B, 'vdr-B']] as const) { put(`${p.root}/${v}`, 'Side letter.pdf', pdf('Side letter to the credit agreement', 2)); await startIndexing(P.store, p.dealId, P.store.get().deals[p.dealId].folders); }
       await Promise.all([a, b]);
@@ -604,7 +635,7 @@ describe('two PCs share a deal\'s checks', () => {
     const p = await pair({ meet: true, items: 100, scriptA: { delay: 60 }, scriptB: { delay: 60 } });
     try {
       const a = aiOf(p.A).firstPass(p.dealId), b = aiOf(p.B).firstPass(p.dealId);
-      await until('both to be in the round', () => checks(p.svcA).length >= 1 && checks(p.svcB).length >= 1);
+      await until('both to be in the round', () => turns(p.svcA).length >= 1 && turns(p.svcB).length >= 1);
       await until('the office to see the laptop in it', async () => (val(await p.A.backend.ai.checked!(p.dealId)).checking?.with.length ?? 0) > 0);
       expect(val(await p.A.backend.ai.checked!(p.dealId)).checking!.with).toEqual([{ who: 'sroe', pc: 'Laptop', same: false }]);
       await Promise.all([a, b]); await allEnded(p);
@@ -646,7 +677,7 @@ describe('two PCs share a deal\'s checks', () => {
       const p = await pair({ items: 60, scriptA: { delay: 40, hold: () => (stuck ? never : undefined) }, timing });
       try {
         void aiOf(p.A).firstPass(p.dealId).catch(() => undefined);                                       // only the office goes through the checklist
-        await until('the office to be part-way', () => checks(p.svcA).length >= 2);
+        await until('the office to be part-way', () => turns(p.svcA).length >= 2);
         const t0 = Date.now();
         const aId = p.A.backend.installId;
         if (how === 'sleeps') { stuck = true; p.net.pause('ab'); } else p.A.backend.close();
@@ -657,7 +688,10 @@ describe('two PCs share a deal\'s checks', () => {
           // the office said it left
           expect(logOf(p.sync.B, p.dealId).some((l) => l.pc === aId && l.left?.pc === aId)).toBe(true);
         }
-        expect(checks(p.svcB).length).toBeGreaterThan(0); expect(tally(p).size).toBe(60);
+        // the laptop looked at what the office left, and its standard model settled the sample of the passes (#1553)
+        expect(turns(p.svcB).length).toBeGreaterThan(0);
+        expect(tally(p).size).toBe(settledOf(60, 0));
+        expect(resulted(p)).toBe(60);
         expect([...roundsOf(p.sync.B, p.dealId).values()].filter((x) => x.end?.kind === 'done').length).toBe(1);   // the same round, finished: not a fresh one
       } finally { await p.close(); }
     }
@@ -763,8 +797,7 @@ describe('two PCs share a deal\'s checks', () => {
     });
     try {
       const run = aiOf(p.A).firstPass(p.dealId);
-      const checked = () => checks(p.svcA).filter(([m]) => m !== 'fast').length;
-      await until('the first pass to be part-way', () => checked() >= 3, 20000);
+      await until('the first pass to be part-way', () => turns(p.svcA).length >= 3, 20000);
       const { put, pdf } = await import('./kit');
       const { startIndexing } = await import('../../src/app/indexing');
       put(`${p.root}/vdr-A`, 'Side letter.pdf', pdf('Side letter to the credit agreement', 2));

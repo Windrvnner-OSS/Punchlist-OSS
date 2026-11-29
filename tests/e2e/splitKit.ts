@@ -172,7 +172,10 @@ export async function pair(o: { items?: number; list?: { id: string; text: strin
   if (o.meet) {
     const own = o.scriptA?.hold; const bId = B.backend.installId;
     const met = () => logOf(sync.A, dealId).some((l) => l.member && l.member.pc === bId && logOf(sync.A, dealId).some((x) => x.plan?.id === l.member!.round));
-    svcA.set({ ...o.scriptA, hold: (c) => own?.(c) ?? (itemsIn(c as any).length && !met() ? until('the laptop to join the round', met, 30000) : undefined) });
+    // the agent's turns count: every item starts at its look, before any call of the standard model (#1553)
+    const checking = (c: { model: string; prompt: string }) => itemsIn(c as any).length > 0 || isAgentAsk(c as any);
+    const joined = () => until('the laptop to join the round', met, 30000);
+    svcA.set({ ...o.scriptA, hold: (c) => own?.(c) ?? (checking(c) && !met() ? joined() : undefined) });
   }
   svcA.calls.length = 0; svcB.calls.length = 0; list.on = true;
   const close = async () => {
