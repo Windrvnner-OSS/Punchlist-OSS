@@ -17,13 +17,12 @@ export function lookOf(known: PieceFacts): Look | undefined {
 
 /**
  * Whether the sample draws from a piece's look: a pass or a gap the fast model agreed with, as the quick check always
- * did (a held or weak look is not a pass). A look that another PC's check already settled is left out, so a late look
- * from the lower PC id does not put the item in the sample again.
+ * did (a held or weak look is not a pass). Only the look decides, so the sample is the same on every PC and does not
+ * change as results arrive.
  */
 export function inPool(known: PieceFacts): boolean {
   const look = lookOf(known);
-  if (!look || !look.same || look.result === 'weak' || look.result === 'held') return false;
-  return !known.result || known.result.pc === look.pc;
+  return !!look && look.same && look.result !== 'weak' && look.result !== 'held';
 }
 
 /** what a look said, in the words of the log: nothing at all (the fast model could not be had) is a weak look */

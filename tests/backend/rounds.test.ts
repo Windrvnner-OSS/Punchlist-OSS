@@ -227,11 +227,13 @@ describe('a look leads every check but a deep one (#1553)', () => {
     expect(needs('first', pieces, lines('r', [lookOf('i0', 'ok')]), L({ item: 'i1', result: 'ok', round: 'r' }))).not.toContain('wait');
   });
 
-  it('a look from the lower PC id that arrives after another PC checked the item does not sample it again', () => {
-    const pieces = fresh(20); const by = (pc: string, id: string, r: Result) => lines('r', [lookOf(id, r)], pc);
-    const base = [by('b', 'i0', 'finding'), L({ item: 'i0', result: 'ok', round: 'r' }, 'b'), ...pieces.slice(1).map((p) => by('b', p.key.slice(5), 'ok'))];
-    const out = needs('first', pieces, ...base, by('a', 'i0', 'ok'));
-    expect(out[0]).toBeNull();
+  it('the sample does not change as results arrive, whichever PC wrote them', () => {
+    const pieces = fresh(60); const looks = pieces.map((p) => lines('r', [lookOf(p.key.slice(5), 'ok')], 'a'));
+    const drawn = (...more: RLine[]) => needs('first', pieces, ...looks, ...more).map((x, i) => (x === 'sample' ? i : -1)).filter((i) => i >= 0);
+    const before = drawn(); expect(before.length).toBe(6);
+    // a sample settled by the other PC: its line replaces the look's pass, and the item stays in the sample
+    const settled = before.map((i) => L({ item: pieces[i].key.slice(5), result: 'ok', round: 'r' }, 'b'));
+    expect(drawn(...settled)).toEqual(before);
   });
 });
 
