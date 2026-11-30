@@ -831,23 +831,28 @@ describe('third-party reports at deal scale', () => {
     const findings = new Map<string, Known & { issue?: Issue }>([
       ['f_closed', { id: 'f_closed', title: 'Two lease parcels lack recorded memoranda', closed: true }],
     ]);
-    const answer = ({ kind, prompt }: { kind: string; prompt: string }) =>
-      kind === 'report'
+    const answer = ({ kind, prompt }: { kind: string; prompt: string }) => {
+      const raisedBefore = /^(.*?): Lease parcels unrecorded$/m.exec(prompt)?.[1];
+      return kind === 'report'
         ? {
             advisor: 'Counsel',
             issues: [
               { covered: 'f_closed', sources: [{ doc: reportId(prompt), page: 3 }] },
-              {
-                covered: 'f_closed',
-                title: 'Lease parcels unrecorded',
-                workstream: 'Legal',
-                body: ['Raised again. [1]'],
-                next: '',
-                sources: [{ doc: reportId(prompt), page: 4 }],
-              },
+              // once its finding is on the deal the model is shown it, and gives it back as covered
+              raisedBefore
+                ? { covered: raisedBefore, sources: [] }
+                : {
+                  covered: 'f_closed',
+                  title: 'Lease parcels unrecorded',
+                  workstream: 'Legal',
+                  body: ['Raised again. [1]'],
+                  next: '',
+                  sources: [{ doc: reportId(prompt), page: 4 }],
+                },
             ],
           }
         : undefined;
+    };
     const log: ReportLine[] = [];
     const { k, cites } = kit(docs, { findings, log, answer });
     for (let i = 0; i < 3; i++) await sweep(k);
@@ -1441,6 +1446,55 @@ describe('an advisor report read that does not finish (#1212)', () => {
     };
     for (let sweeps = 0; sweeps < 3; sweeps++) await sweep(k);
     expect(again).toBe(2);
+  });
+
+  it('a resumed read that omits the covered finding still gives a distinct same-title issue its own finding',
+    async () => {
+      const title = 'Inverter warranty is short';
+      const row = (text: string) => ({
+        title, workstream: 'Technical', body: [text], sources: [{ doc: docs()[0].docId, page: 3, quote: text }],
+      });
+      let first = true;
+      const { k, findings } = kit(docs(), {
+        answer: ({ kind }) => {
+          if (kind !== 'report') return undefined;
+          if (first) {
+            first = false;
+            return cutWith([row('first wording'), { title: 'cut here' }]);
+          }
+          return { advisor: 'a', issues: [row('a different issue')] };
+        },
+      });
+      await sweep(k);
+      await sweep(k);
+      const bodies = [...findings.values()].map((f) => f.issue?.body[0]).sort();
+      expect(bodies).toEqual(['a different issue', 'first wording']);
+    });
+
+  it('seven issues of one title keep seven findings when a cut after six is resumed', async () => {
+    const title = 'Inverter warranty is short';
+    const id = (n: number) => `f_${docs()[0].docId}_${title}_${n}`;
+    const row = (n: number) => ({
+      title, workstream: 'Technical', body: [`wording ${n}`],
+      sources: [{ doc: docs()[0].docId, page: 3, quote: `q${n}` }],
+    });
+    const six = [1, 2, 3, 4, 5, 6].map(row);
+    let first = true;
+    const { k, findings } = kit(docs(), {
+      answer: ({ kind }) => {
+        if (kind !== 'report') return undefined;
+        if (first) {
+          first = false;
+          return cutWith([...six, { title: 'cut here' }]);
+        }
+        const covered = [1, 2, 3, 4, 5, 6].map((n) => ({ covered: id(n), sources: [] }));
+        return { advisor: 'a', issues: [...covered, row(7)] };
+      },
+    });
+    await sweep(k);
+    await sweep(k);
+    expect([...findings.keys()].sort()).toEqual([1, 2, 3, 4, 5, 6, 7].map(id).sort());
+    expect(findings.get(id(7))?.issue?.body[0]).toBe('wording 7');
   });
 
   it('600 issues cut by output size are read within the three tries, and one needing a 4th call is left incomplete',

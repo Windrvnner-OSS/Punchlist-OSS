@@ -91,11 +91,10 @@ export function readAsk(r: ReadAt, known: Known[]) {
   return `Documents:\n${r.s.listing}\n\n${body}${replyAsk(id, r.before?.issues)}`;
 }
 
-/** a finding this report raised: its id is the one `idFor` gives the report and its title */
-/** which finding of its title this report raised, counting from 1; 0 when the finding is not one of its own */
-function ownOrdinal(k: ReportKit, doc: string, f: Known) {
-  for (let n = 1; n <= 5; n++) if (k.idFor(doc, f.title, n) === f.id) return n;
-  return 0;
+/** a finding this report raised: its id is the one `idFor` gives the report and its title, at some ordinal */
+function isOwn(k: ReportKit, doc: string, f: Known, known: Known[]) {
+  for (let n = 1; n <= known.length; n++) if (k.idFor(doc, f.title, n) === f.id) return true;
+  return false;
 }
 
 /** the title as the model wrote it; a blank one is none (#1215) */
@@ -142,21 +141,19 @@ class ReportRead {
     const title = titleOf(row);
     // one only a closed finding covers is raised again, so it must come written out: as covered only, it has no page
     if (covering?.closed && !covering.deleted && !title) { this.unplaced++; return true; }
-    if (covering && !(covering.closed && title)) { await this.covered(row, covering); return true; }
+    if (covering && !(covering.closed && title)) { await this.covered(row, covering, known); return true; }
     if (!title) return true;
     return this.raise(row, title, known, covering);
   }
 
   /** an issue a finding already covers raises none, whatever else the reply gives with it */
-  async covered(row: Record<string, unknown>, f: Known) {
+  async covered(row: Record<string, unknown>, f: Known, known: Known[]) {
     // the report is a source of the finding that covers its issue, whoever raised it; a deleted one is left as it is
     if (!f.deleted) await this.cite(f.id, this.placed(row));
     // a finding this report raised itself, in a read that did not finish, is its own: a later draft that drops it
     // marks it
-    const own = ownOrdinal(this.k, this.rec.docId, f);
-    // a read that resumes after a cut gets its earlier findings back as covered: the next of that title is the next one
-    if (own) this.titles.set(f.title, Math.max(this.titles.get(f.title) ?? 0, own));
-    this.issues.push(own > 0 ? { title: f.title, finding: f.id } : { title: f.title, covered: f.id });
+    const own = isOwn(this.k, this.rec.docId, f, known);
+    this.issues.push(own ? { title: f.title, finding: f.id } : { title: f.title, covered: f.id });
   }
 
   /** a new issue: a finding of its own */
@@ -165,7 +162,10 @@ class ReportRead {
     const fitted = k.fit(prose(row.body).join(PARAGRAPH_SEAM), row.sources as Cited[], this.s.sent);
     // an issue stands on a page of the report a person can open, as any finding does
     if (!fitted.text || !fitted.sources.length) { this.unplaced++; return true; }
-    const nth = (this.titles.get(title) ?? 0) + 1;
+    // the next ordinal of this title whose finding is not already on the deal: a read that resumes after a cut has the
+    // findings it raised before in view, however the reply lists them
+    let nth = (this.titles.get(title) ?? 0) + 1;
+    while (known.some((f) => f.id === k.idFor(this.rec.docId, title, nth))) nth++;
     this.titles.set(title, nth);
     const id = k.idFor(this.rec.docId, title, nth);
     const issue: Issue = {
