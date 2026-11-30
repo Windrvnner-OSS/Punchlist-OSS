@@ -2,10 +2,12 @@
 import { roomPath } from '../../src/backend/families';
 import { describe, it, expect, vi } from 'vitest';
 
-const describing = vi.hoisted(() => ({ tries: 3, rest: 60_000 }));
+const describing = vi.hoisted(() => ({ tries: 3, rest: 60_000, keywords: 30 }));
 vi.mock('../../src/control', async (original) => {
   const actual = await original<typeof import('../../src/control')>();
-  const limits = { ...actual.control.limits, get describeTries() { return describing.tries; } };
+  const limits = { ...actual.control.limits, get describeTries() { return describing.tries; },
+    get keywordsKept() { return describing.keywords; },
+  };
   const timings = { ...actual.control.timings, get describeRest() { return describing.rest; } };
   return { ...actual, control: { ...actual.control, limits, timings } };
 });
@@ -1796,6 +1798,23 @@ describe('what a document is', () => {
     await u.ai.described('d1');
     expect(u.recs.d1[0].summary).toBe('Back.');
     expect(u.describeCalls.length).toBe(asked + 1);
+  });
+
+  it('asks for as many search terms of a document as the control file says, and keeps no more', async () => {
+    describing.keywords = 4;
+    const terms = Array.from({ length: 12 }, (_, i) => `term${i}`);
+    const recs = { d1: [bare(FA, 'lender'), bare(SIDE, 'step-in')] };
+    const opts = {
+      describes: true as const,
+      pick: (c: Call) => ({ read: idsOf(c, FA, SIDE) }),
+      describe: () => ({ summary: 'A credit agreement.', keywords: terms }),
+    };
+    const s = searching(() => ({ text: 'ok', sources: [] }), 'lender step-in', recs, opts);
+    val(await s.ai.answer(ask('Lender step-in?'))); await s.ai.described('d1');
+    expect(s.describeCalls.length).toBeGreaterThan(0);
+    for (const call of s.describeCalls) expect(call.prompt).toContain('up to 4 terms');
+    for (const rec of recs.d1) expect(rec.keywords).toEqual(terms.slice(0, 4));
+    describing.keywords = 30;
   });
 
   it('a document the model cannot describe is tried as often, after as long a rest, as the control file says', async () => {
