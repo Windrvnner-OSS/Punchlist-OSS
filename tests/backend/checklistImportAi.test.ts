@@ -32,13 +32,12 @@ describe('rewording a checklist being brought in', () => {
     expect(asked).toEqual([120, 120, 10]);
     expect(out.map((r) => [r.at, r.text])).toEqual([[1, 'Item 2 is in place, signed'], [121, 'Item 122 is in place, signed'], [241, 'Item 242 is in place, signed']]);
   });
-  it('takes an item split in two as its first item and the rest, and asks for "(if applicable)" only where it fits', async () => {
-    const s = setup((c) => (!isReword(c) ? {} : { items: [{ n: 1, texts: ['Wetlands delineation complete (if applicable).', '  Section 404 permit in hand (if applicable).'], why: 'two conditions' }, { n: 2, texts: [], why: 'empty' }] }), {}, { shared: new Mem(), installId: 'pc' });
-    const out = val(await s.ai.reword!({ items: ['Wetlands delineation complete; any Section 404 permit in hand', 'Insurance in place'] }));
-    const also = ['  Section 404 permit in hand (if applicable).'];
-    const text = 'Wetlands delineation complete (if applicable).';
-    expect(out).toEqual([{ at: 0, text, also }]);
-    expect(s.calls.find(isReword)!.prompt).toContain('never to every item');
+  it('asks for no splitting and no "(if applicable)", and an item a reply gives only as "texts" is not reworded', async () => {
+    const s = setup((c) => (!isReword(c) ? {} : { items: [{ n: 1, texts: ['Wetlands delineation complete.', 'Section 404 permit in hand.'], why: 'two' }, { n: 2, text: 'Insurance is in place.', why: 'unclear' }] }), {}, { shared: new Mem(), installId: 'pc' });
+    const out = val(await s.ai.reword!({ items: ['Wetlands delineation complete; any Section 404 permit in hand', 'Insurance'] }));
+    expect(out).toEqual([{ at: 1, text: 'Insurance is in place.' }]);
+    const prompt = s.calls.find(isReword)!.prompt;
+    expect(prompt).not.toMatch(/joins two conditions|if applicable|texts/);
   });
   it('a reply that cannot be read fails the whole review, so nothing half-asked is shown', async () => {
     const s = setup((c) => (isReword(c) ? 'not JSON at all' : {}), {}, { shared: new Mem(), installId: 'pc' });
@@ -564,11 +563,5 @@ describe('model-written text is kept whole up to one Excel cell (#1104)', () => 
     const s = setup((c) => (isReword(c) ? { items: [{ n: 1, text: 'Wetlands delineation is complete', why }] } : {}), {}, stand);
     expect(val(await s.ai.reword!({ items: ['Wetlands'] }))).toEqual([{ at: 0, text: 'Wetlands delineation is complete' }]);
     expect(s.calls.find(isReword)!.prompt).not.toContain('"why"');
-  });
-  it('keeps all eight parts of a split item', async () => {
-    const texts = Array.from({ length: 8 }, (_, k) => `Condition ${k + 1} is met`);
-    const s = setup((c) => (isReword(c) ? { items: [{ n: 1, texts, why: 'many' }] } : {}), {}, stand);
-    const [row] = val(await s.ai.reword!({ items: ['A; B; C; D; E; F; G; H'] }));
-    expect([row.text, ...row.also!]).toEqual(texts);
   });
 });

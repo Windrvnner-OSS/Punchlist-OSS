@@ -189,7 +189,7 @@ await checkChecklistHeadings(start, say);
   say('checking a line left out brings it in as an item', checked === '5 items · 1 line left out', checked);
   await page.click('[data-layer=broad]'); await page.click('#cl-next'); await page.waitForSelector('#cl-go');
   const review = await page.evaluate(() => ({ line: document.querySelector('#cl-line').textContent, rows: [...document.querySelectorAll('.rv-new')].map((x) => x.textContent) }));
-  say('an item joining two conditions is offered as two items in the review', review.rows.some((r) => r.endsWith('Wetlands delineation complete.')) && review.rows.some((r) => r.endsWith('Section 404 permit in hand (if applicable).')), JSON.stringify(review));
+  say('an item joining two conditions is left as one item in the review', !review.rows.some((r) => /if applicable|Section 404 permit in hand\.$/.test(r)), JSON.stringify(review));
   await page.click('#cl-go'); await page.waitForSelector('#fl-count');
   const saved = await page.evaluate((d) => Object.values(store.get().items).filter((i) => i.dealId === d).map((i) => i.text), id);
   const wrappedItem = '   1.2  Leases cover the array and the         gen-tie route';

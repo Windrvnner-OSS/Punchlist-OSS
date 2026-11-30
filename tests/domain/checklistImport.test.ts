@@ -37,9 +37,7 @@ describe('rewordings taken when a list was last brought in', () => {
     expect(earlierRewordings([{ text: 'Audited financials, last 3 yrs' }], undefined)).toEqual([]);
     expect(earlierRewordings([{ text: 'Audited financial statements for the last three years' }, { text: 'Audited financials, last 2 yrs' }], before)).toEqual([]);
   });
-  it('offers an item split in two again as its two items, in their order', () => {
-    const split = [{ text: 'Wetlands delineation complete (if applicable).', was: 'Wetlands delineation complete; any Section 404 permit in hand' }, { text: 'Section 404 permit in hand (if applicable).', was: 'Wetlands delineation complete; any Section 404 permit in hand' }];
-    expect(earlierRewordings([{ text: 'Wetlands delineation complete; any Section 404 permit in hand' }], split)).toEqual([{ at: 0, text: 'Wetlands delineation complete (if applicable).', also: ['Section 404 permit in hand (if applicable).'] }]);
+  it('offers an item reworded twice alike as one rewording', () => {
     // a row the file had twice, reworded alike both times, is one rewording, not a split
     const twice = [{ text: 'Long-term service agreement in place.', was: 'LTSA in place', section: 'A' }, { text: 'Long-term service agreement in place.', was: 'LTSA in place', section: 'B' }];
     expect(earlierRewordings([{ text: 'LTSA in place' }, { text: 'LTSA in place' }], twice)).toEqual([{ at: 0, text: 'Long-term service agreement in place.' }, { at: 1, text: 'Long-term service agreement in place.' }]);
