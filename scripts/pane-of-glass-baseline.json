@@ -421,13 +421,6 @@
   },
   {
     "file": "src/ui/docName.tsx",
-    "kind": "loop",
-    "line": "for (const t of timers.current) clearTimeout(t); timers.current = [];",
-    "count": 1,
-    "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/docName.tsx",
     "kind": "pattern",
     "line": "const shown = name.replace(/[\\u0000-\\u001F\\u007F-\\u009F\\u2028\\u2029]+/g, ' ');",
     "count": 1,
@@ -439,27 +432,6 @@
     "line": "export const docTitle = (name: string): string => displayName(name).replace(/\\.(pdf|docx?|xlsx?|pptx?)$/i, '');",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/docName.tsx",
-    "kind": "timer",
-    "line": "const t = playOnShow ? window.setTimeout(play, 600) : 0;",
-    "count": 1,
-    "issue": 1407
-  },
-  {
-    "file": "src/ui/docName.tsx",
-    "kind": "timer",
-    "line": "timers.current.push(window.setTimeout(() => { el.style.setProperty('--dur', `${dur}s`); el.style.setProperty('--dx', `${-over}px`); }, START_MS));",
-    "count": 1,
-    "issue": 1407
-  },
-  {
-    "file": "src/ui/docName.tsx",
-    "kind": "timer",
-    "line": "timers.current.push(window.setTimeout(stop, START_MS + dur * 1000 + HOLD_MS));",
-    "count": 1,
-    "issue": 1407
   },
   {
     "file": "src/ui/docPanel.tsx",
@@ -474,13 +446,6 @@
     "line": "const isNumber = (cell: string) => /^[\\d.,()%-]+$/.test(cell);",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/editField.tsx",
-    "kind": "timer",
-    "line": "input.compositionEnd.current = window.setTimeout(() => {",
-    "count": 1,
-    "issue": 1407
   },
   {
     "file": "src/ui/fileDrop.tsx",
@@ -537,20 +502,6 @@
     "line": "<input class=\"field\" id={id} type=\"number\" aria-label=\"Heading row\" min={1} step={1} value={text}",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/homeExamples.ts",
-    "kind": "timer",
-    "line": "const tick = setInterval(() => {",
-    "count": 1,
-    "issue": 1407
-  },
-  {
-    "file": "src/ui/homeExamples.ts",
-    "kind": "timer",
-    "line": "fade = setTimeout(() => { setAt((i) => (i + 1) % count); el.classList.remove('phfade'); }, FADE_MS);",
-    "count": 1,
-    "issue": 1407
   },
   {
     "file": "src/ui/hooks.ts",
@@ -1461,13 +1412,6 @@
     "line": "if (!wired) { wired = true; for (const ev of ['keydown', 'mousedown', 'wheel', 'hashchange', 'blur'] as const) window.addEventListener(ev, () => hideTip(), true); }",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/tip.ts",
-    "kind": "timer",
-    "line": "timer = window.setTimeout(() => {",
-    "count": 1,
-    "issue": 1407
   },
   {
     "file": "src/ui/titleStyle.ts",

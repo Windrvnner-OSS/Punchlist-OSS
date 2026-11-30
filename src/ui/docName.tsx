@@ -47,7 +47,9 @@ const START_MS = 350, HOLD_MS = 700, MAX_SLIDE_S = 3.2;   // 0.35 + 3.2 + 0.7 = 
 const MAX_SPEED = 220;                                    // px per second; faster than this cannot be read, so such a name is left to the tooltip
 
 export function DocName({ name, playOnShow = false }: { name: string; playOnShow?: boolean }) {
-  const root = useRef<HTMLSpanElement>(null); const timers = useRef<Array<() => void>>([]);
+  const root = useRef<HTMLSpanElement>(null);
+  const slideTimer = useRef<(() => void) | null>(null);
+  const holdTimer = useRef<(() => void) | null>(null);
   const store = useStore();
   const shown = displayName(name);
   // the space where the name is split ends the start, not the end: when the start is shortened it goes with it, so "…"
@@ -55,7 +57,10 @@ export function DocName({ name, playOnShow = false }: { name: string; playOnShow
   const [start, end] = splitName(shown); const head = end.startsWith(' ') ? start + ' ' : start; const tail = end.startsWith(' ') ? end.slice(1) : end;
   const shortened = () => { const h = root.current?.querySelector<HTMLElement>('.dnh'); return !!h && h.scrollWidth > h.clientWidth + 1; };
   const stop = () => {
-    for (const cancel of timers.current) cancel(); timers.current = [];
+    slideTimer.current?.();
+    holdTimer.current?.();
+    slideTimer.current = null;
+    holdTimer.current = null;
     const el = root.current; if (!el) return;
     el.classList.remove('run'); el.style.width = ''; el.style.removeProperty('--dx'); el.style.removeProperty('--dur');
   };
@@ -67,8 +72,11 @@ export function DocName({ name, playOnShow = false }: { name: string; playOnShow
     const over = el.querySelector<HTMLElement>('.dni')!.getBoundingClientRect().width - width;
     if (over <= 1 || over > MAX_SPEED * MAX_SLIDE_S) { stop(); return; }
     const dur = Math.max(0.6, Math.min(MAX_SLIDE_S, over / 90));
-    timers.current.push(store.after(START_MS, () => { el.style.setProperty('--dur', `${dur}s`); el.style.setProperty('--dx', `${-over}px`); }));
-    timers.current.push(store.after(START_MS + dur * 1000 + HOLD_MS, stop));
+    slideTimer.current = store.after(START_MS, () => {
+      el.style.setProperty('--dur', `${dur}s`);
+      el.style.setProperty('--dx', `${-over}px`);
+    });
+    holdTimer.current = store.after(START_MS + dur * 1000 + HOLD_MS, stop);
   };
   useLayoutEffect(() => {
     const el = root.current;
