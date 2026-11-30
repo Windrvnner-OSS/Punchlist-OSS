@@ -2718,11 +2718,11 @@ export function nodeAi(o: AiOptions) {
       // The whole list and the general list go to the model in one call, which says which items ask for the same thing as
       // another. Only a list longer than SAME_BATCH is asked about in parts, each shown the items after it and the general
       // list (a pair with an earlier item was asked about in that item's part). A reply that cannot be read, as one too
-      // long to arrive whole, is asked for again for half the items at a time; a request refused as too long is cut into
-      // calls that compare each pair once, down to one item and one other (sameSplit.ts, #452); what answered is kept.
-      // Items whose call was not answered are listed as missed. With `only`, just those items are asked about again,
-      // shown every item after the first of them and the general list: an earlier item that answered was shown them
-      // already.
+      // long to arrive whole, is asked for again for half the items at a time; a request refused as too long is cut
+      // into calls that compare each pair once, down to one item and one other (sameSplit.ts, #452); what answered is
+      // kept. Items whose call was not answered are listed as missed. With `only`, just those items are asked about
+      // again, shown every item after the first of them and the general list: an earlier item that answered was shown
+      // them already.
       const n = i.items.length; const total = n + i.against.length;
       const asked = i.only ? [...new Set(i.only)].filter((a) => Number.isInteger(a) && a >= 0 && a < n).sort((a, b) => a - b) : range(0, n);
       const parts = Array.from({ length: Math.ceil(asked.length / SAME_BATCH) }, (_, k) => {
