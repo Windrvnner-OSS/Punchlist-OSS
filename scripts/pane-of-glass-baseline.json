@@ -148,13 +148,6 @@
   },
   {
     "file": "src/ui/composerParts.tsx",
-    "kind": "limit",
-    "line": "if (state.models.length < 2) return null;",
-    "count": 1,
-    "issue": 1409
-  },
-  {
-    "file": "src/ui/composerParts.tsx",
     "kind": "list",
     "line": "const current = state.models.find((model) => model.id === state.model);",
     "count": 1,
@@ -306,13 +299,6 @@
     "line": "<span>{label.slice(focus.end)}</span>",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/deleted.tsx",
-    "kind": "limit",
-    "line": "{(groups.length > 1 || lists.length > 0) && (",
-    "count": 1,
-    "issue": 1397
   },
   {
     "file": "src/ui/deleted.tsx",
@@ -544,20 +530,6 @@
     "line": "const out = c?.left ? [c.left.items ? n(c.left.items, 'checklist item', 'checklist items') : '', c.left.findings ? n(c.left.findings, 'finding', 'findings') : ''].filter(Boolean).join(' and ') : '';",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/firmChecklistRead.tsx",
-    "kind": "limit",
-    "line": "{table && table.sheets.length > 1 && <div class=\"srow\"><div class=\"k\">Sheet</div><div class=\"imwhere\">",
-    "count": 1,
-    "issue": 1410
-  },
-  {
-    "file": "src/ui/firmChecklistRead.tsx",
-    "kind": "limit",
-    "line": "{table.sheets.length > 1 && <label><span>Sheet</span>",
-    "count": 1,
-    "issue": 1410
   },
   {
     "file": "src/ui/firmChecklistRead.tsx",
@@ -978,13 +950,6 @@
     "line": "const timer = window.setTimeout(() => void draw(), drawn.current ? 120 : 0);",
     "count": 1,
     "issue": 1407
-  },
-  {
-    "file": "src/ui/pickList.tsx",
-    "kind": "limit",
-    "line": "const searching = names.length >= SEARCH_FROM;",
-    "count": 1,
-    "issue": 1401
   },
   {
     "file": "src/ui/pickList.tsx",

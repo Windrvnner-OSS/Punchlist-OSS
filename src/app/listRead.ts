@@ -19,6 +19,10 @@ import type { Store } from './store';
 import { ok, fail, type Result } from '../domain/result';
 
 /** `cellRows`: the numbers of the lines built from cells, the only lines read as cell rows (domain/listRead) */
+/** The sheet picker is offered only for a workbook with more than one sheet (#1410). */
+export const offersSheetPicker = <T extends { sheets: string[] }>(table: T | null | undefined): table is T =>
+  !!table && table.sheets.length > 1;
+
 export async function readList(
   ai: AiService, lines: string[], cellRows: ReadonlySet<number> = new Set(),
 ): Promise<Result<ListReading>> {
