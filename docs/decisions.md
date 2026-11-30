@@ -137,6 +137,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - The first pass (a deal's first check against the checklist) raises a finding on one citation that opens; an item raises at most one finding.
 - A check matches a problem to a finding by its checklist item, never by its title; a reworded item is a new item.
 - Every issue that an outside advisor raises in a report in the data room is a finding, whether or not a checklist item covers it. An information memorandum is not swept for issues, and a note on the limits of the advisor's own work is not an issue.
+- A cut-off advisor report reply keeps the issues before its last, as any cut-off reply does, and a bad id fails the
+  whole prefix. The next read, within the existing three attempts, finds those issues covered. Overview lists reads
+  that are incomplete after the last attempt (#1212).
 - Title, workstream, and detail stay editable; a finding has no next step. The fast model fills in the
   workstream from the firm's list only, or leaves it blank.
 - The workstreams are Technical, Legal, Commercial, Financial, Structure, Insurance, Tax, Regulatory & permits, Real estate, HR & benefits, IT & cyber, Antitrust & FDI, Compliance, and Environmental & social. A firm can set its own in `firm.workstreams`, and a record keeps a workstream that was taken off the list.
@@ -378,6 +381,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A gap shows its search trail ("Searched for …").
 - For new documents and responses, one fast call says what they affect, and only that is looked at.
 - An unreadable reply is repaired or sent back once; a thin reply is sent back with what is wrong.
+  An advisor-report reply with no issues list is thin; `"issues": []` says the report raises none (#1212).
 - Retryable model failures and empty replies are retried quietly, up to twice by default after 2 and 4 seconds.
   An unreachable service follows its own recovery path. Keep everything the person typed.
 - A connector retries a busy or failing service up to twice, honoring Retry-After, before it reports the service
