@@ -3,9 +3,9 @@
  * a page of documents read by the search helper on the fast model, and the deal's findings and Q&A log, the records
  * the app holds, with no model call.
  */
-import { int, prose, strings } from './lenient';
+import { int, prose } from './lenient';
 import { pageOf, rankRecords, type Page } from './recordSearch';
-import { batchesOf } from './agentFolder';
+import { findPage } from './agentBatches';
 import { qaRow, qaText } from './qaRow';
 import type { AgentRun } from './agentRun';
 import { foundAt, withPlaces } from './agentRun';
@@ -101,10 +101,8 @@ async function searchDocuments(run: AgentRun, asked: Asked, query: string, repor
 }
 
 /** page `page` of the documents' ranking: one call's batch of it, cut as a folder read's batches are */
-function documentPage(run: AgentRun, ranking: DealDoc[], page: number): Page<DealDoc> {
-  const batches = batchesOf(ranking, run.kit.cleanDrafts, run.pages.width);
-  return { items: batches[page - 1]?.recs ?? [], page, pages: batches.length, total: ranking.length };
-}
+const documentPage = (run: AgentRun, ranking: DealDoc[], page: number): Page<DealDoc> =>
+  findPage(ranking, page, run.pages.width, run.kit.cleanDrafts);
 
 /**
  * The documents of a page the helper did not open, because they could not be opened on this PC or the service took
@@ -115,7 +113,7 @@ function notOpened(run: AgentRun, page: DealDoc[], sent: DealDoc[]): string {
   if (!left.length) return '';
   const paths = left.map((d) => run.kit.where(d.rec)).join('; ');
   const why = 'could not be opened on this PC, or too long to read with the others';
-  return `\nNot opened (${why}): ${paths}. Read them by name to see them.`;
+  return `\nNot opened (${why}): ${paths}. Read them by id or path to see them.`;
 }
 
 /** the deal's findings ranked by the query's words, a page of them, each whole */

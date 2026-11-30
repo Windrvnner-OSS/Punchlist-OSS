@@ -16,7 +16,7 @@ const marked = async (repo: any, id: string) => val<any>(await repo.get('finding
 /** a deal checked once, with one open finding, to which the notice then arrives; `affects` answers the fast model */
 async function arrive(affects: (c: Call, n: number) => unknown, more: Parameters<typeof setup>[2] = {}) {
   const s = setup(okAll, { d1: [FA] }, { shared: new Mem(), installId: 'pc', checklist, affects,
-    verify: () => ({ stands: false, why: 'The notice ends the offtake.' }), ...more });
+    verify: () => ({ stands: false }), ...more });
   await deal(s.repo);
   val(await s.ai.firstPass('d1'));
   await finding(s.repo, 'f_1', 'Offtake may end early', { sources: [{ doc: FA.name, loc: 'p. 2', docId: FA.docId }] });
@@ -47,7 +47,11 @@ describe('the fast model names what new documents affect by permanent ids (#1162
 
   it('maps a settled item named by its id back to that item, and looks at it again', async () => {
     const { after } = await arrive(() => ({ affected: [`i1 ${NOTICE.docId}`] }));
-    expect(after.map((c) => itemsIn(c).map((it) => it.text))).toEqual([['The offtake agreement is signed']]);
+    // the touched item is looked at again by the fast model; as a pass in a pool of fewer than five it is then
+    // sampled, so the standard model settles it too
+    expect(after.map((c) => [c.model, itemsIn(c).map((it) => it.text)])).toEqual([
+      ['fast', ['The offtake agreement is signed']], ['standard', ['The offtake agreement is signed']],
+    ]);
   });
 
   it('asks again, with the same prompt, when a reply names a label or an id it was not shown', async () => {
@@ -61,8 +65,8 @@ describe('the fast model names what new documents affect by permanent ids (#1162
   it('takes nothing from replies that still name an unknown id when the tries run out', async () => {
     const { s, after } = await arrive(() => ({ affected: [`i2 ${NOTICE.docId}x`] }));
     expect(s.affectCalls.length).toBe(3);
-    // the item it named is not looked at again: the run goes by shared words instead, as when the model cannot say
-    expect(after.flatMap((c) => itemsIn(c).map((it) => it.text))).not.toContain('The margin is agreed');
+    // nothing is taken from the reply: the item is looked at again by the agent, as when the model cannot say
+    expect(after.flatMap((c) => itemsIn(c).map((it) => it.text))).toContain('The margin is agreed');
   });
 });
 
@@ -79,7 +83,7 @@ async function dealScale(o: Scale = {}) {
     text: `Point ${k + 1} of the finance documents is in order and agreed` }));
   const s = setup(okAll, { d1: [FA] }, { shared: new Mem(), installId: 'pc',
     checklist: () => ({ broad: items, product: [], sector: [] }), affects: o.affects ?? (() => ({ affected: [] })),
-    verify: () => ({ stands: false, why: 'The notice ends the offtake.' }) });
+    verify: () => ({ stands: false }) });
   if (o.limit) s.svc.inputLimit = () => o.limit!;
   if (o.out) s.svc.outputLimit = () => o.out!;
   await deal(s.repo);
@@ -152,7 +156,7 @@ describe('the affects prompt at deal scale (#1162)', () => {
 
 /** a deal with two open findings and one answered question tied to neither; `hears` answers the fast model */
 async function heard(hears: (c: Call, n: number) => unknown) {
-  const s = setup(() => ({}), { d1: [FA] }, { hears, verify: () => ({ stands: false, why: 'settled' }) });
+  const s = setup(() => ({}), { d1: [FA] }, { hears, verify: () => ({ stands: false }) });
   await deal(s.repo);
   const src = [{ doc: FA.name, loc: 'p. 14', docId: FA.docId }];
   await finding(s.repo, 'f_1', 'Lock-up differs', { sources: src });

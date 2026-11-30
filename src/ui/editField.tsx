@@ -7,13 +7,14 @@
 import { TEXT_MAX } from '../domain/importExport';
 import { limitClass, limitTitle } from './limit';
 import {
-  type FieldDraft, type FieldValue, type ReadField, restoreFieldDraft, showFieldDraft, takeHandedText,
+  type FieldDraft, type FieldValue, type ReadField, flushFieldDrafts, registerFieldExit,
+  restoreFieldDraft, showFieldDraft, takeHandedText,
 } from '../app/fieldDrafts';
 import {
   type FieldAtFocus, type FieldCommit, type FieldComposition, FieldSave, type FieldSaveView,
 } from '../app/fieldSave';
-import { saveKeptDrafts } from '../app/keptText';
 import { CONNECTED } from '../app/connection';
+import { isDayText } from '../domain/dateTime';
 import { fmtDate, StoreContext } from './hooks';
 import { createContext, type ComponentChildren, type JSX } from 'preact';
 import { useContext, useLayoutEffect, useRef, useState } from 'preact/hooks';
@@ -28,13 +29,7 @@ export const ReadOnlyContext = createContext<string | null>(null);
 export const SignedOutContext = createContext<string | null>(null);
 
 // Collect the last input text before the shell's page-hide flush.
-const leaving = new Set<() => void>();
-if (typeof window !== 'undefined') {
-  window.addEventListener('pagehide', () => {
-    for (const exit of leaving) exit();
-    saveKeptDrafts();
-  });
-}
+if (typeof window !== 'undefined') window.addEventListener('pagehide', flushFieldDrafts);
 
 export interface EditFieldProps {
   value: string;                     // the record's current value
@@ -115,7 +110,7 @@ export function EditField({
 }
 
 function dateAtRest(type: 'date' | 'text', focused: boolean, half: boolean, value: string): string {
-  return type === 'date' && !focused && !half && /^\d{4}-\d{2}-\d{2}$/.test(value) ? fmtDate(value) : '';
+  return type === 'date' && !focused && !half && isDayText(value) ? fmtDate(value) : '';
 }
 
 function dateLabel(text: string, className: string | undefined) {
@@ -419,11 +414,7 @@ function useFieldLifecycle({
     if (holdComposition(input, save)) return;
     save.leave(commit);
   };
-  useLayoutEffect(() => {
-    const leave = () => onLeave.current();
-    leaving.add(leave);
-    return () => { leaving.delete(leave); };
-  }, []);
+  useLayoutEffect(() => registerFieldExit(() => onLeave.current()), []);
 
   useLayoutEffect(() => {
     if (typeof window === 'undefined') return;

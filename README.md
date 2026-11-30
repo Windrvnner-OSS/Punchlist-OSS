@@ -39,7 +39,7 @@ a counterparty response bears on an open finding, the finding is marked **May be
 
 The master checklist supplies a general list and lists by structure, sector, and technology. To manage those lists,
 choose **Open** in the **Checklist** row in **Settings**. In **Firm’s Checklist**, use **Import a List…** to
-paste a list or choose a Word, RTF, PDF, OpenDocument text (`.odt`), or plain text file.
+paste a list or choose a Word, RTF, OpenDocument text (`.odt`), or plain text file.
 
 Deal checklist results include:
 
@@ -86,7 +86,8 @@ Punchlist has a native dark mode. By default it matches the Windows light or dar
 - **Deal memo.** From the **⋯** menu at the top of the deal's page, choose **Deal Memo…** to create a Word or PDF
   memo of the findings, checklist, and Q&amp;A. The memo reports facts and makes no recommendation.
 - **Search.** Press Ctrl K to search deals, findings, checklist items, questions, and documents.
-- **Drafts.** Earlier drafts of an agreement stay listed under the latest one, and you can compare any two. Tracked changes are read directly from the Word file.
+- **Drafts.** Earlier drafts of an agreement stay listed under the latest one. Name two files in Chat to ask what
+  changed between them. Tracked changes are read directly from the Word file.
 - **Restore.** Bring back deleted findings and questions, and see who deleted them and when.
 
 ## How it works

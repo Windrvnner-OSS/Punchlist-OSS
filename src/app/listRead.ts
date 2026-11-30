@@ -34,7 +34,7 @@ export async function readList(
 }
 
 /** The files a list can be brought in from: documents and plain text. */
-const FILE_EXTENSIONS = ['.docx', '.docm', '.doc', '.odt', '.rtf', '.pdf', '.txt', '.text', '.md'];
+const FILE_EXTENSIONS = ['.docx', '.docm', '.doc', '.odt', '.rtf', '.txt', '.text', '.md'];
 export const LIST_ACCEPT = FILE_EXTENSIONS.join(',');
 const PLAIN = /\.(txt|text|md)$/;
 
@@ -67,7 +67,7 @@ export async function readListFile(
 ): Promise<Result<{ lines: string[] }>> {
   const name = file.name.toLowerCase();
   if (!FILE_EXTENSIONS.some((extension) => name.endsWith(extension))) {
-    const message = 'Choose a Word document, PDF, OpenDocument text document, RTF, or text file';
+    const message = 'Choose a Word document, OpenDocument text document, RTF, or text file';
     return fail({ kind: 'invalid', message });
   }
   let bytes: Uint8Array;

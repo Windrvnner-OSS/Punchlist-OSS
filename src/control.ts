@@ -275,7 +275,8 @@ const SPEC = {
       20,
     ),
     shortlist: count(100, 'Best-ranked documents the fast model picks a call\'s documents from.', 8, 1000),
-    itemsPerCall: count(20, 'Checklist items checked in one call.', 1, 50),
+    itemsPerCall: count(20, 'Most checklist items the standard model is given in one call on documents a check already has.', 1, 50),
+    checkBatch: count(4, 'Checklist items one run of the check agent works on together.', 1, 20),
     inputTokens: count(180_000, 'Most tokens one model call may send, documents included. Batches of items are '
       + 'sized to fit and a chat is compacted before it outgrows it. Documents are read by the service, so the app '
       + 'cannot count them: a call the service refuses as too long is asked again with fewer of its drafts\' tracked '
@@ -303,8 +304,8 @@ const SPEC = {
     ratingReplyTokens: count(25, 'The same for one finding\'s risk rating in the memo.', 5, 500),
     charsPerToken: count(3, 'Characters taken as one token when the app counts the text it sends (English averages about four, so three counts on the high side).', 1, 8),
     chatTurns: count(25,
-      'About how many turns one run of the chat agent, in a chat or in the checks\' gap search, '
-      + 'takes before it answers with what it has.', 1, 100),
+      'About how many turns one run of the chat agent, in a chat or of the check agent on a batch of items, '
+      + 'takes before it answers with what it has. At least two, so that a run can use a tool and then answer.', 2, 100),
     aiRetries: count(2, 'Times an AI call that failed, or gave an empty reply, is asked again quietly before the failure is shown. A service that cannot be reached is waited for instead.', 0, 5),
     askedCutoff: count(
       80,
@@ -317,9 +318,16 @@ const SPEC = {
       100,
     ),
     searchCalls: count(15,
-      'About how many calls one search run, in a chat or in the checks, makes before it returns what it found.',
+      'About how many calls one search run in a chat makes before it returns what it found.',
       1, 50),
     sameFolder: count(70, "Percent of what is recorded in a deal folder that a PC must find unchanged in its copy before what it does not find there (deleted, or a new version saved over it) leaves the deal for every PC. Below it, the PC takes away only what it had seen itself, so a PC with part of a folder takes nothing from the others.", 51, 100),
+    samplePercent: count(10,
+      'Percent of what the fast model passes in a check that the standard model checks again as a sample, '
+      + 'never fewer than limits.sampleLeast. Every flagged item is checked in full regardless.',
+      1, 100),
+    sampleLeast: count(5,
+      'The fewest passes the standard model checks again as a sample (all of them when fewer passed).',
+      1, 100),
     searchPage: count(
       25,
       'Findings or questions one search of them gives the chat at a time; the chat asks for the next page. ' +
@@ -353,8 +361,9 @@ const SPEC = {
     searchFiller: words([
       'the', 'and', 'for', 'are', 'was', 'were', 'not', 'any', 'has', 'had', 'its', 'all', 'can', 'did', 'how', 'who', 'why', 'but', 'you', 'our', 'out', 'say', 'says', 'said',
       'each', 'more', 'most', 'some', 'than', 'then', 'them', 'they', 'been', 'being', 'will', 'still', 'what', 'which', 'where', 'when', 'does', 'have', 'that', 'this', 'with',
-      'from', 'about', 'please', 'confirm', 'provide', 'there', 'their', 'would', 'should', 'could', 'into', 'under', 'between', 'document', 'documents', 'of', 'to', 'in', 'on',
-      'at', 'by', 'is', 'it', 'as', 'an', 'or', 'be', 'we', 'no', 'do', 'if', 'so', 'up', 'us', 'he', 'me', 'my', 'pdf', 'doc', 'docx', 'xls', 'xlsx', 'xlsm', 'csv', 'ppt', 'pptx',
+      'from', 'about', 'please', 'confirm', 'provide', 'there', 'their', 'would', 'should', 'could', 'into', 'under',
+      'between', 'of', 'to', 'in', 'on',
+      'at', 'by', 'is', 'it', 'as', 'an', 'or', 'be', 'we', 'no', 'do', 'if', 'so', 'up', 'us', 'he', 'me', 'my',
     ], 'Filler words left out when a question is matched to documents (lower case).', 0, 2000),
     indexFiller: words(`a about above after again against all also am an and any are aren as at be because been before being below between both but by
 can cannot could couldn did didn do does doesn doing don down during each either else etc ever every few for from further had hadn has hasn have haven having he her here hers herself him himself his how however
@@ -362,7 +371,8 @@ i if in into is isn it its itself just let ll may me might more most much must m
 re same shan she should shouldn so some such than that the their theirs them themselves then there these they this those through thus to too under until up upon us ve very was wasn we were weren what when where
 whether which while who whom whose why will with within without won would wouldn yes yet you your yours yourself yourselves
 shall hereby herein hereof hereto hereunder thereof thereto therein thereby thereunder whereas whereby pursuant including include includes included
-page pages www http https com pdf doc docx xls xlsx`.split(/\s+/), "Filler words left out of a document's most-used words when it is indexed (lower case).", 0, 2000),
+page pages www http https com`.split(/\s+/),
+    "Filler words left out of a document's most-used words when it is indexed (lower case).", 0, 2000),
     askWords: words(['executed', 'execution', 'copy', 'copies', 'provided', 'provide', 'confirm', 'confirmed', 'party', 'parties', 'term', 'terms', 'lender', 'lenders', 'consent', 'consents',
       'default', 'evidence', 'required', 'requirement', 'requirements', 'satisfactory', 'relevant', 'material', 'applicable', 'full', 'force', 'effect', 'valid', 'place', 'review', 'details', 'summary', 'list', 'other'],
       "Words checklist items use to ask for something (\"an executed copy of\"), which say nothing about what a document is: left out when an item is matched to documents for the core set (lower case).", 0, 500),

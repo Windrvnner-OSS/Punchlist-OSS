@@ -9,6 +9,15 @@ import { Source } from '../domain/model';
 import type { ConversationStore, KeptMessage, LocalStore } from '../ports';
 import { ok } from '../domain/result';
 
+/** The exchanges in thread order, including a final question whose answer has yet to appear. */
+export function displayPairs(thread: readonly Message[]): [Message, Message | undefined][] {
+  const pairs: [Message, Message | undefined][] = [];
+  for (let i = 0; i < thread.length; i += 2) {
+    pairs.push([thread[i], thread[i + 1]]);
+  }
+  return pairs;
+}
+
 /** The id given to the stand-in answer of a question whose answer never arrived (see `paired`). */
 export const unanswered = (questionId: string) => `${questionId}~unanswered`;
 const isStandIn = (m: Message) => m.id.endsWith('~unanswered');

@@ -180,7 +180,7 @@ Every size below was measured in the built app, in dark and light, at 1280×736 
   - **Spacing:** Capsules in a row are 8px apart; in the Q&A panel header the status and details are one 20px apart on the ink (16px and 12px margins), and a detail that does not fit on the top line goes onto the next, 10px below, starting at the header's left edge, at every window size. On Overview each capsule's left edge lines up with its label.
   - **Windows High Contrast:** The edge, icons, and chevron are drawn in `ButtonText`.
   - **Measured in the mock-ups:** Words sit within 0.25px of center and icons within 0.5px, with 10px inside each side.
-  - **Long values:** A capsule is as wide as its value, with no width cap, the counterparty too. The one exception is a value longer than the room its line has, which is cut with an ellipsis: in practice a counterparty near its 80-character limit at 1024px, which gives way before the deal's name in the trail.
+  - **Long values:** A capsule is as wide as its value, with no width cap, the counterparty too. The one exception is a value longer than the room its line has, which is cut with an ellipsis: in practice a long counterparty at 1024px, which gives way before the deal's name in the trail. Its tooltip holds the whole name.
   - **As built** (`src/ui/ui.css`, Editable values): Picks are `.pickbtn`, `button.qp`, `.qph .stsel` and `.headrow .hsel`; a typed value is an EditField with `cap`, whose `.efcap` holds the icon and the field, with its notes (Not saved, Changed elsewhere) outside the capsule. The question's status and Deal status are the same `Pick` (`src/ui/qa.tsx`). The Q&A panel's details are drawn plain by the block after it (The Q&A panel's details: `.qpanel .qprops`, `.qpanel .qlbl .sub.by`).
 - **Focus:** Focus is a 2px `--accent` outline, 2px off the element. Everything works from the keyboard alone.
 - **Targets:** Small targets are at least 24px high.
@@ -209,7 +209,7 @@ See reference screenshots 02, 11, and 12.
 - **Source popovers** (a cited phrase on hover or focus): A source popover has one 12.5px row per document, with the name in `--ink` and its places after a "·" in `--ink-3`; the places give way first to an ellipsis (whole in the tooltip). The one action sits under a 1px `--line` rule, in `--accent`. The popover is 360px wide and hangs 14px below the line box of the phrase's last line. A finding's name lists up to four documents, or three and "N more".
 - A cited phrase uses the pointer cursor if it opens a source. A phrase with a hover-only popover uses the default
   cursor (#440).
-- A source chip keeps its page or location and its reading or precedent tag at full width. The document name uses the
+- A source chip keeps its page or location and its reading tag at full width. The document name uses the
   shared ellipsis and full-name tooltip when it runs out of room. When the tail alone fills the slot, it keeps the
   end of the name with a leading ellipsis. The document icon also shows the full filename on hover when space is
   tight (#441).

@@ -60,7 +60,6 @@ export const Source = z.object({
   quote: z.string().max(32_767).optional(),
   dealId: z.string().optional(),
   reading: z.literal(true).optional(),
-  precedent: z.literal(true).optional(),
   draftCitationPrefixLength: z.number().int().nonnegative().optional(),
 }); // A source's other keys are dropped, including on a record from a newer build.
 export type Source = z.infer<typeof Source>;
@@ -89,6 +88,7 @@ export const QaLog = z.object({
   folder: z.string().min(1),
   sheet: z.string(),
   headerRow: z.number().int().positive(),
+  headers: z.array(z.object({ label: z.string(), column: z.number().int().nonnegative() })),
   mapping: z.record(z.string(), z.number().int().nonnegative().nullable()),
   last: z.object({
     archive: z.string(), at: z.string(), by: z.string(), sent: z.record(z.string(), z.record(z.string(), z.string())),

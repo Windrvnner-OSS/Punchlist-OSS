@@ -66,6 +66,19 @@ describe('the control file', () => {
     }
   });
 
+  it('ships the sample at 10 percent of the passes, at least 5, whole numbers from 1 to 100 (#1553)', () => {
+    expect([control.limits.samplePercent, control.limits.sampleLeast]).toEqual([10, 5]);
+    for (const key of ['samplePercent', 'sampleLeast'] as const) {
+      for (const value of [1, 50, 100]) {
+        expect(checkControl(edited((c) => { c.limits[key] = value; }))).toEqual([]);
+      }
+      for (const value of [0, 101, 2.5]) {
+        expect(checkControl(edited((c) => { c.limits[key] = value; })))
+          .toEqual([`limits.${key} must be a whole number from 1 to 100.`]);
+      }
+    }
+  });
+
   it('keeps the per-run allowances of the chat agent and the checks as the only call limits', () => {
     expect([control.limits.chatTurns, control.limits.searchCalls]).toEqual([25, 15]);
     expect(Object.keys(control.limits)).not.toContain('checkSearchCalls');
@@ -74,8 +87,8 @@ describe('the control file', () => {
   });
 
   it('reports every problem at once, and a value missing or of the wrong kind', () => {
-    const problems = checkControl(edited((c) => { c.limits.chatTurns = 0; delete c.limits.searchCalls; c.lists.searchFiller = 'agreement'; }));
-    expect(problems).toEqual(['limits.chatTurns must be a whole number from 1 to 100.', 'limits.searchCalls is missing.', 'lists.searchFiller must list 0 to 2000 entries.']);
+    const problems = checkControl(edited((c) => { c.limits.chatTurns = 1; delete c.limits.searchCalls; c.lists.searchFiller = 'agreement'; }));
+    expect(problems).toEqual(['limits.chatTurns must be a whole number from 2 to 100.', 'limits.searchCalls is missing.', 'lists.searchFiller must list 0 to 2000 entries.']);
   });
 
   it('binds a cloud sign-in to the address and sign-in fields, not to the model IDs', () => {

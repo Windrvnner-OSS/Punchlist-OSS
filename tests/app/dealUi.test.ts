@@ -4,7 +4,7 @@ import { checkedOffer } from '../../src/app/answerOffer';
 import { ask } from '../../src/app/conversations';
 import { allHits, loadAllForSearch } from '../../src/app/search';
 import { dealUiOnRouteChange, initialState, myDeals } from '../../src/app/state';
-import { pickNames } from '../../src/app/dealUi';
+import { canChooseModel, pickNames } from '../../src/app/dealUi';
 import { Item, itemId } from '../../src/domain/checklist';
 import { firstMember } from '../../src/domain/model';
 import { derivedId } from '../../src/domain/derivedId';
@@ -27,12 +27,29 @@ it('retains same-deal filters and clears them across a deal boundary with explic
     .toMatchObject({ selectedChecklist: 'item', checklistFilter: 'gap', selectedQuestion: null });
 });
 
+it('offers the default-model choice only when multiple models are available', () => {
+  const state = initialState();
+  expect(canChooseModel(state)).toBe(false);
+  state.models.push({ id: 'fast', name: 'Fast' });
+  expect(canChooseModel(state)).toBe(false);
+  state.models.push({ id: 'careful', name: 'Careful' });
+  expect(canChooseModel(state)).toBe(true);
+});
+
 it('sorts pick names naturally and matches the trimmed query without changing the names or accents', () => {
   const names = ['Phase 10', ' Résumé ', 'Phase 2', 'Résumé'].map((name, n) => ({ name, n }));
-  expect(pickNames(names, '  PHASE ').map((x) => x.n)).toEqual([2, 0]);
-  expect(pickNames(names, 'resume')).toEqual([]);
-  expect(pickNames(names, 'résumé').map((x) => x.name)).toEqual([' Résumé ', 'Résumé']);
+  expect(pickNames(names, '  PHASE ', '').shown.map((entry) => entry.n)).toEqual([2, 0]);
+  expect(pickNames(names, 'resume', '').shown).toEqual([]);
+  expect(pickNames(names, 'résumé', '').shown.map((entry) => entry.name)).toEqual([' Résumé ', 'Résumé']);
   expect(names[0].name).toBe('Phase 10');
+});
+
+it('checks canonical membership before searching so a hidden known name stays known', () => {
+  const names = [{ name: 'Project  Finance' }, { name: 'Renewable Power' }];
+  expect(pickNames(names, 'renewable', '  PROJECT finance ')).toEqual({
+    known: true, shown: [{ name: 'Renewable Power' }],
+  });
+  expect(pickNames(names, 'renewable', 'Infrastructure').known).toBe(false);
 });
 
 it('settles off only on a mounted checklist after listeners see the triggering state', async () => {

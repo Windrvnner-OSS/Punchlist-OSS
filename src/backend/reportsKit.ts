@@ -6,7 +6,7 @@ import type { Repository } from '../ports';
 import type { Source } from '../domain/model';
 import { derivedId } from '../domain/derivedId';
 import type { DocRecord } from './documents';
-import { families, inPrecedents } from './families';
+import { families } from './families';
 import { type Known, type Issue, reportTitleKey, sameReportIssue } from './reportTypes';
 
 /** what the finding writes need beside the store */
@@ -151,8 +151,7 @@ export interface Candidates {
 
 /**
  * The documents that may be reports, and each newest draft's earlier drafts. Only the newest draft of a report is read,
- * compared with what an earlier draft raised; a blackline, another project's precedent and a document in a closed
- * folder are not read.
+ * compared with what an earlier draft raised; a blackline and a document in a closed folder are not read.
  */
 export function reportCandidates(all: DocRecord[], c: Candidates) {
   const earlier = new Map<string, string[]>();
@@ -164,7 +163,7 @@ export function reportCandidates(all: DocRecord[], c: Candidates) {
     for (const d of drafts) older.add(d);
   }
   const readable = (r: DocRecord) => !c.shut.has(r.docId) && !c.blacklines.has(r.docId) && !older.has(r.docId);
-  return { docs: all.filter((r) => readable(r) && !inPrecedents(c.where(r))), earlier };
+  return { docs: all.filter(readable), earlier };
 }
 
 /** what running sweeps in the background needs */

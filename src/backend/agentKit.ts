@@ -6,6 +6,7 @@ import type { DocRecord } from './documents';
 import type { ToolSpec } from './service';
 import type { QaRecord } from './qaRow';
 import type { ChangeShare } from './limits';
+import type { TreeKit } from './agentTreeKit';
 
 /** a document a model was given, cited by its id (recordIds.ts `docHandle`, #1162) */
 export interface Sent { dealId: string; rec: DocRecord }
@@ -66,6 +67,11 @@ export interface AgentKit {
   ranking(deals: string[], query: string): Promise<DealDoc[]>;
   /** the search helper's reading of one page of that ranking, on the service, as it is: no pick, one round */
   readPage(deals: string[], model: string, ask: string, docs: DealDoc[]): Promise<Looked>;
+  /**
+   * Optional: the deal's documents as the check agent's tree tools see them (agentTreeKit.ts): what this person may
+   * open, with summaries and draft families, and a search of them that asks no model
+   */
+  tree?(dealId: string): TreeKit;
   /** the words of a text as a search compares them; with `dealId`, the deal's short names given their long form too */
   words(text: string, dealId?: string): Set<string>;
   /**

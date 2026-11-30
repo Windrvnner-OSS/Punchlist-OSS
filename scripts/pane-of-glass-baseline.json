@@ -28,20 +28,6 @@
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
   },
   {
-    "file": "src/ui/answer.tsx",
-    "kind": "list",
-    "line": "const suggested = deal ? (suggest ?? []).map((id) => state.questions[id]).filter((q) => !!q) : [];",
-    "count": 1,
-    "issue": 1264
-  },
-  {
-    "file": "src/ui/answer.tsx",
-    "kind": "list",
-    "line": "return tags.filter(Boolean).join(' · ');",
-    "count": 1,
-    "issue": 1264
-  },
-  {
     "file": "src/ui/answerCards.tsx",
     "kind": "list",
     "line": "location.hash = href.slice(1);",
@@ -54,27 +40,6 @@
     "line": "if (name.length <= 32 || w.length < 5) return name;",
     "count": 2,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/app.tsx",
-    "kind": "list",
-    "line": "const said = (text: string) => Object.values(s.deals).reduce((t, d) => (t.includes(d.name) ? t.split(d.name).join(middleName(d.name)) : t), text);",
-    "count": 1,
-    "issue": 1280
-  },
-  {
-    "file": "src/ui/app.tsx",
-    "kind": "list",
-    "line": "const shown = s.ui.toasts.slice(-3);",
-    "count": 1,
-    "issue": 1280
-  },
-  {
-    "file": "src/ui/app.tsx",
-    "kind": "list",
-    "line": "const t = [...st.toasts].reverse().find((x) => x.action?.opId);",
-    "count": 2,
-    "issue": 1280
   },
   {
     "file": "src/ui/app.tsx",
@@ -100,23 +65,9 @@
   {
     "file": "src/ui/app.tsx",
     "kind": "pattern",
-    "line": "const startedOn = useRef<string | null>((/d_[0-9A-Za-z]+/.exec(location.hash) ?? [null])[0]);",
-    "count": 1,
-    "issue": 1356
-  },
-  {
-    "file": "src/ui/app.tsx",
-    "kind": "pattern",
     "line": "const t = e.target as HTMLElement; const typing = /INPUT|TEXTAREA|SELECT/.test(t.tagName) || t.isContentEditable;",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/checklist.tsx",
-    "kind": "limit",
-    "line": "const first = r.sources?.[0]; const where = first ? `${first.doc}, ${first.loc}${r.sources!.length > 1 ? ` and ${r.sources!.length - 1} more` : ''}` : r.docs.slice(0, 2).map((x) => x.name).join(', ') + (r.docs.length > 2 ? ` and ${r.docs.length - 2} more` : '');",
-    "count": 2,
-    "issue": 1292
   },
   {
     "file": "src/ui/checklist.tsx",
@@ -149,13 +100,6 @@
   {
     "file": "src/ui/checklist.tsx",
     "kind": "list",
-    "line": "const first = r.sources?.[0]; const where = first ? `${first.doc}, ${first.loc}${r.sources!.length > 1 ? ` and ${r.sources!.length - 1} more` : ''}` : r.docs.slice(0, 2).map((x) => x.name).join(', ') + (r.docs.length > 2 ? ` and ${r.docs.length - 2} more` : '');",
-    "count": 1,
-    "issue": 1298
-  },
-  {
-    "file": "src/ui/checklist.tsx",
-    "kind": "list",
     "line": "const hidden = folded.some(([k]) => k === on);   // the filter that is on is in the menu",
     "count": 1,
     "issue": 1394
@@ -168,34 +112,6 @@
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
   },
   {
-    "file": "src/ui/checklist.tsx",
-    "kind": "list",
-    "line": "const short = mode >= 1; const folded = mode >= 2 ? filters.filter(([k]) => RARE.includes(k)) : [];",
-    "count": 1,
-    "issue": 1298
-  },
-  {
-    "file": "src/ui/citedEditor.tsx",
-    "kind": "limit",
-    "line": "const full = editorText(box).length - selectedText().length >= TEXT_MAX;",
-    "count": 1,
-    "issue": 1304
-  },
-  {
-    "file": "src/ui/citedEditor.tsx",
-    "kind": "limit",
-    "line": "if (end + letter.length > room) break;",
-    "count": 1,
-    "issue": 1304
-  },
-  {
-    "file": "src/ui/citedEditor.tsx",
-    "kind": "limit",
-    "line": "if (fitted.length > words.length) document.execCommand('insertLineBreak');",
-    "count": 1,
-    "issue": 1304
-  },
-  {
     "file": "src/ui/citedEditor.tsx",
     "kind": "limit",
     "line": "if (letters.length <= TAG_MAX) return letters.join('');",
@@ -204,108 +120,10 @@
   },
   {
     "file": "src/ui/citedEditor.tsx",
-    "kind": "limit",
-    "line": "if (start + piece.text.length > end) return text.slice(0, piece.ref ? start : end);",
-    "count": 1,
-    "issue": 1304
-  },
-  {
-    "file": "src/ui/citedEditor.tsx",
-    "kind": "limit",
-    "line": "if (text.length <= room) return text;",
-    "count": 1,
-    "issue": 1304
-  },
-  {
-    "file": "src/ui/citedEditor.tsx",
-    "kind": "list",
-    "line": "&& clip.sources.every((x: Source) => typeof x?.docId === 'string' && typeof x?.loc === 'string');",
-    "count": 1,
-    "issue": 1311
-  },
-  {
-    "file": "src/ui/citedEditor.tsx",
-    "kind": "list",
-    "line": "const at = from ? sources.findIndex((x) => x.docId === from.docId && x.loc === from.loc) : -1;",
-    "count": 1,
-    "issue": 1311
-  },
-  {
-    "file": "src/ui/citedEditor.tsx",
-    "kind": "list",
-    "line": "if (start + piece.text.length > end) return text.slice(0, piece.ref ? start : end);",
-    "count": 1,
-    "issue": 1311
-  },
-  {
-    "file": "src/ui/citedEditor.tsx",
     "kind": "list",
     "line": "return `${letters.slice(0, TAG_MAX - 1).join('').trimEnd()}…`;",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/citedEditor.tsx",
-    "kind": "list",
-    "line": "return text.slice(0, end);",
-    "count": 1,
-    "issue": 1311
-  },
-  {
-    "file": "src/ui/citedEditor.tsx",
-    "kind": "loop",
-    "line": "for (const code of Array.from(page.querySelectorAll('script, style'))) code.remove();",
-    "count": 1,
-    "issue": 1319
-  },
-  {
-    "file": "src/ui/citedEditor.tsx",
-    "kind": "loop",
-    "line": "for (const letter of graphemes(text)) {",
-    "count": 1,
-    "issue": 1319
-  },
-  {
-    "file": "src/ui/citedEditor.tsx",
-    "kind": "loop",
-    "line": "for (const node of Array.from(root.childNodes)) out += nodeText(node);",
-    "count": 1,
-    "issue": 1319
-  },
-  {
-    "file": "src/ui/citedEditor.tsx",
-    "kind": "loop",
-    "line": "for (const piece of markerPieces(clip.text, clip.sources.length)) {",
-    "count": 1,
-    "issue": 1319
-  },
-  {
-    "file": "src/ui/citedEditor.tsx",
-    "kind": "loop",
-    "line": "for (const piece of markerPieces(text, sourceCount)) {",
-    "count": 1,
-    "issue": 1319
-  },
-  {
-    "file": "src/ui/citedEditor.tsx",
-    "kind": "pattern",
-    "line": "const fitted = fitTo(text.replace(/\\r\\n?/g, '\\n'), Math.max(0, room), sources.length);",
-    "count": 1,
-    "issue": 1324
-  },
-  {
-    "file": "src/ui/citedEditor.tsx",
-    "kind": "pattern",
-    "line": "const words = fitted.replace(/\\n+$/, '');",
-    "count": 1,
-    "issue": 1324
-  },
-  {
-    "file": "src/ui/citedEditor.tsx",
-    "kind": "pattern",
-    "line": "else out = out.replace(/[ \\t]+$/, '');   // the space before a marker left out goes with it",
-    "count": 1,
-    "issue": 1324
   },
   {
     "file": "src/ui/closeSettled.tsx",
@@ -355,13 +173,6 @@
     "line": "const changedOn = c.versions.filter((v) => !v.deleted).map((v) => v.from).join(' and ');",
     "count": 1,
     "issue": 1395
-  },
-  {
-    "file": "src/ui/conflict.tsx",
-    "kind": "list",
-    "line": "const data = (c.versions.find((v) => v.data)?.data ?? null) as { title?: string; text?: string } | null;",
-    "count": 1,
-    "issue": 1357
   },
   {
     "file": "src/ui/conflict.tsx",
@@ -434,27 +245,6 @@
     "issue": 1407
   },
   {
-    "file": "src/ui/conversation.tsx",
-    "kind": "limit",
-    "line": "for (let i = 0; i < thread.length; i += 2) pairs.push([thread[i], thread[i + 1]]);",
-    "count": 1,
-    "issue": 1253
-  },
-  {
-    "file": "src/ui/conversation.tsx",
-    "kind": "loop",
-    "line": "for (let i = 0; i < thread.length; i += 2) pairs.push([thread[i], thread[i + 1]]);",
-    "count": 1,
-    "issue": 1253
-  },
-  {
-    "file": "src/ui/deal.tsx",
-    "kind": "limit",
-    "line": "<span class=\"tfacts\"><ReadOnlyContext.Provider value={locked}><EditField keep={`${d.id}:counterparty`} read={readDeal(d.id, 'counterparty')} label=\"Counterparty\" placeholder=\"Counterparty\" className=\"edit inl\" cap={{ cls: 'lift', icon: <Icon name=\"building\" size={14} /> }} value={d.counterparty} rev={d.rev} maxLength={80} commit={(v, over) => store.dispatch(EditDeal, { dealId: d.id, counterparty: v }, { quiet: true, over })} /></ReadOnlyContext.Provider></span></div>",
-    "count": 1,
-    "issue": 1257
-  },
-  {
     "file": "src/ui/deal.tsx",
     "kind": "limit",
     "line": "const fits = (k: number) => { h.textContent = k >= letters.length ? name : `${letters.slice(0, k).join('').trimEnd()}…${tail}`; return h.scrollWidth <= room; };",
@@ -474,13 +264,6 @@
     "line": "<span class=\"tp\">{DEAL_PAGES.find((p) => p[0] === route)![1]}</span>",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/deal.tsx",
-    "kind": "list",
-    "line": "const facts = [d.target, d.side, indexing, d.milestone, folderLabel].filter(Boolean).join(' · ');",
-    "count": 1,
-    "issue": 1262
   },
   {
     "file": "src/ui/deal.tsx",
@@ -525,13 +308,6 @@
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
   },
   {
-    "file": "src/ui/dealLabel.tsx",
-    "kind": "pattern",
-    "line": "const label = text.replace(/\\s+/g, ' ');",
-    "count": 1,
-    "issue": 1276
-  },
-  {
     "file": "src/ui/deleted.tsx",
     "kind": "limit",
     "line": "{(groups.length > 1 || lists.length > 0) && (",
@@ -555,30 +331,9 @@
   {
     "file": "src/ui/deleted.tsx",
     "kind": "list",
-    "line": "lists.some((list) => list.doc === request.confirmation.input.doc);",
-    "count": 1,
-    "issue": 1286
-  },
-  {
-    "file": "src/ui/deleted.tsx",
-    "kind": "list",
     "line": "requestAnimationFrame(() => buttons().find((button) => button.dataset.restore === request?.key)?.focus());",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/dialogs.tsx",
-    "kind": "limit",
-    "line": ": <input class=\"field\" id={`nd-${k}`} aria-labelledby={`nd-${k}-l`} placeholder=\"Not set\" maxLength={80} value={kinds[k] ?? ''} onInput={(e) => set({ [k]: (e.currentTarget as HTMLInputElement).value })} />}</div>);",
-    "count": 1,
-    "issue": 1293
-  },
-  {
-    "file": "src/ui/dialogs.tsx",
-    "kind": "limit",
-    "line": "<input class=\"field\" id=\"nd-cp\" maxLength={80} value={nd.counterparty ?? ''}",
-    "count": 1,
-    "issue": 1293
   },
   {
     "file": "src/ui/dialogs.tsx",
@@ -625,13 +380,6 @@
   {
     "file": "src/ui/dialogs.tsx",
     "kind": "list",
-    "line": "onClick={() => set({ folders: nd.folders.filter((_, at) => at !== index) })}>",
-    "count": 1,
-    "issue": 1299
-  },
-  {
-    "file": "src/ui/dialogs.tsx",
-    "kind": "list",
     "line": "xs.find((b) => b.getAttribute('aria-label') === `Remove ${path}`)?.focus();",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
@@ -646,51 +394,9 @@
   {
     "file": "src/ui/docMenu.tsx",
     "kind": "limit",
-    "line": "<div class={`dm-r ${on ? 'on' : ''} ${many ? 'many' : ''} ${pages.length === 1 ? 'single' : ''} ${also ? 'also' : ''}`} onClick={() => pick(on ? current : pages[0].i)}>",
-    "count": 1,
-    "issue": 1312
-  },
-  {
-    "file": "src/ui/docMenu.tsx",
-    "kind": "limit",
     "line": "const many = pages.length > 3;",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/docMenu.tsx",
-    "kind": "limit",
-    "line": "const secs = menuSections(docs, aside); const current = aside ? -1 : index ?? 0; const titled = headed || secs.length > 1;",
-    "count": 1,
-    "issue": 1312
-  },
-  {
-    "file": "src/ui/docMenu.tsx",
-    "kind": "limit",
-    "line": "if (all.length < 2) return null;",
-    "count": 1,
-    "issue": 1312
-  },
-  {
-    "file": "src/ui/docMenu.tsx",
-    "kind": "limit",
-    "line": "return { text: names.length === 1 ? `Also in ${names[0]}` : `Also in ${names.length} more folders: ${names.join(', ')}`, title: rest.map((p) => [...p.folder.split('/').filter(Boolean), p.name].join(' › ')).join('\\n') };",
-    "count": 1,
-    "issue": 1312
-  },
-  {
-    "file": "src/ui/docMenu.tsx",
-    "kind": "list",
-    "line": "const on = g.items.some((it) => it.i === current);",
-    "count": 1,
-    "issue": 1312
-  },
-  {
-    "file": "src/ui/docMenu.tsx",
-    "kind": "list",
-    "line": "return { text: names.length === 1 ? `Also in ${names[0]}` : `Also in ${names.length} more folders: ${names.join(', ')}`, title: rest.map((p) => [...p.folder.split('/').filter(Boolean), p.name].join(' › ')).join('\\n') };",
-    "count": 1,
-    "issue": 1317
   },
   {
     "file": "src/ui/docName.tsx",
@@ -792,34 +498,6 @@
   },
   {
     "file": "src/ui/docPanel.tsx",
-    "kind": "limit",
-    "line": "const canStep = aside ? docs.length > 0 : docs.length > 1;",
-    "count": 1,
-    "issue": 1340
-  },
-  {
-    "file": "src/ui/docPanel.tsx",
-    "kind": "limit",
-    "line": "const citationCount = !aside && docs.length > 1 ? `Citation ${(index ?? 0) + 1} of ${docs.length}` : null;",
-    "count": 1,
-    "issue": 1340
-  },
-  {
-    "file": "src/ui/docPanel.tsx",
-    "kind": "list",
-    "line": "const citing = docs.findIndex((doc) => docKey(doc) === docKey(current) && pageNo(doc.loc) === to);",
-    "count": 1,
-    "issue": 969
-  },
-  {
-    "file": "src/ui/docPanel.tsx",
-    "kind": "list",
-    "line": "const listed = docs.findIndex((doc) => doc.docId === draft.docId);",
-    "count": 1,
-    "issue": 969
-  },
-  {
-    "file": "src/ui/docPanel.tsx",
     "kind": "pattern",
     "line": "<h4>{current.doc.replace(/\\.(pdf|xlsx?)$/i, '')}</h4>",
     "count": 1,
@@ -828,42 +506,7 @@
   {
     "file": "src/ui/docPanel.tsx",
     "kind": "pattern",
-    "line": "const cited = page.cell ? /^([A-Z]+)(\\d+)$/.exec(page.cell) : null;",
-    "count": 1,
-    "issue": 1245
-  },
-  {
-    "file": "src/ui/docPanel.tsx",
-    "kind": "pattern",
     "line": "const isNumber = (cell: string) => /^[\\d.,()%-]+$/.test(cell);",
-    "count": 1,
-    "issue": 1245
-  },
-  {
-    "file": "src/ui/drafts.tsx",
-    "kind": "list",
-    "line": "const cur = drafts.find((d) => d.docId === docId); if (!cur) return null;",
-    "count": 1,
-    "issue": 1247
-  },
-  {
-    "file": "src/ui/drafts.tsx",
-    "kind": "pattern",
-    "line": "const m = d.date ? /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(d.date) : null;",
-    "count": 1,
-    "issue": 1250
-  },
-  {
-    "file": "src/ui/editField.tsx",
-    "kind": "loop",
-    "line": "for (const exit of leaving) exit();",
-    "count": 1,
-    "issue": 1256
-  },
-  {
-    "file": "src/ui/editField.tsx",
-    "kind": "pattern",
-    "line": "return type === 'date' && !focused && !half && /^\\d{4}-\\d{2}-\\d{2}$/.test(value) ? fmtDate(value) : '';",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
   },
@@ -890,13 +533,6 @@
   },
   {
     "file": "src/ui/findings.tsx",
-    "kind": "limit",
-    "line": "const why = qs.length ? `Response received on ${qs.slice(0, 3).join(', ')}${qs.length > 3 ? ` and ${qs.length - 3} more` : ''}` : f.updatedWhy === CHECK_REASON ? `Found by the check on ${fmtDate(localYmd(f.updatedAt))}` : f.updatedWhy;",
-    "count": 1,
-    "issue": 1290
-  },
-  {
-    "file": "src/ui/findings.tsx",
     "kind": "list",
     "line": "const open = () => { if (onFinding) onFinding(f); else location.hash = findingHref(f).slice(1); };",
     "count": 1,
@@ -908,34 +544,6 @@
     "line": "const out = c?.left ? [c.left.items ? n(c.left.items, 'checklist item', 'checklist items') : '', c.left.findings ? n(c.left.findings, 'finding', 'findings') : ''].filter(Boolean).join(' and ') : '';",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/findings.tsx",
-    "kind": "list",
-    "line": "const src = part.refs.map((n) => sources[n - 1]).filter(Boolean);",
-    "count": 1,
-    "issue": 1302
-  },
-  {
-    "file": "src/ui/findings.tsx",
-    "kind": "list",
-    "line": "const why = qs.length ? `Response received on ${qs.slice(0, 3).join(', ')}${qs.length > 3 ? ` and ${qs.length - 3} more` : ''}` : f.updatedWhy === CHECK_REASON ? `Found by the check on ${fmtDate(localYmd(f.updatedAt))}` : f.updatedWhy;",
-    "count": 1,
-    "issue": 1302
-  },
-  {
-    "file": "src/ui/findings.tsx",
-    "kind": "pattern",
-    "line": "{prev && <details class=\"prev\"><summary>Previous version · {fmtDate(localYmd(prev.at))}{wasReviewed ? ` · reviewed by ${wasReviewed.by}` : ''}</summary><p class=\"dtxt\">{(prev.from as string[]).join(' ').replace(/\\s*\\[\\d+\\]/g, '')}</p></details>}",
-    "count": 1,
-    "issue": 1361
-  },
-  {
-    "file": "src/ui/findingsHead.tsx",
-    "kind": "list",
-    "line": "const hasExtraFilters = [FF.workstream, FF.reviewed].some(Boolean);",
-    "count": 1,
-    "issue": 1316
   },
   {
     "file": "src/ui/firmChecklistRead.tsx",
@@ -973,39 +581,11 @@
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
   },
   {
-    "file": "src/ui/foldersParts.tsx",
-    "kind": "list",
-    "line": "const drop = () => change(folders.filter((_, j) => j !== i));",
-    "count": 1,
-    "issue": 1362
-  },
-  {
     "file": "src/ui/headingRowField.tsx",
     "kind": "limit",
     "line": "<input class=\"field\" id={id} type=\"number\" aria-label=\"Heading row\" min={1} step={1} value={text}",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/homeExamples.ts",
-    "kind": "limit",
-    "line": "if (names.length > 1) examples.splice(2, 0, ABOUT_TWO.replace('{a}', () => names[0]).replace('{b}', () => names[1]));",
-    "count": 1,
-    "issue": 1364
-  },
-  {
-    "file": "src/ui/homeExamples.ts",
-    "kind": "list",
-    "line": "const names = dealNames.filter((name) => name.trim());",
-    "count": 1,
-    "issue": 1365
-  },
-  {
-    "file": "src/ui/homeExamples.ts",
-    "kind": "list",
-    "line": "if (names.length > 1) examples.splice(2, 0, ABOUT_TWO.replace('{a}', () => names[0]).replace('{b}', () => names[1]));",
-    "count": 1,
-    "issue": 1365
   },
   {
     "file": "src/ui/homeExamples.ts",
@@ -1141,13 +721,6 @@
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
   },
   {
-    "file": "src/ui/limit.ts",
-    "kind": "limit",
-    "line": "export const atLimit = (text: string) => text.length >= TEXT_MAX;",
-    "count": 1,
-    "issue": 1265
-  },
-  {
     "file": "src/ui/nav.ts",
     "kind": "list",
     "line": "if (typeof window !== 'undefined') window.addEventListener('hashchange', (e) => { const old = new URL(e.oldURL).hash.slice(1); if (!old.startsWith('finding-')) beforeFinding = old; });",
@@ -1265,13 +838,6 @@
     "line": "const firstWords = (n: number) => words.slice(0, n).join(' ').replace(/,$/, '');",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/overview.tsx",
-    "kind": "limit",
-    "line": ": <EditField keep={`${d.id}:${k}`} read={readDeal(d.id, k)} label={label} placeholder=\"Not set\" className=\"edit inl\" cap={{}} value={d[k]} rev={d.rev} maxLength={80} commit={(v, over) => store.dispatch(EditDeal, { dealId: d.id, [k]: v }, { quiet: true, over })} />}</div>);",
-    "count": 1,
-    "issue": 1315
   },
   {
     "file": "src/ui/overview.tsx",
@@ -1407,13 +973,6 @@
     "issue": 1400
   },
   {
-    "file": "src/ui/pastList.tsx",
-    "kind": "list",
-    "line": "return [dealName, conversation.about].filter(Boolean).join(' · ');",
-    "count": 1,
-    "issue": 1369
-  },
-  {
     "file": "src/ui/pdfPage.tsx",
     "kind": "timer",
     "line": "const timer = window.setTimeout(() => void draw(), drawn.current ? 120 : 0);",
@@ -1426,13 +985,6 @@
     "line": "const searching = names.length >= SEARCH_FROM;",
     "count": 1,
     "issue": 1401
-  },
-  {
-    "file": "src/ui/pickList.tsx",
-    "kind": "list",
-    "line": "const known = names.some((x) => key(x.name) === key(cur));",
-    "count": 1,
-    "issue": 1372
   },
   {
     "file": "src/ui/pickList.tsx",
@@ -1461,20 +1013,6 @@
     "line": "const many = w.ask.length > 1; const title = many ? 'Where do these edits go?' : 'Where does this edit go?';",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/placeKept.tsx",
-    "kind": "list",
-    "line": "const edit = a.cells.filter((c) => c.changed).map((c) => `${c.heading}: ${shown(c.theirs)}`).join(' · ');",
-    "count": 1,
-    "issue": 1248
-  },
-  {
-    "file": "src/ui/placeKept.tsx",
-    "kind": "list",
-    "line": "const left = chose.filter((c) => c === undefined).length;",
-    "count": 1,
-    "issue": 1248
   },
   {
     "file": "src/ui/popups.ts",
@@ -1587,13 +1125,6 @@
     "line": ": list.length ? [...(shownFrom ? [<div key=\"vtop\" aria-hidden=\"true\" style={{ height: `${shownFrom * rowH.current}px` }} />] : []), ...list.slice(shownFrom, shownTo).map((r) => (",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/qa.tsx",
-    "kind": "list",
-    "line": "[mark(r), hide.response && (waiting(r) || beside(r)) ? rowDraftNote(r) : ''].filter(Boolean).join(' · ');",
-    "count": 1,
-    "issue": 1266
   },
   {
     "file": "src/ui/qa.tsx",
@@ -1912,17 +1443,10 @@
   },
   {
     "file": "src/ui/research.tsx",
-    "kind": "list",
-    "line": "const drafts = useDrafts(dealId, docId); const newer = newerThan(drafts, docId); const me = drafts.find((d) => d.docId === docId);",
-    "count": 1,
-    "issue": 1375
-  },
-  {
-    "file": "src/ui/research.tsx",
     "kind": "pattern",
     "line": "const now = (text: string) => text.replace(/^Searched /, 'Searching ').replace(/^Reviewed /, 'Reviewing ').replace(/^Listed /, 'Listing ');",
     "count": 3,
-    "issue": 1376
+    "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
   },
   {
     "file": "src/ui/research.tsx",
@@ -2074,13 +1598,6 @@
   {
     "file": "src/ui/search.tsx",
     "kind": "pattern",
-    "line": "const PAGES = /^(Q\\d+|(pp?\\.|pages?) ?\\d[\\d,;–—\\- ]*)$/i;",
-    "count": 1,
-    "issue": 1283
-  },
-  {
-    "file": "src/ui/search.tsx",
-    "kind": "pattern",
     "line": "const clipAt = bare.split(/\\s+/)[0].length > 15 ? name.length - bare.length : undefined;",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
@@ -2102,86 +1619,9 @@
   {
     "file": "src/ui/search.tsx",
     "kind": "pattern",
-    "line": "const twin = p.twin.replace(/\\s+/g, ' ');",
-    "count": 1,
-    "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/search.tsx",
-    "kind": "pattern",
     "line": "return <>{[...text.matchAll(/ *[^ ]+/g)].map(({ 0: word, index: start }) => {",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/searchMark.tsx",
-    "kind": "limit",
-    "line": "for (let i = 0; i < text.length; i++) {",
-    "count": 1,
-    "issue": 1287
-  },
-  {
-    "file": "src/ui/searchMark.tsx",
-    "kind": "list",
-    "line": "for (let at = folded.indexOf(q); at >= 0; at = folded.indexOf(q, at + q.length)) {",
-    "count": 2,
-    "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/searchMark.tsx",
-    "kind": "list",
-    "line": "out.push(text.slice(shown));",
-    "count": 1,
-    "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/searchMark.tsx",
-    "kind": "list",
-    "line": "out.push(text.slice(shown, start), <b key={start}>{text.slice(start, end)}</b>);",
-    "count": 2,
-    "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/searchMark.tsx",
-    "kind": "loop",
-    "line": "for (const c of one) {",
-    "count": 1,
-    "issue": 1291
-  },
-  {
-    "file": "src/ui/searchMark.tsx",
-    "kind": "loop",
-    "line": "for (let at = folded.indexOf(q); at >= 0; at = folded.indexOf(q, at + q.length)) {",
-    "count": 1,
-    "issue": 1291
-  },
-  {
-    "file": "src/ui/searchMark.tsx",
-    "kind": "loop",
-    "line": "for (let i = 0; i < text.length; i++) {",
-    "count": 1,
-    "issue": 1291
-  },
-  {
-    "file": "src/ui/searchMark.tsx",
-    "kind": "pattern",
-    "line": "const one = space ? ' ' : text[i].normalize('NFD').replace(/\\p{M}+/gu, '').toLowerCase();",
-    "count": 1,
-    "issue": 1294
-  },
-  {
-    "file": "src/ui/searchMark.tsx",
-    "kind": "pattern",
-    "line": "const space = /\\s/.test(text[i]);",
-    "count": 1,
-    "issue": 1294
-  },
-  {
-    "file": "src/ui/settings.tsx",
-    "kind": "limit",
-    "line": "{s.models.length > 1 && <div class=\"srow\" id=\"s-modelrow\"><div class=\"k\">Default Model</div><div class=\"seg\"",
-    "count": 1,
-    "issue": 1296
   },
   {
     "file": "src/ui/sidePane.tsx",
@@ -2189,13 +1629,6 @@
     "line": "<div class=\"qmeta\"><b>Q{q.n}</b><span class=\"st\">{STATUS_LABEL[q.status]}</span>{[q.workstream, q.priority, q.askedBy].filter(Boolean).map((x) => <span key={x}>{x}</span>)}</div>",
     "count": 2,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/sidePane.tsx",
-    "kind": "list",
-    "line": "const q = s.questions[side.id]; const answer = thread.find((m) => m.id === side.answer && m.state === 'done');",
-    "count": 1,
-    "issue": 1300
   },
   {
     "file": "src/ui/tip.ts",
@@ -2238,13 +1671,6 @@
     "line": "change({ askedBy: on ? [...filter.askedBy, firm] : filter.askedBy.filter((x) => x !== firm) });",
     "count": 1,
     "issue": 1406
-  },
-  {
-    "file": "src/ui/transfer.tsx",
-    "kind": "list",
-    "line": "const allFirms = firms.every((firm) => filter.askedBy.includes(firm));",
-    "count": 1,
-    "issue": 1318
   },
   {
     "file": "src/ui/twin.tsx",

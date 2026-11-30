@@ -18,8 +18,8 @@
  *      issues; an issue it no longer raises marks its finding "May be out of date", which never closes it (`read`,
  *      in reportRead.ts).
  *
- * Only the newest draft of a report is read; a blackline, a document in another project's precedents folder and one
- * in a folder this person may not open are not. Reports are read one at a time, so a read is shown what the reads
+ * Only the newest draft of a report is read; a blackline and one in a folder this person
+ * may not open are not. Reports are read one at a time, so a read is shown what the reads
  * before it raised. A cutoff records the verified issues with the attempt. The next sweep reads the whole file
  * for the remaining issues. Deal progress lists reads still incomplete after the existing attempt budget (#1212).
  * Work is claimed first, so two PCs seldom pay for

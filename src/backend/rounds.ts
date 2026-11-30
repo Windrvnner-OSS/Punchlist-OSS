@@ -13,6 +13,8 @@
  * other PC's file grow (`Observer`).
  */
 import { createHash } from 'node:crypto';
+import type { Source } from '../domain/model';
+import { lookOf, inPool } from './roundsLook';
 
 export type RoundKind = 'first' | 'quick' | 'deep' | 'rest';
 /**
@@ -23,6 +25,19 @@ export type RoundKind = 'first' | 'quick' | 'deep' | 'rest';
  *           result.
  */
 export type ItemStage = 'check' | 'glance' | 'revisit';
+/**
+ * What the fast model's look said of one item (#1553): `result` is its answer ('gap' when it found nothing, 'held'
+ * when a folder was closed or a document unread, 'weak' when it could not tell), `docs` and `where` are what it cited
+ * or read, so that another PC can settle a flagged item from the log alone.
+ */
+export interface LookedItem {
+  item: string;
+  result: 'ok' | 'finding' | 'gap' | 'held' | 'weak';
+  same: boolean;
+  was?: Outcome;
+  docs: string[];
+  where?: Source[];
+}
 /**
  * One piece of a round: a checklist item (`item:<id>`, with its wording and why it is looked at) or an open finding
  * (`finding:<id>`, with the arrivals it is read against).
@@ -54,7 +69,13 @@ export interface RoundDef {
   marked?: string[];
   /** for `rest`: the check round whose left-out pieces this one works */
   of?: string;
+  /** the share of passes the standard model checks again, and the fewest, as set when the round started (#1553) */
+  sample?: SampleSize;
 }
+/** the size of a sample: a percent of the passes, rounded up, and at least `least` (all of them when fewer passed) */
+export interface SampleSize { percent: number; least: number }
+/** a round planned before the setting existed was drawn with a tenth of the passes, at least five */
+const SAMPLE_BEFORE_SETTING: SampleSize = { percent: 10, least: 5 };
 export type Outcome = 'ok' | 'finding' | 'gap' | 'unsettled';
 /** A finding's answer from a look: whether it still stands (null: can't tell), and whether it was marked. */
 export interface VerifiedFinding { finding: string; stands: boolean | null; marked: boolean }
@@ -65,12 +86,15 @@ export interface RLine {
   pc?: string;
   item?: string;
   result?: Outcome;
+  /** a result the fast look wrote (#1553): a sample may settle the item again, and that later line counts */
+  pass?: true;
   finding?: string;
   round?: string;
   plan?: RoundDef;
   opening?: { id: string; kind: RoundKind; by: string; label?: string; who?: string };
   member?: { round: string; pc: string; label?: string; who?: string; epoch: number; ok: boolean };
   left?: { round: string; pc: string };
+  looked?: { round: string; items: LookedItem[] };
   glanced?: { round: string; items: { item: string; same: boolean; was?: Outcome }[] };
   verified?: { round: string; stage: 'fast' | 'standard'; findings: VerifiedFinding[] };
   sample?: { round: string; key: string; before?: Outcome; after?: Outcome };
@@ -132,15 +156,19 @@ export interface View {
   lines: RLine[];
 }
 
+type Merges = Map<string, { sources: Set<string>; extra: Map<string, Piece> }>;
+
 /** the state of every round, from the deal's lines in order */
 export function view(lines: RLine[]): View {
   const out: View = { rounds: new Map(), openings: new Map(), wanted: [], dues: [], lines };
-  for (const line of lines) readRoundLine(out, line);
+  const merges: Merges = new Map();
+  for (const line of lines) readRoundLine(out, line, merges);
+  readMergedWork(out.rounds, merges);
   return out;
 }
 
 /** What one line says about the rounds. A line says one thing: the first of these it has is the one read. */
-function readRoundLine(out: View, line: RLine) {
+function readRoundLine(out: View, line: RLine, merges: Merges) {
   const n = line.n ?? 0;
   if (line.opening) {
     if (!out.openings.has(line.opening.id)) out.openings.set(line.opening.id, { ...line.opening, n, ended: false });
@@ -151,7 +179,7 @@ function readRoundLine(out: View, line: RLine) {
   } else if (line.left) {
     out.rounds.get(line.left.round)?.left.add(line.left.pc);
   } else if (line.merged) {
-    readMerged(out, line.merged);
+    readMerged(out, line.merged, merges);
   } else if (line.abandoned) {
     endOpening(out, line.abandoned.round);
     const round = out.rounds.get(line.abandoned.round);
@@ -194,15 +222,43 @@ function readMember(out: View, member: NonNullable<RLine['member']>, n: number) 
 }
 
 /** a round merged into another: its lines count for that one, and its extra pieces join that one's list */
-function readMerged(out: View, merged: NonNullable<RLine['merged']>) {
+function readMerged(out: View, merged: NonNullable<RLine['merged']>, merges: Merges) {
   endOpening(out, merged.round);
   const round = out.rounds.get(merged.round);
   if (round && !round.end) round.end = { kind: 'merged', into: merged.into };
-  const into = out.rounds.get(merged.into);
-  if (!into) return;
-  into.ids.add(merged.round);
-  for (const piece of merged.extra ?? []) {
-    if (!into.pieces.some((x) => x.key === piece.key)) into.pieces.push(piece);
+  let work = merges.get(merged.into);
+  if (!work) {
+    work = { sources: new Set(), extra: new Map() };
+    merges.set(merged.into, work);
+  }
+  work.sources.add(merged.round);
+  addMergePieces(work.extra, merged.extra ?? []);
+}
+
+function addMergePieces(extra: Map<string, Piece>, pieces: Iterable<Piece>) {
+  for (const piece of pieces) {
+    if (!extra.has(piece.key)) extra.set(piece.key, piece);
+  }
+}
+
+/** A round merges into a lower ID. Read its sources first, regardless of merge line order (#466). */
+function readMergedWork(rounds: View['rounds'], merges: Merges) {
+  for (const targetId of [...merges.keys()].sort().reverse()) {
+    const { sources, extra } = merges.get(targetId)!;
+    for (const sourceId of [...sources]) {
+      const source = merges.get(sourceId);
+      if (!source) continue;
+      for (const inheritedId of source.sources) sources.add(inheritedId);
+      addMergePieces(extra, source.extra.values());
+    }
+    const round = rounds.get(targetId);
+    if (!round) continue;
+    for (const sourceId of sources) round.ids.add(sourceId);
+    if (!extra.size) continue;
+    const planned = new Set(round.pieces.map((piece) => piece.key));
+    for (const [key, piece] of extra) {
+      if (!planned.has(key)) round.pieces.push(piece);
+    }
   }
 }
 
@@ -228,10 +284,12 @@ export function serves(have: RoundKind, want: RoundKind): boolean {
 
 /**
  * Of two lines that settle the same piece in the same round, the one that counts: the one whose effect was written (a
- * finding raised, a mark made), otherwise the one from the PC whose id sorts first. The same everywhere, so every PC
+ * finding raised, a mark made), otherwise the one from the PC whose id sorts first. A look's pass never counts over
+ * a line that settled the item after it. The same everywhere, so every PC
  * shows the same.
  */
 export function counts<T extends RLine>(a: T, b: T, effect: (l: T) => boolean): T {
+  if (!!a.pass !== !!b.pass) return a.pass ? b : a;
   const effectA = effect(a);
   const effectB = effect(b);
   if (effectA !== effectB) return effectA ? a : b;
@@ -243,6 +301,7 @@ type Verdict = { stands: boolean | null; marked: boolean; pc?: string };
 export interface PieceFacts {
   result?: RLine;
   glance?: { same: boolean; was?: Outcome; pc?: string };
+  look?: Omit<LookedItem, 'item'> & { pc?: string };
   sample?: RLine;
   skipped?: RLine;
   fast?: Verdict;
@@ -272,6 +331,8 @@ function readFacts(line: RLine, r: RoundState, factsFor: (key: string) => PieceF
   if (line.item && line.result && line.round && r.ids.has(line.round)) {
     const facts = factsFor(`item:${line.item}`);
     facts.result = facts.result ? counts(facts.result, line, (y) => y.result === 'finding') : line;
+  } else if (line.looked && r.ids.has(line.looked.round)) {
+    readLooks(line, line.looked.items, factsFor);
   } else if (line.glanced && r.ids.has(line.glanced.round)) {
     readGlances(line, line.glanced.items, factsFor);
   } else if (line.verified && r.ids.has(line.verified.round)) {
@@ -282,6 +343,16 @@ function readFacts(line: RLine, r: RoundState, factsFor: (key: string) => PieceF
   } else if (line.skipped && r.ids.has(line.skipped.round)) {
     const facts = factsFor(line.skipped.key);
     facts.skipped ??= line;
+  }
+}
+
+function readLooks(line: RLine, looks: LookedItem[], factsFor: (key: string) => PieceFacts) {
+  for (const { item, ...look } of looks) {
+    const facts = factsFor(`item:${item}`);
+    // of two PCs' looks, the one from the PC whose id sorts first counts, the same on every PC;
+    // a PC that looks again (its pass was never written) replaces its own earlier look
+    const replaces = !facts.look || facts.look.pc === line.pc || sortsFirst(line.pc, facts.look.pc);
+    if (replaces) facts.look = { ...look, pc: line.pc };
   }
 }
 
@@ -332,6 +403,7 @@ export function finishedAt(v: View, r: RoundState): string | undefined {
 /** the steps of the round's pieces a line took, each named by its stage and piece */
 function stepsOf(line: RLine, r: RoundState): string[] {
   if (line.item && line.result && line.round && r.ids.has(line.round)) return [`item:${line.item}`];
+  if (line.looked && r.ids.has(line.looked.round)) return line.looked.items.map((g) => `look:${g.item}`);
   if (line.glanced && r.ids.has(line.glanced.round)) return line.glanced.items.map((g) => `glance:${g.item}`);
   if (line.verified && r.ids.has(line.verified.round)) {
     const stage = line.verified.stage;
@@ -365,12 +437,12 @@ export const unitOf = (blocks: Map<string, number>, p: Piece) =>
 
 /**
  * Which pieces a quick check samples: of everything the fast model passed (items it agreed with, and findings it let
- * stand), a tenth and at least five, as before, but chosen by hash from the round's id rather than at random, so every
- * PC draws the same sample whoever did the work. The sample is known once every look and every fast answer is in; null
- * means not known yet.
+ * stand), the round's share of them (`RoundDef.sample`, a tenth and at least five by default), chosen by hash from
+ * the round's id rather than at random, so every PC draws the same sample whoever did the work. The sample is
+ * known once every look and every fast answer is in; null means not known yet.
  */
 export function sampled(r: RoundState, facts: Map<string, PieceFacts>, key: string): boolean | null {
-  if (r.def.kind !== 'quick') return false;
+  if (r.def.kind === 'deep') return false;
   const drawn = sampleOf(r, facts);
   return drawn === null ? null : drawn.has(key);
 }
@@ -402,18 +474,21 @@ function lookPieces(r: RoundState, facts: Map<string, PieceFacts>): Piece[] {
 const lookedFor = new WeakMap<Map<string, PieceFacts>, Kept<boolean>>();
 /** whether every look in the round is in, worked out once for a round and its facts (`keptFor`) */
 function allLooked(r: RoundState, facts: Map<string, PieceFacts>): boolean {
-  return keptFor(lookedFor, r, facts, () => lookPieces(r, facts).every((p) => facts.get(p.key)?.glance));
+  return keptFor(lookedFor, r, facts, () => lookPieces(r, facts).every((p) => lookDone(facts.get(p.key))));
 }
+/** a piece is looked at once its look is in: the sample draws from looks only, so it is the same on every PC */
+const lookDone = (known: PieceFacts | undefined) => !!known && !!lookOf(known);
 function draw(r: RoundState, facts: Map<string, PieceFacts>): Set<string> | null {
   const looks = lookPieces(r, facts);
   const findings = r.pieces.filter((p) => !isItem(p) && !facts.get(p.key)?.skipped);
   if (!allLooked(r, facts)) return null;
   if (findings.some((p) => !facts.get(p.key)?.fast)) return null;
   const pool = [
-    ...looks.filter((p) => facts.get(p.key)!.glance!.same),
-    ...findings.filter((p) => facts.get(p.key)!.fast!.stands === true),
+    ...looks.filter((p) => inPool(facts.get(p.key)!)),
+    ...(r.def.kind === 'quick' ? findings.filter((p) => facts.get(p.key)!.fast!.stands === true) : []),
   ];
-  const size = Math.min(pool.length, Math.max(5, Math.ceil(pool.length / 10)));
+  const { percent, least } = r.def.sample ?? SAMPLE_BEFORE_SETTING;
+  const size = Math.min(pool.length, Math.max(least, Math.ceil((pool.length * percent) / 100)));
   const hashed = pool.map((p) => ({ key: p.key, hash: hex(`${r.def.id}\u0000${p.key}`) }));
   hashed.sort((a, b) => (a.hash < b.hash ? -1 : 1));
   return new Set(hashed.slice(0, size).map((x) => x.key));
@@ -429,13 +504,25 @@ export function need(r: RoundState, facts: Map<string, PieceFacts>, p: Piece): N
 
 function itemNeed(r: RoundState, facts: Map<string, PieceFacts>, p: Piece, known: PieceFacts): Need {
   const kind = r.def.kind;
-  if (kind === 'first') return firstPassItemNeed(p, known);
-  if (kind === 'deep' || p.stage !== 'glance') return known.result ? null : 'check';
-  if (!known.glance) return 'glance';
-  if (!known.glance.same) return flaggedNeed(r, facts, known);
+  if (kind === 'deep' || (kind === 'first' && p.stage !== 'glance')) return firstOrDeepNeed(p, known, kind);
+  if (p.stage !== 'glance') return known.result ? null : 'check';
+  const look = lookOf(known);
+  if (!look) return known.result ? null : 'glance';
+  if (!look.same) return flaggedNeed(r, facts, known);
+  if (passUnwritten(r, look, known)) return 'glance';
   const inSample = sampled(r, facts, p.key);
   if (inSample === null) return 'wait';
   return inSample && !known.sample ? 'sample' : null;
+}
+
+/**
+ * A look that passed an item whose result never reached the log (the PC wrote the look and then slept or failed) is
+ * taken again, so that its pass is written. A recorded result stands in a quick check, which writes none.
+ */
+function passUnwritten(r: RoundState, look: NonNullable<PieceFacts['look']>, known: PieceFacts): boolean {
+  const passed = look.result === 'ok' || look.result === 'gap';
+  // an older build's `glanced` line wrote no result for a pass, and never needs one
+  return !!known.look && passed && !known.result && (r.def.kind === 'first' || !look.was);
 }
 
 /**
@@ -443,14 +530,15 @@ function itemNeed(r: RoundState, facts: Map<string, PieceFacts>, p: Piece, known
  * items it owns together rather than one call per block as the looks arrive from either PC (#131).
  */
 function flaggedNeed(r: RoundState, facts: Map<string, PieceFacts>, known: PieceFacts): Need {
-  if (known.result) return null;
+  // another PC's pass on an item the counted look flagged does not settle it: the standard model still must
+  if (known.result && !known.result.pass) return null;
   return allLooked(r, facts) ? 'check' : 'wait';
 }
 
-/** a first pass checks each item, after a look first at one a change may have touched */
-function firstPassItemNeed(p: Piece, known: PieceFacts): Need {
+/** a deep check checks each item in full; a first pass planned by an older build looks first only at `revisit` ones */
+function firstOrDeepNeed(p: Piece, known: PieceFacts, kind: RoundKind): Need {
   if (known.result) return null;
-  return p.stage === 'revisit' && !known.glance ? 'glance' : 'check';
+  return kind === 'first' && p.stage === 'revisit' && !lookOf(known) ? 'glance' : 'check';
 }
 
 function findingNeed(r: RoundState, facts: Map<string, PieceFacts>, p: Piece, known: PieceFacts): Need {

@@ -65,7 +65,7 @@ function Details({ deal: d }: { deal: Deal }) {
   const field = (label: string, k: 'product' | 'sector' | 'technology') => {
     const names = checklistListCounts(s, k);
     return (<div><div class="k" id={`ovf-${k}-l`}>{label}</div>{names.length ? <PickField deal={d} field={k} label={label} names={names} />
-      : <EditField keep={`${d.id}:${k}`} read={readDeal(d.id, k)} label={label} placeholder="Not set" className="edit inl" cap={{}} value={d[k]} rev={d.rev} maxLength={80} commit={(v, over) => store.dispatch(EditDeal, { dealId: d.id, [k]: v }, { quiet: true, over })} />}</div>);
+      : <EditField keep={`${d.id}:${k}`} read={readDeal(d.id, k)} label={label} placeholder="Not set" className="edit inl" cap={{}} value={d[k]} rev={d.rev} commit={(v, over) => store.dispatch(EditDeal, { dealId: d.id, [k]: v }, { quiet: true, over })} />}</div>);
   };
   return <section class="ovfacts" id="ov-details" aria-label="Deal details"><ReadOnlyContext.Provider value={locked}>{field('Structure', 'product')}{field('Sector', 'sector')}{field('Technology', 'technology')}</ReadOnlyContext.Provider></section>;
 }
@@ -373,7 +373,7 @@ function Documents({ deal: d }: { deal: Deal }) {
         const twin = dealTwin(s, match);
         const who = twin || match.counterparty;
         const tip = `The same files, by content, are in ${match.name}’s data room. `
-          + 'Files other deals also hold, such as precedents, are not counted';
+          + 'Files that several other deals also hold are not counted';
         return <div class="dcrow also" key={match.id} data-also={match.id}>
           <a class="fn" href={`#${dealHash(s.prefs, match.id)}`} title={`${match.name}${who ? ` · ${who}` : ''}`}>
             <span class="an">Also in {match.name}</span>{twin && <span class="copies">{twin}</span>}

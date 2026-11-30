@@ -162,7 +162,7 @@ it.each([
   const questions = portfolioQuestions().slice(0, 2_000);
   app.store.services.ai.readList = async () => fail({ kind: 'failed', message: 'Unavailable' });
   const text = 'Provide the executed EPC contract and appendices.';
-  const reword = vi.fn(async () => ok([{ at: 0, text, why: '' }]));
+  const reword = vi.fn(async () => ok([{ at: 0, text }]));
   app.store.services.ai.reword = reword;
   const rows = questions.map((question) => ['Operations', 'Financing', 'Reports', 'Supporting records', question]);
   const headers = ['Section', 'Alternate area', 'Subsection', 'Alternate subsection', 'Item'];
@@ -233,7 +233,7 @@ it('preserves a synced destination addition even without previously approved wor
 it.each(['before Import', 'at commit', 'before repeat Import'])('keeps draft if General changes %s', async (when) => {
   const questions = portfolioQuestions().slice(0, 2_000);
   const edited = 'Provide the latest independent energy yield report.';
-  app.store.services.ai.reword = async () => ok([{ at: 120, text: edited, why: '' }]);
+  app.store.services.ai.reword = async () => ok([{ at: 120, text: edited }]);
   const general = questions.slice(0, 120).map((text) => ({ text }));
   const id = await savePriorList('broad', '', general);
   const wind = listId('technology', 'Wind');
@@ -311,7 +311,7 @@ it('rechecks a changed prior approval and keeps another row’s wording choice (
   const questions = portfolioQuestions().slice(0, 2_000);
   const name = 'Wind';
   const edited = 'Provide the latest independent energy yield report.';
-  app.store.services.ai.reword = async () => ok([{ at: 120, text: edited, why: '' }]);
+  app.store.services.ai.reword = async () => ok([{ at: 120, text: edited }]);
   const items = priorItems(questions, 'offshore wind');
   const id = await savePriorList('technology', name, items);
   const session = await technologyReview(questions, name, false, true);
@@ -338,7 +338,7 @@ it('keeps other choices after a list replacement and a reopened Section remap (#
   const questions = portfolioQuestions().slice(0, 2_000);
   const wording = 'Provide the latest independent energy yield report.';
   app.store.services.ai.readList = async () => fail({ kind: 'failed', message: 'Unavailable' });
-  app.store.services.ai.reword = async () => ok([{ at: 120, text: wording, why: '' }]);
+  app.store.services.ai.reword = async () => ok([{ at: 120, text: wording }]);
   const sections = questions.map((question) => ['Operations', 'Financing', question]);
   const encoded = await checklistSpreadsheet.write('Sheet1', [['Section', 'Alternate area', 'Item'], ...sections]);
   if (!encoded.ok) throw new Error(encoded.error.message);
@@ -378,10 +378,10 @@ it('keeps other choices after a list replacement and a reopened Section remap (#
 
 it('restores checks only for identical wording returned after a failed refresh and restart (#56)', async () => {
   const questions = portfolioQuestions().slice(0, 2_000);
-  const wording = { at: 120, text: 'Provide the latest independent energy yield report.', why: '' };
+  const wording = { at: 120, text: 'Provide the latest independent energy yield report.' };
   const split = {
     at: 121, text: 'Confirm the current grid connection capacity.',
-    also: ['Provide the latest grid connection agreement.'], why: '',
+    also: ['Provide the latest grid connection agreement.'],
   };
   app.store.services.ai.reword = async () => ok([wording, split]);
   const prior = priorItems(questions, 'offshore wind');
@@ -411,7 +411,7 @@ it('restores checks only for identical wording returned after a failed refresh a
   const reopened = open();
   expect(reopened.view.step).toBe('review');
   const changedSplit = { ...split, also: ['Provide an executed amendment to the grid connection agreement.'] };
-  const revoked = { at: 2, text: prior[2].text, why: '' };
+  const revoked = { at: 2, text: prior[2].text };
   app.store.services.ai.reword = async () => ok([revoked, wording, changedSplit]);
   await reopened.retryWording();
   expect(reopened.view.listReview.review?.rewords.slice(-2)).toEqual([wording, changedSplit]);
@@ -436,7 +436,7 @@ it('keeps checks after a failed sheet read and starts over on an accepted new sh
       : ok({ sheet: options?.sheet ?? 'Main', sheets: ['Main', 'Supplement'], columns: ['Item'], rows: [[text]] }),
   };
   app.store.services.ai.readList = async () => fail({ kind: 'failed', message: 'Unavailable' });
-  app.store.services.ai.reword = async () => ok([{ at: 0, text: revised, why: '' }]);
+  app.store.services.ai.reword = async () => ok([{ at: 0, text: revised }]);
   const session = await openTable(new File(['test workbook'], 'Checklist.ods'));
   session.setAskReword(true);
   session.setAskSame(false);

@@ -112,8 +112,17 @@ describe('the checklist as it stands', () => {
     // a new document arrives that is said to bear on all three: the fast model looks at them again and finds them as they were
     recs.d1 = [...recs.d1, doc(4, 'Side letter.pdf', { words: ['side', 'letter', 'facility'] })];
     const n = s.calls.length; val(await s.ai.firstPass('d1'));
-    const quick = s.calls.slice(n); expect(quick.length).toBeGreaterThan(0); expect(quick.every((c) => c.model === 'fast')).toBe(true);
-    expect(quick.every((c) => !c.prompt.includes('"where"'))).toBe(true);                                                  // the cheap look stays cheap
+    const quick = s.calls.slice(n);
+    const looks = quick.filter((c) => c.model === 'fast');
+    expect(looks.length).toBeGreaterThan(0);
+    // the cheap look stays cheap
+    expect(looks.every((c) => !c.prompt.includes('"where"'))).toBe(true);
+    // the three passes are a pool under five, so all are sampled: the standard model re-settles each, and asks for
+    // places
+    const sample = quick.filter((c) => c.model === 'standard');
+    expect(sample.length).toBeGreaterThan(0);
+    expect(sample.every((c) => c.prompt.includes('"where"'))).toBe(true);
+    expect(quick.length).toBe(looks.length + sample.length);
     const after = val(await s.ai.checklist('d1'));
     expect(after.map((r) => [r.id, r.result, r.sources])).toEqual(before.map((r) => [r.id, r.result, r.sources]));       // nothing lost by being looked at again
     expect(after.some((r, i) => r.at !== before[i].at)).toBe(true);                                                       // and it was written down again, not skipped
@@ -189,7 +198,7 @@ describe('another deal holding this deal’s documents', () => {
     recs.d1 = room.slice(0, 5); recs.d3 = room.slice(0, 5);                                          // too few documents to say anything
     expect(val(await s.ai.progress('d1')).alsoIn).toBeUndefined();
   });
-  it('a precedents folder dozens of deals read never makes them look alike, nor does a folder only two deals share', async () => {
+  it('a folder dozens of deals read never makes them look alike, nor does a folder only two deals share', async () => {
     const own = (k: number) => Array.from({ length: 20 }, (_, i) => doc(k * 100 + i, `Deal ${k} doc ${i}.pdf`));
     const prec = Array.from({ length: 100 }, (_, i) => doc(10_000 + i, `Precedent ${i}.pdf`, { folder: 'precedents' }));
     const forms = Array.from({ length: 50 }, (_, i) => doc(20_000 + i, `Form ${i}.pdf`, { folder: 'forms' }));

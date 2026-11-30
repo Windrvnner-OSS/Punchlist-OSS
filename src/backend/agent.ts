@@ -24,9 +24,8 @@
  * eight calls (a pick and a read, and one more of each when the helper says what is still missing, plus a repair
  * each), under the 15 a search run may make.
  *
- * Before the first turn the question itself is searched for in everything, so that the first turn (on the dearer
- * model) already has something to go on, and the person's attachments and a finding's own documents are attached from
- * the first turn.
+ * In interactive chat, the main model uses the conversation to decide whether to search and what to look for.
+ * The person's attachments and a finding's own documents are attached from the first turn.
  *
  * The person can stop an answer while it is worked on (`stop`): no new batch of a folder read and no new
  * tool is started, and the main session is asked at once to answer from what it has found so far.
@@ -64,12 +63,12 @@ import { strings, prose, list as listOf } from './lenient';
 import { TOO_LONG_ASK, TOO_LONG_REPLY, UNREAD_REPLY, withFewerChanges, type ChangeShare } from './limits';
 import { control, SERVICE } from '../control';
 import { codeOf, type AgentKit, type AgentOptions, type AgentQuestion } from './agentKit';
-import type { Cited, Run, Sent } from './agentKit';
+import type { Cited, DealDoc, Run, Sent } from './agentKit';
 import { AgentRun } from './agentRun';
 import { catchUp, pageNumber, search, type What } from './agentSearch';
 import { FolderMemory, FolderReader } from './agentFolder';
-import { KeptConversation, type Turn } from './agentTalk';
-import { inlineTools } from './agentPrompts';
+import { askTurn, KeptConversation, type Turn } from './agentTalk';
+import { inlineTools, NATIVE_TOOLS, toolSpecs } from './agentPrompts';
 import { questionIdsIn, questionsForIds } from './qaRow';
 import { docsUnusable } from './recordIds';
 
@@ -86,7 +85,11 @@ type Answered = {
 };
 /** the agent's limits, its options with their defaults */
 type Limits = {
-  turns: number; width: number; folderDocs: number; searchPage: number; compactAt: (model: string) => number;
+  turns: number;
+  width: number;
+  folderDocs: number;
+  searchPage: number;
+  compactAt: (model: string) => number;
 };
 
 const SEARCHES: readonly What[] = ['documents', 'findings', 'qa', 'all'];
@@ -162,7 +165,7 @@ class Answering {
     // what a tool result may add depends on what the model holds: a kept conversation's tokens count too (#480)
     this.run.held = () => this.held();
     this.folders = new FolderReader(this.run, folderMemory, limits);
-    this.conversation = new KeptConversation(this.run, limits.compactAt, limits.width);
+    this.conversation = new KeptConversation(this.run, limits.compactAt);
   }
 
   /** how many characters the model holds once the turn is sent again: none before the first turn (#480) */
@@ -179,7 +182,7 @@ class Answering {
 
   async work(): Promise<Result<Answered>> {
     try {
-      await this.firstSteps();
+      this.attachGivenDocuments();
       for (let turnNumber = 1; turnNumber <= this.limits.turns; turnNumber++) {
         const answered = await this.turn(turnNumber);
         if (answered) return answered;
@@ -190,18 +193,14 @@ class Answering {
     }
   }
 
-  /**
-   * What the person gave (attachments, a finding's own documents) is attached from the first turn, and the question
-   * itself is searched for in everything.
-   */
-  private async firstSteps(): Promise<void> {
+  /** Attach the person's files and a finding's own documents for the first turn. */
+  private attachGivenDocuments(): void {
     const { kit, question, run } = this;
-    const must = question.deals.flatMap((dealId) => (question.must[dealId] ?? [])
+    const must: DealDoc[] = question.deals.flatMap((dealId) => (question.must[dealId] ?? [])
       .map((docId) => kit.records(dealId).find((r) => r.docId === docId))
       .filter((r): r is DocRecord => !!r)
-      .map((rec) => run.idOf(run.open(dealId, rec))));
-    if (must.length) run.done.push(run.read(must, this.limits.width));
-    if (!this.stopped) run.done.push(await search(run, 'all', question.message));
+      .map((rec) => ({ dealId, rec })));
+    if (must.length) run.done.push(run.readDocs(must, this.limits.width));
   }
 
   /** one turn of the main session: the answer when it gives one, else null once its tool has been used */
@@ -235,26 +234,13 @@ class Answering {
     if (got.length < run.whole.length) run.whole = got;
     const turn = this.turnOf(turnNumber, last, files, listing);
     this.turnNow = turn;
-    return kit.talk
-      ? this.conversation.ask(turn)
-      : kit.askJson(
-        {
-          kind: 'answer', model: question.model, system: turn.system, prompt: turn.full(true), files,
-          unusable: turn.unusable,
-        },
-        turn.keys,
-        turn.shape,
-      );
+    return askTurn(kit, question, this.conversation, turn);
   }
 
   /** the pieces of this turn's prompt */
   private turnOf(turnNumber: number, last: boolean, files: string[], listing: string): Turn {
-    const { kit, question } = this;
-    const docLine = (s: Sent) => {
-      const pages = s.rec.pages ? ` (${s.rec.pages} pages)` : '';
-      // the id names the deal too when the conversation may span deals (#1162)
-      return `${this.run.idOf(s)}: ${kit.where(s.rec)}${pages}`;
-    };
+    const { kit } = this;
+    const docLine = (s: Sent) => this.run.docLine(s);
     const ending = this.stopped
       ? ' The person stopped the research: answer now from what you have, with no tool, and say what was not looked at.'
       : last ? ' It is your last: answer now from what you have, with no tool.' : '';
@@ -266,6 +252,8 @@ class Answering {
       turnLine,
       docLine,
       system: `${inlineTools(this.limits.width)}\n\n${kit.rules}`,
+      native: NATIVE_TOOLS,
+      specs: toolSpecs(this.limits.width),
       keys: REPLY_KEYS,
       shape: REPLY_SHAPE,
       unusable: async (text) => (await this.namesUnknownQuestion(text)) || this.namesUnopenedDoc(text),
@@ -310,7 +298,7 @@ class Answering {
       `Question: ${question.message}\n\n`,
       shown.length ? `Documents opened so far (cite them by id):\n${shown.map(docLine).join('\n')}\n\n` : '',
       run.whole.length ? `Given to you whole with this message:\n${listing}\n\n` : '',
-      `What you have done so far:\n${doneSoFar}`,
+      doneSoFar ? `What you have done so far:\n${doneSoFar}` : '',
       run.notes ? `\n\nYour notes so far: ${run.notes}` : '',
       `\n\n${turnLine}`,
     ].join('');
@@ -362,8 +350,12 @@ class Answering {
   /** an attached document's step shows the places the answer cites in it */
   private showCitedPlaces(sources: Source[]): void {
     for (const step of this.run.steps) {
-      if (step.kind !== 'read') continue;
-      const places = sources.filter((s) => step.text === `Reviewed ${s.doc}`).map((s) => s.loc);
+      const doc = this.run.stepDoc.get(step);
+      if (!doc) continue;
+      // a source names its deal only when the conversation may span deals (kit.fit's `withDeal`)
+      const places = sources
+        .filter((s) => s.docId === doc.rec.docId && (!this.question.withDeal || s.dealId === doc.dealId))
+        .map((s) => s.loc);
       if (places.length) step.result = [...new Set(places)].join(', ');
     }
   }

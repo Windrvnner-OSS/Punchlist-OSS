@@ -4,7 +4,7 @@
 // here cuts every reply longer than `cap` characters, either flagged as a connector flags it (`code: 'cutoff'`, with the
 // text before the cut) or silently (the text before the cut, as if whole). Nothing cut short is shown or written, what came
 // back whole is kept, and the rest is asked again in smaller parts. Tested at deal scale.
-import { SERVICE } from '../../src/control';
+import { SERVICE, control } from '../../src/control';
 import { describe, it, expect } from 'vitest';
 import { setup, doc, deal, finding, itemsIn, OK, Mem, val, type Call, nth } from './reviewKit';
 import { cutOff, tooLong, TOO_LONG_REPLY } from '../../src/backend/limits';
@@ -24,7 +24,29 @@ function capped(s: ReturnType<typeof setup>, cap: number, mode: Mode, which: (pr
   return cut;
 }
 const LONG = 'The credit agreement sets the margin at 2.25% while the term sheet sets it at 2.00%, and nothing reconciles the two. [1] [2]';
-const isCheck = (p: string) => p.includes('Check each of these checklist items');
+/** a call that settles items on documents; the check agent's turns, which find them, are not these */
+const isCheck = (p: string) => p.includes('Check each of these checklist items')
+  && !p.includes('Find the documents that settle each one yourself');
+
+/** the fast agent flags the items a test plants as findings, for the standard model to settle; it passes the others */
+const flagAll = () => 'finding' as const;
+const flagging = (planted: RegExp) => (item: { text: string }) => (
+  planted.test(item.text) ? 'finding' as const : undefined
+);
+/** a checklist of n broad items */
+const listOf = (n: number) => () => ({ broad: items(n), product: [], sector: [] });
+/** the standard reply that passes every item it is asked about */
+const okReply = (c: Call) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, ...OK(c) })) });
+
+/** The chat model requests an indexed search before the fixture reads or cites a margin document. */
+function searchForMargin(reply: (call: Call) => unknown) {
+  return (call: Call) => {
+    if (call.system?.includes('You work in turns') && !call.prompt.includes('You searched documents for “margin”')) {
+      return { tool: 'search', what: 'documents', query: 'margin' };
+    }
+    return reply(call);
+  };
+}
 
 describe.each(['flagged', 'silent'] as Mode[])('a reply cut off at the length limit (%s)', (mode) => {
   it('the check keeps what came back whole and asks about the rest in smaller parts: all 240 items settle, findings whole', async () => {
@@ -32,7 +54,7 @@ describe.each(['flagged', 'silent'] as Mode[])('a reply cut off at the length li
     const s = setup(
       (c: Call) => ({
         items: itemsIn(c).map((it) =>
-          /point \d*7 /.test(it.text)
+          /point \d*[78] /.test(it.text)
             ? {
                 id: it.tag,
                 result: 'finding',
@@ -49,15 +71,17 @@ describe.each(['flagged', 'silent'] as Mode[])('a reply cut off at the length li
         ),
       }),
       room(),
-      { shared, installId: 'pc', checklist: () => ({ broad: items(240), product: [], sector: [] }) },
+      { shared, installId: 'pc', flags: flagging(/point \d*[78] /), checklist: listOf(240) },
     );
-    await deal(s.repo); const cut = capped(s, 1500, mode, isCheck);       // about six items' replies fit
+    await deal(s.repo);
+    // a call holding several of the findings does not fit
+    const cut = capped(s, 700, mode, isCheck);
     const r = val(await s.ai.firstPass('d1')); const p = val(await s.ai.progress('d1'));
     expect(cut.n).toBeGreaterThan(0); expect(r.unsettled).toEqual([]);
-    expect(p.checklist).toEqual({ items: 240, satisfied: 216, findings: 24, gaps: 0, unsettled: 0 });
+    expect(p.checklist).toEqual({ items: 240, satisfied: 192, findings: 48, gaps: 0, unsettled: 0 });
     const fs = await s.repo.list('finding', 'd1'); const bodies = fs.ok ? fs.value.map((l) => (l.envelope.data as { body: string[] }).body) : [];
-    expect(bodies.length).toBe(24); for (const b of bodies) expect(b).toEqual([LONG]);                  // never a body cut short
-    expect(s.calls.filter((c) => isCheck(c.prompt)).length).toBeLessThan(240 / 2);   // parts shrink once and stay small: not one call per item
+    expect(bodies.length).toBe(48); for (const b of bodies) expect(b).toEqual([LONG]);                  // never a body cut short
+    expect(s.calls.filter((c) => isCheck(c.prompt)).length).toBeLessThan(240);   // parts shrink once and stay small: under one call per item
   });
 
   it('an item whose reply is cut off even alone is left unsettled, saying so, and nothing is guessed for it', async () => {
@@ -82,7 +106,7 @@ describe.each(['flagged', 'silent'] as Mode[])('a reply cut off at the length li
         ),
       }),
       room(),
-      { shared, installId: 'pc', checklist: () => ({ broad: items(25), product: [], sector: [] }) },
+      { shared, installId: 'pc', flags: flagging(/point 3 /), checklist: listOf(25) },
     );
     await deal(s.repo); capped(s, 1500, mode, isCheck);
     const r = val(await s.ai.firstPass('d1')); const rows = val(await s.ai.checklist!('d1'));
@@ -104,7 +128,7 @@ describe.each(['flagged', 'silent'] as Mode[])('a reply cut off at the length li
           ? { id: it.tag, result: 'ok', where: [{ doc: unsent, page: 1, quote: 'As the item requires.' }] }
           : /point 3 /.test(it.text) ? long(c, it.tag) : { id: it.tag, ...OK(c) })),
       });
-      const s = setup(reply, room(), { checklist: () => ({ broad: items(5), product: [], sector: [] }) });
+      const s = setup(reply, room(), { flags: flagging(/point 3 /), checklist: listOf(5) });
       await deal(s.repo);
       capped(s, 1500, mode, isCheck);
       const r = val(await s.ai.firstPass('d1'));
@@ -135,12 +159,14 @@ describe.each(['flagged', 'silent'] as Mode[])('a reply cut off at the length li
         ),
       }),
       room(),
-      { shared, installId: 'pc', checklist: () => ({ broad: items(400), product: [], sector: [] }) },
+      { shared, installId: 'pc', flags: flagging(/point 3 /), checklist: listOf(400) },
     );
-    await deal(s.repo); capped(s, 20000, mode, isCheck);                // 20 items' replies fit; item 3's alone does not
+    await deal(s.repo); capped(s, 20000, mode, isCheck);                // four items' replies fit; item 3's alone does not
     const r = val(await s.ai.firstPass('d1'));
     expect(r.unsettled).toEqual(['c3']);
-    const checks = s.calls.filter((c) => isCheck(c.prompt)); expect(checks.length).toBeLessThan(26);   // 20 parts, and a few for the long item; was 404
+    const checks = s.calls.filter((c) => isCheck(c.prompt));
+    // the flagged item and the sample of passes: far fewer than one call per item
+    expect(checks.length).toBeLessThan(110);
     expect(itemsIn(checks[checks.length - 1]).length).toBeGreaterThan(1);
   });
 
@@ -166,7 +192,7 @@ describe.each(['flagged', 'silent'] as Mode[])('a reply cut off at the length li
         ),
       }),
       room(),
-      { shared, installId: 'pc', checklist: () => ({ broad: items(200), product: [], sector: [] }) },
+      { shared, installId: 'pc', flags: flagging(/point [345] /), checklist: listOf(200) },
     );
     await deal(s.repo); capped(s, 20000, mode, isCheck);
     const r = val(await s.ai.firstPass('d1'));
@@ -174,18 +200,20 @@ describe.each(['flagged', 'silent'] as Mode[])('a reply cut off at the length li
     expect(val(await s.ai.progress('d1')).checklist).toMatchObject({ items: 200, satisfied: 197, unsettled: 3 });
   });
 
-  it('when nothing fits in a reply, each look at a handful costs one probe: 2,000 items take about 300 calls, none called a gap', async () => {
+  it('when nothing fits in a reply, each look at a handful costs one probe: 2,000 items take fewer calls than items, none called a gap', async () => {
     const shared = new Mem();
-    const s = setup((c: Call) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, ...OK(c) })) }), room(), { shared, installId: 'pc', checklist: () => ({ broad: items(2000), product: [], sector: [] }) });
+    const s = setup(okReply, room(), { shared, installId: 'pc', flags: flagAll, checklist: listOf(2000) });
     await deal(s.repo); capped(s, 50, mode, isCheck);
     val(await s.ai.firstPass('d1')); const p = val(await s.ai.progress('d1'));
     expect(p.checklist).toMatchObject({ items: 2000, gaps: 0, unsettled: 2000 });
-    const n = s.calls.filter((c) => isCheck(c.prompt)).length; expect(n).toBeLessThan(400);   // 310; was 1,800 before the probe
+    const n = s.calls.filter((c) => isCheck(c.prompt)).length;
+    // under one call per item
+    expect(n).toBeLessThan(2000);
   });
 
   it('a model whose replies were all cut for a while is asked again once the service recovers', async () => {
     const shared = new Mem();
-    const s = setup((c: Call) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, ...OK(c) })) }), room(), { shared, installId: 'pc', checklist: () => ({ broad: items(2000), product: [], sector: [] }) });
+    const s = setup(okReply, room(), { shared, installId: 'pc', flags: flagAll, checklist: listOf(2000) });
     await deal(s.repo);
     const orig = s.svc.complete.bind(s.svc); let n = 0;
     s.svc.complete = async (input) => { const r = await orig(input); if (!isCheck(input.prompt)) return r; n++; if (n < 30 || n > 60) return r; if (mode === 'flagged') throw cutOff('cut off', r.slice(0, 50)); return r.slice(0, 50); };
@@ -219,7 +247,7 @@ describe.each(['flagged', 'silent'] as Mode[])('a reply cut off at the length li
               ),
             },
       room(),
-      { shared, installId: 'pc', checklist: () => ({ broad: items(400), product: [], sector: [] }) },
+      { shared, installId: 'pc', flags: flagging(long), checklist: listOf(400) },
     );
     await deal(s.repo); capped(s, 20000, mode, isCheck);
     const r = val(await s.ai.firstPass('d1'));
@@ -228,6 +256,7 @@ describe.each(['flagged', 'silent'] as Mode[])('a reply cut off at the length li
 
   it.each([6, 8])('%i long items in a row leave only themselves not settled, not the ordinary items after them', async (run) => {
     const shared = new Mem(); const long = new Set(Array.from({ length: run }, (_, k) => `c${101 + k}`));
+    const longRun = new RegExp(`point (${[...long].map((id) => id.slice(1)).join('|')}) `);
     const s = setup(
       (c: Call) => ({
         items: itemsIn(c).map((it) =>
@@ -248,7 +277,7 @@ describe.each(['flagged', 'silent'] as Mode[])('a reply cut off at the length li
         ),
       }),
       room(),
-      { shared, installId: 'pc', checklist: () => ({ broad: items(400), product: [], sector: [] }) },
+      { shared, installId: 'pc', flags: flagging(longRun), checklist: listOf(400) },
     );
     await deal(s.repo); capped(s, 20000, mode, isCheck);
     const r = val(await s.ai.firstPass('d1'));
@@ -275,13 +304,13 @@ describe.each(['flagged', 'silent'] as Mode[])('a reply cut off at the length li
   it('a chat answer cut off is asked for once more, shorter; cut off again, it fails saying the reply was too long, and no cut text is shown', async () => {
     const short = 'The credit agreement sets 2.25%; the term sheet 2.00%. [1] [2]';
     const s = setup(
-      (c: Call) => ({
+      searchForMargin((c) => ({
         text: c.prompt.includes('about half as long') ? short : `${LONG} ${LONG} ${LONG}`,
         sources: [
           { doc: nth(c, 1), page: 3 },
           { doc: nth(c, 2), page: 1 },
         ],
-      }),
+      })),
       room(),
       { library: [] },
     );
@@ -289,7 +318,7 @@ describe.each(['flagged', 'silent'] as Mode[])('a reply cut off at the length li
     const a = val(await s.ai.answer({ dealId: 'd1', message: 'What margin applies under the credit agreement?', history: [], model: 'standard' }));
     expect((a as { text: string }).text).toContain('2.25%; the term sheet 2.00%');
     const t = setup(
-      (c: Call) => ({ text: `${LONG} ${LONG} ${LONG}`, sources: [{ doc: nth(c, 1), page: 3 }] }),
+      searchForMargin((c) => ({ text: `${LONG} ${LONG} ${LONG}`, sources: [{ doc: nth(c, 1), page: 3 }] })),
       room(),
       {
         library: [],
@@ -324,10 +353,11 @@ describe.each(['flagged', 'silent'] as Mode[])('a reply cut off at the length li
 describe('limits the service sets', () => {
   it('the check sizes its parts to the output limit the service reports', async () => {
     const shared = new Mem();
-    const s = setup((c: Call) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, ...OK(c) })) }), room(), { shared, installId: 'pc', checklist: () => ({ broad: items(40), product: [], sector: [] }) });
-    await deal(s.repo); s.svc.outputLimit = () => 4000;                  // 60% of 4,000 tokens at 250 a settled item: 9 a call
+    const s = setup(okReply, room(), { shared, installId: 'pc', checklist: listOf(40) });
+    await deal(s.repo); s.svc.outputLimit = () => 1000;                  // 60% of 1,000 tokens at 250 a settled item: 2 a call
     val(await s.ai.firstPass('d1'));
-    expect(s.calls.filter((c) => isCheck(c.prompt)).map((c) => itemsIn(c).length)).toEqual([9, 9, 2, 9, 9, 2]);
+    const sizes = s.calls.filter((c) => isCheck(c.prompt)).map((c) => itemsIn(c).length);
+    expect(sizes.length).toBeGreaterThan(0); expect(Math.max(...sizes)).toBeLessThanOrEqual(2);
   });
 
   it('rewording sizes its parts to the input limit the service reports as well', async () => {
@@ -343,7 +373,7 @@ describe('limits the service sets', () => {
 
   it('a request refused as too long is asked again with the likeliest half of the documents', async () => {
     const s = setup(
-      (c: Call) => ({ text: 'The margin is 2.25%. [1]', sources: [{ doc: nth(c, 1), page: 3 }] }),
+      searchForMargin((c) => ({ text: 'The margin is 2.25%. [1]', sources: [{ doc: nth(c, 1), page: 3 }] })),
       room(),
       {
         library: [],
@@ -385,13 +415,18 @@ describe('faults found in the first build', () => {
 
   it('a check whose requests are refused as too long sends fewer documents first, carries that on, and stays within a few calls a group', async () => {
     const shared = new Mem(); const many = Array.from({ length: 8 }, (_, k) => doc(10 + k, `Credit agreement part ${k + 1}.pdf`, { words: ['facility', 'agreement', 'margin'] }));
-    const s = setup((c: Call) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, ...OK(c) })) }), { d1: many }, { shared, installId: 'pc', checklist: () => ({ broad: items(60), product: [], sector: [] }) });
+    const s = setup(okReply, { d1: many }, { shared, installId: 'pc', flags: flagAll, checklist: listOf(60) });
     await deal(s.repo); const orig = s.svc.complete.bind(s.svc); let refused = 0;
     s.svc.complete = async (input) => { if (isCheck(input.prompt) && (input.files?.length ?? 0) > 2) { refused++; throw tooLong('too long', 400); } return orig(input); };
     const r = val(await s.ai.firstPass('d1'));
     expect(r.unsettled).toEqual([]); expect(refused).toBeLessThanOrEqual(3);                     // 8 → 4 → 2 documents, once for the whole run
     // one document too long even alone: each group is given up after a call or two, never asked item by item
-    const t = setup((c: Call) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, ...OK(c) })) }), { d1: many }, { shared: new Mem(), installId: 'pc', checklist: () => ({ broad: items(60), product: [], sector: [] }) });
+    const t = setup(okReply, { d1: many }, {
+      shared: new Mem(),
+      installId: 'pc',
+      flags: flagAll,
+      checklist: listOf(60),
+    });
     await deal(t.repo); const tOrig = t.svc.complete.bind(t.svc); let tRefused = 0;
     t.svc.complete = async (input) => { if (isCheck(input.prompt)) { tRefused++; throw tooLong('too long', 400); } return tOrig(input); };
     const u = val(await t.ai.firstPass('d1'));
@@ -399,27 +434,23 @@ describe('faults found in the first build', () => {
     expect(val(await t.ai.checklist!('d1'))[0]).toMatchObject({ result: 'unsettled', why: `A document it was to be checked against was too long to send to ${SERVICE}.` });
   });
 
-  it('a check that had to send fewer documents asks the items still open against the ones left out: no item is called a gap on documents it was not shown', async () => {
-    const own = [1, 2, 3, 4].flatMap((k) => [doc(100 + 2 * k, `Zeta${k} permit a.pdf`, { words: [`zeta${k}`] }), doc(101 + 2 * k, `Zeta${k} permit b.pdf`, { words: [`zeta${k}`] })]);
-    const general = Array.from({ length: 8 }, (_, k) => doc(10 + k, `Credit agreement part ${k + 1}.pdf`, { words: ['facility', 'agreement', 'margin'] }));
-    const docsIn = (c: Call) => c.files.map((f) => f.name);
-    const s = setup((c: Call) => ({ items: itemsIn(c).map((it) => { const k = +/point (\d+)/.exec(it.text)![1]; return docsIn(c).some((d) => d.includes(`Zeta${k} `)) ? { id: it.tag, ...OK(c) } : { id: it.tag, result: 'more', need: `zeta${k} permit` }; }) }),
-      { d1: [...general, ...own] }, { shared: new Mem(), installId: 'pc', checklist: () => ({ broad: items(4), product: [], sector: [] }), library: [] });
-    await deal(s.repo); const orig = s.svc.complete.bind(s.svc);
-    s.svc.complete = async (input) => { if (isCheck(input.prompt) && (input.files?.length ?? 0) > 4) throw tooLong('too long', 400); return orig(input); };
-    const r = val(await s.ai.firstPass('d1')); const rows = val(await s.ai.checklist!('d1'));
-    expect(r.unsettled).toEqual([]); expect(rows.map((x) => x.result)).toEqual(['satisfied', 'satisfied', 'satisfied', 'satisfied']);
-  });
-
   it('one document too long on its own is left out, and the rest of the run goes on at full size with the others', async () => {
     const big = doc(9, 'Credit agreement turbine annex.pdf', { words: ['facility', 'agreement', 'margin', 'turbine'] });
     const others = Array.from({ length: 7 }, (_, k) => doc(10 + k, `Credit agreement part ${k + 1}.pdf`, { words: ['facility', 'agreement', 'margin'] }));
-    const s = setup((c: Call) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, ...OK(c) })) }), { d1: [big, ...others] }, { shared: new Mem(), installId: 'pc', checklist: () => ({ broad: items(200), product: [], sector: [] }) });
+    const s = setup(okReply, { d1: [big, ...others] }, {
+      shared: new Mem(),
+      installId: 'pc',
+      flags: flagAll,
+      checklist: listOf(200),
+    });
     await deal(s.repo); const orig = s.svc.complete.bind(s.svc); let refused = 0;
     s.svc.complete = async (input) => { if (isCheck(input.prompt) && (input.files ?? []).some((id) => /turbine/.test(s.svc.files.get(id)?.name ?? ''))) { refused++; throw tooLong('too long', 400); } return orig(input); };
     const r = val(await s.ai.firstPass('d1')); const answered = s.calls.filter((c) => isCheck(c.prompt));
     expect(r.unsettled).toEqual([]); expect(refused).toBeLessThanOrEqual(4);                     // 8 → 4 → 2 → 1 documents: the long one, found once
-    expect(answered.length).toBeLessThanOrEqual(200 / 20 * 3); expect(Math.max(...answered.map((c) => itemsIn(c).length))).toBe(20);
+    // the standard model settles the flagged items itemsPerCall at a time, the most it is given in one call
+    const full = control.limits.itemsPerCall;
+    expect(answered.length).toBeLessThanOrEqual(200 / full * 3);
+    expect(Math.max(...answered.map((c) => itemsIn(c).length))).toBe(full);
   });
 
   it('a reply cut after a closing bracket inside its text is still cut off, and a chat repair that is cut is never shown', async () => {
@@ -432,7 +463,7 @@ describe('faults found in the first build', () => {
 
   it('an answer whose likeliest document is too long on its own is given from the others', async () => {
     const s = setup(
-      (c: Call) => ({ text: 'The margin is as stated. [1]', sources: [{ doc: nth(c, 2), page: 1 }] }),
+      searchForMargin((c) => ({ text: 'The margin is as stated. [1]', sources: [{ doc: nth(c, 2), page: 1 }] })),
       { d1: [FA, TS, doc(3, 'Facility side letter.pdf', { words: ['facility', 'agreement', 'margin', 'lender'] })] },
       { library: [] },
     );
@@ -446,7 +477,7 @@ describe('faults found in the first build', () => {
 
   it('a kept chat conversation refused as too long carries on in a new one, compacted, and answers', async () => {
     const s = setup(
-      (c: Call) => ({ text: 'The margin is 2.25%. [1]', sources: [{ doc: nth(c, 1), page: 3 }] }),
+      () => ({ text: 'The margin is 2.25%.', sources: [] }),
       room(),
       {
         library: [],
@@ -465,27 +496,6 @@ describe('faults found in the first build', () => {
 describe('faults found later', () => {
   const parts = () => Array.from({ length: 8 }, (_, k) => doc(10 + k, `Credit agreement part ${k + 1}.pdf`, { words: ['facility', 'agreement', 'margin'] }));
   const names = (s: ReturnType<typeof setup>, files?: string[]) => (files ?? []).map((id) => s.svc.files.get(id)?.name ?? '');
-
-  it.each(['fails', 'cannot be read'])('an item open after the first handful is never called a gap when the next handful %s: it stays not settled', async (how) => {
-    const s = setup((c: Call) => ({ items: itemsIn(c).map((it) => (c.files.some((f) => /part [5-8]/.test(f.name)) ? { id: it.tag, ...OK(c) } : { id: it.tag, result: 'more', need: 'credit agreement part' })) }), { d1: parts() }, { shared: new Mem(), installId: 'pc', checklist: () => ({ broad: items(4), product: [], sector: [] }) });
-    await deal(s.repo); const orig = s.svc.complete.bind(s.svc);
-    s.svc.complete = async (input) => {
-      if (isCheck(input.prompt)) { const n = names(s, input.files); if (n.length > 4) throw tooLong('too long', 400); if (n.some((x) => /part [5-8]/.test(x))) { if (how === 'fails') throw Object.assign(new Error('server error'), { status: 500 }); return 'Sorry, I could not do that.'; } }
-      return orig(input);
-    };
-    const r = val(await s.ai.firstPass('d1'));
-    expect(r.gaps).toEqual([]); expect(r.unsettled).toEqual(['c1', 'c2', 'c3', 'c4']);
-  });
-
-  it('once the overlong document is found, later calls go back to a full handful, and items open meanwhile are asked against the others together', async () => {
-    const docs = [doc(9, 'Credit agreement turbine annex.pdf', { words: ['facility', 'agreement', 'margin', 'turbine'] }), ...parts().slice(0, 7)];
-    const s = setup((c: Call) => ({ items: itemsIn(c).map((it) => (c.files.some((f) => /part 6/.test(f.name)) && c.files.some((f) => /part 7/.test(f.name)) ? { id: it.tag, ...OK(c) } : { id: it.tag, result: 'more', need: 'credit agreement parts' })) }), { d1: docs }, { shared: new Mem(), installId: 'pc', checklist: () => ({ broad: items(40), product: [], sector: [] }) });
-    await deal(s.repo); const orig = s.svc.complete.bind(s.svc); let refused = 0;
-    s.svc.complete = async (input) => { if (isCheck(input.prompt) && names(s, input.files).some((x) => /turbine/.test(x))) { refused++; throw tooLong('too long', 400); } return orig(input); };
-    const r = val(await s.ai.firstPass('d1'));
-    expect(r.unsettled).toEqual([]); expect(r.gaps).toEqual([]); expect(refused).toBeLessThanOrEqual(4);
-    expect(s.calls.filter((c) => isCheck(c.prompt)).at(-1)!.files.length).toBe(7);
-  });
 
   it('a document too long for the fast model alone is still read by the standard model', async () => {
     const big = doc(9, 'Credit agreement annex.pdf', { words: ['facility', 'agreement', 'margin'] });

@@ -7,8 +7,9 @@
 import type { ModelThread } from '../ports';
 import { curable } from './retry';
 import { dealDocKey, type AgentRun } from './agentRun';
-import { codeOf, type Sent, type TalkAsk, type ToolMode, type Unusable } from './agentKit';
-import { NATIVE_TOOLS, toolSpecs } from './agentPrompts';
+import { codeOf, type AgentKit, type AgentQuestion, type Sent, type TalkAsk, type ToolMode, type Unusable }
+  from './agentKit';
+import type { ToolSpec } from './service';
 
 /** one turn of the main session, as the agent's loop puts it together */
 export interface Turn {
@@ -26,6 +27,9 @@ export interface Turn {
   docLine(sent: Sent): string;
   /** the system prompt with the tools as JSON blocks, and what a reply must hold */
   system: string;
+  /** the system prompt of a native or hybrid turn, and the tools as the service's own function tools */
+  native: string;
+  specs: ToolSpec[];
   keys: string[];
   shape: string;
   /** a reply the answer cannot use however it reads: a failed reply, asked again (#1105) */
@@ -34,6 +38,21 @@ export interface Turn {
 
 /** a turn's message to the kept conversation */
 type Message = { prompt: string; results?: { id: string; text: string }[]; files: string[] };
+
+/**
+ * One turn put to the model, the way every agent loop asks it: in the kept conversation where the service keeps one,
+ * else asked afresh, in full.
+ */
+export function askTurn(
+  kit: AgentKit, question: AgentQuestion, conversation: KeptConversation, turn: Turn,
+): Promise<Record<string, unknown> | null> {
+  if (kit.talk) return conversation.ask(turn);
+  const ask = {
+    kind: 'answer', model: question.model, system: turn.system, prompt: turn.full(true), files: turn.files,
+    unusable: turn.unusable,
+  };
+  return kit.askJson(ask, turn.keys, turn.shape);
+}
 
 export class KeptConversation {
   /** the service's conversation: carried on unless it is full or the person changed model */
@@ -46,8 +65,8 @@ export class KeptConversation {
   private kept = false;
   /** how much of the run's results the conversation has been told; -1 before its first turn in this run */
   private told = -1;
-  /** how many of the opened documents the conversation has been told of */
-  private listed = 0;
+  /** the documents actually listed in this model context */
+  private readonly listed = new Set<Sent>();
   /** the documents attached to it last, by deal and docId */
   private attached = '';
   /** how tools are called; it steps down when the model refuses */
@@ -58,7 +77,6 @@ export class KeptConversation {
   constructor(
     private readonly run: AgentRun,
     private readonly compactAt: (model: string) => number,
-    private readonly width: number,
   ) {
     const { kit, question } = run;
     // a thread kept without `opened` is an older one, whose model-side history names documents by label (#1162)
@@ -91,14 +109,14 @@ export class KeptConversation {
     const now = this.run.whole.map(dealDocKey).join(',');
     if (fresh) await this.keepTranscript();
     const message = this.message(turn, fresh, now);
-    const system = this.mode !== 'inline' ? `${NATIVE_TOOLS}\n\n${kit.rules}` : turn.system;
+    const system = this.mode !== 'inline' ? `${turn.native}\n\n${kit.rules}` : turn.system;
     const input: TalkAsk = {
       kind: 'answer',
       model: question.model,
       ...(fresh ? { system } : { conversation: this.id }),
       prompt: message.prompt,
       ...(message.files.length ? { files: message.files } : {}),
-      ...(this.mode !== 'inline' ? { tools: toolSpecs(this.width) } : {}),
+      ...(this.mode !== 'inline' ? { tools: turn.specs } : {}),
       ...(message.results ? { results: message.results } : {}),
       ...(tried ? { tried } : {}),
       unusable: turn.unusable,
@@ -108,7 +126,8 @@ export class KeptConversation {
       this.id = talked.conversation;
       if (talked.tokens !== undefined) this.tokens = talked.tokens;
       this.told = this.run.done.length;
-      this.listed = this.run.opened.length;
+      if (fresh) this.listed.clear();
+      for (const doc of this.run.shown()) this.listed.add(doc);
       this.attached = now;
       this.calls = talked.calls ?? [];
       return talked.reply;
@@ -171,8 +190,7 @@ export class KeptConversation {
 
   /** what is new since the last turn besides what the last tool found: documents opened and attached, and the turn */
   private newSince(turn: Turn, now: string): string {
-    const { opened, quiet } = this.run;
-    const newDocs = opened.slice(this.listed).filter((s) => !quiet.has(s));
+    const newDocs = this.run.shown().filter((doc) => !this.listed.has(doc));
     const opensSince = newDocs.length
       ? `Documents opened since (cite them by id):\n${newDocs.map(turn.docLine).join('\n')}\n\n`
       : '';

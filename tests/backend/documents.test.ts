@@ -68,7 +68,17 @@ function standInConverter(id = 'stand-in') { const calls: string[] = []; const c
 function pc(root: string, name: string, svc = new StandInService(), o: { limit?: number; folders?: string[]; foldersNow?: () => string[] | null; convert?: Converter | null; shared?: Folder; atOnce?: number; index?: boolean } = {}) {
   const sharedPath = path.join(root, 'shared'); const shared = o.shared ?? nodeFolder(sharedPath), local = nodeFolder(path.join(root, `local-${name}`)); const workPath = path.join(root, `work-${name}`);
   const keeper = new StoreKeeper(svc, local, { limit: o.limit ?? 500, clock, recheckMs: 0 }); const done: string[] = []; const conv = standInConverter();
-  const docs = nodeDocuments({ shared, local, sharedPath, installId: name, keeper, clock, workPath, ...(o.convert === null ? {} : { convert: o.convert ?? conv.convert }), folders: async () => o.folders ?? [path.join(root, 'vdr')], ...(o.foldersNow ? { foldersNow: o.foldersNow } : {}), onIndexed: (d) => done.push(d), ...(o.atOnce ? { atOnce: o.atOnce } : {}), ...(o.index ? { index: wordIndex(local) } : {}) });
+  // a short settle wait: the default 2 s is slept for real by every look that finds a change (#1441)
+  const docs = nodeDocuments({
+    settleMs: 50,
+    shared, local, sharedPath, installId: name, keeper, clock, workPath,
+    ...(o.convert === null ? {} : { convert: o.convert ?? conv.convert }),
+    folders: async () => o.folders ?? [path.join(root, 'vdr')],
+    ...(o.foldersNow ? { foldersNow: o.foldersNow } : {}),
+    onIndexed: (d) => done.push(d),
+    ...(o.atOnce ? { atOnce: o.atOnce } : {}),
+    ...(o.index ? { index: wordIndex(local) } : {}),
+  });
   const work = () => (fs.existsSync(workPath) ? fs.readdirSync(workPath) : []);
   return { docs, svc, keeper, done, shared, local, converted: conv.calls, work };
 }
@@ -1035,12 +1045,32 @@ fs.appendFileSync(${JSON.stringify(seen)}, src + '\\t' + fs.readFileSync(src).le
     expect(val(await a.docs.drafts('d1', idOf(old)))).toEqual([{ doc: 'SPA.pdf', docId: idOf(now), date: '2026-04-15', folder: 'vdr/Drafts/2026-04-15' }, { doc: 'SPA.pdf', docId: idOf(mid), date: '2026-03-20', folder: 'vdr/Drafts/03-20-2026' }, { doc: 'SPA.pdf', docId: idOf(old), date: '2026-03-01', folder: 'vdr/Drafts/2026-03-01' }]);
     expect(val(await a.docs.drafts('d1', idOf(FA)))).toEqual([]);
   });
-  it("keeps a comparison cover page with the PDF that starts with one, for every PC, and nothing for any other", async () => {
-    const root = tmp(); const vdr = path.join(root, 'vdr'); const bl = pdf('Comparison of SPA v2.docx and SPA v3.docx. Insertions 4 Deletions 2');
-    put(vdr, 'SPA v3 v v2.pdf', bl); put(vdr, 'Other.pdf', FA);
-    const a = pc(root, 'office'); await indexAll(a, vdr);
-    const recs = a.docs.records('d1'); expect(recs.find((r) => r.docId === idOf(bl))?.cover).toMatch(/^Comparison of SPA v2\.docx and SPA v3\.docx/); expect(recs.find((r) => r.docId === idOf(FA))?.cover).toBeUndefined();
-    const b = pc(root, 'home'); expect(b.docs.records('d1').find((r) => r.docId === idOf(bl))?.cover).toMatch(/^Comparison of/);
+  it('opens monthly reporting periods without a draft family in reading mode (#432)', async () => {
+    const root = tmp();
+    const vdr = path.join(root, 'vdr');
+    const name = 'Monthly Operating Report.pdf';
+    const january = pdf('January recorded output of 100 MWh');
+    const february = pdf('February recorded output of 125 MWh');
+    put(vdr, `Operations/Monthly Reports/2025-01/${name}`, january);
+    put(vdr, `Operations/Monthly Reports/2025-02/${name}`, february);
+    const reader = pc(root, 'office');
+    await indexAll(reader, vdr);
+    for (const report of [january, february]) {
+      expect(val(await reader.docs.drafts('d1', idOf(report)))).toEqual([]);
+    }
+  });
+  it('indexes words from a comparison PDF without saving its cover text', async () => {
+    const root = tmp();
+    const vdr = path.join(root, 'vdr');
+    const bl = pdf('Comparison of SPA v2.docx and SPA v3.docx. Insertions 4 Deletions 2');
+    put(vdr, 'SPA v3 vs SPA v2.pdf', bl);
+    const a = pc(root, 'office');
+    await indexAll(a, vdr);
+    const record = a.docs.records('d1').find((r) => r.docId === idOf(bl));
+    expect(record?.words).toContain('comparison');
+    expect(record).not.toHaveProperty('cover');
+    const b = pc(root, 'home');
+    expect(b.docs.records('d1').find((r) => r.docId === idOf(bl))).not.toHaveProperty('cover');
   });
   it('two documents with one name are told apart by id', async () => {
     const root = tmp(); const vdr = path.join(root, 'vdr'); const one = pdf('one'), two = pdf('two'); put(vdr, 'a/Report.pdf', one); put(vdr, 'b/Report.pdf', two);
@@ -1728,14 +1758,23 @@ describe('a data room that cannot be reached for a while', () => {
     const at = path.join(vdr, '03 Legal', 'Agreement 3.pdf');
     const openSync = fs.openSync;
     let refusals = 0;
-    const s1 = vi.spyOn(fs, 'openSync').mockImplementation(((p: fs.PathLike, ...r: unknown[]) => { if (p === at && refusals-- > 0) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); return (openSync as (...x: unknown[]) => number)(p, ...r); }) as never);
+    let opens = 0;
+    const refuse = () => Object.assign(new Error('EBUSY'), { code: 'EBUSY' });
+    const s1 = vi.spyOn(fs, 'openSync').mockImplementation(((p: fs.PathLike, ...r: unknown[]) => {
+      if (p === at) opens++;
+      if (p === at && refusals-- > 0) throw refuse();
+      return (openSync as (...x: unknown[]) => number)(p, ...r);
+    }) as never);
     try {
       fs.utimesSync(at, new Date(), new Date(Date.now() + 7000)); refusals = 3;
       expect((await a.docs.wanted('d1', [ids[3]])).map((w) => w.docId)).toEqual([ids[3]]);          // three refusals, then it opens: sent
       fs.utimesSync(at, new Date(), new Date(Date.now() + 8000)); refusals = Infinity;
+      opens = 0;
       let t = Date.now(); expect(await a.docs.wanted('d1', [ids[3]])).toEqual([]); const first = Date.now() - t;
-      t = Date.now(); expect(await a.docs.wanted('d1', [ids[3]])).toEqual([]); const second = Date.now() - t;
-      expect(first).toBeGreaterThanOrEqual(1000); expect(second).toBeLessThan(first);               // waited a second or so once; not again straight after
+      const triedFirst = opens; opens = 0;
+      expect(await a.docs.wanted('d1', [ids[3]])).toEqual([]);
+      expect(opens).toBeLessThan(triedFirst);                   // tries counted, not timed: busy machines differ
+      expect(first).toBeGreaterThanOrEqual(1000);               // waited a second or so once; not again straight after
       expect(a.docs.away('d1', [ids[3]])).toEqual([ids[3]]);
     } finally { s1.mockRestore(); }
   });

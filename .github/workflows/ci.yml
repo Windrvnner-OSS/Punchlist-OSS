@@ -154,10 +154,11 @@ jobs:
         run: node scripts/check-skipped-tests.mjs out/gate/ci-desktop-windows/vitest.json --scope desktop
       # the Q&A log recovery test, where Windows file locks matter most; LibreOffice writes its workbook fixture
       - if: ${{ !cancelled() }}
-        run: |
-          choco install libreoffice-fresh --no-progress -y
-          echo "C:\Program Files\LibreOffice\program" >> $env:GITHUB_PATH
+        run: node --test tests/desktop/ciInstallOffice.spec.mjs
       - if: ${{ !cancelled() }}
+        id: libreoffice
+        run: ./scripts/ci-install-office-windows.ps1
+      - if: ${{ !cancelled() && steps.libreoffice.outcome == 'success' }}
         run: node tests/desktop/qaLogRecovery.spec.mjs
 
   # the Windows installer, kept as a download on the run (without LibreOffice, which is copied in on a release PC);

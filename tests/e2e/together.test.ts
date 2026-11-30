@@ -6,7 +6,7 @@ import { describe, it, expect, afterAll } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { tmp, put, pdf, pcApp, until, StandInService } from './kit';
-import { isPickAsk, isPickForAsk, isDescribeAsk, itemsIn, listed, nth } from '../backend/reviewKit';
+import { isAgentAsk, agentWalks, isDescribeAsk, itemsIn, listed, nth } from '../backend/reviewKit';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { startIndexing } from '../../src/app/indexing';
 
@@ -15,16 +15,12 @@ const roots: string[] = []; afterAll(() => { for (const r of roots) fs.rmSync(r,
 
 /** a stand-in model that is slow enough for two PCs to overlap, and counts what it is asked */
 function model() {
+  const agent = agentWalks();
   const svc = new StandInService(async (c) => {
     await new Promise((r) => setTimeout(r, 40));
     const ref = (name: string) => new RegExp(`^(doc_[0-9a-f]{24}): (?:.*/)?${name}`, 'm').exec(c.prompt)?.[1];
     if (isDescribeAsk(c as any)) return JSON.stringify({ summary: 'A document.', keywords: [] });
-    if (isPickAsk(c as any) || isPickForAsk(c as any))
-      return JSON.stringify({
-        read: listed(c as any)
-          .slice(0, 2)
-          .map((r) => r.id),
-      });
+    if (isAgentAsk(c as any)) return JSON.stringify(agent(c as any));
     const items = itemsIn(c as any);
     if (items.length)
       return JSON.stringify({
@@ -67,9 +63,12 @@ describe('two PCs on one data room at once', () => {
     expect(map.length).toBe(2); expect(map.find((d) => d.name === 'Term sheet.pdf' || d.name === 'Term sheet copy.pdf')!.copies?.length).toBe(1);
     expect(((B.backend.docs as any).records(dealId) as unknown[]).length).toBe(2);
     // the checklist was checked once, by one PC; each document read was described once
-    const checks = [...svcA.calls, ...svcB.calls].filter((c) => itemsIn(c as any).length).length;
+    const settles = (svc: typeof svcA) => svc.calls.filter((c) => itemsIn(c as any).length).length;
+    const checks = settles(svcA) + settles(svcB);
     const one = [...svcA.calls, ...svcB.calls].filter((c) => isDescribeAsk(c as any)).length;
-    expect(checks).toBe(1); expect(one).toBeLessThanOrEqual(2);
+    // two items are passes of a pool under five, so both are sampled: one standard call settles both; the one it left
+    // open goes back to the agent and is settled once more. All of it is done by one PC, none by the other.
+    expect(checks).toBe(2); expect(Math.min(settles(svcA), settles(svcB))).toBe(0); expect(one).toBeLessThanOrEqual(2);
     // both PCs show the same results
     await A.store.refreshChecklist(dealId); await B.store.refreshChecklist(dealId);
     const rowsOf = (P: typeof A) => { const r = P.store.get().checklists[dealId]; return Array.isArray(r) ? r.map((x) => `${x.id}:${x.result}`).sort() : r; };

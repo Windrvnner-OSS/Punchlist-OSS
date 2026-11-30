@@ -3,7 +3,8 @@ import { describe, it, expect, vi } from 'vitest';
 import { render } from 'preact';
 import { act } from 'preact/test-utils';
 import { markerPieces, splitCited } from '../../src/domain/cite';
-import { CitedEditor, editorText, tagLabel, TAG_MAX } from '../../src/ui/citedEditor';
+import { editorText } from '../../src/app/citedEditorText';
+import { CitedEditor, tagLabel, TAG_MAX } from '../../src/ui/citedEditor';
 import { TEXT_MAX } from '../../src/domain/importExport';
 import type { Source } from '../../src/domain/model';
 
@@ -89,6 +90,26 @@ describe('the finding editor', () => {
     const box = document.createElement('div');
     box.innerHTML = 'One.<span data-marker="[1]">Doc</span><div>Two.<br></div><div><br></div><p>Three.</p>';
     expect(editorText(box)).toBe('One.[1]\nTwo.\n\n\n\nThree.');
+  });
+
+  it('uses only the text from HTML-only paste, omitting scripts and styles', async () => {
+    const { box } = await mount('', []);
+    const html = '<p>First <b>word</b><script>discard script</script></p><style>discard style</style> tail ';
+    const inserted = capturePaste(box, { 'text/html': html });
+    expect(editorText(inserted)).toBe('First word tail ');
+    expect(inserted.childElementCount).toBe(0);
+  });
+
+  it('prefers cited passages and falls back to exact plain text for a malformed passage', async () => {
+    const { box } = await mount('', []);
+    const types = {
+      'application/x-punchlist-cited': '{"text":"  cited  ","sources":[]}',
+      'text/plain': '  plain  ',
+      'text/html': '<b>formatted</b>',
+    };
+    expect(editorText(capturePaste(box, types))).toBe('  cited  ');
+    types['application/x-punchlist-cited'] = '{"text":"incomplete"}';
+    expect(editorText(capturePaste(box, types))).toBe('  plain  ');
   });
 
   it.each([

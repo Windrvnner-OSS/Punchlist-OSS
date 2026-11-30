@@ -11,6 +11,7 @@ import { MoreMenu, MenuItem } from './moreMenu';
 import { Pick } from './qa';
 import { dealFirstPassStatus, indexingStopped, resumeIndexing } from '../app/indexing';
 import { conflictVersionCount, findingCounts, indexingTotals, questionCounts } from '../app/dealCounts';
+import { dealFacts, type DealFact } from '../app/dealView';
 import { EditField, ReadOnlyContext } from './editField';
 import { readDeal } from '../app/fieldDrafts';
 import { ConflictView } from './conflict';
@@ -51,9 +52,11 @@ export function useDealLock(d: Deal): string | null {
   return versions === undefined ? inherited : `${d.name} has ${versionsWord(versions).toLowerCase()}. Choose one first`;
 }
 
-function indexingLabel(stalled: boolean, indexed: number) {
-  if (!stalled) return 'Indexing';
-  return indexed ? 'Indexing stopped' : 'Indexing not started';
+function dealFactWords(fact: DealFact): string {
+  if (typeof fact === 'string') return fact;
+  if (fact.kind === 'folders') return `${fact.count} folder${fact.count > 1 ? 's' : ''}`;
+  if (!fact.stalled) return 'Indexing';
+  return fact.indexed ? 'Indexing stopped' : 'Indexing not started';
 }
 
 export function PageTop({ deal: d, route, placeholder, noAsk = false }: { deal: Deal; route: Landing; placeholder: string; noAsk?: boolean }) {
@@ -64,11 +67,8 @@ export function PageTop({ deal: d, route, placeholder, noAsk = false }: { deal: 
     checklist: 0,
     overview: 0,
   };
-  const { folders, indexed } = indexingTotals(s, d);
   const rename = useDealRename(d.id);
-  const indexing = d.stage === 'indexing' ? indexingLabel(s.ui.indexStalled.includes(d.id), indexed) : '';
-  const folderLabel = folders ? `${folders} folder${folders > 1 ? 's' : ''}` : '';
-  const facts = [d.target, d.side, indexing, d.milestone, folderLabel].filter(Boolean).join(' · ');
+  const facts = dealFacts(s, d).map(dealFactWords).join(' · ');
   // the deal's own details are in a clash: they are read-only until a version is chosen. Its questions and findings are not affected.
   const clash = s.conflicts[d.id];
   const locked = useDealLock(d);
@@ -82,7 +82,12 @@ export function PageTop({ deal: d, route, placeholder, noAsk = false }: { deal: 
         </>}
         {facts && <><span class="sep">·</span><span class="facts">{facts}</span></>}
         {/* the counterparty sits at the right end of the line, on every tab; the deal's structure, sector and technology are on Overview */}
-        <span class="tfacts"><ReadOnlyContext.Provider value={locked}><EditField keep={`${d.id}:counterparty`} read={readDeal(d.id, 'counterparty')} label="Counterparty" placeholder="Counterparty" className="edit inl" cap={{ cls: 'lift', icon: <Icon name="building" size={14} /> }} value={d.counterparty} rev={d.rev} maxLength={80} commit={(v, over) => store.dispatch(EditDeal, { dealId: d.id, counterparty: v }, { quiet: true, over })} /></ReadOnlyContext.Provider></span></div>
+        <span class="tfacts"><ReadOnlyContext.Provider value={locked}>
+          <EditField keep={`${d.id}:counterparty`} read={readDeal(d.id, 'counterparty')} label="Counterparty"
+            placeholder="Counterparty" className="edit inl" value={d.counterparty} rev={d.rev}
+            cap={{ cls: 'lift', icon: <Icon name="building" size={14} />, title: d.counterparty }}
+            commit={(v, over) => store.dispatch(EditDeal, { dealId: d.id, counterparty: v }, { quiet: true, over })} />
+        </ReadOnlyContext.Provider></span></div>
       <div class="headrow">
         <DealName deal={d} {...rename} />
         <div class="dtabs">{DEAL_PAGES.map(([page, label]) => {

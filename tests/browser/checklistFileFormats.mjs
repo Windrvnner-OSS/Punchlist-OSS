@@ -27,7 +27,7 @@ const rejected = (page, name) => page.locator('#cl-error').filter({ hasText: `Co
 
 export async function checkChecklistFileFormats(start, say) {
   const contents = 'Section,Item\nLand,Review the signed lease';
-  for (const extension of ['xlsx', 'csv', 'ods']) {
+  for (const extension of ['pdf', 'xlsx', 'csv', 'ods']) {
     const { ctx, page } = await start();
     try {
       await page.click('#u-menu');

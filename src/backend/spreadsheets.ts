@@ -13,6 +13,7 @@ import type { SheetEdit } from '../domain/sheets';
 import { editCsv } from '../domain/csvEdit';
 import { decodeText } from '../domain/textEncoding';
 import { editXlsx } from './xlsxEdit';
+import { refusal } from './refusal';
 
 export function libreOfficeSheets(convert: Converter): SpreadsheetCodec {
   return {
@@ -32,7 +33,7 @@ export function libreOfficeSheets(convert: Converter): SpreadsheetCodec {
       if (!convert.workbook) return fail({ kind: 'failed', message: 'Couldn’t build the workbook' });
       try { return ok({ bytes: await convert.workbook(exportDocument(sheetName, rows)), ext: 'xlsx' }); } catch { return fail({ kind: 'failed', message: 'Couldn’t build the workbook' }); }
     },
-    // a document's text, for a list brought in from one: a PDF through PDF.js, anything else through LibreOffice
+    // Extracts document text. The checklist importer checks its allowed formats before calling this reader.
     async text(bytes, name) {
       if (/\.pdf$/i.test(name)) { try { return ok(await pdfLines(bytes)); } catch { return fail({ kind: 'invalid', message: 'That PDF could not be read' }); } }
       // LibreOffice would read any bytes as plain text, so a file that is not what its name says is refused first
@@ -50,6 +51,15 @@ export function libreOfficeSheets(convert: Converter): SpreadsheetCodec {
   };
 }
 
+/** a workbook's or CSV's own content refusing a step (a formula, a totals row, invalid text) will do so again */
+function refusingContent<T>(edit: () => T): T {
+  try {
+    return edit();
+  } catch (error) {
+    throw refusal(error as Error);
+  }
+}
+
 /**
  * A Q&A log with `steps` made in it, as bytes of the same kind of file. An .xlsx or .xlsm is edited directly, so
  * every part but the cells written stays byte for byte; a CSV keeps its lines, quoting and encoding; anything else
@@ -57,8 +67,10 @@ export function libreOfficeSheets(convert: Converter): SpreadsheetCodec {
  */
 export async function editLog(convert: Converter, file: string, sheet: string, steps: SheetEdit[]): Promise<Uint8Array> {
   const ext = path.extname(file).toLowerCase(); const bytes = new Uint8Array(fs.readFileSync(file));
-  if (ext === '.csv') return encodeLike(editCsv(decodeText(bytes), steps), bytes);
-  if ((ext === '.xlsx' || ext === '.xlsm') && bytes[0] === 0x50 && bytes[1] === 0x4b) return editXlsx(bytes, sheet, steps);
+  if (ext === '.csv') return refusingContent(() => encodeLike(editCsv(decodeText(bytes), steps), bytes));
+  if ((ext === '.xlsx' || ext === '.xlsm') && bytes[0] === 0x50 && bytes[1] === 0x4b) {
+    return refusingContent(() => editXlsx(bytes, sheet, steps));
+  }
   if (!convert.edit) throw new Error('This kind of spreadsheet can’t be written to here');
   return convert.edit(file, sheet, steps);
 }

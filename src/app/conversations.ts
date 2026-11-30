@@ -11,8 +11,9 @@ import { dealQuestions, type State, type Message, myDeals } from './state';
 import { docKey, ownFilesId, type Question, type Source } from '../domain/model';
 import { CreateQuestion, UseAsResponse } from './commands/questions';
 import { findQuestions } from '../domain/suggest';
+import { wordStartMatcher } from '../domain/words';
 import { proposeQuestion, suggestedFor } from './suggestedQuestion';
-import { withoutMarkers } from '../domain/cite';
+import { pageOf, withoutMarkers } from '../domain/cite';
 import type { Research } from '../ports';
 import { TITLE_MAX } from './commands/findings';
 import { chipsSendable, dealCopied, filesSendable } from './attachments';
@@ -102,20 +103,22 @@ function dayGroup(at: string, now: Date): 'today' | 'week' | 'older' {
 export function pastConversationList(store: Store, { dealId, allDeals, search }: {
   dealId?: string; allDeals: boolean; search: string;
 }) {
-  const every = pastConversations(store.get());
+  const state = store.get();
+  const every = pastConversations(state);
   const words = search.trim().toLowerCase();
-  const terms = words ? words.split(/\s+/) : [];
+  const matches = wordStartMatcher(words);
   const now = new Date(store.services.clock.now());
   let previous: ReturnType<typeof dayGroup> | undefined;
   const rows = every.filter((conversation) => {
     if (!allDeals && conversation.dealId !== dealId) return false;
-    const title = conversation.title.toLowerCase();
-    return terms.every((term) => title.includes(term) || conversation.words.includes(term));
+    return matches(`${conversation.title} ${conversation.words}`);
   }).map((conversation) => {
     const group = dayGroup(conversation.at, now);
     const startsGroup = group !== previous;
     previous = group;
-    return { conversation, group, startsGroup };
+    const dealName = allDeals && conversation.dealId ? state.deals[conversation.dealId]?.name : '';
+    const aboutParts = [dealName, conversation.about].filter((part): part is string => !!part);
+    return { conversation, group, startsGroup, aboutParts };
   });
   return { rows, words, now, hasConversations: every.length > 0 };
 }
@@ -393,6 +396,15 @@ export function useAnswer(
   }, { idempotencyKey: 'use-' + answer.id });
 }
 
+/** Status and response labels eligible for a question in the answer picker. */
+export function answerPickerTags(question: Question): string[] {
+  if (question.status === 'answered') return ['Answered'];
+  const tags: string[] = [];
+  if (question.status === 'closed') tags.push('Closed');
+  if (responseToReplace(question) !== null) tags.push('Has a response');
+  return tags;
+}
+
 /** The question picker searches within Open or All and counts Open before searching. */
 export function answerQuestionChoices(state: State, dealId: string, typed: string, all: boolean) {
   const questions = dealQuestions(state, dealId);
@@ -441,6 +453,23 @@ export function conversationDocs(s: State, scope: Scope): DocRef[] {
 /** Where a source sits in the list, or -1 when it is not part of it. */
 export const findDoc = (docs: DocRef[], src: Source) => docs.findIndex((d) => docKey(d) === docKey(src) && pageKey(d.loc.split(' · ')[0]) === pageKey(src.loc || ''));
 export const docIndex = (docs: DocRef[], src: Source) => Math.max(0, findDoc(docs, src));
+
+/** The page a citation names in its first location. */
+export const citedPageOf = (loc: string): number | null => pageOf(loc.split(' · ')[0]);
+
+export function findCitingPage(docs: DocRef[], current: DocRef, page: number): number {
+  return docs.findIndex((doc) => docKey(doc) === docKey(current) && citedPageOf(doc.loc) === page);
+}
+
+export function findDraftEntry(docs: DocRef[], docId: string): number {
+  return docs.findIndex((doc) => doc.docId === docId);
+}
+
+/** Coordinates inside the sheet preview, when the citation identifies a cell. */
+export function sheetCitation(cell: string | undefined): { column: string; row: number } | null {
+  const match = cell ? /^([A-Z]+)(\d+)$/.exec(cell) : null;
+  return match ? { column: match[1], row: Number(match[2]) } : null;
+}
 
 export const pageKeyFor = (dealId: string, ref: { doc: string; docId: string; loc: string }) => `${dealId}|${docKey(ref)}|${ref.loc}`;
 /** Load a page for reading mode; cached in state so the panel is a pure view. */

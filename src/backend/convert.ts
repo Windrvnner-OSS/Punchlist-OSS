@@ -11,6 +11,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { spawn } from 'node:child_process';
+import { refusal } from './refusal';
 import { parseCsv, type Sheet, type SheetEdit } from '../domain/sheets';
 
 /** `id` names the converter and its setting. It is recorded with a document's page count, so that a PC with a different one does not show pages that may break elsewhere. */
@@ -484,7 +485,7 @@ export function libreOfficeConverter(o: { soffice?: string; timeoutMs?: number; 
       const src = path.join(dir, `in${path.extname(file).toLowerCase()}`); fs.copyFileSync(file, src);
       await start('--convert-to', `csv:Text - txt - csv (StarCalc):44,34,76,1,,1033,true,true,${asShown},${formulas},false,-1`, '--outdir', path.join(dir, 'out'), src);
       const out = path.join(dir, 'out'); const files = fs.existsSync(out) ? fs.readdirSync(out).filter((f) => f.endsWith('.csv')) : [];
-      if (!files.length) throw new Error('it could not be read as a spreadsheet');
+      if (!files.length) throw refusal(new Error('it could not be read as a spreadsheet'));
       const at = (f: string) => fs.statSync(path.join(out, f), { bigint: true }).mtimeNs;                // finer than milliseconds, so sheets written in one millisecond keep their order
       return files.sort((a, b) => (at(a) < at(b) ? -1 : at(a) > at(b) ? 1 : 0)).map((f) => ({ name: f.replace(/^in-/, '').replace(/\.csv$/, ''), grid: parseCsv(fs.readFileSync(path.join(out, f), 'utf8').replace(/^\uFEFF/, ''), asShown ? undefined : isoDate) }));
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
@@ -509,7 +510,7 @@ export function libreOfficeConverter(o: { soffice?: string; timeoutMs?: number; 
       const note = fs.existsSync(done) ? fs.readFileSync(done, 'utf8').trim() : null;
       // `refused`: the macro ran and the file said no (a protected sheet, say), which it will say again
       if (note === null) throw new Error('nothing was reported');
-      if (note !== 'ok') throw Object.assign(new Error(note.replace(/^failed: /, '') || 'it did not finish'), { refused: true });
+      if (note !== 'ok') throw refusal(new Error(note.replace(/^failed: /, '') || 'it did not finish'));
       return new Uint8Array(fs.readFileSync(copy));
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   });
@@ -534,7 +535,7 @@ export function libreOfficeConverter(o: { soffice?: string; timeoutMs?: number; 
   return Object.assign(convert, { id: 'libreoffice', changes, sheets, workbook, edit, document, text });
 }
 
-/** A PDF's text, line by line as the file breaks its lines, pages one after another: a list brought in from a PDF. */
+/** Extracts a PDF's text in page order, preserving the line breaks reported by PDF.js. */
 export async function pdfLines(bytes: Uint8Array): Promise<string> {
   const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
   const doc = await pdfjs.getDocument({ data: new Uint8Array(bytes), useSystemFonts: false, isEvalSupported: false, verbosity: 0 }).promise;

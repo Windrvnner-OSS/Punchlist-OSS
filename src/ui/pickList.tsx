@@ -9,6 +9,12 @@ import { pickNames } from '../app/dealUi';
 /** One of the firm's lists for a layer, and how many items it has. */
 export type PickName = { name: string; n: number };
 
+/** the picked name can be cut by the capsule, so its tooltip carries it whole, then the caller's own text (#1417) */
+function pickedTip(cur: string, title?: string) {
+  if (cur && title) return `${cur}: ${title}`;
+  return cur || title;
+}
+
 /**
  * A scrolling list cut short shows whole rows only: it ends at the foot of the last row that fits. Measured from the rows
  * themselves, in fractions of a pixel, since a row is not a whole number of pixels high (33.5px), and rounding it would
@@ -45,8 +51,7 @@ export function PickList({
   const menu = useRef<HTMLDivElement>(null); const search = useRef<HTMLInputElement>(null);
   const close = () => setOpen(false);
   const searching = names.length >= SEARCH_FROM;
-  const known = names.some((x) => key(x.name) === key(cur));
-  const shown = pickNames(names, q);
+  const { known, shown } = pickNames(names, q, cur);
   const pick = (v: string) => { close(); (document.querySelector(`#${id} > button`) as HTMLElement | null)?.focus(); if (key(v) !== key(cur)) onPick(v); };
 
   // placed under its button and kept inside the window: a long list scrolls inside the menu, the search box and None stay
@@ -96,7 +101,13 @@ export function PickList({
     </div>);
   return (
     <span class="pickwrap" id={id}>
-      <button type="button" class={`${className} ${cur ? '' : 'none'}`} aria-haspopup="listbox" aria-expanded={open} aria-label={`${label}: ${cur || empty}`} disabled={disabled} title={title} onClick={() => { setQ(''); setOpen(!open); }}>{chev ? <><span class="pv">{cur || empty}</span><span class="chev"><Icon name="chev" size={13} /></span></> : cur || empty}</button>
+      <button type="button" class={`${className} ${cur ? '' : 'none'}`} aria-haspopup="listbox" aria-expanded={open}
+        aria-label={`${label}: ${cur || empty}`} disabled={disabled} title={pickedTip(cur, title)}
+        onClick={() => { setQ(''); setOpen(!open); }}>
+        {chev
+          ? <><span class="pv">{cur || empty}</span><span class="chev"><Icon name="chev" size={13} /></span></>
+          : cur || empty}
+      </button>
       {box && (float ? createPortal(box, document.body) : box)}
     </span>
   );

@@ -1,12 +1,14 @@
-// Fails when a tracked text file or a commit message of this branch holds AI-tool attribution: a trailer, a header,
-// or a link to an AI chat session (aiAttribution.mjs lists them), or person attribution: a decision credited to a
-// person or an email address (personAttribution.mjs). Prints file names and commit ids only.
+// Fails when a tracked file (binary files too, as check-secrets scans them) or a commit message of this branch
+// holds AI-tool attribution: a trailer, a header, or a link to an AI chat session (aiAttribution.mjs lists them),
+// or person attribution: a decision credited to a person or an email address (personAttribution.mjs). Prints file
+// names and commit ids only.
 // Files are read as committed in HEAD. Commits are those the branch adds to main, and so is the text they add, even
 // text a later commit removed; on main itself (none added) the messages of the latest 200. Without main it fails.
 import { git, gitBytes } from './allowance.mjs';
 import { aiAttributionIn } from './aiAttribution.mjs';
 import { addedText, branchRange } from './branch-commits.mjs';
 import { personAttributionIn } from './personAttribution.mjs';
+import { withoutPushedCommits } from './pushed-commits.mjs';
 
 const cwd = process.cwd();
 const foundIn = (text, file) => [...aiAttributionIn(text), ...personAttributionIn(text, file)];
@@ -35,12 +37,10 @@ function committedFiles() {
   return files;
 }
 
-const isText = (buffer) => !buffer.subarray(0, 8000).includes(0);
-
 function fileProblems() {
   const problems = [];
   for (const { file, content } of committedFiles()) {
-    const found = isText(content) ? foundIn(content.toString('utf8'), file) : [];
+    const found = foundIn(content.toString('utf8'), file);
     if (found.length) problems.push(`${file} holds ${found.join(', ')}`);
   }
   return problems;
@@ -57,9 +57,11 @@ function addedProblems(range) {
 // Messages of commits this branch adds to main, or the latest 200 on main itself.
 function commitProblems(range) {
   const log = git(cwd, 'log', range ?? '-200', '--format=%H%x00%B%x01');
-  const records = log.split('\x01').map((record) => record.replace(/^\n/, '')).filter(Boolean);
-  return records.flatMap((record) => {
+  const records = log.split('\x01').map((record) => record.replace(/^\n/, '')).filter(Boolean).map((record) => {
     const [sha, message] = record.split('\0');
+    return { sha, message };
+  });
+  return withoutPushedCommits(records).flatMap(({ sha, message }) => {
     const found = [...aiAttributionIn(message), ...personAttributionIn(message)];
     return found.length ? [`commit ${sha.slice(0, 10)} holds ${found.join(', ')}`] : [];
   });

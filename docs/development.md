@@ -68,6 +68,10 @@ On `main` itself the added text of past commits is not re-scanned for attributio
 the gate.
 Attribution still scans the latest 200 commit messages there.
 Attribution includes a role credited with a decision and an email address other than an example or no-reply one.
+Attribution refuses every AI co-author trailer, the repository's coding agent included; the agent may be a commit's
+author.
+Two squash commits already on `main` carry that trailer, and the commit message scan skips exactly those two
+(`scripts/pushed-commits.mjs`).
 The readability script also lists added `src/` lines that name a guess (overlap, fuzzy, fallback, repair and the like).
 After readability hints, `scripts/check-pane-of-glass.mjs` checks UI imports, service and repository access,
 browser storage, cookies, the Cache API, network calls, timers, list work, loops, length limits, dates, and patterns.
@@ -78,12 +82,13 @@ The vendor-name test and the skipped-test gate use the same format
 in `scripts/vendor-names-allowance.json` and `scripts/skipped-tests-allowance.json`.
 An allowance is `{ file, kind, line, count, issue }` or `{ file, kind, line, count, decision }`.
 `line` is the trimmed text of the matching line, and `count` is how many times it matches in that file.
-For a model name `line` is the model name, and for a skipped test it is the test's full name.
+For a skipped test `line` is the test's full name.
 The vendor-name test reads the string literals, template parts, and JSX text of `src/ui/**/*.ts(x)` and
-`src/app/**/*.ts(x)`, plus the model names each connector returns.
-Code that names a provider elsewhere is not flagged.
-Text written outside `src/ui` and `src/app` that can still reach a screen is not scanned, such as the control-file
-startup errors in `src/control.ts` and backend error messages; the known lines are tracked in #1241.
+`src/app/**/*.ts(x)`. It also checks that the session gives Settings and the composer the generic tier labels,
+while retaining provider model IDs for routing.
+Text written outside `src/ui` and `src/app` can still reach a screen, such as control-file startup errors and
+backend error messages. The source scan covers only the two directories above.
+Issue #1241 tracks the vendor name shown in a startup error from `src/control.ts`.
 It does not read comments, html, css, or json files, names held only in identifiers, names split by concatenation,
 or names with a digit attached (`gpt4o`, `claude3`).
 Exactly one of `issue` (an open issue number) or `decision` (a line of `docs/decisions.md` that is on
@@ -108,8 +113,9 @@ To move one, run `node scripts/check-pane-of-glass.mjs --list`, which prints the
 A `decision` entry never moves: to edit a line listed under a decision, first move the formatting into a helper the
 check does not flag, or relabel the entry under an open issue in an earlier pull request.
 Renaming a screen file is not a move; its entries count as new.
-An entry whose issue `main` already names cannot switch to another issue or to a decision; a decision entry can
-switch to an issue.
+An entry whose issue `main` already names keeps that issue, with three exact exceptions for the display decision in
+#1384. They cover numeric cell alignment (#1245) and three active-step verb matches on one line (#1376). Each switch requires the original file, kind, line, count, and issue.
+A decision entry can switch to an issue.
 A `decision` entry needs a decision already on `main`'s `scripts/verified-decisions.json`, so a decision verified in a
 pull request cannot be used in that same pull request.
 An allowance file that `main` does not have yet has no ceiling, except the pane-of-glass baseline: when `main` has no
@@ -278,7 +284,9 @@ These rules hold for every batch, in addition:
 - When a fix touches saving, write its before-and-after tests for failed writes, restarts, and edits from another
   window first.
 - Apply these rules from the first pull request. Give every squash merge an explicit commit title and body, since a
-  generated body can fail the attribution check (#864). Run one local test command at a time on a machine, since
+  generated body can fail the attribution check (#864): GitHub adds a `Co-authored-by` line for each commit author
+  other than the merger, such as the coding agent (#1560). `merge_pull_request` takes `commit_title` and
+  `commit_message`; auto-merge takes none, so use the former. Run one local test command at a time on a machine, since
   timing-sensitive tests fail under load. A pull request that reaches the round limit in
   [review-prompt.md](review-prompt.md) stays open as a draft until it is cut or split, with its blocker noted on it
   and on the batch issue.

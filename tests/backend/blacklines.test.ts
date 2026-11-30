@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
-import { coverOf, isBlackline, cleanDrafts, type BlacklineDoc } from '../../src/backend/blacklines';
+import { isBlackline, cleanDrafts, type BlacklineDoc } from '../../src/backend/blacklines';
 
 const doc = (docId: string, rel: string, extra: Partial<BlacklineDoc> = {}): BlacklineDoc => ({ docId, name: rel.split('/').pop()!, folder: '/x/VDR', rel, ...extra });
 
@@ -8,7 +8,6 @@ describe('blacklines', () => {
   it('knows one by its name, as a PDF only, whatever the tool calls it', () => {
     expect(['SPA (blackline).pdf', 'SPA - Redline v3 v v2.pdf', 'SPA_blacklined.pdf', 'Lease red-line.pdf'].map((name) => isBlackline({ name }))).toEqual([true, true, true, true]);
     expect(['SPA.pdf', 'SPA (blackline).docx', 'Parcel A lease.pdf', 'Marketing plan.pdf', 'Peer comparison.pdf'].map((name) => isBlackline({ name }))).toEqual([false, false, false, false, false]);
-    expect(isBlackline({ name: 'SPA v3 v v2.pdf', cover: 'Comparison of SPA v2.docx and SPA v3.docx' })).toBe(true);   // a plain name, but a comparison cover
   });
   it('takes a weaker word (comparison, compared, marked) as a blackline only with its clean draft beside it by name; otherwise it is an ordinary document', () => {
     const m = cleanDrafts([
@@ -61,43 +60,43 @@ describe('blacklines', () => {
     ]);
     expect(Object.fromEntries(m)).toEqual({ a: 'pa', b: 's3', c: 'al', ex: false });
   });
-  it('reads a comparison tool’s cover page, and nothing else as one', () => {
-    expect(coverOf('Comparison Details\nOriginal filename: SPA v2.docx\nModified filename: SPA v3.docx\nChanges: Add 12 Delete 7')).toMatch(/^Comparison Details/);
-    expect(coverOf('Document comparison by Workshare Compare. Comparison of C:\\Deals\\SPA v2.doc and C:\\Deals\\SPA v3.doc. Insertions 4 Deletions 2')).not.toBeNull();
-    expect(coverOf('Stock Purchase Agreement. The parties compare the accounts.')).toBeNull();
-    expect(coverOf('STOCK PURCHASE AGREEMENT between the Seller and the Buyer')).toBeNull();
-  });
-  it('pairs each with its clean draft: the newer file on its cover, else its own name without the blackline word, else the newest of that family', () => {
+  it('pairs each with its clean draft: its own name without the blackline word or the newest of that family', () => {
     const m = cleanDrafts([
-      doc('cov', 'Legal/SPA v3 v v2.pdf', { cover: 'Comparison of SPA v2.docx and SPA v3.docx. Insertions 4 Deletions 2' }), doc('v2', 'Legal/SPA v2.docx'), doc('v3', 'Legal/Old/SPA v3.docx'),
       doc('nm', 'Finance/Credit agreement (blackline).pdf'), doc('fa', 'Finance/Credit agreement.pdf'), doc('fa2', 'Other/Credit agreement.pdf'),
       doc('ts', 'Legal/Term sheet (signed) blackline.pdf'), doc('t', 'Legal/Term sheet (signed).pdf'), doc('fam', 'EPC/EPC contract - redline.pdf'), doc('e1', 'EPC/Drafts/2026-03-01/EPC contract.docx', { seen: '2026-03-02' }), doc('e2', 'EPC/Drafts/2026-04-15/EPC contract.docx', { seen: '2026-04-16' }),
     ]);
-    expect(Object.fromEntries(m)).toEqual({ cov: 'v3', nm: 'fa', ts: 't', fam: 'e2' });
+    expect(Object.fromEntries(m)).toEqual({ nm: 'fa', ts: 't', fam: 'e2' });
   });
-  it('has none when it is unclear: two files of the cover’s name in other folders, or two families', () => {
+  it('leaves the family fallback unclear when a same-name undated sibling remains plausible', () => {
+    const docs = [
+      doc('march', 'Drafts/2026-03-01/PPA.docx', { seen: '2026-03-02' }),
+      doc('april', 'Drafts/2026-04-15/PPA.docx', { seen: '2026-04-16' }),
+      doc('b', 'Legal/PPA blackline.pdf'),
+    ];
+    expect(cleanDrafts(docs).get('b')).toBe('april');
+    docs.push(doc('sponsor', 'Drafts/From Sponsor/PPA.docx', { seen: '2026-05-02' }));
+    expect(cleanDrafts(docs).get('b')).toBeNull();
+  });
+  it('leaves the clean draft unclear when it matches two families', () => {
     const m = cleanDrafts([
-      doc('b1', 'Legal/SPA v3 v v2.pdf', { cover: 'Comparison of SPA v2.docx and SPA v3.docx. Insertions 4 Deletions 2' }), doc('a', 'Legal/A/SPA v3.docx'), doc('b', 'Legal/B/SPA v3.docx'),
       doc('b3', 'Legal/Lease (redline).pdf'), doc('l1', 'One/Drafts/2026-01-01/Lease.pdf'), doc('l2', 'One/Drafts/2026-02-01/Lease.pdf'), doc('l3', 'Two/Drafts/2026-01-01/Lease.pdf'), doc('l4', 'Two/Drafts/2026-02-01/Lease.pdf'),
     ]);
-    expect(Object.fromEntries(m)).toEqual({ b1: null, b3: null });
+    expect(Object.fromEntries(m)).toEqual({ b3: null });
   });
-  it('stands alone (false) when neither its cover nor its name finds its clean draft', () => {
+  it('stands alone when its name finds no clean draft', () => {
     const m = cleanDrafts([
       doc('a1', 'Legal/Side letter blackline.pdf'), doc('x', 'Legal/Lease.pdf'),
-      doc('a2', 'Legal/SPA v3 v v2.pdf', { cover: 'Comparison of SPA v2.docx and SPA v3.docx. Insertions 4 Deletions 2' }),
       // its name, in another folder only
       doc('b2', 'Legal/Side letter blackline.pdf'), doc('sl', 'Other/Side letter.pdf'),
       doc('w', 'Finance/Valuation comparison.pdf'),                                                     // a weak word alone is no blackline, so it never stands alone
     ]);
-    expect(Object.fromEntries(m)).toEqual({ a1: false, a2: false, b2: false });
+    expect(Object.fromEntries(m)).toEqual({ a1: false, b2: false });
   });
-  it('stands alone beside a file sharing a word of its name; unclear when only the cover’s original is there', () => {
+  it('stands alone beside a file sharing only part of its name', () => {
     const m = cleanDrafts([
       doc('r1', 'Legal/Credit Agreement - Redline v3 to v2.pdf'), doc('ca', 'Legal/Credit Agreement v3.docx'),
       doc('r2', 'Deal/Blackline - SPA v3 against SPA v2.pdf'), doc('r3', 'Deal/SPA_redline_2026-03-01.pdf'), doc('r4', 'Deal/SPA blackline.pdf'), doc('sx', 'Deal/SPA (execution version).docx'),
-      doc('r5', 'Old/EPC v3 v v2.pdf', { cover: 'Comparison of EPC v2.docx and EPC v3.docx. Insertions 4 Deletions 2' }), doc('e2', 'Old/EPC v2.docx'),   // only the original is here
     ]);
-    expect(Object.fromEntries(m)).toEqual({ r1: false, r2: false, r3: false, r4: false, r5: null });
+    expect(Object.fromEntries(m)).toEqual({ r1: false, r2: false, r3: false, r4: false });
   });
 });

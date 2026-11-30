@@ -19,6 +19,9 @@ const FA = doc(1, 'Credit Agreement.pdf', { words: ['facility', 'agreement', 'ma
 const TS = doc(2, 'Term sheet.pdf', { pages: 12, words: ['term', 'sheet', 'margin', 'facility', 'ratio'] });
 const isCheck = (p: string) => p.includes('Check each of these checklist items');
 const isTurn = (c: Call) => !!c.system?.includes('You work in turns');
+const answerAfterSearch = (c: Call) => isTurn(c) && c.prompt.includes('This is turn 1 of')
+  ? { tool: 'search', what: 'documents', query: 'facility agreement markup ratio' }
+  : { text: 'The ratio is 1.20x.', sources: [] };
 /** a stand-in that settles every checklist item it is asked about */
 const settles = (c: Call) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, ...OK(c) })) });
 /** a deal's checklist of these items, and the draft's tracked changes */
@@ -41,7 +44,7 @@ const COUNTED = `  - and ${PASSAGES - LISTED} more changed passages, not listed 
 
 describe("a draft's tracked changes in a request refused as too long", () => {
   it('an answer\'s read lists half the changes, then half again, and sends every document it chose', async () => {
-    const s = setup(() => ({ text: 'The ratio is 1.20x.', sources: [] }), { d1: [DRAFT, FA, TS] },
+    const s = setup(answerAfterSearch, { d1: [DRAFT, FA, TS] },
       { changes: clauseChanges(PASSAGES), library: [] });
     await deal(s.repo); const refused = refusing(s);
     val(await s.ai.answer(ask('What ratio does the facility agreement markup set?')));
@@ -71,7 +74,7 @@ describe("a draft's tracked changes in a request refused as too long", () => {
     const items = [{ id: 'c1', text: 'Facility agreement ratio is in order' }];
     const s = setup(settles, recs, {
       ...checking(items), affects: (c: Call) => affectedAs(c, 'F1'),
-      verify: () => ({ stands: false, why: 'The markup moves the ratio.' }),
+      verify: () => ({ stands: false }),
     });
     await deal(s.repo);
     await finding(s.repo, 'f_1', 'Ratio differs between the credit agreement and the term sheet',
@@ -118,7 +121,7 @@ describe("a draft's tracked changes in a request refused as too long", () => {
   });
 
   it('a request refused for its documents, not its changes, lists every change again once it sends fewer', async () => {
-    const s = setup(() => ({ text: 'The ratio is 1.20x.', sources: [] }), { d1: [DRAFT, FA, TS] },
+    const s = setup(answerAfterSearch, { d1: [DRAFT, FA, TS] },
       { changes: clauseChanges(PASSAGES), library: [] });
     await deal(s.repo);
     const orig = s.svc.complete.bind(s.svc);
@@ -139,7 +142,7 @@ describe('a draft whose request is refused as too long later in a run', () => {
     const answer = (c: Call) => {
       if (!isTurn(c)) return { text: '', sources: [] };
       turn++;
-      return turn === 1 ? { tool: 'read', docs: [DRAFT.name] } : { text: 'The ratio is 1.20x.', sources: [] };
+      return turn === 1 ? { tool: 'read', docs: [`vdr/${DRAFT.rel}`] } : { text: 'The ratio is 1.20x.', sources: [] };
     };
     const s = setup(answer, { d1: [DRAFT, FA, TS] }, { changes: clauseChanges(PASSAGES), library: [] });
     await deal(s.repo);
@@ -184,7 +187,7 @@ describe('a draft whose request is refused as too long later in a run', () => {
     await deal(s.repo); refusing(s);
     const refusesThree = s.svc.complete.bind(s.svc);
     s.svc.complete = async (input) => {
-      if (isCheck(input.prompt) && (input.files?.length ?? 0) > 2) throw tooLong('too long', 400);
+      if (isCheck(input.prompt) && !input.system?.includes('You are checking a batch') && (input.files?.length ?? 0) > 2) throw tooLong('too long', 400);
       return refusesThree(input);
     };
     const r = val(await s.ai.firstPass('d1'));
@@ -200,7 +203,7 @@ describe('a draft beside a document that cannot be opened on this PC', () => {
   it("an answer's read that sends fewer documents keeps its halving: no request is refused again", async () => {
     const wanted = async (_d: string, ids: string[]) => [DRAFT, FA].filter((r) => ids.includes(r.docId))
       .map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) }));
-    const s = setup(() => ({ text: 'The ratio is 1.20x.', sources: [] }), { d1: [DRAFT, FA, TS] },
+    const s = setup(answerAfterSearch, { d1: [DRAFT, FA, TS] },
       { changes: clauseChanges(PASSAGES), library: [], wanted });
     await deal(s.repo); const refused = refusing(s);
     val(await s.ai.answer(ask('What ratio does the facility agreement markup set?')));

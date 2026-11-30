@@ -7,6 +7,7 @@ import type { RLine } from './rounds';
 /** the round a line did a piece's work in, if it did any */
 export const roundOfWork = (line: RLine) =>
   (line.item && line.result ? line.round : undefined) ??
+  line.looked?.round ??
   line.glanced?.round ??
   line.verified?.round ??
   line.sample?.round ??

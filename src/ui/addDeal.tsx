@@ -21,6 +21,8 @@ export function AddDealDialog() {
   const addToMine = (dealId: string) =>
     store.dispatch(SetDealMember, { dealId, on: true }, { idempotencyKey: `add-${dealId}` });
   const newDeal = () => openNewDeal(store, { addDeal: false });
+  // what tells two deals apart, cut by the row when it is long, so the tooltip carries it whole (#1436)
+  const who = (d: (typeof rows)[number]['deal']) => dealTwin(s, d) || d.counterparty;
   return (
     <Modal onClose={close} label="Add deal" blur className="sdlg adddlg">
       <div class="shead"><h2>Add Deal</h2><button type="button" class="x" aria-label="Close" title="Close (Esc)"
@@ -32,7 +34,13 @@ export function AddDealDialog() {
       <div class="addlist" role="list" aria-label="Deals">
         {rows.map(({ deal: d, mine }) => (
           <div key={d.id} class={`addrow ${mine ? 'mine' : ''}`} role="listitem" data-deal={d.id}>
-            <span class="dwho"><span class="an"><span title={d.name}>{d.name}</span>{d.group === 'closed' && <span class="tag">Closed</span>}</span>{(dealTwin(s, d) || d.counterparty) && <span class="cp">{dealTwin(s, d) || d.counterparty}</span>}</span>
+            <span class="dwho">
+              <span class="an">
+                <span title={d.name}>{d.name}</span>
+                {d.group === 'closed' && <span class="tag">Closed</span>}
+              </span>
+              {who(d) && <span class="cp" title={who(d)}>{who(d)}</span>}
+            </span>
             {mine ? <span class="yours"><Icon name="check" size={13} sw={2} />In your deals</span>
               : <button type="button" class="btn sm" data-add={d.id} title="Add to my deals"
                 aria-label={`Add ${d.name} to my deals`} onClick={() => void addToMine(d.id)}>
