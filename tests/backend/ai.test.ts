@@ -2,7 +2,7 @@
 import { roomPath } from '../../src/backend/families';
 import { describe, it, expect, vi } from 'vitest';
 
-const describing = vi.hoisted(() => ({ tries: 3, rest: 60_000, keywords: 30, atOnce: 4, heard: 50, arrivals: 100, riskWords: 200, summaryWords: 170, riskTitleWords: 12, whyWords: 20 }));
+const describing = vi.hoisted(() => ({ tries: 3, rest: 60_000, keywords: 30, atOnce: 4, heard: 50, arrivals: 100, riskWords: 200, summaryWords: 170, riskTitleWords: 12, whyWords: 20, historyTurns: 6 }));
 vi.mock('../../src/control', async (original) => {
   const actual = await original<typeof import('../../src/control')>();
   const limits = {
@@ -13,6 +13,7 @@ vi.mock('../../src/control', async (original) => {
     get heardBatch() { return describing.heard; },
     get arrivals() { return describing.arrivals; },
     get whyWords() { return describing.whyWords; },
+    get historyTurns() { return describing.historyTurns; },
   };
   const timings = { ...actual.control.timings, get describeRest() { return describing.rest; } };
   const memo = {
@@ -567,6 +568,16 @@ describe('answers', () => {
     val(await s.ai.answer({ message: 'Compare the lock-up in each credit agreement', history: [], model: 'thorough', dealIds: ['d1'] }));
     expect(sentNames(s.calls[0])).toContain('Credit Agreement.pdf'); expect(sentNames(s.calls[0])).not.toContain('Wingtip credit agreement.pdf');
     const none = setup(() => ({ text: 'ok', sources: [] })); expect(val(await none.ai.answer({ message: 'Outstanding issues?', history: [], model: 'thorough', dealIds: [] })).text).toBe('No documents have been indexed yet.');
+  });
+  it.each([[2, 2], [6, 6], [50, 8]])('with %i turns kept, the model sees the last %i of 8 earlier messages', async (kept, seen) => {
+    describing.historyTurns = kept;
+    try {
+      const s = setup(() => ({ text: 'ok', sources: [] })); await deal(s.repo);
+      const history = Array.from({ length: 8 }, (_, n) => ({ role: (n % 2 ? 'ai' : 'me') as 'me' | 'ai', text: `turn-${n}` }));
+      val(await s.ai.answer(ask('And now?', { history })));
+      const shown = history.filter((m) => s.turns[0].prompt.includes(`: ${m.text}`));
+      expect(shown.map((m) => m.text)).toEqual(history.slice(8 - seen).map((m) => m.text));
+    } finally { describing.historyTurns = 6; }
   });
   it('asked across deals, only the best few documents are read, and between equals the more important one', async () => {
     const s = searching(() => ({ text: 'ok', sources: [] }), 'lock-up', undefined, { width: 2 });
