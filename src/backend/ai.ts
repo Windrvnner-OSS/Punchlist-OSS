@@ -1766,13 +1766,17 @@ export function nodeAi(o: AiOptions) {
    * (#1102); or else, for a draft or a memo, one deal's documents: what it must have, then what the agent chose.
    */
   async function firstRead(deals: string[], lookFor: string, must: Record<string, string[]>,
-    page?: DealDoc[]): Promise<{ dealId: string; recs: DocRecord[] }[]> {
-    if (page) return page.map((x) => ({ dealId: x.dealId, recs: [x.rec] }));
+    page?: DealDoc[]): Promise<{ dealId: string; recs: DocRecord[]; left: string[] }[]> {
+    if (page) return page.map((x) => ({ dealId: x.dealId, recs: [x.rec], left: [] }));
     const dealId = deals[0];
     const given = must[dealId] ?? [];
     // a call the documents it must have already fill leaves nothing for the agent to choose
     const found = recordsFor(dealId, given, width).length >= width ? [] : await findFor(dealId, lookFor);
-    return [{ dealId, recs: startFrom(dealId, given, found, width) }];
+    const recs = startFrom(dealId, given, found, width);
+    // what the agent chose and the call could not hold goes to the second round, never dropped
+    const sentIds = new Set(recs.map((r) => r.docId));
+    const left = recordsFor(dealId, found, Infinity).filter((r) => !sentIds.has(r.docId));
+    return [{ dealId, recs, left: left.map((r) => r.docId) }];
   }
   /** what an answer's read asks with, and the model it is on: one that escalates changes `using` and `canRetry` */
   type ReadAgain = {
@@ -1844,7 +1848,13 @@ export function nodeAi(o: AiOptions) {
         if (!sent.some((s) => s.rec.docId === rec.docId && s.dealId === dealId)) sent.push({ dealId, rec });
       }
     };
-    try { for (const x of await firstRead(deals, lookFor, must, page)) add(x.dealId, x.recs); }
+    const leftOver = new Map<string, string[]>();
+    try {
+      for (const x of await firstRead(deals, lookFor, must, page)) {
+        add(x.dealId, x.recs);
+        leftOver.set(x.dealId, x.left);
+      }
+    }
     catch (e) { return failure(e, 'The documents could not be read'); }
     if (!sent.length) return ok({ reply: {}, sent });
     let pool: Sent[] | undefined;
@@ -1881,7 +1891,8 @@ export function nodeAi(o: AiOptions) {
       try {
         for (const d of deals) {
           const still = `${lookFor}\nWhat has been read does not settle it. Still needed: ${need.join('; ')}`;
-          const found = recordsFor(d, await findFor(d, still).catch(sameUnlessUnreachable), Infinity);
+          const asked = await findFor(d, still).catch(sameUnlessUnreachable);
+          const found = recordsFor(d, [...(leftOver.get(d) ?? []), ...asked], Infinity);
           const extra = found.filter((r) => !have.has(r.docId)).slice(0, room);
           if (extra.length) extras.push({ d, recs: extra });
         }
