@@ -276,6 +276,19 @@ describe('documents on real folders', () => {
         expect(a.docs.records('d1').length).toBe(280);
       } finally { spy.mockRestore(); }
     }, 120000);
+    it('a folder that shows only dot-named folders (a share that dropped) takes nothing from the deal', async () => {
+      const { root, vdr } = room(); const a = pc(root, 'office'); await indexAll(a, vdr);
+      const before = a.docs.records('d1').map((r) => r.name).sort(); expect(before.length).toBe(5);
+      const away = path.join(root, 'vdr-away'); fs.renameSync(vdr, away);
+      put(vdr, '.snapshot/old/Copy.pdf', pdf('a copy kept by the share'));
+      await indexAll(a, vdr);
+      expect(a.docs.records('d1').map((r) => r.name).filter((n) => before.includes(n)).sort()).toEqual(before);
+    }, 120000);
+    it('a folder holding a real dot-named document next to other documents still lists and indexes it', async () => {
+      const { root, vdr } = room(); put(vdr, '.Side letter.pdf', pdf('side letter'));
+      const a = pc(root, 'office'); await indexAll(a, vdr);
+      expect(a.docs.records('d1').map((r) => r.name)).toContain('.Side letter.pdf');
+    }, 120000);
     it('an empty spreadsheet is named as not read on every run, never recorded as having no text', async () => {
       const root = tmp(); const vdr = path.join(root, 'vdr');
       for (let i = 0; i < 50; i++) put(vdr, `doc ${i}.pdf`, pdf(`document ${i}`));

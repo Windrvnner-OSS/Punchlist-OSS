@@ -237,13 +237,19 @@ export function nodeDocuments(o: DocumentsOptions) {
   const localOf = (dealId: string, folder: string) => places[dealId]?.[folder] ?? folder;
   const isDir = (p: string) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
   /**
+   * A name in a folder that does not show the folder to be there: a housekeeping file, or a dot-named folder (a share that
+   * has dropped can show only a snapshot folder, say). Such names do not make the folder read as holding anything; the
+   * walk still lists every file inside them, so a document there is indexed.
+   */
+  const idle = (parent: string, name: string) => SKIP.test(name) || (name.startsWith('.') && isDir(path.join(parent, name)));
+  /**
    * A folder that opens and holds nothing but files the system keeps for itself: emptied, or a network drive not connected,
    * which cannot be told apart. As `spot` takes a deal folder, only its own names count. Read only up to the first
    * name that counts, so a folder of thousands of files on a slow drive costs one read of its start.
    */
   const readsEmpty = (p: string) => {
     let dir: fs.Dir | undefined;
-    try { dir = fs.opendirSync(p); for (let e = dir.readSync(); e; e = dir.readSync()) if (!SKIP.test(e.name)) return false; return true; }
+    try { dir = fs.opendirSync(p); for (let e = dir.readSync(); e; e = dir.readSync()) if (!idle(p, e.name)) return false; return true; }
     catch { return false; }
     finally { try { dir?.closeSync(); } catch { /* already closed */ } }
   };
@@ -484,7 +490,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     };
     // a place leading out of the folder is not looked at (#1156)
     if (at === null) return 'unread';
-    const top = names(root); if (!Array.isArray(top) || !top.some((n) => !SKIP.test(n))) return 'away';
+    const top = names(root); if (!Array.isArray(top) || !top.some((n) => !idle(root, n))) return 'away';
     let dir = root; const on: string[] = [];
     for (const part of p.rel.split('/')) {
       const ns = names(dir); if (ns === 'file') return 'left'; if (ns === 'shut') { if (shut) shut.rel = on.join('/'); return 'shut'; } if (!ns) return 'away';
