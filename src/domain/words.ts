@@ -30,3 +30,23 @@ export function fold(w: string): string {
 export function indexWords(text: string, filler = INDEX_FILLER): string[] {
   return tokens(text).filter((w) => !filler.has(w)).map(fold);
 }
+
+let lastTyped: { text: string; matcher: (text: string) => boolean } | undefined;
+
+/**
+ * Whether a text matches what is typed in a search box: every typed word starts a word of the text, in any order, so
+ * "contrac" finds "contract" and "cat" does not find "location". Words are split by `tokens`, with no plural folding.
+ * Nothing searchable typed keeps every text. The last typed text is kept, so one search over thousands of rows
+ * splits what was typed once.
+ */
+export function wordStartMatcher(typed: string): (text: string) => boolean {
+  if (lastTyped?.text === typed) return lastTyped.matcher;
+  const typedWords = tokens(typed);
+  const matcher = (text: string) => {
+    if (!typedWords.length) return true;
+    const words = tokens(text);
+    return typedWords.every((typedWord) => words.some((word) => word.startsWith(typedWord)));
+  };
+  lastTyped = { text: typed, matcher };
+  return matcher;
+}

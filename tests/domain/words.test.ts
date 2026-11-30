@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { indexWords, tokens, fold } from '../../src/domain/words';
+import { indexWords, tokens, fold, wordStartMatcher } from '../../src/domain/words';
 
 describe('the words the search index keeps, shared by the app and the backend (#1218)', () => {
   it('keeps numbers and words of any length, as the index does', () => {
@@ -19,5 +19,36 @@ describe('tokens split on letters and numbers alone, as the search index does (#
     expect(tokens('cafe\u0301')).toEqual(['cafe']);
     expect(tokens('caf\u00e9')).toEqual(['caf\u00e9']);
     expect(tokens('दिन')).toEqual(['द', 'न']);
+  });
+});
+
+describe('a typed search matches the start of words', () => {
+  it('finds a partly typed word but not one inside a word', () => {
+    expect(wordStartMatcher('contrac')('Signed contract')).toBe(true);
+    expect(wordStartMatcher('cat')('The location')).toBe(false);
+    expect(wordStartMatcher('cat')('Cat food')).toBe(true);
+  });
+  it('needs every typed word to start a word, in any order', () => {
+    expect(wordStartMatcher('  CAT  lo ')('location of the cat')).toBe(true);
+    expect(wordStartMatcher('cat dog')('location of the cat')).toBe(false);
+  });
+  it('splits as the search index does and keeps letters of any alphabet', () => {
+    expect(wordStartMatcher('o&m')('The O&M plan')).toBe(true);
+    expect(wordStartMatcher('rés')('Résumé')).toBe(true);
+    expect(wordStartMatcher('res')('Résumé')).toBe(false);
+    expect(wordStartMatcher('q12')('Q12 Provide the model')).toBe(true);
+    expect(wordStartMatcher('(a')('apple')).toBe(true);
+  });
+  it('keeps everything when nothing searchable is typed', () => {
+    expect(wordStartMatcher('')('anything')).toBe(true);
+    expect(wordStartMatcher(' -- ')('anything')).toBe(true);
+  });
+  it('filters 3,000 long texts at once without a noticeable wait', () => {
+    const body = 'location of the offtake contract '.repeat(60);
+    const texts = Array.from({ length: 3000 }, (_, i) => `Question ${i} ${body}`);
+    const started = performance.now();
+    const found = texts.filter(wordStartMatcher('offtake contrac 2999'));
+    expect(found).toHaveLength(1);
+    expect(performance.now() - started).toBeLessThan(1500);
   });
 });
