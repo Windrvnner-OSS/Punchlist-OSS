@@ -574,6 +574,65 @@ const signedOutErr = (e: unknown) => !!(e as { signedOut?: boolean } | undefined
 /** what a check asked for ends with when this PC is signed out: never that the service cannot be reached */
 const SIGNED_OUT = `Waiting for ${SERVICE} sign-in. The check resumes once someone signs in.`;
 
+/** `most` workers (or fewer, when there are fewer `parts`) each run `work` until it has nothing left to take */
+function inWorkers(most: number, parts: number, work: () => Promise<void>) {
+  return Promise.all(Array.from({ length: Math.min(most, parts) }, work));
+}
+
+/** what a description holds, as the model is asked for it */
+const describeFields = () => '"summary": two or three sentences: what it is, the parties, its date, what it covers.\n'
+  + `"keywords": up to ${control.limits.keywordsKept} terms someone would search for to find it. Include the other `
+  + 'words people use for the same things (for a permit: consent, license, licence, approval), since it is found by '
+  + 'these words.';
+
+/** the longest text the model is asked to write, as a person reads it */
+const modelTextCells = () => control.limits.modelTextMax.toLocaleString('en-US');
+
+/** what is asked of the model to group a deal's open findings into risks; `rows` list the findings */
+function riskGroupsPrompt(rows: string[]) {
+  return 'These are the open findings on a deal, each with its workstream and risk rating:\n'
+    + `${rows.join('\n')}\n\nGroup them into the deal's risks for a memo to a senior banker. A risk is one `
+    + 'underlying problem for the deal; findings that are evidence of the same problem, or that bear on the '
+    + 'same term, figure or approval, go together, even across workstreams. A finding unlike any other is a '
+    + 'risk on its own. Put every finding in exactly one risk. Give each risk a short plain title of your own '
+    + `(at most ${control.memo.riskTitleWords} words) that says what the problem is, as a fact, `
+    + 'with no judging words.\n'
+    + 'Reply as JSON: {"risks": [{"title": "…", "findings": ["id", "id"]}]}';
+}
+
+/** the memo's write-up of one risk: what is asked of the model, in the words of the control file's limits */
+type RiskDefinitions = { high: string | null; medium: string | null; low: string | null };
+type RiskFinding = { title: string; workstream?: string; body: string[] };
+function riskWriteUpPrompt(rating: string | null, definitions: RiskDefinitions, findings: RiskFinding[]) {
+  const evidence = findings.map((f) => {
+    return `- ${f.title} (${f.workstream || 'no workstream'}): ${withoutMarks(f.body.join(' '))}`;
+  });
+  const rated = rating === 'High' ? definitions.high : rating === 'Medium' ? definitions.medium : definitions.low;
+  return 'Write up this risk on the deal for a deal memo read by a managing director at an investment bank. '
+    + `It is rated ${rating} (${rated}) and brings together these findings:\n${evidence.join('\n')}\n\n`
+    + `Write one or two paragraphs, at most ${control.memo.riskWords} words in all, of plain banker's prose: `
+    + 'what the issue is; the evidence, with the figures, terms and dates the documents give, '
+    + 'each sentence cited; '
+    + "and which figures, terms or dates elsewhere in the deal's documents it touches "
+    + '(the base case, the financing terms, the timetable, or closing), '
+    + 'named as the documents give them. Facts only: no advice, no recommendation, '
+    + 'no next steps, no mitigants, '
+    + 'no judging or comparative words (such as weak, loose, overstated or adequate), '
+    + 'and no conclusions of your own beyond what the documents say. Do not say what is still open or which '
+    + 'questions were asked: the memo adds the questions still unanswered after it. Name no person. '
+    + 'Never write an id.';
+}
+
+/** what a draft of a response asks of the model; `prior` lists the earlier responses, if any were found */
+function draftPrompt(questionText: string, prior: string, hasEarlier: boolean) {
+  const unanswered = hasEarlier ? 'neither the documents nor those responses answer' : 'the documents do not answer';
+  const cells = modelTextCells();
+  return `Draft a response to this question from the documents: ${questionText}${prior}\n`
+    + `If ${unanswered} it, say so with "status": "none" and nothing else.\n`
+    + `The response must be under ${cells} characters (it goes into one Excel cell); `
+    + 'if it would be longer, cut it down to what matters.';
+}
+
 /** The first-page summary describes any known High risks and discloses unresolved ratings (#661). */
 function memoSummaryPrompt(
   facts: string,
@@ -1029,10 +1088,6 @@ export function nodeAi(o: AiOptions) {
 
   // ── what a document is: asked only of documents that are read ───────────────────────────────────────────────────────
   // 'licence' is the UK spelling on purpose: other parties name documents that way, and search must find them
-  const describeFields = () => '"summary": two or three sentences: what it is, the parties, its date, what it covers.\n'
-    + `"keywords": up to ${control.limits.keywordsKept} terms someone would search for to find it. Include the other `
-    + 'words people use for the same things (for a permit: consent, license, licence, approval), since it is found by '
-    + 'these words.';
   /** a description as a reply gave it, or null when it has no summary */
   function reviewOf(reply: { summary?: unknown; keywords?: unknown } | null | undefined): Review | null {
     if (!reply || typeof reply.summary !== 'string' || !reply.summary.trim()) return null;
@@ -1188,8 +1243,7 @@ export function nodeAi(o: AiOptions) {
   /**
    * A deal's core documents, most important first, worked out on this PC with no model and no cap (core.ts):
    * each checklist item's best matches by file name, folder and most-used words, with its headings and the searches
-   * already kept for it, and the synonyms library; the best `limits.coreBest` first, which are described up front.
-   * Every PC works out
+   * already kept for it, and the synonyms library; the best `limits.coreBest` first, described up front. Every PC works
    * the same set from the same shared records, so nothing is written; a check keeps the set it started with
    * (`RoundDef.core`). Of the drafts of one document only the newest is core, and a blackline counts through its clean
    * draft. The deal's short names (the library's abbreviations, and those its own paths spell out) are taken in here too.
@@ -1230,8 +1284,7 @@ export function nodeAi(o: AiOptions) {
     if (!quiet) describeSoon(dealId, set.ids.slice(0, set.best));
     return set.ids;
   }
-  /** the core documents marked for the fast model when it picks: the best `limits.coreBest`, which come first in the
-   * set */
+  /** the core documents marked for the fast model when it picks: the best `limits.coreBest`, first in the set */
   const starred = (core: string[]) => new Set(core.slice(0, control.limits.coreBest));
   /** take in a deal's short names, as `words` reads them */
   function learnShort(dealId: string, short: Record<string, string>, from: unknown = short) {
@@ -2232,8 +2285,7 @@ export function nodeAi(o: AiOptions) {
       listOf(reply.reused).every((x) => ids.includes(String(x).trim()));
     const usable = (reply: Record<string, unknown>) =>
       prose(reply.text).join('\n\n').length <= control.limits.modelTextMax && reusedShown(reply);
-    const cells = control.limits.modelTextMax.toLocaleString('en-US');
-    const wrong = `"text" must be under ${cells} characters, and "reused" `
+    const wrong = `"text" must be under ${modelTextCells()} characters, and "reused" `
       + 'may name only the earlier responses above, by their ids: put it right';
     const unusable = (text: string) => !namesOnlyShown(text, ids);
     return { escalate, usable, wrong, shown: ids, unusable };
@@ -2269,13 +2321,7 @@ export function nodeAi(o: AiOptions) {
       if (!o.docs.records(i.dealId).length && !earlier.length) return ok({ status: 'none', text: '', sources: [] });
       const asAnswered = (q: Alike) => `As answered ${q.by ? `to ${q.by} ` : ''}(Q${q.n})`;
       const prior = priorResponses(earlier);
-      const unanswered = earlier.length
-        ? 'neither the documents nor those responses answer' : 'the documents do not answer';
-      const cells = control.limits.modelTextMax.toLocaleString('en-US');
-      const ask = `Draft a response to this question from the documents: ${i.questionText}${prior}\n`
-        + `If ${unanswered} it, say so with "status": "none" and nothing else.\n`
-        + `The response must be under ${cells} characters (it goes into one Excel cell); `
-        + 'if it would be longer, cut it down to what matters.';
+      const ask = draftPrompt(i.questionText, prior, earlier.length > 0);
       const reusedShape = earlier.length ? ', "reused": ["the id of an earlier response it uses"]' : '';
       const fields = '"status": "found" | "none", "text": "the response, with [n] markers", "sources": [...]';
       const shape = `{${fields}${reusedShape}}`;
@@ -2475,14 +2521,7 @@ export function nodeAi(o: AiOptions) {
           const rows = open.map((f) => `${f.id} (${f.workstream || 'no workstream'}, ${ratings[f.id] ?? 'unrated'}): ${f.title}`);
           // a risk naming a finding by an id it was not shown is a failed reply, asked again (#1162)
           const unusable = memoUnusable([...ids], groupedIds);
-          const prompt = 'These are the open findings on a deal, each with its workstream and risk rating:\n'
-            + `${rows.join('\n')}\n\nGroup them into the deal's risks for a memo to a senior banker. A risk is one `
-            + 'underlying problem for the deal; findings that are evidence of the same problem, or that bear on the '
-            + 'same term, figure or approval, go together, even across workstreams. A finding unlike any other is a '
-            + 'risk on its own. Put every finding in exactly one risk. Give each risk a short plain title of your own '
-            + `(at most ${control.memo.riskTitleWords} words) that says what the problem is, as a fact, `
-            + 'with no judging words.\n'
-            + 'Reply as JSON: {"risks": [{"title": "…", "findings": ["id", "id"]}]}';
+          const prompt = riskGroupsPrompt(rows);
           const input: Ask = { kind: 'memoGroups', model: m.standard, system: JSON_ONLY, unusable, prompt };
           const reply = await askJson<{ risks?: unknown }>(input, ['risks']);
           groups = memoGroupRows(reply?.risks, ids);
@@ -2494,23 +2533,7 @@ export function nodeAi(o: AiOptions) {
       // Write-ups use findings and documents only. Q&A responses and responder names stay out.
       const writeUp = async (g: (typeof key)[number]): Promise<RiskGroup> => {
         const fs = g.findings.map((id) => byId.get(id)!);
-        const rated = g.rating === 'High' ? d.high : g.rating === 'Medium' ? d.medium : d.low;
-        const evidence = fs.map((f) => {
-          return `- ${f.title} (${f.workstream || 'no workstream'}): ${plain(f).slice(f.title.length + 2)}`;
-        });
-        const ask = 'Write up this risk on the deal for a deal memo read by a managing director at an investment bank. '
-          + `It is rated ${g.rating} (${rated}) and brings together these findings:\n${evidence.join('\n')}\n\n`
-          + `Write one or two paragraphs, at most ${control.memo.riskWords} words in all, of plain banker's prose: `
-          + 'what the issue is; the evidence, with the figures, terms and dates the documents give, '
-          + 'each sentence cited; '
-          + "and which figures, terms or dates elsewhere in the deal's documents it touches "
-          + '(the base case, the financing terms, the timetable, or closing), '
-          + 'named as the documents give them. Facts only: no advice, no recommendation, '
-          + 'no next steps, no mitigants, '
-          + 'no judging or comparative words (such as weak, loose, overstated or adequate), '
-          + 'and no conclusions of your own beyond what the documents say. Do not say what is still open or which '
-          + 'questions were asked: the memo adds the questions still unanswered after it. Name no person. '
-          + 'Never write an id.';
+        const ask = riskWriteUpPrompt(g.rating, d, fs);
         const options = memoRiskReadOptions(m.thorough, advises, ids);
         const sourceIds = fs.flatMap((f) => (f.sources ?? []).map((s) => s.docId)).filter((id): id is string => !!id);
         const r = await read('memoRisk', [dealId], m.standard, ask, fs.map(plain).join(' '), { [dealId]: sourceIds },
@@ -2654,8 +2677,7 @@ export function nodeAi(o: AiOptions) {
       return ok({ text });
     },
     async reword(i) {
-      // in parts of up to `limits.checklistBatch`, fewer when the output limit is small, and halved after a cut-off
-      // (parts.ts); a
+      // in parts of up to `limits.checklistBatch`, fewer when the output is small, halved after a cut-off (parts.ts); a
       // reply lists only the items it rewords, so those up to the last whole one it named are done, and the rest are asked again
       let fast: string; try { fast = (await models()).fast; } catch (e) { return failure(e, UNREACHED); }
       const size = partSize({
@@ -2737,8 +2759,7 @@ export function nodeAi(o: AiOptions) {
     },
     async sameMeaning(i) {
       // The whole list and the general list go to the model in one call, which says which items ask for the same thing as
-      // another. Only a list longer than `limits.sameBatch` is asked about in parts, each shown the items after it
-      // and the general
+      // another. A list longer than `limits.sameBatch` is asked in parts, each shown the items after it and the general
       // list (a pair with an earlier item was asked about in that item's part). A reply that cannot be read, as one too
       // long to arrive whole, is asked for again for half the items at a time; whatever answered is kept. Items whose
       // call was not answered are listed as missed. With `only`, just those items are asked about again, shown every item
@@ -2788,10 +2809,9 @@ export function nodeAi(o: AiOptions) {
         }
       };
       let next = 0;
-      const workers = Math.min(control.limits.sameAtOnce, parts.length);
-      await Promise.all(Array.from({ length: workers }, async () => {
+      await inWorkers(control.limits.sameAtOnce, parts.length, async () => {
         while (next < parts.length && !stop) await ask(parts[next++], 3);
-      }));
+      });
       const stopped = stop as 'unreachable' | 'failed' | null;    // set by the parts as they ran
       if (stopped) for (const p of parts.slice(next)) { missed[stopped] += p.mine.length; lost.push(...p.mine); }
       // items not compared are said to be so for the likelier of the two reasons, and listed, so they can be asked about again
@@ -2919,12 +2939,11 @@ export function nodeAi(o: AiOptions) {
       );
       try {
         let next = 0, whole = true;
-        const workers = Math.min(control.limits.sameAtOnce, parts.length);
-        await Promise.all(Array.from({ length: workers }, async () => {
+        await inWorkers(control.limits.sameAtOnce, parts.length, async () => {
           while (whole && next < parts.length) {
             try { whole = (await ask(parts[next++], 3)) && whole; } catch (e) { whole = false; throw e; }
           }
-        }));
+        });
         if (!whole) return fail({ kind: 'failed', message: UNREAD_REPLY });
       } catch (e) { return failure(e, UNREAD_REPLY); }
       // A "same" named from opening words or titles may be the wrong one: two points can open
@@ -3699,11 +3718,10 @@ export function nodeAi(o: AiOptions) {
   type Target = { id: string; line: string; finding?: Raised; item?: ChecklistItem };
   /**
    * Which of a deal's open findings and settled items some new documents could affect, and for each finding which of
-   * the new documents it is: the fast model's view, knock-on effects included. `limits.arrivals` documents to a
-   * question, so a
-   * large folder arriving is several questions and not one too long to answer, and the findings and items in parts
-   * sized to the limits (`affectsSize`, parts.ts). What the parts that answered named is kept when another part cannot
-   * be read: the targets that part held are `unsaid`, for the caller to hand to the agent.
+   * the new documents it is: the fast model's view, knock-on effects included. `limits.arrivals` documents
+   * a question, so a large folder arriving is several questions and not one too long to answer, and the findings and
+   * items in parts sized to the limits (`affectsSize`, parts.ts). What the parts that answered named is kept when
+   * another part cannot be read: the targets that part held are `unsaid`, for the caller to hand to the agent.
    */
   async function affects(
     dealId: string, arrived: DocRecord[], findings: Raised[], items: ChecklistItem[],
