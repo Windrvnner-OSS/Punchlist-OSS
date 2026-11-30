@@ -78,7 +78,7 @@ describe('a memo risk whose finding already names a full call of documents', () 
   it('reads them without asking the agent, so a broken agent changes nothing', async () => {
     const recs = { d1: [CREDIT, NOTICE, WORDY] };
     const broken = (c: Call) => {
-      if (isFind(c)) throw new Error('the agent broke');
+      if (isFind(c) && c.prompt.includes('Lock-up differs')) throw new Error('the agent broke');
       return agentFinds(recs, [[CREDIT]])(c);
     };
     const reply = (c: Call) => (c.prompt.includes('Rate each')
@@ -109,6 +109,20 @@ describe('a failed agent search is asked again before it shows', () => {
     expect(sentNames(s.calls[0])).toEqual([CREDIT.name]);
     const dead = setup(() => ({ status: 'none' }), recs, { agent: () => { throw new Error('the agent broke'); } });
     expect((await draft(dead)).ok).toBe(false);
+  });
+});
+
+describe('a memo summary whose agent cannot search', () => {
+  it('fails, and is not written from the deal facts alone', async () => {
+    const recs = { d1: [CREDIT, NOTICE] };
+    const broken = (c: Call) => {
+      if (isFind(c)) throw new Error('the agent broke');
+      return agentFinds(recs, [[CREDIT]])(c);
+    };
+    const s = setup(() => ({ paragraphs: ['A solar project.', 'Financed by a senior loan.'] }), recs, { agent: broken });
+    await deal(s.repo);
+    expect((await s.ai.memo!('d1')).ok).toBe(false);
+    expect(s.calls).toEqual([]);
   });
 });
 

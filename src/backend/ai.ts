@@ -1663,7 +1663,7 @@ export function nodeAi(o: AiOptions) {
 
   /**
    * What a read sends first: a page of the chat's document search as it is, with no pick and no second round
-   * (#1102); or else, for a draft or a reassessment, one deal's documents, what it must have and then the pick.
+   * (#1102); or else, for a draft or a memo, one deal's documents: what it must have, then what the agent chose.
    */
   async function firstRead(deals: string[], lookFor: string, must: Record<string, string[]>,
     page?: DealDoc[]): Promise<{ dealId: string; recs: DocRecord[] }[]> {
@@ -1837,7 +1837,9 @@ export function nodeAi(o: AiOptions) {
         const stopped = Object.assign(new Error(fromDocs.error.message), { code: 'unreachable' });
         return failure(stopped, `${SERVICE} did not answer`);
       }
-      const summary = fromDocs.ok && fromDocs.value.sent.length
+      // a read that failed is shown as failed: the summary is never quietly written from facts alone
+      if (!fromDocs.ok) return fail(fromDocs.error);
+      const summary = fromDocs.value.sent.length
         ? parasOf(fromDocs.value.reply)
         : await withoutDocuments();
       // the memo opens with its one-page summary: one that is empty or still advises fails the memo (#1065)
