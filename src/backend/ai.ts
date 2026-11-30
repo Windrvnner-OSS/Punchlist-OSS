@@ -854,7 +854,6 @@ export function nodeAi(o: AiOptions) {
     run.queue.push(...phraseByKind(run.points, run.leftOut));
     run.leftOut = [];
   };
-  const MEMO_RATE_BATCH = 40;   // open findings rated in one call for the deal memo
   /** a reply's text with its white space collapsed */
   const clean = (t: unknown) => String(t ?? '').replace(/\s+/g, ' ').trim();
   /** the findings an issues-list call shows, from and to: a share of them, or all when there is no share */
@@ -2406,7 +2405,7 @@ export function nodeAi(o: AiOptions) {
           // a deal with many findings is rated a part at a time, as the checks are: parts that fit the output limit, halved
           // after a cut-off, keeping the ratings that came whole (parts.ts). One left unrated is asked again by the next model.
           const fit = partSize({
-            cap: MEMO_RATE_BATCH, out: control.limits.ratingReplyTokens, outLimit: outLimit(model),
+            cap: control.limits.memoRateBatch, out: control.limits.ratingReplyTokens, outLimit: outLimit(model),
             in: tokensEach(fs.map(rateLine)), inLimit: inLimit(model),
           });
           const size = Math.min(rateRoom, fit);
