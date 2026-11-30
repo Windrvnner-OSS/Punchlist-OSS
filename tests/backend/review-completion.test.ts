@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
-import { setup, doc, val, ask, deal, finding, question, sentNames, itemsIn, thingsIn, Mem, checkLines, type Call, OK,
+import { setup, doc, val, ask, deal, finding, question, sentNames, itemsIn, thingsIn, Mem, checkLines, agentReads, type Call, OK,
   nth, heardAs } from './reviewKit';
 import type { DocRecord } from '../../src/backend/documents';
 import { tokenHolder } from '../../src/backend/signInToken';
@@ -16,13 +16,27 @@ const okAll = (c: Call) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, ...OK
 // Each test here is a defect that was reproduced, then fixed, now asserting the behavior that fixes it.
 describe('what is recorded and shown as checked', () => {
   it('a first pass in which no reply could be used does not write "everything checked"', async () => {
-    const shared = new Mem(); const s = setup(() => 'I am sorry, I cannot help with that.', room(), { shared, installId: 'pc', checklist: list(25) }); await deal(s.repo);
+    // the fast agent is unusable too: the first pass's look, as well as the standard model, gets no reply that could
+    // be used
+    const shared = new Mem();
+    const s = setup(() => 'I am sorry, I cannot help with that.', room(), {
+      shared,
+      installId: 'pc',
+      checklist: list(25),
+      agent: () => 'Sorry?',
+    });
+    await deal(s.repo);
     const r = val(await s.ai.firstPass('d1')); const checked = val(await s.ai.checked('d1')); const gaps = val(await s.ai.gaps('d1'));
     const lines = checkLines(shared);
     expect(r.unsettled.length).toBe(25); expect(checked.at).toBeNull(); expect(gaps).toEqual([]); expect(lines.find((l) => l.full)).toBeUndefined();
-    // nothing was read to a result, so nothing counts as read; and only the first attempt at each batch was sent back to be put right
+    // nothing was read to a result, so nothing counts as read; and only the first attempt at each batch of four was sent back to be put right
     expect(val(await s.ai.progress('d1'))).toEqual({ folders: [{ folder: 'vdr', files: 3, read: 0, core: 1, coreRead: 0 }], checklist: { items: 25, satisfied: 0, findings: 0, gaps: 0, unsettled: 25 } });
-    expect(s.usage.find((u) => u.run === 'firstPass')!.calls.filter((l) => l.kind === 'check' || (l.kind === 'fix' && l.model !== 'fast')).map((l) => `${l.kind}/${l.model} x${l.calls}`).sort()).toEqual(['check/standard x4', 'check/thorough x2', 'fix/standard x2']);
+    // the agent looks at the 25 items in 7 batches of four, and each batch's unusable answer is sent back once to be
+    // put right; no look cited a document, so the standard model has nothing to settle and is never asked
+    const used = s.usage.find((u) => u.run === 'firstPass')!.calls
+      .map((l) => `${l.kind}/${l.model} x${l.calls}`)
+      .sort();
+    expect(used).toEqual(['answer/fast x14', 'fix/fast x14']);
     // and when a later run settles them all, it is written then
     const t = setup(okAll, room(), { shared, installId: 'pc', repo: s.repo, checklist: list(25) }); expect(val(await t.ai.firstPass('d1')).unsettled).toEqual([]); expect(val(await t.ai.checked('d1')).at).not.toBeNull();
   });
@@ -32,30 +46,40 @@ describe('what is recorded and shown as checked', () => {
     const a = await none.ai.checkAll({ dealId: 'd1' });
     expect(!a.ok && a.error).toEqual({ kind: 'rejected', message: 'There is nothing to check yet: this deal has no checklist items and no open findings' }); expect(val(await none.ai.checked('d1')).at).toBeNull(); expect(none.all.length).toBe(0);
 
-    const bad = setup(() => 'Sorry?', room(), { checklist: list(25), verify: () => 'Sorry?' }); await deal(bad.repo); await finding(bad.repo, 'f_1', 'Margin differs', { sources: [{ doc: FA.name, loc: 'p. 2', docId: FA.docId }] });
+    const bad = setup(() => 'Sorry?', room(), { checklist: list(25), verify: () => 'Sorry?', agent: () => 'Sorry?' });
+    await deal(bad.repo);
+    const sources = [{ doc: FA.name, loc: 'p. 2', docId: FA.docId }];
+    await finding(bad.repo, 'f_1', 'Margin differs', { sources });
     const b = val(await bad.ai.checkAll({ dealId: 'd1' })); const b2 = val(await bad.ai.checkAll({ dealId: 'd1', deep: true }));
     expect(b).toMatchObject({ at: null, items: 25, findings: 1, toReassess: 0, newFindings: 0, offerDeep: false, unchecked: { items: 25, findings: 1 } }); expect(b2).toMatchObject({ at: null, unchecked: { items: 25, findings: 1 } }); expect(val(await bad.ai.checked('d1')).at).toBeNull();
   });
 
   it('documents that cannot be found on this PC are not read: no model is asked without them, nothing is recorded as satisfied against them, and an answer says so', async () => {
     const shared = new Mem();
-    const s = setup((c) => (c.prompt.includes('Check each of these')
-      ? okAll(c) : { text: 'The margin is 2.25%.', sources: [] }), room(),
+    const search = { tool: 'search', what: 'documents', query: 'credit agreement margin' };
+    const s = setup((c) => {
+      if (c.prompt.includes('Check each of these')) return okAll(c);
+      if (c.prompt.includes('This is turn 1 of')) return search;
+      return { text: 'The margin is 2.25%.', sources: [] };
+    }, room(),
       { shared, installId: 'pc', checklist: list(3), wanted: async () => [] });                         // as when the deal's folder is not at that path on this PC, or the files were replaced
     await deal(s.repo); const r = val(await s.ai.firstPass('d1')); const lines = checkLines(shared).filter((l) => l.item);
-    expect(s.calls.length).toBe(0); expect(s.pickForCalls.length).toBe(0); expect(r.unsettled.length).toBe(3); expect(lines.every((l) => l.result === 'unsettled' && l.docs.length === 0)).toBe(true); expect(val(await s.ai.checked('d1')).at).toBeNull();
+    expect(s.calls.length).toBe(0); expect(r.unsettled.length).toBe(3); expect(lines.every((l) => l.result === 'unsettled' && l.docs.length === 0)).toBe(true); expect(val(await s.ai.checked('d1')).at).toBeNull();
     const a = await s.ai.answer(ask('What is the margin in the credit agreement?'));
     // the chat agent's main session is told, and answers with nothing to cite: no document reached a model
-    expect(a.ok && a.value.sources).toEqual([]); expect(s.calls.map((c) => c.files.length)).toEqual([0]); expect(s.calls[0].prompt).toContain('Documents: The documents for this could not be opened on this PC.');
+    expect(a.ok && a.value.sources).toEqual([]);
+    expect(s.calls.map((c) => c.files.length)).toEqual([0, 0]);
+    expect(s.calls[1].prompt).toContain('The documents for this could not be opened on this PC.');
     // a finding whose documents cannot be opened is not asked about with nothing to read: it is reported as not checked
     await finding(s.repo, 'f_1', 'Margin differs', { sources: [{ doc: FA.name, loc: 'p. 2', docId: FA.docId }] }); const ca = val(await s.ai.checkAll({ dealId: 'd1' }));
     expect(s.verifyCalls.length).toBe(0); expect(ca).toMatchObject({ at: null, unchecked: { items: 3, findings: 1 } });
     // some can be opened and some cannot: only those that can are read, cited and recorded
     const part = setup(
-      (c) =>
-        c.prompt.includes('Check each of these')
-          ? okAll(c)
-          : { text: 'The term sheet agrees. [1]', sources: [{ doc: nth(c, 1), page: 3 }] },
+      (c) => {
+        if (c.prompt.includes('Check each of these')) return okAll(c);
+        if (c.prompt.includes('This is turn 1 of')) return search;
+        return { text: 'The term sheet agrees. [1]', sources: [{ doc: nth(c, 1), page: 3 }] };
+      },
       room(),
       {
         shared: new Mem(),
@@ -68,7 +92,11 @@ describe('what is recorded and shown as checked', () => {
             .map((x) => ({ docId: x.docId, name: x.name, read: () => new TextEncoder().encode(x.name) })),
       },
     );
-    await deal(part.repo); const b = val(await part.ai.answer(ask('What is the margin?'))); expect(sentNames(part.calls[0])).toEqual(['Term sheet.pdf']); expect(b.sources.map((x) => x.doc)).toEqual(['Term sheet.pdf']); expect(b.read).toEqual({ docs: 1, of: 3 });
+    await deal(part.repo);
+    const b = val(await part.ai.answer(ask('What is the margin?')));
+    expect(sentNames(part.calls[1])).toEqual(['Term sheet.pdf']);
+    expect(b.sources.map((x) => x.doc)).toEqual(['Term sheet.pdf']);
+    expect(b.read).toEqual({ docs: 1, of: 3 });
     val(await part.ai.firstPass('d1')); expect(val(await part.ai.progress('d1')).folders).toEqual([{ folder: 'vdr', files: 3, read: 1, core: 1, coreRead: 0 }]);
   });
 
@@ -87,19 +115,30 @@ describe('what is recorded and shown as checked', () => {
     await deal(s.repo); down = true; const first = await s.ai.firstPass('d1'); expect(first.ok).toBe(false);                 // item g1 settled as a gap, then the service went away
     recs.d1.push(doc(9, 'Decommissioning bond.pdf', { rel: '08 Security/Decommissioning bond.pdf', words: ['decommissioning', 'bond', 'surety'] }));   // the second folder arrives
     down = false; const second = val(await s.ai.firstPass('d1')); const third = val(await s.ai.firstPass('d1'));
-    expect(second.gaps).toEqual([]); expect(third.gaps).toEqual([]); expect(checkLines(shared).filter((l) => l.item === 'g1').map((l) => l.result)).toEqual(['gap', 'ok']); expect(val(await s.ai.checked('d1')).at).not.toBeNull();
+    expect(second.gaps).toEqual([]); expect(third.gaps).toEqual([]);
+    // g1: the agent's pass is written first, the sample's gap replaces it, and the new document settles it
+    expect(checkLines(shared).filter((l) => l.item === 'g1').map((l) => l.result)).toEqual(['ok', 'gap', 'ok']);
+    expect(val(await s.ai.checked('d1')).at).not.toBeNull();
     const calls = s.all.length; val(await s.ai.firstPass('d1')); expect(s.all.length).toBe(calls);                                              // and with nothing changed, nothing more is asked
   });
 
   it('when the fast model says a new document touches a finding, the check that follows is given that document, and the reason on the mark names it', async () => {
     const recs: Record<string, DocRecord[]> = room(); const LIST = { broad: [{ id: 'k1', text: 'The margin is as in the term sheet' }], product: [], sector: [] };
-    const s = setup(okAll, recs, { checklist: () => LIST, verify: (c) => ({ stands: c.files.some((f) => f.name.includes('Notice')) }).stands ? { stands: false } : (c.model === 'fast' ? { stands: true } : { stands: true }),
+    const usual = agentReads(recs);
+    const notice = 'vdr/Notice March 14.pdf';
+    // the agent of the re-check reads the scanned notice when it is there
+    const agent = (c: Call) => {
+      if (!/raised on the deal earlier/.test(c.prompt)) return usual(c);
+      const id = /^(f_\w+): /m.exec(c.prompt)![1];
+      return /This is turn 1 of/.test(c.prompt) ? { tool: 'read', docs: [notice] } : { items: [{ id, result: 'ok' }] };
+    };
+    const s = setup(okAll, recs, { agent, checklist: () => LIST, verify: (c) => ({ stands: c.files.some((f) => f.name.includes('Notice')) }).stands ? { stands: false } : (c.model === 'fast' ? { stands: true } : { stands: true }),
       affects: () => ({ affected: ['f_1'] }) });
     await deal(s.repo); await finding(s.repo, 'f_1', 'Revenue contract covers less capacity than the base case assumes', { body: ['The offtake contract covers part of the capacity only. [1]'], sources: [{ doc: IM.name, loc: 'p. 2', docId: IM.docId }] });
     val(await s.ai.firstPass('d1'));
     recs.d1.push(doc(11, 'Capacity study.pdf', { words: ['capacity', 'base', 'case'] }), doc(12, 'Revenue forecast.pdf', { words: ['revenue', 'capacity'] }), doc(13, 'Offtake pricing note.pdf', { words: ['offtake', 'contract'] }), doc(14, 'Notice March 14.pdf', { words: [] }));   // the last is a scanned termination notice
     const r = val(await s.ai.firstPass('d1'));
-    expect(s.verifyCalls.map((c) => c.model)).toEqual(['fast', 'standard']); expect(sentNames(s.verifyCalls[0])).toContain('Notice March 14.pdf'); expect(r.marked).toEqual(['f_1']);   // the model named the finding and no document: the arrival that words cannot place goes first
+    expect(s.verifyCalls.map((c) => c.model)).toEqual(['fast', 'standard']); expect(sentNames(s.verifyCalls[0])).toContain('Notice March 14.pdf'); expect(r.marked).toEqual(['f_1']);   // the model named the finding and no document: the agent reads the notice
     // and when the model names the document, that is the one the check is given and the one the reason names, however little its words say
     const s2 = setup(okAll, recs, { checklist: () => LIST, verify: () => ({ stands: false }),
       affects: () => ({ affected: [`f_1 ${doc(14, '').docId}`] }) });
@@ -278,37 +317,3 @@ describe('what is recorded and shown as checked', () => {
   });
 });
 
-describe('cost', () => {
-  it('items that say "more" share their second looks: one question to the fast model for five of them, and a call to the standard model for four', async () => {
-    const many = Array.from({ length: 300 }, (_, i) => doc(100 + i, `Report ${String(i).padStart(3, '0')}.pdf`, { words: ['report', 'facility', 'agreement', 'checklist', 'point'] }));
-    const seenOnce = new Set<string>();
-    const s = setup(
-      (c) => ({
-        items: itemsIn(c).map((it) => {
-          const first = !seenOnce.has(it.text);
-          seenOnce.add(it.text);
-          return first
-            ? { id: it.tag, result: 'more', need: `the report on point ${it.text.split(' ')[2]}` }
-            : { id: it.tag, ...OK(c) };
-        }),
-      }),
-      { d1: [FA, TS, IM, ...many] },
-      {
-        checklist: list(40),
-        pick: (c) => ({ read: [1, 2, 3].map((k) => nth(c as Call, k)) }),
-        pickFor: (c, n) => ({
-          read: Object.fromEntries(
-            // every item wants two documents of its own
-            thingsIn(c as Call).map((t, i) => [
-              t,
-              [n * 10 + i * 2 + 1, n * 10 + i * 2 + 2].map((k) => nth(c as Call, k)),
-            ]),
-          ),
-        }),
-      },
-    );
-    await deal(s.repo); const r = val(await s.ai.firstPass('d1'));
-    expect(s.pickCalls.length).toBe(2); expect(s.pickForCalls.length).toBe(8); expect(s.calls.length).toBe(2 + 10); expect(r.gaps).toEqual([]); expect(r.unsettled).toEqual([]);
-    expect(Math.max(...s.calls.map((c) => c.files.length))).toBeLessThanOrEqual(8);                                                                  // and no call is given more than a handful
-  });
-});

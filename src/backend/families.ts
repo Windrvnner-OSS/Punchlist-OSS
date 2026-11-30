@@ -23,10 +23,6 @@ export const roomPath = (r: { folder: string; rel: string; name?: string }) => {
   const rel = r.folder === ATTACHED && r.name ? r.rel.replace(/[^\\/]*$/, () => r.name!.replace(/[\\/]/g, '_')) : r.rel;
   return `${r.folder.split(/[\\/]/).filter(Boolean).pop() ?? ''}/${rel}`.replace(/^\//, '');
 };
-/** a folder of another project's documents: "Precedents", "12. Precedent documents", never "Conditions Precedent" (core documents, part 1) */
-export const PRECEDENTS = /^[\d\s._)-]*precedents?(?:\s+documents?)?$/i;
-/** whether a path, from the data room's own folder, runs through a precedents folder (the data room's own folder counts) */
-export const inPrecedents = (path: string) => path.split(/[\\/]/).slice(0, -1).some((p) => PRECEDENTS.test(p.trim()));
 /** what families need of a document: its id, its path inside the data room (folders and name), and when the app first saw it */
 export interface Draft { docId: string; path: string; seen?: string }
 /** one family: its drafts, newest first, each with the date read from its folder, if any */
@@ -107,7 +103,7 @@ const startsWithInstrument = (words: string) => {
 };
 
 function namesInstrument(name: string): boolean {
-  const words = titleWords(name.split(/\bdated\b/i)[0]);
+  const words = titleWords(name);
   const last = [...words.matchAll(subjectPattern)].at(-1);
   return last !== undefined && last.index + last[0].length === words.length && instruments.has(last[0]);
 }
@@ -146,7 +142,7 @@ function reportCadence(stem: string, dirs: string[]): string | undefined {
   const title = documentTitle(stem);
   if (title.kind === 'instrument') return undefined;
   if (title.kind === 'record' && title.cadence) return title.cadence;
-  const context = dirs.reverse().map((folder) => documentTitle(folder.replace(/\breporting\s*$/i, 'reports')))
+  const context = dirs.reverse().map((folder) => documentTitle(folder))
     .find((folder) => folder.kind === 'record' && folder.cadence);
   if (title.kind === 'record') return context?.cadence;
   return context && !titleWords(stem).match(instrumentAliases) ? title.cadence ?? context.cadence : undefined;
@@ -337,13 +333,6 @@ function periodInTitle(stem: string, cadence: string) {
   return { name: found ? maskedTitle(phrases, notes, periods) : name, period: found };
 }
 
-/** Folders named for a revision stage do not identify an asset or agreement. */
-const STAGE = new RegExp(
-  String.raw`^(?:\d+\.?\s*)?(?:executed|execution|signed|final|conformed|clean|drafts?|versions?)`
-    + String.raw`(?:\s+(?:copies|copy|versions?|documents?|drafts?))?$`, 'i',
-);
-export const isStageFolder = (name: string) => STAGE.test(name.trim());
-
 const DATE_SEPARATOR = '[\\s._–—-]';
 const MONTH_LABEL = `(${MONTH_NAME}|\\(${MONTH_NAME}\\))`;
 const monthAfterDate = new RegExp(`^${DATE_SEPARATOR}*${MONTH_LABEL}(?=$|${DATE_SEPARATOR})${DATE_SEPARATOR}*`, 'i');
@@ -362,7 +351,7 @@ function reportFolderLabel(folder: string, dated: NonNullable<ReturnType<typeof 
     if (trailing && monthInLabel(trailing[1]) === month) before = before.slice(0, trailing.index);
   }
   const label = `${before.trim()} ${after.trim()}`.replace(/^[\s._–—-]+|[\s._–—-]+$/g, '');
-  const filingStage = isStageFolder(label) || label.match(filingNote)?.[0] === label;
+  const filingStage = label.match(filingNote)?.[0] === label;
   return filingStage ? '' : label.toLowerCase();
 }
 
@@ -390,8 +379,6 @@ const compareText = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
 /** Families evidenced by dated sibling folders or explicit version marks. */
 export function families(docs: Draft[]): Family[] {
   const groups = new Map<string, (Draft & { date: string; folder: string })[]>();
-  // Another project's document is never a draft of this deal's.
-  docs = docs.filter((d) => !inPrecedents(d.path));
   for (const doc of docs) {
     const parts = doc.path.split(/[\\/]/).filter(Boolean);
     const folder = parts.at(-2) ?? '';
@@ -427,7 +414,6 @@ export function families(docs: Draft[]): Family[] {
   }
   return out.sort((a, b) => (a.name < b.name ? -1 : 1));
 }
-
 /** an explicit version mark in a file name: v3, v.3, v3.1, version 3, draft 3, rev 3, Rev A (a letter only after "rev"; a number of one or two digits) */
 export const MARK = /(?:^|[\s_(\[-])(?:(v|ver|version|draft|rev|revision)\.?[\s_-]?(\d+(?:\.\d+)*)|(rev|revision)\.?[\s_-]?([A-Z]))(?=$|[\s_)\].-])/;
 /**

@@ -11,17 +11,11 @@ import { exportDocument } from '../../src/domain/sheets';
 import { readZip, partText, setPart, writeZip } from '../../src/backend/zipParts';
 import { hasOffice as has, soffice } from './officePrerequisites';
 import { cachedWorkbook } from './workbookCache';
-import { asideFixtureName } from './qaLogWorkingFiles';
+import { asideFixtureName, later } from './qaLogWorkingFiles';
 
 const lo = libreOfficeConverter({ soffice, profile: fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-kept-test-lo-')) });
 const N = 2000; const FILE = 'Proseware Q&A log.xlsx'; const SHEET = 'Q&A log';
 const q = (i: number) => `Question ${i}: please confirm item ${i}.`;
-/** the folder's clock moves on two minutes: every file made from now on reads as made then, so the ones before are old */
-const later = () => {
-  const wait = Date.now() + 30; while (Date.now() < wait) { /* so the files before are 20 ms older at least */ }
-  const t0 = Date.now() - 10; const st = fs.statSync;
-  vi.spyOn(fs, 'statSync').mockImplementation(((f: fs.PathLike, o?: never) => { const s = st(f, o) as fs.Stats; return s && s.ctimeMs >= t0 ? Object.assign(Object.create(Object.getPrototypeOf(s)), s, { ctimeMs: s.ctimeMs + 2 * 60_000 }) : s; }) as never);
-};
 /** the workbook with a formula in the Notes cell of `row` (counted from 0), as a team might total or look something up */
 const withFormula = (bytes: Uint8Array, row: number) => {
   const z = readZip(bytes); const part = 'xl/worksheets/sheet1.xml'; const xml = partText(z, part)!;

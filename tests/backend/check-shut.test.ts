@@ -1,195 +1,143 @@
 // @vitest-environment node
-// A check while a folder of the data room may not be opened by this person: only the items that use its documents
-// wait, naming the folder; the rest of each batch is checked on documents chosen from what can be read, and asking which
-// items use it costs no model call. A folder that does not answer still holds back the whole batch.
+// A check while a folder of the data room may not be opened by this person: the check agent never sees, finds or cites
+// a document in it, and an item whose search could only have been answered there waits, naming the folder, while the
+// rest are checked. A folder that does not answer (a drive that dropped) holds back only the items that need its file.
 import { describe, it, expect } from 'vitest';
-import { setup, doc, val, deal, itemsIn, Mem, OK, listed, thingsAsked, type Call } from './reviewKit';
+import { setup, doc, val, deal, Mem, OK, LISTED_ID, type Call } from './reviewKit';
 import type { AiDocs } from '../../src/backend/ai';
 import type { DocRecord } from '../../src/backend/documents';
+import { roomPath } from '../../src/backend/families';
 
-/** a document in "Legal", the folder this person may not open, or in an open one; it uses only its own name's words */
-const SHUT = (n: number, name: string, extra: Partial<DocRecord> = {}) => doc(n, name, { rel: `Legal/${name}`, words: [name.split(/[ .]/)[0].toLowerCase()], ...extra });
-const OPEN = (n: number, name: string, extra: Partial<DocRecord> = {}) => doc(n, name, { rel: `Open/${name}`, words: [name.split(/[ .]/)[0].toLowerCase()], ...extra });
-const DROP = (n: number, name: string) => doc(n, name, { rel: `Drive/${name}`, words: [name.split(/[ .]/)[0].toLowerCase()] });
+/** a document in "Legal", the folder this person may not open, in an open one, or on a drive that dropped */
+const at = (folder: string) => (n: number, name: string, extra: Partial<DocRecord> = {}) =>
+  doc(n, name, { rel: `${folder}/${name}`, words: [name.split(/[ .]/)[0].toLowerCase()], ...extra });
+const SHUT = at('Legal');
+const OPEN = at('Open');
+const DROP = at('Drive');
 const FOLDER = 'The folder Legal could not be opened on this PC.';
 
-/** what a pick was asked about, and the paths it was offered */
-const asked = (c: Call) => ({ what: c.prompt.split('Which of them should be read for this?\n')[1].split('\n\nChoose')[0], rows: listed(c) });
-/** what a pick for several items was asked about, one line for each, and the paths it was offered */
-const askedEach = (c: Call) => ({ things: thingsAsked(c), rows: listed(c) });
 /**
- * A deal whose "Legal" documents cannot be read on this PC, and "Drive" ones are on a drive that dropped. `pick` says which
- * offered paths the fast model picks for a batch (its items' text, one per line), and `own` which it picks for one item when
- * asked for several items' own, each by part of the path.
+ * The stand-in agent: for each item it finds the first word of the document it wants, reads every wanted document, and
+ * cites the ones it was given; an item with none is a gap. `want` says which documents an item's words call for.
  */
-function kit(DOCS: DocRecord[], items: string[], pick: (what: string, paths: string[]) => string[], own: (what: string, paths: string[]) => string[], o: { core?: string[]; script?: (c: Call, it: { tag: string; text: string }) => object; width?: number } = {}) {
-  const where = (id: string) => DOCS.find((r) => r.docId === id)?.rel.split('/')[0];
+function agentOf(want: (text: string) => string[], DOCS: DocRecord[], onAnswer?: () => void) {
+  /** a wanted document by its whole path: a document is read by id or path, never by name */
+  const pathOf = (name: string) => roomPath(DOCS.find((r) => r.name === name)!);
+  let items: { id: string; text: string }[] = [];
+  return (c: Call) => {
+    const turn = +/This is turn (\d+) of/.exec(c.prompt)![1];
+    if (turn === 1) items = [...c.prompt.matchAll(/^(c\d+): (.*)$/gm)].map((m) => ({ id: m[1], text: m[2] }));
+    const first = (it: { text: string }) => want(it.text)[0].replace(/\.\w+$/, '');
+    if (turn <= items.length) return { tool: 'find', query: first(items[turn - 1]) };
+    if (turn === items.length + 1) return { tool: 'read', docs: items.flatMap((it) => want(it.text).map(pathOf)) };
+    const listed = new RegExp(`^(${LISTED_ID}): (?:.*/)?([^/\\n]*?)(?: \\(\\d+ pages\\))?$`, 'gm');
+    const opened = new Map([...c.prompt.matchAll(listed)]
+      .map((m) => [m[2], m[1]]));
+    onAnswer?.();                                                   // the agent's first answer ends the first run
+    return { items: items.map((it) => {
+      const given = want(it.text).flatMap((name) => (opened.has(name) ? [opened.get(name)!] : []));
+      return given.length
+        ? { id: it.id, result: 'ok', where: given.map((d) => ({ doc: d, page: 1 })) }
+        : { id: it.id, result: 'gap' };
+    }) };
+  };
+}
+
+/** a deal whose documents are readable where `readable` says, with `shut` naming the folder a closed one is in */
+function kit(DOCS: DocRecord[], items: string[], want: (text: string) => string[],
+  o: { readable?: (r: DocRecord) => boolean; closed?: (r: DocRecord) => boolean; onAnswer?: () => void } = {}) {
+  const folder = (id: string) => DOCS.find((r) => r.docId === id)!.rel.split('/')[0];
+  const readable = o.readable ?? ((r: DocRecord) => r.rel.startsWith('Open/'));
+  const closed = o.closed ?? ((r: DocRecord) => r.rel.startsWith('Legal/'));
   const docs: AiDocs = {
     records: () => DOCS,
-    wanted: async (_d, ids) => DOCS.filter((r) => ids.includes(r.docId) && where(r.docId) === 'Open').map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) })),
-    away: (_d, ids) => ids,                                                        // as decided: of those not sent, every one that has not left
-    shut: (_d, ids) => new Map(ids.filter((id) => where(id) === 'Legal').map((id) => [id, 'Legal'])),
+    wanted: async (_d, ids) => DOCS.filter((r) => ids.includes(r.docId) && readable(r))
+      .map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) })),
+    away: (_d, ids) => ids,                                         // of those not sent, every one that has not left
+    shut: (_d, ids) => new Map(ids.filter((id) => closed(DOCS.find((r) => r.docId === id)!))
+      .map((id) => [id, folder(id)])),
   };
-  const by = (want: string[], rows: ReturnType<typeof listed>) =>
-    want.flatMap((w) => rows.filter((r) => r.path.includes(w)).map((r) => r.id));
-  return setup((c) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, ...(o.script ? o.script(c, it) : OK(c)) })) }), { d1: DOCS }, {
-    shared: new Mem(), installId: 'pc', batch: Math.min(20, items.length), docs, coreFor: () => o.core ?? [],   // which are core is set here, so that the closed folder is the only thing these tests vary
-    ...(o.width ? { width: o.width } : {}),
+  // the standard model settles each item on the document its first word names
+  const script = (c: Call) => ({ items: [...c.prompt.matchAll(/^(c\d+): (.*)$/gm)].map((m) => {
+    const id = new RegExp(`^(${LISTED_ID}): (?:.*/)?${m[2].split(' ')[0]}\\.`, 'm').exec(c.prompt)?.[1];
+    const where = [{ doc: id, page: 1, quote: 'As the item requires.' }];
+    return { id: m[1], ...(id ? { result: 'ok', where } : OK(c)) };
+  }) });
+  return setup(script, { d1: DOCS }, {
+    shared: new Mem(), installId: 'pc', docs, agent: agentOf(want, DOCS, o.onAnswer), coreFor: () => [],
     checklist: () => ({ broad: items.map((text, i) => ({ id: `c${i + 1}`, text })), product: [], sector: [] }),
-    pick: (c: Call) => { const { what, rows } = asked(c); return { read: by(pick(what, rows.map((r) => r.path)), rows) }; },
-    pickFor: (c: Call) => { const { things, rows } = askedEach(c); return { read: Object.fromEntries(things.map((t) => [t.tag, by(own(t.what, rows.map((r) => r.path)), rows)])) }; },
   } as never);
 }
-const results = async (s: ReturnType<typeof kit>) => val(await s.ai.checklist('d1')).map((r) => [r.id, r.result, ...(r.result === 'unsettled' ? [r.why] : [])]);
-/** each item's own pick: the file named by its first word */
-const first = (what: string) => [`/${what.split(' ')[0]}.`];
-/** the files a call to the standard model was given */
-const filesOf = (c: Call) =>
-  [...c.prompt.split('\n\nCheck each of these')[0].matchAll(/^(doc_[0-9a-f]{24}): ([^\n]*)$/gm)].map((m) => m[2]);
+const results = async (s: ReturnType<typeof kit>) =>
+  val(await s.ai.checklist('d1')).map((r) => [r.id, r.result, ...(r.result === 'unsettled' ? [r.why] : [])]);
+/** each item wants the file named by its first word */
+const named = (text: string) => [`${text.split(' ')[0]}.pdf`];
 
 describe('a check while a folder may not be opened by this person', () => {
-  it('when a closed document is chosen for a batch, each item\'s own documents are asked for in one question: only an item whose own include it waits, naming the folder', async () => {
-    const DOCS = [SHUT(1, 'PPA.pdf'), OPEN(2, 'Datum.pdf'), OPEN(3, 'Coho.pdf'), OPEN(4, 'Term sheet.pdf')];
-    // the batch's choice takes the closed PPA in; on their own, the offtake item needs it (its words do not name it) and the others do not
-    const s = kit(DOCS, ['Datum is signed', 'Coho is signed', 'Offtake term is 20 years'], () => ['PPA', 'Datum', 'Coho'], (w) => (w.startsWith('Offtake') ? ['PPA', 'Term sheet'] : first(w)));
+  it('an item whose documents are in the closed folder waits, naming it; the others are checked', async () => {
+    const DOCS = [SHUT(1, 'PPA.pdf'), OPEN(2, 'Datum.pdf'), OPEN(3, 'Coho.pdf')];
+    const s = kit(DOCS, ['Datum is signed', 'Coho is signed', 'PPA term is 20 years'], named);
     await deal(s.repo); val(await s.ai.firstPass('d1'));
     expect(await results(s)).toEqual([['c1', 'satisfied'], ['c2', 'satisfied'], ['c3', 'unsettled', FOLDER]]);
-    expect(s.pickForCalls.length).toBe(1);                                                     // three items' own, in one question
+    for (const c of s.calls) expect(c.files.map((f) => f.name).join(' ')).not.toContain('PPA');
   });
 
-  it('a blackline whose clean draft is closed is out of reach too: it is never sent without it', async () => {
+  it('a blackline whose clean draft is closed is out of reach too: it is never found, read or sent', async () => {
     const DOCS = [
       SHUT(1, 'PPA.docx', { rel: 'Legal/Drafts/2026-04-15/PPA.docx' }),
       SHUT(5, 'PPA.docx', { rel: 'Legal/Drafts/2026-03-01/PPA.docx' }),
-      OPEN(2, 'PPA blackline to PPA v1.pdf'), OPEN(3, 'Datum.pdf'), OPEN(4, 'Coho.pdf'),
+      OPEN(2, 'PPA blackline to PPA v1.pdf'), OPEN(3, 'Datum.pdf'),
     ];
-    const s = kit(DOCS, ['Datum is signed', 'Coho is signed'], () => ['blackline', 'Datum', 'Coho'],
-      (w) => (w.startsWith('Datum') ? ['blackline', 'Datum'] : first(w)));
+    const wants = (t: string) => (t.startsWith('PPA') ? ['PPA blackline to PPA v1.pdf'] : named(t));
+    const s = kit(DOCS, ['PPA is signed', 'Datum is signed'], wants,
+      { closed: (r) => r.rel.startsWith('Legal/'), readable: (r) => r.rel.startsWith('Open/') });
     await deal(s.repo); val(await s.ai.firstPass('d1'));
     expect(await results(s)).toEqual([['c1', 'unsettled', FOLDER], ['c2', 'satisfied']]);
     for (const c of s.calls) expect(c.files.map((f) => f.name).join(' ')).not.toContain('blackline');
   });
 
-  it('a core document in the closed folder is not offered and holds back no item', async () => {
-    const N = 40; const DOCS = [SHUT(1, 'Core.pdf'), ...Array.from({ length: N }, (_, i) => OPEN(i + 2, `Doc${i}.pdf`))];
-    const s = kit(DOCS, Array.from({ length: N }, (_, i) => `Doc${i} is signed`), (w, paths) => [...(paths.some((p) => p.includes('Core')) ? ['Core'] : []), ...w.split('\n').map((l) => `/${l.split(' ')[0]}.`)], (w, paths) => [...(paths.some((p) => p.includes('Core')) ? ['Core'] : []), ...first(w)], { core: [DOCS[0].docId] });
+  it('an item satisfied on a document that is now in a closed folder waits, naming it, on the next check', async () => {
+    let shut = false; const DOCS = [SHUT(1, 'PPA.pdf'), OPEN(2, 'Datum.pdf')];
+    const s = kit(DOCS, ['PPA is signed', 'Datum is signed'], named, {
+      readable: (r) => r.rel.startsWith('Open/') || !shut, closed: (r) => shut && r.rel.startsWith('Legal/') });
     await deal(s.repo); val(await s.ai.firstPass('d1'));
-    expect((await results(s)).every((r) => r[1] === 'satisfied')).toBe(true);
-    expect(s.pickForCalls.length).toBe(4);                                                     // only the batch that found the folder asks for its items' own; after that the core document is not offered
+    expect((await results(s)).map((r) => r[1])).toEqual(['satisfied', 'satisfied']);
+    shut = true; val(await s.ai.checkAll({ dealId: 'd1', deep: true }));
+    expect(await results(s)).toEqual([['c1', 'unsettled', FOLDER], ['c2', 'satisfied']]);
   });
 
-  it('at deal scale, only items whose own documents are in the closed folder wait, naming it, on this check and the next; the extra questions are one for every five items of a batch that took a closed document in', async () => {
-    const N_ITEMS = 2000, N_DOCS = 120; const closed = (i: number) => i % 12 === 3;
-    const DOCS = Array.from({ length: N_DOCS }, (_, i) => (closed(i) ? SHUT : OPEN)(i + 1, `Agreement${i}.pdf`));
-    const items = Array.from({ length: N_ITEMS }, (_, i) => `Agreement${i % N_DOCS} clause${i} is signed and dated`);
-    const s = kit(DOCS, items, (w, paths) => w.split('\n').map((l) => `/${l.split(' ')[0]}.pdf`).filter((x) => paths.some((p) => p.includes(x))), first);
+  it('a drive that drops holds back only the items whose documents include its file, naming the file', async () => {
+    const DOCS = [DROP(1, 'Drop.pdf'), OPEN(2, 'Datum.pdf'), OPEN(3, 'Coho.pdf')];
+    const s = kit(DOCS, ['Datum is signed', 'Drop is signed', 'Coho is signed'], named);
     await deal(s.repo); val(await s.ai.firstPass('d1'));
-    // an item about a closed agreement waits when that agreement is chosen for its batch; an item about an open one never does
-    const uses = new Set(items.flatMap((_t, i) => (closed(i % N_DOCS) ? [`c${i + 1}`] : [])));
-    const waiting = (await results(s)).filter((r) => r[1] === 'unsettled'); const want = waiting.length;
-    expect(waiting.every((r) => uses.has(String(r[0])) && r[2] === FOLDER)).toBe(true); expect(want).toBeGreaterThan(uses.size / 2);
-    expect(s.pickForCalls.length).toBeLessThanOrEqual((N_ITEMS / 20) * 4);
-    // the items not held back are read together, as a batch is: one standard call a batch, and the second looks
-    expect(s.calls.length).toBe(N_ITEMS / 20);                                     // every item settles on its batch's read here, so no second look is asked
-    const r = val(await s.ai.checkAll({ dealId: 'd1', deep: true }));
-    expect(r).toMatchObject({ at: null, unchecked: { items: want } });
-  }, 120000);
-
-  it('a drive that drops holds back only the items whose own documents include its file, also once a closed folder has been found', async () => {
-    const DOCS = [SHUT(1, 'Shared A.pdf'), DROP(2, 'Drop.pdf'), OPEN(3, 'Datum.pdf'), OPEN(4, 'Coho.pdf'), OPEN(5, 'Lamna.pdf')];
-    const s = kit(DOCS, ['Datum is signed', 'Coho is signed', 'Lamna is signed'], () => ['Shared', 'Datum', 'Coho'], (w) => (w.startsWith('Datum') ? ['Datum', 'Drop'] : first(w)));
-    await deal(s.repo); val(await s.ai.firstPass('d1'));
-    const rows = await results(s); expect(rows.map((r) => r[1])).toEqual(['unsettled', 'satisfied', 'satisfied']); expect(String(rows[0][2])).toMatch(/: Drop\.pdf\.$/);
-  });
-
-  it('an item checked on its own documents is still offered, in its second look, a document only another item read', async () => {
-    const DOCS = [SHUT(1, 'PPA.pdf'), OPEN(2, 'Datum.pdf'), OPEN(3, 'Coho.pdf'), OPEN(4, 'Lamna.pdf'), OPEN(5, 'Trey.pdf')];
-    // two documents to a call, so the items go in two rounds; Datum needs Lamna, which only the Lamna item's round reads
-    const s = kit(DOCS, ['Datum is signed', 'Coho is signed', 'Lamna is signed', 'Trey is signed'], () => ['PPA', 'Datum', 'Coho'], (w) => (w.includes('Still needed') ? ['Lamna'] : first(w)),
-      { width: 2, script: (c, it) => (it.text.startsWith('Datum') && !filesOf(c).some((f) => f.includes('Lamna')) ? { result: 'more', need: 'gamma' } : OK(c)) });
-    await deal(s.repo); val(await s.ai.firstPass('d1'));
-    expect((await results(s)).every((r) => r[1] === 'satisfied')).toBe(true);
-  });
-
-  it('an item the fast model gives nothing of its own goes by the ranking, and waits if that takes in the closed document', async () => {
-    const DOCS = [SHUT(1, 'PPA offtake.pdf'), OPEN(2, 'Datum.pdf'), OPEN(3, 'Coho.pdf')];
-    const s = kit(DOCS, ['Datum is signed', 'Coho is signed', 'Offtake term is 20 years'], () => ['PPA', 'Datum', 'Coho'], (w) => (w.startsWith('Offtake') ? [] : first(w)));
-    await deal(s.repo); val(await s.ai.firstPass('d1'));
-    expect(await results(s)).toEqual([['c1', 'satisfied'], ['c2', 'satisfied'], ['c3', 'unsettled', FOLDER]]);
+    const rows = await results(s);
+    expect(rows.map((r) => r[1])).toEqual(['satisfied', 'unsettled', 'satisfied']);
+    expect(String(rows[1][2])).toMatch(/: Drop\.pdf\.$/);
   });
 
   it('a folder that opens again part-way through a check holds nothing back from then on', async () => {
     let closedNow = true;
-    const DOCS = [SHUT(1, 'PPA.pdf'), ...Array.from({ length: 4 }, (_, i) => OPEN(i + 2, `Doc${i}.pdf`))];
-    const readable = (id: string) => !DOCS.find((r) => r.docId === id)!.rel.startsWith('Legal/') || !closedNow;
-    const items = ['Doc0 is signed', 'PPA term is 20 years', 'Doc1 is signed', 'PPA tariff is fixed'];
-    const s = setup((c) => { closedNow = false; return { items: itemsIn(c).map((it) => ({ id: it.tag, ...OK(c) })) }; }, { d1: DOCS }, {
-      shared: new Mem(), installId: 'pc', batch: 2,
-      docs: { records: () => DOCS, wanted: async (_d: string, ids: string[]) => DOCS.filter((r) => ids.includes(r.docId) && readable(r.docId)).map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) })),
-        away: (_d: string, ids: string[]) => ids, shut: (_d: string, ids: string[]) => new Map(ids.filter((id) => !readable(id)).map((id) => [id, 'Legal'])) },
-      checklist: () => ({ broad: items.map((text, i) => ({ id: `c${i + 1}`, text })), product: [], sector: [] }),
-      pick: (c: Call) => ({ read: listed(c).filter((r) => /PPA|Doc0|Doc1/.test(r.path)).map((r) => r.id) }),
-      pickFor: (c: Call) => {
-        const { things, rows } = askedEach(c);
-        const own = (what: string) => (what.startsWith('PPA') ? 'PPA' : `/${what.split(' ')[0]}.`);
-        const ids = (what: string) => rows.filter((r) => r.path.includes(own(what))).map((r) => r.id);
-        return { read: Object.fromEntries(things.map((t) => [t.tag, ids(t.what)])) };
-      },
-    } as never);
-    await deal(s.repo); val(await s.ai.firstPass('d1'));
-    // the first batch found the folder closed and held its PPA item; it opened while that batch was read, so the next one is not held
-    expect(val(await s.ai.checklist('d1')).map((r) => [r.id, r.result])).toEqual([['c1', 'satisfied'], ['c2', 'unsettled'], ['c3', 'satisfied'], ['c4', 'satisfied']]);
-  });
-
-  it('a batch held back by a dropped drive names only the file that could not be sent, not those that could', async () => {
-    const DOCS = [DROP(1, 'Drop.pdf'), OPEN(2, 'Datum.pdf'), OPEN(3, 'Coho.pdf')];
-    const s = kit(DOCS, ['Datum is signed', 'Coho is signed'], () => ['Drop', 'Datum', 'Coho'], first);
-    await deal(s.repo); val(await s.ai.firstPass('d1'));
-    expect(await results(s)).toEqual([['c1', 'unsettled', expect.stringMatching(/: Drop\.pdf\.$/)], ['c2', 'unsettled', expect.stringMatching(/: Drop\.pdf\.$/)]]);
-  });
-
-  it('with two closed folders, one that opens part-way through a check holds nothing back from then on, while the other still does', async () => {
-    let aOpen = false; const at = (f: string) => (n: number, name: string) => doc(n, name, { rel: `${f}/${name}`, words: [name.split(/[ .]/)[0].toLowerCase()] });
-    const DOCS = [at('A')(1, 'Apple.pdf'), at('B')(2, 'Bear.pdf'), ...Array.from({ length: 4 }, (_, i) => at('Open')(i + 3, `Doc${i}.pdf`))];
-    const fold = (id: string) => DOCS.find((r) => r.docId === id)!.rel.split('/')[0];
-    const readable = (id: string) => fold(id) === 'Open' || (fold(id) === 'A' && aOpen);
-    const items = ['Doc0 is signed', 'Bear term', 'Apple term', 'Doc1 is signed', 'Apple tariff', 'Doc2 is signed'];
-    const s = setup((c) => { aOpen = true; return { items: itemsIn(c).map((it) => ({ id: it.tag, ...OK(c) })) }; }, { d1: DOCS }, {
-      shared: new Mem(), installId: 'pc', batch: 3,
-      docs: { records: () => DOCS, wanted: async (_d: string, ids: string[]) => DOCS.filter((r) => ids.includes(r.docId) && readable(r.docId)).map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) })),
-        away: (_d: string, ids: string[]) => ids, shut: (_d: string, ids: string[]) => new Map(ids.filter((id) => !readable(id)).map((id) => [id, fold(id)])) },
-      checklist: () => ({ broad: items.map((text, i) => ({ id: `c${i + 1}`, text })), product: [], sector: [] }),
-      pick: (c: Call) => ({ read: listed(c).filter((r) => /Apple|Bear|Doc0|Doc1|Doc2/.test(r.path)).map((r) => r.id) }),
-      pickFor: (c: Call) => {
-        const { things, rows } = askedEach(c);
-        const ids = (what: string) => rows.filter((r) => r.path.includes(what.split(' ')[0])).map((r) => r.id);
-        return { read: Object.fromEntries(things.map((t) => [t.tag, ids(t.what)])) };
-      },
-    } as never);
-    await deal(s.repo); val(await s.ai.firstPass('d1'));
-    // the first batch was chosen while both were closed; A opened while it was read, so the second batch holds back only the Bear item's kind
-    expect(await results(s)).toEqual([['c1', 'satisfied'], ['c2', 'unsettled', 'The folder B could not be opened on this PC.'], ['c3', 'unsettled', 'The folder A could not be opened on this PC.'], ['c4', 'satisfied'], ['c5', 'satisfied'], ['c6', 'satisfied']]);
-  });
-
-  it('of two closed folders, one that opens is seen at the next batch though only the other is chosen there', async () => {
-    let aOpen = false; const at = (f: string) => (n: number, name: string) => doc(n, name, { rel: `${f}/${name}`, words: [name.split(/[ .]/)[0].toLowerCase()] });
-    const DOCS = [at('A')(1, 'Apple.pdf'), at('B')(2, 'Bear.pdf'), ...Array.from({ length: 4 }, (_, i) => at('Open')(i + 3, `Doc${i}.pdf`))];
-    const fold = (id: string) => DOCS.find((r) => r.docId === id)!.rel.split('/')[0];
-    const readable = (id: string) => fold(id) === 'Open' || (fold(id) === 'A' && aOpen);
-    const items = ['Doc0 is signed', 'Bear term', 'Apple term', 'Doc1 is signed', 'Apple tariff', 'Doc2 is signed'];
-    const s = setup((c) => { aOpen = true; return { items: itemsIn(c).map((it) => ({ id: it.tag, ...OK(c) })) }; }, { d1: DOCS }, {
-      shared: new Mem(), installId: 'pc', batch: 3,
-      docs: { records: () => DOCS, wanted: async (_d: string, ids: string[]) => DOCS.filter((r) => ids.includes(r.docId) && readable(r.docId)).map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) })),
-        away: (_d: string, ids: string[]) => ids, shut: (_d: string, ids: string[]) => new Map(ids.filter((id) => !readable(id)).map((id) => [id, fold(id)])) },
-      checklist: () => ({ broad: items.map((text, i) => ({ id: `c${i + 1}`, text })), product: [], sector: [] }),
-      pick: (c: Call) => ({ read: listed(c).filter((r) => /Bear|Doc0|Doc1|Doc2/.test(r.path)).map((r) => r.id) }),
-      pickFor: (c: Call) => {
-        const { things, rows } = askedEach(c);
-        const ids = (what: string) => rows.filter((r) => r.path.includes(what.split(' ')[0])).map((r) => r.id);
-        return { read: Object.fromEntries(things.map((t) => [t.tag, ids(t.what)])) };
-      },
-    } as never);
-    await deal(s.repo); val(await s.ai.firstPass('d1'));
-    expect(await results(s)).toEqual([['c1', 'satisfied'], ['c2', 'unsettled', 'The folder B could not be opened on this PC.'], ['c3', 'unsettled', 'The folder A could not be opened on this PC.'], ['c4', 'satisfied'], ['c5', 'satisfied'], ['c6', 'satisfied']]);
+    const DOCS = [SHUT(1, 'PPA.pdf'), ...Array.from({ length: 5 }, (_, i) => OPEN(i + 2, `Doc${i}.pdf`))];
+    const items = [
+      'Doc0 is signed', 'PPA term is 20 years', 'Doc1 is signed', 'Doc2 is signed', 'PPA tariff is fixed',
+      'Doc3 is signed',
+    ];
+    const s = kit(DOCS, items, named, {
+      readable: (r) => r.rel.startsWith('Open/') || !closedNow,
+      closed: (r) => closedNow && r.rel.startsWith('Legal/'),
+      onAnswer: () => { closedNow = false; },
+    });
+    await deal(s.repo);
+    // the first four items are one run; the folder opens as the check agent first answers them, so the next run is
+    // not held. PPA term (c2) was held by that first run: a held gap is flagged, so the check searches it again,
+    // now in the open folder, and it is satisfied; nothing else is searched twice
+    val(await s.ai.firstPass('d1'));
+    expect(await results(s)).toEqual([
+      ['c1', 'satisfied'], ['c2', 'satisfied'], ['c3', 'satisfied'], ['c4', 'satisfied'], ['c5', 'satisfied'],
+      ['c6', 'satisfied'],
+    ]);
+    const runs = s.agentCalls.filter((c) => /This is turn 1 of/.test(c.prompt))
+      .map((c) => [...c.prompt.matchAll(/^(c\d+): /gm)].map((m) => m[1]).join(' '));
+    expect(runs).toEqual(['c1 c2 c3 c4', 'c5 c6', 'c2']);
   });
 });

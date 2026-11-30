@@ -459,7 +459,7 @@ export interface DocumentService {
 export interface FolderPlace { dealId: string; folder: string; local: string }
 /** `tops` holds every folder to locate: those missing and those that read as empty (`empty`), which are there with nothing in them */
 export interface FolderSearch { placed: number; missing: number; tops: { top: string; folders: { dealId: string; folder: string }[] }[]; empty?: { dealId: string; folder: string }[] }
-/** a deal holding the same data room: `matched` of the new folders' `files` (precedents folders not counted) */
+/** a deal holding the same data room: `matched` of the new folders' `files` */
 export interface RoomMatch { dealId: string; files: number; matched: number }
 export interface DocumentRef { doc: string; docId: string }
 /** One point of an issues list, as `issuesList` reads it. `same`: the finding (`finding`, by id) or the earlier point (`point`, its place in the list) it repeats. */

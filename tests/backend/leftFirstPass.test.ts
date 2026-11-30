@@ -87,13 +87,18 @@ describe('a first pass whose PCs have all gone, with documents added since', () 
     const after = [...rounds.values()].filter((r) => r.def.id !== GHOST);
     expect(after.map((r) => [r.def.kind, r.def.docList.length, r.end?.kind])).toEqual([['first', 300, 'done']]);
     expect(result.gaps).toEqual([]);
-    // each unsettled item goes to the standard model once; of the settled, only what the new documents may affect
+    // each unsettled item goes to the standard model once; of the settled, the fast model looks again only at what
+    // the new documents may affect (the first ten), and those passes are the sample pool: a pool of ten is a tenth
+    // rounded up to the least of five, so the standard model re-settles five of them, and nothing else it settled
     const textsIn = (c: Call) => itemsIn(c).map((it) => it.text);
     const asked = (model: string) => s.calls.filter((c) => c.model === model).flatMap(textsIn);
     const was = new Set(settled.map((it) => it.text));
-    expect(asked('standard').filter((t) => was.has(t))).toEqual([]);
+    const touched = new Set(items.filter((it) => firstTen.has(it.id)).map((it) => it.text));
+    const sampled = asked('standard').filter((t) => was.has(t));
+    expect(sampled.length).toBe(5);
+    expect(sampled.every((t) => touched.has(t))).toBe(true);
     expect(new Set(asked('standard')).size).toBe(asked('standard').length);
-    expect(asked('standard').length).toBe(items.length - settled.length);
+    expect(asked('standard').length).toBe(items.length - settled.length + sampled.length);
     expect(asked('fast').length).toBeLessThanOrEqual(10);
     // one question, in parts that show every settled item, each once
     const shownItems = s.affectCalls.flatMap((c) => affectsShown(c).items);
@@ -129,5 +134,25 @@ describe('a first pass whose PCs have all gone, with documents added since', () 
     const all = val(await s.repo.list('finding', 'd1')).map((l) => l.envelope.data as Finding);
     const open = all.filter((f) => f.itemId === 'c2' && f.status === 'open');
     expect(open.map((f) => f.id)).toEqual([old]);
+  }, 30_000);
+
+  it('does not check an item into a second finding when the document its unsynced finding cites has gone', async () => {
+    const items = [{ id: 'c2', text: 'A decommissioning bond is in place' }];
+    const shared = new Mem();
+    const d1 = doc(1, 'Credit Agreement.pdf');
+    const d2 = doc(2, 'Term Sheet.pdf');
+    const recs = { d1: [d1, d2] };
+    const s = setup(bondFinding, recs, { shared, installId: 'pc', checklist: listOf(items) });
+    await deal(s.repo);
+    const old = findingIdFor('d1', docsHash([d1.docId, d2.docId]), 'c2');
+    leftFirst(shared, items, [d1.docId, d2.docId], [
+      { item: 'c2', text: items[0].text, result: 'finding', finding: old, where: [{ docId: d1.docId, loc: 'p. 1' }] },
+    ]);
+    recs.d1 = [d2];                                                              // the cited document has gone
+    val(await s.ai.firstPass('d1'));
+    await s.ai.settled();
+    await finding(s.repo, old, 'No decommissioning bond', { itemId: 'c2' });
+    const all = val(await s.repo.list('finding', 'd1')).map((l) => l.envelope.data as Finding);
+    expect(all.filter((f) => f.itemId === 'c2' && f.status === 'open').map((f) => f.id)).toEqual([old]);
   }, 30_000);
 });

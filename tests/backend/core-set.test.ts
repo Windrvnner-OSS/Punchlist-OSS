@@ -38,11 +38,18 @@ describe('core documents with no model and no cap', () => {
     const c = run([doc('Room/Drafts/2025-01/SPA (blackline).pdf'), doc('Room/Drafts/2025-01/SPA.docx'), doc('Room/Drafts/2025-03/SPA.docx')], [item('i1', 'The SPA is signed')], chain);
     expect(c.ids).toEqual(['d:Room/Drafts/2025-03/SPA.docx']);
   });
-  it('never takes a precedent, and a data-room index is a hub: core once, but not among the best', () => {
-    const docs = [doc('Room/12. Precedents/Project Coho PPA.pdf'), doc('Room/Offtake/PPA.pdf'), doc('Room/Conditions Precedent/CP Checklist.pdf'), doc('Room/VDR Index.xlsx', { words: ['ppa', 'lease', 'permit'] })];
-    const s = run(docs, [item('i1', 'The PPA is signed'), item('i2', 'Conditions precedent checklist is complete'), item('i3', 'Index of the data room')]);
-    expect(names(s.ids)).not.toContain('Project Coho PPA.pdf'); expect(names(s.ids)).toContain('CP Checklist.pdf');
-    expect(names(s.hubs)).toEqual(['VDR Index.xlsx']); expect(s.ids.slice(0, s.best).map((id) => id.split('/').pop())).not.toContain('VDR Index.xlsx');
+  it('takes a document from a Precedents folder, and a Q&A tracker or an index, like any other', () => {
+    const docs = [doc('Room/12. Precedents/Project Coho PPA.pdf'), doc('Room/Conditions Precedent/CP Checklist.pdf'),
+      doc('Room/VDR Index.xlsx'), doc('Room/Q&A tracker.xlsx')];
+    const s = run(docs, [item('i1', 'The Coho PPA is signed'), item('i2', 'Conditions precedent checklist is complete'),
+      item('i3', 'Index of the data room'), item('i4', 'Q&A tracker is current')]);
+    expect(names(s.ids).sort()).toEqual([
+      'CP Checklist.pdf',
+      'Project Coho PPA.pdf',
+      'Q&A tracker.xlsx',
+      'VDR Index.xlsx',
+    ]);
+    expect(s.hubs).toEqual([]);
   });
   it('an item that names nothing in any file name or folder adds nothing; with no checklist, or none that names anything, each library group is an item', () => {
     const docs = [doc('Room/Offtake/Power Purchase Agreement.pdf'), doc('Room/EPC/EPC Contract.pdf'), doc('Room/Misc/Notes.pdf')];
@@ -72,11 +79,6 @@ describe('core documents with no model and no cap', () => {
     const docs = [doc('Room/Reports/Wind Farm 1 Report.pdf'), doc('Room/Reports/Wind Farm 2 Report.pdf')];
     const s = run(docs, [item('i1', 'The Wind Farm 2 report')]);
     expect(names(s.ids)[0]).toBe('Wind Farm 2 Report.pdf');
-  });
-  it('a file is a hub by name only when it is named as a list', () => {
-    const docs = [doc('Room/VDR Index v3.xlsx'), doc('Room/Index of documents.pdf'), doc('Room/PPA/PPA Price Index Adjustment.pdf'), doc('Room/PPA/PPA.pdf')];
-    const s = run(docs, [item('i1', 'The PPA price index adjustment is agreed'), item('i2', 'Data room index and documents index')]);
-    expect(names(s.hubs).sort()).toEqual(['Index of documents.pdf', 'VDR Index v3.xlsx']); expect(names(s.ids)).toContain('PPA Price Index Adjustment.pdf');
   });
 });
 

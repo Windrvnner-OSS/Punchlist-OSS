@@ -18,6 +18,13 @@ export function gapSearches(row: Pick<ChecklistRow, 'searched'>) {
   return [...byKey.values()];
 }
 
+/** A source citation takes precedence over the documents read for the item. */
+export function checklistSourcePreview({ sources, docs }: Pick<ChecklistRow, 'sources' | 'docs'>) {
+  if (sources?.length) return { parts: [sources[0].doc, sources[0].loc], more: sources.length - 1 };
+  const parts = docs.slice(0, 2).map((doc) => doc.name);
+  return { parts, more: docs.length - parts.length };
+}
+
 const layerOrder: ItemFrom['layer'][] = [...LAYERS, 'deal'];
 const levels = ['list', 'section', 'subsection'] as const;
 type ListLevel = typeof levels[number];
@@ -80,6 +87,12 @@ function placeRows(state: State, rows: ChecklistRow[]) {
 }
 
 type Filter = State['ui']['checklistFilter'];
+
+const rareFilters: Filter[] = ['gone', 'person', 'off'];
+
+export function foldedChecklistFilters(filters: [Filter, string][], folded: boolean) {
+  return folded ? filters.filter(([key]) => rareFilters.includes(key)) : [];
+}
 const standingOrder: ItemKind[] = ['finding', 'gone', 'gap', 'open', 'person', 'satisfied'];
 
 function uncheckedRow(item: Item): ChecklistRow {

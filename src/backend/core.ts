@@ -12,10 +12,9 @@
  *      among its most-used words 1, each weighted by how rare it is among the documents and among the items. The top 3
  *      are core. An item none of whose terms is in any name or path adds nothing.
  *   2. Best 100: reciprocal-rank fusion over every item's top 10. These are described up front and marked.
- *   3. Hubs (a data-room index, a request list, a tracker, or a document at the top of a fifth of the items across most
- *      sections): core once, taking no item's place and not among the best 100.
- *   4. Of the drafts of one document only the newest, and a blackline through its clean draft (`standIn`). Documents in a
- *      precedents folder are another project's and are never core.
+ *   3. Hubs (a document at the top of a fifth of the items across most sections): core once, taking no item's place
+ *      and not among the best 100.
+ *   4. Of the drafts of one document only the newest, and a blackline through its clean draft (`standIn`).
  *   5. Complete families (related.ts, part 2): a core agreement brings in its schedules, exhibits, amendments and side
  *      letters, and a core member placed under one agreement brings in that agreement and its family; after the items'
  *      picks, never among the best 100.
@@ -24,8 +23,8 @@
  * item. Nothing here asks a model.
  */
 import { fold, indexWords as words } from './words';   // the word index's split (#1147)
-import { versionOf, PRECEDENTS } from './families';
 import type { DocFamilies } from './related';
+import { versionOf } from './families';
 
 export interface CoreDoc { docId: string; /** its path from the data room's own folder, name last */ path: string; words?: string[]; seen?: string }
 export interface CoreItem { id: string; text: string; /** its section and subsection headings */ heads?: string; /** searches already kept for it (its trail) */ searches?: string[] }
@@ -50,10 +49,6 @@ const PER_ITEM = 3, FUSED = 10, FUSE_K = 10, HUB_SHARE = 0.2;
 const W_NAME = 10, W_FOLDER = 3, W_WORDS = 1;
 /** words that tie a document to another: an amendment, a schedule. Fewer of them in a name wins a tie (the agreement before its amendment) */
 const RELATION = new Set(['amendment', 'amended', 'restated', 'schedule', 'exhibit', 'annex', 'appendix', 'side', 'joinder', 'waiver', 'supplement', 'novation', 'assignment']);
-/** a file named as a list of other documents: "VDR Index", "Index of documents", "Q&A tracker" (not "PPA Price Index Adjustment") */
-const HUB_NAME = /(?:^|[^a-z])(tracker|request list|q ?& ?a|questions and answers)(?:$|[^a-z])/i;
-/** "index" names a list only as the name's last word (a version, date or number after it aside) or as "Index of"/"Index to" */
-const isHubName = (stem: string) => HUB_NAME.test(stem) || /(?:^|[^a-z])index$/i.test(stem.replace(/(?:[\s_-]*(?:v\.?\d+(?:\.\d+)*|\d[\d._-]*|\(\d+\)))+$/i, '').trim()) || /^index (?:of|to)\b/i.test(stem.trim());
 /** an abbreviation as written: capitals and digits, "O&M", a plural s */
 const ABBREV = /^[A-Z][A-Z0-9&]*[A-Z0-9]s?$/;
 
@@ -96,7 +91,8 @@ export function coreSet(input: CoreInput): CoreSet {
     const ws = (d.words ?? []).map((w) => fold(w.toLowerCase())).filter((w) => !filler.has(w));
     const most = new Set([...ws, ...groupsIn(ws.join(' '), ws, members, true).map((x) => gid(x.group))].filter((t) => !name.has(t) && !folder.has(t)));
     const nameWords = words(file, filler);
-    return { d, name, folder, most, relations: nameWords.filter((w) => RELATION.has(w)).length, length: file.length, mark: versionOf(`${file}.x`)?.mark ?? [], other: parts.some((p) => PRECEDENTS.test(p.trim())), hub: isHubName(file) };
+    const relations = nameWords.filter((w) => RELATION.has(w)).length;
+    return { d, name, folder, most, relations, length: file.length, mark: versionOf(`${file}.x`)?.mark ?? [] };
   });
   const N = docs.length; const df = new Map<string, number>(); const posting = new Map<string, number[]>();
   feats.forEach((f, i) => { for (const t of new Set([...f.name, ...f.folder, ...f.most])) { df.set(t, (df.get(t) ?? 0) + 1); const p = posting.get(t) ?? []; p.push(i); posting.set(t, p); } });
@@ -142,18 +138,25 @@ export function coreSet(input: CoreInput): CoreSet {
   const at = new Map(feats.map((f, i) => [f.d.docId, i]));
   const better = (a: { i: number; s: number; hits: number }, b: { i: number; s: number; hits: number }) => {
     const fa = feats[a.i], fb = feats[b.i];
-    return b.s - a.s || fa.relations - fb.relations || b.hits - a.hits || fa.length - fb.length || cmpMark(fb.mark, fa.mark) || (fa.d.path < fb.d.path ? -1 : fa.d.path > fb.d.path ? 1 : 0);
+    return b.s - a.s || fa.relations - fb.relations || b.hits - a.hits || fa.length - fb.length
+      || cmpMark(fb.mark, fa.mark) || (fa.d.path < fb.d.path ? -1 : fa.d.path > fb.d.path ? 1 : 0);
   };
   /**
    * The families the core documents complete (part 2): every member of a core agreement (any of its drafts core), and the
-   * agreement and family of a core member placed under that agreement only; each as its newest draft, another project's
+   * agreement and family of a core member placed under that agreement only; each as its newest draft,
    * and hubs left out, in path order. One level only, except that an agreement brought in this way (an amended and
    * restated agreement under its original) brings its own members too. A member in several families brings in none.
    */
   const complete = (core: number[]): number[] => {
     const f = input.families; if (!f) return [];
     const inSet = new Set(core); const out: number[] = [];
-    const add = (id: string) => { const to = place(id); const j = to === null ? undefined : at.get(to); if (j === undefined || inSet.has(j) || feats[j].other || hubs.has(j)) return; inSet.add(j); out.push(j); };
+    const add = (id: string) => {
+      const to = place(id);
+      const j = to === null ? undefined : at.get(to);
+      if (j === undefined || inSet.has(j) || hubs.has(j)) return;
+      inSet.add(j);
+      out.push(j);
+    };
     const placed = (ids: string[]) => ids.some((id) => { const to = place(id); return to !== null && inSet.has(at.get(to) ?? -1); });
     const family = (agreement: string) => { add(agreement); for (const m of f.members.get(agreement) ?? []) add(m); };
     // whose families the core set already holds: an agreement any of whose drafts is core, an agreement of a core member placed under it alone
@@ -162,7 +165,7 @@ export function coreSet(input: CoreInput): CoreSet {
     for (const j of out.slice(from)) family(feats[j].d.docId);
     return out.sort(byPath);
   };
-  /** an item's ranking: documents in its place (newest drafts, clean drafts), another project's left out, `skip` left out */
+  /** an item's ranking: documents in its place (newest drafts, clean drafts), `skip` left out */
   const rank = (p: (typeof parsed)[number], skip: Set<number>) => {
     const units = unitsOf(p); let named = false;
     // scored along each term's documents (not every candidate against every term): a unit gives each document the best of its alternatives
@@ -182,7 +185,10 @@ export function coreSet(input: CoreInput): CoreSet {
     for (const [i, s] of score) {
       const f = feats[i]; const hits = hitsOf.get(i) ?? 0;
       if (s <= 0) continue;
-      const to = place(f.d.docId); if (to === null) continue; const j = at.get(to); if (j === undefined || feats[j].other || skip.has(j)) continue;
+      const to = place(f.d.docId);
+      if (to === null) continue;
+      const j = at.get(to);
+      if (j === undefined || skip.has(j)) continue;
       const had = best.get(j); if (!had || s > had.s) best.set(j, { i: j, s, hits: Math.max(hits, had?.hits ?? 0) });
     }
     return [...best.values()].sort(better).slice(0, FUSED).map((x) => x.i);
@@ -195,7 +201,7 @@ export function coreSet(input: CoreInput): CoreSet {
   for (const [i, ks] of tops) {
     const f = feats[i]; const spread = new Set(ks.map((k) => items[k].heads ?? '')).size;
     const unnamed = ks.filter((k) => unitsOf(parsed[k]).some((u) => u.alts.some((a) => a.some((t) => f.name.has(t))))).length < ks.length / 2;
-    if (f.hub || (active >= 50 && ks.length > active * HUB_SHARE && spread > sections.size / 2 && unnamed)) hubs.add(i);
+    if (active >= 50 && ks.length > active * HUB_SHARE && spread > sections.size / 2 && unnamed) hubs.add(i);
   }
   const ranked = hubs.size ? parsed.map((p) => rank(p, hubs)) : first;
   const fused = new Map<number, number>(); const firstAt = new Map<number, number>(); const picked = new Set<number>();
@@ -210,7 +216,6 @@ export function coreSet(input: CoreInput): CoreSet {
   const fam = complete([...best, ...rest]);
   return { ids: [...best, ...rest, ...fam, ...hubList].map((i) => feats[i].d.docId), best: best.length, hubs: hubList.map((i) => feats[i].d.docId), idle: ranked.filter((r) => !r).length };
 }
-function cmpMark(a: number[], b: number[]): number { for (let i = 0; i < Math.max(a.length, b.length); i++) { const d = (a[i] ?? 0) - (b[i] ?? 0); if (d) return d; } return 0; }
 
 /** words left out when the initials of a phrase are read: "engineering, procurement and construction" is EPC */
 const JOINS = new Set(['and', 'of', 'the', 'for', 'to', 'in', 'on', 'a', 'an']);
@@ -242,4 +247,12 @@ export function shortNamesIn(paths: string[]): Record<string, string> {
     }
   }
   return out;
+}
+/** order of two version marks: 10 after 9, 2.1 after 2 */
+function cmpMark(a: number[], b: number[]): number {
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    const d = (a[i] ?? 0) - (b[i] ?? 0);
+    if (d) return d;
+  }
+  return 0;
 }

@@ -6,7 +6,7 @@
  * Its clean draft is the matching file beside it, or the newest draft of a matching family.
  * If more than one file would do, the clean draft is unclear. With no match, the blackline stands alone.
  */
-import { families, roomPath, inPrecedents, versionOf, type Family } from './families';
+import { families, roomPath, versionOf, type Family } from './families';
 import { indexWords } from './words';
 
 const PDF = /\.pdf$/i;
@@ -50,13 +50,6 @@ export interface BlacklineDoc {
   copies?: { folder: string; rel: string; name?: string }[];
 }
 
-/**
- * Whether a document is another project's (docs/other-project-documents-design.md): every place it is in runs through a
- * precedents folder. A precedent copied into a working folder, or this deal's executed agreement also filed in Precedents,
- * is somewhere else too, so it is this deal's own. Names and paths only, so every PC says the same.
- */
-export const otherProject = (d: { folder: string; rel: string; name?: string; copies?: { folder: string; rel: string; name?: string }[] }) => [d, ...(d.copies ?? [])].every((p) => inPrecedents(roomPath(p)));
-
 /** whether a document is a blackline: a PDF explicitly named as a blackline */
 export const isBlackline = (d: { name: string }) => PDF.test(d.name) && NAMED.test(base(d.name));
 
@@ -79,16 +72,18 @@ function familyCleanDraft(families: Family[], candidates: BlacklineDoc[]): strin
 export function cleanDrafts(docs: BlacklineDoc[]): Map<string, string | null | false> {
   const out = new Map<string, string | null | false>(); const lines = docs.filter(isBlackline); const maybe = docs.filter((d) => !isBlackline(d) && PDF.test(d.name) && MAYBE.test(base(d.name))); const versus = docs.filter((d) => !isBlackline(d) && PDF.test(d.name) && !MAYBE.test(base(d.name)) && VS.test(` ${base(d.name)} `))   // read as folded, so "SPA_v4_vs_SPA_v3" counts too;
   if (!lines.length && !maybe.length && !versus.length) return out;
-  // another project's document is never this deal's clean draft, nor does it make one unclear
-  const clean = docs.filter((d) => !isBlackline(d) && !otherProject(d)); const dirs = new Map<BlacklineDoc, string>(); const dir = (d: BlacklineDoc) => dirs.get(d) ?? (dirs.set(d, roomPath(d).split('/').slice(0, -1).join('/')), dirs.get(d)!);
+  const clean = docs.filter((d) => !isBlackline(d));
+  const dirs = new Map<BlacklineDoc, string>();
+  const dir = (d: BlacklineDoc) => {
+    if (!dirs.has(d)) dirs.set(d, roomPath(d).split('/').slice(0, -1).join('/'));
+    return dirs.get(d)!;
+  };
   /** a document's folded name, worked out once (a data room of thousands is compared with each blackline) */
   const names = new Map<BlacklineDoc, string>(); const bn = (d: BlacklineDoc) => names.get(d) ?? (names.set(d, base(d.name)), names.get(d)!);
   const fams = families(clean.map((d) => ({ docId: d.docId, path: roomPath(d), ...(d.seen ? { seen: d.seen } : {}) })));
   /** the one of `c`, or null for none; undefined when more than one would do */
   const one = (c: BlacklineDoc[]) => (c.length === 1 ? c[0].docId : c.length ? undefined : null);
   for (const b of lines) {
-    // a blackline made on another project has no clean draft in this deal: it is read on its own, as another project's
-    if (otherProject(b)) { out.set(b.docId, false); continue; }
     // use the clean name beside the blackline, then look for a draft family of that name
     let found = false;
     for (const want of wants(b.name)) {
@@ -105,13 +100,16 @@ export function cleanDrafts(docs: BlacklineDoc[]): Map<string, string | null | f
     if (!found) out.set(b.docId, false);
   }
   // a weaker word: a blackline only when the file of its name without that word is in its folder; otherwise an ordinary document
-  for (const b of maybe.filter((d) => !otherProject(d))) { const here = one(clean.filter((d) => d !== b && dir(d) === dir(b) && bn(d) === stripped(b.name, MAYBE))); if (here) out.set(b.docId, here); }
+  for (const b of maybe) {
+    const here = one(clean.filter((d) => d !== b && dir(d) === dir(b) && bn(d) === stripped(b.name, MAYBE)));
+    if (here) out.set(b.docId, here);
+  }
   // "A vs B": two drafts of one document, so both names share their first index word ("Doe vs Roe judgment" is a
   // case, not a blackline; numbers and short words count, filler words and plural endings do not, #1224), and A or B
   // is in its folder. A, named first, is the newer draft, as in "A redline to B", so it
   // is the clean draft when it is there; with only B there, the newer draft is missing and it is unclear (null), not
   // read against B
-  for (const b of versus.filter((d) => !otherProject(d))) {
+  for (const b of versus) {
     const sides = base(b.name).split(VS).map((x) => x.trim());
     if (sides.length !== 2 || !sides[0] || !sides[1] || !shareHead(sides[0], sides[1])) continue;
     const near = clean.filter((d) => d !== b && dir(d) === dir(b));
@@ -121,14 +119,20 @@ export function cleanDrafts(docs: BlacklineDoc[]): Map<string, string | null | f
   return out;
 }
 
-/** what a blackline was compared against: this deal's own earlier draft, another project's document, or not known */
-export type Against = 'own' | 'other' | 'unknown';
-/** words a draft's name carries that do not change which document it is: its status, and the blackline words */
-const STATUS = /(?:^|\s)(?:execution version|executed|signed|conformed|final|clean|draft|black ?lines?|blacklined|red ?lines?|redlined|comparison|compared|marked up|markup)(?=\s|$)/g;
-/** a draft's name as compared with another draft's: no extension, version mark, date, status word or bracket character (the words inside stay) */
+/** what a blackline was compared against: this deal's own earlier draft, or not known */
+export type Against = 'own' | 'unknown';
+/** words a draft's name carries that do not change which document it is: "executed", and the blackline words */
+const STATUS = new RegExp(
+  '(?:^|\\s)(?:executed|black ?lines?|blacklined|red ?lines?|redlined|comparison|compared|marked up|markup)'
+    + '(?=\\s|$)', 'g',
+);
+/** a draft's name as compared with another draft's: no extension, version mark, date, status word or bracket
+ * character (the words inside stay) */
 const draftKey = (name: string) => {
-  const v = versionOf(/\.[a-z0-9]{1,5}$/i.test(name) ? name : `${name}.x`); const b = v ? v.base : base(name);
-  return b.replace(/\b\d{1,4}[-_. ]\d{1,2}[-_. ]\d{1,4}\b|\b\d{8}\b/g, ' ').replace(/[()[\]]/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase().replace(STATUS, ' ').replace(/\s+/g, ' ').trim();
+  const v = versionOf(/\.[a-z0-9]{1,5}$/i.test(name) ? name : `${name}.x`);
+  const stem = v ? v.base : base(name);
+  return stem.replace(/\b\d{1,4}[-_. ]\d{1,2}[-_. ]\d{1,4}\b|\b\d{8}\b/g, ' ').replace(/[()[\]]/g, ' ')
+    .replace(/\s+/g, ' ').trim().toLowerCase().replace(STATUS, ' ').replace(/\s+/g, ' ').trim();
 };
 /** the name a blackline's own name gives the draft it was compared against: B in "A Redline to B", "A blackline against B", "A vs B" */
 const namedOriginal = (name: string): string | null => {
@@ -138,30 +142,27 @@ const namedOriginal = (name: string): string | null => {
 };
 
 /**
- * What each blackline was compared against, from names and paths (docs/other-project-documents-design.md).
- * "other": the blackline or the original it names belongs to another project (in a precedents folder).
+ * What each blackline was compared against, from names and paths.
  * "own": the original is a draft of the same document as the clean draft ("SPA v3 Redline to SPA v2").
  * "unknown": the comparison lacks a named original of the same document or a known clean draft.
  * `pairs` comes from `cleanDrafts` of the same documents.
  */
 export function againstOf(docs: BlacklineDoc[], pairs: Map<string, string | null | false>): Map<string, Against> {
   const out = new Map<string, Against>(); if (!pairs.size) return out;
-  const byId = new Map(docs.map((d) => [d.docId, d])); const fams = families(docs.filter((d) => !pairs.has(d.docId)).map((d) => ({ docId: d.docId, path: roomPath(d), ...(d.seen ? { seen: d.seen } : {}) })));
+  const byId = new Map(docs.map((d) => [d.docId, d]));
+  const own = docs.filter((d) => !pairs.has(d.docId));
+  const fams = families(own.map((d) => ({ docId: d.docId, path: roomPath(d), ...(d.seen ? { seen: d.seen } : {}) })));
   const famOf = new Map<string, string[]>(); for (const f of fams) for (const x of f.drafts) famOf.set(x.docId, f.drafts.map((y) => y.docId));
   /** this deal's documents that are not blacklines, by their folded name, so an original is looked up once */
   const byBase = new Map<string, BlacklineDoc[]>(); for (const d of docs) if (!pairs.has(d.docId)) { const k = base(d.name); const l = byBase.get(k) ?? []; l.push(d); byBase.set(k, l); }
   for (const [id, c] of pairs) {
     const b = byId.get(id); if (!b) continue;
-    if (otherProject(b)) { out.set(id, 'other'); continue; }
     const name = namedOriginal(b.name);
     const here = name ? (byBase.get(base(name)) ?? []) : [];
-    if (here.length && here.every(otherProject)) {
-      out.set(id, 'other');
-      continue;
-    }
     const clean = c ? byId.get(c) : undefined;
     if (!clean || !name) { out.set(id, 'unknown'); continue; }
-    // own: the original is a draft of the clean draft's document, by its family or by its name once marks, dates and status words are off
+    // own: the original is a draft of the clean draft's document, by its family or by its name once version marks,
+    // dates and status words are off
     const sameFamily = here.some((d) => famOf.get(clean.docId)?.includes(d.docId));
     out.set(id, sameFamily || (draftKey(name) !== '' && draftKey(name) === draftKey(clean.name)) ? 'own' : 'unknown');
   }

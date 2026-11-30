@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { roomPath } from '../../src/backend/families';
 import { describe, it, expect } from 'vitest';
 import { nodeAi, type AiDocs, type AiOptions, type Checklist, type UsageEntry } from '../../src/backend/ai';
 import { StandInService, type ConverseInput } from '../../src/backend/service';
@@ -19,7 +20,8 @@ import { signedOut } from '../../src/backend/signInToken';
 import { SERVICE } from '../../src/control';
 import { tokensOf } from '../../src/backend/limits';
 import {
-  qid, LISTED_ID, listedIds, listed, itemsIn, queriedIn, affectedAs, clauseChanges, wasLines,
+  qid, LISTED_ID, listedIds, listed, itemsIn, queriedIn, affectedAs, affectedMatching, clauseChanges, wasLines,
+  agentReads, isAgentAsk, type Flags,
 } from './reviewKit';
 
 class Mem implements Folder { files = new Map<string, string>(); list() { return [...this.files.keys()]; } size(n: string) { return this.files.get(n)?.length ?? -1; } read(n: string) { return this.files.get(n) ?? null; } append(n: string, t: string) { this.files.set(n, (this.files.get(n) ?? '') + t); } write(n: string, t: string) { this.files.set(n, t); } }
@@ -54,14 +56,10 @@ const isFixAsk = (c: { prompt: string }) => c.prompt.includes('It cannot be read
 const isAffectsAsk = (c: { prompt: string }) => c.prompt.includes('Which of them could the new documents change?');
 const isVerifyAsk = (c: { prompt: string }) => c.prompt.includes('does it still stand as written?') || c.prompt.includes('does it stay closed?');
 const isPickAsk = (c: { prompt: string }) => c.prompt.includes('Which of them should be read for this?');
-const isQueryAsk = (c: { prompt: string }) => c.prompt.includes('write up to 3 short searches');
-const isPickForAsk = (c: { prompt: string }) => c.prompt.includes('Which of them should be read for each of these?');
 const isDescribeAsk = (c: { prompt: string }) => c.prompt.startsWith('Describe the document ');
 const isHearAsk = (c: { prompt: string }) => c.prompt.includes('Which findings could a response change?');
 /** a turn of the chat agent's main session (agent.ts), as opposed to a call that reads documents */
 const isTurn = (c: { system?: string }) => !!c.system?.includes('You work in turns');
-/** a call made while a check hands the items it left open to the chat agent (`fill`): its turns and its search helper's reads */
-const isFillAsk = (c: { prompt: string }) => c.prompt.includes('were not settled by the documents first chosen for them');
 /** what a test's script says, as the main session's answer: the same words and citations, tagged by the main session's own list; no "need", which only the search helper's reading has */
 const asAnswer = (r: unknown) => { if (!r || typeof r !== 'object' || Array.isArray(r)) return r; const { need: _n, ...rest } = r as Record<string, unknown>; return rest; };
 /** the ids a pick's listing gives these documents, in the order asked for */
@@ -74,17 +72,57 @@ const idsOf = (c: Call, ...docs: DocRecord[]) =>
  * documents are matched by their words. `fixCalls` are the asks to send an unreadable reply again as valid JSON, answered by
  * `fix`: unless a test gives one, the stand-in has nothing better to say. `affectCalls` ask which findings and items new
  * documents could change (answered by `affects`; by default the stand-in cannot say, so the keyword match decides), and
- * `pickForCalls` ask which documents each of several items needs for its second look (answered by `pickFor`; by default the
- * stand-in cannot say, so each item is matched by the words of what it needs). `verifyCalls` ask whether a finding still stands (answered by `verify`; by default it does). `hearCalls` ask which
+ * `verifyCalls` ask whether a finding still stands (answered by `verify`; by default it does). `hearCalls` ask which
  * findings some responses could change (answered by `hears`; by default none). With `describes`, documents that are read
  * are described and the description kept (`describeCalls`, answered by `describe`); without it, as in most tests, none is.
  * Failed tries are then counted on the record; with `describes: 'here'` there is nowhere shared to count them.
  * `usage` is what each run reported of its calls. With `talks`, the service keeps conversations.
  */
-function setup(script: (c: Call, n: number) => unknown, recs: Record<string, DocRecord[]> = { d1: [FA, TS, IM, MODEL, SIDE, MINUTES], d2: [OTHER] }, more: Partial<AiOptions> & { turn?: (c: Call, n: number) => unknown; pick?: (c: Call, n: number) => unknown; fix?: (c: Call, n: number) => unknown; affects?: (c: Call, n: number) => unknown; verify?: (c: Call, n: number) => unknown; hears?: (c: Call, n: number) => unknown; pickFor?: (c: Call, n: number) => unknown; query?: (c: Call, n: number) => unknown; fill?: (c: Call, n: number) => unknown; describes?: boolean | 'here'; describe?: (c: Call, n: number) => unknown; wordIndex?: WordIndex; changes?: AiDocs['changes']; talks?: boolean } = {}) {
-  const calls: Call[] = []; const coreCalls: Call[] = []; const pickCalls: Call[] = []; const fixCalls: Call[] = []; const affectCalls: Call[] = []; const verifyCalls: Call[] = []; const hearCalls: Call[] = []; const pickForCalls: Call[] = []; const queryCalls: Call[] = []; const describeCalls: Call[] = []; const fillCalls: Call[] = []; const turns: Call[] = []; const usage: UsageEntry[] = [];
-  const { turn, pick = () => 'I cannot say', fix = () => '{}', affects = () => 'I cannot say', verify = () => ({ stands: true }), hears = () => ({ affected: [] }), pickFor = () => 'I cannot say', query = () => 'I cannot say', fill = (c: Call) => (isTurn(c) ? { text: 'Nothing in the data room settles them.', sources: [] } : { text: '', sources: [] }), describes = false, describe = (c: Call) => ({ summary: `This is ${/Describe the document (.*)\.\n/.exec(c.prompt)![1]}.`, keywords: ['described'] }), wordIndex, changes, talks = false, ...options } = more;
-  const svc = new StandInService((c) => { const call = c as Call; const r = isFillAsk(call) ? (fillCalls.push(call), fill(call, fillCalls.length)) : isFixAsk(call) ? (fixCalls.push(call), fix(call, fixCalls.length)) : isDescribeAsk(call) ? (describeCalls.push(call), describe(call, describeCalls.length)) : isHearAsk(call) ? (hearCalls.push(call), hears(call, hearCalls.length)) : isAffectsAsk(call) ? (affectCalls.push(call), affects(call, affectCalls.length)) : isVerifyAsk(call) ? (verifyCalls.push(call), verify(call, verifyCalls.length)) : isCoreAsk(call) ? (coreCalls.push(call), {}) : isQueryAsk(call) ? (queryCalls.push(call), query(call, queryCalls.length)) : isPickForAsk(call) ? (pickForCalls.push(call), pickFor(call, pickForCalls.length)) : isPickAsk(call) ? (pickCalls.push(call), pick(call, pickCalls.length)) : isTurn(call) ? (turns.push(call), turn ? turn(call, turns.length) : asAnswer(script(call, calls.length + 1))) : (calls.push(call), script(call, calls.length)); return typeof r === 'string' ? r : JSON.stringify(r); });
+type Reply = (c: Call, n: number) => unknown;
+type SetupMore = Partial<AiOptions> & {
+  agent?: Reply;
+  flags?: Flags;
+  turn?: Reply;
+  pick?: Reply;
+  fix?: Reply;
+  affects?: Reply;
+  verify?: Reply;
+  hears?: Reply;
+  pickFor?: Reply;
+  query?: Reply;
+  fill?: Reply;
+  describes?: boolean | 'here';
+  describe?: Reply;
+  wordIndex?: WordIndex;
+  changes?: AiDocs['changes'];
+  talks?: boolean;
+};
+function setup(
+  script: Reply,
+  recs: Record<string, DocRecord[]> = { d1: [FA, TS, IM, MODEL, SIDE, MINUTES], d2: [OTHER] },
+  more: SetupMore = {},
+) {
+  const calls: Call[] = []; const coreCalls: Call[] = []; const pickCalls: Call[] = []; const fixCalls: Call[] = []; const affectCalls: Call[] = []; const verifyCalls: Call[] = []; const hearCalls: Call[] = []; const describeCalls: Call[] = []; const turns: Call[] = []; const agentCalls: Call[] = []; const usage: UsageEntry[] = [];
+  const {
+    flags,
+    agent = agentReads(recs, flags),
+    turn,
+    pick = () => 'I cannot say',
+    fix = () => '{}',
+    affects = () => 'I cannot say',
+    verify = () => ({ stands: true }),
+    hears = () => ({ affected: [] }),
+    describes = false,
+    describe = (c: Call) => ({
+      summary: `This is ${/Describe the document (.*)\.\n/.exec(c.prompt)![1]}.`,
+      keywords: ['described'],
+    }),
+    wordIndex,
+    changes,
+    talks = false,
+    ...options
+  } = more;
+  const svc = new StandInService((c) => { const call = c as Call; const r = isAgentAsk(call) ? (agentCalls.push(call), agent(call, agentCalls.length)) : isFixAsk(call) ? (fixCalls.push(call), fix(call, fixCalls.length)) : isDescribeAsk(call) ? (describeCalls.push(call), describe(call, describeCalls.length)) : isHearAsk(call) ? (hearCalls.push(call), hears(call, hearCalls.length)) : isAffectsAsk(call) ? (affectCalls.push(call), affects(call, affectCalls.length)) : isVerifyAsk(call) ? (verifyCalls.push(call), verify(call, verifyCalls.length)) : isCoreAsk(call) ? (coreCalls.push(call), {}) : isPickAsk(call) ? (pickCalls.push(call), pick(call, pickCalls.length)) : isTurn(call) ? (turns.push(call), turn ? turn(call, turns.length) : asAnswer(script(call, calls.length + 1))) : (calls.push(call), script(call, calls.length)); return typeof r === 'string' ? r : JSON.stringify(r); });
   if (!talks) (svc as { converse?: unknown }).converse = undefined;      // a service that keeps no conversations, as most tests have it; `talks` for one that does
   const keeper = new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock });
   const docs: AiDocs = { ...(wordIndex ? { wordIndex } : {}), ...(changes ? { changes } : {}), records: (d) => recs[d] ?? [], wanted: async (d, ids) => (recs[d] ?? []).filter((r) => ids.includes(r.docId)).map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) })),
@@ -93,8 +131,27 @@ function setup(script: (c: Call, n: number) => unknown, recs: Record<string, Doc
     ...(describes === true ? { undescribed: (d: string, id: string) => { recs[d] = recs[d].map((x) => (x.docId === id && x.summary === undefined ? { ...x, undescribed: { tries: (x.undescribed?.tries ?? 0) + 1, at: (more.clock ?? clock)() } } : x)); } } : {}) };
   const repo = (options.repo as MemRepo | undefined) ?? memRepo(clock); const trace: { dealId: string; reason: string; docs: string[] }[] = []; const announced: string[] = []; let n = 0;
   const ai = nodeAi({ service: svc, docs, keeper, trace: (e) => trace.push(e), announce: (_k, id) => announced.push(id), usage: (e) => usage.push(e), clock, newId: () => `01HZZZZZZZZZZZZZZZZ${String(n++).padStart(7, '0')}`, retry: { sleep: async () => {} }, library: TEST_LIBRARY, ...options, repo });
-  return { ai, svc, calls, turns, fillCalls, coreCalls, pickCalls, pickForCalls, queryCalls, fixCalls, affectCalls, verifyCalls, hearCalls, describeCalls, usage, repo, trace, announced, recs };
+  return { ai, svc, calls, turns, agentCalls, coreCalls, pickCalls, fixCalls, affectCalls, verifyCalls, hearCalls, describeCalls, usage, repo, trace, announced, recs };
 }
+const isFirstTurn = (c: Call) => /^This is turn 1 of at most /m.test(c.prompt);
+const searchFor = (query: string, what = 'documents') => ({ tool: 'search', what, query });
+
+/** A stand-in that asks for one document search before giving its scripted answer. */
+function searching(
+  script: Parameters<typeof setup>[0],
+  query: string | ((c: Call) => string),
+  recs?: Parameters<typeof setup>[1],
+  more?: Omit<Parameters<typeof setup>[2], 'turn'>,
+) {
+  const fixture = setup(script, recs, {
+    ...more,
+    turn: (c): unknown => isFirstTurn(c)
+      ? searchFor(typeof query === 'string' ? query : query(c))
+      : asAnswer(script(c, fixture.calls.length + 1)),
+  });
+  return fixture;
+}
+
 const val = <T,>(r: { ok: boolean; value?: T }) => { expect(r.ok).toBe(true); return r.value as T; };
 const ask = (message: string, extra: object = {}) => ({ dealId: 'd1', message, history: [], model: 'thorough', ...extra });
 async function deal(repo: Repository, id = 'd1', name = 'Project Proseware') { val(await repo.transaction({ writes: [{ kind: 'deal', id, data: { id, name }, expectedRev: null }], index: { dealId: '_', add: [{ kind: 'deal', id }] } })); }
@@ -104,7 +161,7 @@ describe('answers', () => {
   it("sends a Word draft's tracked changes, read from the file, with the draft", async () => {
     const D = doc(51, 'SPA draft.docx', { tracked: 2 }); const asked: string[] = [];
     const changes: AiDocs['changes'] = async (_d, id) => { asked.push(id); return { ok: true, value: { tracked: 2, complete: false, passages: [{ before: 'The ratio is 1.15x.', after: 'The ratio is 1.20x.', changes: [{ kind: 'delete', by: 'sroe', at: '2026-10-01T10:00:00', text: '1.15x' }, { kind: 'insert', by: 'sroe', at: '2026-10-01T10:00:00', text: '1.20x' }] }] } }; };
-    const s = setup(() => ({ text: 'ok', sources: [] }), { d1: [D] }, { changes, library: [] });
+    const s = searching(() => ({ text: 'ok', sources: [] }), 'SPA draft', { d1: [D] }, { changes, library: [] });
     val(await s.ai.answer(ask('What ratio does the SPA draft set?')));
     expect(asked).toEqual([D.docId]);
     expect(s.calls[0].prompt).toContain([
@@ -119,7 +176,7 @@ describe('answers', () => {
   const manyChanges = () => ({ D: doc(52, 'SPA markup.docx', { tracked: 200 }), changes: clauseChanges(200) });
   it("sends every tracked change of a heavily marked-up draft that fits the model's input (#1092)", async () => {
     const { D, changes } = manyChanges();
-    const s = setup(() => ({ text: 'ok', sources: [] }), { d1: [D] }, { changes, library: [] });
+    const s = searching(() => ({ text: 'ok', sources: [] }), 'SPA markup', { d1: [D] }, { changes, library: [] });
     val(await s.ai.answer(ask('What ratio does the SPA markup set?')));
     const listed = wasLines(s.calls[0].prompt);
     expect(listed.length).toBe(200);
@@ -128,7 +185,9 @@ describe('answers', () => {
   });
   it('sends every tracked change of every draft, however much of the input limit they take (#1381)', async () => {
     const A = doc(53, 'SPA markup A.docx', { tracked: 70 }), B = doc(54, 'SPA markup B.docx', { tracked: 70 });
-    const s = setup(() => ({ text: 'ok', sources: [] }), { d1: [A, B] }, { changes: clauseChanges(70), library: [] });
+    const s = searching(() => ({ text: 'ok', sources: [] }), 'SPA markup', { d1: [A, B] }, {
+      changes: clauseChanges(70), library: [],
+    });
     s.svc.inputLimit = () => 4_000;                       // the change lines alone take about 5,600 tokens
     val(await s.ai.answer(ask('What ratio does the SPA markup set?')));
     const prompt = s.calls[0].prompt;
@@ -140,7 +199,10 @@ describe('answers', () => {
     const at = (n: number, rel: string, seen: string) => doc(n, rel.split('/').pop()!, { rel, seen });
     const OLD = at(41, 'Drafts/2026-03-01/EPC contract.pdf', '2026-03-02T00:00:00.000Z'), NEW = at(42, 'Drafts/2026-04-15/EPC contract.pdf', '2026-04-16T00:00:00.000Z'), MID = at(43, 'Drafts/03-20-2026/EPC contract.pdf', '2026-03-21T00:00:00.000Z');
     const OTHER_DOC = doc(44, 'EPC guarantee.pdf');
-    const s = setup(() => ({ text: 'ok', sources: [] }), { d1: [OLD, OTHER_DOC, MID, NEW] }, { width: 4, library: [] });
+    const recs = { d1: [OLD, OTHER_DOC, MID, NEW] };
+    const s = searching(() => ({ text: 'ok', sources: [] }), 'EPC contract delay damages', recs, {
+      width: 4, library: [],
+    });
     val(await s.ai.answer(ask('What does the EPC contract say about delay damages?')));
     // 03-20-2026 is March 20
     expect(readOrder(s.calls[0])).toEqual(['vdr/Drafts/2026-04-15/EPC contract.pdf',
@@ -150,9 +212,9 @@ describe('answers', () => {
     'reads the requested period of %s as its own source (#432)', async (name) => {
       const january = doc(41, name, { rel: `Operations/Monthly Reports/2025-01/${name}` });
       const february = doc(42, name, { rel: `Operations/Monthly Reports/2025-02/${name}` });
-      const s = setup((c) => ({
+      const s = searching((c) => ({
         text: 'January output was 100 MWh. [1]', sources: [{ doc: tag(c, january), page: 1 }],
-      }),
+      }), '2025-01 monthly operating report',
         { d1: [february, january] }, { width: 1, library: [] });
       const result = val(await s.ai.answer(ask('What did the 2025-01 monthly operating report say?')));
       expect(readOrder(s.calls[0])).toEqual([`vdr/${january.rel}`]);
@@ -163,7 +225,7 @@ describe('answers', () => {
     async () => {
     const at = (n: number, rel: string) => doc(n, rel.split('/').pop()!, { rel });
     const recs = { d1: [at(61, 'Drafts/2026-03-01/EPC contract.pdf'), at(62, 'Drafts/2026-04-15/EPC contract.pdf')], d2: [at(63, 'Drafts/2026-05-01/O&M contract.pdf'), at(64, 'Drafts/2026-06-01/O&M contract.pdf')] };
-    const s = setup(() => ({ text: 'ok', sources: [] }), recs, { width: 2, library: [] });
+    const s = searching(() => ({ text: 'ok', sources: [] }), 'contract delay damages', recs, { width: 2, library: [] });
     await deal(s.repo, 'd1'); await deal(s.repo, 'd2', 'Project Wingtip'); val(await s.ai.answer({ message: 'What does each contract say about delay damages?', history: [], model: 'standard' }));
     // a page of two: each deal's newest draft, not one deal's two drafts
     expect(readOrder(s.calls[0]))
@@ -172,7 +234,9 @@ describe('answers', () => {
   it('what the fast model said of a document adds only its own matches: a described document does not outrank an equal one not yet described', async () => {
     const ix = makeIndex(new Mem()); const A = doc(65, 'Annex A.pdf'), B = doc(66, 'Annex B.pdf', { summary: 'An annex to the agreement.' });
     for (const d of [A, B]) ix.add('d1', d.docId, countWords('Curtailment compensation is paid monthly.', 'Payment terms'));
-    const s = setup(() => ({ text: 'ok', sources: [] }), { d1: [B, A] }, { wordIndex: ix, width: 1, library: [] });
+    const s = searching(() => ({ text: 'ok', sources: [] }), 'curtailment', { d1: [B, A] }, {
+      wordIndex: ix, width: 1, library: [],
+    });
     val(await s.ai.answer(ask('Is curtailment compensated?')));
     expect(readOrder(s.calls[0])).toEqual(['vdr/Annex A.pdf']);   // equal scores: by path, so A has the page of one
   });
@@ -182,9 +246,12 @@ describe('answers', () => {
     const r = val(await s.ai.answer(ask('What changed in the lock-up?', { attachments: [{ doc: BL.name, docId: BL.docId }] })));
     expect(sentNames(s.turns[0])).toEqual(['Credit Agreement (blackline).pdf', 'Credit Agreement.pdf']);                       // the clean draft goes with it
     const [b, f] = [tag(s.turns[0], BL), tag(s.turns[0], FA)];
-    // its name says nothing of what it was compared against, so the model is told it may be another project's (docs/other-project-documents-design.md)
+    // its name says nothing of what it was compared against, so the model is told it may not be an earlier draft
+    // of this deal (docs/blackline-provenance-design.md)
     expect(s.turns[0].prompt).toContain(`${b} is a blackline: a comparison of two documents with the changes marked, made by a comparison tool; its clean draft is ${f}. ${f} is what the deal's terms are.`);
-    expect(s.turns[0].prompt).toContain(`${b} compares its clean draft with another document, which may be an earlier draft of this deal or another project's.`);
+    expect(s.turns[0].prompt).toContain(
+      `${b} compares its clean draft with another document, which may or may not be an earlier draft of this deal.`,
+    );
     expect(s.turns[0].prompt).toContain('Its strike-through and colors may not come through to you');                              // pipeline A, the default
     expect(r.sources.map((x) => [x.doc, x.reading])).toEqual([[BL.name, true], [FA.name, undefined]]);
     const sees = setup(() => ({ text: 'ok', sources: [] }), { d1: [FA, BL] }, { library: [], blackline: 'B' });
@@ -195,16 +262,19 @@ describe('answers', () => {
     const UNCLEAR = doc(73, 'Lease redline.pdf', { summary: 'Lease step-in changes.' });
     const L1 = doc(76, 'Lease.pdf');
     const L2 = doc(77, 'Lease.docx');
-    const s = setup(() => ({ text: 'ok', sources: [] }), { d1: [SIDE, PAIRED, UNCLEAR, L1, L2] }, { library: [] });
+    const recs = { d1: [SIDE, PAIRED, UNCLEAR, L1, L2] };
+    const s = searching(() => ({ text: 'ok', sources: [] }), 'step-in blacklines', recs, { library: [] });
     val(await s.ai.answer(ask('What step-in changes do the blacklines make?')));
     // the side letter's is read with it; the lease has two possible clean drafts beside it
     expect(sentNames(s.calls[0])).toEqual(['Side letter blackline.pdf', 'Side letter.pdf']);
-    const PEER = doc(75, 'Peer comparison.pdf', { summary: 'Step-in terms of peer projects.' }); const r = setup(() => ({ text: 'ok', sources: [] }), { d1: [PEER] }, { library: [] });
+    const PEER = doc(75, 'Peer comparison.pdf', { summary: 'Step-in terms of peer projects.' });
+    const r = searching(() => ({ text: 'ok', sources: [] }), 'step-in peers', { d1: [PEER] }, { library: [] });
     val(await r.ai.answer(ask('What step-in terms do peers have?'))); expect(sentNames(r.calls[0])).toEqual(['Peer comparison.pdf']);      // a report named "comparison" is no blackline: it is read
   });
   it('reads a standalone blackline on its own: the model is told no clean draft is there, and what it cites is still a reading', async () => {
     const LONE = doc(78, 'Lease redline.pdf', { summary: 'Lease step-in changes.' });
-    const s = setup((c) => ({ text: 'Step-in now needs 30 days. [1]', sources: [{ doc: tag(c, LONE), page: 2 }] }), { d1: [LONE] }, { library: [] });
+    const reply = (c: Call) => ({ text: 'Step-in now needs 30 days. [1]', sources: [{ doc: tag(c, LONE), page: 2 }] });
+    const s = searching(reply, 'lease redline step-in', { d1: [LONE] }, { library: [] });
     const r = val(await s.ai.answer(ask('What step-in changes does the lease redline make?'))); expect(sentNames(s.calls[0])).toEqual(['Lease redline.pdf']);
     const lone = tag(s.calls[0], LONE);
     expect(s.calls[0].prompt).toContain(`${lone} is a blackline: a comparison of two documents with the `
@@ -213,7 +283,11 @@ describe('answers', () => {
   });
   it("checks a Word file's cited page against the pages counted when it was first sent", async () => {
     const W = doc(31, 'Supply contract.docx', { pages: undefined }); const recs = { d1: [W] };
-    const s = setup((c) => ({ text: 'Delivery is due in June. [1] Or later. [2]', sources: [{ doc: tag(c, W), page: 3 }, { doc: tag(c, W), page: 9 }] }), recs, { library: [] });
+    const reply = (c: Call) => ({
+      text: 'Delivery is due in June. [1] Or later. [2]',
+      sources: [{ doc: tag(c, W), page: 3 }, { doc: tag(c, W), page: 9 }],
+    });
+    const s = searching(reply, 'supply contract delivery', recs, { library: [] });
     const wanted = s.svc.upload.bind(s.svc); s.svc.upload = async (...a: Parameters<typeof wanted>) => { recs.d1 = [{ ...W, pages: 5 }]; return wanted(...a); };   // converted as it is sent: five pages
     const r = val(await s.ai.answer(ask('When is delivery due under the supply contract?')));
     expect(r.sources.map((x) => x.loc)).toEqual(['p. 3']); expect(r.text).toBe('Delivery is due in June. [1] Or later.');
@@ -222,6 +296,9 @@ describe('answers', () => {
     const s = setup(() => ({ text: ' Edge answer.\t', sources: [] }), { d1: [FA] }, { library: [] });
     const r = val(await s.ai.answer(ask('What is the lock-up?')));
     expect(r.text).toBe(' Edge answer.\t');
+    expect(s.turns).toHaveLength(1);
+    expect(s.calls).toEqual([]);
+    expect(r.research?.steps).toEqual([]);
   });
   it('a place a reassessment cites twice keeps the quote as written, spacing and all', async () => {
     const twice = (c: Call) => ({
@@ -238,7 +315,9 @@ describe('answers', () => {
     const ix = makeIndex(new Mem()); const A = doc(21, 'Annex 4.pdf'), B = doc(22, 'Curtailment letter.pdf'), C = doc(23, 'Schedule 7.pdf');
     ix.add('d1', A.docId, countWords(`${'General provisions. '.repeat(200)} Curtailment compensation is paid monthly.`, 'General provisions'));
     ix.add('d1', C.docId, countWords('Insurance schedule.', 'Insurance schedule'));
-    const s = setup(() => ({ text: 'ok', sources: [] }), { d1: [C, A, B] }, { wordIndex: ix, width: 3, library: [] });
+    const s = searching(() => ({ text: 'ok', sources: [] }), 'curtailment', { d1: [C, A, B] }, {
+      wordIndex: ix, width: 3, library: [],
+    });
     val(await s.ai.answer(ask('Is curtailment compensated?')));
     // B is named for it (and not yet read by this PC), A says it in its body, C does not say it at all: only B and A
     // are read, in that order
@@ -246,7 +325,7 @@ describe('answers', () => {
   });
   it('reads what answers to the question\'s words, with the model the person chose, and keeps only the citations it ' +
     'can stand behind', async () => {
-    const s = setup((c) => ({
+    const s = searching((c) => ({
       text: 'The draft sets the lock-up at 1.25x. [1] An unknown file says otherwise. [2] So does a page that is not '
         + 'there. [3] The model uses 1.25x. [4] {Not a link|f_1}',
       sources: [
@@ -255,12 +334,12 @@ describe('answers', () => {
         { doc: tag(c, TS), page: 13 },
         { doc: tag(c, MODEL), cell: 'Debt!B20' },
       ],
-    }));
+    }), 'lock-up ratio');
     const r = val(await s.ai.answer(ask('What is the lock-up ratio?')));
-    // the search helper reads on the fast model; the main session answers on the model the person chose, in one turn here
+    // the search helper reads on the fast model; the main session searches and answers on the model the person chose
     expect(s.calls.length).toBe(1); expect(s.calls[0].model).toBe('fast'); expect(sentNames(s.calls[0]))
       .toEqual(['Credit Agreement.pdf', 'Model v12.xlsx', 'Term sheet (signed).pdf']);
-    expect(s.turns.length).toBe(1); expect(s.turns[0].model).toBe('thorough'); expect(s.turns[0].files).toEqual([]);
+    expect(s.turns.map((c) => [c.model, c.files])).toEqual([['thorough', []], ['thorough', []]]);
     expect(r.text).toBe('The draft sets the lock-up at 1.25x. [1] An unknown file says otherwise. So does a page that is not there. The model uses 1.25x. [2] Not a link');
     expect(r.sources).toEqual([{ doc: 'Credit Agreement.pdf', loc: 'p. 14', docId: FA.docId, quote: 'Lock-up Ratio means 1.25:1' }, { doc: 'Model v12.xlsx', loc: 'Debt!B20', docId: MODEL.docId }]);
     expect(s.turns[0].prompt).toContain('Question: What is the lock-up ratio?'); expect(s.turns[0].system).toContain('Cite pages only');
@@ -294,22 +373,24 @@ describe('answers', () => {
 
   it('a chat search reads a page of the keyword ranking as it is, with no pick: only what answers to the words',
     async () => {
-    const s = setup(() => ({ text: 'x', sources: [] }), undefined, { pick: () => ({ read: [1] }) });
+    const s = searching(() => ({ text: 'x', sources: [] }), 'hedging approved', undefined, {
+      pick: () => ({ read: [1] }),
+    });
     val(await s.ai.answer(ask('Was the hedging approved?', { attachments: [{ doc: FA.name, docId: FA.docId }] })));
     expect(s.pickCalls).toEqual([]);
     expect(readOrder(s.calls[0])).toEqual(['vdr/Board minutes March.pdf']);
     // what was given goes to the main session whole
     expect(sentNames(s.turns[0])).toEqual(['Credit Agreement.pdf']);
     // nothing answers to the words and nothing is core: no document is read, and the main session is told so
-    const none = setup(() => ({ text: 'x', sources: [] }), { d1: [SIDE] }, { library: [] });
+    const none = searching(() => ({ text: 'x', sources: [] }), 'tax position', { d1: [SIDE] }, { library: [] });
     expect(val(await none.ai.answer(ask('What is the tax position?'))).text).toBe('x');
     expect(none.calls.length).toBe(0);
-    expect(none.turns[0].prompt).toContain('Documents: none answers to these words.');
+    expect(none.turns[1].prompt).toContain('Documents: none answers to these words.');
     // a page is the handful: the rest of the ranking is the next page
-    const two = setup(() => ({ text: 'x', sources: [] }), undefined, { width: 2 });
+    const two = searching(() => ({ text: 'x', sources: [] }), 'lock-up and hedging', undefined, { width: 2 });
     val(await two.ai.answer(ask('lock-up and hedging')));
     expect(readOrder(two.calls[0])).toHaveLength(2);
-    expect(two.turns[0].prompt).toContain('Page 1 of 2. Ask for page 2 of "documents" for more.');
+    expect(two.turns[1].prompt).toContain('Page 1 of 2. Ask for page 2 for more.');
   });
 
   it('what a draft reads is settled in two steps: a keyword ranking of the deal’s files, then the fast model’s pick ' +
@@ -374,14 +455,23 @@ describe('answers', () => {
   });
 
   it('a clause number, a page for a spreadsheet, or a cell for a PDF is not a citation', async () => {
-    const s = setup((c) => ({ text: 'A. [1] B. [2] C. [3] D. [4]', sources: [{ doc: tag(c, FA), page: 'clause 14.2' }, { doc: tag(c, MODEL), page: 3 }, { doc: tag(c, FA), cell: 'Debt!B2' }, { doc: tag(c, FA), page: 2 }] }));
+    const s = searching((c) => ({
+      text: 'A. [1] B. [2] C. [3] D. [4]',
+      sources: [
+        { doc: tag(c, FA), page: 'clause 14.2' },
+        { doc: tag(c, MODEL), page: 3 },
+        { doc: tag(c, FA), cell: 'Debt!B2' },
+        { doc: tag(c, FA), page: 2 },
+      ],
+    }), 'lock-up credit agreement base case model');
     const r = val(await s.ai.answer(ask('lock-up in the credit agreement and the base case model')));
     expect(r.sources).toEqual([{ doc: 'Credit Agreement.pdf', loc: 'p. 2', docId: FA.docId }]);
     expect(r.text).toBe('A. B. C. D. [1]');
   });
 
   it('a document the person names is read even though it is not core', async () => {
-    const s = setup(() => ({ text: 'ok', sources: [] })); val(await s.ai.answer(ask('What does the side letter say about step-in?')));
+    const s = searching(() => ({ text: 'ok', sources: [] }), 'side letter step-in');
+    val(await s.ai.answer(ask('What does the side letter say about step-in?')));
     expect(sentNames(s.calls[0])).toContain('Side letter.pdf'); expect(sentNames(s.calls[0])).not.toContain('Board minutes March.pdf');
   });
 
@@ -425,7 +515,8 @@ describe('answers', () => {
   it('an attachment stays with the main session whatever a chat search reads, and a citation names the right document',
     async () => {
     const sources = (c: Call) => listedOnly([{ doc: tag(c, MINUTES), page: 2 }, { doc: tag(c, SIDE), page: 1 }]);
-    const s = setup((c) => ({ text: 'Approved. [1] [2]', sources: sources(c) }), undefined, { width: 3 });
+    const reply = (c: Call) => ({ text: 'Approved. [1] [2]', sources: sources(c) });
+    const s = searching(reply, 'hedging', undefined, { width: 3 });
     const attachments = [{ doc: SIDE.name, docId: SIDE.docId }];
     const r = val(await s.ai.answer(ask('Did the directors agree to the hedging?', { attachments })));
     expect(sentNames(s.turns[0])).toEqual(['Side letter.pdf']);
@@ -434,13 +525,13 @@ describe('answers', () => {
   });
 
   it('a deal is the boundary; asked across deals, each citation says which deal it is from', async () => {
-    const s = setup((c) => ({
+    const s = searching((c) => ({
       text: 'Both have one. [1] [2]',
       sources: listedOnly([
         { doc: tag(c, FA), page: 3 },
         { doc: tag(c, OTHER), page: 5 },
       ]),
-    }));
+    }), 'lock-up credit agreement');
     val(await s.ai.answer(ask('lock-up in the credit agreement'))); expect(s.calls[0].files.map((f) => f.name).join()).not.toContain('Wingtip');
     await deal(s.repo, 'd1'); await deal(s.repo, 'd2', 'Project Wingtip');
     const r = val(await s.ai.answer({ message: 'Compare the lock-up in each credit agreement', history: [], model: 'thorough' }));
@@ -448,13 +539,15 @@ describe('answers', () => {
   });
 
   it("asked across deals with the person's own deals given, it reads only those", async () => {
-    const s = setup(() => ({ text: 'ok', sources: [] })); await deal(s.repo, 'd1'); await deal(s.repo, 'd2', 'Project Wingtip');
+    const s = searching(() => ({ text: 'ok', sources: [] }), 'lock-up credit agreement');
+    await deal(s.repo, 'd1');
+    await deal(s.repo, 'd2', 'Project Wingtip');
     val(await s.ai.answer({ message: 'Compare the lock-up in each credit agreement', history: [], model: 'thorough', dealIds: ['d1'] }));
     expect(sentNames(s.calls[0])).toContain('Credit Agreement.pdf'); expect(sentNames(s.calls[0])).not.toContain('Wingtip credit agreement.pdf');
     const none = setup(() => ({ text: 'ok', sources: [] })); expect(val(await none.ai.answer({ message: 'Outstanding issues?', history: [], model: 'thorough', dealIds: [] })).text).toBe('No documents have been indexed yet.');
   });
   it('asked across deals, only the best few documents are read, and between equals the more important one', async () => {
-    const s = setup(() => ({ text: 'ok', sources: [] }), undefined, { width: 2 });
+    const s = searching(() => ({ text: 'ok', sources: [] }), 'lock-up', undefined, { width: 2 });
     await deal(s.repo, 'd1'); await deal(s.repo, 'd2', 'Project Wingtip'); val(await s.ai.answer({ message: 'What is the lock-up?', history: [], model: 'standard' }));
     expect(sentNames(s.calls[0])).toEqual(['Credit Agreement.pdf', 'Wingtip credit agreement.pdf']);                                                // one from each deal: both d1 documents mention the lock-up equally, and the credit agreement is the first core document
   });
@@ -476,7 +569,8 @@ describe('answers', () => {
 
   it('a draft with tracked changes is sent with one line saying its wording is proposed, and nothing else about them', async () => {
     const draft = doc(8, 'SPA draft.docx', { tracked: 212 });
-    const s = setup(() => ({ text: 'ok', sources: [] }), { d1: [draft] }); val(await s.ai.answer(ask('What does the SPA draft say about the lock-up?')));
+    const s = searching(() => ({ text: 'ok', sources: [] }), 'SPA draft lock-up', { d1: [draft] });
+    val(await s.ai.answer(ask('What does the SPA draft say about the lock-up?')));
     expect(s.calls[0].prompt).toContain(
       `${draft.docId} has 212 tracked changes. Its pages show them as markup, so its wording is proposed, not agreed.`,
     );
@@ -488,8 +582,8 @@ describe('answers', () => {
     const s = setup((c) => ({ text: 'The lock-up moved from 1.10x to 1.15x. [1] [2]', sources: [{ doc: tag(c, v3), page: 12 }, { doc: tag(c, v4), page: 12 }] }), { d1: [...many, v3, v4] });
     const r = val(await s.ai.answer(ask('What changed between these two?', { attachments: [{ doc: v3.name, docId: v3.docId }, { doc: v4.name, docId: v4.docId }] })));
     expect(sentNames(s.turns[0])).toEqual(['SPA v3 (clean).pdf', 'SPA v4 (redline).docx']);
-    // the two that were given go whole to the main session; the helper reads only what answers to the words
-    expect(s.calls.flatMap(sentNames)).not.toContain('SPA v3 (clean).pdf');
+    // the attachments were enough for the main session to answer
+    expect(s.calls).toEqual([]);
     expect(s.turns[0].prompt).toContain(`${v4.docId} has 212 tracked changes`);
     expect(r.sources.map((x) => x.docId)).toEqual([v3.docId, v4.docId]);
   });
@@ -506,12 +600,18 @@ describe('answers', () => {
 });
 
 describe('the chat agent', () => {
-  it("stops a search run at the control file's number of calls, and the main session is told", async () => {
-    const s = setup(() => ({ text: 'ok', sources: [] }), undefined, { searchCalls: 0 });
+  it('lets the model choose the first search and reports when the search is out of calls', async () => {
+    const s = setup(() => ({ text: 'ok', sources: [] }), undefined, {
+      searchCalls: 0,
+      turn: (_c, n) => n === 1
+        ? { tool: 'search', what: 'documents', query: 'lock-up ratio' }
+        : { text: 'Done.', sources: [] },
+    });
     val(await s.ai.answer(ask('What is the lock-up ratio?')));
-    // the page's read was refused
     expect([s.coreCalls.length, s.pickCalls.length, s.calls.length]).toEqual([0, 0, 0]);
-    expect(s.turns[0].prompt).toContain('Documents: This search made as many calls as one search may.');
+    expect(s.turns[0].prompt).not.toContain('You searched');
+    expect(s.turns[1].prompt).toContain('You searched documents for “lock-up ratio”');
+    expect(s.turns[1].prompt).toContain('Documents: This search made as many calls as one search may.');
   });
   /** the search helper's reading: what the script says the documents it was given say, citing each of them on page 1 */
   const helper = (c: Call) => ({
@@ -521,13 +621,37 @@ describe('the chat agent', () => {
     sources: listedIds(c).map((doc, i) => ({ doc, page: 1, quote: `words ${i + 1}` })),
   });
 
-  it('reads a document only by its whole path or name, never by the end of another name', async () => {
+  it('reads a document only by its id or whole path, never by a bare name or the end of another name', async () => {
     const s = setup(helper, undefined, { pick: () => ({ read: [] }), turn: (_c, n) => n === 1
-      ? { tool: 'read', docs: ['Agreement.pdf', 'credit agreement.PDF'] }
+      ? { tool: 'read', docs: ['Agreement.pdf', 'Credit Agreement.pdf', 'VDR/credit agreement.PDF'] }
       : { text: 'Done.', sources: [] } });
     val(await s.ai.answer(ask('What does the agreement say?')));
     expect(sentNames(s.turns[1])).toEqual(['Credit Agreement.pdf']);
-    expect(s.turns[1].prompt).toContain('Not found: Agreement.pdf.');
+    expect(s.turns[1].prompt).toContain('Not found: Agreement.pdf; Credit Agreement.pdf.');
+  });
+  it('reads the one of two same-named documents that its path names, and neither by the bare name', async () => {
+    const early = doc(21, 'Report.pdf', { folder: 'vdr', rel: 'Early/Report.pdf' });
+    const late = doc(22, 'Report.pdf', { folder: 'vdr', rel: 'Late/Report.pdf' });
+    const asked = [['Report.pdf'], ['vdr/Late/Report.pdf']];
+    const done = { text: 'Done.', sources: [] };
+    const turn = (_c: Call, n: number) => (n <= asked.length ? { tool: 'read', docs: asked[n - 1] } : done);
+    const s = setup(helper, { d1: [early, late] }, { pick: () => ({ read: [] }), turn });
+    val(await s.ai.answer(ask('What does the report say?')));
+    const last = s.turns[s.turns.length - 1].prompt;
+    expect(last).toContain('No document was attached. Not found: Report.pdf.');
+    expect(last).toContain(`You asked to read ${late.docId}: they are attached`);
+    expect(last).not.toContain(early.docId);
+  });
+  it('shows cited places only on the read step of the same-named document that was cited', async () => {
+    const early = doc(21, 'Report.pdf', { folder: 'vdr', rel: 'Early/Report.pdf' });
+    const late = doc(22, 'Report.pdf', { folder: 'vdr', rel: 'Late/Report.pdf' });
+    const turn = (_c: Call, n: number) => (n === 1
+      ? { tool: 'read', docs: ['vdr/Early/Report.pdf', 'vdr/Late/Report.pdf'] }
+      : { text: 'It says so. [1]', sources: [{ doc: late.docId, page: 3 }] });
+    const s = setup(helper, { d1: [early, late] }, { pick: () => ({ read: [] }), turn });
+    const answered = val(await s.ai.answer(ask('What does the report say?')));
+    const reads = answered.research!.steps.filter((x) => x.kind === 'read');
+    expect(reads.map((x) => x.result).sort()).toEqual(['40 pages', 'p. 3']);
   });
   it('a search finds a document by a one-letter word or one-digit number in its name', async () => {
     const recs = { d1: [doc(8, 'Schedule B.pdf'), doc(9, 'Section 5.pdf'), doc(10, 'Annex.pdf')] };
@@ -541,23 +665,28 @@ describe('the chat agent', () => {
     expect(searched.map((x) => x.result)).toEqual([one, one]);
   });
   it('searches, reads whole what it asks for, and answers citing only documents a model was given', async () => {
-    const search =
-      { tool: 'search', what: 'documents', query: 'board minutes hedging', notes: 'FA p. 1 has the ratio' };
-    const s = setup(helper, undefined, { turn: (c, n) => n === 1 ? search
-      : n === 2 ? { tool: 'read', docs: [tag(c, FA), 'vdr/Board minutes March.pdf', 'nowhere.pdf'] }
+    const firstQuery = 'lock-up, board approved swap';
+    const second = { ...searchFor('board minutes hedging'), notes: 'FA p. 1 has the ratio' };
+    const s = setup(helper, undefined, { turn: (c, n) => n === 1 ? searchFor(firstQuery, 'all')
+      : n === 2 ? second
+      : n === 3 ? { tool: 'read', docs: [tag(c, FA), 'vdr/Board minutes March.pdf', 'nowhere.pdf'] }
       : { text: 'The ratio is 1.25x. [1] The board approved. [2] A side letter agrees. [3]',
         sources: [{ doc: tag(c, FA), page: 14 }, { doc: tag(c, MINUTES), page: 2 }, { doc: tag(c, FA), page: 999 }] },
     });
     const r = val(await s.ai.answer({ ...ask('What is the lock-up, and did the board approve the swap?'), runId: 'r1' }));
-    expect(s.turns.map((c) => c.model)).toEqual(['thorough', 'thorough', 'thorough']); expect(s.calls.map((c) => c.model)).toEqual(['fast', 'fast']);   // the person's model for the turns; the fast one reads for the helper
-    expect(s.turns[0].prompt).toContain('You searched documents, findings and Q&A for “What is the lock-up, and did the board approve the swap?”');     // the question is searched for before the first turn
-    expect(s.turns[0].prompt).toMatch(new RegExp(`^${FA.docId}: vdr/Credit Agreement\\.pdf \\(40 pages\\)$`, 'm'));
-    expect(s.turns[0].prompt).toContain(`Passages:\n${listedIds(s.calls[0])[0]} p. 1: “words 1”`);
-    expect(s.turns[1].prompt).toContain('You searched documents for “board minutes hedging”'); expect(s.turns[1].prompt).toContain('Your notes so far: FA p. 1 has the ratio');
-    expect(sentNames(s.turns[2])).toEqual(['Board minutes March.pdf', 'Credit Agreement.pdf']); expect(s.turns[2].prompt).toContain('Not found: nowhere.pdf.');
+    expect(s.turns.map((c) => c.model)).toEqual(Array(4).fill('thorough'));
+    expect(s.calls.map((c) => c.model)).toEqual(['fast', 'fast']);
+    expect(s.turns[0].prompt).not.toContain('You searched');
+    expect(s.turns[1].prompt).toContain(`You searched documents, findings and Q&A for “${firstQuery}”`);
+    expect(s.turns[1].prompt).toMatch(new RegExp(`^${FA.docId}: vdr/Credit Agreement\\.pdf \\(40 pages\\)$`, 'm'));
+    expect(s.turns[1].prompt).toContain(`Passages:\n${listedIds(s.calls[0])[0]} p. 1: “words 1”`);
+    expect(s.turns[2].prompt).toContain('You searched documents for “board minutes hedging”');
+    expect(s.turns[2].prompt).toContain('Your notes so far: FA p. 1 has the ratio');
+    expect(sentNames(s.turns[3])).toEqual(['Board minutes March.pdf', 'Credit Agreement.pdf']);
+    expect(s.turns[3].prompt).toContain('Not found: nowhere.pdf.');
     expect(r.text).toBe('The ratio is 1.25x. [1] The board approved. [2] A side letter agrees.'); expect(r.sources.map((x) => [x.doc, x.loc])).toEqual([['Credit Agreement.pdf', 'p. 14'], ['Board minutes March.pdf', 'p. 2']]);
     expect(r.research!.steps.map((x) => [x.kind, x.text, x.result])).toEqual([
-      ['search', 'Searched documents, findings and Q&A for “What is the lock-up, and did the board approve the swap?”',
+      ['search', `Searched documents, findings and Q&A for “${firstQuery}”`,
         '3 listed · 3 opened · 3 passages · 0 findings · no questions'],
       ['search', 'Searched documents for “board minutes hedging”', '1 listed · 1 opened · 1 passage'],
       ['read', 'Reviewed Credit Agreement.pdf', 'p. 14'], ['read', 'Reviewed Board minutes March.pdf', 'p. 2']]);
@@ -569,22 +698,36 @@ describe('the chat agent', () => {
 
   it('the window can follow the steps while it works', async () => {
     let asked: Promise<unknown> | null = null; let ai: ReturnType<typeof setup>['ai'];
-    const s = setup(helper, undefined, { turn: () => { asked = ai.research!('r2'); return { text: 'Done.', sources: [] }; } }); ai = s.ai;   // asked during the first turn
-    val(await s.ai.answer({ ...ask('lock-up'), runId: 'r2' })); const seen = val(await asked! as { ok: boolean; value?: unknown });
-    expect((seen as { steps: { text: string; done: boolean }[] }).steps.map((x) => [x.text, x.done])).toEqual([['Searched documents, findings and Q&A for “lock-up”', true]]);
+    const s = setup(helper, undefined, { turn: (_c, n) => {
+      if (n === 1) return searchFor('lock-up');
+      asked = ai.research!('r2');
+      return { text: 'Done.', sources: [] };
+    } });
+    ai = s.ai;
+    val(await s.ai.answer({ ...ask('lock-up'), runId: 'r2' }));
+    const seen = val(await asked! as { ok: boolean; value?: { steps: { text: string; done: boolean }[] } });
+    expect(seen.steps.map((x) => [x.text, x.done])).toEqual([['Searched documents for “lock-up”', true]]);
   });
 
   it('searches findings and the Q&A log by their words, with no model call, and names no finding by its id', async () => {
-    const s = setup(helper, { d1: [FA] }, { turn: (_c, n) => n === 1 ? { tool: 'search', what: 'qa', query: 'lock-up ratio' } : { text: 'Q2 says it will be conformed.', sources: [] } });
+    const s = setup(helper, { d1: [FA] }, { turn: (_c, n) => n === 1
+      ? searchFor('lock-up ratio', 'findings')
+      : n === 2 ? searchFor('lock-up ratio', 'qa') : { text: 'Q2 says it will be conformed.', sources: [] } });
     await deal(s.repo); await finding(s.repo, 'f_1', 'Lock-up ratio differs from the term sheet', { body: ['The draft has 1.25x.'] }); await finding(s.repo, 'f_2', 'Insurance gap');
     val(await s.repo.transaction({ writes: [{ kind: 'question', id: 'q_2', data: { id: 'q_2', dealId: 'd1', n: 2, text: 'Confirm the lock-up ratio', response: 'It will be conformed to 1.30x.', status: 'answered' }, expectedRev: null }], index: { dealId: 'd1', add: [{ kind: 'question', id: 'q_2' }] } }));
     const r = val(await s.ai.answer(ask('What about the lock-up ratio?')));
-    expect(s.turns[0].prompt).toContain('Finding “Lock-up ratio differs from the term sheet” (open): The draft has 1.25x.'); expect(s.turns[0].prompt).not.toContain('Insurance gap'); expect(s.turns[0].prompt).not.toContain('f_1');
+    const hit = 'Finding “Lock-up ratio differs from the term sheet” (open): The draft has 1.25x.';
+    expect(s.turns[1].prompt).toContain(hit);
+    expect(s.turns[1].prompt).not.toContain('Insurance gap');
+    expect(s.turns[1].prompt).not.toContain('f_1');
     const listed = 'q_2 · Answered\nQuestion: Confirm the lock-up ratio\n'
       + 'Response to q_2: It will be conformed to 1.30x';
-    expect(s.turns[1].prompt).toContain(listed);
-    expect(r.research!.steps[1]).toMatchObject({ text: 'Searched Q&A for “lock-up ratio”', result: 'Q2', found: [{ where: 'Q2 · response received', quote: 'It will be conformed to 1.30x.' }] });
-    expect(s.calls.length).toBe(1);                                                                                                        // only the first search's documents were read by a model
+    expect(s.turns[2].prompt).toContain(listed);
+    expect(r.research!.steps[1]).toMatchObject({
+      text: 'Searched Q&A for “lock-up ratio”', result: 'Q2',
+      found: [{ where: 'Q2 · response received', quote: 'It will be conformed to 1.30x.' }],
+    });
+    expect(s.calls).toEqual([]);
   });
 
   it('catches up on a deal with its brief: one model call, links as plain words, no finding id', async () => {
@@ -592,7 +735,7 @@ describe('the chat agent', () => {
       ? { paragraphs: ['The {lock-up mismatch|f_1} matters most.', 'Nothing else is open.'] }
       : helper(c));
     const answered = { text: 'The lock-up matters most.', sources: [] };
-    const catchUp = (_c: Call, n: number) => (n === 1 ? { tool: 'brief' } : answered);
+    const catchUp = (c: Call) => (isFirstTurn(c) ? { tool: 'brief' } : answered);
     const s = setup(briefOrSearch, { d1: [FA] }, { turn: catchUp });
     await deal(s.repo);
     await finding(s.repo, 'f_1', 'Lock-up ratio differs from the term sheet');
@@ -604,7 +747,7 @@ describe('the chat agent', () => {
     expect(told).not.toContain('f_1');
     expect(s.calls.filter((c) => c.prompt.includes('These are the open findings on a deal')).length).toBe(1);
     const step = { text: 'Caught up on the open findings', result: '2 paragraphs', done: true };
-    expect(r.research!.steps[1]).toMatchObject(step);
+    expect(r.research!.steps[0]).toMatchObject(step);
     // asked again with the findings unchanged: the brief is not written again
     val(await s.ai.answer(ask('Catch me up on the deal')));
     expect(s.calls.filter((c) => c.prompt.includes('These are the open findings on a deal')).length).toBe(1);
@@ -626,7 +769,7 @@ describe('the chat agent', () => {
     const acrossDeals = { message: 'Catch me up', history: [], model: 'thorough', dealIds: ['d1', 'd2'] };
     const both = val(await two.ai.answer(acrossDeals));
     expect(two.turns[1].prompt).toContain('Project Proseware: Lock-up first.\n\nProject Wingtip: no open findings.');
-    expect(both.research!.steps[1].result).toBe('Project Proseware: 1 paragraph · Project Wingtip: no open findings');
+    expect(both.research!.steps[0].result).toBe('Project Proseware: 1 paragraph · Project Wingtip: no open findings');
     // stopped while the first deal is briefed: the next deal is not briefed
     let stopper: ReturnType<typeof setup> | undefined;
     const stopOnBrief = (c: Call) => {
@@ -646,7 +789,7 @@ describe('the chat agent', () => {
     const failed = val(await unread.ai.answer(ask('Catch me up')));
     expect(unread.turns[1].prompt).toContain('the catch-up could not be written: The AI’s reply could not be read.');
     expect(failed.text).toBe('Done.');
-    expect(failed.research!.steps[1].result).toBe('could not be written');
+    expect(failed.research!.steps[0].result).toBe('could not be written');
     // findings that cannot be read just now: named as such, no brief asked, and the answer goes on
     const repo = memRepo(clock);
     const list = repo.list.bind(repo);
@@ -658,12 +801,11 @@ describe('the chat agent', () => {
     expect(val(await away.ai.answer(ask('Catch me up'))).text).toBe('Done.');
     expect(away.turns[1].prompt).toContain('open findings:\nits findings could not be read just now.');
     expect(away.calls.some(isBrief)).toBe(false);
-    // findings that drop out between the tool's read (the 2nd, after the first search) and the brief's own: said so,
-    // never taken for an outage
+    // findings that drop out between the tool's read and the brief's own are reported
     const flaky = memRepo(clock);
     const flakyList = flaky.list.bind(flaky);
     let findingReads = 0;
-    flaky.list = async (kind, dealId) => (kind === 'finding' && ++findingReads === 3
+    flaky.list = async (kind, dealId) => (kind === 'finding' && ++findingReads === 2
       ? { ok: false as const, error: { kind: 'unreachable' as const, message: 'The Punchlist folder cannot be read' } }
       : flakyList(kind, dealId));
     const dropped = setup(helper, { d1: [FA] }, { repo: flaky, turn: catchUp });
@@ -698,7 +840,7 @@ describe('the chat agent', () => {
     const u = setup(helper, { d1: [FA], d2: [OTHER] }, { repo, turn: (_c, n) => n === 1 ? { tool: 'search', what: 'findings', query: 'lock-up ratio' } : { text: 'Done.', sources: [] } });
     const both = val(await u.ai.answer({ message: 'What about the lock-up ratio?', history: [], model: 'thorough', dealIds: ['d1', 'd2'] }));
     expect(u.turns[1].prompt).toContain('Finding “Lock-up ratio waived”'); expect(u.turns[1].prompt).toContain('Findings in Project Proseware could not be read just now.');
-    expect(both.research!.steps[1].result).toBe('1 finding · some could not be read');
+    expect(both.research!.steps[0].result).toBe('1 finding · some could not be read');
     down = false; const t = setup(helper, { d1: [FA] }, { repo, turn: (_c, n) => n === 1 ? { tool: 'search', what: 'all', query: 'lock-up ratio' } : { text: 'Done.', sources: [] } });
     val(await t.ai.answer(ask('What about the lock-up ratio?'))); expect(t.turns[1].prompt).not.toContain('could not be read'); expect(t.turns[1].prompt).toContain('Finding “Lock-up ratio differs from the term sheet”');
   });
@@ -707,7 +849,8 @@ describe('the chat agent', () => {
     const s = setup(helper, undefined, { turns: 3, turn: (c, n) => (n < 3 ? { tool: 'search', what: 'documents', query: 'lock-up', notes: `Still looking ${n}.` } : c.prompt.includes('It is your last') ? { tool: 'search', query: 'more' } : {}) });
     const r = val(await s.ai.answer(ask('What is the margin?')));
     expect(s.turns.length).toBe(3); expect(s.turns[2].prompt).toContain('This is turn 3 of at most 3. It is your last: answer now from what you have, with no tool.');
-    expect(s.turns[2].prompt).toContain('You searched documents for “lock-up” already'); expect(s.calls.length).toBe(2);                    // the question's own search, then "lock-up" once
+    expect(s.turns[2].prompt).toContain('You searched documents for “lock-up” already');
+    expect(s.calls).toHaveLength(1);
     expect(r.text).toBe('Still looking 2.');                                                                                               // it would not answer: its notes are what it has
   });
 
@@ -781,15 +924,17 @@ describe('a kept conversation', () => {
 
   it('a question is shown by its id on every turn, and named by its number when answered (#1105)', async () => {
     const revenue = qid(3);
-    const turn = () => ({ text: `Response ${revenue} still stands; the tariff is R1.2 billion.`, sources: [] });
+    const turn = (_c: Call, n: number) => n === 1
+      ? searchFor('revenue move', 'qa')
+      : { text: `Response ${revenue} still stands; the tariff is R1.2 billion.`, sources: [] };
     const s = setup(reader, undefined, { talks: true, turn });
     await deal(s.repo);
     const fell = { n: 3, status: 'answered', text: 'How did revenue move?', response: 'It fell.' };
     val(await question(s.repo, revenue, fell));
     const one = val(await s.ai.answer(ask('How did revenue move?')));
     expect(one.text).toBe('The response to Q3 still stands; the tariff is R1.2 billion.');
-    expect(s.turns[0].prompt).toContain(`${revenue} · Answered\nQuestion: How did revenue move?`);
-    expect(s.turns[0].prompt).not.toMatch(/^[QR]\d+ · |Response to [QR]\d/m);
+    expect(s.turns[1].prompt).toContain(`${revenue} · Answered\nQuestion: How did revenue move?`);
+    expect(s.turns[1].prompt).not.toMatch(/^[QR]\d+ · |Response to [QR]\d/m);
     const data = { id: revenue, dealId: 'd1', ...fell, n: 4 };
     const renumbered = { kind: 'question' as const, id: revenue, data, expectedRev: 1 };
     val(await s.repo.transaction({ writes: [renumbered] }));
@@ -1044,7 +1189,8 @@ describe('drafts, reassessments, the brief, the import layout and whether an ans
   it('a person’s choice of model is never changed: a chat answer that cannot be read fails on the model they chose; a draft is sent back to the standard model once, then the thorough one', async () => {
     const s = setup(() => 'I am sorry, I cannot'); const a = await s.ai.answer(ask('lock-up', { model: 'fast' })); expect(!a.ok && a.error.kind).toBe('failed');
     const d = await s.ai.draft({ dealId: 'd1', questionId: 'q_1', questionText: 'Confirm the lock-up ratio.' }); expect(!d.ok && d.error.kind).toBe('failed');
-    expect(s.calls.map((c) => c.model)).toEqual(['fast', 'standard', 'standard', 'thorough']);
+    expect(s.turns.map((c) => c.model)).toEqual(['fast']);
+    expect(s.calls.map((c) => c.model)).toEqual(['standard', 'standard', 'thorough']);
   });
 
   it('a draft is asked for under 30,000 characters, and one that runs over is sent back to be cut down', async () => {
@@ -1055,13 +1201,30 @@ describe('drafts, reassessments, the brief, the import layout and whether an ans
     expect(s.calls[1].prompt).toMatch(/"text" must be under 30,000 characters/);
   });
 
-  it('a draft or a reassessment resting only on another project’s document is not offered', async () => {
-    const PRE = doc(88, 'Coho Credit Agreement.pdf', { rel: 'Precedents/Coho Credit Agreement.pdf', summary: 'Lock-up ratio on another project.' });
-    const only = setup((c) => ({ status: 'found', text: 'It is 1.10x. [1]', sources: [{ doc: tag(c, PRE), page: 2 }] }), { d1: [FA, PRE] });
+  const title =
+    'a draft or a reassessment resting only on a blackline ' +
+    'not shown to be against this deal’s draft is not offered';
+  it(title, async () => {
+    const BLU = doc(88, 'Credit Agreement (blackline).pdf', { summary: 'Lock-up ratio changes.' });
+    const only = setup(
+      (c) => ({ status: 'found', text: 'It is 1.10x. [1]', sources: [{ doc: tag(c, BLU), page: 2 }] }),
+      { d1: [FA, BLU] },
+    );
     expect(val(await only.ai.draft({ dealId: 'd1', questionId: 'q_1', questionText: 'Confirm the lock-up ratio.' }))).toEqual({ status: 'none', text: '', sources: [] });
-    const both = setup((c) => ({ status: 'found', text: 'It is 1.25x [1], against 1.10x on another project. [2]', sources: [{ doc: tag(c, FA), page: 14 }, { doc: tag(c, PRE), page: 2 }] }), { d1: [FA, PRE] });
+    const both = setup(
+      (c) => ({
+        status: 'found',
+        text: 'It is 1.25x [1], and moved from 1.10x. [2]',
+        sources: [{ doc: tag(c, FA), page: 14 }, { doc: tag(c, BLU), page: 2 }],
+      }),
+      { d1: [FA, BLU] },
+    );
     expect(val(await both.ai.draft({ dealId: 'd1', questionId: 'q_1', questionText: 'Confirm the lock-up ratio.' })).status).toBe('found');
-    const re = setup((c) => ({ body: ['Another project has 1.10x. [1]'], sources: [{ doc: tag(c, PRE), page: 2 }] }), { d1: [FA, PRE] }); await deal(re.repo);
+    const re = setup(
+      (c) => ({ body: ['It moved from 1.10x. [1]'], sources: [{ doc: tag(c, BLU), page: 2 }] }),
+      { d1: [FA, BLU] },
+    );
+    await deal(re.repo);
     await finding(re.repo, 'f_1', 'Lock-up differs', { sources: [{ doc: FA.name, loc: 'p. 14', docId: FA.docId }] });
     const r = await re.ai.reassess({ dealId: 'd1', findingId: 'f_1' }); expect(!r.ok && r.error.kind).toBe('failed');
   });
@@ -1232,6 +1395,11 @@ const OK = (c: Call): { result: string; where?: object[] } => {
 const idOf = (text: string) => [...LIST.broad, ...LIST.product, ...LIST.sector].find((it) => it.text === text)?.id ?? '?';
 /** answer a first-pass call item by item */
 const itemReply = (c: Call, each: (id: string, c: Call) => object | undefined) => ({ items: itemsIn(c).map((it) => { const r = each(idOf(it.text), c); return r ? { id: it.tag, ...r } : null; }).filter(Boolean) });
+/** the stand-in fast agent flags these items (by id) as findings, or gaps, so the standard model settles them */
+const flagIds = (ids: string[], kind: 'finding' | 'gap' = 'finding'): Flags =>
+  (it) => (ids.includes(it.id) ? kind : undefined);
+/** the items `usual` does not answer with a plain ok: the fast agent flags them, the standard model decides */
+const USUAL_FLAGS = flagIds(['b1', 'b3', 'b4', 'p1', 's1', 's2', 's3']);
 const has = (c: Call, d: DocRecord) => tag(c, d) !== 'doc_?';
 const LOCKUP = (c: Call) => ({ result: 'finding', title: 'Lock-up ratio differs between the credit agreement and the term sheet', workstream: 'Legal', body: ['The draft sets it at 1.25x. [1]', 'The term sheet has 1.30x. [2]'], next: 'Confirm with counsel which was agreed.', sources: [{ doc: tag(c, FA), page: 14 }, { doc: tag(c, TS), page: 3 }] });
 const SIZING = (c: Call) => ({ result: 'finding', title: 'Debt sizing in the model departs from the term sheet', workstream: 'Financial', body: ['The model sizes to 1.20x. [1] The term sheet says 1.30x. [2]'], next: '', sources: [{ doc: tag(c, MODEL), cell: 'Debt!B2' }, { doc: tag(c, TS), page: 4 }] });
@@ -1556,7 +1724,8 @@ describe('what a document is', () => {
   });
 
   it('nothing is described at indexing: the core documents are described once they are chosen, by the fast model from the document itself, and no other until it is read', async () => {
-    const s = setup(() => ({ text: 'ok', sources: [] }), BARE(), { describes: true });
+    const query = (c: Call) => c.prompt.includes('And the margin?') ? 'margin' : 'lock-up ratio';
+    const s = searching(() => ({ text: 'ok', sources: [] }), query, BARE(), { describes: true });
     val(await s.ai.answer(ask('What is the lock-up ratio?'))); await s.ai.described('d1');
     // core was worked out from paths and most-used words alone, with no model
     expect(s.coreCalls.length).toBe(0);
@@ -1570,22 +1739,27 @@ describe('what a document is', () => {
     await s.ai.draft({ dealId: 'd1', questionId: 'q_1', questionText: 'And the margin?' });
     expect(s.pickCalls.at(-1)!.prompt).toContain('vdr/Credit Agreement.pdf — This is Credit Agreement.pdf.'); expect(s.pickCalls.at(-1)!.prompt).toContain('vdr/Side letter.pdf — words: step-in, lender');
     // a document outside the core is described the first time a call reads it
-    const t = setup(() => ({ text: 'ok', sources: [] }), BARE(), { describes: true });
+    const t = searching(() => ({ text: 'ok', sources: [] }), 'step-in rights', BARE(), { describes: true });
     val(await t.ai.answer(ask('Who has step-in rights?'))); await t.ai.described('d1');
     expect(t.describeCalls.map((c) => sentNames(c)[0]).sort()).toEqual(['Credit Agreement.pdf', 'Information memorandum.pdf', 'Model v12.xlsx', 'Side letter.pdf', 'Term sheet (signed).pdf']); expect(t.recs.d1.find((r) => r.name === 'Side letter.pdf')!.summary).toBe('This is Side letter.pdf.');
     // without somewhere to keep a description, none is asked for
-    const off = setup(() => ({ text: 'ok', sources: [] }), BARE()); val(await off.ai.answer(ask('What is the lock-up ratio?'))); await off.ai.described('d1'); expect(off.describeCalls.length).toBe(0);
+    const off = searching(() => ({ text: 'ok', sources: [] }), 'lock-up ratio', BARE());
+    val(await off.ai.answer(ask('What is the lock-up ratio?')));
+    await off.ai.described('d1');
+    expect(off.describeCalls).toEqual([]);
   });
 
   it('a search by words finds a document by the words it uses most, described or not', async () => {
-    const s = setup(() => ({ text: 'ok', sources: [] }), BARE(), { library: [] });                                           // no core, no pick: the ranking alone
+    const query = (c: Call) => c.prompt.includes('Who is the sponsor?') ? 'sponsor' : 'board hedging';
+    // Match against the ranking alone, without core documents.
+    const s = searching(() => ({ text: 'ok', sources: [] }), query, BARE(), { library: [] });
     val(await s.ai.answer(ask('What does the board say about hedging?'))); expect(sentNames(s.calls[0])).toEqual(['Board minutes March.pdf']);
     val(await s.ai.answer(ask('Who is the sponsor?'))); expect(sentNames(s.calls[1])).toEqual(['Information memorandum.pdf']);
   });
 
   it('a description is read loosely and capped; when the service cannot be reached, nothing is kept and the next read asks again', async () => {
     const bareTwo = { d1: [bare(FA, 'lender'), bare(SIDE, 'step-in')] };
-    const s = setup(() => ({ text: 'ok', sources: [] }), bareTwo, { describes: true,
+    const s = searching(() => ({ text: 'ok', sources: [] }), 'lender step-in', bareTwo, { describes: true,
       describe: () => ({ summary: ' A senior credit agreement. ', keywords: ['lock-up', ' covenant ', 7, '', ...Array.from({ length: 40 }, (_, i) => `k${i}`)], type: 'Credit agreement' }) });
     val(await s.ai.answer(ask('Lender step-in?'))); await s.ai.described('d1');
     const fa = s.recs.d1.find((r) => r.name === FA.name)!;
@@ -1599,7 +1773,9 @@ describe('what a document is', () => {
       if (down) throw Object.assign(new Error('offline'), { code: 'unreachable' });
       return { summary: 'Back.', keywords: [] };
     };
-    const u = setup(() => ({ text: 'ok', sources: [] }), { d1: [bare(FA, 'lender')] }, { describes: true, describe });
+    const u = searching(() => ({ text: 'ok', sources: [] }), 'lender', { d1: [bare(FA, 'lender')] }, {
+      describes: true, describe,
+    });
     val(await u.ai.answer(ask('Lender?')));
     await u.ai.described('d1');
     expect(u.recs.d1[0].summary).toBeUndefined();
@@ -1623,27 +1799,36 @@ describe('what a document is', () => {
       pick: (c: Call) => ({ read: idsOf(c, FA, SIDE) }),
       describe: (c: Call) => (/Side letter/.test(c.prompt) ? 'no' : { summary: 'A credit agreement.', keywords: [] }),
     };
-    const s = setup(() => ({ text: 'ok', sources: [] }), recs, opts); const side = () => recs.d1.find((r) => r.name === SIDE.name)!; const sideAsks = (x: { describeCalls: Call[] }) => x.describeCalls.filter((c) => /Side letter/.test(c.prompt)).length;
+    const s = searching(() => ({ text: 'ok', sources: [] }), 'lender step-in', recs, opts);
+    const side = () => recs.d1.find((r) => r.name === SIDE.name)!;
+    const sideAsks = (x: { describeCalls: Call[] }) =>
+      x.describeCalls.filter((c) => /Side letter/.test(c.prompt)).length;
     const read = async (x: typeof s) => { val(await x.ai.answer(ask('Lender step-in?'))); await x.ai.described('d1'); };
     await read(s); expect(sideAsks(s)).toBe(1); expect(s.fixCalls.length).toBe(1); expect(side()).toMatchObject({ undescribed: { tries: 1 } }); expect(side().summary).toBeUndefined();   // "no" was sent back once to be put right, and was not
     await read(s); now += 59_000; await read(s); expect(sideAsks(s)).toBe(1);                                                    // read again within the minute: not asked
     now += 2_000; await read(s); expect(sideAsks(s)).toBe(2); expect(side().undescribed!.tries).toBe(2);                         // a minute on: the second try
     now += 4 * MIN; await read(s); expect(sideAsks(s)).toBe(2);                                                                  // the rest is longer now: five minutes
     // another PC on the deal sees the same count: it does not start again from nothing, and the third try is the last anywhere
-    const home = setup(() => ({ text: 'ok', sources: [] }), recs, opts); await read(home); expect(sideAsks(home)).toBe(0);
+    const home = searching(() => ({ text: 'ok', sources: [] }), 'lender step-in', recs, opts);
+    await read(home);
+    expect(sideAsks(home)).toBe(0);
     now += MIN; await read(home); expect(sideAsks(home)).toBe(1); expect(side().undescribed!.tries).toBe(3);
     now += 24 * 60 * MIN; await read(home); await read(s); expect(sideAsks(home) + sideAsks(s)).toBe(3);                         // a day later, on either PC: left alone
     expect(recs.d1.find((r) => r.name === FA.name)!).toMatchObject({ summary: 'A credit agreement.' }); expect(recs.d1.find((r) => r.name === FA.name)!.undescribed).toBeUndefined();
     // with nowhere shared to count them, the tries are counted for this run of the app, by the same rule
     now = Date.UTC(2026, 10, 11, 9);
-    const lone = setup(
+    const lone = searching(
       () => ({ text: 'ok', sources: [] }),
+      'lender step-in',
       { d1: [bare(SIDE, 'step-in')] },
       { ...opts, describes: 'here', library: [], pick: (c: Call) => ({ read: idsOf(c, SIDE) }) },
     );
     await read(lone); await read(lone); expect(sideAsks(lone)).toBe(1); now += MIN; await read(lone); expect(sideAsks(lone)).toBe(2); now += 5 * MIN; await read(lone); expect(sideAsks(lone)).toBe(3); now += 60 * MIN; await read(lone); expect(sideAsks(lone)).toBe(3);
     // a document that cannot be sent at all is a failed try too, and costs no call
-    const lost = { d1: [bare(SIDE, 'step-in')] }; const gone = setup(() => ({ text: 'ok', sources: [] }), lost, { ...opts, library: [['side letter', 'letter agreement']] });   // the side letter is core here
+    const lost = { d1: [bare(SIDE, 'step-in')] };
+    const gone = searching(() => ({ text: 'ok', sources: [] }), 'lender step-in', lost, {
+      ...opts, library: [['side letter', 'letter agreement']],   // the side letter is core here
+    });
     gone.svc.upload = async () => { throw new Error('too large'); }; await gone.ai.answer(ask('Lender step-in?')); await gone.ai.described('d1'); expect(gone.describeCalls.length).toBe(0); expect(lost.d1[0].undescribed).toMatchObject({ tries: 1 });
   });
 
@@ -1651,38 +1836,53 @@ describe('what a document is', () => {
     // the search helper's first answer cannot be read: it is sent back once
     const fix = () => ({ text: 'ok', sources: [] });
     const reply = (_c: Call, n: number) => (n === 1 ? 'not json at all' : { text: 'ok', sources: [] });
-    const s = setup(reply, BARE(), { describes: true, fix });
+    const query = (c: Call) => c.prompt.includes('And the margin?') ? 'margin' : 'lock-up ratio';
+    const s = searching(reply, query, BARE(), { describes: true, fix });
     val(await s.ai.answer(ask('What is the lock-up ratio?'))); await s.ai.described('d1');
     const line = (e: UsageEntry) => e.calls.map((l) => `${l.kind}/${l.model} ×${l.calls} docs ${l.docs}`).sort();
     const run = (name: string, nth = 0) => s.usage.filter((e) => e.run === name)[nth];
     expect(s.usage.map((e) => [e.run, e.dealId]).sort()).toEqual([['answer', 'd1'], ['describe', 'd1']]); expect(run('answer').at).toMatch(/^2026-11-10T/);
-    // the search helper reads the documents on the fast model; the main session's turn, on the person's model, has none
+    // the search helper reads the documents on the fast model; both main-session turns have no attached documents
     expect(line(run('answer')))
-      .toEqual(['answer/thorough ×1 docs 0', 'fix/fast ×1 docs 0', 'search/fast ×1 docs 2']);
+      .toEqual(['answer/thorough ×2 docs 0', 'fix/fast ×1 docs 0', 'search/fast ×1 docs 2']);
     expect(line(run('describe'))).toEqual(['describe/fast ×4 docs 4']);
     const search = run('answer').calls.find((l) => l.kind === 'search')!; expect(search.sent).toBe(s.calls[0].prompt.length); expect(search.received).toBe('not json at all'.length);
-    const turn = run('answer').calls.find((l) => l.kind === 'answer')!; expect(turn.sent).toBe(s.turns[0].prompt.length);
+    const turn = run('answer').calls.find((l) => l.kind === 'answer')!;
+    expect(turn.sent).toBe(s.turns.reduce((sum, c) => sum + c.prompt.length, 0));
     // the same run, again
     val(await s.ai.answer(ask('And the margin?')));
-    expect(line(run('answer', 1))).toEqual(['answer/thorough ×1 docs 0', 'search/fast ×1 docs 1']);
+    expect(line(run('answer', 1))).toEqual(['answer/thorough ×2 docs 0', 'search/fast ×1 docs 1']);
     // and the whole, since the app started
     expect(s.ai.usage().map((l) => `${l.kind}/${l.model} ×${l.calls}`).sort())
-      .toEqual(['answer/thorough ×2', 'describe/fast ×4', 'fix/fast ×1', 'search/fast ×2']);
+      .toEqual(['answer/thorough ×4', 'describe/fast ×4', 'fix/fast ×1', 'search/fast ×2']);
     val(await s.ai.gaps('d1')); expect(s.usage.length).toBe(3);                                                                              // a run that asks no model reports nothing
   });
 });
 
 describe('the first pass', () => {
   it('the first pass checks the documents against the three layers of the checklist: a finding with its sources, a gap where there is no document, nothing for what is satisfied', async () => {
-    const asked: unknown[] = []; const s = setup(usual, undefined, { checklist: (d) => { asked.push(d); return LIST; } });
+    const asked: unknown[] = [];
+    const s = setup(usual, undefined, {
+      flags: USUAL_FLAGS,
+      checklist: (d) => {
+        asked.push(d);
+        return LIST;
+      },
+    });
     val(await s.repo.transaction({ writes: [{ kind: 'deal', id: 'd1', data: { id: 'd1', name: 'Project Proseware', product: 'Construction loan', sector: 'Onshore wind' }, expectedRev: null }], index: { dealId: '_', add: [{ kind: 'deal', id: 'd1' }] } })); val(await tomb(s.repo, 'f_gone', 'deleted by a person before', 'b4'));
     const r = val(await s.ai.firstPass('d1'));
     expect(asked).toEqual([{ id: 'd1', name: 'Project Proseware', product: 'Construction loan', sector: 'Onshore wind' }]);                                                             // the checklist is chosen outside: it is given the deal
-    // one list, broad then product then sector; an item worded like an earlier one, or with an id already used, or with no id or no words, is not checked
-    expect(itemsIn(s.calls[0]).map((it) => idOf(it.text))).toEqual(['b1', 'b2', 'b3', 'b4', 'p1', 's1', 's2', 's3']);
-    expect(s.calls.map((c) => [c.model, itemsIn(c).map((it) => idOf(it.text)).join()])).toEqual([['standard', 'b1,b2,b3,b4,p1,s1,s2,s3'], ['standard', 's2,s3'], ['thorough', 's2,s3'], ['standard', 'p1']]);   // what the standard model did not settle goes to it again, and only then to the thorough one
+    // one list, broad then product then sector, put to the agent four at a time; an item worded like an earlier one, or with an id already used, or with no id or no words, is not checked
+    // the fast agent passes b2 and flags the other seven, which the standard model settles together on the documents
+    // the agent cited; what it did not settle goes to it again, and only then to the thorough one; the three it says
+    // need other documents are looked for again and settled once more; b2, the one pass (fewer than five, so all are
+    // sampled), is confirmed last
+    expect(s.calls.map((c) => [c.model, itemsIn(c).map((it) => idOf(it.text)).join()])).toEqual([
+      ['standard', 'b1,b3,b4,p1,s1,s2,s3'], ['standard', 's2,s3'], ['thorough', 's2,s3'],
+      ['standard', 'b3,p1,s1'], ['standard', 'b2'],
+    ]);
     expect(sentNames(s.calls[0])).toEqual(['Credit Agreement.pdf', 'Information memorandum.pdf', 'Model v12.xlsx', 'Term sheet (signed).pdf']);      // the core documents first
-    expect(sentNames(s.calls[2])).toEqual(sentNames(s.calls[0])); expect(sentNames(s.calls[3])).toEqual(['Board minutes March.pdf']);
+    expect(sentNames(s.calls[2])).toEqual(sentNames(s.calls[0]));
     // the second turn is not a blind rerun: each item goes back with what was wrong with it and what was sent
     expect(s.calls[1].prompt).toContain(
       'This is a second look. Your first replies on these items could not be used. Put each right:\ns2: As a finding '
@@ -1693,9 +1893,6 @@ describe('the first pass', () => {
     expect(s.calls[1].prompt).toContain('\ns3: It was missing from your reply.');
     expect(sentNames(s.calls[1])).toEqual(sentNames(s.calls[0]));
     expect(s.calls[2].prompt).not.toContain('second look');
-    // a minor document is read when an item needs it
-    const minutes = 'Derivatives have been signed off by the directors: board minutes on hedging';
-    expect(s.trace).toEqual([{ dealId: 'd1', reason: minutes, docs: [MINUTES.docId] }]);
     expect(s.calls[0].prompt).toContain(`one of ${WORKSTREAMS.join(' | ')}, or "" when unsure`); expect(s.calls[0].prompt).toContain('HR & benefits');   // the firm's list, from the control file
     // what it leaves
     const stored = await storedFindings(s.repo);
@@ -1704,20 +1901,35 @@ describe('the first pass', () => {
     expect(stored[0].body).toEqual(['The draft sets it at 1.25x. [1]', 'The term sheet has 1.30x. [2]']); expect(stored[0].sources[1]).toEqual({ doc: TS.name, loc: 'p. 3', docId: TS.docId }); expect(stored[0].id).toMatch(/^f_[0-9A-Z]{26}$/);
     expect(stored[1].sources).toEqual([{ doc: MODEL.name, loc: 'Debt!B2', docId: MODEL.docId }, { doc: TS.name, loc: 'p. 4', docId: TS.docId }]);
     expect(r.written).toEqual(stored.map((f) => f.id)); expect(s.announced).toEqual(r.written);
-    expect(r.gaps).toEqual([{ title: 'An insurance advisor report covers the construction period' }, { title: 'The interconnection permit is in place' }]);   // no document in the data room answers to what each would need
+    expect(r.gaps).toEqual([{ title: 'An insurance advisor report covers the construction period' }, { title: 'Derivatives have been signed off by the directors' }, { title: 'The interconnection permit is in place' }]);   // the documents the agent read do not settle what each would need
     expect(r.unsettled).toEqual(['s3']);                                                                                                               // neither model gave a usable reply: not a finding, not a gap
     const before = s.calls.length; expect(val(await s.ai.gaps('d1'))).toEqual(r.gaps); expect(s.calls.length).toBe(before);                              // gaps cost no call
   });
 
-  it('an item is not closed on a report of other documents: the model asks for them, and they are found by their folder as well as their name', async () => {
-    const P1 = doc(11, 'ENV-2024-0043.pdf', { rel: '05 Permits/ENV-2024-0043.pdf', pages: 6 }), P2 = doc(12, 'Scan 7.pdf', { rel: '05 Permits/Scan 7.pdf', pages: 3 }), LUNCH = doc(13, 'Lunch menu.pdf', { rel: '09 Misc/Lunch menu.pdf' }), OFFER = doc(14, 'Interconnection facilities study.pdf', { pages: 9 });
-    const s = setup((c) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, ...(/network/.test(it.text) ? { result: 'more', need: 'interconnection facilities study' } : has(c, P1) ? { result: 'finding', title: 'The environmental permit carries a noise condition', workstream: 'Environmental & social', body: ['Condition 4 limits night-time operation. [1] The scan repeats it. [2]'], next: 'Ask the technical advisor.', sources: [{ doc: tag(c, P1), page: 4 }, { doc: tag(c, P2), page: 1 }] } : { result: 'more', need: 'the permits themselves' }) })) }),
-      { d1: [FA, TS, IM, MODEL, P1, P2, LUNCH, OFFER] }, { checklist: () => ({ broad: [{ id: 'x1', text: 'Every consent is in place and unconditional' }, { id: 'x2', text: 'The link to the network is contracted' }], product: [], sector: [] }) }); await deal(s.repo);
+  it('an item is not closed on a report of other documents: the agent opens the folder that holds them, reads them, and the standard model judges those', async () => {
+    const P1 = doc(11, 'ENV-2024-0043.pdf', { rel: '05 Permits/ENV-2024-0043.pdf', pages: 6 }), P2 = doc(12, 'Scan 7.pdf', { rel: '05 Permits/Scan 7.pdf', pages: 3 }), LUNCH = doc(13, 'Lunch menu.pdf', { rel: '09 Misc/Lunch menu.pdf' });
+    const agent = [{ tool: 'open_folder', folder: 'vdr/05 Permits' }, { tool: 'read', docs: ['vdr/05 Permits/ENV-2024-0043.pdf', 'vdr/05 Permits/Scan 7.pdf'] },
+      { items: [{ id: 'x1', result: 'ok', where: [{ doc: P1.docId, page: 4 }, { doc: P2.docId, page: 1 }] }, { id: 'x2', result: 'gap', need: 'interconnection facilities study' }] }];
+    // two passes (fewer than five) are both sampled: the gap is searched for once more, and again nothing is found
+    const again = { items: [{ id: 'x2', result: 'gap', need: 'interconnection facilities study' }] };
+    const s = setup((c) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, result: 'finding', title: 'The environmental permit carries a noise condition', workstream: 'Environmental & social', body: ['Condition 4 limits night-time operation. [1] The scan repeats it. [2]'], next: 'Ask the technical advisor.', sources: [{ doc: tag(c, P1), page: 4 }, { doc: tag(c, P2), page: 1 }] })) }),
+      { d1: [FA, TS, IM, MODEL, P1, P2, LUNCH] }, {
+        agent: (_c, n) => agent[n - 1] ?? again,
+        checklist: () => ({
+          broad: [
+            { id: 'x1', text: 'Every consent is in place and unconditional' },
+            { id: 'x2', text: 'The link to the network is contracted' },
+          ],
+          product: [],
+          sector: [],
+        }),
+      });
+    await deal(s.repo);
     const r = val(await s.ai.firstPass('d1'));
-    expect(s.calls[0].prompt).toContain('or they only report what other documents say (a report that says the permits are in place is not the permits)');
-    expect(s.calls.length).toBe(2); expect(sentNames(s.calls[0])).not.toContain('ENV-2024-0043.pdf'); expect(sentNames(s.calls[1])).toEqual(['ENV-2024-0043.pdf', 'Interconnection facilities study.pdf', 'Scan 7.pdf']); expect(s.calls[1].prompt).toContain('vdr/05 Permits/ENV-2024-0043.pdf (6 pages)');   // judged against what is relevant to it, not the whole room
-    expect(s.trace).toEqual([{ dealId: 'd1', reason: 'Every consent is in place and unconditional: the permits themselves', docs: [P1.docId, P2.docId] }, { dealId: 'd1', reason: 'The link to the network is contracted: interconnection facilities study', docs: [OFFER.docId] }]);
-    expect(r.written.length).toBe(1); expect((await storedFindings(s.repo))[0].sources.map((x) => [x.doc, x.loc])).toEqual([['ENV-2024-0043.pdf', 'p. 4'], ['Scan 7.pdf', 'p. 1']]); expect(r.gaps).toEqual([{ title: 'The link to the network is contracted' }]);                // the offer was read and does not settle it: there is no document behind the item
+    expect(s.agentCalls[1].prompt).toContain('vdr/05 Permits/Scan 7.pdf');                       // the folder's own files are listed, found by where they are
+    expect(s.agentCalls[1].prompt).not.toContain('Lunch menu.pdf');
+    expect(s.calls.length).toBe(1); expect(sentNames(s.calls[0])).toEqual(['ENV-2024-0043.pdf', 'Scan 7.pdf']); expect(s.calls[0].prompt).toContain('vdr/05 Permits/ENV-2024-0043.pdf (6 pages)');   // judged against what the agent cited, not the whole room
+    expect(r.written.length).toBe(1); expect((await storedFindings(s.repo))[0].sources.map((x) => [x.doc, x.loc])).toEqual([['ENV-2024-0043.pdf', 'p. 4'], ['Scan 7.pdf', 'p. 1']]); expect(r.gaps).toEqual([{ title: 'The link to the network is contracted' }]);                // nothing in the room answers the second item: a gap
   });
 
   it('a quote the model gives for a place cited twice is stored exactly as given, edge spaces included', async () => {
@@ -1743,205 +1955,165 @@ describe('the first pass', () => {
     const both = await run((c) => [{ doc: tag(c, BL), page: 2 }, { doc: tag(c, FA), page: 14 }]);
     expect(both.r).toEqual({ written: [], gaps: [], unsettled: [], marked: [] });
   });
-  it('another project’s document never settles an item or raises a finding by itself; ' +
-    'beside one of this deal’s own it may', async () => {
-    const PRE = doc(81, 'Coho Credit Agreement.pdf', { rel: '12. Precedents/Coho Credit Agreement.pdf', pages: 40, summary: 'The lock-up ratio agreed on another project.' }); const one = { broad: [{ id: 'k1', text: 'The lock-up ratio is agreed' }], product: [], sector: [] };
+  it('a blackline not shown to be against this deal’s draft never settles an item or raises a finding by itself; ' +
+    'beside one of this deal’s own documents it may', async () => {
+    const PRE = doc(81, 'Credit Agreement (blackline).pdf', { pages: 40, summary: 'The lock-up ratio changes.' });
+    const one = { broad: [{ id: 'k1', text: 'The lock-up ratio is agreed' }], product: [], sector: [] };
     const run = async (answer: (c: Call) => object) => { const s = setup((c) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, ...answer(c) })) }), { d1: [FA, PRE] }, { checklist: () => one }); await deal(s.repo); return { r: val(await s.ai.firstPass('d1')), s }; };
     const ok = (cite: (c: Call) => object[]) => (c: Call) => (c.prompt.includes('Add "where"') ? { result: 'ok', where: cite(c) } : { result: 'ok' });
     const only = await run(ok((c) => [{ doc: tag(c, PRE), page: 2 }]));
     expect(only.r).toEqual({ written: [], gaps: [{ title: 'The lock-up ratio is agreed' }], unsettled: [], marked: [] });
-    expect(only.s.calls[0].prompt).toMatch(
-      /doc_[0-9a-f]{24} is another project's document, not this deal's\. Its terms are never this deal's/,
-    );
     expect((await run(ok((c) => [{ doc: tag(c, PRE), page: 2 }, { doc: tag(c, FA), page: 14 }]))).r).toEqual({ written: [], gaps: [], unsettled: [], marked: [] });
     const finding = (cite: (c: Call) => object[]) => (c: Call) => ({ result: 'finding', title: 'Lock-up ratio is below market', workstream: 'Legal', body: ['It is 1.10x. [1]'], sources: cite(c) });
     expect((await run(finding((c) => [{ doc: tag(c, PRE), page: 2 }]))).r.written).toEqual([]);
     expect((await run(finding((c) => [{ doc: tag(c, PRE), page: 2 }, { doc: tag(c, FA), page: 14 }]))).r.written.length).toBe(1);
   });
-  it('tells this deal’s own blackline from one against another project, and keeps today’s rules for its own', async () => {
-    const V3 = doc(82, 'SPA v3.pdf'), V2 = doc(83, 'SPA v2.pdf'), OWN = doc(84, 'SPA v3 Redline to SPA v2.pdf', { pages: 30 });
-    const LT = doc(85, 'LTSA.pdf'), BETA = doc(86, 'Coho LTSA.pdf', { rel: 'Precedents/Coho LTSA.pdf' }), OTHER = doc(87, 'LTSA Redline to Coho LTSA.pdf', { pages: 30 });
-    const s = setup(() => ({ text: 'ok', sources: [] }), { d1: [V3, V2, OWN, LT, BETA, OTHER] }, { library: [], turn: (c) => ({ text: 'Caps moved. [1] [2]', sources: [{ doc: tag(c, OWN), page: 3 }, { doc: tag(c, BETA), page: 4 }] }) });
+  const title =
+    'tells this deal’s own blackline from one not shown to be against this deal’s draft, ' +
+    'and keeps today’s rules for its own';
+  it(title, async () => {
+    const OLD = doc(82, 'SPA.docx', { rel: 'Drafts/2026-03-01/SPA.docx' });
+    const NEW = doc(83, 'SPA.docx', { rel: 'Drafts/2026-04-15/SPA.docx' });
+    const OWN = doc(84, 'SPA Redline to SPA.pdf', { rel: 'Drafts/2026-04-15/SPA Redline to SPA.pdf', pages: 30 });
+    const LT = doc(85, 'LTSA.pdf');
+    const BETA = doc(86, 'Coho LTSA.pdf');
+    const OTHER = doc(87, 'LTSA Redline to Coho LTSA.pdf', { pages: 30 });
+    const s = setup(
+      () => ({ text: 'ok', sources: [] }),
+      { d1: [OLD, NEW, OWN, LT, BETA, OTHER] },
+      {
+        library: [],
+        turn: (c) => ({
+          text: 'Caps moved. [1] [2]',
+          sources: [{ doc: tag(c, OWN), page: 3 }, { doc: tag(c, BETA), page: 4 }],
+        }),
+      },
+    );
     const r = val(await s.ai.answer(ask('What changed?', { attachments: [{ doc: OWN.name, docId: OWN.docId }, { doc: OTHER.name, docId: OTHER.docId }, { doc: BETA.name, docId: BETA.docId }] })));
     const p = s.turns[0].prompt; const [own, other] = [tag(s.turns[0], OWN), tag(s.turns[0], OTHER)];
     expect(p).toContain(`${own} is a blackline: a comparison of two drafts with the changes marked`); expect(p).not.toContain(`${own} compares`);
-    expect(p).toContain(`${other} compares this deal's draft with another project's document. Its deleted wording is the other project's`);
-    expect(r.sources.map((x) => [x.doc, x.reading, x.precedent])).toEqual([[OWN.name, true, undefined], [BETA.name, undefined, true]]);   // the chat still answers from them, tagged
+    expect(p).toContain(
+      `${other} compares its clean draft with another document, ` +
+        'which may or may not be an earlier draft of this deal.',
+    );
+    expect(r.sources.map((x) => [x.doc, x.reading])).toEqual([[OWN.name, true], [BETA.name, undefined]]);
   });
   it('more than two sources that are never a main one wait behind this deal’s own documents in a ranking', async () => {
-    const pres = [1, 2, 3, 4].map((n) => doc(90 + n, `Coho Lock-up Memo ${n}.pdf`, { rel: `Precedents/Coho Lock-up Memo ${n}.pdf`, summary: 'Lock-up lock-up lock-up ratio.' }));
-    const s = setup(() => ({ text: 'ok', sources: [] }), { d1: [...pres, FA] }, { library: [], width: 3, pick: () => null });
+    const pres = [1, 2, 3, 4].map((n) =>
+      doc(90 + n, `Lock-up Memo ${n} blackline.pdf`, { summary: 'Lock-up lock-up lock-up ratio.' }),
+    );
+    const s = searching(() => ({ text: 'ok', sources: [] }), 'lock-up ratio', { d1: [...pres, FA] }, {
+      library: [], width: 3,
+    });
     val(await s.ai.answer(ask('What is the lock-up ratio?'))); expect(sentNames(s.calls[0])).toEqual([FA.name, pres[0].name, pres[1].name].sort());
   });
-  it('twenty items are checked in a call unless set otherwise', async () => {
+  it('items go to the check agent four at a time', async () => {
     const many = Array.from({ length: 45 }, (_, i) => ({ id: `m${i}`, text: `Lock-up point ${i}` }));
     const asked: unknown[] = []; const s = setup((c) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, ...OK(c) })) }), undefined, { checklist: (d) => { asked.push(d); return { broad: many, product: [], sector: [] }; } }); await deal(s.repo);
-    expect(val(await s.ai.firstPass('d1'))).toEqual({ written: [], gaps: [], unsettled: [], marked: [] }); expect(s.calls.map((c) => itemsIn(c).length)).toEqual([20, 20, 5]);
+    expect(val(await s.ai.firstPass('d1'))).toEqual({ written: [], gaps: [], unsettled: [], marked: [] });
+    // the check agent takes them four at a time
+    const firstTurns = s.agentCalls.filter((c) => /This is turn 1 of/.test(c.prompt));
+    expect(firstTurns.map((c) => c.prompt.match(/^m\d+: /gm)!.length)).toEqual([4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 1]);
+    // all 45 pass: the standard model sees only the sample, a tenth of them but at least five
+    expect(s.calls.map((c) => itemsIn(c).length)).toEqual([5]);
     expect(asked).toEqual([{ id: 'd1', name: 'Project Proseware', product: '', sector: '' }]);                                                        // a deal with no product or sector set says so, as empty words
   });
 
-  it('no call is given more than a handful of documents, and items share a second look as long as their documents fit in one: when they need more between them, that is more calls', async () => {
-    const minor = ['Datum', 'Coho', 'Lamna', 'Trey'].flatMap((f, i) => [doc(50 + i * 2, `Scan ${i * 2 + 1}.pdf`, { rel: `${f}/Scan ${i * 2 + 1}.pdf` }), doc(51 + i * 2, `Scan ${i * 2 + 2}.pdf`, { rel: `${f}/Scan ${i * 2 + 2}.pdf` })]);
-    const s = setup((c) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, ...(c.files.some((f) => /Scan/.test(f.name)) ? OK(c) : { result: 'more', need: `the ${{ First: 'datum', Second: 'coho', Third: 'lamna', Fourth: 'trey' }[it.text.split(' ')[0]]} schedule` }) })) }),
-      { d1: [FA, TS, IM, MODEL, ...minor] }, { width: 3, checklist: () => ({ broad: [{ id: 'a', text: 'First point' }, { id: 'b', text: 'Second point' }, { id: 'c', text: 'Third point' }, { id: 'd', text: 'Fourth point' }], product: [], sector: [] }) }); await deal(s.repo);
-    expect(val(await s.ai.firstPass('d1'))).toEqual({ written: [], gaps: [], unsettled: [], marked: [] });
-    // the fast model could not say (the stand-in cannot), so each item brought the best match for what it needs: one document each here, three to a call
-    expect(s.calls.map((c) => sentNames(c).join())).toEqual(['Credit Agreement.pdf,Information memorandum.pdf,Model v12.xlsx', 'Scan 1.pdf,Scan 3.pdf,Scan 5.pdf', 'Scan 7.pdf']);   // no item names a document, so the library's core documents stand in
-    expect(s.calls.slice(1).map((c) => itemsIn(c).map((it) => it.text).join())).toEqual(['First point,Second point,Third point', 'Fourth point']);
-    expect(s.pickForCalls.length).toBe(1);                                                                                                          // one question for the four of them, not four
-  });
-
-  it('on a data room nothing has described, the first pass has the core documents described before it chooses what to read, and what the run cost is reported as one run', async () => {
-    let core = 0; const s = setup((c) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, ...OK(c) })) }), BARE(), { describes: true, checklist: () => ({ broad: [LIST.broad[0]], product: [], sector: [] }),
-      describe: (c) => { core++;
-        return { summary: `This is ${/Describe the document (.*)\.\n/.exec(c.prompt)![1]}.`, keywords: [] }; },
-      pick: (c) => ({ read: idsOf(c, FA, TS) }) }); await deal(s.repo);
+  it('on a data room nothing has described, the documents the agent reads are described as it reads them, and what the run cost is reported as one run', async () => {
+    let described = 0; const agent = [{ tool: 'read', docs: ['Credit Agreement.pdf', 'Term sheet (signed).pdf'] }, { items: [{ id: 'b1', result: 'ok', where: [{ doc: FA.docId, page: 1 }] }] }];
+    const s = setup((c) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, ...OK(c) })) }), BARE(), { describes: true, checklist: () => ({ broad: [LIST.broad[0]], product: [], sector: [] }),
+      agent: (_c, n) => agent[n - 1], describe: (c) => { described++;
+        return { summary: `This is ${/Describe the document (.*)\.\n/.exec(c.prompt)![1]}.`, keywords: [] }; } }); await deal(s.repo);
     val(await s.ai.firstPass('d1'));
-    expect(core).toBe(2); expect(s.pickCalls[0].prompt).toContain('*: vdr/Credit Agreement.pdf — This is Credit Agreement.pdf.'); expect(s.pickCalls[0].prompt).toContain(': vdr/Side letter.pdf — words: step-in, lender');   // the descriptions were in before the pick
-    expect(s.svc.uploads).toBe(2);                                                                                                                     // the core documents (the item names the credit agreement and the term sheet); nothing else left this PC
+    expect(described).toBe(2); expect(s.svc.uploads).toBe(2);                                                                                          // the two documents read; nothing else left this PC
+    expect(s.pickCalls.length).toBe(0);                                                                           // no document is picked or searched for in code
     expect(s.usage.map((e) => e.run).sort()).toEqual(['describe', 'firstPass']);
-    expect(s.usage.find((e) => e.run === 'firstPass')!.calls.map((l) => `${l.kind}/${l.model} ×${l.calls} docs ${l.docs}`).sort()).toEqual(['check/standard ×1 docs 2', 'pick/fast ×1 docs 0', 'query/fast ×1 docs 0']);   // the search was asked for; the stand-in could not say, so the pick went as before
     expect(s.usage.find((e) => e.run === 'describe')!.calls.map((l) => `${l.kind}/${l.model} ×${l.calls} docs ${l.docs}`)).toEqual(['describe/fast ×2 docs 2']);
   });
 
-  it('in the first pass the fast model picks what each group of items is checked against, and an item it finds nothing for is a gap', async () => {
-    const PERMIT = doc(11, 'ENV-2024-0043.pdf', { rel: '05 Permits/ENV-2024-0043.pdf', pages: 6, summary: 'Environmental permit.' });
-    const s = setup(
-      (c) => ({
-        items: itemsIn(c).map((it) => ({
-          id: it.tag,
-          ...(/lock-up/.test(it.text)
-            ? LOCKUP(c)
-            : has(c, PERMIT)
-              ? OK(c)
-              : {
-                  result: 'more',
-                  need: /consent/.test(it.text) ? 'the permits themselves' : 'a decommissioning plan',
-                }),
-        })),
-      }),
-      {
-        d1: [FA, TS, IM, MODEL, SIDE, PERMIT, doc(15, 'Notes.pdf', { summary: 'What is needed to settle and read.' })],
-      },
-      {
-        checklist: () => ({
-          broad: [LIST.broad[0], { id: 'x1', text: 'Every consent is in place and unconditional' }, LIST.sector[2]],
-          product: [],
-          sector: [],
-        }),
-        pick: (c) => ({ read: idsOf(c, FA, TS) }),
-        pickFor: (c) => ({ read: { x1: idsOf(c, PERMIT), s3: [] } }),
-      },
-    );
-    await deal(s.repo);
-    const r = val(await s.ai.firstPass('d1'));
-    expect(s.pickCalls.length).toBe(1); expect(s.pickForCalls.length).toBe(1); expect(s.pickCalls[0].prompt).toContain('Which of them should be read for this?\nThe lock-up ratio is the same in the credit agreement and the term sheet\nEvery consent is in place and unconditional\nDecommissioning is provided for');
-    // the items that need more are put to the fast model together, each with what it needs; it answers for each, from what has not been read yet
-    expect(s.pickForCalls[0].prompt).toContain('Which of them should be read for each of these?\n'
-      + 'x1: Every consent is in place and unconditional Still needed: the permits themselves\n'
-      + 's3: Decommissioning is provided for Still needed: a decommissioning plan\n');
-    expect(s.pickForCalls[0].model).toBe('fast');
-    // ranked by the items and what they need, not by the words of the instruction around them
-    expect(s.pickForCalls[0].prompt).not.toContain('Credit Agreement.pdf');
-    expect(s.pickForCalls[0].prompt).toContain(`\n${PERMIT.docId}: vdr/05 Permits/ENV-2024-0043.pdf`);
-    expect(s.calls.map((c) => [itemsIn(c).length, sentNames(c).join()])).toEqual([[3, 'Credit Agreement.pdf,Term sheet (signed).pdf'], [1, 'ENV-2024-0043.pdf']]);
-    expect(r.written.length).toBe(1); expect(r.gaps).toEqual([{ title: 'Decommissioning is provided for' }]); expect(r.unsettled).toEqual([]);
-  });
-
-  it('what a check leaves as a gap goes to the chat agent\'s own search, a few items at a time; the documents its answer cites are read against them, and settle them', async () => {
-    const PLAN = doc(16, 'DEC-77.pdf',
-      { rel: '09 Misc/DEC-77.pdf', pages: 3, summary: 'Decommissioning plan for the site.' });
-    const DECOM = { id: 'x1', text: 'Decommissioning is provided for' };
-    const s = setup((c) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, ...(has(c, PLAN) ? OK(c) : { result: 'more', need: 'a decommissioning plan' }) })) }), { d1: [FA, TS, PLAN] }, { checklist: () => ({ broad: [DECOM], product: [], sector: [] }),
-      pick: (c) => ({ read: idsOf(c, FA) }), pickFor: () => ({ read: { x1: [] } }),
-      // the agent's search finds the plan by its words, its helper reads it, and the agent's answer cites it
-      fill: (c) => (isTurn(c)
-        ? { text: 'DEC-77 is the decommissioning plan. [1]', sources: [{ doc: tag(c, PLAN), page: 1 }] }
-        : { text: 'It is the plan. [1]', sources: [{ doc: tag(c, PLAN), page: 1, quote: 'The plan' }] }) });
-    await deal(s.repo);
-    const r = val(await s.ai.firstPass('d1'));
-    const turn = s.fillCalls.find((c) => isTurn(c))!; expect(turn.model).toBe('standard');                                             // the check's model runs the agent
-    // with what the check said it still needs
-    expect(turn.prompt).toContain('- Decommissioning is provided for Still needed: a decommissioning plan');
-    expect(s.calls.map((c) => [itemsIn(c).map((it) => it.text).join(), sentNames(c).join()])).toEqual([['Decommissioning is provided for', 'Credit Agreement.pdf'], ['Decommissioning is provided for', 'DEC-77.pdf']]);   // the cited plan is read against the item, as on its last look
-    expect(r.gaps).toEqual([]); expect(r.unsettled).toEqual([]);
-    expect(val(await s.ai.checklist('d1')).find((x) => x.id === 'x1')).toMatchObject({ result: 'satisfied', sources: [{ doc: 'DEC-77.pdf', loc: 'p. 1' }] });
-  });
-
-  it('an item the agent finds nothing for stays the gap the check left, with its searches; the deal\'s search calls and a failed run stop the handing over', async () => {
-    const items = Array.from({ length: 6 }, (_x, i) => ({ id: `g${i + 1}`, text: `Gap item ${i + 1} on decommissioning` }));
-    const gapAll = (c: Call) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, result: 'more', need: 'a decommissioning plan' })) });
-    const opts = {
-      checklist: () => ({ broad: items, product: [], sector: [] }),
-      pick: (c: Call) => ({ read: idsOf(c, FA) }),
-      pickFor: () => ({ read: {} }),
-      query: (c: Call) => ({
-        queries: Object.fromEntries(queriedIn(c).map((x) => [x.tag, ['decommissioning plan']])),
-      }),
-    };
-    // found nothing: each run hands over at most four items, and every item stays a gap with what was searched for
-    const s = setup(gapAll, { d1: [FA, TS] }, opts); await deal(s.repo);
-    const r = val(await s.ai.firstPass('d1')); expect(r.gaps.length).toBe(6);
-    const turns = s.fillCalls.filter((c) => isTurn(c));
-    expect(turns.length).toBe(2);
-    expect(turns[0].prompt).toContain('- Gap item 4');
-    expect(turns[0].prompt).not.toContain('Gap item 5');
-    expect(turns[1].prompt).toContain('- Gap item 6');
-    expect(turns[0].prompt).toContain('(searched already, finding nothing: "decommissioning plan"');                                 // the check's searches go with them, so they are not made again
-    const g1 = val(await s.ai.checklist('d1')).find((x) => x.id === 'g1')!; expect(g1.result).toBe('gap'); expect(g1.searched?.[0]).toEqual({ q: 'decommissioning plan', n: 0 });
-    // a run whose reply cannot be used: no more items are handed over in that check
-    const broke = setup(gapAll, { d1: [FA, TS] }, { ...opts, fill: (c: Call) => (isTurn(c) ? 'I cannot help with that.' : { text: '', sources: [] }) }); await deal(broke.repo);
-    expect(val(await broke.ai.firstPass('d1')).gaps.length).toBe(6); expect(new Set(broke.fillCalls.filter((c) => isTurn(c)).map((c) => c.prompt.split('\n\n')[0])).size).toBe(1);
-  });
-
   it('a run changes nothing that has not changed: only what was left unsettled is tried again, and an item with a finding is never checked twice', async () => {
-    const recs = { d1: [FA, TS, IM, MODEL, SIDE, MINUTES] }; let reading = usual; const s = setup((c) => reading(c), recs, { checklist: () => LIST }); await deal(s.repo); val(await tomb(s.repo, 'f_gone', 'Deleted by a person before', 'b4'));
+    const recs = { d1: [FA, TS, IM, MODEL, SIDE, MINUTES] };
+    let reading = usual;
+    const base = agentReads(recs, USUAL_FLAGS);
+    let arrived = false;
+    // once the insurance report is there, the agent reads it and cites it for the insurance item alone
+    const agent = (c: Call) => { const r = base(c) as { items?: { id: string; result: string; where?: unknown[] }[] }; if (!arrived) return r; if (/This is turn 1 of/.test(c.prompt)) return { tool: 'read', docs: ['vdr/Insurance advisor report.pdf'] };
+      return { items: r.items!.map((i) => (i.id === 'b3' || i.id === 's3' ? i : { ...i, result: 'gap', where: [] })) }; };
+    const s = setup((c) => reading(c), recs, { agent, checklist: () => LIST, affects: (c) => affectedMatching(c, /insurance/i) }); await deal(s.repo); val(await tomb(s.repo, 'f_gone', 'Deleted by a person before', 'b4'));
     const one = val(await s.ai.firstPass('d1')); const n1 = s.calls.length;
     const two = val(await s.ai.firstPass('d1'));
     expect(s.calls.slice(n1).map((c) => [c.model, itemsIn(c).map((it) => idOf(it.text)).join()])).toEqual([['standard', 's3'], ['standard', 's3'], ['thorough', 's3']]); expect(two).toEqual({ written: [], gaps: one.gaps, unsettled: ['s3'], marked: [] });
     // a person deletes one of its findings: it stays deleted
     const gone = one.written[0]; const goneItem = (val(await s.repo.get('finding', gone)) as any).itemId; val(await s.repo.transaction({ writes: [], deletes: [{ kind: 'finding', id: gone, expectedRev: 1 }], index: { dealId: 'd1', remove: [{ kind: 'finding', id: gone }] } })); val(await tomb(s.repo, gone, 'Lock-up ratio differs between the credit agreement and the term sheet', goneItem));
     // a new document arrives: only what it bears on is looked at again (the insurance gap), with what was left unsettled; nothing else is asked about twice
-    const INS = doc(10, 'Insurance advisor report.pdf', { summary: 'Report of the insurance advisor on the construction period.', keywords: ['insurance', 'advisor'] }); recs.d1.push(INS); const n2 = s.calls.length;
+    const INS = doc(10, 'Insurance advisor report.pdf', { summary: 'Report of the insurance advisor on the construction period.', keywords: ['insurance', 'advisor'] }); recs.d1.push(INS); arrived = true; const n2 = s.calls.length;
     reading = (c) => itemReply(c, (id) => (id === 'b3' ? (has(c, INS) ? OK(c) : { result: 'more', need: 'insurance advisor report' }) : id === 's3' ? OK(c) : usualFor(id, c)));
     const three = val(await s.ai.firstPass('d1'));
-    expect(s.calls.slice(n2).map((c) => [c.model, itemsIn(c).map((it) => idOf(it.text)).join()])).toEqual([['standard', 's3'], ['fast', 'b3'], ['standard', 'b3']]);   // what was never settled gets the full check; the insurance gap is looked at by the fast model first, and goes to the standard model because the fast one no longer sees a gap. Not the capacity, the hedging or the grid permit: an insurance report says nothing to them
-    expect(three).toEqual({ written: [], gaps: [{ title: 'The interconnection permit is in place' }], unsettled: [], marked: [] });                                // the insurance report is there now, so that gap has gone
+    // the agent looks at both (what was never settled, and the insurance gap, for which it now cites a document) and
+    // flags both, so the standard model settles them in one call. Not the capacity, the hedging or the grid permit:
+    // the agent has nothing new for them
+    expect(s.calls.slice(n2).map((c) => [c.model, itemsIn(c).map((it) => idOf(it.text)).join()]))
+      .toEqual([['standard', 's3,b3']]);
+    expect(three).toEqual({ written: [], gaps: [{ title: 'Derivatives have been signed off by the directors' }, { title: 'The interconnection permit is in place' }], unsettled: [], marked: [] });   // the insurance report is there now, so that gap has gone; the agent found nothing new for the other two
     expect((await storedFindings(s.repo)).map((f) => f.title)).toEqual(['Debt sizing in the model departs from the term sheet']);
   });
 
   it('what is settled is looked at again when something that bears on it changes: its wording, or a document it was checked against going', async () => {
     const recs = { d1: [FA, TS, IM, MODEL, SIDE, MINUTES] }; let list: Checklist = { broad: [LIST.broad[1], LIST.broad[2]], product: [], sector: [] };
-    const s = setup((c) => itemReply(c, (id) => (id === 'b2' ? OK(c) : { result: 'more', need: 'insurance advisor report' })), recs, { checklist: () => list }); await deal(s.repo);
+    const reply = (c: Call) => itemReply(
+      c,
+      (id) => (id === 'b2' ? OK(c) : { result: 'more', need: 'insurance advisor report' }),
+    );
+    const s = setup(reply, recs, {
+      flags: flagIds(['b3']),
+      checklist: () => list,
+      affects: () => ({ affected: [] }),
+    });
+    await deal(s.repo);
     expect(val(await s.ai.firstPass('d1')).gaps.length).toBe(1); const n1 = s.calls.length; const core1 = s.coreCalls.length;
     val(await s.ai.firstPass('d1')); expect(s.calls.length).toBe(n1); expect(s.coreCalls.length).toBe(core1);                                           // nothing has changed: nothing is asked, not even which documents are core
     // a document that says nothing to either item arrives: still nothing is asked
     recs.d1.push(doc(16, 'Lunch menu.pdf', { summary: 'Canteen menu.' })); val(await s.ai.firstPass('d1')); expect(s.calls.length).toBe(n1);
     // the memorandum the capacity item was checked against is withdrawn: that item is looked at again, the gap is not
-    recs.d1.splice(recs.d1.indexOf(IM), 1); val(await s.ai.firstPass('d1')); expect(s.calls.slice(n1).map((c) => itemsIn(c).map((it) => idOf(it.text)).join())).toEqual(['b2']); const n2 = s.calls.length;
+    recs.d1.splice(recs.d1.indexOf(IM), 1);
+    val(await s.ai.firstPass('d1'));
+    // the fast model looks at it again, and as the only pass (under five, so all are sampled) the standard model
+    // confirms it
+    expect(s.calls.slice(n1).map((c) => [c.model, itemsIn(c).map((it) => idOf(it.text)).join()]))
+      .toEqual([['fast', 'b2'], ['standard', 'b2']]);
+    const n2 = s.calls.length;
     // the gap is reworded in the checklist: it is a new question
     list = { broad: [LIST.broad[1], { id: 'b3', text: 'An insurance advisor report covers construction and operation' }], product: [], sector: [] };
-    val(await s.ai.firstPass('d1')); expect(s.calls.slice(n2).map((c) => itemsIn(c).map((it) => it.text).join())).toEqual(['An insurance advisor report covers construction and operation']);
+    val(await s.ai.firstPass('d1'));
+    // flagged, the standard model says other documents would settle it, so it is searched for and settled once more
+    expect(s.calls.slice(n2).map((c) => itemsIn(c).map((it) => it.text).join()))
+      .toEqual(Array(2).fill('An insurance advisor report covers construction and operation'));
     expect(val(await s.ai.gaps('d1'))).toEqual([{ title: 'An insurance advisor report covers construction and operation' }]);
   });
 
   it('a reply that cannot be read is sent back to the model that wrote it, once, to be put right; only if that fails is it a failed run', async () => {
     const good = { text: 'It is 1.25x. [1]', sources: [{ doc: FA.docId, page: 14 }] };
-    const s = setup(() => 'Here you go: text = It is 1.25x [1], source D1 page 14', undefined, { fix: () => good });
+    const badReply = 'Here you go: text = It is 1.25x [1], source D1 page 14';
+    const s = searching(() => badReply, 'lock-up ratio', undefined, { fix: () => good });
     expect(val(await s.ai.answer(ask('What is the lock-up ratio?', { model: 'fast' }))).sources).toEqual([{ doc: 'Credit Agreement.pdf', loc: 'p. 14', docId: FA.docId }]);
     expect(s.calls.length).toBe(1); expect(fixesOf(s, 'text').map((c) => [c.model, c.files.length])).toEqual([['fast', 0], ['fast', 0]]);                     // the search helper's reading and the main session's turn: each by the same model, with no documents: a small call
     const shape = '{"tool": …} or {"text": "…", "sources": […], "offer": {…}}';
     expect(fixesOf(s, 'text')[1].prompt).toContain(`in this shape: ${shape}`);
     expect(fixesOf(s, 'text')[1].prompt).toContain('Here you go: text = It is 1.25x [1], source D1 page 14');
     // it is not asked to fix a reply that could be read, however loosely it was written
-    const loose = setup(
+    const loose = searching(
       () =>
-        "```json\n{'text': 'It is 1.25x. [1]', 'sources': [{'doc': 'Credit Agreement.pdf', 'page': 'p. 14',},],}\n```",
+        "```json\n{'text': 'It is 1.25x. [1]', "
+        + "'sources': [{'doc': 'vdr/Credit Agreement.pdf', 'page': 'p. 14',},],}\n```",
+      'lock-up ratio',
     );
     expect(val(await loose.ai.answer(ask('What is the lock-up ratio?'))).sources.length).toBe(1);
     expect(fixesOf(loose, 'text').length).toBe(0);
     // the fix fails too: for a person's own choice of model that is the failure; for the backend's it is one failed run of two
-    const bad = setup(() => 'no'); const a = await bad.ai.answer(ask('lock-up')); expect(!a.ok && a.error.kind).toBe('failed'); expect([bad.calls.length, fixesOf(bad, 'text').length]).toEqual([1, 2]);
+    const bad = searching(() => 'no', 'lock-up');
+    const a = await bad.ai.answer(ask('lock-up'));
+    expect(!a.ok && a.error.kind).toBe('failed');
+    expect([bad.calls.length, fixesOf(bad, 'text').length]).toEqual([1, 2]);
     const re = setup(() => 'no'); await deal(re.repo); await finding(re.repo, 'f_1', 'Lock-up differs', { sources: [{ doc: FA.name, loc: 'p. 14', docId: FA.docId }] });
     expect((await re.ai.reassess({ dealId: 'd1', findingId: 'f_1' })).ok).toBe(false); expect(re.calls.map((c) => c.model)).toEqual(['standard', 'standard', 'thorough']); expect(fixesOf(re, 'body').map((c) => c.model)).toEqual(['standard']);   // the first attempt is sent back to be put right, which is the cheapest cure; the attempts after it are not, so one failure is not paid for three times
     // a reply that reads but is thin is not something a fix can mend: no fix is asked for
@@ -1951,52 +2123,61 @@ describe('the first pass', () => {
 
   it('replies are read for what they say, not how neatly: loose citations, lists, ids and words are understood, and the rules on what counts still hold', async () => {
     // a document by its id, by name or by path; a page as words; one source not in a list; a sheet and cell apart
-    const s = setup(
+    const s = searching(
       (c) =>
         'Sure!\n{"text": ["It is 1.25x. [1]", "The term sheet agrees. [2] The model too. [3] And the memorandum. [4] '
         + 'Not this. [5] Nor this. [6]"], '
         + `"sources": [{"document": "${tag(c, FA)}", "page": "p. 14"}, `
-        + '{"doc": "Term sheet (signed).pdf", "page": "3-4"}, '
+        + '{"doc": "vdr/Term sheet (signed).pdf", "page": "3-4"}, '
         + `{"doc": "${tag(c, MODEL)}", "sheet": "Debt", "cell": "B20"}, `
         + '{"doc": "vdr/Information memorandum.pdf", "page": "7"}, '
         + `{"doc": "${tag(c, FA)}", "page": "clause 14.2"}, {"doc": "${tag(c, TS)}", "page": 99}], `
-        + '"need": "nothing more"}',
+        + '"need": "nothing more"}', 'lock-up ratio capacity',
     );
     const r = val(await s.ai.answer(ask('What is the lock-up ratio, and the capacity?')));
     expect(r.sources.map((x) => [x.doc, x.loc])).toEqual([['Credit Agreement.pdf', 'p. 14'], ['Term sheet (signed).pdf', 'p. 3'], ['Model v12.xlsx', 'Debt!B20'], ['Information memorandum.pdf', 'p. 7']]);
     expect(r.text).toBe('It is 1.25x. [1]\n\nThe term sheet agrees. [2] The model too. [3] And the memorandum. [4] Not this. Nor this.');                     // a clause number is still not a page, and a page the document does not have is still not a citation
     // a first pass sent as a bare list, each item by its id (#1162), results in capitals, the body as one string,
     // and the reply cut off in its last item
+    // later calls: the cut item is cut again, one that needed other documents says so again, any other is satisfied
+    const laterReply = (c: Call) => (itemsIn(c).some((it) => idOf(it.text) === 'b4')
+      ? '[{"id": "b4", "result": "fin'
+      : itemReply(c, (id) => (id === 'b3' ? { result: 'more', need: 'a permit' } : OK(c))));
     const f = setup(
       (c, n) =>
         n > 1
-          ? '[{"id": "b4", "result": "fin'
+          ? laterReply(c)
           : `[{"id": "b1", "result": "OK", "where": {"document": "${tag(c, FA)}", "page": "p. 14", "quote": "1.25x"}}, `
             + '{"id": "b2", "result": " Finding ", "title": "Capacity differs", "workstream": "Commercial", '
             + '"body": "The memorandum says 100 MW. [1] The model uses 90. [2]", "next": "Ask.", '
             + `"sources": [{"doc": "${tag(c, IM)}", "page": "2"}, {"doc": "${tag(c, MODEL)}", "cell": "Debt!B2"}]}, `
             + '{"id": "b3", "result": "More", "need": ["a permit", "its conditions"]}, {"id": "b4", "result": "fin',
       undefined,
-      { checklist: () => ({ broad: LIST.broad, product: [], sector: [] }) },
+      { flags: flagIds(['b1', 'b2', 'b3', 'b4']), checklist: () => ({ broad: LIST.broad, product: [], sector: [] }) },
     );
     await deal(f.repo);
     const p = val(await f.ai.firstPass('d1'));
     expect((await storedFindings(f.repo)).map((x) => [x.title, x.body, x.sources.length])).toEqual([['Capacity differs', ['The memorandum says 100 MW. [1] The model uses 90. [2]'], 2]]);
     expect(p.gaps).toEqual([{ title: 'An insurance advisor report covers the construction period' }]); expect(p.unsettled).toEqual(['b4']);                // the item that was cut off is not guessed at: it is asked again, and here never completes
-    // what could be read was kept; only the cut item went round again, alone (parts.ts), and cut off even alone it is not asked again
-    expect(f.calls.map((c) => [c.model, itemsIn(c).length])).toEqual([['standard', 4], ['standard', 1]]); expect(fixesOf(f, 'items').length).toBe(0);
+    // what could be read was kept; only the cut item went round again, alone (parts.ts), and cut off even alone it
+    // is not asked again; the item that needs other documents is looked for and settled once more, alone
+    expect(f.calls.map((c) => [c.model, itemsIn(c).length]))
+      .toEqual([['standard', 4], ['standard', 1], ['standard', 1]]);
+    expect(fixesOf(f, 'items').length).toBe(0);
     // items keyed by id
     const k = setup((c) => ({ items: { b1: OK(c), b2: OK(c) } }), undefined, {
       checklist: () => ({ broad: LIST.broad.slice(0, 2), product: [], sector: [] }),
       pick: (c) => ({ read: idsOf(c, TS, FA) }),
     });
     await deal(k.repo);
-    expect(val(await k.ai.firstPass('d1'))).toEqual({ written: [], gaps: [], unsettled: [], marked: [] }); expect(k.calls.length).toBe(1); expect(k.calls[0].files.map((x) => fromStoreName(x.name)!.name)).toEqual(['Term sheet (signed).pdf', 'Credit Agreement.pdf']);
+    expect(val(await k.ai.firstPass('d1'))).toEqual({ written: [], gaps: [], unsettled: [], marked: [] }); expect(k.calls.length).toBe(1);
   });
 
   it('every PC on the deal shows the same gaps, and a PC that did not run the first pass does not run it again', async () => {
     const shared = new Mem(); const repo = memRepo(clock); await deal(repo);
-    const office = setup(usual, undefined, { checklist: () => LIST, shared, installId: 'office', repo }); const home = setup(usual, undefined, { checklist: () => LIST, shared, installId: 'home', repo });
+    const both = { flags: USUAL_FLAGS, checklist: () => LIST, shared, repo };
+    const office = setup(usual, undefined, { ...both, installId: 'office' });
+    const home = setup(usual, undefined, { ...both, installId: 'home' });
     const r = val(await office.ai.firstPass('d1')); expect(shared.list()).toEqual(['checks-office-d1.jsonl']);
     expect(val(await home.ai.gaps('d1'))).toEqual(r.gaps); expect(home.calls.length).toBe(0);
     const again = val(await home.ai.firstPass('d1')); expect(home.calls.map((c) => itemsIn(c).map((it) => idOf(it.text)).join())).toEqual(['s3', 's3', 's3']); expect(again.gaps).toEqual(r.gaps);   // only the item left unsettled
@@ -2007,7 +2188,9 @@ describe('the first pass', () => {
 
   it('a copy of a check file that a sync client set aside in a conflict is read like any other, whatever it is called', async () => {
     const shared = new Mem(); const repo = memRepo(clock); await deal(repo);
-    const office = setup(usual, undefined, { checklist: () => LIST, shared, installId: 'office', repo }); const home = setup(usual, undefined, { checklist: () => LIST, shared, installId: 'home', repo });
+    const both = { flags: USUAL_FLAGS, checklist: () => LIST, shared, repo };
+    const office = setup(usual, undefined, { ...both, installId: 'office' });
+    const home = setup(usual, undefined, { ...both, installId: 'home' });
     const r = val(await office.ai.firstPass('d1')); expect(r.gaps.length).toBeGreaterThan(0);
     for (const copy of ['checks-office-d1-PC-A.jsonl', 'checks-office-d1 (1).jsonl', 'checks-office-d1 - Copy.jsonl']) {
       // the office's lines survive only in the copy: the main file is the cloud's older, empty one
@@ -2020,12 +2203,33 @@ describe('the first pass', () => {
   });
 
   it('a run always gets to the end; when the service cannot be reached it stops, and the next run carries on from there', async () => {
-    let down = false; const s = setup((c) => { if (down && itemsIn(c).some((it) => idOf(it.text) === 'p1')) { const e: any = new Error('ECONNREFUSED'); e.code = 'unreachable'; throw e; } return usual(c); }, undefined, { checklist: () => LIST, batch: 4 }); await deal(s.repo);
+    let down = false;
+    const script = (c: Call) => {
+      if (down && itemsIn(c).some((it) => idOf(it.text) === 's1')) {
+        const e: any = new Error('ECONNREFUSED');
+        e.code = 'unreachable';
+        throw e;
+      }
+      return usual(c);
+    };
+    const s = setup(script, undefined, { flags: USUAL_FLAGS, checklist: () => LIST, batch: 4 });
+    await deal(s.repo);
     down = true; const r = await s.ai.firstPass('d1'); expect(!r.ok && r.error.kind).toBe('unreachable');
-    expect((await storedFindings(s.repo)).map((f) => f.title)).toEqual(['Lock-up ratio differs between the credit agreement and the term sheet', 'Deleted by a person before']);   // the first four items were dealt with (no person has deleted that title on this deal)
-    expect(val(await s.ai.gaps('d1'))).toEqual([{ title: 'An insurance advisor report covers the construction period' }]);                                // what is known so far
+    // the first four items were dealt with (no person has deleted that title on this deal): the fast look took every
+    // item, then the standard model took the flagged ones four at a time, and the second four were not reached
+    expect((await storedFindings(s.repo)).map((f) => f.title)).toEqual([
+      'Lock-up ratio differs between the credit agreement and the term sheet',
+      'Deleted by a person before',
+    ]);
+    // what is known so far
+    expect(val(await s.ai.gaps('d1'))).toEqual([
+      { title: 'An insurance advisor report covers the construction period' },
+      { title: 'Derivatives have been signed off by the directors' },
+    ]);
     down = false; const n = s.calls.length; const next = val(await s.ai.firstPass('d1'));
-    expect(itemsIn(s.calls[n]).map((it) => idOf(it.text))).toEqual(['p1', 's1', 's2', 's3']); expect(next.written.length).toBe(1); expect(next.gaps.length).toBe(2);
+    expect(itemsIn(s.calls[n]).map((it) => idOf(it.text))).toEqual(['s1', 's2', 's3']);
+    expect(next.written.length).toBe(1);
+    expect(next.gaps.length).toBe(3);
     // a call that fails for another reason does not stop the run: its items are left unsettled
     const broke = setup(() => { throw new Error('500'); }, undefined, { retry: { retries: 0 }, checklist: () => ({ broad: LIST.broad.slice(0, 2), product: [], sector: [] }) }); await deal(broke.repo);
     expect(val(await broke.ai.firstPass('d1'))).toEqual({ written: [], gaps: [], unsettled: ['b1', 'b2'], marked: [] }); expect(broke.calls.map((c) => c.model)).toEqual(['standard', 'standard', 'thorough']);
@@ -2038,15 +2242,33 @@ describe('the first pass', () => {
     expect(none.calls.length + empty.calls.length + bare.calls.length + none.coreCalls.length + bare.coreCalls.length).toBe(0);
     const lost = setup(usual, undefined, { checklist: () => { throw new Error('file missing'); } }); await deal(lost.repo); const l = await lost.ai.firstPass('d1'); expect(!l.ok && l.error.message).toBe('The checklist could not be read');
     const noDeal = await setup(usual, undefined, { checklist: () => LIST }).ai.firstPass('d1'); expect(!noDeal.ok && noDeal.error.kind).toBe('notFound');
-    // only minor documents: each item is matched to documents by its own words
-    const minor = setup((c) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, ...(/hedging/.test(it.text) ? OK(c) : { result: 'more', need: 'insurance advisor report' }) })) }), { d1: [SIDE, MINUTES] }, { checklist: () => ({ broad: [LIST.broad[2]], product: [{ id: 'h1', text: 'The hedging strategy has been approved' }], sector: [] }) }); await deal(minor.repo);
+    // only minor documents: the agent reads them and cites them for the items
+    const minorReply = (c: Call) => ({
+      items: itemsIn(c).map((it) => ({
+        id: it.tag,
+        ...(/hedging/.test(it.text) ? OK(c) : { result: 'more', need: 'insurance advisor report' }),
+      })),
+    });
+    const minorList = () => ({
+      broad: [LIST.broad[2]],
+      product: [{ id: 'h1', text: 'The hedging strategy has been approved' }],
+      sector: [],
+    });
+    const minor = setup(minorReply, { d1: [SIDE, MINUTES] }, { flags: flagIds(['b3']), checklist: minorList });
+    await deal(minor.repo);
     expect(val(await minor.ai.firstPass('d1'))).toEqual({ written: [], gaps: [{ title: 'An insurance advisor report covers the construction period' }], unsettled: [], marked: [] });
-    expect(minor.calls.map((c) => [itemsIn(c).length, sentNames(c).join()])).toEqual([[2, 'Board minutes March.pdf']]);
+    // the insurance item is flagged and the standard model says other documents would settle it, so it is settled
+    // once more; the hedging item passes, and as the only pass (under five, so all are sampled) it is confirmed
+    const minors = 'Board minutes March.pdf,Side letter.pdf';
+    expect(minor.calls.map((c) => [itemsIn(c).map((it) => it.text.slice(0, 7)).join(), sentNames(c).join()]))
+      .toEqual([['An insu', minors], ['An insu', minors], ['The hed', minors]]);
   });
 });
 
 // ── following a change through, and checking everything again ─────────────────────────────────────────────────────────
 const TWELVE: Checklist = { broad: Array.from({ length: 12 }, (_, i) => ({ id: `i${i + 1}`, text: i === 0 ? 'The lock-up ratio is the same in the credit agreement and the term sheet' : `Point ${i + 1} of the finance documents is in order` })), product: [], sector: [] };
+/** the fast agent flags item 1, the lock-up item, so that the standard model raises its finding; the rest pass */
+const LOCKUP_FLAG = flagIds(['i1']);
 const numOf = (text: string) => (/lock-up/.test(text) ? 1 : +/Point (\d+)/.exec(text)![1]);
 /** a first pass that raises the lock-up finding on item 1 and is satisfied on the rest; `say` changes what later calls answer for an item */
 const twelve = (say: (n: number, c: Call) => object | undefined = () => undefined) => (c: Call) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, ...(say(numOf(it.text), c) ?? (numOf(it.text) === 1 ? LOCKUP(c) : OK(c))) })) });
@@ -2057,8 +2279,12 @@ describe('when something changes', () => {
   it('new documents are followed through: the fast model says what they could affect, and a finding that no longer stands is marked for a person', async () => {
     const recs = { d1: [FA, TS, IM, MODEL] }; const NOTICE = doc(30, 'Offtake termination notice.pdf', { rel: 'Notes/Offtake termination notice.pdf', pages: 2, summary: 'Notice terminating the offtake agreement.' });
     let stands = false;
-    const s = setup(twelve(), recs, { checklist: () => TWELVE, affects: (c) => affectedAs(c, 'F1', 'C7'),
-      verify: () => ({ stands }) });
+    const s = setup(twelve(), recs, {
+      flags: LOCKUP_FLAG,
+      checklist: () => TWELVE,
+      affects: (c) => affectedAs(c, 'F1 N1', 'C7'),
+      verify: () => ({ stands }),
+    });
     await deal(s.repo);
     const first = val(await s.ai.firstPass('d1')); expect(first.written.length).toBe(1); expect(first.marked).toEqual([]); expect(s.affectCalls.length + s.verifyCalls.length).toBe(0);   // nothing has changed yet: nothing to follow
     const f1 = first.written[0]; const n1 = s.calls.length; recs.d1.push(NOTICE);
@@ -2071,10 +2297,11 @@ describe('when something changes', () => {
     expect(s.affectCalls[0].prompt).toContain('i2: Point 2 of the finance documents is in order');
     // an item with a finding is the finding's business
     expect(s.affectCalls[0].prompt).not.toContain('The lock-up ratio is the same');
-    // i8: no word in common with the notice, but the fast model saw the link. It still comes out satisfied, so the
-    // standard model is not asked
+    // i8: no word in common with the notice, but the fast model saw the link. It still comes out satisfied, so it is
+    // a pass; the only one, so in a sample pool under five, where all are sampled: the standard model confirms it
+    const point8 = 'Point 8 of the finance documents is in order';
     expect(s.calls.slice(n1).map((c) => [c.model, itemsIn(c).map((it) => it.text).join()]))
-      .toEqual([['fast', 'Point 8 of the finance documents is in order']]);
+      .toEqual([['fast', point8], ['standard', point8]]);
     expect(s.verifyCalls.map((c) => c.model)).toEqual(['fast', 'standard']); expect(sentNames(s.verifyCalls[1])).toEqual(expect.arrayContaining(['Credit Agreement.pdf', 'Term sheet (signed).pdf', 'Offtake termination notice.pdf']));   // the finding's own documents and the new one
     expect(s.verifyCalls.every((c) => !c.prompt.includes('"why"'))).toBe(true);   // the re-check asks only whether it stands: no reason nobody reads
     expect(next.marked).toEqual([f1]); expect(s.announced).toContain(f1);
@@ -2087,7 +2314,10 @@ describe('when something changes', () => {
   });
 
   it('a re-check always reads the new document that prompted it, even when the finding’s own sources fill the handful', async () => {
-    const recs = { d1: [FA, TS, IM, MODEL] }; const s = setup(twelve(), recs, { width: 2, checklist: () => TWELVE, affects: () => ({ affected: ['F1'] }) }); await deal(s.repo);
+    const recs = { d1: [FA, TS, IM, MODEL] };
+    const affects = (c: Call) => affectedMatching(c, /lock-up/i);
+    const s = setup(twelve(), recs, { flags: LOCKUP_FLAG, width: 2, checklist: () => TWELVE, affects });
+    await deal(s.repo);
     const f1 = val(await s.ai.firstPass('d1')).written[0]; expect(((await findingData(s.repo, f1)) as any).sources.length).toBeGreaterThanOrEqual(2);
     recs.d1.push(doc(35, 'Lock-up waiver letter.pdf', { summary: 'Lenders waive the lock-up ratio test.' })); val(await s.ai.firstPass('d1'));
     expect(s.verifyCalls.length).toBeGreaterThan(0); expect(s.verifyCalls[0].files.map((f) => fromStoreName(f.name)!.name)[0]).toBe('Lock-up waiver letter.pdf');
@@ -2096,8 +2326,9 @@ describe('when something changes', () => {
   it('marks two independent same-name document arrivals and leaves a repeated poll alone (#326)', async () => {
     const recs = { d1: [FA, TS, IM, MODEL] };
     const { ai, repo } = setup(twelve(), recs, {
+      flags: LOCKUP_FLAG,
       checklist: () => TWELVE,
-      affects: () => ({ affected: ['F1'] }),
+      affects: (c) => affectedMatching(c, /lock-up/i),
       verify: () => ({ stands: false }),
     });
     await deal(repo);
@@ -2122,7 +2353,7 @@ describe('when something changes', () => {
 
   it('the fast model’s doubt alone marks nothing, and when it says nothing is affected a shared word sets off nothing', async () => {
     const recs = { d1: [FA, TS, IM, MODEL] };
-    const s = setup(twelve(), recs, { checklist: () => TWELVE,
+    const s = setup(twelve(), recs, { flags: LOCKUP_FLAG, checklist: () => TWELVE,
       affects: (c, n) => (n === 1 ? affectedAs(c, 'F1') : { affected: [] }),
       verify: (c) => ({ stands: c.model !== 'fast' }) });
     await deal(s.repo);
@@ -2134,7 +2365,7 @@ describe('when something changes', () => {
 
   it('one batch of new documents is one question; everything it is said to affect is looked at, by the fast model first; and nothing written sets off more', async () => {
     const recs = { d1: [FA, TS, IM, MODEL] };
-    const s = setup(twelve(), recs, { checklist: () => TWELVE,
+    const s = setup(twelve(), recs, { flags: LOCKUP_FLAG, checklist: () => TWELVE,
       affects: (c) => affectedAs(c, 'F2', 'F1', 'F3', 'C4', 'C1', 'C9', 'C2', 'C6', 'C11'),
       verify: (c) => ({ stands: !c.prompt.includes('Second finding') }) });
     await deal(s.repo);
@@ -2143,17 +2374,46 @@ describe('when something changes', () => {
     const n = s.calls.length; recs.d1.push(doc(40, 'Board pack.pdf', { summary: 'Everything at once.' }), doc(41, 'Second pack.pdf', { summary: 'More of everything.' }));
     const r = val(await s.ai.firstPass('d1'));
     expect(s.affectCalls.length).toBe(1); expect(s.affectCalls[0].prompt).toContain('Board pack.pdf'); expect(s.affectCalls[0].prompt).toContain('Second pack.pdf');   // one question for the whole batch, not one a document
-    expect(s.calls.slice(n).map((c) => [c.model, itemsIn(c).map((it) => numOf(it.text)).join()])).toEqual([['fast', '5,2,10,3,7,12']]);                    // all six items it named, in its order, in one call of the fast model: each still comes out as it was, so the standard model is not asked
+    const looked = s.calls.slice(n);
+    // all six items it named, in its order, in one call of the fast model: each still comes out as it was
+    expect(looked.map((c) => [c.model, itemsIn(c).map((it) => numOf(it.text)).join()])[0])
+      .toEqual(['fast', '5,2,10,3,7,12']);
+    // all six are passes, so the sample takes at least five of them (max(5, ceil(6 / 10))): which five depends on
+    // the round, so only the count and the pool are checked
+    expect(looked.map((c) => c.model)).toEqual(['fast', 'standard']);
+    const sampled = itemsIn(looked[1]).map((it) => numOf(it.text));
+    expect(sampled.length).toBe(5);
+    expect(sampled.every((num) => [5, 2, 10, 3, 7, 12].includes(num))).toBe(true);
     expect(s.verifyCalls.map((c) => c.model)).toEqual(['fast', 'standard', 'fast', 'fast']); expect(r.marked).toEqual(['f_two']); expect((await findingData(s.repo, f1)).updated ?? false).toBe(false);   // all three findings: the fast model doubts one, and only that one goes to the standard model
     const again = s.calls.length + s.verifyCalls.length + s.affectCalls.length; expect(val(await s.ai.firstPass('d1')).marked).toEqual([]); expect(s.calls.length + s.verifyCalls.length + s.affectCalls.length).toBe(again);   // the mark it wrote, and the looks it took, start nothing further
   });
 
-  it('when the fast model cannot say, the keyword match decides; and a finding that cites a document no longer in the data room is marked without asking anyone', async () => {
-    const recs = { d1: [FA, TS, IM, MODEL] }; const s = setup(twelve(), recs, { checklist: () => TWELVE, verify: () => ({ stands: false }) }); await deal(s.repo);
+  it('the agent chooses what an unplaced finding is checked against; a vanished source is marked unasked', async () => {
+    const recs = { d1: [FA, TS, IM, MODEL] };
+    const WAIVER = 'Lock-up waiver letter.pdf';
+    const base = agentReads(recs, LOCKUP_FLAG);
+    // the agent of a re-check reads the waiver when it is there, and answers; the fast model never says what the arrivals affect
+    const agent = (c: Call) => {
+      if (!/raised on the deal earlier/.test(c.prompt)) return base(c);
+      const id = /^(f_\w+): /m.exec(c.prompt)![1];
+      const waiver = recs.d1.find((r) => r.name === WAIVER);
+      const read = { tool: 'read', docs: waiver ? [roomPath(waiver)] : [] };
+      return /This is turn 1 of/.test(c.prompt) ? read : { items: [{ id, result: 'ok' }] };
+    };
+    const verify = (c: Call) => ({ stands: !sentNames(c).includes(WAIVER) });
+    const s = setup(twelve(), recs, { flags: LOCKUP_FLAG, checklist: () => TWELVE, agent, verify });
+    await deal(s.repo);
     const f1 = val(await s.ai.firstPass('d1')).written[0];
-    recs.d1.push(doc(32, 'Lunch menu.pdf', { summary: 'Canteen menu.' })); expect(val(await s.ai.firstPass('d1')).marked).toEqual([]); expect(s.verifyCalls.length).toBe(0);   // nothing in it answers to the finding
-    recs.d1.push(doc(33, 'Lock-up waiver letter.pdf', { summary: 'Lenders waive the lock-up ratio test.' })); expect(val(await s.ai.firstPass('d1')).marked).toEqual([f1]); expect((await findingData(s.repo, f1)).updatedWhy).toBe('Lock-up waiver letter.pdf arrived');
-    const t = setup(twelve(), { d1: [FA, TS, IM, MODEL] }, { checklist: () => TWELVE }); await deal(t.repo); const g1 = val(await t.ai.firstPass('d1')).written[0];
+    recs.d1.push(doc(32, 'Lunch menu.pdf', { summary: 'Canteen menu.' }));
+    expect(val(await s.ai.firstPass('d1')).marked).toEqual([]);
+    // looked at again, and it stands: the agent found nothing against it
+    expect(s.verifyCalls.length).toBeGreaterThan(0);
+    recs.d1.push(doc(33, WAIVER, { summary: 'Lenders waive the lock-up ratio test.' }));
+    expect(val(await s.ai.firstPass('d1')).marked).toEqual([f1]);
+    expect((await findingData(s.repo, f1)).updatedWhy).toBe('Check of everything');
+    const t = setup(twelve(), { d1: [FA, TS, IM, MODEL] }, { flags: LOCKUP_FLAG, checklist: () => TWELVE });
+    await deal(t.repo);
+    const g1 = val(await t.ai.firstPass('d1')).written[0];
     t.recs.d1.splice(t.recs.d1.indexOf(TS), 1); const v = t.verifyCalls.length;
     expect(val(await t.ai.firstPass('d1')).marked).toEqual([g1]); expect((await findingData(t.repo, g1)).updatedWhy).toBe('A document it cites is no longer in the data room'); expect(t.verifyCalls.length).toBe(v);
   });
@@ -2400,7 +2660,12 @@ describe('when something changes', () => {
 });
 
 describe('checking everything again', () => {
-  const start = async (more: Parameters<typeof setup>[2] = {}, say?: Parameters<typeof twelve>[0]) => { const s = setup(twelve(say), { d1: [FA, TS, IM, MODEL] }, { checklist: () => TWELVE, ...more }); await deal(s.repo); const first = val(await s.ai.firstPass('d1')); return { s, f1: first.written[0], n: s.calls.length }; };
+  const start = async (more: Parameters<typeof setup>[2] = {}, say?: Parameters<typeof twelve>[0]) => {
+    const s = setup(twelve(say), { d1: [FA, TS, IM, MODEL] }, { flags: LOCKUP_FLAG, checklist: () => TWELVE, ...more });
+    await deal(s.repo);
+    const first = val(await s.ai.firstPass('d1'));
+    return { s, f1: first.written[0], n: s.calls.length };
+  };
 
   it('the fast model goes over everything, the standard model confirms what it flags and checks a sample of what it passed', async () => {
     // on the second look the fast model doubts point 5; the standard model does not; in the sample the standard model finds the first point it was given has no document behind it
@@ -2410,8 +2675,8 @@ describe('checking everything again', () => {
     s0.done = true; const r = val(await s.ai.checkAll({ dealId: 'd1' }));
     const after = s.calls.slice(n).map((c) => [c.model, itemsIn(c).map((it) => numOf(it.text)).join()]);
     // everything settled, by the fast model; what it flagged; then the sample: five of the eleven it passed (ten items and the finding), drawn by hash from the round's id, so every PC draws the same
-    expect(after.slice(0, 2)).toEqual([['fast', '2,3,4,5,6,7,8,9,10,11,12'], ['standard', '5']]); expect(after.length).toBe(3); expect(after[2][0]).toBe('standard');
-    const drawn = after[2][1].split(',').map(Number); expect(drawn).not.toContain(5); expect(drawn.length + (s.verifyCalls.length - 1)).toBe(5);
+    expect(after.slice(0, 2)).toEqual([['fast', '2,3,4,5,6,7,8,9,10,11,12'], ['standard', '5']]); expect(after.length).toBe(4); expect(after[2][0]).toBe('standard');
+    const drawn = after[2][1].split(',').map(Number); expect(drawn).not.toContain(5); expect(after[3]).toEqual(['standard', String(Math.min(...drawn))]); expect(drawn.length + (s.verifyCalls.length - 1)).toBe(5);   // the item the sample disagrees with is searched for by the agent, whose documents are read once more
     expect(s.verifyCalls[0].model).toBe('fast'); expect(s.verifyCalls.slice(1).map((c) => c.model)).toEqual(drawn.length === 5 ? [] : ['standard']);   // the one finding: the fast model says it stands; if it was drawn, the standard model looks too
     expect(r).toMatchObject({ items: 11, findings: 1, toReassess: 0, newFindings: 0, sample: { size: 5, overturned: 1 }, offerDeep: false });           // one in five overturned is not more than one in five
     expect(val(await s.ai.gaps('d1'))).toEqual([{ title: `Point ${Math.min(...drawn)} of the finance documents is in order` }]);                       // where they disagree the standard model's answer stands
@@ -2511,11 +2776,28 @@ describe('documents and runners together, on a real folder', () => {
       return new TextEncoder().encode(out + `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${at.map((n) => `${String(n).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${x}\n%%EOF\n`); };
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dil-ai-')); const vdr = path.join(root, 'vdr'); fs.mkdirSync(path.join(vdr, '01 Finance'), { recursive: true }); fs.mkdirSync(path.join(vdr, '09 Misc'));
     fs.writeFileSync(path.join(vdr, '01 Finance', 'Credit Agreement.pdf'), pdf('facility', 20)); fs.writeFileSync(path.join(vdr, '01 Finance', 'Term sheet.pdf'), pdf('term sheet', 5)); fs.writeFileSync(path.join(vdr, '09 Misc', 'Lunch menu.pdf'), pdf('menu', 1));
+    let asked: string[] = [];
     const svc = new StandInService((c) => {
       const call = c as Call;
       const d = (name: string) => new RegExp(`^(${LISTED_ID}): (?:.*/)?${name}`, 'm').exec(call.prompt)?.[1];
       if (call.prompt.startsWith('Describe the document')) { const name = /Describe the document (.*)\.\n/.exec(call.prompt)![1]; return JSON.stringify({ summary: `This is ${name}.`, keywords: ['lock-up'] }); }
+      if (isAgentAsk(call)) {   // the agent reads the agreement and the term sheet, and cites both for each item
+        if (/This is turn 1 of/.test(call.prompt)) {
+          // a later turn does not list them again
+          asked = ['b1', 's1'].filter((id) => new RegExp(`^${id}: `, 'm').test(call.prompt));
+          return JSON.stringify({ tool: 'read', docs: ['vdr/01 Finance/Credit Agreement.pdf', 'vdr/01 Finance/Term sheet.pdf'] });
+        }
+        const quote = 'As the item requires.';
+        const where = [
+          { doc: d('Credit Agreement.pdf'), page: 14, quote },
+          { doc: d('Term sheet.pdf'), page: 3, quote },
+        ];
+        // only the items it was asked about: a gap the standard model sends back to it is searched for alone
+        // the lock-up item is flagged for the standard model to settle; the other passes, and is sampled (all are)
+        return JSON.stringify({ items: asked.map((id) => ({ id, result: id === 'b1' ? 'finding' : 'ok', where })) });
+      }
       if (itemsIn(call).length) return JSON.stringify({ items: itemsIn(call).map((it) => (/lock-up/.test(it.text) ? { id: it.tag, result: 'finding', title: 'Lock-up differs', workstream: 'Legal', body: ['One says 1.25x. [1] The other 1.30x. [2]'], next: 'Ask counsel.', sources: [{ doc: d('Credit Agreement.pdf'), page: 14 }, { doc: d('Term sheet.pdf'), page: 3 }] } : { id: it.tag, result: 'more', need: 'model audit report' })) });
+      if (isTurn(call) && isFirstTurn(call)) return JSON.stringify(searchFor('lock-up'));
       return JSON.stringify({ text: 'It is 1.25x in the agreement. [1]', sources: [{ doc: d('Credit Agreement.pdf'), page: 14 }] });
     });
     const shared = nodeFolder(path.join(root, 'shared')), local = nodeFolder(path.join(root, 'local')); const keeper = new StoreKeeper(svc, local, { recheckMs: 0 }); const repo = memRepo(); await deal(repo);
@@ -2559,7 +2841,7 @@ describe('documents by their permanent id (#1162)', () => {
     s.ai.draft({ dealId: 'd1', questionId: 'q_1', questionText });
 
   it('a check lists each document by its docId, with no D label anywhere', async () => {
-    const s = setup(usual, undefined, { checklist: () => LIST });
+    const s = setup(usual, undefined, { flags: USUAL_FLAGS, checklist: () => LIST });
     await deal(s.repo);
     val(await s.ai.firstPass('d1'));
     expect(listedIds(s.calls[0])).toContain(FA.docId);
@@ -2573,7 +2855,8 @@ describe('documents by their permanent id (#1162)', () => {
     expect(r.sources).toEqual([{ doc: 'Credit Agreement.pdf', loc: 'p. 3', docId: FA.docId }]);
   });
 
-  it.each([['an id it was not given', SIDE.docId], ['its own id upper-cased', FA.docId.toUpperCase()]])(
+  it.each([['an id it was not given', SIDE.docId], ['its own id upper-cased', FA.docId.toUpperCase()],
+    ['a bare file name', 'Credit Agreement.pdf']])(
     'a reply citing %s is asked again, and the next reply is taken', async (_label, wrong) => {
     const cite = (n: number) => [{ doc: n === 1 ? wrong : FA.docId, page: 3 }];
     const s = setup((_c, n) => ({ status: 'found', text: 'It is 1.25x. [1]', sources: cite(n) }), { d1: [FA, SIDE] },
@@ -2584,14 +2867,26 @@ describe('documents by their permanent id (#1162)', () => {
     expect(r.sources.map((x) => x.docId)).toEqual([FA.docId]);
   });
 
+  it('a chat answer citing a document by its bare file name is asked again, and the next reply is taken', async () => {
+    const cite = (n: number) => [{ doc: n === 1 ? 'Credit Agreement.pdf' : FA.docId, page: 3 }];
+    const s = setup(citeAll, { d1: [FA] }, {
+      turn: (_c, n) => (n === 1 ? searchFor('lock-up ratio') : { text: 'It is 1.25x. [1]', sources: cite(n - 1) }) });
+    const r = val(await s.ai.answer(ask('What is the lock-up ratio?')));
+    expect(s.turns.length).toBe(3);
+    expect(s.turns[2].prompt).toBe(s.turns[1].prompt);
+    expect(r.sources.map((x) => x.docId)).toEqual([FA.docId]);
+  });
+
   it('a later question of a kept conversation may cite a document an earlier one opened, by the same id', async () => {
-    const turn = (c: Call) => (c.prompt.includes('Question: And the tenor?')
-      ? { text: 'The side letter says so. [1]', sources: [{ doc: SIDE.docId, page: 2 }] }
-      : { text: 'Step-in is allowed.', sources: [] });
+    const turn = (c: Call, n: number) => n === 1
+      ? searchFor('side letter step-in')
+      : c.prompt.includes('Question: And the tenor?')
+        ? { text: 'The side letter says so. [1]', sources: [{ doc: SIDE.docId, page: 2 }] }
+        : { text: 'Step-in is allowed.', sources: [] };
     const s = setup(citeAll, undefined, { talks: true, turn });
     const one = val(await s.ai.answer(ask('What does the side letter say about step-in?')));
     expect(one.thread!.opened).toContainEqual({ dealId: 'd1', docId: SIDE.docId });
-    expect(s.turns[0].prompt).toMatch(new RegExp(`^${SIDE.docId}: vdr/Side letter\\.pdf`, 'm'));
+    expect(s.turns[1].prompt).toContain(`${SIDE.docId} p. 1`);
     const later = { history: [{ role: 'me' as const, text: 'Step-in?' }], thread: one.thread };
     const two = val(await s.ai.answer(ask('And the tenor?', later)));
     expect(two.sources.map((x) => x.docId)).toEqual([SIDE.docId]);
@@ -2600,27 +2895,29 @@ describe('documents by their permanent id (#1162)', () => {
 
   it('on Home a document keeps the id it was first shown by when a second deal joins the conversation', async () => {
     const id = `d1/${SIDE.docId}`;
-    const turn = (c: Call) => (c.prompt.includes('Question: And the tenor?')
-      ? { text: 'The side letter says so. [1]', sources: [{ doc: id, page: 2 }] }
-      : { text: 'Step-in is allowed.', sources: [] });
+    const turn = (c: Call, n: number) => n === 1
+      ? searchFor('side letter step-in')
+      : c.prompt.includes('Question: And the tenor?')
+        ? { text: 'The side letter says so. [1]', sources: [{ doc: id, page: 2 }] }
+        : { text: 'Step-in is allowed.', sources: [] };
     const s = setup(citeAll, undefined, { talks: true, turn });
     const home = (message: string, dealIds: string[], extra: object = {}) =>
       ask(message, { dealId: undefined, dealIds, ...extra });
     const one = val(await s.ai.answer(home('What does the side letter say about step-in?', ['d1'])));
-    expect(s.turns[0].prompt).toMatch(new RegExp(`^${id}: vdr/Side letter\\.pdf`, 'm'));
+    expect(s.turns[1].prompt).toContain(`${id} p. 1`);
     const later = { history: [{ role: 'me' as const, text: 'Step-in?' }], thread: one.thread };
     const two = val(await s.ai.answer(home('And the tenor?', ['d1', 'd2'], later)));
     expect(two.sources.map((x) => x.docId)).toEqual([SIDE.docId]);
   });
 
   it('a chat reply citing a document it never opened is asked again', async () => {
-    const turn = (_c: Call, n: number) => ({
+    const turn = (_c: Call, n: number) => n === 1 ? searchFor('lock-up ratio') : {
       text: 'It is 1.25x. [1]',
-      sources: [{ doc: n === 1 ? OTHER.docId : FA.docId, page: 2 }],
-    });
+      sources: [{ doc: n === 2 ? OTHER.docId : FA.docId, page: 2 }],
+    };
     const s = setup(citeAll, undefined, { turn });
     const r = val(await s.ai.answer(ask('What is the lock-up ratio?')));
-    expect(s.turns.length).toBe(2);
+    expect(s.turns).toHaveLength(3);
     expect(r.sources.map((x) => x.docId)).toEqual([FA.docId]);
   });
 
@@ -2632,7 +2929,10 @@ describe('documents by their permanent id (#1162)', () => {
   });
 
   it('the same file in two deals is shown by two ids across deals, and each citation keeps its own deal', async () => {
-    const s = setup(citeAll, { d1: [FA], d2: [FA] }, { library: [], turn: () => ({ text: 'Done.', sources: [] }) });
+    const turn = (_c: Call, n: number) => n === 1
+      ? searchFor('lock-up ratio in the credit agreement')
+      : { text: 'Done.', sources: [] };
+    const s = setup(citeAll, { d1: [FA], d2: [FA] }, { library: [], turn });
     await deal(s.repo, 'd1');
     await deal(s.repo, 'd2', 'Project Wingtip');
     val(
@@ -2643,7 +2943,7 @@ describe('documents by their permanent id (#1162)', () => {
       }),
     );
     expect(listedIds(s.calls[0])).toEqual([`d1/${FA.docId}`, `d2/${FA.docId}`]);
-    expect(s.turns[0].prompt).toContain(`Passages:\nd1/${FA.docId} p. 1\nd2/${FA.docId} p. 1`);
+    expect(s.turns[1].prompt).toContain(`Passages:\nd1/${FA.docId} p. 1\nd2/${FA.docId} p. 1`);
   });
 
   it('a pick lists the ranking by docId and reads the documents the reply names by id', async () => {

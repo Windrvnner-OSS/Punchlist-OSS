@@ -4,6 +4,7 @@ import { MemoryLocal } from '../../src/adapters/local';
 import { initializeKeptText, saveKeptDrafts } from '../../src/app/keptText';
 import {
   inTwoVersions, logVersionQueue, nextLogVersion, qaEditorWorkstreams, qaPageView, queueView, twoVersionsQueue,
+  qaRowDraft, qaRowMark,
 } from '../../src/app/qaView';
 import { initialState, type Conflict, type State } from '../../src/app/state';
 import { Deal, Finding, Question, wordingHash, type Draft } from '../../src/domain/model';
@@ -174,8 +175,12 @@ it('searches the strip separately, wraps and keeps its place when search hides t
   expect(all).toMatchObject({ total: 7, position: 1, searchPosition: 1, previousId: qid(1), nextId: qid(12) });
   state.ui.queueSearch = 'q12 PROVIDE THE DECOMMISSIONING';
   const searched = queueView(state, scope);
-  expect(searched.shown.map(({ id }) => id)).toEqual([qid(12)]);
-  expect(searched).toMatchObject({ total: 7, position: 1, searchPosition: -1, previousId: qid(12), nextId: qid(12) });
+  expect(searched.shown.map(({ id }) => id)).toEqual([qid(12), qid(1200)]);
+  expect(searched).toMatchObject({ total: 7, position: 1, searchPosition: -1 });
+  state.ui.queueSearch = '1200 PROVIDE the decom';
+  const exact = queueView(state, scope);
+  expect(exact.shown.map(({ id }) => id)).toEqual([qid(1200)]);
+  expect(exact).toMatchObject({ total: 7, position: 1, searchPosition: -1, previousId: qid(1200), nextId: qid(1200) });
   state.ui.queueSearch = 'outside the log';
   expect(queueView(state, scope)).toMatchObject({ shown: [], searchPosition: -1, previousId: qid(1), nextId: qid(12) });
   state.ui.queueSearch = '';
@@ -223,4 +228,28 @@ it('uses Findings order and filters in the shared strip and keeps the selected f
     finding.id, conflict(finding, 'finding'),
   ]));
   expect(twoVersionsQueue(state, state.conflicts[tax.id]).map(({ id }) => id)).toEqual([lease.id, covenant.id, tax.id]);
+});
+
+it('keeps the row mark priority for versions, shared numbers and questions outside the filter', () => {
+  const state = fixture();
+  const shared = new Set([3, 23]);
+  const mark = (n: number, outside?: string) => qaRowMark(state, state.questions[qid(n)], shared, outside);
+  expect(mark(23, qid(23))).toBe('Two versions: open it to choose one');
+  expect(mark(3, qid(3))).toBe('Same number');
+  expect(mark(4, qid(4))).toBe('Outside this filter');
+  expect(mark(4)).toBe('');
+});
+
+it('shows a draft note on the row only when its ready draft is hidden with the Response column', () => {
+  const waiting = makeQuestion('Confirm the filing.', 3);
+  waiting.response = '  ';
+  const beside = { ...waiting, response: 'Received.' };
+  for (const hidden of [false, true]) {
+    expect(qaRowDraft(waiting, hidden)).toEqual({ waiting: LOG_RESPONSE, beside: false, showRowNote: hidden });
+    expect(qaRowDraft(beside, hidden)).toEqual({ waiting: '', beside: true, showRowNote: hidden });
+  }
+  waiting.draft!.text = '';
+  expect(qaRowDraft(waiting, true).showRowNote).toBe(false);
+  expect(qaRowDraft(beside, true).showRowNote).toBe(true);
+  expect(qaRowDraft(makeQuestion('Pending', 2), true).showRowNote).toBe(false);
 });

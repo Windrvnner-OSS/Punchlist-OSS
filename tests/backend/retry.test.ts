@@ -1,7 +1,7 @@
 /** Every AI call is asked again quietly before a failure is shown (decisions: Retries; src/backend/retry.ts). */
 import { describe, it, expect } from 'vitest';
 import { retrier, curable } from '../../src/backend/retry';
-import { setup, val, deal, doc, OK, itemsIn, Mem, type Call, nth } from './reviewKit';
+import { setup, val, deal, doc, OK, itemsIn, Mem, agentReads, type Call, nth } from './reviewKit';
 import type { Checklist } from '../../src/backend/ai';
 
 const fail = (extra: object = {}) => Object.assign(new Error('said 500: internal'), extra);
@@ -62,16 +62,38 @@ describe('every AI feature gets it', () => {
 
   it('a first pass of 2,100 items whose every call fails once, or comes back empty once, settles every item, and the usage log counts each try', async () => {
     const clean = setup((c) => (itemsIn(c).length ? reply(c) : {}), docs, { checklist: () => big, shared: new Mem(), installId: 'pc' }); await deal(clean.repo);
-    const expected = val(await clean.ai.firstPass('d1')); expect(expected.unsettled).toEqual([]); expect(clean.calls.filter((c) => itemsIn(c).length).length).toBeGreaterThan(100);   // every item really goes to the model
+    const expected = val(await clean.ai.firstPass('d1')); expect(expected.unsettled).toEqual([]);
+    // every item really goes to the check agent; the standard model settles the sample of the passes: a tenth of 2,100
+    expect(clean.agentCalls.length).toBeGreaterThan(100);
+    expect(clean.calls.flatMap((c) => itemsIn(c)).length).toBe(210);
     for (const how of ['fails', 'empty'] as const) {
       const seen = new Set<string>(); const usage: { calls: { calls: number }[] }[] = [];
-      const s = setup((c) => { if (!itemsIn(c).length) return {}; const key = c.model + c.prompt; if (!seen.has(key)) { seen.add(key); if (how === 'fails') throw fail(); return ''; } return reply(c); }, docs, { checklist: () => big, shared: new Mem(), installId: 'pc', usage: (e) => usage.push(e as never) });
+      // each call fails or comes back empty the first time it is asked
+      const flaky = () => { if (how === 'fails') throw fail(); return ''; };
+      const stand = agentReads(docs);
+      const script = (c: Call) => {
+        if (!itemsIn(c).length) return {};
+        const key = c.model + c.prompt;
+        if (seen.has(key)) return reply(c);
+        seen.add(key);
+        return flaky();
+      };
+      const s = setup(script, docs, {
+        checklist: () => big,
+        shared: new Mem(),
+        installId: 'pc',
+        usage: (e) => usage.push(e as never),
+        agent: (c, n) => (n % 2 ? flaky() : stand(c)),
+      });
       await deal(s.repo);
       const r = val(await s.ai.firstPass('d1'));
       expect(r.unsettled).toEqual([]); expect({ gaps: r.gaps.length, written: r.written.length }).toEqual({ gaps: expected.gaps.length, written: expected.written.length });   // as if nothing had failed
       const asked = s.calls.filter((c) => itemsIn(c).length);
       expect(asked.length).toBe(seen.size * 2);                                   // each call asked twice: once failing, once answered
-      expect(usage.flatMap((u) => u.calls).reduce((a, l) => a + l.calls, 0)).toBeGreaterThanOrEqual(asked.length);
+      // the same of the check agent's turns, taken in turn
+      expect(s.agentCalls.length % 2).toBe(0);
+      const counted = usage.flatMap((u) => u.calls).reduce((a, l) => a + l.calls, 0);
+      expect(counted).toBeGreaterThanOrEqual(asked.length + s.agentCalls.length);
     }
   }, 60_000);
 

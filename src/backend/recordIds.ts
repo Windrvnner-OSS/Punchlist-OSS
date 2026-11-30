@@ -49,30 +49,30 @@ export function citedDocs(reply: unknown): unknown[] {
     (key === 'doc' || key === 'document' ? [value] : citedDocs(value)));
 }
 
-/** the one document these that has this whole name or path, in any case, a wrapping quote taken off (#1018) */
-function byName<T extends ShownDoc>(said: string, sent: readonly T[], where: (rec: DocRecord) => string) {
+/** the one document these that has this whole path, in any case, a wrapping quote taken off; never a bare name */
+function byPath<T extends ShownDoc>(said: string, sent: readonly T[], where: (rec: DocRecord) => string) {
   const low = said.trim().replace(/^["'`]+|["'`]+$/g, '').toLowerCase();
-  const named = sent.filter((x) => x.rec.name.toLowerCase() === low || where(x.rec).toLowerCase() === low);
+  const named = sent.filter((x) => where(x.rec).toLowerCase() === low);
   return named.length === 1 ? named[0] : undefined;
 }
 
-/** which of the documents sent a citation names: by its id, exactly, in either form, or by its whole name or path */
+/** which of the documents sent a citation names: by its id, exactly, in either form, or by its whole path */
 export function sentAs<T extends ShownDoc>(doc: unknown, sent: readonly T[], where: (rec: DocRecord) => string) {
   if (typeof doc !== 'string') return undefined;
   const byId = sent.filter((x) => doc === docHandle(x, false) || doc === docHandle(x, true));
-  return byId.length === 1 ? byId[0] : byName(doc, sent, where);
+  return byId.length === 1 ? byId[0] : byPath(doc, sent, where);
 }
 
 /**
  * Whether a reply cites a document it was not given: a citation must name one by the id the prompt showed it by,
- * exactly, or by its whole name or path (#1162). `gone`: the ids of documents it was shown that are no longer there,
+ * exactly, or by its whole path (#1162). `gone`: the ids of documents it was shown that are no longer there,
  * which it may still cite (the citation is then dropped, not the reply)
  */
 export function citesUnsent(reply: unknown, sent: readonly ShownDoc[], spansDeals: boolean,
   where: (rec: DocRecord) => string, gone: readonly string[] = []): boolean {
   const ids = [...sent.map((x) => docHandle(x, spansDeals)), ...gone];
   return citedDocs(reply).some((doc) =>
-    typeof doc !== 'string' || (!ids.includes(doc) && !byName(doc, sent, where)));
+    typeof doc !== 'string' || (!ids.includes(doc) && !byPath(doc, sent, where)));
 }
 
 /** whether every document id in a model's text is one of these it was sent */

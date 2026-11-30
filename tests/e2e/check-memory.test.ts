@@ -9,8 +9,8 @@ import v8 from 'node:v8';
 import vm from 'node:vm';
 import { tmp, put, pdf, pcApp, newDeal, StandInService } from './kit';
 import {
-  isPickAsk,
-  isPickForAsk,
+  isAgentAsk,
+  agentWalks,
   isDescribeAsk,
   isAffectsAsk,
   isVerifyAsk,
@@ -26,17 +26,17 @@ const ITEMS = 2000, DOCS = 120, CHECKS = 3;
 const roots: string[] = []; afterAll(() => { for (const r of roots) fs.rmSync(r, { recursive: true, force: true }); });
 
 /** a model that answers at once and finds every item satisfied */
-const model = () => new StandInService((x) => {
+const model = () => { const agent = agentWalks(); return new StandInService((x) => {
   const c = x as Call;
   if (isDescribeAsk(c)) return JSON.stringify({ summary: 'An agreement.', keywords: ['agreement'] });
-  if (isPickAsk(c) || isPickForAsk(c)) return 'I cannot say';
+  if (isAgentAsk(c)) return JSON.stringify(agent(c));
   const items = itemsIn(c);
   if (items.length) return JSON.stringify({ items: items.map((it) => ({ id: it.tag, ...OK(c) })) });
   if (isAffectsAsk(c)) return JSON.stringify({ items: [], findings: [] });
   if (isHearAsk(c)) return JSON.stringify({ affected: [] });
   if (isVerifyAsk(c)) return JSON.stringify({ stands: true });
   return JSON.stringify({ text: 'It is signed. [1]', sources: [{ doc: nth(c, 1), page: 1 }] });
-});
+}); };
 
 /** the heap in use, in MB, after a full garbage collection (`gc` is turned on here, so the test needs no node flag) */
 v8.setFlagsFromString('--expose-gc'); const gc = vm.runInNewContext('gc') as () => void;

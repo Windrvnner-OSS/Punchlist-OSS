@@ -8,7 +8,7 @@ import { StoreKeeper } from '../../src/backend/storeKeeper';
 import { StandInService } from '../../src/backend/service';
 import { nodeAi } from '../../src/backend/ai';
 import { memRepo } from '../adapters/memRepo';
-import { setup, doc, val, ask, deal, finding, listed, itemsIn, Mem, checkLines, type Call, OK, nth, affectedAs }
+import { setup, doc, val, ask, deal, finding, listed, itemsIn, Mem, checkLines, type Call, OK, nth, affectedAs, agentReads, isAgentAsk }
   from './reviewKit';
 import type { DocRecord } from '../../src/backend/documents';
 
@@ -53,16 +53,21 @@ describe('the document service on real folders', () => {
     const wanted = await a.docs.wanted('d1', recs.map((r) => r.docId));
     expect(recs.map((r) => [r.name, r.pages, r.summary])).toEqual([['Credit Agreement.pdf', 4, undefined]]); expect(wanted.length).toBe(1);   // one credit agreement, the new draft; no side letter
     // with the real document service behind it, the first pass sees the document as gone: the finding that cites it is marked, and the item it satisfied is looked at again
-    const svc = new StandInService((c) => (c.prompt.includes('Check each of these')
+    let agentSays: ReturnType<typeof agentReads> | undefined; let gone = false;   // once the side letter is gone nothing in the room answers the item
+    const svc = new StandInService((c) => (isAgentAsk(c) ? JSON.stringify((gone ? { items: [{ id: 'k1', result: 'gap' }] } : (agentSays ??= agentReads({ d1: b.docs.records('d1') }))(c as never))) : c.prompt.includes('Check each of these')
       ? JSON.stringify({ items: [{ id: 'k1', result: 'ok', where: [{ doc: nth(c, 1), page: 1 }] }] })
       : c.prompt.includes('core documents') ? '{"core": []}' : 'I cannot say'));
     const keeper = new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock }); const repo = memRepo(clock); const shared = new Mem();
     const root2 = tmp(); const vdr2 = path.join(root2, 'vdr'); put(vdr2, 'Side letter.pdf', pdf('side letter step-in rights')); const b = pc(root2, 'office'); await indexAll(b, vdr2);
     const ai = nodeAi({ service: svc, docs: b.docs, keeper, repo, shared, installId: 'office', clock, checklist: () => ({ broad: [{ id: 'k1', text: 'The side letter gives step-in rights' }], product: [], sector: [] }) });
     await deal(repo); await finding(repo, 'f_1', 'Side letter limits step-in', { sources: [{ doc: 'Side letter.pdf', loc: 'p. 1', docId: b.docs.records('d1')[0].docId }] });
-    val(await ai.firstPass('d1')); const n = svc.calls.length; fs.rmSync(path.join(vdr2, 'Side letter.pdf')); put(vdr2, 'Other.pdf', pdf('canteen menu')); await indexAll(b, vdr2);
+    val(await ai.firstPass('d1')); const n = svc.calls.length; gone = true; fs.rmSync(path.join(vdr2, 'Side letter.pdf')); put(vdr2, 'Other.pdf', pdf('canteen menu')); await indexAll(b, vdr2);
     const r = val(await ai.firstPass('d1')); const f = val(await repo.get('finding', 'f_1'))!.envelope.data as any;
-    expect(r.marked).toEqual(['f_1']); expect(f).toMatchObject({ updated: true, updatedWhy: 'A document it cites is no longer in the data room' }); expect(checkLines(shared).filter((l) => l.item).map((l) => l.result)).toEqual(['ok', 'gap']); expect(r.gaps).toEqual([{ title: 'The side letter gives step-in rights' }]);
+    expect(r.marked).toEqual(['f_1']);
+    expect(f).toMatchObject({ updated: true, updatedWhy: 'A document it cites is no longer in the data room' });
+    // the first pass's ok, the sample's ok that re-settles it (a pool under five is all sampled), then the gap
+    expect(checkLines(shared).filter((l) => l.item).map((l) => l.result)).toEqual(['ok', 'ok', 'gap']);
+    expect(r.gaps).toEqual([{ title: 'The side letter gives step-in rights' }]);
   });
 
   it('a binary Excel model (.xlsb) and an OpenDocument sheet (.ods) are spreadsheets: cells, not pages, and no conversion', async () => {
@@ -75,10 +80,16 @@ describe('the document service on real folders', () => {
 describe('other', () => {
   it('a chat answer is told it holds a handful of the data room, and how many it read comes back with it', async () => {
     const many = Array.from({ length: 400 }, (_, i) => doc(100 + i, `Contract ${String(i).padStart(3, '0')}.pdf`, { words: ['contract', 'supplier', 'price', 'control'] }));
-    const s = setup(() => ({ text: 'None of the contracts in the data room contains a change of control clause.', sources: [] }), { d1: many }, { pick: () => ({ read: [1, 2, 3, 4, 5, 6, 7, 8] }) });
+    const s = setup((c) => (c.prompt.includes('This is turn 1 of')
+      ? { tool: 'search', what: 'documents', query: 'contract change of control' }
+      : { text: 'None of the documents I searched contains a change of control clause.', sources: [] }),
+    { d1: many });
     const a = val(await s.ai.answer(ask('Does any contract in the data room contain a change of control clause?')));
-    expect(s.calls[0].files.length).toBe(8); expect(a.read).toEqual({ docs: 8, of: 400 });
-    expect(s.calls[0].prompt).toContain('These are 8 of the 400 documents in the data room: the ones chosen as likeliest to bear on this. You have not seen the others, so do not say what the data room as a whole does or does not contain; say what these documents show.');
+    expect(s.calls[1].files.length).toBe(8);
+    expect(a.read).toEqual({ docs: 8, of: 400 });
+    expect(s.calls[1].prompt).toContain('These are 8 of the 400 documents in the data room: '
+      + 'the ones chosen as likeliest to bear on this. You have not seen the others, '
+      + 'so do not say what the data room as a whole does or does not contain; say what these documents show.');
   });
 
   it('two PCs whose clocks differ: the later result wins on both, whatever the clocks say', async () => {
@@ -93,7 +104,13 @@ describe('other', () => {
       pick: () => ({ read: [1, 2] }) });
     const r2 = val(await home.ai.firstPass('d1'));
     expect(r2.gaps).toEqual([]); expect(val(await home.ai.gaps('d1'))).toEqual([]); expect(val(await office.ai.gaps('d1'))).toEqual([]);
-    expect(checkLines(shared).filter((l) => l.item).map((l) => [l.at.slice(11, 16), l.result, l.n > 0])).toEqual([['09:05', 'gap', true], ['09:00', 'ok', true]]);   // written later, stamped earlier, and still the later one
+    expect(checkLines(shared).filter((l) => l.item).map((l) => [l.at.slice(11, 16), l.result, l.n > 0])).toEqual([
+      ['09:05', 'ok', true],
+      ['09:05', 'gap', true],
+      ['09:00', 'ok', true],
+    ]);
+    // office: the agent's pass, then the sample's gap that replaces it; home's ok is written later, stamped earlier,
+    // and still the later one
   });
 
   it('"Check again" pressed while the first pass is starting: the two share one round, and no finding is written twice', async () => {
@@ -122,7 +139,9 @@ describe('other', () => {
   it('one document that cannot be sent costs only itself a failed try at being described', async () => {
     const recs: Record<string, DocRecord[]> = { d1: [doc(1, 'Too large.pdf', { words: ['facility'] }), doc(2, 'Credit Agreement.pdf', { words: ['facility'] }), doc(3, 'Term sheet.pdf', { words: ['term'] }), doc(4, 'Information memorandum.pdf', { words: ['information'] })] };
     const tries = new Map<string, number>(); let now = Date.UTC(2026, 10, 10, 9, 0, 0); const at = () => new Date(now += 1).toISOString();
-    const s = setup(() => ({ text: 'x', sources: [] }), recs, { describes: true, clock: at, pick: () => ({ read: [] }),
+    const s = setup((c) => (c.prompt.includes('This is turn 1 of')
+      ? { tool: 'search', what: 'documents', query: 'facility term sheet information memorandum' }
+      : { text: 'x', sources: [] }), recs, { describes: true, clock: at, pick: () => ({ read: [] }),
       wanted: async (d, ids) => recs[d].filter((r) => ids.includes(r.docId)).map((r) => ({ docId: r.docId, name: r.name, read: () => { if (r.name === 'Too large.pdf') throw new Error('413 too large'); return new TextEncoder().encode(r.name); } })) });
     for (let round = 0; round < 3; round++) { val(await s.ai.answer(ask(`Round ${round}`))); await s.ai.described('d1'); recs.d1 = [...recs.d1, doc(50 + round, `New file ${round}.pdf`, { words: [] })]; now += 10 * 60_000; }   // the data room changes: the core documents are chosen again
     recs.d1 = recs.d1.filter((r) => r.name !== 'Too large.pdf'); now += 24 * 3600_000;                       // the file that could not be sent is taken out of the data room, and a day passes

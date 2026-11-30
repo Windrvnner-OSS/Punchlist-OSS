@@ -4,13 +4,11 @@ import { render } from 'preact';
 import { act } from 'preact/test-utils';
 import './keptTextSession';
 import { EditField } from '../../src/ui/editField';
-import { atLimit, limitClass, limitTitle } from '../../src/ui/limit';
+import { limitClass, limitTitle } from '../../src/ui/limit';
 import { TEXT_MAX, TOO_LONG } from '../../src/domain/importExport';
 
 describe('a text box at the Excel cell limit', () => {
-  it('is at the limit only when the text fills one cell', () => {
-    expect(atLimit('x'.repeat(TEXT_MAX - 1))).toBe(false);
-    expect(atLimit('x'.repeat(TEXT_MAX))).toBe(true);
+  it('keeps shorter text free of the limit styling and tooltip', () => {
     expect(limitClass('short')).toBe('');
     expect(limitTitle('short')).toBeUndefined();
   });

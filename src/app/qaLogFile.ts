@@ -16,6 +16,10 @@ export type PlaceKept = (ask: KeptAsk[]) => Promise<number[] | null>;
 export const NEW_KEPT_ROW = -1;
 export const LEAVE_KEPT_OUT = -2;
 
+export const changedKeptCells = (cells: KeptAsk['cells']) => cells.filter((cell) => cell.changed);
+export const unplacedKeptCount = (choices: (number | undefined)[]) =>
+  choices.filter((choice) => choice === undefined).length;
+
 /** Each existing row can take at most one of the edits being placed. */
 export function keptRowTaken(asks: KeptAsk[], choices: (number | undefined)[], edit: number, candidate: number) {
   const row = asks[edit]?.rows[candidate]?.row;

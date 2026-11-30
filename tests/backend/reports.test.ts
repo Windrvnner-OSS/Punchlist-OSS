@@ -111,9 +111,11 @@ describe('reported periods in the findings sweep (#432)', () => {
     },
   );
 
-  it('sweeps each period under a folder named Monthly Reporting', () => {
-    expect(candidates('Operating Report.pdf', dates, 'Operations/Monthly Reporting').docs.map((d) => d.docId))
+  it('sweeps each period under a folder named Monthly Reports, and reads no cadence from "Reporting"', () => {
+    expect(candidates('Operating Report.pdf', dates, 'Operations/Monthly Reports').docs.map((d) => d.docId))
       .toEqual(['0', '1']);
+    expect(candidates('Operating Report.pdf', dates, 'Operations/Monthly Reporting').docs.map((d) => d.docId))
+      .toEqual(['1']);
   });
 
   it.each([
@@ -139,8 +141,6 @@ describe('reported periods in the findings sweep (#432)', () => {
     ['Monthly Operating Report January 2025 North Plant.pdf', ['2025-01-31', '2025-02-03']],
     ['Monthly Operating Report North Plant January 2025.pdf', ['2025-01-31', '2025-02-03']],
     ['January 2025 Monthly Report.pdf', ['2025-01-31', '2025-02-03']],
-    ['Monthly Report - January 2025.pdf', ['Draft 2025-01-31', 'Final 2025-02-03']],
-    ['Monthly Report January 2025.pdf', ['Draft 2025-01-31', 'Issued 2025-02-03']],
     ['Monthly Report January 2025.pdf', ['North Plant 2025-01-31', '2025-02-03 North Plant']],
     ['Monthly Operating Report for the month ended January 31, 2025.pdf', ['2025-01-31', '2025-02-03']],
     ['Monthly Operating Report for the month of January 2025.pdf', ['2025-01-31', '2025-02-03']],
@@ -148,7 +148,6 @@ describe('reported periods in the findings sweep (#432)', () => {
     ['Monthly Operating Report for (January 2025) Issued for Review.pdf', ['2025-01-31', '2025-02-03']],
     ['Monthly Operating Report for January 31, 2025 (Issued).pdf', ['2025-01-31', '2025-02-03']],
     ['Quarterly Operating Report for the quarter ended March 31, 2025.pdf', ['2025-03-31', '2025-04-03']],
-    ['Monthly Report - January 2025.pdf', ['Draft - 2025-01-31', '2025-02-03 - Final']],
     ['Monthly Operating Report (January 2025 - Issued 2025-02-03).pdf', ['2025-01-31', '2025-02-03']],
     ['Monthly Operating Report (January 2025 - Credit Agreement dated 2024-04-15).pdf',
       ['2025-01-31', '2025-02-03']],
@@ -177,6 +176,15 @@ describe('reported periods in the findings sweep (#432)', () => {
     const result = candidates(name, folders);
     expect(result.docs.map((d) => d.docId)).toEqual(['1']);
     expect(result.earlier.get('1')).toEqual(['0']);
+  });
+  it.each([
+    ['Monthly Report - January 2025.pdf', ['Draft 2025-01-31', 'Final 2025-02-03']],
+    ['Monthly Report January 2025.pdf', ['Draft 2025-01-31', 'Issued 2025-02-03']],
+    ['Monthly Report - January 2025.pdf', ['Draft - 2025-01-31', '2025-02-03 - Final']],
+  ])('sweeps every report whose dated folders carry different labels: %s %j', (name, folders) => {
+    const result = candidates(name, folders);
+    expect(result.docs.map((d) => d.docId)).toEqual(['0', '1']);
+    expect(result.earlier.size).toBe(0);
   });
   it('sweeps the current report when its labeled issuance date changed', () => {
     const names = ['2025-01-31', '2025-02-03']
@@ -1004,8 +1012,8 @@ describe('third-party reports by their permanent ids (#1162)', () => {
 
 describe('third-party reports in the app’s checks', () => {
   /**
-   * the room's reports, two dated drafts of the IE report with a blackline, and another project's IE report among the
-   * precedents
+   * the room's reports, two dated drafts of the IE report with a blackline, and a second IE report in a Precedents
+   * folder, which is an ordinary folder
    */
   const recs = () => {
     const base = room().filter(
@@ -1042,7 +1050,7 @@ describe('third-party reports in the app’s checks', () => {
   });
 
   it('once the first pass gets to the end, each issue of every report is a finding on the deal, citing the '
-    + 'newest draft; precedents, earlier drafts and blacklines are not read', async () => {
+    + 'newest draft; earlier drafts and blacklines are not read', async () => {
     const shared = new Mem();
     const s = setupReports(script, { d1: recs() }, { shared, installId: 'pc1', checklist, reports: script });
     await deal(s.repo);
@@ -1053,7 +1061,8 @@ describe('third-party reports in the app’s checks', () => {
       .map((c) => `${fromStoreName(c.files[0].name)!.name}`);
     // 60 issues, one call, one draft
     expect(read.filter((n) => n === 'Independent Engineer Report.pdf').length).toBe(1);
-    expect(read.some((n) => /Project Coho|blackline/.test(n))).toBe(false);
+    expect(read.some((n) => /blackline/.test(n))).toBe(false);
+    expect(read.filter((n) => /Project Coho/.test(n)).length).toBe(1);   // a Precedents folder is read like any other
     const fs = val(await s.repo.list('finding', 'd1')).map((l) => l.envelope.data as Finding);
     const expected = Object.entries(ISSUES)
       .filter(([n]) => n !== 'Tax Opinion.pdf')

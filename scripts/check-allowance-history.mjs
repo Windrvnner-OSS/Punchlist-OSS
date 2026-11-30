@@ -1,5 +1,6 @@
 // Fails when an allowance file grows relative to main: every entry, whether it cites an issue or a decision, may only
 // be kept, lowered or removed, and a decision must already be on main's scripts/verified-decisions.json.
+// Three unchanged display entries can switch from their original issues to the decision in #1384.
 // A pane-of-glass issue entry may move to the new text of an edited line (scripts/allowance-moves.mjs).
 // Needs full history (CI's static job has it).
 import { existsSync, readFileSync } from 'node:fs';
@@ -9,6 +10,17 @@ import { scanUi } from './ui-scan.mjs';
 
 const paneOfGlassFile = ALLOWANCE_FILES[0];
 const verifiedFile = 'scripts/verified-decisions.json';
+
+const displayDecision = 'Formatting a value for display, and screen-only state such as focus, an open menu, '
+  + 'or scroll position, stay in `src/ui` (#1384).';
+
+// Exact original entries reviewed under #1240, including the three matches on the research label's line.
+const reviewedDisplayEntries = [
+  [1245, 1, 'src/ui/docPanel.tsx', 'pattern', 'const isNumber = (cell: string) => /^[\\d.,()%-]+$/.test(cell);'],
+  [1376, 3, 'src/ui/research.tsx', 'pattern',
+    "const now = (text: string) => text.replace(/^Searched /, 'Searching ')"
+    + ".replace(/^Reviewed /, 'Reviewing ').replace(/^Listed /, 'Listing ');"],
+];
 
 // On the branch introducing an allowance, main's own screens are the record of the exceptions that already exist.
 function mainScreenMatches(at) {
@@ -23,14 +35,22 @@ function ceilingFor(file, at) {
   return file === paneOfGlassFile ? mainScreenMatches(at) : null;
 }
 
-// An entry that main justifies with an issue keeps that issue: moving it to another issue or a decision is a swap.
-function swapProblem(entry, onMain) {
+// #1384 covers only these historical issue entries at their reviewed counts and original keys.
+function reviewedDisplayChange(file, entry, onMain) {
+  if (file !== paneOfGlassFile || entry.decision !== displayDecision || entry.count !== onMain.count) return false;
+  return reviewedDisplayEntries.some(([issue, count, source, kind, line]) =>
+    onMain.issue === issue && entry.count === count
+    && entry.file === source && entry.kind === kind && entry.line === line);
+}
+
+function swapProblem(file, entry, onMain) {
   if (onMain?.issue === undefined || entry.issue === onMain.issue) return null;
+  if (entry.issue === undefined && reviewedDisplayChange(file, entry, onMain)) return null;
   const now = entry.issue === undefined ? 'decision' : `issue ${entry.issue}`;
   return `${describe(entry)}: ${now} replaces main's issue ${onMain.issue}`;
 }
 
-function growthProblems(entries, ceiling, movedAllowance) {
+function growthProblems(file, entries, ceiling, movedAllowance) {
   const problems = [];
   for (const entry of entries) {
     const onMain = ceiling.find((each) => keyOf(each) === keyOf(entry));
@@ -38,7 +58,7 @@ function growthProblems(entries, ceiling, movedAllowance) {
     if (entry.count > allowed) {
       problems.push(`${describe(entry)}: count ${entry.count} is above main's ${allowed}`);
     }
-    problems.push(...[swapProblem(entry, onMain)].filter(Boolean));
+    problems.push(...[swapProblem(file, entry, onMain)].filter(Boolean));
   }
   return problems;
 }
@@ -60,7 +80,7 @@ function historyProblems(at) {
     }
     const ceiling = ceilingFor(file, at);
     const movedAllowance = file === paneOfGlassFile ? movedLines(ceiling, at) : () => 0;
-    if (ceiling) problems.push(...growthProblems(entries, ceiling, movedAllowance));
+    if (ceiling) problems.push(...growthProblems(file, entries, ceiling, movedAllowance));
     problems.push(...decisionProblems(entries, verifiedOnMain));
   }
   return problems;

@@ -1,6 +1,7 @@
 import type { Store } from './store';
 import type { Question, QuestionStatus } from '../domain/model';
 import { workstreamChoices } from '../domain/order';
+import { wordStartMatcher } from '../domain/words';
 import type { Scope } from './conversations';
 import { eligibleForDraft, hasLogVersion } from './drafting';
 import {
@@ -48,6 +49,20 @@ export function qaPageView(state: State, dealId: string, hasHeldResponse: (quest
     draftable: rows.filter((question) => eligibleForDraft(question) && !hasHeldResponse(question)).length,
     showResolve: qaFilter.status === 'versions' && rows.some((question) => hasLogVersion(state, question)),
   };
+}
+
+export function qaRowMark(state: State, question: Question, shared: Set<number>, outsideFilter?: string) {
+  const versions = qaVersions(state, question);
+  if (versions) return `${versions}: open it to choose one`;
+  if (shared.has(question.n)) return 'Same number';
+  return question.id === outsideFilter ? 'Outside this filter' : '';
+}
+
+export function qaRowDraft(question: Question, responseHidden: boolean) {
+  const found = question.draft?.status === 'found' ? question.draft : undefined;
+  const beside = !!found && !!question.response.trim();
+  const waiting = found && !beside ? found.text : '';
+  return { waiting, beside, showRowNote: responseHidden && !!(waiting || beside) };
 }
 
 /** Editing a question can keep a workstream named in the imported log. */
@@ -107,8 +122,9 @@ function queueItems(state: State, scope: QueueScope): QueueItem[] {
 export function queueView(state: State, scope: QueueScope) {
   const items = queueItems(state, scope);
   const currentId = scope.kind === 'question' ? scope.questionId : scope.findingId;
-  const search = state.ui.queueSearch.toLowerCase();
-  const shown = items.filter((item) => !search || `${item.num} ${item.title}`.toLowerCase().includes(search));
+  const matches = wordStartMatcher(state.ui.queueSearch);
+  // "Q12" and "12" both find Q12.
+  const shown = items.filter((item) => matches(`${item.num} ${item.num.slice(1)} ${item.title}`));
   const position = items.findIndex((item) => item.id === currentId);
   const searchPosition = shown.findIndex((item) => item.id === currentId);
   // When the search finds nothing, the arrows still step through the whole queue.

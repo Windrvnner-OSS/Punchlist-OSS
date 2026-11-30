@@ -6,6 +6,7 @@ import { StoreKeeper, fromStoreName } from '../../src/backend/storeKeeper';
 import { memRepo, Mem } from '../adapters/memRepo';
 import type { Repository } from '../../src/ports';
 import type { DocRecord } from '../../src/backend/documents';
+import { roomPath } from '../../src/backend/families';
 
 export { Mem };
 /** A disk that fills part way through a write: `tear` keeps that many characters of the next append, then throws. */
@@ -42,6 +43,8 @@ export const sentNames = (c: Call) => c.files.map((f) => fromStoreName(f.name)!.
 let t = 0; export const clock = () => new Date(Date.UTC(2026, 10, 10, 9, 0, 0, t++)).toISOString();
 
 export const isCoreAsk = (c: { prompt: string }) => c.prompt.includes('Which are the core documents');
+/** the earlier-responses agent's call: a model looking through the Q&A log for responses to a question being drafted */
+export const isEarlierAsk = (c: { system?: string }) => !!c.system?.includes('looking through a deal\'s Q&A log');
 export const isFixAsk = (c: { prompt: string }) => c.prompt.includes('It cannot be read as written');
 export const isAffectsAsk = (c: { prompt: string }) => c.prompt.includes('Which of them could the new documents change?');
 /** the ids an affects prompt lists in its block headed by `head`, in order (#1162) */
@@ -54,6 +57,17 @@ export const affectsShown = (c: { prompt: string }) => ({
   findings: affectsBlock(c, "These are the deal's open findings"),
   items: affectsBlock(c, 'These are the checklist items already settled'),
 });
+/**
+ * an affects reply naming each settled item or open finding whose words match `pattern`, with the first new document
+ * shown: the fast model's answer where a test needs it to place the arrivals as a person would
+ */
+export function affectedMatching(c: { prompt: string }, pattern: RegExp) {
+  const [doc] = affectsShown(c).docs;
+  const heads = ["These are the deal's open findings", 'These are the checklist items already settled'];
+  const blocks = c.prompt.split('\n\n').filter((b) => heads.some((h) => b.startsWith(h)));
+  const lines = blocks.flatMap((b) => b.split('\n').slice(1));
+  return { affected: lines.filter((l) => pattern.test(l)).map((l) => `${l.slice(0, l.indexOf(': '))} ${doc}`) };
+}
 /** a look at responses whose pairs name the nth finding its prompt lists (F1) by that finding's id (#1162) */
 export function heardAs(c: { prompt: string }, ...pairs: string[]) {
   const findings = affectsBlock(c, 'These are open findings on the deal');
@@ -67,10 +81,8 @@ export function affectedAs(c: { prompt: string }, ...pairs: string[]) {
 }
 export const isVerifyAsk = (c: { prompt: string }) => c.prompt.includes('does it still stand as written?') || c.prompt.includes('does it stay closed?');
 export const isPickAsk = (c: { prompt: string }) => c.prompt.includes('Which of them should be read for this?');
-export const isQueryAsk = (c: { prompt: string }) => c.prompt.includes('write up to 3 short searches');
 /** the words that head the items of a check prompt */
 const CHECK_ITEMS = 'Check each of these checklist items, each with its id, against the documents:\n';
-export const isPickForAsk = (c: { prompt: string }) => c.prompt.includes('Which of them should be read for each of these?');
 export const isDescribeAsk = (c: { prompt: string }) => c.prompt.startsWith('Describe the document ');
 export const isHearAsk = (c: { prompt: string }) => c.prompt.includes('Which findings could a response change?');
 /**
@@ -106,19 +118,133 @@ export const listed = (c: Call) =>
 /** what the stand-in fast model knows short names to stand for, as a real one would */
 
 type Hook = (c: Call, n: number) => unknown;
-/** a call made while a check hands the items it left open to the chat agent (`fill`): its turns and its search helper's reads */
-export const isFillAsk = (c: { prompt: string }) => c.prompt.includes('were not settled by the documents first chosen for them');
-/** what the stand-in says when a check fills its gaps, unless a test says otherwise: the agent finds nothing more */
-const nothingMore = (c: Call) => (c.system?.includes('You work in turns') ? { text: 'Nothing in the data room settles them.', sources: [] } : { text: '', sources: [] });
+/** a turn of the check agent, which finds the documents for the items a check has none recorded for */
+export const isAgentAsk = (c: { system?: string }) => !!c.system?.includes('You are checking a batch of due-diligence');
+/**
+ * What the stand-in check agent says unless a test says otherwise: it reads the first four documents the deal has, then cites
+ * the first of them for every item as satisfied, so that the standard model, which `settle` asks next, decides.
+ */
+export const agentReads = (recs: Record<string, DocRecord[]>, flags?: Flags) => {
+  let items: AskedItem[] = [];
+  return (c: Call) => {
+    // a kept conversation sends only what is new after its first turn, so the items are kept from the first
+    if (/This is turn 1 of/.test(c.prompt)) items = itemsOfAgentAsk(c);
+    const names = Object.values(recs).flat().slice(0, 4).map((r) => roomPath(r));
+    if (/This is turn 1 of/.test(c.prompt) && names.length) return { tool: 'read', docs: names };
+    return citeEach(c, items, flags);
+  };
+};
+/** the items a check agent's first turn lists, by id */
+const itemsOfAgentAsk = (c: Call): AskedItem[] =>
+  [...c.prompt.split('\n\n').slice(1, 2)[0].matchAll(/^(\S+): (.*)$/gm)].map((m) => ({ id: m[1], text: m[2] }));
+/** an item as the check agent is asked about it */
+type AskedItem = { id: string; text: string };
+/**
+ * What the stand-in fast agent says of the items a test plants (#1553): 'finding' flags it, with the documents it
+ * cites, for the standard model to settle; 'gap' says nothing was found. Any other item is passed.
+ */
+export type Flags = (item: AskedItem) => 'finding' | 'gap' | undefined;
+/** the answer that cites every document opened so far for every item, or calls it a gap when none is */
+const citeEach = (c: Call, items: AskedItem[], flags?: Flags) => {
+  const opened = new Map([...c.prompt.matchAll(new RegExp(`^(${LISTED_ID}): ([^\\n]*)$`, 'gm'))].map((m) => [m[1], m[2]]));
+  const place = (id: string, name: string) => (/\.(xlsx|xlsm|xlsb|xls|ods|csv)\b/i.test(name)
+    ? { doc: id, sheet: 'Sheet1', cell: 'A1' } : { doc: id, page: 1, quote: 'As the item requires.' });
+  const where = [...opened].map(([id, name]) => place(id, name));
+  return { items: items.map((it) => ({ id: it.id, result: where.length ? flags?.(it) ?? 'ok' : 'gap', where })) };
+};
+/**
+ * A stand-in check agent for a data room whose files are not known beforehand (end-to-end tests): it opens folders,
+ * the first subfolder at each level, until one lists files, reads up to eight, and cites them for every item.
+ */
+export const agentWalks = (flags?: Flags) => {
+  let items: AskedItem[] = [];
+  let reading = false;
+  const visited = new Set<string>();
+  return (c: Call) => {
+    if (/This is turn 1 of/.test(c.prompt)) {
+      items = itemsOfAgentAsk(c);
+      reading = false;
+      visited.clear();
+      return { tool: 'open_folder' };
+    }
+    if (reading) return citeEach(c, items, flags);
+    const blocks = (heading: string) => [...c.prompt.matchAll(new RegExp(`${heading}:\\n((?:  .*\\n?)+)`, 'g'))]
+      .flatMap((m) => m[1].split('\n').filter(Boolean).map((l) => l.trim().split(' — ')[0]));
+    const files = blocks('Files');
+    if (files.length) {
+      reading = true;
+      return { tool: 'read', docs: files.slice(0, 8) };
+    }
+    const next = blocks('Subfolders').find((f) => !visited.has(f));
+    if (!next) return citeEach(c, items, flags);
+    visited.add(next);
+    return { tool: 'open_folder', folder: next };
+  };
+};
+/**
+ * A stand-in earlier-responses model: it searches the Q&A log for `query`, then names the questions it was shown whose
+ * wording matches `pattern`
+ */
+export const earlierFinds = (query: string, pattern: RegExp) => (c: Call) => {
+  const rows = [...c.prompt.matchAll(/^(q_\w+)[^\n]*\nQuestion: (.*)$/gm)];
+  if (!c.prompt.includes('You searched Q&A')) return { tool: 'search', query };
+  return { earlier: rows.filter((row) => pattern.test(row[2])).map((row) => row[1]) };
+};
 /** what a test may give `setup` besides the app's own options; `changes`: a Word draft's tracked changes */
 type SetupMore = Partial<AiOptions> & {
-  pick?: Hook; fix?: Hook; affects?: Hook; verify?: Hook; hears?: Hook; pickFor?: Hook; query?: Hook; fill?: Hook;
+  agent?: Hook; earlier?: Hook; flags?: Flags; pick?: Hook; fix?: Hook; affects?: Hook; verify?: Hook; hears?: Hook;
   describes?: boolean; describe?: Hook; wanted?: AiDocs['wanted']; away?: AiDocs['away']; changes?: AiDocs['changes'];
 };
 export function setup(script: Hook, recs: Record<string, DocRecord[]>, more: SetupMore = {}) {
-  const calls: Call[] = []; const coreCalls: Call[] = []; const pickCalls: Call[] = []; const fixCalls: Call[] = []; const affectCalls: Call[] = []; const verifyCalls: Call[] = []; const hearCalls: Call[] = []; const pickForCalls: Call[] = []; const queryCalls: Call[] = []; const describeCalls: Call[] = []; const fillCalls: Call[] = []; const usage: UsageEntry[] = []; const all: Call[] = [];
-  const { pick = () => 'I cannot say', fix = () => '{}', affects = () => 'I cannot say', verify = () => ({ stands: true }), hears = () => ({ affected: [] }), pickFor = () => 'I cannot say', query = () => 'I cannot say', fill = nothingMore, describes = false, describe = (c: Call) => ({ summary: `This is ${/Describe the document (.*)\.\n/.exec(c.prompt)![1]}.`, keywords: ['described'] }), wanted, away, ...options } = more;
-  const svc = new StandInService((c) => { const call = c as Call; all.push(call); const r = isFillAsk(call) ? (fillCalls.push(call), fill(call, fillCalls.length)) : isFixAsk(call) ? (fixCalls.push(call), fix(call, fixCalls.length)) : isDescribeAsk(call) ? (describeCalls.push(call), describe(call, describeCalls.length)) : isHearAsk(call) ? (hearCalls.push(call), hears(call, hearCalls.length)) : isAffectsAsk(call) ? (affectCalls.push(call), affects(call, affectCalls.length)) : isVerifyAsk(call) ? (verifyCalls.push(call), verify(call, verifyCalls.length)) : isCoreAsk(call) ? (coreCalls.push(call), {}) : isQueryAsk(call) ? (queryCalls.push(call), query(call, queryCalls.length)) : isPickForAsk(call) ? (pickForCalls.push(call), pickFor(call, pickForCalls.length)) : isPickAsk(call) ? (pickCalls.push(call), pick(call, pickCalls.length)) : (calls.push(call), script(call, calls.length)); return typeof r === 'string' ? r : JSON.stringify(r); });
+  const calls: Call[] = [];
+  const coreCalls: Call[] = [];
+  const pickCalls: Call[] = [];
+  const fixCalls: Call[] = [];
+  const affectCalls: Call[] = [];
+  const verifyCalls: Call[] = [];
+  const hearCalls: Call[] = [];
+  const describeCalls: Call[] = [];
+  const agentCalls: Call[] = [];
+  const earlierCalls: Call[] = [];
+  const usage: UsageEntry[] = [];
+  const all: Call[] = [];
+  const {
+    flags,
+    agent = agentReads(recs, flags),
+    earlier = () => ({ earlier: [] }),
+    pick = () => 'I cannot say',
+    fix = () => '{}',
+    affects = () => 'I cannot say',
+    verify = () => ({ stands: true }),
+    hears = () => ({ affected: [] }),
+    describes = false,
+    describe = (c: Call) => ({
+      summary: `This is ${/Describe the document (.*)\.\n/.exec(c.prompt)![1]}.`,
+      keywords: ['described'],
+    }),
+    wanted,
+    away,
+    ...options
+  } = more;
+  const route = (call: Call) => {
+    const hooked = <T,>(into: Call[], hook: (c: Call, n: number) => T): T => (into.push(call), hook(call, into.length));
+    if (isEarlierAsk(call)) return hooked(earlierCalls, earlier);
+    if (isAgentAsk(call)) return hooked(agentCalls, agent);
+    if (isFixAsk(call)) return hooked(fixCalls, fix);
+    if (isDescribeAsk(call)) return hooked(describeCalls, describe);
+    if (isHearAsk(call)) return hooked(hearCalls, hears);
+    if (isAffectsAsk(call)) return hooked(affectCalls, affects);
+    if (isVerifyAsk(call)) return hooked(verifyCalls, verify);
+    if (isCoreAsk(call)) return hooked(coreCalls, () => ({}));
+    if (isPickAsk(call)) return hooked(pickCalls, pick);
+    return hooked(calls, script);
+  };
+  const svc = new StandInService((c) => {
+    const call = c as Call;
+    all.push(call);
+    const r = route(call);
+    return typeof r === 'string' ? r : JSON.stringify(r);
+  });
   const keeper = new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock });
   const docs: AiDocs = { records: (d) => recs[d] ?? [], wanted: wanted ?? (async (d, ids) => (recs[d] ?? []).filter((r) => ids.includes(r.docId)).map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) }))),
     ...(away ? { away } : {}),
@@ -126,7 +252,7 @@ export function setup(script: Hook, recs: Record<string, DocRecord[]>, more: Set
     ...(describes ? { describe: (d: string, id: string, r: { summary: string; keywords: string[] }) => { recs[d] = recs[d].map((x) => (x.docId !== id || x.summary !== undefined ? x : { ...x, ...r })); } } : {}) };
   const repo = options.repo ?? memRepo(clock); let n = 0;
   const ai = nodeAi({ service: svc, docs, keeper, usage: (e) => usage.push(e), clock, newId: () => `01HZZZZZZZZZZZZZZZZ${String(n++).padStart(7, '0')}`, retry: { sleep: async () => {} }, ...options, repo });
-  return { ai, svc, all, calls, fillCalls, coreCalls, pickCalls, pickForCalls, queryCalls, fixCalls, affectCalls, verifyCalls, hearCalls, describeCalls, usage, repo, recs };
+  return { ai, svc, all, calls, agentCalls, earlierCalls, coreCalls, pickCalls, fixCalls, affectCalls, verifyCalls, hearCalls, describeCalls, usage, repo, recs };
 }
 /** `count` changed passages of a Word draft, about 120 characters a line in the prompt (#1092) */
 export const clauseChanges = (count: number): AiDocs['changes'] => async () => {

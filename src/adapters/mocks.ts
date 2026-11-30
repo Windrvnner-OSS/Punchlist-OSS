@@ -25,6 +25,13 @@ export interface MockOptions { latency?: [number, number]; failures?: Set<string
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const copy = <T>(v: T): T => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
 
+/** the mock chat's first research step: a search of the few words a model would choose, as a stand-in for its own */
+const firstSearch = (message: string): ResearchStep => {
+  const words = message.match(/[\p{L}\p{N}-]{5,}/gu) ?? [];
+  const query = (words.length ? words.slice(0, 3) : [message.replace(/\s+/g, ' ').trim()]).join(' ');
+  return { kind: 'search', text: `Searched documents, findings and Q&A for “${query}”`, result: '', done: false };
+};
+
 export function mockLatency(opts: MockOptions) {
   const [a, b] = opts.latency ?? [120, 400];
   return () => wait(a + Math.random() * (b - a));
@@ -282,7 +289,7 @@ export const mockAi = (opts: MockOptions = {}, repo?: Repository): AiService => 
   }),
   gaps: (dealId) => gate(opts, 'gaps', async () => (await mockChecklist(repo, dealId)).filter((r) => r.result === 'gap').map((r) => ({ title: r.text }))),
   // The mock reads only the named deal's findings: the deal is the retrieval boundary. With no deal it has nothing to cite.
-  answer: async (i) => { const t0 = Date.now(); const steps: ResearchStep[] = [{ kind: 'search', text: `Searched documents, findings and Q&A for “${i.message.replace(/\s+/g, ' ').trim()}”`, result: '', done: false }];
+  answer: async (i) => { const t0 = Date.now(); const steps: ResearchStep[] = [firstSearch(i.message)];
     const run = { steps, t0, stopped: false }; if (i.runId) researching.set(i.runId, run);
     // Stand-in for reading a whole folder: "review the permits folder" lists it, then reads it a batch at a time, slowly enough to stop
     const asked = /\b(?:read|review)\b.*?\b(?:the\s+)?([\w&-]+(?: [\w&-]+)?)\s+folder\b/i.exec(i.message);
@@ -322,8 +329,6 @@ export const mockAi = (opts: MockOptions = {}, repo?: Repository): AiService => 
       if (f) return { text: /question|draft/i.test(i.message) ? asked : said, sources: f.sources || [] };
     }
     if (!fs.length) return { text: `Nothing in the documents indexed for this deal answers “${i.message}” yet.`, sources: [] };
-    // a question about a precedent cites another project's document beside this deal's own: its chip says "precedent" (docs/other-project-documents-design.md)
-    if (/precedent/i.test(i.message)) { const fa = 'Credit agreement (draft 1).pdf', pre = 'Coho Solar credit agreement (executed).pdf'; return { text: 'The clean draft sets the lock-up at 1.25x. [1] The Coho Solar precedent had 1.10x. [2]', sources: [{ doc: fa, loc: 'p. 142', docId: mockDocId(i.dealId, fa) }, { doc: pre, loc: 'p. 88', docId: mockDocId(i.dealId, pre), precedent: true as const }] }; }
     // a question about what changed reads the credit agreement's blackline with its clean draft: the blackline's page is the model's reading
     if (/blackline|redline|what changed/i.test(i.message)) { const fa = 'Credit agreement (draft 1).pdf', bl = 'Credit agreement (blackline).pdf'; return { text: 'The blackline shows the lock-up moved from 1.20x to 1.25x. [1] The clean draft sets it at 1.25x. [2]', sources: [{ doc: bl, loc: 'p. 12', docId: mockDocId(i.dealId, bl), reading: true as const }, { doc: fa, loc: 'p. 142', docId: mockDocId(i.dealId, fa) }] }; }
     if (/biggest|issues|outstanding|contradict/i.test(i.message)) return { text: `The findings that matter most: ${fs.slice(0, 3).map((f) => findingLink(f)).join('; ')}.`, sources: [] };

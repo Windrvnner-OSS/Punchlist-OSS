@@ -8,6 +8,7 @@ import {
   type State, type UiState, dealQuestions, dealFindings, dealHash, dealTwinLabels, pageHash, myDeals,
 } from './state';
 import { conversationDocs, docIndex, scopeHash } from './conversations';
+import { findingTextWithoutNumericMarkers } from '../domain/cite';
 import { docKey } from '../domain/model';
 import type { Item } from '../domain/checklist';
 
@@ -18,6 +19,11 @@ export interface Place {
   twin: string;
   focus?: TwinFocus;
   at: string;
+}
+
+/** Question numbers and page ranges stay whole in a search result. */
+export function isWholeSearchPlace(place: string): boolean {
+  return /^(Q\d+|(pp?\.|pages?) ?\d[\d,;–—\- ]*)$/i.test(place);
 }
 
 export interface Hit {
@@ -44,8 +50,44 @@ export const GROUP_LABEL: Record<HitKind, string> = {
   deal: 'Deals', finding: 'Findings', item: 'Checklist Items', question: 'Questions', document: 'Documents',
 };
 
+const foldLetters = (text: string) => text.normalize('NFD').replace(/\p{M}+/gu, '').toLowerCase();
 /** Compare without case, accents or stray spacing: "resume" finds "Résumé", "lock  up" finds "lock up". */
-export const fold = (x: string) => x.normalize('NFD').replace(/\p{M}+/gu, '').toLowerCase().replace(/\s+/g, ' ').trim();
+export const fold = (x: string) => foldLetters(x).replace(/\s+/g, ' ').trim();
+
+/** Each folded character retains its position in the result's original wording. */
+function foldedWithPlaces(text: string) {
+  let folded = '';
+  const from: number[] = [];
+  for (let i = 0; i < text.length; i++) {
+    const space = /\s/.test(text[i]);
+    if (space && (!folded || folded.endsWith(' '))) continue;
+    for (const character of space ? ' ' : foldLetters(text[i])) {
+      folded += character;
+      from.push(i);
+    }
+  }
+  return { folded, from };
+}
+
+type SearchMatchPart = { text: string; start?: number };
+
+/** Original text spans. A hit found only by dropping hyphens or spaces stays unbolded. */
+export function searchMatchParts(text: string, query: string): SearchMatchPart[] {
+  const needle = fold(query);
+  if (!needle) return [{ text }];
+  const parts: SearchMatchPart[] = [];
+  const { folded, from } = foldedWithPlaces(text);
+  let shown = 0;
+  for (let at = folded.indexOf(needle); at >= 0; at = folded.indexOf(needle, at + needle.length)) {
+    const start = from[at];
+    const end = from[at + needle.length - 1] + 1;
+    if (start < shown) continue;
+    parts.push({ text: text.slice(shown, start) }, { text: text.slice(start, end), start });
+    shown = end;
+  }
+  parts.push({ text: text.slice(shown) });
+  return parts;
+}
 /** letters and digits only, for matching across hyphens and spaces */
 const squash = (x: string) => x.replace(/[^\p{L}\p{N}]+/gu, '');
 /**
@@ -141,7 +183,9 @@ function gather(s: State, query: string, itemsShown: number): { hits: Hit[]; ite
     };
     for (const f of dealFindings(s, d.id)) {
       const hash = scopeHash({ kind: 'finding', dealId: d.id, findingId: f.id });
-      if (has(f.title, f.workstream, f.body.join(' ').replace(/\s*\[\d+\]/g, ''))) out.push({ key: f.id, kind: 'finding', title: f.title, ...inDeal(), hash });
+      if (has(f.title, f.workstream, findingTextWithoutNumericMarkers(f.body))) {
+        out.push({ key: f.id, kind: 'finding', title: f.title, ...inDeal(), hash });
+      }
       const docs = conversationDocs(s, { kind: 'finding', dealId: d.id, findingId: f.id });
       const seen = new Set<string>();
       for (const src of f.sources) {

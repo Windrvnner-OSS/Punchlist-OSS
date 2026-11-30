@@ -1,0 +1,240 @@
+/**
+ * The check agent: the chat agent's loop (agent.ts), turned to a batch of checklist items. A model works in turns with
+ * `open_folder`, `find` and `read` (agentCheckTools.ts) and answers each item as satisfied (`ok`), a `finding` or a
+ * `gap`, naming the places it stands on. The documents are never picked beforehand: nothing is searched before the
+ * first turn. A run ends `answered`, `capped` when its last turn still asked for a tool, or `failed` when no usable
+ * answer came; the caller (agentCheck.ts) turns each into what the person sees, and an item with no answer is never
+ * dropped. A conversation is kept on the model service where it keeps one (agentTalk.ts), one run to a batch.
+ */
+import type { Source } from '../domain/model';
+import type { Research } from '../ports';
+import { strings, list as listOf } from './lenient';
+import { withFewerChanges, type ChangeShare } from './limits';
+import { control } from '../control';
+import { codeOf, type AgentKit, type AgentQuestion, type Cited, type Run, type Sent } from './agentKit';
+import { AgentRun } from './agentRun';
+import { askTurn, KeptConversation, type Turn } from './agentTalk';
+import { CHECK_KEYS, CHECK_NATIVE, CHECK_SHAPE, checkToolSpecs, findTool, inlineCheckTools, openFolderTool }
+  from './agentCheckTools';
+import { pageNumber } from './agentSearch';
+import { unknownIds, docsUnusable } from './recordIds';
+import type { TreeKit } from './agentTreeKit';
+
+/** a batch of checklist items: `items` are their ids, as `message` lists them */
+export type CheckQuestion = AgentQuestion & { items: string[] };
+export type CheckResult = 'ok' | 'finding' | 'gap';
+/** one item as the model answered it, its places already checked against the documents it was given */
+export interface CheckedItem { id: string; result: CheckResult; where: Source[]; need: string }
+export interface Checked {
+  outcome: 'answered' | 'capped' | 'failed';
+  items: CheckedItem[];
+  /** every find made, with how many documents answered it, and the closed folders that held some */
+  trail: { q: string; n: number }[];
+  closed: string[];
+  /** documents the model asked to read that could not be put in the store just now */
+  unread: string[];
+  research: Research;
+  /** the documents the model was given */
+  docs: string[];
+}
+type CheckLimits = { turns: number; width: number; searchPage: number; compactAt: (model: string) => number };
+export type CheckOptions = Partial<Omit<CheckLimits, 'compactAt'>> & { compactAt?: number | CheckLimits['compactAt'] };
+
+const RESULTS: readonly string[] = ['ok', 'finding', 'gap'];
+
+/** the check agent over a kit; `check` works one batch of items out */
+export function checkAgent(kit: AgentKit, opts: CheckOptions = {}) {
+  const limits: CheckLimits = {
+    turns: Math.max(1, opts.turns ?? 25),
+    width: Math.max(1, opts.width ?? 8),
+    searchPage: Math.max(1, opts.searchPage ?? 25),
+    compactAt: (model) => (typeof opts.compactAt === 'function' ? opts.compactAt(model) : opts.compactAt ?? 125_000),
+  };
+  return {
+    check(question: CheckQuestion): Promise<Checked> {
+      const progress: Run = { steps: [], t0: kit.now(), stopped: false };
+      return new CheckLoop(kit, question, progress, limits).work();
+    },
+  };
+}
+
+class CheckLoop {
+  private readonly run: AgentRun;
+  private readonly tree: TreeKit;
+  private readonly conversation: KeptConversation;
+  /** the documents the model was given whole: all it may cite */
+  private readonly attached: Sent[] = [];
+  private readonly unread = new Set<string>();
+  private turnNow: Turn | undefined;
+
+  constructor(
+    private readonly kit: AgentKit,
+    private readonly question: CheckQuestion,
+    progress: Run,
+    private readonly limits: CheckLimits,
+  ) {
+    if (!kit.tree) throw new Error('The check agent needs the deal\'s tree');
+    const { width, searchPage, compactAt } = limits;
+    const limit = compactAt(question.model) * control.limits.charsPerToken;
+    this.run = new AgentRun(kit, question, progress, { width, searchPage, chars: limit / 2, limit });
+    this.tree = kit.tree(question.deals[0]);
+    this.run.readable = this.tree.records;
+    this.run.held = () => this.held();
+    this.conversation = new KeptConversation(this.run, compactAt);
+  }
+
+  private held(): number {
+    if (!this.turnNow) return 0;
+    const { charsPerToken } = control.limits;
+    return this.kit.talk ? this.conversation.held(this.turnNow, charsPerToken) : this.turnNow.full(true).length;
+  }
+
+  async work(): Promise<Checked> {
+    try {
+      for (let turnNumber = 1; turnNumber <= this.limits.turns; turnNumber++) {
+        const reply = await withFewerChanges((share) => this.reply(turnNumber, share));
+        if (!reply) return this.ended('failed');
+        if (strings(reply.notes).length) this.run.notes = strings(reply.notes).join(' ');
+        const tool = typeof reply.tool === 'string' ? reply.tool.trim().toLowerCase() : '';
+        if (!tool) return this.answered(reply);
+        if (turnNumber === this.limits.turns) return this.ended('capped');
+        this.run.done.push(this.useTool(tool, reply));
+      }
+      return this.ended('capped');
+    } catch (e) {
+      if (codeOf(e) === 'unreachable') throw e;
+      return this.ended('failed');
+    }
+  }
+
+  /** how the run ended, with what it did; the items it answered are `items` */
+  private ended(outcome: Checked['outcome'], items: CheckedItem[] = []): Checked {
+    const { run, kit } = this;
+    const research = { steps: run.steps.map((s) => ({ ...s })), ms: kit.now() - run.progress.t0 };
+    const docs = this.attached.map((s) => s.rec.docId);
+    return {
+      outcome, items, trail: [...run.finds], closed: [...run.closed], unread: [...this.unread], research, docs,
+    };
+  }
+
+  /** one turn's reply, the documents read so far attached as `share` leaves them */
+  private async reply(turnNumber: number, share: ChangeShare): Promise<Record<string, unknown> | null> {
+    const { kit, question, run } = this;
+    const { files, listing, got } = await kit.send(run.whole, false, share);
+    if (got.length < run.whole.length) this.dropUnread(got);
+    for (const doc of run.whole) if (!this.attached.includes(doc)) this.attached.push(doc);
+    const turn = this.turnOf(turnNumber, files, listing);
+    this.turnNow = turn;
+    return askTurn(kit, question, this.conversation, turn);
+  }
+
+  /** documents that could not be put in the store are told to the model, and kept: no item is called a gap for them */
+  private dropUnread(got: Sent[]): void {
+    const lost = this.run.whole.filter((doc) => !got.includes(doc));
+    for (const doc of lost) {
+      this.unread.add(doc.rec.docId);
+      this.run.opened.splice(this.run.opened.indexOf(doc), 1);   // never given to the model: not listed, not citable
+      this.run.touched.delete(doc);
+    }
+    const names = lost.map((d) => this.kit.where(d.rec)).join('; ');
+    this.run.done.push(`These could not be read just now, so nothing can be said from them: ${names}.`);
+    this.run.whole = got;
+  }
+
+  private turnOf(turnNumber: number, files: string[], listing: string): Turn {
+    const { kit, limits } = this;
+    const last = turnNumber === limits.turns;
+    const ending = last
+      ? ' It is your last: answer now from what you have, with no tool. An item with no document is a gap.'
+      : '';
+    const turnLine = `This is turn ${turnNumber} of at most ${limits.turns}.${ending}`;
+    const docLine = (s: Sent) => this.run.docLine(s);
+    return {
+      full: () => this.prompt(listing, turnLine, docLine),
+      files, listing, turnLine, docLine,
+      system: `${inlineCheckTools(limits.width)}\n\n${kit.rules}`,
+      native: CHECK_NATIVE,
+      specs: checkToolSpecs(limits.width),
+      keys: CHECK_KEYS,
+      shape: CHECK_SHAPE,
+      unusable: (text) => this.unusable(text),
+    };
+  }
+
+  /** a reply naming an item that is not in this batch, or an id or citation of a document it was not given */
+  private unusable(text: string): boolean {
+    const named = docsUnusable(this.attached, false, CHECK_KEYS, this.kit.where, this.question.items);
+    return named(text) || this.namesStrangeItem(text);
+  }
+
+  private namesStrangeItem(text: string): boolean {
+    const asked = answersIn(parsed(text)).map((a) => a.id);
+    return unknownIds(asked, this.question.items).length > 0;
+  }
+
+  private prompt(listing: string, turnLine: string, docLine: (s: Sent) => string): string {
+    const { question, run } = this;
+    const shown = run.shown();
+    const done = run.done.map((x, i) => `${i + 1}. ${x}`).join('\n\n');
+    return [
+      `${question.message}\n\n`,
+      shown.length ? `Documents opened so far (cite them by id):\n${shown.map(docLine).join('\n')}\n\n` : '',
+      run.whole.length ? `Given to you whole with this message:\n${listing}\n\n` : '',
+      done ? `What you have done so far:\n${done}` : '',
+      run.notes ? `\n\nYour notes so far: ${run.notes}` : '',
+      `\n\n${turnLine}`,
+    ].join('');
+  }
+
+  /** the tool the model asked for, used; what it found, for the next turn */
+  private useTool(tool: string, reply: Record<string, unknown>): string {
+    const { run, tree, limits } = this;
+    if (tool === 'open_folder') {
+      const path = strings(reply.folder ?? reply.path).join(' ');
+      return openFolderTool(run, tree, path, pageNumber(reply.page));
+    }
+    if (tool === 'find') {
+      const query = strings(reply.query).join(' ');
+      if (!query) return 'You asked to find without words: give "query".';
+      return findTool(run, tree, query, pageNumber(reply.page));
+    }
+    if (tool === 'read') {
+      const names = listOf(reply.docs).map(String);
+      return run.read(names, limits.width);
+    }
+    return `There is no tool "${tool}": use "open_folder", "find" or "read", or answer.`;
+  }
+
+  /** the items as the model answered them: each in this batch once, its places kept only where a document stands */
+  private answered(reply: Record<string, unknown>): Checked {
+    const seen = new Set<string>();
+    const items: CheckedItem[] = [];
+    for (const given of answersIn(reply)) {
+      if (seen.has(given.id) || !this.question.items.includes(given.id) || !RESULTS.includes(given.result)) continue;
+      seen.add(given.id);
+      const where = this.kit.fit('', given.where as Cited[], this.attached, false).sources;
+      items.push({ id: given.id, result: given.result as CheckResult, where, need: given.need });
+    }
+    return this.ended(items.length ? 'answered' : 'failed', items);
+  }
+}
+
+/** a reply's text as JSON; null when it is not */
+function parsed(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+/** the answers a reply holds: an item's id, its result, its places as given and what it says is missing */
+function answersIn(reply: unknown): { id: string; result: string; where: unknown[]; need: string }[] {
+  const given = (reply as { items?: unknown } | null)?.items;
+  return listOf(given).flatMap((x) => {
+    const item = x as { id?: unknown; result?: unknown; where?: unknown; need?: unknown } | null;
+    if (!item || typeof item.id !== 'string') return [];
+    const result = typeof item.result === 'string' ? item.result.trim().toLowerCase() : '';
+    return [{ id: item.id, result, where: listOf(item.where), need: strings(item.need).join(' ') }];
+  });
+}
