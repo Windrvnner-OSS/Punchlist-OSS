@@ -177,8 +177,8 @@ allows four cores' worth of CPU time even if the guest exposes five vCPUs. Retry
 when the runner is idle.
 
 ```sh
-npm test -- --maxWorkers=1 tests/backend/checklistImportAi.test.ts tests/backend/related.test.ts \
-  -t 'failing points are set aside|takes under a second for each room'
+npm test -- --maxWorkers=1 tests/backend/checklistImportAi.test.ts \
+  -t 'failing points are set aside'
 ```
 
 For the file-name and spreadsheet formatting tests, `/usr/bin/soffice` should point to a stable LibreOffice
