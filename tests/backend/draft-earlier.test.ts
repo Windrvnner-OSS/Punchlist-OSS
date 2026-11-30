@@ -199,5 +199,41 @@ describe('a draft asks a model to search the Q&A log for earlier responses', () 
       const { r } = await run(wrapped);
       expect(r.ok).toBe(false);
     });
+
+    /** a service that sends words along with a tool call, as some services do */
+    const wordsWithCalls = (s: ReturnType<typeof setup>) => {
+      const converse = s.svc.converse.bind(s.svc);
+      s.svc.converse = async (input) => {
+        const r = await converse(input);
+        return r.calls?.length ? { ...r, text: 'I will call a tool now.' } : r;
+      };
+    };
+    const runWithWords = async (earlier: (c: Call, n: number) => unknown, mode: 'hybrid' | 'native') => {
+      const s = setup((c) => (isDraft(c) ? { status: 'none' } : {}), { d1: [FA] }, { earlier, toolCalls: mode });
+      wordsWithCalls(s);
+      await deal(s.repo);
+      await questions(s.repo, [answered(1, 'Which lock-up ratio applies?')]);
+      return { s, r: await draftOf(s) };
+    };
+
+    it.each(['hybrid', 'native'] as const)('applies both rules to a %s call that comes with words', async (mode) => {
+      const first = await runWithWords(() => ({ tool: 'answer', earlier: [] }), mode);
+      expect(first.r.ok).toBe(false);
+      const unseen = (c: Call) => (c.prompt.includes('You searched Q&A')
+        ? { tool: 'answer', earlier: [qid(99), qid(1)] } : { tool: 'search', query: 'lock-up' });
+      const second = await runWithWords(unseen, mode);
+      expect(second.r.ok).toBe(false);
+      const fine = await runWithWords(searchThenAnswer, mode);
+      expect(fine.r.ok).toBe(true);
+      expect(fine.s.calls.find(isDraft)!.prompt).toContain(qid(1));
+    });
+
+    it('reads a bare list of ids after a search as the answer, not as a tool', async () => {
+      const bare = (c: Call) => (c.prompt.includes('You searched Q&A')
+        ? JSON.stringify([qid(1)]) : { tool: 'search', query: 'lock-up' });
+      const { s, r } = await run(bare);
+      expect(r.ok).toBe(true);
+      expect(s.calls.find(isDraft)!.prompt).toContain(qid(1));
+    });
   });
 });

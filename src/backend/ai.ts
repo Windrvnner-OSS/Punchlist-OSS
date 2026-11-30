@@ -970,9 +970,14 @@ export function nodeAi(o: AiOptions) {
   type Talk = Ask & ConverseInput & { tried?: number };
   /** a turn's reply as text: its text, or the tool calls it made */
   const conversedText = (r: Conversed) => r.text || JSON.stringify(r.calls ?? '');
+  /**
+   * the reply a caller's check of it reads: the tool calls where there are any, as the loop reads them (`replyOf`), else
+   * the text; words a service sends along with a call are not the reply
+   */
+  const checkedText = (r: Conversed) => (r.calls?.length ? JSON.stringify(r.calls) : r.text);
   /** a turn its caller still cannot use fails as an empty one in a conversation does, to be asked again (#1105) */
   async function refuseUnusable(r: Conversed, unusable?: Unusable): Promise<void> {
-    if (unusable && await unusable(conversedText(r))) throw new Error('The reply could not be used.');
+    if (unusable && await unusable(checkedText(r))) throw new Error('The reply could not be used.');
   }
   // Only a turn that begins a conversation is asked again, and as a new one: in a kept conversation the failed or empty turn
   // may already be part of it (North keeps it), and asking there again would send the turn, and its documents, twice, or an
@@ -994,7 +999,7 @@ export function nodeAi(o: AiOptions) {
     };
     if (input.results?.length || input.conversation) return once();
     const failed = async (r: Conversed) => (!String(r.text ?? '').trim() && !r.calls?.length)
-      || (!!unusable && await unusable(conversedText(r)));
+      || (!!unusable && await unusable(checkedText(r)));
     return retried(once, failed, tried);
   };
   /** models that refused a way of calling tools in this run of the app, and the way they stepped down to */

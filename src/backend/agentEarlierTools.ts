@@ -14,7 +14,7 @@ const ANSWER_HELP = 'Your answer once you have looked: "earlier", the ids exactl
   + 'touches the same subject does not count. Leave it empty when none does.';
 
 /** the reply keys of a turn, and what a reply holds */
-export const EARLIER_KEYS = ['tool', 'earlier'];
+export const EARLIER_KEYS = ['earlier', 'tool'];
 export const EARLIER_SHAPE = '{"tool": …} or {"earlier": ["the question\'s id"]}';
 
 /** the tools as JSON blocks in the reply: the system prompt of every turn */
