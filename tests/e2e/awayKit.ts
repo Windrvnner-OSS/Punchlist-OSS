@@ -55,9 +55,11 @@ export function model(onCheck: () => void = () => {}) {
       return JSON.stringify({
         items: items.map((it) => {
           const n = /Agreement number (\d+)/.exec(it.text)?.[1];
+          // an item the room has no agreement for is read against Agreement 0, as the check agent does (#1577)
+          const agreement = n ? agreementOf(+n) : undefined;
           const d =
             n && c.prompt.includes('Add "where"')
-              ? docs.find((m) => new RegExp(`Agreement ${n}\\.pdf`).test(m[2]))
+              ? docs.find((m) => new RegExp(`Agreement ${agreement}\\.pdf`).test(m[2]))
               : undefined;
           return {
             id: it.tag,
