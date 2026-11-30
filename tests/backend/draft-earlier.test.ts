@@ -105,19 +105,38 @@ describe('a draft asks a model to search the Q&A log for earlier responses', () 
     expect(s.calls.filter(isDraft).length).toBe(1);
   });
 
-  it('reuses only the questions the model gives on a line of their own, not ones it mentions in words', async () => {
+  it('fails the draft when the answer has words around the ids, instead of guessing which it meant', async () => {
     const s = setup((c) => (isDraft(c) ? { status: 'none' } : {}), { d1: [FA] }, {
       earlier: (c) => (c.prompt.includes('You searched Q&A')
-        ? { text: `${qid(1)} does not ask this.\n${qid(2)}\nNone for ${qid(3)}.` }
+        ? { text: `${qid(1)} does not ask this.\n${qid(2)}` }
         : { tool: 'search', what: 'qa', query: 'lock-up' }),
     });
     await deal(s.repo);
-    await questions(s.repo, [1, 2, 3].map((n) => answered(n, `Which lock-up ratio applies, case ${n}?`)));
+    await questions(s.repo, [1, 2].map((n) => answered(n, `Which lock-up ratio applies, case ${n}?`)));
+    expect((await draftOf(s)).ok).toBe(false);
+    expect(s.calls.filter(isDraft).length).toBe(0);
+  });
+
+  it('fails the draft when the model answers without having searched the Q&A log', async () => {
+    const s = setup((c) => (isDraft(c) ? { status: 'none' } : {}), { d1: [FA] }, { earlier: () => ({ text: 'None.' }) });
+    await deal(s.repo);
+    await questions(s.repo, [answered(1, 'Which lock-up ratio applies?')]);
+    expect((await draftOf(s)).ok).toBe(false);
+    expect(s.calls.filter(isDraft).length).toBe(0);
+  });
+
+  it('reuses the question the model named, not another that has the same number', async () => {
+    const s = setup((c) => (isDraft(c) ? { status: 'none' } : {}), { d1: [FA] }, {
+      earlier: (c) => (c.prompt.includes('You searched Q&A') ? { text: qid(2) }
+        : { tool: 'search', what: 'qa', query: 'lock-up' }),
+    });
+    await deal(s.repo);
+    await questions(s.repo, [answered(1, 'Which lock-up ratio applies?'), answered(2, 'Which lock-up ratio applies?')],
+      { 2: { n: 1 } });
     val(await draftOf(s));
     const prompt = s.calls.find(isDraft)!.prompt;
     expect(prompt).toContain(qid(2));
     expect(prompt).not.toContain(qid(1));
-    expect(prompt).not.toContain(qid(3));
   });
 
   it('says so when the service cannot be reached, as every other call does', async () => {

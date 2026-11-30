@@ -225,7 +225,8 @@ export function setup(script: Hook, recs: Record<string, DocRecord[]>, more: Set
   const {
     flags,
     agent = agentReads(recs, flags),
-    earlier = () => ({ text: 'None.' }),
+    earlier = (c: Call) => (c.prompt.includes('You searched Q&A')
+      ? { text: 'None.' } : { tool: 'search', what: 'qa', query: 'earlier' }),
     fix = () => '{}',
     affects = () => 'I cannot say',
     verify = () => ({ stands: true }),
