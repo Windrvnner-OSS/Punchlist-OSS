@@ -114,7 +114,8 @@ describe('a field save queued behind another save of the record', () => {
     go();
     expect((await first).ok).toBe(true);
     const r = await second;
-    expect(r.ok ? null : r.error).toEqual(changedElsewhere('conflict'));                         // 4. refused, not written
+    // 4. refused, not written
+    expect(r.ok ? null : r.error).toEqual(changedElsewhere('conflict'));
     expect(m.store.get().deals[dealId].counterparty).toBe('Theirs');
   });
 

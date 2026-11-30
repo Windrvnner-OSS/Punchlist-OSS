@@ -90,7 +90,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A draft that can't be saved is retried five times with backoff, then shows as failed, with its text kept for **Retry** (#22).
 - **Draft from Documents** is offered on any open question without a draft; when it would replace typed text, it asks for confirmation on the button and offers **Undo**. **Draft All** drafts only questions with no response. An accepted draft records the firm as the responder.
 - A used draft, or a response taken from a conversation, keeps its label and sources only until a person changes its words.
-- Drafting quotes, word for word and with credit, a response already given to a similar question, then adds what the documents say. The model sees earlier responses and questions only by their permanent ids, never their numbers, so a calendar quarter such as Q3 2027 stays in a draft, and a sentence naming an earlier response's id is dropped with the source only it cited (#286, #1105).
+- Drafting quotes, word for word and with credit, a response already given to the same question, then adds what the documents say. Whether a question was already asked is decided only when a response is drafted: a model searches the Q&A log with its own query, among questions marked Answered or Closed that have a response (**Already Asked?** is a separate first screen), and no check runs in the background (#1571). The model sees earlier responses and questions only by their permanent ids, never their numbers, so a calendar quarter such as Q3 2027 stays in a draft, and a sentence naming an earlier response's id is dropped with the source only it cited (#286, #1105).
 - A typed response, or one taken from a conversation, doesn't change the status; a person marks the question Answered.
 - Emptying a response is announced in a notice with **Undo**.
 - A response on a question linked to a finding marks that finding; a response on an unlinked question is checked once against the open findings.
@@ -106,7 +106,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A responder column is read as the response's author.
 - On import, real date cells are read as dates and plain numbers are not. An ambiguous date is settled by the row's other date, its neighbors, and the rule that no date is in the future; otherwise it is left blank and listed.
 - Marking imported questions that have a response as Answered is optional and off by default.
-- Merge, its preview, and Update Q&A Log find each row's question with one lookup, like an XLOOKUP: the question with the same number, exact text and sender (Submitted by), else the one with the exact text and sender; a row or question naming no sender matches any sender, the same sender first; a row that matches neither is a new question. Text is compared as the file holds it (below). Update Q&A Log also finds a question's row by the sender it last wrote there. The preview's counts come only from the import's own plan (#1080). Nothing is matched by similar words, but the preview suggests, for such a row, a question with the same words apart from capitals, spacing and punctuation; it is used only once the person accepts it. A row that matches a deleted question brings it back. "Will overwrite" is shown field by field first.
+- Merge, its preview, and Update Q&A Log find each row's question with one lookup, like an XLOOKUP: the question with the same number, exact text and sender (Submitted by), else the one with the exact text and sender; a row or question naming no sender matches any sender, the same sender first; a row that matches neither is a new question. Text is compared as the file holds it (below). Update Q&A Log also finds a question's row by the sender it last wrote there. The preview's counts come only from the import's own plan (#1080). This lookup never matches by similar words; for a row that matches neither way, the preview suggests a question with the same words apart from capitals, spacing and punctuation, used only once the person accepts it. A row that matches a deleted question brings it back. "Will overwrite" is shown field by field first.
 - The same list imported on two PCs makes one set of questions, with ids derived from the deal, number, party, and wording.
 - Two questions with the same number are both kept and marked; a person renumbers one. Undo, Restore, and a kept
   version's Restore bring a deleted question back under its own number, even when another question holds it (#13, #116).
@@ -193,8 +193,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   and footer show the latest retry failure, and a partial check keeps its pairs and checked removals (#378).
 - **Add All Unresolved to Q&A…** keeps a chosen link with its exact question and point, and writes it only if both are unchanged at commit (#88).
 - **Add All Unresolved to Q&A…** offers an open question under **Already Asked?** for a gap or open finding only when
-  it passes two steps (#1218). First, keyword matching with the search index's own words (numbers and short words
-  such as DSCR, EPC, and O&M count; its filler words are left out and plurals are folded): a point's confidence is the
+  it passes two steps (#1218). First, a cheap screen by keyword matching with the search index's own words (numbers
+  and short words such as DSCR, EPC, and O&M count; its filler words are left out and plurals are folded): a point's confidence is the
   share of its words (its wording and what it needs) that the open question naming most of them names, reached when
   shared x 100 is at least `limits.askedCutoff` x the point's words (default 80; whole percent from 0, which checks
   every point that shares a word with a question, to 100, only a point whose words a question names all of); ties go
@@ -203,6 +203,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   the model is asked for all such pairs, in calls sized to its limits, whether the question already asks for what the
   point lacks. A pair it does not confirm, or a service that cannot check, makes no offer and the point is asked as a
   new question. A person ticks each offer; nothing is linked automatically. A link a person approved is kept (#88).
+  The duplicate check proper is made when an answer is drafted: a model searches the Q&A log for earlier questions that
+  already ask the same (#1571).
 - **Add All Unresolved to Q&A…** sizes its calls to the model's limits and retries quietly; whatever still fails is offered for Retry.
 
 ## Conversations
@@ -216,9 +218,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - **Past Conversations** in every composer opens a searchable list, set to This Deal or All Deals.
 - A **Log Question** that can't be saved goes back at the head of its box with the chip on, ahead of anything typed while it was saving, with a blank line between; sending the box then logs that question alone and leaves the rest in the box. One the app keeps to retry stays with **Retry** instead (#955).
 - There is no Conversations tab.
-- One run of the chat agent in a chat, or of the check agent on a batch of items, takes up to `limits.chatTurns` (25)
-  turns, and one search run in a chat up to `limits.searchCalls` (15) calls. Both are inputs in the control file
-  (`src/control.ts`). The turn cap is the only stop on a check's calls; its cost per deal is not otherwise
+- One run of the chat agent in a chat, or of the check agent on a batch of items, takes up to `limits.chatTurns`
+  (default 25) turns, and one search run in a chat up to `limits.searchCalls` (default 15) calls. Both are settings in the control
+  file (`src/control.ts`). The turn cap is the only stop on a check's calls; its cost per deal is not otherwise
   bounded (#1066).
   `limits.chatTurns` is at least 2, so that a run can use a tool and then answer (#1498).
 - Conversations are kept per person in the shared folder and follow the person between PCs. In the app, each person sees only their own; the files are readable by anyone with access to the folder, and no encryption is planned.
@@ -301,8 +303,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - When an agreement is core, its whole family is core too: schedules, exhibits, annexes, amendments, side letters, signature pages, and change orders, identified from names and paths only; see docs/core-families-design.md.
 - Synonyms and abbreviations come from a library in the control file (`lists.synonyms`).
 - Only documents that are read get a description, which is tried at most three times.
-- Each call carries at most `limits.docsPerCall` documents (default 8, range 1 to 20).
-- The app keeps at most 500 of its own files per person in the model service's file store and never touches other files.
+- Each call carries at most `limits.docsPerCall` documents, a control-file setting (default 8, range 1 to 20).
+- The app keeps at most `limits.storedFiles` of its own files per person, a control-file setting (default 500, range 10
+  to 5,000), in the model service's file store and never touches other files.
 
 ## Storage and sharing between PCs
 
@@ -379,8 +382,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A connector retries a busy or failing service up to twice, honoring Retry-After, before it reports the service
   unreachable (#1110).
 - Every AI feature adapts to a reply that is cut off or a request that is too long, at limits the control file sets (#451 and #452 are still to do).
-- A model reply may hold up to 32,000 tokens (`limits.outputTokens`): a temporary hold until real reply sizes are
-  measured (#1079).
+- A model reply may hold up to `limits.outputTokens` tokens, a control-file setting (default 32,000, range 1,000 to
+  200,000), a temporary hold until real reply sizes are measured (#1079).
 - For deal document analysis, send PDFs whole so the model can read the pages directly. Use extracted
   word counts to rank and select documents. PDF checklist uploads are disabled until the model can read the original
   PDF during import (#118). If a service refuses a PDF as too large, the planned fallback is
@@ -411,7 +414,10 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 
 [CLAUDE.md](../CLAUDE.md) covers how to work on the app: commits, checks, mock-ups, readable code, and asking before design decisions. Beyond it, these rules apply:
 
-- The file is the source of truth. The app never changes, repairs, normalizes or reinterprets content handed to it; what it shows matches what the file's native app shows.
+- The file is the source of truth. The app never changes, repairs, normalizes or reinterprets content handed to it; what
+  it shows matches what the file's native app shows. This covers what a file holds; the rules that find a deal by name
+  (the "Project " prefix, matching names ignoring how many spaces lie between words) are deliberate and act on names,
+  never on file content.
 - Text a file holds or the model writes is stored, shown and written back as given, edge spaces and tabs included (#1215).
 - That covers a model's answer, title, quote, reason, paragraphs, rewording, question wording and merged answer, a left-out line, a firm, a log's name and a file's name (#1215).
 - A value a file gives is compared with the app's character for character: a name, a workstream, a response, a cell of a kept edit (#1215).

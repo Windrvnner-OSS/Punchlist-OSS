@@ -810,7 +810,8 @@ describe('EditField', () => {
     await type('X'); await act(() => new Promise<void>((r) => setTimeout(r, 40)));               // sent, waiting
     rec.value = 'Coho'; rec.rev++; await draw();                                                 // another PC's change drawn while it waits
     await type('orig');                                                                          // typed back to what it was typed over
-    await act(async () => { later[0]({ ok: false, error: changedElsewhere('conflict') }); }); await act(() => new Promise<void>((r) => setTimeout(r, 30)));
+    await act(async () => { later[0]({ ok: false, error: changedElsewhere('conflict') }); });
+    await act(() => new Promise<void>((r) => setTimeout(r, 30)));
     expect(el().value).toBe('Coho'); expect(root.textContent).not.toMatch(/Changed elsewhere|Not saved/);
     saveKeptDrafts(); expect(localStorage.getItem('dil/1/kept-drafts') ?? '').not.toContain('dM:counterparty');
     shown = false; await draw(); shown = true; await draw();

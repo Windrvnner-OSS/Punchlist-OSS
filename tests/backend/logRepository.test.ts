@@ -69,7 +69,10 @@ describe('change files between two PCs', () => {
     expect(b1.conflict!.map((v) => (v.data as any).text)).toEqual(['office edit', 'home edit']); expect((b1.envelope.data as any).text).toBe('office edit');   // every PC shows the same one first
     expect(sa.clashes).toEqual([{ dealId: 'd1', kind: 'question', id: 'q1' }]); expect(sb.clashes).toEqual(sa.clashes);
     expect(await text(A.repo, 'q3')).toBe('three, new at home'); expect(val(await A.repo.get('question', 'q2'))!.conflict).toBeUndefined();
-    const plain = await A.repo.transaction({ writes: [{ ...q('q1', 'typed over it'), expectedRev: a1.rev }] }); expect(!plain.ok && plain.error.kind).toBe('rejected'); expect(!plain.ok && plain.error).toMatchObject({ reason: 'versions' }); expect(!plain.ok && plain.error.message).not.toContain('q1');
+    const plain = await A.repo.transaction({ writes: [{ ...q('q1', 'typed over it'), expectedRev: a1.rev }] });
+    expect(!plain.ok && plain.error.kind).toBe('rejected');
+    expect(!plain.ok && plain.error).toMatchObject({ versions: true });
+    expect(!plain.ok && plain.error.message).not.toContain('q1');
     const other = await A.repo.transaction({ writes: [{ ...q('q2', 'two, office'), expectedRev: 1 }] }); expect(other.ok).toBe(true);          // the clash is on q1 only
     val(await B.repo.transaction({ writes: [{ ...q('q1', 'home edit'), expectedRev: b1.rev, resolves: b1.conflict!.map((v) => v.id) }] }));
     carry(A.shared, B.shared); const after = val(await A.repo.sync());

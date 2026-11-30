@@ -43,7 +43,8 @@ describe('the deal memo’s content', () => {
   it('numbers a footnote per document id and place: two documents that share a label are two footnotes', () => {
     // Report.pdf and Report.docx show the same label (extension dropped) but are two documents
     const same = (docId: string, doc: string) => ({ doc, docId, loc: 'p. 2' });
-    const a = finding('A', { body: ['One. [1] Two. [2]'], sources: [same('doc_pdf', 'Report.pdf'), same('doc_docx', 'Report.docx')] });
+    const both = [same('doc_pdf', 'Report.pdf'), same('doc_docx', 'Report.docx')];
+    const a = finding('A', { body: ['One. [1] Two. [2]'], sources: both });
     const b = finding('B', { body: ['Again. [1]'], sources: [same('doc_pdf', 'Report.pdf')] });
     const m = memoContent(input({ findings: [a, b], ratings: { [a.id]: 'High', [b.id]: 'Medium' } }));
     expect(m.refs).toEqual(['Report, p. 2', 'Report, p. 2']);

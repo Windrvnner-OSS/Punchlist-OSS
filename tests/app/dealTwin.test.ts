@@ -64,13 +64,15 @@ it('shortens a name that another carried deal’s name contains without cutting 
   const long = deal('d_l', 'Project North Expansion', 'B', at);
   const state = { deals: { [short.id]: short, [long.id]: long } };
   const shorter = (name: string) => `<${name.length}>`;
-  expect(replaceNoticeDealNames(state, { text: 'Project North Expansion moved to Project North', dealIds: [short.id, long.id] }, shorter))
+  const text = 'Project North Expansion moved to Project North';
+  expect(replaceNoticeDealNames(state, { text, dealIds: [short.id, long.id] }, shorter))
     .toBe('<23> moved to <13>');
 });
 
 it('a rename and a move carry the id of the deal they name, among 200 deals sharing one name', () => {
   const at = '2026-11-15T12:00:00.000Z';
-  const twins = Array.from({ length: 200 }, (_, k) => ({ ...deal(`d_${k}`, 'Project Twin', `Firm ${k}`, at), folders: [] }));
+  const twin = (k: number) => ({ ...deal(`d_${k}`, 'Project Twin', `Firm ${k}`, at), folders: [] });
+  const twins = Array.from({ length: 200 }, (_, k) => twin(k));
   const state = { deals: Object.fromEntries(twins.map((d) => [d.id, d])) } as any;
   const ctx = { at, actor: 'adoe' } as any;
   const renamed = EditDeal.plan(state, { dealId: 'd_77', name: 'Project Twin Two' } as any, ctx);

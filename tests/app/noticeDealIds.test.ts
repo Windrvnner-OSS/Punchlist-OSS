@@ -34,7 +34,8 @@ it('says a refusal that names a deal by its id', async () => {
   (store as unknown as { newer: Set<string> }).newer.add(id);     // last changed by a newer build
   const refused = await store.dispatch(EditDeal, { dealId: id, counterparty: 'Fabrikam' });
   expect(refused.ok).toBe(false);
-  expect(lastToast(store)).toMatchObject({ text: `${LONG} was last changed on a newer version of Punchlist. Update this PC to change it.`, dealIds: [id] });
+  const text = `${LONG} was last changed on a newer version of Punchlist. Update this PC to change it.`;
+  expect(lastToast(store)).toMatchObject({ text, dealIds: [id] });
 });
 
 it('says a refusal from the command’s own plan, which names the deal, by the input’s deal id', async () => {
@@ -46,7 +47,7 @@ it('says a refusal from the command’s own plan, which names the deal, by the i
   expect(lastToast(store)).toMatchObject({ text: `${LONG} is already in your deals`, dealIds: [id] });
 });
 
-it('keeps the deal ids and the cut when an Undo notice comes back, signed out or after a refusal that can clear', async () => {
+it('keeps the deal ids and cut when an Undo notice comes back, signed out or after a clearing refusal', async () => {
   const toast = vi.fn();
   const refused = { ok: false, error: { kind: 'unreachable', message: 'x' } };
   const store = (signedOut: string | null) => ({
