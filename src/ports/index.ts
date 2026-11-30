@@ -111,8 +111,6 @@ export interface SyncState {
 /** What `recover` made: the copy's deal id, and each record's id in it by its id in the deleted deal. */
 export interface Recovered { dealId: string; ids: Record<string, string> }
 
-export type RepositoryChange = { kind: RecordKind | 'sync' | 'progress'; id: string };
-
 export interface Repository {
   get(kind: RecordKind, id: string): Promise<Result<Loaded | null>>;
   /** every record of a kind, optionally limited to one deal's index */
@@ -120,8 +118,8 @@ export interface Repository {
   /** all-or-nothing; rejects with conflict/storageFull/unreachable */
   transaction(tx: Transaction): Promise<Result<Record<string, number> /* id → new rev */>>;
   audit(recordId: string): Promise<Result<AuditEntry[]>>;
-  /** Fires for record and sync changes, and with the deal id when background review progress is written. */
-  watch(onChange: (change: RepositoryChange) => void): () => void;
+  /** fires when another tab or user changed a record; `{kind: 'sync'}` when what sync() reports has changed */
+  watch(onChange: (change: { kind: RecordKind | 'sync'; id: string }) => void): () => void;
   /** Optional: only a backend that shares records between PCs has anything to report. Asking also means "look again now". */
   sync?(): Promise<Result<SyncState>>;
   /**
@@ -345,6 +343,7 @@ export interface ChecklistRow { id: string; text: string; result: 'satisfied' | 
 export interface DealProgress {
   folders: { folder: string; files: number; read: number; core: number; coreRead: number; /** files here that are copies of a document already counted (its first place), so not counted again */ copies?: number }[];
   checklist: { items: number; satisfied: number; findings: number; gaps: number; unsettled: number };
+  /** advisor reports whose read stayed incomplete after every try (#1212) */
   incompleteReports?: { docId: string; name: string }[];
   /** other deals whose data rooms hold most of this deal's documents, the same files by content; `docs` of this deal's are there. Most first. */
   alsoIn?: { dealId: string; docs: number; of: number }[];
