@@ -101,6 +101,7 @@ export function checklistFilterSplit(filters: [Filter, string][], folded: boolea
   const shown = filters.filter(([key]) => !inMenu.some(([foldedKey]) => foldedKey === key));
   return { shown, folded: inMenu, activeFolded: inMenu.some(([key]) => key === on) };
 }
+
 const standingOrder: ItemKind[] = ['finding', 'gone', 'gap', 'open', 'person', 'satisfied'];
 
 function uncheckedRow(item: Item): ChecklistRow {
