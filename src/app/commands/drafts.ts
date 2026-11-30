@@ -5,7 +5,7 @@
  * so a late or superseded response can never land on a question that moved on. A draft remembers
  * the wording it answered; once the wording changes it is stale and can only be redrafted or discarded.
  */
-import { fitText } from '../../domain/importExport';
+import { TEXT_MAX } from '../../domain/importExport';
 import { z } from 'zod';
 import { define } from '../command';
 import { Question, QuestionId, DealId, Source, wordingHash , localYmd, Finding } from '../../domain/model';
@@ -67,9 +67,10 @@ export const ApplyDraft = define({
     if (!q.draft || q.draft.opId !== input.requestOpId) return ok({ upserts: [], audit: [] }); // superseded request
     if (q.draft.status !== 'pending' && q.draft.status !== 'failed' && input.result.status !== 'failed') return ok({ upserts: [], audit: [] });   // already written (by another window of this PC, say): not written twice
     const r = input.result;
-    const draft = r.status === 'failed'
+    // a draft longer than one cell holds is a failed draft, to try again: it is never cut
+    const draft = r.status === 'failed' || r.text.length > TEXT_MAX
       ? { ...q.draft, status: 'failed' as const }
-      : { status: r.status, text: fitText(r.text), sources: r.sources, forWording: q.draft.forWording, opId: q.draft.opId };   // a draft longer than a response may be is cut at a sentence
+      : { status: r.status, text: r.text, sources: r.sources, forWording: q.draft.forWording, opId: q.draft.opId };
     return ok({ dealId: q.dealId, upserts: [{ kind: 'question', record: { ...q, draft, updatedAt: ctx.at }, expectedRev: q.rev }], audit: [] });
   },
 });

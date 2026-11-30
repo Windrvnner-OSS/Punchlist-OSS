@@ -412,7 +412,7 @@ export const mockAi = (opts: MockOptions = {}, repo?: Repository): AiService => 
     return { text: [...sentences(i.app), ...more].join(' ') };
   }),
   // Stand-ins for the fast model as a checklist is brought in. Rewording spells out a few common abbreviations and turns
-  // "a / b" or "a; b" into a sentence; the real one is a model's judgment. Same meaning is two items sharing most of
+  // "a / b" into a sentence; the real one is a model's judgment. Same meaning is two items sharing most of
   // their telling words and the same figures.
   // Stand-in for the model reading a whole list in, by the look of each line (mockListRead.ts)
   readList: (i) => gate(opts, 'readList', () => {
@@ -423,12 +423,9 @@ export const mockAi = (opts: MockOptions = {}, repo?: Repository): AiService => 
     const ABBR: [RegExp, string][] = [[/\bLTSA\b/g, 'long-term service agreement'], [/\bIE\b/g, 'independent engineer'], [/\byrs\b/g, 'years'], [/≥/g, 'at least'], [/\bO&M\b/g, 'operation and maintenance']];
     let x = t.trim(); for (const [re, w] of ABBR) x = x.replace(re, w);
     x = x.replace(/\s*\/\s*/g, ' and ').replace(/\s*[–—-]\s+/g, ': ');
-    // two conditions joined by ";" are two items; "(if applicable)" only on a permit that may not be needed
-    const sentence = (y: string) => { y = y.trim().replace(/^any\s+/i, ''); y = y.charAt(0).toUpperCase() + y.slice(1); return /[.?!]$/.test(y) ? y : `${y}.`; };
-    const parts = x.split(/\s*;\s*/).filter(Boolean).map((y) => (/\bpermit\b/i.test(y) && /^any\b/i.test(y.trim()) ? sentence(y).replace(/\.$/, ' (if applicable).') : sentence(y)));
-    if (parts.length > 1) return [{ at, text: parts[0], also: parts.slice(1) }];
     if (x === t.trim()) return [];
-    return [{ at, text: sentence(x) }];
+    const sentence = x.charAt(0).toUpperCase() + x.slice(1);
+    return [{ at, text: /[.?!]$/.test(sentence) ? sentence : `${sentence}.` }];
   })),
   // Stand-in for the fast model phrasing questions for the counterparty: asks for what is needed, or about the finding
   phrase: (i) => gate(opts, 'phrase', () => i.items.map((x) => {
