@@ -22,8 +22,8 @@ function issuesAsk(k: ReportKit, id: string) {
   const what = sentences(
     `${id} is a report by an outside advisor or consultant on this deal.`,
     'List every issue the advisor raises in it: anything they flag as a problem, risk, concern, shortfall,',
-    'non-compliance, a missing, expired or doubtful permit, consent or license, or a point still open for the',
-    'lenders or the deal. Where it is unclear whether something is an issue, list it.',
+    'non-compliance, a missing, expired or doubtful permit, consent or license, or a point still open.',
+    'Where it is unclear whether something is an issue, list it.',
     'Leave out notes on the limits of the advisor’s own work, such as what they could not verify because of their',
     'scope or method ("as this was desktop research we could not verify the soil quality"),',
     'and their plain description of the project.',

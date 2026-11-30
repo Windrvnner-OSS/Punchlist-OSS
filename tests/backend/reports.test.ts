@@ -492,6 +492,7 @@ describe('third-party reports at deal scale', () => {
     expect(ask).toContain('Where it is unclear whether something is an issue, list it.');
     expect(ask).toContain('as this was desktop research we could not verify the soil quality');
     expect(ask).toMatch(/permit, consent or license/);
+    expect(ask).not.toContain('lenders');
     expect(ask).not.toContain(SCOPE);
   });
 
