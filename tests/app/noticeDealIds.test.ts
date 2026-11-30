@@ -1,6 +1,7 @@
 // @vitest-environment node
 // A notice that names a deal carries the deal's id, so a long name is shortened by id wherever a notice names one.
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+import { undoFromNotice } from '../../src/app/undoNotice';
 import { CreateDeal, EditDeal } from '../../src/app/commands/deals';
 import { SetDealMember } from '../../src/app/commands/members';
 import { make } from './importKit';
@@ -43,4 +44,21 @@ it('says a refusal from the command’s own plan, which names the deal, by the i
   const id = Object.keys(store.get().deals)[0];
   expect((await store.dispatch(SetDealMember, { dealId: id, on: true })).ok).toBe(false);   // already in the list
   expect(lastToast(store)).toMatchObject({ text: `${LONG} is already in your deals`, dealIds: [id] });
+});
+
+it('keeps the deal ids and the cut when an Undo notice comes back, signed out or after a refusal that can clear', async () => {
+  const toast = vi.fn();
+  const refused = { ok: false, error: { kind: 'unreachable', message: 'x' } };
+  const store = (signedOut: string | null) => ({
+    dismissToast: () => undefined, readOnly: () => signedOut, toast, undo: async () => refused,
+  }) as unknown as Parameters<typeof undoFromNotice>[0];
+  const notice = {
+    id: 1, text: `${LONG} removed from your deals`, glyph: 'done' as const, action: { label: 'Undo', opId: 'op1' },
+    dealIds: ['d_1'], cut: LONG,
+  };
+  await undoFromNotice(store('Signed out'), notice);
+  await undoFromNotice(store(null), notice);
+  const back = toast.mock.calls.filter(([text]) => text === notice.text);
+  expect(back).toHaveLength(2);
+  for (const call of back) expect(call.slice(5)).toEqual([LONG, ['d_1']]);
 });
