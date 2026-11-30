@@ -1367,6 +1367,15 @@ describe('an advisor report read that does not finish (#1212)', () => {
     expect(stateOf(none.log).read.get(docs()[0].docId)?.issues).toEqual([]);
   });
 
+  it.each([[null], ['none'], [{}], ['Issue one; issue two'], [{ a: 1 }]])(
+    'an issues value that is not a list (%j) is a thin reply, not a finished read', async (issues) => {
+      const { k, log } = kit(docs(), { answer: ({ kind }) => (kind === 'report' ? { advisor: 'a', issues } : undefined) });
+      await sweep(k);
+      expect(stateOf(log).read.size).toBe(0);
+      expect(stateOf(log).tries('read', docs()[0].docId)).toBe(1);
+    },
+  );
+
   it('a reply cut off in its last issue keeps the issues before it, and the next read finds them covered', async () => {
     const all = titles(7);
     let cut = true;

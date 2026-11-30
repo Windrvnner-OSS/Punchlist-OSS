@@ -253,9 +253,9 @@ async function ask(r: ReportRead, known: Known[]) {
 const notReport = (reply: Record<string, unknown>) => 'report' in reply && !yes(reply.report) && !('issues' in reply);
 
 const NO_ISSUES = 'the reply has no "issues" list; give "issues": [] when the report raises none';
-/** a reply is a read when it lists issues (an empty list says there are none) or says the file is not a report */
+/** a reply is a read when its issues are a list (an empty one says there are none) or it says the file is no report */
 const hasIssuesOrIsNotReport = (reply: Record<string, unknown> | null) =>
-  reply === null || 'issues' in reply || notReport(reply);
+  reply === null || Array.isArray(reply.issues) || notReport(reply);
 
 /**
  * A reply cut off keeps its entries before the last, which may be cut in two (#1162). One naming a finding it was not
