@@ -637,7 +637,7 @@ export function nodeAi(o: AiOptions) {
   const inLimit = (model: string) => o.service.inputLimit?.(model) ?? control.limits.inputTokens;
   /**
    * The calls a search run may still make (control.limits.searchCalls): a call past them is refused, and the run returns what
-   * it has; a pick that is refused falls back to the keyword ranking, which needs no call. Describing a document and
+   * it has. Describing a document and
    * choosing a deal's core documents are not part of the search (the one goes on in the background, the other is done
    * once per deal and kept), so neither is counted.
    */
@@ -1669,8 +1669,10 @@ export function nodeAi(o: AiOptions) {
     page?: DealDoc[]): Promise<{ dealId: string; recs: DocRecord[] }[]> {
     if (page) return page.map((x) => ({ dealId: x.dealId, recs: [x.rec] }));
     const dealId = deals[0];
-    const found = await findFor(dealId, lookFor);
-    return [{ dealId, recs: startFrom(dealId, must[dealId] ?? [], found, width) }];
+    const given = must[dealId] ?? [];
+    // a call the documents it must have already fill leaves nothing for the agent to choose
+    const found = recordsFor(dealId, given, width).length >= width ? [] : await findFor(dealId, lookFor);
+    return [{ dealId, recs: startFrom(dealId, given, found, width) }];
   }
   /** what an answer's read asks with, and the model it is on: one that escalates changes `using` and `canRetry` */
   type ReadAgain = {

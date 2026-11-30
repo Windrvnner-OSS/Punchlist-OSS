@@ -2,7 +2,7 @@
 // A draft reads what the check agent chooses to read, plus what it must have; no document is picked for it by
 // shared words, by a shortlist, or by a fast-model pick.
 import { describe, it, expect } from 'vitest';
-import { setup, val, doc, deal, agentFinds, sentNames, type Call } from './reviewKit';
+import { setup, val, doc, deal, finding, agentFinds, sentNames, type Call } from './reviewKit';
 import type { DocRecord } from '../../src/backend/documents';
 
 const CREDIT = doc(1, 'Credit Agreement.pdf', { summary: 'Senior credit agreement.', keywords: ['lock-up'] });
@@ -71,6 +71,44 @@ describe('a memo summary reads what the agent chose', () => {
     expect(finds.length).toBeGreaterThan(0);
     expect(finds[0].prompt).toContain('What the project is, its capacity, sponsor, offtake and financing structure');
     expect(s.calls.map(sentNames)).toEqual([[CREDIT.name]]);
+  });
+});
+
+describe('a memo risk whose finding already names a full call of documents', () => {
+  it('reads them without asking the agent, so a broken agent changes nothing', async () => {
+    const recs = { d1: [CREDIT, NOTICE, WORDY] };
+    const broken = (c: Call) => {
+      if (isFind(c)) throw new Error('the agent broke');
+      return agentFinds(recs, [[CREDIT]])(c);
+    };
+    const reply = (c: Call) => (c.prompt.includes('Rate each')
+      ? { ratings: [{ id: 'f_1', rating: 'High' }] }
+      : { paragraphs: ['A solar project.'], body: ['The ratio is 1.25x. [1]'], sources: [] });
+    const s = setup(reply, recs, { width: 2, agent: broken });
+    await deal(s.repo);
+    const sources = [CREDIT, NOTICE].map((d) => ({ doc: d.name, loc: 'p. 1', docId: d.docId }));
+    await finding(s.repo, 'f_1', 'Lock-up differs', { sources, status: 'open' });
+    const memo = await s.ai.memo!('d1');
+    expect(memo.ok).toBe(true);
+    // the memo summary asks the agent for the project; the risk, whose documents fill the call, does not
+    expect(s.agentCalls.filter(isFind).filter((c) => c.prompt.includes('Lock-up differs'))).toEqual([]);
+    expect(s.calls.some((c) => sentNames(c).join() === [CREDIT.name, NOTICE.name].sort().join())).toBe(true);
+  });
+});
+
+describe('a failed agent search is asked again before it shows', () => {
+  it('succeeds when a retry works, and fails after the retries run out', async () => {
+    const recs = { d1: [CREDIT, NOTICE] };
+    let finds = 0;
+    const flaky = (c: Call) => {
+      if (isFind(c) && /This is turn 1 of/.test(c.prompt) && ++finds < 3) throw new Error('the agent broke');
+      return agentFinds(recs, [[CREDIT]])(c);
+    };
+    const s = setup(() => ({ status: 'none' }), recs, { agent: flaky });
+    expect(val(await draft(s))).toMatchObject({ status: 'none' });
+    expect(sentNames(s.calls[0])).toEqual([CREDIT.name]);
+    const dead = setup(() => ({ status: 'none' }), recs, { agent: () => { throw new Error('the agent broke'); } });
+    expect((await draft(dead)).ok).toBe(false);
   });
 });
 
