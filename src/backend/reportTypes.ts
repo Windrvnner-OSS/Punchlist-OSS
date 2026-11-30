@@ -153,4 +153,6 @@ export const isUnreachable = (e: unknown) => codeOf(e) === 'unreachable';
  * the sweep goes on to the next report.
  */
 export const isTooLong = (e: unknown) => codeOf(e) === 'toolong';
+/** a title as a finding's id counts it: the same in any case and spacing */
+export const titleKey = (title: string) => title.toLowerCase().replace(/\s+/g, ' ');
 export const yes = (x: unknown) => x === true || ['true', 'yes'].includes(word(x));

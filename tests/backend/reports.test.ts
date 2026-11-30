@@ -21,7 +21,7 @@ import type { Sent, Cited } from '../../src/backend/agent';
 import type { Unusable } from '../../src/backend/agentKit';
 import { paths } from './fixtures/relecloudRoom';
 import { setup, deal, val, itemsIn, OK, Mem, clauseChanges, wasLines, type Call } from './reviewKit';
-import { reportCandidates } from '../../src/backend/reportsKit';
+import { reportCandidates, reportFindingId } from '../../src/backend/reportsKit';
 import { fromStoreName } from '../../src/backend/storeKeeper';
 import type { Finding } from '../../src/domain/model';
 
@@ -1520,13 +1520,12 @@ describe('an advisor report read that does not finish (#1212)', () => {
     expect([...findings.keys()].sort()).toEqual([first, `f_${docs()[0].docId}_${title}_2`]);
   });
 
-  it('a covered finding at ordinal 4 of its title is its own when ordinals 1, 2 and 4 are known', async () => {
+  it('a covered finding at ordinal 4 is its own when 1, 2 and 4 are the only ones known', async () => {
     const title = 'Inverter warranty is short';
     const id = (n: number) => `f_${docs()[0].docId}_${title}_${n}`;
     const found = new Map<string, Known & { issue?: Issue }>(
       [1, 2, 4].map((n) => [id(n), { id: id(n), title }] as const),
     );
-    for (let i = 0; i < 2; i++) found.set(`f_other_${i}`, { id: `f_other_${i}`, title: `Other ${i}` });
     const answer = ({ kind }: Asked) => (kind === 'report'
       ? { advisor: 'a', issues: [{ covered: id(4), sources: [] }] } : undefined);
     const { k, log } = kit(docs(), { findings: found, answer });
@@ -1534,7 +1533,25 @@ describe('an advisor report read that does not finish (#1212)', () => {
     expect(stateOf(log).read.get(docs()[0].docId)?.issues).toEqual([{ title, finding: id(4) }]);
   });
 
-  it('probing for a report\'s own ordinals stops at the number of findings on the deal', async () => {
+  it('titles that differ only in case or spacing share their ordinals when the own findings are found', async () => {
+    const titles = ['Inverter warranty is short', 'inverter warranty is short', 'Inverter  Warranty is short'];
+    const id = (title: string, n: number) => reportFindingId('d1', docs()[0].docId, title, n);
+    const found = new Map<string, Known & { issue?: Issue }>(
+      [[titles[0], 1], [titles[1], 2], [titles[2], 4]].map(([title, n]) => {
+        const at = id(title as string, n as number);
+        return [at, { id: at, title: title as string }] as const;
+      }),
+    );
+    const last = id(titles[2], 4);
+    const answer = ({ kind }: Asked) => (kind === 'report'
+      ? { advisor: 'a', issues: [{ covered: last, sources: [] }] } : undefined);
+    const { k, log } = kit(docs(), { findings: found, answer });
+    k.idFor = (doc, title, n) => reportFindingId('d1', doc, title, n);
+    await sweep(k);
+    expect(stateOf(log).read.get(docs()[0].docId)?.issues).toEqual([{ title: titles[2], finding: last }]);
+  });
+
+  it('probing for a report\'s own ordinals stops at the findings on the deal plus those of its title', async () => {
     const title = 'Inverter warranty is short';
     const own = `f_${docs()[0].docId}_${title}_1`;
     const found = new Map<string, Known & { issue?: Issue }>([
@@ -1553,7 +1570,7 @@ describe('an advisor report read that does not finish (#1212)', () => {
     };
     await sweep(k);
     expect(stateOf(log).read.get(docs()[0].docId)?.issues).toEqual([{ title, covered: 'f_foreign' }]);
-    expect(hashed).toBeLessThanOrEqual(found.size);
+    expect(hashed).toBeLessThanOrEqual(found.size + 2);   // the 52 findings, and the 2 of this title
   });
 
   it('600 new issues on a deal with 2,000 findings hash a handful of ids each, not one per finding', async () => {

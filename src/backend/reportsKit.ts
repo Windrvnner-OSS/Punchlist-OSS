@@ -8,6 +8,7 @@ import { derivedId } from '../domain/derivedId';
 import type { DocRecord } from './documents';
 import { families } from './families';
 import type { Known, Issue } from './reports';
+import { titleKey } from './reportTypes';
 
 /** what the finding writes need beside the store */
 export interface FindingWrites {
@@ -110,7 +111,7 @@ export async function citeFinding(w: FindingWrites, id: string, add: Source[]): 
 
 /** a report's finding's fixed id: the same on every PC for the same deal, report and issue title */
 export const reportFindingId = (dealId: string, doc: string, title: string, n: number) =>
-  derivedId('f', [dealId, 'report', doc, title.toLowerCase().replace(/\s+/g, ' '), String(n)]);
+  derivedId('f', [dealId, 'report', doc, titleKey(title), String(n)]);
 
 /** what tells which of a deal's documents the sweep may read */
 export interface Candidates {
