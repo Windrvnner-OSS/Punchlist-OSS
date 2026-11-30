@@ -141,4 +141,28 @@ describe('the responses recheck, further', () => {
     expect(s.verifyCalls).toEqual([]);
     expect(s.pickCalls).toEqual([]);
   });
+
+  it('counts a finding as not looked at when the fast look doubts and the standard look cannot be read', async () => {
+    const s = await heard([NOTICE.name], (c) => (c.model === 'fast' ? { stands: false } : { stands: 'maybe' }));
+    const r = val(await s.ai.responses('d1'));
+    expect(r.marked).toEqual([]);
+    expect(s.verifyCalls.map((c) => c.model)).toEqual(['fast', 'standard']);
+  });
+
+  it('is not answered when the service cannot be reached for the agent', async () => {
+    const recs = { d1: [CREDIT, NOTICE, WORDY] };
+    const down = () => Object.assign(new Error('The service could not be reached'), { code: 'unreachable' });
+    const s = setup(() => ({}), recs, {
+      shared: new Mem(), installId: 'pc', hears: () => ({ affected: ['f_1 q_12'] }), verify: () => ({ stands: false }),
+      agent: (c: Call) => { if (isRecheck(c)) throw down(); return agentReads(recs)(c); },
+    });
+    await deal(s.repo);
+    await finding(s.repo, 'f_1', TITLE, { sources: SOURCES });
+    await question(s.repo, 'q_12', 12, 'Which lock-up ratio was agreed?', 'It is 1.25x.', {
+      respondedBy: 'Counsel', responded: '2026-11-10',
+    });
+    const r = await s.ai.responses('d1');
+    expect(r.ok).toBe(false);
+    expect(s.verifyCalls).toEqual([]);
+  });
 });

@@ -1448,13 +1448,13 @@ export function nodeAi(o: AiOptions) {
 
   /** the searches made for an item and how many documents answered each: kept on its result, shown on a gap */
   type Trail = { q: string; n: number }[];
-  /** the documents a question starts with: what it must have, then the fast model's pick from the ranking, or failing that the top of the ranking */
   /** the records of `ids` this deal has, each once, in the order given: the first `room` of them (nothing is picked) */
   function recordsFor(dealId: string, ids: string[], room: number): DocRecord[] {
     const recs = o.docs.records(dealId);
     const given = ids.map((id) => recs.find((r) => r.docId === id)).filter((r): r is DocRecord => !!r);
     return given.filter((r, i, all) => all.indexOf(r) === i).slice(0, Math.max(0, room));
   }
+  /** the documents a question starts with: what it must have, then the fast model's pick from the ranking, or else its top */
   async function start(dealId: string, question: string, must: string[], room: number, core: string[], skip: string[] = []): Promise<DocRecord[]> {
     // what it must have counts against the call's room too: the first `room` of them, in the order given (attachments come first)
     const given = recordsFor(dealId, must, room);
@@ -2326,7 +2326,7 @@ export function nodeAi(o: AiOptions) {
       const r = await read('reassess', [i.dealId], m.standard, ask, about, {}, shape, again, page);
       if (!r.ok) return r;
       if (!r.value.sent.length) {
-        const message = 'None of this finding’s documents are indexed, and the agent found no others to reassess it against';
+        const message = 'None of this finding’s documents are indexed, and the agent found no others to read';
         return fail({ kind: 'failed', message });
       }
       // the responses it was shown by id are named by their questions' numbers before the finding is kept (#1105)
@@ -2960,17 +2960,17 @@ export function nodeAi(o: AiOptions) {
   }
   // by round and finding: read once for both stages
   const foundFor = new Map<string, Promise<string[]>>();
-  /**
-   * The documents the check agent chooses to read for a finding no arrival was named for, once for the fast and the
-   * standard look. Nothing is picked beforehand. Empty when the agent could not be run; throws when the service cannot
-   * be reached.
-   */
+  /** the documents the check agent chooses to read to find out whether a finding stands; none is picked for it */
   async function readsFor(
     dealId: string, f: { id: string; title: string; body: string[] }, model: string,
   ): Promise<string[]> {
     const text = `${f.title}. ${withoutMarks(f.body.join(' '))}`;
     return findDocuments({ agent: checkAgent(agentKit, agentOpts), model, dealId }, { id: f.id, text });
   }
+  /**
+   * `readsFor` for a finding no arrival was named for, once for the fast and the standard look. Empty when the agent
+   * could not be run; throws when the service cannot be reached.
+   */
   function findingDocs(dealId: string, round: string, f: Raised, model: string): Promise<string[]> {
     const key = `${round}/${f.id}`;
     const had = foundFor.get(key);
@@ -2986,9 +2986,13 @@ export function nodeAi(o: AiOptions) {
     return found;
   }
   /**
-   * Whether a finding still stands as written, going by the documents now (any given in `also`, then its own) and by the responses that bear on it, with any given in `heard`. Null when there is nothing to read it against, none of it can be opened on this PC, or the reply cannot be used. Throws when the service fails.
+   * Whether a finding still stands as written, going by the documents now (any given in `also`, then its own) and by
+   * the responses that bear on it, with any given in `heard`. Null when there is nothing to read it against, none of
+   * it can be opened on this PC, or the reply cannot be used. Throws when the service fails.
    */
-  async function verify(dealId: string, f: Raised, model: string, also: string[] = [], heard: Asked[] = []): Promise<{ stands: boolean } | null> {
+  async function verify(
+    dealId: string, f: Raised, model: string, also: string[] = [], heard: Asked[] = [],
+  ): Promise<{ stands: boolean } | null> {
     // what prompted the re-check first (named arrivals, then what the agent read), then the finding's own sources
     const ids = [...also, ...f.sources.map((x) => x.docId).filter((x): x is string => !!x)];
     const docs = await sendable(dealId, withClean(dealId, recordsFor(dealId, ids, width)));
@@ -4083,7 +4087,9 @@ export function nodeAi(o: AiOptions) {
           if (!looked) { unsure.add(id); continue; }
           if (looked.stands) continue;
           const ns = qs.map((q) => `Q${q.n}`);
-          if (await mark(id, `Response received on ${ns.slice(0, 3).join(', ')}${ns.length > 3 ? ` and ${ns.length - 3} more` : ''}`, { questions: qs.map((q) => q.id) })) marked.push(id);
+          const more = ns.length > 3 ? ` and ${ns.length - 3} more` : '';
+          const why = `Response received on ${ns.slice(0, 3).join(', ')}${more}`;
+          if (await mark(id, why, { questions: qs.map((q) => q.id) })) marked.push(id);
         }
       }
       for (const q of fresh) {
