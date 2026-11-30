@@ -1,3 +1,4 @@
+// @vitest-environment node
 // Writing into a CSV log: only the lines written into change, in the file's own quoting, line endings and encoding.
 import { describe, it, expect } from 'vitest';
 import { editCsv } from '../../src/domain/csvEdit';

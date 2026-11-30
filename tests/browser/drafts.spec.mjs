@@ -15,7 +15,6 @@ async function dealWithQuestions(page, texts) {
   for (const t of texts) { await page.evaluate(() => { window.__prevQ = store.get().ui.selectedQuestion; }); await page.click('#qa-add'); await page.waitForFunction(() => { const q = store.get().ui.selectedQuestion; return !!q && q !== window.__prevQ && !document.querySelector('.det[inert]') && !!document.querySelector('.det textarea.qtext'); }); await page.fill('.det textarea.qtext', t); await page.press('.det textarea.qtext', 'Tab'); await questionSaved(page, t); ids.push(await page.evaluate(() => store.get().ui.selectedQuestion)); }
   return { id, ids };
 }
-/** Waits until the selected question holds exactly `text` in the store: the save has landed (#101). */
 /** Waits until the selected question shows this text and no save is in flight, in place of a fixed sleep (#101). */
 async function questionSaved(page, text) {
   await page.waitForFunction((expected) => {
@@ -40,14 +39,20 @@ const word = (page) => page.evaluate(() => document.querySelector('.qpanel .qrig
     && cell.text.length > 20 && cell.tip === 'Draft from the documents' && !/Draft$/.test(cell.heads),
     JSON.stringify(cell));
   // with the Response column switched off in More, the row's tooltip still says a draft is waiting
-  await page.evaluate(() => store.setPrefs({ hideCols: { ...store.get().prefs.hideCols, response: true } })); await page.waitForTimeout(200);
+  const response = page.locator(`.md .li[data-q="${ids[0]}"] .rs`);
+  await page.evaluate(() => store.setPrefs({ hideCols: { ...store.get().prefs.hideCols, response: true } }));
+  await response.waitFor({ state: 'detached' });
   const off = await page.evaluate((id) => { const r = document.querySelector(`.md .li[data-q="${id}"]`); return { tip: r.title, desc: r.getAttribute('aria-description'), cell: !!r.querySelector('.rs') }; }, ids[0]);
-  await page.evaluate(() => store.setPrefs({ hideCols: { ...store.get().prefs.hideCols, response: false } })); await page.waitForTimeout(200);
+  await page.evaluate(() => store.setPrefs({ hideCols: { ...store.get().prefs.hideCols, response: false } }));
+  await response.waitFor();
   say('with-response-off-the-row-tooltip-names-the-waiting-draft', !off.cell && off.tip === 'Draft from the documents'
     && off.desc === off.tip, JSON.stringify(off));
   // a draft that answers the question is used as its response: one button, the question is answered
   const btns = await page.evaluate(() => [...document.querySelectorAll('.qpanel .racts button')].map((b) => b.textContent).join('|'));
-  await page.click('.qpanel .racts button:has-text("Use as response")'); await page.waitForTimeout(500);
+  await page.click('.qpanel .racts button:has-text("Use as response")');
+  await page.waitForFunction((id) => store.get().questions[id]?.status === 'answered', ids[0]);
+  const undo = page.locator('#toast').filter({ hasText: 'Response recorded on Q1' }).locator('.tundo');
+  await undo.waitFor();
   const q = await page.evaluate((id) => store.get().questions[id], ids[0]);
   const lbl = await page.evaluate(() => [...document.querySelectorAll('.qpanel .qlbl')].map((x) => x.textContent).join(' | '));
   const used = await page.evaluate((id) => !document.querySelector(`.md .li[data-q="${id}"] .rs`).hasAttribute('data-draft'), ids[0]);
@@ -56,7 +61,8 @@ const word = (page) => page.evaluate(() => document.querySelector('.qpanel .qrig
     && ready === 'Draft Response' && q.status === 'answered' && q.provenance?.origin === 'ai'
       && !('internal' in q.provenance) && /drafted by AI/i.test(lbl) && !/internally/.test(lbl),
       JSON.stringify({ btns, pendingWord, ready, st: q.status, lbl }));
-  await page.click('#toast .tundo'); await page.waitForTimeout(500);
+  await undo.click();
+  await page.waitForFunction((id) => store.get().questions[id]?.draft?.status === 'found', ids[0]);
   const q2 = await page.evaluate((id) => store.get().questions[id], ids[0]);
   say('draft-take-undo', q2.status === 'open' && q2.response === '' && q2.draft?.status === 'found');
   await ctx.close(); }

@@ -383,16 +383,15 @@ const deeper = (f: FullCheck | undefined) => (f?.mode === 'quick' && f.sample &&
 export const workstreamOf = (w: unknown) => (typeof w === 'string' ? WORKSTREAMS.find((x) => x.toLowerCase() === w.trim().toLowerCase()) ?? '' : '');
 /** what the model is told when it checks checklist items against documents; `redo` holds why its last replies failed */
 type Redo = Map<string, { why: string; said?: unknown }>;
+const LATEST_VERSION = 'Use the latest version of a document unless asked to look at an older one.';
 function checkPrompt(listing: string, items: ChecklistItem[], quick: boolean, redo?: Redo) {
-  const where = quick ? '' : ' Add "where": the one or two places that show it, each naming a document you were given, '
+  const where = quick ? '' : ' Add "where": the places that show it, each naming a document you were given, '
     + 'by its id, and its page (or sheet and cell for a spreadsheet), with a short "quote" of the words there.';
-  const finding = '"finding" when they do not: what a lender needs is wrong, '
-    + 'missing from a document that should have it, or differs between documents. Write it up: a one-line "title", '
+  const finding = '"finding" when they do not, or they differ between documents. Write it up: a one-line "title", '
     + `a "workstream" (one of ${WORKSTREAMS.join(' | ')}, or "" when unsure), `
     + 'a "body" of one or two paragraphs with [n] markers, and "sources" citing each place that shows it '
     + '(one place is enough when it shows in only one). Number each item’s markers from [1].';
-  const more = '"more" when these documents do not settle it: none of them deals with it, '
-    + 'or they only report what other documents say (a report that says the permits are in place is not the permits). '
+  const more = '"more" when these documents do not settle it: none of them deals with it. '
     + 'Add "need": a few words describing the documents that would settle it.';
   const okShape = quick ? '' : ', "where": [{"doc": "its id", "page": 12, "quote": "…"}]';
   const shape = `Reply as JSON: {"items": [{"id": "its id", "result": "ok"${okShape}}, `
@@ -401,6 +400,7 @@ function checkPrompt(listing: string, items: ChecklistItem[], quick: boolean, re
   const asked = items.map(checkLine).join('\n');
   return `Documents:\n${listing}\n\nCheck each of these checklist items, each with its id, against the documents:\n`
     + `${asked}\n\n`
+    + `${LATEST_VERSION}\n\n`
     + `Give each item one "result":\n"ok" when the documents satisfy it.${where}\n${finding}\n${more}\n${shape}`
     + secondLook(items, redo);
 }
@@ -2635,8 +2635,8 @@ export function nodeAi(o: AiOptions) {
       const prompt = [
         `This question was asked on a project-finance deal:\n${i.question}\n\n`,
         `Two people answered it differently.\nFirst version:\n${i.app}\n\nSecond version:\n${i.log}\n\n`,
-        'Write one answer that reconciles them: every fact from both, each said once, in plain sentences, ',
-        "as a lender's counsel would write it. Where the two disagree, keep the more specific statement ",
+        'Write one answer that reconciles them: every fact from both, each said once, in plain sentences. ',
+        'Where the two disagree, keep the more specific statement ',
         '(a date, a figure, a document reference) and leave the other out. ',
         'Do not put the two versions one after the other, do not mention that there were two versions, ',
         'and add no notes, brackets, placeholders or anything for a person to confirm.\n',

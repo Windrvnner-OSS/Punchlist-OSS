@@ -378,9 +378,32 @@ for (const [index, size] of SIZES.entries()) {
 
 { // a checklist that cannot be read is said so, never taken for an empty one; and one phrasing per deal however often the dialog is opened
   const { ctx, page, id } = await checklist('light', SIZES[1]);
-  await page.evaluate(() => { const ai = store.services.ai; const was = ai.phrase.bind(ai); window.__phrased = 0; ai.phrase = (i) => { window.__phrased++; return new Promise((r) => setTimeout(() => r(was(i)), 1500)); }; const read = ai.checklist.bind(ai); ai.checklist = (d) => (window.__ckFail ? Promise.resolve({ ok: false, error: { kind: 'failed', message: 'checklist failed' } }) : read(d)); });
-  for (let i = 0; i < 3; i++) { await page.click('#ck-pmore'); await page.click('#ck-add-unresolved'); await page.waitForSelector('#au-list .phrow'); await page.waitForTimeout(400); await page.keyboard.press('Escape'); await page.waitForSelector('.lnkdlg', { state: 'detached' }); }
-  await page.click('#ck-pmore'); await page.click('#ck-add-unresolved'); await page.waitForSelector('#au-list .lrow', { timeout: 10000 });
+  await page.evaluate(() => {
+    const ai = store.services.ai;
+    const phrase = ai.phrase.bind(ai);
+    const read = ai.checklist.bind(ai);
+    const pending = new Promise((resolve) => { window.__finishPhrasing = resolve; });
+    window.__phrased = 0;
+    ai.phrase = (input) => {
+      window.__phrased++;
+      return pending.then(() => phrase(input));
+    };
+    ai.checklist = (dealId) => window.__ckFail
+      ? Promise.resolve({ ok: false, error: { kind: 'failed', message: 'checklist failed' } })
+      : read(dealId);
+  });
+  for (let i = 0; i < 3; i++) {
+    await page.click('#ck-pmore');
+    await page.click('#ck-add-unresolved');
+    await page.waitForSelector('#au-list .phrow');
+    await page.locator('#au-count').filter({ hasText: /^Phrasing / }).waitFor();
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.lnkdlg', { state: 'detached' });
+  }
+  await page.click('#ck-pmore');
+  await page.click('#ck-add-unresolved');
+  await page.evaluate(() => window.__finishPhrasing());
+  await page.waitForSelector('#au-list .lrow', { timeout: 10000 });
   const phrased = await page.evaluate(() => window.__phrased); await page.keyboard.press('Escape'); await page.waitForSelector('.lnkdlg', { state: 'detached' });
   // a gap asked about elsewhere in between changes the points: the rest were phrased already, so the model is not asked again
   await page.evaluate((d) => { const s = store.get(); const asked = new Set(Object.values(s.questions).map((q) => q.linkedItem?.id)); const g = s.checklists[d].find((r) => r.result === 'gap' && !asked.has(r.id)); return store.dispatch(store.commandNamed('CreateQuestion'), { dealId: d, text: 'Asked elsewhere', linkedItem: g.id }, { quiet: true }); }, id);
