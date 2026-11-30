@@ -160,6 +160,7 @@ export function useToSidebarBottom<T extends HTMLElement>(on = true) {
 
 /** Re-render once a minute, so a time said as "5 min ago" moves on while the page stays open. */
 export function useMinuteTick() {
+  const store = useStore();
   const [, set] = useState(0);
-  useEffect(() => { const t = setInterval(() => set((n) => n + 1), 60_000); return () => clearInterval(t); }, []);
+  useEffect(() => store.repeat(60_000, () => set((n) => n + 1)), []);
 }

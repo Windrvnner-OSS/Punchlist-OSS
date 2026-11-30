@@ -5,6 +5,7 @@
  */
 import type { RefObject } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
+import { useStore } from './hooks';
 
 /** how long each example shows, and how long its fade takes (matches .phfade in ui.css) */
 const SHOW_MS = 6000;
@@ -18,18 +19,26 @@ const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(pre
  */
 export function useRotatingExample(examples: string[] | undefined, box: RefObject<HTMLTextAreaElement | null>,
   hasText: boolean) {
+  const store = useStore();
   const [at, setAt] = useState(0);
   const count = examples?.length ?? 0;
   useEffect(() => {
     if (count < 2 || hasText || reducedMotion()) return;
-    let fade: ReturnType<typeof setTimeout> | undefined;
-    const tick = setInterval(() => {
+    let cancelFade: (() => void) | undefined;
+    const stopTicks = store.repeat(SHOW_MS, () => {
       const el = box.current;
       if (!el || document.activeElement === el) return;
       el.classList.add('phfade');
-      fade = setTimeout(() => { setAt((i) => (i + 1) % count); el.classList.remove('phfade'); }, FADE_MS);
-    }, SHOW_MS);
-    return () => { clearInterval(tick); clearTimeout(fade); box.current?.classList.remove('phfade'); };
+      cancelFade = store.after(FADE_MS, () => {
+        setAt((i) => (i + 1) % count);
+        el.classList.remove('phfade');
+      });
+    });
+    return () => {
+      stopTicks();
+      cancelFade?.();
+      box.current?.classList.remove('phfade');
+    };
   }, [count, hasText]);
   return count ? examples![at % count] : undefined;
 }

@@ -21,6 +21,7 @@ import type { ShownNote, DeletedCopy } from './commands/keptVersions';
 import { settleChecklistFilter } from './checklistView';
 import { type State, type Message, type Prefs, type PageState, type Conflict, initialState, DEFAULT_PREFS, FIRM, versionsWord, bucketOf, deleteWaits } from './state';
 import { PeerRender, Subscribers, timerSchedule, type Schedule } from './storeSeams';
+import { realTime, type Time } from './storeTime';
 import { conflictLabel, findingName } from './recordLabel';
 import { z } from 'zod';
 import type { Services, ConversationStore } from '../ports';
@@ -233,7 +234,15 @@ export class Store {
   /** this window, as recorded on the operations it starts */
   private readonly windowId = globalThis.crypto.randomUUID();
 
-  constructor(public readonly services: Services, commands: Command<any>[], options: { schedule?: Schedule } = {}) {
+  /** the timers and the clock screens use (#1407) */
+  private readonly time: Time;
+  readonly after: Time['after'] = (ms, fn) => this.time.after(ms, fn);
+  readonly repeat: Time['repeat'] = (ms, fn) => this.time.repeat(ms, fn);
+  readonly now = () => this.time.now();
+
+  constructor(public readonly services: Services, commands: Command<any>[],
+    options: { schedule?: Schedule; time?: Time } = {}) {
+    this.time = options.time ?? realTime;
     this.peerRender = new PeerRender(options.schedule ?? timerSchedule);
     this.state = initialState(capabilities(services));
     settleChecklistFilter(this);

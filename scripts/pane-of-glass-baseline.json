@@ -154,69 +154,6 @@
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
   },
   {
-    "file": "src/ui/conflict.tsx",
-    "kind": "list",
-    "line": "const at = queue.findIndex((x) => x.id === c.id);",
-    "count": 1,
-    "issue": 1395
-  },
-  {
-    "file": "src/ui/conflict.tsx",
-    "kind": "list",
-    "line": "const changedOn = c.versions.filter((v) => !v.deleted).map((v) => v.from).join(' and ');",
-    "count": 1,
-    "issue": 1395
-  },
-  {
-    "file": "src/ui/conflict.tsx",
-    "kind": "list",
-    "line": "const deletedOn = c.versions.filter((v) => v.deleted).map((v) => v.from).join(' and ');",
-    "count": 1,
-    "issue": 1395
-  },
-  {
-    "file": "src/ui/conflict.tsx",
-    "kind": "list",
-    "line": "const others = c.versions.filter((v) => v.id !== picked).map((v) => `${v.here ? 'This PC' : v.from}’s version`).join(' and ');",
-    "count": 1,
-    "issue": 1395
-  },
-  {
-    "file": "src/ui/conflict.tsx",
-    "kind": "list",
-    "line": "const pv = c.versions.find((v) => v.id === picked);",
-    "count": 1,
-    "issue": 1395
-  },
-  {
-    "file": "src/ui/conflict.tsx",
-    "kind": "list",
-    "line": "const shown = fields.filter(([k]) => compared.shown.includes(k));",
-    "count": 1,
-    "issue": 1395
-  },
-  {
-    "file": "src/ui/conflict.tsx",
-    "kind": "list",
-    "line": "const st = compared.statusOnLine ? fields.find(([k]) => k === 'status') : undefined;",
-    "count": 1,
-    "issue": 1395
-  },
-  {
-    "file": "src/ui/connection.tsx",
-    "kind": "date",
-    "line": "const [now, set] = useState(() => Date.now());",
-    "count": 1,
-    "issue": 1407
-  },
-  {
-    "file": "src/ui/connection.tsx",
-    "kind": "date",
-    "line": "useEffect(() => { const t = setInterval(() => set(Date.now()), 30_000); return () => clearInterval(t); }, []);",
-    "count": 1,
-    "issue": 1407
-  },
-  {
     "file": "src/ui/connection.tsx",
     "kind": "loop",
     "line": "for (const t of ['keydown', 'mousedown', 'wheel']) document.addEventListener(t, off, true);",
@@ -229,13 +166,6 @@
     "line": "return () => { for (const t of ['keydown', 'mousedown', 'wheel']) document.removeEventListener(t, off, true); };",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/connection.tsx",
-    "kind": "timer",
-    "line": "useEffect(() => { const t = setInterval(() => set(Date.now()), 30_000); return () => clearInterval(t); }, []);",
-    "count": 1,
-    "issue": 1407
   },
   {
     "file": "src/ui/deal.tsx",
@@ -442,13 +372,6 @@
   },
   {
     "file": "src/ui/docName.tsx",
-    "kind": "loop",
-    "line": "for (const t of timers.current) clearTimeout(t); timers.current = [];",
-    "count": 1,
-    "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/docName.tsx",
     "kind": "pattern",
     "line": "const shown = name.replace(/[\\u0000-\\u001F\\u007F-\\u009F\\u2028\\u2029]+/g, ' ');",
     "count": 1,
@@ -460,27 +383,6 @@
     "line": "export const docTitle = (name: string): string => displayName(name).replace(/\\.(pdf|docx?|xlsx?|pptx?)$/i, '');",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/docName.tsx",
-    "kind": "timer",
-    "line": "const t = playOnShow ? window.setTimeout(play, 600) : 0;",
-    "count": 1,
-    "issue": 1407
-  },
-  {
-    "file": "src/ui/docName.tsx",
-    "kind": "timer",
-    "line": "timers.current.push(window.setTimeout(() => { el.style.setProperty('--dur', `${dur}s`); el.style.setProperty('--dx', `${-over}px`); }, START_MS));",
-    "count": 1,
-    "issue": 1407
-  },
-  {
-    "file": "src/ui/docName.tsx",
-    "kind": "timer",
-    "line": "timers.current.push(window.setTimeout(stop, START_MS + dur * 1000 + HOLD_MS));",
-    "count": 1,
-    "issue": 1407
   },
   {
     "file": "src/ui/docPanel.tsx",
@@ -495,13 +397,6 @@
     "line": "const isNumber = (cell: string) => /^[\\d.,()%-]+$/.test(cell);",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/editField.tsx",
-    "kind": "timer",
-    "line": "input.compositionEnd.current = window.setTimeout(() => {",
-    "count": 1,
-    "issue": 1407
   },
   {
     "file": "src/ui/fileDrop.tsx",
@@ -558,20 +453,6 @@
     "line": "<input class=\"field\" id={id} type=\"number\" aria-label=\"Heading row\" min={1} step={1} value={text}",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/homeExamples.ts",
-    "kind": "timer",
-    "line": "const tick = setInterval(() => {",
-    "count": 1,
-    "issue": 1407
-  },
-  {
-    "file": "src/ui/homeExamples.ts",
-    "kind": "timer",
-    "line": "fade = setTimeout(() => { setAt((i) => (i + 1) % count); el.classList.remove('phfade'); }, FADE_MS);",
-    "count": 1,
-    "issue": 1407
   },
   {
     "file": "src/ui/hooks.ts",
@@ -642,13 +523,6 @@
     "line": "return /^[A-Z][a-z]{2} \\d/.test(w) ? w : w[0].toLowerCase() + w.slice(1);",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/hooks.ts",
-    "kind": "timer",
-    "line": "useEffect(() => { const t = setInterval(() => set((n) => n + 1), 60_000); return () => clearInterval(t); }, []);",
-    "count": 1,
-    "issue": 1407
   },
   {
     "file": "src/ui/issuesList.tsx",
@@ -842,13 +716,6 @@
   {
     "file": "src/ui/overview.tsx",
     "kind": "list",
-    "line": "const made = (g.sub ?? []).filter(([, k]) => k > 0);",
-    "count": 1,
-    "issue": 1399
-  },
-  {
-    "file": "src/ui/overview.tsx",
-    "kind": "list",
     "line": "const masks = Array.from({ length: 1 << can.length }, (_, m) => m).sort((a, b) => bits(a) - bits(b));",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
@@ -859,13 +726,6 @@
     "line": "const overlaps = (pl: Placed[], W: number) => pl.some((A, a) => A.lx < -1 || A.lx + A.w > W + 1 || pl.some((B, b) => b > a && A.up === B.up && ((A.lx < B.lx + B.w + 12 && B.lx < A.lx + A.w + 12) || (B.x > A.lx - 4 && B.x < A.lx + A.w + 4) || (A.x > B.lx - 4 && A.x < B.lx + B.w + 4))));",
     "count": 2,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/overview.tsx",
-    "kind": "list",
-    "line": "const shown = l.segs.filter((g) => g.n > 0);",
-    "count": 1,
-    "issue": 1399
   },
   {
     "file": "src/ui/overview.tsx",
@@ -929,27 +789,6 @@
     "line": "const then = new Date(iso);",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/pastList.tsx",
-    "kind": "list",
-    "line": "const lastWhole = rows.filter(isWhole).pop();",
-    "count": 1,
-    "issue": 1400
-  },
-  {
-    "file": "src/ui/pastList.tsx",
-    "kind": "list",
-    "line": "if (rows.every(isWhole)) return;",
-    "count": 1,
-    "issue": 1400
-  },
-  {
-    "file": "src/ui/pdfPage.tsx",
-    "kind": "timer",
-    "line": "const timer = window.setTimeout(() => void draw(), drawn.current ? 120 : 0);",
-    "count": 1,
-    "issue": 1407
   },
   {
     "file": "src/ui/pickList.tsx",
@@ -1169,13 +1008,6 @@
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
   },
   {
-    "file": "src/ui/qa.tsx",
-    "kind": "timer",
-    "line": "useEffect(() => { const t = setTimeout(() => dispatchEvent(new Event('qa:fit')), 300); return () => clearTimeout(t); }, [tuck]);",
-    "count": 1,
-    "issue": 1407
-  },
-  {
     "file": "src/ui/qaImportForm.tsx",
     "kind": "list",
     "line": "].filter(Boolean);",
@@ -1267,31 +1099,10 @@
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
   },
   {
-    "file": "src/ui/queueStrip.tsx",
-    "kind": "timer",
-    "line": "openTimer.current = window.setTimeout(() => setOpen(true), 180);",
-    "count": 1,
-    "issue": 1407
-  },
-  {
-    "file": "src/ui/queueStrip.tsx",
-    "kind": "timer",
-    "line": "return window.setTimeout(() => {",
-    "count": 1,
-    "issue": 1407
-  },
-  {
     "file": "src/ui/ref.tsx",
     "kind": "pattern",
     "line": "const fullPlaces = (e: MouseEvent) => { const el = e.currentTarget as HTMLElement; if (el.scrollWidth > el.clientWidth + 1) showTip(el, el.textContent?.replace(/^ · /, '') ?? ''); };",
     "count": 1,
-    "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/research.tsx",
-    "kind": "date",
-    "line": "const ms = working ? Date.now() - (since ? Date.parse(since) : Date.now()) : research?.ms ?? 0;",
-    "count": 3,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
   },
   {
@@ -1309,13 +1120,6 @@
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
   },
   {
-    "file": "src/ui/research.tsx",
-    "kind": "timer",
-    "line": "useEffect(() => { if (!working) return; const t = setInterval(() => tick((n) => n + 1), 1000); return () => clearInterval(t); }, [working]);",
-    "count": 1,
-    "issue": 1407
-  },
-  {
     "file": "src/ui/resolve.tsx",
     "kind": "list",
     "line": "const all = [...(e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('[role=\"radio\"]')]; const to = all[(all.indexOf(from as HTMLElement) + step + all.length) % all.length]; if (!to) return;",
@@ -1328,20 +1132,6 @@
     "line": "const appWhen = [editor, fmtDateTime(q.updatedAt)].filter(Boolean).join(' · ');",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/resolve.tsx",
-    "kind": "list",
-    "line": "const at = Math.max(0, queue.indexOf(questionId));",
-    "count": 1,
-    "issue": 1385
-  },
-  {
-    "file": "src/ui/resolve.tsx",
-    "kind": "list",
-    "line": "const resp = 'response' in kept; const others = (Object.keys(kept) as ImportField[]).filter((k) => k !== 'response');",
-    "count": 1,
-    "issue": 1404
   },
   {
     "file": "src/ui/search.tsx",
@@ -1475,13 +1265,6 @@
     "line": "if (!wired) { wired = true; for (const ev of ['keydown', 'mousedown', 'wheel', 'hashchange', 'blur'] as const) window.addEventListener(ev, () => hideTip(), true); }",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/tip.ts",
-    "kind": "timer",
-    "line": "timer = window.setTimeout(() => {",
-    "count": 1,
-    "issue": 1407
   },
   {
     "file": "src/ui/titleStyle.ts",

@@ -38,9 +38,11 @@ import { takeNavPatch, closeDocument, takeFocusAfter } from './nav';
 import { isReading, dealUiOnRouteChange, routeFromHash, dealHash, dealTwinLabels } from '../app/state';
 import { initialDealFromHash } from '../app/dealUi';
 import { num } from './counts';
+import { bindTipTime } from './tip';
 import { openNewDeal } from '../app/dealFolders';
 
 export function App({ store }: { store: Store }) {
+  useLayoutEffect(() => bindTipTime(store), [store]);
   return <StoreContext.Provider value={store}><Shell /></StoreContext.Provider>;
 }
 
