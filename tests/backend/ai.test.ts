@@ -1350,10 +1350,17 @@ describe('drafts, reassessments, the brief, the import layout and whether an ans
     expect(s.calls[1].prompt).toContain('That cannot be used: "verdict" is not "yes", "partly" or "no"');
   });
 
-  it('sends an empty or placeholder Merge Both Versions reply back once, saying what is wrong (#1058)', async () => {
+  it('keeps a Merge Both Versions reply as written, even with a bracketed note in it (#1058)', async () => {
     const i = { dealId: 'd1', question: 'When is COD?', app: 'COD is in March.', log: 'COD is March 3.' };
-    for (const bad of [{ text: '' }, { text: 'COD is [confirm date].' }]) {
-      const s = setup((_c, n) => (n === 1 ? bad : { text: 'COD is March 3.' }));
+    const noted = setup(() => ({ text: 'COD is [confirm date] March 3.' }));
+    expect(val(await noted.ai.merge!(i))).toEqual({ text: 'COD is [confirm date] March 3.' });
+    expect(noted.calls).toHaveLength(1);
+  });
+
+  it('sends an empty Merge Both Versions reply back once, saying what is wrong (#1058)', async () => {
+    const i = { dealId: 'd1', question: 'When is COD?', app: 'COD is in March.', log: 'COD is March 3.' };
+    {
+      const s = setup((_c, n) => (n === 1 ? { text: '' } : { text: 'COD is March 3.' }));
       expect(val(await s.ai.merge!(i))).toEqual({ text: 'COD is March 3.' });
       expect(s.calls).toHaveLength(2);
       expect(s.calls[1].prompt).toContain('That cannot be used:');

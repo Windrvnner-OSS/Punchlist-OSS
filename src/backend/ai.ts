@@ -518,10 +518,9 @@ function verdictOf(reply: { verdict?: unknown } | null): 'yes' | 'partly' | 'no'
   return verdict === 'yes' || verdict === 'partly' || verdict === 'no' ? verdict : null;
 }
 
-/** A reconciled answer, or '' when the reply is empty or asks a person to fill something in. */
+/** A reconciled answer exactly as the model wrote it, or '' when the reply is empty. */
 function mergedText(reply: { text?: unknown } | null): string {
-  const text = prose(reply?.text)[0] ?? '';
-  return /\[[^\]]*(confirm|tbc|tbd|check)[^\]]*\]/i.test(text) ? '' : text;
+  return prose(reply?.text)[0] ?? '';
 }
 
 function readCorrection(
@@ -2579,7 +2578,7 @@ export function nodeAi(o: AiOptions) {
         return failure(done.stopped, UNREACHED);
       } catch (e) { return failure(e, UNREACHED); }
     },
-    /** One answer from two versions. An empty reply, or one with a note to confirm, is sent back once (#1058). */
+    /** One answer from two versions. An empty reply is sent back once (#1058). */
     async merge(i) {
       const prompt = [
         `This question was asked on a project-finance deal:\n${i.question}\n\n`,
@@ -2591,7 +2590,7 @@ export function nodeAi(o: AiOptions) {
         'and add no notes, brackets, placeholders or anything for a person to confirm.\n',
         'Reply as JSON: {"text": "…"}',
       ].join('');
-      const wrong = '"text" is empty or holds a bracketed note for a person to confirm';
+      const wrong = '"text" is empty';
       let reply: { text?: unknown } | null;
       try {
         const ask = { kind: 'merge', model: (await models()).fast, system: JSON_ONLY, prompt } as const;
