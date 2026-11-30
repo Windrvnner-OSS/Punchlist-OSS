@@ -126,8 +126,6 @@ export const DRAFT_GIVE_UP_MS = 15 * 60_000;
 /** how soon start-up is tried again when the deals could not all be read: the pace of the offline check */
 export const BOOT_RETRY_MS = 10_000;
 
-/** suggestions put away ("Not this one") remembered on this PC; past this many the oldest are let go, the card coming back at worst */
-export const NOT_THESE_KEEP = 2000;
 
 /** the journal may hold this many more settled operations than `limits.undoKept` before the older ones are pruned */
 const JOURNAL_SLACK = 50;
@@ -1906,7 +1904,7 @@ export class Store {
    */
   putAway(answerId: string, questionId: string) {
     const key = `${answerId}|${questionId}`; const kept = this.readNotThese().filter((x) => x !== key);
-    this.keepNotThese([...kept, key].slice(-NOT_THESE_KEEP));
+    this.keepNotThese([...kept, key].slice(-control.limits.putAwayKept));
   }
   private keepNotThese(notThese: string[]) {
     this.set({ ...this.state, ui: { ...this.state.ui, notThese } });
