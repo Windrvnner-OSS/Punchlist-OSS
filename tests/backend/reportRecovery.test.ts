@@ -244,19 +244,21 @@ describe('an advisor report read that does not finish (#1212)', () => {
       vi.useRealTimers();
     }
   });
-  it('a renewal that lands after the read ends does not hold the claim again', async () => {
+  it('a renewal still landing when a read ends cannot hold or clear the claim of the next read', async () => {
     vi.useFakeTimers();
     try {
-      let answer!: (reply: unknown) => void;
-      const slow = new Promise((resolve) => {
-        answer = resolve;
+      let unfinished!: (reason: unknown) => void;
+      const first = new Promise((_resolve, reject) => {
+        unfinished = reject;
       });
-      const { k } = kit(docs(), { answer: ({ kind }) => (kind === 'report' ? slow : undefined) });
+      let asked = 0;
+      const answer = ({ kind }: Asked) => (kind === 'report' ? (asked++ ? new Promise(() => {}) : first) : undefined);
+      const { k } = kit(docs(), { answer });
       const holding = new Set<string>();
-      const landing: (() => void)[] = [];
+      let renewing = false;
       k.claim = async (keys) => {
-        // every claim after the first is slow to land, as a write to a shared folder can be
-        if (holding.size) await new Promise<void>((resolve) => landing.push(resolve));
+        // a renewal is slow to land, as a write to a shared folder can be
+        if (renewing) await new Promise((resolve) => setTimeout(resolve, 1000));
         for (const key of keys) holding.add(key);
         return keys;
       };
@@ -264,12 +266,16 @@ describe('an advisor report read that does not finish (#1212)', () => {
         for (const key of keys) holding.delete(key);
       };
       const swept = sweep(k);
+      await vi.advanceTimersByTimeAsync(0);
+      renewing = true;
       await vi.advanceTimersByTimeAsync(control.timings.describeRenew);
-      answer({ advisor: 'a', issues: [] });
-      await swept;
-      for (const land of landing) land();
-      await vi.advanceTimersByTimeAsync(1);
-      expect([...holding]).toEqual([]);
+      renewing = false;
+      unfinished(cutWith([]));
+      // the sweep asks again, and the next read of the report begins
+      const next = swept.then(() => sweep(k));
+      await vi.advanceTimersByTimeAsync(2000);
+      expect([...holding]).toEqual([`reports:read:${doc()}`]);
+      void next;
     } finally {
       vi.useRealTimers();
     }
