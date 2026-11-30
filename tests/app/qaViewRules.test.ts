@@ -1,6 +1,34 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { changedColumnCells } from '../../src/app/qaView';
+import {
+  changedColumnCells, optionOff, pickableValues, selectedRowId, selectedRowIndex, undoKeptLine,
+} from '../../src/app/qaView';
+
+const rows = Array.from({ length: 2400 }, (_, i) => ({ id: `q${i + 1}` }));
+
+describe('the row the Q&A list treats as selected', () => {
+  it('is the open question when it is in the list', () => {
+    expect(selectedRowId(rows, 'q2000', 'q5')).toBe('q2000');
+    expect(selectedRowIndex(rows, 'q2000')).toBe(1999);
+  });
+  it('is the open question even when a filter left it out of the list', () => {
+    const filtered = rows.filter((row) => row.id !== 'q2000');
+    expect(selectedRowId(filtered, 'q2000', 'q5')).toBe('q2000');
+    expect(selectedRowIndex(filtered, 'q2000')).toBe(-1);
+  });
+  it('is the cursor when nothing is open and the cursor row is listed', () => {
+    expect(selectedRowId(rows, null, 'q1500')).toBe('q1500');
+    expect(selectedRowIndex(rows, null)).toBe(-1);
+  });
+  it('falls back to the first row when the cursor is not listed or unset', () => {
+    expect(selectedRowId(rows, null, 'gone')).toBe('q1');
+    expect(selectedRowId(rows, null, null)).toBe('q1');
+  });
+  it('is null for an empty list and the one row for a single row', () => {
+    expect(selectedRowId([], null, 'q1')).toBeNull();
+    expect(selectedRowId([{ id: 'only' }], null, 'gone')).toBe('only');
+  });
+});
 
 describe('what a row says about its changed fields', () => {
   const all = () => true;
@@ -33,5 +61,38 @@ describe('what a row says about its changed fields', () => {
     const cells = changedColumnCells(fields, {}, all);
     expect(cells.size).toBe(7);
     expect(cells.get('q')?.names).toBe('Question, Workstream');
+  });
+});
+
+describe('the sentence that names questions kept after Undo the last import', () => {
+  const numbers = Array.from({ length: 2400 }, (_, i) => i + 1);
+  it('says one question stays as it is', () => {
+    expect(undoKeptLine([7])).toBe('1 question changed since and stays as it is: Q7.');
+  });
+  it('lists up to 20 questions with no remainder', () => {
+    expect(undoKeptLine(numbers.slice(0, 20))).toBe(
+      `20 questions changed since and stay as they are: ${numbers.slice(0, 20).map((n) => `Q${n}`).join(', ')}.`,
+    );
+  });
+  it('lists the first 20 and counts the rest with thousands separators', () => {
+    expect(undoKeptLine(numbers)).toBe(
+      `2,400 questions changed since and stay as they are: ${numbers.slice(0, 20).map((n) => `Q${n}`).join(', ')}`
+      + ' and 2,380 more.',
+    );
+  });
+});
+
+describe('the choices a pick list offers', () => {
+  const options = [
+    { v: 'a', text: 'A' }, { v: 'b', text: 'B', off: true }, { v: 'c', text: 'C', off: false }, { v: 'd', text: 'D' },
+  ];
+  it('lists the values that can be picked, in order', () => {
+    expect(pickableValues(options)).toEqual(['a', 'c', 'd']);
+    expect(pickableValues([])).toEqual([]);
+  });
+  it('says whether a value is turned off, false for one that is not offered', () => {
+    expect(optionOff(options, 'b')).toBe(true);
+    expect(optionOff(options, 'c')).toBe(false);
+    expect(optionOff(options, 'missing')).toBe(false);
   });
 });

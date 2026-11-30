@@ -188,3 +188,40 @@ export function changedColumnCells(
   for (const [column, cell] of cells) cell.names = (names.get(column) ?? []).join(', ');
   return cells;
 }
+
+/** The row the list treats as selected: the open question, else the keyboard's row if listed, else the first. */
+export function selectedRowId(list: { id: string }[], selectedId: string | null, cursor: string | null) {
+  if (selectedId) return selectedId;
+  if (cursor && list.some((row) => row.id === cursor)) return cursor;
+  return list[0]?.id ?? null;
+}
+
+/** The open question's place in the list, or -1 when none is open or a filter left it out. */
+export function selectedRowIndex(list: { id: string }[], selectedId: string | null): number {
+  return selectedId ? list.findIndex((row) => row.id === selectedId) : -1;
+}
+
+/** How many questions the Undo-import confirmation names before "and N more". */
+const KEPT_LISTED = 20;
+
+/** The sentence naming the questions that changed since the import and stay as they are. */
+export function undoKeptLine(named: number[]): string {
+  const total = named.length.toLocaleString('en-US');
+  const subject = `${total} ${named.length === 1 ? 'question changed' : 'questions changed'}`;
+  const stays = named.length === 1 ? 'stays as it is' : 'stay as they are';
+  const listed = named.slice(0, KEPT_LISTED).map((n) => `Q${n}`).join(', ');
+  const more = named.length > KEPT_LISTED ? ` and ${(named.length - KEPT_LISTED).toLocaleString('en-US')} more` : '';
+  return `${subject} since and ${stays}: ${listed}${more}.`;
+}
+
+type PickChoice = { v: string; off?: boolean };
+
+/** The values a pick list lets a person choose now. */
+export function pickableValues(options: PickChoice[]): string[] {
+  return options.filter((option) => !option.off).map((option) => option.v);
+}
+
+/** Whether a pick list offers this value turned off. */
+export function optionOff(options: PickChoice[], value: string): boolean {
+  return !!options.find((option) => option.v === value)?.off;
+}
