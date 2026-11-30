@@ -148,3 +148,43 @@ export function keepOpenQuestion(store: Store, dealId: string, questionId: strin
   else delete next[dealId];
   store.setPrefs({ qaOpen: next });
 }
+
+/** Where each field the Q&A log holds shows in a row: its column's class. A field with no column marks the question. */
+const COLUMN: Record<string, string> = {
+  priority: 'pr', askedBy: 'by', text: 'q', response: 'rs', respondedBy: 'rby', responded: 'rdt', status: 'stc',
+};
+const FIELD_NAME: Record<string, string> = {
+  text: 'Question', askedBy: 'Submitted by', received: 'Received', workstream: 'Workstream', priority: 'Priority',
+  status: 'Status', response: 'Response', respondedBy: 'Responded by', responded: 'Response date',
+};
+const WAS_LENGTH = 80;
+
+/** What a changed cell held before, on one line, shortened to a line for the tooltip. */
+function wasLine(value: string): string {
+  const line = value.replace(/\s+/g, ' ').trim();
+  if (line.length > WAS_LENGTH) return `${line.slice(0, WAS_LENGTH - 1)}…`;
+  return line || '(blank)';
+}
+
+export type ChangedCell = { names: string; was: string[] };
+
+/**
+ * The log changes a row shows, by the column that shows them. A field whose column is not showing marks the
+ * question cell. `shown` says whether a column is on; `was` holds what each changed field held before.
+ */
+export function changedColumnCells(
+  changed: string[], was: Record<string, string>, shown: (column: string) => boolean | undefined,
+): Map<string, ChangedCell> {
+  const cells = new Map<string, ChangedCell>();
+  const names = new Map<string, string[]>();
+  for (const field of changed) {
+    const own = COLUMN[field];
+    const column = own && shown(own) ? own : 'q';
+    const cell = cells.get(column) ?? { names: '', was: [] };
+    names.set(column, [...(names.get(column) ?? []), FIELD_NAME[field] ?? field]);
+    if (was[field] !== undefined) cell.was.push(wasLine(was[field]));
+    cells.set(column, cell);
+  }
+  for (const [column, cell] of cells) cell.names = (names.get(column) ?? []).join(', ');
+  return cells;
+}
