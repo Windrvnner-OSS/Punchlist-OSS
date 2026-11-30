@@ -138,7 +138,12 @@ export function conversationLog(o: ConversationLogOptions): ConversationStore & 
         // unless part of it is still there, to be cut off later: a number it holds is not given to another line (#126)
         // and never below a number already read from this PC's files: those lines are not read again to raise it (#759)
         if (!holdsFailedAppend(o.local, own(file))) seq = Math.max(before, highestOwn);
-        return fail({ kind: 'failed' as const, message: (e as { code?: string })?.code === 'ENOSPC' ? 'The disk is full' : 'This PC’s copy of the conversation could not be written' });
+        const diskFull = (e as { code?: string })?.code === 'ENOSPC';
+        return fail({
+          kind: 'failed' as const,
+          message: diskFull ? 'The disk is full' : 'This PC’s copy of the conversation could not be written',
+          ...(diskFull ? { diskFull: true as const } : {}),
+        });
       }
     },
     watch(onChange) {

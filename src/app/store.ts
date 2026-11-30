@@ -1850,7 +1850,7 @@ export class Store {
       return;
     }
     if (r.error.kind === 'failed') {
-      const why = r.error.message === 'The disk is full' ? 'the disk is full' : 'this PC’s copy can’t be written';
+      const why = r.error.diskFull ? 'the disk is full' : 'this PC’s copy can’t be written';
       const text = `Conversation not saved — ${why}. Your message is still here to copy or retry.`;
       this.toast(text, 'warn', retry, true);
       return;

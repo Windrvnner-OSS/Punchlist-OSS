@@ -257,6 +257,31 @@ describe('conversations in the synced folder', () => {
     }
   });
 
+  it('a PC copy refused for want of room says so by the failure’s cause, never by its wording', async () => {
+    const refusals = [
+      [{ kind: 'failed' as const, message: 'Nicht genug Platz', diskFull: true as const }, 'the disk is full'],
+      [{ kind: 'failed' as const, message: 'The disk is full' }, 'this PC’s copy can’t be written'],
+    ] as const;
+    for (const [refusal, why] of refusals) {
+      const real = conversationLog({ shared: new Mem(), local: new Mem(), installId: 'pc', user: () => 'adoe', clock });
+      const store = new Store(
+        {
+          repo: memRepo(clock), ai: mockAi({ latency: [0, 0] }), docs: mockDocuments({}),
+          fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) },
+          sheets: csvCodec, session: mockSession({ latency: [0, 0] }), local: new MemoryLocal(),
+          conversations: { ...real, load: real.load, save: async () => ({ ok: false as const, error: refusal }) },
+          clock: { now: clock }, ids: { next: (p: string) => `${p}_${t++}` },
+        } as any,
+        [],
+      );
+      await store.boot();
+      const at = clock();
+      store.setThread('all:c1', [msg('q1', 'me', 'Asked', at), msg('a1', 'ai', 'The answer.', at)]);
+      await new Promise((r) => setTimeout(r, 5));
+      expect(store.get().ui.toasts.at(-1)!.text).toContain(`not saved — ${why}.`);
+    }
+  });
+
   it('an answer retried here wins over the failed copy kept earlier, and is kept once the folder is back', async () => {
     const shared = new Refusing();
     const kept = conversationLog({ shared, local: new Mem(), installId: 'pc', user: () => 'adoe', clock });

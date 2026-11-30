@@ -6,7 +6,7 @@ export type Failure =
   | { kind: 'rejected'; message: string } // a business rule said no
   | { kind: 'storageFull'; message: string }
   | { kind: 'unreachable'; message: string }
-  | { kind: 'failed'; message: string }; // service failed for this one call
+  | { kind: 'failed'; message: string; diskFull?: true }; // service failed for this one call; `diskFull`: for want of room
 
 export type Result<T> = { ok: true; value: T } | { ok: false; error: Failure };
 
