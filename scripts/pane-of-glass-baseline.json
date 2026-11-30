@@ -1253,20 +1253,6 @@
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
   },
   {
-    "file": "src/ui/queueStrip.tsx",
-    "kind": "timer",
-    "line": "openTimer.current = window.setTimeout(() => setOpen(true), 180);",
-    "count": 1,
-    "issue": 1407
-  },
-  {
-    "file": "src/ui/queueStrip.tsx",
-    "kind": "timer",
-    "line": "return window.setTimeout(() => {",
-    "count": 1,
-    "issue": 1407
-  },
-  {
     "file": "src/ui/ref.tsx",
     "kind": "pattern",
     "line": "const fullPlaces = (e: MouseEvent) => { const el = e.currentTarget as HTMLElement; if (el.scrollWidth > el.clientWidth + 1) showTip(el, el.textContent?.replace(/^ · /, '') ?? ''); };",
