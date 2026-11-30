@@ -681,8 +681,6 @@ export function nodeAi(o: AiOptions) {
    * left out, and, with `dealId`, every short name the deal's files use given its long form as well.
    */
   const words = (t: string, dealId?: string): Set<string> => {
-    // with `search.builtInSynonyms` on, a deal's short names are learned before its first search uses them
-    if (dealId) learnBuiltInShorts(dealId, o.docs.records(dealId));
     const long = dealId ? shorts.get(dealId)?.map : undefined;
     const out = new Set<string>();
     for (const w of indexWords(t, STOP)) {
@@ -1271,8 +1269,16 @@ export function nodeAi(o: AiOptions) {
    */
   function learnBuiltInShorts(dealId: string, all: DocRecord[]) {
     if (!control.search.builtInSynonyms) return;
+    // the cache key first: the paths are only read for short names when the documents or their places changed
+    const key = docsHash(all.map((r) => `${r.docId}|${where(r)}`));
+    if (shorts.get(dealId)?.from === key) return;
     const learned = shortNamesIn(all.map(where));
-    learnShort(dealId, { ...learned, ...libraryShort }, docsHash(all.map((r) => `${r.docId}|${where(r)}`)));
+    learnShort(dealId, { ...learned, ...libraryShort }, key);
+  }
+  /** the words an agent's search compares: the deal's short names are learned first, once for the whole query */
+  function wordsOfSearch(text: string, dealId?: string): Set<string> {
+    if (dealId) learnBuiltInShorts(dealId, o.docs.records(dealId));
+    return words(text, dealId);
   }
   /** take in a deal's short names, as `words` reads them */
   function learnShort(dealId: string, short: Record<string, string>, from: unknown = short) {
@@ -1367,6 +1373,7 @@ export function nodeAi(o: AiOptions) {
     pre?: { all: DocRecord[]; bl: ReturnType<typeof cleanOf> },
   ): DocRecord[] {
     const all = pre?.all ?? o.docs.records(dealId);
+    learnBuiltInShorts(dealId, all);
     const q = words(what, dealId);
     // a blackline whose clean draft is unclear is not read for its changes; a standalone one is
     const bl = pre?.bl ?? cleanOf(dealId);
@@ -1656,7 +1663,7 @@ export function nodeAi(o: AiOptions) {
   }
   /** what the chat agent is made of: the main session's turns, with search (the helper below reads on the fast model) and read */
   const agentKit: AgentKit = {
-    models, records: (d) => o.docs.records(d), words, send, fit, where, cleanDrafts: cleanDraftsOf, rules: RULES,
+    models, records: (d) => o.docs.records(d), words: wordsOfSearch, send, fit, where, cleanDrafts: cleanDraftsOf, rules: RULES,
     now: () => Date.now(),
     askJson: (input, keys, shape) => askJson(input, keys, shape),
     folder: (deals, said, what) => folderList(deals, said, what),
