@@ -177,7 +177,7 @@ it('searches the strip separately, wraps and keeps its place when search hides t
   const searched = queueView(state, scope);
   expect(searched.shown.map(({ id }) => id)).toEqual([qid(12), qid(1200)]);
   expect(searched).toMatchObject({ total: 7, position: 1, searchPosition: -1 });
-  state.ui.queueSearch = 'q1200 PROVIDE the decom';
+  state.ui.queueSearch = '1200 PROVIDE the decom';
   const exact = queueView(state, scope);
   expect(exact.shown.map(({ id }) => id)).toEqual([qid(1200)]);
   expect(exact).toMatchObject({ total: 7, position: 1, searchPosition: -1, previousId: qid(1200), nextId: qid(1200) });

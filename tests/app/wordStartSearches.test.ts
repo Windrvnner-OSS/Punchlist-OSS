@@ -16,6 +16,7 @@ it('the question finder matches word starts across 2,500 questions', () => {
   expect(findQuestions('cat', questions)).toEqual([]);
   expect(findQuestions('loc site 100', questions).map(({ n }) => n)).toEqual([101, 1001]);
   expect(findQuestions('20', questions)[0].n).toBe(20);
+  expect(findQuestions('12 contrac', questions).map(({ n }) => n)).toContain(12);
 });
 
 it('the list picker matches word starts, so "cat" does not find "location"', () => {
