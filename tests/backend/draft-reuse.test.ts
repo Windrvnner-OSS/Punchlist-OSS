@@ -236,7 +236,14 @@ describe('a draft reuses an answer already given to another party', () => {
   it('an earlier response a person took from an AI draft is shown to the model as drafted by AI', async () => {
     const s = setup((c) => (isDraft(c) ? { status: 'none' } : {}), { d1: [FA] });
     await deal(s.repo);
-    val(await s.repo.transaction({ writes: [{ kind: 'question', id: ID12, data: { id: ID12, dealId: 'd1', status: 'answered', ...Q12, provenance: { origin: 'ai', sources: [], actor: 'me', at: '2026-11-15T09:00:00.000Z' } }, expectedRev: null }], index: { dealId: 'd1', add: [{ kind: 'question', id: ID12 }] } }));
+    const data = {
+      id: ID12, dealId: 'd1', status: 'answered', ...Q12,
+      provenance: { origin: 'ai', sources: [], actor: 'me', at: '2026-11-15T09:00:00.000Z' },
+    };
+    val(await s.repo.transaction({
+      writes: [{ kind: 'question', id: ID12, data, expectedRev: null }],
+      index: { dealId: 'd1', add: [{ kind: 'question', id: ID12 }] },
+    }));
     val(await s.ai.draft({ dealId: 'd1', questionId: 'q_new', questionText: NEW }));
     const drafted = `${ID12} (drafted by AI from the data room, not received from anyone): “The lock-up ratio`;
     expect(s.calls.find(isDraft)!.prompt).toContain(`Response to ${drafted}`);

@@ -92,11 +92,33 @@ describe('a draft asks a model to search the Q&A log for earlier responses', () 
     expect(s.earlierCalls.length).toBe(3);
   });
 
-  it('drafts as before from the documents when the model names no earlier response', async () => {
-    const s = setup((c) => (isDraft(c) ? { status: 'none' } : {}), { d1: [FA] }, { earlier: () => ({ earlier: [] }) });
+  it('drafts as before from the documents when the model searched and names no earlier response', async () => {
+    const s = setup((c) => (isDraft(c) ? { status: 'none' } : {}), { d1: [FA] }, {
+      earlier: (c) => (c.prompt.includes('You searched Q&A') ? { earlier: [] } : { tool: 'search', query: 'lock-up' }),
+    });
     await deal(s.repo);
     await questions(s.repo, [answered(1, 'Which lock-up ratio applies?')]);
     expect(val(await draftOf(s)).status).toBe('none');
     expect(s.calls.filter(isDraft).length).toBe(1);
+  });
+
+  it('fails the draft when the model answers without having searched the Q&A log', async () => {
+    const s = setup((c) => (isDraft(c) ? { status: 'none' } : {}), { d1: [FA] }, { earlier: () => ({ earlier: [] }) });
+    await deal(s.repo);
+    await questions(s.repo, [answered(1, 'Which lock-up ratio applies?')]);
+    expect((await draftOf(s)).ok).toBe(false);
+    expect(s.calls.filter(isDraft).length).toBe(0);
+  });
+
+  it('takes {"tool": "answer", …} as an answer, as the inline way of calling tools writes it', async () => {
+    const s = setup((c) => (isDraft(c) ? { status: 'none' } : {}), { d1: [FA] }, {
+      earlier: (c) => (c.prompt.includes('You searched Q&A')
+        ? { tool: 'answer', earlier: rowsIn(c) } : { tool: 'search', query: 'lock-up' }),
+    });
+    await deal(s.repo);
+    await questions(s.repo, [answered(1, 'Which lock-up ratio applies?')]);
+    val(await draftOf(s));
+    expect(s.earlierCalls.length).toBe(2);
+    expect(s.calls.find(isDraft)!.prompt).toContain(`${qid(1)}`);
   });
 });

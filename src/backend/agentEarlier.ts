@@ -75,7 +75,7 @@ class EarlierLoop {
         const reply = await askTurn(this.kit, this.question, this.conversation, turn);
         if (!reply) return this.ended('failed');
         if (strings(reply.notes).length) this.run.notes = strings(reply.notes).join(' ');
-        const tool = typeof reply.tool === 'string' ? reply.tool.trim().toLowerCase() : '';
+        const tool = toolOf(reply);
         if (!tool) return this.ended('answered', this.named(reply));
         if (turnNumber === this.limits.turns) return this.ended('capped');
         this.run.done.push(await this.useTool(tool, reply));
@@ -92,9 +92,10 @@ class EarlierLoop {
     return { outcome, ids, research: { steps: run.steps.map((s) => ({ ...s })), ms: kit.now() - run.progress.t0 } };
   }
 
-  /** the question ids the model has been shown, in what its searches found */
+  /** the question ids the model has been shown: the heads of the rows its searches found */
   private shown(): Set<string> {
-    return new Set(questionIdsIn(this.run.done.join('\n')));
+    const heads = this.run.done.join('\n').split('\n').filter((line) => line.startsWith('q_'));
+    return new Set(heads.flatMap((line) => questionIdsIn(line).slice(0, 1)));
   }
 
   /** the ids a reply names, each once, in its order */
@@ -108,16 +109,20 @@ class EarlierLoop {
     return this.idsIn(reply).filter((id) => shown.has(id));
   }
 
-  /** a reply naming a question it was not shown in a search is a failed reply, asked again (#1105) */
+  /**
+   * an answer given before any search, or naming a question it was not shown in one, is a failed reply, asked again
+   * (#1105): a draft is never made without the Q&A log having been searched
+   */
   private unusable(text: string): boolean {
-    let reply: unknown = null;
+    let reply: Record<string, unknown> | null = null;
     try {
       reply = JSON.parse(text);
     } catch {
       return false;
     }
+    if (!reply || toolOf(reply)) return false;
     const shown = this.shown();
-    return this.idsIn(reply).some((id) => !shown.has(id));
+    return this.run.searched.size === 0 || this.idsIn(reply).some((id) => !shown.has(id));
   }
 
   private turnOf(turnNumber: number): Turn {
@@ -149,4 +154,10 @@ class EarlierLoop {
     if (!query) return 'You asked to search without words: give "query".';
     return search(this.run, 'qa', query, pageNumber(reply.page));
   }
+}
+
+/** the tool a reply asks for; none when it answers, as `{"tool": "answer", …}` does too */
+function toolOf(reply: Record<string, unknown>): string {
+  const tool = typeof reply.tool === 'string' ? reply.tool.trim().toLowerCase() : '';
+  return tool === 'answer' ? '' : tool;
 }

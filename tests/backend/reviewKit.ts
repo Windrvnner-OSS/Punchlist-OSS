@@ -196,7 +196,18 @@ type SetupMore = Partial<AiOptions> & {
   describes?: boolean; describe?: Hook; wanted?: AiDocs['wanted']; away?: AiDocs['away']; changes?: AiDocs['changes'];
 };
 export function setup(script: Hook, recs: Record<string, DocRecord[]>, more: SetupMore = {}) {
-  const calls: Call[] = []; const coreCalls: Call[] = []; const pickCalls: Call[] = []; const fixCalls: Call[] = []; const affectCalls: Call[] = []; const verifyCalls: Call[] = []; const hearCalls: Call[] = []; const describeCalls: Call[] = []; const agentCalls: Call[] = []; const earlierCalls: Call[] = []; const usage: UsageEntry[] = []; const all: Call[] = [];
+  const calls: Call[] = [];
+  const coreCalls: Call[] = [];
+  const pickCalls: Call[] = [];
+  const fixCalls: Call[] = [];
+  const affectCalls: Call[] = [];
+  const verifyCalls: Call[] = [];
+  const hearCalls: Call[] = [];
+  const describeCalls: Call[] = [];
+  const agentCalls: Call[] = [];
+  const earlierCalls: Call[] = [];
+  const usage: UsageEntry[] = [];
+  const all: Call[] = [];
   const {
     flags,
     agent = agentReads(recs, flags),
@@ -215,7 +226,25 @@ export function setup(script: Hook, recs: Record<string, DocRecord[]>, more: Set
     away,
     ...options
   } = more;
-  const svc = new StandInService((c) => { const call = c as Call; all.push(call); const r = isEarlierAsk(call) ? (earlierCalls.push(call), earlier(call, earlierCalls.length)) : isAgentAsk(call) ? (agentCalls.push(call), agent(call, agentCalls.length)) : isFixAsk(call) ? (fixCalls.push(call), fix(call, fixCalls.length)) : isDescribeAsk(call) ? (describeCalls.push(call), describe(call, describeCalls.length)) : isHearAsk(call) ? (hearCalls.push(call), hears(call, hearCalls.length)) : isAffectsAsk(call) ? (affectCalls.push(call), affects(call, affectCalls.length)) : isVerifyAsk(call) ? (verifyCalls.push(call), verify(call, verifyCalls.length)) : isCoreAsk(call) ? (coreCalls.push(call), {}) : isPickAsk(call) ? (pickCalls.push(call), pick(call, pickCalls.length)) : (calls.push(call), script(call, calls.length)); return typeof r === 'string' ? r : JSON.stringify(r); });
+  const route = (call: Call) => {
+    const hooked = <T,>(into: Call[], hook: (c: Call, n: number) => T): T => (into.push(call), hook(call, into.length));
+    if (isEarlierAsk(call)) return hooked(earlierCalls, earlier);
+    if (isAgentAsk(call)) return hooked(agentCalls, agent);
+    if (isFixAsk(call)) return hooked(fixCalls, fix);
+    if (isDescribeAsk(call)) return hooked(describeCalls, describe);
+    if (isHearAsk(call)) return hooked(hearCalls, hears);
+    if (isAffectsAsk(call)) return hooked(affectCalls, affects);
+    if (isVerifyAsk(call)) return hooked(verifyCalls, verify);
+    if (isCoreAsk(call)) return hooked(coreCalls, () => ({}));
+    if (isPickAsk(call)) return hooked(pickCalls, pick);
+    return hooked(calls, script);
+  };
+  const svc = new StandInService((c) => {
+    const call = c as Call;
+    all.push(call);
+    const r = route(call);
+    return typeof r === 'string' ? r : JSON.stringify(r);
+  });
   const keeper = new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock });
   const docs: AiDocs = { records: (d) => recs[d] ?? [], wanted: wanted ?? (async (d, ids) => (recs[d] ?? []).filter((r) => ids.includes(r.docId)).map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) }))),
     ...(away ? { away } : {}),
