@@ -1056,7 +1056,6 @@ export function nodeAi(o: AiOptions) {
     const input = { kind: 'describe', model: (await models()).fast, system: JSON_ONLY, files: [fileId], prompt };
     return reviewOf(await askJson<{ summary?: unknown; keywords?: unknown }>(input, ['summary', 'keywords']));
   }
-  const AT_ONCE = 4;                                                             // documents described at a time
   const asked = new Set<string>();                                               // documents queued or being described now
   const failed = new Map<string, { tries: number; at: string }>();               // failures seen by this run of the app, for when there is nowhere shared to count them
   const waiting = new Map<string, { ids: string[]; run: Promise<void> | null }>();
@@ -1103,7 +1102,7 @@ export function nodeAi(o: AiOptions) {
     q.run ??= runs.exit(() => logged('describe', dealId, async () => {
       await null;                                                                // so that `q.run` is set before anything below can clear it
       try { while (q.ids.length) {
-        const group = q.ids.splice(0, AT_ONCE);
+        const group = q.ids.splice(0, control.limits.describeAtOnce);
         try {
           const at = new Map(o.docs.records(dealId).map((r) => [r.docId, r])); const open = group.filter((id) => at.get(id) && at.get(id)!.summary === undefined);   // another PC may have described it meanwhile
           // and another PC may be describing it now: it is left to that PC, and asked about again the next time it is read

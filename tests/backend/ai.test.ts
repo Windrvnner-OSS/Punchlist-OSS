@@ -2,11 +2,12 @@
 import { roomPath } from '../../src/backend/families';
 import { describe, it, expect, vi } from 'vitest';
 
-const describing = vi.hoisted(() => ({ tries: 3, rest: 60_000, keywords: 30 }));
+const describing = vi.hoisted(() => ({ tries: 3, rest: 60_000, keywords: 30, atOnce: 4 }));
 vi.mock('../../src/control', async (original) => {
   const actual = await original<typeof import('../../src/control')>();
   const limits = { ...actual.control.limits, get describeTries() { return describing.tries; },
     get keywordsKept() { return describing.keywords; },
+    get describeAtOnce() { return describing.atOnce; },
   };
   const timings = { ...actual.control.timings, get describeRest() { return describing.rest; } };
   return { ...actual, control: { ...actual.control, limits, timings } };
@@ -1798,6 +1799,26 @@ describe('what a document is', () => {
     await u.ai.described('d1');
     expect(u.recs.d1[0].summary).toBe('Back.');
     expect(u.describeCalls.length).toBe(asked + 1);
+  });
+
+  it.each([1, 3, 8])('describes %i documents at the same time, as limits.describeAtOnce says', async (atOnce) => {
+    describing.atOnce = atOnce;
+    const many = Array.from({ length: 24 }, (_, i) => bare(doc(200 + i, `Agreement ${i}.pdf`), 'lender'));
+    const recs = { d1: many };
+    const opts = { describes: true as const, pick: (c: Call) => ({ read: idsOf(c, ...many) }) };
+    const s = searching(() => ({ text: 'ok', sources: [] }), 'lender', recs, opts);
+    const inner = s.svc.script; let inFlight = 0; let most = 0;
+    s.svc.script = async (input) => {
+      if (!/^Describe the document/.test(input.prompt)) return inner(input);
+      inFlight++; most = Math.max(most, inFlight);
+      await new Promise((r) => setTimeout(r, 5));
+      inFlight--;
+      return inner(input);
+    };
+    val(await s.ai.answer(ask('Lender?'))); await s.ai.described('d1');
+    expect(s.describeCalls.length).toBeGreaterThanOrEqual(8);
+    expect(most).toBe(atOnce);
+    describing.atOnce = 4;
   });
 
   it('asks for as many search terms of a document as the control file says, and keeps no more', async () => {
