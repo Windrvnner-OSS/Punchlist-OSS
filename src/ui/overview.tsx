@@ -312,33 +312,15 @@ function FolderDocumentRow({ row, progress }: { row: FolderRow; progress: Folder
   </div>;
 }
 
-function CoreDocumentRow({ core }: { core: FolderProgress['core'] }) {
-  if (!core.files) return null;
-  if (core.unavailable) {
-    return <div class="dcrow" id="ov-core" data-away="">
-      <span class="fn awayfn">Core documents</span>
-      <span class="rd">{core.unavailable === core.files
-        ? '' : `${num(core.unavailable)} of ${num(core.files)} not on this PC`}</span>
-    </div>;
-  }
-  return <div class="dcrow" id="ov-core">
-    <span class="fn">Core documents</span>
-    <span class="fbar">
-      <i class={`rv ${core.read ? 'some' : ''}`} style={{ width: `${pct(core.read, core.files)}%` }} />
-    </span>
-    <span class="rd" title={READ_TIP}>{num(core.read)} of {num(core.files)} read</span>
-  </div>;
-}
-
 /**
  * The deal's folders, how far each has been indexed, and how many of its documents have been read once indexed.
- * The dark part of a line is what has been read. Core documents are chosen across the whole deal.
+ * The dark part of a line is what has been read.
  */
 function Documents({ deal: d }: { deal: Deal }) {
   const store = useStore();
   const s = useAppState();
   const progress = folderProgress(s, d);
-  const { rows, total, folderCount, core, alsoIn, showLocate, showFolders } = progress;
+  const { rows, total, folderCount, alsoIn, showLocate, showFolders } = progress;
   const display = total
     ? [{ ...total, key: '', name: `${folderCount} folders`, title: '' }, ...rows]
     : rows;
@@ -358,7 +340,6 @@ function Documents({ deal: d }: { deal: Deal }) {
     </div>
     <div class="dcrows" id="ov-docs">
       {display.map((row) => <FolderDocumentRow key={row.key} row={row} progress={progress} />)}
-      <CoreDocumentRow core={core} />
       {alsoIn.map(({ deal: match, docs, of }) => {
         const twin = dealTwin(s, match);
         const who = twin || match.counterparty;

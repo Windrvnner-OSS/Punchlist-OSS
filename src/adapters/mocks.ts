@@ -498,7 +498,7 @@ export const mockAi = (opts: MockOptions = {}, repo?: Repository): AiService => 
     return { at, items: 0, findings: open.length, toReassess, newFindings: 0, sample, offerDeep, unchecked: { items: 0, findings: 0 } };
   }); },
   checked: async (dealId) => ok(mockChecked.get(dealId) ?? { at: null, offerDeep: null }),
-  // The mock reads no documents. Once its first pass has run it reports a made-up but steady share of each folder as core and as read,
+  // The mock reads no documents. Once its first pass has run it reports a made-up but steady share of each folder as read,
   // so the screens that show progress have something to show; before that, nothing has been read.
   progress: async (dealId) => {
     const folders = await storedFolders(repo, dealId) ?? [];
@@ -507,7 +507,7 @@ export const mockAi = (opts: MockOptions = {}, repo?: Repository): AiService => 
     const copiesIn = (path: string) => Math.max(0, (globalThis as { __copies?: Record<string, number> }).__copies?.[path] ?? 0);
     // window.__alsoIn = { [deal id]: [{ dealId, docs, of }] } says another deal's data room holds `docs` of this deal's `of` own documents
     const alsoIn = (globalThis as { __alsoIn?: Record<string, { dealId: string; docs: number; of: number }[]> }).__alsoIn?.[dealId];
-    return ok({ ...(alsoIn?.length ? { alsoIn } : {}), folders: folders.map((f) => { const copies = Math.min(f.files, copiesIn(f.path)); const files = f.files - copies; const core = passed ? Math.min(files, Math.max(1, Math.round(files * 0.04))) : 0; return { folder: f.path, files, read: passed ? Math.min(files, core + Math.round(files * 0.02)) : 0, core, coreRead: core, ...(copies ? { copies } : {}) }; }), checklist: { items: rows.length, satisfied: count('satisfied'), findings: count('finding'), gaps: count('gap'), unsettled: count('unsettled') + count('unchecked') } });
+    return ok({ ...(alsoIn?.length ? { alsoIn } : {}), folders: folders.map((f) => { const copies = Math.min(f.files, copiesIn(f.path)); const files = f.files - copies; const read = passed ? Math.min(files, Math.max(1, Math.round(files * 0.06))) : 0; return { folder: f.path, files, read, ...(copies ? { copies } : {}) }; }), checklist: { items: rows.length, satisfied: count('satisfied'), findings: count('finding'), gaps: count('gap'), unsettled: count('unsettled') + count('unchecked') } });
   },
   checklist: async (dealId) => ok(await mockChecklist(repo, dealId)),
 });

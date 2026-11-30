@@ -196,7 +196,7 @@ export interface State {
   /** per deal: when everything was last checked, the offer of a deeper check if the last one earned it, and a check that is running now */
   /** `at`: the last check that reached everything. `left`: what the latest check could not reach, and when it ran. `failedAt`: when the latest check stopped without finishing. Both are cleared by the next check that completes. */
   checks: Record<string, { at: string | null; offerDeep: { size: number; overturned: number } | null; busy?: 'quick' | 'deep'; left?: { items: number; findings: number; at: string; /** the documents have changed since that check, so only a check of everything will do */ changed?: boolean } | null; failedAt?: string | null; /** who else is in the check this PC is working, and how it is going (see checkingSays) */ checking?: CheckState['checking'] }>;
-  /** how far the review of each deal has got, as the backend reports it: per folder, documents read and core documents read. Read-only; absent until asked for. */
+  /** how far the review of each deal has got, as the backend reports it: per folder, documents read. Read-only; absent until asked for. */
   progress: Record<string, import('../ports').DealProgress>;
   /** every checklist item of each deal and how it stands, as the backend reports it. Read-only; absent until asked for. */
   checklists: Record<string, import('../ports').ChecklistRow[] | 'failed'>;

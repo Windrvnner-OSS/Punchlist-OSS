@@ -104,18 +104,6 @@ function readingTotals(rows: ReturnType<typeof readingRow>[]) {
   };
 }
 
-function coreDocuments(
-  progress: DealProgress['folders'], away: Set<string>, empty: Set<string>, anyUnavailable: boolean,
-) {
-  const core = { files: 0, read: 0, unavailable: 0 };
-  for (const folder of progress) {
-    core.files += folder.core;
-    core.read += folder.coreRead;
-    if (anyUnavailable && (away.has(folder.folder) || empty.has(folder.folder))) core.unavailable += folder.core;
-  }
-  return core;
-}
-
 export type FolderProgressNotice = { kind: 'away' | 'empty'; label?: { count: number; all: boolean } };
 
 function summaryNotice(away: number, empty: number, folders: number): FolderProgressNotice | undefined {
@@ -157,14 +145,13 @@ export function folderProgress(
     ...row, notice: folderNotice(away, empty, summary, grouped),
   }));
   const total = grouped ? { ...readingTotals(rows), notice: summary } : null;
-  const core = coreDocuments(reading, away, empty, Boolean(summary));
   // Only the first two reported matches are considered, even if one of those deals is no longer present.
   const alsoIn = (progress?.alsoIn ?? []).slice(0, 2).flatMap(({ dealId, docs, of }) => {
     const match = state.deals[dealId];
     return match ? [{ deal: match, docs, of: Math.max(of, docs) }] : [];
   });
   return {
-    rows, total, folderCount: folders.length, core, alsoIn,
+    rows, total, folderCount: folders.length, alsoIn,
     showLocate: Boolean(summary),
     showFolders: awayCount === 0,
     stopped: indexingStopped(state, deal),
