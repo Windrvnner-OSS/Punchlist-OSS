@@ -99,6 +99,29 @@ describe('a draft whose agent chose more documents than one call holds', () => {
   });
 });
 
+describe('a second round whose search finds what the model said it needs', () => {
+  it('reads that document before the ones the first search left over', async () => {
+    const recs = { d1: [CREDIT, NOTICE, WORDY] };
+    const usual = agentFinds(recs, [[CREDIT], [WORDY]]);
+    let finds = 0;
+    let turn = 0;
+    const agent = (c: Call) => {
+      if (/This is turn 1 of/.test(c.prompt)) {
+        finds++;
+        turn = 1;
+        return usual(c);
+      }
+      turn++;
+      return finds === 1 && turn === 2 ? { tool: 'read', docs: [roomPath(NOTICE)] } : usual(c);
+    };
+    const need = { status: 'none', need: ['the lock-up memo'] };
+    const reply = (_c: Call, n: number) => (n === 1 ? need : { status: 'none' });
+    const s = setup(reply, recs, { width: 1, agent });
+    val(await draft(s));
+    expect(sentNames(s.calls[1])).toEqual([WORDY.name]);
+  });
+});
+
 describe('a memo risk whose finding already names a full call of documents', () => {
   it('reads them without asking the agent, so a broken agent changes nothing', async () => {
     const recs = { d1: [CREDIT, NOTICE, WORDY] };
