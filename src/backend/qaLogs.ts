@@ -205,8 +205,9 @@ export function nodeQaLogs(o: { convert?: Converter; now?: () => Date }): QaLogF
           const next = withSteps(now, opts.sheet, m.steps); const t = next && tableFrom(next, opts); if (!next || !t) continue;
           steps.push(...m.steps); for (const c of m.clashes) clashes.add(c); now = next; table = t; done.set(k, { left: m.left > 0, clashes: m.clashes, ...(m.steps.length || m.ask.length ? { steps: true as const } : {}) });
         } catch (e) {
-          // only a typed refusal (one the file itself causes: damaged, or its archive copy gone) is filed as it is, or it
-          // would be tried at every update; any other failure (a timeout, a file held for a moment) is left for the next
+          // only a typed refusal (the file itself causes it: damaged, or its archive copy gone) is filed as it
+          // is, or it would be tried at every update; any other failure (a timeout, a file held for a moment)
+          // is left for the next
           if (isRefusal(e)) { if (files.at(-1) !== k) files.push(k); } else if (files.at(-1) === k) files.pop();
         }
       }

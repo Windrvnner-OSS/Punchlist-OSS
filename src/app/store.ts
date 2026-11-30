@@ -654,7 +654,8 @@ export class Store {
    */
   private blockedBy(plan: Plan): Failure | null {
     const s = this.state;
-    const waits = plan.purgeDeal ? deleteWaits(s, plan.purgeDeal) : null; if (waits) return rejected(waits);
+    const waits = plan.purgeDeal ? deleteWaits(s, plan.purgeDeal) : null;
+    if (waits) return rejected(waits);
     const reopened = new Set((plan.reopen ?? []).map((r) => r.id));
     const kinds = new Set<string>(CLASH_KINDS);                                     // a tombstone shares its record's id: writing one is not editing the record
     const touched = [...plan.upserts.filter((u) => kinds.has(u.kind) && !u.resolves && !reopened.has(u.record.id)).map((u) => u.record.id), ...(plan.removes ?? []).filter((r) => kinds.has(r.kind) && !r.resolves).map((r) => r.id)];

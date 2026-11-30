@@ -17,9 +17,15 @@ export function asideFixtureName(file: string, opts: { base?: Uint8Array; attemp
 
 export const temporaryFixtureName = (file: string, attempt: string): string => `${workingFixtureId(file, attempt)}.tmp`;
 
-/** the folder's clock moves on two minutes: every file made from now on reads as made then, so the ones before are old */
+/** the folder's clock moves on two minutes: files made from now on read as made then, so the ones before are old */
 export const later = () => {
-  const wait = Date.now() + 30; while (Date.now() < wait) { /* so the files before are 20 ms older at least */ }
-  const t0 = Date.now() - 10; const st = fs.statSync;
-  vi.spyOn(fs, 'statSync').mockImplementation(((f: fs.PathLike, o?: never) => { const s = st(f, o) as fs.Stats; return s && s.ctimeMs >= t0 ? Object.assign(Object.create(Object.getPrototypeOf(s)), s, { ctimeMs: s.ctimeMs + 2 * 60_000 }) : s; }) as never);
+  const wait = Date.now() + 30;
+  while (Date.now() < wait) { /* so the files before are 20 ms older at least */ }
+  const t0 = Date.now() - 10;
+  const stat = fs.statSync;
+  vi.spyOn(fs, 'statSync').mockImplementation(((file: fs.PathLike, options?: never) => {
+    const s = stat(file, options) as fs.Stats;
+    if (!s || s.ctimeMs < t0) return s;
+    return Object.assign(Object.create(Object.getPrototypeOf(s)), s, { ctimeMs: s.ctimeMs + 2 * 60_000 });
+  }) as never);
 };
