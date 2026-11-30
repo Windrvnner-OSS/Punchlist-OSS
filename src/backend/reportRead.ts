@@ -92,13 +92,6 @@ export function readAsk(r: ReadAt, known: Known[]) {
   return `Documents:\n${r.s.listing}\n\n${body}${replyAsk(id, r.before?.issues)}`;
 }
 
-/** a finding this report raised: its id is the one `idFor` gives the report and its title, at some ordinal */
-function isOwn(k: ReportKit, doc: string, f: Known, known: Known[]) {
-  const sameTitle = known.filter((x) => x.title === f.title).length;
-  for (let n = 1; n <= sameTitle; n++) if (k.idFor(doc, f.title, n) === f.id) return true;
-  return false;
-}
-
 /** the title as the model wrote it; a blank one is none (#1215) */
 const titleOf = (row: Record<string, unknown>) => (typeof row.title === 'string' && row.title.trim() ? row.title : '');
 
@@ -112,6 +105,8 @@ class ReportRead {
   titles = new Map<string, number>();
   /** the ids of the deal's findings, and of those this read raised, so an ordinal is chosen without hashing them all */
   private ids = new Set<string>();
+  /** by title, the ids of the findings this report raised: the ones `idFor` gives the report and the title */
+  private owned = new Map<string, Set<string>>();
   /** issues given with no page that opens */
   unplaced = 0;
   /** pages that could not be added to a finding now: a later sweep adds them */
@@ -150,13 +145,32 @@ class ReportRead {
     return this.raise(row, title, known, covering);
   }
 
+  /**
+   * The ordinals of a title that are on the deal, found by hashing from 1. A title with none stops at the first miss.
+   * One with some goes on past a gap until every finding of that title is accounted for, at most to twice the
+   * findings on the deal, so a finding that is not this report's own cannot make it hash without end.
+   */
+  private ownIds(title: string, known: Known[]) {
+    const had = this.owned.get(title);
+    if (had) return had;
+    const own = new Set<string>();
+    const sameTitle = known.filter((f) => f.title === title).length;
+    for (let n = 1; n <= known.length * 2 && own.size < sameTitle; n++) {
+      const id = this.k.idFor(this.rec.docId, title, n);
+      if (this.ids.has(id)) own.add(id);
+      else if (!own.size) break;
+    }
+    this.owned.set(title, own);
+    return own;
+  }
+
   /** an issue a finding already covers raises none, whatever else the reply gives with it */
   async covered(row: Record<string, unknown>, f: Known, known: Known[]) {
     // the report is a source of the finding that covers its issue, whoever raised it; a deleted one is left as it is
     if (!f.deleted) await this.cite(f.id, this.placed(row));
     // a finding this report raised itself, in a read that did not finish, is its own: a later draft that drops it
     // marks it
-    const own = isOwn(this.k, this.rec.docId, f, known);
+    const own = this.ownIds(f.title, known).has(f.id);
     this.issues.push(own ? { title: f.title, finding: f.id } : { title: f.title, covered: f.id });
   }
 
