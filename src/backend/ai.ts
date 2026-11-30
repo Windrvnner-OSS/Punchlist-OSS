@@ -684,7 +684,10 @@ function memoSummaryPrompt(
 }
 
 export function nodeAi(o: AiOptions) {
-  const clock = o.clock ?? (() => new Date().toISOString()); const L = control.limits; const width = o.width ?? L.docsPerCall; const batch = Math.max(1, o.batch ?? L.itemsPerCall);
+  const clock = o.clock ?? (() => new Date().toISOString());
+  const L = control.limits;
+  const width = o.width ?? L.docsPerCall;
+  const batch = Math.max(1, o.batch ?? L.itemsPerCall);
   let offered: Awaited<ReturnType<ModelService['models']>> | null = null;
   const models = async () => (offered ??= await o.service.models());
   // ── the words a search compares ─────────────────────────────────────────────────────────────────────────────────────

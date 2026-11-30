@@ -122,7 +122,16 @@ function setup(
   recs: Record<string, DocRecord[]> = { d1: [FA, TS, IM, MODEL, SIDE, MINUTES], d2: [OTHER] },
   more: SetupMore = {},
 ) {
-  const calls: Call[] = []; const coreCalls: Call[] = []; const fixCalls: Call[] = []; const affectCalls: Call[] = []; const verifyCalls: Call[] = []; const hearCalls: Call[] = []; const describeCalls: Call[] = []; const turns: Call[] = []; const agentCalls: Call[] = []; const usage: UsageEntry[] = [];
+  const calls: Call[] = [];
+  const coreCalls: Call[] = [];
+  const fixCalls: Call[] = [];
+  const affectCalls: Call[] = [];
+  const verifyCalls: Call[] = [];
+  const hearCalls: Call[] = [];
+  const describeCalls: Call[] = [];
+  const turns: Call[] = [];
+  const agentCalls: Call[] = [];
+  const usage: UsageEntry[] = [];
   const {
     flags,
     agent = agentReads(recs, flags),
@@ -141,7 +150,47 @@ function setup(
     talks = false,
     ...options
   } = more;
-  const svc = new StandInService((c) => { const call = c as Call; const r = isAgentAsk(call) ? (agentCalls.push(call), agent(call, agentCalls.length)) : isFixAsk(call) ? (fixCalls.push(call), fix(call, fixCalls.length)) : isDescribeAsk(call) ? (describeCalls.push(call), describe(call, describeCalls.length)) : isHearAsk(call) ? (hearCalls.push(call), hears(call, hearCalls.length)) : isAffectsAsk(call) ? (affectCalls.push(call), affects(call, affectCalls.length)) : isVerifyAsk(call) ? (verifyCalls.push(call), verify(call, verifyCalls.length)) : isCoreAsk(call) ? (coreCalls.push(call), {}) : isTurn(call) ? (turns.push(call), turn ? turn(call, turns.length) : asAnswer(script(call, calls.length + 1))) : (calls.push(call), script(call, calls.length)); return typeof r === 'string' ? r : JSON.stringify(r); });
+  /** Records the ask under its kind and returns that kind's scripted reply; the kinds are checked in this order. */
+  const routeAsk = (call: Call): unknown => {
+    if (isAgentAsk(call)) {
+      agentCalls.push(call);
+      return agent(call, agentCalls.length);
+    }
+    if (isFixAsk(call)) {
+      fixCalls.push(call);
+      return fix(call, fixCalls.length);
+    }
+    if (isDescribeAsk(call)) {
+      describeCalls.push(call);
+      return describe(call, describeCalls.length);
+    }
+    if (isHearAsk(call)) {
+      hearCalls.push(call);
+      return hears(call, hearCalls.length);
+    }
+    if (isAffectsAsk(call)) {
+      affectCalls.push(call);
+      return affects(call, affectCalls.length);
+    }
+    if (isVerifyAsk(call)) {
+      verifyCalls.push(call);
+      return verify(call, verifyCalls.length);
+    }
+    if (isCoreAsk(call)) {
+      coreCalls.push(call);
+      return {};
+    }
+    if (isTurn(call)) {
+      turns.push(call);
+      return turn ? turn(call, turns.length) : asAnswer(script(call, calls.length + 1));
+    }
+    calls.push(call);
+    return script(call, calls.length);
+  };
+  const svc = new StandInService((c) => {
+    const r = routeAsk(c as Call);
+    return typeof r === 'string' ? r : JSON.stringify(r);
+  });
   if (!talks) (svc as { converse?: unknown }).converse = undefined;      // a service that keeps no conversations, as most tests have it; `talks` for one that does
   const keeper = new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock });
   const docs: AiDocs = { ...(wordIndex ? { wordIndex } : {}), ...(changes ? { changes } : {}), records: (d) => recs[d] ?? [], wanted: async (d, ids) => (recs[d] ?? []).filter((r) => ids.includes(r.docId)).map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) })),
@@ -150,7 +199,10 @@ function setup(
     ...(describes === true ? { undescribed: (d: string, id: string) => { recs[d] = recs[d].map((x) => (x.docId === id && x.summary === undefined ? { ...x, undescribed: { tries: (x.undescribed?.tries ?? 0) + 1, at: (more.clock ?? clock)() } } : x)); } } : {}) };
   const repo = (options.repo as MemRepo | undefined) ?? memRepo(clock); const trace: { dealId: string; reason: string; docs: string[] }[] = []; const announced: string[] = []; let n = 0;
   const ai = nodeAi({ service: svc, docs, keeper, trace: (e) => trace.push(e), announce: (_k, id) => announced.push(id), usage: (e) => usage.push(e), clock, newId: () => `01HZZZZZZZZZZZZZZZZ${String(n++).padStart(7, '0')}`, retry: { sleep: async () => {} }, library: TEST_LIBRARY, ...options, repo });
-  return { ai, svc, calls, turns, agentCalls, coreCalls, fixCalls, affectCalls, verifyCalls, hearCalls, describeCalls, usage, repo, trace, announced, recs };
+  return {
+    ai, svc, calls, turns, agentCalls, coreCalls, fixCalls, affectCalls, verifyCalls, hearCalls, describeCalls,
+    usage, repo, trace, announced, recs,
+  };
 }
 const isFirstTurn = (c: Call) => /^This is turn 1 of at most /m.test(c.prompt);
 const searchFor = (query: string, what = 'documents') => ({ tool: 'search', what, query });
@@ -439,7 +491,8 @@ describe('answers', () => {
     const reply = (_c: Call, n: number) =>
       (n === 1 ? { status: 'none', need: ['board minutes on hedging'] } : { status: 'none' });
     const four = [FA, TS, IM, MODEL];
-    const s = setup(reply, undefined, { width: 4, agent: agentFinds({ d1: [FA, TS, IM, MODEL, SIDE, MINUTES] }, [four, [MINUTES]]) });
+    const found = agentFinds({ d1: [FA, TS, IM, MODEL, SIDE, MINUTES] }, [four, [MINUTES]]);
+    const s = setup(reply, undefined, { width: 4, agent: found });
     val(await s.ai.draft({ dealId: 'd1', questionId: 'q_1', questionText: 'Did the directors agree to it?' }));
     const first = s.calls[0].files.map((f) => fromStoreName(f.name)!.name); const second = s.calls[1].files.map((f) => fromStoreName(f.name)!.name);
     expect(first.length).toBe(4); expect(second).toEqual([...first.slice(0, 3), 'Board minutes March.pdf']);
