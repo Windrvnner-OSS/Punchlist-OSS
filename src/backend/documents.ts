@@ -170,10 +170,10 @@ const KEPT_OPEN = 20;                                          // converted PDFs
  */
 export interface Listed { abs: string; rel: string; size: number; mtimeMs: number; unreadable?: string }
 /**
- * Every file under a folder, in a fixed order; housekeeping files (SKIP) are left out. Read without holding up everything
- * else this process does: the look at an indexed deal's folders runs on a timer, on a data room of thousands of files over
- * a network drive. `failed`, when given, is filled with the folders that could not be listed, and the code of the error
- * each gave: the listing is then not the whole of what is there.
+ * Every file under a folder, in a fixed order; housekeeping files (SKIP) are left out. Read without holding up
+ * everything else this process does: the look at an indexed deal's folders runs on a timer, on a data room of thousands
+ * of files over a network drive. `failed`, when given, is filled with the folders that could not be listed, and the
+ * code of the error each gave: the listing is then not the whole of what is there.
  */
 export async function walk(dir: string, failed?: { dir: string; code: string }[]): Promise<Listed[]> {
   const out: Listed[] = [];
@@ -216,7 +216,9 @@ export async function walk(dir: string, failed?: { dir: string; code: string }[]
   return out;
 }
 /** the folders of `failed` inside `dir` that this person may not open: that folder's trouble, not the data room's */
-const shutIn = (dir: string, failed: { dir: string; code: string }[]) => failed.filter((x) => x.dir !== dir && NO_ENTRY.includes(x.code));
+const shutIn = (dir: string, failed: { dir: string; code: string }[]) => {
+  return failed.filter((x) => x.dir !== dir && NO_ENTRY.includes(x.code));
+};
 /** One short fingerprint of a folder's listing: every file's place, size and date. The same fingerprint means the same files, unchanged. */
 export const listingPrint = (files: { rel: string; size: number; mtimeMs: number }[]) => createHash('sha256').update(files.map((f) => `${f.rel}\u0000${f.size}\u0000${f.mtimeMs}`).join('\n')).digest('hex').slice(0, 32);
 export const hashBytes = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
@@ -237,11 +239,13 @@ export function nodeDocuments(o: DocumentsOptions) {
   const localOf = (dealId: string, folder: string) => places[dealId]?.[folder] ?? folder;
   const isDir = (p: string) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
   /**
-   * A name in a folder that does not show the folder to be there: a housekeeping file, or a dot-named folder (a share that
-   * has dropped can show only a snapshot folder, say). Such names do not make the folder read as holding anything; the
-   * walk still lists every file inside them, so a document there is indexed.
+   * A name in a folder that does not show the folder to be there: a housekeeping file, or a dot-named folder (a share
+   * that has dropped can show only a snapshot folder, say). Such names do not make the folder read as holding anything;
+   * the walk still lists every file inside them, so a document there is indexed.
    */
-  const idle = (parent: string, name: string) => SKIP.test(name) || (name.startsWith('.') && isDir(path.join(parent, name)));
+  const idle = (parent: string, name: string) => {
+    return SKIP.test(name) || (name.startsWith('.') && isDir(path.join(parent, name)));
+  };
   /**
    * A folder that opens and holds nothing but files the system keeps for itself: emptied, or a network drive not connected,
    * which cannot be told apart. As `spot` takes a deal folder, only its own names count. Read only up to the first
@@ -776,7 +780,7 @@ export function nodeDocuments(o: DocumentsOptions) {
       if (!place) continue;
       // a place leading out of the folder is not read (#1156)
       const at = insideRoot(attachments, place.rel);
-      // an attached file that is not there (not yet synced here, or taken away) is named; one a folder also holds is not lost
+      // an attached file that is not there (not yet synced here, or taken away) is named; one a folder holds is kept
       if ((at === null || !fs.existsSync(at)) && places.every((p) => p.folder === ATTACHED)) {
         names.push(place.name);
         namedCount++;
@@ -847,7 +851,8 @@ export function nodeDocuments(o: DocumentsOptions) {
     // `size` is the size of the bytes the fingerprint was worked out from, so that the two always describe the same file; `failed` says the file is known, from this session, not to turn into pages
     const bring = async (i: number): Promise<{ hash: string | null; local: string | null; size: number; broke?: string; failed?: boolean; read?: boolean }> => {
       const { f, folder } = list[i]; const name = path.basename(f.abs); const had = hashes[f.abs];
-      if (f.unreadable) return { hash: null, local: null, size: 0 };         // its details could not be read: it is named, not read
+      // its details could not be read: it is named, not read
+      if (f.unreadable) return { hash: null, local: null, size: 0 };
       const hash = had && had.size === f.size && had.mtimeMs === f.mtimeMs ? had.hash : null;
       if (hash && !need(name, known(dealId, docIdFor(hash)))) return { hash, local: null, size: f.size };
       const no = unpagedHere.get(f.abs); if (hash && no && no.size === f.size && no.mtimeMs === f.mtimeMs) return { hash, local: null, size: f.size, failed: true };
@@ -902,7 +907,8 @@ export function nodeDocuments(o: DocumentsOptions) {
               skipped.unpaged.push(f.rel);
             }
             // listed without words; its folder keeps no listing, so it is read again (#1056, #1023)
-            if (textUnread) noteUnread(skipped.unread, unreadAt, folder.path, f.rel);
+            // an empty file is named as empty and has nothing more to read until it changes, which shows in the listing
+            if (textUnread && f.size > 0) noteUnread(skipped.unread, unreadAt, folder.path, f.rel);
             workMs += Date.now() - t0;
             if (asPages) {
               // said once per place: a copy of a file already known is a second place for the same document, not a new one, and is not said again each run
@@ -980,7 +986,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     unread = skipped.unread.length;                       // every file not read is named
     // a file that was left out is named, so that a person can see which
     const shut = found.flatMap((x) => x.shut);
-    // identical files are one document, so an empty file is never read on its own: each is named here, whatever came of its read
+    // identical files are one document, so an empty file is not read on its own: each is named here whatever came of it
     const empty = found.flatMap((x) => x.files.filter((f) => f.size === 0 && !f.unreadable).map((f) => f.rel));
     job.log = [`Indexed ${plural(indexed, 'file')}`,
       ...(empty.length ? [`${plural(empty.length, 'file')} ${empty.length === 1 ? 'is' : 'are'} empty${named(empty)}`] : []), ...(shut.length ? [`${plural(shut.length, 'folder')} could not be opened${named(shut)}`] : []), ...(unread ? [`${plural(unread, 'file')} could not be read${named(skipped.unread)}`] : []), ...(unpaged ? [`${plural(unpaged, 'file')} could not be turned into pages and ${unpaged === 1 ? 'was' : 'were'} not indexed${named(skipped.unpaged)}`] : []),

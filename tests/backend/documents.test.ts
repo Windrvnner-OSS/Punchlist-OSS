@@ -301,15 +301,17 @@ describe('documents on real folders', () => {
         expect(log).toContainEqual(expect.stringMatching(/^61 files are empty: empty 0\.pdf, empty 1\.docx, .* and 56 more$/));
       }
     }, 120000);
-    it('an empty spreadsheet is named as not read on every run, never recorded as having no text', async () => {
+    it('an empty spreadsheet is named as empty on every run, and the look at the folders settles', async () => {
       const root = tmp(); const vdr = path.join(root, 'vdr');
       for (let i = 0; i < 50; i++) put(vdr, `doc ${i}.pdf`, pdf(`document ${i}`));
       put(vdr, 'Empty model.xlsx', '');
       const a = pc(root, 'office');
       for (let run = 0; run < 2; run++) {
-        const log = (await indexAll(a, vdr)).log.join('\n');
-        expect(log).toMatch(/could not be read: Empty model\.xlsx/);
+        const log = (await indexAll(a, vdr)).log;
+        expect(log).toContainEqual('1 file is empty: Empty model.xlsx');
       }
+      // an empty file has nothing more to read until it changes, and a change shows in the listing
+      expect(val(await a.docs.freshen!('d1'))).toBe('same');
     }, 120000);
   });
   it('indexing records every file under an id taken from its contents, with its pages and the words it uses most; nothing is uploaded and no model is asked', async () => {
