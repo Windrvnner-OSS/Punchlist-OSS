@@ -278,7 +278,8 @@ function readMember(out: View, member: NonNullable<RLine['member']>, n: number) 
 
 /** a round merged into another: its lines count for that one, and its extra pieces join that one's list */
 function readMerged(out: View, merged: NonNullable<RLine['merged']>, merges: Merges) {
-  // A record into a higher or equal ID breaks the lower-ID rule: it ends nothing, and every reader of merges skips it (#1457).
+  // A record into a higher or equal ID breaks the lower-ID rule: it ends nothing, and every reader of merges
+  // skips it (#1457).
   if (!isLowerRoundId(merged.into, merged.round)) return;
   endOpening(out, merged.round);
   const round = out.rounds.get(merged.round);

@@ -245,10 +245,14 @@ it.each(damagedMerges)('a check request still returns when the log holds %s (#14
   const gate = deferred<void>();
   const { ai, repo } = setup((call) => ({ items: itemsIn(call).map((it) => ({ id: it.tag, ...OK(call) })) }),
     { d1: [document] }, {
-      shared, installId: OFFICE, checklist: () => ({ broad: [item], product: [], sector: [] }), now: () => Date.parse(AT),
+      shared,
+      installId: OFFICE,
+      checklist: () => ({ broad: [item], product: [], sector: [] }),
+      now: () => Date.parse(AT),
       wanted: async (_deal, ids) => {
         await gate.promise;
-        return ids.includes(document.docId) ? [{ ...document, read: () => new TextEncoder().encode(document.name) }] : [];
+        const read = () => new TextEncoder().encode(document.name);
+        return ids.includes(document.docId) ? [{ ...document, read }] : [];
       },
     });
   await deal(repo);
@@ -258,7 +262,11 @@ it.each(damagedMerges)('a check request still returns when the log holds %s (#14
   });
   say(PEER, { plan: plan('r_Q') });
   const run = ai.checkAll({ dealId: 'd1' });
-  const joined = async () => { while (!log().some((line) => line.member?.round === 'r_Q' && line.pc === OFFICE)) await new Promise((r) => setTimeout(r, 5)); };
+  const joined = async () => {
+    while (!log().some((line) => line.member?.round === 'r_Q' && line.pc === OFFICE)) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+  };
   await joined();
   say(PEER, { plan: plan('r_P') });
   for (const merged of merges) say(PEER, { merged: { ...merged, extra: [] } });
