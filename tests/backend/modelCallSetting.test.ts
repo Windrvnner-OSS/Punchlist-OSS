@@ -16,9 +16,11 @@ vi.mock('../../src/control', async (original) => {
 const MODELS = { fast: 'small-model', standard: 'mid-model', thorough: 'large-model' };
 
 /** a service that never answers: the request ends only when its time is up */
-const silent = (async (_url: string | URL | Request, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
-  init?.signal?.addEventListener('abort', () => reject(init.signal?.reason));
-})) as typeof globalThis.fetch;
+const silent = (async (_url: string | URL | Request, init?: RequestInit) => {
+  return new Promise<Response>((_resolve, reject) => {
+    init?.signal?.addEventListener('abort', () => reject(init.signal?.reason));
+  });
+}) as typeof globalThis.fetch;
 
 it('gives up on a silent OpenAI-compatible service after timings.modelCall', async () => {
   setting.modelCall = 40;

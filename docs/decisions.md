@@ -305,8 +305,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Every limit on what the app or model reads at once, retries, writes or keeps is a setting in the control file, with its
   default and range there: batches (`limits.checklistBatch`, `sameBatch`, `issuesBatch`, `memoRateBatch`, `heardBatch`,
   `arrivals`, `sortPaths`) and parallel work (`describeAtOnce`, `sameAtOnce`, `folderAtOnce`); retries and waits
-  (`describeTries`, `replyTries`, `logRetries`, `stuckParts`, `replanNow`, `ssoTries`, `recordTries`,
-  `timings.describeRest`, `replyRetryFirst`, `replyRetryMax`, `logRetryEvery`, `recordWait`, `convertWait`); what is
+  (`describeTries`, `replyTries`, `logRetries`, `stuckParts`, `replanNow`, `ssoTries`, `recordTries`, `busyTries`,
+  `dropTries`,
+  `timings.describeRest`, `replyRetryFirst`, `replyRetryMax`, `logRetryEvery`, `recordWait`, `convertWait`, `processWait`); what is
   written (`memo.riskWords`, `summaryWords`, `riskTitleWords`, `limits.whyWords`, `keywordsKept`, `modelTextMax`,
   `titleMax`, `dealNameMax`, `folderLabelMax`); and what is kept (`undoKept`, `auditEntries`, `putAwayKept`,
   `folderChatsKept`, `openPdfsKept`, `historyTurns`, `coreBest`, `titleWords`). Layout sizes (the memo's 12 rows, a tag's

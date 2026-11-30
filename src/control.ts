@@ -395,6 +395,10 @@ const SPEC = {
     recordTries: count(3,
       "Times a finished folder look's counts are written to the deal again after another PC's change "
       + 'reached it first (timings.recordWait between tries).', 1, 20),
+    busyTries: count(3, 'Times a call to the model service that says it is busy is made in all, the first included, '
+      + 'before the service counts as not reached.', 1, 10),
+    dropTries: count(2, 'Times a call to the model service that lost its connection is made again before the '
+      + 'service counts as not reached.', 0, 10),
     stuckParts: count(3, 'Parts of a model call cut off even when asked alone, one after another, after which a run '
       + 'stops asking.', 1, 20),
     replanNow: count(10, 'Times a reply refused because another PC\'s change reached the folder first is planned again '
@@ -427,6 +431,8 @@ const SPEC = {
       10 * SECOND, HOUR),
     describeRest: time(MINUTE, 'Wait after a document could not be described, before it is tried again (and five times '
       + 'as long after each further failure; see limits.describeTries).', 10 * SECOND, HOUR),
+    processWait: time(5 * MINUTE, 'How long an uploaded file may be processed by the model service before it counts as '
+      + 'failed.', 10 * SECOND, HOUR),
     recordWait: time(2 * SECOND,
       "Wait before a finished folder look's counts are written to the deal again.", SECOND, MINUTE),
     replyRetryFirst: time(5 * SECOND, 'First wait before a reply that could not be saved is tried again; it doubles '
