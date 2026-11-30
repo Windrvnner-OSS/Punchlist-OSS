@@ -39,7 +39,8 @@ const searchFor = (query: string) => ({ tool: 'search', what: 'documents', query
 /** the documents the chat's search reads for the word "PPA", asked once of each room in turn by one app */
 async function readFor(query: string, rooms: DocRecord[][]): Promise<string[]> {
   let room = rooms[0];
-  const turns: Call[] = []; const reads: Call[] = [];
+  const turns: Call[] = [];
+  const reads: Call[] = [];
   const svc = new StandInService(async (c) => {
     const call = c as Call;
     if (isTurn(call)) {

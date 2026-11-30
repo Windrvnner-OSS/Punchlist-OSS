@@ -32,7 +32,8 @@ const checking = (items: { id: string; text: string }[]) => ({
 
 /** a service that refuses, as too long, any request that lists more than `TAKES` change lines */
 function refusing(s: ReturnType<typeof setup>) {
-  const orig = s.svc.complete.bind(s.svc); const refused = { n: 0, reads: 0 };
+  const orig = s.svc.complete.bind(s.svc);
+  const refused = { n: 0, reads: 0 };
   s.svc.complete = async (input) => {
     if (wasLines(input.prompt).length > TAKES) {
       refused.n++;
