@@ -8,11 +8,12 @@
  */
 import { useEffect, useState } from 'preact/hooks';
 import { Icon } from './icons';
+import { useStore } from './hooks';
 import { AI_LABEL } from '../control';
 import { DocName } from './docName';
 import { useDrafts } from './drafts';
 import { currentDraft, draftDate, newerThan, sourceChips } from '../app/citations';
-import { showsResearchLabel } from '../app/research';
+import { researchElapsedMs, showsResearchLabel } from '../app/research';
 import { docKey, type Source } from '../domain/model';
 import type { Research, ResearchStep } from '../ports';
 
@@ -70,9 +71,10 @@ type ResearchProps = {
 function ResearchLabel({ research, working, since, sources = [], onOpen, dealId, onStop, waiting }: ResearchProps) {
   const [open, setOpen] = useState(false); const [stopping, setStopping] = useState(false);
   const [, tick] = useState(0);
-  useEffect(() => { if (!working) return; const t = setInterval(() => tick((n) => n + 1), 1000); return () => clearInterval(t); }, [working]);
+  const store = useStore();
+  useEffect(() => { if (working) return store.repeat(1000, () => tick((n) => n + 1)); }, [working]);
   const steps = research?.steps ?? [];
-  const ms = working ? Date.now() - (since ? Date.parse(since) : Date.now()) : research?.ms ?? 0;
+  const ms = working ? researchElapsedMs(since, store.now()) : research?.ms ?? 0;
   /** the line's counts once answered: steps, documents searched and the time taken */
   const meta = `· ${steps.length} step${steps.length === 1 ? '' : 's'}${research?.read ? ` · ${research.read.docs.toLocaleString('en-US')} of ${research.read.of.toLocaleString('en-US')} document${research.read.of === 1 ? '' : 's'} searched` : ''} · ${took(ms)}`;
   return (
