@@ -1288,20 +1288,6 @@
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
   },
   {
-    "file": "src/ui/relink.tsx",
-    "kind": "limit",
-    "line": "const names = deals.length > 4 ? `${deals.slice(0, 3).join(', ')} and ${deals.length - 3} more` : deals.join(', ');",
-    "count": 1,
-    "issue": 1403
-  },
-  {
-    "file": "src/ui/relink.tsx",
-    "kind": "list",
-    "line": "const names = deals.length > 4 ? `${deals.slice(0, 3).join(', ')} and ${deals.length - 3} more` : deals.join(', ');",
-    "count": 1,
-    "issue": 1403
-  },
-  {
     "file": "src/ui/research.tsx",
     "kind": "date",
     "line": "const ms = working ? Date.now() - (since ? Date.parse(since) : Date.now()) : research?.ms ?? 0;",
