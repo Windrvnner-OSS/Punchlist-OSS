@@ -165,10 +165,10 @@ function toolOf(reply: Record<string, unknown>): string {
 function replyIn(text: string): Record<string, unknown> | null {
   try {
     const calls: unknown = JSON.parse(text);
-    if (Array.isArray(calls)) {
-      const call = calls[0] as { name?: unknown; args?: unknown } | undefined;
-      const args = isObject(call?.args) ? call.args : {};
-      return call?.name === 'answer' ? args : { ...args, tool: call?.name };
+    const call = Array.isArray(calls) ? (calls[0] as { name?: unknown; args?: unknown } | undefined) : undefined;
+    if (typeof call?.name === 'string') {
+      const args = isObject(call.args) ? call.args : {};
+      return call.name === 'answer' ? args : { ...args, tool: call.name };
     }
   } catch {
     // not JSON as a whole: the text may have words around its JSON block

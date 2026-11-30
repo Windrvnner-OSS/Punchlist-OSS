@@ -228,6 +228,13 @@ describe('a draft asks a model to search the Q&A log for earlier responses', () 
       expect(fine.s.calls.find(isDraft)!.prompt).toContain(qid(1));
     });
 
+    it('asks again a bare list of ids that names a question it was not shown', async () => {
+      const unseen = (c: Call) => (c.prompt.includes('You searched Q&A')
+        ? JSON.stringify([qid(99), qid(1)]) : { tool: 'search', query: 'lock-up' });
+      const { r } = await run(unseen);
+      expect(r.ok).toBe(false);
+    });
+
     it('reads a bare list of ids after a search as the answer, not as a tool', async () => {
       const bare = (c: Call) => (c.prompt.includes('You searched Q&A')
         ? JSON.stringify([qid(1)]) : { tool: 'search', query: 'lock-up' });
