@@ -292,8 +292,11 @@ const PICK_INTRO = 'These are files from the data room of a project-finance deal
   + 'else the words it uses most. The deal\'s core documents are marked *.';
 
 /** what a call that is asked again after a reply with text over the target is told, in its prompt */
-const OVER_TARGET_REASON = `\n\nYour last reply had a text over ${MODEL_TEXT_MAX.toLocaleString('en-US')} characters. `
-  + `Keep every text you write under ${MODEL_TEXT_MAX.toLocaleString('en-US')} characters: each goes into one spreadsheet cell.`;
+const OVER_TARGET_REASON = (() => {
+  const target = MODEL_TEXT_MAX.toLocaleString('en-US');
+  return `\n\nYour last reply had a text over ${target} characters. `
+    + `Keep every text you write under ${target} characters: each goes into one spreadsheet cell.`;
+})();
 
 const RULES = `Answer only from the documents you are given. Reply with one JSON object and nothing else.
 Cite like this: put [1], [2] … after each sentence that rests on a document, and list the sources in the same order:
