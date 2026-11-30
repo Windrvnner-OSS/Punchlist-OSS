@@ -1039,7 +1039,8 @@ describe('a kept conversation', () => {
     const tools = ['search', 'read', 'folder', 'brief', 'answer'];
     expect(seen.map((i) => i.tools?.map((t) => t.name))).toEqual([tools, tools]);
     expect(seen.every((i) => !i.results)).toBe(true);
-    expect(seen[1].prompt).toMatch(/^You searched documents for “lock-up”\./); expect(r.text).toBe('It is 1.25x.');
+    expect(seen[1].prompt).toMatch(/^You searched documents for “lock-up”\./);
+    expect(r.text).toBe('It is 1.25x.');
   });
 
   it.each(['native', 'hybrid'] as const)('%s: the brief tool is called and its result goes back', async (toolCalls) => {
@@ -1732,7 +1733,8 @@ describe('what a document is', () => {
     const unreadNames = ['Term sheet (signed).pdf', 'Model v12.xlsx', 'Side letter.pdf', 'Board minutes March.pdf'];
     for (const unread of unreadNames) expect(by(unread).summary).toBeUndefined();
     // asked again about another word, a document read now is described, and the first is not described twice
-    val(await s.ai.answer(ask('And the margin?'))); await s.ai.described('d1');
+    val(await s.ai.answer(ask('And the margin?')));
+    await s.ai.described('d1');
     const described = s.describeCalls.map((c) => sentNames(c)[0]).sort();
     expect(described).toEqual(['Credit Agreement.pdf', 'Term sheet (signed).pdf']);
     // without somewhere to keep a description, none is asked for
@@ -1893,7 +1895,8 @@ describe('what a document is', () => {
     const turn = run('answer').calls.find((l) => l.kind === 'answer')!;
     expect(turn.sent).toBe(s.turns.reduce((sum, c) => sum + c.prompt.length, 0));
     // the same run, again
-    val(await s.ai.answer(ask('And the margin?'))); await s.ai.described('d1');
+    val(await s.ai.answer(ask('And the margin?')));
+    await s.ai.described('d1');
     expect(line(run('answer', 1))).toEqual(['answer/thorough ×2 docs 0', 'search/fast ×1 docs 1']);
     // and the whole, since the app started
     expect(s.ai.usage().map((l) => `${l.kind}/${l.model} ×${l.calls}`).sort())
@@ -2158,7 +2161,8 @@ describe('the first pass', () => {
     const s = setup((c) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, ...OK(c) })) }), BARE(), { describes: true, checklist: () => ({ broad: [LIST.broad[0]], product: [], sector: [] }),
       agent: (_c, n) => agent[n - 1], describe: (c) => { described++;
         return { summary: `This is ${/Describe the document (.*)\.\n/.exec(c.prompt)![1]}.`, keywords: [] }; } }); await deal(s.repo);
-    val(await s.ai.firstPass('d1')); await s.ai.described('d1');
+    val(await s.ai.firstPass('d1'));
+    await s.ai.described('d1');
     expect(described).toBe(2); expect(s.svc.uploads).toBe(2);                                                                                          // the two documents read; nothing else left this PC
     expect(s.usage.map((e) => e.run).sort()).toEqual(['describe', 'firstPass']);
     expect(s.usage.find((e) => e.run === 'describe')!.calls.map((l) => `${l.kind}/${l.model} ×${l.calls} docs ${l.docs}`)).toEqual(['describe/fast ×2 docs 2']);
@@ -2203,7 +2207,8 @@ describe('the first pass', () => {
       affects: () => ({ affected: [] }),
     });
     await deal(s.repo);
-    expect(val(await s.ai.firstPass('d1')).gaps.length).toBe(1); const n1 = s.calls.length;
+    expect(val(await s.ai.firstPass('d1')).gaps.length).toBe(1);
+    const n1 = s.calls.length;
     val(await s.ai.firstPass('d1'));
     // nothing has changed: nothing is asked
     expect(s.calls.length).toBe(n1);

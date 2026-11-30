@@ -74,7 +74,8 @@ const blocksOf = (page) => page.evaluate(() => [...document.querySelectorAll('#o
   await page.click('.trail a:nth-of-type(2)'); await page.waitForSelector('#ov-docs');
 
   // ---- after the first pass: findings, checklist and questions side by side; the gaps; and what has been read ----
-  await page.waitForSelector('#ov-checklist', { timeout: 40000 }); await page.waitForSelector('.gaps li span');
+  await page.waitForSelector('#ov-checklist', { timeout: 40000 });
+  await page.waitForSelector('.gaps li span');
   const blocks = () => blocksOf(page);
   const ov = await page.evaluate(() => ({ heads: [...document.querySelectorAll('[role="heading"][aria-level="2"]')].map((e) => e.textContent).join('|'), gaps: [...document.querySelectorAll('.gaps li')].map((l) => `${l.querySelector('a').textContent} / ${l.querySelector('span')?.textContent ?? ''} > ${l.querySelector('a').getAttribute('href').replace(/-d_.*/, '')}`).join('|'), rows: document.querySelectorAll('.flagrow').length, check: document.getElementById('f-check')?.textContent, more: !!document.getElementById('deal-more'), line: !!document.querySelector('.emptyline'), tab: [...document.querySelectorAll('.dtabs a')].map((a) => a.textContent).join('|'), cols: [...document.querySelectorAll('.twocol.ov > div')].map((d) => Math.round(d.getBoundingClientRect().left)) }));
   const b0 = await blocks();

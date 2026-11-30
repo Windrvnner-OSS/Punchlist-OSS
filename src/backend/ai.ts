@@ -1414,7 +1414,8 @@ export function nodeAi(o: AiOptions) {
     for (const dealId of deals) {
       const all = o.docs.records(dealId);
       learnBuiltInShorts(dealId, all);
-      const dirs = foldersOf(all.map(where)); const found = matchFolders(dirs, said);
+      const dirs = foldersOf(all.map(where));
+      const found = matchFolders(dirs, said);
       if (!found.length) { for (const d of dirs) if (d.split('/').length <= 2) near.add(d); continue; }
       folders.push(...found);
       const bl = cleanOf(dealId); const recs = all.filter((r) => inside(where(r), found) && bl.get(r.docId) !== null); if (!recs.length) continue;
