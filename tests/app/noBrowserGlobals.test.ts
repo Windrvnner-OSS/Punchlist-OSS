@@ -15,7 +15,10 @@ const GLOBALS = new RegExp([
   String.raw`\b(?:request|cancel)AnimationFrame\b`,
 ].join('|'));
 /** a backend variable that is a record named `document`, not the browser's */
-const LOCAL_NAMED_DOCUMENT = ['src/backend/documents.ts', 'if (document.name && !isGone(sight, id)) out.set(id, document);'];
+const LOCAL_NAMED_DOCUMENT = [
+  'src/backend/documents.ts',
+  'if (document.name && !isGone(sight, id)) out.set(id, document);',
+];
 
 /** The code on a line: no comment lines, no trailing comment, no text between quotes, but the code inside `${...}`. */
 const codeOf = (line: string) => (/^\s*(\/\*|\*|\/\/)/.test(line) ? ''
