@@ -203,6 +203,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   the model is asked for all such pairs, in calls sized to its limits, whether the question already asks for what the
   point lacks. A pair it does not confirm, or a service that cannot check, makes no offer and the point is asked as a
   new question. A person ticks each offer; nothing is linked automatically. A link a person approved is kept (#88).
+  The duplicate check proper is made when an answer is drafted: a model searches the Q&A log for earlier questions that
+  already ask the same (#1571).
 - **Add All Unresolved to Q&A…** sizes its calls to the model's limits and retries quietly; whatever still fails is offered for Retry.
 
 ## Conversations
