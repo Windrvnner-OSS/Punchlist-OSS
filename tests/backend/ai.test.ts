@@ -2436,7 +2436,7 @@ describe('when something changes', () => {
     describing.arrivals = arrivals;
     const recs = { d1: [FA, TS, IM, MODEL] };
     const s = setup(twelve(), recs, { flags: LOCKUP_FLAG, checklist: () => TWELVE,
-      affects: (c) => affectedAs(c, 'F2', 'F1', 'F3', 'C4', 'C1'), verify: () => ({ stands: true }) });
+      affects: () => ({ affected: [] }), verify: () => ({ stands: true }) });
     await deal(s.repo);
     val(await s.ai.firstPass('d1'));
     await finding(s.repo, 'f_two', 'Second finding', { sources: [{ doc: IM.name, loc: 'p. 2', docId: IM.docId }] });
