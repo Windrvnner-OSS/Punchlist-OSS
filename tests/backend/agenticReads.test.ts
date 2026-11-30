@@ -2,7 +2,7 @@
 // A draft reads what the check agent chooses to read, plus what it must have; no document is picked for it by
 // shared words, by a shortlist, or by a fast-model pick.
 import { describe, it, expect } from 'vitest';
-import { setup, val, doc, agentFinds, sentNames, type Call } from './reviewKit';
+import { setup, val, doc, deal, agentFinds, sentNames, type Call } from './reviewKit';
 import type { DocRecord } from '../../src/backend/documents';
 
 const CREDIT = doc(1, 'Credit Agreement.pdf', { summary: 'Senior credit agreement.', keywords: ['lock-up'] });
@@ -57,6 +57,61 @@ describe('a draft picks nothing by shared words', () => {
     const s = setup(() => ({ status: 'none' }), recs, { agent: agentReading(recs, [[many[2999].name, NOTICE.name]]) });
     val(await draft(s));
     expect(sentNames(s.calls[0])).toEqual([many[2999].name, NOTICE.name].sort());
+  });
+});
+
+describe('a memo summary reads what the agent chose', () => {
+  it('asks the agent for the project and reads exactly its choice, never a word ranking', async () => {
+    const recs = { d1: [CREDIT, NOTICE, WORDY] };
+    const summary = { paragraphs: ['A solar project.', 'Its financing is a senior loan.'] };
+    const s = setup(() => summary, recs, { agent: agentReading(recs, [[CREDIT.name]]) });
+    await deal(s.repo);
+    val(await s.ai.memo!('d1'));
+    const finds = s.agentCalls.filter(isFind);
+    expect(finds.length).toBeGreaterThan(0);
+    expect(finds[0].prompt).toContain('What the project is, its capacity, sponsor, offtake and financing structure');
+    expect(s.calls.map(sentNames)).toEqual([[CREDIT.name]]);
+  });
+});
+
+describe('a draft whose agent cannot search', () => {
+  it('fails, and does not say the data room has nothing on it', async () => {
+    const recs = { d1: [CREDIT, NOTICE] };
+    const broken = (c: Call) => {
+      if (isFind(c)) throw new Error('the agent broke');
+      return agentFinds(recs, [[CREDIT]])(c);
+    };
+    const s = setup(() => ({ status: 'none' }), recs, { agent: broken });
+    const result = await draft(s);
+    expect(result.ok).toBe(false);
+    expect(s.calls).toEqual([]);
+  });
+
+  it('says none, with no call to the model, when the agent searched and read nothing', async () => {
+    const recs = { d1: [CREDIT, NOTICE] };
+    const nothing = (c: Call) => {
+      if (!isFind(c)) return agentFinds(recs, [[CREDIT]])(c);
+      const [id] = [...c.prompt.matchAll(/^(\S+): /gm)].map((m) => m[1]);
+      return { items: [{ id, result: 'gap' }] };
+    };
+    const s = setup(() => ({ status: 'none' }), recs, { agent: nothing });
+    expect(val(await draft(s))).toMatchObject({ status: 'none' });
+    expect(s.agentCalls.filter(isFind).length).toBeGreaterThan(0);
+    expect(s.calls).toEqual([]);
+  });
+
+  it('keeps the first answer when only the second round\'s agent fails', async () => {
+    const recs = { d1: [CREDIT, NOTICE] };
+    let finds = 0;
+    const flaky = (c: Call) => {
+      if (isFind(c) && /This is turn 1 of/.test(c.prompt) && finds++ > 0) throw new Error('the agent broke');
+      if (isFind(c) && finds > 1) throw new Error('the agent broke');
+      return agentFinds(recs, [[CREDIT]])(c);
+    };
+    const reply = (_c: Call, n: number) => (n === 1 ? { status: 'none', need: ['the waiver'] } : { status: 'none' });
+    const s = setup(reply, recs, { agent: flaky });
+    expect(val(await draft(s))).toMatchObject({ status: 'none' });
+    expect(s.calls.length).toBe(1);
   });
 });
 

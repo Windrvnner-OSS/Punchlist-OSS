@@ -75,13 +75,14 @@ export const FIND_FOR = 'Find the documents that answer the request below, and r
 
 /**
  * The documents the agent reads to answer `request` (`lead`: how it is put to the agent; by default, whether a finding
- * still stands), by id. Nothing is picked for it; what it opens is what it chose. A run that failed or ran out of
- * turns gives what it had read by then; the service not being reachable throws.
+ * still stands), by id. Nothing is picked for it; what it opens is what it chose. A run that ran out of turns gives what
+ * it had read by then; a run that failed having read nothing, or the service not being reachable, throws.
  */
 export async function findDocuments(
   run: CheckRun, request: { id: string; text: string }, lead = RECHECK,
 ): Promise<string[]> {
   const question = questionFor(run, [request]);
   const done = await run.agent.check({ ...question, message: `${lead}\n\n${checkLine(request)}` });
+  if (done.outcome === 'failed' && !done.docs.length) throw new Error(FAILED);
   return done.docs;
 }

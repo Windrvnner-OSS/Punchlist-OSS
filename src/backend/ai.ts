@@ -1389,19 +1389,20 @@ export function nodeAi(o: AiOptions) {
     return given.filter((r, i, all) => all.indexOf(r) === i).slice(0, Math.max(0, room));
   }
   /**
-   * The documents the check agent chooses to read for a request; none is picked by words. Empty when the agent
-   * could not be run; throws when the service cannot be reached (the path of a finding's recheck, #1442).
+   * The documents the check agent chooses to read for a request; none is picked by words (the path of a finding's
+   * recheck, #1442). Empty when the agent ran and read nothing; throws when the agent failed or the service cannot be
+   * reached, so a failed search is never taken for a data room with nothing in it.
    */
   async function findFor(dealId: string, request: string): Promise<string[]> {
     if (!o.docs.records(dealId).length) return [];                     // nothing in the data room to look through
     const model = (await models()).fast;
     const run = { agent: checkAgent(agentKit, agentOpts), model, dealId };
-    try {
-      return await findDocuments(run, { id: 'read', text: request }, FIND_FOR);
-    } catch (e) {
-      if (unreachable(e)) throw e;
-      return [];
-    }
+    return findDocuments(run, { id: 'read', text: request }, FIND_FOR);
+  }
+  /** a second round's agent that failed adds nothing: the first answer stands; an unreachable service still throws */
+  function sameUnlessUnreachable(e: unknown): string[] {
+    if (unreachable(e)) throw e;
+    return [];
   }
   /** the documents a read starts with: what it must have, then what the agent chose, `room` in all, each once */
   function startFrom(dealId: string, must: string[], found: string[], room: number): DocRecord[] {
@@ -1778,7 +1779,7 @@ export function nodeAi(o: AiOptions) {
       try {
         for (const d of deals) {
           const still = `${lookFor}\nWhat has been read does not settle it. Still needed: ${need.join('; ')}`;
-          const found = recordsFor(d, await findFor(d, still), Infinity);
+          const found = recordsFor(d, await findFor(d, still).catch(sameUnlessUnreachable), Infinity);
           const extra = found.filter((r) => !have.has(r.docId)).slice(0, room);
           if (extra.length) extras.push({ d, recs: extra });
         }

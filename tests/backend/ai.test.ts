@@ -64,8 +64,7 @@ const asAnswer = (r: unknown) => { if (!r || typeof r !== 'object' || Array.isAr
 
 /**
  * `calls` are the questions put to the model. `coreCalls` catch any ask about which documents are core: there should be none, as core.ts works them out.
- * `pickCalls` are the asks about what to read, answered by `pick`: unless a test gives one, the stand-in cannot say, so
- * documents are matched by their words. `fixCalls` are the asks to send an unreadable reply again as valid JSON, answered by
+ * `fixCalls` are the asks to send an unreadable reply again as valid JSON, answered by
  * `fix`: unless a test gives one, the stand-in has nothing better to say. `affectCalls` ask which findings and items new
  * documents could change (answered by `affects`; by default the stand-in cannot say, so the keyword match decides), and
  * `verifyCalls` ask whether a finding still stands (answered by `verify`; by default it does). `hearCalls` ask which

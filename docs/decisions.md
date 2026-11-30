@@ -382,8 +382,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Every AI feature adapts to a reply that is cut off or a request that is too long, at limits the control file sets (#451 and #452 are still to do).
 - A model reply may hold up to 32,000 tokens (`limits.outputTokens`): a temporary hold until real reply sizes are
   measured (#1079).
-- For deal document analysis, send PDFs whole so the model can read the pages directly. PDF checklist uploads are disabled until the model can read the original
-  PDF during import (#118). If a service refuses a PDF as too large, the planned fallback is
+- For deal document analysis, send PDFs whole so the model can read the pages directly. PDF checklist uploads are
+  disabled until the model can read the original PDF during import (#118). If a service refuses a PDF as too large, the planned fallback is
   to send sections of up to 200 pages with a 10-page overlap (#119).
 - The model service sits behind one connector interface, chosen by `models.service`.
 - Intelligence sign-in is by API key or single sign-on, each turned on or off in the control file. Sign-in comes first; with nobody signed in, the app is read-only and keeps everything typed.
