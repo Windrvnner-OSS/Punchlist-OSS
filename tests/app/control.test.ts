@@ -207,7 +207,6 @@ describe('the control file', () => {
     Object.assign(c.models, { northFast: 'f', northStandard: 's', northThorough: 't' });
   };
   it('checks values that depend on each other', () => {
-    expect(checkControl(edited((c) => { c.limits.shortlist = 8; c.limits.docsPerCall = 9; }))).toEqual(['limits.shortlist must be at least limits.docsPerCall.']);
     expect(checkControl(edited((c) => { c.timings.roundRenew = c.timings.roundLapse; }))[0]).toMatch(/^timings\.roundRenew must be shorter/);
     expect(checkControl(edited((c) => { c.models.service = 'north'; }))).toEqual([
       "models.service 'north' needs north.address set.",

@@ -6,7 +6,8 @@
  * Its clean draft is the matching file beside it, or the newest draft of a matching family.
  * If more than one file would do, the clean draft is unclear. With no match, the blackline stands alone.
  */
-import { families, roomPath, versionOf, type Family } from './families';
+import { families, versionOf, type Family } from './families';
+import { roomPath } from './roomPath';
 import { indexWords } from './words';
 
 const PDF = /\.pdf$/i;

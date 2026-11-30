@@ -6,7 +6,7 @@ import { describe, it, expect } from 'vitest';
 import { setup, doc, val, deal, Mem, OK, LISTED_ID, type Call } from './reviewKit';
 import type { AiDocs } from '../../src/backend/ai';
 import type { DocRecord } from '../../src/backend/documents';
-import { roomPath } from '../../src/backend/families';
+import { roomPath } from '../../src/backend/roomPath';
 
 /** a document in "Legal", the folder this person may not open, in an open one, or on a drive that dropped */
 const at = (folder: string) => (n: number, name: string, extra: Partial<DocRecord> = {}) =>

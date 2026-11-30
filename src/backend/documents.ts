@@ -38,7 +38,8 @@ import { countInto, mostUsed, topWords } from './words';
 import { countWords, WordTally, type WordIndex } from './wordIndex';
 import { eachCsvCell } from './csvFile';
 import { officeText, DIRECT } from './officeText';
-import { families, roomPath, ATTACHED } from './families';
+import { families } from './families';
+import { roomPath, ATTACHED } from './roomPath';
 import { insideRoot } from './insideRoot';
 import { appendOwn, dealFiles, healOwn, wholeLines } from './ownFile';
 import { randomUUID } from 'node:crypto';
@@ -139,8 +140,11 @@ export interface DocumentsOptions {
 
 /** a day in milliseconds: a PC says it read a folder at most once a day when nothing is new */
 const DAY = 24 * 60 * 60 * 1000;
-/** files and folders the system keeps for itself, also those Windows keeps at a drive's root, which a person may not open */
-const SKIP = /^(\.|~\$)|^(thumbs\.db|desktop\.ini|\$recycle\.bin|system volume information)$/i;
+/**
+ * Housekeeping files of the operating system and Office, also those Windows keeps at a drive's root, which a person may
+ * not open: not documents, so left out. Every other file is read, dot-named and empty ones included.
+ */
+const SKIP = /^~\$|^(\.ds_store|thumbs\.db|desktop\.ini|\$recycle\.bin|system volume information)$/i;
 const SHEET = /\.(xlsx|xlsm|xlsb|xls|ods|csv)$/i;
 const size = (bytes: number) => (!bytes ? '0 KB' : bytes >= 1e9 ? (bytes / 1e9).toFixed(1) + ' GB' : bytes >= 1e6 ? (bytes / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(bytes / 1e3)) + ' KB');
 const tick = () => new Promise<void>((r) => setImmediate(r));
@@ -159,44 +163,66 @@ const ONE_FILE = ['EACCES', 'EPERM', 'EBUSY'];
 const REST_MS = 10_000;
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-/** every file under a folder, in a fixed order; files the system keeps for itself are left out */
-/** `failed`, when given, is filled with the folders that could not be listed, and the code of the error each gave: the listing is then not the whole of what is there. */
-export function walk(dir: string, failed?: { dir: string; code: string }[]): { abs: string; rel: string; size: number; mtimeMs: number }[] {
-  const out: { abs: string; rel: string; size: number; mtimeMs: number }[] = [];
-  const into = (d: string, rel: string) => {
-    let entries: fs.Dirent[] = []; try { entries = fs.readdirSync(d, { withFileTypes: true }); } catch (e) { failed?.push({ dir: d, code: (e as { code?: string })?.code ?? '' }); return; }
-    for (const e of entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
-      if (SKIP.test(e.name)) continue;
-      const abs = path.join(d, e.name); const r = rel ? `${rel}/${e.name}` : e.name;
-      if (e.isDirectory()) into(abs, r);
-      else if (e.isFile()) { try { const st = fs.statSync(abs); if (st.size > 0) out.push({ abs, rel: r, size: st.size, mtimeMs: st.mtimeMs }); } catch { /* gone since it was listed */ } }
-    }
-  };
-  into(dir, '');
-  return out;
-}
 /**
- * The same listing as `walk`, in the same order, read without holding up everything else this process does: for the look
- * at an indexed deal's folders that runs on a timer, on a data room of thousands of files over a network drive.
- * With `shut`, a folder inside `dir` that this person may not open goes there instead of in `failed`, as a run takes it.
+ * A file found under a folder: where it is, its place from the folder's top, and its size and date. `unreadable` is the
+ * code of the error that stopped its details being read (locked, not allowed, or a share failing for it): it is still
+ * listed, with no size or date, so that indexing names it instead of dropping it.
  */
-export async function walkQuietly(dir: string, failed?: string[], shut?: string[]): Promise<{ abs: string; rel: string; size: number; mtimeMs: number }[]> {
-  const out: { abs: string; rel: string; size: number; mtimeMs: number }[] = [];
+export interface Listed { abs: string; rel: string; size: number; mtimeMs: number; unreadable?: string }
+/**
+ * Every file under a folder, in a fixed order; housekeeping files (SKIP) are left out. Read without holding up
+ * everything else this process does: the look at an indexed deal's folders runs on a timer, on a data room of thousands
+ * of files over a network drive. `failed`, when given, is filled with the folders that could not be listed, and the
+ * code of the error each gave: the listing is then not the whole of what is there.
+ */
+export async function walk(dir: string, failed?: { dir: string; code: string }[]): Promise<Listed[]> {
+  const out: Listed[] = [];
   const into = async (d: string, rel: string) => {
-    let entries: fs.Dirent[] = []; try { entries = await fs.promises.readdir(d, { withFileTypes: true }); } catch (e) { (shut && d !== dir && NO_ENTRY.includes((e as { code?: string })?.code ?? '') ? shut : failed)?.push(d); return; }
+    let entries: fs.Dirent[] = [];
+    try {
+      entries = await fs.promises.readdir(d, { withFileTypes: true });
+    } catch (e) {
+      failed?.push({ dir: d, code: (e as { code?: string })?.code ?? '' });
+      return;
+    }
     const kept = entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)).filter((e) => !SKIP.test(e.name));
     // the files of one folder are looked at a few dozen at a time; their order in the listing stays the folder's order
-    const stats = new Map<string, fs.Stats>(); const files = kept.filter((e) => e.isFile());
-    for (let i = 0; i < files.length; i += 32) await Promise.all(files.slice(i, i + 32).map(async (e) => { try { stats.set(e.name, await fs.promises.stat(path.join(d, e.name))); } catch { /* gone since it was listed */ } }));
+    const stats = new Map<string, fs.Stats>();
+    const unreadable = new Map<string, string>();
+    // a symbolic link is looked at through to what it points at: a file is a file, anything else is named
+    const files = kept.filter((e) => e.isFile() || e.isSymbolicLink());
+    for (let i = 0; i < files.length; i += 32) {
+      await Promise.all(files.slice(i, i + 32).map(async (e) => {
+        try {
+          const st = await fs.promises.stat(path.join(d, e.name));
+          if (st.isFile()) stats.set(e.name, st);
+          else unreadable.set(e.name, st.isDirectory() ? 'EISDIR' : 'UNKNOWN');
+        } catch (err) {
+          const code = (err as { code?: string })?.code ?? '';
+          // ENOENT on a file is gone since it was listed; on a link it is a link to nothing
+          if (code !== 'ENOENT' || e.isSymbolicLink()) unreadable.set(e.name, code || 'UNKNOWN');
+        }
+      }));
+    }
     for (const e of kept) {
-      const abs = path.join(d, e.name); const r = rel ? `${rel}/${e.name}` : e.name;
+      const abs = path.join(d, e.name);
+      const r = rel ? `${rel}/${e.name}` : e.name;
       if (e.isDirectory()) await into(abs, r);
-      else { const st = stats.get(e.name); if (st && st.size > 0) out.push({ abs, rel: r, size: st.size, mtimeMs: st.mtimeMs }); }
+      else {
+        const st = stats.get(e.name);
+        const code = unreadable.get(e.name);
+        if (st) out.push({ abs, rel: r, size: st.size, mtimeMs: st.mtimeMs });
+        else if (code) out.push({ abs, rel: r, size: 0, mtimeMs: 0, unreadable: code });
+      }
     }
   };
   await into(dir, '');
   return out;
 }
+/** the folders of `failed` inside `dir` that this person may not open: that folder's trouble, not the data room's */
+const shutIn = (dir: string, failed: { dir: string; code: string }[]) => {
+  return failed.filter((x) => x.dir !== dir && NO_ENTRY.includes(x.code));
+};
 /** One short fingerprint of a folder's listing: every file's place, size and date. The same fingerprint means the same files, unchanged. */
 export const listingPrint = (files: { rel: string; size: number; mtimeMs: number }[]) => createHash('sha256').update(files.map((f) => `${f.rel}\u0000${f.size}\u0000${f.mtimeMs}`).join('\n')).digest('hex').slice(0, 32);
 export const hashBytes = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
@@ -217,13 +243,21 @@ export function nodeDocuments(o: DocumentsOptions) {
   const localOf = (dealId: string, folder: string) => places[dealId]?.[folder] ?? folder;
   const isDir = (p: string) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
   /**
+   * A name in a folder that does not show the folder to be there: a housekeeping file, or a dot-named folder (a share
+   * that has dropped can show only a snapshot folder, say). Such names do not make the folder read as holding anything;
+   * the walk still lists every file inside them, so a document there is indexed.
+   */
+  const idle = (parent: string, name: string) => {
+    return SKIP.test(name) || (name.startsWith('.') && isDir(path.join(parent, name)));
+  };
+  /**
    * A folder that opens and holds nothing but files the system keeps for itself: emptied, or a network drive not connected,
    * which cannot be told apart. As `spot` takes a deal folder, only its own names count. Read only up to the first
    * name that counts, so a folder of thousands of files on a slow drive costs one read of its start.
    */
   const readsEmpty = (p: string) => {
     let dir: fs.Dir | undefined;
-    try { dir = fs.opendirSync(p); for (let e = dir.readSync(); e; e = dir.readSync()) if (!SKIP.test(e.name)) return false; return true; }
+    try { dir = fs.opendirSync(p); for (let e = dir.readSync(); e; e = dir.readSync()) if (!idle(p, e.name)) return false; return true; }
     catch { return false; }
     finally { try { dir?.closeSync(); } catch { /* already closed */ } }
   };
@@ -464,7 +498,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     };
     // a place leading out of the folder is not looked at (#1156)
     if (at === null) return 'unread';
-    const top = names(root); if (!Array.isArray(top) || !top.some((n) => !SKIP.test(n))) return 'away';
+    const top = names(root); if (!Array.isArray(top) || !top.some((n) => !idle(root, n))) return 'away';
     let dir = root; const on: string[] = [];
     for (const part of p.rel.split('/')) {
       const ns = names(dir); if (ns === 'file') return 'left'; if (ns === 'shut') { if (shut) shut.rel = on.join('/'); return 'shut'; } if (!ns) return 'away';
@@ -511,8 +545,8 @@ export function nodeDocuments(o: DocumentsOptions) {
     if (shut) return null;
     // moved or renamed: look through the deal's folders for the same contents
     let folders: string[] = []; try { folders = await o.folders(dealId); } catch { /* none to look in */ }
-    for (const folder of folders) for (const f of walk(localOf(dealId, folder))) {
-      if (f.size !== d.size || hashOf(f.abs, f) !== d.hash) continue;
+    for (const folder of folders) for (const f of await walk(localOf(dealId, folder))) {
+      if (f.unreadable || f.size !== d.size || hashOf(f.abs, f) !== d.hash) continue;
       try { say(dealId, { docId: d.docId, hash: d.hash, name: path.basename(f.abs), folder, rel: f.rel, size: f.size, ...(d.pages !== undefined ? { pages: d.pages } : {}), ...(d.via !== undefined ? { via: d.via } : {}), ...(d.tracked !== undefined ? { tracked: d.tracked } : {}) }); } catch { /* found all the same */ }
       saveHashes(true); return f.abs;
     }
@@ -635,7 +669,7 @@ export function nodeDocuments(o: DocumentsOptions) {
    */
   function savePrints(
     dealId: string,
-    found: { folder: DealFolder; files: ReturnType<typeof walk> }[],
+    found: { folder: DealFolder; files: Listed[] }[],
     unreadAt: Set<string>,
   ) {
     for (const { folder, files } of found) {
@@ -743,24 +777,33 @@ export function nodeDocuments(o: DocumentsOptions) {
     folders: DealFolder[],
   ): Promise<number> {
     let unreadCount = 0;
+    let namedCount = 0;                                   // every name added to `names`, for the timing
     for (const d of all(dealId).values()) {
-      const place = [d, ...(d.copies ?? [])].find((p) => p.folder === ATTACHED);
-      const unindexed = !!o.index && !o.index.has(dealId, d.docId);
-      if (!place || (d.words !== undefined && !unindexed)) continue;
+      const places = [d, ...(d.copies ?? [])];
+      const place = places.find((p) => p.folder === ATTACHED);
+      if (!place) continue;
       // a place leading out of the folder is not read (#1156)
       const at = insideRoot(attachments, place.rel);
-      if (at === null || !fs.existsSync(at)) continue;
+      // an attached file that is not there (not yet synced here, or taken away) is named; one a folder holds is kept
+      if ((at === null || !fs.existsSync(at)) && places.every((p) => p.folder === ATTACHED)) {
+        names.push(place.name);
+        namedCount++;
+        continue;
+      }
+      const unindexed = !!o.index && !o.index.has(dealId, d.docId);
+      if ((d.words !== undefined && !unindexed) || at === null || !fs.existsSync(at)) continue;
       const read = await readFile(dealId, d.docId, place.name, at, d, false);
       if (read.textUnread) {
         names.push(place.name);
         unreadCount++;
+        namedCount++;
       }
       if (!wordsChanged(d.words, read.words) && read.pages === d.pages) continue;
       const line = { docId: d.docId, hash: d.hash, name: place.name, folder: ATTACHED, rel: place.rel, size: d.size };
       say(dealId, { ...line, ...readOf(read) });
     }
     if (unreadCount) for (const f of folders) unreadAt.add(placeKey(f.path, ''));
-    return unreadCount;
+    return namedCount;
   }
 
   // ---- indexing
@@ -779,14 +822,14 @@ export function nodeDocuments(o: DocumentsOptions) {
   const next = new Map<string, { folders: Map<string, DealFolder>; started: Promise<void> }>();
   async function run(dealId: string, job: Job) {
     const plural = (n: number, w: string) => `${n.toLocaleString('en-US')} ${w}${n === 1 ? '' : 's'}`;
-    const found: { folder: DealFolder; files: ReturnType<typeof walk>; shut: string[] }[] = [];
+    const found: { folder: DealFolder; files: Listed[]; shut: string[] }[] = [];
     // A folder, or a folder inside it, that cannot be listed means the listing is not the whole of what is there: the run stops,
     // rather than index a part and take the rest for gone. One exception: a folder inside the deal's folder that this
     // person may not open (EACCES, EPERM) while the deal's folder itself lists. That is that folder's trouble, not the data
     // room's: the rest is indexed, the folder is named in the log, and nothing seen in it is taken as having left (see below).
     for (const folder of job.folders) {
-      const top = localOf(dealId, folder.path); const failed: { dir: string; code: string }[] = []; const files = walk(top, failed);
-      const shut = failed.filter((x) => x.dir !== top && NO_ENTRY.includes(x.code)); if (shut.length < failed.length) throw new Broken(AWAY);
+      const top = localOf(dealId, folder.path); const failed: { dir: string; code: string }[] = []; const files = await walk(top, failed);
+      const shut = shutIn(top, failed); if (shut.length < failed.length) throw new Broken(AWAY);
       // Folders closed to this person while the deal's folder still lists. If it no longer does (a sign-in to the share that
       // lapsed part-way gives the same errors), or nothing at all could be listed, it is the data room not answering.
       if (shut.length) { let still = !!files.length; try { fs.readdirSync(top); } catch { still = false; } if (!still) throw new Broken(AWAY); }
@@ -812,6 +855,8 @@ export function nodeDocuments(o: DocumentsOptions) {
     // `size` is the size of the bytes the fingerprint was worked out from, so that the two always describe the same file; `failed` says the file is known, from this session, not to turn into pages
     const bring = async (i: number): Promise<{ hash: string | null; local: string | null; size: number; broke?: string; failed?: boolean; read?: boolean }> => {
       const { f, folder } = list[i]; const name = path.basename(f.abs); const had = hashes[f.abs];
+      // its details could not be read: it is named, not read
+      if (f.unreadable) return { hash: null, local: null, size: 0 };
       const hash = had && had.size === f.size && had.mtimeMs === f.mtimeMs ? had.hash : null;
       if (hash && !need(name, known(dealId, docIdFor(hash)))) return { hash, local: null, size: f.size };
       const no = unpagedHere.get(f.abs); if (hash && no && no.size === f.size && no.mtimeMs === f.mtimeMs) return { hash, local: null, size: f.size, failed: true };
@@ -862,11 +907,15 @@ export function nodeDocuments(o: DocumentsOptions) {
             if (unpageable) unpagedHere.set(f.abs, { size: f.size, mtimeMs: f.mtimeMs });
             if (stuck && pages === undefined) {   // pages it already had stay; only its words are missing
               asPages = false;
-              unpaged++;
-              skipped.unpaged.push(f.rel);
+              // an empty file is named once, as empty (see `empty` below)
+              if (f.size > 0) {
+                unpaged++;
+                skipped.unpaged.push(f.rel);
+              }
             }
             // listed without words; its folder keeps no listing, so it is read again (#1056, #1023)
-            if (textUnread) noteUnread(skipped.unread, unreadAt, folder.path, f.rel);
+            // an empty file is named as empty and has nothing more to read until it changes, which shows in the listing
+            if (textUnread && f.size > 0) noteUnread(skipped.unread, unreadAt, folder.path, f.rel);
             workMs += Date.now() - t0;
             if (asPages) {
               // said once per place: a copy of a file already known is a second place for the same document, not a new one, and is not said again each run
@@ -877,7 +926,7 @@ export function nodeDocuments(o: DocumentsOptions) {
                 const line = { docId, hash, name, folder: folder.path, rel: f.rel, size: bytesRead };
                 say(dealId, { ...line, ...readOf(fileRead) });
               }
-              indexed++; if (words !== undefined && !words.length) skipped.wordless.push(f.rel);
+              indexed++; if (words !== undefined && !words.length && f.size > 0) skipped.wordless.push(f.rel);
             }
           }
         } finally { if (local) fs.rmSync(path.dirname(local), { recursive: true, force: true }); }
@@ -944,7 +993,13 @@ export function nodeDocuments(o: DocumentsOptions) {
     unread = skipped.unread.length;                       // every file not read is named
     // a file that was left out is named, so that a person can see which
     const shut = found.flatMap((x) => x.shut);
-    job.log = [`Indexed ${plural(indexed, 'file')}`, ...(shut.length ? [`${plural(shut.length, 'folder')} could not be opened${named(shut)}`] : []), ...(unread ? [`${plural(unread, 'file')} could not be read${named(skipped.unread)}`] : []), ...(unpaged ? [`${plural(unpaged, 'file')} could not be turned into pages and ${unpaged === 1 ? 'was' : 'were'} not indexed${named(skipped.unpaged)}`] : []),
+    // identical files are one document, so an empty file is not read on its own: each is named here, unless it is
+    // already named as not read (it could not be opened)
+    const notRead = new Set(skipped.unread);
+    const empty = found.flatMap((x) => x.files.filter((f) => f.size === 0 && !f.unreadable).map((f) => f.rel))
+      .filter((rel) => !notRead.has(rel));
+    job.log = [`Indexed ${plural(indexed, 'file')}`,
+      ...(empty.length ? [`${plural(empty.length, 'file')} ${empty.length === 1 ? 'is' : 'are'} empty${named(empty)}`] : []), ...(shut.length ? [`${plural(shut.length, 'folder')} could not be opened${named(shut)}`] : []), ...(unread ? [`${plural(unread, 'file')} could not be read${named(skipped.unread)}`] : []), ...(unpaged ? [`${plural(unpaged, 'file')} could not be turned into pages and ${unpaged === 1 ? 'was' : 'were'} not indexed${named(skipped.unpaged)}`] : []),
       // a file with no text to read (a scan, most often) is indexed, but only its name and folder can find it
       ...(skipped.wordless.length ? [`${plural(skipped.wordless.length, 'file')} ${skipped.wordless.length === 1 ? 'has' : 'have'} no readable text and can be found by name only${named(skipped.wordless)}`] : [])];
     for (const f of job.folders) (stoppedAt[dealId] ??= {})[f.path] = { ...f, finished: true };       // kept, so that the deal can be told about every folder whichever run indexed it, also after a restart
@@ -979,11 +1034,11 @@ export function nodeDocuments(o: DocumentsOptions) {
 
   // A folder's listing as the New deal form last counted it, kept for a few minutes so the duplicate check on Create (sameRoom)
   // does not walk a data room of tens of thousands of files a second time. Only the newest few folders are kept.
-  const listed = new Map<string, { at: number; files: ReturnType<typeof walk> }>();
+  const listed = new Map<string, { at: number; files: Listed[] }>();
   const LISTED_MS = 5 * 60_000, LISTED_MAX = 8;
-  const listing = (p: string) => {
+  const listing = async (p: string) => {
     const l = listed.get(p); if (l && Date.now() - l.at < LISTED_MS) return l.files;
-    const files = walk(p); listed.delete(p); listed.set(p, { at: Date.now(), files });
+    const files = await walk(p); listed.delete(p); listed.set(p, { at: Date.now(), files });
     if (listed.size > LISTED_MAX) listed.delete(listed.keys().next().value as string);
     return files;
   };
@@ -1026,7 +1081,9 @@ export function nodeDocuments(o: DocumentsOptions) {
       if (!on.has(p)) continue;                                            // taken off the deal: never read again
       const at = localOf(dealId, p); if (!isDir(at)) continue;
       // a folder inside it that this person may not open is left out, as the run left it out, so the listing compares
-      const failed: string[] = []; const closed: string[] = []; const files = await walkQuietly(at, failed, closed); if (failed.length || !files.length) continue;
+      const failed: { dir: string; code: string }[] = []; const files = await walk(at, failed);
+      const closed = shutIn(at, failed).map((x) => x.dir);
+      if (failed.length > closed.length || !files.length) continue;
       // read again too when the folders another PC said it may not open that this PC can are not the ones it last said (one
       // to take in, or one its copy no longer holds), and
       // when the folders this PC may not open are not the ones it last said (it lost access to one, or one was renamed)
@@ -1040,7 +1097,7 @@ export function nodeDocuments(o: DocumentsOptions) {
       }
       // something changed: it is read only once the folder has stopped changing, so a file still being copied in is left for the next look
       await new Promise((r) => setTimeout(r, o.settleMs ?? 2000));
-      const fail2: string[] = []; const twice = await walkQuietly(at, fail2, []); if (fail2.length || listingPrint(twice) !== listingPrint(files)) continue;
+      const fail2: { dir: string; code: string }[] = []; const twice = await walk(at, fail2); if (fail2.length > shutIn(at, fail2).length || listingPrint(twice) !== listingPrint(files)) continue;
       const { finished: _f, ...folder } = f; again.push(folder);
     }
     if (!again.length) return ok(busy(dealId) ? 'running' : 'same');
@@ -1095,7 +1152,7 @@ export function nodeDocuments(o: DocumentsOptions) {
   const service: DocumentService = {
     scanFolder: safe(async (p) => {
       if (!isDir(p)) return fail({ kind: 'notFound', message: `${p} could not be opened` });
-      listed.delete(p); const files = listing(p); return ok({ files: files.length, size: size(files.reduce((a, f) => a + f.size, 0)) });
+      listed.delete(p); const files = await listing(p); return ok({ files: files.length, size: size(files.reduce((a, f) => a + f.size, 0)) });
     }),
     index: safe(async (dealId, folders) => {
       // That this PC was asked to index these folders is remembered before anything is checked: if the start is refused now
@@ -1200,8 +1257,8 @@ export function nodeDocuments(o: DocumentsOptions) {
      */
     sameRoom: safe(async (paths: string[], dealIds: string[]): Promise<Result<RoomMatch[]>> => {
       // the folders' files as the New deal form listed them, each with its path from the folder's own name
-      const withRoom = (p: string) => listing(p).map((f) => ({ ...f, room: roomPath({ folder: p, rel: f.rel }) }));
-      const files = paths.filter(isDir).flatMap(withRoom);
+      const withRoom = async (p: string) => (await listing(p)).map((f) => ({ ...f, room: roomPath({ folder: p, rel: f.rel }) }));
+      const files = (await Promise.all(paths.filter(isDir).map(withRoom))).flat().filter((f) => !f.unreadable);
       if (!files.length) return ok([]);
       const out: RoomMatch[] = [];
       for (const dealId of dealIds) {

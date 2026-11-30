@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
 import type { Checklist } from '../../src/backend/ai';
-import { roomPath } from '../../src/backend/families';
+import { roomPath } from '../../src/backend/roomPath';
 import {
   setup, deal, finding, val, doc, itemsIn, affectsShown, agentReads, sentNames, OK, type Call,
 } from './reviewKit';

@@ -92,12 +92,6 @@ export function readAsk(r: ReadAt, known: Known[]) {
   return `Documents:\n${r.s.listing}\n\n${body}${replyAsk(id, r.before?.issues)}`;
 }
 
-/** a finding this report raised: its id is the one `idFor` gives the report and its title */
-function isOwn(k: ReportKit, doc: string, f: Known) {
-  for (let n = 1; n <= 5; n++) if (k.idFor(doc, f.title, n) === f.id) return true;
-  return false;
-}
-
 /** the title as the model wrote it; a blank one is none (#1215) */
 const titleOf = (row: Record<string, unknown>) => (typeof row.title === 'string' && row.title.trim() ? row.title : '');
 
@@ -107,8 +101,6 @@ class ReportRead {
   advisor = '';
   /** findings of the earlier draft's issues this draft no longer raises */
   dropped = new Set<string>();
-  /** how many issues of each title the report has given: another of the same title gets its own finding id */
-  titles = new Map<string, number>();
   /** issues given with no page that opens */
   unplaced = 0;
   /** pages that could not be added to a finding now: a later sweep adds them */
@@ -151,9 +143,9 @@ class ReportRead {
   async covered(row: Record<string, unknown>, f: Known) {
     // the report is a source of the finding that covers its issue, whoever raised it; a deleted one is left as it is
     if (!f.deleted) await this.cite(f.id, this.placed(row));
-    // a finding this report raised itself, in a read that did not finish, is its own: a later draft that drops it
-    // marks it
-    const own = isOwn(this.k, this.rec.docId, f);
+    // a finding this read's report raised itself, in a read that did not finish, is its own: a later draft that drops
+    // it marks it
+    const own = f.report === this.rec.docId;
     this.issues.push(own ? { title: f.title, finding: f.id } : { title: f.title, covered: f.id });
   }
 
@@ -163,11 +155,11 @@ class ReportRead {
     const fitted = k.fit(prose(row.body).join(PARAGRAPH_SEAM), row.sources as Cited[], this.s.sent);
     // an issue stands on a page of the report a person can open, as any finding does
     if (!fitted.text || !fitted.sources.length) { this.unplaced++; return true; }
-    const nth = (this.titles.get(title) ?? 0) + 1;
-    this.titles.set(title, nth);
-    const id = k.idFor(this.rec.docId, title, nth);
+    // every issue is its own finding, with a plain unique id: two of one title never meet
+    const id = k.newId();
     const issue: Issue = {
       title,
+      report: this.rec.docId,
       workstream: k.workstreamOf(row.workstream),
       body: fitted.text.split(PARAGRAPH_SEAM).filter((p) => p.trim()),
       sources: fitted.sources,
@@ -237,16 +229,35 @@ async function ask(r: ReportRead, known: Known[]) {
   const unusable = async (text: string) => (await cites(text)) || named(text) || overlongText(text);
   const input = { kind: 'report', split: true, model: k.models.standard, system: k.system, files: r.s.files, prompt,
     unusable };
+  // a reply with no issues list is sent back with what is wrong, once (#1212); "advisor" is a key too, so a reply with
+  // only it is such a reply, not one that cannot be read
+  const sentBack = { usable: hasIssuesOrIsNotReport, wrong: NO_ISSUES };
   try {
-    return { reply: await k.ask(input, keys), cut: false };
+    return { reply: await k.ask(input, [...keys, 'advisor'], sentBack), cut: false, rows: [] as unknown[], unusable };
   } catch (e) {
     if (!isCut(e)) throw e;
-    return { reply: null, cut: true };
+    const partial = (e as { partial?: { issues?: unknown } | null }).partial;
+    return { reply: null, cut: true, rows: listOf(partial?.issues), unusable };
   }
 }
 
 /** a reply that says the document is not a report by an outside advisor, and gives no issues */
 const notReport = (reply: Record<string, unknown>) => 'report' in reply && !yes(reply.report) && !('issues' in reply);
+
+const NO_ISSUES = 'the reply has no "issues" list; give "issues": [] when the report raises none';
+/** a reply is a read when its issues are a list (an empty one says there are none) or it says the file is no report */
+const hasIssuesOrIsNotReport = (reply: Record<string, unknown> | null) =>
+  reply === null || Array.isArray(reply.issues) || notReport(reply);
+
+/**
+ * A reply cut off keeps its entries before the last, which may be cut in two (#1162). One naming a finding it was not
+ * shown or a document it was not given fails the whole prefix. The read is not finished either way: one try is counted.
+ */
+async function raiseBeforeCut(r: ReportRead, got: Awaited<ReturnType<typeof ask>>, known: Known[]) {
+  const kept = got.rows.slice(0, -1);
+  if (!kept.length || (await got.unusable(JSON.stringify({ issues: kept })))) return;
+  await r.takeAll(kept as Record<string, unknown>[], known);
+}
 
 /**
  * Read one report. Returns the line to write; `'not'` when the model says it is not a report; `'lost'` when this PC
@@ -272,7 +283,8 @@ export async function read(
     return 'lost';
   }
   const { r, got } = sentAndAsked;
-  if (!got.reply) return null;
+  if (got.cut) await raiseBeforeCut(r, got, known);
+  if (!got.reply || !hasIssuesOrIsNotReport(got.reply)) return null;
   if (notReport(got.reply)) return 'not';
   r.heard(got.reply);
   if (!(await r.takeAll(listOf(got.reply.issues) as Record<string, unknown>[], known))) return null;

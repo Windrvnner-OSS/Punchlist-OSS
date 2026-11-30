@@ -82,6 +82,8 @@ type Answered = {
   thread?: ModelThread;
   /** the action the model offers under its answer, as it gave it: the app checks it (app/answerOffer.ts) */
   offer?: unknown;
+  /** the question ids that stand on a line of their own in the answer's text, in order, as the model wrote them */
+  named: string[];
 };
 /** the agent's limits, its options with their defaults */
 type Limits = {
@@ -345,7 +347,7 @@ class Answering {
     const thread = this.conversation.thread();
     const research = { steps: run.steps.map((s) => ({ ...s })), ms: kit.now() - run.progress.t0, read };
     const offer = reply.offer === undefined ? {} : { offer: offerOf(reply.offer, numbers) };
-    return ok({ ...fitted, read, research, ...(thread ? { thread } : {}), ...offer });
+    return ok({ ...fitted, read, research, named: idsOnTheirOwn(said), ...(thread ? { thread } : {}), ...offer });
   }
 
   /** an attached document's step shows the places the answer cites in it */
@@ -361,6 +363,11 @@ class Answering {
     }
   }
 }
+
+/** the question ids a text gives on a line of their own (each is the whole line), in order */
+const idsOnTheirOwn = (text: string): string[] => text.split('\n')
+  .map((line) => line.trim())
+  .filter((line) => questionIdsIn(line)[0] === line);
 
 /** the question an offer drafts for the log, if it drafts one */
 function draftedQuestion(offer: unknown): string | undefined {

@@ -20,32 +20,17 @@ import { control } from '../../src/control';
 import {
   sweep,
   stateOf,
-  type ReportKit,
   type ReportLine,
   type Issue,
   type Known,
 } from '../../src/backend/reports';
 import type { DocRecord } from '../../src/backend/documents';
-import type { Sent, Cited } from '../../src/backend/agent';
-import type { Unusable } from '../../src/backend/agentKit';
-import { paths } from './fixtures/relecloudRoom';
+import { room, where, ISSUES, SCOPE, reportId, sortReply, readReply, kit, raisedTitles, all } from './reportsFixtures';
 import { setup, deal, val, itemsIn, OK, Mem, clauseChanges, wasLines, type Call } from './reviewKit';
 import { reportCandidates } from '../../src/backend/reportsKit';
 import { fromStoreName } from '../../src/backend/storeKeeper';
 import type { Finding } from '../../src/domain/model';
 
-/** the Relecloud room as the document service lists it: the room's own folder, then the path inside it */
-const room = (): DocRecord[] =>
-  paths.map((p, i) => ({
-    docId: `doc_${String(i + 1).padStart(24, '0')}`,
-    hash: 'h',
-    name: p.split('/').pop()!,
-    folder: 'C:/Deals/Relecloud VDR',
-    rel: p.split('/').slice(1).join('/'),
-    size: 1,
-    pages: 80,
-  }));
-const where = (r: DocRecord) => `Relecloud VDR/${r.rel}`;
 
 describe('reported periods in the findings sweep (#432)', () => {
   const dates = ['2025-01-31', '2025-02-28'];
@@ -255,186 +240,6 @@ describe('reported periods in the findings sweep (#432)', () => {
   });
 });
 
-/**
- * what a stand-in advisor raises in each report, by file name: issues of a realistic deal, enough of them to take
- * several pages
- */
-const ISSUES: Record<string, string[]> = {
-  'Independent Engineer Report.pdf': Array.from(
-    { length: 60 },
-    (_, i) =>
-      [
-        'Inverter warranty shorter than the debt tenor',
-        'Module degradation above the base case assumption',
-        'Substation completion behind the EPC schedule',
-        'O&M budget omits inverter replacement',
-        'Liquidated damages cap below lost revenue',
-      ][i % 5] + (i >= 5 ? ` (point ${i + 1})` : ''),
-  ),
-  'Phase I Environmental Site Assessment.pdf': [
-    'Stormwater permit for the laydown area has expired',
-    'Recognized environmental condition at the former fuel tank',
-  ],
-  'Legal Due Diligence Report.pdf': [
-    'Two lease parcels lack recorded memoranda',
-    'PPA assignment needs offtaker consent not yet given',
-    'Pending litigation on the access road easement',
-  ],
-  'Insurance Consultant Report.pdf': ['Business interruption cover is 6 months, lenders require 12'],
-  'Tax Opinion.pdf': ['ITC basis may be challenged for interconnection costs'],
-};
-/** a scope note, as advisors write them: never a finding */
-const SCOPE = 'Given this is desktop research we were unable to verify the soil quality';
-
-/** the id a prompt shows the report by (#1162) */
-const reportId = (prompt: string) => /^(doc_\w+): /m.exec(prompt)?.[1] ?? 'doc_?';
-/**
- * the stand-in fast model sorting paths: an advisor's report, study or assessment is one; a memo or opinion it cannot
- * tell from the path
- */
-function sortReply(prompt: string) {
-  const rows = [...prompt.matchAll(/^(doc_\w+): (.*)$/gm)].map((m) => ({ n: m[1], path: m[2] }));
-  const reports = rows
-    .filter(
-      (r) =>
-        /(Report|Assessment|Study|Survey|Audit|Appraisal|ESA)\.pdf$/.test(r.path) &&
-        !/Monthly|Operating|Title Report/.test(r.path),
-    )
-    .map((r) => r.n);
-  const unsure = rows.filter((r) => /\b(Opinion|Memo)\b[^/]*\.pdf$/.test(r.path)).map((r) => r.n);
-  return { reports, unsure };
-}
-/**
- * the stand-in standard model reading a report: all its issues in one reply, an issue a listed finding has as
- * {"covered"}
- */
-function readReply(prompt: string, name: string, issues = ISSUES[name] ?? []) {
-  // the deal's findings, each by its id (#1162)
-  const listed = prompt.split('These findings are already on the deal:\n')[1]?.split('\nAn issue an open finding')[0];
-  const known = [...(listed ?? '').matchAll(/^(.*?): (.*?)(?: \((?:closed|deleted)\))?$/gm)].map((m) => ({
-    f: m[1],
-    title: m[2],
-  }));
-  const earlier = [...prompt.matchAll(/^E(\d+): (.*)$/gm)].map((m) => ({ e: `E${m[1]}`, title: m[2] }));
-  const fresh = issues.filter((t) => !earlier.some((e) => e.title === t));
-  return {
-    advisor: 'the advisor',
-    dropped: earlier.filter((e) => !issues.includes(e.title)).map((e) => e.e),
-    issues: fresh
-      .map((t, i) => {
-        const k = known.find((x) => x.title === t);
-        return k
-          ? { covered: k.f, sources: [{ doc: reportId(prompt), page: 30 + i, quote: t }] }
-          : {
-              title: t,
-              workstream: 'Technical',
-              body: [`The advisor raises that ${t.toLowerCase()}. [1]`],
-              next: 'Ask the sponsor to address it.',
-              sources: [{ doc: reportId(prompt), page: 10 + (i % 60), quote: t }],
-            };
-      })
-      .concat(
-        earlier
-          .filter((e) => issues.includes(e.title))
-          .map((e, n) => ({ still: e.e, sources: [{ doc: reportId(prompt), page: 60 + n, quote: e.title }] }) as never),
-      ),
-  };
-}
-
-/** a kit over memory: the check log, the findings and the calls, with the stand-in models answering */
-function kit(
-  docs: DocRecord[],
-  o: {
-    earlier?: Map<string, string[]>;
-    answer?: (k: { kind: string; prompt: string; name: string; n: number }) => unknown;
-    elsewhere?: Set<string>;
-    log?: ReportLine[];
-    findings?: Map<string, Known & { issue?: Issue }>;
-    citeFails?: boolean;
-  } = {},
-) {
-  const log: ReportLine[] = o.log ?? [];
-  const findings = o.findings ?? new Map<string, Known & { issue?: Issue }>();
-  const calls: { kind: string; prompt: string; name: string; unusable?: Unusable }[] = [];
-  const shownTo: (readonly string[] | undefined)[] = [];
-  const marks: { id: string; why: string }[] = [];
-  const cites: { id: string; locs: string[] }[] = [];
-  const held = new Set<string>();
-  const byFile = new Map(docs.map((r) => [`file:${r.docId}`, r]));
-  const k: ReportKit = {
-    dealId: 'd1',
-    docs,
-    earlier: o.earlier ?? new Map(),
-    where,
-    models: { fast: 'fast', standard: 'standard' },
-    system: 'rules',
-    workstreams: ['Legal', 'Technical'],
-    workstreamOf: (w) => (typeof w === 'string' ? w : ''),
-    lines: async () => log.slice(),
-    say: async (l) => {
-      log.push(l);
-    },
-    // as the app's claims are: only another PC's claim keeps this one out
-    claim: async (keys) => {
-      const free = keys.filter((x) => !o.elsewhere?.has(x));
-      for (const x of free) held.add(x);
-      return free;
-    },
-    release: async (keys) => {
-      for (const x of keys) held.delete(x);
-    },
-    unusable: (_sent, _keys, shown) => {
-      shownTo.push(shown);
-      return () => false;
-    },
-    ask: async (input) => {
-      const name = input.files?.length ? byFile.get(input.files[0])!.name : '';
-      calls.push({ kind: input.kind, prompt: input.prompt, name, unusable: input.unusable });
-      const custom = o.answer?.({ kind: input.kind, prompt: input.prompt, name, n: calls.length });
-      if (custom !== undefined) {
-        if (custom instanceof Error) throw custom;
-        return custom as Record<string, unknown>;
-      }
-      if (input.kind === 'reportSort') return sortReply(input.prompt);
-      if (input.kind === 'reportLook') return { report: /Tax Opinion/.test(name) };
-      return readReply(input.prompt, name);
-    },
-    send: async (rec) => ({
-      files: [`file:${rec.docId}`],
-      listing: `${rec.docId}: ${where(rec)} (${rec.pages} pages)`,
-      sent: [{ dealId: 'd1', rec }] as Sent[],
-    }),
-    fit: (text, cited: Cited[] | undefined, sent) => ({
-      text,
-      sources: (cited ?? [])
-        .filter((c) => c.doc === sent[0].rec.docId && typeof c.page === 'number' && c.page <= (sent[0].rec.pages ?? 0))
-        .map((c) => ({
-          doc: sent[0].rec.name,
-          docId: sent[0].rec.docId,
-          loc: `p. ${c.page}`,
-          quote: String(c.quote ?? ''),
-        })),
-    }),
-    findings: async () => [...findings.values()].map(({ issue: _i, ...f }) => f),
-    raise: async (id, issue) => {
-      if (!findings.has(id)) findings.set(id, { id, title: issue.title, issue });
-      return true;
-    },
-    mark: async (id, why) => {
-      marks.push({ id, why });
-    },
-    cite: async (id, sources) => {
-      if (o.citeFails) return false;
-      cites.push({ id, locs: sources.map((x) => x.loc) });
-      return true;
-    },
-    idFor: (doc, title, n) => `f_${doc}_${title}_${n}`,
-  };
-  return { k, log, findings, calls, marks, cites, shownTo };
-}
-const raisedTitles = (f: Map<string, Known & { issue?: Issue }>) =>
-  [...f.values()].filter((x) => x.issue).map((x) => x.title);
-const all = Object.values(ISSUES).flat();
 
 describe('third-party reports at deal scale', () => {
   it('sorts all 1,779 files, reads every advisor report through, '
@@ -551,16 +356,16 @@ describe('third-party reports at deal scale', () => {
     expect(raisedTitles(findings)).toEqual(['Two lease parcels lack recorded memoranda']);
     const read = stateOf(log).read.values().next().value!;
     expect(read.issues.map((x) => x.covered ?? x.finding)).toEqual([
-      expect.stringMatching(/^f_doc_/),
+      expect.stringMatching(/^f_\d+$/),
       'f_check',
       'f_gone',
     ]);
   });
 
-  it('a reply cut off at the length limit writes nothing, and is read again by the '
-    + 'next sweep', async () => {
+  it('a reply cut off at the length limit raises the issues before its last, writes no read, and is read again by '
+    + 'the next sweep (#1212)', async () => {
     const docs = room().filter((d) => d.name === 'Independent Engineer Report.pdf');
-    const { k, findings, calls } = kit(docs, {
+    const { k, findings, calls, log } = kit(docs, {
       answer: ({ kind, prompt, name }) => {
         if (kind !== 'report') return undefined;
         const r = readReply(prompt, name);
@@ -568,8 +373,10 @@ describe('third-party reports at deal scale', () => {
       },
     });
     await sweep(k);
-    expect(raisedTitles(findings).length).toBe(0);
+    expect(raisedTitles(findings)).toEqual(ISSUES['Independent Engineer Report.pdf'].slice(0, 6));
     expect(calls.filter((c) => c.kind === 'report').length).toBe(1);
+    expect(stateOf(log).read.size).toBe(0);
+    expect(stateOf(log).tries('read', docs[0].docId)).toBe(1);
   });
 
   it('a read that fails writes nothing; the next sweep reads it again', async () => {
@@ -617,23 +424,24 @@ describe('third-party reports at deal scale', () => {
     const answer = ({ kind, prompt }: { kind: string; prompt: string }) =>
       kind === 'report' ? readReply(prompt, '', said[version(prompt)]) : undefined;
     const findings = new Map<string, Known & { issue?: Issue }>();
+    const idOf = (title: string) => [...findings].find(([, f]) => f.title === title)![0];
     const log: ReportLine[] = [];
     await sweep(kit([v1], { findings, log, answer }).k);
     const second = kit([v2], { findings, log, answer, earlier: new Map([['doc_ie_2', ['doc_ie_1']]]) });
     await sweep(second.k);
     expect(raisedTitles(findings)).toEqual([...said.doc_ie_1, 'Spare parts stock below the O&M requirement']);
     expect(second.cites.map((c) => c.id)).toEqual(
-      said.doc_ie_1.filter((t) => said.doc_ie_2.includes(t)).map((t) => `f_doc_ie_1_${t}_1`),
+      said.doc_ie_1.filter((t) => said.doc_ie_2.includes(t)).map(idOf),
     ); // what the new draft still raises cites it too
     expect(second.marks).toEqual([
       {
-        id: 'f_doc_ie_1_Substation completion behind the EPC schedule_1',
+        id: idOf('Substation completion behind the EPC schedule'),
         why: 'No longer raised in Independent Engineer Report.pdf',
       },
     ]);
     const third = kit([v3], { findings, log, answer, earlier: new Map([['doc_ie_3', ['doc_ie_2', 'doc_ie_1']]]) });
     await sweep(third.k);
-    expect(third.marks.map((m) => m.id)).toEqual(['f_doc_ie_1_Inverter warranty shorter than the debt tenor_1']);
+    expect(third.marks.map((m) => m.id)).toEqual([idOf('Inverter warranty shorter than the debt tenor')]);
     expect(raisedTitles(findings).length).toBe(4);
   });
 
@@ -646,6 +454,7 @@ describe('third-party reports at deal scale', () => {
     }));
     const ie = ISSUES['Independent Engineer Report.pdf'];
     const findings = new Map<string, Known & { issue?: Issue }>();
+    const idOf = (title: string) => [...findings].find(([, f]) => f.title === title)![0];
     const log: ReportLine[] = [];
     await expect(
       sweep(
@@ -662,7 +471,7 @@ describe('third-party reports at deal scale', () => {
       kind === 'report' ? readReply(prompt, '', ie.slice(1)) : undefined;
     const second = kit([v2], { findings, log, answer, earlier: new Map([['doc_ie_2', ['doc_ie_1']]]) });
     await sweep(second.k);
-    expect(second.marks.map((m) => m.id)).toEqual([`f_doc_ie_1_${ie[0]}_1`]);
+    expect(second.marks.map((m) => m.id)).toEqual([idOf(ie[0])]);
     expect(raisedTitles(findings).length).toBe(ie.length);
   });
 
@@ -864,23 +673,28 @@ describe('third-party reports at deal scale', () => {
     const findings = new Map<string, Known & { issue?: Issue }>([
       ['f_closed', { id: 'f_closed', title: 'Two lease parcels lack recorded memoranda', closed: true }],
     ]);
-    const answer = ({ kind, prompt }: { kind: string; prompt: string }) =>
-      kind === 'report'
+    const answer = ({ kind, prompt }: { kind: string; prompt: string }) => {
+      const raisedBefore = /^(.*?): Lease parcels unrecorded$/m.exec(prompt)?.[1];
+      return kind === 'report'
         ? {
             advisor: 'Counsel',
             issues: [
               { covered: 'f_closed', sources: [{ doc: reportId(prompt), page: 3 }] },
-              {
-                covered: 'f_closed',
-                title: 'Lease parcels unrecorded',
-                workstream: 'Legal',
-                body: ['Raised again. [1]'],
-                next: '',
-                sources: [{ doc: reportId(prompt), page: 4 }],
-              },
+              // once its finding is on the deal the model is shown it, and gives it back as covered
+              raisedBefore
+                ? { covered: raisedBefore, sources: [] }
+                : {
+                  covered: 'f_closed',
+                  title: 'Lease parcels unrecorded',
+                  workstream: 'Legal',
+                  body: ['Raised again. [1]'],
+                  next: '',
+                  sources: [{ doc: reportId(prompt), page: 4 }],
+                },
             ],
           }
         : undefined;
+    };
     const log: ReportLine[] = [];
     const { k, cites } = kit(docs, { findings, log, answer });
     for (let i = 0; i < 3; i++) await sweep(k);
@@ -1120,6 +934,18 @@ describe('third-party reports in the app’s checks', () => {
     expect(s.reportCalls.length).toBe(before);
   });
 
+  it('the sweep keeps the plain rules: it is not sent the rule on a document an advisor reviewed', async () => {
+    const s = setupReports(script, { d1: recs() }, { shared: new Mem(), installId: 'pc1', checklist, reports: script });
+    await deal(s.repo);
+    val(await s.ai.firstPass('d1'));
+    await s.ai.settled();
+    expect(s.reportCalls.length).toBeGreaterThan(0);
+    for (const c of s.reportCalls) {
+      expect(c.system).toContain('Answer only from the documents you are given');
+      expect(c.system).not.toContain('one of the first places to look');
+    }
+  });
+
   it('a report draft refused as too long for its tracked changes is read with fewer of them listed, and raises '
     + 'every issue (#1381)', async () => {
     const shared = new Mem();
@@ -1200,6 +1026,32 @@ describe('third-party reports in the app’s checks', () => {
         .sort(),
     ).toEqual(five);
   });
+
+  it.each([[{ report: true }], [{ advisor: 'the independent engineer' }]])(
+    'a reply with no issues list (%j) is sent back once with what is wrong, then read (#1212)', async (thin) => {
+      const five = ['A1 issue', 'A2 issue', 'A3 issue', 'A4 issue', 'A5 issue'];
+      const docs = recs().filter((r) => r.name === 'Market Consultant Report.pdf');
+      let first = true;
+      const reports = (c: Call) => {
+        if (!c.files.length) return sortReply(c.prompt);
+        if (!first) return readReply(c.prompt, '', five);
+        first = false;
+        return thin;
+      };
+      const s = setupReports(script, { d1: docs }, { shared: new Mem(), installId: 'pc1', checklist, reports });
+      await deal(s.repo);
+      val(await s.ai.firstPass('d1'));
+      await s.ai.settled();
+      const reads = s.reportCalls.filter((c) => c.files.length);
+      expect(reads.length).toBe(2);
+      expect(reads[1].prompt).toContain('the reply has no "issues" list');
+      expect(
+        val(await s.repo.list('finding', 'd1'))
+          .map((l) => (l.envelope.data as Finding).title)
+          .sort(),
+      ).toEqual(five);
+    },
+  );
 
   it('a sweep the service could not finish is taken up again, by the next first pass when nothing else asks '
     + 'for it', async () => {
