@@ -18,7 +18,7 @@ const ids = { next: (kind: string) => `${kind}_01HZZZZZZZZZZZZZZZZ${String(seque
 const fsStub = { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) };
 
 describe('a Store with no browser globals', () => {
-  it('a copy taken after a deleted deal moves the selected question and tells onNavigate the moved address', async () => {
+  it('a copy taken after a deleted deal moves the selected question and tells onNavigate the new address', async () => {
     const app = recoveryApp();
     const dealId = await recoveryDeal(app);
     await app.store.dispatch(CreateDeal, { name: 'Copy', folders: [] });

@@ -19,7 +19,20 @@ import type { Command, Plan } from './command';
 import { fingerprint, firstReadableVersionData, sameContent } from '../domain/versions';
 import type { ShownNote, DeletedCopy } from './commands/keptVersions';
 import { settleChecklistFilter } from './checklistView';
-import { type State, type Message, type Prefs, type PageState, type Conflict, initialState, DEFAULT_PREFS, FIRM, versionsWord, bucketOf, deleteWaits, hashOfRoute } from './state';
+import {
+  type State,
+  type Message,
+  type Prefs,
+  type PageState,
+  type Conflict,
+  initialState,
+  DEFAULT_PREFS,
+  FIRM,
+  versionsWord,
+  bucketOf,
+  deleteWaits,
+  hashOfRoute,
+} from './state';
 import { conflictLabel, findingName } from './recordLabel';
 import { z } from 'zod';
 import type { Services, ConversationStore } from '../ports';
@@ -228,7 +241,8 @@ const timerSchedule: Schedule = (fn) => {
 export class Store {
   private state: State;
   private listeners = new Map<Listener, boolean>();
-  private peerRenderFrame: (() => void) | null = null;
+  /** cancels the scheduled render of peer changes; null while none is scheduled */
+  private cancelPeerRenderFrame: (() => void) | null = null;
   private commands = new Map<string, Command<any>>();
   private queues = new Map<string, Promise<unknown>>();
   /**
@@ -246,7 +260,7 @@ export class Store {
   /** this window, as recorded on the operations it starts */
   private readonly windowId = globalThis.crypto.randomUUID();
 
-  /** Runs a function once, a moment later, and returns how to cancel it: the shell passes the window's frame (#1240). */
+  /** Runs a function once, a moment later, and returns how to cancel it. The shell passes the window's frame. */
   private readonly schedule: Schedule;
 
   constructor(public readonly services: Services, commands: Command<any>[], options: { schedule?: Schedule } = {}) {
@@ -267,7 +281,7 @@ export class Store {
     this.listeners.set(fn, !!options.peerFrame);
     return () => {
       this.listeners.delete(fn);
-      if (this.peerRenderFrame !== null && ![...this.listeners.values()].some(Boolean)) this.cancelPeerRender();
+      if (this.cancelPeerRenderFrame !== null && ![...this.listeners.values()].some(Boolean)) this.cancelPeerRender();
     };
   }
   /** told the ids of a deleted deal's records in its copy, old → new, once the copy is kept: the window moves what it keeps by id */
@@ -286,16 +300,16 @@ export class Store {
   }
   /** Finding records apply immediately; only the list's view notifications share a frame (#359). */
   private deferPeerRender() {
-    if (this.peerRenderFrame !== null) return;
-    this.peerRenderFrame = this.schedule(() => {
-      this.peerRenderFrame = null;
+    if (this.cancelPeerRenderFrame !== null) return;
+    this.cancelPeerRenderFrame = this.schedule(() => {
+      this.cancelPeerRenderFrame = null;
       for (const [listener, deferPeer] of this.listeners) if (deferPeer) listener(this.state);
     });
   }
   private cancelPeerRender() {
-    if (this.peerRenderFrame === null) return;
-    this.peerRenderFrame();
-    this.peerRenderFrame = null;
+    if (this.cancelPeerRenderFrame === null) return;
+    this.cancelPeerRenderFrame();
+    this.cancelPeerRenderFrame = null;
   }
   /** UI-only state (route, selection, filters, toasts). Never touches records. */
   ui(patch: Partial<State['ui']> | ((ui: State['ui']) => Partial<State['ui']>)) {
