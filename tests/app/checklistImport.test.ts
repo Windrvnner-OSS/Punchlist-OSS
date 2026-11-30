@@ -78,8 +78,7 @@ async function preparePaste(app: Awaited<ReturnType<typeof readyApp>>, questions
 function modelReview(app: Awaited<ReturnType<typeof readyApp>>) {
   const reword = vi.fn<NonNullable<typeof app.store.services.ai.reword>>(async () => ok([
     { at: 1, text: 'Confirm the agreement assignment to the project company' },
-    { at: 2, text: 'Provide the current net yield estimate',
-      also: ['Identify the preparer of the energy yield report'] },
+    { at: 2, text: 'Provide the current net yield estimate' },
     { at: 2_376, text: 'Provide alternative wording for the repeated request' },
   ]));
   const pair = { a: 3, b: 4, inAgainst: false, why: 'Requests the same agreement' };
@@ -120,8 +119,8 @@ it('ties out, reviews, and brings in a pasted portfolio checklist without a comp
     expect([choices.locked(2_376), choices.locked(1)]).toEqual([true, false]);
     expect(checklistWordingChoices(retried.review, remove, useReword, true).locked(1)).toBe(true);
     const selected = checklistSelection(retried.review, remove, useReword);
-    expect(selected.counts).toEqual({ items: 2_377, reworded: 1, split: 1, removed: 1 });
-    expect(selected.items.slice(1, 4).map(({ was }) => was)).toEqual([questions[1], questions[2], questions[2]]);
+    expect(selected.counts).toEqual({ items: 2_376, reworded: 2, removed: 1 });
+    expect(selected.items.slice(1, 3).map(({ was }) => was)).toEqual([questions[1], questions[2]]);
 
     const refreshed = { at: 3, text: 'List current permits and appeals' };
     reword.mockResolvedValueOnce(ok([refreshed]));
@@ -137,7 +136,7 @@ it('ties out, reviews, and brings in a pasted portfolio checklist without a comp
     expect(keptImport(key)?.choices).toEqual({ remove, useReword });
     value(await submitChecklist(store, key, target, selected.items, ''));
     expect(store.get().firmList[listId('broad', '')].items).toEqual(selected.items);
-    expect(checklistShelf(store.get()).totals).toEqual({ lists: 1, items: 2_377, general: true, others: 0 });
+    expect(checklistShelf(store.get()).totals).toEqual({ lists: 1, items: 2_376, general: true, others: 0 });
     expect(keptImport(key)).toBeUndefined();
   } finally {
     app.store.closing();
@@ -181,7 +180,7 @@ it('re-reads a portfolio spreadsheet by hand after the model fails, preserving i
     const { review } = shownReview(show.mock.lastCall?.[0], 'fresh');
     expect(review.pairs).toEqual([{ a: 0, b: 2_376, inAgainst: false, why: 'Worded the same' }]);
     const selected = checklistSelection(review, new Set([2_376]), new Set());
-    expect(selected.counts).toEqual({ items: 2_376, reworded: 0, split: 0, removed: 1 });
+    expect(selected.counts).toEqual({ items: 2_376, reworded: 0, removed: 1 });
     value(await submitChecklist(store, importKey.checklist(), target, selected.items, table.name));
     const saved = store.get().firmList[listId('technology', 'Renewables')];
     expect(saved).toMatchObject({ file: table.name, items: selected.items });

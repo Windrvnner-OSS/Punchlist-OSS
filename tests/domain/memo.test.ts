@@ -41,6 +41,24 @@ describe('the deal memo’s content', () => {
     expect(memoContent(input({ findings: fs, ratings, keyRisks: 1 })).risks.map((r) => r.rating)).toEqual(['High', 'High', 'High']);
   });
 
+  it('numbers a footnote per document id and place: two documents that share a label are two footnotes', () => {
+    // Report.pdf and Report.docx show the same label (extension dropped) but are two documents
+    const same = (docId: string, doc: string) => ({ doc, docId, loc: 'p. 2' });
+    const both = [same('doc_pdf', 'Report.pdf'), same('doc_docx', 'Report.docx')];
+    const a = finding('A', { body: ['One. [1] Two. [2]'], sources: both });
+    const b = finding('B', { body: ['Again. [1]'], sources: [same('doc_pdf', 'Report.pdf')] });
+    const m = memoContent(input({ findings: [a, b], ratings: { [a.id]: 'High', [b.id]: 'Medium' } }));
+    expect(m.refs).toEqual(['Report, p. 2', 'Report, p. 2']);
+    expect(m.risks[0].paras[0].map((p) => p.refs)).toEqual([[1], [], [2]]);
+    expect(m.risks[1].paras[0].map((p) => p.refs)).toEqual([[1]]);
+    // at deal scale: 150 documents with one label are 150 footnotes, each cited once more by a second finding
+    const sources = Array.from({ length: 150 }, (_, k) => same(`doc_${k}`, 'Report.pdf'));
+    const many = finding('Many', { body: [sources.map((_, k) => `Point ${k}. [${k + 1}]`).join(' ')], sources });
+    const again = finding('Again', { body: [sources.map((_, k) => `Point ${k}. [${k + 1}]`).join(' ')], sources });
+    const scaled = memoContent(input({ findings: [many, again], ratings: { [many.id]: 'High', [again.id]: 'High' } }));
+    expect(scaled.refs).toHaveLength(150);
+  });
+
   it('numbers references once each, in the order first cited, without file extensions or citation markers', () => {
     const a = finding('A', { body: ['The advisor supports a lower figure. [1] The base case uses the higher one. [2]', 'Second paragraph is left out. [1]'], sources: [{ doc: 'Technical advisor report.pdf', docId: 'doc_1', loc: 'p. 41' }, { doc: 'Financial model.xlsx', docId: 'doc_2', loc: 'Revenue!D14' }] });
     const b = finding('B', { body: ['Same report again. [1]'], sources: [{ doc: 'Technical advisor report.pdf', docId: 'doc_1', loc: 'p. 41' }] });
