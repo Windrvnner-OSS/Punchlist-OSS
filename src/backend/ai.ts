@@ -1158,7 +1158,10 @@ export function nodeAi(o: AiOptions) {
   /** the reports whose read stayed incomplete after every try, for Overview (#1212) */
   function reportReadStatus(dealId: string, all: CheckLine[], records: DocRecord[]) {
     const lines = all.flatMap((line) => line.report ? [line.report] : []);
-    const incomplete = incompleteReports(reportCandidatesOf(dealId, records).docs, reportStateOf(lines));
+    const state = reportStateOf(lines);
+    // most deals have none: the folders are only worked through for a deal that has a report out of tries
+    if (!incompleteReports(records, state).length) return {};
+    const incomplete = incompleteReports(reportCandidatesOf(dealId, records).docs, state);
     return incomplete.length ? { incompleteReports: incomplete } : {};
   }
 
@@ -4031,8 +4034,9 @@ export function nodeAi(o: AiOptions) {
           for (const c of r.copies ?? []) { const g = entry(c.folder); g.copies = (g.copies ?? 0) + 1; }
         }
         const has = new Set(o.docs.records(dealId).map((r) => r.docId)); const items = (await shownItems(dealId, latest, done)).map(({ id }) => { const l = latest.get(id); return unmoored(l, (d) => has.has(d)) ? 'unsettled' : l?.result; }); const count = (r: Outcome) => items.filter((x) => x === r).length;
-        const also = await alsoIn(dealId, o.docs.records(dealId));
-        const incomplete = reportReadStatus(dealId, all, o.docs.records(dealId));
+        const records = o.docs.records(dealId);
+        const also = await alsoIn(dealId, records);
+        const incomplete = reportReadStatus(dealId, all, records);
         return ok({
           folders: [...folders.values()], ...(also.length ? { alsoIn: also } : {}), ...incomplete,
           checklist: {
