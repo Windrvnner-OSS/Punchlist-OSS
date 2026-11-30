@@ -14,7 +14,10 @@ it('shows the starting trace while working and hides it once an answer completes
     act(() => { host.querySelector<HTMLButtonElement>('.rsch-pill')!.click(); });
     expect(host.textContent).toContain('Starting…');
 
-    act(() => { render(<WithTime><ResearchView research={research} sources={[source]} onOpen={open} /></WithTime>, host); });
+    const view = <ResearchView research={research} sources={[source]} onOpen={open} />;
+    act(() => {
+      render(<WithTime>{view}</WithTime>, host);
+    });
     expect(host.querySelector('.rsch-pill')).toBeNull();
     expect(host.textContent).not.toContain('Starting…');
     host.querySelector<HTMLButtonElement>('[aria-label="Open Credit agreement.pdf, p. 2"]')!.click();

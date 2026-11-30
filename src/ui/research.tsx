@@ -72,7 +72,9 @@ function ResearchLabel({ research, working, since, sources = [], onOpen, dealId,
   const [open, setOpen] = useState(false); const [stopping, setStopping] = useState(false);
   const [, tick] = useState(0);
   const store = useStore();
-  useEffect(() => { if (working) return store.repeat(1000, () => tick((n) => n + 1)); }, [working]);
+  useEffect(() => {
+    if (working) return store.repeat(1000, () => tick((n) => n + 1));
+  }, [working]);
   const steps = research?.steps ?? [];
   const ms = working ? researchElapsedMs(since, store.now()) : research?.ms ?? 0;
   /** the line's counts once answered: steps, documents searched and the time taken */

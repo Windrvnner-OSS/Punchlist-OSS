@@ -59,7 +59,8 @@ describe('long file names', () => {
       expect(displayName('Credit\r\nagreement\t(draft)\u0000\u0007.pdf')).toBe('Credit agreement (draft) .pdf');
       expect(displayName('  \n\t ')).toBe('Unnamed file');
       expect(displayName('  padded name.pdf  ')).toBe('  padded name.pdf  ');
-      const host = document.createElement('div'); render(<WithTime><DocName name={'Term\nsheet.pdf'} /></WithTime>, host);
+      const host = document.createElement('div');
+      render(<WithTime><DocName name={'Term\nsheet.pdf'} /></WithTime>, host);
       expect(host.textContent).toBe('Term sheet.pdf');
     });
     it('a name thousands of characters long is still two pieces, and short enough ones are left whole', () => {

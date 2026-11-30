@@ -81,7 +81,11 @@ export function DocName({ name, playOnShow = false }: { name: string; playOnShow
   useLayoutEffect(() => {
     const el = root.current;
     const cancelPlay = playOnShow ? store.after(600, play) : null;
-    return () => { cancelPlay?.(); stop(); if (el) hideTip(el); };
+    return () => {
+      cancelPlay?.();
+      stop();
+      if (el) hideTip(el);
+    };
   }, [name, playOnShow]);
   const enter = () => { const el = root.current; if (!el) return; if (shortened() || el.classList.contains('run')) showTip(el, shown); play(); };
   const leave = () => { if (root.current) hideTip(root.current); stop(); };

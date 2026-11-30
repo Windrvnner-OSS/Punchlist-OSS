@@ -5,7 +5,9 @@
  */
 import { realTime, type Time } from '../app/storeTime';
 
-let tip: HTMLDivElement | null = null; let owner: HTMLElement | null = null; let wired = false;
+let tip: HTMLDivElement | null = null;
+let owner: HTMLElement | null = null;
+let wired = false;
 let cancelShow: (() => void) | null = null;
 /** whose clock the show delay runs on: the Store once the app has bound it (#1407), the real timers before that */
 let time: Pick<Time, 'after'> = realTime;
@@ -33,5 +35,9 @@ export function showTip(anchor: HTMLElement, text: string, delayMs = 350) {
 /** With an element: only if the tooltip is that element's. */
 export function hideTip(of?: HTMLElement) {
   if (of && owner !== of) return;
-  cancelShow?.(); cancelShow = null; tip?.remove(); tip = null; owner = null;
+  cancelShow?.();
+  cancelShow = null;
+  tip?.remove();
+  tip = null;
+  owner = null;
 }

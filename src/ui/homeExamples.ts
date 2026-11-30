@@ -29,9 +29,16 @@ export function useRotatingExample(examples: string[] | undefined, box: RefObjec
       const el = box.current;
       if (!el || document.activeElement === el) return;
       el.classList.add('phfade');
-      cancelFade = store.after(FADE_MS, () => { setAt((i) => (i + 1) % count); el.classList.remove('phfade'); });
+      cancelFade = store.after(FADE_MS, () => {
+        setAt((i) => (i + 1) % count);
+        el.classList.remove('phfade');
+      });
     });
-    return () => { stopTicks(); cancelFade?.(); box.current?.classList.remove('phfade'); };
+    return () => {
+      stopTicks();
+      cancelFade?.();
+      box.current?.classList.remove('phfade');
+    };
   }, [count, hasText]);
   return count ? examples![at % count] : undefined;
 }
