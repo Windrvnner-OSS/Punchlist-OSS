@@ -53,10 +53,22 @@ export function sameWording(items: { text: string }[]): number[][] {
  * then: each row whose wording matches an item's `was` (by key) and not already its new wording, with that new
  * wording. A row that matches no earlier rewording is left to the model's suggestions, if any.
  */
-export function earlierRewordings(items: { text: string }[], before: { text: string; was?: string }[] | undefined): { at: number; text: string; also?: string[] }[] {
-  // an item split in two left two or more items with the same `was`: they come back together, in their order. A
-  // row the file had twice (in two sections), reworded alike, left the same wording twice: that is one rewording, not a split
-  const by = new Map<string, string[]>();
-  for (const it of before ?? []) if (it.was && key(it.was) !== key(it.text)) { const t = by.get(key(it.was)) ?? []; if (!t.some((x) => key(x) === key(it.text))) by.set(key(it.was), [...t, it.text]); }
-  return items.flatMap((it, at) => { const t = by.get(key(it.text)); return t ? [{ at, text: t[0], ...(t.length > 1 ? { also: t.slice(1) } : {}) }] : []; });
+export function earlierRewordings(
+  items: { text: string }[], before: { text: string; was?: string }[] | undefined,
+): { at: number; text: string }[] {
+  // a row the file had twice (in two sections), reworded alike, left the same wording twice: that is one rewording
+  const by = new Map<string, string>();
+  // a row that an earlier list saved as several different parts has no single rewording to offer: it stays as the file
+  // has it, so that no saved part is dropped from the import
+  const several = new Set<string>();
+  for (const it of before ?? []) {
+    if (!it.was || key(it.was) === key(it.text)) continue;
+    const seen = by.get(key(it.was));
+    if (seen !== undefined && key(seen) !== key(it.text)) several.add(key(it.was));
+    if (seen === undefined) by.set(key(it.was), it.text);
+  }
+  return items.flatMap((it, at) => {
+    const text = several.has(key(it.text)) ? undefined : by.get(key(it.text));
+    return text === undefined ? [] : [{ at, text }];
+  });
 }

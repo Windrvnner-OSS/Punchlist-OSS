@@ -234,13 +234,11 @@ export interface AiService {
    */
   layout?(input: { fileName: string; bytes: Uint8Array; sheets: SheetPreview[]; fields: string[] }): Promise<Result<{ sheet: string; headerRow: number; fields: Record<string, string> }>>;
   /**
-   * Optional. Clearer wording for checklist items that are unclear or ask two things at once, as a checklist is brought in
-   *. `at` is the item's place in `items`; an item that reads well is left out. An item that joins two
-   * conditions comes back as two or more items: `text` and then `also`, each "(if applicable)" only
-   * where it may not apply to every deal. Proposals only: each is shown beside its wording and used only if a person
-   * checks it. No model is named: this is the fast model's job.
+   * Optional. Clearer wording for checklist items that are unclear, as a checklist is brought in. `at` is the item's
+   * place in `items`; an item that reads well is left out. Proposals only: each is shown beside its wording and used
+   * only if a person checks it. No model is named: this is the fast model's job.
    */
-  reword?(input: { items: string[] }): Promise<Result<{ at: number; text: string; also?: string[] }[]>>;
+  reword?(input: { items: string[] }): Promise<Result<{ at: number; text: string }[]>>;
   /**
    * Optional. What each line of a list is, as a firm's list is brought in, read whole in one call: a section or
    * subsection heading, an item, the rest of the item above it, a table's heading row, or not an item; and for a table,

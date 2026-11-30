@@ -5,6 +5,7 @@
 import type { DocRecord } from './documents';
 import type { Cited } from './agent';
 import type { Source } from '../domain/model';
+import { overlongText } from './overlongText';
 import { list as listOf, readJson, isObject, strings, tagNumber, prose, PARAGRAPH_SEAM } from './lenient';
 import { unknownIds } from './recordIds';
 import { withFewerChanges } from './limits';
@@ -174,7 +175,7 @@ class ReportRead {
     const issue: Issue = {
       title,
       workstream: k.workstreamOf(row.workstream),
-      body: k.fitParas(fitted.text.split(PARAGRAPH_SEAM).filter((p) => p.trim())),
+      body: fitted.text.split(PARAGRAPH_SEAM).filter((p) => p.trim()),
       sources: fitted.sources,
     };
     // a closed finding on the same issue is named, by its id: with none named, the one given as covering it
@@ -237,10 +238,11 @@ async function ask(r: ReportRead, known: Known[]) {
   const k = r.k;
   const prompt = readAsk(r, known);
   const keys = ['issues', 'report'];
-  // a reply citing a document other than the report, or naming a finding it was not shown, is asked again (#1162)
+  // a reply citing a document other than the report, naming a finding it was not shown, or with a text over the
+  // target for a cell, is asked again (#1162)
   const cites = k.unusable(r.s.sent, keys, known.map((f) => f.id));
   const named = knownUnusable(known, keys);
-  const unusable = async (text: string) => (await cites(text)) || named(text);
+  const unusable = async (text: string) => (await cites(text)) || named(text) || overlongText(text);
   const input = { kind: 'report', split: true, model: k.models.standard, system: k.system, files: r.s.files, prompt,
     unusable };
   // a reply with no issues list is sent back with what is wrong, once (#1212)
