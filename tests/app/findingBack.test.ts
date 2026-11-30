@@ -70,7 +70,10 @@ describe('the page before a finding', () => {
       'deals', 'nonsense', 'finding-garbage', 'checklist-garbage', '',
     ];
     let seed = 12345;
-    const random = (n: number) => { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed % n; };
+    const random = (n: number) => {
+      seed = (seed * 1664525 + 1013904223) % 4294967296;
+      return seed % n;
+    };
     const old = oldRule();
     const next = new PageBeforeFinding();
     let current = '';
