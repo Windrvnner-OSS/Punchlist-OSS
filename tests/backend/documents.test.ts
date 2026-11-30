@@ -289,6 +289,18 @@ describe('documents on real folders', () => {
       const a = pc(root, 'office'); await indexAll(a, vdr);
       expect(a.docs.records('d1').map((r) => r.name)).toContain('.Side letter.pdf');
     }, 120000);
+    it('every empty file, whatever its type, is counted in the log on every run, though identical files are one document', async () => {
+      const root = tmp(); const vdr = path.join(root, 'vdr');
+      for (let i = 0; i < 100; i++) put(vdr, `doc ${i}.pdf`, pdf(`document ${i}`));
+      const types = ['pdf', 'docx', 'xlsx', 'csv', 'txt', 'msg'];
+      for (let i = 0; i < 60; i++) put(vdr, `empty ${i}.${types[i % types.length]}`, '');
+      put(vdr, 'empty without extension', '');
+      const a = pc(root, 'office');
+      for (let run = 0; run < 2; run++) {
+        const log = (await indexAll(a, vdr)).log;
+        expect(log).toContainEqual(expect.stringMatching(/^61 files are empty: empty 0\.pdf, empty 1\.docx, .* and 56 more$/));
+      }
+    }, 120000);
     it('an empty spreadsheet is named as not read on every run, never recorded as having no text', async () => {
       const root = tmp(); const vdr = path.join(root, 'vdr');
       for (let i = 0; i < 50; i++) put(vdr, `doc ${i}.pdf`, pdf(`document ${i}`));
