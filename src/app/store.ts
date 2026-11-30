@@ -429,10 +429,7 @@ export class Store {
     const actor = this.state.user?.name ?? 'Unknown';
     const firm = FIRM;
     const planned = command.plan(this.state, input, { at, actor, firm, opId, ids: this.services.ids });
-    if (!planned.ok) {
-      const dealId = (input as { dealId?: unknown } | null)?.dealId;      // a refusal naming a deal names the input's
-      return this.refuse(planned.error, opts, planned.error.message, typeof dealId === 'string' ? [dealId] : undefined);
-    }
+    if (!planned.ok) return this.refusePlanned(planned.error, input, opts);
     const plan = planned.value;
     // nothing longer than an export cell holds is saved: the one place the limit is checked (domain/importExport.ts)
     const long = plan.upserts.map((u) => overLimit(u.kind, u.record as Record<string, unknown>)).find(Boolean);
@@ -488,6 +485,12 @@ export class Store {
     if (plan.dealId && plan.indexFolders?.length) indexCommittedFolders(this, plan.dealId, plan.indexFolders);
     void this.pruneJournal();
     return ok({ opId });
+  }
+
+  /** a command's own refusal: if it names a deal, it names the input's, so the notice carries that deal's id (#27) */
+  private refusePlanned(error: Failure, input: unknown, opts: DispatchOptions) {
+    const dealId = (input as { dealId?: unknown } | null)?.dealId;
+    return this.refuse(error, opts, error.message, typeof dealId === 'string' ? [dealId] : undefined);
   }
 
   private refuse(error: Failure, opts: DispatchOptions, notice = error.message, dealIds?: string[]) {
