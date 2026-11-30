@@ -305,11 +305,11 @@ export class Store {
    * (#1114).
    */
   toast(text: string, glyph: ToastGlyph, action?: State['ui']['toasts'][number]['action'],
-    sticky: ToastLinger = false, more?: string, cut?: string) {
+    sticky: ToastLinger = false, more?: string, cut?: string, dealIds?: string[]) {
     const id = ++this.toastSeq;
     if (sticky === 'kept') this.keepNotice({ text, glyph });
     const list = [...this.state.ui.toasts.filter((t) => !t.sticky || t.text !== text), {
-      id, text, action, sticky: !!sticky, more, cut, glyph,
+      id, text, action, sticky: !!sticky, more, cut, glyph, ...(dealIds ? { dealIds } : {}),
       ...(sticky === 'stays' || sticky === 'kept' ? { stays: true } : {}),
       ...(sticky === 'kept' ? { kept: true } : {}),
     }];
@@ -471,7 +471,7 @@ export class Store {
     if (plan.message && (!opts.quiet || plan.alwaysSay)) {
       const action = plan.inverse ? { label: 'Undo', opId } : undefined;
       // a command's message is completed work
-      this.toast(plan.message, 'done', action, false, undefined, plan.messageCut);
+      this.toast(plan.message, 'done', action, false, undefined, plan.messageCut, plan.dealIds);
     }
     if (plan.effect) this.startEffect(plan.effect, opId);
     if (plan.dealId && plan.indexFolders?.length) indexCommittedFolders(this, plan.dealId, plan.indexFolders);

@@ -3,6 +3,7 @@ import { distinguishingWords, normalizeTwinLabel } from '../../src/app/dealLabel
 import { describe, it, expect } from 'vitest';
 import { dealTwin, dealLabel } from '../../src/app/state';
 import { replaceNoticeDealNames } from '../../src/app/undoNotice';
+import { EditDeal } from '../../src/app/commands/deals';
 import type { Deal } from '../../src/domain/model';
 
 const deal = (id: string, name: string, counterparty: string, createdAt: string) => ({ id, name, counterparty, createdAt }) as unknown as Deal;
@@ -40,16 +41,42 @@ describe('telling same-named deals apart', () => {
   });
 });
 
-it('replaces each deal name literally in a notice and keeps its distinguishing line', () => {
+it('shortens only the deals a notice carries by id, each name literally, and keeps its distinguishing line', () => {
   const at = '2026-11-15T12:00:00.000Z';
   const north = deal('d_a', 'Project North (New) [III]', 'Tailwind', at);
   const south = deal('d_b', 'Project South [III]', 'Contoso', at);
   const state = { deals: { [north.id]: north, [south.id]: south } };
   const text = 'Moved Project North (New) [III] (Tailwind) · Project South [III] and Project North (New) [III]';
   const shorter = (name: string) => (name === north.name ? 'Project North…[III]' : 'Project South…[III]');
-  expect(replaceNoticeDealNames(state, text, shorter))
+  expect(replaceNoticeDealNames(state, { text, dealIds: [north.id, south.id] }, shorter))
     .toBe('Moved Project North…[III] (Tailwind) · Project South…[III] and Project North…[III]');
-  expect(replaceNoticeDealNames(state, 'Saved without a deal name', shorter)).toBe('Saved without a deal name');
+  // a deal the notice does not carry is left as written, even when its name is in the words
+  expect(replaceNoticeDealNames(state, { text, dealIds: [north.id] }, shorter))
+    .toBe('Moved Project North…[III] (Tailwind) · Project South [III] and Project North…[III]');
+  expect(replaceNoticeDealNames(state, { text }, shorter)).toBe(text);
+  expect(replaceNoticeDealNames(state, { text: 'Saved without a deal name', dealIds: [north.id] }, shorter))
+    .toBe('Saved without a deal name');
+});
+
+it('shortens a name that another carried deal’s name contains without cutting into the longer one', () => {
+  const at = '2026-11-15T12:00:00.000Z';
+  const short = deal('d_s', 'Project North', 'A', at);
+  const long = deal('d_l', 'Project North Expansion', 'B', at);
+  const state = { deals: { [short.id]: short, [long.id]: long } };
+  const shorter = (name: string) => `<${name.length}>`;
+  expect(replaceNoticeDealNames(state, { text: 'Project North Expansion moved to Project North', dealIds: [short.id, long.id] }, shorter))
+    .toBe('<23> moved to <13>');
+});
+
+it('a rename and a move carry the id of the deal they name, among 200 deals sharing one name', () => {
+  const at = '2026-11-15T12:00:00.000Z';
+  const twins = Array.from({ length: 200 }, (_, k) => ({ ...deal(`d_${k}`, 'Project Twin', `Firm ${k}`, at), folders: [] }));
+  const state = { deals: Object.fromEntries(twins.map((d) => [d.id, d])) } as any;
+  const ctx = { at, actor: 'adoe' } as any;
+  const renamed = EditDeal.plan(state, { dealId: 'd_77', name: 'Project Twin Two' } as any, ctx);
+  expect(renamed.ok && renamed.value.dealIds).toEqual(['d_77']);
+  const moved = EditDeal.plan(state, { dealId: 'd_5', group: 'monitor' } as any, ctx);
+  expect(moved.ok && moved.value.dealIds).toEqual(['d_5']);
 });
 
 it('keeps the later distinguishing occurrence of a repeated phrase (#492)', () => {

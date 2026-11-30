@@ -29,12 +29,17 @@ export function latestUndoNotice(ui: Notices): Notice | undefined {
 }
 
 /**
- * Replace literal deal names in a notice with their display forms, in deal order.
+ * Replace the names of the deals a notice carries by id (`dealIds`) with their display forms, the longest name first so a
+ * name inside another's is not cut out of it. A deal the notice does not carry is never touched, whatever its name.
  * The notice keeps the original text for its tooltip.
  */
-export function replaceNoticeDealNames(s: Pick<State, 'deals'>, text: string, displayName: (name: string) => string) {
-  for (const { name } of Object.values(s.deals)) {
-    if (text.includes(name)) text = text.split(name).join(displayName(name));
+export function replaceNoticeDealNames(
+  s: Pick<State, 'deals'>, notice: Pick<Notice, 'text' | 'dealIds'>, displayName: (name: string) => string,
+) {
+  const names = (notice.dealIds ?? []).flatMap((id) => s.deals[id]?.name ?? []);
+  let text = notice.text;
+  for (const name of [...new Set(names)].sort((a, b) => b.length - a.length)) {
+    text = text.split(name).join(displayName(name));
   }
   return text;
 }

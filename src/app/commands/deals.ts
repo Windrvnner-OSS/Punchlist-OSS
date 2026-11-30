@@ -336,6 +336,7 @@ export const EditDeal = define({
       inverse: { command: 'EditDeal', input: { dealId: d.id, ...before, itemsOff: [...add.ids, ...on.value.changed], itemsOn: off.value.changed,
         offBySwap: [...(input.swap ? add.ids : []), ...on.value.changed.filter((id) => state.items[id]?.offBySwap)] } },
       message: said.join(' · '),
+      dealIds: [d.id],
     });
   },
 });

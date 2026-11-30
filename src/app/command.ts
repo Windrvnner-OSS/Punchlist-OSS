@@ -55,6 +55,8 @@ export interface Plan {
   message?: string;
   /** the part of the message that gives way when the notice is short of room, such as a long deal name (#27) */
   messageCut?: string;
+  /** the deals the message names, by id: the notice shortens a long name of these and of no other (#27) */
+  dealIds?: string[];
   /** Show success even if the caller handles refusals, or if the person must still be offered Undo. */
   alwaysSay?: boolean;
   /** runs after commit; its follow-up command is dispatched quietly */
