@@ -681,8 +681,6 @@ export function nodeAi(o: AiOptions) {
    * second call. A first attempt always has one, since it is the cheapest cure: no documents go with it. The attempts
    * that follow a failed first attempt have none, so that one failure is not paid for three times over.
    */
-  /** checklist items sent in one call when a list is brought in */
-  const CHECKLIST_BATCH = 120;
   /** what `phrase` has phrased for a deal in a run that then failed, by point, so asking again asks only for the rest */
   const phraseKept = new Map<string, Map<string, string>>();
   // points that failed alone, per deal, by their key: asking again (Retry) puts them last, after the points that were only
@@ -856,14 +854,6 @@ export function nodeAi(o: AiOptions) {
     run.queue.push(...phraseByKind(run.points, run.leftOut));
     run.leftOut = [];
   };
-  /**
-   * items asked about in one call of the duplicate check: a list of deal size is asked about whole, in one call (2,400
-   * items is about 50k tokens), as the model then compares each item with every other; asked in parts of 120 it found
-   * far fewer of the repeats in a test list
-   */
-  const SAME_BATCH = 3000;
-  /** parts of the duplicate check asked at once */
-  const SAME_AT_ONCE = 4;
   /** points titled and compared with the findings in one call: a list of deal size (a few hundred points) is one call */
   const ISSUES_BATCH = 400;
   const MEMO_RATE_BATCH = 40;   // open findings rated in one call for the deal memo
@@ -2542,7 +2532,7 @@ export function nodeAi(o: AiOptions) {
       try { model = (await models()).standard; } catch (e) { return failure(e, UNREACHED); }
       const texts = i.checks.map((x) => `${x.point} ${x.question}`);
       const size = partSize({
-        cap: CHECKLIST_BATCH, out: control.limits.glanceReplyTokens, outLimit: outLimit(model),
+        cap: control.limits.checklistBatch, out: control.limits.glanceReplyTokens, outLimit: outLimit(model),
         in: tokensEach(texts), inLimit: inLimit(model),
       });
       const done = await inParts(i.checks, size, async (part) => {
@@ -2616,10 +2606,10 @@ export function nodeAi(o: AiOptions) {
       return ok({ text });
     },
     async reword(i) {
-      // in parts of up to CHECKLIST_BATCH, fewer when the output limit is small, and halved after a cut-off (parts.ts); a
+      // in parts of up to `limits.checklistBatch`, fewer when the output limit is small, and halved after a cut-off (parts.ts); a
       // reply lists only the items it rewords, so those up to the last whole one it named are done, and the rest are asked again
       let fast: string; try { fast = (await models()).fast; } catch (e) { return failure(e, UNREACHED); }
-      const done = await inParts(i.items, partSize({ cap: CHECKLIST_BATCH, out: control.limits.rewordReplyTokens, outLimit: outLimit(fast), in: tokensEach(i.items), inLimit: inLimit(fast) }), async (part) => {
+      const done = await inParts(i.items, partSize({ cap: control.limits.checklistBatch, out: control.limits.rewordReplyTokens, outLimit: outLimit(fast), in: tokensEach(i.items), inLimit: inLimit(fast) }), async (part) => {
         let reply: { items?: unknown } | null; let cut = false;
         // the items come as texts with no record ids, so they are numbered per prompt (#1162)
         try { reply = await askJson({ kind: 'reword', split: true, model: fast, system: JSON_ONLY, prompt: `These are items of a due diligence checklist for project-finance deals. Each will be checked against a deal's documents, so each should say plainly one thing that must be true.\n${part.map((t, n) => `${n + 1}: ${t.replace(/\s+/g, ' ')}`).join('\n')}\n\nPropose new wording only for an item that is unclear (shorthand, an abbreviation a reader may not know, a bare noun) or that joins two conditions (with "and", ";" or "/"). Keep its meaning exactly: add nothing, drop nothing, keep every figure. Write each item as one plain sentence saying what must be true. An item that joins two conditions becomes two or more items in "texts", one condition each; add "(if applicable)" only to one that may not apply to every deal, such as "Wetlands delineation complete (if applicable)" for a site that may have no wetlands, never to every item. Leave out every item that reads well already.\nReply as JSON: {"items": [{"n": 3, "text": "…"}, {"n": 5, "texts": ["…", "…"]}]}` }, ['items']); }
@@ -2679,7 +2669,7 @@ export function nodeAi(o: AiOptions) {
       try { fast = (await models()).fast; } catch (e) { return failure(e, UNREACHED); }
       const run = phraseRunFor(i.dealId, i.items);
       const size = partSize({
-        cap: CHECKLIST_BATCH, out: control.limits.phraseReplyTokens, outLimit: outLimit(fast),
+        cap: control.limits.checklistBatch, out: control.limits.phraseReplyTokens, outLimit: outLimit(fast),
         in: tokensEach(i.items.map(phrasePromptLine)), inLimit: inLimit(fast),
       });
       for (let list = run.queue.shift(); list; list = run.queue.shift()) {
@@ -2694,15 +2684,15 @@ export function nodeAi(o: AiOptions) {
     },
     async sameMeaning(i) {
       // The whole list and the general list go to the model in one call, which says which items ask for the same thing as
-      // another. Only a list longer than SAME_BATCH is asked about in parts, each shown the items after it and the general
+      // another. Only a list longer than `limits.sameBatch` is asked about in parts, each shown the items after it and the general
       // list (a pair with an earlier item was asked about in that item's part). A reply that cannot be read, as one too
       // long to arrive whole, is asked for again for half the items at a time; whatever answered is kept. Items whose
       // call was not answered are listed as missed. With `only`, just those items are asked about again, shown every item
       // after the first of them and the general list: an earlier item that answered was shown them already.
       const n = i.items.length; const total = n + i.against.length;
       const asked = i.only ? [...new Set(i.only)].filter((a) => Number.isInteger(a) && a >= 0 && a < n).sort((a, b) => a - b) : range(0, n);
-      const parts = Array.from({ length: Math.ceil(asked.length / SAME_BATCH) }, (_, k) => {
-        const mine = asked.slice(k * SAME_BATCH, (k + 1) * SAME_BATCH); const own = new Set(mine);
+      const parts = Array.from({ length: Math.ceil(asked.length / control.limits.sameBatch) }, (_, k) => {
+        const mine = asked.slice(k * control.limits.sameBatch, (k + 1) * control.limits.sameBatch); const own = new Set(mine);
         return { mine, rest: range(mine[0] + 1, total).filter((g) => !own.has(g)) };
       });
       const text = (g: number) => (g < n ? i.items[g] : i.against[g - n]).replace(/\s+/g, ' ');
@@ -2743,7 +2733,7 @@ export function nodeAi(o: AiOptions) {
         }
       };
       let next = 0;
-      await Promise.all(Array.from({ length: Math.min(SAME_AT_ONCE, parts.length) }, async () => { while (next < parts.length && !stop) await ask(parts[next++], 3); }));
+      await Promise.all(Array.from({ length: Math.min(control.limits.sameAtOnce, parts.length) }, async () => { while (next < parts.length && !stop) await ask(parts[next++], 3); }));
       const stopped = stop as 'unreachable' | 'failed' | null;    // set by the parts as they ran
       if (stopped) for (const p of parts.slice(next)) { missed[stopped] += p.mine.length; lost.push(...p.mine); }
       // items not compared are said to be so for the likelier of the two reasons, and listed, so they can be asked about again
@@ -2867,7 +2857,7 @@ export function nodeAi(o: AiOptions) {
       const parts = Array.from({ length: Math.ceil(points.length / ISSUES_BATCH) }, (_, k) => range(k * ISSUES_BATCH, Math.min(points.length, (k + 1) * ISSUES_BATCH)));
       try {
         let next = 0, whole = true;
-        await Promise.all(Array.from({ length: Math.min(SAME_AT_ONCE, parts.length) }, async () => { while (whole && next < parts.length) { try { whole = (await ask(parts[next++], 3)) && whole; } catch (e) { whole = false; throw e; } } }));
+        await Promise.all(Array.from({ length: Math.min(control.limits.sameAtOnce, parts.length) }, async () => { while (whole && next < parts.length) { try { whole = (await ask(parts[next++], 3)) && whole; } catch (e) { whole = false; throw e; } } }));
         if (!whole) return fail({ kind: 'failed', message: UNREAD_REPLY });
       } catch (e) { return failure(e, UNREAD_REPLY); }
       // A "same" named from opening words or titles may be the wrong one: two points can open
