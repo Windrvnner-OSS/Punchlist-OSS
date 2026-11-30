@@ -26,6 +26,10 @@ function qaRowShown(row: Question, filter: QaExportFilter): boolean {
     && (!filter.workstream || qaWorkstream(row) === filter.workstream);
 }
 
+/** The export's asked-by list after one firm is turned on (added at the end) or off (every copy removed) (#1406). */
+export const toggledFirm = (askedBy: string[], firm: string, on: boolean) =>
+  on ? [...askedBy, firm] : askedBy.filter((name) => name !== firm);
+
 export const questionRowsFor = (state: State, dealId: string, filter: QaExportFilter): Question[] =>
   dealQuestions(state, dealId).filter((row) => qaRowShown(row, filter) && filter.askedBy.includes(row.askedBy));
 

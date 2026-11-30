@@ -34,7 +34,7 @@ import { homeExamples } from '../app/homeExamples';
 import { AccountRow } from './connection';
 import { ReadOnlyContext, SignedOutContext } from './editField';
 import { SERVICE } from '../control';
-import { takeNavPatch, closeDocument, takeFocusAfter } from './nav';
+import { takeNavPatch, closeDocument, takeFocusAfter, followHash } from './nav';
 import { isReading, dealUiOnRouteChange, routeFromHash, dealHash, dealTwinLabels } from '../app/state';
 import { initialDealFromHash } from '../app/dealUi';
 import { num } from './counts';
@@ -58,7 +58,7 @@ function Shell() {
       const backTo = takeFocusAfter();
       requestAnimationFrame(() => { const back = backTo.map((sel) => document.querySelector<HTMLElement>(sel)).find(Boolean); if (back) back.focus(); else if (!document.activeElement || document.activeElement === document.body) document.getElementById('view')?.focus({ preventScroll: true }); });
     };
-    apply(); window.addEventListener('hashchange', apply); return () => window.removeEventListener('hashchange', apply);
+    return followHash(store, apply);
   }, []);
   useLayoutEffect(() => {                                 // title and body classes change with the frame they describe
     const r = s.ui.route; const d = 'dealId' in r && r.dealId ? s.deals[r.dealId] : null;
