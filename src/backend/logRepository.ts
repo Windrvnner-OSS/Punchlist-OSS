@@ -14,6 +14,7 @@
  * install, a restored folder, a conflict copy) is read like any other: lines are told apart by what they say, not by
  * the file they are in. How lines become records is in changeLog.ts.
  */
+import { control } from '../control';
 import type { Repository, Transaction, Loaded, Version, SyncState, Recovered, Write, Delete, Seen } from '../ports';
 import {
   CURRENT_SCHEMA, CLASH_KINDS, Envelope, schemaOf, type AuditEntry, type ClashKind, type Operation, type RecordKind,
@@ -118,7 +119,6 @@ function leftIn(record: string | null): boolean {
   }
 }
 
-const AUDIT_KEEP = 200;
 const CHANGE_FILE = /^changes-.+\.jsonl$/;
 /** a change file's deal (or `_`), from its name; a name of any other shape (a sync client's conflict copy, say) is null */
 const SCOPE = /^changes-.+-([A-Za-z0-9_]+)-(\d{4,})\.jsonl$/;
@@ -981,7 +981,7 @@ export class LogRepository implements Repository {
     if (left.length) {
       // each record's history comes with it, under its new id
       const oldOf = new Map([...copy.ids].map(([was, now]) => [now, was]));
-      const history = [...new Set([copyId, ...left.map((r) => r.id)])].flatMap((id) => { const was = oldOf.get(id); return was ? this.view.history(was, AUDIT_KEEP).map((e) => remap(e, copy.ids)) : []; });   // a question and its Recently deleted entry share an id: one history
+      const history = [...new Set([copyId, ...left.map((r) => r.id)])].flatMap((id) => { const was = oldOf.get(id); return was ? this.view.history(was, control.limits.auditEntries).map((e) => remap(e, copy.ids)) : []; });   // a question and its Recently deleted entry share an id: one history
       const r = await this.commit({ by: o.person, writes: left.map((x) => ({ kind: x.kind, id: x.id, data: x.data, expectedRev: null, ...(x.alongside.length ? { alongside: x.alongside } : {}), ...(x.deletedAlongside ? { deletedAlongside: true } : {}) })),
         index: { dealId: copyId, add: left.map((x) => ({ kind: x.kind, id: x.id })) }, ...(history.length ? { audit: history } : {}) });
       if (!r.ok) return r;
@@ -1065,7 +1065,7 @@ export class LogRepository implements Repository {
   async audit(recordId: string): Promise<Result<AuditEntry[]>> {
     // a deal that cannot be read just now fails this only when the record may be in it: not for a record of a deal that is read
     if (!this.readAll() && !KINDS.some((k) => { const ds = this.dealsOfRecord(k, recordId); return this.view.state(k, recordId).heads.length > 0 && ds.every((d) => this.isRead(this.scopeName(d))); })) return fail(this.miss);
-    return ok(this.view.audit(recordId, AUDIT_KEEP));
+    return ok(this.view.audit(recordId, control.limits.auditEntries));
   }
 
   /**

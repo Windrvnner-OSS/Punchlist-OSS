@@ -129,8 +129,8 @@ export const BOOT_RETRY_MS = 10_000;
 /** suggestions put away ("Not this one") remembered on this PC; past this many the oldest are let go, the card coming back at worst */
 export const NOT_THESE_KEEP = 2000;
 
-/** settled operations kept for Undo; older ones are pruned once the journal is this much over */
-const JOURNAL_KEEP = 200, JOURNAL_SLACK = 50;
+/** the journal may hold this many more settled operations than `limits.undoKept` before the older ones are pruned */
+const JOURNAL_SLACK = 50;
 
 
 /**
@@ -522,7 +522,7 @@ export class Store {
 
   /**
    * The journal exists for Undo and for recovering interrupted work, not as a permanent log. Settled
-   * operations beyond the most recent JOURNAL_KEEP are removed, so the journal cannot fill storage.
+   * operations beyond the most recent `limits.undoKept` are removed, so the journal cannot fill storage.
    * Pending and interrupted operations are never removed, nor a save that could not be written (pending in the journal),
    * nor a deal's last import while it can be undone.
    */
@@ -608,7 +608,7 @@ export class Store {
   private pruning = false;
   private async pruneJournal() {
     const all = Object.values(this.state.ops);
-    if (this.pruning || all.length <= JOURNAL_KEEP + JOURNAL_SLACK) return;
+    if (this.pruning || all.length <= control.limits.undoKept + JOURNAL_SLACK) return;
     this.pruning = true;
     try {
       // each deal's last import stays, however old, for "Undo last import", while the deal does; also while a newer
@@ -618,7 +618,7 @@ export class Store {
       const kept = new Set([...this.stoppedReplies.values()].flatMap((w) => w.entries));   // a stopped reply's entry is pending in the journal, for the next start
       const settled = all.filter((operation) => this.canPrune(operation, kept, lasts))
         .sort((left, right) => left.startedAt.localeCompare(right.startedAt) || left.id.localeCompare(right.id));
-      const drop = settled.slice(0, Math.max(0, all.length - JOURNAL_KEEP));
+      const drop = settled.slice(0, Math.max(0, all.length - control.limits.undoKept));
       if (!drop.length) return;
       const r = await this.services.repo.transaction({ writes: [], deletes: drop.map((o) => ({ kind: 'op' as RecordKind, id: o.id, expectedRev: null })) });
       if (!r.ok) return;
