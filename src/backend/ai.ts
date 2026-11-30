@@ -43,7 +43,8 @@
  */
 import { withoutDraftCredits } from './draftReply';
 import { MODEL_TEXT_MAX, overTarget } from '../domain/importExport';
-import { overlongText } from './overlongText';
+import { overlongText, OVER_TARGET_REASON } from './overlongText';
+import { rewordPrompt } from './rewordPrompt';
 import { withoutMarkers } from '../domain/cite';
 import { ok, fail, type Failure, type Result } from '../domain/result';
 import type { AiService, Repository, CheckSummary, CheckState, DealProgress, ChecklistRow, PhraseItem } from '../ports';
@@ -291,13 +292,6 @@ const SHORTER = 'Your reply to this was cut off at the length limit. Send the wh
 const PICK_INTRO = 'These are files from the data room of a project-finance deal, the likeliest first. Each is given '
   + 'by its id, then its full path from the root of the data room, with a short description where there is one, or '
   + 'else the words it uses most. The deal\'s core documents are marked *.';
-
-/** what a call that is asked again after a reply with text over the target is told, in its prompt */
-const OVER_TARGET_REASON = (() => {
-  const target = MODEL_TEXT_MAX.toLocaleString('en-US');
-  return `\n\nYour last reply had a text over ${target} characters. `
-    + `Keep every text you write under ${target} characters: each goes into one spreadsheet cell.`;
-})();
 
 const RULES = `Answer only from the documents you are given. Reply with one JSON object and nothing else.
 Cite like this: put [1], [2] … after each sentence that rests on a document, and list the sources in the same order:
@@ -718,18 +712,9 @@ export function nodeAi(o: AiOptions) {
       + ' and figure; say nothing about how the point was found. Give every point a question, with that point\'s id.',
     `Reply as JSON: {"items": [{"id": "${points[0].id}", "text": "…"}]}`,
   ].join('\n');
-  /** what `reword` asks for a part of a checklist, items numbered per prompt (they carry no record ids) (#1162) */
-  const rewordAsk = (model: string, part: string[]): Ask => {
-    const intro = ['These are items of a due diligence checklist for project-finance deals. Each will be checked',
-      'against a deal\'s documents, so each should say plainly one thing that must be true.'].join(' ');
-    const asking = ['Propose new wording only for an item that is unclear (shorthand, an abbreviation a reader may not',
-      'know, a bare noun). Keep its meaning exactly: add nothing, drop nothing, keep every figure. Write each item as',
-      'one plain sentence saying what must be true. Leave out every item that reads well already.'].join(' ');
-    const items = part.map((t, n) => `${n + 1}: ${t.replace(/\s+/g, ' ')}`).join('\n');
-    const shape = 'Reply as JSON: {"items": [{"n": 3, "text": "…"}]}';
-    return { kind: 'reword', split: true, model, system: JSON_ONLY, unusable: overlongText,
-      prompt: `${intro}\n${items}\n\n${asking}\n${shape}` };
-  };
+  /** what `reword` asks for a part of a checklist (#1162) */
+  const rewordAsk = (model: string, part: string[]): Ask =>
+    ({ kind: 'reword', split: true, model, system: JSON_ONLY, unusable: overlongText, prompt: rewordPrompt(part) });
   /** why a `phrase` reply brought no question back, as the run's failure says it when no point gets one */
   const phraseWhy = (cut: boolean, reply: { items?: unknown } | null) => {
     if (cut) return `${SERVICE}’s reply was cut off, so nothing was added`;
