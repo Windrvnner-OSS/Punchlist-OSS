@@ -204,20 +204,6 @@
   },
   {
     "file": "src/ui/connection.tsx",
-    "kind": "date",
-    "line": "const [now, set] = useState(() => Date.now());",
-    "count": 1,
-    "issue": 1407
-  },
-  {
-    "file": "src/ui/connection.tsx",
-    "kind": "date",
-    "line": "useEffect(() => { const t = setInterval(() => set(Date.now()), 30_000); return () => clearInterval(t); }, []);",
-    "count": 1,
-    "issue": 1407
-  },
-  {
-    "file": "src/ui/connection.tsx",
     "kind": "loop",
     "line": "for (const t of ['keydown', 'mousedown', 'wheel']) document.addEventListener(t, off, true);",
     "count": 1,
@@ -229,13 +215,6 @@
     "line": "return () => { for (const t of ['keydown', 'mousedown', 'wheel']) document.removeEventListener(t, off, true); };",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/connection.tsx",
-    "kind": "timer",
-    "line": "useEffect(() => { const t = setInterval(() => set(Date.now()), 30_000); return () => clearInterval(t); }, []);",
-    "count": 1,
-    "issue": 1407
   },
   {
     "file": "src/ui/deal.tsx",
@@ -642,13 +621,6 @@
     "line": "return /^[A-Z][a-z]{2} \\d/.test(w) ? w : w[0].toLowerCase() + w.slice(1);",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/hooks.ts",
-    "kind": "timer",
-    "line": "useEffect(() => { const t = setInterval(() => set((n) => n + 1), 60_000); return () => clearInterval(t); }, []);",
-    "count": 1,
-    "issue": 1407
   },
   {
     "file": "src/ui/issuesList.tsx",
@@ -1169,13 +1141,6 @@
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
   },
   {
-    "file": "src/ui/qa.tsx",
-    "kind": "timer",
-    "line": "useEffect(() => { const t = setTimeout(() => dispatchEvent(new Event('qa:fit')), 300); return () => clearTimeout(t); }, [tuck]);",
-    "count": 1,
-    "issue": 1407
-  },
-  {
     "file": "src/ui/qaImportForm.tsx",
     "kind": "limit",
     "line": "{table.sheets.length > 1 && <label><span>Sheet</span>",
@@ -1324,13 +1289,6 @@
   },
   {
     "file": "src/ui/research.tsx",
-    "kind": "date",
-    "line": "const ms = working ? Date.now() - (since ? Date.parse(since) : Date.now()) : research?.ms ?? 0;",
-    "count": 3,
-    "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/research.tsx",
     "kind": "limit",
     "line": "const meta = `· ${steps.length} step${steps.length === 1 ? '' : 's'}${research?.read ? ` · ${research.read.docs.toLocaleString('en-US')} of ${research.read.of.toLocaleString('en-US')} document${research.read.of === 1 ? '' : 's'} searched` : ''} · ${took(ms)}`;",
     "count": 1,
@@ -1342,13 +1300,6 @@
     "line": "const now = (text: string) => text.replace(/^Searched /, 'Searching ').replace(/^Reviewed /, 'Reviewing ').replace(/^Listed /, 'Listing ');",
     "count": 3,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/research.tsx",
-    "kind": "timer",
-    "line": "useEffect(() => { if (!working) return; const t = setInterval(() => tick((n) => n + 1), 1000); return () => clearInterval(t); }, [working]);",
-    "count": 1,
-    "issue": 1407
   },
   {
     "file": "src/ui/resolve.tsx",
