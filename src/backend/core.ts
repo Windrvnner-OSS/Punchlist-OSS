@@ -2,7 +2,8 @@
  * A deal's core documents, worked out with no model and no cap (docs/core-documents-design.md, part 1).
  *
  * Core documents are marked for the fast model when it picks what to read, break ties in the keyword ranking, and the
- * best 100 are described up front. They never limit what a check reads: every item's search ranks the whole data room.
+ * best `limits.coreBest` are described up front. They never limit what a check reads: every item's search ranks the
+ * whole data room.
  *
  * Only signals every PC has alike are used, so every PC gets the same set without writing it: each document's file name,
  * folder path and most-used words; each checklist item's wording, its headings and the searches already kept for it; the
@@ -11,17 +12,19 @@
  *   1. Per item: each document is scored on the item's subject terms, a word in the file name 10, in its folder path 3,
  *      among its most-used words 1, each weighted by how rare it is among the documents and among the items. The top 3
  *      are core. An item none of whose terms is in any name or path adds nothing.
- *   2. Best 100: reciprocal-rank fusion over every item's top 10. These are described up front and marked.
+ *   2. Best `limits.coreBest`: reciprocal-rank fusion over every item's top 10. These are described up front and
+ *      marked.
  *   3. Hubs (a document at the top of a fifth of the items across most sections): core once, taking no item's place
- *      and not among the best 100.
+ *      and not among the best `limits.coreBest`.
  *   4. Of the drafts of one document only the newest, and a blackline through its clean draft (`standIn`).
  *   5. Complete families (related.ts, part 2): a core agreement brings in its schedules, exhibits, amendments and side
  *      letters, and a core member placed under one agreement brings in that agreement and its family; after the items'
- *      picks, never among the best 100.
+ *      picks, never among the best `limits.coreBest`.
  *
  * With no checklist yet, or one none of whose items names anything in the data room, each library group is taken as an
  * item. Nothing here asks a model.
  */
+import { control } from '../control';
 import { fold, indexWords as words } from './words';   // the word index's split (#1147)
 import type { DocFamilies } from './related';
 import { versionOf } from './families';
@@ -42,9 +45,19 @@ export interface CoreInput {
   /** related documents and their agreements (related.ts, part 2): a core agreement brings its family in */
   families?: Pick<DocFamilies, 'members' | 'alone'>;
 }
-export interface CoreSet { /** most important first: the best 100, the rest of the items' picks, the families they complete, then hubs */ ids: string[]; /** how many of `ids` are the best 100 */ best: number; hubs: string[]; /** items that added nothing */ idle: number }
+export interface CoreSet {
+  /**
+   * most important first: the best `limits.coreBest`, the rest of the items' picks, the families they complete,
+   * then hubs
+   */
+  ids: string[];
+  /** how many of `ids` are the best `limits.coreBest` */
+  best: number;
+  hubs: string[];
+  /** items that added nothing */
+  idle: number;
+}
 
-export const BEST = 100;
 const PER_ITEM = 3, FUSED = 10, FUSE_K = 10, HUB_SHARE = 0.2;
 const W_NAME = 10, W_FOLDER = 3, W_WORDS = 1;
 /** words that tie a document to another: an amendment, a schedule. Fewer of them in a name wins a tie (the agreement before its amendment) */
@@ -77,6 +90,10 @@ export function groupsIn(raw: string, ws: string[], lib: Library, phrasesOnly = 
   ws.forEach((w, i) => { for (const m of lib.byFirst.get(w) ?? []) if (i + m.seq.length <= ws.length && m.seq.every((x, k) => ws[i + k] === x)) out.push({ n: m.n, group: m.group, at: m.seq.map((_, k) => i + k) }); });
   return out.sort((a, b) => a.n - b.n || a.at[0] - b.at[0]).map(({ group, at }) => ({ group, at }));
 }
+
+/** the documents of the best fused rank, at most `limits.coreBest`, ties by path */
+const bestOf = (fused: Map<number, number>, byPath: (a: number, b: number) => number) =>
+  [...fused.keys()].sort((a, b) => (fused.get(b)! - fused.get(a)!) || byPath(a, b)).slice(0, control.limits.coreBest);
 
 export function coreSet(input: CoreInput): CoreSet {
   const { filler, ask } = input; const members = compile(input.library, filler);
@@ -209,7 +226,7 @@ export function coreSet(input: CoreInput): CoreSet {
   // a checklist none of whose items names anything in the data room is no better than none: the library stands in for it
   if (!picked.size && input.items.length && input.library.length) return coreSet({ ...input, items: [] });
   const byPath = (a: number, b: number) => (feats[a].d.path < feats[b].d.path ? -1 : feats[a].d.path > feats[b].d.path ? 1 : 0);
-  const best = [...fused.keys()].sort((a, b) => (fused.get(b)! - fused.get(a)!) || byPath(a, b)).slice(0, BEST);
+  const best = bestOf(fused, byPath);
   const inBest = new Set(best);
   const rest = [...picked].filter((i) => !inBest.has(i)).sort((a, b) => firstAt.get(a)! - firstAt.get(b)! || (fused.get(b)! - fused.get(a)!) || byPath(a, b));
   const hubList = [...hubs].sort(byPath);

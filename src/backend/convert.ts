@@ -6,11 +6,13 @@
  * A converter's id is recorded with a document's pages: a PC whose converter differs (another LibreOffice version)
  * does not show or send those pages, since they could break in different places.
  */
+import { control } from '../control';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { spawn } from 'node:child_process';
+import { refusal } from './refusal';
 import { parseCsv, type Sheet, type SheetEdit } from '../domain/sheets';
 
 /** `id` names the converter and its setting. It is recorded with a document's page count, so that a PC with a different one does not show pages that may break elsewhere. */
@@ -399,7 +401,7 @@ export function holdFolder(profile: string): { folder: string; free: () => void 
  * Comments are not printed.
  */
 export function libreOfficeConverter(o: { soffice?: string; timeoutMs?: number; profile?: string } = {}): Converter {
-  const soffice = o.soffice ?? 'soffice'; const timeoutMs = o.timeoutMs ?? 120_000;
+  const soffice = o.soffice ?? 'soffice'; const timeoutMs = o.timeoutMs ?? control.timings.convertWait;
   const profile = o.profile ?? path.join(os.tmpdir(), 'punchlist-libreoffice');
   let folder = profile;                                                                               // the settings folder this run holds, set by `one`
   const start = (...args: string[]) => run(soffice, [`-env:UserInstallation=${pathToFileURL(folder).href}`, '--headless', '--norestore', '--nologo', ...args], timeoutMs);
@@ -484,7 +486,7 @@ export function libreOfficeConverter(o: { soffice?: string; timeoutMs?: number; 
       const src = path.join(dir, `in${path.extname(file).toLowerCase()}`); fs.copyFileSync(file, src);
       await start('--convert-to', `csv:Text - txt - csv (StarCalc):44,34,76,1,,1033,true,true,${asShown},${formulas},false,-1`, '--outdir', path.join(dir, 'out'), src);
       const out = path.join(dir, 'out'); const files = fs.existsSync(out) ? fs.readdirSync(out).filter((f) => f.endsWith('.csv')) : [];
-      if (!files.length) throw new Error('it could not be read as a spreadsheet');
+      if (!files.length) throw refusal(new Error('it could not be read as a spreadsheet'));
       const at = (f: string) => fs.statSync(path.join(out, f), { bigint: true }).mtimeNs;                // finer than milliseconds, so sheets written in one millisecond keep their order
       return files.sort((a, b) => (at(a) < at(b) ? -1 : at(a) > at(b) ? 1 : 0)).map((f) => ({ name: f.replace(/^in-/, '').replace(/\.csv$/, ''), grid: parseCsv(fs.readFileSync(path.join(out, f), 'utf8').replace(/^\uFEFF/, ''), asShown ? undefined : isoDate) }));
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
@@ -509,7 +511,7 @@ export function libreOfficeConverter(o: { soffice?: string; timeoutMs?: number; 
       const note = fs.existsSync(done) ? fs.readFileSync(done, 'utf8').trim() : null;
       // `refused`: the macro ran and the file said no (a protected sheet, say), which it will say again
       if (note === null) throw new Error('nothing was reported');
-      if (note !== 'ok') throw Object.assign(new Error(note.replace(/^failed: /, '') || 'it did not finish'), { refused: true });
+      if (note !== 'ok') throw refusal(new Error(note.replace(/^failed: /, '') || 'it did not finish'));
       return new Uint8Array(fs.readFileSync(copy));
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   });

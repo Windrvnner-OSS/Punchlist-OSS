@@ -7,6 +7,7 @@ import type { ChecklistMapping } from '../domain/checklistImport';
 import { LAYERS, LAYER_NAMES, type Layer } from '../domain/checklist';
 import { SERVICE } from '../control';
 import type { ChecklistImportView } from '../app/checklistImportSession';
+import { offersSheetPicker } from '../app/listRead';
 import { NOT_DONE } from '../app/checklistOutcome';
 import { plural } from './counts';
 import { Head, chooseButton, statusLine, type ImportView } from './firmChecklistSteps';
@@ -145,7 +146,7 @@ export function readStep(view: ImportView) {
     <Modal onClose={exit.close} label={title} blur className="sdlg imdlg">
       <Head title={title} onClose={exit.close} />
       {fileRow(view, text && !text.name ? 'Text' : 'File', said)}
-      {table && table.sheets.length > 1 && <div class="srow"><div class="k">Sheet</div><div class="imwhere">
+      {offersSheetPicker(table) && <div class="srow"><div class="k">Sheet</div><div class="imwhere">
         <select class="field" id="cl-sheet" aria-label="Sheet"
           value={source.wantedSheet ?? table.sheet} disabled={!!work.busy}
           onChange={(e) => void source.reread({ sheet: (e.currentTarget as HTMLSelectElement).value })}>
@@ -235,7 +236,7 @@ function headingsRow(source: ListSource, table: Table) {
   const sheet = source.wantedSheet ?? table.sheet;
   return (
     <div class="srow"><div class="k">Headings</div><div class="imwhere">
-      {table.sheets.length > 1 && <label><span>Sheet</span>
+      {offersSheetPicker(table) && <label><span>Sheet</span>
         <select class="field" id="cl-sheet" aria-label="Sheet" value={sheet}
           onChange={(e) => void source.reread({ sheet: (e.currentTarget as HTMLSelectElement).value })}>
           {sheetOptions(table.sheets)}

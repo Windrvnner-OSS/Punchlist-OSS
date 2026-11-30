@@ -1,3 +1,4 @@
+// @vitest-environment node
 // Bringing an edit kept aside back into the Q&A log: a three-way merge, cell by cell, of their version against the
 // version they edited, into the log as it is now. At deal scale: 2,000 questions.
 import { describe, it, expect } from 'vitest';

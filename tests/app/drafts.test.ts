@@ -56,6 +56,16 @@ describe('drafts', () => {
     expect(q3.status).toBe('open'); expect(q3.response).toBe(''); expect(q3.draft?.status).toBe('found'); expect(q3.respondedBy).toBe('');
   });
 
+  it('a draft longer than one Excel cell holds is a failed draft to retry, never cut and never saved', async () => {
+    const long = 'The documents bear on this. '.repeat(1_500);   // 42,000 characters
+    const { store } = make({ draft: async () => ok({ status: 'found', text: long, sources: [] }) });
+    const { dealId, qid } = await dealWithQuestion(store);
+    expect((await store.dispatch(RequestDraft, { dealId, questionId: qid })).ok).toBe(true);
+    await settle(store, qid, 'failed');
+    expect(store.get().questions[qid].draft).toMatchObject({ status: 'failed' });
+    expect(JSON.stringify(store.get().questions[qid])).not.toContain('The documents bear on this.');
+  });
+
   it('a used draft is the person\'s once its words change: the AI origin and its sources go, and Undo brings them back', async () => {
     const { store } = make();
     const { dealId, qid } = await dealWithQuestion(store);

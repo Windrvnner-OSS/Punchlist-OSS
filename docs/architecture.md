@@ -23,7 +23,7 @@ src/
   adapters/  browser implementations: the demo's record store and folders, local storage, mock services
   backend/   the real backend on Node, assembled by composeBackend (compose.ts)
   ui/        Preact components
-  shell/     main.tsx (browser demo) and desktop.tsx (desktop window), which wire in the adapters; common.tsx registers the commands; bridge.ts is the desktop bridge
+  shell/     main.tsx (browser demo) and desktop.tsx (desktop window), which wire in the adapters; common.tsx registers the commands and connects the Store to the window (address, connected event, frame); bridge.ts is the desktop bridge
   desktop/   the Electron main process and preload script
   control.ts the control file: every value a deployment may change, importing nothing
 ```
@@ -46,7 +46,7 @@ The design uses no event sourcing, no CQRS, and no message bus. A command is a f
 
 ## The Store and commands
 
-Everything that changes a record is a command (`src/app/command.ts`, `src/app/commands/`). Every command must be registered in `COMMANDS` (`src/shell/common.tsx`), because the Store looks up follow-up commands and retries by name. A command has:
+Everything that changes a record is a command (`src/app/command.ts`, `src/app/commands/`). Every command must be registered in `COMMANDS` (`src/app/commands/all.ts`), because the Store looks up follow-up commands and retries by name. A command has:
 
 - An input schema
 - A `targets` function that names the records it writes
@@ -103,6 +103,10 @@ half of each draft's changes, the rest counted, until none is listed, before any
 the next try of an answer read that halves its documents, or leaves one out, after a refusal as too long with no
 changes left to list (each `readRound` makes a new share). Only a request that sends fewer because a document cannot
 be opened on this PC keeps its halving.
+The duplicate check (`sameMeaning`) cuts a call the service refuses as too long into calls that compare each of its
+pairs once: the pairs inside the items brought in, and the pairs between them and the items shown beside them, which a
+call asks for alone (`splitCompare` in `src/backend/sameSplit.ts`). A call showing as many tokens as one already
+refused is cut without being sent. A pair too long even alone leaves its item listed as missed, to be asked about again.
 Every model call goes through one retry policy (`src/backend/retry.ts`): two more
 tries, with a doubling wait, for an empty reply, for a reply its caller cannot use (one naming a question id it was
 not shown), or for a failure that resending can fix (that is, not unreachable, cut off, too long, or a 4xx error).
@@ -186,11 +190,15 @@ The code is in `src/backend/ai.ts`, `agent.ts`, and `lenient.ts`.
 - **Nothing unverifiable is passed on.** Replies are read leniently, but a citation is kept only if it names a document that was sent and a page that document has.
 - **Model tiers.** The fast model sorts and the standard model answers. For automated checks, Thorough is a fallback
   after Standard fails twice. Chat can use Thorough if it is enabled in the picker.
+- **The earlier-responses agent** (`src/backend/agentEarlier.ts`) runs when a response is drafted, on the fast model, in the check agent's way (turns, a kept conversation, `askTurn` in `agentTalk.ts`) with no documents. Its one tool is the chat agent's `search` of the Q&A log, over only the questions a draft may reuse (Answered or Closed, with a response, not the one being drafted), and it answers with the ids of the questions that already ask what this one asks. An id it was not shown in a search is a failed reply, asked again. A question to draft with none to search makes no call; a run that fails or runs out of turns fails the draft, so a draft is never made without a search that could not be completed (#1571).
 - **The check agent** (`src/backend/agentCheckLoop.ts`, tools in `agentCheckTools.ts`) is the chat agent's loop turned to a few checklist items at a time (`limits.checkBatch`, 4) on the fast model, with `open_folder` (one folder's direct contents), `find` (the whole tree by names, paths and summaries) and `read` (documents attached whole). It picks nothing beforehand. Each item comes out satisfied, a finding or a gap with its search trail, and its answer is the item's look. A failed run leaves its items not settled, never gaps, and calls to the service that fail are retried by the same machinery as every other call.
 - **The chat agent** (`src/backend/agent.ts`) works in turns on the model the person chose, calling its `search`, `read`, `folder`, and `brief` tools until it answers, within `limits.chatTurns` turns. Before its first turn, code attaches the files given with the question (a finding's own documents among them); from the first turn the model chooses whether to search and what to search for, and `limits.chatTurns` is at least 2, so that a run can use a tool and then answer. Every search is ranked by the same keyword scoring (BM25, `bm25` in `wordIndex.ts`) and comes a page at a time: a document page is the next batch of the ranking's matches, at most `limits.docsPerCall`, cut as a folder read's batches are (a blackline with its clean draft), which a helper on the fast model reads with no pick of its own, naming any it could not open, and findings and Q&A come `limits.searchPage` records a page, each whole, or fewer when that many would hold more than half of what the kept conversation holds before it is compacted (`limits.compactAt`), so that a search of everything fits its page of each. What one folder read hands back, heading and all, is bounded by half of what is left of that room once what the model holds is counted, a kept conversation's tokens among it (`AgentRun.room`), never by a fixed size. The model asks for any page. `brief` returns each deal's brief on its open findings (`dealBrief`), written once until a finding changes. Its steps are shown live and kept with the answer. The answer may carry an `offer` (new deal, open page, add unresolved, log question), which `src/app/answerOffer.ts` checks against the deals and the conversation, keeps with the answer, and runs only when the person presses its button. The composer's slash commands are in `src/app/slashCommands.ts`.
   The folder tool reconciles all batch outcomes before it records successful reads and counts each requested
   document once. A later citation can bring a previously quiet document into the model's visible listing.
-  The final attachment attempt from each batch determines the unavailable-file count. The tool reserves space
+  A batch the service refuses as too long, after `withFewerChanges`, is read in halves by document (a blackline stays
+  with its clean draft), down to one; the smaller size holds for the batches not yet begun, and only a document
+  refused alone is not read (`splitBatch` in `agentBatches.ts`). The final attachment attempt of each part
+  determines the unavailable-file count. The tool reserves space
   for readable retry paths alongside compact citations. It chooses the locations and actual document listing lines
   before fitting excerpts. An excerpt carries the same verified locations, including any the helper left out of
   its prose. Retry paths use readable names, and the same folder and query retry unread files (#480, #1430).

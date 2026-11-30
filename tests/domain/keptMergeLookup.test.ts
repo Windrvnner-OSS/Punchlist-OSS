@@ -1,3 +1,4 @@
+// @vitest-environment node
 // Lining up an edit kept aside with the log by the one Q&A row lookup (docs/decisions.md): the same number, text and
 // sender, else the same text and sender. At deal scale: 2,000 questions.
 import { describe, it, expect } from 'vitest';

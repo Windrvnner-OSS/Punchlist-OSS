@@ -1,5 +1,4 @@
 import { key as wording } from '../domain/checklist';
-import { fitText } from '../domain/importExport';
 import type { Finding } from '../domain/model';
 import type { DocumentRef, IssuePoint } from '../ports';
 
@@ -56,8 +55,8 @@ function matchingFinding(index: ReturnType<typeof findingIndex>, list: DocumentR
 function destinationsFor(index: ReturnType<typeof findingIndex>, list: DocumentRef, points: readonly Point[]) {
   const destinations: Destination[] = [];
   for (const point of points) {
-    const text = fitText(point.text);
-    const finding = matchingFinding(index, list, { ...point, text });
+    const { text } = point;
+    const finding = matchingFinding(index, list, point);
     const { after } = point;
     const earlier = after === undefined ? undefined : destinations[after];
     const shown = finding ?? (earlier ? earlier.goes ?? after : undefined);
@@ -73,7 +72,7 @@ export function issuesListDestinations(findings: Iterable<Finding>, list: Docume
 function proposedReference(
   index: ReturnType<typeof findingIndex>, list: DocumentRef, point: IssuePoint, position: number,
 ): Reference | undefined {
-  const found = matchingFinding(index, list, { n: point.n, text: fitText(point.text) });
+  const found = matchingFinding(index, list, { n: point.n, text: point.text });
   if (found) return { join: found.id };
   const same = point.same;
   if (!same) return;

@@ -1,6 +1,6 @@
 import { scopeHash } from '../app/conversations';
 import {
-  checklistSourcePreview, foldedChecklistFilters, findingsRaisedOnItem, checklistView, gapSearches,
+  checklistSourcePreview, checklistFilterSplit, findingsRaisedOnItem, checklistView, gapSearches,
   type ChecklistHeading,
 } from '../app/checklistView';
 import { titleStyle } from './titleStyle';
@@ -90,14 +90,13 @@ function CkHead({ filters, on, offOpen, seg, acts, more }: { filters: [UiState['
   useEffect(() => { const el = row.current; if (!el || typeof ResizeObserver === 'undefined') return; const ro = new ResizeObserver(() => { if (el.clientWidth !== seen.current.w) again((n) => n + 1); }); ro.observe(el); void document.fonts?.ready.then(() => again((n) => n + 1)); return () => ro.disconnect(); }, []);
   const [menu, setMenu] = useState(false); useDismiss(menu, () => setMenu(false), '.ckhead .fwrap');
   const short = mode >= 1;
-  const folded = foldedChecklistFilters(filters, mode >= 2);
+  const { shown, folded, activeFolded: hidden } = checklistFilterSplit(filters, mode >= 2, on);
   const label = (k: UiState['checklistFilter'], l: string) => (short && SHORT[k] ? l.replace(LABEL[k as Kind], SHORT[k]!) : l);
   const tip = (k: UiState['checklistFilter']) => (k === 'off' && offOpen ? `${offOpen} with an open finding` : null);
-  const hidden = folded.some(([k]) => k === on);   // the filter that is on is in the menu
   return <div class="lbl flagsl ckhead" ref={row}><span role="heading" aria-level={2}
     class="sr-only">Checklist</span>{acts && <span class="lblacts">{seg && <span
     class={`seg ${mode >= 3 ? 'tight' : ''}`} id="ck-filter" role="group"
-    aria-label="Show">{filters.filter(([k]) => !folded.some(([f]) => f === k)).map(([k, l]) =>
+    aria-label="Show">{shown.map(([k, l]) =>
     { const sl = label(k, l); const t = tip(k);
       return <button type="button" key={k} data-filter={k} class={on === k ? 'on' : ''} aria-pressed={on === k} {...(sl !== l ? { title: l, 'aria-label': l } : {})} {...(t ? { title: t, 'aria-description': t } : {})} onClick={() => store.ui({ checklistFilter: k })}>{sl}</button>; })}</span>}
     {seg && folded.length > 0 && <span class="fwrap"><button type="button" class={`btn sm ico ${hidden ? 'on' : ''}`} id="ck-fmore" aria-haspopup="menu" aria-expanded={menu} title={hidden ? 'Filter (on)' : 'Filter'} aria-label={hidden ? 'Filter (on)' : 'Filter'} onClick={() => setMenu(!menu)}><Icon name="filter" size={14} /></button>
