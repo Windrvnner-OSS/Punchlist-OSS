@@ -5,7 +5,7 @@ import { act } from 'preact/test-utils';
 import { restartKeptText } from './keptTextSession';
 import { EditField, ReadOnlyContext } from '../../src/ui/editField';
 import { CONNECTED } from '../../src/app/connection';
-import { CHANGED_ELSEWHERE } from '../../src/app/changedElsewhere';
+import { changedElsewhere } from '../../src/app/changedElsewhere';
 import { unsavedFields } from '../../src/app/fieldDrafts';
 
 /** A tiny host standing in for the store: the field commits, the "record" changes when the host says so. */
@@ -491,7 +491,7 @@ describe('EditField', () => {
     const rec = { value: initial, rev: 1 }; let wrote: string | undefined; const sent: { v: string; over: string; go: (away?: boolean) => void }[] = [];
     const commit = (v: string, over: string) => new Promise<{ ok: boolean; error?: { kind: string; message: string } }>((res) => sent.push({ v, over, go: (away?: boolean) => {
       if (away) return res({ ok: false, error: { kind: 'unreachable', message: 'The Punchlist folder cannot be written to' } });
-      if (rec.value !== over && rec.value !== wrote) return res({ ok: false, error: { kind: 'conflict', message: CHANGED_ELSEWHERE } });
+      if (rec.value !== over && rec.value !== wrote) return res({ ok: false, error: changedElsewhere('conflict') });
       if (rec.value !== v) { rec.value = v; rec.rev++; wrote = v; } res({ ok: true });
     } }));
     const draw = (locked: string | null = null) => act(() => {
@@ -810,7 +810,7 @@ describe('EditField', () => {
     await type('X'); await act(() => new Promise<void>((r) => setTimeout(r, 40)));               // sent, waiting
     rec.value = 'Coho'; rec.rev++; await draw();                                                 // another PC's change drawn while it waits
     await type('orig');                                                                          // typed back to what it was typed over
-    await act(async () => { later[0]({ ok: false, error: { kind: 'conflict', message: CHANGED_ELSEWHERE } }); }); await act(() => new Promise<void>((r) => setTimeout(r, 30)));
+    await act(async () => { later[0]({ ok: false, error: changedElsewhere('conflict') }); }); await act(() => new Promise<void>((r) => setTimeout(r, 30)));
     expect(el().value).toBe('Coho'); expect(root.textContent).not.toMatch(/Changed elsewhere|Not saved/);
     saveKeptDrafts(); expect(localStorage.getItem('dil/1/kept-drafts') ?? '').not.toContain('dM:counterparty');
     shown = false; await draw(); shown = true; await draw();

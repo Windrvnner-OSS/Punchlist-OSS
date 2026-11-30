@@ -77,6 +77,7 @@ it('refuses the approved link at the write boundary when another PC rewrites the
     link: [{ questionId: link.q.id, linkedFinding: findingId, approval: linkApproval(link).fingerprint }],
   });
   expect(result.ok).toBe(false);
+  expect(!result.ok && result.error).toMatchObject({ kind: 'rejected', reason: 'linkChanged' });
   expect(store.get().questions[link.q.id].linkedFinding).toBeUndefined();
 });
 

@@ -342,7 +342,7 @@ const UNREADABLE = { kind: 'unreachable' as const, message: 'The Punchlist folde
 const LOCKED = { kind: 'failed' as const, message: 'Part of the Punchlist folder can’t be opened just now. Try again in a moment.' };
 const NEWER = 'This was last changed on a newer version of Punchlist. Update this PC to change it.';
 // Said on screen as they are (an Undo's refusal, say), so they name no record id: the failure carries it as `recordId`.
-// A held draft's notice tells the two apart by the word "versions" (store.ts, sayHeld), so TWO_VERSIONS keeps it.
+// A held draft's notice tells the two apart by the failure's reason `versions` (store.ts, sayHeld).
 const TWO_VERSIONS = 'Another PC changed this at the same time, and nobody has chosen between the two versions yet, so nothing was changed';
 const CHANGED = 'Changed on another PC since it was read, so nothing was changed';
 /**
@@ -1173,7 +1173,7 @@ export class LogRepository implements Repository {
       const cur = this.loaded(w.kind, w.id, had(w.kind, w.id));
       if (cur && cur.envelope.schema > CURRENT_SCHEMA && !w.keepsSchema) return fail({ kind: 'rejected', message: NEWER });
       if (cur?.conflict && asksAPerson(w.kind)) {
-        if (!w.resolves) return fail({ kind: 'rejected', message: TWO_VERSIONS });
+        if (!w.resolves) return fail({ kind: 'rejected', message: TWO_VERSIONS, reason: 'versions' });
         if (!cur.conflict.every((v) => w.resolves!.includes(v.id))) return fail({ kind: 'conflict', message: CHANGED, recordId: w.id });
       }
       else if (cur?.conflict && !cur.conflict.every((v) => w.seen?.includes(v.id))) return fail({ kind: 'conflict', message: CHANGED, recordId: w.id });
@@ -1185,7 +1185,7 @@ export class LogRepository implements Repository {
       const cur = this.loaded(d.kind, d.id, had(d.kind, d.id));
       if (cur && cur.envelope.schema > CURRENT_SCHEMA) return fail({ kind: 'rejected', message: NEWER });
       if (cur?.conflict && asksAPerson(d.kind)) {
-        if (!d.resolves) return fail({ kind: 'rejected', message: TWO_VERSIONS });
+        if (!d.resolves) return fail({ kind: 'rejected', message: TWO_VERSIONS, reason: 'versions' });
         if (!cur.conflict.every((v) => d.resolves!.includes(v.id))) return fail({ kind: 'conflict', message: CHANGED, recordId: d.id });
       }
       else if (cur?.conflict && !cur.conflict.every((v) => d.seen?.includes(v.id))) return fail({ kind: 'conflict', message: CHANGED, recordId: d.id });

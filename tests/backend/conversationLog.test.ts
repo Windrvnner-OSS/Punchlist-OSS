@@ -259,7 +259,7 @@ describe('conversations in the synced folder', () => {
 
   it('a PC copy refused for want of room says so by the failure’s cause, never by its wording', async () => {
     const refusals = [
-      [{ kind: 'failed' as const, message: 'Nicht genug Platz', diskFull: true as const }, 'the disk is full'],
+      [{ kind: 'failed' as const, message: 'Nicht genug Platz', reason: 'diskFull' as const }, 'the disk is full'],
       [{ kind: 'failed' as const, message: 'The disk is full' }, 'this PC’s copy can’t be written'],
     ] as const;
     for (const [refusal, why] of refusals) {

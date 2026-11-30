@@ -142,7 +142,7 @@ export function conversationLog(o: ConversationLogOptions): ConversationStore & 
         return fail({
           kind: 'failed' as const,
           message: diskFull ? 'The disk is full' : 'This PC’s copy of the conversation could not be written',
-          ...(diskFull ? { diskFull: true as const } : {}),
+          ...(diskFull ? { reason: 'diskFull' as const } : {}),
         });
       }
     },

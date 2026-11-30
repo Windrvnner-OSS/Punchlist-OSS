@@ -9,7 +9,7 @@ import { z } from 'zod';
 import { define, type Upsert, type AuditDraft, type Plan } from '../command';
 import { Question, DealId, QuestionId, FindingId } from '../../domain/model';
 import { numbering } from './questions';
-import { ok, fail, notFound, rejected } from '../../domain/result';
+import { ok, fail, notFound, rejected, type Failure } from '../../domain/result';
 import { dealQuestions, nextQuestionNumber, itemStanding, unresolvedTargets, type State } from '../state';
 import { canLinkUnresolved, isApprovedLink } from '../unresolvedLinks';
 import type { ChecklistRow } from '../../ports';
@@ -18,6 +18,9 @@ const Link = z.object({ linkedItem: z.string().min(1).optional(), linkedFinding:
 const onChecklist = (state: State, dealId: string, id: string) => (state.items[id] ? state.items[id].dealId === dealId : (Array.isArray(state.checklists[dealId]) && (state.checklists[dealId] as { id: string }[]).some((r) => r.id === id)));
 
 type ChosenLink = { questionId: string; linkedItem?: string; linkedFinding?: string; approval: string };
+/** whether a refusal is the one for a chosen link that changed since: by its reason, not its words */
+export const isLinkChanged = (error: Failure): boolean => error.kind === 'rejected' && error.reason === 'linkChanged';
+
 export const UNRESOLVED_LINK_CHANGED = 'A chosen link changed since, so nothing was added. Review the link again.';
 
 function approvedLinksStillMatch(state: State, dealId: string, questions: Question[], links: ChosenLink[]) {
@@ -59,7 +62,7 @@ export const AddUnresolved = define({
   plan(state, input, ctx) {
     const d = state.deals[input.dealId]; if (!d) return fail(notFound('Deal not found', input.dealId));
     const qs = dealQuestions(state, d.id);
-    if (!approvedLinksStillMatch(state, d.id, qs, input.link)) return fail(rejected(UNRESOLVED_LINK_CHANGED));
+    if (!approvedLinksStillMatch(state, d.id, qs, input.link)) return fail({ kind: 'rejected', message: UNRESOLVED_LINK_CHANGED, reason: 'linkChanged' });
     const linking = new Set(input.link.map((l) => l.questionId));
     // asked about already, by a question that is not one this change links
     const asked = (l: { linkedItem?: string; linkedFinding?: string }) => qs.find((q) => !linking.has(q.id) && ((!!l.linkedItem && q.linkedItem?.id === l.linkedItem) || (!!l.linkedFinding && q.linkedFinding === l.linkedFinding)));
