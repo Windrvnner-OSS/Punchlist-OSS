@@ -1,5 +1,15 @@
 // Regressions for data-integrity defects.
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+const kept = vi.hoisted(() => ({ undoKept: 200, auditEntries: 200 }));
+vi.mock('../../src/control', async (original) => {
+  const actual = await original<typeof import('../../src/control')>();
+  const limits = {
+    ...actual.control.limits,
+    get undoKept() { return kept.undoKept; },
+    get auditEntries() { return kept.auditEntries; },
+  };
+  return { ...actual, control: { ...actual.control, limits } };
+});
 import { Store } from '../../src/app/store';
 import { memRepo, disk, type Disk } from '../adapters/memRepo';
 import { MemoryLocal } from '../../src/adapters/local';
@@ -73,8 +83,16 @@ describe('deleting a deal', () => {
 describe('the operation journal', () => {
   it('keeps recent operations for Undo and prunes the rest, so it cannot fill storage', async () => {
     const m = make(); const dealId = await deal(m, 'Datum');
-    await m.store.dispatch(CreateQuestion, { dealId, text: 'start' }); const q = dealQuestions(m.store.get(), dealId)[0];
-    let last: any; for (let i = 0; i < 620; i++) last = await m.store.dispatch(EditQuestionField, { dealId, questionId: q.id, field: 'text', value: 'edit ' + i }, { quiet: true });
+    await m.store.dispatch(CreateQuestion, { dealId, text: 'start' });
+    const q = dealQuestions(m.store.get(), dealId)[0];
+    let last: any;
+    for (let i = 0; i < 620; i++) {
+      last = await m.store.dispatch(
+        EditQuestionField,
+        { dealId, questionId: q.id, field: 'text', value: 'edit ' + i },
+        { quiet: true },
+      );
+    }
     await new Promise((r) => setTimeout(r, 20));
     const kept = await m.repo.list('op'); const stored = kept.ok ? kept.value.length : -1; const inMemory = Object.keys(m.store.get().ops).length;
     expect(stored).toBeLessThanOrEqual(251); expect(stored).toBeGreaterThanOrEqual(200); expect(inMemory).toBe(stored);
@@ -83,6 +101,28 @@ describe('the operation journal', () => {
     const history = await m.repo.audit(q.id); expect(history.ok && history.value.length).toBeLessThanOrEqual(200);
     const again = make(m.kv); await again.store.boot(); await again.store.loadDeal(dealId);
     expect(again.store.get().questions[q.id].text).toBe('edit 618');
+  });
+  it('keeps as many operations for Undo, and reads as many history entries, as the control file says', async () => {
+    Object.assign(kept, { undoKept: 60, auditEntries: 90 });
+    const m = make(); const dealId = await deal(m, 'Datum');
+    await m.store.dispatch(CreateQuestion, { dealId, text: 'start' });
+    const q = dealQuestions(m.store.get(), dealId)[0];
+    let last: any;
+    for (let i = 0; i < 620; i++) {
+      last = await m.store.dispatch(
+        EditQuestionField,
+        { dealId, questionId: q.id, field: 'text', value: 'edit ' + i },
+        { quiet: true },
+      );
+    }
+    await new Promise((r) => setTimeout(r, 20));
+    const stored = await m.repo.list('op');
+    expect(stored.ok && stored.value.length).toBeLessThanOrEqual(111);
+    expect(stored.ok && stored.value.length).toBeGreaterThanOrEqual(60);
+    expect((await m.store.undo(last.value.opId)).ok).toBe(true);
+    const history = await m.repo.audit(q.id); expect(history.ok && history.value.length).toBeLessThanOrEqual(90);
+    expect(history.ok && history.value.length).toBeGreaterThan(60);
+    Object.assign(kept, { undoKept: 200, auditEntries: 200 });
   });
 });
 

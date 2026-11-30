@@ -3,6 +3,7 @@
  * time on the fast model, a few batches at once, the most important first. The whole folder is read, never part of it
  *, and a large one only once the person has agreed.
  */
+import { control } from '../control';
 import { prose } from './lenient';
 import { folderKey } from './folderList';
 import { fitFolderPresentation, type FolderFinding } from './agentFolderResult';
@@ -16,12 +17,8 @@ import { batchAsk, noun, oneLine, quoted } from './agentPrompts';
 import { docsUnusable } from './recordIds';
 import { withFewerChanges, type ChangeShare } from './limits';
 
-/** batches of a folder review read at the same time */
-const AT_ONCE = 3;
 /** the fields a batch's reply is read for */
 const BATCH_KEYS = ['text', 'sources'];
-/** how many conversations the agent keeps folder reads and asks for */
-const KEPT = 30;
 
 /**
  * what a conversation has had read of a folder for something, by document, and whether the person agreed to it being
@@ -40,11 +37,11 @@ type Attempt = { recs: DealDoc[]; attached: Set<string> };
 type BatchOutcome = { attempts: Attempt[]; answers: BatchAnswer[]; failures: string[] };
 type BatchReading = { batch: Batch; at: string; step: ResearchStep; outcome: BatchOutcome; attempt?: Attempt };
 
-/** keep the last few of a map, the most recent last */
+/** keep the last `limits.folderChatsKept` of a map, the most recent last */
 function keepRecent<V>(map: Map<string, V>, key: string, value: V): void {
   map.delete(key);
   map.set(key, value);
-  while (map.size > KEPT) map.delete(map.keys().next().value!);
+  while (map.size > control.limits.folderChatsKept) map.delete(map.keys().next().value!);
 }
 
 /** what the agent keeps of folder reads from one answer to the next, for the app's run */
@@ -52,7 +49,7 @@ export class FolderMemory {
   /**
    * What each conversation has had read of each folder, for each thing (by document), and whether the person agreed to
    * a large one being read whole: so that "read on" in the same conversation carries on, and a new conversation reads
-   * afresh. The last 30, for the app's run.
+   * afresh. The last `limits.folderChatsKept`, for the app's run.
    */
   readonly places = new Map<string, Place>();
   /**
@@ -245,7 +242,7 @@ class FolderPass {
         }
       }
     };
-    await Promise.all(Array.from({ length: Math.min(AT_ONCE, this.batches.length) }, worker));
+    await Promise.all(Array.from({ length: Math.min(control.limits.folderAtOnce, this.batches.length) }, worker));
     if (this.broke) throw this.broke;
     for (const { answers } of this.outcomes) {
       for (const answer of answers) this.recordRead(answer);

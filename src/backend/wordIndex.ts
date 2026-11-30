@@ -3,7 +3,8 @@
  * the shared folder: each PC reads the words of the files in its own copy of the data room.
  *
  * What is kept for a document: how often it uses each word of any length (filler words left out, numbers
- * kept, plurals folded, no word order), how many words it has, and its title: the first 40 words of its first page.
+ * kept, plurals folded, no word order), how many words it has, and its title: the first `limits.titleWords` words
+ * of its first page.
  * Kept in this PC's local folder as one line per document in words5-<deal id>.jsonl, written once when the document is
  * read and never changed; a later line for the same document replaces an earlier one.
  *
@@ -12,6 +13,7 @@
  * how often the body uses it (which grows with use and levels off near 2). So a match in the name outweighs a body
  * that uses the word on every page.
  */
+import { control } from '../control';
 import type { Folder } from './logRepository';
 import { indexWords } from './words';
 
@@ -19,8 +21,6 @@ import { indexWords } from './words';
 const K1 = 1.2, B = 0.75;
 /** the weights agreed for a match in the name or folder path, and in the title, against one body match */
 export const WEIGHT = { name: 10, title: 4 } as const;
-/** how many words of the first page make the title */
-export const TITLE_WORDS = 40;
 
 /** what the index keeps of one document's text */
 export interface DocWords { counts: Map<string, number>; length: number; title: string[] }
@@ -45,8 +45,9 @@ export class WordTally {
       this.counts.set(w, (this.counts.get(w) ?? 0) + 1);
       this.length++;
     }
-    for (const w of this.title.length < TITLE_WORDS ? indexWords(first) : []) {
-      if (this.title.length >= TITLE_WORDS) break;
+    const { titleWords } = control.limits;
+    for (const w of this.title.length < titleWords ? indexWords(first) : []) {
+      if (this.title.length >= titleWords) break;
       if (!this.title.includes(w)) this.title.push(w);
     }
   }

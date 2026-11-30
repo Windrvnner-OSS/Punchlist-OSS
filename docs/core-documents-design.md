@@ -44,8 +44,8 @@ Each PC works out the core set with no model, from signals that every PC has ali
 **Scoring words.** A word in the file's name counts 10, in its folder path 3, and among its most-used words 1, each weighted by how rare it is among the documents. On the item side, an item's subject terms are its words that fewer than half the checklist's items use and that are not on the control file's list of checklist ask words (`lists.askWords`: executed, copy, provided, party, default, term, lenders, consent and the like). Before an item has kept searches, its section and subsection headings count as subject terms at full weight, and an item with no subject term falls back to its headings. A library group scores as the best of its group match and the member's own words, never instead of them. A blackline (a document that shows the changes from one document to another) whose clean draft is known counts through its clean draft and takes no place of its own.
 
 1. **Per item.** Each checklist item that is on is matched against every document. An item whose subject terms match no document's name or path adds nothing. Otherwise its top 3 are core. Ties are broken by fewest relation words in the name (below), then, among names that hold the item's subject phrase, the shortest name, then newest by version mark, then path. An earlier draft gives its place to its family's newest; members of one series (below) take one place between them, held by the newest; the next document takes any freed place.
-2. **Best 100.** Documents are ranked by reciprocal-rank fusion over the items (each item gives 1/(rank + 10) to its top 10), and the best 100 are core, filled up again after drafts and series give way. Hubs are not ranked here.
-3. **Hubs.** A hub is a document that (with at least 50 items that name anything) is in the top 3 of more than 20% of them across most sections while fewer than half of those items name it. A hub is core once, takes no item's place in (1), is not in the best 100, and is not marked `*`.
+2. **Best `limits.coreBest`.** Documents are ranked by reciprocal-rank fusion over the items (each item gives 1/(rank + 10) to its top 10), and the best `limits.coreBest` (default 100) are core, filled up again after drafts and series give way. Hubs are not ranked here.
+3. **Hubs.** A hub is a document that (with at least 50 items that name anything) is in the top 3 of more than 20% of them across most sections while fewer than half of those items name it. A hub is core once, takes no item's place in (1), is not in the best `limits.coreBest`, and is not marked `*`.
 4. **Families, complete:**
    - Draft families group same-name documents in dated sibling folders (`families.ts`). Reports from distinct periods
      stay separate.
@@ -80,12 +80,12 @@ The deal's own short names are learned from paths with no model, and only from e
 
 ## Describing documents
 
-Describing a document means the fast model reads it for a summary and search terms. The best 100 are described up
+Describing a document means the fast model reads it for a summary and search terms. The best `limits.coreBest` are described up
 front, as they already are, and a check waits for those only (a queue of its own in
 [`describeSoon`](../src/backend/ai.ts), with `described(dealId, ids)`). Every other core document is described the
 first time a check or question reads it, as any document is, or in the call that screens it as an arrival when it is
 the latest draft ([`withDescribed`](../src/backend/ai.ts), #1442). An earlier draft is described when it is read. Only
-the best 100 are marked `*` in pick prompts. Nothing else uses the set beyond tie-breaks in
+the best `limits.coreBest` are marked `*` in pick prompts. Nothing else uses the set beyond tie-breaks in
 [`ranked`](../src/backend/ai.ts) and the order of a folder read, so the rest of the set mostly sets the order of
 reading.
 
@@ -113,7 +113,7 @@ A simulation (names and paths only, with the repo's realistic 2,400-item checkli
 ## Parts
 
 The design is built in four parts, each in its own pull request:
-1. **Core set without a model or a cap** (this design, less what parts 2 and 3 hold): per-item top 3, the best 100 described up front, the rest described on first read, explicit version marks as drafts, hubs, the library and learned short names, and the no-checklist mode. It is built with two things narrower than described above: an item's searches are those already kept on its latest result (the trail); and the best 100 join the existing describe queue rather than a queue of their own. The prototype (names and paths only, 1,779 files and 2,400 items) chose 153 to 189 documents in 0.6 s. The PPA, EPC contract, credit agreement, LTSA, O&M, interconnection, and REC agreements were core in every mode, and no earlier version was in the set.
+1. **Core set without a model or a cap** (this design, less what parts 2 and 3 hold): per-item top 3, the best `limits.coreBest` described up front, the rest described on first read, explicit version marks as drafts, hubs, the library and learned short names, and the no-checklist mode. It is built with two things narrower than described above: an item's searches are those already kept on its latest result (the trail); and the best `limits.coreBest` join the existing describe queue rather than a queue of their own. The prototype (names and paths only, 1,779 files and 2,400 items) chose 153 to 189 documents in 0.6 s. The PPA, EPC contract, credit agreement, LTSA, O&M, interconnection, and REC agreements were core in every mode, and no earlier version was in the set.
 2. **Complete families beyond drafts:** related documents (schedules, exhibits, and amendments, both ways) and series (monthly reports, letters), including series spread across folders. Built; the design is in [core-families-design.md](core-families-design.md).
 3. **Blackline provenance:** built; the design is in [blackline-provenance-design.md](blackline-provenance-design.md).
 4. **The check agent:** it opens folders, searches the tree and reads documents for each batch of items (above). Built.
