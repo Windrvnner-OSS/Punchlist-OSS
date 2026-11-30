@@ -86,23 +86,9 @@
   {
     "file": "src/ui/checklist.tsx",
     "kind": "list",
-    "line": "aria-label=\"Show\">{filters.filter(([k]) => !folded.some(([f]) => f === k)).map(([k, l]) =>",
-    "count": 2,
-    "issue": 1394
-  },
-  {
-    "file": "src/ui/checklist.tsx",
-    "kind": "list",
     "line": "const cut = [...b.querySelectorAll(':scope > .ckp')].map((c) => c.getBoundingClientRect()).find((x) => x.top < top && x.bottom > top);",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/checklist.tsx",
-    "kind": "list",
-    "line": "const hidden = folded.some(([k]) => k === on);   // the filter that is on is in the menu",
-    "count": 1,
-    "issue": 1394
   },
   {
     "file": "src/ui/checklist.tsx",
@@ -1594,13 +1580,6 @@
     "line": "if (!/^[a-z]/.test(word) || (!edge && MINOR.has(word))) return word;",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/transfer.tsx",
-    "kind": "list",
-    "line": "change({ askedBy: on ? [...filter.askedBy, firm] : filter.askedBy.filter((x) => x !== firm) });",
-    "count": 1,
-    "issue": 1406
   },
   {
     "file": "src/ui/twin.tsx",
