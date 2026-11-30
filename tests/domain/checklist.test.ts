@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, it, expect } from 'vitest';
 import { createHash } from 'node:crypto';
 import { norm, key, itemId, sha256Hex, itemsFor, orderItems, dealLayers, Item, firmOf, listId } from '../../src/domain/checklist';

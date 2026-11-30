@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, it, expect } from 'vitest';
 import { fitText, fitParas, TEXT_MAX } from '../../src/domain/importExport';
 import { Source } from '../../src/domain/model';

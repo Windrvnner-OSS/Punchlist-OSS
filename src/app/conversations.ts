@@ -11,6 +11,7 @@ import { dealQuestions, type State, type Message, myDeals } from './state';
 import { docKey, ownFilesId, type Question, type Source } from '../domain/model';
 import { CreateQuestion, UseAsResponse } from './commands/questions';
 import { findQuestions } from '../domain/suggest';
+import { wordStartMatcher } from '../domain/words';
 import { proposeQuestion, suggestedFor } from './suggestedQuestion';
 import { pageOf, withoutMarkers } from '../domain/cite';
 import type { Research } from '../ports';
@@ -105,13 +106,12 @@ export function pastConversationList(store: Store, { dealId, allDeals, search }:
   const state = store.get();
   const every = pastConversations(state);
   const words = search.trim().toLowerCase();
-  const terms = words ? words.split(/\s+/) : [];
+  const matches = wordStartMatcher(words);
   const now = new Date(store.services.clock.now());
   let previous: ReturnType<typeof dayGroup> | undefined;
   const rows = every.filter((conversation) => {
     if (!allDeals && conversation.dealId !== dealId) return false;
-    const title = conversation.title.toLowerCase();
-    return terms.every((term) => title.includes(term) || conversation.words.includes(term));
+    return matches(`${conversation.title} ${conversation.words}`);
   }).map((conversation) => {
     const group = dayGroup(conversation.at, now);
     const startsGroup = group !== previous;

@@ -11,7 +11,8 @@ import { PageTop } from './deal';
 import { sharedNumbers, nextQuestionNumber, qaVersions, qaChanged, showsResponder, workstreamForNew, type State }
   from '../app/state';
 import {
-  hasLogVersion, keepOpenQuestion, openQuestionFor, qaEditorWorkstreams, qaPageView, qaRowDraft, qaRowMark,
+  changedColumnCells, hasLogVersion, keepOpenQuestion, openQuestionFor, optionOff, pickableValues, qaEditorWorkstreams,
+  qaPageView, qaRowDraft, qaRowMark, selectedRowId, selectedRowIndex, undoKeptLine,
 } from '../app/qaView';
 import { settledQuestion } from '../app/settledView';
 import { SettledLine, CloseThisQuestion } from './closeSettled';
@@ -62,14 +63,19 @@ export function QaPage({ dealId }: { dealId: string }) {
   const wide = true;
   // In the full table nothing is selected, so the keyboard has a place of its own: the row the arrows last reached.
   const [cursor, setCursor] = useState<string | null>(null);
-  const at = sel?.id ?? (cursor && list.some((r) => r.id === cursor) ? cursor : list[0]?.id ?? null);
+  const at = selectedRowId(list, sel?.id ?? null, cursor);
   // A long list draws only the rows in view and a margin around them (deals run to 2,000 questions, and
   // drawing every row made opening one take a quarter of a second). Space above and below stands in for the rest, sized by
   // the rows' measured height, and one hidden row holds each column's widest value, so the columns keep their widths as it scrolls.
   const LONG = 200, MARGIN = 30; const big = list.length > LONG;
   const rowH = useRef(58); const [win, setWin] = useState({ from: 0, to: 80 });
   const span = (top: number, height: number) => { const from = Math.max(0, Math.floor(top / rowH.current) - MARGIN); return { from, to: from + Math.ceil(height / rowH.current) + 2 * MARGIN }; };
-  const onScroll = () => { const l = listRef.current; if (!l) return; tuckOn(l); if (!big) return; const w = span(l.scrollTop, l.clientHeight); if (Math.abs(w.from - win.from) > MARGIN / 3) setWin(w); };
+  const onScroll = () => {
+    const l = listRef.current; if (!l) return; tuckOn(l); if (!big) return;
+    const w = span(l.scrollTop, l.clientHeight);
+    const reachedTop = w.from === 0 && win.from !== 0;   // the first rows are always drawn at the top, never left as space
+    if (reachedTop || Math.abs(w.from - win.from) > MARGIN / 3) setWin(w);
+  };
   /** the row at `i` drawn and scrolled into view, for the keyboard and for the open question */
   const reveal = (i: number) => {
     const l = listRef.current; if (!big || !l || i < 0) return;
@@ -149,7 +155,7 @@ export function QaPage({ dealId }: { dealId: string }) {
   const { focusRow, close } = useQaFocus(listRef, sel?.id ?? null, setCursor, s.ui.searchFocus);
   const escClose = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); close(); } };
   // the open question's place in the list, and a step to the one before or after it (the panel's arrows)
-  const selAt = sel ? list.findIndex((r) => r.id === sel.id) : -1;
+  const selAt = selectedRowIndex(list, sel?.id ?? null);
   const step = (by: number) => { const r = list[selAt + by]; if (r) select(r.id); };
   // A question deleted from the panel moves the panel to its neighbor. If the delete is undone while the panel is still
   // there, the panel goes back to the question that came back; once the person has moved on, it stays where they are.
@@ -410,8 +416,6 @@ function MoreMenu({ dealId, hasQuestions }: { dealId: string; hasQuestions: bool
   );
 }
 
-/** how many questions a confirmation names before "and N more" */
-const LISTED = 20;
 const count = (n: number, one: string, many: string) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
 /**
  * "Undo the last import?" (a confirmation, not an Undo afterwards). It says what will happen before
@@ -429,7 +433,7 @@ export function UndoImportDialog({ dealId }: { dealId: string }) {
     <Modal onClose={close} label="Undo the last import?" blur className="sdlg dddlg">
       <DialogHead title="Undo the last import?" onClose={close} />
       <p class="ddtext" id="ui-what">{w.ok ? `${what}.` : w.error.message}</p>
-      {named.length > 0 && <p class="ddtext" id="ui-kept">{count(named.length, 'question changed', 'questions changed')} since and {named.length === 1 ? 'stays as it is' : 'stay as they are'}: {named.slice(0, LISTED).map((n) => `Q${n}`).join(', ')}{named.length > LISTED ? ` and ${(named.length - LISTED).toLocaleString('en-US')} more` : ''}.</p>}
+      {named.length > 0 && <p class="ddtext" id="ui-kept">{undoKeptLine(named)}</p>}
       {/* refused, there is nothing to choose: the × closes it, as every dialog (design.md; #1069) */}
       {w.ok && <div class="xfoot"><span class="grow" />
         <button type="button" class="btn sm" id="ui-keep" data-autofocus onClick={close}>Keep the Import</button>
@@ -485,8 +489,8 @@ export function Pick(props: PickProps) {
   const [hi, setHi] = useState<string | null>(null);   // the option the list has reached; null while the list is shut
   // (stepping to another question shuts the list: Detail draws its panel afresh for each question, by its key)
   const btn = useRef<HTMLButtonElement>(null); const list = useRef<HTMLDivElement>(null);
-  const off = (x: string) => !!options.find((o) => o.v === x)?.off;
-  const can = options.filter((o) => !o.off).map((o) => o.v);
+  const off = (x: string) => optionOff(options, x);
+  const can = pickableValues(options);
   const pick = (x: string) => { setHi(null); if (x !== value) onPick(x); };
   const onKeyDown = (e: KeyboardEvent) => {
     const k = e.key;
@@ -908,10 +912,6 @@ function DraftAllButton({ dealId, eligible }: { dealId: string; eligible: number
     class="long">Draft All Open</span><span class="short">Draft All</span></button></span>;
 }
 
-/** where each field the Q&A log holds shows in a row: its column's class (a field with no column of its own, or whose column is off, marks the question) */
-const COLUMN: Record<string, string> = { priority: 'pr', askedBy: 'by', text: 'q', response: 'rs', respondedBy: 'rby', responded: 'rdt', status: 'stc' };
-const FIELD_NAME: Record<string, string> = { text: 'Question', askedBy: 'Submitted by', received: 'Received', workstream: 'Workstream', priority: 'Priority', status: 'Status', response: 'Response', respondedBy: 'Responded by', responded: 'Response date' };
-
 /**
  * One row of the Q&A list. Option A: a question in two versions has the stripe an open finding has and its
  * Response cell says only "Two versions", in --high (the Status cell does, with the Response column off); a cell taken in
@@ -920,13 +920,15 @@ const FIELD_NAME: Record<string, string> = { text: 'Question', askedBy: 'Submitt
 function QaRow({ r, hide, wide, versions, changed, was = {}, mark, waiting, beside, draftNote }: { r: Question; hide: Record<string, boolean>; wide: boolean; versions: string; changed: string[]; /** what each changed field held before, for the tooltip */ was?: Record<string, string>; mark: string; waiting: string; /** a ready draft beside a response, for the cell's tooltip */ beside: string; draftNote: string }) {
   const shown = (c: string) => ({ pr: !hide.priority, by: !hide.askedBy, q: true, rs: wide && !hide.response, rby: wide && !hide.respondedBy, rdt: wide && !hide.responded, stc: wide && !hide.status })[c];
   // a changed field with no column showing marks the question cell
-  const at = new Set(changed.map((k) => (COLUMN[k] && shown(COLUMN[k]) ? COLUMN[k] : 'q')));
-  const names = (c: string) => changed.filter((k) => (COLUMN[k] && shown(COLUMN[k]) ? COLUMN[k] : 'q') === c).map((k) => FIELD_NAME[k] ?? k).join(', ');
-  const cls = (c: string) => `${c}${at.has(c) ? ' chg' : ''}`;
+  const cells = changedColumnCells(changed, was, shown);
+  const cls = (c: string) => `${c}${cells.has(c) ? ' chg' : ''}`;
   // the tooltip says what the cell held before, shortened to a line: "Response changed in the Q&A log · was: Fabrikam"
-  const before = (c: string) => changed.filter((k) => (COLUMN[k] && shown(COLUMN[k]) ? COLUMN[k] : 'q') === c && was[k] !== undefined).map((k) => { const v = was[k].replace(/\s+/g, ' ').trim(); return v.length > 80 ? `${v.slice(0, 79)}…` : v || '(blank)'; });
-  const chg = (c: string) => { if (!at.has(c)) return null; const tip = [`${names(c)} changed in the Q&A log`, ...before(c).map((v) => `was: ${v}`)].join(' · ');
-    return <i class="chgi" role="img" aria-label={tip} title={tip}><Icon name="logedit" size={15} /></i>; };
+  const chg = (c: string) => {
+    const cell = cells.get(c);
+    if (!cell) return null;
+    const tip = [`${cell.names} changed in the Q&A log`, ...cell.was.map((v) => `was: ${v}`)].join(' · ');
+    return <i class="chgi" role="img" aria-label={tip} title={tip}><Icon name="logedit" size={15} /></i>;
+  };
   const vword = <b class="cfw">{versions}</b>;
   return (<>
     <span class="n">{r.n}</span>
