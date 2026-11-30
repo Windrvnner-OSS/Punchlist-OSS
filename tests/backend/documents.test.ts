@@ -241,7 +241,7 @@ describe('documents on real folders', () => {
       expect(val(await a.docs.scanFolder(dotted)).files).toBe(1);
       expect(val(await a.docs.scanFolder(housekeeping)).files).toBe(0);
     });
-    it('indexing reads dot-named documents and names every empty file it cannot turn into pages', async () => {
+    it('indexing reads dot-named documents and names every empty file as empty', async () => {
       const root = tmp(); const vdr = path.join(root, 'vdr');
       for (let i = 0; i < 200; i++) put(vdr, `folder ${i % 10}/doc ${i}.pdf`, pdf(`document ${i}`));
       for (let i = 0; i < 20; i++) put(vdr, `.hidden ${i}/real ${i}.pdf`, pdf(`hidden ${i}`));
@@ -251,9 +251,7 @@ describe('documents on real folders', () => {
       const a = pc(root, 'office'); const p = await indexAll(a, vdr);
       expect(p.log[0]).toBe('Indexed 240 files');
       expect(a.docs.records('d1').map((r) => r.name)).toEqual(expect.arrayContaining(['real 0.pdf', '.note 0.pdf']));
-      expect(p.log.join('\n')).toMatch(
-        /10 files could not be turned into pages and were not indexed: .*folder 1\/empty 0\.pdf/,
-      );
+      expect(p.log).toContainEqual(expect.stringMatching(/^10 files are empty: .*folder 1\/empty 0\.pdf/));
     }, 120000);
     it('a file whose details cannot be read (locked, not allowed, or the share failing for it) is listed as unreadable and named', async () => {
       const root = tmp(); const vdr = path.join(root, 'vdr');
@@ -299,7 +297,33 @@ describe('documents on real folders', () => {
       for (let run = 0; run < 2; run++) {
         const log = (await indexAll(a, vdr)).log;
         expect(log).toContainEqual(expect.stringMatching(/^61 files are empty: empty 0\.pdf, empty 1\.docx, .* and 56 more$/));
+        // an empty file is named once: not again as unread, not paged, or without text
+        expect(log.filter((line) => !/^Indexed |^61 files are empty/.test(line))).toEqual([]);
       }
+    }, 120000);
+    /** whether this machine lets a test make symbolic links (Windows needs a privilege) */
+    const canLink = (() => {
+      const probe = tmp();
+      try { fs.symlinkSync(probe, path.join(probe, 'link'), 'dir'); return true; } catch { return false; }
+    })();
+    it.skipIf(!canLink)('reads a link to a file as that file, and names a link to a folder or to nothing', async () => {
+      const root = tmp(); const vdr = path.join(root, 'vdr'); const elsewhere = path.join(root, 'elsewhere');
+      for (let i = 0; i < 200; i++) put(vdr, `folder ${i % 10}/doc ${i}.pdf`, pdf(`document ${i}`));
+      for (let i = 0; i < 10; i++) {
+        put(elsewhere, `target ${i}.pdf`, pdf(`linked ${i}`));
+        fs.symlinkSync(path.join(elsewhere, `target ${i}.pdf`), path.join(vdr, `folder 0/link ${i}.pdf`));
+      }
+      for (let i = 0; i < 3; i++) fs.symlinkSync(elsewhere, path.join(vdr, `folder 1/dirlink ${i}`), 'dir');
+      for (let i = 0; i < 2; i++) {
+        fs.symlinkSync(path.join(elsewhere, 'missing.pdf'), path.join(vdr, `folder 2/dangling ${i}.pdf`));
+      }
+      const listed = await walk(vdr);
+      expect(listed.filter((f) => !f.unreadable).length).toBe(210);
+      expect(listed.filter((f) => f.unreadable).map((f) => path.basename(f.rel)).sort())
+        .toEqual(['dangling 0.pdf', 'dangling 1.pdf', 'dirlink 0', 'dirlink 1', 'dirlink 2']);
+      const a = pc(root, 'office'); const p = await indexAll(a, vdr);
+      expect(a.docs.records('d1').map((r) => r.name)).toContain('link 0.pdf');
+      expect(p.log).toContainEqual(expect.stringMatching(/^5 files could not be read: /));
     }, 120000);
     it('an empty spreadsheet is named as empty on every run, and the look at the folders settles', async () => {
       const root = tmp(); const vdr = path.join(root, 'vdr');

@@ -279,7 +279,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A PDF, or a document converted to one, any page of whose text cannot be read keeps its pages and is listed without
   words, named as not read on every run and read again by the next run and the next check of the folders, also after a
   restart; it is never recorded with no words or with only some pages' words (#1056).
-- Indexing reads every file in a deal folder, dot-named and empty files included. Only housekeeping files of the operating system and Office (`~$` lock files, `.DS_Store`, `Thumbs.db`, `desktop.ini`, `$RECYCLE.BIN`, `System Volume Information`) are left out. The indexing log names a file that cannot be read or whose details cannot be read, an attached file that is missing, and every empty file.
+- Indexing reads every file in a deal folder, dot-named and empty files included. Only housekeeping files of the operating system and Office (`~$` lock files, `.DS_Store`, `Thumbs.db`, `desktop.ini`, `$RECYCLE.BIN`, `System Volume Information`) are left out. The indexing log names a file that cannot be read or whose details cannot be read, an attached file that is missing, and every empty file, once. A link to a file is read as that file; a link to a folder or to nothing is named.
 - A deal's folders are checked for changes every 5 minutes.
 - LibreOffice, bundled with the app, is the only document converter; a converted document that has tracked changes shows them as markup, and one with none is converted as it is.
 - For tracked changes and blacklines, a Word file's own tracked changes are fact, and the clean draft is the source of

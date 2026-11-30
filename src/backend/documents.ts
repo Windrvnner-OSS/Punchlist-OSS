@@ -189,14 +189,18 @@ export async function walk(dir: string, failed?: { dir: string; code: string }[]
     // the files of one folder are looked at a few dozen at a time; their order in the listing stays the folder's order
     const stats = new Map<string, fs.Stats>();
     const unreadable = new Map<string, string>();
-    const files = kept.filter((e) => e.isFile());
+    // a symbolic link is looked at through to what it points at: a file is a file, anything else is named
+    const files = kept.filter((e) => e.isFile() || e.isSymbolicLink());
     for (let i = 0; i < files.length; i += 32) {
       await Promise.all(files.slice(i, i + 32).map(async (e) => {
         try {
-          stats.set(e.name, await fs.promises.stat(path.join(d, e.name)));
+          const st = await fs.promises.stat(path.join(d, e.name));
+          if (st.isFile()) stats.set(e.name, st);
+          else unreadable.set(e.name, st.isDirectory() ? 'EISDIR' : 'UNKNOWN');
         } catch (err) {
           const code = (err as { code?: string })?.code ?? '';
-          if (code !== 'ENOENT') unreadable.set(e.name, code || 'UNKNOWN');   // ENOENT: gone since it was listed
+          // ENOENT on a file is gone since it was listed; on a link it is a link to nothing
+          if (code !== 'ENOENT' || e.isSymbolicLink()) unreadable.set(e.name, code || 'UNKNOWN');
         }
       }));
     }
@@ -903,8 +907,11 @@ export function nodeDocuments(o: DocumentsOptions) {
             if (unpageable) unpagedHere.set(f.abs, { size: f.size, mtimeMs: f.mtimeMs });
             if (stuck && pages === undefined) {   // pages it already had stay; only its words are missing
               asPages = false;
-              unpaged++;
-              skipped.unpaged.push(f.rel);
+              // an empty file is named once, as empty (see `empty` below)
+              if (f.size > 0) {
+                unpaged++;
+                skipped.unpaged.push(f.rel);
+              }
             }
             // listed without words; its folder keeps no listing, so it is read again (#1056, #1023)
             // an empty file is named as empty and has nothing more to read until it changes, which shows in the listing
@@ -919,7 +926,7 @@ export function nodeDocuments(o: DocumentsOptions) {
                 const line = { docId, hash, name, folder: folder.path, rel: f.rel, size: bytesRead };
                 say(dealId, { ...line, ...readOf(fileRead) });
               }
-              indexed++; if (words !== undefined && !words.length) skipped.wordless.push(f.rel);
+              indexed++; if (words !== undefined && !words.length && f.size > 0) skipped.wordless.push(f.rel);
             }
           }
         } finally { if (local) fs.rmSync(path.dirname(local), { recursive: true, force: true }); }
