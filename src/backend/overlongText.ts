@@ -1,0 +1,28 @@
+// A model's text goes into one Excel cell. A reply with text over the target (`limits.textShare` of a cell) cannot
+// be used: it is asked again like any reply its caller cannot use, and is never cut (docs/decisions.md, cell limit).
+import { MODEL_TEXT_MAX, overTarget } from '../domain/importExport';
+import { objectsIn, prose, readJson } from './lenient';
+
+/** Whether a string anywhere in a parsed reply, or the strings of a list together, are over the target. */
+function anyOver(value: unknown): boolean {
+  if (typeof value === 'string') return overTarget(value);
+  if (!value || typeof value !== 'object') return false;
+  if (!Array.isArray(value)) return Object.values(value).some((v) => anyOver(v));
+  // the strings of a list (a detail's paragraphs, a gap's needs) are saved into one cell, as `prose` reads them
+  if (overTarget(prose(value))) return true;
+  return value.some((x) => anyOver(x));
+}
+
+/** `Unusable` for a call whose reply text can reach a cell: true when any text in the reply is over the target. */
+export const overlongText = (text: string): boolean => {
+  // every object the reply holds, not only the first: the caller may read another one, and so may a later reader
+  const found = [...objectsIn(text), readJson(text, [])];
+  return found.some((reply) => !!reply && anyOver(reply));
+};
+
+/** what a call that is asked again after a reply with text over the target is told, in its prompt */
+export const OVER_TARGET_REASON = (() => {
+  const target = MODEL_TEXT_MAX.toLocaleString('en-US');
+  return `\n\nYour last reply had a text over ${target} characters. `
+    + `Keep every text you write under ${target} characters: each goes into one spreadsheet cell.`;
+})();

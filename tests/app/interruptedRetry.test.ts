@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { changedElsewhere } from '../../src/app/changedElsewhere';
 import { CreateQuestion, SetResponse } from '../../src/app/commands/questions';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateFinding, SetFindingStatus } from '../../src/app/commands/findings';
@@ -174,7 +175,7 @@ describe('Retry of interrupted work from Home', () => {
     const original = next.repo.transaction.bind(next.repo);
     next.repo.transaction = async (transaction) => {
       if (operationWrite(transaction, 'CreateQuestion', 'succeeded')) {
-        return { ok: false, error: { kind: 'conflict', message: 'Changed elsewhere' } };
+        return { ok: false, error: changedElsewhere('conflict') };
       }
       if (operationWrite(transaction, 'CreateQuestion', 'failed')) {
         return { ok: false, error: { kind: 'storageFull', message: 'The disk is full' } };
@@ -201,7 +202,7 @@ describe('Retry of interrupted work from Home', () => {
     const write = app.repo.transaction.bind(app.repo);
     app.repo.transaction = async (transaction) => {
       if (operationWrite(transaction, 'CreateQuestion', 'succeeded')) {
-        return { ok: false, error: { kind: 'conflict', message: 'Changed elsewhere' } };
+        return { ok: false, error: changedElsewhere('conflict') };
       }
       const result = await write(transaction);
       if (operationWrite(transaction, 'CreateQuestion', 'failed')) {
@@ -230,7 +231,7 @@ describe('Retry of interrupted work from Home', () => {
     const original = app.repo.transaction.bind(app.repo);
     app.repo.transaction = async (transaction) => {
       if (operationWrite(transaction, 'CreateQuestion', 'succeeded')) {
-        return { ok: false, error: { kind: 'conflict', message: 'Changed elsewhere' } };
+        return { ok: false, error: changedElsewhere('conflict') };
       }
       if (operationWrite(transaction, 'CreateQuestion', 'failed')) {
         return { ok: false, error: { kind: 'storageFull', message: 'The disk is full' } };
@@ -429,7 +430,7 @@ describe('Retry of interrupted work from Home', () => {
     peer.store.services.local = next.store.services.local;
     const transaction = peer.repo.transaction.bind(peer.repo);
     peer.repo.transaction = (change) => operationWrite(change, 'CreateQuestion', 'succeeded')
-      ? Promise.resolve({ ok: false, error: { kind: 'conflict', message: 'Changed elsewhere' } })
+      ? Promise.resolve({ ok: false, error: changedElsewhere('conflict') })
       : transaction(change);
     expect(await peer.store.retryOp(pending.id)).toMatchObject({ ok: false, error: { kind: 'conflict' } });
     await next.store.discardOp(pending.id);

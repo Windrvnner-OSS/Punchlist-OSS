@@ -116,6 +116,15 @@ describe('a check run', () => {
     expect(resultOf(seen, 2)).not.toContain('Permits');
   });
 
+  it('tells a folder opened already from one spelled in other capitals, which is no folder of the deal', async () => {
+    const say = [folder('Finance'), folder('finance'), folder('Finance')];
+    const { kit, seen } = kitWith((n) => say[n - 1] ?? answerOf({ id: ITEM, result: 'gap' }));
+    await agent(kit).check(question());
+    expect(resultOf(seen, 3)).toContain('No folder “finance”');
+    expect(resultOf(seen, 3)).not.toContain('already');
+    expect(resultOf(seen, 4)).toContain('You opened “Finance” already');
+  });
+
   it('finds documents by their paths with summaries, and says a repeated find was made already', async () => {
     const { kit, seen } = kitWith((n) => (n <= 2 ? find('facilities') : answerOf({ id: ITEM, result: 'gap' })));
     await agent(kit).check(question());
