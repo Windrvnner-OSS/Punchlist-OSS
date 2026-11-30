@@ -1892,7 +1892,7 @@ export function nodeAi(o: AiOptions) {
         for (const d of deals) {
           const still = `${lookFor}\nWhat has been read does not settle it. Still needed: ${need.join('; ')}`;
           const asked = await findFor(d, still).catch(sameUnlessUnreachable);
-          const found = recordsFor(d, [...(leftOver.get(d) ?? []), ...asked], Infinity);
+          const found = recordsFor(d, [...asked, ...(leftOver.get(d) ?? [])], Infinity);
           const extra = found.filter((r) => !have.has(r.docId)).slice(0, room);
           if (extra.length) extras.push({ d, recs: extra });
         }
