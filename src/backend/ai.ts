@@ -80,7 +80,7 @@ import { cleanDrafts, againstOf, type Against } from './blacklines';
 import { coreSet, shortNamesIn } from './core';
 import { sweep as sweepReports, type ReportLine } from './reports';
 import {
-  ReportSweeps, knownFindings, raiseFinding, citeFinding, reportFindingId, reportCandidates,
+  ReportSweeps, knownFindings, raiseFinding, citeFinding, reportCandidates,
 } from './reportsKit';
 import { docFamilies } from './related';
 import type { ChangeList } from './convert';
@@ -1252,7 +1252,8 @@ export function nodeAi(o: AiOptions) {
       say: async (report) => { await say(dealId, { report }); },
       claim: (keys) => claimFree(dealId, keys),
       release: async (keys) => { if (o.shared) await release(dealId, keys).catch(() => undefined); },
-      ask: (input, keys) => askJson(input, keys),
+      again: () => reportsSoon(dealId),
+      ask: (input, keys, back) => (back ? askSentBack(input, keys, back.usable, back.wrong) : askJson(input, keys)),
       unusable: (sent, keys, shown) => docsUnusable(sent, false, keys, where, shown),
       send: async (rec, share) => {
         const r = await send(sentOf(dealId, [rec]), false, share);
@@ -1263,7 +1264,7 @@ export function nodeAi(o: AiOptions) {
       raise: (id, issue) => raiseFinding(writes, dealId, id, issue),
       cite: (id, add) => citeFinding(writes, id, add),
       mark: async (id, why) => { await mark(id, why); },
-      idFor: (doc, title, n) => reportFindingId(dealId, doc, title, n),
+      newId: () => `f_${(o.newId ?? ulid)()}`,
     });
   }
 

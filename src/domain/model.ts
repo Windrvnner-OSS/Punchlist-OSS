@@ -269,6 +269,8 @@ export const Finding = Record.extend({
   aiTitle: z.boolean().optional(),
   /** the model chose the workstream (the same import): bookkeeping between two PCs' imports until a person changes it */
   aiWorkstream: z.boolean().optional(),
+  /** the document id of the advisor report whose read raised it (an issue of that report) */
+  report: z.string().optional(),
   /** a closed finding of the same title that this one was raised after: a person settled that one, and this is a new problem */
   earlier: z.string().optional(),
   /** the points of issues lists it is on: the list (its file's id and name), the point's number there, and its words */

@@ -105,6 +105,9 @@ export function readReply(prompt: string, name: string, issues = ISSUES[name] ??
   };
 }
 
+/** finding ids are made one after another, across kits, as the app's are unique */
+let made = 0;
+
 /** a kit over memory: the check log, the findings and the calls, with the stand-in models answering */
 export function kit(
   docs: DocRecord[],
@@ -181,7 +184,7 @@ export function kit(
     }),
     findings: async () => [...findings.values()].map(({ issue: _i, ...f }) => f),
     raise: async (id, issue) => {
-      if (!findings.has(id)) findings.set(id, { id, title: issue.title, issue });
+      if (!findings.has(id)) findings.set(id, { id, title: issue.title, report: issue.report, issue });
       return true;
     },
     mark: async (id, why) => {
@@ -192,7 +195,7 @@ export function kit(
       cites.push({ id, locs: sources.map((x) => x.loc) });
       return true;
     },
-    idFor: (doc, title, n) => `f_${doc}_${title}_${n}`,
+    newId: () => `f_${++made}`,
   };
   return { k, log, findings, calls, marks, cites, shownTo };
 }
