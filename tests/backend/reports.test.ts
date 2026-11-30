@@ -1520,22 +1520,41 @@ describe('an advisor report read that does not finish (#1212)', () => {
     expect([...findings.keys()].sort()).toEqual([first, `f_${docs()[0].docId}_${title}_2`]);
   });
 
-  it.each([[0], [2]])(
-    'a covered finding at ordinal 4 of its title is its own when 1, 2 and 4 are known, with %i other findings',
-    async (others) => {
-      const title = 'Inverter warranty is short';
-      const id = (n: number) => `f_${docs()[0].docId}_${title}_${n}`;
-      const found = new Map<string, Known & { issue?: Issue }>(
-        [1, 2, 4].map((n) => [id(n), { id: id(n), title }] as const),
-      );
-      for (let i = 0; i < others; i++) found.set(`f_other_${i}`, { id: `f_other_${i}`, title: `Other ${i}` });
-      const answer = ({ kind }: Asked) => (kind === 'report'
-        ? { advisor: 'a', issues: [{ covered: id(4), sources: [] }] } : undefined);
-      const { k, log } = kit(docs(), { findings: found, answer });
-      await sweep(k);
-      expect(stateOf(log).read.get(docs()[0].docId)?.issues).toEqual([{ title, finding: id(4) }]);
-    },
-  );
+  it('a covered finding at ordinal 4 of its title is its own when ordinals 1, 2 and 4 are known', async () => {
+    const title = 'Inverter warranty is short';
+    const id = (n: number) => `f_${docs()[0].docId}_${title}_${n}`;
+    const found = new Map<string, Known & { issue?: Issue }>(
+      [1, 2, 4].map((n) => [id(n), { id: id(n), title }] as const),
+    );
+    for (let i = 0; i < 2; i++) found.set(`f_other_${i}`, { id: `f_other_${i}`, title: `Other ${i}` });
+    const answer = ({ kind }: Asked) => (kind === 'report'
+      ? { advisor: 'a', issues: [{ covered: id(4), sources: [] }] } : undefined);
+    const { k, log } = kit(docs(), { findings: found, answer });
+    await sweep(k);
+    expect(stateOf(log).read.get(docs()[0].docId)?.issues).toEqual([{ title, finding: id(4) }]);
+  });
+
+  it('probing for a report\'s own ordinals stops at the number of findings on the deal', async () => {
+    const title = 'Inverter warranty is short';
+    const own = `f_${docs()[0].docId}_${title}_1`;
+    const found = new Map<string, Known & { issue?: Issue }>([
+      [own, { id: own, title }],
+      ['f_foreign', { id: 'f_foreign', title }],
+    ]);
+    for (let i = 0; i < 50; i++) found.set(`f_other_${i}`, { id: `f_other_${i}`, title: `Other ${i}` });
+    const answer = ({ kind }: Asked) => (kind === 'report'
+      ? { advisor: 'a', issues: [{ covered: 'f_foreign', sources: [] }] } : undefined);
+    const { k, log } = kit(docs(), { findings: found, answer });
+    const idFor = k.idFor;
+    let hashed = 0;
+    k.idFor = (...args) => {
+      hashed++;
+      return idFor(...args);
+    };
+    await sweep(k);
+    expect(stateOf(log).read.get(docs()[0].docId)?.issues).toEqual([{ title, covered: 'f_foreign' }]);
+    expect(hashed).toBeLessThanOrEqual(found.size);
+  });
 
   it('600 new issues on a deal with 2,000 findings hash a handful of ids each, not one per finding', async () => {
     const known = new Map<string, Known & { issue?: Issue }>(

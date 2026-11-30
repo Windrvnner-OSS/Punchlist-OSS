@@ -147,7 +147,7 @@ class ReportRead {
 
   /**
    * The ordinals of a title that are on the deal, found by hashing from 1. A title with none stops at the first miss.
-   * One with some goes on past a gap until every finding of that title is accounted for, at most to twice the
+   * One with some goes on past a gap until every finding of that title is accounted for, and no further than the
    * findings on the deal, so a finding that is not this report's own cannot make it hash without end.
    */
   private ownIds(title: string, known: Known[]) {
@@ -155,7 +155,7 @@ class ReportRead {
     if (had) return had;
     const own = new Set<string>();
     const sameTitle = known.filter((f) => f.title === title).length;
-    for (let n = 1; n <= known.length * 2 && own.size < sameTitle; n++) {
+    for (let n = 1; n <= known.length && own.size < sameTitle; n++) {
       const id = this.k.idFor(this.rec.docId, title, n);
       if (this.ids.has(id)) own.add(id);
       else if (!own.size) break;
