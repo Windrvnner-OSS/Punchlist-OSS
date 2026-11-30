@@ -32,12 +32,24 @@ describe('a typed search matches the start of words', () => {
     expect(wordStartMatcher('  CAT  lo ')('location of the cat')).toBe(true);
     expect(wordStartMatcher('cat dog')('location of the cat')).toBe(false);
   });
-  it('splits as the search index does and keeps letters of any alphabet', () => {
+  it('finds names written in camel case and ampersand abbreviations with a plural', () => {
+    expect(wordStartMatcher('nextera')('NextEra Energy')).toBe(true);
+    expect(wordStartMatcher('jpmorgan')('JPMorgan Chase')).toBe(true);
+    expect(wordStartMatcher('100mw')('100MW plant')).toBe(true);
+    expect(wordStartMatcher('t&c')('T&Cs apply')).toBe(true);
+  });
+  it('splits at breaks and keeps letters of any alphabet', () => {
     expect(wordStartMatcher('o&m')('The O&M plan')).toBe(true);
     expect(wordStartMatcher('rés')('Résumé')).toBe(true);
     expect(wordStartMatcher('res')('Résumé')).toBe(false);
     expect(wordStartMatcher('q12')('Q12 Provide the model')).toBe(true);
     expect(wordStartMatcher('(a')('apple')).toBe(true);
+  });
+  it('gives each typed text its own answer when searches alternate', () => {
+    const foo = wordStartMatcher('foo');
+    const bar = wordStartMatcher('bar');
+    const again = wordStartMatcher('foo');
+    expect([foo('foo x'), bar('foo x'), again('foo x'), foo('bar')]).toEqual([true, false, true, false]);
   });
   it('keeps everything for a blank box and matches nothing for punctuation alone', () => {
     expect(wordStartMatcher('')('anything')).toBe(true);
