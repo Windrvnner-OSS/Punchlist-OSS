@@ -112,8 +112,17 @@ describe('the checklist as it stands', () => {
     // a new document arrives that is said to bear on all three: the fast model looks at them again and finds them as they were
     recs.d1 = [...recs.d1, doc(4, 'Side letter.pdf', { words: ['side', 'letter', 'facility'] })];
     const n = s.calls.length; val(await s.ai.firstPass('d1'));
-    const quick = s.calls.slice(n); expect(quick.length).toBeGreaterThan(0); expect(quick.every((c) => c.model === 'fast')).toBe(true);
-    expect(quick.every((c) => !c.prompt.includes('"where"'))).toBe(true);                                                  // the cheap look stays cheap
+    const quick = s.calls.slice(n);
+    const looks = quick.filter((c) => c.model === 'fast');
+    expect(looks.length).toBeGreaterThan(0);
+    // the cheap look stays cheap
+    expect(looks.every((c) => !c.prompt.includes('"where"'))).toBe(true);
+    // the three passes are a pool under five, so all are sampled: the standard model re-settles each, and asks for
+    // places
+    const sample = quick.filter((c) => c.model === 'standard');
+    expect(sample.length).toBeGreaterThan(0);
+    expect(sample.every((c) => c.prompt.includes('"where"'))).toBe(true);
+    expect(quick.length).toBe(looks.length + sample.length);
     const after = val(await s.ai.checklist('d1'));
     expect(after.map((r) => [r.id, r.result, r.sources])).toEqual(before.map((r) => [r.id, r.result, r.sources]));       // nothing lost by being looked at again
     expect(after.some((r, i) => r.at !== before[i].at)).toBe(true);                                                       // and it was written down again, not skipped

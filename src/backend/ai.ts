@@ -90,7 +90,12 @@ import {
   RATINGS, riskGroups, keyRisksOf, unratedFindings, type Grouped, type Rating, type RiskGroup,
 } from '../domain/memo';
 import { SERVICE, control } from '../control';
-import { view, openRounds, serves, factsOf, finishedAt, need, undone, blockOf, unitOf, owner, findingIdFor, docsHash, isItem, itemOf, findingOf, counts, Observer, type View, type RoundState, type RoundKind, type RoundDef, type Piece, type RLine, type PieceFacts } from './rounds';
+import {
+  view, openRounds, serves, factsOf, finishedAt, need, undone, blockOf, unitOf, owner, findingIdFor, docsHash, isItem,
+  itemOf, findingOf, counts, Observer,
+  type View, type RoundState, type RoundKind, type RoundDef, type Piece, type RLine, type PieceFacts, type LookedItem,
+} from './rounds';
+import { lookResult, lookSame, lookOf, lookBefore } from './roundsLook';
 import { retrier, type RetryOptions } from './retry';
 
 /** One thing the first pass checks. `id` is the checklist's own and must stay the same from run to run. */
@@ -161,6 +166,9 @@ export interface AiOptions {
   shortlist?: number;
   /** most calls one search run of the chat agent makes (default: control.limits.searchCalls) */
   searchCalls?: number;
+  /** percent of passes the standard model checks again, and the fewest it does (default: control.limits.sample*) */
+  samplePercent?: number;
+  sampleLeast?: number;
   /** a folder of more documents than this is read by the chat agent only once the person agrees (default: control.limits.folderDocs) */
   folderDocs?: number;
   /** findings or questions one search of them gives the chat agent a page (default: control.limits.searchPage) */
@@ -1926,7 +1934,7 @@ export function nodeAi(o: AiOptions) {
   const guards = new Map<string, () => Promise<void>>();
   async function say(dealId: string, line: Omit<CheckLine, 'v' | 'at' | 'n'>, unguarded = false) {
     // only what a batch settles is held back when the PC has slept or rejoined: lines that say who is in a round, and what it is, are always written
-    const settles = line.item || line.glanced || line.verified || line.sample || line.skipped;
+    const settles = line.item || line.looked || line.glanced || line.verified || line.sample || line.skipped;
     if (!unguarded && settles) await guards.get(dealId)?.();
     if (!seen.has(dealId)) await lines(dealId);
     const n = (seen.get(dealId) ?? 0) + 1; seen.set(dealId, n);
@@ -3171,7 +3179,12 @@ export function nodeAi(o: AiOptions) {
     // a gap already searched for on these same documents is not searched again: nothing has arrived that a search could find (cost)
     // (and worded the same: a reworded item is searched for afresh, and never shows the old wording's searches)
     const searched = (it: ChecklistItem) => { const l = prior.get(it.id); return l?.result === 'gap' && l.run === run && l.text === it.text && !!l.trail?.length; };
-    const note = async (it: ChecklistItem, result: Outcome, finding?: string, more: { where?: Source[] | CheckLine['where']; why?: string } = {}) => {
+    const note = async (
+      it: ChecklistItem,
+      result: Outcome,
+      finding?: string,
+      more: { where?: Source[] | CheckLine['where']; why?: string; pass?: true } = {},
+    ) => {
       const where = result === 'ok' ? (more.where ?? []).flatMap((x) => (x.docId ? [{ docId: x.docId, loc: x.loc, ...(x.quote ? { quote: x.quote } : {}) }] : [])) : [];
       // the documents a satisfied item was settled on count among those it was read against, so that one of them going is noticed
       const trail = trailOf.get(it.id)?.length
@@ -3188,6 +3201,7 @@ export function nodeAi(o: AiOptions) {
         ...(finding ? { finding } : {}),
         ...(where.length ? { where } : {}),
         ...(result === 'unsettled' && more.why ? { why: more.why } : {}),
+        ...(more.pass ? { pass: true as const } : {}),
         ...trail,
       };
       await say(dealId, line); latest.set(it.id, { v: 1, at: '', ...line });
@@ -3448,12 +3462,33 @@ export function nodeAi(o: AiOptions) {
      * the settled-on documents leave open, are searched for by the agent. An item with nothing left to read it against
      * is left unsettled: it is not satisfied and it is not a gap.
      */
-    const work = async (todo: ChecklistItem[], recorded = false) => {
-      const own = new Map(todo.map((it) => [it.id, recorded ? withClean(dealId, settledOn(it)) : []] as const));
+    const work = async (todo: ChecklistItem[], recorded = false, from = new Map<string, string[]>()) => {
+      // a flagged or sampled item starts from the documents its look cited, all of them or none (#1553)
+      const cited = (it: ChecklistItem) => {
+        const ids = from.get(it.id) ?? [];
+        return ids.length && ids.every((id) => byId.has(id)) ? ids.map((id) => byId.get(id)!) : [];
+      };
+      const start0 = (it: ChecklistItem) => (from.has(it.id) ? cited(it) : recorded ? settledOn(it) : []);
+      const own = new Map(todo.map((it) => [it.id, withClean(dealId, start0(it))] as const));
       const start = todo.filter((it) => own.get(it.id)!.length);
       const back = start.length ? await settleOwn(start, own, false) : [];
       for (const it of back) rejected.add(it.id);
       await search([...todo.filter((it) => !own.get(it.id)!.length), ...back]);
+    };
+    /** the result a look is compared with: an ok or a gap, worded as it was, every document it rests on still here */
+    const baselineOf = (it: ChecklistItem) => {
+      const l = prior.get(it.id);
+      if (!l || l.text !== it.text) return undefined;
+      if (l.result === 'gap') return l;
+      return l.result === 'ok' && !!l.where?.length && l.where.every((w) => byId.has(w.docId)) ? l : undefined;
+    };
+    /** a pass the look found is written as a result: an ok on the places it rests on, or a gap with its trail */
+    const passWritten = async (it: ChecklistItem, result: 'ok' | 'gap', docs: string[], where?: Source[]) => {
+      const l = prior.get(it.id); const base = baselineOf(it);
+      readFor.set(it.id, new Set(docs));
+      if (base && l?.need) needOf.set(it.id, l.need);
+      if (result === 'gap') { await note(it, 'gap', undefined, { pass: true }); return; }
+      await note(it, 'ok', undefined, { where: base ? l?.where : where, pass: true });
     };
     /**
      * The quick look at settled items by the fast model: does each still come out as recorded? Those that do are
@@ -3461,36 +3496,44 @@ export function nodeAi(o: AiOptions) {
      * documents it was read against, so the same look is not taken again while nothing changes.
      */
     const glance = async (items: ChecklistItem[], record = false) => {
-      const passed: ChecklistItem[] = []; const flagged: ChecklistItem[] = []; const looks: { item: string; same: boolean; was?: Outcome }[] = [];
-      /** one item looked at: `now` is what the look said of it ('none' for a gap) */
-      const judge = async (it: ChecklistItem, now: string | undefined, docs: string[]) => {
-        const l = prior.get(it.id); const was = l?.result; const same = (was === 'ok' && now === 'ok') || (was === 'gap' && now === 'none');
-        (same ? passed : flagged).push(it); looks.push({ item: it.id, same, ...(was ? { was } : {}) });
-        if (same && record) { readFor.set(it.id, new Set(docs)); if (l?.need) needOf.set(it.id, l.need); await note(it, was as Outcome, undefined, was === 'ok' ? { where: l?.where } : {}); }   // still satisfied: the places it was settled on stand
+      const passed: ChecklistItem[] = []; const flagged: ChecklistItem[] = []; const looks: LookedItem[] = [];
+      const writes: (() => Promise<void>)[] = [];
+      /** one item looked at: `now` is what the look said ('none' for a gap, undefined when it could not be had) */
+      const judge = (it: ChecklistItem, now: string | undefined, docs: string[], where?: Source[]) => {
+        const l = prior.get(it.id); const base = baselineOf(it); const result = lookResult(now);
+        const same = lookSame(base?.result, !l?.result, result);
+        (same ? passed : flagged).push(it);
+        const was = base ? { was: base.result } : {};
+        looks.push({ item: it.id, result, same, docs, ...(where ? { where } : {}), ...was });
+        const pass = result === 'ok' || result === 'gap';
+        if (same && (record || !base) && pass) writes.push(() => passWritten(it, result, docs, where));
       };
       // each satisfied item is looked at against the documents it was settled on; the others are searched for
-      const own = new Map(items.map((it) => [it.id, withClean(dealId, settledOn(it))] as const));
+      const own = new Map(items.map((it) => [it.id, baselineOf(it) ? withClean(dealId, settledOn(it)) : []] as const));
       const open = items.filter((it) => !own.get(it.id)!.length);
       const { rounds, lost } = await sendOwn(items.filter((it) => own.get(it.id)!.length), own);
-      for (const [it] of lost) await judge(it, undefined, []);
+      for (const [it] of lost) judge(it, undefined, []);
       for (const r of rounds) {
         if (r.chosen.length && !r.docs.length && !awayAmong(dealId, r.unsent)) { open.push(...r.items); continue; }   // as in `settleOwn`
         // a pause that a run of long items caused, while replies were coming back whole, is cleared for each new handful, as in `settle`
         const fast = room.get(m.fast); if (fast?.whole) fast.stuck = 0;
         const seen = r.docs.length ? await ask(r.items, r.docs, m.fast) : null;
-        for (const it of r.items) await judge(it, seen?.get(it.id)?.kind, r.docs.map((x) => x.docId));
+        for (const it of r.items) judge(it, seen?.get(it.id)?.kind, r.docs.map((x) => x.docId));
       }
-      for (const it of open.filter(searched)) await judge(it, 'none', prior.get(it.id)!.docs ?? []);
+      for (const it of open.filter(searched)) judge(it, 'none', prior.get(it.id)!.docs ?? []);
       for (const part of batches(open.filter((it) => !searched(it)))) {
         const out = await checkBatch(agentRun, part);
         for (const it of part) {
           const r = out.get(it.id)!;
           if (r.kind !== 'weak') trailOf.set(it.id, r.trail);
+          if (r.kind === 'gap' && r.need) needOf.set(it.id, r.need);
           const now = r.kind === 'gap' ? (r.closed || r.unread ? 'held' : 'none') : r.kind;
-          await judge(it, now, r.kind === 'gap' ? r.read : r.kind === 'weak' ? [] : r.where.map((x) => x.docId));
+          const cited = r.kind === 'ok' || r.kind === 'finding' ? r.where : undefined;
+          judge(it, now, r.kind === 'gap' ? r.read : cited ? cited.map((x) => x.docId) : [], cited);
         }
       }
-      return { passed, flagged, looks };
+      /** what a pass writes once its look is on the log (#1553): its result, with the places it rests on */
+      return { passed, flagged, looks, write: async () => { for (const w of writes) await w(); } };
     };
     /** write that the run got to the end, and with `full` that it was a check of everything */
     const finish = async (full?: FullCheck) => {
@@ -3833,9 +3876,10 @@ export function nodeAi(o: AiOptions) {
      *
      * The quick check: the fast model goes over everything. Whatever it does not confirm is put to the standard model
      * before anything changes: an item gets its full check, and a finding is marked for a person to reassess if the
-     * standard model agrees it no longer stands. Then a sample of what the fast model passed, a tenth of each block
-     * rounded up, is checked by the standard model too. Where they disagree the standard model's answer stands; and if
-     * it overturns more than one in five of the sample, `offerDeep` says so.
+     * standard model agrees it no longer stands. Then a sample of what the fast model passed, the share set by
+     * `control.limits.samplePercent` (at least `sampleLeast`), is checked by the standard model too. Where they
+     * disagree the standard model's answer stands; and if it overturns more than one in five of the sample,
+     * `offerDeep` says so.
      *
      * The deep check (`deep`): the standard model on everything, no sample.
      *
@@ -4129,6 +4173,31 @@ export function nodeAi(o: AiOptions) {
     if (first.nd === 'check' || first.nd === 'sample') return sorted.filter((t) => rank(t) === r).slice(0, batch);
     return [first];
   }
+  /** the documents the fast model cited for the items whose look is on the log, to settle them on (#1553) */
+  const citedByLooks = (on: ChecklistItem[], facts: Map<string, PieceFacts>) => {
+    const out = new Map<string, string[]>();
+    for (const it of on) {
+      const l = lookOf(facts.get(`item:${it.id}`) ?? {});
+      if (l && (l.result === 'ok' || l.result === 'finding') && l.docs.length) out.set(it.id, l.docs);
+    }
+    return out;
+  };
+  /** the fast look at some items: its line first, then the passes it found as results (#1553) */
+  async function lookAt(dealId: string, R: RoundState, on: ChecklistItem[], x: Ctx) {
+    const g = await x.glance(on, R.def.kind === 'first');
+    await say(dealId, { looked: { round: R.def.id, items: g.looks } });
+    await g.write();
+  }
+  /** the standard model settles sampled passes again; each sample line says what the item came to */
+  async function sampleOf(dealId: string, R: RoundState, on: ChecklistItem[], x: Ctx, facts: Map<string, PieceFacts>) {
+    await x.work(on, true, citedByLooks(on, facts));
+    for (const it of on) {
+      const before = lookBefore(facts.get(`item:${it.id}`));
+      const after = x.latest.get(it.id)?.result;
+      const outcome = { ...(before ? { before } : {}), ...(after ? { after } : {}) };
+      await say(dealId, { sample: { round: R.def.id, key: `item:${it.id}`, ...outcome } });
+    }
+  }
   type Ctx = Extract<Awaited<ReturnType<typeof open>>, { ok: true }>['value'];
   /** One batch: what it writes belongs to the round; effects (a finding, a mark) are written before the line that says the piece is done. */
   async function runBatch(dealId: string, R: RoundState, ts: Todo[], x: Ctx, facts: Map<string, PieceFacts>) {
@@ -4137,9 +4206,10 @@ export function nodeAi(o: AiOptions) {
       const on: ChecklistItem[] = [];
       for (const t of ts) { const it = x.list.find((y) => y.id === itemOf(t.p)); if (it) on.push(it); else await say(dealId, { skipped: { round: R.def.id, key: t.p.key, why: 'It is no longer on the checklist' } }); }
       if (!on.length) return;
-      if (nd === 'check') await x.work(on, R.def.kind !== 'first');
-      else if (nd === 'glance') { const g = await x.glance(on, R.def.kind === 'first'); await say(dealId, { glanced: { round: R.def.id, items: g.looks } }); }
-      else if (nd === 'sample') { await x.work(on, true); for (const it of on) { const before = facts.get(`item:${it.id}`)?.glance?.was; const after = x.latest.get(it.id)?.result; await say(dealId, { sample: { round: R.def.id, key: `item:${it.id}`, ...(before ? { before } : {}), ...(after ? { after } : {}) } }); } }
+      const fullCheck = R.def.kind !== 'first' && ts[0].p.stage !== 'glance';
+      if (nd === 'check') await x.work(on, fullCheck, citedByLooks(on, facts));
+      else if (nd === 'glance') await lookAt(dealId, R, on, x);
+      else if (nd === 'sample') await sampleOf(dealId, R, on, x, facts);
       return;
     }
     const p = ts[0].p; const f = x.findings.find((y) => y.id === findingOf(p)) ?? x.closed.find((y) => y.id === findingOf(p));
@@ -4438,20 +4508,33 @@ export function nodeAi(o: AiOptions) {
           look = [...named, ...unsaid];
         }
       }
-      return [...must.map((it) => item(it, 'check', x.why(it) ?? 'new')), ...revisit.filter((it) => !must.includes(it)).map((it) => item(it, 'revisit', x.why(it) ?? 'touched')), ...look.map(({ f, also }) => ({ key: `finding:${f.id}`, also: also.map((r) => r.docId) }))];
+      const touched = revisit.filter((it) => !must.includes(it));
+      return [
+        ...must.map((it) => item(it, 'glance', x.why(it) ?? 'new')),
+        ...touched.map((it) => item(it, 'glance', x.why(it) ?? 'touched')),
+        ...look.map(({ f, also }) => ({ key: `finding:${f.id}`, also: also.map((r) => r.docId) })),
+      ];
     }
     if (kind === 'rest') {
       // only what the latest check left out, and only while the documents are the ones it checked
       const lo = leftOf(view(await lines(dealId)), x.latest); if (!lo || lo.round.def.docs !== docsHash(x.here)) return [];
       const open = new Set([...x.findings, ...x.closed].map((f) => f.id));
       const its = lo.items.map((p) => x.list.find((it) => it.id === itemOf(p))).filter((it): it is ChecklistItem => !!it && !x.owned(it));
-      return [...its.map((it) => item(it, 'check', 'left out')), ...lo.findings.filter((p) => open.has(findingOf(p))).map((p) => ({ key: p.key }))];
+      return [
+        ...its.map((it) => item(it, 'glance', 'left out')),
+        ...lo.findings.filter((p) => open.has(findingOf(p))).map((p) => ({ key: p.key })),
+      ];
     }
     const items = x.list.filter((it) => !x.owned(it)); const findings = [...x.findings, ...x.closed].map((f) => ({ key: `finding:${f.id}` }));   // closed findings are checked too
     if (kind === 'deep') return [...items.map((it) => item(it, 'check', 'deep')), ...findings];
-    const there = new Set(x.here); const settled = (it: ChecklistItem) => { const l = x.latest.get(it.id); return !!l && l.text === it.text && (l.result === 'ok' || l.result === 'gap') && !unmoored(l, (d) => there.has(d)); };
-    return [...items.map((it) => (settled(it) ? item(it, 'glance', 'settled') : item(it, 'check', 'unsettled'))), ...findings];
+    // every item starts at the fast look; what it has no usable record for is looked for by the agent (#1553)
+    return [...items.map((it) => item(it, 'glance', x.latest.get(it.id) ? 'settled' : 'unsettled')), ...findings];
   }
+  /** the size of the sample a round starts with, written into its plan so every PC draws the same (#1553) */
+  const sampleSetting = () => ({
+    percent: o.samplePercent ?? control.limits.samplePercent,
+    least: o.sampleLeast ?? control.limits.sampleLeast,
+  });
   /**
    * Start a round: `opening`, the preparation, then the round line. A round of the same kind that another PC opened
    * meanwhile with a lower id is joined instead (`yielded`); with nothing to work and no mark made, the opening ends
@@ -4480,7 +4563,20 @@ export function nodeAi(o: AiOptions) {
       if (rival) { await say(dealId, { merged: { round: id, into: rival, extra: [] } }); return { yielded: rival, mine: pieces.length > 0 }; }
       if (!pieces.length && !marked.length) { await say(dealId, { done: { items: x.list.map((it) => it.id), docs: x.here, opening: id } }); return { empty: true }; }
       const of = kind === 'rest' ? leftOf(v, x.latest)?.round.def.id : undefined;
-      const def: RoundDef = { id, kind, by: me, ...whoAmI(), docs: docsHash(x.here), docList: x.here, core: { key: docsHash(core), ids: core }, block: batch, pieces, ...(marked.length ? { marked } : {}), ...(of ? { of } : {}) };
+      const def: RoundDef = {
+        id,
+        kind,
+        by: me,
+        ...whoAmI(),
+        docs: docsHash(x.here),
+        docList: x.here,
+        core: { key: docsHash(core), ids: core },
+        block: batch,
+        pieces,
+        sample: sampleSetting(),
+        ...(marked.length ? { marked } : {}),
+        ...(of ? { of } : {}),
+      };
       await say(dealId, { plan: def });
       const made = (await look(dealId)).v.rounds.get(id); if (made) await join(dealId, made);   // a member at once, so no PC (this one included) takes the round for one nobody is in
       return { round: id };

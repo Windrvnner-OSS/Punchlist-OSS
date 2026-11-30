@@ -32,7 +32,10 @@ const hasDoc = (text: string) => present.includes(subjectOf(text));
 /** every 15th item that has a document is planted as a conflict */
 const planted = new Set(items.filter((it, i) => hasDoc(it.text) && i % 15 === 5).map((it) => it.id));
 
-/** finds each item's subject by name, reads what it found, and cites it; an item with no document is a gap */
+/**
+ * finds each item's subject by name, reads what it found, and cites it; a planted item is called a finding, for the
+ * standard model to settle, an item with no document is a gap
+ */
 function agent() {
   let batch: { id: string; text: string }[] = [];
   return (c: Call) => {
@@ -46,7 +49,8 @@ function agent() {
       .map((m) => [m[2], m[1]]));
     return { items: batch.map((it) => {
       const id = opened.get(nameOf(subjectOf(it.text)));
-      return id ? { id: it.id, result: 'ok', where: [{ doc: id, page: 1, quote: 'As the item requires.' }] }
+      const result = planted.has(it.id) ? 'finding' : 'ok';
+      return id ? { id: it.id, result, where: [{ doc: id, page: 1, quote: 'As the item requires.' }] }
         : { id: it.id, result: 'gap', need: subjectOf(it.text) };
     }) };
   };

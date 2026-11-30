@@ -122,32 +122,40 @@ export const isAgentAsk = (c: { system?: string }) => !!c.system?.includes('You 
  * What the stand-in check agent says unless a test says otherwise: it reads the first four documents the deal has, then cites
  * the first of them for every item as satisfied, so that the standard model, which `settle` asks next, decides.
  */
-export const agentReads = (recs: Record<string, DocRecord[]>) => {
-  let items: string[] = [];
+export const agentReads = (recs: Record<string, DocRecord[]>, flags?: Flags) => {
+  let items: AskedItem[] = [];
   return (c: Call) => {
     // a kept conversation sends only what is new after its first turn, so the items are kept from the first
     if (/This is turn 1 of/.test(c.prompt)) items = itemsOfAgentAsk(c);
     const names = Object.values(recs).flat().slice(0, 4).map((r) => roomPath(r));
     if (/This is turn 1 of/.test(c.prompt) && names.length) return { tool: 'read', docs: names };
-    return citeEach(c, items);
+    return citeEach(c, items, flags);
   };
 };
 /** the items a check agent's first turn lists, by id */
-const itemsOfAgentAsk = (c: Call) => [...c.prompt.split('\n\n').slice(1, 2)[0].matchAll(/^(\S+): /gm)].map((m) => m[1]);
+const itemsOfAgentAsk = (c: Call): AskedItem[] =>
+  [...c.prompt.split('\n\n').slice(1, 2)[0].matchAll(/^(\S+): (.*)$/gm)].map((m) => ({ id: m[1], text: m[2] }));
+/** an item as the check agent is asked about it */
+type AskedItem = { id: string; text: string };
+/**
+ * What the stand-in fast agent says of the items a test plants (#1553): 'finding' flags it, with the documents it
+ * cites, for the standard model to settle; 'gap' says nothing was found. Any other item is passed.
+ */
+export type Flags = (item: AskedItem) => 'finding' | 'gap' | undefined;
 /** the answer that cites every document opened so far for every item, or calls it a gap when none is */
-const citeEach = (c: Call, items: string[]) => {
+const citeEach = (c: Call, items: AskedItem[], flags?: Flags) => {
   const opened = new Map([...c.prompt.matchAll(new RegExp(`^(${LISTED_ID}): ([^\\n]*)$`, 'gm'))].map((m) => [m[1], m[2]]));
   const place = (id: string, name: string) => (/\.(xlsx|xlsm|xlsb|xls|ods|csv)\b/i.test(name)
     ? { doc: id, sheet: 'Sheet1', cell: 'A1' } : { doc: id, page: 1, quote: 'As the item requires.' });
   const where = [...opened].map(([id, name]) => place(id, name));
-  return { items: items.map((id) => ({ id, result: where.length ? 'ok' : 'gap', where })) };
+  return { items: items.map((it) => ({ id: it.id, result: where.length ? flags?.(it) ?? 'ok' : 'gap', where })) };
 };
 /**
  * A stand-in check agent for a data room whose files are not known beforehand (end-to-end tests): it opens folders,
  * the first subfolder at each level, until one lists files, reads up to eight, and cites them for every item.
  */
-export const agentWalks = () => {
-  let items: string[] = [];
+export const agentWalks = (flags?: Flags) => {
+  let items: AskedItem[] = [];
   let reading = false;
   const visited = new Set<string>();
   return (c: Call) => {
@@ -157,7 +165,7 @@ export const agentWalks = () => {
       visited.clear();
       return { tool: 'open_folder' };
     }
-    if (reading) return citeEach(c, items);
+    if (reading) return citeEach(c, items, flags);
     const blocks = (heading: string) => [...c.prompt.matchAll(new RegExp(`${heading}:\\n((?:  .*\\n?)+)`, 'g'))]
       .flatMap((m) => m[1].split('\n').filter(Boolean).map((l) => l.trim().split(' — ')[0]));
     const files = blocks('Files');
@@ -166,19 +174,35 @@ export const agentWalks = () => {
       return { tool: 'read', docs: files.slice(0, 8) };
     }
     const next = blocks('Subfolders').find((f) => !visited.has(f));
-    if (!next) return citeEach(c, items);
+    if (!next) return citeEach(c, items, flags);
     visited.add(next);
     return { tool: 'open_folder', folder: next };
   };
 };
 /** what a test may give `setup` besides the app's own options; `changes`: a Word draft's tracked changes */
 type SetupMore = Partial<AiOptions> & {
-  agent?: Hook; pick?: Hook; fix?: Hook; affects?: Hook; verify?: Hook; hears?: Hook;
+  agent?: Hook; flags?: Flags; pick?: Hook; fix?: Hook; affects?: Hook; verify?: Hook; hears?: Hook;
   describes?: boolean; describe?: Hook; wanted?: AiDocs['wanted']; away?: AiDocs['away']; changes?: AiDocs['changes'];
 };
 export function setup(script: Hook, recs: Record<string, DocRecord[]>, more: SetupMore = {}) {
   const calls: Call[] = []; const coreCalls: Call[] = []; const pickCalls: Call[] = []; const fixCalls: Call[] = []; const affectCalls: Call[] = []; const verifyCalls: Call[] = []; const hearCalls: Call[] = []; const describeCalls: Call[] = []; const agentCalls: Call[] = []; const usage: UsageEntry[] = []; const all: Call[] = [];
-  const { agent = agentReads(recs), pick = () => 'I cannot say', fix = () => '{}', affects = () => 'I cannot say', verify = () => ({ stands: true }), hears = () => ({ affected: [] }), describes = false, describe = (c: Call) => ({ summary: `This is ${/Describe the document (.*)\.\n/.exec(c.prompt)![1]}.`, keywords: ['described'] }), wanted, away, ...options } = more;
+  const {
+    flags,
+    agent = agentReads(recs, flags),
+    pick = () => 'I cannot say',
+    fix = () => '{}',
+    affects = () => 'I cannot say',
+    verify = () => ({ stands: true }),
+    hears = () => ({ affected: [] }),
+    describes = false,
+    describe = (c: Call) => ({
+      summary: `This is ${/Describe the document (.*)\.\n/.exec(c.prompt)![1]}.`,
+      keywords: ['described'],
+    }),
+    wanted,
+    away,
+    ...options
+  } = more;
   const svc = new StandInService((c) => { const call = c as Call; all.push(call); const r = isAgentAsk(call) ? (agentCalls.push(call), agent(call, agentCalls.length)) : isFixAsk(call) ? (fixCalls.push(call), fix(call, fixCalls.length)) : isDescribeAsk(call) ? (describeCalls.push(call), describe(call, describeCalls.length)) : isHearAsk(call) ? (hearCalls.push(call), hears(call, hearCalls.length)) : isAffectsAsk(call) ? (affectCalls.push(call), affects(call, affectCalls.length)) : isVerifyAsk(call) ? (verifyCalls.push(call), verify(call, verifyCalls.length)) : isCoreAsk(call) ? (coreCalls.push(call), {}) : isPickAsk(call) ? (pickCalls.push(call), pick(call, pickCalls.length)) : (calls.push(call), script(call, calls.length)); return typeof r === 'string' ? r : JSON.stringify(r); });
   const keeper = new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock });
   const docs: AiDocs = { records: (d) => recs[d] ?? [], wanted: wanted ?? (async (d, ids) => (recs[d] ?? []).filter((r) => ids.includes(r.docId)).map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) }))),

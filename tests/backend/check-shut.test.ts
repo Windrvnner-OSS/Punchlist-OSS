@@ -20,7 +20,7 @@ const FOLDER = 'The folder Legal could not be opened on this PC.';
  * The stand-in agent: for each item it finds the first word of the document it wants, reads every wanted document, and
  * cites the ones it was given; an item with none is a gap. `want` says which documents an item's words call for.
  */
-function agentOf(want: (text: string) => string[], DOCS: DocRecord[]) {
+function agentOf(want: (text: string) => string[], DOCS: DocRecord[], onAnswer?: () => void) {
   /** a wanted document by its whole path: a document is read by id or path, never by name */
   const pathOf = (name: string) => roomPath(DOCS.find((r) => r.name === name)!);
   let items: { id: string; text: string }[] = [];
@@ -33,6 +33,7 @@ function agentOf(want: (text: string) => string[], DOCS: DocRecord[]) {
     const listed = new RegExp(`^(${LISTED_ID}): (?:.*/)?([^/\\n]*?)(?: \\(\\d+ pages\\))?$`, 'gm');
     const opened = new Map([...c.prompt.matchAll(listed)]
       .map((m) => [m[2], m[1]]));
+    onAnswer?.();                                                   // the agent's first answer ends the first run
     return { items: items.map((it) => {
       const given = want(it.text).flatMap((name) => (opened.has(name) ? [opened.get(name)!] : []));
       return given.length
@@ -57,13 +58,13 @@ function kit(DOCS: DocRecord[], items: string[], want: (text: string) => string[
       .map((id) => [id, folder(id)])),
   };
   // the standard model settles each item on the document its first word names
-  const script = (c: Call) => (o.onAnswer?.(), { items: [...c.prompt.matchAll(/^(c\d+): (.*)$/gm)].map((m) => {
+  const script = (c: Call) => ({ items: [...c.prompt.matchAll(/^(c\d+): (.*)$/gm)].map((m) => {
     const id = new RegExp(`^(${LISTED_ID}): (?:.*/)?${m[2].split(' ')[0]}\\.`, 'm').exec(c.prompt)?.[1];
     const where = [{ doc: id, page: 1, quote: 'As the item requires.' }];
     return { id: m[1], ...(id ? { result: 'ok', where } : OK(c)) };
   }) });
   return setup(script, { d1: DOCS }, {
-    shared: new Mem(), installId: 'pc', docs, agent: agentOf(want, DOCS), coreFor: () => [],
+    shared: new Mem(), installId: 'pc', docs, agent: agentOf(want, DOCS, o.onAnswer), coreFor: () => [],
     checklist: () => ({ broad: items.map((text, i) => ({ id: `c${i + 1}`, text })), product: [], sector: [] }),
   } as never);
 }
@@ -127,12 +128,16 @@ describe('a check while a folder may not be opened by this person', () => {
       onAnswer: () => { closedNow = false; },
     });
     await deal(s.repo);
-    // the first four items are one run; the folder opens as the standard model first answers them,
-    // so the next run is not held
+    // the first four items are one run; the folder opens as the check agent first answers them, so the next run is
+    // not held. PPA term (c2) was held by that first run: a held gap is flagged, so the check searches it again,
+    // now in the open folder, and it is satisfied; nothing else is searched twice
     val(await s.ai.firstPass('d1'));
     expect(await results(s)).toEqual([
-      ['c1', 'satisfied'], ['c2', 'unsettled', FOLDER], ['c3', 'satisfied'], ['c4', 'satisfied'], ['c5', 'satisfied'],
+      ['c1', 'satisfied'], ['c2', 'satisfied'], ['c3', 'satisfied'], ['c4', 'satisfied'], ['c5', 'satisfied'],
       ['c6', 'satisfied'],
     ]);
+    const runs = s.agentCalls.filter((c) => /This is turn 1 of/.test(c.prompt))
+      .map((c) => [...c.prompt.matchAll(/^(c\d+): /gm)].map((m) => m[1]).join(' '));
+    expect(runs).toEqual(['c1 c2 c3 c4', 'c5 c6', 'c2']);
   });
 });
