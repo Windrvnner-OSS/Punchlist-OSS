@@ -9,6 +9,7 @@ import { readLogCells, holds } from '../domain/logWrite';
 import type { ImportField } from '../domain/importExport';
 // the one A to Z order every list a person picks from uses
 import { byName, NO_WORKSTREAM, workstreamChoices } from '../domain/order';
+import { wordStartMatcher } from '../domain/words';
 import { capabilities, type Capabilities } from './capabilities';
 import { askBlock } from './asking';
 import { askedCandidates, canLinkUnresolved, type ApprovedLinks } from './unresolvedLinks';
@@ -352,7 +353,7 @@ export const workstreamForNew = (chosen: string) => (chosen === NO_WORKSTREAM ? 
 /** whether a question is in the Q&A list under the filter `F` (the open one is shown besides: see qa.tsx) */
 export function qaListed(s: Pick<State, 'conflicts' | 'deals' | 'prefs'>, r: Question, F: State['ui']['qaFilter']): boolean {
   const st = F.status === 'all' || (F.status === 'changed' ? qaChanged(s, r).length > 0 : F.status === 'versions' ? !!qaVersions(s, r) : statusesOf(s, r).includes(F.status));
-  const words = !F.text || `${r.text} ${r.response} ${r.askedBy} ${r.n}`.toLowerCase().includes(F.text.toLowerCase());
+  const words = wordStartMatcher(F.text)(`${r.text} ${r.response} ${r.askedBy} ${r.n}`);
   return st && (!F.workstream || qaWorkstream(r) === F.workstream) && words;
 }
 /** a question's statuses: its own, and while it is in two versions, each version's too, so it is listed under either version's status */
