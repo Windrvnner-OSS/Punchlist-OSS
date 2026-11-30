@@ -67,7 +67,8 @@ import { cutOff, isCutOff, isTooLong, tokensOf, tooLong, TOO_LONG_REPLY, TOO_LON
   withFewerChanges, type ChangeShare } from './limits';
 import { UNREAD_REPLY, UNUSABLE_REPLY, UNREACHED, CUT_ON_IT, CUT_BEFORE_IT, UNUSABLE_ON_IT } from './limits';
 import { inParts, partSize, type PartReply, type PartsDone } from './parts';
-import { askAll, askCut, halveForCutOff, LostItems, Refusals, samePrompt, type Compare } from './sameSplit';
+import { askAll, askCut, halveForCutOff, LostItems, Refusals, samePrompt, splitCompare } from './sameSplit';
+import type { Compare } from './sameSplit';
 import { tokens, fold, indexWords } from './words';
 import type { WordIndex } from './wordIndex';
 import { families, roomPath, type Draft } from './families';
@@ -2737,7 +2738,9 @@ export function nodeAi(o: AiOptions) {
       const ask = async (part: Compare, halves: number): Promise<void> => {
         if (stop) return lost.lose(part.mine, stop);     // a half begun after another part's service error
         const { mine } = part; const shown = [...mine, ...part.rest];
-        if (refusals.tooHeavy(shown)) return askCut(part, (each) => ask(each, halves), lost);
+        const cutIt = () => askCut(part, (each) => ask(each, halves), lost);
+        // the weight is an estimate: a call that cannot be cut is sent, since only the service says it is too long
+        if (refusals.tooHeavy(shown) && splitCompare(part).length) return cutIt();
         let reply: { pairs?: unknown } | null = null; let cut = false;
         // the items come as texts with no record ids, so they are numbered per prompt (#1162)
         const prompt = samePrompt(mine.length, shown.map(text), !!part.cross);
@@ -2751,7 +2754,7 @@ export function nodeAi(o: AiOptions) {
           // a request refused as too long is cut into smaller calls that compare each pair once (#452)
           if (isTooLong(e)) {
             refusals.learn(shown);
-            return askCut(part, (each) => ask(each, halves), lost);
+            return cutIt();
           }
           // a reply cut off at the service's length limit is asked for again for fewer items, below, keeping the pairs that
           // came whole before the cut.

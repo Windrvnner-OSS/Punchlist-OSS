@@ -675,6 +675,25 @@ describe('the duplicate check when the service refuses a call as too long (#452)
     });
   });
 
+  it('sends a pair that cannot be cut however heavy the refused ones were estimated to be', async () => {
+    // four texts of one length, so the estimate cannot tell them apart; the service counts the first two as heavy
+    const items = [1, 2, 3, 4].map((k) => `Item ${k} is in place`);
+    const weight = new Map(items.map((t, k) => [t, [100, 100, 20, 20][k]]));
+    const judge = judgeOf(items, [[0, 2], [1, 3], [2, 3]]);
+    const sent: number[] = [];
+    const s = setup((c) => {
+      if (!isSame(c)) return {};
+      const total = lines(c).reduce((sum, t) => sum + weight.get(t)!, 0);
+      sent.push(total);
+      return total > 150 ? refuse() : judge(c);
+    }, {}, { shared: new Mem(), installId: 'pc' });
+    const out = val(await s.ai.sameMeaning!({ items, against: [] }));
+    expect(out.pairs.map((p) => [p.a, p.b])).toEqual([[0, 2], [1, 3], [2, 3]]);
+    expect(out.missed).toEqual({ kind: 'failed', at: [0] });
+    // the light pair was sent although a pair of the same length was refused
+    expect(sent).toContain(40);
+  });
+
   it('a pair too long even when shown alone leaves only its item missed, to be asked about again', async () => {
     // two items that are each too long to be shown with the other, in a list of items the service takes by the dozen
     const items = list.slice(0, 200).map((t, k) => (k === 50 || k === 150 ? `${t} ${'x'.repeat(400)}` : t));
