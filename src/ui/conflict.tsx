@@ -12,7 +12,10 @@ import { ResolveConflict } from '../app/commands/conflicts';
 import { GROUP_LABEL } from '../app/commands/deals';
 import { withoutMarkers } from '../domain/cite';
 import type { Deal, Finding, Question, Source } from '../domain/model';
-import { compareChecklistVersion, comparedFields, conflictTitle } from '../app/conflictView';
+import {
+  changedAndDeletedOn, compareChecklistVersion, comparedFields, conflictTitle, otherVersionsLabel, pickedVersion,
+  queuePosition, shownFields, statusField,
+} from '../app/conflictView';
 import type { ListRecord } from '../domain/checklist';
 import { AI_LABEL } from '../control';
 import { Icon } from './icons';
@@ -103,9 +106,8 @@ function versionItemWords(label: string, items: ReturnType<typeof compareCheckli
 function whatHappened(s: State, c: Conflict): string {
   const label = conflictLabel(s, c);
   const n = c.versions.length;
-  const deletedOn = c.versions.filter((v) => v.deleted).map((v) => v.from).join(' and ');
+  const { changedOn, deletedOn } = changedAndDeletedOn(c.versions);
   if (!deletedOn) return `${label} was changed in ${n === 2 ? 'two' : n} places at once. Choose the version to keep.`;
-  const changedOn = c.versions.filter((v) => !v.deleted).map((v) => v.from).join(' and ');
   return `${label} was deleted on ${deletedOn} while it was being changed on ${changedOn}.`;
 }
 
@@ -145,7 +147,7 @@ function ConflictStepper({ conflict: c }: { conflict: Conflict }) {
   const store = useStore();
   const s = useAppState();
   const queue = twoVersionsQueue(s, c);
-  const at = queue.findIndex((x) => x.id === c.id);
+  const at = queuePosition(queue, c.id);
   if (at < 0) return null;
   const word = c.kind;   // 'question' or 'finding': the queue holds only this one's kind
   return <Stepper prefix="cfl" at={at} total={queue.length} onStep={(by) => openConflict(store, queue[at + by])}
@@ -165,10 +167,10 @@ export function ConflictView({ conflict: c, tail, stepper, label }: {
   const fields = FIELDS[c.kind];
   // the app picks which fields are compared (for a question with a delete: its text and response)
   const compared = comparedFields(c, fields.map(([k]) => k));
-  const shown = fields.filter(([k]) => compared.shown.includes(k));
+  const shown = shownFields(fields, compared.shown);
   const [picked, setPicked] = useState<string | null>(null);   // design B: nothing is picked until a person picks
-  const pv = c.versions.find((v) => v.id === picked);
-  const others = c.versions.filter((v) => v.id !== picked).map((v) => `${v.here ? 'This PC' : v.from}’s version`).join(' and ');
+  const pv = pickedVersion(c.versions, picked);
+  const others = otherVersionsLabel(c.versions, picked);
   const keep = async (id: string) => {
     if (busy) return;
     setBusy(true);
@@ -178,7 +180,7 @@ export function ConflictView({ conflict: c, tail, stepper, label }: {
   };
   const toDeleted = c.kind === 'question' || c.kind === 'finding';
   const tip = !pv ? 'Pick a version' : toDeleted ? `${others} goes to Deleted` : undefined;
-  const st = compared.statusOnLine ? fields.find(([k]) => k === 'status') : undefined;
+  const st = statusField(fields, compared.statusOnLine);
   const stOf = (v: (typeof c.versions)[number]) => (st && v.data ? st[2]((v.data as any)[st[0]], v.data, s) : '');
   // every version's fields sit on the same rows, so a difference is read straight across
   const rows = 1 + Math.max(1, shown.length);
