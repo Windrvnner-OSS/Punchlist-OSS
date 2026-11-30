@@ -8,7 +8,7 @@ import { setup, doc, val, deal, finding, itemsIn, Mem, OK, ask, isAgentAsk, type
 const FIRST = 'one of the first places to look';
 const NOT_GAP = 'do not call that document missing or raise a gap or finding only because it is not there';
 const NEED = 'name that document in "need" if seeing it would settle the point';
-/** a document the ranking finds for a question about "report" and "lease" */
+/** a document the agent's search finds for a question about "report" and "lease" */
 const room = (n: number, name: string) =>
   doc(n, name, { summary: name, keywords: ['report'], words: ['report', 'lease'] });
 const ROOM = [
@@ -54,6 +54,9 @@ describe('every read of documents carries the advisor-report rule', () => {
     await s.ai.draft({ dealId: 'd1', questionId: 'q_1', questionText: 'What is the lock-up ratio?' });
     expect(s.calls.length).toBeGreaterThan(0);
     for (const c of s.calls) hasRule(c.system);
+    // the agent that chooses the draft's documents carries it too
+    expect(s.agentCalls.length).toBeGreaterThan(0);
+    for (const c of s.agentCalls) hasRule(c.system);
   });
 
   it('a chat turn carries it', async () => {
@@ -93,5 +96,7 @@ describe('the re-checks and the memo carry it too', () => {
     const reads = s.calls.filter((c) => c.files.length > 0);
     expect(reads.length).toBeGreaterThan(0);
     for (const c of reads) hasRule(c.system);
+    expect(s.agentCalls.length).toBeGreaterThan(0);
+    for (const c of s.agentCalls) hasRule(c.system);
   });
 });
