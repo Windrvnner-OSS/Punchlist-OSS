@@ -145,7 +145,7 @@ export function QaPage({ dealId }: { dealId: string }) {
   // tucked, nothing in the header can take the focus (a Tab or a click while it slides away)
   useEffect(() => { const h = document.querySelector<HTMLElement>('.headrow'); if (!h) return; h.inert = !!tuck; return () => { h.inert = false; }; }, [tuck]);
   // with a question open the panel sizes the list to the room left: it is sized again once the header has moved (--base, 260ms)
-  useEffect(() => { const t = setTimeout(() => dispatchEvent(new Event('qa:fit')), 300); return () => clearTimeout(t); }, [tuck]);
+  useEffect(() => store.after(300, () => dispatchEvent(new Event('qa:fit'))), [tuck]);
   // coming back, it is sized at once as well, for where the header is going (headerComing), so the page never runs past the window
   useLayoutEffect(() => { if (!tuck) dispatchEvent(new Event('qa:fit')); }, [tuck]);
   // a filter can shorten the list until it no longer scrolls, with no scroll event to say so: the header comes back
