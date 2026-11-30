@@ -161,55 +161,6 @@
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
   },
   {
-    "file": "src/ui/conflict.tsx",
-    "kind": "list",
-    "line": "const at = queue.findIndex((x) => x.id === c.id);",
-    "count": 1,
-    "issue": 1395
-  },
-  {
-    "file": "src/ui/conflict.tsx",
-    "kind": "list",
-    "line": "const changedOn = c.versions.filter((v) => !v.deleted).map((v) => v.from).join(' and ');",
-    "count": 1,
-    "issue": 1395
-  },
-  {
-    "file": "src/ui/conflict.tsx",
-    "kind": "list",
-    "line": "const deletedOn = c.versions.filter((v) => v.deleted).map((v) => v.from).join(' and ');",
-    "count": 1,
-    "issue": 1395
-  },
-  {
-    "file": "src/ui/conflict.tsx",
-    "kind": "list",
-    "line": "const others = c.versions.filter((v) => v.id !== picked).map((v) => `${v.here ? 'This PC' : v.from}’s version`).join(' and ');",
-    "count": 1,
-    "issue": 1395
-  },
-  {
-    "file": "src/ui/conflict.tsx",
-    "kind": "list",
-    "line": "const pv = c.versions.find((v) => v.id === picked);",
-    "count": 1,
-    "issue": 1395
-  },
-  {
-    "file": "src/ui/conflict.tsx",
-    "kind": "list",
-    "line": "const shown = fields.filter(([k]) => compared.shown.includes(k));",
-    "count": 1,
-    "issue": 1395
-  },
-  {
-    "file": "src/ui/conflict.tsx",
-    "kind": "list",
-    "line": "const st = compared.statusOnLine ? fields.find(([k]) => k === 'status') : undefined;",
-    "count": 1,
-    "issue": 1395
-  },
-  {
     "file": "src/ui/connection.tsx",
     "kind": "date",
     "line": "const [now, set] = useState(() => Date.now());",
@@ -1398,20 +1349,6 @@
     "line": "const appWhen = [editor, fmtDateTime(q.updatedAt)].filter(Boolean).join(' · ');",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/resolve.tsx",
-    "kind": "list",
-    "line": "const at = Math.max(0, queue.indexOf(questionId));",
-    "count": 1,
-    "issue": 1385
-  },
-  {
-    "file": "src/ui/resolve.tsx",
-    "kind": "list",
-    "line": "const resp = 'response' in kept; const others = (Object.keys(kept) as ImportField[]).filter((k) => k !== 'response');",
-    "count": 1,
-    "issue": 1404
   },
   {
     "file": "src/ui/search.tsx",
