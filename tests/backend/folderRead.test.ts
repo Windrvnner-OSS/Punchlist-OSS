@@ -9,6 +9,7 @@ import { nodeAi, type AiOptions } from '../../src/backend/ai';
 import { StandInService } from '../../src/backend/service';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
 import { memRepo } from '../adapters/memRepo';
+import { tooLong } from '../../src/backend/limits';
 import type { DocRecord } from '../../src/backend/documents';
 import type { Folder } from '../../src/backend/logRepository';
 import { folderKey, foldersOf, matchFolders } from '../../src/backend/folderList';
@@ -532,3 +533,88 @@ function setupWithout(recs: DocRecord[], missing: Set<string>) {
   const s = setup(recs.map((r) => r), (_c, k) => (k === 1 ? { tool: 'folder', folder: 'permits' } : { text: 'ok', sources: [] }), { reads: (_c, k) => (k === 2 ? 'not json at all' : { text: '', sources: [] }), docs: { records: (d) => (d === 'd1' ? recs : []), wanted: async (_d, ids) => recs.filter((r) => ids.includes(r.docId) && !missing.has(r.docId)).map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) })) } });
   return s;
 }
+
+describe('a folder read when the service refuses a batch as too long (#451)', () => {
+  const folderTool = { tool: 'folder', folder: 'permits' };
+  const folderThenAnswer = (_c: Call, k: number) => (k === 1 ? folderTool : { text: 'ok', sources: [] });
+  const empty = { text: '', sources: [] };
+  const permitName = (i: number) => `Permits/P${String(i + 1).padStart(3, '0')}.pdf`;
+  const permits = (count: number) => Array.from({ length: count }, (_v, i) => doc(permitName(i)));
+  const refuse = () => {
+    throw tooLong('too long', 400);
+  };
+  const refuseOver = (most: number, refused: Call[]) => (c: Call) => {
+    if (listed(c).length <= most) return empty;
+    refused.push(c);
+    return refuse();
+  };
+  const lists = (c: Call, file: string) => listed(c).some((x) => x.path.endsWith(file));
+
+  it('is asked again in halves until it fits, and the smaller size is kept for the batches after it', async () => {
+    const refused: Call[] = [];
+    const s = setup(permits(96), folderThenAnswer, { folderDocs: 1000, reads: refuseOver(4, refused) });
+    expect((await s.ai.answer(ask('Anything odd?'))).ok).toBe(true);
+    const read = new Set(s.batches.filter((c) => listed(c).length <= 4).flatMap((c) => listed(c).map((x) => x.path)));
+    expect(read.size).toBe(96);
+    expect(s.turns[1].prompt).toContain('96 were read');
+    expect(s.turns[1].prompt).not.toContain('Not read');
+    // only the three batches started together met the refusal; every later one started at the smaller size
+    expect(refused.length).toBe(3);
+  });
+
+  it('leaves out only a document too long even alone, and reads the rest of its batch', async () => {
+    const refused: Call[] = [];
+    const reads = (c: Call) => {
+      if (!lists(c, 'Permits/P005.pdf')) return empty;
+      refused.push(c);
+      return refuse();
+    };
+    const s = setup(permits(24), folderThenAnswer, { reads });
+    expect((await s.ai.answer(ask('Anything odd?'))).ok).toBe(true);
+    expect(s.turns[1].prompt).toContain('23 of 24 were read');
+    expect(s.turns[1].prompt).toContain('1 batch could not be read');
+    expect(s.turns[1].prompt).toContain('(it was too long to send)');
+    expect(refused.map((c) => listed(c).length)).toEqual([8, 4, 2, 1]);
+  });
+
+  it('reads on in the next ask what a refused batch left, and nothing else', async () => {
+    let refusing = true;
+    const reads = (c: Call) => (refusing && lists(c, 'Permits/P005.pdf') ? refuse() : empty);
+    const turn = (_c: Call, k: number) => (k === 1 || k === 3 ? folderTool : { text: 'ok', sources: [] });
+    const s = setup(permits(24), turn, { reads });
+    expect((await s.ai.answer({ ...ask('Anything odd?'), conversation: 'c1' })).ok).toBe(true);
+    refusing = false;
+    const before = s.batches.length;
+    expect((await s.ai.answer({ ...ask('Anything odd?'), conversation: 'c1' })).ok).toBe(true);
+    const again = s.batches.slice(before).flatMap((c) => listed(c).map((x) => x.path));
+    expect(again).toEqual(['VDR/Permits/P005.pdf']);
+  });
+
+  const stoppedRead = async (count: number) => {
+    let ai: ReturnType<typeof setup>['ai'] | null = null;
+    const reads = async (c: Call, k: number) => {
+      if (k === 1) expect((await ai!.stop!('run-1')).ok).toBe(true);
+      return refuseOver(4, [])(c);
+    };
+    const s = setup(permits(count), folderThenAnswer, { reads });
+    ai = s.ai;
+    expect((await s.ai.answer({ ...ask('Review the permits folder'), runId: 'run-1' })).ok).toBe(true);
+    return s;
+  };
+  const notRead = 'Not read: documents 1–4 (the reading was stopped); documents 5–8 (the reading was stopped)';
+
+  it('stopped by the person: no half is started, and the documents not read are listed', async () => {
+    const s = await stoppedRead(200);
+    expect(s.batches.length).toBe(3);
+    expect(s.turns[1].prompt).toContain('The person stopped the reading of VDR/Permits');
+    expect(s.turns[1].prompt).toContain(notRead);
+  });
+
+  it('stopped after every batch has begun: still said to be stopped, and the batches counted are batches', async () => {
+    const s = await stoppedRead(24);
+    expect(s.batches.length).toBe(3);
+    expect(s.turns[1].prompt).toContain('The person stopped the reading of VDR/Permits');
+    expect(s.turns[1].prompt).toContain('3 batches could not be read');
+    expect(s.turns[1].prompt).toContain(notRead);
+  });
+});
