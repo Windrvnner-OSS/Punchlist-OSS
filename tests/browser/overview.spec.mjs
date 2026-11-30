@@ -83,7 +83,7 @@ const blocksOf = (page) => page.evaluate(() => [...document.querySelectorAll('#o
   const told = await page.evaluate((i) => ({ n: store.get().progress[i].folders.length }), id);
   say('documents-show-what-has-been-read', rd.length === 3 && r.every(Boolean) && num(r[0][1]) === num(r[1][1]) + num(r[2][1]) && num(r[0][2]) === num(r[1][2]) + num(r[2][2]) && told.n === 2 && rd.every((x) => !x.live && !x.cut) && new Set(rd.map((x) => x.bar)).size === 1
     && rd.slice(0, 3).every((x, i) => Math.abs(x.read - num(r[i][1]) / num(r[i][2])) < 0.02 && x.read < 0.5)
-    && Math.abs(rd[3].read - num(r[3][1]) / num(r[3][2])) < 0.02 && await noOverflow(page),
+    && await noOverflow(page),
     JSON.stringify({ rd, told }));
   // under the blocks the two columns start level, and a document's bar is as long after the first pass as it was while indexing, with a small share still wide enough to see
   const barLen = (b) => { const [l, r] = b.split('-').map(Number); return r - l; };
