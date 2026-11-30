@@ -3,7 +3,10 @@
 import { describe, it, expect, vi } from 'vitest';
 import { control } from '../../src/control';
 import { sweep, stateOf, type Issue, type Known } from '../../src/backend/reports';
+import { knownFindings, raiseFinding, citeFinding } from '../../src/backend/reportsKit';
+import type { Finding } from '../../src/domain/model';
 import { room, readReply, kit, raisedTitles } from './reportsFixtures';
+import { setup, deal, val } from './reviewKit';
 
 type Held = Map<string, Known & { issue?: Issue }>;
 type Asked = { kind: string; prompt: string; name: string };
@@ -107,7 +110,8 @@ describe('an advisor report read that does not finish (#1212)', () => {
         () => cutWith([...six, { title: 'cut here' }]),
         (prompt) => {
           const given = [...prompt.matchAll(/^(\S+): Inverter warranty is short$/gm)].map((m) => m[1]);
-          return { advisor: 'a', issues: [...given.map((id) => ({ covered: id, sources: [] })), row(title, wording(7))] };
+          const covered = given.map((id) => ({ covered: id, sources: [] }));
+          return { advisor: 'a', issues: [...covered, row(title, wording(7))] };
         },
       ),
     });
@@ -141,7 +145,7 @@ describe('an advisor report read that does not finish (#1212)', () => {
       ['f_other', { id: 'f_other', title: 'Other', report: 'doc_somewhere_else' }],
     ]);
     const answer = ({ kind }: Asked) => (kind === 'report'
-      ? { advisor: 'a', issues: [{ covered: 'f_mine', sources: [] }, { covered: 'f_other', sources: [] }] } : undefined);
+      ? { advisor: 'a', issues: ['f_mine', 'f_other'].map((id) => ({ covered: id, sources: [] })) } : undefined);
     const { k, log } = kit(docs(), { findings: found, answer });
     await sweep(k);
     expect(stateOf(log).read.get(doc())?.issues).toEqual([
@@ -173,6 +177,45 @@ describe('an advisor report read that does not finish (#1212)', () => {
       expect(raisedTitles(findings)).toEqual(all);
       expect(findings.size).toBe(3);
     });
+  it('through a real repository: a finding stores its report, and one a person deleted is listed and not raised again',
+    async () => {
+      const { repo } = setup(() => ({}), {});
+      await deal(repo);
+      const all = titles(3);
+      const writes = { repo, clock: () => '2025-01-01T00:00:00Z' };
+      let n = 0;
+      const { k, calls } = kit(docs(), {
+        answer: replies(
+          () => cutWith([...all.slice(0, 2).map((t) => row(t)), { title: 'cut here' }]),
+          (prompt) => {
+            const known = [...prompt.matchAll(/^(f_\S+): /gm)].map((m) => ({ covered: m[1], sources: [] }));
+            return { advisor: 'a', issues: [...known, row(all[2])] };
+          },
+        ),
+      });
+      k.dealId = 'd1';
+      k.newId = () => `f_01HZZZZZZZZZZZZZZZZ${String(n++).padStart(7, '0')}`;
+      k.findings = () => knownFindings(repo, 'd1');
+      k.raise = (id, issue) => raiseFinding(writes, 'd1', id, issue);
+      k.cite = (id, add) => citeFinding(writes, id, add);
+      await sweep(k);
+      const stored = val(await repo.list('finding', 'd1'));
+      expect(stored.map((l) => (l.envelope.data as Finding).report)).toEqual([doc(), doc()]);
+      const [gone] = stored;
+      const data = gone.envelope.data as Finding;
+      val(await repo.transaction({
+        writes: [{ kind: 'tombstone', id: data.id, expectedRev: null,
+          data: { kind: 'finding', dealId: 'd1', id: data.id, title: data.title, snapshot: data,
+            at: '2025-01-02T00:00:00Z', actor: 'person' } }],
+        deletes: [{ kind: 'finding', id: data.id, expectedRev: gone.rev }],
+        index: { dealId: 'd1', remove: [{ kind: 'finding', id: data.id }], add: [{ kind: 'tombstone', id: data.id }] },
+      }));
+      await sweep(k);
+      expect(calls.filter((c) => c.kind === 'report')[1].prompt).toContain(`${data.id}: ${data.title} (deleted)`);
+      const left = val(await repo.list('finding', 'd1')).map((l) => (l.envelope.data as Finding).title);
+      expect(left.sort()).toEqual([all[1], all[2]]);
+    });
+
   it('a read that outlasts the claim keeps renewing it until the read ends', async () => {
     vi.useFakeTimers();
     try {
@@ -197,6 +240,36 @@ describe('an advisor report read that does not finish (#1212)', () => {
       await swept;
       await vi.advanceTimersByTimeAsync(control.timings.describeLapse * 2);
       expect(mine()).toBe(meanwhile);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it('a renewal that lands after the read ends does not hold the claim again', async () => {
+    vi.useFakeTimers();
+    try {
+      let answer!: (reply: unknown) => void;
+      const slow = new Promise((resolve) => {
+        answer = resolve;
+      });
+      const { k } = kit(docs(), { answer: ({ kind }) => (kind === 'report' ? slow : undefined) });
+      const holding = new Set<string>();
+      const landing: (() => void)[] = [];
+      k.claim = async (keys) => {
+        // every claim after the first is slow to land, as a write to a shared folder can be
+        if (holding.size) await new Promise<void>((resolve) => landing.push(resolve));
+        for (const key of keys) holding.add(key);
+        return keys;
+      };
+      k.release = async (keys) => {
+        for (const key of keys) holding.delete(key);
+      };
+      const swept = sweep(k);
+      await vi.advanceTimersByTimeAsync(control.timings.describeRenew);
+      answer({ advisor: 'a', issues: [] });
+      await swept;
+      for (const land of landing) land();
+      await vi.advanceTimersByTimeAsync(1);
+      expect([...holding]).toEqual([]);
     } finally {
       vi.useRealTimers();
     }

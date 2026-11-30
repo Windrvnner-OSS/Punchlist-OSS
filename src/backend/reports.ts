@@ -228,7 +228,11 @@ async function readOne(k: ReportKit, rec: DocRecord, count: Count): Promise<bool
   const held = await k.claim([`reports:read:${rec.docId}`]);
   if (!held.length) return false;
   // a read can outlast the claim's lease, so it is renewed while the read runs, as other long work renews its claim
-  const renewing = setInterval(() => void k.claim(held).catch(() => undefined), control.timings.describeRenew);
+  let ended = false;
+  // a renewal that lands after the read ended is let go of again, so it cannot hold the claim until its lease lapses
+  const renew = () => k.claim(held).then(() => (ended ? k.release(held) : undefined)).catch(() => undefined);
+  const renewing = setInterval(() => void renew(), control.timings.describeRenew);
+  (renewing as { unref?: () => void }).unref?.();
   try {
     const now = stateOf(await k.lines());
     if (now.read.has(rec.docId)) return false;                       // another PC read it meanwhile
@@ -238,6 +242,7 @@ async function readOne(k: ReportKit, rec: DocRecord, count: Count): Promise<bool
     if (got === 'lost') return false;          // another PC took the read over, or this PC cannot send it
     return await readDone(k, rec, got, before, count, last);
   } finally {
+    ended = true;
     clearInterval(renewing);
     await k.release(held);
   }
