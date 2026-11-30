@@ -6,7 +6,7 @@ import type { Question, Finding, QuestionStatus } from './model';
 import { localYmd } from './model';
 import { splitCited } from './cite';
 import { isRealDate } from './model';
-import { AI_LABEL } from '../control';
+import { AI_LABEL, control } from '../control';
 
 export const IMPORT_FIELDS = [['n', 'Number'], ['text', 'Question'], ['askedBy', 'Submitted by'], ['received', 'Received'], ['workstream', 'Workstream'], ['priority', 'Priority'], ['response', 'Response'], ['respondedBy', 'Responded by'], ['responded', 'Date'], ['status', 'Status']] as const;
 export type ImportField = typeof IMPORT_FIELDS[number][0];
@@ -238,8 +238,11 @@ export const EXCEL_CELL_MAX = 32767;
 export const TEXT_MAX = EXCEL_CELL_MAX;
 /** Whether a text has reached the most one cell holds. */
 export const atLimit = (text: string): boolean => text.length >= TEXT_MAX;
-/** what the model is told, well under the cell, so its text never has to be cut */
-export const MODEL_TEXT_MAX = 30_000;
+/** what the model is told to stay under (`limits.textShare` of one cell); text over it is sent back, never cut */
+export const MODEL_TEXT_MAX = Math.floor((EXCEL_CELL_MAX * control.limits.textShare) / 100);
+/** Whether one text, or paragraphs saved together in one cell with a blank line between, is longer than the target. */
+export const overTarget = (text: string | readonly string[]): boolean =>
+  (typeof text === 'string' ? text : text.join('\n\n')).length > MODEL_TEXT_MAX;
 export const TOO_LONG = `Keep it to at most ${TEXT_MAX.toLocaleString('en-US')} characters, the most one Excel cell holds`;
 /** the name of the first text in a question or finding that would not fit in its export cell, or null */
 export function overLimit(kind: string, r: Record<string, unknown>): string | null {
