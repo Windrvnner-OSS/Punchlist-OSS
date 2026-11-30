@@ -300,6 +300,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Synonyms and abbreviations come from a library in the control file (`lists.synonyms`). Searching for them as long forms, built-in and from a deal's own paths, is off unless `search.builtInSynonyms` is on (#1585).
 - No set of documents is chosen before a check or a question: the check agent chooses what to read, and nothing is described before a call reads it (#1585).
 - Only documents that are read get a description, which is tried at most three times.
+- A document's description keeps every search term the model gives; there is no cap on their number (#1587).
 - Each call carries at most `limits.docsPerCall` documents (default 8, range 1 to 20).
 - The app keeps at most 500 of its own files per person in the model service's file store and never touches other files.
 
