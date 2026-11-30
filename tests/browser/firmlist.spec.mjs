@@ -41,7 +41,9 @@ await checkChecklistHeadings(start, say);
   await page.keyboard.press('Escape');
   await bring(page, solar, 'technology', 'Solar', async () => {
     const seen = await page.evaluate(() => ({ rewords: document.querySelectorAll('#cl-rewords [data-reword]').length, pairs: document.querySelectorAll('#cl-pairs .rv-pair').length, checked: document.querySelectorAll('#cl-rewords input:checked, #cl-pairs input:checked').length, general: [...document.querySelectorAll('#cl-pairs .tag')].map((t) => t.textContent) }));
-    say('review: suggestions and duplicates are listed, none checked, a match in the general list cannot be checked', seen.rewords >= 2 && seen.pairs === 2 && seen.checked === 0 && seen.general.includes('General'), JSON.stringify(seen));
+    const listed = seen.rewords === 1 && seen.pairs === 2 && seen.checked === 0 && seen.general.includes('General');
+    const what = 'review: suggestions and duplicates listed, none checked, a general match not checkable';
+    say(what, listed, JSON.stringify(seen));
     await page.click('#cl-rewords [data-reword="2"]'); await page.click('#cl-pairs [data-remove="4"]');
     const line = await page.textContent('#cl-line');
     say('review: the line counts what will be imported', /Import 4 items · 1 reworded · 1 removed/.test(line), line);
@@ -189,7 +191,8 @@ await checkChecklistHeadings(start, say);
   say('checking a line left out brings it in as an item', checked === '5 items · 1 line left out', checked);
   await page.click('[data-layer=broad]'); await page.click('#cl-next'); await page.waitForSelector('#cl-go');
   const review = await page.evaluate(() => ({ line: document.querySelector('#cl-line').textContent, rows: [...document.querySelectorAll('.rv-new')].map((x) => x.textContent) }));
-  say('an item joining two conditions is offered as two items in the review', review.rows.some((r) => r.endsWith('Wetlands delineation complete.')) && review.rows.some((r) => r.endsWith('Section 404 permit in hand (if applicable).')), JSON.stringify(review));
+  const split = review.rows.some((r) => /if applicable|Section 404 permit in hand\.$/.test(r));
+  say('an item joining two conditions is left as one item in the review', !split, JSON.stringify(review));
   await page.click('#cl-go'); await page.waitForSelector('#fl-count');
   const saved = await page.evaluate((d) => Object.values(store.get().items).filter((i) => i.dealId === d).map((i) => i.text), id);
   const wrappedItem = '   1.2  Leases cover the array and the         gen-tie route';
@@ -458,7 +461,7 @@ async function bulkWording(page) {
   const all = await wordingMarks(page);
   say('Space selects all 299 eligible wordings with the effective totals', all.all && all.reword.length === 299
     && !all.reword.includes(0) && await first.isDisabled() && all.remove.join() === '0'
-    && all.line === 'Import 2,101 items · 298 reworded · 1 split · 1 removed', all.line);
+    && all.line === 'Import 2,100 items · 299 reworded · 1 removed', all.line);
   await removeFirst.uncheck();
   await first.check();
   await removeFirst.check();
@@ -473,7 +476,7 @@ async function bulkWording(page) {
   const some = await wordingMarks(page);
   say('individual exceptions update the heading and effective totals', some.all === false && some.reword.length === 297
     && exceptions.every((at) => !some.reword.includes(at)) && some.reword.includes(0) && some.remove.join() === '0'
-    && some.line === 'Import 2,101 items · 295 reworded · 1 split · 1 removed', some.line);
+    && some.line === 'Import 2,100 items · 296 reworded · 1 removed', some.line);
 }
 
 { // Retry wording suggestions at deal size, then select or clear them in bulk and retain individual exceptions.
@@ -533,7 +536,7 @@ async function bulkWording(page) {
   await page.waitForSelector('#cl-go', { timeout: 5000 });
   const afterReload = await wordingMarks(page);
   say('a reload keeps the review and its check marks, asking nothing again', JSON.stringify(afterReload) === before
-    && afterReload.line === 'Import 2,101 items · 295 reworded · 1 split · 1 removed', afterReload.line);
+    && afterReload.line === 'Import 2,100 items · 296 reworded · 1 removed', afterReload.line);
   // Back, then start over: asks first, then clears the import, after a reload too
   await page.evaluate(() => { window.__fail = {}; });
   await page.click('#cl-line ~ .btn:not(.pri)'); await page.waitForSelector('#cl-restart'); await page.click('#cl-restart'); await page.waitForSelector('#cl-restart-ask');
