@@ -1,4 +1,6 @@
+import fs from 'node:fs';
 import path from 'node:path';
+import { vi } from 'vitest';
 import { sha256 as hash } from '../../src/backend/qaLogFolder';
 import { windowsPath } from '../../src/domain/sheets';
 
@@ -14,3 +16,10 @@ export function asideFixtureName(file: string, opts: { base?: Uint8Array; attemp
 }
 
 export const temporaryFixtureName = (file: string, attempt: string): string => `${workingFixtureId(file, attempt)}.tmp`;
+
+/** the folder's clock moves on two minutes: every file made from now on reads as made then, so the ones before are old */
+export const later = () => {
+  const wait = Date.now() + 30; while (Date.now() < wait) { /* so the files before are 20 ms older at least */ }
+  const t0 = Date.now() - 10; const st = fs.statSync;
+  vi.spyOn(fs, 'statSync').mockImplementation(((f: fs.PathLike, o?: never) => { const s = st(f, o) as fs.Stats; return s && s.ctimeMs >= t0 ? Object.assign(Object.create(Object.getPrototypeOf(s)), s, { ctimeMs: s.ctimeMs + 2 * 60_000 }) : s; }) as never);
+};
