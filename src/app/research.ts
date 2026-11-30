@@ -6,3 +6,7 @@ import type { Research } from '../ports';
  */
 export const showsResearchLabel = (research: Research | undefined, working = false): boolean =>
   working || (research?.steps.length ?? 0) > 0;
+
+/** How long a run has been going: from when it started to `now`; nothing yet when it has no start (#1407). */
+export const researchElapsedMs = (since: string | undefined, now: number): number =>
+  now - (since ? Date.parse(since) : now);
