@@ -249,7 +249,7 @@ export class Store {
   /** the timers and the clock screens use (#1407) */
   private readonly time: Time;
   readonly after: Time['after'] = (ms, fn) => this.time.after(ms, fn);
-  readonly every: Time['every'] = (ms, fn) => this.time.every(ms, fn);
+  readonly repeat: Time['repeat'] = (ms, fn) => this.time.repeat(ms, fn);
   readonly now = () => this.time.now();
 
   constructor(public readonly services: Services, commands: Command<any>[],

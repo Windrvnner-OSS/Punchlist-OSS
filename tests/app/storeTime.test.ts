@@ -43,10 +43,10 @@ describe('the Store clock and timers', () => {
     expect(fn).not.toHaveBeenCalled();
   });
 
-  it('every fires repeatedly and stops after cancel', () => {
+  it('repeat fires repeatedly and stops after cancel', () => {
     const store = headlessStore();
     const fn = vi.fn();
-    const cancel = store.every(10, fn);
+    const cancel = store.repeat(10, fn);
     vi.advanceTimersByTime(35);
     expect(fn).toHaveBeenCalledTimes(3);
     cancel();
@@ -60,5 +60,13 @@ describe('the Store clock and timers', () => {
     expect(store.now()).toBe(1_000);
     vi.advanceTimersByTime(250);
     expect(store.now()).toBe(1_250);
+  });
+});
+
+describe('the time a research run has taken', () => {
+  it('counts from the start of the run to now, and is zero with no start', async () => {
+    const { researchElapsedMs } = await import('../../src/app/research');
+    expect(researchElapsedMs('2026-11-19T10:00:00.000Z', Date.parse('2026-11-19T10:00:03.500Z'))).toBe(3500);
+    expect(researchElapsedMs(undefined, 5_000)).toBe(0);
   });
 });

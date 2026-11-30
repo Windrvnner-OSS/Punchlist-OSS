@@ -7,16 +7,16 @@
 export type After = (ms: number, fn: () => void) => () => void;
 
 /** Runs a function every `ms` until the returned function cancels it. */
-export type Every = (ms: number, fn: () => void) => () => void;
+export type Repeat = (ms: number, fn: () => void) => () => void;
 
-export type Time = { after: After; every: Every; now: () => number };
+export type Time = { after: After; repeat: Repeat; now: () => number };
 
 export const realTime: Time = {
   after: (ms, fn) => {
     const timer = setTimeout(fn, ms);
     return () => clearTimeout(timer);
   },
-  every: (ms, fn) => {
+  repeat: (ms, fn) => {
     const timer = setInterval(fn, ms);
     return () => clearInterval(timer);
   },
