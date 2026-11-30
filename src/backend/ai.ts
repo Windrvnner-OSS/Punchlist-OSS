@@ -2718,10 +2718,11 @@ export function nodeAi(o: AiOptions) {
       // The whole list and the general list go to the model in one call, which says which items ask for the same thing as
       // another. Only a list longer than SAME_BATCH is asked about in parts, each shown the items after it and the general
       // list (a pair with an earlier item was asked about in that item's part). A reply that cannot be read, as one too
-      // long to arrive whole, is asked for again for half the items at a time; a request refused as too long is cut on
-      // both sides it shows, down to one item and one other (sameSplit.ts, #452); what answered is kept. Items whose
-      // call was not answered are listed as missed. With `only`, just those items are asked about again, shown every item
-      // after the first of them and the general list: an earlier item that answered was shown them already.
+      // long to arrive whole, is asked for again for half the items at a time; a request refused as too long is cut into
+      // calls that compare each pair once, down to one item and one other (sameSplit.ts, #452); what answered is kept.
+      // Items whose call was not answered are listed as missed. With `only`, just those items are asked about again,
+      // shown every item after the first of them and the general list: an earlier item that answered was shown them
+      // already.
       const n = i.items.length; const total = n + i.against.length;
       const asked = i.only ? [...new Set(i.only)].filter((a) => Number.isInteger(a) && a >= 0 && a < n).sort((a, b) => a - b) : range(0, n);
       const parts = Array.from({ length: Math.ceil(asked.length / SAME_BATCH) }, (_, k) => {
@@ -2747,7 +2748,7 @@ export function nodeAi(o: AiOptions) {
         // An error from the service would most likely come again, and a service that does not answer may take the
         // connector's whole wait each time: no more parts are begun, and those not begun are counted as missed with it
         catch (e) {
-          // a request refused as too long is cut on both sides it shows, and asked again in smaller calls (#452)
+          // a request refused as too long is cut into smaller calls that compare each pair once (#452)
           if (isTooLong(e)) {
             refusals.learn(shown);
             return askCut(part, (each) => ask(each, halves), lost);
@@ -2764,8 +2765,8 @@ export function nodeAi(o: AiOptions) {
         }
         if (cut || !reply || !Array.isArray(reply.pairs)) {
           // a reply too long to arrive whole is the likeliest cause, and half as many items give a shorter one; the first
-          // half is shown the second, so a pair between them is still asked about (and if the first half fails, its items
-          // are listed as missed, to be asked about again against everything)
+          // half is shown the second (a call that only crosses is not), so a pair between them is still asked about
+          // (and if the first half fails, its items are listed as missed, to be asked about again against everything)
           if (halves > 0 && mine.length > 1) return askAll(halveForCutOff(part), (each) => ask(each, halves - 1));
           return lost.lose(mine, 'failed');
         }

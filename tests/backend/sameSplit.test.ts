@@ -33,7 +33,14 @@ describe('splitCompare (#452)', () => {
     expect(Math.max(...compared.values())).toBe(1);
   });
 
-  it('cuts only the longer side of a call that crosses, and never shows more than the call it cuts', () => {
+  it('cuts the longer side of a call that crosses', () => {
+    const wide = splitCompare({ mine: range(0, 40), rest: range(40, 50), cross: true });
+    expect(wide.map((part) => [part.mine.length, part.rest.length])).toEqual([[20, 10], [20, 10]]);
+    const tall = splitCompare({ mine: range(0, 5), rest: range(5, 90), cross: true });
+    expect(tall.map((part) => [part.mine.length, part.rest.length])).toEqual([[5, 43], [5, 42]]);
+  });
+
+  it('never shows more than the call it cuts', () => {
     const calls = [
       { mine: range(0, 40), rest: range(40, 50), cross: true },
       { mine: range(0, 5), rest: range(5, 90), cross: true },
