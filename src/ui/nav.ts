@@ -50,3 +50,17 @@ export function takeFocusAfter(): string[] {
   focusAfter = null;
   return f;
 }
+
+/**
+ * Applies the current address, then again on each hash change; the app is told the address being left, to remember the
+ * page before a finding (#1408). The first apply, on mount, leaves nothing. Returns how to stop listening.
+ */
+export function followHash(store: Store, apply: () => void): () => void {
+  const changed = (event: HashChangeEvent) => {
+    store.leftAddress(event.oldURL);
+    apply();
+  };
+  apply();
+  window.addEventListener('hashchange', changed);
+  return () => window.removeEventListener('hashchange', changed);
+}
