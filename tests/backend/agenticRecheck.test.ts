@@ -316,4 +316,27 @@ describe('what a recheck reads, in order and across tries', () => {
     recs.d1.push(arrival(900));
     expect(val(await s.ai.firstPass('d1')).marked.length).toBeGreaterThan(0);
   });
+
+  it('does not let the finding stand when a call’s documents could not be sent at all', async () => {
+    const own = Array.from({ length: 4 }, (_, i) => doc(100 + i, `Cited ${i}.pdf`));
+    const recs = { d1: [CREDIT, ...own] };
+    const sources = own.map((r) => ({ doc: r.name, loc: 'p. 1', docId: r.docId }));
+    const lost = new Set([own[0].docId, own[1].docId]);
+    const shared = new Mem();
+    const s = setup(settled, recs, {
+      checklist: () => LIST, shared, installId: 'pc', width: 2,
+      agent: agentThatReadsNow(recs, () => []), verify: () => ({ stands: true }),
+      wanted: async (d, ids) => recs[d as 'd1'].filter((r) => ids.includes(r.docId) && !lost.has(r.docId))
+        .map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) })),
+      away: (_d, ids) => ids.filter((id) => lost.has(id)),
+    });
+    await deal(s.repo);
+    await finding(s.repo, 'f_1', TITLE, { sources });
+    val(await s.ai.firstPass('d1'));
+    recs.d1.push(arrival(900));
+    val(await s.ai.firstPass('d1'));
+    const looks = checkLines(shared).filter((l) => l.verified).flatMap((l) => l.verified.findings);
+    expect(looks.length).toBeGreaterThan(0);
+    expect(looks.some((l) => l.stands === true)).toBe(false);
+  });
 });

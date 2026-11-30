@@ -3002,7 +3002,8 @@ export function nodeAi(o: AiOptions) {
     const looks: ({ stands: boolean } | null)[] = [];
     for (let at = 0; at < all.length; at += width) {
       const docs = await sendable(dealId, withClean(dealId, all.slice(at, at + width)));
-      if (docs.length) looks.push(await verifyLook(dealId, f, model, docs, heard));
+      // a call whose documents cannot be sent was not read: no answer from it, never a skipped call
+      looks.push(docs.length ? await verifyLook(dealId, f, model, docs, heard) : null);
     }
     if (!looks.length) return null;
     // it stands only if every call says so; one that says it does not decides it; else no usable answer
