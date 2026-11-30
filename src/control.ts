@@ -414,6 +414,9 @@ const SPEC = {
     folderRetryEvery: time(15 * SECOND, 'How often it looks again during that wait.', 1 * SECOND, 5 * MINUTE),
     folderCheck: time(5 * MINUTE, "How often each PC lists the folders of its deals (names, sizes and dates; nothing is opened) to find documents added, changed or removed since they were read; closed deals are left out. Also done when a deal is opened and before each check.", 1 * MINUTE, 24 * HOUR),
     checkFolderWait: time(2 * MINUTE, 'How long a check waits for documents it has just found in the data room to be read before it starts without them; they are checked once they are read.', 10 * SECOND, 30 * MINUTE),
+    convertWait: time(2 * MINUTE, 'How long converting one document to PDF (a Word, PowerPoint or spreadsheet file) may '
+      + 'take before it counts as failed; a failed read is tried again the next time the document is read.',
+      10 * SECOND, HOUR),
     describeRest: time(MINUTE, 'Wait after a document could not be described, before it is tried again (and five times '
       + 'as long after each further failure; see limits.describeTries).', 10 * SECOND, HOUR),
     replyRetryFirst: time(5 * SECOND, 'First wait before a reply that could not be saved is tried again; it doubles '

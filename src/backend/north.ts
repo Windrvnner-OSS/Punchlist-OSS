@@ -26,7 +26,7 @@
  */
 import type { ConverseInput, Conversed, ModelService } from './service';
 import type { SignInToken } from './signInToken';
-import { SERVICE } from '../control';
+import { SERVICE, control } from '../control';
 import { cutOff, limitsOf, saysTooLong, tooLong } from './limits';
 import { retryDroppedRequest } from './requestRetry';
 
@@ -83,7 +83,7 @@ export function northService(o: NorthOptions): ModelService & { chat(input: Para
     for (;;) {
       const token = await o.token.get();
       let r: Response;
-      try { r = await fetch(base + path, { method, signal: AbortSignal.timeout(o.timeoutMs ?? 10 * 60_000), headers: { Authorization: `Bearer ${token}`, ...(json && body ? { 'Content-Type': 'application/json' } : {}) }, body }); }
+      try { r = await fetch(base + path, { method, signal: AbortSignal.timeout(o.timeoutMs ?? control.timings.modelCall), headers: { Authorization: `Bearer ${token}`, ...(json && body ? { 'Content-Type': 'application/json' } : {}) }, body }); }
       catch (e) {
         if (retryDroppedRequest(e, method) && ++dropped <= (o.dropTries ?? 2)) {
           await sleep(1000 * 2 ** (dropped - 1));

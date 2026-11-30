@@ -26,7 +26,7 @@ import { credentialFrom, type SignInToken } from './signInToken';
 import { inlineDocuments } from './inlineDocuments';
 import type { Converter } from './convert';
 import { storable } from './claude';
-import { SERVICE } from '../control';
+import { SERVICE, control } from '../control';
 import { cutOff as cutOffError, limitsOf, saysTooLong, tooLong } from './limits';
 import { retryDroppedRequest } from './requestRetry';
 
@@ -73,7 +73,7 @@ function canRetryConnection(error: unknown, method: string, signal: AbortSignal,
 }
 
 export function openAiService(o: OpenAiOptions): ModelService {
-  const base = o.base.replace(/\/+$/, ''); const go = o.fetch ?? fetch; const timeout = o.timeoutMs ?? 10 * 60_000;
+  const base = o.base.replace(/\/+$/, ''); const go = o.fetch ?? fetch; const timeout = o.timeoutMs ?? control.timings.modelCall;
   // room for a reply, and for a request (control: limits.outputTokens, limits.inputTokens): see claude.ts
   const { output: MAX_TOKENS, input: MAX_INPUT } = limitsOf();
   const tier = (m: string) => (m === 'fast' || m === 'standard' || m === 'thorough' ? o.models[m] : m);

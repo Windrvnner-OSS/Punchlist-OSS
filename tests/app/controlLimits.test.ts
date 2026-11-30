@@ -8,7 +8,7 @@ const HOUR = 60 * MINUTE;
 /** a limit in the control file: its path, shipped value, and the range it may take */
 type Limit = [path: string, shipped: number, min: number, max: number];
 
-/** limits on how often and how long a failed step is tried again */
+/** limits on how often and how long a failed step is tried again, and how long a conversion may take */
 const RETRIES: Limit[] = [
   ['limits.describeTries', 3, 1, 5],
   ['timings.describeRest', MINUTE, 10 * SECOND, HOUR],
@@ -20,6 +20,7 @@ const RETRIES: Limit[] = [
   ['limits.stuckParts', 3, 1, 20],
   ['limits.replanNow', 10, 1, 100],
   ['limits.ssoTries', 3, 1, 20],
+  ['timings.convertWait', 2 * MINUTE, 10 * SECOND, HOUR],
 ];
 
 /** limits on how much goes into one model call, and how many calls or reads run at once */
