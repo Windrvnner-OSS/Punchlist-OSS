@@ -26,10 +26,8 @@
  *     them. A description is a summary and search terms, written once and kept;
  *   - one call is given a handful of documents, eight unless set otherwise: more than about ten and answers get worse.
  *     More documents means more calls, not bigger ones;
- *   - a chat answer settles which handful in two steps. A keyword search ranks the deal's files against what is being
- *     asked: no model, the same answer every time. Then the fast model picks from the top hundred of that ranking, each
- *     shown by path and summary (or its most-used words, if it has not been described) with the best core documents
- *     marked. If it cannot be asked, the top of the ranking is read as it stands;
+ *   - a draft, a memo summary and a memo risk settle which handful by the check agent's reads (`findFor`), with what
+ *     they must have first; no document is picked by words, a shortlist or a model's pick;
  *   - a check picks nothing beforehand: the check agent (agentCheckLoop.ts), on the fast model, takes a few items at a
  *     time, opens folders, searches the whole tree by names, paths and summaries, and reads what it needs; the standard
  *     model then judges each item on the documents the agent cites. An item the agent leaves out is a gap with its search
@@ -74,13 +72,14 @@ import { askAll, askCut, halveForCutOff, LostItems, Refusals, samePrompt, splitC
 import type { Compare } from './sameSplit';
 import { tokens, fold, indexWords } from './words';
 import type { WordIndex } from './wordIndex';
-import { families, roomPath, type Draft } from './families';
+import { families, type Draft } from './families';
+import { roomPath } from './roomPath';
 import { foldersOf, matchFolders, inside } from './folderList';
 import { cleanDrafts, againstOf, type Against } from './blacklines';
 import { coreSet, shortNamesIn } from './core';
-import { sweep as sweepReports, type ReportLine } from './reports';
+import { sweep as sweepReports, ADVISOR_REPORTS, NOT_ADVISOR_REPORTS, type ReportLine } from './reports';
 import {
-  ReportSweeps, knownFindings, raiseFinding, citeFinding, reportFindingId, reportCandidates,
+  ReportSweeps, knownFindings, raiseFinding, citeFinding, reportCandidates,
 } from './reportsKit';
 import { docFamilies } from './related';
 import type { ChangeList } from './convert';
@@ -88,7 +87,7 @@ import { chatAgent, type AgentKit, type Sent, type Cited } from './agent';
 import { AI_DRAFTED, questionIdsIn, questionsForIds, responseHeader } from './qaRow';
 import { citesUnsent, docHandle, docsUnusable, namesOnlyShown, sentAs, unknownIds, unknownInPairs } from './recordIds';
 import type { DealDoc, Looked, QuestionRecord, Unusable } from './agentKit';
-import { checkBatch, checkLine, findDocuments, type BatchResult } from './agentCheck';
+import { checkBatch, checkLine, findDocuments, FIND_FOR, type BatchResult } from './agentCheck';
 import { checkAgent } from './agentCheckLoop';
 import { treeKit } from './agentTreeKit';
 import {
@@ -167,8 +166,6 @@ export interface AiOptions {
   person?: () => string;
   /** how many documents one call is given (default: control.limits.docsPerCall) */
   width?: number;
-  /** how many of the best-ranked documents the fast model picks from (default: control.limits.shortlist) */
-  shortlist?: number;
   /** most calls one search run of the chat agent makes (default: control.limits.searchCalls) */
   searchCalls?: number;
   /** percent of passes the standard model checks again, and the fewest it does (default: control.limits.sample*) */
@@ -290,12 +287,7 @@ const stoppedOn = (stopped: unknown) => (stopped as { code?: string }).code === 
 /** sent after a prompt whose reply was cut off at the length limit, to ask for the whole reply again in less room */
 const SHORTER = 'Your reply to this was cut off at the length limit. Send the whole reply again in the same form, about half as long: keep what matters most and say less about the rest.';
 
-/** how a pick introduces the files it lists (#1162) */
-const PICK_INTRO = 'These are files from the data room of a project-finance deal, the likeliest first. Each is given '
-  + 'by its id, then its full path from the root of the data room, with a short description where there is one, or '
-  + 'else the words it uses most. The deal\'s core documents are marked *.';
-
-const RULES = `Answer only from the documents you are given. Reply with one JSON object and nothing else.
+const BASE_RULES = `Answer only from the documents you are given. Reply with one JSON object and nothing else.
 Cite like this: put [1], [2] … after each sentence that rests on a document, and list the sources in the same order:
 "sources": [{"doc": "its id", "page": 12, "quote": "a few words from that page"}]. \
 For a spreadsheet give "cell": "Sheet name!B12" in place of "page".
@@ -304,6 +296,19 @@ Never refer to a finding by an id or a code: say what it is about in words.
 A calculation may use plain symbols (+ − × ÷ * / = %) without writing them out in words, like this: "CFADS / debt service = 41.2m / 31.2m = 1.32x". No LaTeX or other math markup: no \\frac, \\times, ^{…} or _{…}, and no $ around a formula.
 Keep any one piece of text you write (a response, a finding's detail) under \
 ${MODEL_TEXT_MAX.toLocaleString('en-US')} characters: each goes into one spreadsheet cell.`;
+
+/**
+ * How every read of documents treats an advisor's report: vetted work and an early place to look, neither settled nor
+ * above the documents themselves, and standing in for a document the advisor reviewed that the data room lacks.
+ */
+const ADVISOR_RULE = `Some documents are ${ADVISOR_REPORTS}. ${NOT_ADVISOR_REPORTS} `
+  + 'An advisor’s report is vetted work: use it as a basis for your own, as one of the first places to look for an '
+  + 'issue or a question, but do not take it as settled or weigh it above the documents themselves. Where the '
+  + 'documents it covers are given, check it against them. Where it says it reviewed a document that is not given, '
+  + 'name that document in "need" if seeing it would settle the point. If it cannot be had, rely on the report for it, '
+  + 'cite the report, and do not call that document missing or raise a gap or finding only because it is not there.';
+/** the system text of a read of documents; the issue sweep keeps BASE_RULES to still raise an advisor's own points */
+const RULES = `${BASE_RULES}\n${ADVISOR_RULE}`;
 
 type Outcome = 'ok' | 'finding' | 'gap' | 'unsettled';
 /** why an item was left unsettled when the documents chosen for it could not be read here */
@@ -691,7 +696,10 @@ function memoSummaryPrompt(
 }
 
 export function nodeAi(o: AiOptions) {
-  const clock = o.clock ?? (() => new Date().toISOString()); const L = control.limits; const width = o.width ?? L.docsPerCall; const batch = Math.max(1, o.batch ?? L.itemsPerCall); const shortlist = Math.max(1, o.shortlist ?? L.shortlist);
+  const clock = o.clock ?? (() => new Date().toISOString());
+  const L = control.limits;
+  const width = o.width ?? L.docsPerCall;
+  const batch = Math.max(1, o.batch ?? L.itemsPerCall);
   let offered: Awaited<ReturnType<ModelService['models']>> | null = null;
   const models = async () => (offered ??= await o.service.models());
   // ── the words a search compares ─────────────────────────────────────────────────────────────────────────────────────
@@ -734,7 +742,7 @@ export function nodeAi(o: AiOptions) {
   const inLimit = (model: string) => o.service.inputLimit?.(model) ?? control.limits.inputTokens;
   /**
    * The calls a search run may still make (control.limits.searchCalls): a call past them is refused, and the run returns what
-   * it has; a pick that is refused falls back to the keyword ranking, which needs no call. Describing a document and
+   * it has. Describing a document and
    * choosing a deal's core documents are not part of the search (the one goes on in the background, the other is done
    * once per deal and kept), so neither is counted.
    */
@@ -1245,13 +1253,14 @@ export function nodeAi(o: AiOptions) {
     const { docs, earlier } = reportCandidates(all, { where, shut, blacklines: cleanOf(dealId) });
     const m = await models();
     await sweepReports({
-      dealId, docs, earlier, where, system: RULES, models: { fast: m.fast, standard: m.standard },
+      dealId, docs, earlier, where, system: BASE_RULES, models: { fast: m.fast, standard: m.standard },
       workstreams: WORKSTREAMS, workstreamOf,
       lines: async () => (await lines(dealId)).flatMap((l) => (l.report ? [l.report] : [])),
       say: async (report) => { await say(dealId, { report }); },
       claim: (keys) => claimFree(dealId, keys),
       release: async (keys) => { if (o.shared) await release(dealId, keys).catch(() => undefined); },
-      ask: (input, keys) => askJson(input, keys),
+      again: () => reportsSoon(dealId),
+      ask: (input, keys, back) => (back ? askSentBack(input, keys, back.usable, back.wrong) : askJson(input, keys)),
       unusable: (sent, keys, shown) => docsUnusable(sent, false, keys, where, shown),
       send: async (rec, share) => {
         const r = await send(sentOf(dealId, [rec]), false, share);
@@ -1262,7 +1271,7 @@ export function nodeAi(o: AiOptions) {
       raise: (id, issue) => raiseFinding(writes, dealId, id, issue),
       cite: (id, add) => citeFinding(writes, id, add),
       mark: async (id, why) => { await mark(id, why); },
-      idFor: (doc, title, n) => reportFindingId(dealId, doc, title, n),
+      newId: () => `f_${(o.newId ?? ulid)()}`,
     });
   }
 
@@ -1331,8 +1340,6 @@ export function nodeAi(o: AiOptions) {
     if (!quiet) describeSoon(dealId, set.ids.slice(0, set.best));
     return set.ids;
   }
-  /** the core documents marked for the fast model when it picks: the best `limits.coreBest`, first in the set */
-  const starred = (core: string[]) => new Set(core.slice(0, control.limits.coreBest));
   /** take in a deal's short names, as `words` reads them */
   function learnShort(dealId: string, short: Record<string, string>, from: unknown = short) {
     if (shorts.get(dealId)?.from === from) return;
@@ -1439,59 +1446,6 @@ export function nodeAi(o: AiOptions) {
     for (const r of order) (sec.has(r.docId) && n++ >= SECONDARY_AHEAD ? after : ahead).push(r);
     return [...ahead, ...after];
   }
-  /** the ranking as a pick lists it: each file by its docId, a core document marked *, then its path (#1162) */
-  function pickListing(list: DocRecord[], core: string[], dealId: string): string {
-    const isCore = starred(core);
-    return list.map((r) => `${r.docId}${isCore.has(r.docId) ? ' *' : ''}: ${shown(r, 12, dealId)}`).join('\n');
-  }
-  /** the files a pick's reply names by docId, in its order, each once, `most` at most */
-  function pickedFrom(list: DocRecord[], named: unknown, most: number): DocRecord[] {
-    const byId = new Map(list.map((r) => [r.docId, r]));
-    const ids = [...new Set(listOf(named))].filter((id): id is string => typeof id === 'string');
-    return ids.map((id) => byId.get(id)).filter((r): r is DocRecord => !!r).slice(0, most);
-  }
-  /**
-   * The fast model's pick from a listing of `list`; null when it could not be asked or its reply cannot be read.
-   * `items`: the ids of the checklist items a pick for several items is keyed by.
-   */
-  async function askPick(list: DocRecord[], listed: string, items?: string[]): Promise<{ read?: unknown } | null> {
-    const prompt = `${PICK_INTRO}\n${listed}`;
-    const model = (await models()).fast;
-    const unusable = pickUnusable(list, items);
-    const input: Ask = { kind: 'pick', split: true, model, system: JSON_ONLY, unusable, prompt };
-    try {
-      return await askJson<{ read?: unknown }>(input, ['read']);
-    } catch (e) {
-      if (unreachable(e)) throw e;
-      return null;
-    }
-  }
-  /**
-   * A pick whose reply names a file, or keys a checklist item of `items`, by an id it was not shown is a failed reply,
-   * asked again (#1162)
-   */
-  const pickUnusable = (list: DocRecord[], items?: string[]) => (text: string) => {
-    const read = json<{ read?: unknown }>(text, 'read')?.read;
-    const named = isObject(read) ? Object.values(read).flatMap(listOf) : listOf(read);
-    const keyed = items && isObject(read) ? unknownIds(Object.keys(read), items) : [];
-    return unknownIds(named, list.map((r) => r.docId)).length > 0 || keyed.length > 0;
-  };
-  /**
-   * What to read for something, in two steps: the keyword ranking, then the fast model's pick from the top of it, each
-   * file shown by its full path and summary with core documents marked. `room` at most, none if nothing bears on it.
-   * `rankBy` is the words to rank by when `what` says more than them. Null when the model could not be asked or its
-   * reply could not be read; the caller then goes by the ranking alone.
-   */
-  async function pick(dealId: string, what: string, not: Set<string>, room: number, core: string[], rankBy = what): Promise<DocRecord[] | null> {
-    // two at most of the sources that are never a main one come ahead
-    const list = aside(dealId, headed(ranked(dealId, rankBy, not, core), not)); if (!list.length || room < 1) return [];
-    const ask = `Which of them should be read for this?\n${what}\n\nChoose up to ${room}, the most useful first. `
-      + 'Start from the core documents, and choose another only when this needs it. If none of them bears on it, '
-      + 'choose none.\nReply as JSON: {"read": ["an id", "another id"]}';
-    const reply = await askPick(list, `${pickListing(list, core, dealId)}\n\n${ask}`);
-    if (!reply || !('read' in reply)) return null;
-    return pickedFrom(list, reply.read, room);
-  }
   /**
    * The chat's document search as fixed pages (#1102): the keyword ranking as `top` gives it with no room set, only the
    * documents that answer to a word of the query, best first, across deals in turn as `folderList` takes them. A page
@@ -1499,7 +1453,7 @@ export function nodeAi(o: AiOptions) {
    */
   async function searchRanking(deals: string[], query: string): Promise<DealDoc[]> {
     const per = await Promise.all(deals.map(async (dealId) =>
-      top(dealId, query, new Set(), Infinity, await coreOf(dealId), false).map((rec) => ({ dealId, rec }))));
+      top(dealId, query, new Set(), Infinity, await coreOf(dealId)).map((rec) => ({ dealId, rec }))));
     return interleave(per);
   }
   /** one page of the chat's document search, read by the helper under a search's budget of calls (`budgetOf`) */
@@ -1532,16 +1486,13 @@ export function nodeAi(o: AiOptions) {
     const docs: { dealId: string; rec: DocRecord }[] = []; for (let i = 0; per.some((p) => i < p.length); i++) for (const p of per) if (i < p.length) docs.push(p[i]);
     return { folders, docs, near: folders.length ? [] : [...near].sort().slice(0, 40) };
   }
-  /**
-   * Without the fast model's pick: the top of the ranking as it stands. Only files that answer to the words, and, when
-   * `withCore`, core documents after them.
-   */
-  function top(dealId: string, what: string, not: Set<string>, room: number, core: string[], withCore: boolean): DocRecord[] {
-    const q = words(what, dealId); const isCore = withCore ? starred(core) : new Set<string>(); const list = ranked(dealId, what, not, core); const s = scores(dealId, list, q);
-    return list.filter((r) => (s.get(r.docId) ?? 0) > 0 || isCore.has(r.docId)).slice(0, Math.max(0, room));
+  /** The agent's search: the top of the ranking by the words the agent chose, only files that answer to them. */
+  function top(dealId: string, what: string, not: Set<string>, room: number, core: string[]): DocRecord[] {
+    const q = words(what, dealId);
+    const list = ranked(dealId, what, not, core);
+    const s = scores(dealId, list, q);
+    return list.filter((r) => (s.get(r.docId) ?? 0) > 0).slice(0, Math.max(0, room));
   }
-  /** the ranking without any of `not`, `shortlist` long: the list the fast model picks from */
-  const headed = (ranking: DocRecord[], not: Set<string>) => ranking.filter((r) => !not.has(r.docId)).slice(0, shortlist);
   /** several lists as one, taking each list's first, then each one's second, and so on: no list crowds out the others */
   const interleave = <T,>(lists: T[][]): T[] => { const out: T[] = []; for (let i = 0; lists.some((l) => i < l.length); i++) for (const l of lists) if (i < l.length && !out.includes(l[i])) out.push(l[i]); return out; };
 
@@ -1553,12 +1504,25 @@ export function nodeAi(o: AiOptions) {
     const given = ids.map((id) => recs.find((r) => r.docId === id)).filter((r): r is DocRecord => !!r);
     return given.filter((r, i, all) => all.indexOf(r) === i).slice(0, Math.max(0, room));
   }
-  /** the documents a question starts with: what it must have, then the fast model's pick from the ranking, or else its top */
-  async function start(dealId: string, question: string, must: string[], room: number, core: string[], skip: string[] = []): Promise<DocRecord[]> {
-    // what it must have counts against the call's room too: the first `room` of them, in the order given (attachments come first)
-    const given = recordsFor(dealId, must, room);
-    const not = new Set([...given.map((r) => r.docId), ...skip]);
-    return withClean(dealId, [...given, ...((await pick(dealId, question, not, room - given.length, core)) ?? top(dealId, question, not, room - given.length, core, true))]);
+  /**
+   * The documents the check agent chooses to read for a request; none is picked by words (the path of a finding's
+   * recheck, #1442). Empty when the agent ran and read nothing; throws when the agent failed or the service cannot be
+   * reached, so a failed search is never taken for a data room with nothing in it.
+   */
+  async function findFor(dealId: string, request: string): Promise<string[]> {
+    if (!o.docs.records(dealId).length) return [];                     // nothing in the data room to look through
+    const model = (await models()).fast;
+    const run = { agent: checkAgent(agentKit, agentOpts), model, dealId };
+    return findDocuments(run, { id: 'read', text: request }, FIND_FOR);
+  }
+  /** a second round's agent that failed adds nothing: the first answer stands; an unreachable service still throws */
+  function sameUnlessUnreachable(e: unknown): string[] {
+    if (unreachable(e)) throw e;
+    return [];
+  }
+  /** the documents a read starts with: what it must have, then what the agent chose, `room` in all, each once */
+  function startFrom(dealId: string, must: string[], found: string[], room: number): DocRecord[] {
+    return withClean(dealId, recordsFor(dealId, [...must, ...found], room));
   }
   /**
    * A Word file's tracked changes as prompt lines: each changed passage as it was and as it reads now, with who changed
@@ -1815,13 +1779,20 @@ export function nodeAi(o: AiOptions) {
 
   /**
    * What a read sends first: a page of the chat's document search as it is, with no pick and no second round
-   * (#1102); or else, for a draft or a reassessment, one deal's documents, what it must have and then the pick.
+   * (#1102); or else, for a draft or a memo, one deal's documents: what it must have, then what the agent chose.
    */
   async function firstRead(deals: string[], lookFor: string, must: Record<string, string[]>,
-    core: Record<string, string[]>, page?: DealDoc[]): Promise<{ dealId: string; recs: DocRecord[] }[]> {
-    if (page) return page.map((x) => ({ dealId: x.dealId, recs: [x.rec] }));
+    page?: DealDoc[]): Promise<{ dealId: string; recs: DocRecord[]; left: string[] }[]> {
+    if (page) return page.map((x) => ({ dealId: x.dealId, recs: [x.rec], left: [] }));
     const dealId = deals[0];
-    return [{ dealId, recs: await start(dealId, lookFor, must[dealId] ?? [], width, core[dealId]) }];
+    const given = must[dealId] ?? [];
+    // a call the documents it must have already fill leaves nothing for the agent to choose
+    const found = recordsFor(dealId, given, width).length >= width ? [] : await findFor(dealId, lookFor);
+    const recs = startFrom(dealId, given, found, width);
+    // what the agent chose and the call could not hold goes to the second round, never dropped
+    const sentIds = new Set(recs.map((r) => r.docId));
+    const left = recordsFor(dealId, found, Infinity).filter((r) => !sentIds.has(r.docId));
+    return [{ dealId, recs, left: left.map((r) => r.docId) }];
   }
   /** what an answer's read asks with, and the model it is on: one that escalates changes `using` and `canRetry` */
   type ReadAgain = {
@@ -1893,9 +1864,13 @@ export function nodeAi(o: AiOptions) {
         if (!sent.some((s) => s.rec.docId === rec.docId && s.dealId === dealId)) sent.push({ dealId, rec });
       }
     };
-    const core: Record<string, string[]> = {};
-    await Promise.all(deals.map(async (d) => { core[d] = await coreOf(d); }));
-    try { for (const x of await firstRead(deals, lookFor, must, core, page)) add(x.dealId, x.recs); }
+    const leftOver = new Map<string, string[]>();
+    try {
+      for (const x of await firstRead(deals, lookFor, must, page)) {
+        add(x.dealId, x.recs);
+        leftOver.set(x.dealId, x.left);
+      }
+    }
     catch (e) { return failure(e, 'The documents could not be read'); }
     if (!sent.length) return ok({ reply: {}, sent });
     let pool: Sent[] | undefined;
@@ -1929,7 +1904,15 @@ export function nodeAi(o: AiOptions) {
       const half = Math.ceil(width / 2);
       const room = Math.max(1, Math.ceil(half / deals.length));
       const extras: { d: string; recs: DocRecord[] }[] = [];
-      try { for (const d of deals) { const extra = (await pick(d, `${lookFor}\nWhat has been read does not settle it. Still needed: ${need.join('; ')}`, have, room, core[d], `${lookFor} ${need.join(' ')}`)) ?? top(d, need.join(' '), have, room, core[d], false); if (extra.length) extras.push({ d, recs: extra }); } }
+      try {
+        for (const d of deals) {
+          const still = `${lookFor}\nWhat has been read does not settle it. Still needed: ${need.join('; ')}`;
+          const asked = await findFor(d, still).catch(sameUnlessUnreachable);
+          const found = recordsFor(d, [...asked, ...(leftOver.get(d) ?? [])], Infinity);
+          const extra = found.filter((r) => !have.has(r.docId)).slice(0, room);
+          if (extra.length) extras.push({ d, recs: extra });
+        }
+      }
       catch (e) { return failure(e, 'The documents could not be read'); }
       const required = new Set(deals.flatMap((d) => (must[d] ?? []).map((id) => `${d}|${id}`)));
       const first = sent.splice(0);
@@ -1967,13 +1950,15 @@ export function nodeAi(o: AiOptions) {
     };
     try {
       const fromDocs = await read('memoSummary', [dealId], tiers.standard, prompt,
-        `${facts} project description capacity sponsor offtake financing structure`, {},
+        `What the project is, its capacity, sponsor, offtake and financing structure. The deal: ${facts}`, {},
         '{"paragraphs": ["…", "…"], "sources": [...]}', options);
       if (!fromDocs.ok && fromDocs.error.kind === 'unreachable') {
         const stopped = Object.assign(new Error(fromDocs.error.message), { code: 'unreachable' });
         return failure(stopped, `${SERVICE} did not answer`);
       }
-      const summary = fromDocs.ok && fromDocs.value.sent.length
+      // a read that failed is shown as failed: the summary is never quietly written from facts alone
+      if (!fromDocs.ok) return fail(fromDocs.error);
+      const summary = fromDocs.value.sent.length
         ? parasOf(fromDocs.value.reply)
         : await withoutDocuments();
       // the memo opens with its one-page summary: one that is empty fails the memo (#1065)
@@ -3099,7 +3084,7 @@ export function nodeAi(o: AiOptions) {
         return undefined;
       }
       const prompt = `Documents:\n${listing}\n\n${ask}`;
-      const asked = { kind: 'verify', model, system: JSON_ONLY, files, prompt };
+      const asked = { kind: 'verify', model, system: `${JSON_ONLY}\n${ADVISOR_RULE}`, files, prompt };
       return askJson<{ stands?: unknown }>(asked, ['stands']);
     });
   }

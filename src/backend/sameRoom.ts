@@ -12,7 +12,7 @@
  * A similar deal name never blocks (decisions: Deal names), and this only asks: the person chooses.
  */
 import type { DocRecord } from './documents';
-import { ATTACHED } from './families';
+import { ATTACHED } from './roomPath';
 import type { RoomMatch } from '../ports';
 export type { RoomMatch };
 

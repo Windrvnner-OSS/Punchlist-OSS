@@ -4,7 +4,7 @@ Status: all four parts are built. This design replaces how core documents are ch
 
 ## What core documents do, and what they do not
 
-Core documents are a deal's most important documents. They are marked `*` whenever the fast model picks documents for a question. They also break ties in the keyword ranking ([`ranked`](../src/backend/ai.ts)), and the fast model reads them once up front for a summary and search terms ([`describeSoon`](../src/backend/ai.ts)). They do not limit what a check can read: the check agent searches the whole data room tree, so the cap of 100 never kept a document from a check. The core set is the deal's map of what matters, and it sets the order in which things are read.
+Core documents are a deal's most important documents. They break ties in the keyword ranking ([`ranked`](../src/backend/ai.ts)), and the fast model reads them once up front for a summary and search terms ([`describeSoon`](../src/backend/ai.ts)). They do not limit what a check can read: the check agent searches the whole data room tree, so the cap of 100 never kept a document from a check. The core set is the deal's map of what matters, and it sets the order in which things are read.
 
 The design has these goals:
 - Cut token use while giving complete coverage, with no artificial cap.

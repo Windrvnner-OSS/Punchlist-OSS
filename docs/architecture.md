@@ -181,9 +181,11 @@ The code is in `src/backend/ai.ts`, `agent.ts`, and `lenient.ts`.
 
 - **There is one way of asking.** The app picks a handful of documents (`limits.docsPerCall`, 8 by default), uploads them or sends them inline according to the provider route, asks a question, and reads a JSON answer.
   Larger sets of documents are batched across calls.
-- **Picking the handful.** A keyword ranking with no model (by paths, words, summaries, and synonyms) comes first, and then the fast model picks from the top results; the chat's search reads a page of the ranking as it stands, with no pick.
-  A finding's recheck and its reassessment pick nothing by words: they read what the finding cites, the arrivals named
-  for it, and the documents the check agent chooses to read.
+- **Choosing the handful.** Nothing is picked by words. A draft, a memo summary and a memo risk read what they must have
+  (attachments, a finding's own documents) and the documents the check agent chooses to read (`findFor` in `ai.ts`,
+  the path a finding's recheck takes); a second round asks the agent again for what the first answer says is still
+  needed. A finding's recheck and its reassessment read what the finding cites, the arrivals named for it, and the
+  agent's reads. The chat's search reads a page of the agent's own search ranking as it stands.
 - **The deal is the retrieval boundary.** A question on a deal reads only that deal's documents.
 - **Nothing unverifiable is passed on.** Replies are read leniently, but a citation is kept only if it names a document that was sent and a page that document has.
 - **Model tiers.** The fast model sorts and the standard model answers. For automated checks, Thorough is a fallback
@@ -214,7 +216,7 @@ New documents or responses go to the fast model, which says what they could chan
 new documents, describes them in the same reply), with the standard model confirming any doubts, before a finding is
 marked to reassess.
 
-Every issue that an outside advisor raises in a report becomes a finding, whether or not a checklist item covers it (`src/backend/reports.ts`, `reportRead.ts`, `reportsKit.ts`). After a round or first pass, and once each time a PC starts, a background sweep runs in two steps. First, the fast model sorts paths it has not seen into reports. Then the standard model reads the newest draft of each report, with the deal's findings in view, so that an issue already covered cites the existing finding instead of raising a new one. Each step is claimed and logged in the deal's check log, in the same way as describing documents. A finding's ID is derived from the deal, the report, and the issue's title, so two PCs raise the same record.
+Every issue that an outside advisor raises in a report becomes a finding, whether or not a checklist item covers it (`src/backend/reports.ts`, `reportRead.ts`, `reportsKit.ts`). After a round or first pass, and once each time a PC starts, a background sweep runs in two steps. First, the fast model sorts paths it has not seen into reports. Then the standard model reads the newest draft of each report, with the deal's findings in view, so that an issue already covered cites the existing finding instead of raising a new one. Each step is claimed and logged in the deal's check log, in the same way as describing documents. Each issue is its own finding, with its own ID and the ID of the report that raised it, so two issues of one title never share a finding and a finding is known as its report's. A read that stops partway keeps the issues it raised, and the next read lists them as covered. A report is claimed while it is read, and the claim is renewed for as long as the read runs.
 
 ## Checklist items and links
 
