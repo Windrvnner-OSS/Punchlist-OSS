@@ -5,7 +5,7 @@ import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'
 import { PassThrough } from 'node:stream';
 import { spawnSync } from 'node:child_process';
 import { sheetPart, type Sheet } from '../../src/domain/sheets';
-import { nodeDocuments, docIdFor, hashBytes, walk, walkQuietly } from '../../src/backend/documents';
+import { nodeDocuments, docIdFor, hashBytes, walk } from '../../src/backend/documents';
 import { roomPath, ATTACHED } from '../../src/backend/families';
 import {
   holdFolder, libreOfficeConverter, shortExt, pdfPages, pdfLook, readChangeList, type Converter,
@@ -222,16 +222,13 @@ describe('documents on real folders', () => {
       for (const rel of housekeeping) put(vdr, rel, 'x');
       return vdr;
     }
-    it('lists dot-named files, dot-named folders and empty files, and only the housekeeping files stay out', () => {
-      const rels = walk(bigRoom()).map((f) => f.rel);
+    it('lists dot-named files, dot-named folders and empty files, and only the housekeeping files stay out', async () => {
+      const rels = (await walk(bigRoom())).map((f) => f.rel);
       expect(rels.length).toBe(2000 + 100 + 10 + 50);
       expect(rels).toContain('.hidden 0/real 0.pdf');
       expect(rels).toContain('folder 0/.note 0.docx');
       expect(rels).toContain('folder 1/empty 0.pdf');
       expect(rels.filter((r) => /~\$|thumbs\.db|desktop\.ini|recycle|system volume/i.test(r))).toEqual([]);
-    });
-    it('the quiet listing is the same listing on that room', async () => {
-      const vdr = bigRoom(); expect(await walkQuietly(vdr)).toEqual(walk(vdr));
     });
     it('a folder holding only dot-named files is not empty, and one holding only housekeeping files is', async () => {
       const root = tmp();
@@ -934,7 +931,20 @@ fs.appendFileSync(${JSON.stringify(seen)}, src + '\\t' + fs.readFileSync(src).le
       const inside = (p: unknown, self: boolean) => typeof p === 'string' && p.split(path.sep).some((_, i, a) => i > 0 && (self || i < a.length - 1) && dirs.test(a.slice(0, i + 1).join(path.sep)));
       const no = () => { throw Object.assign(new Error(code), { code }); }; const held: [string, unknown][] = [];
       for (const name of ['readdirSync', 'statSync', 'openSync', 'readFileSync', 'createReadStream', 'existsSync'] as const) { const real = fs[name] as (...a: unknown[]) => unknown; held.push([name, real]); (fs as unknown as Record<string, unknown>)[name] = (p: unknown, ...r: unknown[]) => (inside(p, name === 'readdirSync') ? (name === 'existsSync' ? false : no()) : real(p, ...r)); }
-      opened = () => { for (const [name, real] of held.splice(0)) (fs as unknown as Record<string, unknown>)[name] = real; };
+      // the listing reads through the promise forms, which are held back the same way
+      const promised: [string, unknown][] = [];
+      for (const name of ['readdir', 'stat'] as const) {
+        const real = fs.promises[name] as (...a: unknown[]) => Promise<unknown>;
+        promised.push([name, real]);
+        (fs.promises as unknown as Record<string, unknown>)[name] = async (p: unknown, ...r: unknown[]) => {
+          if (inside(p, name === 'readdir')) no();
+          return real(p, ...r);
+        };
+      }
+      opened = () => {
+        for (const [name, real] of held.splice(0)) (fs as unknown as Record<string, unknown>)[name] = real;
+        for (const [name, real] of promised.splice(0)) (fs.promises as unknown as Record<string, unknown>)[name] = real;
+      };
       return { mockRestore: opened };
     };
     const office = pc(root, 'office'); const count = (x: ReturnType<typeof pc>) => x.docs.records('d1').length;
@@ -1747,13 +1757,14 @@ describe('a data room that cannot be reached for a while', () => {
     const { vdr, a, ids, said, open } = await big();
     const at = path.join(vdr, '03 Legal', 'Agreement 3.pdf');
     const io = () => Object.assign(new Error('EIO: i/o error'), { code: 'EIO' });
-    const exists = fs.existsSync, stat = fs.statSync;
+    const exists = fs.existsSync, stat = fs.statSync, pstat = fs.promises.stat;
     const s1 = vi.spyOn(fs, 'existsSync').mockImplementation((p) => (p === at ? false : exists(p)));
     const s2 = vi.spyOn(fs, 'statSync').mockImplementation(((p: fs.PathLike, o?: fs.StatSyncOptions) => { if (p === at) throw io(); return stat(p, o as never); }) as never);
+    const s3 = vi.spyOn(fs.promises, 'stat').mockImplementation((async (p: fs.PathLike, o?: fs.StatOptions) => { if (p === at) throw io(); return pstat(p, o as never); }) as never);
     try {
       const r = await open(3); expect(!r.ok && r.error.kind).toBe('notFound');
       expect(a.docs.records('d1').length).toBe(N); expect(said()).not.toMatch(TOOK); expect(a.docs.away('d1', [ids[3]])).toEqual([ids[3]]);   // an i/o error is the data room not answering, as indexing takes it: a check waits for it
-    } finally { s1.mockRestore(); s2.mockRestore(); }
+    } finally { s1.mockRestore(); s2.mockRestore(); s3.mockRestore(); }
     expect((await open(3)).ok).toBe(true);
   });
 
@@ -1864,10 +1875,11 @@ describe('a data room that cannot be reached for a while', () => {
   it('a read of the folder that loses files from its listing because the folder stops answering part-way takes none of them out', async () => {
     const { vdr, a, said } = await big();
     const lost = path.join(vdr, '11 Legal') + path.sep;
-    const io = () => Object.assign(new Error('EIO: i/o error'), { code: 'EIO' }); const stat = fs.statSync;
+    const io = () => Object.assign(new Error('EIO: i/o error'), { code: 'EIO' }); const stat = fs.statSync; const pstat = fs.promises.stat;
     // the last subfolder lists its names, and then nothing about any file in it can be read
     const s = vi.spyOn(fs, 'statSync').mockImplementation(((p: fs.PathLike, o?: fs.StatSyncOptions) => { if (typeof p === 'string' && p.startsWith(lost)) throw io(); return stat(p, o as never); }) as never);
-    try { const p = await indexAll(a, vdr); expect(p.done).toBe(true); } finally { s.mockRestore(); }
+    const sp = vi.spyOn(fs.promises, 'stat').mockImplementation((async (p: fs.PathLike, o?: fs.StatOptions) => { if (typeof p === 'string' && p.startsWith(lost)) throw io(); return pstat(p, o as never); }) as never);
+    try { const p = await indexAll(a, vdr); expect(p.done).toBe(true); } finally { s.mockRestore(); sp.mockRestore(); }
     expect(a.docs.records('d1').length).toBe(N); expect(said()).not.toMatch(TOOK);
     fs.rmSync(path.join(vdr, '11 Legal', 'Agreement 11.pdf')); await indexAll(a, vdr);         // a file that really went is still taken out by the next read
     expect(a.docs.records('d1').length).toBe(N - 1);

@@ -163,49 +163,50 @@ const REST_MS = 10_000;
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const KEPT_OPEN = 20;                                          // converted PDFs kept for the documents a person has open
 
-/** every file under a folder, in a fixed order; housekeeping files (SKIP) are left out */
-/** `failed`, when given, is filled with the folders that could not be listed, and the code of the error each gave: the listing is then not the whole of what is there. */
-export function walk(dir: string, failed?: { dir: string; code: string }[]): { abs: string; rel: string; size: number; mtimeMs: number }[] {
-  const out: { abs: string; rel: string; size: number; mtimeMs: number }[] = [];
-  const into = (d: string, rel: string) => {
-    let entries: fs.Dirent[] = []; try { entries = fs.readdirSync(d, { withFileTypes: true }); } catch (e) { failed?.push({ dir: d, code: (e as { code?: string })?.code ?? '' }); return; }
-    for (const e of entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
-      if (SKIP.test(e.name)) continue;
-      const abs = path.join(d, e.name); const r = rel ? `${rel}/${e.name}` : e.name;
-      if (e.isDirectory()) into(abs, r);
-      else if (e.isFile()) {
-        try {
-          const st = fs.statSync(abs);
-          out.push({ abs, rel: r, size: st.size, mtimeMs: st.mtimeMs });
-        } catch { /* gone since it was listed */ }
-      }
-    }
-  };
-  into(dir, '');
-  return out;
-}
+/** a file found under a folder: where it is, its place from the folder's top, and its size and date */
+export interface Listed { abs: string; rel: string; size: number; mtimeMs: number }
 /**
- * The same listing as `walk`, in the same order, read without holding up everything else this process does: for the look
- * at an indexed deal's folders that runs on a timer, on a data room of thousands of files over a network drive.
- * With `shut`, a folder inside `dir` that this person may not open goes there instead of in `failed`, as a run takes it.
+ * Every file under a folder, in a fixed order; housekeeping files (SKIP) are left out. Read without holding up everything
+ * else this process does: the look at an indexed deal's folders runs on a timer, on a data room of thousands of files over
+ * a network drive. `failed`, when given, is filled with the folders that could not be listed, and the code of the error
+ * each gave: the listing is then not the whole of what is there.
  */
-export async function walkQuietly(dir: string, failed?: string[], shut?: string[]): Promise<{ abs: string; rel: string; size: number; mtimeMs: number }[]> {
-  const out: { abs: string; rel: string; size: number; mtimeMs: number }[] = [];
+export async function walk(dir: string, failed?: { dir: string; code: string }[]): Promise<Listed[]> {
+  const out: Listed[] = [];
   const into = async (d: string, rel: string) => {
-    let entries: fs.Dirent[] = []; try { entries = await fs.promises.readdir(d, { withFileTypes: true }); } catch (e) { (shut && d !== dir && NO_ENTRY.includes((e as { code?: string })?.code ?? '') ? shut : failed)?.push(d); return; }
+    let entries: fs.Dirent[] = [];
+    try {
+      entries = await fs.promises.readdir(d, { withFileTypes: true });
+    } catch (e) {
+      failed?.push({ dir: d, code: (e as { code?: string })?.code ?? '' });
+      return;
+    }
     const kept = entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)).filter((e) => !SKIP.test(e.name));
     // the files of one folder are looked at a few dozen at a time; their order in the listing stays the folder's order
-    const stats = new Map<string, fs.Stats>(); const files = kept.filter((e) => e.isFile());
-    for (let i = 0; i < files.length; i += 32) await Promise.all(files.slice(i, i + 32).map(async (e) => { try { stats.set(e.name, await fs.promises.stat(path.join(d, e.name))); } catch { /* gone since it was listed */ } }));
+    const stats = new Map<string, fs.Stats>();
+    const files = kept.filter((e) => e.isFile());
+    for (let i = 0; i < files.length; i += 32) {
+      await Promise.all(files.slice(i, i + 32).map(async (e) => {
+        try {
+          stats.set(e.name, await fs.promises.stat(path.join(d, e.name)));
+        } catch { /* gone since it was listed */ }
+      }));
+    }
     for (const e of kept) {
-      const abs = path.join(d, e.name); const r = rel ? `${rel}/${e.name}` : e.name;
+      const abs = path.join(d, e.name);
+      const r = rel ? `${rel}/${e.name}` : e.name;
       if (e.isDirectory()) await into(abs, r);
-      else { const st = stats.get(e.name); if (st) out.push({ abs, rel: r, size: st.size, mtimeMs: st.mtimeMs }); }
+      else {
+        const st = stats.get(e.name);
+        if (st) out.push({ abs, rel: r, size: st.size, mtimeMs: st.mtimeMs });
+      }
     }
   };
   await into(dir, '');
   return out;
 }
+/** the folders of `failed` inside `dir` that this person may not open: that folder's trouble, not the data room's */
+const shutIn = (dir: string, failed: { dir: string; code: string }[]) => failed.filter((x) => x.dir !== dir && NO_ENTRY.includes(x.code));
 /** One short fingerprint of a folder's listing: every file's place, size and date. The same fingerprint means the same files, unchanged. */
 export const listingPrint = (files: { rel: string; size: number; mtimeMs: number }[]) => createHash('sha256').update(files.map((f) => `${f.rel}\u0000${f.size}\u0000${f.mtimeMs}`).join('\n')).digest('hex').slice(0, 32);
 export const hashBytes = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
@@ -520,7 +521,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     if (shut) return null;
     // moved or renamed: look through the deal's folders for the same contents
     let folders: string[] = []; try { folders = await o.folders(dealId); } catch { /* none to look in */ }
-    for (const folder of folders) for (const f of walk(localOf(dealId, folder))) {
+    for (const folder of folders) for (const f of await walk(localOf(dealId, folder))) {
       if (f.size !== d.size || hashOf(f.abs, f) !== d.hash) continue;
       try { say(dealId, { docId: d.docId, hash: d.hash, name: path.basename(f.abs), folder, rel: f.rel, size: f.size, ...(d.pages !== undefined ? { pages: d.pages } : {}), ...(d.via !== undefined ? { via: d.via } : {}), ...(d.tracked !== undefined ? { tracked: d.tracked } : {}) }); } catch { /* found all the same */ }
       saveHashes(true); return f.abs;
@@ -644,7 +645,7 @@ export function nodeDocuments(o: DocumentsOptions) {
    */
   function savePrints(
     dealId: string,
-    found: { folder: DealFolder; files: ReturnType<typeof walk> }[],
+    found: { folder: DealFolder; files: Listed[] }[],
     unreadAt: Set<string>,
   ) {
     for (const { folder, files } of found) {
@@ -788,14 +789,14 @@ export function nodeDocuments(o: DocumentsOptions) {
   const next = new Map<string, { folders: Map<string, DealFolder>; started: Promise<void> }>();
   async function run(dealId: string, job: Job) {
     const plural = (n: number, w: string) => `${n.toLocaleString('en-US')} ${w}${n === 1 ? '' : 's'}`;
-    const found: { folder: DealFolder; files: ReturnType<typeof walk>; shut: string[] }[] = [];
+    const found: { folder: DealFolder; files: Listed[]; shut: string[] }[] = [];
     // A folder, or a folder inside it, that cannot be listed means the listing is not the whole of what is there: the run stops,
     // rather than index a part and take the rest for gone. One exception: a folder inside the deal's folder that this
     // person may not open (EACCES, EPERM) while the deal's folder itself lists. That is that folder's trouble, not the data
     // room's: the rest is indexed, the folder is named in the log, and nothing seen in it is taken as having left (see below).
     for (const folder of job.folders) {
-      const top = localOf(dealId, folder.path); const failed: { dir: string; code: string }[] = []; const files = walk(top, failed);
-      const shut = failed.filter((x) => x.dir !== top && NO_ENTRY.includes(x.code)); if (shut.length < failed.length) throw new Broken(AWAY);
+      const top = localOf(dealId, folder.path); const failed: { dir: string; code: string }[] = []; const files = await walk(top, failed);
+      const shut = shutIn(top, failed); if (shut.length < failed.length) throw new Broken(AWAY);
       // Folders closed to this person while the deal's folder still lists. If it no longer does (a sign-in to the share that
       // lapsed part-way gives the same errors), or nothing at all could be listed, it is the data room not answering.
       if (shut.length) { let still = !!files.length; try { fs.readdirSync(top); } catch { still = false; } if (!still) throw new Broken(AWAY); }
@@ -988,11 +989,11 @@ export function nodeDocuments(o: DocumentsOptions) {
 
   // A folder's listing as the New deal form last counted it, kept for a few minutes so the duplicate check on Create (sameRoom)
   // does not walk a data room of tens of thousands of files a second time. Only the newest few folders are kept.
-  const listed = new Map<string, { at: number; files: ReturnType<typeof walk> }>();
+  const listed = new Map<string, { at: number; files: Listed[] }>();
   const LISTED_MS = 5 * 60_000, LISTED_MAX = 8;
-  const listing = (p: string) => {
+  const listing = async (p: string) => {
     const l = listed.get(p); if (l && Date.now() - l.at < LISTED_MS) return l.files;
-    const files = walk(p); listed.delete(p); listed.set(p, { at: Date.now(), files });
+    const files = await walk(p); listed.delete(p); listed.set(p, { at: Date.now(), files });
     if (listed.size > LISTED_MAX) listed.delete(listed.keys().next().value as string);
     return files;
   };
@@ -1035,7 +1036,9 @@ export function nodeDocuments(o: DocumentsOptions) {
       if (!on.has(p)) continue;                                            // taken off the deal: never read again
       const at = localOf(dealId, p); if (!isDir(at)) continue;
       // a folder inside it that this person may not open is left out, as the run left it out, so the listing compares
-      const failed: string[] = []; const closed: string[] = []; const files = await walkQuietly(at, failed, closed); if (failed.length || !files.length) continue;
+      const failed: { dir: string; code: string }[] = []; const files = await walk(at, failed);
+      const closed = shutIn(at, failed).map((x) => x.dir);
+      if (failed.length > closed.length || !files.length) continue;
       // read again too when the folders another PC said it may not open that this PC can are not the ones it last said (one
       // to take in, or one its copy no longer holds), and
       // when the folders this PC may not open are not the ones it last said (it lost access to one, or one was renamed)
@@ -1049,7 +1052,7 @@ export function nodeDocuments(o: DocumentsOptions) {
       }
       // something changed: it is read only once the folder has stopped changing, so a file still being copied in is left for the next look
       await new Promise((r) => setTimeout(r, o.settleMs ?? 2000));
-      const fail2: string[] = []; const twice = await walkQuietly(at, fail2, []); if (fail2.length || listingPrint(twice) !== listingPrint(files)) continue;
+      const fail2: { dir: string; code: string }[] = []; const twice = await walk(at, fail2); if (fail2.length > shutIn(at, fail2).length || listingPrint(twice) !== listingPrint(files)) continue;
       const { finished: _f, ...folder } = f; again.push(folder);
     }
     if (!again.length) return ok(busy(dealId) ? 'running' : 'same');
@@ -1104,7 +1107,7 @@ export function nodeDocuments(o: DocumentsOptions) {
   const service: DocumentService = {
     scanFolder: safe(async (p) => {
       if (!isDir(p)) return fail({ kind: 'notFound', message: `${p} could not be opened` });
-      listed.delete(p); const files = listing(p); return ok({ files: files.length, size: size(files.reduce((a, f) => a + f.size, 0)) });
+      listed.delete(p); const files = await listing(p); return ok({ files: files.length, size: size(files.reduce((a, f) => a + f.size, 0)) });
     }),
     index: safe(async (dealId, folders) => {
       // That this PC was asked to index these folders is remembered before anything is checked: if the start is refused now
@@ -1209,8 +1212,8 @@ export function nodeDocuments(o: DocumentsOptions) {
      */
     sameRoom: safe(async (paths: string[], dealIds: string[]): Promise<Result<RoomMatch[]>> => {
       // the folders' files as the New deal form listed them, each with its path from the folder's own name
-      const withRoom = (p: string) => listing(p).map((f) => ({ ...f, room: roomPath({ folder: p, rel: f.rel }) }));
-      const files = paths.filter(isDir).flatMap(withRoom);
+      const withRoom = async (p: string) => (await listing(p)).map((f) => ({ ...f, room: roomPath({ folder: p, rel: f.rel }) }));
+      const files = (await Promise.all(paths.filter(isDir).map(withRoom))).flat();
       if (!files.length) return ok([]);
       const out: RoomMatch[] = [];
       for (const dealId of dealIds) {
