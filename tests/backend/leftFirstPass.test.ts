@@ -88,8 +88,9 @@ describe('a first pass whose PCs have all gone, with documents added since', () 
     expect(after.map((r) => [r.def.kind, r.def.docList.length, r.end?.kind])).toEqual([['first', 300, 'done']]);
     expect(result.gaps).toEqual([]);
     // each unsettled item goes to the standard model once; of the settled, the fast model looks again only at what
-    // the new documents may affect (the first ten), and those passes are the sample pool: a pool of ten is a tenth
-    // rounded up to the least of five, so the standard model re-settles five of them, and nothing else it settled
+    // the new documents may affect (the first ten), and those passes are the sample pool: a pool of ten is 10 percent
+    // rounded up to the least of 5 (as shipped), so the standard model re-settles five of them, and nothing else
+    // it settled
     const textsIn = (c: Call) => itemsIn(c).map((it) => it.text);
     const asked = (model: string) => s.calls.filter((c) => c.model === model).flatMap(textsIn);
     const was = new Set(settled.map((it) => it.text));
