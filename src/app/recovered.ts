@@ -12,6 +12,8 @@ import type { Store } from './store';
 import type { SyncState } from '../ports';
 import { cleanName, DEAL_NAME_MAX } from './commands/deals';
 import { startIndexing } from './indexing';
+import { hashOfRoute } from './routeHash';
+import type { State } from './state';
 
 const SUFFIX = ' (recovered)';
 /** the copy's name: the deal's own, cut so that the suffix fits in a deal's longest name */
@@ -70,3 +72,7 @@ export async function keepUnseen(store: Store, unseen: NonNullable<SyncState['un
 
 /** A page's address on the deleted deal, moved to the same page of its copy: every id in it that the copy renamed. */
 export const movedHash = (hash: string, ids: Record<string, string>) => hash.split('-').map((part) => ids[part] ?? part).join('-');
+
+/** The address of the open page, moved to the same page of the copy. */
+export const movedRouteHash = (route: State['ui']['route'], ids: Record<string, string>) =>
+  movedHash(hashOfRoute(route), ids);

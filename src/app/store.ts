@@ -12,7 +12,7 @@
 import { SERVICE } from '../control';
 import { commandLabel } from './commandLabels';
 import { capabilities } from './capabilities';
-import { CONNECTED, SharedFolderConnection, SignInConnection } from './connection';
+import { SharedFolderConnection, SignInConnection } from './connection';
 import { CHANGED_ELSEWHERE } from './changedElsewhere';
 import { overLimit, TOO_LONG } from '../domain/importExport';
 import type { Command, Plan } from './command';
@@ -20,13 +20,14 @@ import { fingerprint, firstReadableVersionData, sameContent } from '../domain/ve
 import type { ShownNote, DeletedCopy } from './commands/keptVersions';
 import { settleChecklistFilter } from './checklistView';
 import { type State, type Message, type Prefs, type PageState, type Conflict, initialState, DEFAULT_PREFS, FIRM, versionsWord, bucketOf, deleteWaits } from './state';
+import { PeerRender, Subscribers, timerSchedule, type Schedule } from './storeSeams';
 import { conflictLabel, findingName } from './recordLabel';
 import { z } from 'zod';
 import type { Services, ConversationStore } from '../ports';
 import type { Transaction, Loaded, Version, CheckSummary } from '../ports';
 import { ok, fail, rejected, versionsOpen, type Result, type Failure } from '../domain/result';
 import { Operation, AuditEntry, Deal, Question, Finding, Tombstone, Member, CURRENT_SCHEMA, CLASH_KINDS, memberId, type RecordKind, type Folder } from '../domain/model';
-import { keepUnseen, movedHash } from './recovered';
+import { keepUnseen, movedRouteHash } from './recovered';
 import { scopeOfKey } from './conversations';
 import { Item, ListRecord } from '../domain/checklist';
 import { Undo, changedSince } from './commands/undo';
@@ -220,7 +221,7 @@ const isKeptNotice = (x: unknown): x is KeptNotice => {
 export class Store {
   private state: State;
   private listeners = new Map<Listener, boolean>();
-  private peerRenderFrame: number | null = null;
+  private readonly peerRender: PeerRender;
   private commands = new Map<string, Command<any>>();
   private queues = new Map<string, Promise<unknown>>();
   /**
@@ -238,7 +239,8 @@ export class Store {
   /** this window, as recorded on the operations it starts */
   private readonly windowId = globalThis.crypto.randomUUID();
 
-  constructor(public readonly services: Services, commands: Command<any>[]) {
+  constructor(public readonly services: Services, commands: Command<any>[], options: { schedule?: Schedule } = {}) {
+    this.peerRender = new PeerRender(options.schedule ?? timerSchedule);
     this.state = initialState(capabilities(services));
     settleChecklistFilter(this);
     this.conversations = services.conversations ?? localConversations(services.local);
@@ -255,7 +257,7 @@ export class Store {
     this.listeners.set(fn, !!options.peerFrame);
     return () => {
       this.listeners.delete(fn);
-      if (this.peerRenderFrame !== null && ![...this.listeners.values()].some(Boolean)) this.cancelPeerRender();
+      if (this.peerRender.pending && ![...this.listeners.values()].some(Boolean)) this.peerRender.cancel();
     };
   }
   /** told the ids of a deleted deal's records in its copy, old → new, once the copy is kept: the window moves what it keeps by id */
@@ -266,7 +268,7 @@ export class Store {
     this.state = next;
     if ((this.fieldWrote.size || this.fieldWaits.size)
       && (next.questions !== prev.questions || next.deals !== prev.deals)) this.forgetMoved();
-    if (!peer) this.cancelPeerRender();
+    if (!peer) this.peerRender.cancel();
     for (const [listener, deferPeer] of this.listeners) {
       if (peer && deferPeer) this.deferPeerRender();
       else listener(next);
@@ -274,16 +276,9 @@ export class Store {
   }
   /** Finding records apply immediately; only the list's view notifications share a frame (#359). */
   private deferPeerRender() {
-    if (this.peerRenderFrame !== null) return;
-    this.peerRenderFrame = requestAnimationFrame(() => {
-      this.peerRenderFrame = null;
+    this.peerRender.defer(() => {
       for (const [listener, deferPeer] of this.listeners) if (deferPeer) listener(this.state);
     });
-  }
-  private cancelPeerRender() {
-    if (this.peerRenderFrame === null) return;
-    cancelAnimationFrame(this.peerRenderFrame);
-    this.peerRenderFrame = null;
   }
   /** UI-only state (route, selection, filters, toasts). Never touches records. */
   ui(patch: Partial<State['ui']> | ((ui: State['ui']) => Partial<State['ui']>)) {
@@ -1989,7 +1984,7 @@ export class Store {
     const route = this.state.ui.route;
     if ('dealId' in route && route.dealId === dealId) {
       const sel = this.state.ui.selectedQuestion; this.ui({ selectedQuestion: sel ? ids[sel] ?? null : null });
-      if (typeof location !== 'undefined') location.hash = movedHash(location.hash.slice(1), ids);
+      this.navigated.notify(movedRouteHash(route, ids));
       void this.loadDeal(copyId);
     }
     const open = this.state.prefs.qaOpen[dealId]; if (open && ids[open]) this.setPrefs({ qaOpen: { ...this.state.prefs.qaOpen, [copyId]: ids[open] } });
@@ -2078,12 +2073,17 @@ export class Store {
     if (this.probe) { clearInterval(this.probe); this.probe = null; }
     if (this.state.net.down) this.set({ ...this.state, net: { ...this.state.net, down: false } });
   }
+  /** told the address to show when a kept copy of a deal moves the page, and when the app is connected again */
+  private readonly navigated = new Subscribers<[string]>();
+  readonly onNavigate = this.navigated.subscribe;
+  private readonly connected = new Subscribers<[]>();
+  readonly onConnected = this.connected.subscribe;
   private netUp() {
     if (this.probe) { clearInterval(this.probe); this.probe = null; }
     if (this.state.net.down) {
       this.set({ ...this.state, net: { ...this.state.net, down: false } });
       this.toast('Connected again', 'done');
-      if (typeof window !== 'undefined') window.dispatchEvent(new Event(CONNECTED));
+      this.connected.notify();
     }
     for (const [req, w] of [...this.stoppedReplies]) if (w.last === 'unreachable') this.retryKeptReply(req);   // replies that ran out of tries while the folder was away get theirs again
     if (this.waitingReplies.size) void this.tryWaiting(true);   // replies waiting for the folder are written at once
