@@ -21,7 +21,7 @@
  *     which the document service counts on the PC;
  *   - `core.ts` works out a deal's core documents on each PC without a model or cap. Deal-specific short names are
  *     learned from paths without a model. The expectation is that core documents settle most of what is asked;
- *   - the best 100 core documents are described up front; other documents are described the first time a call is given
+ *   - the best `limits.coreBest` core documents are described up front; other documents are described the first time a call is given
  *     them. A description is a summary and search terms, written once and kept;
  *   - one call is given a handful of documents, eight unless set otherwise: more than about ten and answers get worse.
  *     More documents means more calls, not bigger ones;
@@ -1186,7 +1186,7 @@ export function nodeAi(o: AiOptions) {
   /**
    * A deal's core documents, most important first, worked out on this PC with no model and no cap (core.ts):
    * each checklist item's best matches by file name, folder and most-used words, with its headings and the searches
-   * already kept for it, and the synonyms library; the best 100 first, which are described up front. Every PC works out
+   * already kept for it, and the synonyms library; the best `limits.coreBest` first, which are described up front. Every PC works out
    * the same set from the same shared records, so nothing is written; a check keeps the set it started with
    * (`RoundDef.core`). Of the drafts of one document only the newest is core, and a blackline counts through its clean
    * draft. The deal's short names (the library's abbreviations, and those its own paths spell out) are taken in here too.
@@ -1223,7 +1223,7 @@ export function nodeAi(o: AiOptions) {
     if (!quiet) describeSoon(dealId, set.ids.slice(0, set.best));
     return set.ids;
   }
-  /** the core documents marked for the fast model when it picks: the best 100, which come first in the set */
+  /** the core documents marked for the fast model when it picks: the best `limits.coreBest`, which come first in the set */
   const starred = (core: string[]) => new Set(core.slice(0, control.limits.coreBest));
   /** take in a deal's short names, as `words` reads them */
   function learnShort(dealId: string, short: Record<string, string>, from: unknown = short) {

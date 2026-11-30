@@ -78,7 +78,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
   const { output: MAX_TOKENS, input: MAX_INPUT } = limitsOf();
   const tier = (m: string) => (m === 'fast' || m === 'standard' || m === 'thorough' ? o.models[m] : m);
   const inline = o.route === 'azure' ? inlineDocuments(o.convert) : undefined;
-  const maxRetries = o.maxRetries ?? 2;
+  const maxRetries = o.maxRetries ?? control.limits.aiRetries;
   const noFileStore = (status: number) => status === 404 && o.api === 'chat';
   /** Receipt includes the response body so a dropped read or delete can share the request's retry budget. */
   async function request(path: string, init: RequestInit = {}, skipBody?: SkipBody): Promise<Reply> {

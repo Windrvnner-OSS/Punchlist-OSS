@@ -18,6 +18,8 @@ const RETRIES: Limit[] = [
   ['limits.logRetries', 40, 1, 1000],
   ['timings.logRetryEvery', 30 * SECOND, SECOND, HOUR],
   ['limits.stuckParts', 3, 1, 20],
+  ['limits.recordTries', 3, 1, 20],
+  ['timings.recordWait', 2 * SECOND, SECOND, MINUTE],
   ['limits.replanNow', 10, 1, 100],
   ['limits.ssoTries', 3, 1, 20],
   ['timings.convertWait', 2 * MINUTE, 10 * SECOND, HOUR],
@@ -43,7 +45,7 @@ const BATCHES: Limit[] = [
 /** limits on how much the model or a person writes into a record, and how much the app keeps */
 const WRITES_AND_KEEPS: Limit[] = [
   ['memo.riskWords', 200, 50, 1000],
-  ['memo.summaryWords', 170, 50, 1000],
+  ['memo.summaryWords', 170, 50, 200],
   ['memo.riskTitleWords', 12, 3, 50],
   ['limits.whyWords', 20, 5, 200],
   ['limits.modelTextMax', 30_000, 1000, 32_000],
@@ -69,7 +71,8 @@ const withValue = (path: string, value: number): Control => {
   return copy as unknown as Control;
 };
 
-describe.each([['retries', RETRIES], ['batch', BATCHES], ['writing and keeping', WRITES_AND_KEEPS]])('the %s limits in the control file', (_name, limits) => {
+const GROUPS = [['retries', RETRIES], ['batch', BATCHES], ['writing and keeping', WRITES_AND_KEEPS]] as const;
+describe.each(GROUPS)('the %s limits in the control file', (_name, limits) => {
   it.each(limits)('%s ships as %i, with a note', (path, shipped) => {
     expect(at(control, path)).toBe(shipped);
     expect(notes[path]).toMatch(/\S/);

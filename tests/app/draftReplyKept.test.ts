@@ -507,7 +507,7 @@ describe('waiting replies stay cheap and end when they cannot be written', () =>
     await until(() => pendingApply(w) === 0);
   });
 
-  it.each([2, 5, 8])('a folder that refuses every write is tried %i times, as limits.replyTries says, and then the reply is kept', async (tries) => {
+  it.each([2, 5, 8])('a folder that refuses every write is tried %i times (limits.replyTries), then the reply is kept', async (tries) => {
     limit.replyTries = tries;
     const w = await world(); const q = w.qs()[1200];
     const opId = await w.draft(q); let refused = 0;

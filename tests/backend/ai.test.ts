@@ -2,7 +2,10 @@
 import { roomPath } from '../../src/backend/families';
 import { describe, it, expect, vi } from 'vitest';
 
-const describing = vi.hoisted(() => ({ tries: 3, rest: 60_000, keywords: 30, atOnce: 4, heard: 50, arrivals: 100, riskWords: 200, summaryWords: 170, riskTitleWords: 12, whyWords: 20, historyTurns: 6 }));
+const describing = vi.hoisted(() => ({
+  tries: 3, rest: 60_000, keywords: 30, atOnce: 4, heard: 50, arrivals: 100,
+  riskWords: 200, summaryWords: 170, riskTitleWords: 12, whyWords: 20, historyTurns: 6,
+}));
 vi.mock('../../src/control', async (original) => {
   const actual = await original<typeof import('../../src/control')>();
   const limits = {

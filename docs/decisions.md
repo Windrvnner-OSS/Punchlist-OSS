@@ -87,7 +87,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - **Discuss** opens the conversation; "Q&A" in the breadcrumb returns to the page with the same question open.
 - A draft's card has **Check**, which asks the AI whether the answer addresses the question and replies "Answers it.", "Partly answers it.", or "Doesn't answer it.", with its reason. **Check**, **Use as Response**, and ✕ sit at the card's bottom right.
 - A ready draft has one action, **Use as Response**, which marks the question Answered (or leaves it Closed if it was closed in the meantime). Closing a question never discards a draft, and a typed response stays as typed.
-- A draft that can't be saved is retried five times with backoff, then shows as failed, with its text kept for **Retry** (#22).
+- A draft that can't be saved is retried `limits.replyTries` times (default 5) with backoff (`timings.replyRetryFirst`, doubling up to `timings.replyRetryMax`), then shows as failed, with its text kept for **Retry** (#22).
 - **Draft from Documents** is offered on any open question without a draft; when it would replace typed text, it asks for confirmation on the button and offers **Undo**. **Draft All** drafts only questions with no response. An accepted draft records the firm as the responder.
 - A used draft, or a response taken from a conversation, keeps its label and sources only until a person changes its words.
 - Drafting quotes, word for word and with credit, a response already given to the same question, then adds what the documents say. Whether a question was already asked is decided only when a response is drafted: a model searches the Q&A log with its own query, among questions marked Answered or Closed that have a response (**Already Asked?** is a separate first screen), and no check runs in the background (#1571). The model sees earlier responses and questions only by their permanent ids, never their numbers, so a calendar quarter such as Q3 2027 stays in a draft, and a sentence naming an earlier response's id is dropped with the source only it cited (#286, #1105).
@@ -119,7 +119,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A linked Q&A log follows the exact selected headings when columns move. A selected unnamed column needs a heading
   and review in Import Q&A Log before Update Q&A Log writes to the file. Update Q&A Log also asks for review if a saved
   heading is missing or a moved heading cannot be identified. Retained cells in unnamed columns stay in the archive (#282).
-- **Update Q&A Log** brings every column up to date and first saves the old version to the folder's archive; it never deletes anything else. A log open elsewhere is retried every 30 seconds for 20 minutes; the notice names who has it open only when the lock file does.
+- **Update Q&A Log** brings every column up to date and first saves the old version to the folder's archive; it never deletes anything else. A log open elsewhere is retried every `timings.logRetryEvery` (default 30 seconds), `limits.logRetries` times (default 40, 20 minutes); the notice names who has it open only when the lock file does.
 - An edit made in the log wins over the app's value, exactly as written: a cell is compared character for character, so a "?" stays a "?". Only the file's own storage (line breaks kept as one "\n", an .xlsx keeps control characters exactly, through Excel's own "_xHHHH_" codes (#1149), and other formats keep their own storage) is allowed for. Matching a row to a question only picks the row and never changes text. Where both changed, the question is in two versions.
 - A Q&A log cell is written exactly as given, in every format; a CSV cell that starts with =, +, - or @ gets no added character (#1107).
 - An edit saved to the log just before an update moved the log is merged in. Where its row is unclear, the person places it, and what can't be merged stays in the archive. "Not fully merged" comes first in the notice, which stays until dismissed.
@@ -302,6 +302,15 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Synonyms and abbreviations come from a library in the control file (`lists.synonyms`).
 - Only documents that are read get a description, which is tried at most `limits.describeTries` times (default 3, range 1 to 5), resting `timings.describeRest` (default 1 minute) before the first retry; later rests grow fivefold.
 - Each call carries at most `limits.docsPerCall` documents (default 8, range 1 to 20).
+- Every limit on what the app or model reads at once, retries, writes or keeps is a setting in the control file, with its
+  default and range there: batches (`limits.checklistBatch`, `sameBatch`, `issuesBatch`, `memoRateBatch`, `heardBatch`,
+  `arrivals`, `sortPaths`) and parallel work (`describeAtOnce`, `sameAtOnce`, `folderAtOnce`); retries and waits
+  (`describeTries`, `replyTries`, `logRetries`, `stuckParts`, `replanNow`, `ssoTries`, `recordTries`,
+  `timings.describeRest`, `replyRetryFirst`, `replyRetryMax`, `logRetryEvery`, `recordWait`, `convertWait`); what is
+  written (`memo.riskWords`, `summaryWords`, `riskTitleWords`, `limits.whyWords`, `keywordsKept`, `modelTextMax`,
+  `titleMax`, `dealNameMax`, `folderLabelMax`); and what is kept (`undoKept`, `auditEntries`, `putAwayKept`,
+  `folderChatsKept`, `openPdfsKept`, `historyTurns`, `coreBest`, `titleWords`). Layout sizes (the memo's 12 rows, a tag's
+  30 characters), ranking weights, file-format limits and timers that only poll stay in the code.
 - The app keeps at most 500 of its own files per person in the model service's file store and never touches other files.
 
 ## Storage and sharing between PCs

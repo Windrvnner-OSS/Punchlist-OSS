@@ -6,7 +6,7 @@ A family is an agreement together with the documents that belong to it, such as 
 
 ## What a mistake costs
 
-Core status orders reading, breaks ranking ties, and decides which documents are described up front (the best 100 only, never family members). Every document stays searchable and every per-item search ranks the whole data room. So the rules below lean one way: when a name can't be read for sure, the document is left ordinary (ranked on its own) rather than folded into a series or placed under a guessed agreement. The two mistakes that matter are a distinct document folded away into a series, and a document placed under the wrong agreement. Both are what the design reviews looked for.
+Core status orders reading, breaks ranking ties, and decides which documents are described up front (the best `limits.coreBest` only, never family members). Every document stays searchable and every per-item search ranks the whole data room. So the rules below lean one way: when a name can't be read for sure, the document is left ordinary (ranked on its own) rather than folded into a series or placed under a guessed agreement. The two mistakes that matter are a distinct document folded away into a series, and a document placed under the wrong agreement. Both are what the design reviews looked for.
 
 ## Cases the rules must handle
 
@@ -73,7 +73,7 @@ A document in more than one family comes in when any of them does, but never bri
 **The family** is an agreement and every document placed under it: one level, no chaining from one agreement to another, except an amended and restated agreement and its original, which come in together, the restated one first.
 - When any draft of the agreement is core, every member comes in, each as its newest draft.
 - When a member placed under one agreement only is core (an amendment in an item's top 3), its agreement and the rest of the family come in.
-- Family members are not ranked into the best 100 and are not described up front; they are described the first time a check or question reads them, as part 1 already does for every core document beyond the best 100.
+- Family members are not ranked into the best `limits.coreBest` and are not described up front; they are described the first time a check or question reads them, as part 1 already does for every core document beyond the best `limits.coreBest`.
 
 ## Series
 

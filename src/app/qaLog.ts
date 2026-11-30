@@ -412,7 +412,8 @@ function waitForLog(store: Store, dealId: string, options: UpdateOptions,
   const retry = () => updateQaLog(store, dealId, options);
   const { logRetries } = control.limits;
   const { logRetryEvery } = control.timings;
-  if (tries >= logRetries) return { kind: 'retryLimit', minutes: logRetryEvery * logRetries / 60_000, retry };
+  const minutes = Math.max(1, Math.round(logRetryEvery * logRetries / 60_000));
+  if (tries >= logRetries) return { kind: 'retryLimit', minutes, retry };
   const queued: WaitingUpdate = {
     timer: setTimeout(() => void retryWhenIdle(store, dealId, options, updates, queued), logRetryEvery),
     tries: tries + 1,

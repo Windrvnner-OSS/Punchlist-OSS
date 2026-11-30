@@ -11,7 +11,7 @@
  *   1. Per item: each document is scored on the item's subject terms, a word in the file name 10, in its folder path 3,
  *      among its most-used words 1, each weighted by how rare it is among the documents and among the items. The top 3
  *      are core. An item none of whose terms is in any name or path adds nothing.
- *   2. Best 100: reciprocal-rank fusion over every item's top 10. These are described up front and marked.
+ *   2. Best `limits.coreBest`: reciprocal-rank fusion over every item's top 10. These are described up front and marked.
  *   3. Hubs (a document at the top of a fifth of the items across most sections): core once, taking no item's place
  *      and not among the best `limits.coreBest`.
  *   4. Of the drafts of one document only the newest, and a blackline through its clean draft (`standIn`).

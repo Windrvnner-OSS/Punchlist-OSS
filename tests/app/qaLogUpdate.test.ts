@@ -225,7 +225,7 @@ it('retries a busy log as often and as many times as the control file says', asy
   expect(save).toHaveBeenCalledTimes(3);
   await vi.advanceTimersByTimeAsync(1);
   expect(save).toHaveBeenCalledTimes(4);
-  expect(announce.mock.lastCall?.[0]).toMatchObject({ kind: 'retryLimit', minutes: 0.5 });
+  expect(announce.mock.lastCall?.[0]).toMatchObject({ kind: 'retryLimit', minutes: 1 });
   setting.logRetries = 40;
   setting.logRetryEvery = 30_000;
 });

@@ -167,7 +167,7 @@ const SPEC = {
     riskWords: count(200, 'Most words in the write-up of one key risk in the deal memo. A longer one is sent back to '
       + 'be shortened, and kept as the model wrote it if it stays long.', 50, 1000),
     summaryWords: count(170, "Most words the model is asked to write in the memo's one-page summary; the summary and "
-      + "its table must still fit the memo's first page.", 50, 1000),
+      + "its table must still fit the memo's first page (12 rows, `GLANCE_ROWS`).", 50, 200),
     riskTitleWords: count(12, 'Most words the model is asked to use for the title of a risk in the deal memo.', 3, 50),
     keyRisks: count(8, 'Most High and Medium risks written out in the body of the deal memo; every High risk is, and the rest go to its appendix.', 1, 20),
   },
@@ -367,7 +367,8 @@ const SPEC = {
     whyWords: count(20, 'Most words the model is asked to use for the one-sentence reason it gives with a suggested '
       + 'answer.', 5, 200),
     modelTextMax: count(30_000, 'Most characters of one text (a response, a note) the model is given from a record. '
-      + 'Kept under the 32,767 characters a spreadsheet cell holds, so that an exported text is never cut.', 1000, 32_000),
+      + 'Kept under the 32,767 characters a spreadsheet cell holds, '
+      + 'so that an exported text is never cut.', 1000, 32_000),
     titleMax: count(300, 'Most characters in the title a person gives a finding.', 50, 1000),
     dealNameMax: count(120, 'Most characters in the name of a deal, "Project " included. A recovered copy adds '
       + ' (recovered) to its name.', 40, 255),
@@ -377,17 +378,23 @@ const SPEC = {
     auditEntries: count(200, "Most entries of a record's change history read for its audit trail.", 10, 100_000),
     putAwayKept: count(2000, 'Suggestions put away with Not this one that are remembered on a PC; past this many the '
       + 'oldest come back as suggestions.', 100, 100_000),
-    folderChatsKept: count(30, 'Folder reads the chat agent remembers (by conversation, folder and what it was read for), '
+    folderChatsKept: count(30,
+      'Folder reads the chat agent remembers (by conversation, folder and what it was read for), '
       + 'for a run of the app; the least recent are forgotten, and read again if asked for.', 5, 1000),
     openPdfsKept: count(20, 'Documents converted to PDF that are kept for the documents a person has open.', 1, 500),
     historyTurns: count(6, 'Most recent messages of a chat sent to the model with the next question.', 1, 50),
-    describeTries: count(3, 'Times a document the model cannot describe, or a look or read of it that cannot finish, is '
+    describeTries: count(3,
+      'Times a document the model cannot describe, or a look or read of it that cannot finish, is '
       + 'tried before it is left alone for good; it is still found by its path and its words. Later tries wait '
       + 'timings.describeRest, then five times as long after each failure.', 1, 5),
-    replyTries: count(5, 'Times a reply to a person that could not be saved is tried again with its kept text before it '
+    replyTries: count(5,
+      'Times a reply to a person that could not be saved is tried again with its kept text before it '
       + 'is held for the person to retry.', 1, 20),
     logRetries: count(40, 'Times a Q&A log file that is busy (open elsewhere) is tried again, timings.logRetryEvery '
       + 'apart, before the person is told.', 1, 1000),
+    recordTries: count(3,
+      "Times a finished folder look's counts are written to the deal again after another PC's change "
+      + 'reached it first (timings.recordWait between tries).', 1, 20),
     stuckParts: count(3, 'Parts of a model call cut off even when asked alone, one after another, after which a run '
       + 'stops asking.', 1, 20),
     replanNow: count(10, 'Times a reply refused because another PC\'s change reached the folder first is planned again '
@@ -414,11 +421,14 @@ const SPEC = {
     folderRetryEvery: time(15 * SECOND, 'How often it looks again during that wait.', 1 * SECOND, 5 * MINUTE),
     folderCheck: time(5 * MINUTE, "How often each PC lists the folders of its deals (names, sizes and dates; nothing is opened) to find documents added, changed or removed since they were read; closed deals are left out. Also done when a deal is opened and before each check.", 1 * MINUTE, 24 * HOUR),
     checkFolderWait: time(2 * MINUTE, 'How long a check waits for documents it has just found in the data room to be read before it starts without them; they are checked once they are read.', 10 * SECOND, 30 * MINUTE),
-    convertWait: time(2 * MINUTE, 'How long converting one document to PDF (a Word, PowerPoint or spreadsheet file) may '
+    convertWait: time(2 * MINUTE,
+      'How long converting one document to PDF (a Word, PowerPoint or spreadsheet file) may '
       + 'take before it counts as failed; a failed read is tried again the next time the document is read.',
       10 * SECOND, HOUR),
     describeRest: time(MINUTE, 'Wait after a document could not be described, before it is tried again (and five times '
       + 'as long after each further failure; see limits.describeTries).', 10 * SECOND, HOUR),
+    recordWait: time(2 * SECOND,
+      "Wait before a finished folder look's counts are written to the deal again.", SECOND, MINUTE),
     replyRetryFirst: time(5 * SECOND, 'First wait before a reply that could not be saved is tried again; it doubles '
       + 'each time up to timings.replyRetryMax.', SECOND, MINUTE),
     replyRetryMax: time(MINUTE, 'Longest wait between tries of a reply that could not be saved.', MINUTE, HOUR),
