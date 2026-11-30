@@ -336,6 +336,19 @@ const SPEC = {
       200,
     ),
     folderDocs: count(200, 'A folder the chat is asked to read is always read whole, a batch of limits.docsPerCall at a time; one with more documents than this is started only once the person says so.', 8, 5000),
+    describeTries: count(3, 'Times a document the model cannot describe, or a look or read of it that cannot finish, is '
+      + 'tried before it is left alone for good; it is still found by its path and its words. Later tries wait '
+      + 'timings.describeRest, then five times as long after each failure.', 1, 5),
+    replyTries: count(5, 'Times a reply to a person that could not be saved is tried again with its kept text before it '
+      + 'is held for the person to retry.', 1, 20),
+    logRetries: count(40, 'Times the Q&A log file is tried again, timings.logRetryEvery apart, when it cannot be '
+      + 'written, before the person is told.', 1, 1000),
+    stuckParts: count(3, 'Parts of a model call cut off even when asked alone, one after another, after which a run '
+      + 'stops asking.', 1, 20),
+    replanNow: count(10, 'Times a reply refused because another PC\'s change reached the folder first is planned again '
+      + 'at once while more changes keep arriving.', 1, 100),
+    ssoTries: count(3, 'Times single sign-on opens by itself when its tokens are refused soon after they were taken, '
+      + 'before the person is asked to sign in.', 1, 20),
   },
   timings: {
     roundLapse: time(15 * MINUTE, 'A PC in a shared check that is quiet this long has gone; the others take its work.', 1 * MINUTE, 2 * HOUR),
@@ -356,6 +369,13 @@ const SPEC = {
     folderRetryEvery: time(15 * SECOND, 'How often it looks again during that wait.', 1 * SECOND, 5 * MINUTE),
     folderCheck: time(5 * MINUTE, "How often each PC lists the folders of its deals (names, sizes and dates; nothing is opened) to find documents added, changed or removed since they were read; closed deals are left out. Also done when a deal is opened and before each check.", 1 * MINUTE, 24 * HOUR),
     checkFolderWait: time(2 * MINUTE, 'How long a check waits for documents it has just found in the data room to be read before it starts without them; they are checked once they are read.', 10 * SECOND, 30 * MINUTE),
+    describeRest: time(MINUTE, 'Wait after a document could not be described, before it is tried again (and five times '
+      + 'as long after each further failure; see limits.describeTries).', 10 * SECOND, HOUR),
+    replyRetryFirst: time(5 * SECOND, 'First wait before a reply that could not be saved is tried again; it doubles '
+      + 'each time up to timings.replyRetryMax.', SECOND, MINUTE),
+    replyRetryMax: time(MINUTE, 'Longest wait between tries of a reply that could not be saved.', MINUTE, HOUR),
+    logRetryEvery: time(30 * SECOND, 'How often the Q&A log file is tried again when it cannot be written '
+      + '(limits.logRetries).', SECOND, HOUR),
   },
   lists: {
     searchFiller: words([
