@@ -113,8 +113,9 @@ To move one, run `node scripts/check-pane-of-glass.mjs --list`, which prints the
 A `decision` entry never moves: to edit a line listed under a decision, first move the formatting into a helper the
 check does not flag, or relabel the entry under an open issue in an earlier pull request.
 Renaming a screen file is not a move; its entries count as new.
-An entry whose issue `main` already names keeps that issue, with three exact exceptions for the display decision in
-#1384. They cover numeric cell alignment (#1245) and three active-step verb matches on one line (#1376). Each switch requires the original file, kind, line, count, and issue.
+An entry whose issue `main` already names keeps that issue, with exact exceptions for the display decision in
+#1384. They cover numeric cell alignment (#1245), three active-step verb matches on one line (#1376), and the filter
+menu's pinned last option (#1398). Each switch requires the original file, kind, line, count, and issue.
 A decision entry can switch to an issue.
 A `decision` entry needs a decision already on `main`'s `scripts/verified-decisions.json`, so a decision verified in a
 pull request cannot be used in that same pull request.

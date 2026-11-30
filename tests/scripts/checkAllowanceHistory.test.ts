@@ -123,6 +123,10 @@ describe('allowance history', () => {
         line: 'const isNumber = (cell: string) => /^[\\d.,()%-]+$/.test(cell);',
       }),
       activeStep,
+      entry(1, {
+        file: 'src/ui/filterMenu.tsx', kind: 'list', issue: 1398,
+        line: 'const middle = pinLast ? rest.slice(0, -1) : rest;',
+      }),
     ])('accepts and records the verified display decision for $file', (onMain) => {
       const entries: Entry[] = JSON.parse(readFileSync(baselineFile, 'utf8'));
       const actual = entries.find((row) => row.file === onMain.file && row.kind === onMain.kind
