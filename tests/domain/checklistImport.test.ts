@@ -42,6 +42,10 @@ describe('rewordings taken when a list was last brought in', () => {
     const twice = [{ text: 'Long-term service agreement in place.', was: 'LTSA in place', section: 'A' }, { text: 'Long-term service agreement in place.', was: 'LTSA in place', section: 'B' }];
     expect(earlierRewordings([{ text: 'LTSA in place' }, { text: 'LTSA in place' }], twice)).toEqual([{ at: 0, text: 'Long-term service agreement in place.' }, { at: 1, text: 'Long-term service agreement in place.' }]);
   });
+  it('offers nothing for a row that earlier lists saved as several different parts, so no part is dropped', () => {
+    const parts = [{ text: 'Wetlands delineation complete', was: 'Wetlands and Section 404' }, { text: 'Section 404 permit in hand', was: 'Wetlands and Section 404' }];
+    expect(earlierRewordings([{ text: 'Wetlands and Section 404' }], parts)).toEqual([]);
+  });
   it('keeps every item and section exactly as the file has it', () => {
     const given = ['Board\u2019s \u201Cfee\u201D \u2013 caf\u00E9\u00A0terms', ' 2 years of accounts ', 'Line one\nline two', '\uFB01le?'];
     const rows = given.map((text) => ['Se\u2019ction', text]);

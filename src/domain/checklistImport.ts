@@ -58,11 +58,17 @@ export function earlierRewordings(
 ): { at: number; text: string }[] {
   // a row the file had twice (in two sections), reworded alike, left the same wording twice: that is one rewording
   const by = new Map<string, string>();
+  // a row that an earlier list saved as several different parts has no single rewording to offer: it stays as the file
+  // has it, so that no saved part is dropped from the import
+  const several = new Set<string>();
   for (const it of before ?? []) {
-    if (it.was && key(it.was) !== key(it.text) && !by.has(key(it.was))) by.set(key(it.was), it.text);
+    if (!it.was || key(it.was) === key(it.text)) continue;
+    const seen = by.get(key(it.was));
+    if (seen !== undefined && key(seen) !== key(it.text)) several.add(key(it.was));
+    if (seen === undefined) by.set(key(it.was), it.text);
   }
   return items.flatMap((it, at) => {
-    const text = by.get(key(it.text));
+    const text = several.has(key(it.text)) ? undefined : by.get(key(it.text));
     return text === undefined ? [] : [{ at, text }];
   });
 }
