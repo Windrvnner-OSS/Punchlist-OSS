@@ -168,6 +168,10 @@ const citeEach = (c: Call, items: AskedItem[], flags?: Flags) => {
  * A stand-in check agent for a data room whose files are not known beforehand (end-to-end tests): it opens folders,
  * the first subfolder at each level, until one lists files, reads up to eight, and cites them for every item.
  */
+/** the paths a tool result lists under a heading ("Files", "Subfolders"), without what follows each */
+const listedUnder = (c: Call, heading: string) =>
+  [...c.prompt.matchAll(new RegExp(`${heading}:\\n((?:  .*\\n?)+)`, 'g'))]
+    .flatMap((m) => m[1].split('\n').filter(Boolean).map((l) => l.trim().split(' — ')[0]));
 export const agentWalks = (flags?: Flags) => {
   let items: AskedItem[] = [];
   let reading = false;
@@ -180,8 +184,7 @@ export const agentWalks = (flags?: Flags) => {
       return { tool: 'open_folder' };
     }
     if (reading) return citeEach(c, items, flags);
-    const blocks = (heading: string) => [...c.prompt.matchAll(new RegExp(`${heading}:\\n((?:  .*\\n?)+)`, 'g'))]
-      .flatMap((m) => m[1].split('\n').filter(Boolean).map((l) => l.trim().split(' — ')[0]));
+    const blocks = (heading: string) => listedUnder(c, heading);
     const files = blocks('Files');
     if (files.length) {
       reading = true;
@@ -191,6 +194,36 @@ export const agentWalks = (flags?: Flags) => {
     if (!next) return citeEach(c, items, flags);
     visited.add(next);
     return { tool: 'open_folder', folder: next };
+  };
+};
+/**
+ * Like `agentWalks`, but it opens every folder before it reads, so a copy of a document (counted at its first place,
+ * which depends on which PC indexed it first) is found wherever that place is. It then reads all the files it saw.
+ */
+export const agentWalksAll = (flags?: Flags) => {
+  let items: AskedItem[] = [];
+  let reading = false;
+  const visited = new Set<string>();
+  const seen = new Set<string>();
+  return (c: Call) => {
+    if (/This is turn 1 of/.test(c.prompt)) {
+      items = itemsOfAgentAsk(c);
+      reading = false;
+      visited.clear();
+      seen.clear();
+      return { tool: 'open_folder' };
+    }
+    if (reading) return citeEach(c, items, flags);
+    const blocks = (heading: string) => listedUnder(c, heading);
+    for (const file of blocks('Files')) seen.add(file);
+    const next = blocks('Subfolders').find((f) => !visited.has(f));
+    if (next) {
+      visited.add(next);
+      return { tool: 'open_folder', folder: next };
+    }
+    if (!seen.size) return citeEach(c, items, flags);
+    reading = true;
+    return { tool: 'read', docs: [...seen].slice(0, 8) };
   };
 };
 /** what a test may give `setup` besides the app's own options; `changes`: a Word draft's tracked changes */

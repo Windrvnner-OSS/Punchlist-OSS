@@ -6,7 +6,7 @@ import { describe, it, expect, afterAll } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { tmp, put, pdf, pcApp, until, StandInService } from './kit';
-import { isAgentAsk, agentWalks, isDescribeAsk, itemsIn, listed, nth } from '../backend/reviewKit';
+import { isAgentAsk, agentWalksAll, isDescribeAsk, itemsIn, listed, nth } from '../backend/reviewKit';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { startIndexing } from '../../src/app/indexing';
 
@@ -15,7 +15,7 @@ const roots: string[] = []; afterAll(() => { for (const r of roots) fs.rmSync(r,
 
 /** a stand-in model that is slow enough for two PCs to overlap, and counts what it is asked */
 function model() {
-  const agent = agentWalks();
+  const agent = agentWalksAll();
   const svc = new StandInService(async (c) => {
     await new Promise((r) => setTimeout(r, 40));
     const ref = (name: string) => new RegExp(`^(doc_[0-9a-f]{24}): (?:.*/)?${name}`, 'm').exec(c.prompt)?.[1];
@@ -62,6 +62,14 @@ describe('two PCs on one data room at once', () => {
     const map = (A.backend.docs as any).records(dealId) as { docId: string; name: string; copies?: unknown[] }[];
     expect(map.length).toBe(2); expect(map.find((d) => d.name === 'Term sheet.pdf' || d.name === 'Term sheet copy.pdf')!.copies?.length).toBe(1);
     expect(((B.backend.docs as any).records(dealId) as unknown[]).length).toBe(2);
+    // the first pass runs on after indexing, and its sample after its results: wait until neither PC is checking
+    await until('the first pass to end on both PCs', async () => {
+      const ended = async (P: typeof A) => {
+        const c = await P.backend.ai.checked!(dealId);
+        return c.ok && !c.value.checking && !!c.value.at;
+      };
+      return await ended(A) && await ended(B);
+    }, 30000);
     // the checklist was checked once, by one PC; each document read was described once
     const settles = (svc: typeof svcA) => svc.calls.filter((c) => itemsIn(c as any).length).length;
     const checks = settles(svcA) + settles(svcB);
