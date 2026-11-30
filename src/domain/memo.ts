@@ -163,7 +163,18 @@ function findingCounts(open: Finding[], risks: Grouped[], ratings: Record<string
 export function memoContent(i: MemoInput): Memo {
   const open = i.findings.filter((f) => f.status === 'open');
   const rated = (r: Rating) => open.filter((f) => i.ratings[f.id] === r);
-  const refs: string[] = []; const refOf = (s: Source) => { const label = `${s.doc.replace(/\.[a-z0-9]{2,5}$/i, '')}${s.loc ? `, ${s.loc}` : ''}`; let k = refs.indexOf(label); if (k < 0) { refs.push(label); k = refs.length - 1; } return k + 1; };
+  // a footnote is one place in one document, told apart by the document's id: two documents that show the same label
+  // (Report.pdf and Report.docx) are two footnotes
+  const refs: string[] = [];
+  const refNumbers = new Map<string, number>();
+  const refOf = (s: Source) => {
+    const key = JSON.stringify([s.docId, s.loc]);
+    const known = refNumbers.get(key);
+    if (known) return known;
+    refs.push(`${s.doc.replace(/\.[a-z0-9]{2,5}$/i, '')}${s.loc ? `, ${s.loc}` : ''}`);
+    refNumbers.set(key, refs.length);
+    return refs.length;
+  };
   const cited = (text: string, sources: Source[]) => splitCited(text, sources.length).map((p) => ({ text: p.text, refs: p.refs.map((r) => refOf(sources[r - 1])) }));
   const byId = new Map(open.map((f) => [f.id, f]));
   const head = (w: string) => (w.trim() ? w : NO_WORKSTREAM);
