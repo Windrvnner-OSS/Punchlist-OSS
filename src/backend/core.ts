@@ -91,6 +91,10 @@ export function groupsIn(raw: string, ws: string[], lib: Library, phrasesOnly = 
   return out.sort((a, b) => a.n - b.n || a.at[0] - b.at[0]).map(({ group, at }) => ({ group, at }));
 }
 
+/** the documents of the best fused rank, at most `limits.coreBest`, ties by path */
+const bestOf = (fused: Map<number, number>, byPath: (a: number, b: number) => number) =>
+  [...fused.keys()].sort((a, b) => (fused.get(b)! - fused.get(a)!) || byPath(a, b)).slice(0, control.limits.coreBest);
+
 export function coreSet(input: CoreInput): CoreSet {
   const { filler, ask } = input; const members = compile(input.library, filler);
   const docs = [...input.docs].sort((a, b) => (a.docId < b.docId ? -1 : a.docId > b.docId ? 1 : 0));
@@ -222,8 +226,7 @@ export function coreSet(input: CoreInput): CoreSet {
   // a checklist none of whose items names anything in the data room is no better than none: the library stands in for it
   if (!picked.size && input.items.length && input.library.length) return coreSet({ ...input, items: [] });
   const byPath = (a: number, b: number) => (feats[a].d.path < feats[b].d.path ? -1 : feats[a].d.path > feats[b].d.path ? 1 : 0);
-  const byFusion = [...fused.keys()].sort((a, b) => (fused.get(b)! - fused.get(a)!) || byPath(a, b));
-  const best = byFusion.slice(0, control.limits.coreBest);
+  const best = bestOf(fused, byPath);
   const inBest = new Set(best);
   const rest = [...picked].filter((i) => !inBest.has(i)).sort((a, b) => firstAt.get(a)! - firstAt.get(b)! || (fused.get(b)! - fused.get(a)!) || byPath(a, b));
   const hubList = [...hubs].sort(byPath);

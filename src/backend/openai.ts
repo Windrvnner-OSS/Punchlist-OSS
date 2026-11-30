@@ -73,9 +73,7 @@ function canRetryConnection(error: unknown, method: string, signal: AbortSignal,
 }
 
 export function openAiService(o: OpenAiOptions): ModelService {
-  const base = o.base.replace(/\/+$/, '');
-  const go = o.fetch ?? fetch;
-  const timeout = o.timeoutMs ?? control.timings.modelCall;
+  const base = o.base.replace(/\/+$/, ''), go = o.fetch ?? fetch;
   // room for a reply, and for a request (control: limits.outputTokens, limits.inputTokens): see claude.ts
   const { output: MAX_TOKENS, input: MAX_INPUT } = limitsOf();
   const tier = (m: string) => (m === 'fast' || m === 'standard' || m === 'thorough' ? o.models[m] : m);
@@ -105,7 +103,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
 
   /** Send one HTTP attempt and read its body with the same deadline as the headers. */
   async function send(path: string, init: RequestInit, skipBody?: SkipBody): Promise<Attempt> {
-    const signal = AbortSignal.timeout(timeout);
+    const signal = AbortSignal.timeout(o.timeoutMs ?? control.timings.modelCall);
     let response: Response | undefined;
     try {
       response = await go(`${base}${path}`, { ...init, signal, ...(o.route ? { redirect: 'error' } : {}) });
