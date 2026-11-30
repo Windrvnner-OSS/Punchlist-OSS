@@ -381,7 +381,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   An unreachable service follows its own recovery path. Keep everything the person typed.
 - A connector retries a busy or failing service up to twice, honoring Retry-After, before it reports the service
   unreachable (#1110).
-- Every AI feature adapts to a reply that is cut off or a request that is too long, at limits the control file sets (#451 and #452 are still to do).
+- Every AI feature adapts to a reply that is cut off or a request that is too long, at limits the control file sets.
 - A model reply may hold up to `limits.outputTokens` tokens, a control-file setting (default 32,000, range 1,000 to
   200,000), a temporary hold until real reply sizes are measured (#1079).
 - For deal document analysis, send PDFs whole so the model can read the pages directly. Use extracted
