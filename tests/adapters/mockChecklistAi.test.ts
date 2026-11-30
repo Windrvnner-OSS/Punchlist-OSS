@@ -23,7 +23,8 @@ describe('the stand-in duplicate check', () => {
 
 describe('the stand-in rewording', () => {
   it('leaves an item that joins two conditions as it is, and adds no "(if applicable)"', async () => {
-    const r = await ai.reword!({ items: ['Wetlands delineation complete; any Section 404 permit in hand', 'LTSA in place'] });
+    const joined = 'Wetlands delineation complete; any Section 404 permit in hand';
+    const r = await ai.reword!({ items: [joined, 'LTSA in place'] });
     if (!r.ok) throw new Error(r.error.message);
     expect(r.value).toEqual([{ at: 1, text: 'Long-term service agreement in place.' }]);
   });

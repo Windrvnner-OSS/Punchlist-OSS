@@ -1,4 +1,4 @@
-/** What `reword` asks for a part of a checklist: its items are numbered per prompt, as they carry no record ids (#1162). */
+/** What `reword` asks for a part of a checklist, its items numbered per prompt as they carry no ids (#1162). */
 export function rewordPrompt(part: string[]): string {
   const intro = ['These are items of a due diligence checklist for project-finance deals. Each will be checked',
     'against a deal\'s documents, so each should say plainly one thing that must be true.'].join(' ');

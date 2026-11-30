@@ -1266,7 +1266,8 @@ describe('drafts, reassessments, the brief, the import layout and whether an ans
     expect(asked[0].prompt).toContain('no next steps');
     // answered replies are not shown: no response, question or responder reaches the write-up
     for (const t of ['The agreed ratio is 1.25x', 'Which lock-up ratio was agreed', 'Sponsor counsel', 'Q12', 'response to']) expect(asked[0].prompt).not.toContain(t); expect(sentNames(asked[0])).toEqual(expect.arrayContaining([FA.name, TS.name]));   // the findings' own documents are read
-    // a write-up is kept as the model wrote it, whatever words it uses: nothing is sent back for saying what lenders should do
+    // a write-up is kept as the model wrote it, whatever words it uses: nothing is sent back for saying what
+    // lenders should do
     const said = await make(risk(() => true)); const kept = val(await said.ai.memo!('d1')).risks![0];
     expect(kept.body![0]).toContain('The lenders should insist on 1.30x.');
     expect(said.calls.filter(isRisk).map((c) => c.model)).toEqual(['standard']);
@@ -1278,7 +1279,8 @@ describe('drafts, reassessments, the brief, the import layout and whether an ans
       const once = setup((c, n) => (n === 1 ? bad : good(c))); await deal(once.repo); await finding(once.repo, 'f_1', 'Lock-up differs', { sources: [{ doc: FA.name, loc: 'p. 14', docId: FA.docId }] });
       expect(val(await once.ai.reassess({ dealId: 'd1', findingId: 'f_1' })).body).toEqual(['Still 1.25x. [1]']); expect(once.calls.map((c) => c.model)).toEqual(['standard', 'standard']);   // one failure: the standard model again, not a dearer one
       // what could be read is sent back with what is wrong with it; what could not be read at all is simply asked again
-      const putRight = 'That cannot be used: "body" has no paragraphs in it, or is over 29,490 characters. Send the whole reply again, put right.';
+      const putRight = 'That cannot be used: "body" has no paragraphs in it, or is over 29,490 characters. '
+        + 'Send the whole reply again, put right.';
       const correction = `${once.calls[0].prompt}\n\nYou replied:\n{"body":[]}\n\n${putRight}`;
       if (typeof bad === 'object' && 'body' in bad) expect(once.calls[1].prompt).toBe(correction);
       else expect(once.calls[1].prompt).toBe(once.calls[0].prompt);
@@ -1941,10 +1943,17 @@ describe('the first pass', () => {
     const long = 'It is set at 1.25x. '.repeat(2_000);                          // 40,000 characters
     const fits = ['The draft sets it at 1.25x. [1]'];
     const one = { broad: [{ id: 'x1', text: 'The lock-up ratio is agreed' }], product: [], sector: [] };
-    const findingReply = (c: Call, body: string[]) => ({ result: 'finding', title: 'The lock-up ratio is open', workstream: 'Legal', body, next: '', sources: [{ doc: tag(c, FA), page: 14 }] });
+    const findingReply = (c: Call, body: string[]) => ({
+      result: 'finding', title: 'The lock-up ratio is open', workstream: 'Legal', body, next: '',
+      sources: [{ doc: tag(c, FA), page: 14 }],
+    });
+    // a check whose every item is a finding with this detail
+    const findingsWith = (c: Call, body: string[]) => ({
+      items: itemsIn(c).map((it) => ({ id: it.tag, ...findingReply(c, body) })),
+    });
     const run = async (bodyFor: (n: number) => string[]) => {
       let n = 0;
-      const s = setup((c) => (++n, { items: itemsIn(c).map((it) => ({ id: it.tag, ...findingReply(c, bodyFor(n)) })) }), undefined, { checklist: () => one });
+      const s = setup((c) => (++n, findingsWith(c, bodyFor(n))), undefined, { checklist: () => one });
       await deal(s.repo);
       val(await s.ai.firstPass('d1'));
       return { s, stored: await storedFindings(s.repo) };
@@ -1952,12 +1961,13 @@ describe('the first pass', () => {
     it('a finding whose detail runs over is asked for again and stored whole', async () => {
       const { s, stored } = await run((n) => (n === 1 ? [long] : fits));
       expect(s.calls.length).toBeGreaterThan(1);
-      expect(s.calls[1].prompt).toContain('Your last reply had a text over 29,490 characters');   // asked again, with the reason
+      // asked again, with the reason
+      expect(s.calls[1].prompt).toContain('Your last reply had a text over 29,490 characters');
       expect(stored.map((f) => f.body)).toEqual([fits]);
     });
-    it('a finding whose detail always runs over is not stored, cut or whole, and its item is left unsettled', async () => {
+    it('a finding whose detail always runs over is not stored, cut or whole, its item left unsettled', async () => {
       let n = 0;
-      const s = setup((c) => (++n, { items: itemsIn(c).map((it) => ({ id: it.tag, ...findingReply(c, [long]) })) }), undefined, { checklist: () => one });
+      const s = setup((c) => (++n, findingsWith(c, [long])), undefined, { checklist: () => one });
       await deal(s.repo);
       const r = val(await s.ai.firstPass('d1'));
       expect(await storedFindings(s.repo)).toEqual([]);
@@ -1969,9 +1979,10 @@ describe('the first pass', () => {
       // the long finding is followed by a whole second entry, so dropping the last whole entry does not drop it
       const cutOff = (c: Call) => {
         const rows = itemsIn(c).map((it) => ({ id: it.tag, ...findingReply(c, [long]) }));
-        return `${JSON.stringify({ items: [...rows, { id: 'filler', result: 'more', need: 'n' }] }).slice(0, -2)},{"id": "x`;
+        const whole = JSON.stringify({ items: [...rows, { id: 'filler', result: 'more', need: 'n' }] });
+        return `${whole.slice(0, -2)},{"id": "x`;
       };
-      const s = setup((c) => (++n === 1 ? cutOff(c) : { items: itemsIn(c).map((it) => ({ id: it.tag, ...findingReply(c, fits) })) }), undefined, { checklist: () => one });
+      const s = setup((c) => (++n === 1 ? cutOff(c) : findingsWith(c, fits)), undefined, { checklist: () => one });
       await deal(s.repo);
       val(await s.ai.firstPass('d1'));
       expect((await storedFindings(s.repo)).every((f) => f.body.join('\n\n').length <= 29_490)).toBe(true);
@@ -1986,7 +1997,8 @@ describe('the first pass', () => {
       const over = (c: Call) => ({ ...good(c), body: [long] });
       const once = await make((c, n) => (n === 1 ? over(c) : good(c)));
       expect(val(await once.ai.reassess({ dealId: 'd1', findingId: 'f_1' })).body).toEqual(fits);
-      expect(once.calls[1].prompt).toContain('"body" has no paragraphs in it, or is over 29,490 characters');   // sent back, saying why
+      // sent back, saying why
+      expect(once.calls[1].prompt).toContain('"body" has no paragraphs in it, or is over 29,490 characters');
       const never = await make(over);
       const r = await never.ai.reassess({ dealId: 'd1', findingId: 'f_1' });
       expect(!r.ok && r.error.kind).toBe('failed');                                // a failed update, shown with Retry

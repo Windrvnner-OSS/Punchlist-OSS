@@ -44,7 +44,8 @@ describe('rewordings taken when a list was last brought in', () => {
     expect(earlierRewordings([{ text: 'LTSA in place' }, { text: 'LTSA in place' }], twice)).toEqual([{ at: 0, text: 'Long-term service agreement in place.' }, { at: 1, text: 'Long-term service agreement in place.' }]);
   });
   it('offers nothing for a row that earlier lists saved as several different parts, so no part is dropped', () => {
-    const parts = [{ text: 'Wetlands delineation complete', was: 'Wetlands and Section 404' }, { text: 'Section 404 permit in hand', was: 'Wetlands and Section 404' }];
+    const was = 'Wetlands and Section 404';
+    const parts = [{ text: 'Wetlands delineation complete', was }, { text: 'Section 404 permit in hand', was }];
     expect(earlierRewordings([{ text: 'Wetlands and Section 404' }], parts)).toEqual([]);
   });
   it('keeps every item and section exactly as the file has it', () => {

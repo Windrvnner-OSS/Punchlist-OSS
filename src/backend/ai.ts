@@ -670,13 +670,23 @@ export function nodeAi(o: AiOptions) {
     // each try is counted in the usage log and against a search's calls, since each is paid for; a search out of calls is not asked again
     // a call that checks its replies and got one with text over the target says why when it asks again
     let reason = '';
-    const tried = (text: string) => { if (unusable && overlongText(text)) reason = OVER_TARGET_REASON; };
+    const tried = (text: string) => {
+      if (unusable && overlongText(text)) reason = OVER_TARGET_REASON;
+    };
     return retried(async () => {
       spend(b);
       const sent = reason ? { ...input, prompt: `${input.prompt}${reason}` } : input;
       let reply = '';
-      try { reply = await o.service.complete(sent); return reply; } finally { count(kind, sent, String(reply ?? '')); }
-    }, (r) => { tried(String(r ?? '')); return failedReply(String(r ?? ''), unusable); });
+      try {
+        reply = await o.service.complete(sent);
+        return reply;
+      } finally {
+        count(kind, sent, String(reply ?? ''));
+      }
+    }, (r) => {
+      tried(String(r ?? ''));
+      return failedReply(String(r ?? ''), unusable);
+    });
   };
   /**
    * Ask, and read the reply. A reply that cannot be read even loosely is sent back once to the model that wrote it, with

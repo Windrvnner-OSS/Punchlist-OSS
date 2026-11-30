@@ -3,7 +3,7 @@
 import { MODEL_TEXT_MAX, overTarget } from '../domain/importExport';
 import { objectsIn, prose, readJson } from './lenient';
 
-/** Whether a string anywhere in a parsed reply, or the paragraphs of a list of strings together, are over the target. */
+/** Whether a string anywhere in a parsed reply, or the strings of a list together, are over the target. */
 function anyOver(value: unknown): boolean {
   if (typeof value === 'string') return overTarget(value);
   if (!value || typeof value !== 'object') return false;

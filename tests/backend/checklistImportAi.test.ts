@@ -32,9 +32,14 @@ describe('rewording a checklist being brought in', () => {
     expect(asked).toEqual([120, 120, 10]);
     expect(out.map((r) => [r.at, r.text])).toEqual([[1, 'Item 2 is in place, signed'], [121, 'Item 122 is in place, signed'], [241, 'Item 242 is in place, signed']]);
   });
-  it('asks for no splitting and no "(if applicable)", and an item a reply gives only as "texts" is not reworded', async () => {
-    const s = setup((c) => (!isReword(c) ? {} : { items: [{ n: 1, texts: ['Wetlands delineation complete.', 'Section 404 permit in hand.'], why: 'two' }, { n: 2, text: 'Insurance is in place.', why: 'unclear' }] }), {}, { shared: new Mem(), installId: 'pc' });
-    const out = val(await s.ai.reword!({ items: ['Wetlands delineation complete; any Section 404 permit in hand', 'Insurance'] }));
+  it('asks for no splitting or "(if applicable)"; an item a reply gives only as "texts" is not reworded', async () => {
+    const joined = 'Wetlands delineation complete; any Section 404 permit in hand';
+    const reply = { items: [
+      { n: 1, texts: ['Wetlands delineation complete.', 'Section 404 permit in hand.'], why: 'two' },
+      { n: 2, text: 'Insurance is in place.', why: 'unclear' },
+    ] };
+    const s = setup((c) => (!isReword(c) ? {} : reply), {}, { shared: new Mem(), installId: 'pc' });
+    const out = val(await s.ai.reword!({ items: [joined, 'Insurance'] }));
     expect(out).toEqual([{ at: 1, text: 'Insurance is in place.' }]);
     const prompt = s.calls.find(isReword)!.prompt;
     expect(prompt).not.toMatch(/joins two conditions|if applicable|texts/);
@@ -550,7 +555,8 @@ describe('model-written text is kept whole up to one Excel cell (#1104)', () => 
   it('asks again for a 40,000-character question, and keeps the shorter one whole', async () => {
     const text = sentence.repeat(1000);
     let n = 0;
-    const s = setup((c) => (isPhrase(c) ? (++n, { items: [{ id: point[0].id, text: n === 1 ? text : 'Please send it.' }] }) : {}), {}, stand);
+    const answer = () => ({ items: [{ id: point[0].id, text: n === 1 ? text : 'Please send it.' }] });
+    const s = setup((c) => (isPhrase(c) ? (++n, answer()) : {}), {}, stand);
     expect(val(await s.ai.phrase!({ dealId: 'd', items: point }))).toEqual(['Please send it.']);
     expect(n).toBeGreaterThan(1);
     expect(s.calls.filter(isPhrase)[1].prompt).toContain('Your last reply had a text over 29,490 characters');
@@ -562,9 +568,11 @@ describe('model-written text is kept whole up to one Excel cell (#1104)', () => 
   });
   it('a reply cut off after a whole 40,000-character reworded item does not offer that item', async () => {
     const text = 'Wetlands delineation complete. '.repeat(1300);
-    const cutOff = `{"items": [{"n": 1, "text": "${text}"}, {"n": 2, "text": "Insurance is in place."}, {"n": 3, "text": "Ti`;
+    const cutOff = `{"items": [{"n": 1, "text": "${text}"}, {"n": 2, "text": "Insurance is in place."},`
+      + ' {"n": 3, "text": "Ti';
     let n = 0;
-    const s = setup((c) => (isReword(c) ? (++n === 1 ? cutOff : { items: [{ n: 1, text: 'Insurance is in place.' }] }) : {}), {}, stand);
+    const second = { items: [{ n: 1, text: 'Insurance is in place.' }] };
+    const s = setup((c) => (isReword(c) ? (++n === 1 ? cutOff : second) : {}), {}, stand);
     const r = await s.ai.reword!({ items: ['Wetlands', 'Insurance', 'Title'] });
     const offered = r.ok ? r.value : [];
     expect(offered.some((x) => x.text.length > 29_490)).toBe(false);             // never offered, cut or whole
@@ -578,12 +586,15 @@ describe('model-written text is kept whole up to one Excel cell (#1104)', () => 
   it('asks again for a 40,000-character reworded item, and fails the review if every try is over', async () => {
     const text = 'Wetlands delineation complete. '.repeat(1300);
     let n = 0;
-    const once = setup((c) => (isReword(c) ? (++n, { items: [{ n: 1, text: n === 1 ? text : 'Wetlands delineation is complete.' }] }) : {}), {}, stand);
-    expect(val(await once.ai.reword!({ items: ['Wetlands'] }))).toEqual([{ at: 0, text: 'Wetlands delineation is complete.' }]);
+    const shorter = 'Wetlands delineation is complete.';
+    const answer = () => ({ items: [{ n: 1, text: n === 1 ? text : shorter }] });
+    const once = setup((c) => (isReword(c) ? (++n, answer()) : {}), {}, stand);
+    expect(val(await once.ai.reword!({ items: ['Wetlands'] }))).toEqual([{ at: 0, text: shorter }]);
     expect(once.calls.filter(isReword)[1].prompt).toContain('Your last reply had a text over 29,490 characters');
     const never = setup((c) => (isReword(c) ? { items: [{ n: 1, text }] } : {}), {}, stand);
     const r = await never.ai.reword!({ items: ['Wetlands'] });
-    expect(!r.ok && r.error.kind).toBe('failed');                                // the review fails, shown to the person
+    // the review fails, shown to the person
+    expect(!r.ok && r.error.kind).toBe('failed');
     expect(!r.ok && r.error.message).toBeTruthy();
   });
   it('asks for no reason on a rewording, and returns none even when the model gives one', async () => {

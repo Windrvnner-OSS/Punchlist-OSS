@@ -117,8 +117,10 @@ describe('the deal memo’s ratings and summary', () => {
     expect(s.rates[1].prompt).toContain('f_1 (Technical)'); expect(s.rates[1].prompt).not.toContain('f_2 (Technical)');
   });
 
-  it('keeps a summary as the model wrote it, whatever words it uses: the prompt is the only guard against advice', async () => {
-    const said = { paragraphs: ['A solar project. The lenders should insist on a higher contingency. We recommend a P90 case.'] };
+  it('keeps a summary as the model wrote it, whatever words it uses: the prompt alone guards against it', async () => {
+    const said = {
+      paragraphs: ['A solar project. The lenders should insist on a higher contingency. We recommend a P90 case.'],
+    };
     const s = setup(by({ f_1: 'High' }), () => said); await deal(s.repo); await finding(s.repo, 'f_1', 'One');
     expect(val(await s.ai.memo!('d1')).summary).toEqual(said.paragraphs);
     expect(s.sums).toHaveLength(1);
@@ -130,7 +132,9 @@ describe('the deal memo’s ratings and summary', () => {
     const once = setup(by({ f_1: 'High' }), (_c, n) => (n === 1 ? { paragraphs: [] } : good));
     await deal(once.repo); await finding(once.repo, 'f_1', 'One');
     expect(val(await once.ai.memo!('d1')).summary).toEqual(good.paragraphs);
-    const never = setup(by({ f_1: 'High' }), () => ({ paragraphs: [] })); await deal(never.repo); await finding(never.repo, 'f_1', 'One');
+    const never = setup(by({ f_1: 'High' }), () => ({ paragraphs: [] }));
+    await deal(never.repo);
+    await finding(never.repo, 'f_1', 'One');
     const m = await never.ai.memo!('d1');
     expect(!m.ok && m.error.kind).toBe('failed');
     expect(never.sums.map((c) => c.model)).toEqual(['standard', 'standard', 'thorough']);
