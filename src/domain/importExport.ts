@@ -238,8 +238,6 @@ export const EXCEL_CELL_MAX = 32767;
 export const TEXT_MAX = EXCEL_CELL_MAX;
 /** Whether a text has reached the most one cell holds. */
 export const atLimit = (text: string): boolean => text.length >= TEXT_MAX;
-/** what the model is told, well under the cell, so its text never has to be cut */
-export const MODEL_TEXT_MAX = 30_000;
 export const TOO_LONG = `Keep it to at most ${TEXT_MAX.toLocaleString('en-US')} characters, the most one Excel cell holds`;
 /** the name of the first text in a question or finding that would not fit in its export cell, or null */
 export function overLimit(kind: string, r: Record<string, unknown>): string | null {

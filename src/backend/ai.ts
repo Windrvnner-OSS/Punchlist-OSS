@@ -42,7 +42,7 @@
  * Nothing here asks the person a question part-way: every call and every run ends with a result or a failure.
  */
 import { withoutDraftCredits } from './draftReply';
-import { MODEL_TEXT_MAX, fitText, fitParas } from '../domain/importExport';
+import { fitText, fitParas } from '../domain/importExport';
 import { withoutMarkers } from '../domain/cite';
 import { ok, fail, type Failure, type Result } from '../domain/result';
 import type { AiService, Repository, CheckSummary, CheckState, DealProgress, ChecklistRow, PhraseItem } from '../ports';
@@ -297,7 +297,7 @@ For a spreadsheet give "cell": "Sheet name!B12" in place of "page".
 Cite pages only: no clause, section or paragraph numbers. A sentence with no document behind it gets no marker. Never cite a document you were not given.
 Never refer to a finding by an id or a code: say what it is about in words.
 A calculation may use plain symbols (+ − × ÷ * / = %) without writing them out in words, like this: "CFADS / debt service = 41.2m / 31.2m = 1.32x". No LaTeX or other math markup: no \\frac, \\times, ^{…} or _{…}, and no $ around a formula.
-Keep any one piece of text you write (a response, a finding's detail) under ${MODEL_TEXT_MAX.toLocaleString('en-US')} \
+Keep any one piece of text you write (a response, a finding's detail) under ${control.limits.modelTextMax.toLocaleString('en-US')} \
 characters: each goes into one spreadsheet cell.`;
 
 type Outcome = 'ok' | 'finding' | 'gap' | 'unsettled';
@@ -2206,8 +2206,8 @@ export function nodeAi(o: AiOptions) {
     const reusedShown = (reply: Record<string, unknown>) =>
       listOf(reply.reused).every((x) => ids.includes(String(x).trim()));
     const usable = (reply: Record<string, unknown>) =>
-      prose(reply.text).join('\n\n').length <= MODEL_TEXT_MAX && reusedShown(reply);
-    const wrong = `"text" must be under ${MODEL_TEXT_MAX.toLocaleString('en-US')} characters, and "reused" `
+      prose(reply.text).join('\n\n').length <= control.limits.modelTextMax && reusedShown(reply);
+    const wrong = `"text" must be under ${control.limits.modelTextMax.toLocaleString('en-US')} characters, and "reused" `
       + 'may name only the earlier responses above, by their ids: put it right';
     const unusable = (text: string) => !namesOnlyShown(text, ids);
     return { escalate, usable, wrong, shown: ids, unusable };
@@ -2239,7 +2239,7 @@ export function nodeAi(o: AiOptions) {
       let m: Awaited<ReturnType<typeof models>>; try { m = await models(); } catch (e) { return failure(e, `${SERVICE} did not answer`); }
       const asAnswered = (q: Alike) => `As answered ${q.by ? `to ${q.by} ` : ''}(Q${q.n})`;
       const prior = priorResponses(earlier);
-      const ask = `Draft a response to this question from the documents: ${i.questionText}${prior}\nIf ${earlier.length ? 'neither the documents nor those responses answer' : 'the documents do not answer'} it, say so with "status": "none" and nothing else.\nThe response must be under ${MODEL_TEXT_MAX.toLocaleString('en-US')} characters (it goes into one Excel cell); if it would be longer, cut it down to what matters.`;
+      const ask = `Draft a response to this question from the documents: ${i.questionText}${prior}\nIf ${earlier.length ? 'neither the documents nor those responses answer' : 'the documents do not answer'} it, say so with "status": "none" and nothing else.\nThe response must be under ${control.limits.modelTextMax.toLocaleString('en-US')} characters (it goes into one Excel cell); if it would be longer, cut it down to what matters.`;
       const reusedShape = earlier.length ? ', "reused": ["the id of an earlier response it uses"]' : '';
       const fields = '"status": "found" | "none", "text": "the response, with [n] markers", "sources": [...]';
       const shape = `{${fields}${reusedShape}}`;
