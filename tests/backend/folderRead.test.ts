@@ -590,6 +590,24 @@ describe('a folder read when the service refuses a batch as too long (#451)', ()
     expect(again).toEqual(['VDR/Permits/P005.pdf']);
   });
 
+  it('a file that cannot be opened for the smaller request is still said to be unavailable (#451)', async () => {
+    const recs = permits(2);
+    const missing = new Set<string>();
+    const wanted = async (_d: string, ids: string[]) => recs
+      .filter((r) => ids.includes(r.docId) && !missing.has(r.docId))
+      .map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) }));
+    // the pair is refused as too long, and the first file cannot be opened by the time it is asked for alone
+    const reads = (c: Call) => {
+      if (listed(c).length < 2) return empty;
+      missing.add(recs[0].docId);
+      return refuse();
+    };
+    const s = setup(recs, folderThenAnswer, { reads, docs: { records: (d) => (d === 'd1' ? recs : []), wanted } });
+    expect((await s.ai.answer(ask('Anything odd?'))).ok).toBe(true);
+    expect(s.turns[1].prompt).toContain('1 unavailable file.');
+    expect(s.turns[1].prompt).toContain('VDR/Permits/P001.pdf');
+  });
+
   const stoppedRead = async (count: number) => {
     let ai: ReturnType<typeof setup>['ai'] | null = null;
     const reads = async (c: Call, k: number) => {

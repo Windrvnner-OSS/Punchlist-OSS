@@ -298,10 +298,12 @@ class FolderPass {
       if (!read.reply) return this.notRead(reading, 'the reply on them could not be read', 'could not be read');
       this.accept(reading, read.got, read.reply);
     } catch (e) {
-      this.keepAttempt(reading);
       const code = codeOf(e);
-      if (code === 'unreachable') throw e;
       const halves = code === 'toolong' ? splitBatch(batch) : [];
+      // the halves send these files again: what this request attached must not stand for them
+      if (halves.length) delete reading.attempt;
+      this.keepAttempt(reading);
+      if (code === 'unreachable') throw e;
       if (halves.length) {
         this.width = Math.min(this.width, Math.ceil(batch.recs.length / 2));
         finish(reading.step, 'read in halves');
