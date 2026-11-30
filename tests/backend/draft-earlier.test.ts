@@ -181,7 +181,7 @@ describe('a draft asks a model to search the Q&A log for earlier responses', () 
       return { s, r: await draftOf(s) };
     };
 
-    it.each(['inline', 'hybrid', 'native'] as const)('drafts with the earlier response in %s tool mode', async (mode) => {
+    it.each(['inline', 'hybrid', 'native'] as const)('drafts with the earlier response in %s mode', async (mode) => {
       const { s, r } = await run(searchThenAnswer, { toolCalls: mode });
       expect(r.ok).toBe(true);
       expect(s.earlierCalls.length).toBe(2);

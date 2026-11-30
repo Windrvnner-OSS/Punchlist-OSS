@@ -158,9 +158,9 @@ function toolOf(reply: Record<string, unknown>): string {
 }
 
 /**
- * A reply's text as the reply it gives: the tool calls of a turn that called its tools natively (the first, as `{"tool":
- * name, …args}`, and "answer" as its args), else the JSON block in the text, with any words around it, read as the loop
- * reads it.
+ * A reply's text as the reply it gives: the tool calls of a turn that called its tools natively (the first, as
+ * `{"tool": name, …args}`, and "answer" as its args), else the JSON block in the text, with any words around it, read
+ * as the loop reads it.
  */
 function replyIn(text: string): Record<string, unknown> | null {
   try {
