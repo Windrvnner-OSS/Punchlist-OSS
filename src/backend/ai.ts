@@ -145,7 +145,7 @@ export interface AiOptions {
   service: Pick<ModelService, 'complete' | 'models'> & Partial<Pick<ModelService, 'converse' | 'upload' | 'remove' | 'outputLimit' | 'inputLimit'>>;
   docs: AiDocs; keeper: Pick<StoreKeeper, 'ensure'>; repo: Repository;
   /** tell the window about a finding the first pass wrote */
-  announce?: (kind: 'finding', id: string) => void;
+  announce?: (kind: 'finding' | 'progress', id: string) => void;
   /** what each run cost in calls, told when the run ends; a run that made no call tells nothing */
   usage?: (entry: UsageEntry) => void;
   /** why a document outside the core set was read: called once per branch-out */
@@ -1165,7 +1165,7 @@ export function nodeAi(o: AiOptions) {
     return incomplete.length ? { incompleteReports: incomplete } : {};
   }
 
-  async function reports(dealId: string) {
+  async function sweepDealReports(dealId: string) {
     const all = o.docs.records(dealId);
     if (!all.length) return;
     const { docs, earlier } = reportCandidatesOf(dealId, all);
@@ -1191,6 +1191,18 @@ export function nodeAi(o: AiOptions) {
       mark: async (id, why) => { await mark(id, why); },
       idFor: (doc, title, n) => reportFindingId(dealId, doc, title, n),
     });
+  }
+
+  /**
+   * The reports sweep. When it ends, the window reads the deal's progress again: a read that used its last try may have
+   * raised nothing, so no finding says so, and Overview lists it (#1212).
+   */
+  async function reports(dealId: string) {
+    try {
+      await sweepDealReports(dealId);
+    } finally {
+      o.announce?.('progress', dealId);
+    }
   }
 
   /** resolves when the documents of a deal that were waiting to be described have been */
