@@ -217,6 +217,7 @@ describe('documents on real folders', () => {
       for (let i = 0; i < 50; i++) put(vdr, `folder 2/~$doc ${i}.docx`, 'lock');
       const housekeeping = [
         'Thumbs.db', 'desktop.ini', '$RECYCLE.BIN/x.pdf', 'System Volume Information/y.pdf', 'folder 3/THUMBS.DB',
+        '.DS_Store', 'folder 4/.DS_Store',
       ];
       for (const rel of housekeeping) put(vdr, rel, 'x');
       return vdr;

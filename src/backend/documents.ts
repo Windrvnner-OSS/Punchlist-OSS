@@ -143,7 +143,7 @@ const DAY = 24 * 60 * 60 * 1000;
  * Housekeeping files of the operating system and Office, also those Windows keeps at a drive's root, which a person may
  * not open: not documents, so left out. Every other file is read, dot-named and empty ones included.
  */
-const SKIP = /^~\$|^(thumbs\.db|desktop\.ini|\$recycle\.bin|system volume information)$/i;
+const SKIP = /^~\$|^(\.ds_store|thumbs\.db|desktop\.ini|\$recycle\.bin|system volume information)$/i;
 const SHEET = /\.(xlsx|xlsm|xlsb|xls|ods|csv)$/i;
 const size = (bytes: number) => (!bytes ? '0 KB' : bytes >= 1e9 ? (bytes / 1e9).toFixed(1) + ' GB' : bytes >= 1e6 ? (bytes / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(bytes / 1e3)) + ' KB');
 const tick = () => new Promise<void>((r) => setImmediate(r));
