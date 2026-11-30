@@ -32,6 +32,7 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
+      - run: node --test tests/scripts/ciAptInstall.spec.mjs
       - run: npm ci
       - run: npm run check:static
       # reads GitHub, so only CI runs it: every issue an allowance names must still be open

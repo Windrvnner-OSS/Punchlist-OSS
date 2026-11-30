@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, it, expect } from 'vitest';
 import { indexWords, tokens, fold, wordStartMatcher } from '../../src/domain/words';
 

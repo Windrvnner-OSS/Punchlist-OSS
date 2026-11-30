@@ -138,7 +138,7 @@ async function askedFor(page, questionId) {
   await page.waitForSelector('#f-ask-text');
   const kept = await page.inputValue('#f-ask-text');
   await page.press('#f-ask-text', 'Escape');
-  await page.waitForTimeout(100);
+  await page.waitForSelector('#f-ask:focus');
   const aside = await askState(page);
   await page.click('#f-ask');
   const again = await page.inputValue('#f-ask-text');
