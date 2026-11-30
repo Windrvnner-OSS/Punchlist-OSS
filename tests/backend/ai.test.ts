@@ -1937,6 +1937,55 @@ describe('the first pass', () => {
     expect(r.written.length).toBe(1); expect((await storedFindings(s.repo))[0].sources.map((x) => [x.doc, x.loc])).toEqual([['ENV-2024-0043.pdf', 'p. 4'], ['Scan 7.pdf', 'p. 1']]); expect(r.gaps).toEqual([{ title: 'The link to the network is contracted' }]);                // nothing in the room answers the second item: a gap
   });
 
+  describe('model text longer than the target is sent back, never cut', () => {
+    const long = 'It is set at 1.25x. '.repeat(2_000);                          // 40,000 characters
+    const fits = ['The draft sets it at 1.25x. [1]'];
+    const one = { broad: [{ id: 'x1', text: 'The lock-up ratio is agreed' }], product: [], sector: [] };
+    const findingReply = (c: Call, body: string[]) => ({ result: 'finding', title: 'The lock-up ratio is open', workstream: 'Legal', body, next: '', sources: [{ doc: tag(c, FA), page: 14 }] });
+    const run = async (bodyFor: (n: number) => string[]) => {
+      let n = 0;
+      const s = setup((c) => (++n, { items: itemsIn(c).map((it) => ({ id: it.tag, ...findingReply(c, bodyFor(n)) })) }), undefined, { checklist: () => one });
+      await deal(s.repo);
+      val(await s.ai.firstPass('d1'));
+      return { s, stored: await storedFindings(s.repo) };
+    };
+    it('a finding whose detail runs over is asked for again and stored whole', async () => {
+      const { s, stored } = await run((n) => (n === 1 ? [long] : fits));
+      expect(s.calls.length).toBeGreaterThan(1);
+      expect(stored.map((f) => f.body)).toEqual([fits]);
+    });
+    it('a finding whose detail always runs over is not stored, cut or whole', async () => {
+      const { stored } = await run(() => [long]);
+      expect(stored).toEqual([]);
+    });
+    it('a reassessment whose detail runs over is asked for again, and fails if it always does', async () => {
+      const good = (c: Call) => ({ body: fits, sources: [{ doc: tag(c, FA), page: 14 }] });
+      const make = async (reply: (c: Call, n: number) => object) => {
+        const s = setup(reply); await deal(s.repo);
+        await finding(s.repo, 'f_1', 'Lock-up differs', { sources: [{ doc: FA.name, loc: 'p. 14', docId: FA.docId }] });
+        return s;
+      };
+      const over = (c: Call) => ({ ...good(c), body: [long] });
+      const once = await make((c, n) => (n === 1 ? over(c) : good(c)));
+      expect(val(await once.ai.reassess({ dealId: 'd1', findingId: 'f_1' })).body).toEqual(fits);
+      const never = await make(over);
+      const r = await never.ai.reassess({ dealId: 'd1', findingId: 'f_1' });
+      expect(r.ok).toBe(false);
+    });
+    it('a draft that always runs over fails, never cut', async () => {
+      const s = setup(() => ({ status: 'found', text: long, sources: [] }));
+      const d = await s.ai.draft({ dealId: 'd1', questionId: 'q_1', questionText: 'Confirm the lock-up ratio.' });
+      expect(d.ok).toBe(false);
+    });
+    it('a merged answer over the target is asked for again, and fails if it always is', async () => {
+      const i = { dealId: 'd1', question: 'When is COD?', app: 'COD is in March.', log: 'COD is March 3.' };
+      const once = setup((_c, n) => ({ text: n === 1 ? long : 'COD is March 3.' }));
+      expect(val(await once.ai.merge!(i))).toEqual({ text: 'COD is March 3.' });
+      const never = setup(() => ({ text: long }));
+      expect((await never.ai.merge!(i)).ok).toBe(false);
+    });
+  });
+
   it('a quote the model gives for a place cited twice is stored exactly as given, edge spaces included', async () => {
     const quote = '  Lock-up Ratio means 1.25:1\n';
     const one = { broad: [{ id: 'x1', text: 'The lock-up ratio is agreed' }], product: [], sector: [] };

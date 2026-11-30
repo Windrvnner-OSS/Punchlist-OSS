@@ -42,7 +42,8 @@
  * Nothing here asks the person a question part-way: every call and every run ends with a result or a failure.
  */
 import { withoutDraftCredits } from './draftReply';
-import { MODEL_TEXT_MAX, fitText, fitParas } from '../domain/importExport';
+import { MODEL_TEXT_MAX } from '../domain/importExport';
+import { overlongText } from './overlongText';
 import { withoutMarkers } from '../domain/cite';
 import { ok, fail, type Failure, type Result } from '../domain/result';
 import type { AiService, Repository, CheckSummary, CheckState, DealProgress, ChecklistRow, PhraseItem } from '../ports';
@@ -722,13 +723,13 @@ export function nodeAi(o: AiOptions) {
   const givenTwice = (items: { m?: number }[]) =>
     new Set(items.filter((x, j) => x.m !== undefined && items.findIndex((y) => y.m === x.m) !== j).map((x) => x.m));
   /**
-   * A `phrase` reply that names a point by an id it was not shown, in its words or as an entry's id, is asked again
-   * (#1162); an entry with no id is left to `phraseGot`, as before
+   * A `phrase` reply that names a point by an id it was not shown, in its words or as an entry's id, or has a question
+   * over the target, is asked again (#1162); an entry with no id is left to `phraseGot`, as before
    */
   const phraseUnusable = (ids: string[]) => (text: string) => {
     const entries = listOf(readJson(text, ['items'])?.items) as { id?: unknown }[];
     const named = entries.filter((x) => isObject(x) && x.id !== undefined).map((x) => x.id);
-    return !namesOnlyShown(text, ids) || unknownIds(named, ids).length > 0;
+    return !namesOnlyShown(text, ids) || unknownIds(named, ids).length > 0 || overlongText(text);
   };
   /**
    * Whether the entries of a `phrase` reply name an id the call did not show, as `phraseUnusable` reads them; the
@@ -750,7 +751,7 @@ export function nodeAi(o: AiOptions) {
     for (const x of items) {
       if (x.m === undefined || !x.text) continue;
       last = x.m;
-      if (!twice.has(x.m)) got.set(x.m, fitText(x.text));
+      if (!twice.has(x.m)) got.set(x.m, x.text);
     }
     if (cut) got.delete(last);
     return got;
@@ -1147,7 +1148,7 @@ export function nodeAi(o: AiOptions) {
     const m = await models();
     await sweepReports({
       dealId, docs, earlier, where, system: RULES, models: { fast: m.fast, standard: m.standard },
-      workstreams: WORKSTREAMS, workstreamOf, fitParas,
+      workstreams: WORKSTREAMS, workstreamOf,
       lines: async () => (await lines(dealId)).flatMap((l) => (l.report ? [l.report] : [])),
       say: async (report) => { await say(dealId, { report }); },
       claim: (keys) => claimFree(dealId, keys),
@@ -1756,6 +1757,11 @@ export function nodeAi(o: AiOptions) {
       + 'likeliest to bear on this. You have not seen the others, so do not say what the data room as a whole does or '
       + `does not contain; say what these documents show.\n\n${asking.ask}\n\nReply as JSON: ${asking.shape}${need}`;
   }
+  /** the reads whose text goes into a cell: a draft's response and a finding's detail (docs/decisions.md, cell limit) */
+  const CELL_READS = new Set(['draft', 'reassess']);
+  /** `unusable` for a read, and for one that writes into a cell, a reply with text over the target as well */
+  const cellText = (kind: string, unusable: (text: string) => boolean) =>
+    CELL_READS.has(kind) ? (text: string) => overlongText(text) || unusable(text) : unusable;
   /**
    * Ask an answer's read: a reply that cannot be used is sent back once to the same model, and only if that fails too
    * the question goes once to the `escalate` model.
@@ -1798,7 +1804,7 @@ export function nodeAi(o: AiOptions) {
     let pool: Sent[] | undefined;
     // checked on every reply, whether or not it can be sent back: it names only the ids it was shown, and cites only
     // the documents it was given (#1105, #1162)
-    const unusable = docsUnusable(sent, deals.length > 1, keys, where, again?.shown);
+    const unusable = cellText(kind, docsUnusable(sent, deals.length > 1, keys, where, again?.shown));
     const asking: ReadAsking = {
       kind, ask, shape, keys, deals, again, unusable, using: model, canRetry: readCanRetry(model, again),
     };
@@ -2036,7 +2042,7 @@ export function nodeAi(o: AiOptions) {
     return (text: string) => {
       const said = readJson(text, ['items'])?.items;
       const rows = isObject(said) || Array.isArray(said) ? checkRows(said) : [];
-      return docs(text) || unknownIds(rows.map((r) => r?.id), ids).length > 0;
+      return docs(text) || overlongText(text) || unknownIds(rows.map((r) => r?.id), ids).length > 0;
     };
   };
   /** how a handful of checklist items is checked: the tracked changes `share` leaves (#1381), and items sent back */
@@ -2114,7 +2120,7 @@ export function nodeAi(o: AiOptions) {
           !paras.length && 'it has no body',
           !fitted.sources.length && needsCitation,
         ].filter(Boolean);
-        const body = fitParas(fitted.text.split(PARAGRAPH_SEAM).filter((p) => p.trim()));
+        const body = fitted.text.split(PARAGRAPH_SEAM).filter((p) => p.trim());
         const workstream = workstreamOf(r.workstream);
         const raised: Seen = { kind: 'finding', title, workstream, body, sources: fitted.sources };
         const unsupported = 'A finding was raised on it that could not be supported from a place in the documents.';
@@ -2147,11 +2153,11 @@ export function nodeAi(o: AiOptions) {
   }
   /** Only an accepted draft keeps markers for that question's sources (#287). */
   function priorResponse(response: string, provenance?: Provenance): string {
-    if (provenance?.origin !== 'ai') return fitText(response);
+    if (provenance?.origin !== 'ai') return response;
     const sources = provenance.sources ?? [];
     const start = draftCitationStart(response, sources[0]?.draftCitationPrefixLength);
     const quoted = response.slice(0, start);
-    return fitText(quoted + withoutMarkers(response.slice(start), sources.length));
+    return quoted + withoutMarkers(response.slice(start), sources.length);
   }
   /** A draft's own markers can share numbers with literal brackets in the earlier responses (#287). */
   function draftSources(sources: Source[], quotation: string): Source[] {
@@ -2587,13 +2593,14 @@ export function nodeAi(o: AiOptions) {
         "as a lender's counsel would write it. Where the two disagree, keep the more specific statement ",
         '(a date, a figure, a document reference) and leave the other out. ',
         'Do not put the two versions one after the other, do not mention that there were two versions, ',
-        'and add no notes, brackets, placeholders or anything for a person to confirm.\n',
+        'and add no notes, brackets, placeholders or anything for a person to confirm. ',
+        `Keep it under ${MODEL_TEXT_MAX.toLocaleString('en-US')} characters: it goes into one Excel cell.\n`,
         'Reply as JSON: {"text": "…"}',
       ].join('');
       const wrong = '"text" is empty';
       let reply: { text?: unknown } | null;
       try {
-        const ask = { kind: 'merge', model: (await models()).fast, system: JSON_ONLY, prompt } as const;
+        const ask = { kind: 'merge', model: (await models()).fast, system: JSON_ONLY, prompt, unusable: overlongText } as const;
         reply = await askSentBack(ask, ['text'], (r) => !!mergedText(r), wrong);
       } catch (e) { return failure(e, UNREACHED); }
       const text = mergedText(reply);
@@ -2607,7 +2614,7 @@ export function nodeAi(o: AiOptions) {
       const done = await inParts(i.items, partSize({ cap: CHECKLIST_BATCH, out: control.limits.rewordReplyTokens, outLimit: outLimit(fast), in: tokensEach(i.items), inLimit: inLimit(fast) }), async (part) => {
         let reply: { items?: unknown } | null; let cut = false;
         // the items come as texts with no record ids, so they are numbered per prompt (#1162)
-        try { reply = await askJson({ kind: 'reword', split: true, model: fast, system: JSON_ONLY, prompt: `These are items of a due diligence checklist for project-finance deals. Each will be checked against a deal's documents, so each should say plainly one thing that must be true.\n${part.map((t, n) => `${n + 1}: ${t.replace(/\s+/g, ' ')}`).join('\n')}\n\nPropose new wording only for an item that is unclear (shorthand, an abbreviation a reader may not know, a bare noun)). Keep its meaning exactly: add nothing, drop nothing, keep every figure. Write each item as one plain sentence saying what must be true. Leave out every item that reads well already.\nReply as JSON: {"items": [{"n": 3, "text": "…"}]}` }, ['items']); }
+        try { reply = await askJson({ kind: 'reword', split: true, model: fast, system: JSON_ONLY, prompt: `These are items of a due diligence checklist for project-finance deals. Each will be checked against a deal's documents, so each should say plainly one thing that must be true.\n${part.map((t, n) => `${n + 1}: ${t.replace(/\s+/g, ' ')}`).join('\n')}\n\nPropose new wording only for an item that is unclear (shorthand, an abbreviation a reader may not know, a bare noun)). Keep its meaning exactly: add nothing, drop nothing, keep every figure. Write each item as one plain sentence saying what must be true. Leave out every item that reads well already.\nReply as JSON: {"items": [{"n": 3, "text": "…"}]}`, unusable: overlongText }, ['items']); }
         catch (e) { if (!isCutOff(e)) throw e; cut = true; reply = (e as { partial?: { items?: unknown } | null }).partial ?? null; }
         if (!cut && (!reply || !Array.isArray(reply.items))) {
           throw Object.assign(new Error(UNREAD_REPLY), { code: 'unread' });

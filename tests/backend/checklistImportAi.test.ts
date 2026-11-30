@@ -541,22 +541,34 @@ describe('model-written text is kept whole up to one Excel cell (#1104)', () => 
     stand,
   );
   const sentence = 'Please send the signed and dated copy. ';
-  const CUT_NOTE = '… [cut: longer than Excel allows in one cell]';
   it('keeps a 2,500-character question whole', async () => {
     const text = 'q'.repeat(2500);
     expect(val(await phraseWith(text).ai.phrase!({ dealId: 'd', items: point }))).toEqual([text]);
   });
-  it('cuts a 40,000-character question at a sentence and ends it with the visible note', async () => {
+  it('asks again for a 40,000-character question, and keeps the shorter one whole', async () => {
     const text = sentence.repeat(1000);
-    const [question] = val(await phraseWith(text).ai.phrase!({ dealId: 'd', items: point }));
-    expect(question!.length).toBeLessThanOrEqual(32767);
-    expect(question!.endsWith(CUT_NOTE)).toBe(true);
-    expect(question!.startsWith(sentence)).toBe(true);
+    let n = 0;
+    const s = setup((c) => (isPhrase(c) ? (++n, { items: [{ id: point[0].id, text: n === 1 ? text : 'Please send it.' }] }) : {}), {}, stand);
+    expect(val(await s.ai.phrase!({ dealId: 'd', items: point }))).toEqual(['Please send it.']);
+    expect(n).toBeGreaterThan(1);
+  });
+  it('never saves a question that is over the target on every try, cut or whole', async () => {
+    const r = await phraseWith(sentence.repeat(1000)).ai.phrase!({ dealId: 'd', items: point });
+    expect(r.ok && r.value).not.toEqual([expect.stringContaining('cut:')]);
+    expect(r.ok && r.value.some((q) => q.length > 29_490)).not.toBe(true);
   });
   it('keeps a 700-character reworded item whole', async () => {
     const text = 'Wetlands delineation complete. '.repeat(22).trim();
     const s = setup((c) => (isReword(c) ? { items: [{ n: 1, text, why: 'unclear' }] } : {}), {}, stand);
     expect(val(await s.ai.reword!({ items: ['Wetlands'] }))[0].text).toBe(text);
+  });
+  it('asks again for a 40,000-character reworded item, and fails the review if every try is over', async () => {
+    const text = 'Wetlands delineation complete. '.repeat(1300);
+    let n = 0;
+    const once = setup((c) => (isReword(c) ? (++n, { items: [{ n: 1, text: n === 1 ? text : 'Wetlands delineation is complete.' }] }) : {}), {}, stand);
+    expect(val(await once.ai.reword!({ items: ['Wetlands'] }))).toEqual([{ at: 0, text: 'Wetlands delineation is complete.' }]);
+    const never = setup((c) => (isReword(c) ? { items: [{ n: 1, text }] } : {}), {}, stand);
+    expect((await never.ai.reword!({ items: ['Wetlands'] })).ok).toBe(false);
   });
   it('asks for no reason on a rewording, and returns none even when the model gives one', async () => {
     const why = ` clear\n  reason ${'long '.repeat(40)}\t`;
