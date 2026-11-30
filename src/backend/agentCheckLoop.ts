@@ -13,7 +13,7 @@ import { withFewerChanges, type ChangeShare } from './limits';
 import { control } from '../control';
 import { codeOf, type AgentKit, type AgentQuestion, type Cited, type Run, type Sent } from './agentKit';
 import { AgentRun } from './agentRun';
-import { KeptConversation, type Turn } from './agentTalk';
+import { askTurn, KeptConversation, type Turn } from './agentTalk';
 import { CHECK_KEYS, CHECK_NATIVE, CHECK_SHAPE, checkToolSpecs, findTool, inlineCheckTools, openFolderTool }
   from './agentCheckTools';
 import { pageNumber } from './agentSearch';
@@ -125,10 +125,7 @@ class CheckLoop {
     for (const doc of run.whole) if (!this.attached.includes(doc)) this.attached.push(doc);
     const turn = this.turnOf(turnNumber, files, listing);
     this.turnNow = turn;
-    if (kit.talk) return this.conversation.ask(turn);
-    const ask = { kind: 'answer', model: question.model, system: turn.system, prompt: turn.full(true), files,
-      unusable: turn.unusable };
-    return kit.askJson(ask, turn.keys, turn.shape);
+    return askTurn(kit, question, this.conversation, turn);
   }
 
   /** documents that could not be put in the store are told to the model, and kept: no item is called a gap for them */

@@ -7,7 +7,8 @@
 import type { ModelThread } from '../ports';
 import { curable } from './retry';
 import { dealDocKey, type AgentRun } from './agentRun';
-import { codeOf, type Sent, type TalkAsk, type ToolMode, type Unusable } from './agentKit';
+import { codeOf, type AgentKit, type AgentQuestion, type Sent, type TalkAsk, type ToolMode, type Unusable }
+  from './agentKit';
 import type { ToolSpec } from './service';
 
 /** one turn of the main session, as the agent's loop puts it together */
@@ -37,6 +38,21 @@ export interface Turn {
 
 /** a turn's message to the kept conversation */
 type Message = { prompt: string; results?: { id: string; text: string }[]; files: string[] };
+
+/**
+ * One turn put to the model, the way every agent loop asks it: in the kept conversation where the service keeps one,
+ * else asked afresh, in full.
+ */
+export function askTurn(
+  kit: AgentKit, question: AgentQuestion, conversation: KeptConversation, turn: Turn,
+): Promise<Record<string, unknown> | null> {
+  if (kit.talk) return conversation.ask(turn);
+  const ask = {
+    kind: 'answer', model: question.model, system: turn.system, prompt: turn.full(true), files: turn.files,
+    unusable: turn.unusable,
+  };
+  return kit.askJson(ask, turn.keys, turn.shape);
+}
 
 export class KeptConversation {
   /** the service's conversation: carried on unless it is full or the person changed model */
