@@ -1177,13 +1177,6 @@
   },
   {
     "file": "src/ui/qaImportForm.tsx",
-    "kind": "limit",
-    "line": "{table.sheets.length > 1 && <label><span>Sheet</span>",
-    "count": 1,
-    "issue": 1402
-  },
-  {
-    "file": "src/ui/qaImportForm.tsx",
     "kind": "list",
     "line": "].filter(Boolean);",
     "count": 2,
@@ -1192,23 +1185,9 @@
   {
     "file": "src/ui/qaImportForm.tsx",
     "kind": "list",
-    "line": "const shown = IMPORT_FIELDS.filter(([field]) => field !== 'n' && mapping[field] != null);",
-    "count": 1,
-    "issue": 1402
-  },
-  {
-    "file": "src/ui/qaImportForm.tsx",
-    "kind": "list",
     "line": "if (change.field === 'Status') return value.charAt(0).toUpperCase() + value.slice(1);",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/qaImportForm.tsx",
-    "kind": "list",
-    "line": "return `${unread.slice(0, UNREAD_NAMED).join(' · ')}${more > 0 ? ` · and ${more} more` : ''}`;",
-    "count": 1,
-    "issue": 1402
   },
   {
     "file": "src/ui/qaLogNotice.ts",
