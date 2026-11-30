@@ -2073,7 +2073,7 @@ export class Store {
     if (this.probe) { clearInterval(this.probe); this.probe = null; }
     if (this.state.net.down) this.set({ ...this.state, net: { ...this.state.net, down: false } });
   }
-  /** told the address to show when the app moves the page itself (a kept copy of a deal), and when it is connected again */
+  /** told the address to show when a kept copy of a deal moves the page, and when the app is connected again */
   private readonly navigated = new Subscribers<[string]>();
   readonly onNavigate = this.navigated.subscribe;
   private readonly connected = new Subscribers<[]>();
