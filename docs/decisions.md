@@ -214,7 +214,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Every chat shows AI text the same way: a finding's or question's text at the answer's size, with its sources as the answer's chips above it. The send button is a paper airplane pointing to the top right. Screen text says "AI", never "the model".
 - A deal page's ask box is the conversation composer in place: it is one line at rest and pushes the page down when used (option A).
 - **Past Conversations** in every composer opens a searchable list, set to This Deal or All Deals.
-- Typed searches over a list (Past Conversations, Find a deal, the list pickers, the Q&A filter, the queue strip's search, the question finder, and the slash-command menu) match the start of words: every typed word must start a word of the text, in any order, so "contrac" finds "contract" and "cat" does not find "location". A blank box keeps every row; punctuation alone matches none.
+- Typed searches over a list (Past Conversations, Find a deal, the list pickers, the Q&A filter, the queue strip's search, the question finder, and the slash-command menu) match the start of words: every typed word must start a word of the text, in any order, so "contrac" finds "contract" and "cat" does not find "location".
 - A **Log Question** that can't be saved goes back at the head of its box with the chip on, ahead of anything typed while it was saving, with a blank line between; sending the box then logs that question alone and leaves the rest in the box. One the app keeps to retry stays with **Retry** instead (#955).
 - There is no Conversations tab.
 - One run of the chat agent in a chat, or of the check agent on a batch of items, takes up to `limits.chatTurns` (25)
