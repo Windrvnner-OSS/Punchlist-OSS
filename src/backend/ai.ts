@@ -2993,12 +2993,25 @@ export function nodeAi(o: AiOptions) {
   async function verify(
     dealId: string, f: Raised, model: string, named: string[] = [], read: string[] = [], heard: Asked[] = [],
   ): Promise<{ stands: boolean } | null> {
-    // what prompted the re-check first (the arrivals named), then the finding's own sources, then what the agent read;
-    // the width cap keeps them in that order, so named arrivals beyond the width leave no room for the rest
+    // the arrivals named and the finding's own sources are all read, in calls of the width at most; the agent's reads
+    // only fill the room the last call has left (#1442)
     const own = f.sources.map((x) => x.docId).filter((x): x is string => !!x);
-    const ids = [...named, ...own, ...read];
-    const docs = await sendable(dealId, withClean(dealId, recordsFor(dealId, ids, width)));
-    if (!docs.length) return null;
+    const must = recordsFor(dealId, [...named, ...own], Infinity);
+    const ids = [...must.map((r) => r.docId), ...read];
+    const all = recordsFor(dealId, ids, Math.max(width, Math.ceil(must.length / width) * width));
+    const looks: ({ stands: boolean } | null)[] = [];
+    for (let at = 0; at < all.length; at += width) {
+      const docs = await sendable(dealId, withClean(dealId, all.slice(at, at + width)));
+      if (docs.length) looks.push(await verifyLook(dealId, f, model, docs, heard));
+    }
+    if (!looks.length) return null;
+    // it stands only if every call says so; one that says it does not decides it; else no usable answer
+    return looks.find((l) => l && !l.stands) ?? (looks.every((l) => l) ? { stands: true } : null);
+  }
+  /** one call over `docs`: does the finding stand (or, closed, stay closed). Null when the reply cannot be used */
+  async function verifyLook(
+    dealId: string, f: Raised, model: string, docs: DocRecord[], heard: Asked[],
+  ): Promise<{ stands: boolean } | null> {
     // a closed finding is asked the other way round: "stands" is whether it stays closed
     const ask = f.closed ? `This finding was raised on the deal earlier, and a person has closed it.\nTitle: ${f.title}\nAs written: ${withoutMarks(f.body.join(' '))}\n\nGoing by the documents as they are now, does it stay closed? It does not if a document now shows the problem again, shows it was not settled, or makes it worse.\nReply as JSON: {"stands": true}`
       : `This finding was raised on the deal earlier.\nTitle: ${f.title}\nAs written: ${withoutMarks(f.body.join(' '))}${await responsesOn(dealId, f.id, heard)}\n\nGoing by the documents as they are now, and any responses above, does it still stand as written? It does not if a document or a response now says otherwise, settles it, or makes it worse.\nReply as JSON: {"stands": true}`;
@@ -3011,7 +3024,7 @@ export function nodeAi(o: AiOptions) {
   }
   /**
    * The documents a reassessment reads: what the finding cites, then what the check agent chose to read for it, up to
-   * the call's room. Nothing is picked by shared words (#1442). An agent that fails adds nothing; an unreachable
+   * the call's room (the finding's own documents are never cut). Nothing is picked by shared words (#1442). An agent that fails adds nothing; an unreachable
    * service throws.
    */
   async function reassessPage(
@@ -3022,7 +3035,9 @@ export function nodeAi(o: AiOptions) {
       return [] as string[];
     });
     const own = f.sources.map((s) => s.docId).filter((x): x is string => !!x);
-    return recordsFor(dealId, [...own, ...found], width).map((rec) => ({ dealId, rec }));
+    // the finding's own documents are all in; what the agent chose fills the rest of the call's room
+    const room = Math.max(width, recordsFor(dealId, own, Infinity).length);
+    return recordsFor(dealId, [...own, ...found], room).map((rec) => ({ dealId, rec }));
   }
   /** a verify whose unusable or failed reply is null; an unreachable service still throws */
   async function verifyOrNull(dealId: string, f: Raised, model: string, read: string[], heard: Asked[]) {

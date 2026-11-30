@@ -99,6 +99,18 @@ describe('a reassessment picks nothing by shared words', () => {
     expect(sent).toContain('Credit Agreement.pdf');
   });
 
+  it('reads every one of the finding’s own documents even when they exceed the call width', async () => {
+    const own = Array.from({ length: 5 }, (_, i) => doc(100 + i, `Cited ${i}.pdf`));
+    const recs = { d1: [CREDIT, ...own] };
+    const s = setup(() => ({ body: ['x'], sources: [] }), recs, {
+      library: [], width: 2, agent: agentThatReads(recs, []),
+    });
+    await deal(s.repo);
+    await finding(s.repo, 'f_1', TITLE, { sources: own.map((r) => ({ doc: r.name, loc: 'p. 1', docId: r.docId })) });
+    await s.ai.reassess({ dealId: 'd1', findingId: 'f_1' });
+    expect(sentNames(s.calls[0])).toEqual(own.map((r) => r.name).sort());
+  });
+
   it('says there is nothing to reassess it against when it cites nothing and the agent reads nothing', async () => {
     const recs = { d1: [NOTICE, WORDY] };
     const s = setup(() => ({ body: ['x'], sources: [] }), recs, { library: [], agent: agentThatReads(recs, []) });
@@ -277,5 +289,31 @@ describe('what a recheck reads, in order and across tries', () => {
     recs.d1.push(arrival(30));
     val(await s.ai.firstPass('d1'));
     expect(firstTurnsOf(s.agentCalls)).toHaveLength(1);
+  });
+
+  it('splits a finding’s own sources across calls when they exceed the width, and reads every one', async () => {
+    const own = Array.from({ length: 5 }, (_, i) => doc(100 + i, `Cited ${i}.pdf`));
+    const recs = { d1: [CREDIT, ...own] };
+    const sources = own.map((r) => ({ doc: r.name, loc: 'p. 1', docId: r.docId }));
+    const s = await roundDeal(recs, {
+      width: 2, agent: agentThatReadsNow(recs, () => []), verify: () => ({ stands: true }),
+    }, 1, sources);
+    recs.d1.push(arrival(900));
+    val(await s.ai.firstPass('d1'));
+    const sent = s.verifyCalls.flatMap((c) => sentNames(c));
+    expect(s.verifyCalls.every((c) => sentNames(c).length <= 2)).toBe(true);
+    expect([...new Set(sent)].sort()).toEqual(own.map((r) => r.name).sort());
+  });
+
+  it('does not let the finding stand when any call over its sources says it does not', async () => {
+    const own = Array.from({ length: 5 }, (_, i) => doc(100 + i, `Cited ${i}.pdf`));
+    const recs = { d1: [CREDIT, ...own] };
+    const sources = own.map((r) => ({ doc: r.name, loc: 'p. 1', docId: r.docId }));
+    const s = await roundDeal(recs, {
+      width: 2, agent: agentThatReadsNow(recs, () => []),
+      verify: (c: Call) => ({ stands: !sentNames(c).includes('Cited 4.pdf') }),
+    }, 1, sources);
+    recs.d1.push(arrival(900));
+    expect(val(await s.ai.firstPass('d1')).marked.length).toBeGreaterThan(0);
   });
 });
