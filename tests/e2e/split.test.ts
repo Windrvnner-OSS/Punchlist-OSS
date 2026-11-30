@@ -11,8 +11,8 @@ import { SetFindingStatus, DeleteFinding } from '../../src/app/commands/findings
 import { view } from '../../src/backend/rounds';
 import { roundOfWork } from '../../src/backend/roundsObserver';
 import { isAgentAsk, itemsIn } from '../backend/reviewKit';
-/** the sample size a round started by the shipped control file carries */
-const SAMPLE = { percent: 10, least: 5 };
+/** the sample size a round started with this control file carries */
+const SAMPLE = { percent: control.limits.samplePercent, least: control.limits.sampleLeast };
 
 afterAll(() => { for (const r of roots) fs.rmSync(r, { recursive: true, force: true }); });
 const val = <T>(r: { ok: true; value: T } | { ok: false; error: { message: string } }): T => { if (!r.ok) throw new Error(r.error.message); return r.value; };
