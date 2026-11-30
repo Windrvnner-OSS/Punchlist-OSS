@@ -24,7 +24,11 @@ async function setUp(o: { timing?: Parameters<typeof nodeAi>[0]['timing'] } = {}
   return { ai, shared, svc };
 }
 /** a first-pass round the office started, one item to a block, with the office in it */
-const ROUND: RoundDef = { id: 'r_00000000000000000000000000_office', kind: 'first', by: 'office', label: 'PC A', docs: docsHash(['doc_1']), docList: ['doc_1'], core: { key: 'c', ids: [] }, block: 1, pieces: LIST.map((it) => ({ key: `item:${it.id}`, text: it.text, reason: 'new', stage: 'check' as const })) };
+const ROUND: RoundDef = {
+  id: 'r_00000000000000000000000000_office', kind: 'first', by: 'office', label: 'PC A', docs: docsHash(['doc_1']),
+  docList: ['doc_1'], core: { key: 'c', ids: [] }, sample: { percent: 10, least: 5 }, block: 1,
+  pieces: LIST.map((it) => ({ key: `item:${it.id}`, text: it.text, reason: 'new', stage: 'check' as const })),
+};
 const officeLines = (more = '') => line({ plan: ROUND }) + line({ member: { round: ROUND.id, pc: 'office', label: 'PC A', epoch: 1, ok: true } }) + more;
 /** the items this PC asked the model about, in any call (#1162: a pick names them by id, not by the check's words) */
 const checked = (svc: StandInService) =>
