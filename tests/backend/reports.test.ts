@@ -977,29 +977,31 @@ describe('third-party reports in the app’s checks', () => {
     ).toEqual(five);
   });
 
-  it('a reply with no issues list is sent back once with what is wrong, then read (#1212)', async () => {
-    const five = ['A1 issue', 'A2 issue', 'A3 issue', 'A4 issue', 'A5 issue'];
-    const docs = recs().filter((r) => r.name === 'Market Consultant Report.pdf');
-    let first = true;
-    const reports = (c: Call) => {
-      if (!c.files.length) return sortReply(c.prompt);
-      if (!first) return readReply(c.prompt, '', five);
-      first = false;
-      return { report: true };
-    };
-    const s = setupReports(script, { d1: docs }, { shared: new Mem(), installId: 'pc1', checklist, reports });
-    await deal(s.repo);
-    val(await s.ai.firstPass('d1'));
-    await s.ai.settled();
-    const reads = s.reportCalls.filter((c) => c.files.length);
-    expect(reads.length).toBe(2);
-    expect(reads[1].prompt).toContain('the reply has no "issues" list');
-    expect(
-      val(await s.repo.list('finding', 'd1'))
-        .map((l) => (l.envelope.data as Finding).title)
-        .sort(),
-    ).toEqual(five);
-  });
+  it.each([[{ report: true }], [{ advisor: 'the independent engineer' }]])(
+    'a reply with no issues list (%j) is sent back once with what is wrong, then read (#1212)', async (thin) => {
+      const five = ['A1 issue', 'A2 issue', 'A3 issue', 'A4 issue', 'A5 issue'];
+      const docs = recs().filter((r) => r.name === 'Market Consultant Report.pdf');
+      let first = true;
+      const reports = (c: Call) => {
+        if (!c.files.length) return sortReply(c.prompt);
+        if (!first) return readReply(c.prompt, '', five);
+        first = false;
+        return thin;
+      };
+      const s = setupReports(script, { d1: docs }, { shared: new Mem(), installId: 'pc1', checklist, reports });
+      await deal(s.repo);
+      val(await s.ai.firstPass('d1'));
+      await s.ai.settled();
+      const reads = s.reportCalls.filter((c) => c.files.length);
+      expect(reads.length).toBe(2);
+      expect(reads[1].prompt).toContain('the reply has no "issues" list');
+      expect(
+        val(await s.repo.list('finding', 'd1'))
+          .map((l) => (l.envelope.data as Finding).title)
+          .sort(),
+      ).toEqual(five);
+    },
+  );
 
   it('a sweep the service could not finish is taken up again, by the next first pass when nothing else asks '
     + 'for it', async () => {

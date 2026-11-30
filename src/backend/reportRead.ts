@@ -269,7 +269,8 @@ async function ask(r: ReportRead, known: Known[]) {
   // a reply with no issues list is sent back with what is wrong, once (#1212)
   const sentBack = { usable: hasIssuesOrIsNotReport, wrong: NO_ISSUES };
   try {
-    return { reply: await k.ask(input, keys, sentBack), cut: false, rows: [] as unknown[], unusable };
+    // "advisor" is a key too: a reply with only it is a thin reply to send back, not one that cannot be read
+    return { reply: await k.ask(input, [...keys, 'advisor'], sentBack), cut: false, rows: [] as unknown[], unusable };
   } catch (e) {
     if (!isCut(e)) throw e;
     const partial = (e as { partial?: { issues?: unknown } | null }).partial;
