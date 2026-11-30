@@ -4,6 +4,8 @@
 import { describe, it, expect } from 'vitest';
 import { setup, earlierFinds, doc, val, deal, qid, type Call } from './reviewKit';
 import type { Repository } from '../../src/ports';
+import { control } from '../../src/control';
+import { cutOff } from '../../src/backend/limits';
 
 const FA = doc(1, 'Credit Agreement.pdf', { summary: 'Senior credit agreement.', keywords: ['lock-up'] });
 const NEW = 'Please confirm which lock-up ratio applies from financial close.';
@@ -120,5 +122,52 @@ describe('a draft asks a model to search the Q&A log for earlier responses', () 
     val(await draftOf(s));
     expect(s.earlierCalls.length).toBe(2);
     expect(s.calls.find(isDraft)!.prompt).toContain(`${qid(1)}`);
+  });
+
+  describe('a call that fails is asked again quietly before the draft fails (decisions: Retries)', () => {
+    const search = (c: Call) => (c.prompt.includes('You searched Q&A')
+      ? { earlier: rowsIn(c) } : { tool: 'search', query: 'lock-up' });
+    const failing = (failures: Set<number>) => (c: Call, n: number) => {
+      if (failures.has(n)) throw new Error('the service failed');
+      return search(c);
+    };
+    const drafted = async (earlier: (c: Call, n: number) => unknown) => {
+      const s = setup((c) => (isDraft(c) ? { status: 'none' } : {}), { d1: [FA] }, { earlier });
+      await deal(s.repo);
+      await questions(s.repo, [answered(1, 'Which lock-up ratio applies?')]);
+      return { s, r: await draftOf(s) };
+    };
+
+    it('the first turn, which begins the conversation, and a later turn in it, are each asked again', async () => {
+      for (const failed of [1, 2]) {
+        const { s, r } = await drafted(failing(new Set([failed])));
+        expect(r.ok).toBe(true);
+        expect(s.earlierCalls.length).toBeGreaterThan(2);
+        expect(s.calls.find(isDraft)!.prompt).toContain(qid(1));
+      }
+    });
+
+    it('fails the draft only once every try has failed, after the retries the app allows', async () => {
+      const { s, r } = await drafted(() => { throw new Error('the service failed'); });
+      expect(r.ok).toBe(false);
+      expect(s.earlierCalls.length).toBe(1 + control.limits.aiRetries);
+      expect(s.calls.filter(isDraft).length).toBe(0);
+    });
+
+    it('asks again a reply cut off, and fails only when it is cut off again', async () => {
+      const cut = () => { throw cutOff('The reply was cut off.'); };
+      const once = await drafted((c, n) => (n === 1 ? cut() : search(c)));
+      expect(once.r.ok).toBe(true);
+      const always = await drafted(cut);
+      expect(always.r.ok).toBe(false);
+      expect(always.s.earlierCalls.length).toBeGreaterThan(1);
+      expect(always.s.calls.filter(isDraft).length).toBe(0);
+    });
+
+    it('asks again a reply with nothing in it', async () => {
+      const { s, r } = await drafted((c, n) => (n === 1 ? '' : search(c)));
+      expect(r.ok).toBe(true);
+      expect(s.calls.find(isDraft)!.prompt).toContain(qid(1));
+    });
   });
 });
