@@ -1448,10 +1448,16 @@ export function nodeAi(o: AiOptions) {
 
   /** the searches made for an item and how many documents answered each: kept on its result, shown on a gap */
   type Trail = { q: string; n: number }[];
-  /** the documents a question starts with: what it must have, then the fast model's pick from the ranking, or failing that the top of the ranking */
+  /** the records of `ids` this deal has, each once, in the order given: the first `room` of them (nothing is picked) */
+  function recordsFor(dealId: string, ids: string[], room: number): DocRecord[] {
+    const recs = o.docs.records(dealId);
+    const given = ids.map((id) => recs.find((r) => r.docId === id)).filter((r): r is DocRecord => !!r);
+    return given.filter((r, i, all) => all.indexOf(r) === i).slice(0, Math.max(0, room));
+  }
+  /** the documents a question starts with: what it must have, then the fast model's pick from the ranking, or else its top */
   async function start(dealId: string, question: string, must: string[], room: number, core: string[], skip: string[] = []): Promise<DocRecord[]> {
     // what it must have counts against the call's room too: the first `room` of them, in the order given (attachments come first)
-    const recs = o.docs.records(dealId); const given = must.map((id) => recs.find((r) => r.docId === id)).filter((r): r is DocRecord => !!r).filter((r, i, all) => all.indexOf(r) === i).slice(0, Math.max(0, room));
+    const given = recordsFor(dealId, must, room);
     const not = new Set([...given.map((r) => r.docId), ...skip]);
     return withClean(dealId, [...given, ...((await pick(dealId, question, not, room - given.length, core)) ?? top(dealId, question, not, room - given.length, core, true))]);
   }
@@ -2305,16 +2311,24 @@ export function nodeAi(o: AiOptions) {
       const said = await respondedOn(i.dealId, i.findingId);
       const ask = 'Reassess this finding against the documents as they stand now.\n'
         + `Title: ${f.title}\nAs written: ${f.body.join(' ')}${responsesText(said)}`;
-      const own = { [i.dealId]: f.sources.map((s) => s.docId).filter((x): x is string => !!x) };
       const shape = '{"body": ["one paragraph per string, with [n] markers"], "sources": [...]}';
       // a reply that names a question id it was not shown is a failed reply, asked again (#1105)
       const shown = said.map((q) => q.id);
       const usable = (reply: Record<string, unknown>) => parasOf(reply).length > 0;
       const again = { escalate: m.thorough, usable, wrong: '"body" has no paragraphs in it', shown };
       const about = `${f.title} ${f.body.join(' ')}`;
-      const r = await read('reassess', [i.dealId], m.standard, ask, about, own, shape, again);
+      let page: DealDoc[];
+      try {
+        page = await reassessPage(i.dealId, { ...f, id: i.findingId }, m.fast);
+      } catch (e) {
+        return failure(e, `${SERVICE} did not answer`);
+      }
+      const r = await read('reassess', [i.dealId], m.standard, ask, about, {}, shape, again, page);
       if (!r.ok) return r;
-      if (!r.value.sent.length) return fail({ kind: 'failed', message: 'None of this finding’s documents are indexed, so there is nothing to reassess it against' });
+      if (!r.value.sent.length) {
+        const message = 'None of this finding’s documents are indexed, and the agent found no others to read';
+        return fail({ kind: 'failed', message });
+      }
       // the responses it was shown by id are named by their questions' numbers before the finding is kept (#1105)
       const numbers = new Map(said.flatMap((q) => (q.n === undefined ? [] : [[q.id, q.n] as const])));
       const paras = parasOf(r.value.reply).map((p) => questionsForIds(p, numbers));
@@ -2946,18 +2960,22 @@ export function nodeAi(o: AiOptions) {
   }
   // by round and finding: read once for both stages
   const foundFor = new Map<string, Promise<string[]>>();
+  /** the documents the check agent chooses to read to find out whether a finding stands; none is picked for it */
+  async function readsFor(
+    dealId: string, f: { id: string; title: string; body: string[] }, model: string,
+  ): Promise<string[]> {
+    const text = `${f.title}. ${withoutMarks(f.body.join(' '))}`;
+    return findDocuments({ agent: checkAgent(agentKit, agentOpts), model, dealId }, { id: f.id, text });
+  }
   /**
-   * The documents the check agent chooses to read for a finding no arrival was named for, once for the fast and the
-   * standard look. Nothing is picked beforehand. Empty when the agent could not be run; throws when the service cannot
-   * be reached.
+   * `readsFor` for a finding no arrival was named for, once for the fast and the standard look. Empty when the agent
+   * could not be run; throws when the service cannot be reached.
    */
   function findingDocs(dealId: string, round: string, f: Raised, model: string): Promise<string[]> {
     const key = `${round}/${f.id}`;
     const had = foundFor.get(key);
     if (had) return had;
-    const text = `${f.title}. ${withoutMarks(f.body.join(' '))}`;
-    const run = { agent: checkAgent(agentKit, agentOpts), model, dealId };
-    const found = (async () => findDocuments(run, { id: f.id, text }))().catch((e: unknown) => {
+    const found = readsFor(dealId, f, model).catch((e: unknown) => {
       if (unreachable(e)) {
         foundFor.delete(key);                                                      // a resumed round asks again
         throw e;
@@ -2968,11 +2986,33 @@ export function nodeAi(o: AiOptions) {
     return found;
   }
   /**
-   * Whether a finding still stands as written, going by the documents now (its own, any given in `also`, and what the
-   * pick adds) and by the responses that bear on it, with any given in `heard`. Null when there is nothing to read it against, none of it can be opened on this PC, or the reply cannot be used. Throws when the service fails.
+   * Whether a finding still stands as written, going by the documents now (the arrivals named, its own, then any the
+   * agent read) and by the responses that bear on it, with any given in `heard`. Null when there is nothing to read
+   * it against, none of it can be opened on this PC, or the reply cannot be used. Throws when the service fails.
    */
-  async function verify(dealId: string, f: Raised, model: string, core: string[], also: string[] = [], heard: Asked[] = []): Promise<{ stands: boolean } | null> {
-    const docs = await sendable(dealId, await start(dealId, `${f.title} ${f.body.join(' ')}`, [...also, ...f.sources.map((x) => x.docId).filter((x): x is string => !!x)]   /* what prompted the re-check first: the cap never drops it */, width, core)); if (!docs.length) return null;
+  async function verify(
+    dealId: string, f: Raised, model: string, named: string[] = [], read: string[] = [], heard: Asked[] = [],
+  ): Promise<{ stands: boolean } | null> {
+    // the arrivals named and the finding's own sources are all read, in calls of the width at most; the agent's reads
+    // only fill the room the last call has left (#1442)
+    const own = f.sources.map((x) => x.docId).filter((x): x is string => !!x);
+    const must = recordsFor(dealId, [...named, ...own], Infinity);
+    const ids = [...must.map((r) => r.docId), ...read];
+    const all = recordsFor(dealId, ids, Math.max(width, Math.ceil(must.length / width) * width));
+    const looks: ({ stands: boolean } | null)[] = [];
+    for (let at = 0; at < all.length; at += width) {
+      const docs = await sendable(dealId, withClean(dealId, all.slice(at, at + width)));
+      // a call whose documents cannot be sent was not read: no answer from it, never a skipped call
+      looks.push(docs.length ? await verifyLook(dealId, f, model, docs, heard) : null);
+    }
+    if (!looks.length) return null;
+    // it stands only if every call says so; one that says it does not decides it; else no usable answer
+    return looks.find((l) => l && !l.stands) ?? (looks.every((l) => l) ? { stands: true } : null);
+  }
+  /** one call over `docs`: does the finding stand (or, closed, stay closed). Null when the reply cannot be used */
+  async function verifyLook(
+    dealId: string, f: Raised, model: string, docs: DocRecord[], heard: Asked[],
+  ): Promise<{ stands: boolean } | null> {
     // a closed finding is asked the other way round: "stands" is whether it stays closed
     const ask = f.closed ? `This finding was raised on the deal earlier, and a person has closed it.\nTitle: ${f.title}\nAs written: ${withoutMarks(f.body.join(' '))}\n\nGoing by the documents as they are now, does it stay closed? It does not if a document now shows the problem again, shows it was not settled, or makes it worse.\nReply as JSON: {"stands": true}`
       : `This finding was raised on the deal earlier.\nTitle: ${f.title}\nAs written: ${withoutMarks(f.body.join(' '))}${await responsesOn(dealId, f.id, heard)}\n\nGoing by the documents as they are now, and any responses above, does it still stand as written? It does not if a document or a response now says otherwise, settles it, or makes it worse.\nReply as JSON: {"stands": true}`;
@@ -2982,6 +3022,46 @@ export function nodeAi(o: AiOptions) {
     }
     const said = typeof reply?.stands === 'boolean' ? reply.stands : ['true', 'yes'].includes(word(reply?.stands)) ? true : ['false', 'no'].includes(word(reply?.stands)) ? false : null;
     return said === null ? null : { stands: said };
+  }
+  /**
+   * The documents a reassessment reads: what the finding cites, then what the check agent chose to read for it, up to
+   * the call's room (the finding's own documents are never cut). Nothing is picked by shared words (#1442). An agent that fails adds nothing; an unreachable
+   * service throws.
+   */
+  async function reassessPage(
+    dealId: string, f: { id: string; title: string; body: string[]; sources: Source[] }, model: string,
+  ): Promise<DealDoc[]> {
+    const found = await readsFor(dealId, f, model).catch((e: unknown) => {
+      if (unreachable(e)) throw e;
+      return [] as string[];
+    });
+    const own = f.sources.map((s) => s.docId).filter((x): x is string => !!x);
+    // the finding's own documents are all in; what the agent chose fills the rest of the call's room
+    const room = Math.max(width, recordsFor(dealId, own, Infinity).length);
+    return recordsFor(dealId, [...own, ...found], room).map((rec) => ({ dealId, rec }));
+  }
+  /** a verify whose unusable or failed reply is null; an unreachable service still throws */
+  async function verifyOrNull(dealId: string, f: Raised, model: string, read: string[], heard: Asked[]) {
+    try {
+      return await verify(dealId, f, model, [], read, heard);
+    } catch (e) {
+      if (unreachable(e)) throw e;
+      return null;
+    }
+  }
+  /**
+   * A finding looked at again with the responses that bear on it: the fast model first, then the standard model when
+   * the fast one does not say it stands. The check agent chooses what to read, once for both looks (#1442).
+   */
+  async function verifyHeard(dealId: string, f: Raised, heard: Asked[], m: { fast: string; standard: string }) {
+    const key = `heard/${f.id}`;
+    try {
+      const found = await findingDocs(dealId, 'heard', f, m.fast);
+      const fast = await verifyOrNull(dealId, f, m.fast, found, heard);
+      return fast?.stands ? fast : await verifyOrNull(dealId, f, m.standard, found, heard);
+    } finally {
+      foundFor.delete(key);
+    }
   }
   /**
    * Mark an open finding as one to reassess, with the reason in a few plain words. This is the one thing the backend
@@ -4018,15 +4098,16 @@ export function nodeAi(o: AiOptions) {
       }
       const unsure = new Set<string>();                                          // findings no model gave a usable answer on: not counted as looked at
       if (bearsOn.size) {
-        const m = await models(); const core = await coreOf(dealId);
+        const m = await models();
         for (const [id, qs] of bearsOn) {
           const f = findings.find((x) => x.id === id)!;
-          let v: Awaited<ReturnType<typeof verify>> = null; try { v = await verify(dealId, f, m.fast, core, [], qs); } catch (e) { if (unreachable(e)) throw e; }
-          if (v?.stands) continue;
-          let sure: Awaited<ReturnType<typeof verify>> = null; try { sure = await verify(dealId, f, m.standard, core, [], qs); } catch (e) { if (unreachable(e)) throw e; }
-          if (!sure) { unsure.add(id); continue; }
+          const looked = await verifyHeard(dealId, f, qs, m);
+          if (!looked) { unsure.add(id); continue; }
+          if (looked.stands) continue;
           const ns = qs.map((q) => `Q${q.n}`);
-          if (!sure.stands && await mark(id, `Response received on ${ns.slice(0, 3).join(', ')}${ns.length > 3 ? ` and ${ns.length - 3} more` : ''}`, { questions: qs.map((q) => q.id) })) marked.push(id);
+          const more = ns.length > 3 ? ` and ${ns.length - 3} more` : '';
+          const why = `Response received on ${ns.slice(0, 3).join(', ')}${more}`;
+          if (await mark(id, why, { questions: qs.map((q) => q.id) })) marked.push(id);
         }
       }
       for (const q of fresh) {
@@ -4201,7 +4282,7 @@ export function nodeAi(o: AiOptions) {
   type Ctx = Extract<Awaited<ReturnType<typeof open>>, { ok: true }>['value'];
   /** One batch: what it writes belongs to the round; effects (a finding, a mark) are written before the line that says the piece is done. */
   async function runBatch(dealId: string, R: RoundState, ts: Todo[], x: Ctx, facts: Map<string, PieceFacts>) {
-    const nd = ts[0].nd; const core = R.def.core.ids;
+    const nd = ts[0].nd;
     if (isItem(ts[0].p)) {
       const on: ChecklistItem[] = [];
       for (const t of ts) { const it = x.list.find((y) => y.id === itemOf(t.p)); if (it) on.push(it); else await say(dealId, { skipped: { round: R.def.id, key: t.p.key, why: 'It is no longer on the checklist' } }); }
@@ -4218,11 +4299,14 @@ export function nodeAi(o: AiOptions) {
     const found = named.length ? [] : await findingDocs(dealId, R.def.id, f, x.m.fast);
     const looker = nd === 'fast' ? x.m.fast : x.m.standard;
     try {
-      v = await verify(dealId, f, looker, core, [...named, ...found]);
+      v = await verify(dealId, f, looker, named, found);
     } catch (e) {
-      if (unreachable(e)) throw e;
+      if (unreachable(e)) {
+        foundFor.delete(`${R.def.id}/${f.id}`);                                    // a resumed round asks again
+        throw e;
+      }
     }
-    if (nd === 'standard' || v?.stands !== false) foundFor.delete(`${R.def.id}/${f.id}`);
+    if (nd === 'standard' || v?.stands === true) foundFor.delete(`${R.def.id}/${f.id}`);
     let marked = false;
     if (nd === 'standard' && v && !v.stands) {
       const arrivedName = x.recs.find((r) => r.docId === named[0])?.name ?? 'A document';
