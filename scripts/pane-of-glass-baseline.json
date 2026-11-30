@@ -515,7 +515,7 @@
     "kind": "list",
     "line": "const middle = pinLast ? rest.slice(0, -1) : rest;",
     "count": 1,
-    "issue": 1398
+    "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
   },
   {
     "file": "src/ui/findings.tsx",
