@@ -67,6 +67,8 @@ import { cutOff, isCutOff, isTooLong, tokensOf, tooLong, TOO_LONG_REPLY, TOO_LON
   withFewerChanges, type ChangeShare } from './limits';
 import { UNREAD_REPLY, UNUSABLE_REPLY, UNREACHED, CUT_ON_IT, CUT_BEFORE_IT, UNUSABLE_ON_IT } from './limits';
 import { inParts, partSize, type PartReply, type PartsDone } from './parts';
+import { askAll, askCut, halveForCutOff, LostItems, Refusals, samePrompt, splitCompare } from './sameSplit';
+import type { Compare } from './sameSplit';
 import { tokens, fold, indexWords } from './words';
 import type { WordIndex } from './wordIndex';
 import { families, roomPath, type Draft } from './families';
@@ -2745,9 +2747,11 @@ export function nodeAi(o: AiOptions) {
       // The whole list and the general list go to the model in one call, which says which items ask for the same thing as
       // another. Only a list longer than SAME_BATCH is asked about in parts, each shown the items after it and the general
       // list (a pair with an earlier item was asked about in that item's part). A reply that cannot be read, as one too
-      // long to arrive whole, is asked for again for half the items at a time; whatever answered is kept. Items whose
-      // call was not answered are listed as missed. With `only`, just those items are asked about again, shown every item
-      // after the first of them and the general list: an earlier item that answered was shown them already.
+      // long to arrive whole, is asked for again for half the items at a time; a request refused as too long is cut
+      // into calls that compare each pair once, down to one item and one other (sameSplit.ts, #452); what answered is
+      // kept. Items whose call was not answered are listed as missed. With `only`, just those items are asked about
+      // again, shown every item after the first of them and the general list: an earlier item that answered was shown
+      // them already.
       const n = i.items.length; const total = n + i.against.length;
       const asked = i.only ? [...new Set(i.only)].filter((a) => Number.isInteger(a) && a >= 0 && a < n).sort((a, b) => a - b) : range(0, n);
       const parts = Array.from({ length: Math.ceil(asked.length / SAME_BATCH) }, (_, k) => {
@@ -2756,27 +2760,46 @@ export function nodeAi(o: AiOptions) {
       });
       const text = (g: number) => (g < n ? i.items[g] : i.against[g - n]).replace(/\s+/g, ' ');
       const out: { a: number; b: number; inAgainst: boolean; why: string }[] = []; const seen = new Set<string>();
-      let answered = false, stop: 'unreachable' | 'failed' | null = null; const missed = { unreachable: 0, failed: 0 }; const lost: number[] = [];
-      const ask = async (part: { mine: number[]; rest: number[] }, halves: number): Promise<void> => {
-        if (stop) { missed[stop] += part.mine.length; lost.push(...part.mine); return; }     // a half begun after another part's service error
+      let answered = false, stop: 'unreachable' | 'failed' | null = null;
+      const lost = new LostItems();
+      const refusals = new Refusals((places) => tokensOf(places.map(text).join('\n')));
+      const ask = async (part: Compare, halves: number): Promise<void> => {
+        if (stop) return lost.lose(part.mine, stop);     // a half begun after another part's service error
         const { mine } = part; const shown = [...mine, ...part.rest];
+        const cutIt = () => askCut(part, (each) => ask(each, halves), lost);
+        // the weight is an estimate: a call that cannot be cut is sent, since only the service says it is too long
+        if (refusals.tooHeavy(shown) && splitCompare(part).length) return cutIt();
         let reply: { pairs?: unknown } | null = null; let cut = false;
         // the items come as texts with no record ids, so they are numbered per prompt (#1162)
-        try { reply = await askJson({ kind: 'sameMeaning', split: true, model: (await models()).fast, system: JSON_ONLY, prompt: `These are items of a due diligence checklist for project-finance deals. Items 1 to ${mine.length} are being brought in; the others are already listed.\n${shown.map((g, k) => `${k + 1}: ${text(g)}`).join('\n')}\n\nWhich of items 1 to ${mine.length} ask for exactly the same thing as another item, so that checking one settles the other? Be strict: only pairs you are sure of, each named once. Two items on the same subject that ask for different things are not a pair (an executed agreement and its terms are different things). "why": a few words on what both ask for.\nReply as JSON: {"pairs": [{"a": 2, "b": 9, "why": "…"}]}` }, ['pairs']); }
+        const prompt = samePrompt(mine.length, shown.map(text), !!part.cross);
+        try {
+          const input = { kind: 'sameMeaning', split: true, model: (await models()).fast, system: JSON_ONLY, prompt };
+          reply = await askJson(input, ['pairs']);
+        }
         // An error from the service would most likely come again, and a service that does not answer may take the
         // connector's whole wait each time: no more parts are begun, and those not begun are counted as missed with it
         catch (e) {
+          // a request refused as too long is cut into smaller calls that compare each pair once (#452)
+          if (isTooLong(e)) {
+            refusals.learn(shown);
+            return cutIt();
+          }
           // a reply cut off at the service's length limit is asked for again for fewer items, below, keeping the pairs that
-          // came whole before the cut. A request too long to send is not: every part is shown the whole list after its first item.
-          if (!isCutOff(e)) { const why = unreachable(e) ? 'unreachable' : 'failed'; stop ??= why; missed[why] += mine.length; lost.push(...mine); return; }
+          // came whole before the cut.
+          if (!isCutOff(e)) {
+            const why = unreachable(e) ? 'unreachable' : 'failed';
+            stop ??= why;
+            lost.lose(mine, why);
+            return;
+          }
           cut = true; const partial = listOf((e as { partial?: { pairs?: unknown } | null }).partial?.pairs).slice(0, -1); if (partial.length) answered = true; take(partial);
         }
         if (cut || !reply || !Array.isArray(reply.pairs)) {
           // a reply too long to arrive whole is the likeliest cause, and half as many items give a shorter one; the first
-          // half is shown the second, so a pair between them is still asked about (and if the first half fails, its items
-          // are listed as missed, to be asked about again against everything)
-          if (halves > 0 && mine.length > 1) { const h = Math.ceil(mine.length / 2); await ask({ mine: mine.slice(0, h), rest: [...mine.slice(h), ...part.rest] }, halves - 1); await ask({ mine: mine.slice(h), rest: part.rest }, halves - 1); return; }
-          missed.failed += mine.length; lost.push(...mine); return;
+          // half is shown the second (a call that only crosses is not), so a pair between them is still asked about
+          // (and if the first half fails, its items are listed as missed, to be asked about again against everything)
+          if (halves > 0 && mine.length > 1) return askAll(halveForCutOff(part), (each) => ask(each, halves - 1));
+          return lost.lose(mine, 'failed');
         }
         answered = true; take(reply.pairs as unknown[]);
         /** the pairs a reply names, each mapped back to its places in the whole list, once */
@@ -2794,15 +2817,16 @@ export function nodeAi(o: AiOptions) {
       let next = 0;
       await Promise.all(Array.from({ length: Math.min(SAME_AT_ONCE, parts.length) }, async () => { while (next < parts.length && !stop) await ask(parts[next++], 3); }));
       const stopped = stop as 'unreachable' | 'failed' | null;    // set by the parts as they ran
-      if (stopped) for (const p of parts.slice(next)) { missed[stopped] += p.mine.length; lost.push(...p.mine); }
+      if (stopped) for (const p of parts.slice(next)) lost.lose(p.mine, stopped);
       // items not compared are said to be so for the likelier of the two reasons, and listed, so they can be asked about again
-      const items = lost.length; const kind = missed.unreachable >= missed.failed ? 'unreachable' as const : 'failed' as const;
+      const items = lost.size;
+      const kind = lost.kind();
       if (items && !answered) {
         return fail({ kind, message: kind === 'unreachable' ? `${SERVICE} could not be reached.` : UNREAD_REPLY });
       }
       // parts answer in any order: the pairs come back in the order of the list, whatever it was
       out.sort((p, q) => p.a - q.a || Number(p.inAgainst) - Number(q.inAgainst) || p.b - q.b);
-      return ok({ pairs: out, ...(items ? { missed: { kind, at: lost.sort((a, b) => a - b) } } : {}) });
+      return ok({ pairs: out, ...(items ? { missed: { kind, at: lost.places() } } : {}) });
     },
     async issuesList(i) {
       // Two steps. The list is read from its file in one call, each point in the list's own words. Then the points
