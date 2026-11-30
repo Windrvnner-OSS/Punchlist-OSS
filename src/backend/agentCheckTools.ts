@@ -142,7 +142,7 @@ function folderText(view: FolderView): string {
 /** the open_folder tool: what it found, for the next turn */
 export function openFolderTool(run: AgentRun, tree: TreeKit, path: string, pageAsked: number): string {
   const wanted = path.trim().replace(/[\\/]+$/, '');
-  const key = `folder|${wanted.toLowerCase()}|${pageAsked}`;
+  const key = `folder|${wanted}|${pageAsked}`;   // as written: openFolder finds a folder by its exact path
   if (run.searched.has(key)) {
     const which = wanted ? quoted(wanted) : 'the top level';
     return `You opened ${which} already: the listing is above. Open another folder, find, read a document, or answer.`;

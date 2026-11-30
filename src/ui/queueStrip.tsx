@@ -65,8 +65,8 @@ function foldTicks(ticks: HTMLElement[], current: number, room: number) {
   return { heights, gap };
 }
 
-/** Sizes the ticks and scrolls the strip so the current one sits in its middle. Returns the timer that settles it. */
-function layOutTicks(grid: HTMLDivElement, open: boolean) {
+/** Sizes the ticks and scrolls the strip so the current one sits in its middle. Returns what cancels the settling. */
+function layOutTicks(store: Store, grid: HTMLDivElement, open: boolean) {
   const ticks = [...grid.children] as HTMLElement[];
   if (!ticks.length) return null;
   const current = Math.max(0, ticks.findIndex((tick) => tick.classList.contains('on')));
@@ -77,10 +77,10 @@ function layOutTicks(grid: HTMLDivElement, open: boolean) {
   const max = heights.reduce((sum, height) => sum + height, 0) + (ticks.length - 1) * gap - grid.clientHeight;
   grid.scrollTop = Math.max(0, Math.min(top - (grid.clientHeight / 2 - heights[current] / 2), Math.max(0, max)));
   // once the sizes have eased into place, center the current tick again on where it really ended up
-  return window.setTimeout(() => {
+  return store.after(300, () => {
     const on = grid.querySelector('.g.on') as HTMLElement | null;
     if (on) grid.scrollTop = Math.max(0, on.offsetTop - (grid.clientHeight / 2 - on.offsetHeight / 2));
-  }, 300);
+  });
 }
 
 /**
@@ -89,13 +89,13 @@ function layOutTicks(grid: HTMLDivElement, open: boolean) {
  */
 function useStripOpen(store: Store, queueSearch: string) {
   const [open, setOpen] = useState(false);
-  const openTimer = useRef<number | null>(null);
+  const openTimer = useRef<(() => void) | null>(null);
   const stopOpenTimer = () => {
-    if (openTimer.current) clearTimeout(openTimer.current);
+    openTimer.current?.();
   };
   const enter = () => {
     stopOpenTimer();
-    openTimer.current = window.setTimeout(() => setOpen(true), 180);
+    openTimer.current = store.after(180, () => setOpen(true));
   };
   const leave = () => {
     stopOpenTimer();
@@ -122,13 +122,13 @@ function useStripOpen(store: Store, queueSearch: string) {
 }
 
 /** The ticks are laid out again whenever the strip opens or folds, the open item changes, or the search does. */
-function useTickLayout(grid: RefObject<HTMLDivElement | null>, open: boolean, redoWhen: unknown[]) {
-  const settleTimer = useRef<number | null>(null);
+function useTickLayout(store: Store, grid: RefObject<HTMLDivElement | null>, open: boolean, redoWhen: unknown[]) {
+  const settleTimer = useRef<(() => void) | null>(null);
   useLayoutEffect(() => {
     if (!grid.current) return;
-    const settle = layOutTicks(grid.current, open);
+    const settle = layOutTicks(store, grid.current, open);
     if (settle === null) return;
-    if (settleTimer.current) clearTimeout(settleTimer.current);
+    settleTimer.current?.();
     settleTimer.current = settle;
   }, [open, ...redoWhen]);
 }
@@ -179,7 +179,7 @@ export function QueueStrip({ scope }: { scope: QueueScope }) {
   useLayoutEffect(() => {
     document.body.classList.toggle('qopen', strip.open);
   }, [strip.open]);
-  useTickLayout(grid, strip.open, [currentId, shown.length, state.ui.queueSearch]);
+  useTickLayout(store, grid, strip.open, [currentId, shown.length, state.ui.queueSearch]);
 
   const label = isQuestions ? 'Q&A' : 'Findings';
   const gridKey = (e: KeyboardEvent) => {

@@ -4,6 +4,7 @@
 import { describe, it, expect } from 'vitest';
 import { setup, val, doc, deal, finding, agentFinds, sentNames, type Call } from './reviewKit';
 import type { DocRecord } from '../../src/backend/documents';
+import { roomPath } from '../../src/backend/roomPath';
 
 const CREDIT = doc(1, 'Credit Agreement.pdf', { summary: 'Senior credit agreement.', keywords: ['lock-up'] });
 const NOTICE = doc(2, 'Waiver letter.pdf', { summary: 'Letter about a waiver.' });
@@ -71,6 +72,30 @@ describe('a memo summary reads what the agent chose', () => {
     expect(finds.length).toBeGreaterThan(0);
     expect(finds[0].prompt).toContain('What the project is, its capacity, sponsor, offtake and financing structure');
     expect(s.calls.map(sentNames)).toEqual([[CREDIT.name]]);
+  });
+});
+
+describe('a draft whose agent chose more documents than one call holds', () => {
+  it('reads the ones left over in the second round, so none it chose is dropped', async () => {
+    const recs = { d1: [CREDIT, NOTICE] };
+    const usual = agentFinds(recs, [[CREDIT], [CREDIT]]);
+    // the first search opens one document a turn: the credit agreement, then the waiver letter
+    let finds = 0;
+    let turn = 0;
+    const agent = (c: Call) => {
+      if (/This is turn 1 of/.test(c.prompt)) {
+        finds++;
+        turn = 1;
+        return usual(c);
+      }
+      turn++;
+      return finds === 1 && turn === 2 ? { tool: 'read', docs: [roomPath(NOTICE)] } : usual(c);
+    };
+    const reply = (_c: Call, n: number) => (n === 1 ? { status: 'none', need: ['the waiver'] } : { status: 'none' });
+    const s = setup(reply, recs, { width: 1, agent });
+    val(await draft(s));
+    expect(sentNames(s.calls[0])).toEqual([CREDIT.name]);
+    expect(sentNames(s.calls[1])).toEqual([NOTICE.name]);
   });
 });
 

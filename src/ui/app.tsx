@@ -34,13 +34,15 @@ import { homeExamples } from '../app/homeExamples';
 import { AccountRow } from './connection';
 import { ReadOnlyContext, SignedOutContext } from './editField';
 import { SERVICE } from '../control';
-import { takeNavPatch, closeDocument, takeFocusAfter } from './nav';
+import { takeNavPatch, closeDocument, takeFocusAfter, followHash } from './nav';
 import { isReading, dealUiOnRouteChange, routeFromHash, dealHash, dealTwinLabels } from '../app/state';
 import { initialDealFromHash } from '../app/dealUi';
 import { num } from './counts';
+import { bindTipTime } from './tip';
 import { openNewDeal } from '../app/dealFolders';
 
 export function App({ store }: { store: Store }) {
+  useLayoutEffect(() => bindTipTime(store), [store]);
   return <StoreContext.Provider value={store}><Shell /></StoreContext.Provider>;
 }
 
@@ -56,7 +58,7 @@ function Shell() {
       const backTo = takeFocusAfter();
       requestAnimationFrame(() => { const back = backTo.map((sel) => document.querySelector<HTMLElement>(sel)).find(Boolean); if (back) back.focus(); else if (!document.activeElement || document.activeElement === document.body) document.getElementById('view')?.focus({ preventScroll: true }); });
     };
-    apply(); window.addEventListener('hashchange', apply); return () => window.removeEventListener('hashchange', apply);
+    return followHash(store, apply);
   }, []);
   useLayoutEffect(() => {                                 // title and body classes change with the frame they describe
     const r = s.ui.route; const d = 'dealId' in r && r.dealId ? s.deals[r.dealId] : null;
@@ -355,7 +357,7 @@ export function Notices() {
       <InterruptedBar />
       <div class="toasts" role="status" ref={box} onMouseEnter={sync} onMouseLeave={sync} onFocusIn={sync} onFocusOut={() => requestAnimationFrame(sync)}>
         {shown.map((t) => {
-          const words = t.cut ? t.text : replaceNoticeDealNames(s, t.text, middleName);
+          const words = t.cut ? t.text : replaceNoticeDealNames(s, t, middleName);
           return (
             <Notice key={t.id} id={t === newest ? 'toast' : undefined} glyph={t.glyph}
               tip={t.more ?? (t.cut || words !== t.text ? t.text : undefined)} full={t.text}

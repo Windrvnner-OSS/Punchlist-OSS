@@ -42,6 +42,8 @@ export type Call = { model: string; system?: string; prompt: string; files: { id
 export const sentNames = (c: Call) => c.files.map((f) => fromStoreName(f.name)!.name).sort();
 let t = 0; export const clock = () => new Date(Date.UTC(2026, 10, 10, 9, 0, 0, t++)).toISOString();
 
+/** the earlier-responses agent's call: a model looking through the Q&A log for responses to a question being drafted */
+export const isEarlierAsk = (c: { system?: string }) => !!c.system?.includes('looking through a deal\'s Q&A log');
 export const isFixAsk = (c: { prompt: string }) => c.prompt.includes('It cannot be read as written');
 export const isAffectsAsk = (c: { prompt: string }) => c.prompt.includes('Which of them could the new documents change?');
 /** the ids an affects prompt lists in its block headed by `head`, in order (#1162) */
@@ -226,16 +228,35 @@ export const agentWalksAll = (flags?: Flags) => {
     return { tool: 'read', docs: [...seen].slice(0, 8) };
   };
 };
+/**
+ * A stand-in earlier-responses model: it searches the Q&A log for `query`, then names the questions it was shown whose
+ * wording matches `pattern`
+ */
+export const earlierFinds = (query: string, pattern: RegExp) => (c: Call) => {
+  const rows = [...c.prompt.matchAll(/^(q_\w+)[^\n]*\nQuestion: (.*)$/gm)];
+  if (!c.prompt.includes('You searched Q&A')) return { tool: 'search', query };
+  return { earlier: rows.filter((row) => pattern.test(row[2])).map((row) => row[1]) };
+};
 /** what a test may give `setup` besides the app's own options; `changes`: a Word draft's tracked changes */
 type SetupMore = Partial<AiOptions> & {
-  agent?: Hook; flags?: Flags; fix?: Hook; affects?: Hook; verify?: Hook; hears?: Hook;
+  agent?: Hook; earlier?: Hook; flags?: Flags; fix?: Hook; affects?: Hook; verify?: Hook; hears?: Hook;
   describes?: boolean; describe?: Hook; wanted?: AiDocs['wanted']; away?: AiDocs['away']; changes?: AiDocs['changes'];
 };
 export function setup(script: Hook, recs: Record<string, DocRecord[]>, more: SetupMore = {}) {
-  const calls: Call[] = []; const fixCalls: Call[] = []; const affectCalls: Call[] = []; const verifyCalls: Call[] = []; const hearCalls: Call[] = []; const describeCalls: Call[] = []; const agentCalls: Call[] = []; const usage: UsageEntry[] = []; const all: Call[] = [];
+  const calls: Call[] = [];
+  const fixCalls: Call[] = [];
+  const affectCalls: Call[] = [];
+  const verifyCalls: Call[] = [];
+  const hearCalls: Call[] = [];
+  const describeCalls: Call[] = [];
+  const agentCalls: Call[] = [];
+  const earlierCalls: Call[] = [];
+  const usage: UsageEntry[] = [];
+  const all: Call[] = [];
   const {
     flags,
     agent = agentReads(recs, flags),
+    earlier = () => ({ earlier: [] }),
     fix = () => '{}',
     affects = () => 'I cannot say',
     verify = () => ({ stands: true }),
@@ -249,7 +270,23 @@ export function setup(script: Hook, recs: Record<string, DocRecord[]>, more: Set
     away,
     ...options
   } = more;
-  const svc = new StandInService((c) => { const call = c as Call; all.push(call); const r = isAgentAsk(call) ? (agentCalls.push(call), agent(call, agentCalls.length)) : isFixAsk(call) ? (fixCalls.push(call), fix(call, fixCalls.length)) : isDescribeAsk(call) ? (describeCalls.push(call), describe(call, describeCalls.length)) : isHearAsk(call) ? (hearCalls.push(call), hears(call, hearCalls.length)) : isAffectsAsk(call) ? (affectCalls.push(call), affects(call, affectCalls.length)) : isVerifyAsk(call) ? (verifyCalls.push(call), verify(call, verifyCalls.length)) : (calls.push(call), script(call, calls.length)); return typeof r === 'string' ? r : JSON.stringify(r); });
+  const route = (call: Call) => {
+    const hooked = <T,>(into: Call[], hook: (c: Call, n: number) => T): T => (into.push(call), hook(call, into.length));
+    if (isEarlierAsk(call)) return hooked(earlierCalls, earlier);
+    if (isAgentAsk(call)) return hooked(agentCalls, agent);
+    if (isFixAsk(call)) return hooked(fixCalls, fix);
+    if (isDescribeAsk(call)) return hooked(describeCalls, describe);
+    if (isHearAsk(call)) return hooked(hearCalls, hears);
+    if (isAffectsAsk(call)) return hooked(affectCalls, affects);
+    if (isVerifyAsk(call)) return hooked(verifyCalls, verify);
+    return hooked(calls, script);
+  };
+  const svc = new StandInService((c) => {
+    const call = c as Call;
+    all.push(call);
+    const r = route(call);
+    return typeof r === 'string' ? r : JSON.stringify(r);
+  });
   const keeper = new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock });
   const docs: AiDocs = { records: (d) => recs[d] ?? [], wanted: wanted ?? (async (d, ids) => (recs[d] ?? []).filter((r) => ids.includes(r.docId)).map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) }))),
     ...(away ? { away } : {}),
@@ -257,7 +294,7 @@ export function setup(script: Hook, recs: Record<string, DocRecord[]>, more: Set
     ...(describes ? { describe: (d: string, id: string, r: { summary: string; keywords: string[] }) => { recs[d] = recs[d].map((x) => (x.docId !== id || x.summary !== undefined ? x : { ...x, ...r })); } } : {}) };
   const repo = options.repo ?? memRepo(clock); let n = 0;
   const ai = nodeAi({ service: svc, docs, keeper, usage: (e) => usage.push(e), clock, newId: () => `01HZZZZZZZZZZZZZZZZ${String(n++).padStart(7, '0')}`, retry: { sleep: async () => {} }, ...options, repo });
-  return { ai, svc, all, calls, agentCalls, fixCalls, affectCalls, verifyCalls, hearCalls, describeCalls, usage, repo, recs };
+  return { ai, svc, all, calls, agentCalls, earlierCalls, fixCalls, affectCalls, verifyCalls, hearCalls, describeCalls, usage, repo, recs };
 }
 /** `count` changed passages of a Word draft, about 120 characters a line in the prompt (#1092) */
 export const clauseChanges = (count: number): AiDocs['changes'] => async () => {

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { fitParas } from '../../domain/importExport';
+import { control } from '../../control';
 import { define } from '../command';
 import { Finding, FindingId, DealId, Source, Tombstone, docKey, wordingHash } from '../../domain/model';
 import { setFindingStatus, reviewFinding, checkFinding } from '../../domain/transitions';
@@ -11,7 +11,7 @@ const Target = z.object({ dealId: DealId, findingId: FindingId });
 const live = (state: any, i: { dealId: string; findingId: string }): Finding | null => { const f = state.findings[i.findingId]; return f && f.dealId === i.dealId ? f : null; };
 
 /** the longest title a person can give a finding */
-export const TITLE_MAX = 300;
+export const TITLE_MAX = control.limits.titleMax;
 export const trimmedFindingTitle = z.string().trim();
 
 export const CreateFinding = define({
@@ -316,7 +316,10 @@ export const ApplyReassessment = define({
       || (markOf(f) !== input.from.mark && !fromCited) || unread.length > 0
       || responses !== input.from.responses);
     const mark = reassessedMark(f, news, input.from?.responses, responses);
-    const next: Finding = { ...f, body: fitParas(input.result.body), sources, ownWords: reworded ? undefined : f.ownWords, ...mark, updatedAt: ctx.at, ...(cleared ? { reviewed: null } : {}) };
+    const next: Finding = {
+      ...f, body: input.result.body, sources, ownWords: reworded ? undefined : f.ownWords, ...mark,
+      updatedAt: ctx.at, ...(cleared ? { reviewed: null } : {}),
+    };
     return ok({
       dealId: f.dealId,
       upserts: [{ kind: 'finding', record: next, expectedRev: f.rev }],

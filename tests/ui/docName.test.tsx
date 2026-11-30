@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect } from 'vitest';
 import { render } from 'preact';
+import { WithTime } from './withTime';
 import { DocName, splitName, displayName } from '../../src/ui/docName';
 
 describe('long file names', () => {
@@ -21,12 +22,12 @@ describe('long file names', () => {
   });
   it('the element’s text is the full name (what a screen reader reads and copying gives)', () => {
     const host = document.createElement('div'); const n = 'Senior Credit Agreement (Execution Version) 2026-10-14 v7 CLEAN.pdf';
-    render(<DocName name={n} />, host);
+    render(<WithTime><DocName name={n} /></WithTime>, host);
     expect(host.textContent).toBe(n); expect(host.querySelector('.docnm')!.getAttribute('title')).toBeNull();
   });
   it('the space where a name is split stays with its start, so a shortened start ends in "…" right against the end', () => {
     const host = document.createElement('div'); const n = 'X:\\Deals\\Wingtip\\Data room export\\08 Environmental';
-    render(<DocName name={n} />, host);
+    render(<WithTime><DocName name={n} /></WithTime>, host);
     expect(host.textContent).toBe(n); expect(host.querySelector('.dnt')!.textContent).toBe('export\\08 Environmental'); expect(host.querySelector('.dnh')!.textContent!.endsWith(' ')).toBe(true);
   });
 
@@ -58,7 +59,8 @@ describe('long file names', () => {
       expect(displayName('Credit\r\nagreement\t(draft)\u0000\u0007.pdf')).toBe('Credit agreement (draft) .pdf');
       expect(displayName('  \n\t ')).toBe('Unnamed file');
       expect(displayName('  padded name.pdf  ')).toBe('  padded name.pdf  ');
-      const host = document.createElement('div'); render(<DocName name={'Term\nsheet.pdf'} />, host);
+      const host = document.createElement('div');
+      render(<WithTime><DocName name={'Term\nsheet.pdf'} /></WithTime>, host);
       expect(host.textContent).toBe('Term sheet.pdf');
     });
     it('a name thousands of characters long is still two pieces, and short enough ones are left whole', () => {

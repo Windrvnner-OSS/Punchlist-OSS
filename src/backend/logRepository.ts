@@ -14,11 +14,12 @@
  * install, a restored folder, a conflict copy) is read like any other: lines are told apart by what they say, not by
  * the file they are in. How lines become records is in changeLog.ts.
  */
+import { control } from '../control';
 import type { Repository, Transaction, Loaded, Version, SyncState, Recovered, Write, Delete, Seen } from '../ports';
 import {
   CURRENT_SCHEMA, CLASH_KINDS, Envelope, schemaOf, type AuditEntry, type ClashKind, type Operation, type RecordKind,
 } from '../domain/model';
-import { ok, fail, type Result, type Failure } from '../domain/result';
+import { ok, fail, versionsOpen, type Result, type Failure } from '../domain/result';
 import { Combined, isLine, recKey, type Line, type RecChange, type RecState } from './changeLog';
 import { lineSchema, type Ver } from './changeLines';
 import { shareOwn, wholeLines } from './ownFile';
@@ -118,7 +119,6 @@ function leftIn(record: string | null): boolean {
   }
 }
 
-const AUDIT_KEEP = 200;
 const CHANGE_FILE = /^changes-.+\.jsonl$/;
 /** a change file's deal (or `_`), from its name; a name of any other shape (a sync client's conflict copy, say) is null */
 const SCOPE = /^changes-.+-([A-Za-z0-9_]+)-(\d{4,})\.jsonl$/;
@@ -342,7 +342,7 @@ const UNREADABLE = { kind: 'unreachable' as const, message: 'The Punchlist folde
 const LOCKED = { kind: 'failed' as const, message: 'Part of the Punchlist folder can’t be opened just now. Try again in a moment.' };
 const NEWER = 'This was last changed on a newer version of Punchlist. Update this PC to change it.';
 // Said on screen as they are (an Undo's refusal, say), so they name no record id: the failure carries it as `recordId`.
-// A held draft's notice tells the two apart by the word "versions" (store.ts, sayHeld), so TWO_VERSIONS keeps it.
+// A held draft's notice tells this refusal apart by its type (`versionsOpen`), not by its words.
 const TWO_VERSIONS = 'Another PC changed this at the same time, and nobody has chosen between the two versions yet, so nothing was changed';
 const CHANGED = 'Changed on another PC since it was read, so nothing was changed';
 /**
@@ -981,7 +981,11 @@ export class LogRepository implements Repository {
     if (left.length) {
       // each record's history comes with it, under its new id
       const oldOf = new Map([...copy.ids].map(([was, now]) => [now, was]));
-      const history = [...new Set([copyId, ...left.map((r) => r.id)])].flatMap((id) => { const was = oldOf.get(id); return was ? this.view.history(was, AUDIT_KEEP).map((e) => remap(e, copy.ids)) : []; });   // a question and its Recently deleted entry share an id: one history
+      // a question and its Recently deleted entry share an id: one history
+      const history = [...new Set([copyId, ...left.map((r) => r.id)])].flatMap((id) => {
+        const was = oldOf.get(id);
+        return was ? this.view.history(was, control.limits.auditEntries).map((e) => remap(e, copy.ids)) : [];
+      });
       const r = await this.commit({ by: o.person, writes: left.map((x) => ({ kind: x.kind, id: x.id, data: x.data, expectedRev: null, ...(x.alongside.length ? { alongside: x.alongside } : {}), ...(x.deletedAlongside ? { deletedAlongside: true } : {}) })),
         index: { dealId: copyId, add: left.map((x) => ({ kind: x.kind, id: x.id })) }, ...(history.length ? { audit: history } : {}) });
       if (!r.ok) return r;
@@ -1065,7 +1069,7 @@ export class LogRepository implements Repository {
   async audit(recordId: string): Promise<Result<AuditEntry[]>> {
     // a deal that cannot be read just now fails this only when the record may be in it: not for a record of a deal that is read
     if (!this.readAll() && !KINDS.some((k) => { const ds = this.dealsOfRecord(k, recordId); return this.view.state(k, recordId).heads.length > 0 && ds.every((d) => this.isRead(this.scopeName(d))); })) return fail(this.miss);
-    return ok(this.view.audit(recordId, AUDIT_KEEP));
+    return ok(this.view.audit(recordId, control.limits.auditEntries));
   }
 
   /**
@@ -1173,7 +1177,7 @@ export class LogRepository implements Repository {
       const cur = this.loaded(w.kind, w.id, had(w.kind, w.id));
       if (cur && cur.envelope.schema > CURRENT_SCHEMA && !w.keepsSchema) return fail({ kind: 'rejected', message: NEWER });
       if (cur?.conflict && asksAPerson(w.kind)) {
-        if (!w.resolves) return fail({ kind: 'rejected', message: TWO_VERSIONS });
+        if (!w.resolves) return fail(versionsOpen(TWO_VERSIONS));
         if (!cur.conflict.every((v) => w.resolves!.includes(v.id))) return fail({ kind: 'conflict', message: CHANGED, recordId: w.id });
       }
       else if (cur?.conflict && !cur.conflict.every((v) => w.seen?.includes(v.id))) return fail({ kind: 'conflict', message: CHANGED, recordId: w.id });
@@ -1185,7 +1189,7 @@ export class LogRepository implements Repository {
       const cur = this.loaded(d.kind, d.id, had(d.kind, d.id));
       if (cur && cur.envelope.schema > CURRENT_SCHEMA) return fail({ kind: 'rejected', message: NEWER });
       if (cur?.conflict && asksAPerson(d.kind)) {
-        if (!d.resolves) return fail({ kind: 'rejected', message: TWO_VERSIONS });
+        if (!d.resolves) return fail(versionsOpen(TWO_VERSIONS));
         if (!cur.conflict.every((v) => d.resolves!.includes(v.id))) return fail({ kind: 'conflict', message: CHANGED, recordId: d.id });
       }
       else if (cur?.conflict && !cur.conflict.every((v) => d.seen?.includes(v.id))) return fail({ kind: 'conflict', message: CHANGED, recordId: d.id });

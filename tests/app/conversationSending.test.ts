@@ -497,6 +497,10 @@ it('filters hundreds of past conversations by deal and words, with headings acro
     conversation.dealId, group, startsGroup, conversation.at,
   ])).toEqual([[dealId, 'today', true, at], [dealId, 'week', true, yesterday], [dealId, 'older', true, older]]);
   expect(mine.hasConversations).toBe(true);
+  const started = pastConversationList(store, { dealId, allDeals: false, search: 'contrac OFFTAKE' });
+  expect(started.rows.length).toBeGreaterThanOrEqual(mine.rows.length);
+  const inside = pastConversationList(store, { dealId, allDeals: true, search: 'ontracted' });
+  expect(inside.rows).toEqual([]);
 });
 
 it('counts open questions before applying the picker search', () => {

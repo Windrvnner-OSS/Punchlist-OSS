@@ -45,10 +45,12 @@ export function showQaLogUpdate(store: Store, dealId: string) {
           const toast = store.toast(message, 'warn', { label: 'Retry Now', run: () => void outcome.retry() }, true);
           return () => store.dismissToast(toast);
         }
-        case 'retryLimit':
-          store.toast(`Q&A log not updated · in use elsewhere for ${outcome.minutes} minutes`, 'warn',
+        case 'retryLimit': {
+          const unit = outcome.minutes === 1 ? 'minute' : 'minutes';
+          store.toast(`Q&A log not updated · in use elsewhere for ${outcome.minutes} ${unit}`, 'warn',
             { label: 'Retry', run: () => void outcome.retry() }, true);
           break;
+        }
         case 'created':
           store.toast(summary('Q&A log made', filed(outcome.unmerged)),
             outcome.unmerged ? 'warn' : 'done', undefined, !!outcome.unmerged);
