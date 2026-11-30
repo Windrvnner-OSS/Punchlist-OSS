@@ -16,6 +16,10 @@ describe('the row the Q&A list treats as selected', () => {
     expect(selectedRowId(filtered, 'q2000', 'q5')).toBe('q2000');
     expect(selectedRowIndex(filtered, 'q2000')).toBe(-1);
   });
+  it('keeps an open question whose id is the empty string, as the screen did', () => {
+    expect(selectedRowId(rows, '', 'q5')).toBe('');
+    expect(selectedRowIndex(rows, '')).toBe(-1);
+  });
   it('is the cursor when nothing is open and the cursor row is listed', () => {
     expect(selectedRowId(rows, null, 'q1500')).toBe('q1500');
     expect(selectedRowIndex(rows, null)).toBe(-1);

@@ -191,14 +191,14 @@ export function changedColumnCells(
 
 /** The row the list treats as selected: the open question, else the keyboard's row if listed, else the first. */
 export function selectedRowId(list: { id: string }[], selectedId: string | null, cursor: string | null) {
-  if (selectedId) return selectedId;
+  if (selectedId !== null) return selectedId;
   if (cursor && list.some((row) => row.id === cursor)) return cursor;
   return list[0]?.id ?? null;
 }
 
 /** The open question's place in the list, or -1 when none is open or a filter left it out. */
 export function selectedRowIndex(list: { id: string }[], selectedId: string | null): number {
-  return selectedId ? list.findIndex((row) => row.id === selectedId) : -1;
+  return selectedId !== null ? list.findIndex((row) => row.id === selectedId) : -1;
 }
 
 /** How many questions the Undo-import confirmation names before "and N more". */
