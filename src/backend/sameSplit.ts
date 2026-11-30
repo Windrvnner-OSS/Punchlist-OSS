@@ -67,3 +67,64 @@ export function samePrompt(count: number, texts: string[], cross: boolean): stri
     + `"why": a few words on what both ask for.${only}\n`
     + 'Reply as JSON: {"pairs": [{"a": 2, "b": 9, "why": "…"}]}';
 }
+
+/** why items were not compared: the service could not be reached, or a call failed */
+type Why = 'unreachable' | 'failed';
+
+/** the items whose comparison was not answered whole, each once, and why (a call cut in two may fail twice) */
+export class LostItems {
+  private readonly whyBy = new Map<number, Why>();
+
+  lose(places: number[], why: Why): void {
+    for (const place of places) {
+      if (!this.whyBy.has(place)) this.whyBy.set(place, why);
+    }
+  }
+
+  get size(): number {
+    return this.whyBy.size;
+  }
+
+  /** the likelier of the two reasons: the service could not be reached unless more items failed for another one */
+  kind(): Why {
+    const unreached = [...this.whyBy.values()].filter((why) => why === 'unreachable').length;
+    return unreached >= this.size - unreached ? 'unreachable' : 'failed';
+  }
+
+  places(): number[] {
+    return [...this.whyBy.keys()].sort((a, b) => a - b);
+  }
+}
+
+/**
+ * The lightest request the service refused as too long, in tokens of the items it showed: a call showing as many is
+ * cut without being sent, since it would be refused too.
+ */
+export class Refusals {
+  private lightest = Infinity;
+
+  constructor(private readonly weigh: (places: number[]) => number) {}
+
+  learn(shown: number[]): void {
+    this.lightest = Math.min(this.lightest, this.weigh(shown));
+  }
+
+  tooHeavy(shown: number[]): boolean {
+    return this.lightest < Infinity && this.weigh(shown) >= this.lightest;
+  }
+}
+
+/** a call cut into smaller ones, each asked by `ask`; a pair too long even alone leaves its item missed */
+export async function askCut(part: Compare, ask: (each: Compare) => Promise<void>, lost: LostItems): Promise<void> {
+  const smaller = splitCompare(part);
+  if (!smaller.length) {
+    lost.lose(part.mine, 'failed');
+    return;
+  }
+  await askAll(smaller, ask);
+}
+
+/** the calls one after the other */
+export async function askAll(parts: Compare[], ask: (each: Compare) => Promise<void>): Promise<void> {
+  for (const each of parts) await ask(each);
+}

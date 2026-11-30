@@ -1,7 +1,8 @@
 // @vitest-environment node
 /** Cutting a duplicate check's comparison after the service refuses it as too long (#452). */
 import { describe, it, expect } from 'vitest';
-import { halveForCutOff, samePrompt, splitCompare, type Compare } from '../../src/backend/sameSplit';
+import { halveForCutOff, LostItems, Refusals, samePrompt, splitCompare } from '../../src/backend/sameSplit';
+import type { Compare } from '../../src/backend/sameSplit';
 
 const range = (from: number, to: number) => Array.from({ length: to - from }, (_v, k) => from + k);
 const shown = (part: Compare) => part.mine.length + part.rest.length;
@@ -70,5 +71,25 @@ describe('samePrompt (#452)', () => {
     expect(samePrompt(2, lines, true)).toContain('Only a pair of one item from 1 to 2 and one from outside that range');
     const head = 'Items 1 to 2 are being brought in; the others are already listed.\n';
     expect(samePrompt(2, lines, false)).toContain(`${head}1: a\n2: b\n3: c`);
+  });
+});
+
+describe('LostItems and Refusals (#452)', () => {
+  it('counts an item once however often it is lost, lists the items in order, and names the likelier reason', () => {
+    const lost = new LostItems();
+    lost.lose([7, 3], 'failed');
+    lost.lose([3], 'unreachable');
+    expect([lost.size, lost.places(), lost.kind()]).toEqual([2, [3, 7], 'failed']);
+    lost.lose([9, 11], 'unreachable');
+    expect(lost.kind()).toBe('unreachable');
+  });
+
+  it('holds a call back only once one as heavy has been refused', () => {
+    const refusals = new Refusals((places) => places.length);
+    expect(refusals.tooHeavy(range(0, 1000))).toBe(false);
+    refusals.learn(range(0, 40));
+    refusals.learn(range(0, 60));
+    const heavy = [39, 40, 90].map((size) => refusals.tooHeavy(range(0, size)));
+    expect(heavy).toEqual([false, true, true]);
   });
 });
