@@ -203,8 +203,6 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   the model is asked for all such pairs, in calls sized to its limits, whether the question already asks for what the
   point lacks. A pair it does not confirm, or a service that cannot check, makes no offer and the point is asked as a
   new question. A person ticks each offer; nothing is linked automatically. A link a person approved is kept (#88).
-  Decided, not built yet: the screen only suggests; whether an earlier question is a duplicate is checked when an
-  answer is drafted (#1571).
 - **Add All Unresolved to Q&A…** sizes its calls to the model's limits and retries quietly; whatever still fails is offered for Retry.
 
 ## Conversations
@@ -383,7 +381,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   unreachable (#1110).
 - Every AI feature adapts to a reply that is cut off or a request that is too long, at limits the control file sets (#451 and #452 are still to do).
 - A model reply may hold up to `limits.outputTokens` tokens, a control-file setting (default 32,000, range 1,000 to
-  200,000) kept until real reply sizes are measured (#1079).
+  200,000), a temporary hold until real reply sizes are measured (#1079).
 - For deal document analysis, send PDFs whole so the model can read the pages directly. Use extracted
   word counts to rank and select documents. PDF checklist uploads are disabled until the model can read the original
   PDF during import (#118). If a service refuses a PDF as too large, the planned fallback is
@@ -416,8 +414,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 
 - The file is the source of truth. The app never changes, repairs, normalizes or reinterprets content handed to it; what
   it shows matches what the file's native app shows. This covers what a file holds; the rules that find a deal or folder
-  by name (the "Project " prefix, matching names ignoring how many spaces lie between words, a folder name compared by
-  the search index's word split) are deliberate and act on names, never on file content.
+  by name (the "Project " prefix, matching names ignoring how many spaces lie between words) are deliberate and act on names, never on file content.
 - Text a file holds or the model writes is stored, shown and written back as given, edge spaces and tabs included (#1215).
 - That covers a model's answer, title, quote, reason, paragraphs, rewording, question wording and merged answer, a left-out line, a firm, a log's name and a file's name (#1215).
 - A value a file gives is compared with the app's character for character: a name, a workstream, a response, a cell of a kept edit (#1215).
