@@ -14,6 +14,8 @@ it('the question finder matches word starts across 2,500 questions', () => {
   expect(findQuestions('contrac', questions)).toHaveLength(2450);
   expect(findQuestions('ontract', questions)).toEqual([]);
   expect(findQuestions('cat', questions)).toEqual([]);
+  expect(findQuestions(' - ', questions)).toEqual([]);
+  expect(findQuestions('  ', questions)).toHaveLength(2500);
   expect(findQuestions('loc site 100', questions).map(({ n }) => n)).toEqual([101, 1001]);
   expect(findQuestions('20', questions)[0].n).toBe(20);
   expect(findQuestions('12 contrac', questions).map(({ n }) => n)).toContain(12);
@@ -40,4 +42,5 @@ it('the Q&A filter text matches word starts in 2,500 questions', () => {
   expect(listed('contrac')).toBe(2450);
   expect(listed('ontract')).toBe(0);
   expect(listed('lend')).toBe(2500);
+  expect(listed('-')).toBe(0);
 });

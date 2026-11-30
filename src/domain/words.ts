@@ -36,14 +36,16 @@ let lastTyped: { text: string; matcher: (text: string) => boolean } | undefined;
 /**
  * Whether a text matches what is typed in a search box: every typed word starts a word of the text, in any order, so
  * "contrac" finds "contract" and "cat" does not find "location". Words are split by `tokens`, with no plural folding.
- * Nothing searchable typed keeps every text. The last typed text is kept, so one search over thousands of rows
+ * A blank box keeps every text; typed characters with no letter or digit match none. The last typed text is kept, so one search over thousands of rows
  * splits what was typed once.
  */
 export function wordStartMatcher(typed: string): (text: string) => boolean {
   if (lastTyped?.text === typed) return lastTyped.matcher;
   const typedWords = tokens(typed);
+  const blank = !typed.trim();
   const matcher = (text: string) => {
-    if (!typedWords.length) return true;
+    if (blank) return true;
+    if (!typedWords.length) return false;
     const words = tokens(text);
     return typedWords.every((typedWord) => words.some((word) => word.startsWith(typedWord)));
   };

@@ -39,9 +39,11 @@ describe('a typed search matches the start of words', () => {
     expect(wordStartMatcher('q12')('Q12 Provide the model')).toBe(true);
     expect(wordStartMatcher('(a')('apple')).toBe(true);
   });
-  it('keeps everything when nothing searchable is typed', () => {
+  it('keeps everything for a blank box and matches nothing for punctuation alone', () => {
     expect(wordStartMatcher('')('anything')).toBe(true);
-    expect(wordStartMatcher(' -- ')('anything')).toBe(true);
+    expect(wordStartMatcher('   ')('anything')).toBe(true);
+    expect(wordStartMatcher(' -- ')('anything-goes')).toBe(false);
+    expect(wordStartMatcher('&')('R&D')).toBe(false);
   });
   it('filters 3,000 long texts at once without a noticeable wait', () => {
     const body = 'location of the offtake contract '.repeat(60);
