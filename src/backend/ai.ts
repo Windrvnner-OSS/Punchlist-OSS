@@ -2284,12 +2284,10 @@ export function nodeAi(o: AiOptions) {
     rules: EARLIER_RULES,
   });
   /**
-   * The responses on a deal to questions that ask what this one asks, in the order the model named them (#1571). The
-   * chat agent's loop (agent.ts) on the fast model searches the deal's Q&A log with its own queries, but only among
-   * the questions a person marked Answered or Closed, which have a response (a typed response leaves a question open
-   * until a person marks it, so it may not have been given yet). Deleted questions are not listed (their records are
-   * gone from the deal), and nor is the question itself. No question to search means no call; a search that cannot be
-   * completed fails, never reads as "none". The ids it names are a proposal: only those in the pool are kept.
+   * The responses on a deal to questions that ask what this one asks, in the order the model named them (#1571): the
+   * chat agent's loop (agent.ts) searches the Q&A log with its own queries, among only the questions in `pool`. No
+   * question to search means no call; a search that cannot be completed fails, never reads as "none". The ids it
+   * names are a proposal: only those in the pool are kept.
    */
   async function earlierOn(dealId: string, text: string, pool: Reusable[], model: string): Promise<Result<Alike[]>> {
     if (!pool.length) return ok([]);

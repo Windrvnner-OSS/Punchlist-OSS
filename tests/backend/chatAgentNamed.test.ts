@@ -6,7 +6,9 @@ import { chatAgent } from '../../src/backend/agent';
 import type { AgentKit } from '../../src/backend/agentKit';
 
 const id = (k: number) => `q_0000000000000000000000000${k}`;
-const ROWS = [1, 2].map((n) => ({ id: id(n), dealId: 'd1', n, text: `Item ${n}?`, response: `R${n}`, status: 'answered' }));
+const ROWS = [1, 2].map((n) => ({
+  id: id(n), dealId: 'd1', n, text: `Item ${n}?`, response: `R${n}`, status: 'answered',
+}));
 
 async function answerWith(text: string) {
   const kit = {
