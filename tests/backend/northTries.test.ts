@@ -20,7 +20,7 @@ vi.mock('../../src/control', async (original) => {
 const MODELS = { fast: 'small-model', standard: 'mid-model', thorough: 'large-model' };
 const service = (fetch: typeof globalThis.fetch) => northService({
   address: 'https://north.example', token: tokenHolder({ token: 'good-token' }), models: MODELS, fetch,
-  sleep: async () => undefined, pollMs: 1,
+  sleep: () => new Promise<void>((resolve) => setTimeout(resolve, 1)), pollMs: 1,
 });
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { 'content-type': 'application/json' },

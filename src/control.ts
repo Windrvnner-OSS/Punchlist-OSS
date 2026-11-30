@@ -313,7 +313,8 @@ const SPEC = {
       + 'takes before it answers with what it has. At least two, so that a run can use a tool and then answer.', 2, 100),
     aiRetries: count(2,
       'Times an AI call that failed, or gave an empty reply, is asked again quietly before the failure is shown, '
-      + 'and a busy or dropped model service is asked again as often by the connectors. '
+      + 'and a busy or dropped model service is asked again as often by the OpenAI-compatible, Claude and cloud '
+      + 'connectors (North uses limits.busyTries and limits.dropTries). '
       + 'A service that cannot be reached is waited for instead.', 0, 5),
     askedCutoff: count(
       80,

@@ -513,7 +513,7 @@ describe('waiting replies stay cheap and end when they cannot be written', () =>
     await until(() => pendingApply(w) === 0);
   });
 
-  it.each([2, 5, 8])(
+  it.each([1, 2, 5, 8])(
     'a folder that refuses every write is tried %i times (limits.replyTries),' +
       ' then the reply is kept',
     async (tries) => {

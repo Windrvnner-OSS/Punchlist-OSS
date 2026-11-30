@@ -756,6 +756,8 @@ export class Store {
     const first = this.replyWait.first;
     this.waitingReplies.set(requestOpId, { cmd, input, last, tries, due: Date.now() + (tries ? first : 0), gap: tries ? Math.min(first * 2, this.replyWait.max) : first });
     this.liveRequests.add(requestOpId); this.pulse();
+    // a budget of one try is spent by the try that just failed: no second attempt is scheduled
+    if (tries >= control.limits.replyTries) { this.stopReply(requestOpId); return; }
     this.nextRound();
   }
   /** the round's timer is set for the reply due first (a round under way sets it when it ends) */
