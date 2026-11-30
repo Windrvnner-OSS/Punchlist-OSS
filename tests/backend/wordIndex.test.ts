@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { nodeFolder } from '../../src/backend/nodeFolder';
-import { wordIndex, countWords, bm25, TITLE_WORDS, WEIGHT } from '../../src/backend/wordIndex';
+import { wordIndex, countWords, bm25, WEIGHT } from '../../src/backend/wordIndex';
+import { control } from '../../src/control';
 import { tokens, fold } from '../../src/backend/words';
 
 const roots: string[] = []; afterAll(() => { for (const r of roots) fs.rmSync(r, { recursive: true, force: true }); });
@@ -20,7 +21,7 @@ describe("each PC's word index", () => {
       .toEqual({ permit: 2, granted: 1, '12': 1, '2026': 1, cover: 1, air: 1, emission: 1 });
     expect(w.length).toBe(8);
     expect(w.title).toEqual(['environmental', 'permit', 'schedule']);
-    expect(countWords(Array.from({ length: 60 }, (_, i) => `word${String.fromCharCode(97 + (i % 26))}${String.fromCharCode(97 + Math.floor(i / 26))}`).join(' ')).title.length).toBe(TITLE_WORDS);
+    expect(countWords(Array.from({ length: 60 }, (_, i) => `word${String.fromCharCode(97 + (i % 26))}${String.fromCharCode(97 + Math.floor(i / 26))}`).join(' ')).title.length).toBe(control.limits.titleWords);
   });
   it('counts a word or number of any length, leaving out only the filler words', () => {
     const w = countWords('Schedule B lists item 5 and item 12.');
