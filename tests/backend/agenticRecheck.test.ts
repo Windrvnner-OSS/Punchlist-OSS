@@ -6,7 +6,7 @@ import type { Checklist } from '../../src/backend/ai';
 import {
   setup, deal, finding, question, val, doc, agentReads, itemsIn, OK, sentNames, Mem, checkLines, type Call,
 } from './reviewKit';
-import { roomPath } from '../../src/backend/families';
+import { roomPath } from '../../src/backend/roomPath';
 
 const CREDIT = doc(1, 'Credit Agreement.pdf', { summary: 'Senior credit agreement.', keywords: ['lock-up'] });
 const NOTICE = doc(2, 'Waiver letter.pdf', { summary: 'Letter about a waiver.' });
@@ -47,7 +47,6 @@ describe('a recheck of a finding picks nothing by shared words', () => {
       respondedBy: 'Counsel', responded: '2026-11-10',
     });
     val(await s.ai.responses('d1'));
-    expect(s.pickCalls).toEqual([]);
     expect(s.verifyCalls.length).toBeGreaterThan(0);
     for (const c of s.verifyCalls) {
       expect(sentNames(c)).toEqual(['Credit Agreement.pdf', 'Waiver letter.pdf']);
@@ -66,7 +65,6 @@ describe('a reassessment picks nothing by shared words', () => {
     await deal(s.repo);
     await finding(s.repo, 'f_1', TITLE, { sources: SOURCES });
     await s.ai.reassess({ dealId: 'd1', findingId: 'f_1' });
-    expect(s.pickCalls).toEqual([]);
     expect(s.calls.length).toBeGreaterThan(0);
     expect(sentNames(s.calls[0])).toEqual(['Credit Agreement.pdf', 'Waiver letter.pdf']);
   });
@@ -119,7 +117,6 @@ describe('a reassessment picks nothing by shared words', () => {
     const r = await s.ai.reassess({ dealId: 'd1', findingId: 'f_1' });
     expect(r.ok).toBe(false);
     expect(s.calls).toEqual([]);
-    expect(s.pickCalls).toEqual([]);
   });
 });
 
@@ -145,14 +142,12 @@ describe('the responses recheck, further', () => {
     val(await s.ai.responses('d1'));
     expect(s.verifyCalls.map((c) => c.model)).toEqual(['fast', 'standard']);
     expect(firstTurns(s.agentCalls)).toHaveLength(1);
-    expect(s.pickCalls).toEqual([]);
   });
 
   it('looks at nothing when the finding cites nothing and the agent reads nothing', async () => {
     const s = await heard([], () => ({ stands: false }), []);
     val(await s.ai.responses('d1'));
     expect(s.verifyCalls).toEqual([]);
-    expect(s.pickCalls).toEqual([]);
   });
 
   it('counts a finding as not looked at when the fast look doubts and the standard look cannot be read', async () => {
@@ -273,7 +268,6 @@ describe('what a recheck reads, in order and across tries', () => {
     recs.d1.push(arrival(30));
     expect(val(await s.ai.firstPass('d1')).marked).toEqual([]);
     expect(s.verifyCalls).toEqual([]);
-    expect(s.pickCalls).toEqual([]);
     const looks = checkLines(shared).filter((l) => l.verified).map((l) => l.verified);
     // the standard look is written as "no answer", so the round counts the finding as unchecked
     expect(looks.some((l) => l.stage === 'standard' && l.findings[0].stands === null)).toBe(true);

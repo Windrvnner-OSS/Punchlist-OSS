@@ -1,10 +1,9 @@
 // @vitest-environment node
 // Advisor reports are one of the first places to look and a document an advisor reviewed is not a gap when it is
-// missing: every call that reads documents carries one rule for it (RULES in ai.ts), the document picks name reports
-// as an early choice, and the issue sweep keeps its own text so it still raises an advisor's "not provided" points.
+// missing: every call that reads documents carries one rule for it (RULES in ai.ts), and the issue sweep keeps its own
+// text so it still raises an advisor's "not provided" points.
 import { describe, it, expect } from 'vitest';
 import { setup, doc, val, deal, finding, itemsIn, Mem, OK, ask, isAgentAsk, type Call } from './reviewKit';
-import { ADVISOR_REPORTS } from '../../src/backend/reports';
 
 const FIRST = 'one of the first places to look';
 const NOT_GAP = 'do not call that document missing or raise a gap or finding only because it is not there';
@@ -94,18 +93,5 @@ describe('the re-checks and the memo carry it too', () => {
     const reads = s.calls.filter((c) => c.files.length > 0);
     expect(reads.length).toBeGreaterThan(0);
     for (const c of reads) hasRule(c.system);
-  });
-});
-
-describe('the picks that choose which documents are read', () => {
-  it('say that a report by an outside advisor that bears on the question is among the first chosen', async () => {
-    const s = setup(() => ({ text: 'ok', sources: [] }), { d1: ROOM }, { width: 2 });
-    await deal(s.repo);
-    await s.ai.draft({ dealId: 'd1', questionId: 'q_1', questionText: 'What does the report say about the lease?' });
-    expect(s.pickCalls.length).toBeGreaterThan(0);
-    for (const c of s.pickCalls) {
-      expect(c.prompt).toContain(ADVISOR_REPORTS);
-      expect(c.prompt).toContain('Choose such a report among the first');
-    }
   });
 });

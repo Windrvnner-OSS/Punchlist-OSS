@@ -85,7 +85,6 @@ describe('what is recorded and shown as checked', () => {
         shared: new Mem(),
         installId: 'pc',
         checklist: list(1),
-        pick: (c) => ({ read: [1, 2, 3].map((k) => nth(c as Call, k)) }),
         wanted: async (_d, ids) =>
           [TS]
             .filter((x) => ids.includes(x.docId))

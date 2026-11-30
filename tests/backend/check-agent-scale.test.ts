@@ -5,7 +5,7 @@
 import { it, expect } from 'vitest';
 import { setup, doc, val, deal, Mem, LISTED_ID, type Call } from './reviewKit';
 import { dealList } from './dealList';
-import { roomPath } from '../../src/backend/families';
+import { roomPath } from '../../src/backend/roomPath';
 
 const { items: texts } = dealList();
 const SUBJECT = /the (.+?)(?: has| is| may| runs| needs| was| does| survives| counterparty| co| matches| permit|$)/i;

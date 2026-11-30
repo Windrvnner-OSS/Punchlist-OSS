@@ -2,7 +2,8 @@
 // What a blackline was compared against (docs/blackline-provenance-design.md), from names and paths as written
 import { describe, it, expect } from 'vitest';
 import { cleanDrafts, againstOf, type BlacklineDoc } from '../../src/backend/blacklines';
-import { families, roomPath } from '../../src/backend/families';
+import { families } from '../../src/backend/families';
+import { roomPath } from '../../src/backend/roomPath';
 
 const doc = (docId: string, rel: string, extra: Partial<BlacklineDoc> = {}): BlacklineDoc => ({ docId, name: rel.split('/').pop()!, folder: '/n/Relecloud VDR', rel, ...extra });
 const kinds = (docs: BlacklineDoc[]) => { const pairs = cleanDrafts(docs); return { pairs: Object.fromEntries(pairs), against: Object.fromEntries(againstOf(docs, pairs)) }; };

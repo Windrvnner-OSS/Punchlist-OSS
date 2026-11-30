@@ -6,7 +6,7 @@ import { StoreKeeper, fromStoreName } from '../../src/backend/storeKeeper';
 import { memRepo, Mem } from '../adapters/memRepo';
 import type { Repository } from '../../src/ports';
 import type { DocRecord } from '../../src/backend/documents';
-import { roomPath } from '../../src/backend/families';
+import { roomPath } from '../../src/backend/roomPath';
 
 export { Mem };
 /** A disk that fills part way through a write: `tear` keeps that many characters of the next append, then throws. */
@@ -80,7 +80,6 @@ export function affectedAs(c: { prompt: string }, ...pairs: string[]) {
   return { affected: pairs.map((p) => p.replace(/\b([FCN])(\d+)\b/g, (_m, l: string, n: string) => lists[l][+n - 1])) };
 }
 export const isVerifyAsk = (c: { prompt: string }) => c.prompt.includes('does it still stand as written?') || c.prompt.includes('does it stay closed?');
-export const isPickAsk = (c: { prompt: string }) => c.prompt.includes('Which of them should be read for this?');
 /** the words that head the items of a check prompt */
 const CHECK_ITEMS = 'Check each of these checklist items, each with its id, against the documents:\n';
 export const isDescribeAsk = (c: { prompt: string }) => c.prompt.startsWith('Describe the document ');
@@ -107,7 +106,7 @@ export const itemsIn = (c: Call) => {
 export const queriedIn = (c: { prompt: string }) =>
   [...c.prompt.split('\n\nThe documents in the data room')[0].matchAll(/^(\S+): (.*)$/gm)]
     .map((m) => ({ tag: m[1], text: m[2] }));
-/** the rows of a pick's listing: docId and path (#1162) */
+/** the rows of a listing: docId and path (#1162) */
 export const listed = (c: Call) =>
   [...c.prompt.matchAll(/^(doc_[0-9a-f]{24})(?: \*)?: ([^\n]*)$/gm)].map((m) => ({
     id: m[1],
@@ -132,6 +131,22 @@ export const agentReads = (recs: Record<string, DocRecord[]>, flags?: Flags) => 
     const names = Object.values(recs).flat().slice(0, 4).map((r) => roomPath(r));
     if (/This is turn 1 of/.test(c.prompt) && names.length) return { tool: 'read', docs: names };
     return citeEach(c, items, flags);
+  };
+};
+/**
+ * A stand-in check agent for the reads of a draft, a memo and the like: on its n-th find for a request it reads the
+ * documents `turns[n]` (the last turn again after that), and answers as `agentReads` does for any other ask.
+ */
+export const agentFinds = (recs: Record<string, DocRecord[]>, turns: DocRecord[][]) => {
+  const usual = agentReads(recs);
+  let finds = 0;
+  return (c: Call) => {
+    if (!c.prompt.includes('Find the documents that answer the request below')) return usual(c);
+    if (/This is turn 1 of/.test(c.prompt)) {
+      return { tool: 'read', docs: turns[Math.min(finds++, turns.length - 1)].map((r) => roomPath(r)) };
+    }
+    const [id] = [...c.prompt.matchAll(/^(\S+): /gm)].map((m) => m[1]);
+    return { items: [{ id, result: 'ok' }] };
   };
 };
 /** the items a check agent's first turn lists, by id */
@@ -192,13 +207,12 @@ export const earlierFinds = (query: string, pattern: RegExp) => (c: Call) => {
 };
 /** what a test may give `setup` besides the app's own options; `changes`: a Word draft's tracked changes */
 type SetupMore = Partial<AiOptions> & {
-  agent?: Hook; earlier?: Hook; flags?: Flags; pick?: Hook; fix?: Hook; affects?: Hook; verify?: Hook; hears?: Hook;
+  agent?: Hook; earlier?: Hook; flags?: Flags; fix?: Hook; affects?: Hook; verify?: Hook; hears?: Hook;
   describes?: boolean; describe?: Hook; wanted?: AiDocs['wanted']; away?: AiDocs['away']; changes?: AiDocs['changes'];
 };
 export function setup(script: Hook, recs: Record<string, DocRecord[]>, more: SetupMore = {}) {
   const calls: Call[] = [];
   const coreCalls: Call[] = [];
-  const pickCalls: Call[] = [];
   const fixCalls: Call[] = [];
   const affectCalls: Call[] = [];
   const verifyCalls: Call[] = [];
@@ -212,7 +226,6 @@ export function setup(script: Hook, recs: Record<string, DocRecord[]>, more: Set
     flags,
     agent = agentReads(recs, flags),
     earlier = () => ({ earlier: [] }),
-    pick = () => 'I cannot say',
     fix = () => '{}',
     affects = () => 'I cannot say',
     verify = () => ({ stands: true }),
@@ -236,7 +249,6 @@ export function setup(script: Hook, recs: Record<string, DocRecord[]>, more: Set
     if (isAffectsAsk(call)) return hooked(affectCalls, affects);
     if (isVerifyAsk(call)) return hooked(verifyCalls, verify);
     if (isCoreAsk(call)) return hooked(coreCalls, () => ({}));
-    if (isPickAsk(call)) return hooked(pickCalls, pick);
     return hooked(calls, script);
   };
   const svc = new StandInService((c) => {
@@ -252,7 +264,10 @@ export function setup(script: Hook, recs: Record<string, DocRecord[]>, more: Set
     ...(describes ? { describe: (d: string, id: string, r: { summary: string; keywords: string[] }) => { recs[d] = recs[d].map((x) => (x.docId !== id || x.summary !== undefined ? x : { ...x, ...r })); } } : {}) };
   const repo = options.repo ?? memRepo(clock); let n = 0;
   const ai = nodeAi({ service: svc, docs, keeper, usage: (e) => usage.push(e), clock, newId: () => `01HZZZZZZZZZZZZZZZZ${String(n++).padStart(7, '0')}`, retry: { sleep: async () => {} }, ...options, repo });
-  return { ai, svc, all, calls, agentCalls, earlierCalls, coreCalls, pickCalls, fixCalls, affectCalls, verifyCalls, hearCalls, describeCalls, usage, repo, recs };
+  return {
+    ai, svc, all, calls, agentCalls, earlierCalls, coreCalls, fixCalls, affectCalls, verifyCalls, hearCalls,
+    describeCalls, usage, repo, recs,
+  };
 }
 /** `count` changed passages of a Word draft, about 120 characters a line in the prompt (#1092) */
 export const clauseChanges = (count: number): AiDocs['changes'] => async () => {

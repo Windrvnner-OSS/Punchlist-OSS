@@ -70,9 +70,7 @@ export interface Conversed { text: string; conversation: string; tokens?: number
 
 /** a call of the third-party reports sweep (reports.ts): sorting paths, a look at first pages, or reading a report */
 export const isReportAsk = (prompt: string) =>
-  prompt.includes('Which of them are reports by a third-party advisor')
-  || prompt.includes('Is it one of the reports by a third-party advisor')
-  || prompt.includes('is a report by an outside advisor');
+  prompt.includes('reports by a third-party advisor') || prompt.includes('is a report by an outside advisor');
 /** what the stand-in says to the reports sweep when nothing answers it: no document is a report */
 const NO_REPORTS = '{"reports": [], "unsure": []}';
 
