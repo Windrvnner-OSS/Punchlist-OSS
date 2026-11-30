@@ -3,6 +3,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { render } from 'preact';
 import { act } from 'preact/test-utils';
+import { WithTime } from './withTime';
 import { useRef } from 'preact/hooks';
 import { useRotatingExample } from '../../src/ui/homeExamples';
 
@@ -17,7 +18,7 @@ function Box({ examples, text = '' }: { examples: string[]; text?: string }) {
 function mount(props: { examples: string[]; text?: string }, reduced = false) {
   window.matchMedia = ((query: string) => ({ matches: reduced && query.includes('reduce') })) as typeof matchMedia;
   const host = document.createElement('div'); document.body.appendChild(host);
-  act(() => render(<Box {...props} />, host));
+  act(() => render(<WithTime><Box {...props} /></WithTime>, host));
   return host.querySelector('textarea')!;
 }
 const later = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
