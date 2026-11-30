@@ -611,6 +611,9 @@ describe('every reply gets its own five tries, start-up waits its turn, and two 
     expect(w.store.hasKeptReply(opId)).toBe(true);
     expect(pendingApply(w)).toBe(1);                                               // kept for the next start too
     await until(() => w.store.get().ui.toasts.some((t) => t.text === `Draft not saved: Q${q.n} has versions to choose between`));
+    // the refusal says by its type, not by its words, that the cause is the open choice between versions
+    const refused = await w.store.dispatch(SetResponse, { dealId: w.dealId, questionId: q.id, response: 'More' } as any, { quiet: true });
+    expect(refused).toMatchObject({ ok: false, error: { kind: 'rejected', versions: true } });
     const c = w.store.get().conflicts[q.id]; const mine = c.versions.find((v) => (v.data as Question | null)?.response === 'Typed here')!;
     expect((await w.store.dispatch(ResolveConflict, { dealId: w.dealId, recordId: q.id, keep: mine.id })).ok).toBe(true);
     w.store.retryKeptReply(opId);

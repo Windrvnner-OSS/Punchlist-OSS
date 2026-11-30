@@ -24,7 +24,7 @@ import { conflictLabel, findingName } from './recordLabel';
 import { z } from 'zod';
 import type { Services, ConversationStore } from '../ports';
 import type { Transaction, Loaded, Version, CheckSummary } from '../ports';
-import { ok, fail, type Result, type Failure } from '../domain/result';
+import { ok, fail, rejected, versionsOpen, type Result, type Failure } from '../domain/result';
 import { Operation, AuditEntry, Deal, Question, Finding, Tombstone, Member, CURRENT_SCHEMA, CLASH_KINDS, memberId, type RecordKind, type Folder } from '../domain/model';
 import { keepUnseen, movedHash } from './recovered';
 import { scopeOfKey } from './conversations';
@@ -427,7 +427,7 @@ export class Store {
     const long = plan.upserts.map((u) => overLimit(u.kind, u.record as Record<string, unknown>)).find(Boolean);
     if (long) return this.refuse({ kind: 'invalid', message: TOO_LONG, fields: { [long]: TOO_LONG } }, opts);
     const blocked = this.blockedBy(plan);
-    if (blocked) return this.refuse({ kind: 'rejected', message: blocked }, opts);
+    if (blocked) return this.refuse(blocked, opts);
     if (!plan.upserts.length && !plan.removes?.length) {
       return this.finishUnchanged(command, input, plan, opId, opts, at, previousRev);
     }
@@ -643,16 +643,18 @@ export class Store {
    * nobody has chosen between takes only that choice. Each is judged on the records the plan actually writes: one record
    * in a clash never stops work on another.
    */
-  private blockedBy(plan: Plan): string | null {
+  private blockedBy(plan: Plan): Failure | null {
     const s = this.state;
-    const waits = plan.purgeDeal ? deleteWaits(s, plan.purgeDeal) : null; if (waits) return waits;
+    const waits = plan.purgeDeal ? deleteWaits(s, plan.purgeDeal) : null; if (waits) return rejected(waits);
     const reopened = new Set((plan.reopen ?? []).map((r) => r.id));
     const kinds = new Set<string>(CLASH_KINDS);                                     // a tombstone shares its record's id: writing one is not editing the record
     const touched = [...plan.upserts.filter((u) => kinds.has(u.kind) && !u.resolves && !reopened.has(u.record.id)).map((u) => u.record.id), ...(plan.removes ?? []).filter((r) => kinds.has(r.kind) && !r.resolves).map((r) => r.id)];
     const late = touched.find((id) => this.newer.has(id));
-    if (late) { const label = s.questions[late] ? `Q${s.questions[late].n}` : s.findings[late] ? findingName(s.findings[late].title) : s.items[late] ? 'This checklist item' : s.firmList[late] ? 'This list of the firm’s' : s.deals[late]?.name ?? 'This'; return `${label} was last changed on a newer version of Punchlist. Update this PC to change it.`; }
+    if (late) { const label = s.questions[late] ? `Q${s.questions[late].n}` : s.findings[late] ? findingName(s.findings[late].title) : s.items[late] ? 'This checklist item' : s.firmList[late] ? 'This list of the firm’s' : s.deals[late]?.name ?? 'This'; return rejected(`${label} was last changed on a newer version of Punchlist. Update this PC to change it.`); }
     const hit = touched.map((id) => s.conflicts[id]).find(Boolean);
-    return hit ? `${conflictLabel(s, hit)} has ${versionsWord(hit.versions.length).toLowerCase()}. Choose one first` : null;
+    if (!hit) return null;
+    const message = `${conflictLabel(s, hit)} has ${versionsWord(hit.versions.length).toLowerCase()}. Choose one first`;
+    return versionsOpen(message);
   }
 
   private startEffect(effect: NonNullable<Plan['effect']>, opId: string) {
@@ -682,7 +684,7 @@ export class Store {
       if (msg && op?.inverse) this.toast(msg, 'done', { label: 'Undo', opId: r.value.opId });
     }
     if (kept && !r.ok && NOT_YET.has(r.error.kind)) { this.waitReply(opId, cmd, follow.input, r.error.kind); return true; }
-    if (kept && !r.ok && r.error.kind === 'rejected') { await this.holdReply(opId, cmd, follow.input, r.error.kind); this.sayHeld(opId, follow.input, r.error.message); return true; }   // said once held, so the notice counts it
+    if (kept && !r.ok && r.error.kind === 'rejected') { await this.holdReply(opId, cmd, follow.input, r.error.kind); this.sayHeld(opId, follow.input, r.error); return true; }   // said once held, so the notice counts it
     return false;
   }
 
@@ -795,7 +797,7 @@ export class Store {
         counted.push(req);
         const r = await this.tryReply(w.cmd, w.input, { keep: true, again: w.last }).catch(() => fail({ kind: 'failed' as const, message: 'threw' }));
         if (r.ok) { open = true; this.endWait(req); continue; }
-        if (r.error.kind === 'rejected') { await this.holdReply(req, w.cmd, w.input, r.error.kind); this.sayHeld(req, w.input, r.error.message); continue; }
+        if (r.error.kind === 'rejected') { await this.holdReply(req, w.cmd, w.input, r.error.kind); this.sayHeld(req, w.input, r.error); continue; }
         if (!NOT_YET.has(r.error.kind)) { this.endWait(req); continue; }
         w.last = r.error.kind;
         if (r.error.kind === 'conflict') continue;                                  // this question only: the others are tried
@@ -825,11 +827,11 @@ export class Store {
    * more than one ("Draft not saved: 120 questions have versions to choose between"), and by the question's number, not the
    * folder's own wording (which names the record by id), when there is one.
    */
-  private sayHeld(requestOpId: string, input: unknown, message: string) {
+  private sayHeld(requestOpId: string, input: unknown, error: Failure) {
     if (this.heldSaid.has(requestOpId)) return;
     this.heldSaid.add(requestOpId);
     const q = this.state.questions[(input as { questionId?: string } | null)?.questionId ?? ''];
-    this.heldToSay.set(requestOpId, { n: q?.n, versions: /versions/.test(message), message });
+    this.heldToSay.set(requestOpId, { n: q?.n, versions: error.kind === 'rejected' && !!error.versions, message: error.message });
     if (this.heldTimer) return;
     this.heldTimer = setTimeout(() => {
       this.heldTimer = null; const now = [...this.heldToSay]; this.heldToSay.clear();
