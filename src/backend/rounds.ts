@@ -191,7 +191,8 @@ export function keptRound(v: View, id?: string): RoundState | undefined {
   let round = id === undefined ? undefined : v.rounds.get(id);
   while (round?.end?.kind === 'merged') {
     const target = round.end.into;
-    if (!isLowerRoundId(target, round.def.id)) return undefined;
+    // A record into a higher or equal ID is ignored, as resultGroups ignores it: the round stays its own.
+    if (!isLowerRoundId(target, round.def.id)) return round;
     round = v.rounds.get(target);
   }
   return round;

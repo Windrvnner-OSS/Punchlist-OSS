@@ -38,8 +38,29 @@ describe('the state of a round, from its lines', () => {
       L({ plan: plan(invalidId, 'quick', []) }),
       L({ merged: { round: '2', into: invalidId, extra: [] } }),
     ];
-    expect(keptRound(view(lines), '2')).toBeUndefined();
+    expect(keptRound(view(lines), '2')?.def.id).toBe('2');
     expect(resultGroups(lines)('2')).toBe('2');
+  });
+
+  it('ignores a merge record into a higher round id in both readers (#1457)', () => {
+    const lines = [
+      L({ plan: plan('a', 'quick', []) }),
+      L({ plan: plan('b', 'quick', []) }),
+      L({ merged: { round: 'a', into: 'b', extra: [] } }),
+    ];
+    expect(keptRound(view(lines), 'a')?.def.id).toBe('a');
+    expect(resultGroups(lines)('a')).toBe('a');
+  });
+
+  it('ignores both records of a two-round merge loop in both readers (#1457)', () => {
+    const lines = [
+      L({ plan: plan('a', 'quick', []) }),
+      L({ plan: plan('b', 'quick', []) }),
+      L({ merged: { round: 'b', into: 'a', extra: [] } }),
+      L({ merged: { round: 'a', into: 'b', extra: [] } }),
+    ];
+    expect(keptRound(view(lines), 'a')?.def.id).toBe('a');
+    expect(resultGroups(lines)('a')).toBe('a');
   });
 
   it('orders checks by their openings when the older check plans later (#795)', () => {
