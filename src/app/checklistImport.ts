@@ -123,10 +123,8 @@ export interface Rewording {
   at: number;
   text: string;
   earlier?: boolean;
-  /** the further items an item split into */
-  also?: string[];
 }
-export type WordingChoice = Pick<Rewording, 'at' | 'text' | 'also' | 'earlier'> & { checked: boolean };
+export type WordingChoice = Pick<Rewording, 'at' | 'text' | 'earlier'> & { checked: boolean };
 export type RemovalChoice = { at: number; pairs: string[] };
 
 export interface Review {
@@ -246,16 +244,15 @@ function withRewordings(was: Review, suggested: Rewording[]): Review {
 
 /**
  * The items as they will be brought in. A reworded item keeps the file's own wording as `was`, so that bringing the
- * same file in again offers the rewording checked; an item split in two becomes its items in order, each keeping
- * the file's wording as `was`.
+ * same file in again offers the rewording checked.
  */
 function itemsToBringIn(
-  review: Review, remove: Set<number>, useReword: Set<number>, rewordAt: Map<number, string[]>,
+  review: Review, remove: Set<number>, useReword: Set<number>, rewordAt: Map<number, string>,
 ): ListItem[] {
   return review.items.flatMap((item, at) => {
     if (remove.has(at)) return [];
     if (!useReword.has(at)) return [item];
-    return rewordAt.get(at)!.map((text) => ({ ...item, text, was: item.text }));
+    return [{ ...item, text: rewordAt.get(at)!, was: item.text }];
   });
 }
 
@@ -420,11 +417,10 @@ export function checklistReviewCounts(review: Review) {
 }
 
 export function checklistSelection(review: Review | null, remove: Set<number>, useReword: Set<number>) {
-  const rewordAt = new Map((review?.rewords ?? []).map(({ at, text, also }) => [at, [text, ...(also ?? [])]]));
+  const rewordAt = new Map((review?.rewords ?? []).map(({ at, text }) => [at, text]));
   const items = review ? itemsToBringIn(review, remove, useReword, rewordAt) : [];
   const taken = [...useReword].filter((at) => !remove.has(at));
-  const split = taken.filter((at) => (rewordAt.get(at)?.length ?? 1) > 1).length;
-  return { items, counts: { items: items.length, reworded: taken.length - split, split, removed: remove.size } };
+  return { items, counts: { items: items.length, reworded: taken.length, removed: remove.size } };
 }
 
 export function checklistWordingChoices(

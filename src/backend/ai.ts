@@ -42,7 +42,9 @@
  * Nothing here asks the person a question part-way: every call and every run ends with a result or a failure.
  */
 import { withoutDraftCredits } from './draftReply';
-import { MODEL_TEXT_MAX, fitText, fitParas } from '../domain/importExport';
+import { MODEL_TEXT_MAX, overTarget } from '../domain/importExport';
+import { overlongText, OVER_TARGET_REASON } from './overlongText';
+import { rewordPrompt } from './rewordPrompt';
 import { withoutMarkers } from '../domain/cite';
 import { ok, fail, type Failure, type Result } from '../domain/result';
 import type { AiService, Repository, CheckSummary, CheckState, DealProgress, ChecklistRow, PhraseItem } from '../ports';
@@ -95,7 +97,7 @@ import {
 import { SERVICE, control } from '../control';
 import {
   view, openRounds, serves, factsOf, finishedAt, need, undone, blockOf, unitOf, owner, findingIdFor, docsHash, isItem,
-  itemOf, findingOf, counts, Observer,
+  itemOf, findingOf, counts, keptRound, resultGroups, isLatestCheck, Observer,
   type View, type RoundState, type RoundKind, type RoundDef, type Piece, type RLine, type PieceFacts, type LookedItem,
 } from './rounds';
 import { lookResult, lookSame, lookOf, lookBefore } from './roundsLook';
@@ -521,10 +523,9 @@ function verdictOf(reply: { verdict?: unknown } | null): 'yes' | 'partly' | 'no'
   return verdict === 'yes' || verdict === 'partly' || verdict === 'no' ? verdict : null;
 }
 
-/** A reconciled answer, or '' when the reply is empty or asks a person to fill something in. */
+/** A reconciled answer exactly as the model wrote it, or '' when the reply is empty. */
 function mergedText(reply: { text?: unknown } | null): string {
-  const text = prose(reply?.text)[0] ?? '';
-  return /\[[^\]]*(confirm|tbc|tbd|check)[^\]]*\]/i.test(text) ? '' : text;
+  return prose(reply?.text)[0] ?? '';
 }
 
 function readCorrection(
@@ -537,21 +538,18 @@ function readCorrection(
 }
 
 /**
- * A write-up is kept as the model gave it, however long, unless it is empty, gives advice, or has characters the
- * memo file cannot carry (never altered: the findings' own words stand instead) (#806).
+ * A write-up is kept as the model gave it, however long, unless it is empty or has characters the memo file cannot
+ * carry (never altered: the findings' own words stand instead) (#806). The prompt is the only guard against advice.
  */
-function memoRiskKept(reply: Record<string, unknown>, advises: (text: string) => boolean): boolean {
+function memoRiskKept(reply: Record<string, unknown>): boolean {
   const paragraphs = memoRiskParagraphs(reply.paragraphs);
-  return paragraphs.length > 0 && !hasUnwritableText(paragraphs) && !paragraphs.some(advises);
+  return paragraphs.length > 0 && !hasUnwritableText(paragraphs);
 }
 
 /** Send unusable write-ups through the document reader's retry policy (#659). */
-function memoRiskReadOptions(escalate: string, advises: (text: string) => boolean, ids: Set<string>) {
-  const usable = (reply: Record<string, unknown>) => {
-    const paragraphs = memoRiskParagraphs(reply.paragraphs);
-    return memoRiskFits(paragraphs, ids) && !paragraphs.some(advises);
-  };
-  const wrong = 'it is empty, has characters a document cannot hold, gives advice or a judgment, or is longer than '
+function memoRiskReadOptions(escalate: string, ids: Set<string>) {
+  const usable = (reply: Record<string, unknown>) => memoRiskFits(memoRiskParagraphs(reply.paragraphs), ids);
+  const wrong = 'it is empty, has characters a document cannot hold, or is longer than '
     + `two paragraphs and ${MEMO_RISK_WORDS} words: shorten it to fit`;
   return { escalate, usable, wrong, retrySharedModel: true };
 }
@@ -672,10 +670,25 @@ export function nodeAi(o: AiOptions) {
   const complete = async ({ kind, split: _split, unusable, ...input }: Ask): Promise<string> => {
     const b = kind === 'describe' ? undefined : budget.getStore();
     // each try is counted in the usage log and against a search's calls, since each is paid for; a search out of calls is not asked again
+    // a call that checks its replies and got one with text over the target says why when it asks again
+    let reason = '';
+    const tried = (text: string) => {
+      if (unusable && overlongText(text)) reason = OVER_TARGET_REASON;
+    };
     return retried(async () => {
       spend(b);
-      let reply = ''; try { reply = await o.service.complete(input); return reply; } finally { count(kind, input, String(reply ?? '')); }
-    }, (r) => failedReply(String(r ?? ''), unusable));
+      const sent = reason ? { ...input, prompt: `${input.prompt}${reason}` } : input;
+      let reply = '';
+      try {
+        reply = await o.service.complete(sent);
+        return reply;
+      } finally {
+        count(kind, sent, String(reply ?? ''));
+      }
+    }, (r) => {
+      tried(String(r ?? ''));
+      return failedReply(String(r ?? ''), unusable);
+    });
   };
   /**
    * Ask, and read the reply. A reply that cannot be read even loosely is sent back once to the model that wrote it, with
@@ -711,6 +724,9 @@ export function nodeAi(o: AiOptions) {
       + ' and figure; say nothing about how the point was found. Give every point a question, with that point\'s id.',
     `Reply as JSON: {"items": [{"id": "${points[0].id}", "text": "…"}]}`,
   ].join('\n');
+  /** what `reword` asks for a part of a checklist (#1162) */
+  const rewordAsk = (model: string, part: string[]): Ask =>
+    ({ kind: 'reword', split: true, model, system: JSON_ONLY, unusable: overlongText, prompt: rewordPrompt(part) });
   /** why a `phrase` reply brought no question back, as the run's failure says it when no point gets one */
   const phraseWhy = (cut: boolean, reply: { items?: unknown } | null) => {
     if (cut) return `${SERVICE}’s reply was cut off, so nothing was added`;
@@ -729,13 +745,13 @@ export function nodeAi(o: AiOptions) {
   const givenTwice = (items: { m?: number }[]) =>
     new Set(items.filter((x, j) => x.m !== undefined && items.findIndex((y) => y.m === x.m) !== j).map((x) => x.m));
   /**
-   * A `phrase` reply that names a point by an id it was not shown, in its words or as an entry's id, is asked again
-   * (#1162); an entry with no id is left to `phraseGot`, as before
+   * A `phrase` reply that names a point by an id it was not shown, in its words or as an entry's id, or has a question
+   * over the target, is asked again (#1162); an entry with no id is left to `phraseGot`, as before
    */
   const phraseUnusable = (ids: string[]) => (text: string) => {
     const entries = listOf(readJson(text, ['items'])?.items) as { id?: unknown }[];
     const named = entries.filter((x) => isObject(x) && x.id !== undefined).map((x) => x.id);
-    return !namesOnlyShown(text, ids) || unknownIds(named, ids).length > 0;
+    return !namesOnlyShown(text, ids) || unknownIds(named, ids).length > 0 || overlongText(text);
   };
   /**
    * Whether the entries of a `phrase` reply name an id the call did not show, as `phraseUnusable` reads them; the
@@ -757,7 +773,7 @@ export function nodeAi(o: AiOptions) {
     for (const x of items) {
       if (x.m === undefined || !x.text) continue;
       last = x.m;
-      if (!twice.has(x.m)) got.set(x.m, fitText(x.text));
+      if (!twice.has(x.m)) got.set(x.m, x.text);
     }
     if (cut) got.delete(last);
     return got;
@@ -1159,7 +1175,7 @@ export function nodeAi(o: AiOptions) {
     const m = await models();
     await sweepReports({
       dealId, docs, earlier, where, system: RULES, models: { fast: m.fast, standard: m.standard },
-      workstreams: WORKSTREAMS, workstreamOf, fitParas,
+      workstreams: WORKSTREAMS, workstreamOf,
       lines: async () => (await lines(dealId)).flatMap((l) => (l.report ? [l.report] : [])),
       say: async (report) => { await say(dealId, { report }); },
       claim: (keys) => claimFree(dealId, keys),
@@ -1856,31 +1872,23 @@ export function nodeAi(o: AiOptions) {
   async function readMemoSummary(
     dealId: string, tiers: { standard: string; thorough: string }, prompt: string, facts: string,
     parasOf: (reply: { paragraphs?: unknown } | null) => string[],
-    advises: (text: string) => boolean,
   ): Promise<Result<string[]>> {
     async function withoutDocuments(): Promise<string[]> {
       const question = `${prompt}\nReply as JSON: {"paragraphs": ["…"]}`;
       let summary: string[] = [];
-      const attempts = [[tiers.standard, false], [tiers.standard, true], [tiers.thorough, false]] as const;
-      for (const [model, again] of attempts) {
-        const correction = again && summary.length
-          ? `\n\nYou wrote:\n${summary.join('\n')}\n\nThat gives advice or a judgment. Write it again with facts only.`
-          : '';
+      for (const model of [tiers.standard, tiers.standard, tiers.thorough]) {
         summary = parasOf(await askJson<{ paragraphs?: unknown }>({
-          kind: 'memoSummary', model, system: JSON_ONLY, prompt: question + correction,
+          kind: 'memoSummary', model, system: JSON_ONLY, prompt: question,
         }, ['paragraphs']));
-        if (summary.length && !summary.some(advises)) break;
+        if (summary.length) break;
       }
       return summary;
     }
 
     const options = {
       escalate: tiers.thorough,
-      usable(reply: Record<string, unknown>) {
-        const paragraphs = parasOf(reply);
-        return paragraphs.length > 0 && !paragraphs.some(advises);
-      },
-      wrong: 'it is empty, or it gives advice or a judgment: write it again with facts only',
+      usable: (reply: Record<string, unknown>) => parasOf(reply).length > 0,
+      wrong: 'it is empty: write it again with facts only',
     };
     try {
       const fromDocs = await read('memoSummary', [dealId], tiers.standard, prompt,
@@ -1893,8 +1901,8 @@ export function nodeAi(o: AiOptions) {
       const summary = fromDocs.ok && fromDocs.value.sent.length
         ? parasOf(fromDocs.value.reply)
         : await withoutDocuments();
-      // the memo opens with its one-page summary: one that is empty or still advises fails the memo (#1065)
-      if (!summary.length || summary.some(advises)) return fail({ kind: 'failed', message: UNREAD_REPLY });
+      // the memo opens with its one-page summary: one that is empty fails the memo (#1065)
+      if (!summary.length) return fail({ kind: 'failed', message: UNREAD_REPLY });
       return ok(summary);
     } catch (e) {
       return failure(e, 'The summary could not be written');
@@ -1991,12 +1999,11 @@ export function nodeAi(o: AiOptions) {
    * changes nothing unless it carries an effect.
    */
   const keep = (latest: Map<string, CheckLine>, l: CheckLine, group: (id?: string) => string | undefined = (id) => id) => { if (!l.item || !l.result) return; const cur = latest.get(l.item); latest.set(l.item, cur && cur.round && group(cur.round) === group(l.round) ? counts(cur, l, (y) => y.result === 'finding') : l); };
-  /** which round each round's lines count for: itself, or the round it was merged into */
-  const groupsOf = (all: CheckLine[]) => { const into = new Map<string, string>(); for (const l of all) if (l.merged) into.set(l.merged.round, l.merged.into); return (id?: string) => { let x = id; for (let i = 0; x && into.has(x) && i < 50; i++) x = into.get(x); return x; }; };
   /** the latest outcome of each item, and the items of the last run that got to the end */
   async function outcomes(dealId: string, all?: CheckLine[]) {
     const latest = new Map<string, CheckLine>(); let done: string[] | undefined; let known: string[] | undefined; let full: (FullCheck & { at: string; round?: string }) | undefined;
-    const rows = all ?? await lines(dealId); const group = groupsOf(rows);
+    const rows = all ?? await lines(dealId);
+    const group = resultGroups(rows);
     let fullPc: string | undefined;
     for (const l of rows) { if (l.full) { if (!(full && l.full.round && full.round === l.full.round && (fullPc ?? '') <= (l.pc ?? ''))) { full = { ...l.full, at: l.full.done ?? l.at }; fullPc = l.pc; } } else if (l.done) { done = l.done.items; known = l.done.docs ?? known; } else keep(latest, l, group); }
     return { latest, done, known, full };
@@ -2056,7 +2063,7 @@ export function nodeAi(o: AiOptions) {
     return (text: string) => {
       const said = readJson(text, ['items'])?.items;
       const rows = isObject(said) || Array.isArray(said) ? checkRows(said) : [];
-      return docs(text) || unknownIds(rows.map((r) => r?.id), ids).length > 0;
+      return docs(text) || overlongText(text) || unknownIds(rows.map((r) => r?.id), ids).length > 0;
     };
   };
   /** how a handful of checklist items is checked: the tracked changes `share` leaves (#1381), and items sent back */
@@ -2096,6 +2103,8 @@ export function nodeAi(o: AiOptions) {
     // a whole item before the cut that cites a document it was not given makes the reply unusable, as it does a whole
     // reply: the items are asked again, never kept without that citation (#1162)
     if (cut && citesUnsent(rows, sent, false, where)) return null;
+    // likewise a whole item before the cut whose text runs over the target is asked for again, never stored
+    if (cut && overlongText(JSON.stringify(rows))) return null;
     const out: Map<string, Seen> & { cut?: ChecklistItem[] } = new Map<string, Seen>();
     for (const r of rows) {
       const it = items.find((x) => x.id === r?.id);
@@ -2134,7 +2143,7 @@ export function nodeAi(o: AiOptions) {
           !paras.length && 'it has no body',
           !fitted.sources.length && needsCitation,
         ].filter(Boolean);
-        const body = fitParas(fitted.text.split(PARAGRAPH_SEAM).filter((p) => p.trim()));
+        const body = fitted.text.split(PARAGRAPH_SEAM).filter((p) => p.trim());
         const workstream = workstreamOf(r.workstream);
         const raised: Seen = { kind: 'finding', title, workstream, body, sources: fitted.sources };
         const unsupported = 'A finding was raised on it that could not be supported from a place in the documents.';
@@ -2163,11 +2172,11 @@ export function nodeAi(o: AiOptions) {
   }
   /** Only an accepted draft keeps markers for that question's sources (#287). */
   function priorResponse(response: string, provenance?: Provenance): string {
-    if (provenance?.origin !== 'ai') return fitText(response);
+    if (provenance?.origin !== 'ai') return response;
     const sources = provenance.sources ?? [];
     const start = draftCitationStart(response, sources[0]?.draftCitationPrefixLength);
     const quoted = response.slice(0, start);
-    return fitText(quoted + withoutMarkers(response.slice(start), sources.length));
+    return quoted + withoutMarkers(response.slice(start), sources.length);
   }
   /** A draft's own markers can share numbers with literal brackets in the earlier responses (#287). */
   function draftSources(sources: Source[], quotation: string): Source[] {
@@ -2300,6 +2309,8 @@ export function nodeAi(o: AiOptions) {
         } catch (e) { return failure(e, `${SERVICE} did not answer`); }
       }
       if (!r.ok) return r;
+      // sent back once and then to the thorough model; a response still over the target is never kept, cut or whole
+      if (overTarget(prose(r.value.reply.text))) return fail({ kind: 'failed', message: UNREAD_REPLY });
       const out = fit(prose(r.value.reply.text).join('\n\n'), r.value.reply.sources as Cited[], r.value.sent, false);
       // in the order the model named them; a reply escalated past its retry may still name one never shown: not reused
       const reused = [...new Set(listOf(r.value.reply.reused).map((x) => String(x).trim()))]
@@ -2337,8 +2348,9 @@ export function nodeAi(o: AiOptions) {
       const shape = '{"body": ["one paragraph per string, with [n] markers"], "sources": [...]}';
       // a reply that names a question id it was not shown is a failed reply, asked again (#1105)
       const shown = said.map((q) => q.id);
-      const usable = (reply: Record<string, unknown>) => parasOf(reply).length > 0;
-      const again = { escalate: m.thorough, usable, wrong: '"body" has no paragraphs in it', shown };
+      const usable = (reply: Record<string, unknown>) => parasOf(reply).length > 0 && !overTarget(parasOf(reply));
+      const wrong = `"body" has no paragraphs in it, or is over ${MODEL_TEXT_MAX.toLocaleString('en-US')} characters`;
+      const again = { escalate: m.thorough, usable, wrong, shown };
       const about = `${f.title} ${f.body.join(' ')}`;
       let page: DealDoc[];
       try {
@@ -2355,7 +2367,8 @@ export function nodeAi(o: AiOptions) {
       // the responses it was shown by id are named by their questions' numbers before the finding is kept (#1105)
       const numbers = new Map(said.flatMap((q) => (q.n === undefined ? [] : [[q.id, q.n] as const])));
       const paras = parasOf(r.value.reply).map((p) => questionsForIds(p, numbers));
-      if (!paras.length) return fail({ kind: 'failed', message: UNREAD_REPLY });
+      // sent back once and then to the thorough model; a detail still over the target is never kept, cut or whole
+      if (!paras.length || overTarget(paras)) return fail({ kind: 'failed', message: UNREAD_REPLY });
       // a finding: a place cited twice is one source, as when it was raised
       const out = fit(paras.join(PARAGRAPH_SEAM), r.value.reply.sources as Cited[], r.value.sent, false, true);
       // a finding stays as written unless one of this deal's own documents bears it out
@@ -2406,8 +2419,8 @@ export function nodeAi(o: AiOptions) {
     /**
      * The deal memo's summary and ratings. Each open finding is rated High, Medium or Low against the control file's
      * definitions; a rating is kept in the deal's check log, which every PC reads, and holds until the finding's words
-     * change, so two memos agree. The summary is facts only: a reply that advises is sent back once, then to the thorough
-     * model; one that still advises, or a summary that cannot be written, fails the memo (#1065).
+     * change, so two memos agree. The summary is facts only, as its prompt says; an empty reply is sent back once,
+     * then to the thorough model, and a summary that cannot be written fails the memo (#1065).
      * The open findings are then grouped into risks, and each key risk is written up from its findings' documents;
      * the summary says what the project is, read from the core documents.
      */
@@ -2467,9 +2480,6 @@ export function nodeAi(o: AiOptions) {
         const fresh = open.filter((f) => ratings[f.id] && (kept.get(f.id)?.key !== keyOf(f) || kept.get(f.id)?.rating !== ratings[f.id]));   // only what is new is written
         if (fresh.length) await say(dealId, { rated: fresh.map((f) => ({ id: f.id, key: keyOf(f), rating: ratings[f.id] })) }, true);
       } catch (e) { return failure(e, 'The ratings could not be worked out'); }
-      // the model's own advice, to the reader or to the deal's own side. A document's terms or recommendation, reported, is a fact:
-      // "the borrower should maintain a DSCR of 1.20x" passes, "the lenders should insist on it" does not.
-      const advises = (t: string) => /\b((we|you|lenders?|investors?|the (lenders?|bank|investors?|buyer|team|deal team)) (should|ought to|must|need to)|we (recommend|suggest|advise|urge)|(is|are) (recommended|advisable|advised)|it would be (prudent|advisable|wise)|consider (asking|requiring|seeking|obtaining|negotiating))\b/i.test(t);
       // Grouping or write-up failures fall back to the findings. An unreachable service stops the memo.
       let groups: RiskGroup[] = [];
       if (open.length > 1) {
@@ -2496,12 +2506,12 @@ export function nodeAi(o: AiOptions) {
       const writeUp = async (g: (typeof key)[number]): Promise<RiskGroup> => {
         const fs = g.findings.map((id) => byId.get(id)!);
         const ask = `Write up this risk on the deal for a deal memo read by a managing director at an investment bank. It is rated ${g.rating} (${g.rating === 'High' ? d.high : g.rating === 'Medium' ? d.medium : d.low}) and brings together these findings:\n${fs.map((f) => `- ${f.title} (${f.workstream || 'no workstream'}): ${plain(f).slice(f.title.length + 2)}`).join('\n')}\n\nWrite one or two paragraphs, at most 200 words in all, of plain banker's prose: what the issue is; the evidence, with the figures, terms and dates the documents give, each sentence cited; and which figures, terms or dates elsewhere in the deal's documents it touches (the base case, the financing terms, the timetable, or closing), named as the documents give them. Facts only: no advice, no recommendation, no next steps, no mitigants, no judging or comparative words (such as weak, loose, overstated or adequate), and no conclusions of your own beyond what the documents say. Do not say what is still open or which questions were asked: the memo adds the questions still unanswered after it. Name no person. Never write an id.`;
-        const options = memoRiskReadOptions(m.thorough, advises, ids);
+        const options = memoRiskReadOptions(m.thorough, ids);
         const sourceIds = fs.flatMap((f) => (f.sources ?? []).map((s) => s.docId)).filter((id): id is string => !!id);
         const r = await read('memoRisk', [dealId], m.standard, ask, fs.map(plain).join(' '), { [dealId]: sourceIds },
           MEMO_RISK_SHAPE, options);
         if (!r.ok) { if (r.error.kind === 'unreachable') throw Object.assign(new Error(r.error.message), { code: 'unreachable' }); return g; }
-        if (!memoRiskKept(r.value.reply, advises) || !r.value.sent.length) return g;
+        if (!memoRiskKept(r.value.reply) || !r.value.sent.length) return g;
         const paras = memoRiskParagraphs(r.value.reply.paragraphs).map((p) => unid(p, ids)).filter((p) => p.trim());
         const out = fit(paras.join(PARAGRAPH_SEAM), r.value.reply.sources as Cited[], r.value.sent, false, true);
         return { ...g, body: out.text.split(PARAGRAPH_SEAM).filter((p) => p.trim()), sources: out.sources };
@@ -2521,7 +2531,7 @@ export function nodeAi(o: AiOptions) {
       // the memo's first page is its one-page summary, laid out for two paragraphs (decisions: deal memo; #1222)
       const parasOf = (reply: { paragraphs?: unknown } | null) => prose(reply?.paragraphs)
         .map((p) => unid(withoutMemoMarks(p), ids)).filter((p) => p.trim()).slice(0, 2);
-      const summary = await readMemoSummary(dealId, m, prompt, facts, parasOf, advises);
+      const summary = await readMemoSummary(dealId, m, prompt, facts, parasOf);
       if (!summary.ok) return summary;
       return ok({ summary: summary.value, ratings, risks });
     },
@@ -2616,7 +2626,7 @@ export function nodeAi(o: AiOptions) {
         return failure(done.stopped, UNREACHED);
       } catch (e) { return failure(e, UNREACHED); }
     },
-    /** One answer from two versions. An empty reply, or one with a note to confirm, is sent back once (#1058). */
+    /** One answer from two versions. An empty reply is sent back once (#1058). */
     async merge(i) {
       const prompt = [
         `This question was asked on a project-finance deal:\n${i.question}\n\n`,
@@ -2625,17 +2635,19 @@ export function nodeAi(o: AiOptions) {
         'Where the two disagree, keep the more specific statement ',
         '(a date, a figure, a document reference) and leave the other out. ',
         'Do not put the two versions one after the other, do not mention that there were two versions, ',
-        'and add no notes, brackets, placeholders or anything for a person to confirm.\n',
+        'and add no notes, brackets, placeholders or anything for a person to confirm. ',
+        `Keep it under ${MODEL_TEXT_MAX.toLocaleString('en-US')} characters: it goes into one Excel cell.\n`,
         'Reply as JSON: {"text": "…"}',
       ].join('');
-      const wrong = '"text" is empty or holds a bracketed note for a person to confirm';
+      const wrong = `"text" is empty or over ${MODEL_TEXT_MAX.toLocaleString('en-US')} characters`;
+      const usable = (r: { text?: unknown } | null) => !!mergedText(r) && !overTarget(mergedText(r));
       let reply: { text?: unknown } | null;
       try {
         const ask = { kind: 'merge', model: (await models()).fast, system: JSON_ONLY, prompt } as const;
-        reply = await askSentBack(ask, ['text'], (r) => !!mergedText(r), wrong);
+        reply = await askSentBack(ask, ['text'], usable, wrong);
       } catch (e) { return failure(e, UNREACHED); }
       const text = mergedText(reply);
-      if (!text) return fail({ kind: 'failed', message: UNUSABLE_REPLY });
+      if (!text || overTarget(text)) return fail({ kind: 'failed', message: UNUSABLE_REPLY });
       return ok({ text });
     },
     async reword(i) {
@@ -2645,22 +2657,28 @@ export function nodeAi(o: AiOptions) {
       const done = await inParts(i.items, partSize({ cap: CHECKLIST_BATCH, out: control.limits.rewordReplyTokens, outLimit: outLimit(fast), in: tokensEach(i.items), inLimit: inLimit(fast) }), async (part) => {
         let reply: { items?: unknown } | null; let cut = false;
         // the items come as texts with no record ids, so they are numbered per prompt (#1162)
-        try { reply = await askJson({ kind: 'reword', split: true, model: fast, system: JSON_ONLY, prompt: `These are items of a due diligence checklist for project-finance deals. Each will be checked against a deal's documents, so each should say plainly one thing that must be true.\n${part.map((t, n) => `${n + 1}: ${t.replace(/\s+/g, ' ')}`).join('\n')}\n\nPropose new wording only for an item that is unclear (shorthand, an abbreviation a reader may not know, a bare noun) or that joins two conditions (with "and", ";" or "/"). Keep its meaning exactly: add nothing, drop nothing, keep every figure. Write each item as one plain sentence saying what must be true. An item that joins two conditions becomes two or more items in "texts", one condition each; add "(if applicable)" only to one that may not apply to every deal, such as "Wetlands delineation complete (if applicable)" for a site that may have no wetlands, never to every item. Leave out every item that reads well already.\nReply as JSON: {"items": [{"n": 3, "text": "…"}, {"n": 5, "texts": ["…", "…"]}]}` }, ['items']); }
+        try {
+          reply = await askJson(rewordAsk(fast, part), ['items']);
+        }
         catch (e) { if (!isCutOff(e)) throw e; cut = true; reply = (e as { partial?: { items?: unknown } | null }).partial ?? null; }
         if (!cut && (!reply || !Array.isArray(reply.items))) {
           throw Object.assign(new Error(UNREAD_REPLY), { code: 'unread' });
         }
-        const rows = listOf(reply?.items) as { n?: unknown; text?: unknown; texts?: unknown }[]; const kept = cut ? rows.slice(0, -1) : rows;
-        const got = new Map<number, { text: string; also?: string[] }>(); let last = 0; let inOrder = true;
+        const rows = listOf(reply?.items) as { n?: unknown; text?: unknown }[];
+        const kept = cut ? rows.slice(0, -1) : rows;
+        const got = new Map<number, { text: string }>();
+        let last = 0;
+        let inOrder = true;
         for (const x of kept) {
-          // an item split in two comes as "texts"; one reworded as "text"
           const n = int(x?.n);
-          const given = Array.isArray(x?.texts) ? prose(x.texts) : typeof x?.text === 'string' ? [x.text] : [];
-          const texts = given.map((t) => fitText(t)).filter((t) => t.trim());
-          if (n === null || n < 1 || n > part.length) continue; if (n <= last) inOrder = false; last = Math.max(last, n);
-          const unchanged = texts.length === 1 && texts[0].trim() === part[n - 1].trim();
-          if (!texts.length || unchanged || got.has(n - 1)) continue;
-          got.set(n - 1, { text: texts[0], ...(texts.length > 1 ? { also: texts.slice(1) } : {}) });
+          const text = typeof x?.text === 'string' ? x.text : '';
+          // a whole entry of a cut-off reply is checked as any reply is (`unusable` does not see a cut-off one)
+          if (overTarget(text)) throw Object.assign(new Error(UNREAD_REPLY), { code: 'unread' });
+          if (n === null || n < 1 || n > part.length) continue;
+          if (n <= last) inOrder = false;
+          last = Math.max(last, n);
+          if (!text.trim() || text.trim() === part[n - 1].trim() || got.has(n - 1)) continue;
+          got.set(n - 1, { text });
         }
         // a cut reply listed in order has dealt with every item up to its last whole one; out of order, every item it did not reword is asked again
         return { got, ...(cut ? { cut: inOrder ? range(last, part.length) : range(0, part.length).filter((k) => !got.has(k)) } : {}) };
@@ -4031,7 +4049,7 @@ export function nodeAi(o: AiOptions) {
     async progress(dealId: string): Promise<Result<DealProgress>> {
       try {
         const all = await lines(dealId); const read = new Set<string>(); const latest = new Map<string, CheckLine>(); let done: string[] | undefined; let core: string[] = [];
-        const group = groupsOf(all);
+        const group = resultGroups(all);
         for (const l of all) { if (l.item) { keep(latest, l, group); if (l.result && l.result !== 'unsettled') for (const id of l.docs ?? []) read.add(id); } else if (l.done) done = l.done.items; }
         core = await coreOf(dealId, true);   // worked out as a check would, with nothing described for it
         const isCore = new Set(core); const folders = new Map<string, { folder: string; files: number; read: number; core: number; coreRead: number; copies?: number }>();
@@ -4055,7 +4073,8 @@ export function nodeAi(o: AiOptions) {
     async checklist(dealId: string): Promise<Result<ChecklistRow[]>> {
       try {
         const latest = new Map<string, CheckLine>(); let done: string[] | undefined;
-        const all = await lines(dealId); const group = groupsOf(all);
+        const all = await lines(dealId);
+        const group = resultGroups(all);
         for (const l of all) { if (l.item) keep(latest, l, group); else if (l.done) done = l.done.items; }
         const recs = o.docs.records(dealId); const name = new Map(recs.map((r) => [r.docId, r.name]));
         // a document with no readable text (a scan, most often) was given but could not be read: a gap never counts it as checked
@@ -4223,8 +4242,6 @@ export function nodeAi(o: AiOptions) {
   }
   const heart = setInterval(beat, T.watch);
   (heart as { unref?: () => void }).unref?.();
-  /** the most merges followed from one round to the round it ended in, in case the lines ever loop */
-  const MERGES_MAX = 50;
   const preparing = new Set<string>();                                           // openings this PC is preparing now
   const background = new Set<Promise<unknown>>();
   const later = (go: () => Promise<unknown>) => { const p = go().catch(() => undefined); background.add(p); void p.finally(() => background.delete(p)); };
@@ -4394,11 +4411,9 @@ export function nodeAi(o: AiOptions) {
    * written then, and not once a later round has begun, whose results it would otherwise take the place of (#795).
    */
   async function lastRound(dealId: string, roundId: string) {
-    const v = view(await lines(dealId));
-    let R = v.rounds.get(roundId);
-    for (let i = 0; R?.end?.kind === 'merged' && i < MERGES_MAX; i++) R = v.rounds.get(R.end.into);
-    const kept = R;
-    return !!kept && ![...v.rounds.values()].some((x) => !kept.ids.has(x.def.id) && x.n > kept.n) && !liveOpening(v);
+    const roundView = view(await lines(dealId));
+    const kept = keptRound(roundView, roundId);
+    return !!kept && !liveOpening(roundView) && isLatestCheck(roundView, kept.def.id);
   }
   /** say this PC is still in the round; after a gap longer than a lapse (it slept) that is a new epoch */
   async function renew(dealId: string, R: RoundState) {
@@ -4908,7 +4923,7 @@ export function nodeAi(o: AiOptions) {
     // a check wanted while out of touch that no round has met, with none under way that could still meet it: once back in
     // touch it is started (in place of an older "told it did not start")
     if (n.wanted && !id) { if (openRounds(v).some((r) => !r.end) || liveOpening(v)) return undefined; forget(); return n.kind === 'first' ? undefined : { restart: n.kind }; }
-    let R = id ? v.rounds.get(id) : undefined; while (R?.end?.kind === 'merged') R = v.rounds.get(R.end.into);
+    const R = keptRound(v, id);
     if (!R?.end) return undefined;
     forget();
     return R.end.kind === 'done' ? { summary: summaryOf(dealId, v, R) } : { failed: COULD_NOT };

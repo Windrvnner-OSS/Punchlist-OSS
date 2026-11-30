@@ -5,6 +5,7 @@ import { useAppState, useStore, useDismiss, LOCALE } from './hooks';
 import { Icon } from './icons';
 import { focusOnceInPlace } from './focus';
 import { pastConversationList, scopeHash, type PastConversation } from '../app/conversations';
+import { lastWholeRowIndex } from '../app/pastRows';
 
 const DAY_HEADING = { today: 'Today', week: 'Earlier this week', older: 'Older' } as const;
 
@@ -28,10 +29,9 @@ function fitToRoom(popup: HTMLDivElement, list: HTMLDivElement, below: boolean) 
   const listBottom = list.getBoundingClientRect().bottom;
   const rows = [...list.querySelectorAll<HTMLElement>('.prow')];
   const isWhole = (row: HTMLElement) => row.getBoundingClientRect().bottom <= listBottom + 0.5;
-  if (rows.every(isWhole)) return;
-  const lastWhole = rows.filter(isWhole).pop();
-  if (!lastWhole) return;
-  const cutOff = listBottom - lastWhole.getBoundingClientRect().bottom;
+  const lastWhole = lastWholeRowIndex(rows.map(isWhole));
+  if (lastWhole === null) return;
+  const cutOff = listBottom - rows[lastWhole].getBoundingClientRect().bottom;
   popup.style.maxHeight = popup.getBoundingClientRect().height - cutOff + 'px';
 }
 
