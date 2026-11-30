@@ -157,13 +157,15 @@ describe('two PCs share a deal\'s checks', () => {
       const renewal = (l: (typeof roundLines)[number], i: number) => (!!l.member && firstMember < i)
         || (!!l.opening && roundLines.findIndex((x) => x.opening?.id === l.opening!.id) < i);
       const kinds = roundLines.filter((l, i) => kindOf(l) !== 'item' && !renewal(l, i)).map(kindOf);
-      // no 'core' line: the core set is worked out on each PC. After the plan: a claim, a `looked` line and a release
-      // for each of the three blocks of the agent's looks; a claim and release for the flagged item; a claim for the
+      // no 'core' line and no claim before the plan: no set of documents is chosen up front. After the plan: a claim, a
+      // `looked` line and a release for each of the three blocks of the agent's looks, the first block also taking
+      // a claim, released inside it, to describe the documents it reads; a claim and release for the flagged item; a claim for the
       // sample, a `sample` line for each of its items, and its release (#1553). The last two: hearing the responses,
       // claimed, because the round raised a finding
       const block = ['claim', 'looked', 'release'];
       expect(kinds).toEqual([
-        'opening', 'claim', 'release', 'plan', 'member', ...block, ...block, ...block, 'claim', 'release',
+        'opening', 'plan', 'member', 'claim', 'claim', 'release', 'looked', 'release', ...block, ...block,
+        'claim', 'release',
         'claim', ...Array(sampleOf(24)).fill('sample'), 'release', 'done', 'full', 'claim', 'release',
       ]);
     } finally { await p.close(); }
@@ -530,7 +532,7 @@ describe('two PCs share a deal\'s checks', () => {
       stuck = true; p.net.pause('ab'); down = true; await b;                                               // the office stops; the laptop's model service is away
       await new Promise((r) => setTimeout(r, FAST.lapse! + FAST.giveUp!));                                // longer than both: the laptop has given up waiting, and the office has gone
       expect(val(await p.B.backend.ai.checked!(p.dealId)).checking).toMatchObject({ away: true });
-      expect([...roundsOf(p.sync.B, p.dealId).values()].every((r) => !r.end)).toBe(true);                  // not given up: the round stays open
+      expect([...roundsOf(p.sync.B, p.dealId).values()].every((r) => !r.end || r.end.kind === 'merged')).toBe(true);   // not given up: the round stays open (a rival one opened at the same time is merged into it)
       down = false;                                                                                          // the service is back
       await until('the laptop to finish the round', () => [...roundsOf(p.sync.B, p.dealId).values()].some((r) => r.end?.kind === 'done'), 30000);
       // the office stopped at its first look, so the laptop looked at every item and its standard model settled

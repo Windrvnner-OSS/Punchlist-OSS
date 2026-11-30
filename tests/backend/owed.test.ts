@@ -16,7 +16,7 @@ const GONE = 'A document it cites is no longer in the data room';
 
 async function setUp(o: { staleOnce?: boolean } = {}) {
   const recs = [doc(1, 'Credit agreement.pdf'), doc(2, 'Bond letter.pdf')];
-  const svc = new StandInService((c: any) => JSON.stringify(c.prompt.includes('Which are the core documents') ? { core: [1] } : {}));
+  const svc = new StandInService((c: any) => JSON.stringify({}));
   const docs: AiDocs = { records: () => recs, wanted: async (_d: string, ids: string[]) => recs.filter((r) => ids.includes(r.docId)).map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) })) } as any;
   const repo = memRepo(clock); const shared = new Mem();
   await repo.transaction({ writes: [{ kind: 'deal', id: 'd1', data: { id: 'd1', name: 'Proseware' }, expectedRev: null }], index: { dealId: '_', add: [{ kind: 'deal', id: 'd1' }] } });

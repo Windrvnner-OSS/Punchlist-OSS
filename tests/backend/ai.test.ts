@@ -48,9 +48,6 @@ const readOrder = (c: Call) =>
   [...c.prompt.matchAll(new RegExp(`^${LISTED_ID}: (.+?)(?: \\(\\d+ pages\\))?$`, 'gm'))].map((m) => m[1]);
 let t = 0; const clock = () => new Date(Date.UTC(2026, 10, 10, 9, 0, 0, t++)).toISOString();
 
-/** the synonyms library in these tests: with no checklist its groups stand in for items, so these documents are core (core.ts) */
-/** what the fast model says is core in these tests, most important first: judged from the name alone, as it would be */
-const isCoreAsk = (c: { prompt: string }) => c.prompt.includes('Which are the core documents');
 const isFixAsk = (c: { prompt: string }) => c.prompt.includes('It cannot be read as written');
 const isAffectsAsk = (c: { prompt: string }) => c.prompt.includes('Which of them could the new documents change?');
 const isVerifyAsk = (c: { prompt: string }) => c.prompt.includes('does it still stand as written?') || c.prompt.includes('does it stay closed?');
@@ -62,7 +59,7 @@ const isTurn = (c: { system?: string }) => !!c.system?.includes('You work in tur
 const asAnswer = (r: unknown) => { if (!r || typeof r !== 'object' || Array.isArray(r)) return r; const { need: _n, ...rest } = r as Record<string, unknown>; return rest; };
 
 /**
- * `calls` are the questions put to the model. `coreCalls` catch any ask about which documents are core: there should be none, as core.ts works them out.
+ * `calls` are the questions put to the model.
  * `fixCalls` are the asks to send an unreadable reply again as valid JSON, answered by
  * `fix`: unless a test gives one, the stand-in has nothing better to say. `affectCalls` ask which findings and items new
  * documents could change (answered by `affects`; by default the stand-in cannot say, so the keyword match decides), and
@@ -95,7 +92,7 @@ function setup(
   recs: Record<string, DocRecord[]> = { d1: [FA, TS, IM, MODEL, SIDE, MINUTES], d2: [OTHER] },
   more: SetupMore = {},
 ) {
-  const calls: Call[] = []; const coreCalls: Call[] = []; const fixCalls: Call[] = []; const affectCalls: Call[] = []; const verifyCalls: Call[] = []; const hearCalls: Call[] = []; const describeCalls: Call[] = []; const turns: Call[] = []; const agentCalls: Call[] = []; const usage: UsageEntry[] = [];
+  const calls: Call[] = []; const fixCalls: Call[] = []; const affectCalls: Call[] = []; const verifyCalls: Call[] = []; const hearCalls: Call[] = []; const describeCalls: Call[] = []; const turns: Call[] = []; const agentCalls: Call[] = []; const usage: UsageEntry[] = [];
   const {
     flags,
     agent = agentReads(recs, flags),
@@ -114,7 +111,7 @@ function setup(
     talks = false,
     ...options
   } = more;
-  const svc = new StandInService((c) => { const call = c as Call; const r = isAgentAsk(call) ? (agentCalls.push(call), agent(call, agentCalls.length)) : isFixAsk(call) ? (fixCalls.push(call), fix(call, fixCalls.length)) : isDescribeAsk(call) ? (describeCalls.push(call), describe(call, describeCalls.length)) : isHearAsk(call) ? (hearCalls.push(call), hears(call, hearCalls.length)) : isAffectsAsk(call) ? (affectCalls.push(call), affects(call, affectCalls.length)) : isVerifyAsk(call) ? (verifyCalls.push(call), verify(call, verifyCalls.length)) : isCoreAsk(call) ? (coreCalls.push(call), {}) : isTurn(call) ? (turns.push(call), turn ? turn(call, turns.length) : asAnswer(script(call, calls.length + 1))) : (calls.push(call), script(call, calls.length)); return typeof r === 'string' ? r : JSON.stringify(r); });
+  const svc = new StandInService((c) => { const call = c as Call; const r = isAgentAsk(call) ? (agentCalls.push(call), agent(call, agentCalls.length)) : isFixAsk(call) ? (fixCalls.push(call), fix(call, fixCalls.length)) : isDescribeAsk(call) ? (describeCalls.push(call), describe(call, describeCalls.length)) : isHearAsk(call) ? (hearCalls.push(call), hears(call, hearCalls.length)) : isAffectsAsk(call) ? (affectCalls.push(call), affects(call, affectCalls.length)) : isVerifyAsk(call) ? (verifyCalls.push(call), verify(call, verifyCalls.length)) : isTurn(call) ? (turns.push(call), turn ? turn(call, turns.length) : asAnswer(script(call, calls.length + 1))) : (calls.push(call), script(call, calls.length)); return typeof r === 'string' ? r : JSON.stringify(r); });
   if (!talks) (svc as { converse?: unknown }).converse = undefined;      // a service that keeps no conversations, as most tests have it; `talks` for one that does
   const keeper = new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock });
   const docs: AiDocs = { ...(wordIndex ? { wordIndex } : {}), ...(changes ? { changes } : {}), records: (d) => recs[d] ?? [], wanted: async (d, ids) => (recs[d] ?? []).filter((r) => ids.includes(r.docId)).map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) })),
@@ -123,7 +120,7 @@ function setup(
     ...(describes === true ? { undescribed: (d: string, id: string) => { recs[d] = recs[d].map((x) => (x.docId === id && x.summary === undefined ? { ...x, undescribed: { tries: (x.undescribed?.tries ?? 0) + 1, at: (more.clock ?? clock)() } } : x)); } } : {}) };
   const repo = (options.repo as MemRepo | undefined) ?? memRepo(clock); const trace: { dealId: string; reason: string; docs: string[] }[] = []; const announced: string[] = []; let n = 0;
   const ai = nodeAi({ service: svc, docs, keeper, trace: (e) => trace.push(e), announce: (_k, id) => announced.push(id), usage: (e) => usage.push(e), clock, newId: () => `01HZZZZZZZZZZZZZZZZ${String(n++).padStart(7, '0')}`, retry: { sleep: async () => {} }, ...options, repo });
-  return { ai, svc, calls, turns, agentCalls, coreCalls, fixCalls, affectCalls, verifyCalls, hearCalls, describeCalls, usage, repo, trace, announced, recs };
+  return { ai, svc, calls, turns, agentCalls, fixCalls, affectCalls, verifyCalls, hearCalls, describeCalls, usage, repo, trace, announced, recs };
 }
 const isFirstTurn = (c: Call) => /^This is turn 1 of at most /m.test(c.prompt);
 const searchFor = (query: string, what = 'documents') => ({ tool: 'search', what, query });
@@ -350,7 +347,7 @@ describe('answers', () => {
     expect(readOrder(s.calls[0])).toEqual(['vdr/Board minutes March.pdf']);
     // what was given goes to the main session whole
     expect(sentNames(s.turns[0])).toEqual(['Credit Agreement.pdf']);
-    // nothing answers to the words and nothing is core: no document is read, and the main session is told so
+    // nothing answers to the words: no document is read, and the main session is told so
     const none = searching(() => ({ text: 'x', sources: [] }), 'tax position', { d1: [SIDE] }, {});
     expect(val(await none.ai.answer(ask('What is the tax position?'))).text).toBe('x');
     expect(none.calls.length).toBe(0);
@@ -377,7 +374,7 @@ describe('answers', () => {
     expect(r.text).toBe('A. B. C. D. [1]');
   });
 
-  it('a document the person names is read even though it is not core', async () => {
+  it('a document the person names is read even though no word of the question matches it', async () => {
     const s = searching(() => ({ text: 'ok', sources: [] }), 'side letter step-in');
     val(await s.ai.answer(ask('What does the side letter say about step-in?')));
     expect(sentNames(s.calls[0])).toContain('Side letter.pdf'); expect(sentNames(s.calls[0])).not.toContain('Board minutes March.pdf');
@@ -519,7 +516,7 @@ describe('the chat agent', () => {
         : { text: 'Done.', sources: [] },
     });
     val(await s.ai.answer(ask('What is the lock-up ratio?')));
-    expect([s.coreCalls.length, s.calls.length]).toEqual([0, 0]);
+    expect([s.calls.length]).toEqual([0]);
     expect(s.turns[0].prompt).not.toContain('You searched');
     expect(s.turns[1].prompt).toContain('You searched documents for “lock-up ratio”');
     expect(s.turns[1].prompt).toContain('Documents: This search made as many calls as one search may.');
@@ -1221,7 +1218,7 @@ describe('drafts, reassessments, the brief, the import layout and whether an ans
       'A fourth.', 'A fifth.', 'A sixth, with {a late one|f_200}.',
     ]);
     expect(s.calls[0].model).toBe('standard'); expect(s.calls[0].files).toEqual([]); expect(s.calls[0].prompt).toContain('f_1 (Legal): Lock-up differs'); expect(s.calls[0].prompt).not.toContain('Closed already');
-    val(await s.ai.dealBrief('d1')); expect(s.calls.length).toBe(1); expect(s.coreCalls.length).toBe(0);                                              // written from the findings as stored: no document is read
+    val(await s.ai.dealBrief('d1')); expect(s.calls.length).toBe(1);                                              // written from the findings as stored: no document is read
     val(await s.repo.transaction({ writes: [{ kind: 'finding', id: 'f_1', data: { id: 'f_1', dealId: 'd1', title: 'Lock-up differs', workstream: 'Legal', status: 'open', body: ['Rewritten.'], sources: [] }, expectedRev: 1 }] }));
     val(await s.ai.dealBrief('d1')); expect(s.calls.length).toBe(2);
     const thinBrief = setup((_c, n) => (n === 1 ? { paragraphs: [] } : { paragraphs: ['One.'] })); await deal(thinBrief.repo); await finding(thinBrief.repo, 'f_1', 'Lock-up differs');
@@ -1584,7 +1581,7 @@ describe('what a document is', () => {
 
   it('a search by words finds a document by the words it uses most, described or not', async () => {
     const query = (c: Call) => c.prompt.includes('Who is the sponsor?') ? 'sponsor' : 'board hedging';
-    // Match against the ranking alone, without core documents.
+    // Match against the ranking alone.
     const s = searching(() => ({ text: 'ok', sources: [] }), query, BARE(), {});
     val(await s.ai.answer(ask('What does the board say about hedging?'))); expect(sentNames(s.calls[0])).toEqual(['Board minutes March.pdf']);
     val(await s.ai.answer(ask('Who is the sponsor?'))); expect(sentNames(s.calls[1])).toEqual(['Information memorandum.pdf']);
@@ -1613,7 +1610,7 @@ describe('what a document is', () => {
     await u.ai.described('d1');
     expect(u.recs.d1[0].summary).toBeUndefined();
     expect(u.recs.d1[0].undescribed).toBeUndefined();
-    // asked when it was chosen as core, and again when the answer read it unless that ask was still under way
+    // asked when the answer read it, unless that ask was still under way
     const asked = u.describeCalls.length;
     expect(asked).toBeGreaterThan(0);
     down = false;
@@ -1707,7 +1704,7 @@ describe('the first pass', () => {
       ['standard', 'b1,b3,b4,p1,s1,s2,s3'], ['standard', 's2,s3'], ['thorough', 's2,s3'],
       ['standard', 'b3,p1,s1'], ['standard', 'b2'],
     ]);
-    expect(sentNames(s.calls[0])).toEqual(['Credit Agreement.pdf', 'Information memorandum.pdf', 'Model v12.xlsx', 'Term sheet (signed).pdf']);      // the core documents first
+    expect(sentNames(s.calls[0])).toEqual(['Credit Agreement.pdf', 'Information memorandum.pdf', 'Model v12.xlsx', 'Term sheet (signed).pdf']);
     expect(sentNames(s.calls[2])).toEqual(sentNames(s.calls[0]));
     // the second turn is not a blind rerun: each item goes back with what was wrong with it and what was sent
     expect(s.calls[1].prompt).toContain(
@@ -1894,8 +1891,8 @@ describe('the first pass', () => {
       affects: () => ({ affected: [] }),
     });
     await deal(s.repo);
-    expect(val(await s.ai.firstPass('d1')).gaps.length).toBe(1); const n1 = s.calls.length; const core1 = s.coreCalls.length;
-    val(await s.ai.firstPass('d1')); expect(s.calls.length).toBe(n1); expect(s.coreCalls.length).toBe(core1);                                           // nothing has changed: nothing is asked, not even which documents are core
+    expect(val(await s.ai.firstPass('d1')).gaps.length).toBe(1); const n1 = s.calls.length;
+    val(await s.ai.firstPass('d1')); expect(s.calls.length).toBe(n1);                                           // nothing has changed: nothing is asked
     // a document that says nothing to either item arrives: still nothing is asked
     recs.d1.push(doc(16, 'Lunch menu.pdf', { summary: 'Canteen menu.' })); val(await s.ai.firstPass('d1')); expect(s.calls.length).toBe(n1);
     // the memorandum the capacity item was checked against is withdrawn: that item is looked at again, the gap is not
@@ -2058,11 +2055,11 @@ describe('the first pass', () => {
     expect(val(await broke.ai.firstPass('d1'))).toEqual({ written: [], gaps: [], unsettled: ['b1', 'b2'], marked: [] }); expect(broke.calls.map((c) => c.model)).toEqual(['standard', 'standard', 'thorough']);
   });
 
-  it('with no checklist, an empty one or no documents, nothing is checked; a deal with no core documents is checked against what answers to each item', async () => {
+  it('with no checklist, an empty one or no documents, nothing is checked; a deal whose documents answer to no item is checked against what answers to each item', async () => {
     const none = setup(usual); await deal(none.repo); expect(val(await none.ai.firstPass('d1'))).toEqual({ written: [], gaps: [], unsettled: [], marked: [] }); expect(val(await none.ai.gaps('d1'))).toEqual([]);
     const empty = setup(usual, undefined, { checklist: () => ({ broad: [], product: [], sector: [] }) }); await deal(empty.repo); expect(val(await empty.ai.firstPass('d1')).gaps).toEqual([]);
     const bare = setup(usual, { d1: [] }, { checklist: () => LIST }); await deal(bare.repo); expect(val(await bare.ai.firstPass('d1')).gaps).toEqual([]);     // nothing indexed is not forty gaps
-    expect(none.calls.length + empty.calls.length + bare.calls.length + none.coreCalls.length + bare.coreCalls.length).toBe(0);
+    expect(none.calls.length + empty.calls.length + bare.calls.length).toBe(0);
     const lost = setup(usual, undefined, { checklist: () => { throw new Error('file missing'); } }); await deal(lost.repo); const l = await lost.ai.firstPass('d1'); expect(!l.ok && l.error.message).toBe('The checklist could not be read');
     const noDeal = await setup(usual, undefined, { checklist: () => LIST }).ai.firstPass('d1'); expect(!noDeal.ok && noDeal.error.kind).toBe('notFound');
     // only minor documents: the agent reads them and cites them for the items
@@ -2646,7 +2643,6 @@ describe('documents and runners together, on a real folder', () => {
     await ai.described('d1');
     // two documents read, two descriptions, once each
     expect(svc.calls.filter((c) => c.prompt.startsWith('Describe')).length).toBe(2);
-    expect(svc.calls.filter(isCoreAsk).length).toBe(0);                                                                        // and no model is asked which are core
     fs.rmSync(root, { recursive: true, force: true });
   });
 });

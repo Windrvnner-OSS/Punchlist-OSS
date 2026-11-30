@@ -150,7 +150,7 @@ Some things are left out on purpose: a coordinator, edit leases, host handover, 
 
 ## Documents and indexing
 
-The code is in `src/backend/documents.ts`, `convert.ts`, `officeText.ts`, `wordIndex.ts`, `families.ts`, `blacklines.ts`, `core.ts` (the synonyms library and short names), and `storeKeeper.ts`.
+The code is in `src/backend/documents.ts`, `convert.ts`, `officeText.ts`, `wordIndex.ts`, `families.ts`, `blacklines.ts`, `shortNames.ts`, and `storeKeeper.ts`.
 
 - **Linked data room files are read in place.** The backend shares document records in per-PC
   `docs-<install>-<deal>.jsonl` files. Files attached directly to a deal can be copied into the shared folder under

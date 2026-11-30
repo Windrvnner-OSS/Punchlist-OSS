@@ -20,9 +20,10 @@ vi.mock('../../src/control', async (original) => {
 type Call = { model: string; system?: string; prompt: string };
 let t = 0;
 const clock = () => new Date(Date.UTC(2026, 10, 26, 9, 0, 0, t++)).toISOString();
-const doc = (n: number, rel: string): DocRecord => (
-  { docId: `doc_${String(n).padStart(24, '0')}`, hash: 'h', name: rel.split('/').pop()!, folder: 'vdr', rel, size: 1, pages: 4 }
-);
+const doc = (n: number, rel: string): DocRecord => ({
+  docId: `doc_${String(n).padStart(24, '0')}`, hash: 'h', name: rel.split('/').pop()!, folder: 'vdr', rel, size: 1,
+  pages: 4,
+});
 /** one path spells PPA out, so the deal learns it; the other names the long form only */
 const ROOM = [
   doc(1, 'Offtake/Power Purchase Agreement (PPA).pdf'),
@@ -31,14 +32,19 @@ const ROOM = [
 ];
 const isTurn = (c: Call) => !!c.system?.includes('You work in turns');
 const isRead = (c: Call) => c.prompt.startsWith('Documents:\n');
-const readNames = (c: Call) => [...c.prompt.matchAll(/^(?:\w+\/)?doc_[0-9a-f]{24}: (?:.*\/)?(.+?\.pdf)/gm)].map((m) => m[1]);
+const readNames = (c: Call) =>
+  [...c.prompt.matchAll(/^(?:\w+\/)?doc_[0-9a-f]{24}: (?:.*\/)?(.+?\.pdf)/gm)].map((m) => m[1]);
+const SEARCH_PPA = { tool: 'search', what: 'documents', query: 'PPA' };
 
 /** the documents the chat's search reads for the word "PPA" */
 async function readForPpa(): Promise<string[]> {
   const turns: Call[] = []; const reads: Call[] = [];
   const svc = new StandInService(async (c) => {
     const call = c as Call;
-    if (isTurn(call)) { turns.push(call); return JSON.stringify(turns.length === 1 ? { tool: 'search', what: 'documents', query: 'PPA' } : { text: 'ok', sources: [] }); }
+    if (isTurn(call)) {
+      turns.push(call);
+      return JSON.stringify(turns.length === 1 ? SEARCH_PPA : { text: 'ok', sources: [] });
+    }
     if (isRead(call)) reads.push(call);
     return JSON.stringify({ text: '', sources: [] });
   });

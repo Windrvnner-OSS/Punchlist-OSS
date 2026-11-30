@@ -69,7 +69,7 @@ function folderRow([label, path, indexed]) {
     + `${icon('close', 12)}</button></div>`;
 }
 
-/** Overview's other Documents rows, moved under the folders: the core documents and a deal sharing these files. */
+/** Overview's other Documents rows, moved under the folders: a deal sharing these files. */
 function sharedDocumentRow(iconName, name, count, hoverText) {
   return `<div class="fdrow x-shared" title="${hoverText}"><span class="fdicon">${icon(iconName)}</span>`
     + `<span class="fdstack"><span class="x-sname">${name}</span></span><span class="cnt">${count}</span></div>`;
@@ -81,8 +81,7 @@ const FOLDER_DROP_ZONE = `<div class="dropzone row">${icon('import')}<div>Drop f
 
 /** Folders: the dialog the app already has, now also showing what Overview's Documents list showed. */
 function foldersDialog() {
-  const shared = sharedDocumentRow('stack', 'Core documents', '101 of 101 indexed', 'The firm’s own documents')
-    + sharedDocumentRow('building', 'Also in Project Halyard', '2,031 files',
+  const shared = sharedDocumentRow('building', 'Also in Project Halyard', '2,031 files',
       'Project Halyard holds 2,031 of these files');
   return '<div class="scrim blur"><div class="dlg nddlg x-folders" role="dialog" aria-label="Folders">'
     + '<div class="shead"><h2>Folders on Project Proseware</h2><button type="button" class="x" aria-label="Close"'

@@ -56,7 +56,7 @@ describe('the document service on real folders', () => {
     let agentSays: ReturnType<typeof agentReads> | undefined; let gone = false;   // once the side letter is gone nothing in the room answers the item
     const svc = new StandInService((c) => (isAgentAsk(c) ? JSON.stringify((gone ? { items: [{ id: 'k1', result: 'gap' }] } : (agentSays ??= agentReads({ d1: b.docs.records('d1') }))(c as never))) : c.prompt.includes('Check each of these')
       ? JSON.stringify({ items: [{ id: 'k1', result: 'ok', where: [{ doc: nth(c, 1), page: 1 }] }] })
-      : c.prompt.includes('core documents') ? '{"core": []}' : 'I cannot say'));
+      : 'I cannot say'));
     const keeper = new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock }); const repo = memRepo(clock); const shared = new Mem();
     const root2 = tmp(); const vdr2 = path.join(root2, 'vdr'); put(vdr2, 'Side letter.pdf', pdf('side letter step-in rights')); const b = pc(root2, 'office'); await indexAll(b, vdr2);
     const ai = nodeAi({ service: svc, docs: b.docs, keeper, repo, shared, installId: 'office', clock, checklist: () => ({ broad: [{ id: 'k1', text: 'The side letter gives step-in rights' }], product: [], sector: [] }) });

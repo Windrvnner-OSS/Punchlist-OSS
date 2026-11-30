@@ -1708,7 +1708,10 @@ export class Store {
     const c = await this.services.ai.checklist?.(dealId); if (!c) return;
     this.set({ ...this.state, checklists: { ...this.state.checklists, [dealId]: c.ok ? c.value : 'failed' } });
   }
-  /** How far the review of the deal has got: documents read. Read-only; nothing is shown for a backend that does not say. */
+  /**
+   * How far the review of the deal has got: documents read. Read-only; nothing is shown for a backend that does not
+   * say.
+   */
   async refreshProgress(dealId: string) {
     const p = await this.services.ai.progress?.(dealId); if (!p?.ok) return;
     this.set({ ...this.state, progress: { ...this.state.progress, [dealId]: p.value } });

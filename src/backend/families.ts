@@ -303,7 +303,7 @@ function periodAfterFilingDate(phrase: string, cadence: string, filingDate?: Nam
   return { ...period, start: filingDate.end + period.start, end: filingDate.end + period.end };
 }
 
-/** Use the same matched title expression for draft identity and for the core-series name. */
+/** Use the same matched title expression for draft identity and for the series name. */
 function periodInTitle(stem: string, cadence: string) {
   const phrases = stem.split(titleParts);
   const notes = filingDates(phrases);
@@ -348,7 +348,7 @@ function reportFolderLabel(folder: string, dated: NonNullable<ReturnType<typeof 
   return filingStage ? '' : label.toLowerCase();
 }
 
-/** The period and asset label of a report in a dated folder, shared by draft grouping and core series (#432). */
+/** The period and asset label of a report in a dated folder, shared by draft grouping and series names (#432). */
 export function datedReport(parts: string[], dated = dateIn(parts.at(-2) ?? '')) {
   if (!dated) return undefined;
   const file = parts[parts.length - 1];

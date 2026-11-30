@@ -76,7 +76,7 @@ function quarterTitle(title: string): string {
       `q${number ?? ORDINALS.indexOf(ordinal) + 1}`);
 }
 
-/** Read the period for core ordering. A known report cadence also permits report-title date formats (#432). */
+/** Read the period of a report. A known report cadence also permits report-title date formats (#432). */
 export function periodDate(
   name: string, { twoDigitYear, cadence }: { twoDigitYear?: boolean; cadence?: string } = {},
 ): string {

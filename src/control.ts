@@ -269,7 +269,8 @@ const SPEC = {
   search: {
     builtInSynonyms: flag(
       false,
-      "Search for the built-in abbreviations and the short names a deal's own file paths spell out as their long forms too (lists.synonyms). Off: a search matches the words the agent chose, as they are.",
+      "Search for the built-in abbreviations and the short names a deal's own file paths spell out as their long "
+        + 'forms too (lists.synonyms). Off: a search matches the words the agent chose, as they are.',
     ),
   },
   limits: {
@@ -444,13 +445,13 @@ page pages www http https com`.split(/\s+/),
       'supplemental indenture', 'side letter', 'joinder', 'waiver', 'novation', 'addendum', 'rider', 'change order', 'co', 'pco', 'variation order', 'variation', 'vo', 'signature page',
       'omnibus amendment', 'waiver and amendment', 'deed of amendment', 'deed of variation', 'amendment agreement', 'amendment and restatement agreement', 'supplemental agreement',
       'supplemental deed', 'deed of novation', 'novation agreement', 'joinder agreement'],
-      'Words that name a part of an agreement or a change to it, abbreviations included (lower case, singular): a document named with one (Schedule 3, First Amendment, Side Letter re PPA) joins its agreement in the core set and is never in a series (docs/core-families-design.md).', 1, 200),
+      'Words that name a part of an agreement or a change to it, abbreviations included (lower case, singular): a document named with one (Schedule 3, First Amendment, Side Letter re PPA) is never in a series.', 1, 200),
     instrumentWords: words(['agreement', 'contract', 'lease', 'deed', 'guarantee', 'guaranty', 'policy', 'permit', 'license', 'licence', 'bond', 'opinion', 'easement', 'mortgage', 'indenture',
       'debenture', 'charge', 'note', 'fee letter', 'letter of credit', 'confirmation', 'certificate of incorporation', 'certificate of formation', 'estoppel', 'consent', 'notice to proceed'],
       'Words that make a document an instrument (lower case, singular): one other documents can belong to, and never a series member, so "Lease Agreement - Parcel 12" stays its own document.', 1, 200),
     seriesWords: words(['report', 'minutes', 'log', 'statement', 'accounts', 'invoice', 'notice of borrowing', 'borrowing request', 'drawdown request', 'request for information', 'rfi', 'letter',
       'correspondence', 'return', 'certificate of insurance', 'newsletter', 'update', 'sheet', 'photo', 'photograph', 'drawing'],
-      'Kinds of periodic or running records (lower case, singular): only these make a series, whose newest member alone is core (monthly reports, board minutes, notices of borrowing).', 1, 200),
+      'Kinds of periodic or running records (lower case, singular): only these make a series (monthly reports, board minutes, notices of borrowing).', 1, 200),
     partWords: words(['phase', 'parcel', 'tract', 'lot', 'unit', 'site', 'block', 'wtg', 'turbine', 'holdco', 'project', 'plant', 'investor', 'title', 'register', 'account', 'pad', 'building',
       'area', 'zone', 'trade', 'landowner', 'lender', 'bank', 'spv'],
       'Words after which a number names a part, not a period (Parcel 12, WTG 07, Phase 2): such documents are never folded into a series (lower case).', 1, 200),

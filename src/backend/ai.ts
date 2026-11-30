@@ -71,7 +71,7 @@ import { families } from './families';
 import { roomPath } from './roomPath';
 import { foldersOf, matchFolders, inside } from './folderList';
 import { cleanDrafts, againstOf, type Against } from './blacklines';
-import { shortNamesIn } from './core';
+import { shortNamesIn } from './shortNames';
 import { sweep as sweepReports, type ReportLine } from './reports';
 import {
   ReportSweeps, knownFindings, raiseFinding, citeFinding, reportFindingId, reportCandidates,
@@ -97,7 +97,12 @@ import { lookResult, lookSame, lookOf, lookBefore } from './roundsLook';
 import { retrier, type RetryOptions } from './retry';
 
 /** One thing the first pass checks. `id` is the checklist's own and must stay the same from run to run. */
-export interface ChecklistItem { id: string; text: string; /** its section and subsection headings, where its list has them: they help the check agent place it */ heads?: string }
+export interface ChecklistItem {
+  id: string;
+  text: string;
+  /** its section and subsection headings, where its list has them: they help the check agent place it */
+  heads?: string;
+}
 /**
  * What a deal is checked against. It is written by the firm and supplied from outside this code, in four layers: one
  * broad list for every deal, and one each for the deal's structure (`product`), sector and technology.
@@ -1161,7 +1166,8 @@ export function nodeAi(o: AiOptions) {
 
   /**
    * With `search.builtInSynonyms` on (off by default), a deal's short names (the library's abbreviations and those its
-   * own file paths spell out) are searched as their long forms too. Off, a search matches the agent's words as they are.
+   * own file paths spell out) are searched as their long forms too. Off, a search matches the agent's words as
+   * they are.
    */
   function learnBuiltInShorts(dealId: string, all: DocRecord[]) {
     if (!control.search.builtInSynonyms) return;
@@ -1256,9 +1262,17 @@ export function nodeAi(o: AiOptions) {
   }
   /** `hits`: only the documents that answer to the words at all, so a search sorts its hits, not the whole data room */
   /** `pre`: the deal's records and blackline pairs, when a caller ranking many searches at once has them already */
-  function ranked(dealId: string, what: string, not: Set<string>, hits = false, pre?: { all: DocRecord[]; bl: ReturnType<typeof cleanOf> }): DocRecord[] {
+  function ranked(
+    dealId: string, what: string, not: Set<string>, hits = false,
+    pre?: { all: DocRecord[]; bl: ReturnType<typeof cleanOf> },
+  ): DocRecord[] {
+    const all = pre?.all ?? o.docs.records(dealId);
+    learnBuiltInShorts(dealId, all);
+    const q = words(what, dealId);
     // a blackline whose clean draft is unclear is not read for its changes; a standalone one is
-    const all = pre?.all ?? o.docs.records(dealId); learnBuiltInShorts(dealId, all); const q = words(what, dealId); const bl = pre?.bl ?? cleanOf(dealId); const recs = all.filter((r) => !not.has(r.docId) && bl.get(r.docId) !== null); const s = scores(dealId, recs, q);
+    const bl = pre?.bl ?? cleanOf(dealId);
+    const recs = all.filter((r) => !not.has(r.docId) && bl.get(r.docId) !== null);
+    const s = scores(dealId, recs, q);
     const order = recs.map((r) => ({ r, n: s.get(r.docId) ?? 0, at: where(r) })).filter((x) => !hits || x.n > 0)
       .sort((x, y) => y.n - x.n || (x.at < y.at ? -1 : x.at > y.at ? 1 : 0)).map((x) => x.r);
     return draftsInOrder(dealId, all, aside(dealId, order, all));
@@ -1299,7 +1313,9 @@ export function nodeAi(o: AiOptions) {
     const q = words(what);
     const folders: string[] = []; const per: { dealId: string; rec: DocRecord }[][] = []; const near = new Set<string>();
     for (const dealId of deals) {
-      const all = o.docs.records(dealId); const dirs = foldersOf(all.map(where)); const found = matchFolders(dirs, said);
+      const all = o.docs.records(dealId);
+      learnBuiltInShorts(dealId, all);
+      const dirs = foldersOf(all.map(where)); const found = matchFolders(dirs, said);
       if (!found.length) { for (const d of dirs) if (d.split('/').length <= 2) near.add(d); continue; }
       folders.push(...found);
       const bl = cleanOf(dealId); const recs = all.filter((r) => inside(where(r), found) && bl.get(r.docId) !== null); if (!recs.length) continue;
@@ -1554,7 +1570,10 @@ export function nodeAi(o: AiOptions) {
       ...(o.service.remove ? { drop: (fileId: string) => o.service.remove!(fileId) } : {}),
     } : {}),
     ranking: searchRanking,
-    tree: (d) => treeKit({ dealId: d, records: o.docs.records(d), shut: shutOf(d), clean: cleanOf(d), where, rank: (not, q) => ranked(d, q, not, true) }),
+    tree: (d) => treeKit({
+      dealId: d, records: o.docs.records(d), shut: shutOf(d), clean: cleanOf(d), where,
+      rank: (not, q) => ranked(d, q, not, true),
+    }),
     readPage: (deals, model, ask, docs) =>
       readSearchPage({ left: o.searchCalls ?? control.limits.searchCalls }, deals, model, ask, docs),
     findings: async (d) => (await live<{ title?: string; body?: string[]; status?: string }>('finding', d))?.map((f) => ({ title: String(f.title ?? ''), body: strings(f.body), status: String(f.status ?? 'open') })) ?? null,
@@ -3883,13 +3902,22 @@ export function nodeAi(o: AiOptions) {
      */
     async progress(dealId: string): Promise<Result<DealProgress>> {
       try {
-        const all = await lines(dealId); const read = new Set<string>(); const latest = new Map<string, CheckLine>(); let done: string[] | undefined;
+        const all = await lines(dealId);
+        const read = new Set<string>();
+        const latest = new Map<string, CheckLine>();
+        let done: string[] | undefined;
         const group = groupsOf(all);
         for (const l of all) { if (l.item) { keep(latest, l, group); if (l.result && l.result !== 'unsettled') for (const id of l.docs ?? []) read.add(id); } else if (l.done) done = l.done.items; }
         const folders = new Map<string, { folder: string; files: number; read: number; copies?: number }>();
-        const entry = (folder: string) => { const f = folders.get(folder) ?? { folder, files: 0, read: 0 }; folders.set(folder, f); return f; };
+        const entry = (folder: string) => {
+          const f = folders.get(folder) ?? { folder, files: 0, read: 0 };
+          folders.set(folder, f);
+          return f;
+        };
         for (const r of o.docs.records(dealId)) {
-          const f = entry(r.folder); f.files++; if (read.has(r.docId)) f.read++;
+          const f = entry(r.folder);
+          f.files++;
+          if (read.has(r.docId)) f.read++;
           // a document's other places are copies: each is counted where it sits, and the document itself only at its first place
           for (const c of r.copies ?? []) { const g = entry(c.folder); g.copies = (g.copies ?? 0) + 1; }
         }
@@ -4256,7 +4284,8 @@ export function nodeAi(o: AiOptions) {
   async function renew(dealId: string, R: RoundState) {
     const st = mine.get(dealId); if (!st) return;
     if (nowMs() - st.lastRenew > T.lapse) st.epoch++;
-    const have = new Set(o.docs.records(dealId).map((r) => r.docId)); const needs = R.pieces.flatMap((p) => p.also ?? []);
+    const have = new Set(o.docs.records(dealId).map((r) => r.docId));
+    const needs = R.pieces.flatMap((p) => p.also ?? []);
     st.lastRenew = nowMs(); st.rejoin = false;
     await say(dealId, { member: { round: R.def.id, pc: me, ...whoAmI(), epoch: st.epoch, ok: needs.every((id) => have.has(id)) } });
   }

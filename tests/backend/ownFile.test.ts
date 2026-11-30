@@ -44,7 +44,7 @@ describe('own files', () => {
     // the check agent, which has no document to cite, says the item is a gap
     const isAgent = (c: { system?: string }) => !!c.system?.includes('You are checking a batch');
     const gap = (c: { prompt: string }) => ({ items: [{ id: /^(\S+): The model is audited/m.exec(c.prompt)![1], result: 'gap' }] });
-    const svc = new StandInService((c) => JSON.stringify(isAgent(c) ? gap(c) : isCheck(c) ? more : { core: [] }));
+    const svc = new StandInService((c) => JSON.stringify(isAgent(c) ? gap(c) : isCheck(c) ? more : {}));
     const docs: AiDocs = { records: () => [{ docId: 'doc_1', hash: 'h', name: 'A.pdf', folder: 'vdr', rel: 'A.pdf', size: 1, pages: 1 }], wanted: async () => [{ docId: 'doc_1', name: 'A.pdf', read: async () => new TextEncoder().encode('A') }] } as any;
     const make = (installId: string, loc?: Mem) => nodeAi({ service: svc, docs, keeper: new StoreKeeper(svc, new Mem(), { recheckMs: 0 }), repo, shared, local: loc, installId, checklist: () => ({ broad: [{ id: 'b1', text: 'The model is audited' }], product: [], sector: [] }) });
     const office = make('office', local);

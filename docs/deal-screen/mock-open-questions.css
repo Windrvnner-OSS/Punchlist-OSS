@@ -6,7 +6,7 @@
   visibility: hidden;
 }
 
-/* Folders: the core documents and a deal sharing these files sit under the folders, set off by a hairline */
+/* Folders: a deal sharing these files sits under the folders, set off by a hairline */
 .x-folders .fdgroup {
   margin: 0;
   padding: 0;

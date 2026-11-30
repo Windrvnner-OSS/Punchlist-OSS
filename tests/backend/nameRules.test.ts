@@ -3,21 +3,9 @@
 import { describe, it, expect } from 'vitest';
 import { cleanDrafts, againstOf, type BlacklineDoc } from '../../src/backend/blacklines';
 import { families } from '../../src/backend/families';
-import { docFamilies } from '../../src/backend/related';
 import { control } from '../../src/control';
 
 const L = control.lists;
-const filler = new Set([...L.searchFiller, ...L.indexFiller].map((w) => w.toLowerCase()));
-const read = (paths: string[]) =>
-  docFamilies({
-    docs: paths.map((p) => ({ docId: p, path: p })),
-    library: L.synonyms as string[][],
-    filler,
-    relation: L.relationWords,
-    instrument: L.instrumentWords,
-    series: L.seriesWords,
-    part: L.partWords,
-  } as never);
 const doc = (docId: string, rel: string): BlacklineDoc => ({
   docId,
   name: rel.split('/').pop()!,
@@ -42,26 +30,10 @@ describe('no rule reads words in a file or folder name', () => {
     const pairs = cleanDrafts(docs);
     expect(Object.fromEntries(againstOf(docs, pairs))).toEqual({ r: 'unknown' });
   });
-  it('"Co" in a name is not rewritten to "Company": it is compared as written', () => {
-    const f = read([
-      'Corporate/Relecloud Operating Agreement.pdf', 'Corporate/Relecloud Co 2 - Officer Certificate.pdf',
-    ]);
-    expect(f.of.has('Corporate/Relecloud Co 2 - Officer Certificate.pdf')).toBe(true);
-  });
   it('search and index filler list no file name word: not "document" and not a file extension', () => {
     const nameWords = ['document', 'documents', 'pdf', 'doc', 'docx', 'xls', 'xlsx', 'xlsm', 'csv', 'ppt', 'pptx'];
     for (const list of [L.searchFiller, L.indexFiller]) {
       for (const word of nameWords) expect(list, word).not.toContain(word);
-    }
-  });
-  it('"executed" is dropped from a name and other status words are kept', () => {
-    const base = ['Legal/SPA.pdf', 'Legal/SPA Schedule 1.pdf'];
-    const executed = read([...base, 'Legal/SPA executed.pdf']);
-    expect([...(executed.of.get('Legal/SPA Schedule 1.pdf') ?? [])].sort())
-      .toEqual(['Legal/SPA executed.pdf', 'Legal/SPA.pdf']);
-    for (const word of ['signed', 'final', 'clean', 'conformed']) {
-      const f = read([...base, `Legal/SPA ${word}.pdf`]);
-      expect(f.of.get('Legal/SPA Schedule 1.pdf'), word).toEqual(['Legal/SPA.pdf']);
     }
   });
   it('at deal scale, 2,000 documents with 150 blacklines in a Precedents folder are all ordinary', () => {
