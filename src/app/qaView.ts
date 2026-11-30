@@ -148,3 +148,80 @@ export function keepOpenQuestion(store: Store, dealId: string, questionId: strin
   else delete next[dealId];
   store.setPrefs({ qaOpen: next });
 }
+
+/** Where each field the Q&A log holds shows in a row: its column's class. A field with no column marks the question. */
+const COLUMN: Record<string, string> = {
+  priority: 'pr', askedBy: 'by', text: 'q', response: 'rs', respondedBy: 'rby', responded: 'rdt', status: 'stc',
+};
+const FIELD_NAME: Record<string, string> = {
+  text: 'Question', askedBy: 'Submitted by', received: 'Received', workstream: 'Workstream', priority: 'Priority',
+  status: 'Status', response: 'Response', respondedBy: 'Responded by', responded: 'Response date',
+};
+const WAS_LENGTH = 80;
+
+/** What a changed cell held before, on one line, shortened to a line for the tooltip. */
+function wasLine(value: string): string {
+  const line = value.replace(/\s+/g, ' ').trim();
+  if (line.length > WAS_LENGTH) return `${line.slice(0, WAS_LENGTH - 1)}…`;
+  return line || '(blank)';
+}
+
+export type ChangedCell = { names: string; was: string[] };
+
+/**
+ * The log changes a row shows, by the column that shows them. A field whose column is not showing marks the
+ * question cell. `shown` says whether a column is on; `was` holds what each changed field held before.
+ */
+export function changedColumnCells(
+  changed: string[], was: Record<string, string>, shown: (column: string) => boolean | undefined,
+): Map<string, ChangedCell> {
+  const cells = new Map<string, ChangedCell>();
+  const names = new Map<string, string[]>();
+  for (const field of changed) {
+    const own = COLUMN[field];
+    const column = own && shown(own) ? own : 'q';
+    const cell = cells.get(column) ?? { names: '', was: [] };
+    names.set(column, [...(names.get(column) ?? []), FIELD_NAME[field] ?? field]);
+    if (was[field] !== undefined) cell.was.push(wasLine(was[field]));
+    cells.set(column, cell);
+  }
+  for (const [column, cell] of cells) cell.names = (names.get(column) ?? []).join(', ');
+  return cells;
+}
+
+/** The row the list treats as selected: the open question, else the keyboard's row if listed, else the first. */
+export function selectedRowId(list: { id: string }[], selectedId: string | null, cursor: string | null) {
+  if (selectedId !== null) return selectedId;
+  if (cursor && list.some((row) => row.id === cursor)) return cursor;
+  return list[0]?.id ?? null;
+}
+
+/** The open question's place in the list, or -1 when none is open or a filter left it out. */
+export function selectedRowIndex(list: { id: string }[], selectedId: string | null): number {
+  return selectedId !== null ? list.findIndex((row) => row.id === selectedId) : -1;
+}
+
+/** How many questions the Undo-import confirmation names before "and N more". */
+const KEPT_LISTED = 20;
+
+/** The sentence naming the questions that changed since the import and stay as they are. */
+export function undoKeptLine(named: number[]): string {
+  const total = named.length.toLocaleString('en-US');
+  const subject = `${total} ${named.length === 1 ? 'question changed' : 'questions changed'}`;
+  const stays = named.length === 1 ? 'stays as it is' : 'stay as they are';
+  const listed = named.slice(0, KEPT_LISTED).map((n) => `Q${n}`).join(', ');
+  const more = named.length > KEPT_LISTED ? ` and ${(named.length - KEPT_LISTED).toLocaleString('en-US')} more` : '';
+  return `${subject} since and ${stays}: ${listed}${more}.`;
+}
+
+type PickChoice = { v: string; off?: boolean };
+
+/** The values a pick list lets a person choose now. */
+export function pickableValues(options: PickChoice[]): string[] {
+  return options.filter((option) => !option.off).map((option) => option.v);
+}
+
+/** Whether a pick list offers this value turned off. */
+export function optionOff(options: PickChoice[], value: string): boolean {
+  return !!options.find((option) => option.v === value)?.off;
+}
