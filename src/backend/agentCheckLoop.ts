@@ -45,10 +45,11 @@ const RESULTS: readonly string[] = ['ok', 'finding', 'gap'];
 /** the check agent over a kit; `check` works one batch of items out */
 export function checkAgent(kit: AgentKit, opts: CheckOptions = {}) {
   const limits: CheckLimits = {
-    turns: Math.max(1, opts.turns ?? 25),
-    width: Math.max(1, opts.width ?? 8),
-    searchPage: Math.max(1, opts.searchPage ?? 25),
-    compactAt: (model) => (typeof opts.compactAt === 'function' ? opts.compactAt(model) : opts.compactAt ?? 125_000),
+    turns: Math.max(1, opts.turns ?? control.limits.chatTurns),
+    width: Math.max(1, opts.width ?? control.limits.docsPerCall),
+    searchPage: Math.max(1, opts.searchPage ?? control.limits.searchPage),
+    compactAt: (model) => (typeof opts.compactAt === 'function'
+      ? opts.compactAt(model) : opts.compactAt ?? control.limits.compactAt),
   };
   return {
     check(question: CheckQuestion): Promise<Checked> {

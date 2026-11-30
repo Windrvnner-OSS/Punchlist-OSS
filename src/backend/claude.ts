@@ -154,7 +154,7 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
       const key = typeof o.key === 'string' ? o.key : await o.key.get();
       if (!client || key !== clientKey) {
         client = new Anthropic({
-          apiKey: key, authToken: null, maxRetries: o.maxRetries ?? 2, timeout,
+          apiKey: key, authToken: null, maxRetries: o.maxRetries ?? control.limits.aiRetries, timeout,
           middleware: [requestRetries(timeout)], ...(o.fetch ? { fetch: o.fetch } : {}),
         });
         clientKey = key;

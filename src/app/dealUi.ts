@@ -1,5 +1,6 @@
 import { key } from '../domain/checklist';
 import { byName } from '../domain/order';
+import { wordStartMatcher } from '../domain/words';
 import { isMine } from './commands/members';
 import type { State, UiState } from './state';
 
@@ -27,6 +28,12 @@ export function myDeals(state: Pick<State, 'deals' | 'members' | 'user'>) {
   return Object.values(state.deals).filter((deal) => isMine(state, deal.id));
 }
 
+/** A menu of this many lists or more opens with a search box (#1401). */
+export const SEARCH_FROM = 9;
+
+export const offersSearch = (names: unknown[]) => names.length >= SEARCH_FROM;
+
+/** The model picker is offered only when there is a choice between models (#1409). */
 export function canChooseModel(state: Pick<State, 'models'>) {
   return state.models.length > 1;
 }
@@ -34,8 +41,8 @@ export function canChooseModel(state: Pick<State, 'models'>) {
 export function pickNames<T extends { name: string }>(names: T[], query: string, current: string) {
   const currentKey = key(current);
   const known = names.some((entry) => key(entry.name) === currentKey);
-  const match = query.trim().toLowerCase();
-  const shown = names.filter((entry) => entry.name.toLowerCase().includes(match))
+  const matches = wordStartMatcher(query);
+  const shown = names.filter((entry) => matches(entry.name))
     .sort((a, b) => byName(a.name, b.name));
   return { known, shown };
 }

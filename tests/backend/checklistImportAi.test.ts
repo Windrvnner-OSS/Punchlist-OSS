@@ -6,6 +6,7 @@ import { describe, it, expect } from 'vitest';
 import { setup, val, Mem, type Call } from './reviewKit';
 import { dealList } from './dealList';
 import { SERVICE } from '../../src/control';
+import { tooLong } from '../../src/backend/limits';
 
 const range = (from: number, to: number) => Array.from({ length: to - from }, (_, k) => from + k);
 
@@ -32,13 +33,17 @@ describe('rewording a checklist being brought in', () => {
     expect(asked).toEqual([120, 120, 10]);
     expect(out.map((r) => [r.at, r.text])).toEqual([[1, 'Item 2 is in place, signed'], [121, 'Item 122 is in place, signed'], [241, 'Item 242 is in place, signed']]);
   });
-  it('takes an item split in two as its first item and the rest, and asks for "(if applicable)" only where it fits', async () => {
-    const s = setup((c) => (!isReword(c) ? {} : { items: [{ n: 1, texts: ['Wetlands delineation complete (if applicable).', '  Section 404 permit in hand (if applicable).'], why: 'two conditions' }, { n: 2, texts: [], why: 'empty' }] }), {}, { shared: new Mem(), installId: 'pc' });
-    const out = val(await s.ai.reword!({ items: ['Wetlands delineation complete; any Section 404 permit in hand', 'Insurance in place'] }));
-    const also = ['  Section 404 permit in hand (if applicable).'];
-    const text = 'Wetlands delineation complete (if applicable).';
-    expect(out).toEqual([{ at: 0, text, also }]);
-    expect(s.calls.find(isReword)!.prompt).toContain('never to every item');
+  it('asks for no splitting or "(if applicable)"; an item a reply gives only as "texts" is not reworded', async () => {
+    const joined = 'Wetlands delineation complete; any Section 404 permit in hand';
+    const reply = { items: [
+      { n: 1, texts: ['Wetlands delineation complete.', 'Section 404 permit in hand.'], why: 'two' },
+      { n: 2, text: 'Insurance is in place.', why: 'unclear' },
+    ] };
+    const s = setup((c) => (!isReword(c) ? {} : reply), {}, { shared: new Mem(), installId: 'pc' });
+    const out = val(await s.ai.reword!({ items: [joined, 'Insurance'] }));
+    expect(out).toEqual([{ at: 1, text: 'Insurance is in place.' }]);
+    const prompt = s.calls.find(isReword)!.prompt;
+    expect(prompt).not.toMatch(/joins two conditions|if applicable|texts/);
   });
   it('a reply that cannot be read fails the whole review, so nothing half-asked is shown', async () => {
     const s = setup((c) => (isReword(c) ? 'not JSON at all' : {}), {}, { shared: new Mem(), installId: 'pc' });
@@ -155,8 +160,10 @@ describe('questions for the counterparty on what is unresolved (#2)', () => {
     let seed = 7;
     const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
     let calls = 0;
-    const phrased = (c: Call, keep: (l: string, n: number) => boolean) =>
-      ({ items: answer(c).items.filter((_, n) => keep(lines(c)[n], n)) });
+    const phrased = (c: Call, keep: (line: string, index: number, total: number) => boolean) => {
+      const points = lines(c);
+      return { items: answer(c).items.filter((_, index) => keep(points[index], index, points.length)) };
+    };
     const most = 2 * 2000 - 1;
     const shapes: [string, (c: Call) => unknown][] = [
       ['findings never phrased, empty', (c) => phrased(c, (l) => !isFinding(l))],
@@ -170,8 +177,8 @@ describe('questions for the counterparty on what is unresolved (#2)', () => {
       ['10% of points skipped at random', (c) => phrased(c, () => rnd() >= 0.1)],
       ['30% of points skipped at random', (c) => phrased(c, () => rnd() >= 0.3)],
       ['50% of points skipped at random', (c) => phrased(c, () => rnd() >= 0.5)],
-      ['the first half of every reply only', (c) => phrased(c, (_, n) => n < Math.floor(lines(c).length / 2))],
-      ['the last half of every reply only', (c) => phrased(c, (_, n) => n >= Math.floor(lines(c).length / 2))],
+      ['the first half of every reply only', (c) => phrased(c, (_, n, total) => n < Math.floor(total / 2))],
+      ['the last half of every reply only', (c) => phrased(c, (_, n, total) => n >= Math.floor(total / 2))],
     ];
     for (const [name, reply] of shapes) {
       calls = 0;
@@ -462,14 +469,23 @@ describe('questions for the counterparty on what is unresolved (#2)', () => {
   });
 });
 
+// the stand-in model pairs the list's repeats whenever both are in the call, as a model that reads well would
+const judgeOf = (all: string[], twins: [number, number][]) => (c: { prompt: string }) => {
+  const at = new Map(all.map((t, k) => [t, k]));
+  const shown = lines(c).map((t) => at.get(t)!);
+  const pos = new Map(shown.map((g, k) => [g, k + 1]));
+  const m = asking(c);
+  const pairs = [];
+  for (const [a, b] of twins) {
+    const x = pos.get(a);
+    const y = pos.get(b);
+    if (x && y && (x <= m || y <= m)) pairs.push(x <= m ? { a: x, b: y, why: 'same' } : { a: y, b: x, why: 'same' });
+  }
+  return { pairs };
+};
+
 describe('the duplicate check on a list of deal size', () => {
-  // the stand-in model pairs the list's repeats whenever both are in the call, as a model that reads well would
   const { items: list, repeats } = dealList();
-  const judgeOf = (all: string[], twins: [number, number][]) => (c: { prompt: string }) => {
-    const at = new Map(all.map((t, k) => [t, k])); const shown = lines(c).map((t) => at.get(t)!); const pos = new Map(shown.map((g, k) => [g, k + 1])); const m = asking(c); const pairs = [];
-    for (const [a, b] of twins) { const x = pos.get(a), y = pos.get(b); if (x && y && (x <= m || y <= m)) pairs.push(x <= m ? { a: x, b: y, why: 'same' } : { a: y, b: x, why: 'same' }); }
-    return { pairs };
-  };
   const judge = judgeOf(list, repeats);
   const sorted = (ps: number[][]) => ps.sort((x, y) => x[0] - y[0] || x[1] - y[1]);
 
@@ -542,22 +558,54 @@ describe('model-written text is kept whole up to one Excel cell (#1104)', () => 
     stand,
   );
   const sentence = 'Please send the signed and dated copy. ';
-  const CUT_NOTE = '… [cut: longer than Excel allows in one cell]';
   it('keeps a 2,500-character question whole', async () => {
     const text = 'q'.repeat(2500);
     expect(val(await phraseWith(text).ai.phrase!({ dealId: 'd', items: point }))).toEqual([text]);
   });
-  it('cuts a 40,000-character question at a sentence and ends it with the visible note', async () => {
+  it('asks again for a 40,000-character question, and keeps the shorter one whole', async () => {
     const text = sentence.repeat(1000);
-    const [question] = val(await phraseWith(text).ai.phrase!({ dealId: 'd', items: point }));
-    expect(question!.length).toBeLessThanOrEqual(32767);
-    expect(question!.endsWith(CUT_NOTE)).toBe(true);
-    expect(question!.startsWith(sentence)).toBe(true);
+    let n = 0;
+    const answer = () => ({ items: [{ id: point[0].id, text: n === 1 ? text : 'Please send it.' }] });
+    const s = setup((c) => (isPhrase(c) ? (++n, answer()) : {}), {}, stand);
+    expect(val(await s.ai.phrase!({ dealId: 'd', items: point }))).toEqual(['Please send it.']);
+    expect(n).toBeGreaterThan(1);
+    expect(s.calls.filter(isPhrase)[1].prompt).toContain('Your last reply had a text over 29,490 characters');
+  });
+  it('never saves a question that is over the target on every try, cut or whole', async () => {
+    const r = await phraseWith(sentence.repeat(1000)).ai.phrase!({ dealId: 'd', items: point });
+    expect(!r.ok && r.error.kind).toBe('failed');                                // shown to the person, with Retry
+    expect(!r.ok && r.error.message).toBeTruthy();
+  });
+  it('a reply cut off after a whole 40,000-character reworded item does not offer that item', async () => {
+    const text = 'Wetlands delineation complete. '.repeat(1300);
+    const cutOff = `{"items": [{"n": 1, "text": "${text}"}, {"n": 2, "text": "Insurance is in place."},`
+      + ' {"n": 3, "text": "Ti';
+    let n = 0;
+    const second = { items: [{ n: 1, text: 'Insurance is in place.' }] };
+    const s = setup((c) => (isReword(c) ? (++n === 1 ? cutOff : second) : {}), {}, stand);
+    const r = await s.ai.reword!({ items: ['Wetlands', 'Insurance', 'Title'] });
+    const offered = r.ok ? r.value : [];
+    expect(offered.some((x) => x.text.length > 29_490)).toBe(false);             // never offered, cut or whole
+    expect(r.ok || r.error.kind === 'failed').toBe(true);                        // and if it fails, the person is told
   });
   it('keeps a 700-character reworded item whole', async () => {
     const text = 'Wetlands delineation complete. '.repeat(22).trim();
     const s = setup((c) => (isReword(c) ? { items: [{ n: 1, text, why: 'unclear' }] } : {}), {}, stand);
     expect(val(await s.ai.reword!({ items: ['Wetlands'] }))[0].text).toBe(text);
+  });
+  it('asks again for a 40,000-character reworded item, and fails the review if every try is over', async () => {
+    const text = 'Wetlands delineation complete. '.repeat(1300);
+    let n = 0;
+    const shorter = 'Wetlands delineation is complete.';
+    const answer = () => ({ items: [{ n: 1, text: n === 1 ? text : shorter }] });
+    const once = setup((c) => (isReword(c) ? (++n, answer()) : {}), {}, stand);
+    expect(val(await once.ai.reword!({ items: ['Wetlands'] }))).toEqual([{ at: 0, text: shorter }]);
+    expect(once.calls.filter(isReword)[1].prompt).toContain('Your last reply had a text over 29,490 characters');
+    const never = setup((c) => (isReword(c) ? { items: [{ n: 1, text }] } : {}), {}, stand);
+    const r = await never.ai.reword!({ items: ['Wetlands'] });
+    // the review fails, shown to the person
+    expect(!r.ok && r.error.kind).toBe('failed');
+    expect(!r.ok && r.error.message).toBeTruthy();
   });
   it('asks for no reason on a rewording, and returns none even when the model gives one', async () => {
     const why = ` clear\n  reason ${'long '.repeat(40)}\t`;
@@ -565,10 +613,126 @@ describe('model-written text is kept whole up to one Excel cell (#1104)', () => 
     expect(val(await s.ai.reword!({ items: ['Wetlands'] }))).toEqual([{ at: 0, text: 'Wetlands delineation is complete' }]);
     expect(s.calls.find(isReword)!.prompt).not.toContain('"why"');
   });
-  it('keeps all eight parts of a split item', async () => {
-    const texts = Array.from({ length: 8 }, (_, k) => `Condition ${k + 1} is met`);
-    const s = setup((c) => (isReword(c) ? { items: [{ n: 1, texts, why: 'many' }] } : {}), {}, stand);
-    const [row] = val(await s.ai.reword!({ items: ['A; B; C; D; E; F; G; H'] }));
-    expect([row.text, ...row.also!]).toEqual(texts);
+});
+
+describe('the duplicate check when the service refuses a call as too long (#452)', () => {
+  const { items: list } = dealList();
+  const refuse = () => {
+    throw tooLong('too long', 400);
+  };
+  /** what the stand-in service takes: a call showing more characters than `most` is refused as too long */
+  const refuseOver = (most: number, judge: (c: { prompt: string }) => unknown) => (c: Call) => {
+    if (!isSame(c)) return {};
+    return lines(c).join('\n').length > most ? refuse() : judge(c);
+  };
+
+  it('cuts both sides it shows: 7,000 items and the general list are all compared within the limit', async () => {
+    const second = list.map((t) => `${t} (second set)`);
+    const third = list.slice(0, 2200).map((t) => `${t} (third set)`);
+    const long = [...list, ...second, ...third];
+    const general = range(0, 100).map((k) => `General item ${k} is in place`);
+    expect(long.length).toBe(7000);
+    // within a part, across the parts, across the halves of a part, and with the general list
+    const twins: [number, number][] = [[5, 4000], [3500, 6100], [10, 6990], [2990, 3010], [100, 7005], [1400, 1600]];
+    const limit = 5000;
+    const judge = judgeOf([...long, ...general], twins);
+    const takes = (c: Call) => lines(c).length <= limit;
+    const s = setup((c) => (isSame(c) && !takes(c) ? refuse() : judge(c)), {}, { shared: new Mem(), installId: 'pc' });
+    const out = val(await s.ai.sameMeaning!({ items: long, against: general }));
+    expect(out.pairs.map((p) => [p.a, p.b, p.inAgainst])).toEqual([
+      [5, 4000, false],
+      [10, 6990, false],
+      [100, 5, true],
+      [1400, 1600, false],
+      [2990, 3010, false],
+      [3500, 6100, false],
+    ]);
+    expect(out.missed).toBeUndefined();
+    const asked = s.calls.filter(isSame);
+    expect(asked.filter((c) => !takes(c)).length).toBeLessThanOrEqual(6);
+    expect(asked.filter(takes).length).toBeLessThanOrEqual(30);
+  }, 60_000);
+
+  it('compares each pair once after a cut: 2,000 items and 300 general items, 200 lines to a call', async () => {
+    const items = list.slice(0, 2000);
+    const general = range(0, 300).map((k) => `General item ${k} is in place`);
+    const all = [...items, ...general];
+    const place = new Map(all.map((t, k) => [t, k]));
+    const width = all.length;
+    const compared = new Uint8Array(width * width);
+    let pairs = 0;
+    let answered = 0;
+    const s = setup((c) => {
+      if (!isSame(c)) return {};
+      if (lines(c).length > 200) return refuse();
+      answered++;
+      const here = lines(c).map((t) => place.get(t)!);
+      const mine = here.slice(0, asking(c));
+      const rest = here.slice(asking(c));
+      const crossing = c.prompt.includes('outside that range');
+      mine.forEach((a, at) => {
+        for (const b of crossing ? rest : [...mine.slice(at + 1), ...rest]) {
+          const key = Math.min(a, b) * width + Math.max(a, b);
+          compared[key]++;
+          pairs++;
+        }
+      });
+      return { pairs: [] };
+    }, {}, { shared: new Mem(), installId: 'pc' });
+    const out = val(await s.ai.sameMeaning!({ items, against: general }));
+    expect(out.missed).toBeUndefined();
+    expect(compared.reduce((most, count) => Math.max(most, count), 0)).toBe(1);
+    expect(pairs).toBe((2000 * 1999) / 2 + 2000 * 300);
+    // the same list took 727 calls when each cut call compared the items brought in with each other again
+    expect(answered).toBeLessThanOrEqual(380);
+  }, 120_000);
+
+  it('never sends a call as heavy as one the service refused, and asks the rest at the smaller size', async () => {
+    const items = list.slice(0, 200);
+    const sizes: { weight: number; refused: boolean }[] = [];
+    const judge = judgeOf(items, [[10, 100], [120, 170]]);
+    const s = setup((c) => {
+      if (!isSame(c)) return {};
+      const weight = lines(c).join('\n').length;
+      sizes.push({ weight, refused: weight > 600 });
+      return weight > 600 ? refuse() : judge(c);
+    }, {}, { shared: new Mem(), installId: 'pc' });
+    const out = val(await s.ai.sameMeaning!({ items, against: [] }));
+    expect(out.pairs.map((p) => [p.a, p.b])).toEqual([[10, 100], [120, 170]]);
+    expect(out.missed).toBeUndefined();
+    sizes.forEach(({ weight }, k) => {
+      const before = sizes.slice(0, k).filter((size) => size.refused).map((size) => size.weight);
+      // weight is counted in characters here, the app's estimate in tokens of them: the same order
+      if (before.length) expect(weight).toBeLessThan(Math.min(...before));
+    });
+  });
+
+  it('sends a pair that cannot be cut however heavy the refused ones were estimated to be', async () => {
+    // four texts of one length, so the estimate cannot tell them apart; the service counts the first two as heavy
+    const items = [1, 2, 3, 4].map((k) => `Item ${k} is in place`);
+    const weight = new Map(items.map((t, k) => [t, [100, 100, 20, 20][k]]));
+    const judge = judgeOf(items, [[0, 2], [1, 3], [2, 3]]);
+    const sent: number[] = [];
+    const s = setup((c) => {
+      if (!isSame(c)) return {};
+      const total = lines(c).reduce((sum, t) => sum + weight.get(t)!, 0);
+      sent.push(total);
+      return total > 150 ? refuse() : judge(c);
+    }, {}, { shared: new Mem(), installId: 'pc' });
+    const out = val(await s.ai.sameMeaning!({ items, against: [] }));
+    expect(out.pairs.map((p) => [p.a, p.b])).toEqual([[0, 2], [1, 3], [2, 3]]);
+    expect(out.missed).toEqual({ kind: 'failed', at: [0] });
+    // the light pair was sent although a pair of the same length was refused
+    expect(sent).toContain(40);
+  });
+
+  it('a pair too long even when shown alone leaves only its item missed, to be asked about again', async () => {
+    // two items that are each too long to be shown with the other, in a list of items the service takes by the dozen
+    const items = list.slice(0, 200).map((t, k) => (k === 50 || k === 150 ? `${t} ${'x'.repeat(400)}` : t));
+    const judge = judgeOf(items, [[10, 100], [120, 170]]);
+    const s = setup(refuseOver(600, judge), {}, { shared: new Mem(), installId: 'pc' });
+    const out = val(await s.ai.sameMeaning!({ items, against: [] }));
+    expect(out.pairs.map((p) => [p.a, p.b])).toEqual([[10, 100], [120, 170]]);
+    expect(out.missed).toEqual({ kind: 'failed', at: [50] });
   });
 });

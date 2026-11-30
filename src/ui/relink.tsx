@@ -8,12 +8,12 @@ import type { ComponentChildren } from 'preact';
 import { Icon } from './icons';
 import { StartCutPath } from './folderRow';
 import { Modal } from './dialogs';
-import { closeLocate, locate, locateFoldersView, useLocated } from '../app/relink';
+import { closeLocate, dealsNamed, locate, locateFoldersView, useLocated } from '../app/relink';
 
 /** "42 folders · Proseware, Wingtip, Alpine and 8 more": the deals named, the full list on hover. A folder still to be
  *  located says why first, in red: "Not found on this PC", or "Files not found" for one that opens empty. */
 function Deals({ n, deals, why }: { n: number; deals: string[]; why?: string }) {
-  const names = deals.length > 4 ? `${deals.slice(0, 3).join(', ')} and ${deals.length - 3} more` : deals.join(', ');
+  const names = dealsNamed(deals);
   const line = `${n.toLocaleString('en-US')} folder${n === 1 ? '' : 's'} · ${names}`;
   return <div class="p" title={deals.join(', ')}>{why && <><span class="lfwhy">{why}</span> · </>}{line}</div>;
 }

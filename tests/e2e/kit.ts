@@ -50,6 +50,12 @@ export function carry(a: string, b: string) {
   }
 }
 
+/** the shell's scheduler: a frame, looked up when it is asked for, so a test can stand in for the frame (peerRender) */
+const onFrame = (fn: () => void) => {
+  const frame = requestAnimationFrame(fn);
+  return () => cancelAnimationFrame(frame);
+};
+
 export interface PcApp { backend: Backend; store: Store; service: ModelService; dirs: { shared: string; local: string; work: string } }
 /** one PC: its own local and work folders, its copy of the sync folder, the real backend, and the app's store on it */
 export async function pcApp(root: string, name: string, o: {
@@ -72,7 +78,7 @@ export async function pcApp(root: string, name: string, o: {
     repo: backend.repo, ai: backend.ai, docs: backend.docs, session: backend.session,
     fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) } as any, sheets: csvCodec, local: new MemoryLocal(),
     clock: { now: () => new Date().toISOString() }, ids: ulidIds,
-  }, COMMANDS);
+  }, COMMANDS, { schedule: onFrame });
   await store.boot();
   return { backend, store, service: o.service, dirs };
 }

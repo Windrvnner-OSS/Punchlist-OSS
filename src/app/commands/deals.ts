@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { control } from '../../control';
 import { define } from '../command';
 import { Deal, DealGroup, DealId, Folder, Tombstone, memberId } from '../../domain/model';
 import { firstMember } from './members';
@@ -8,7 +9,7 @@ import { windowsPath } from '../../domain/sheets';
 import { addItems, missingItems, setOff, usableFirm } from './checklist';
 
 /** the longest a folder's label can be, on a new deal, on folders added later and when it is changed */
-export const FOLDER_LABEL_MAX = 60;
+export const FOLDER_LABEL_MAX = control.limits.folderLabelMax;
 const LabelText = z.string().trim().max(FOLDER_LABEL_MAX, `Keep the label under ${FOLDER_LABEL_MAX} characters`);
 // Older operations and callers can write deal records without asking this PC to index a folder.
 const IndexHere = z.literal(true).optional();
@@ -23,7 +24,7 @@ export const cleanName = (n: string) => n.trim();
  */
 export const sameName = (n: string) => n.trim().replace(/\s+/g, ' ');
 /** the longest name a deal can have, "Project " included, whether it was made or renamed */
-export const DEAL_NAME_MAX = 120;
+export const DEAL_NAME_MAX = control.limits.dealNameMax;
 /**
  * The word "Project" at the start of a deal's name, in any capitals, followed by anything but a letter, accent or
  * digit: "Project-Contoso", "Project: Contoso" and "Project" have it, "Projector" and "Project2" do not. Misspellings are
@@ -94,6 +95,7 @@ export const CreateDeal = define({
       audit: [{ kind: 'created', recordId: id, dealId: id, text: name }],
       indexFolders: input.indexHere ? deal.folders.map((folder) => folder.path) : undefined,
       message: `${name} created`,
+      dealIds: [id],
       alwaysSay: input.indexHere,
       // the firm's general list goes on the new deal straight after, in an operation of its own: a deal's items are filed
       // under the deal, and this change is filed with the list of deals
@@ -336,6 +338,7 @@ export const EditDeal = define({
       inverse: { command: 'EditDeal', input: { dealId: d.id, ...before, itemsOff: [...add.ids, ...on.value.changed], itemsOn: off.value.changed,
         offBySwap: [...(input.swap ? add.ids : []), ...on.value.changed.filter((id) => state.items[id]?.offBySwap)] } },
       message: said.join(' · '),
+      dealIds: [d.id],
     });
   },
 });

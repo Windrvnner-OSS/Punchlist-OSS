@@ -1,7 +1,7 @@
 // @vitest-environment node
 // The deal memo's model-written parts: a rating of each open finding, kept in the deal's shared check log until the
 // finding's words change, and a summary of facts with no advice in it.
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { nodeAi, type AiDocs } from '../../src/backend/ai';
 import { StandInService } from '../../src/backend/service';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
@@ -11,6 +11,13 @@ import { memoContent, type Rating } from '../../src/domain/memo';
 import { memoDocument } from '../../src/domain/memoDoc';
 import { memRepo, type MemRepo } from '../adapters/memRepo';
 import { scaleMemoInput } from '../fixtures/memoScale';
+
+const setting = vi.hoisted(() => ({ memoRateBatch: 40 }));
+vi.mock('../../src/control', async (original) => {
+  const actual = await original<typeof import('../../src/control')>();
+  const limits = { ...actual.control.limits, get memoRateBatch() { return setting.memoRateBatch; } };
+  return { ...actual, control: { ...actual.control, limits } };
+});
 
 class Mem implements Folder { files = new Map<string, string>(); list() { return [...this.files.keys()]; } size(n: string) { return this.files.get(n)?.length ?? -1; } read(n: string) { return this.files.get(n) ?? null; } append(n: string, t: string) { this.files.set(n, (this.files.get(n) ?? '') + t); } write(n: string, t: string) { this.files.set(n, t); } }
 type Call = { model: string; prompt: string };
@@ -117,13 +124,26 @@ describe('the deal memo’s ratings and summary', () => {
     expect(s.rates[1].prompt).toContain('f_1 (Technical)'); expect(s.rates[1].prompt).not.toContain('f_2 (Technical)');
   });
 
-  it('sends back a summary that advises, and fails the memo if it still does (#1065)', async () => {
-    const advice = { paragraphs: ['A solar project. The lenders should insist on a higher contingency.'] };
-    const once = setup(by({ f_1: 'High' }), (_c, n) => (n === 1 ? advice : { paragraphs: ['A solar project. Contingency is 4% of EPC.'] }));
+  it('keeps a summary as the model wrote it, whatever words it uses: the prompt alone guards against it', async () => {
+    const said = {
+      paragraphs: ['A solar project. The lenders should insist on a higher contingency. We recommend a P90 case.'],
+    };
+    const s = setup(by({ f_1: 'High' }), () => said);
+    await deal(s.repo);
+    await finding(s.repo, 'f_1', 'One');
+    expect(val(await s.ai.memo!('d1')).summary).toEqual(said.paragraphs);
+    expect(s.sums).toHaveLength(1);
+    expect(s.sums[0].prompt).toContain('no advice');
+  });
+
+  it('sends back an empty summary, and fails the memo if it is still empty (#1065)', async () => {
+    const good = { paragraphs: ['A solar project. Contingency is 4% of EPC.'] };
+    const once = setup(by({ f_1: 'High' }), (_c, n) => (n === 1 ? { paragraphs: [] } : good));
     await deal(once.repo); await finding(once.repo, 'f_1', 'One');
-    expect(val(await once.ai.memo!('d1')).summary).toEqual(['A solar project. Contingency is 4% of EPC.']);
-    expect(once.sums[1].prompt).toContain('That gives advice or a judgment. Write it again with facts only.');
-    const never = setup(by({ f_1: 'High' }), () => advice); await deal(never.repo); await finding(never.repo, 'f_1', 'One');
+    expect(val(await once.ai.memo!('d1')).summary).toEqual(good.paragraphs);
+    const never = setup(by({ f_1: 'High' }), () => ({ paragraphs: [] }));
+    await deal(never.repo);
+    await finding(never.repo, 'f_1', 'One');
     const m = await never.ai.memo!('d1');
     expect(!m.ok && m.error.kind).toBe('failed');
     expect(never.sums.map((c) => c.model)).toEqual(['standard', 'standard', 'thorough']);
@@ -161,6 +181,21 @@ describe('the deal memo’s ratings and summary', () => {
     for (let k = 0; k < 45; k++) await finding(s.repo, `f_${k}`, `Finding ${k}`);
     const m = val(await s.ai.memo!('d1'));
     expect(Object.keys(m.ratings).length).toBe(45); expect(s.rates.map((c) => c.prompt.match(/^f_\w+ \(/gm)!.length)).toEqual([40, 5]);
+  });
+
+  it.each([10, 25])('rates findings %i at a time, as limits.memoRateBatch says', async (batch) => {
+    setting.memoRateBatch = batch;
+    const s = setup((c) => ({
+      ratings: [...c.prompt.matchAll(/^(f_\w+) \(/gm)].map((m) => ({ id: m[1], rating: 'Low' })),
+    }));
+    await deal(s.repo);
+    for (let k = 0; k < 100; k++) await finding(s.repo, `f_${k}`, `Finding ${k}`);
+    const m = val(await s.ai.memo!('d1'));
+    expect(Object.keys(m.ratings).length).toBe(100);
+    expect(s.rates.map((c) => c.prompt.match(/^f_\w+ \(/gm)!.length)).toEqual(
+      Array.from({ length: Math.ceil(100 / batch) }, (_, k) => Math.min(batch, 100 - k * batch)),
+    );
+    setting.memoRateBatch = 40;
   });
 
   it('sizes a part of findings to the input limit with each finding\'s id counted (#1162)', async () => {

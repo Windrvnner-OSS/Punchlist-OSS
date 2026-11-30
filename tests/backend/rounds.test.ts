@@ -4,6 +4,9 @@
 import { describe, it, expect } from 'vitest';
 import {
   view,
+  keptRound,
+  resultGroups,
+  isLatestCheck,
   factsOf,
   need,
   undone,
@@ -31,6 +34,51 @@ const plan = (id: string, kind: RoundDef['kind'], pieces: Piece[], more: Partial
 });
 
 describe('the state of a round, from its lines', () => {
+  it('does not follow a nonstring merge destination from a damaged log', () => {
+    const invalidId: string = JSON.parse('1');
+    const lines = [
+      L({ plan: plan('2', 'quick', []) }),
+      L({ plan: plan(invalidId, 'quick', []) }),
+      L({ merged: { round: '2', into: invalidId, extra: [] } }),
+    ];
+    expect(keptRound(view(lines), '2')?.def.id).toBe('2');
+    expect(resultGroups(lines)('2')).toBe('2');
+  });
+
+  it('ignores a merge record into a higher round id in both readers (#1457)', () => {
+    const lines = [
+      L({ plan: plan('a', 'quick', []) }),
+      L({ plan: plan('b', 'quick', []) }),
+      L({ merged: { round: 'a', into: 'b', extra: [] } }),
+    ];
+    expect(keptRound(view(lines), 'a')?.def.id).toBe('a');
+    expect(resultGroups(lines)('a')).toBe('a');
+    expect(view(lines).rounds.get('a')?.end).toBeNull();
+    expect(view(lines).rounds.get('b')?.ids).toEqual(new Set(['b']));
+  });
+
+  it('ignores both records of a two-round merge loop in both readers (#1457)', () => {
+    const lines = [
+      L({ plan: plan('a', 'quick', []) }),
+      L({ plan: plan('b', 'quick', []) }),
+      L({ merged: { round: 'b', into: 'a', extra: [] } }),
+      L({ merged: { round: 'a', into: 'b', extra: [] } }),
+    ];
+    expect(keptRound(view(lines), 'a')?.def.id).toBe('a');
+    expect(resultGroups(lines)('a')).toBe('a');
+  });
+
+  it('orders checks by their openings when the older check plans later (#795)', () => {
+    const rounds = view([
+      L({ opening: { id: 'A', kind: 'deep', by: 'a' } }),
+      L({ opening: { id: 'B', kind: 'first', by: 'b' } }, 'b'),
+      L({ plan: plan('B', 'first', [], { by: 'b' }) }, 'b'),
+      L({ plan: plan('A', 'deep', []) }),
+    ]);
+    expect(isLatestCheck(rounds, 'A')).toBe(false);
+    expect(isLatestCheck(rounds, 'B')).toBe(true);
+  });
+
   it('an opening ends with its round line, a done that names it, a merge or an abandonment; a round ends done, merged or abandoned', () => {
     const v = view([L({ opening: { id: 'r1', kind: 'first', by: 'a' } }), L({ opening: { id: 'r2', kind: 'quick', by: 'b' } }, 'b'), L({ opening: { id: 'r3', kind: 'first', by: 'a' } }),
       L({ plan: plan('r1', 'first', [item('x')]) }), L({ done: { items: [], opening: 'r2' } }, 'b'), L({ merged: { round: 'r3', into: 'r1', extra: [item('y')] } })]);

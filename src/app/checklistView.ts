@@ -93,6 +93,15 @@ const rareFilters: Filter[] = ['gone', 'person', 'off'];
 export function foldedChecklistFilters(filters: [Filter, string][], folded: boolean) {
   return folded ? filters.filter(([key]) => rareFilters.includes(key)) : [];
 }
+
+/** The header's filters split into those drawn in the row and those folded into the menu; the menu button is on
+ * when the filter that is on sits in the menu (#1394). */
+export function checklistFilterSplit(filters: [Filter, string][], folded: boolean, on: Filter) {
+  const inMenu = foldedChecklistFilters(filters, folded);
+  const shown = filters.filter(([key]) => !inMenu.some(([foldedKey]) => foldedKey === key));
+  return { shown, folded: inMenu, activeFolded: inMenu.some(([key]) => key === on) };
+}
+
 const standingOrder: ItemKind[] = ['finding', 'gone', 'gap', 'open', 'person', 'satisfied'];
 
 function uncheckedRow(item: Item): ChecklistRow {

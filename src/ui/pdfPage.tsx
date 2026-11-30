@@ -2,6 +2,7 @@
 // One page of a PDF in reading mode, drawn by PDF.js, which is loaded the first time a PDF is shown.
 import type { RefObject } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { useStore } from './hooks';
 import workerSrc from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
 
 async function loadPdfJs() {
@@ -96,6 +97,7 @@ async function drawPdfPage(url: string, page: number, sheet: RefObject<HTMLEleme
 export function PdfPage({ url, page, zoom, onPages }: {
   url: string; page: number; zoom: number; onPages: (url: string, n: number) => void;
 }) {
+  const store = useStore();
   const sheet = useRef<HTMLElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const drawn = useRef(false);
@@ -112,10 +114,10 @@ export function PdfPage({ url, page, zoom, onPages }: {
       }
     };
     // a zoom waits for the steps to settle
-    const timer = window.setTimeout(() => void draw(), drawn.current ? 120 : 0);
+    const cancelDraw = store.after(drawn.current ? 120 : 0, () => void draw());
     return () => {
       job.gone = true;
-      clearTimeout(timer);
+      cancelDraw();
       job.task?.cancel();
     };
   }, [url, page, zoom]);

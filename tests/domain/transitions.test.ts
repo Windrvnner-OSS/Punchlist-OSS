@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, it, expect } from 'vitest';
 import { setQuestionStatus, setResponse, setFindingStatus, isDraftStale, editQuestionField, checkFinding } from '../../src/domain/transitions';
 import { Question, Finding, wordingHash } from '../../src/domain/model';

@@ -31,9 +31,10 @@ export type EarlierOptions = Partial<Omit<EarlierLimits, 'compactAt'>>
 /** the earlier-responses agent over a kit; `find` looks for the responses to one question */
 export function earlierAgent(kit: AgentKit, opts: EarlierOptions = {}) {
   const limits: EarlierLimits = {
-    turns: Math.max(1, opts.turns ?? 25),
-    searchPage: Math.max(1, opts.searchPage ?? 25),
-    compactAt: (model) => (typeof opts.compactAt === 'function' ? opts.compactAt(model) : opts.compactAt ?? 125_000),
+    turns: Math.max(1, opts.turns ?? control.limits.chatTurns),
+    searchPage: Math.max(1, opts.searchPage ?? control.limits.searchPage),
+    compactAt: (model) => (typeof opts.compactAt === 'function'
+      ? opts.compactAt(model) : opts.compactAt ?? control.limits.compactAt),
   };
   return {
     find(question: AgentQuestion): Promise<FoundEarlier> {

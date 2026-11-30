@@ -3,7 +3,9 @@
  * The check agent's tools (agentCheckLoop.ts): a folder opened shows only its direct contents, a find returns paths and
  * summaries and never text, a read attaches documents, and a run that cannot answer says how it ended.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { chatAgent } from '../../src/backend/agent';
+import { earlierAgent } from '../../src/backend/agentEarlier';
 import { checkAgent, type CheckQuestion } from '../../src/backend/agentCheckLoop';
 import { inlineCheckTools, checkToolSpecs } from '../../src/backend/agentCheckTools';
 import { inlineTools, toolSpecs } from '../../src/backend/agentPrompts';
@@ -11,12 +13,27 @@ import { treeKit } from '../../src/backend/agentTreeKit';
 import type { AgentKit, Ask } from '../../src/backend/agentKit';
 import type { DocRecord } from '../../src/backend/documents';
 
+/** the settings the agent reads when its caller gives no limits; each test sets the ones it needs */
+const setting = vi.hoisted(() => ({ chatTurns: 25, searchPage: 25, compactAt: 125_000, docsPerCall: 8 }));
+vi.mock('../../src/control', async (original) => {
+  const actual = await original<typeof import('../../src/control')>();
+  const limits = {
+    ...actual.control.limits,
+    get chatTurns() { return setting.chatTurns; },
+    get searchPage() { return setting.searchPage; },
+    get compactAt() { return setting.compactAt; },
+    get docsPerCall() { return setting.docsPerCall; },
+  };
+  return { ...actual, control: { ...actual.control, limits } };
+});
+
 const ITEM = `i_${'a'.repeat(24)}`;
 const ITEM_2 = `i_${'b'.repeat(24)}`;
 const rec = (n: number, rel: string, summary?: string): DocRecord => ({
   docId: `doc_${String(n).padStart(24, '0')}`, hash: 'h', name: rel.split('/').pop()!, folder: 'D:/Room', rel,
   size: 1, pages: 3, ...(summary ? { summary } : {}),
 });
+const MANY = Array.from({ length: 6 }, (_, i) => rec(20 + i, `Many/File ${i}.pdf`));
 const RECORDS = [
   rec(1, 'Finance/Credit Agreement.pdf', 'Senior facility, lock-up ratio 1.25x'),
   rec(2, 'Finance/Facilities/Fee Letter.pdf', 'Arrangement fees'),
@@ -114,6 +131,15 @@ describe('a check run', () => {
     expect(resultOf(seen, 2)).toContain('No folder “Nowhere”');
     expect(resultOf(seen, 2)).toContain('Finance — 3 documents');
     expect(resultOf(seen, 2)).not.toContain('Permits');
+  });
+
+  it('tells a folder opened already from one spelled in other capitals, which is no folder of the deal', async () => {
+    const say = [folder('Finance'), folder('finance'), folder('Finance')];
+    const { kit, seen } = kitWith((n) => say[n - 1] ?? answerOf({ id: ITEM, result: 'gap' }));
+    await agent(kit).check(question());
+    expect(resultOf(seen, 3)).toContain('No folder “finance”');
+    expect(resultOf(seen, 3)).not.toContain('already');
+    expect(resultOf(seen, 4)).toContain('You opened “Finance” already');
   });
 
   it('finds documents by their paths with summaries, and says a repeated find was made already', async () => {
@@ -214,5 +240,73 @@ describe('a check run', () => {
       ? { tool: 'read', docs: ['Permits/Permit.pdf'] } : answerOf({ id: ITEM, result: 'gap' })));
     await agent(kit).check(question());
     expect(resultOf(seen, 2)).toContain('Not found: Permits/Permit.pdf');
+  });
+});
+
+describe('with no limits from its caller, the check agent reads the control file', () => {
+  it.each([2, 3, 5])('works %i turns, as limits.chatTurns says, and then ends capped', async (turns) => {
+    setting.chatTurns = turns;
+    const { kit } = kitWith((n) => find(`word${n}`));
+    const done = await checkAgent(kit).check(question());
+    expect(done.outcome).toBe('capped');
+    expect(done.trail).toHaveLength(turns - 1);
+    setting.chatTurns = 25;
+  });
+
+  /** a folder of six files, more than a page of the settings below */
+  const many = () => treeKit({
+    dealId: 'd1', records: MANY, shut: new Map(), clean: new Map(), where: (r) => r.rel, rank: () => [],
+  });
+  it.each([1, 2, 4])('lists %i files of a folder to a page, as limits.searchPage says', async (page) => {
+    setting.searchPage = page;
+    const { kit, seen } = kitWith((n) => (n === 1 ? folder('Many') : answerOf({ id: ITEM, result: 'gap' })),
+      { tree: many } as Partial<AgentKit>);
+    await checkAgent(kit).check(question());
+    expect(resultOf(seen, 2).split('\n').filter((l) => /^ {2}Many\//.test(l))).toHaveLength(page);
+    setting.searchPage = 25;
+  });
+
+  it('keeps a folder listing within half of what limits.compactAt lets a conversation hold', async () => {
+    const listed = async () => {
+      const { kit, seen } = kitWith((n) => (n === 1 ? folder('Many') : answerOf({ id: ITEM, result: 'gap' })),
+        { tree: many } as Partial<AgentKit>);
+      await checkAgent(kit).check(question());
+      return resultOf(seen, 2).split('\n').filter((l) => /^ {2}Many\//.test(l)).length;
+    };
+    expect(await listed()).toBe(6);
+    setting.compactAt = 40;
+    const cut = await listed();
+    setting.compactAt = 125_000;
+    expect(cut).toBeGreaterThan(0);
+    expect(cut).toBeLessThan(6);
+  });
+
+  it.each([1, 3])('shows %i documents of a find to a page, as limits.docsPerCall says', async (width) => {
+    setting.docsPerCall = width;
+    const { kit, seen } = kitWith((n) => (n === 1 ? find('e') : answerOf({ id: ITEM, result: 'gap' })));
+    await checkAgent(kit).check(question());
+    expect(resultOf(seen, 2).split('\n').filter((l) => /\.pdf/.test(l))).toHaveLength(width);
+    setting.docsPerCall = 8;
+  });
+
+  it.each([2, 4])('has the earlier-responses agent work %i turns, as limits.chatTurns says', async (turns) => {
+    setting.chatTurns = turns;
+    const { kit, seen } = kitWith((n) => ({ tool: 'search', query: `lock-up ${n}` }), {
+      words: () => new Set(['lock']), questions: async () => [], dealName: async () => 'Deal',
+    });
+    const found = await earlierAgent(kit).find(question());
+    setting.chatTurns = 25;
+    expect(found.outcome).toBe('capped');
+    expect(seen.prompts).toHaveLength(turns);
+  });
+
+  it.each([2, 4])('has the chat agent work %i turns, as limits.chatTurns says', async (turns) => {
+    setting.chatTurns = turns;
+    const { kit, seen } = kitWith((n) => ({ tool: 'search', what: 'qa', query: `lock-up ${n}` }), {
+      words: () => new Set(['lock']), questions: async () => [], dealName: async () => 'Deal',
+    });
+    await chatAgent(kit).answer(question());
+    setting.chatTurns = 25;
+    expect(seen.prompts).toHaveLength(turns);
   });
 });
