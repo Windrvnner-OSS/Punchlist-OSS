@@ -2791,7 +2791,8 @@ export function nodeAi(o: AiOptions) {
       const stopped = stop as 'unreachable' | 'failed' | null;    // set by the parts as they ran
       if (stopped) for (const p of parts.slice(next)) lost.lose(p.mine, stopped);
       // items not compared are said to be so for the likelier of the two reasons, and listed, so they can be asked about again
-      const items = lost.size; const kind = lost.kind();
+      const items = lost.size;
+      const kind = lost.kind();
       if (items && !answered) {
         return fail({ kind, message: kind === 'unreachable' ? `${SERVICE} could not be reached.` : UNREAD_REPLY });
       }
