@@ -57,7 +57,10 @@ function Shell() {
       requestAnimationFrame(() => { const back = backTo.map((sel) => document.querySelector<HTMLElement>(sel)).find(Boolean); if (back) back.focus(); else if (!document.activeElement || document.activeElement === document.body) document.getElementById('view')?.focus({ preventScroll: true }); });
     };
     // #1408: the app remembers the page left for a finding; the first apply, on mount, leaves nothing
-    const changed = (e: HashChangeEvent) => { store.leftAddress(e.oldURL); apply(); };
+    const changed = (e: HashChangeEvent) => {
+      store.leftAddress(e.oldURL);
+      apply();
+    };
     apply();
     window.addEventListener('hashchange', changed);
     return () => window.removeEventListener('hashchange', changed);
