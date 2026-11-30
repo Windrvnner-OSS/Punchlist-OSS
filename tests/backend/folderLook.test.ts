@@ -3,7 +3,7 @@
 // folder that cannot be reached does (nothing).
 import { describe, it, expect, afterAll, vi } from 'vitest';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
-import { nodeDocuments, walk, walkQuietly } from '../../src/backend/documents';
+import { nodeDocuments, walk } from '../../src/backend/documents';
 import { nodeFolder } from '../../src/backend/nodeFolder';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
 import { StandInService } from '../../src/backend/service';
@@ -289,12 +289,6 @@ describe('looking at an indexed deal’s folders again', () => {
     expect(names(x.docs)).toContain('locked.csv'); expect(val(await x.docs.freshen!('d1'))).toBe('same');
   }, 60000);
 
-  it('the quiet listing is the same listing as the one a run reads, in the same order', async () => {
-    const root = tmp(); const vdr = path.join(root, 'vdr');
-    for (const rel of ['b/2.csv', 'b/10.csv', 'a.csv', 'B/x.csv', 'c/d/e.csv', '.hidden', '~$lock.docx', 'Thumbs.db', 'z/empty.csv']) put(vdr, rel, rel.endsWith('empty.csv') ? '' : csv(rel));
-    expect(await walkQuietly(vdr)).toEqual(walk(vdr));
-  });
-
   it('a folder inside the data room that this person may not open: changes elsewhere are still read, and once it opens it is read', async () => {
     const root = tmp(); const vdr = path.join(root, 'vdr'); for (let i = 0; i < 300; i++) put(vdr, `${String(i % 6).padStart(2, '0')} Section/Doc ${i}.csv`, csv(i));
     // "03 Section" may not be listed, as for a person the data room's permissions keep out
@@ -508,4 +502,10 @@ describe('looking at an indexed deal’s folders again', () => {
       for (const day of [1, 10, 29, 30, 31, 40, 60]) { skew = day * 86_400_000; expect(val(await x.docs.freshen!('d1'))).toBe('same'); expect(x.docs.unread!('d1')).toEqual(['30 Clean team']); }
     } finally { undo(); skew = 0; }
   }, 120000);
+  it('the listing is in a fixed order and holds every file but the housekeeping ones', async () => {
+    const root = tmp(); const vdr = path.join(root, 'vdr');
+    for (const rel of ['b/2.csv', 'b/10.csv', 'a.csv', 'B/x.csv', 'c/d/e.csv', '.hidden', '~$lock.docx', 'Thumbs.db', 'z/empty.csv']) put(vdr, rel, rel.endsWith('empty.csv') ? '' : csv(rel));
+    expect((await walk(vdr)).map((f) => f.rel)).toEqual(['.hidden', 'B/x.csv', 'a.csv', 'b/10.csv', 'b/2.csv', 'c/d/e.csv', 'z/empty.csv']);
+  });
+
 });
