@@ -76,7 +76,7 @@ class EarlierLoop {
         if (!reply) return this.ended('failed');
         if (strings(reply.notes).length) this.run.notes = strings(reply.notes).join(' ');
         const tool = toolOf(reply);
-        if (!tool) return this.ended('answered', this.named(reply));
+        if (!tool) return this.ended('answered', this.idsIn(reply));
         if (turnNumber === this.limits.turns) return this.ended('capped');
         this.run.done.push(await this.useTool(tool, reply));
       }
@@ -98,15 +98,10 @@ class EarlierLoop {
     return new Set(heads.flatMap((line) => questionIdsIn(line).slice(0, 1)));
   }
 
-  /** the ids a reply names, each once, in its order */
+  /** the ids a reply names, each once, in its order: `unusable` has seen to it that all were shown in a search */
   private idsIn(reply: unknown): string[] {
     const named = (reply as { earlier?: unknown } | null)?.earlier;
     return [...new Set(listOf(named).map((id) => String(id).trim()))];
-  }
-
-  private named(reply: Record<string, unknown>): string[] {
-    const shown = this.shown();
-    return this.idsIn(reply).filter((id) => shown.has(id));
   }
 
   /**

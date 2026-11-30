@@ -243,4 +243,18 @@ describe('a draft asks a model to search the Q&A log for earlier responses', () 
       expect(s.calls.find(isDraft)!.prompt).toContain(qid(1));
     });
   });
+
+  it('fails the draft rather than reuse an eligible question it was not shown, even with retries off', async () => {
+    const s = setup((c) => (isDraft(c) ? { status: 'none' } : {}), { d1: [FA] }, {
+      retry: { retries: 0, sleep: async () => {} },
+      earlier: (c) => (c.prompt.includes('You searched')
+        ? { earlier: [qid(1)] } : { tool: 'search', query: 'interconnection' }),
+    });
+    await deal(s.repo);
+    await questions(s.repo, [
+      answered(1, 'Which lock-up ratio applies?'), answered(2, 'The interconnection timetable?'),
+    ]);
+    expect((await draftOf(s)).ok).toBe(false);
+    expect(s.calls.filter(isDraft).length).toBe(0);
+  });
 });
