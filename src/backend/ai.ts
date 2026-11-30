@@ -316,9 +316,9 @@ const ADVISOR_RULE = `Some documents are ${ADVISOR_REPORTS}. ${NOT_ADVISOR_REPOR
   + 'An advisor’s report is vetted work: use it as a basis for your own, as one of the first places to look for an '
   + 'issue or a question, but do not take it as settled or weigh it above the documents themselves. Where the '
   + 'documents it covers are given, check it against them. Where it says it reviewed a document that is not given, '
-  + 'rely on the report for that document, cite the report, and do not call that document missing or raise a gap or '
-  + 'finding only because it is not given.';
-/** the system text of a read of documents; the issue sweep keeps BASE_RULES so it still raises an advisor's own points */
+  + 'name that document in "need" if seeing it would settle the point. If it cannot be had, rely on the report for it, '
+  + 'cite the report, and do not call that document missing or raise a gap or finding only because it is not there.';
+/** the system text of a read of documents; the issue sweep keeps BASE_RULES to still raise an advisor's own points */
 const RULES = `${BASE_RULES}\n${ADVISOR_RULE}`;
 
 type Outcome = 'ok' | 'finding' | 'gap' | 'unsettled';
@@ -3105,7 +3105,7 @@ export function nodeAi(o: AiOptions) {
         return undefined;
       }
       const prompt = `Documents:\n${listing}\n\n${ask}`;
-      const asked = { kind: 'verify', model, system: JSON_ONLY, files, prompt };
+      const asked = { kind: 'verify', model, system: `${JSON_ONLY}\n${ADVISOR_RULE}`, files, prompt };
       return askJson<{ stands?: unknown }>(asked, ['stands']);
     });
   }

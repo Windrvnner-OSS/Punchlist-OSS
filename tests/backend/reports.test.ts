@@ -1120,7 +1120,7 @@ describe('third-party reports in the app’s checks', () => {
     expect(s.reportCalls.length).toBe(before);
   });
 
-  it('the sweep keeps the plain rules: the advisor-report rule that stands in for a missing document is not sent to it', async () => {
+  it('the sweep keeps the plain rules: it is not sent the rule on a document an advisor reviewed', async () => {
     const s = setupReports(script, { d1: recs() }, { shared: new Mem(), installId: 'pc1', checklist, reports: script });
     await deal(s.repo);
     val(await s.ai.firstPass('d1'));

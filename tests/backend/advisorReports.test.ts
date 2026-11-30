@@ -3,11 +3,12 @@
 // missing: every call that reads documents carries one rule for it (RULES in ai.ts), the document picks name reports
 // as an early choice, and the issue sweep keeps its own text so it still raises an advisor's "not provided" points.
 import { describe, it, expect } from 'vitest';
-import { setup, doc, val, deal, itemsIn, Mem, OK, ask, isAgentAsk, type Call } from './reviewKit';
+import { setup, doc, val, deal, finding, itemsIn, Mem, OK, ask, isAgentAsk, type Call } from './reviewKit';
 import { ADVISOR_REPORTS } from '../../src/backend/reports';
 
 const FIRST = 'one of the first places to look';
-const NOT_GAP = 'do not call that document missing or raise a gap or finding only because it is not given';
+const NOT_GAP = 'do not call that document missing or raise a gap or finding only because it is not there';
+const NEED = 'name that document in "need" if seeing it would settle the point';
 /** a document the ranking finds for a question about "report" and "lease" */
 const room = (n: number, name: string) =>
   doc(n, name, { summary: name, keywords: ['report'], words: ['report', 'lease'] });
@@ -29,6 +30,7 @@ const allOk = (c: Call) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, ...OK
 const hasRule = (system: string | undefined) => {
   expect(system).toContain(FIRST);
   expect(system).toContain(NOT_GAP);
+  expect(system).toContain(NEED);
 };
 
 describe('every read of documents carries the advisor-report rule', () => {
@@ -47,7 +49,7 @@ describe('every read of documents carries the advisor-report rule', () => {
     for (const c of looks) hasRule(c.system);
   });
 
-  it('a Q&A draft carries it, and a draft from earlier responses alone does not', async () => {
+  it('a Q&A draft carries it', async () => {
     const s = setup(() => ({ text: 'ok', sources: [] }), { d1: ROOM });
     await deal(s.repo);
     await s.ai.draft({ dealId: 'd1', questionId: 'q_1', questionText: 'What is the lock-up ratio?' });
@@ -69,7 +71,29 @@ describe('every read of documents carries the advisor-report rule', () => {
     await deal(s.repo);
     val(await s.ai.firstPass('d1'));
     const agents = s.all.filter(isAgentAsk);
+    expect(agents.length).toBeGreaterThan(0);
     for (const c of agents) hasRule(c.system);
+  });
+});
+
+describe('the re-checks and the memo carry it too', () => {
+  it('a re-check of a closed finding against the documents carries it', async () => {
+    const s = setup(allOk, { d1: ROOM }, { shared: new Mem(), installId: 'pc', checklist });
+    await deal(s.repo);
+    val(await s.ai.firstPass('d1'));
+    await finding(s.repo, 'f_1', 'Margin differs', { status: 'closed', sources: [] });
+    val(await s.ai.checkAll({ dealId: 'd1', deep: true }));
+    expect(s.verifyCalls.length).toBeGreaterThan(0);
+    for (const c of s.verifyCalls) hasRule(c.system);
+  });
+
+  it('the memo summary, read from the documents, carries it', async () => {
+    const s = setup(() => ({ paragraphs: ['A solar project.'], sources: [] }), { d1: ROOM });
+    await deal(s.repo);
+    val(await s.ai.memo!('d1'));
+    const reads = s.calls.filter((c) => c.files.length > 0);
+    expect(reads.length).toBeGreaterThan(0);
+    for (const c of reads) hasRule(c.system);
   });
 });
 
