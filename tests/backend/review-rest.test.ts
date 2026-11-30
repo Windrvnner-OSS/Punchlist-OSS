@@ -10,8 +10,7 @@ import { nodeAi } from '../../src/backend/ai';
 import { memRepo } from '../adapters/memRepo';
 import {
   setup, doc, val, ask, deal, finding, itemsIn, Mem, checkLines, type Call, OK, nth, affectedAs, agentReads, isAgentAsk,
-}
-  from './reviewKit';
+} from './reviewKit';
 import type { DocRecord } from '../../src/backend/documents';
 
 const made: string[] = []; afterAll(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
@@ -58,7 +57,7 @@ describe('the document service on real folders', () => {
     let agentSays: ReturnType<typeof agentReads> | undefined; let gone = false;   // once the side letter is gone nothing in the room answers the item
     const svc = new StandInService((c) => (isAgentAsk(c) ? JSON.stringify((gone ? { items: [{ id: 'k1', result: 'gap' }] } : (agentSays ??= agentReads({ d1: b.docs.records('d1') }))(c as never))) : c.prompt.includes('Check each of these')
       ? JSON.stringify({ items: [{ id: 'k1', result: 'ok', where: [{ doc: nth(c, 1), page: 1 }] }] })
-      : 'I cannot say'));
+      : c.prompt.includes('core documents') ? '{"core": []}' : 'I cannot say'));
     const keeper = new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock }); const repo = memRepo(clock); const shared = new Mem();
     const root2 = tmp(); const vdr2 = path.join(root2, 'vdr'); put(vdr2, 'Side letter.pdf', pdf('side letter step-in rights')); const b = pc(root2, 'office'); await indexAll(b, vdr2);
     const ai = nodeAi({ service: svc, docs: b.docs, keeper, repo, shared, installId: 'office', clock, checklist: () => ({ broad: [{ id: 'k1', text: 'The side letter gives step-in rights' }], product: [], sector: [] }) });
@@ -97,11 +96,16 @@ describe('other', () => {
   it('two PCs whose clocks differ: the later result wins on both, whatever the clocks say', async () => {
     const shared = new Mem(); const repo = memRepo(clock); const recs: Record<string, DocRecord[]> = { d1: [doc(1, 'Credit Agreement.pdf', { words: ['facility', 'agreement', 'margin'] })] };
     const LIST = () => ({ broad: [{ id: 'k1', text: 'A decommissioning bond is in place' }], product: [], sector: [] });
-    let u = 0; const ahead = () => new Date(Date.UTC(2026, 10, 10, 9, 5, 0, u++)).toISOString(); let w = 0; const behind = () => new Date(Date.UTC(2026, 10, 10, 9, 0, 0, w++)).toISOString();   // the second PC's clock is five minutes behind the first's
-    const bond = (c: Call) => ({
-      items: itemsIn(c).map((it) => ({ id: it.tag, result: 'more', need: 'decommissioning bond' })),
-    });
-    const office = setup(bond, recs, { shared, installId: 'office', repo, clock: ahead, checklist: LIST });
+    let u = 0;
+    const ahead = () => new Date(Date.UTC(2026, 10, 10, 9, 5, 0, u++)).toISOString();
+    let w = 0;
+    // the second PC's clock is five minutes behind the first's
+    const behind = () => new Date(Date.UTC(2026, 10, 10, 9, 0, 0, w++)).toISOString();
+    const office = setup(
+      (c) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, result: 'more', need: 'decommissioning bond' })) }),
+      recs,
+      { shared, installId: 'office', repo, clock: ahead, checklist: LIST },
+    );
     await deal(repo);
     const r1 = val(await office.ai.firstPass('d1'));                                                          // office: a gap
     recs.d1.push(doc(2, 'Decommissioning bond.pdf', { words: ['decommissioning', 'bond'] }));                // the bond arrives; home, later in real time, follows it through and finds the item satisfied
