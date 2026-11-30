@@ -2,7 +2,8 @@
 // hashOfRoute is the inverse of routeFromHash: the address a deal kept as a copy moves to is the same
 // whether it is read from the address or from the route (#1240).
 import { describe, it, expect } from 'vitest';
-import { hashOfRoute, routeFromHash } from '../../src/app/state';
+import { routeFromHash } from '../../src/app/state';
+import { hashOfRoute } from '../../src/app/routeHash';
 import { movedHash } from '../../src/app/recovered';
 
 const ulid = (prefix: string, tail: string) => `${prefix}_${tail.padStart(26, '0')}`;

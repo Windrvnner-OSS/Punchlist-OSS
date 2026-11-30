@@ -58,14 +58,6 @@ export function routeFromHash(hash: string): State['ui']['route'] {
   return { name: 'home' };
 }
 
-/** The address that shows a route: what `routeFromHash` reads back into it (#1240). */
-export function hashOfRoute(route: State['ui']['route']): string {
-  if (route.name === 'finding') return `finding-${route.dealId}-${route.findingId}`;
-  if (route.name === 'question') return `q-${route.dealId}-${route.questionId}`;
-  if (route.name === 'chat') return ['chat', route.dealId, route.conv].filter(Boolean).join('-');
-  return 'dealId' in route ? `${route.name}-${route.dealId}` : 'deals';
-}
-
 /** A file waiting to go with the next message of one conversation (`conv` is that conversation's key). */
 export interface Attachment {
   id: string; name: string; dealId: string; findingId?: string; conv: string;

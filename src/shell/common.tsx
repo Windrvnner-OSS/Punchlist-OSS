@@ -4,7 +4,8 @@
  */
 import { installPopups } from '../ui/popups';
 import { render } from 'preact';
-import type { Schedule, Store } from '../app/store';
+import type { Store } from '../app/store';
+import type { Schedule } from '../app/storeSeams';
 import { CONNECTED } from '../app/connection';
 import { registry } from '../app/commands/undo';
 import { COMMANDS } from '../app/commands/all';
