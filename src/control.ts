@@ -266,6 +266,12 @@ const SPEC = {
       ['A', 'B'],
     ),
   },
+  search: {
+    builtInSynonyms: flag(
+      false,
+      "Search for the built-in abbreviations and the short names a deal's own file paths spell out as their long forms too (lists.synonyms). Off: a search matches the words the agent chose, as they are.",
+    ),
+  },
   limits: {
     docsPerCall: count(
       8,
@@ -372,9 +378,6 @@ whether which while who whom whose why will with within without won would wouldn
 shall hereby herein hereof hereto hereunder thereof thereto therein thereby thereunder whereas whereby pursuant including include includes included
 page pages www http https com`.split(/\s+/),
     "Filler words left out of a document's most-used words when it is indexed (lower case).", 0, 2000),
-    askWords: words(['executed', 'execution', 'copy', 'copies', 'provided', 'provide', 'confirm', 'confirmed', 'party', 'parties', 'term', 'terms', 'lender', 'lenders', 'consent', 'consents',
-      'default', 'evidence', 'required', 'requirement', 'requirements', 'satisfactory', 'relevant', 'material', 'applicable', 'full', 'force', 'effect', 'valid', 'place', 'review', 'details', 'summary', 'list', 'other'],
-      "Words checklist items use to ask for something (\"an executed copy of\"), which say nothing about what a document is: left out when an item is matched to documents for the core set (lower case).", 0, 500),
     synonyms: groups([
       ['PPA', 'power purchase agreement', 'offtake agreement', 'energy purchase agreement'],
       ['EPC', 'EPC contract', 'engineering procurement and construction contract', 'turnkey construction contract'],
@@ -436,8 +439,7 @@ page pages www http https com`.split(/\s+/),
       ['insurance due diligence report', 'insurance report'],
     ], 'The synonyms and abbreviations library: each group names one thing. ' +
       'A phrase matches only whole and in order; an abbreviation only as a word in capitals. ' +
-      'Used to match checklist items to documents for the core set, ' +
-      'and an abbreviation also searches as its long form.', ORDINARY, AMBIGUOUS),
+      'With search.builtInSynonyms on, an abbreviation also searches as its long form.', ORDINARY, AMBIGUOUS),
     relationWords: words(['schedule', 'sch', 'sched', 'exhibit', 'exh', 'ex', 'annex', 'annexure', 'appendix', 'app', 'attachment', 'att', 'amendment', 'amend', 'amdt', 'supplement', 'supp',
       'supplemental indenture', 'side letter', 'joinder', 'waiver', 'novation', 'addendum', 'rider', 'change order', 'co', 'pco', 'variation order', 'variation', 'vo', 'signature page',
       'omnibus amendment', 'waiver and amendment', 'deed of amendment', 'deed of variation', 'amendment agreement', 'amendment and restatement agreement', 'supplemental agreement',

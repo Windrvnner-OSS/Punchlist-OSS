@@ -8,7 +8,7 @@
  *     each whole, with no model call (agentSearch.ts).
  *   - read: documents named by id or path, at most eight in one call, attached to the main session's next turn.
  *   - folder: a folder named as the person says it, and what to look for. The documents in it are put in the
- *     order to read them (ai.ts: a keyword and core-document ranking, then the fast model's order of its top), and the
+ *     order to read them (ai.ts: a keyword ranking, then the fast model's order of its top), and the
  *     fast model reads them a batch at a time (`width` documents, the per-call cap), a few batches at once, most
  *     important first, each batch a step of its own. The whole folder is read, never part of it. A
  *     folder of more than `folderDocs` documents is not started until the person has said to: the main session is told
