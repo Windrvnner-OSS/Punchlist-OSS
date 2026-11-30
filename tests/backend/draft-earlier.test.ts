@@ -117,13 +117,58 @@ describe('a draft asks a model to search the Q&A log for earlier responses', () 
     expect(s.calls.filter(isDraft).length).toBe(0);
   });
 
-  it('fails the draft when the model answers without having searched the Q&A log', async () => {
+  it('asks again an answer given before any search, and fails only when every try does the same', async () => {
+    const run = async (earlier: (c: Call, n: number) => unknown) => {
+      const s = setup((c) => (isDraft(c) ? { status: 'none' } : {}), { d1: [FA] }, { earlier });
+      await deal(s.repo);
+      await questions(s.repo, [answered(1, 'Which lock-up ratio applies?')]);
+      return { s, r: await draftOf(s) };
+    };
+    const then = (c: Call) => (c.prompt.includes('You searched Q&A')
+      ? { text: rowsIn(c).join('\n') } : { tool: 'search', what: 'qa', query: 'lock-up' });
+    const once = await run((c, n) => (n === 1 ? { text: 'None.' } : then(c)));
+    expect(once.r.ok).toBe(true);
+    expect(once.s.calls.find(isDraft)!.prompt).toContain(qid(1));
+    const always = await run(() => ({ text: 'None.' }));
+    expect(always.r.ok).toBe(false);
+    expect(always.s.earlierCalls.length).toBe(1 + control.limits.aiRetries);
+    expect(always.s.calls.filter(isDraft).length).toBe(0);
+  });
+
+  it('fails the draft when the model answers with a question number, which names no question', async () => {
     const s = setup((c) => (isDraft(c) ? { status: 'none' } : {}), { d1: [FA] }, {
-      earlier: () => ({ text: 'None.' }),
+      earlier: (c) => (c.prompt.includes('You searched Q&A') ? { text: 'Q1' }
+        : { tool: 'search', what: 'qa', query: 'lock-up' }),
     });
     await deal(s.repo);
     await questions(s.repo, [answered(1, 'Which lock-up ratio applies?')]);
     expect((await draftOf(s)).ok).toBe(false);
+    expect(s.calls.filter(isDraft).length).toBe(0);
+  });
+
+  it('shows a question once however often the model names it, in the order it named them', async () => {
+    const s = setup((c) => (isDraft(c) ? { status: 'none' } : {}), { d1: [FA] }, {
+      earlier: (c) => (c.prompt.includes('You searched Q&A')
+        ? { text: `${qid(3)}\n\n${qid(1)}\n${qid(3)}` } : { tool: 'search', what: 'qa', query: 'lock-up' }),
+    });
+    await deal(s.repo);
+    await questions(s.repo, [1, 2, 3].map((n) => answered(n, `Which lock-up ratio applies, case ${n}?`)));
+    val(await draftOf(s));
+    const prompt = s.calls.find(isDraft)!.prompt;
+    expect(prompt.split('Response 3.').length).toBe(2);
+    expect(prompt.indexOf('Response 3.')).toBeLessThan(prompt.indexOf('Response 1.'));
+    expect(prompt).not.toContain(qid(2));
+  });
+
+  it('fails the draft when the model names the question being drafted, which it may not reuse', async () => {
+    const s = setup((c) => (isDraft(c) ? { status: 'none' } : {}), { d1: [FA] }, {
+      earlier: (c) => (c.prompt.includes('You searched Q&A') ? { text: qid(5) }
+        : { tool: 'search', what: 'qa', query: 'lock-up' }),
+    });
+    await deal(s.repo);
+    await questions(s.repo, [answered(1, 'Which lock-up ratio applies?'), answered(5, NEW, 'The question itself.')]);
+    const r = await s.ai.draft({ dealId: 'd1', questionId: qid(5), questionText: NEW });
+    expect(r.ok).toBe(false);
     expect(s.calls.filter(isDraft).length).toBe(0);
   });
 

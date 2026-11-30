@@ -2268,8 +2268,16 @@ export function nodeAi(o: AiOptions) {
     brief: async () => ok([]),
     rules: EARLIER_RULES,
   });
-  /** an answer in the asked form: question ids and "None.", each on a line of its own, as the chat shows them */
-  const inAskedForm = (answer: string) => answer.split('\n').every((line) => /^(Q\d+|None\.)?$/.test(line.trim()));
+  type EarlierAnswer = { text: string; named: string[]; research: { steps: { kind: string; done: boolean }[] } };
+  /**
+   * whether an earlier-responses answer is in the asked form, after a completed search: each line is "None." or the
+   * id of a question in `pool` that the model wrote (the chat shows an id as "Q12", but a number it wrote itself is
+   * not an id)
+   */
+  const usableEarlier = (a: EarlierAnswer, pool: Reusable[]) =>
+    a.research.steps.some((step) => step.kind === 'search' && step.done)
+    && a.named.every((id) => pool.some((q) => q.id === id))
+    && a.text.split('\n').filter((line) => line.trim() && line.trim() !== 'None.').length === a.named.length;
   /**
    * The responses on a deal to questions that ask what this one asks, in the order the model named them (#1571): the
    * chat agent's loop (agent.ts) searches the Q&A log with its own queries, among only the questions in `pool`. No
@@ -2280,13 +2288,14 @@ export function nodeAi(o: AiOptions) {
     if (!pool.length) return ok([]);
     const question = { deals: [dealId], withDeal: false, model, about: '', history: '', must: {},
       message: `The question: ${text}` };
-    const found = await chatAgent(earlierKit(pool), agentOpts).answer(question);
-    const searched = found.ok && found.value.research.steps.some((step) => step.kind === 'search' && step.done);
-    if (!found.ok || !searched || !inAskedForm(found.value.text)) {
+    // an answer given in another form, or before any search, is asked again like an empty reply (retry.ts)
+    const found = await retried(() => chatAgent(earlierKit(pool), agentOpts).answer(question),
+      (r) => r.ok && !usableEarlier(r.value, pool));
+    if (!found.ok || !usableEarlier(found.value, pool)) {
       const unreachable = !found.ok && found.error.kind === 'unreachable';
       return fail(unreachable ? found.error : { kind: 'failed', message: 'Earlier responses could not be searched' });
     }
-    return ok(found.value.named.flatMap((id) => pool.filter((q) => q.id === id)).map((q) => ({
+    return ok([...new Set(found.value.named)].flatMap((id) => pool.filter((q) => q.id === id)).map((q) => ({
       id: q.id,
       n: q.n,
       text: q.text,
