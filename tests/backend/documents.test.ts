@@ -325,6 +325,25 @@ describe('documents on real folders', () => {
       expect(a.docs.records('d1').map((r) => r.name)).toContain('link 0.pdf');
       expect(p.log).toContainEqual(expect.stringMatching(/^5 files could not be read: /));
     }, 120000);
+    it('an empty file that cannot be opened is named once, as not read', async () => {
+      const root = tmp(); const vdr = path.join(root, 'vdr');
+      for (let i = 0; i < 50; i++) put(vdr, `doc ${i}.pdf`, pdf(`document ${i}`));
+      put(vdr, 'locked empty.pdf', '');
+      const realStream = fs.createReadStream;
+      const spy = vi.spyOn(fs, 'createReadStream').mockImplementation(((f: fs.PathLike, ...rest: unknown[]) => {
+        if (String(f).endsWith('locked empty.pdf')) {
+          const stream = new PassThrough();
+          setTimeout(() => stream.destroy(Object.assign(new Error('EACCES'), { code: 'EACCES' })), 5);
+          return stream;
+        }
+        return (realStream as (...a: unknown[]) => fs.ReadStream)(f, ...rest);
+      }) as never);
+      try {
+        const log = (await indexAll(pc(root, 'office'), vdr)).log;
+        const lines = log.filter((line) => /locked empty\.pdf/.test(line));
+        expect(lines).toEqual(['1 file could not be read: locked empty.pdf']);
+      } finally { spy.mockRestore(); }
+    }, 120000);
     it('an empty spreadsheet is named as empty on every run, and the look at the folders settles', async () => {
       const root = tmp(); const vdr = path.join(root, 'vdr');
       for (let i = 0; i < 50; i++) put(vdr, `doc ${i}.pdf`, pdf(`document ${i}`));

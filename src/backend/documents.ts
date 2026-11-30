@@ -993,8 +993,11 @@ export function nodeDocuments(o: DocumentsOptions) {
     unread = skipped.unread.length;                       // every file not read is named
     // a file that was left out is named, so that a person can see which
     const shut = found.flatMap((x) => x.shut);
-    // identical files are one document, so an empty file is not read on its own: each is named here whatever came of it
-    const empty = found.flatMap((x) => x.files.filter((f) => f.size === 0 && !f.unreadable).map((f) => f.rel));
+    // identical files are one document, so an empty file is not read on its own: each is named here, unless it is
+    // already named as not read (it could not be opened)
+    const notRead = new Set(skipped.unread);
+    const empty = found.flatMap((x) => x.files.filter((f) => f.size === 0 && !f.unreadable).map((f) => f.rel))
+      .filter((rel) => !notRead.has(rel));
     job.log = [`Indexed ${plural(indexed, 'file')}`,
       ...(empty.length ? [`${plural(empty.length, 'file')} ${empty.length === 1 ? 'is' : 'are'} empty${named(empty)}`] : []), ...(shut.length ? [`${plural(shut.length, 'folder')} could not be opened${named(shut)}`] : []), ...(unread ? [`${plural(unread, 'file')} could not be read${named(skipped.unread)}`] : []), ...(unpaged ? [`${plural(unpaged, 'file')} could not be turned into pages and ${unpaged === 1 ? 'was' : 'were'} not indexed${named(skipped.unpaged)}`] : []),
       // a file with no text to read (a scan, most often) is indexed, but only its name and folder can find it
