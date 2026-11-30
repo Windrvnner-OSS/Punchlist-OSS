@@ -20,6 +20,7 @@ describe('a reply with text longer than the target cannot be used', () => {
   it('is true when paragraphs that are saved into one cell together run over', () => {
     expect(overlongText(reply({ body: ['x'.repeat(20_000), 'y'.repeat(9_489)] }))).toBe(true);
     expect(overlongText(reply({ body: ['x'.repeat(20_000), 'y'.repeat(9_488)] }))).toBe(false);
+    expect(overlongText(reply({ items: [{ need: ['x'.repeat(20_000), 'y'.repeat(20_000)] }] }))).toBe(true);
   });
   it('reads a reply in a fence or with words around it, as the app reads every reply', () => {
     expect(overlongText(`Here it is:\n\`\`\`json\n${reply({ text: over })}\n\`\`\``)).toBe(true);

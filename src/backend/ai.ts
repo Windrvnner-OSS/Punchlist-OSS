@@ -717,7 +717,7 @@ export function nodeAi(o: AiOptions) {
       + ' and figure; say nothing about how the point was found. Give every point a question, with that point\'s id.',
     `Reply as JSON: {"items": [{"id": "${points[0].id}", "text": "…"}]}`,
   ].join('\n');
-  /** what `reword` asks for a part of a checklist, its items numbered per prompt since they carry no record ids (#1162) */
+  /** what `reword` asks for a part of a checklist, items numbered per prompt (they carry no record ids) (#1162) */
   const rewordAsk = (model: string, part: string[]): Ask => {
     const intro = ['These are items of a due diligence checklist for project-finance deals. Each will be checked',
       'against a deal\'s documents, so each should say plainly one thing that must be true.'].join(' ');
@@ -2101,6 +2101,8 @@ export function nodeAi(o: AiOptions) {
     // a whole item before the cut that cites a document it was not given makes the reply unusable, as it does a whole
     // reply: the items are asked again, never kept without that citation (#1162)
     if (cut && citesUnsent(rows, sent, false, where)) return null;
+    // likewise a whole item before the cut whose text runs over the target is asked for again, never stored
+    if (cut && overlongText(JSON.stringify(rows))) return null;
     const out: Map<string, Seen> & { cut?: ChecklistItem[] } = new Map<string, Seen>();
     for (const r of rows) {
       const it = items.find((x) => x.id === r?.id);
@@ -2649,6 +2651,8 @@ export function nodeAi(o: AiOptions) {
         for (const x of kept) {
           const n = int(x?.n);
           const text = typeof x?.text === 'string' ? x.text : '';
+          // a whole entry of a cut-off reply is checked as any reply is (`unusable` does not see a cut-off one)
+          if (overTarget(text)) throw Object.assign(new Error(UNREAD_REPLY), { code: 'unread' });
           if (n === null || n < 1 || n > part.length) continue; if (n <= last) inOrder = false; last = Math.max(last, n);
           if (!text.trim() || text.trim() === part[n - 1].trim() || got.has(n - 1)) continue;
           got.set(n - 1, { text });

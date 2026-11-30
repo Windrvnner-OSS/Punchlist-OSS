@@ -558,6 +558,16 @@ describe('model-written text is kept whole up to one Excel cell (#1104)', () => 
     expect(!r.ok && r.error.kind).toBe('failed');                                // shown to the person, with Retry
     expect(!r.ok && r.error.message).toBeTruthy();
   });
+  it('a reply cut off after a whole 40,000-character reworded item does not offer that item', async () => {
+    const text = 'Wetlands delineation complete. '.repeat(1300);
+    const cutOff = `{"items": [{"n": 1, "text": "${text}"}, {"n": 2, "text": "Insurance is in place."}, {"n": 3, "text": "Ti`;
+    let n = 0;
+    const s = setup((c) => (isReword(c) ? (++n === 1 ? cutOff : { items: [{ n: 1, text: 'Insurance is in place.' }] }) : {}), {}, stand);
+    const r = await s.ai.reword!({ items: ['Wetlands', 'Insurance', 'Title'] });
+    const offered = r.ok ? r.value : [];
+    expect(offered.some((x) => x.text.length > 29_490)).toBe(false);             // never offered, cut or whole
+    expect(r.ok || r.error.kind === 'failed').toBe(true);                        // and if it fails, the person is told
+  });
   it('keeps a 700-character reworded item whole', async () => {
     const text = 'Wetlands delineation complete. '.repeat(22).trim();
     const s = setup((c) => (isReword(c) ? { items: [{ n: 1, text, why: 'unclear' }] } : {}), {}, stand);

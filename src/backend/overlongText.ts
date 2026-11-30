@@ -3,15 +3,13 @@
 import { overTarget } from '../domain/importExport';
 import { readJson } from './lenient';
 
-/** the field whose paragraphs are saved together in one cell: a finding's detail */
-const DETAIL = 'body';
-
-/** Whether a string anywhere in a parsed reply, or a detail's paragraphs together, are over the target. */
-function anyOver(value: unknown, key = ''): boolean {
+/** Whether a string anywhere in a parsed reply, or the paragraphs of a list of strings together, are over the target. */
+function anyOver(value: unknown): boolean {
   if (typeof value === 'string') return overTarget(value);
   if (!value || typeof value !== 'object') return false;
-  if (!Array.isArray(value)) return Object.entries(value).some(([k, v]) => anyOver(v, k));
-  if (key === DETAIL && value.every((x) => typeof x === 'string') && overTarget(value)) return true;
+  if (!Array.isArray(value)) return Object.values(value).some((v) => anyOver(v));
+  // a list of strings (a detail's paragraphs, a gap's needs) is saved into one cell
+  if (value.every((x) => typeof x === 'string') && overTarget(value)) return true;
   return value.some((x) => anyOver(x));
 }
 
