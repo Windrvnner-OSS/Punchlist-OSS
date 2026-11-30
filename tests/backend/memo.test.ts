@@ -172,7 +172,9 @@ describe('the deal memo’s ratings and summary', () => {
 
   it.each([10, 25])('rates findings %i at a time, as limits.memoRateBatch says', async (batch) => {
     setting.memoRateBatch = batch;
-    const s = setup((c) => ({ ratings: [...c.prompt.matchAll(/^(f_\w+) \(/gm)].map((m) => ({ id: m[1], rating: 'Low' })) }));
+    const s = setup((c) => ({
+      ratings: [...c.prompt.matchAll(/^(f_\w+) \(/gm)].map((m) => ({ id: m[1], rating: 'Low' })),
+    }));
     await deal(s.repo);
     for (let k = 0; k < 100; k++) await finding(s.repo, `f_${k}`, `Finding ${k}`);
     const m = val(await s.ai.memo!('d1'));

@@ -22,7 +22,8 @@
  * may not open are not. Reports are read one at a time, so a read is shown what the reads
  * before it raised. A report is read once: a read that stops partway (the service out of reach, a reply that cannot
  * be used, an issue with no page that opens) is not written, and is done again at the next sweep, where what it raised
- * already is covered by the findings it wrote; after `limits.describeTries` reads that could not finish, the last is kept as it
+ * already is covered by the findings it wrote; after `limits.describeTries` reads that could not finish, the last is
+ * kept as it
  * stands, or the document is left alone. Work is claimed first, so two PCs seldom pay for
  * the same call; two that start on one report before either claim arrives can both read it, and the second
  * raises again only what it titles differently from the first.

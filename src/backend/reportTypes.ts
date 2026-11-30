@@ -40,7 +40,8 @@ export interface ReportLine {
   read?: ReadLine;
   /** an owed page added to its finding, or no longer needed (the finding is gone) */
   cited?: { doc: string; finding: string };
-  /** a look or a read that could not finish for want of a usable reply: after `limits.describeTries` it is not asked again */
+  /** a look or a read that could not finish for want of a usable reply: after `limits.describeTries` it is not asked
+   * again */
   tried?: { doc: string; step: 'look' | 'read' };
 }
 

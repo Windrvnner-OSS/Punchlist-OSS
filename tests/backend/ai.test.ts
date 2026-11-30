@@ -572,11 +572,17 @@ describe('answers', () => {
     expect(sentNames(s.calls[0])).toContain('Credit Agreement.pdf'); expect(sentNames(s.calls[0])).not.toContain('Wingtip credit agreement.pdf');
     const none = setup(() => ({ text: 'ok', sources: [] })); expect(val(await none.ai.answer({ message: 'Outstanding issues?', history: [], model: 'thorough', dealIds: [] })).text).toBe('No documents have been indexed yet.');
   });
-  it.each([[2, 2], [6, 6], [50, 8]])('with %i turns kept, the model sees the last %i of 8 earlier messages', async (kept, seen) => {
+  it.each([[2, 2], [6, 6], [50, 8]])(
+    'with %i turns kept, the model sees the last %i of 8 earlier message' +
+    's',
+    async (kept, seen) => {
     describing.historyTurns = kept;
     try {
       const s = setup(() => ({ text: 'ok', sources: [] })); await deal(s.repo);
-      const history = Array.from({ length: 8 }, (_, n) => ({ role: (n % 2 ? 'ai' : 'me') as 'me' | 'ai', text: `turn-${n}` }));
+      const history = Array.from({ length: 8 }, (_, n) => ({
+        role: (n % 2 ? 'ai' : 'me') as 'me' | 'ai',
+        text: `turn-${n}`,
+      }));
       val(await s.ai.answer(ask('And now?', { history })));
       const shown = history.filter((m) => s.turns[0].prompt.includes(`: ${m.text}`));
       expect(shown.map((m) => m.text)).toEqual(history.slice(8 - seen).map((m) => m.text));
@@ -1378,7 +1384,10 @@ describe('drafts, reassessments, the brief, the import layout and whether an ans
     expect(odd.calls).toHaveLength(2);   // sent back once, then given up (#1058)
   });
 
-  it('asks for a reason in as few words as the control file says when it checks that an answer addresses a question', async () => {
+  it(
+    'asks for a reason in as few words as the control file says' +
+    ' when it checks that an answer addresses a question',
+    async () => {
     describing.whyWords = 9;
     const s = setup(() => ({ verdict: 'yes', why: 'It gives it.' }));
     val(await s.ai.addresses!({ dealId: 'd1', question: 'What is the lock-up ratio?', answer: 'It is 1.25x.' }));
@@ -1584,9 +1593,15 @@ describe('deal memo model replies', () => {
     });
   });
 
-  it.each([60, 120])('asks for a key risk write-up of at most %i words and sends back a longer one, as memo.riskWords says', async (most) => {
+  it.each([60, 120])(
+    'asks for a key risk write-up of at most %i words and sends back a longer one' +
+    ', as memo.riskWords says',
+    async (most) => {
     describing.riskWords = most;
-    const within = [`${'covenant '.repeat(most / 2 - 1)}threshold. [1]`, `${'distribution '.repeat(most / 2 - 1)}test. [2]`];
+    const within = [
+      `${'covenant '.repeat(most / 2 - 1)}threshold. [1]`,
+      `${'distribution '.repeat(most / 2 - 1)}test. [2]`,
+    ];
     const over = [`${'covenant '.repeat(most / 2)}threshold. [1]`, `${'distribution '.repeat(most / 2)}test. [2]`];
     const standIn = await setupMemoReplies([distributionRisk], (call, attempt) => ({
       paragraphs: attempt === 1 ? over : within,
@@ -1605,7 +1620,13 @@ describe('deal memo model replies', () => {
     Object.assign(describing, { summaryWords: 90, riskTitleWords: 7 });
     const standIn = await setupMemoReplies([distributionRisk]);
     val(await standIn.ai.memo!('d1'));
-    expect(standIn.calls.some((c) => c.prompt.includes('Write the summary of a deal memo') && c.prompt.includes('at most 90 words in all'))).toBe(true);
+    expect(
+      standIn.calls.some(
+        (c) =>
+          c.prompt.includes('Write the summary of a deal memo') &&
+          c.prompt.includes('at most 90 words in all'),
+      ),
+    ).toBe(true);
     expect(standIn.calls.some((c) => c.prompt.includes('(at most 7 words)'))).toBe(true);
     Object.assign(describing, { summaryWords: 170, riskTitleWords: 12 });
   });
@@ -1897,7 +1918,10 @@ describe('what a document is', () => {
     describing.keywords = 30;
   });
 
-  it('a document the model cannot describe is tried as often, after as long a rest, as the control file says', async () => {
+  it(
+    'a document the model cannot describe is tried as often, after as long a rest' +
+    ', as the control file says',
+    async () => {
     describing.tries = 2; describing.rest = 10_000;
     let now = Date.UTC(2026, 10, 10, 9); const tick = () => new Date(now++).toISOString();
     const recs = { d1: [bare(FA, 'lender'), bare(SIDE, 'step-in')] };
@@ -2489,7 +2513,10 @@ describe('when something changes', () => {
     val(await s.ai.firstPass('d1')); expect(s.affectCalls.length).toBe(2); expect(s.calls.length).toBe(n); expect(s.verifyCalls.length).toBe(v);              // it shares words with every item and with the finding; the fast model said none is affected, and that is the answer
   });
 
-  it.each([50, 100, 250])('puts %i new documents to the fast model in one question, as limits.arrivals says', async (arrivals) => {
+  it.each([50, 100, 250])(
+    'puts %i new documents to the fast model in one question' +
+    ', as limits.arrivals says',
+    async (arrivals) => {
     describing.arrivals = arrivals;
     const recs = { d1: [FA, TS, IM, MODEL] };
     const s = setup(twelve(), recs, { flags: LOCKUP_FLAG, checklist: () => TWELVE,
@@ -2663,7 +2690,15 @@ describe('when something changes', () => {
     const s = setup(() => ({}), undefined, { shared: new Mem(), installId: 'office', hears: () => ({ affected: [] }) });
     await deal(s.repo); await finding(s.repo, 'f_1', 'Lock-up differs');
     for (let k = 1; k <= 300; k++) {
-      val(await question(s.repo, `q_${k}`, { n: k, text: `Question ${k}?`, response: `Response ${k}.`, respondedBy: 'Sponsor counsel', responded: '2026-11-10' }));
+      val(
+        await question(s.repo, `q_${k}`, {
+          n: k,
+          text: `Question ${k}?`,
+          response: `Response ${k}.`,
+          respondedBy: 'Sponsor counsel',
+          responded: '2026-11-10',
+        }),
+      );
     }
     val(await s.ai.responses('d1'));
     expect(s.hearCalls).toHaveLength(Math.ceil(300 / batch));

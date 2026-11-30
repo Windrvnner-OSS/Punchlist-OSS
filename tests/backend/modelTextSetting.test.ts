@@ -13,11 +13,20 @@ vi.mock('../../src/control', async (original) => {
 const FA = doc(1, 'Credit Agreement.pdf', { summary: 'Senior credit agreement.', keywords: ['lock-up'] });
 const isDraft = (c: Call) => c.prompt.includes('Draft a response to this question');
 
-it.each([1000, 5000, 30_000])('sends back a draft longer than %i characters, as limits.modelTextMax says', async (most) => {
+it.each([1000, 5000, 30_000])(
+  'sends back a draft longer than %i characters' +
+  ', as limits.modelTextMax says',
+  async (most) => {
   setting.modelTextMax = most;
   const texts = ['a'.repeat(most + 1), 'a'.repeat(most)];
   let asked = 0;
-  const s = setup((c) => (isDraft(c) ? { status: 'found', text: texts[Math.min(asked++, 1)], sources: [{ doc: nth(c, 1), page: 1 }] } : {}), { d1: [FA] });
+  const s = setup(
+    (c) =>
+      isDraft(c)
+        ? { status: 'found', text: texts[Math.min(asked++, 1)], sources: [{ doc: nth(c, 1), page: 1 }] }
+        : {},
+    { d1: [FA] },
+  );
   const r = val(await s.ai.draft({ dealId: 'd1', questionId: 'q_1', questionText: 'What is the lock-up ratio?' }));
   const drafts = s.calls.filter(isDraft);
   expect(drafts).toHaveLength(2);

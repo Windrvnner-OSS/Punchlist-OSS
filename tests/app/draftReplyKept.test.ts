@@ -135,7 +135,13 @@ describe('a draft reply that other PCs keep crossing', () => {
       const w = await world(); const q = w.qs()[1600];
       const opId = await w.draft(q);
       const fired = crossAtReread(w, q, 40);
-      w.repo.peer.change('question', q.id, { ...(w.repo.peek('question', q.id)!.envelope.data as Question), status: 'closed', updatedAt: clock.now() }, { ...PCS[0], at: clock.now() });
+      const current = w.repo.peek('question', q.id)!.envelope.data as Question;
+      w.repo.peer.change(
+        'question',
+        q.id,
+        { ...current, status: 'closed', updatedAt: clock.now() },
+        { ...PCS[0], at: clock.now() },
+      );
       w.answer(); await w.store.settled(opId);
       limit.replanNow = 10;
       return fired.n;
@@ -507,11 +513,21 @@ describe('waiting replies stay cheap and end when they cannot be written', () =>
     await until(() => pendingApply(w) === 0);
   });
 
-  it.each([2, 5, 8])('a folder that refuses every write is tried %i times (limits.replyTries), then the reply is kept', async (tries) => {
+  it.each([2, 5, 8])(
+    'a folder that refuses every write is tried %i times (limits.replyTries),' +
+      ' then the reply is kept',
+    async (tries) => {
     limit.replyTries = tries;
     const w = await world(); const q = w.qs()[1200];
     const opId = await w.draft(q); let refused = 0;
-    const back = refuse(w.repo.shared, (text) => toAQuestion(text) && text.includes('"status":"found"'), () => { refused++; return gone(); });
+    const back = refuse(
+      w.repo.shared,
+      (text) => toAQuestion(text) && text.includes('"status":"found"'),
+      () => {
+        refused++;
+        return gone();
+      },
+    );
     w.answer(); await w.store.settled(opId);
     await until(() => !w.store.liveRequests.has(opId), 10_000);
     expect(w.now(q.id).draft?.status).toBe('failed');

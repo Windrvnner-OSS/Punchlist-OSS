@@ -83,7 +83,10 @@ export function northService(o: NorthOptions): ModelService & { chat(input: Para
     for (;;) {
       const token = await o.token.get();
       let r: Response;
-      try { r = await fetch(base + path, { method, signal: AbortSignal.timeout(o.timeoutMs ?? control.timings.modelCall), headers: { Authorization: `Bearer ${token}`, ...(json && body ? { 'Content-Type': 'application/json' } : {}) }, body }); }
+      const signal = AbortSignal.timeout(o.timeoutMs ?? control.timings.modelCall);
+      const type: Record<string, string> = json && body ? { 'Content-Type': 'application/json' } : {};
+      const headers = { Authorization: `Bearer ${token}`, ...type };
+      try { r = await fetch(base + path, { method, signal, headers, body }); }
       catch (e) {
         if (retryDroppedRequest(e, method) && ++dropped <= (o.dropTries ?? 2)) {
           await sleep(1000 * 2 ** (dropped - 1));

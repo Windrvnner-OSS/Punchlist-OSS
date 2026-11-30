@@ -687,7 +687,10 @@ describe('third-party reports at deal scale', () => {
     );
   });
 
-  it.each([40, 400, 1000])('shows the fast model %i paths at a time when sorting, as limits.sortPaths says', async (paths) => {
+  it.each([40, 400, 1000])(
+    'shows the fast model %i paths at a time when sorting' +
+    ', as limits.sortPaths says',
+    async (paths) => {
     describing.sortPaths = paths;
     const { k, calls } = kit(room());
     await sweep(k);
@@ -695,7 +698,10 @@ describe('third-party reports at deal scale', () => {
     describing.sortPaths = 150;
   });
 
-  it.each([1, 2, 5])('a report that cannot be read is tried %i times, as limits.describeTries says, and then left alone', async (tries) => {
+  it.each([1, 2, 5])(
+    'a report that cannot be read is tried %i times' +
+    ', as limits.describeTries says, and then left alone',
+    async (tries) => {
     describing.tries = tries;
     const docs = room().filter((d) => /^Independent Engineer Report\.pdf$/.test(d.name));
     const log: ReportLine[] = [];

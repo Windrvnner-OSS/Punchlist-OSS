@@ -354,9 +354,16 @@ describe('conversations', () => {
     putAway.kept = 2000;
   });
   it('what is put away is kept within a limit, the oldest let go first, and a damaged copy reads as nothing put away', async () => {
-    const local = new MemoryLocal(); local.write('notThese', Array.from({ length: control.limits.putAwayKept }, (_, i) => `m${i}|q`));
+    const local = new MemoryLocal();
+    local.write(
+      'notThese',
+      Array.from({ length: control.limits.putAwayKept }, (_, i) => `m${i}|q`),
+    );
     const { store } = make({ local }); await store.boot(); store.putAway('new', 'q');
-    const kept = local.read('notThese') as string[]; expect(kept).toHaveLength(control.limits.putAwayKept); expect(kept[0]).toBe('m1|q'); expect(kept.at(-1)).toBe('new|q');
+    const kept = local.read('notThese') as string[];
+    expect(kept).toHaveLength(control.limits.putAwayKept);
+    expect(kept[0]).toBe('m1|q');
+    expect(kept.at(-1)).toBe('new|q');
     const bad = new MemoryLocal(); bad.write('notThese', { not: 'a list' }); const { store: s2 } = make({ local: bad }); await s2.boot(); expect(s2.get().ui.notThese).toEqual([]);
   });
 });

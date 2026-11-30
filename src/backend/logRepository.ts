@@ -981,7 +981,11 @@ export class LogRepository implements Repository {
     if (left.length) {
       // each record's history comes with it, under its new id
       const oldOf = new Map([...copy.ids].map(([was, now]) => [now, was]));
-      const history = [...new Set([copyId, ...left.map((r) => r.id)])].flatMap((id) => { const was = oldOf.get(id); return was ? this.view.history(was, control.limits.auditEntries).map((e) => remap(e, copy.ids)) : []; });   // a question and its Recently deleted entry share an id: one history
+      // a question and its Recently deleted entry share an id: one history
+      const history = [...new Set([copyId, ...left.map((r) => r.id)])].flatMap((id) => {
+        const was = oldOf.get(id);
+        return was ? this.view.history(was, control.limits.auditEntries).map((e) => remap(e, copy.ids)) : [];
+      });
       const r = await this.commit({ by: o.person, writes: left.map((x) => ({ kind: x.kind, id: x.id, data: x.data, expectedRev: null, ...(x.alongside.length ? { alongside: x.alongside } : {}), ...(x.deletedAlongside ? { deletedAlongside: true } : {}) })),
         index: { dealId: copyId, add: left.map((x) => ({ kind: x.kind, id: x.id })) }, ...(history.length ? { audit: history } : {}) });
       if (!r.ok) return r;

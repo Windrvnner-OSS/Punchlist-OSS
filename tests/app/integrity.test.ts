@@ -83,8 +83,16 @@ describe('deleting a deal', () => {
 describe('the operation journal', () => {
   it('keeps recent operations for Undo and prunes the rest, so it cannot fill storage', async () => {
     const m = make(); const dealId = await deal(m, 'Datum');
-    await m.store.dispatch(CreateQuestion, { dealId, text: 'start' }); const q = dealQuestions(m.store.get(), dealId)[0];
-    let last: any; for (let i = 0; i < 620; i++) last = await m.store.dispatch(EditQuestionField, { dealId, questionId: q.id, field: 'text', value: 'edit ' + i }, { quiet: true });
+    await m.store.dispatch(CreateQuestion, { dealId, text: 'start' });
+    const q = dealQuestions(m.store.get(), dealId)[0];
+    let last: any;
+    for (let i = 0; i < 620; i++) {
+      last = await m.store.dispatch(
+        EditQuestionField,
+        { dealId, questionId: q.id, field: 'text', value: 'edit ' + i },
+        { quiet: true },
+      );
+    }
     await new Promise((r) => setTimeout(r, 20));
     const kept = await m.repo.list('op'); const stored = kept.ok ? kept.value.length : -1; const inMemory = Object.keys(m.store.get().ops).length;
     expect(stored).toBeLessThanOrEqual(251); expect(stored).toBeGreaterThanOrEqual(200); expect(inMemory).toBe(stored);
@@ -97,8 +105,16 @@ describe('the operation journal', () => {
   it('keeps as many operations for Undo, and reads as many history entries, as the control file says', async () => {
     Object.assign(kept, { undoKept: 60, auditEntries: 90 });
     const m = make(); const dealId = await deal(m, 'Datum');
-    await m.store.dispatch(CreateQuestion, { dealId, text: 'start' }); const q = dealQuestions(m.store.get(), dealId)[0];
-    let last: any; for (let i = 0; i < 620; i++) last = await m.store.dispatch(EditQuestionField, { dealId, questionId: q.id, field: 'text', value: 'edit ' + i }, { quiet: true });
+    await m.store.dispatch(CreateQuestion, { dealId, text: 'start' });
+    const q = dealQuestions(m.store.get(), dealId)[0];
+    let last: any;
+    for (let i = 0; i < 620; i++) {
+      last = await m.store.dispatch(
+        EditQuestionField,
+        { dealId, questionId: q.id, field: 'text', value: 'edit ' + i },
+        { quiet: true },
+      );
+    }
     await new Promise((r) => setTimeout(r, 20));
     const stored = await m.repo.list('op');
     expect(stored.ok && stored.value.length).toBeLessThanOrEqual(111);

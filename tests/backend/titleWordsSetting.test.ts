@@ -11,7 +11,10 @@ vi.mock('../../src/control', async (original) => {
 });
 
 /** 300 different words, as a first page of a long agreement might open */
-const firstPage = Array.from({ length: 300 }, (_, i) => `term${String.fromCharCode(97 + (i % 26))}${Math.floor(i / 26)}`).join(' ');
+const firstPage = Array.from(
+  { length: 300 },
+  (_, i) => `term${String.fromCharCode(97 + (i % 26))}${Math.floor(i / 26)}`,
+).join(' ');
 
 it.each([5, 40, 200])('takes %i words of the first page as the title', (words) => {
   setting.titleWords = words;

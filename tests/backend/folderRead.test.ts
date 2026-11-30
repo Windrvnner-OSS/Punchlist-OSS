@@ -140,7 +140,10 @@ describe('reading a whole folder from the chat', () => {
     };
     const s = setup(
       all,
-      (_c, k) => (k === 1 ? { tool: 'folder', folder: 'the permits folder', lookFor: 'expiry dates' } : { text: 'Done.', sources: [] }),
+      (_c, k) =>
+        k === 1
+          ? { tool: 'folder', folder: 'the permits folder', lookFor: 'expiry dates' }
+          : { text: 'Done.', sources: [] },
       { folderDocs: 500, reads: slowRead },
     );
     const r = await s.ai.answer({ ...ask('Review the permits folder: when do they expire?'), conversation: 'c1' });
@@ -155,7 +158,10 @@ describe('reading a whole folder from the chat', () => {
     const { all } = room();
     const s = setup(
       all,
-      (c) => (/You (had|have had) all/.test(c.prompt) ? { text: 'Done.', sources: [] } : { tool: 'folder', folder: 'the permits folder', lookFor: 'expiry dates' }),
+      (c) =>
+        /You (had|have had) all/.test(c.prompt)
+          ? { text: 'Done.', sources: [] }
+          : { tool: 'folder', folder: 'the permits folder', lookFor: 'expiry dates' },
       { folderDocs: 500 },
     );
     const readIn = async (conversation: string) => {

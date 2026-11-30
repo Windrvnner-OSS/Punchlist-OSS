@@ -37,7 +37,10 @@ describe('a provider that refuses the SSO token', () => {
     t.took(live, NOW); expect(t.signedOut(NOW + 1000)).toBe(true); expect(t.usable(live)).toBe(false);
     t.took(later, NOW); expect(t.signedOut(NOW + 7201_000)).toBe(true); expect(t.usable(later)).toBe(true);
   });
-  it(`after ${control.limits.ssoTries} quick refusals the window stops opening by itself, until the person tries again`, () => {
+  it(
+    `after ${control.limits.ssoTries} quick refusals the window stops opening by itself` +
+    `, until the person tries again`,
+    () => {
     const t = ssoTries(); const tokens = [1, 2, 3].map((i) => jwt({ sub: `u${i}`, exp: NOW / 1000 + 3600 }));
     const open = tokens.map((tok) => { t.took(tok, NOW); return t.signedOut(NOW + 1000); });
     expect(open).toEqual([true, true, false]); expect(t.gaveUp()).toBe(true);

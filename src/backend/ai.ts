@@ -21,7 +21,8 @@
  *     which the document service counts on the PC;
  *   - `core.ts` works out a deal's core documents on each PC without a model or cap. Deal-specific short names are
  *     learned from paths without a model. The expectation is that core documents settle most of what is asked;
- *   - the best `limits.coreBest` core documents are described up front; other documents are described the first time a call is given
+ *   - the best `limits.coreBest` core documents are described up front; other documents are described the first time
+ *     a call is given
  *     them. A description is a summary and search terms, written once and kept;
  *   - one call is given a handful of documents, eight unless set otherwise: more than about ten and answers get worse.
  *     More documents means more calls, not bigger ones;
@@ -298,8 +299,8 @@ For a spreadsheet give "cell": "Sheet name!B12" in place of "page".
 Cite pages only: no clause, section or paragraph numbers. A sentence with no document behind it gets no marker. Never cite a document you were not given.
 Never refer to a finding by an id or a code: say what it is about in words.
 A calculation may use plain symbols (+ − × ÷ * / = %) without writing them out in words, like this: "CFADS / debt service = 41.2m / 31.2m = 1.32x". No LaTeX or other math markup: no \\frac, \\times, ^{…} or _{…}, and no $ around a formula.
-Keep any one piece of text you write (a response, a finding's detail) under ${control.limits.modelTextMax.toLocaleString('en-US')} \
-characters: each goes into one spreadsheet cell.`;
+Keep any one piece of text you write (a response, a finding's detail) under \
+${control.limits.modelTextMax.toLocaleString('en-US')} characters: each goes into one spreadsheet cell.`;
 
 type Outcome = 'ok' | 'finding' | 'gap' | 'unsettled';
 /** why an item was left unsettled when the documents chosen for it could not be read here */
@@ -593,7 +594,8 @@ function memoSummaryPrompt(
   const deal = facts ? ` (${facts})` : '';
   const ratingInstructions = unratedCount ? 'Describe the issues in facts. Leave rating labels to the counts. ' : '';
   return `Write the summary of a deal memo for a managing director at an investment bank, about this deal${deal}: `
-    + `two paragraphs, at most ${control.memo.summaryWords} words in all. First what the project and the financing are, `
+    + `two paragraphs, at most ${control.memo.summaryWords} words in all. `
+    + 'First what the project and the financing are, '
     + 'with the figures the documents give (size, capacity, location, sponsor, offtake, structure, timetable). '
     + `Then ${riskInstructions}${ratingInstructions}`
     + 'Facts only: no advice, no recommendation, no next steps, and no judgment of how the deal or the work is going. '
@@ -1186,7 +1188,8 @@ export function nodeAi(o: AiOptions) {
   /**
    * A deal's core documents, most important first, worked out on this PC with no model and no cap (core.ts):
    * each checklist item's best matches by file name, folder and most-used words, with its headings and the searches
-   * already kept for it, and the synonyms library; the best `limits.coreBest` first, which are described up front. Every PC works out
+   * already kept for it, and the synonyms library; the best `limits.coreBest` first, which are described up front.
+   * Every PC works out
    * the same set from the same shared records, so nothing is written; a check keeps the set it started with
    * (`RoundDef.core`). Of the drafts of one document only the newest is core, and a blackline counts through its clean
    * draft. The deal's short names (the library's abbreviations, and those its own paths spell out) are taken in here too.
@@ -1194,7 +1197,11 @@ export function nodeAi(o: AiOptions) {
   let cores = new Map<string, { key: string; ids: string[]; best: number }>();
   async function coreOf(dealId: string, quiet = false): Promise<string[]> {
     const all = o.docs.records(dealId); if (!all.length) return [];
-    if (o.coreFor) { const ids = o.coreFor(dealId); if (!quiet) describeSoon(dealId, ids.slice(0, control.limits.coreBest)); return ids; }
+    if (o.coreFor) {
+      const ids = o.coreFor(dealId);
+      if (!quiet) describeSoon(dealId, ids.slice(0, control.limits.coreBest));
+      return ids;
+    }
     // Overview's figures go by the set already worked out, if any: the searches kept on items change with every result of a check, and the set is worked out again when a check or question next needs it
     const had = cores.get(dealId); if (quiet && had) return had.ids;
     // a document in a folder this person may not open is never core: core documents are kept out of every choice there, so an item that names one waits for it as its own.
@@ -1223,7 +1230,8 @@ export function nodeAi(o: AiOptions) {
     if (!quiet) describeSoon(dealId, set.ids.slice(0, set.best));
     return set.ids;
   }
-  /** the core documents marked for the fast model when it picks: the best `limits.coreBest`, which come first in the set */
+  /** the core documents marked for the fast model when it picks: the best `limits.coreBest`, which come first in the
+   * set */
   const starred = (core: string[]) => new Set(core.slice(0, control.limits.coreBest));
   /** take in a deal's short names, as `words` reads them */
   function learnShort(dealId: string, short: Record<string, string>, from: unknown = short) {
@@ -2224,7 +2232,8 @@ export function nodeAi(o: AiOptions) {
       listOf(reply.reused).every((x) => ids.includes(String(x).trim()));
     const usable = (reply: Record<string, unknown>) =>
       prose(reply.text).join('\n\n').length <= control.limits.modelTextMax && reusedShown(reply);
-    const wrong = `"text" must be under ${control.limits.modelTextMax.toLocaleString('en-US')} characters, and "reused" `
+    const cells = control.limits.modelTextMax.toLocaleString('en-US');
+    const wrong = `"text" must be under ${cells} characters, and "reused" `
       + 'may name only the earlier responses above, by their ids: put it right';
     const unusable = (text: string) => !namesOnlyShown(text, ids);
     return { escalate, usable, wrong, shown: ids, unusable };
@@ -2260,7 +2269,13 @@ export function nodeAi(o: AiOptions) {
       if (!o.docs.records(i.dealId).length && !earlier.length) return ok({ status: 'none', text: '', sources: [] });
       const asAnswered = (q: Alike) => `As answered ${q.by ? `to ${q.by} ` : ''}(Q${q.n})`;
       const prior = priorResponses(earlier);
-      const ask = `Draft a response to this question from the documents: ${i.questionText}${prior}\nIf ${earlier.length ? 'neither the documents nor those responses answer' : 'the documents do not answer'} it, say so with "status": "none" and nothing else.\nThe response must be under ${control.limits.modelTextMax.toLocaleString('en-US')} characters (it goes into one Excel cell); if it would be longer, cut it down to what matters.`;
+      const unanswered = earlier.length
+        ? 'neither the documents nor those responses answer' : 'the documents do not answer';
+      const cells = control.limits.modelTextMax.toLocaleString('en-US');
+      const ask = `Draft a response to this question from the documents: ${i.questionText}${prior}\n`
+        + `If ${unanswered} it, say so with "status": "none" and nothing else.\n`
+        + `The response must be under ${cells} characters (it goes into one Excel cell); `
+        + 'if it would be longer, cut it down to what matters.';
       const reusedShape = earlier.length ? ', "reused": ["the id of an earlier response it uses"]' : '';
       const fields = '"status": "found" | "none", "text": "the response, with [n] markers", "sources": [...]';
       const shape = `{${fields}${reusedShape}}`;
@@ -2465,7 +2480,8 @@ export function nodeAi(o: AiOptions) {
             + 'underlying problem for the deal; findings that are evidence of the same problem, or that bear on the '
             + 'same term, figure or approval, go together, even across workstreams. A finding unlike any other is a '
             + 'risk on its own. Put every finding in exactly one risk. Give each risk a short plain title of your own '
-            + `(at most ${control.memo.riskTitleWords} words) that says what the problem is, as a fact, with no judging words.\n`
+            + `(at most ${control.memo.riskTitleWords} words) that says what the problem is, as a fact, `
+            + 'with no judging words.\n'
             + 'Reply as JSON: {"risks": [{"title": "…", "findings": ["id", "id"]}]}';
           const input: Ask = { kind: 'memoGroups', model: m.standard, system: JSON_ONLY, unusable, prompt };
           const reply = await askJson<{ risks?: unknown }>(input, ['risks']);
@@ -2478,7 +2494,23 @@ export function nodeAi(o: AiOptions) {
       // Write-ups use findings and documents only. Q&A responses and responder names stay out.
       const writeUp = async (g: (typeof key)[number]): Promise<RiskGroup> => {
         const fs = g.findings.map((id) => byId.get(id)!);
-        const ask = `Write up this risk on the deal for a deal memo read by a managing director at an investment bank. It is rated ${g.rating} (${g.rating === 'High' ? d.high : g.rating === 'Medium' ? d.medium : d.low}) and brings together these findings:\n${fs.map((f) => `- ${f.title} (${f.workstream || 'no workstream'}): ${plain(f).slice(f.title.length + 2)}`).join('\n')}\n\nWrite one or two paragraphs, at most ${control.memo.riskWords} words in all, of plain banker's prose: what the issue is; the evidence, with the figures, terms and dates the documents give, each sentence cited; and which figures, terms or dates elsewhere in the deal's documents it touches (the base case, the financing terms, the timetable, or closing), named as the documents give them. Facts only: no advice, no recommendation, no next steps, no mitigants, no judging or comparative words (such as weak, loose, overstated or adequate), and no conclusions of your own beyond what the documents say. Do not say what is still open or which questions were asked: the memo adds the questions still unanswered after it. Name no person. Never write an id.`;
+        const rated = g.rating === 'High' ? d.high : g.rating === 'Medium' ? d.medium : d.low;
+        const evidence = fs.map((f) => {
+          return `- ${f.title} (${f.workstream || 'no workstream'}): ${plain(f).slice(f.title.length + 2)}`;
+        });
+        const ask = 'Write up this risk on the deal for a deal memo read by a managing director at an investment bank. '
+          + `It is rated ${g.rating} (${rated}) and brings together these findings:\n${evidence.join('\n')}\n\n`
+          + `Write one or two paragraphs, at most ${control.memo.riskWords} words in all, of plain banker's prose: `
+          + 'what the issue is; the evidence, with the figures, terms and dates the documents give, '
+          + 'each sentence cited; '
+          + "and which figures, terms or dates elsewhere in the deal's documents it touches "
+          + '(the base case, the financing terms, the timetable, or closing), '
+          + 'named as the documents give them. Facts only: no advice, no recommendation, '
+          + 'no next steps, no mitigants, '
+          + 'no judging or comparative words (such as weak, loose, overstated or adequate), '
+          + 'and no conclusions of your own beyond what the documents say. Do not say what is still open or which '
+          + 'questions were asked: the memo adds the questions still unanswered after it. Name no person. '
+          + 'Never write an id.';
         const options = memoRiskReadOptions(m.thorough, advises, ids);
         const sourceIds = fs.flatMap((f) => (f.sources ?? []).map((s) => s.docId)).filter((id): id is string => !!id);
         const r = await read('memoRisk', [dealId], m.standard, ask, fs.map(plain).join(' '), { [dealId]: sourceIds },
@@ -2622,10 +2654,15 @@ export function nodeAi(o: AiOptions) {
       return ok({ text });
     },
     async reword(i) {
-      // in parts of up to `limits.checklistBatch`, fewer when the output limit is small, and halved after a cut-off (parts.ts); a
+      // in parts of up to `limits.checklistBatch`, fewer when the output limit is small, and halved after a cut-off
+      // (parts.ts); a
       // reply lists only the items it rewords, so those up to the last whole one it named are done, and the rest are asked again
       let fast: string; try { fast = (await models()).fast; } catch (e) { return failure(e, UNREACHED); }
-      const done = await inParts(i.items, partSize({ cap: control.limits.checklistBatch, out: control.limits.rewordReplyTokens, outLimit: outLimit(fast), in: tokensEach(i.items), inLimit: inLimit(fast) }), async (part) => {
+      const size = partSize({
+        cap: control.limits.checklistBatch, out: control.limits.rewordReplyTokens, outLimit: outLimit(fast),
+        in: tokensEach(i.items), inLimit: inLimit(fast),
+      });
+      const done = await inParts(i.items, size, async (part) => {
         let reply: { items?: unknown } | null; let cut = false;
         // the items come as texts with no record ids, so they are numbered per prompt (#1162)
         try { reply = await askJson({ kind: 'reword', split: true, model: fast, system: JSON_ONLY, prompt: `These are items of a due diligence checklist for project-finance deals. Each will be checked against a deal's documents, so each should say plainly one thing that must be true.\n${part.map((t, n) => `${n + 1}: ${t.replace(/\s+/g, ' ')}`).join('\n')}\n\nPropose new wording only for an item that is unclear (shorthand, an abbreviation a reader may not know, a bare noun) or that joins two conditions (with "and", ";" or "/"). Keep its meaning exactly: add nothing, drop nothing, keep every figure. Write each item as one plain sentence saying what must be true. An item that joins two conditions becomes two or more items in "texts", one condition each; add "(if applicable)" only to one that may not apply to every deal, such as "Wetlands delineation complete (if applicable)" for a site that may have no wetlands, never to every item. Leave out every item that reads well already.\nReply as JSON: {"items": [{"n": 3, "text": "…"}, {"n": 5, "texts": ["…", "…"]}]}` }, ['items']); }
@@ -2700,7 +2737,8 @@ export function nodeAi(o: AiOptions) {
     },
     async sameMeaning(i) {
       // The whole list and the general list go to the model in one call, which says which items ask for the same thing as
-      // another. Only a list longer than `limits.sameBatch` is asked about in parts, each shown the items after it and the general
+      // another. Only a list longer than `limits.sameBatch` is asked about in parts, each shown the items after it
+      // and the general
       // list (a pair with an earlier item was asked about in that item's part). A reply that cannot be read, as one too
       // long to arrive whole, is asked for again for half the items at a time; whatever answered is kept. Items whose
       // call was not answered are listed as missed. With `only`, just those items are asked about again, shown every item
@@ -2708,7 +2746,8 @@ export function nodeAi(o: AiOptions) {
       const n = i.items.length; const total = n + i.against.length;
       const asked = i.only ? [...new Set(i.only)].filter((a) => Number.isInteger(a) && a >= 0 && a < n).sort((a, b) => a - b) : range(0, n);
       const parts = Array.from({ length: Math.ceil(asked.length / control.limits.sameBatch) }, (_, k) => {
-        const mine = asked.slice(k * control.limits.sameBatch, (k + 1) * control.limits.sameBatch); const own = new Set(mine);
+        const mine = asked.slice(k * control.limits.sameBatch, (k + 1) * control.limits.sameBatch);
+        const own = new Set(mine);
         return { mine, rest: range(mine[0] + 1, total).filter((g) => !own.has(g)) };
       });
       const text = (g: number) => (g < n ? i.items[g] : i.against[g - n]).replace(/\s+/g, ' ');
@@ -2749,7 +2788,10 @@ export function nodeAi(o: AiOptions) {
         }
       };
       let next = 0;
-      await Promise.all(Array.from({ length: Math.min(control.limits.sameAtOnce, parts.length) }, async () => { while (next < parts.length && !stop) await ask(parts[next++], 3); }));
+      const workers = Math.min(control.limits.sameAtOnce, parts.length);
+      await Promise.all(Array.from({ length: workers }, async () => {
+        while (next < parts.length && !stop) await ask(parts[next++], 3);
+      }));
       const stopped = stop as 'unreachable' | 'failed' | null;    // set by the parts as they ran
       if (stopped) for (const p of parts.slice(next)) { missed[stopped] += p.mine.length; lost.push(...p.mine); }
       // items not compared are said to be so for the likelier of the two reasons, and listed, so they can be asked about again
@@ -2877,7 +2919,12 @@ export function nodeAi(o: AiOptions) {
       );
       try {
         let next = 0, whole = true;
-        await Promise.all(Array.from({ length: Math.min(control.limits.sameAtOnce, parts.length) }, async () => { while (whole && next < parts.length) { try { whole = (await ask(parts[next++], 3)) && whole; } catch (e) { whole = false; throw e; } } }));
+        const workers = Math.min(control.limits.sameAtOnce, parts.length);
+        await Promise.all(Array.from({ length: workers }, async () => {
+          while (whole && next < parts.length) {
+            try { whole = (await ask(parts[next++], 3)) && whole; } catch (e) { whole = false; throw e; }
+          }
+        }));
         if (!whole) return fail({ kind: 'failed', message: UNREAD_REPLY });
       } catch (e) { return failure(e, UNREAD_REPLY); }
       // A "same" named from opening words or titles may be the wrong one: two points can open
@@ -2887,7 +2934,11 @@ export function nodeAi(o: AiOptions) {
       const byId = new Map(i.findings.map((f) => [f.id, f]));
       const pairs = [...loose].sort((a, b) => a - b).map((k) => { const same = sorted.get(k)!.same!; return { k, a: points[k].text, b: 'finding' in same ? `the finding ${full(byId.get(same.finding)!)}` : `the earlier point ${points[same.point].text}` }; });
       if (pairs.length) {
-        const done = await inParts(pairs, partSize({ cap: control.limits.issuesBatch, out: 8, outLimit: outLimit(fast), in: tokensEach(pairs.map((p) => `${p.a} ${p.b}`)), inLimit: inLimit(fast) }), async (part) => {
+        const size = partSize({
+          cap: control.limits.issuesBatch, out: 8, outLimit: outLimit(fast),
+          in: tokensEach(pairs.map((p) => `${p.a} ${p.b}`)), inLimit: inLimit(fast),
+        });
+        const done = await inParts(pairs, size, async (part) => {
           const reply = await tried(async () => {
             // a pair is not a saved record, so the pairs are numbered per prompt (#1162)
             const r = await askJson<{ same?: unknown }>({ kind: 'issuesList', split: true, model: fast, system: JSON_ONLY, prompt: `Each pair below is a point of an issues list brought in on a deal (A), and a finding already raised on the deal or an earlier point of the same list (B), each in full.\n\n${part.map((p, n) => `Pair ${n + 1}\nA: ${p.a}\nB: ${p.b}`).join('\n\n')}\n\nWhich pairs raise the same issue, so that settling one settles the other? Be strict: only when you are sure. Two points on the same clause that ask for different things are not the same.\nReply as JSON: {"same": [1, 3]}` }, ['same']);
@@ -3648,7 +3699,8 @@ export function nodeAi(o: AiOptions) {
   type Target = { id: string; line: string; finding?: Raised; item?: ChecklistItem };
   /**
    * Which of a deal's open findings and settled items some new documents could affect, and for each finding which of
-   * the new documents it is: the fast model's view, knock-on effects included. `limits.arrivals` documents to a question, so a
+   * the new documents it is: the fast model's view, knock-on effects included. `limits.arrivals` documents to a
+   * question, so a
    * large folder arriving is several questions and not one too long to answer, and the findings and items in parts
    * sized to the limits (`affectsSize`, parts.ts). What the parts that answered named is kept when another part cannot
    * be read: the targets that part held are `unsaid`, for the caller to hand to the agent.
@@ -4094,7 +4146,8 @@ export function nodeAi(o: AiOptions) {
       const fresh = (await answered(dealId)).filter((q) => !q.linkedFinding && typeof q.n === 'number' && todo(q).length > 0); if (!fresh.length) return ok({ heard: [], marked });
       const bearsOn = new Map<string, Asked[]>();                                // finding → the responses said to bear on it
       for (let at = 0; at < fresh.length; at += control.limits.heardBatch) {
-        const group = fresh.slice(at, at + control.limits.heardBatch); const listed = findings.filter((f) => group.some((q) => todo(q).includes(f)));
+        const group = fresh.slice(at, at + control.limits.heardBatch);
+        const listed = findings.filter((f) => group.some((q) => todo(q).includes(f)));
         const reply = await askAffects(group, listed);
         if (!reply || !('affected' in reply)) return fail({ kind: 'failed', message: 'The responses could not be looked at' });      // nothing is recorded, so they are looked at the next time
         for (const t of strings(reply.affected)) {

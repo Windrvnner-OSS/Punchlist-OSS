@@ -105,10 +105,16 @@ const keepLines = (root: string, lines: object[]) => {
 const indexAll = async (x: ReturnType<typeof pc>, vdr: string, deal = 'd1') => { val(await x.docs.index(deal, [folder(vdr)])); await x.docs.settled(deal); return val(await x.docs.poll(deal)); };
 
 describe('converted copies kept for the documents a person has open', () => {
-  it.each([3, 20])('keeps the last %i, as limits.openPdfsKept says, among 30 Word files opened one after another', async (most) => {
+  it.each([3, 20])(
+    'keeps the last %i' +
+    ', as limits.openPdfsKept says, among 30 Word files opened one after another',
+    async (most) => {
     opened.openPdfsKept = most;
     const root = tmp(); const vdr = path.join(root, 'vdr');
-    const files = Array.from({ length: 30 }, (_, i) => ({ name: `Memo ${i}.docx`, bytes: new Uint8Array([...NOTES, i % 256, Math.floor(i / 256)]) }));
+    const files = Array.from({ length: 30 }, (_, i) => ({
+      name: `Memo ${i}.docx`,
+      bytes: new Uint8Array([...NOTES, i % 256, Math.floor(i / 256)]),
+    }));
     for (const f of files) put(vdr, `01 Legal/${f.name}`, f.bytes);
     const a = pc(root, 'office', undefined, { index: true });
     await indexAll(a, vdr);

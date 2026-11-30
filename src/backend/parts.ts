@@ -4,7 +4,8 @@
  * output limit, what came back whole is kept, and the first thing that did not is asked about alone (and the next, if
  * that one is whole): cut off again, it is that one thing's doing, so it is set aside and the rest go on at the same size;
  * whole, the size was too big, and the rest are asked in parts half the size, down to one, a size kept for the rest of the call (`size` in the result, for the
- * caller to carry on with). `limits.stuckParts` things in a row cut off alone, with nothing whole between, end the run, and what was
+ * caller to carry on with). `limits.stuckParts` things in a row cut off alone, with nothing whole between, end the
+ * run, and what was
  * not asked yet is handed back as such (`unasked`). A request the service refuses as too long is asked again in parts
  * half the size, and one too long even for one thing ends the run. Nothing is guessed: a thing still cut off on its own is
  * handed back as not done.
@@ -45,7 +46,8 @@ export interface PartsDone<R> {
  */
 export async function inParts<I, R>(items: readonly I[], size: number, ask: (part: I[]) => Promise<PartReply<R>>, state?: { stuck: number; whole?: boolean }): Promise<PartsDone<R>> {
   let room = Math.max(1, Math.floor(size));
-  let wary = !!state && state.stuck >= control.limits.stuckParts;                                               // an earlier call stopped: one part decides whether to go on
+  // an earlier call stopped: one part decides whether to go on
+  let wary = !!state && state.stuck >= control.limits.stuckParts;
   // after a cut part, `cutFrom` is its size while the things not back whole are asked alone, `probes` more of them at most
   // (two: a caller may hand back the last whole entry before a cut too, to be safe, so the cause may be the second);
   // `stuck` counts things cut off alone with nothing whole between

@@ -37,7 +37,8 @@ const SOON_MS = 5 * 60_000;
 
 /**
  * Keeps a provider that refuses the SSO cookie from sending the sign-in window into a loop (open, take the cookie, refused,
- * open again). A refused SSO token is never taken again, and after `limits.ssoTries` quick refusals the window no longer opens by
+ * open again). A refused SSO token is never taken again, and after `limits.ssoTries` quick refusals the window no
+ * longer opens by
  * itself: the person signs in with an API key, or presses Single sign-on to try again.
  */
 export function ssoTries() {

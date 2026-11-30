@@ -28,7 +28,9 @@ function busyFor(times: number) {
 it.each([0, 1, 3])('asks a busy service again %i times before the failure shows', async (retries) => {
   setting.aiRetries = retries;
   const never = busyFor(retries + 1);
-  await expect(claudeService({ key: 'test', fetch: never.fetch }).complete({ model: 'fast', prompt: 'q' })).rejects.toBeTruthy();
+  await expect(
+    claudeService({ key: 'test', fetch: never.fetch }).complete({ model: 'fast', prompt: 'q' }),
+  ).rejects.toBeTruthy();
   expect(never.asked()).toBe(retries + 1);
   const once = busyFor(retries);
   expect(await claudeService({ key: 'test', fetch: once.fetch }).complete({ model: 'fast', prompt: 'q' })).toBeTruthy();

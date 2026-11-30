@@ -123,7 +123,10 @@ describe('reading an issues list', () => {
     expect(reads.length).toBe(1);
     expect(s.calls.length).toBe(2);                                              // the read and the comparison
   });
-  it.each([50, 100, 400])('compares a 400-point list %i points at a time, as limits.issuesBatch says', async (batch) => {
+  it.each([50, 100, 400])(
+    'compares a 400-point list %i points at a time' +
+    ', as limits.issuesBatch says',
+    async (batch) => {
     setting.issuesBatch = batch;
     const { n, s } = await read(stand(plain(400)));
     expect(n).toBe(400);
