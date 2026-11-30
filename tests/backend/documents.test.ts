@@ -5,7 +5,7 @@ import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'
 import { PassThrough } from 'node:stream';
 import { spawnSync } from 'node:child_process';
 import { sheetPart, type Sheet } from '../../src/domain/sheets';
-import { nodeDocuments, docIdFor, hashBytes } from '../../src/backend/documents';
+import { nodeDocuments, docIdFor, hashBytes, walk, walkQuietly } from '../../src/backend/documents';
 import { roomPath, ATTACHED } from '../../src/backend/families';
 import {
   holdFolder, libreOfficeConverter, shortExt, pdfPages, pdfLook, readChangeList, type Converter,
@@ -53,12 +53,12 @@ const MODEL = new TextEncoder().encode('PK\u0003\u0004 stands in for Model v12.x
 const MODEL_WORDS = ['line', '5', '1', '10', '12', '13', '15', '16', '18', '19', '21', '22', '24', '25', '27', '28',
   '3', '30', '31', '33', '34', '36', '37', '39', '4', '40', '6', '7', '9', '11'];
 
-/** a data room with five documents, two system files that are not documents, and an empty one */
+/** a data room with five documents and two housekeeping files that are not documents */
 function room() {
   const root = tmp(); const vdr = path.join(root, 'vdr');
   put(vdr, '01 Legal/Credit Agreement.pdf', FA); put(vdr, '01 Legal/Shareholders Agreement.pdf', SHA);
   put(vdr, '02 Technical/Energy Yield Report.pdf', EYR); put(vdr, '03 Financial/Model v12.xlsx', MODEL); put(vdr, '03 Financial/Notes.docx', NOTES);
-  put(vdr, '03 Financial/~$Notes.docx', 'lock'); put(vdr, 'Thumbs.db', 'x'); put(vdr, '.sync', 'x'); put(vdr, 'empty.pdf', '');
+  put(vdr, '03 Financial/~$Notes.docx', 'lock'); put(vdr, 'Thumbs.db', 'x');
   return { root, vdr };
 }
 /** a converter for tests: quick, and refuses a file called Locked, or one that holds only "locked" (an attached file is kept under its id, not its name) */
@@ -199,13 +199,75 @@ describe('documents on real folders', () => {
     const b = pc(root, 'office', undefined, { foldersNow: () => [written] });
     expect(b.docs.records('d1').map((r) => r.name)).toContain('Credit Agreement.pdf');
   });
-  it('counts what is in a folder, leaving out what the system keeps for itself', async () => {
+  it('counts what is in a folder, leaving out the housekeeping files of the system', async () => {
     const { root, vdr } = room(); const a = pc(root, 'office');
     expect(val(await a.docs.scanFolder(vdr))).toEqual({ files: 5, size: `${Math.round((FA.length + SHA.length + EYR.length + MODEL.length + NOTES.length) / 1e3)} KB` });
     const none = await a.docs.scanFolder(path.join(root, 'nowhere')); expect(!none.ok && none.error.kind).toBe('notFound');
     const file = await a.docs.scanFolder(path.join(vdr, '01 Legal/Credit Agreement.pdf')); expect(!file.ok && file.error.kind).toBe('notFound');
   });
 
+  describe('files that stay out of the index', () => {
+    /** a data room of 2,000 documents in 20 folders, with dot-named, empty and housekeeping files among them */
+    function bigRoom() {
+      const root = tmp(); const vdr = path.join(root, 'vdr');
+      for (let i = 0; i < 2000; i++) put(vdr, `folder ${i % 20}/doc ${i}.pdf`, `document ${i}`);
+      for (let i = 0; i < 100; i++) put(vdr, `folder 0/.note ${i}.docx`, `note ${i}`);
+      for (let i = 0; i < 10; i++) put(vdr, `.hidden ${i}/real ${i}.pdf`, `hidden ${i}`);
+      for (let i = 0; i < 50; i++) put(vdr, `folder 1/empty ${i}.pdf`, '');
+      for (let i = 0; i < 50; i++) put(vdr, `folder 2/~$doc ${i}.docx`, 'lock');
+      const housekeeping = [
+        'Thumbs.db', 'desktop.ini', '$RECYCLE.BIN/x.pdf', 'System Volume Information/y.pdf', 'folder 3/THUMBS.DB',
+      ];
+      for (const rel of housekeeping) put(vdr, rel, 'x');
+      return vdr;
+    }
+    it('lists dot-named files, dot-named folders and empty files, and only the housekeeping files stay out', () => {
+      const rels = walk(bigRoom()).map((f) => f.rel);
+      expect(rels.length).toBe(2000 + 100 + 10 + 50);
+      expect(rels).toContain('.hidden 0/real 0.pdf');
+      expect(rels).toContain('folder 0/.note 0.docx');
+      expect(rels).toContain('folder 1/empty 0.pdf');
+      expect(rels.filter((r) => /~\$|thumbs\.db|desktop\.ini|recycle|system volume/i.test(r))).toEqual([]);
+    });
+    it('the quiet listing is the same listing on that room', async () => {
+      const vdr = bigRoom(); expect(await walkQuietly(vdr)).toEqual(walk(vdr));
+    });
+    it('a folder holding only dot-named files is not empty, and one holding only housekeeping files is', async () => {
+      const root = tmp();
+      const dotted = path.join(root, 'dotted');
+      const housekeeping = path.join(root, 'housekeeping');
+      put(dotted, '.notes.docx', 'notes');
+      put(housekeeping, '~$a.docx', 'lock');
+      put(housekeeping, 'Thumbs.db', 'x');
+      const a = pc(root, 'office');
+      expect(val(await a.docs.scanFolder(dotted)).files).toBe(1);
+      expect(val(await a.docs.scanFolder(housekeeping)).files).toBe(0);
+    });
+    it('indexing reads dot-named documents and names every empty file it cannot turn into pages', async () => {
+      const root = tmp(); const vdr = path.join(root, 'vdr');
+      for (let i = 0; i < 200; i++) put(vdr, `folder ${i % 10}/doc ${i}.pdf`, pdf(`document ${i}`));
+      for (let i = 0; i < 20; i++) put(vdr, `.hidden ${i}/real ${i}.pdf`, pdf(`hidden ${i}`));
+      for (let i = 0; i < 20; i++) put(vdr, `folder 0/.note ${i}.pdf`, pdf(`note ${i}`));
+      for (let i = 0; i < 10; i++) put(vdr, `folder 1/empty ${i}.pdf`, '');
+      for (let i = 0; i < 20; i++) put(vdr, `folder 2/~$doc ${i}.docx`, 'lock');
+      const a = pc(root, 'office'); const p = await indexAll(a, vdr);
+      expect(p.log[0]).toBe('Indexed 240 files');
+      expect(a.docs.records('d1').map((r) => r.name)).toEqual(expect.arrayContaining(['real 0.pdf', '.note 0.pdf']));
+      expect(p.log.join('\n')).toMatch(
+        /10 files could not be turned into pages and were not indexed: .*folder 1\/empty 0\.pdf/,
+      );
+    }, 120000);
+    it('an empty spreadsheet is named as not read on every run, never recorded as having no text', async () => {
+      const root = tmp(); const vdr = path.join(root, 'vdr');
+      for (let i = 0; i < 50; i++) put(vdr, `doc ${i}.pdf`, pdf(`document ${i}`));
+      put(vdr, 'Empty model.xlsx', '');
+      const a = pc(root, 'office');
+      for (let run = 0; run < 2; run++) {
+        const log = (await indexAll(a, vdr)).log.join('\n');
+        expect(log).toMatch(/could not be read: Empty model\.xlsx/);
+      }
+    }, 120000);
+  });
   it('indexing records every file under an id taken from its contents, with its pages and the words it uses most; nothing is uploaded and no model is asked', async () => {
     const { root, vdr } = room(); const a = pc(root, 'office');
     expect(val(await a.docs.poll('d1'))).toEqual({ folders: [], log: [], done: true });                                       // nothing under way

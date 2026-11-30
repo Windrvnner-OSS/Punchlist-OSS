@@ -139,8 +139,11 @@ export interface DocumentsOptions {
 
 /** a day in milliseconds: a PC says it read a folder at most once a day when nothing is new */
 const DAY = 24 * 60 * 60 * 1000;
-/** files and folders the system keeps for itself, also those Windows keeps at a drive's root, which a person may not open */
-const SKIP = /^(\.|~\$)|^(thumbs\.db|desktop\.ini|\$recycle\.bin|system volume information)$/i;
+/**
+ * Housekeeping files of the operating system and Office, also those Windows keeps at a drive's root, which a person may
+ * not open: not documents, so left out. Every other file is read, dot-named and empty ones included.
+ */
+const SKIP = /^~\$|^(thumbs\.db|desktop\.ini|\$recycle\.bin|system volume information)$/i;
 const SHEET = /\.(xlsx|xlsm|xlsb|xls|ods|csv)$/i;
 const size = (bytes: number) => (!bytes ? '0 KB' : bytes >= 1e9 ? (bytes / 1e9).toFixed(1) + ' GB' : bytes >= 1e6 ? (bytes / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(bytes / 1e3)) + ' KB');
 const tick = () => new Promise<void>((r) => setImmediate(r));
@@ -160,7 +163,7 @@ const REST_MS = 10_000;
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const KEPT_OPEN = 20;                                          // converted PDFs kept for the documents a person has open
 
-/** every file under a folder, in a fixed order; files the system keeps for itself are left out */
+/** every file under a folder, in a fixed order; housekeeping files (SKIP) are left out */
 /** `failed`, when given, is filled with the folders that could not be listed, and the code of the error each gave: the listing is then not the whole of what is there. */
 export function walk(dir: string, failed?: { dir: string; code: string }[]): { abs: string; rel: string; size: number; mtimeMs: number }[] {
   const out: { abs: string; rel: string; size: number; mtimeMs: number }[] = [];
@@ -170,7 +173,12 @@ export function walk(dir: string, failed?: { dir: string; code: string }[]): { a
       if (SKIP.test(e.name)) continue;
       const abs = path.join(d, e.name); const r = rel ? `${rel}/${e.name}` : e.name;
       if (e.isDirectory()) into(abs, r);
-      else if (e.isFile()) { try { const st = fs.statSync(abs); if (st.size > 0) out.push({ abs, rel: r, size: st.size, mtimeMs: st.mtimeMs }); } catch { /* gone since it was listed */ } }
+      else if (e.isFile()) {
+        try {
+          const st = fs.statSync(abs);
+          out.push({ abs, rel: r, size: st.size, mtimeMs: st.mtimeMs });
+        } catch { /* gone since it was listed */ }
+      }
     }
   };
   into(dir, '');
@@ -192,7 +200,7 @@ export async function walkQuietly(dir: string, failed?: string[], shut?: string[
     for (const e of kept) {
       const abs = path.join(d, e.name); const r = rel ? `${rel}/${e.name}` : e.name;
       if (e.isDirectory()) await into(abs, r);
-      else { const st = stats.get(e.name); if (st && st.size > 0) out.push({ abs, rel: r, size: st.size, mtimeMs: st.mtimeMs }); }
+      else { const st = stats.get(e.name); if (st) out.push({ abs, rel: r, size: st.size, mtimeMs: st.mtimeMs }); }
     }
   };
   await into(dir, '');
