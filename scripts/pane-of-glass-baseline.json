@@ -917,13 +917,6 @@
     "issue": 1400
   },
   {
-    "file": "src/ui/pdfPage.tsx",
-    "kind": "timer",
-    "line": "const timer = window.setTimeout(() => void draw(), drawn.current ? 120 : 0);",
-    "count": 1,
-    "issue": 1407
-  },
-  {
     "file": "src/ui/pickList.tsx",
     "kind": "list",
     "line": "const mark = (n: string) => { const t = q.trim(); const at = t ? n.toLowerCase().indexOf(t.toLowerCase()) : -1;",
