@@ -137,6 +137,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - The first pass (a deal's first check against the checklist) raises a finding on one citation that opens; an item raises at most one finding.
 - A check matches a problem to a finding by its checklist item, never by its title; a reworded item is a new item.
 - Every issue that an outside advisor raises in a report in the data room is a finding, whether or not a checklist item covers it. An information memorandum is not swept for issues, and a note on the limits of the advisor's own work is not an issue.
+- An outside advisor's report is vetted work and one of the first places to look for an issue or a question, in checks, rechecks, chat, Q&A drafts, and the memo. It is a basis for the app's own work, neither settled nor weighed above the documents themselves. Where the documents it covers are in the data room, it is checked against them; a document an advisor reviewed that is not in the data room is not a gap or a finding on its own.
 - Title, workstream, and detail stay editable; a finding has no next step. The fast model fills in the
   workstream from the firm's list only, or leaves it blank.
 - The workstreams are Technical, Legal, Commercial, Financial, Structure, Insurance, Tax, Regulatory & permits, Real estate, HR & benefits, IT & cyber, Antitrust & FDI, Compliance, and Environmental & social. A firm can set its own in `firm.workstreams`, and a record keeps a workstream that was taken off the list.
