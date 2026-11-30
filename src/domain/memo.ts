@@ -161,8 +161,8 @@ function findingCounts(open: Finding[], risks: Grouped[], ratings: Record<string
 }
 
 /**
- * The footnotes of a memo, numbered in the order first cited. A footnote is one place in one document, told apart by the
- * document's id: two documents that show the same label (Report.pdf and Report.docx) are two footnotes.
+ * The footnotes of a memo, numbered in the order first cited. A footnote is one place in one document, told apart
+ * by the document's id: two documents that show the same label (Report.pdf and Report.docx) are two footnotes.
  */
 function footnoteNumbering() {
   const refs: string[] = [];
