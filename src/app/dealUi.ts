@@ -1,5 +1,6 @@
 import { key } from '../domain/checklist';
 import { byName } from '../domain/order';
+import { wordStartMatcher } from '../domain/words';
 import { isMine } from './commands/members';
 import type { State, UiState } from './state';
 
@@ -34,8 +35,8 @@ export function canChooseModel(state: Pick<State, 'models'>) {
 export function pickNames<T extends { name: string }>(names: T[], query: string, current: string) {
   const currentKey = key(current);
   const known = names.some((entry) => key(entry.name) === currentKey);
-  const match = query.trim().toLowerCase();
-  const shown = names.filter((entry) => entry.name.toLowerCase().includes(match))
+  const matches = wordStartMatcher(query);
+  const shown = names.filter((entry) => matches(entry.name))
     .sort((a, b) => byName(a.name, b.name));
   return { known, shown };
 }

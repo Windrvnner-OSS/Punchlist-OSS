@@ -1,3 +1,4 @@
+// @vitest-environment node
 // One lookup finds each row's question for the import, its preview and Update Q&A Log (#1080): sender plus the text
 // as the file holds it, the row's number first; a row that matches nothing is unmatched.
 import { describe, it, expect } from 'vitest';

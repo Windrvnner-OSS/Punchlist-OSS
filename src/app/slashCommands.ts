@@ -7,6 +7,7 @@ import { composerText, convKey, setComposerText, type Scope } from './conversati
 import { setLogQuestion, showsLogQuestion } from './refusedCommands';
 import { openNewDeal } from './dealFolders';
 import { openAddUnresolved } from './addUnresolved';
+import { wordStartMatcher } from '../domain/words';
 
 export type SlashCommandId = 'unresolved' | 'logQuestion' | 'newDeal';
 /** `command`: what the menu shows and typing after "/" matches; `about`: what it does, under it in the menu. */
@@ -24,12 +25,12 @@ const COMMANDS: (SlashCommand & { deal: boolean })[] = [
 
 /**
  * The commands the menu shows for what is in the box: null when the box is not a slash command being typed (it must
- * start with "/" and be one line), else those whose command holds what follows the "/", ignoring case.
+ * start with "/" and be one line), else those with a word of the command starting with what follows the "/".
  */
 export function slashCommands(scope: Scope, text: string): SlashCommand[] | null {
   if (!text.startsWith('/') || text.includes('\n')) return null;
-  const typed = text.slice(1).toLowerCase();
-  return COMMANDS.filter((command) => (!command.deal || scope.kind === 'deal') && command.command.includes(typed))
+  const matches = wordStartMatcher(text.slice(1));
+  return COMMANDS.filter((command) => (!command.deal || scope.kind === 'deal') && matches(command.command))
     .map(({ id, command, about }) => ({ id, command, about }));
 }
 

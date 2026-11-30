@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, it, expect } from 'vitest';
 import { GLANCE_ROWS, RISK_WEIGHT, memoContent, stillOpen, longDate, type MemoInput, type Rating } from '../../src/domain/memo';
 import { Deal, Finding, Question } from '../../src/domain/model';

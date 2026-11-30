@@ -4,6 +4,7 @@ import { openRename } from './dealMenu.mjs';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { openOnFindings } from './landing.mjs';
 import { followUp } from './followUp.mjs';
+import { noticeClock } from './noticeClock.mjs';
 import {
   checkHeadingRecovery, checkHeadingRow, checkKeptHeading, checkMouseStep, checkPendingSheetStep,
   checkManualLayout, headingWorkbook,
@@ -53,17 +54,13 @@ const apart = (a, b) => !a || !b || a.r <= b.l || b.r <= a.l || a.b <= b.t || b.
   say('two-toasts-each-with-undo', two.length === 2 && two.every((t) => t.undo) && two[1].newest && !two[0].newest, JSON.stringify(two));
   say('toasts-clear-of-the-composer', tr.t < 60 && apart(tr, comp), JSON.stringify({ tr, comp }));
   // undo the OLDER one (reviewed), leaving the newer in place; it sits behind the newest until the deck is pointed at
-  await page.hover('.toasts'); await page.waitForTimeout(300);
+  await page.hover('.toasts');
   const fid = await page.evaluate(() => store.get().ui.route.findingId);
   await page.locator('.toast').first().locator('.tundo').click(); await page.waitForFunction(() => document.querySelectorAll('.toast').length <= 2);
-  await page.waitForTimeout(400);
   // the pointer resting on a toast stops its clock
-  await page.evaluate(() => store.toast('Stay while I read you', 'done', { label: 'Undo', run() {} }))
-  await page.hover('#toast')
-  await page.waitForTimeout(9200);
-  const held = await page.evaluate(() => [...document.querySelectorAll('.toast .ttext')].some((t) => t.textContent === 'Stay while I read you'));
-  await page.mouse.move(640, 500); await toastsGone(page);
-  say('toast-waits-while-hovered-then-goes', held);
+  const timing = await noticeClock(browser, URL);
+  await toastsGone(page);
+  say('toast-waits-while-hovered-then-goes', Object.values(timing).every(Boolean), JSON.stringify(timing));
   // reading bar
   await page.click('.opening .ref .rb'); await page.waitForSelector('.docnav'); await page.evaluate(() => store.toast('Finding marked closed', 'done', { label: 'Undo', run() {} })); await page.waitForSelector('#toast');
   const bar = await rect(page, '.docnav'), tr2 = await rect(page, '.toasts'), comp2 = await rect(page, '#pcomposer');
@@ -106,13 +103,15 @@ const apart = (a, b) => !a || !b || a.r <= b.l || b.r <= a.l || a.b <= b.t || b.
   say('attachment-stays-in-its-conversation', leakF === 0 && leakD === 0);
   await toastsGone(page);
   await page.click('.askbox .chip.att [data-addsrc]'); await page.waitForFunction((n) => store.get().findings[store.get().ui.route.findingId].sources.length === n + 1, f0.sources.length);
+  const sourceNotice = 'side-letter.pdf added to the finding’s sources';
+  await page.locator('#toast').filter({ hasText: sourceNotice }).locator('.tundo').waitFor();
   const added = await page.evaluate((i) => ({ src: store.get().findings[i].sources.at(-1),
     toast: document.querySelector('#toast .ttext')?.textContent, undo: !!document.querySelector('#toast .tundo'),
     stillOffered: !!document.querySelector('.askbox .chip.att [data-addsrc]'),
     listed: [...document.querySelectorAll('.opening .rsch-chip')].map((b) => b.textContent) }), fid);
   const once = added.listed.filter((t) => /side-letter\.pdf/.test(t)).length === 1;
   say('add-to-sources-is-explicit-with-undo', added.src.doc === 'side-letter.pdf' && added.src.loc === ''
-    && added.toast === 'side-letter.pdf added to the finding’s sources' && added.undo && !added.stillOffered && once,
+    && added.toast === sourceNotice && added.undo && !added.stillOffered && once,
     JSON.stringify(added));
   await page.click('#toast .tundo'); await page.waitForFunction((n) => store.get().findings[store.get().ui.route.findingId].sources.length === n, f0.sources.length);
   await page.fill('#pask', 'Does the side letter change this?'); await page.press('#pask', 'Enter'); await page.waitForSelector('.msgs .matt .chip.att'); await page.waitForSelector('.msgs .ai:not(.pending)', { timeout: 10000 });
