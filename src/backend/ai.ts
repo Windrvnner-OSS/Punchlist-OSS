@@ -574,6 +574,30 @@ const signedOutErr = (e: unknown) => !!(e as { signedOut?: boolean } | undefined
 /** what a check asked for ends with when this PC is signed out: never that the service cannot be reached */
 const SIGNED_OUT = `Waiting for ${SERVICE} sign-in. The check resumes once someone signs in.`;
 
+/** the items after a part's first that are not in it: what each part of the duplicate check is also shown */
+const unasked = (mine: number[], total: number) => {
+  const own = new Set(mine);
+  return range(mine[0] + 1, total).filter((g) => !own.has(g));
+};
+/** the size of a part of the issues check's pair comparisons (`limits.issuesBatch`, fewer when the limits are small) */
+type PairPart = { a: string; b: string };
+const pairSize = (pairs: PairPart[], each: (texts: string[]) => number, outLimit: number, inLimit: number) =>
+  partSize({
+    cap: control.limits.issuesBatch, out: 8, outLimit, in: each(pairs.map((p) => `${p.a} ${p.b}`)), inLimit,
+  });
+/** `items` in consecutive batches of at most `size` */
+const inBatches = <T>(items: T[], size: number): T[][] =>
+  Array.from({ length: Math.ceil(items.length / size) }, (_, k) => items.slice(k * size, (k + 1) * size));
+/** Each of `parts` asked by one of `most` workers; false once a part is unanswered, and then no more begin. */
+async function allAsked<T>(most: number, parts: T[], ask: (part: T) => Promise<boolean>) {
+  let next = 0, whole = true;
+  await inWorkers(most, parts.length, async () => {
+    while (whole && next < parts.length) {
+      try { whole = (await ask(parts[next++])) && whole; } catch (e) { whole = false; throw e; }
+    }
+  });
+  return whole;
+}
 /** `most` workers (or fewer, when there are fewer `parts`) each run `work` until it has nothing left to take */
 function inWorkers(most: number, parts: number, work: () => Promise<void>) {
   return Promise.all(Array.from({ length: Math.min(most, parts) }, work));
@@ -2788,11 +2812,7 @@ export function nodeAi(o: AiOptions) {
       // them already.
       const n = i.items.length; const total = n + i.against.length;
       const asked = i.only ? [...new Set(i.only)].filter((a) => Number.isInteger(a) && a >= 0 && a < n).sort((a, b) => a - b) : range(0, n);
-      const parts = Array.from({ length: Math.ceil(asked.length / control.limits.sameBatch) }, (_, k) => {
-        const mine = asked.slice(k * control.limits.sameBatch, (k + 1) * control.limits.sameBatch);
-        const own = new Set(mine);
-        return { mine, rest: range(mine[0] + 1, total).filter((g) => !own.has(g)) };
-      });
+      const parts = inBatches(asked, control.limits.sameBatch).map((mine) => ({ mine, rest: unasked(mine, total) }));
       const text = (g: number) => (g < n ? i.items[g] : i.against[g - n]).replace(/\s+/g, ' ');
       const out: { a: number; b: number; inAgainst: boolean; why: string }[] = []; const seen = new Set<string>();
       let answered = false, stop: 'unreachable' | 'failed' | null = null;
@@ -2974,19 +2994,11 @@ export function nodeAi(o: AiOptions) {
         const left = [...missing]; const h = Math.ceil(left.length / 2);
         return (await ask(left.slice(0, h), halves - 1, from, share)) && (left.length > h ? ask(left.slice(h), halves - 1, from, share) : true);
       };
-      const { issuesBatch } = control.limits;
-      const parts = Array.from(
-        { length: Math.ceil(points.length / issuesBatch) },
-        (_, k) => range(k * issuesBatch, Math.min(points.length, (k + 1) * issuesBatch)),
-      );
+      const parts = inBatches(range(0, points.length), control.limits.issuesBatch);
       try {
-        let next = 0, whole = true;
-        await inWorkers(control.limits.sameAtOnce, parts.length, async () => {
-          while (whole && next < parts.length) {
-            try { whole = (await ask(parts[next++], 3)) && whole; } catch (e) { whole = false; throw e; }
-          }
-        });
-        if (!whole) return fail({ kind: 'failed', message: UNREAD_REPLY });
+        if (!await allAsked(control.limits.sameAtOnce, parts, (part) => ask(part, 3))) {
+          return fail({ kind: 'failed', message: UNREAD_REPLY });
+        }
       } catch (e) { return failure(e, UNREAD_REPLY); }
       // A "same" named from opening words or titles may be the wrong one: two points can open
       // alike and ask opposite things, as can a revised point and the finding its first version made. Each is confirmed in a call that shows both in full, a part at a time (parts.ts); one not confirmed, or
@@ -2995,11 +3007,7 @@ export function nodeAi(o: AiOptions) {
       const byId = new Map(i.findings.map((f) => [f.id, f]));
       const pairs = [...loose].sort((a, b) => a - b).map((k) => { const same = sorted.get(k)!.same!; return { k, a: points[k].text, b: 'finding' in same ? `the finding ${full(byId.get(same.finding)!)}` : `the earlier point ${points[same.point].text}` }; });
       if (pairs.length) {
-        const size = partSize({
-          cap: control.limits.issuesBatch, out: 8, outLimit: outLimit(fast),
-          in: tokensEach(pairs.map((p) => `${p.a} ${p.b}`)), inLimit: inLimit(fast),
-        });
-        const done = await inParts(pairs, size, async (part) => {
+        const done = await inParts(pairs, pairSize(pairs, tokensEach, outLimit(fast), inLimit(fast)), async (part) => {
           const reply = await tried(async () => {
             // a pair is not a saved record, so the pairs are numbered per prompt (#1162)
             const r = await askJson<{ same?: unknown }>({ kind: 'issuesList', split: true, model: fast, system: JSON_ONLY, prompt: `Each pair below is a point of an issues list brought in on a deal (A), and a finding already raised on the deal or an earlier point of the same list (B), each in full.\n\n${part.map((p, n) => `Pair ${n + 1}\nA: ${p.a}\nB: ${p.b}`).join('\n\n')}\n\nWhich pairs raise the same issue, so that settling one settles the other? Be strict: only when you are sure. Two points on the same clause that ask for different things are not the same.\nReply as JSON: {"same": [1, 3]}` }, ['same']);
