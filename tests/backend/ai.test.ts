@@ -2,13 +2,14 @@
 import { roomPath } from '../../src/backend/families';
 import { describe, it, expect, vi } from 'vitest';
 
-const describing = vi.hoisted(() => ({ tries: 3, rest: 60_000, keywords: 30, atOnce: 4, heard: 50 }));
+const describing = vi.hoisted(() => ({ tries: 3, rest: 60_000, keywords: 30, atOnce: 4, heard: 50, arrivals: 100 }));
 vi.mock('../../src/control', async (original) => {
   const actual = await original<typeof import('../../src/control')>();
   const limits = { ...actual.control.limits, get describeTries() { return describing.tries; },
     get keywordsKept() { return describing.keywords; },
     get describeAtOnce() { return describing.atOnce; },
     get heardBatch() { return describing.heard; },
+    get arrivals() { return describing.arrivals; },
   };
   const timings = { ...actual.control.timings, get describeRest() { return describing.rest; } };
   return { ...actual, control: { ...actual.control, limits, timings } };
@@ -2429,6 +2430,21 @@ describe('when something changes', () => {
     expect(val(await s.ai.firstPass('d1')).marked).toEqual([]); expect(s.verifyCalls.map((c) => c.model)).toEqual(['fast', 'standard']); expect((await findingData(s.repo, f1)).updated ?? false).toBe(false);
     const n = s.calls.length; const v = s.verifyCalls.length; recs.d1.push(doc(36, 'Finance documents index.pdf', { summary: 'Index of the finance documents and the lock-up ratio, point by point.' }));
     val(await s.ai.firstPass('d1')); expect(s.affectCalls.length).toBe(2); expect(s.calls.length).toBe(n); expect(s.verifyCalls.length).toBe(v);              // it shares words with every item and with the finding; the fast model said none is affected, and that is the answer
+  });
+
+  it.each([50, 100, 250])('puts %i new documents to the fast model in one question, as limits.arrivals says', async (arrivals) => {
+    describing.arrivals = arrivals;
+    const recs = { d1: [FA, TS, IM, MODEL] };
+    const s = setup(twelve(), recs, { flags: LOCKUP_FLAG, checklist: () => TWELVE,
+      affects: (c) => affectedAs(c, 'F2', 'F1', 'F3', 'C4', 'C1'), verify: () => ({ stands: true }) });
+    await deal(s.repo);
+    val(await s.ai.firstPass('d1'));
+    await finding(s.repo, 'f_two', 'Second finding', { sources: [{ doc: IM.name, loc: 'p. 2', docId: IM.docId }] });
+    const before = s.affectCalls.length;
+    for (let k = 0; k < 250; k++) recs.d1.push(doc(500 + k, `Board pack ${k}.pdf`, { summary: 'Everything at once.' }));
+    val(await s.ai.firstPass('d1'));
+    expect(s.affectCalls.length - before).toBe(Math.ceil(250 / arrivals));
+    describing.arrivals = 100;
   });
 
   it('one batch of new documents is one question; everything it is said to affect is looked at, by the fast model first; and nothing written sets off more', async () => {

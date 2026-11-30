@@ -372,7 +372,6 @@ const OVERTURNED = 0.2;
 const ALSO_LEAST = 10, SHARE = 0.6, SHARED_BY = 3, ALSO_MS = 10 * 60_000, ALSO_MAX = 2;
 /** a folder holding less than this part of this deal's documents is not judged on its own */
 const FOLDER_PART = 0.25;
-const ARRIVALS = 100;                                              // new documents put to the fast model in one question
 const UNSAVED = 'The finding it raised could not be saved.';
 const deeper = (f: FullCheck | undefined) => (f?.mode === 'quick' && f.sample && f.sample.size > 0 && f.sample.overturned / f.sample.size > OVERTURNED ? f.sample : null);
 /** `weak` is a reply on an item that cannot be used: `why` says what is wrong with it, in words fit to send back, and `said` is what was sent */
@@ -3629,7 +3628,7 @@ export function nodeAi(o: AiOptions) {
   type Target = { id: string; line: string; finding?: Raised; item?: ChecklistItem };
   /**
    * Which of a deal's open findings and settled items some new documents could affect, and for each finding which of
-   * the new documents it is: the fast model's view, knock-on effects included. A hundred arrivals to a question, so a
+   * the new documents it is: the fast model's view, knock-on effects included. `limits.arrivals` documents to a question, so a
    * large folder arriving is several questions and not one too long to answer, and the findings and items in parts
    * sized to the limits (`affectsSize`, parts.ts). What the parts that answered named is kept when another part cannot
    * be read: the targets that part held are `unsaid`, for the caller to hand to the agent.
@@ -3645,12 +3644,12 @@ export function nodeAi(o: AiOptions) {
       ...items.map((it) => ({ id: it.id, line: itemLine(it), item: it })),
     ];
     let failed = false;
-    for (let at = 0; at < arrived.length; at += ARRIVALS) {
+    for (let at = 0; at < arrived.length; at += control.limits.arrivals) {
       if (failed) {
         for (const t of targets) out.unsaid.add(t.id);
         continue;
       }
-      const part = arrived.slice(at, at + ARRIVALS);
+      const part = arrived.slice(at, at + control.limits.arrivals);
       const done = await askArrivals(dealId, part, targets, fast);
       if (done.stopped !== undefined && unreachable(done.stopped)) throw done.stopped;
       for (const k of [...done.left, ...done.unasked]) out.unsaid.add(targets[k].id);
