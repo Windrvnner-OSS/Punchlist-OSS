@@ -103,9 +103,10 @@ half of each draft's changes, the rest counted, until none is listed, before any
 the next try of an answer read that halves its documents, or leaves one out, after a refusal as too long with no
 changes left to list (each `readRound` makes a new share). Only a request that sends fewer because a document cannot
 be opened on this PC keeps its halving.
-The duplicate check (`sameMeaning`) cuts a call the service refuses as too long on both sides it shows, so that every
-pair the call compared is still compared in a smaller one (`splitCompare` in `src/backend/sameSplit.ts`); a pair too
-long even alone leaves its item listed as missed, to be asked about again.
+The duplicate check (`sameMeaning`) cuts a call the service refuses as too long into calls that compare each of its
+pairs once: the pairs inside the items brought in, and the pairs between them and the items shown beside them, which a
+call asks for alone (`splitCompare` in `src/backend/sameSplit.ts`). A call showing as many tokens as one already
+refused is cut without being sent. A pair too long even alone leaves its item listed as missed, to be asked about again.
 Every model call goes through one retry policy (`src/backend/retry.ts`): two more
 tries, with a doubling wait, for an empty reply, for a reply its caller cannot use (one naming a question id it was
 not shown), or for a failure that resending can fix (that is, not unreachable, cut off, too long, or a 4xx error).
