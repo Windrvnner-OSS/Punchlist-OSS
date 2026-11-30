@@ -126,6 +126,17 @@ describe('a memo summary whose agent cannot search', () => {
   });
 });
 
+describe('a draft whose agent chose a document that cannot be opened here', () => {
+  it('fails, and does not say the data room has nothing on it', async () => {
+    const recs = { d1: [CREDIT, NOTICE] };
+    // the agent reads the credit agreement, but its file is not on this PC
+    const wanted = async () => [];
+    const s = setup(() => ({ status: 'none' }), recs, { agent: agentFinds(recs, [[CREDIT]]), wanted });
+    expect((await draft(s)).ok).toBe(false);
+    expect(s.calls).toEqual([]);
+  });
+});
+
 describe('a draft whose agent cannot search', () => {
   it('fails, and does not say the data room has nothing on it', async () => {
     const recs = { d1: [CREDIT, NOTICE] };
