@@ -534,21 +534,18 @@ function readCorrection(
 }
 
 /**
- * A write-up is kept as the model gave it, however long, unless it is empty, gives advice, or has characters the
- * memo file cannot carry (never altered: the findings' own words stand instead) (#806).
+ * A write-up is kept as the model gave it, however long, unless it is empty or has characters the memo file cannot
+ * carry (never altered: the findings' own words stand instead) (#806). The prompt is the only guard against advice.
  */
-function memoRiskKept(reply: Record<string, unknown>, advises: (text: string) => boolean): boolean {
+function memoRiskKept(reply: Record<string, unknown>): boolean {
   const paragraphs = memoRiskParagraphs(reply.paragraphs);
-  return paragraphs.length > 0 && !hasUnwritableText(paragraphs) && !paragraphs.some(advises);
+  return paragraphs.length > 0 && !hasUnwritableText(paragraphs);
 }
 
 /** Send unusable write-ups through the document reader's retry policy (#659). */
-function memoRiskReadOptions(escalate: string, advises: (text: string) => boolean, ids: Set<string>) {
-  const usable = (reply: Record<string, unknown>) => {
-    const paragraphs = memoRiskParagraphs(reply.paragraphs);
-    return memoRiskFits(paragraphs, ids) && !paragraphs.some(advises);
-  };
-  const wrong = 'it is empty, has characters a document cannot hold, gives advice or a judgment, or is longer than '
+function memoRiskReadOptions(escalate: string, ids: Set<string>) {
+  const usable = (reply: Record<string, unknown>) => memoRiskFits(memoRiskParagraphs(reply.paragraphs), ids);
+  const wrong = 'it is empty, has characters a document cannot hold, or is longer than '
     + `two paragraphs and ${MEMO_RISK_WORDS} words: shorten it to fit`;
   return { escalate, usable, wrong, retrySharedModel: true };
 }
@@ -1848,31 +1845,23 @@ export function nodeAi(o: AiOptions) {
   async function readMemoSummary(
     dealId: string, tiers: { standard: string; thorough: string }, prompt: string, facts: string,
     parasOf: (reply: { paragraphs?: unknown } | null) => string[],
-    advises: (text: string) => boolean,
   ): Promise<Result<string[]>> {
     async function withoutDocuments(): Promise<string[]> {
       const question = `${prompt}\nReply as JSON: {"paragraphs": ["…"]}`;
       let summary: string[] = [];
-      const attempts = [[tiers.standard, false], [tiers.standard, true], [tiers.thorough, false]] as const;
-      for (const [model, again] of attempts) {
-        const correction = again && summary.length
-          ? `\n\nYou wrote:\n${summary.join('\n')}\n\nThat gives advice or a judgment. Write it again with facts only.`
-          : '';
+      for (const model of [tiers.standard, tiers.standard, tiers.thorough]) {
         summary = parasOf(await askJson<{ paragraphs?: unknown }>({
-          kind: 'memoSummary', model, system: JSON_ONLY, prompt: question + correction,
+          kind: 'memoSummary', model, system: JSON_ONLY, prompt: question,
         }, ['paragraphs']));
-        if (summary.length && !summary.some(advises)) break;
+        if (summary.length) break;
       }
       return summary;
     }
 
     const options = {
       escalate: tiers.thorough,
-      usable(reply: Record<string, unknown>) {
-        const paragraphs = parasOf(reply);
-        return paragraphs.length > 0 && !paragraphs.some(advises);
-      },
-      wrong: 'it is empty, or it gives advice or a judgment: write it again with facts only',
+      usable: (reply: Record<string, unknown>) => parasOf(reply).length > 0,
+      wrong: 'it is empty: write it again with facts only',
     };
     try {
       const fromDocs = await read('memoSummary', [dealId], tiers.standard, prompt,
@@ -1885,8 +1874,8 @@ export function nodeAi(o: AiOptions) {
       const summary = fromDocs.ok && fromDocs.value.sent.length
         ? parasOf(fromDocs.value.reply)
         : await withoutDocuments();
-      // the memo opens with its one-page summary: one that is empty or still advises fails the memo (#1065)
-      if (!summary.length || summary.some(advises)) return fail({ kind: 'failed', message: UNREAD_REPLY });
+      // the memo opens with its one-page summary: one that is empty fails the memo (#1065)
+      if (!summary.length) return fail({ kind: 'failed', message: UNREAD_REPLY });
       return ok(summary);
     } catch (e) {
       return failure(e, 'The summary could not be written');
@@ -2383,8 +2372,8 @@ export function nodeAi(o: AiOptions) {
     /**
      * The deal memo's summary and ratings. Each open finding is rated High, Medium or Low against the control file's
      * definitions; a rating is kept in the deal's check log, which every PC reads, and holds until the finding's words
-     * change, so two memos agree. The summary is facts only: a reply that advises is sent back once, then to the thorough
-     * model; one that still advises, or a summary that cannot be written, fails the memo (#1065).
+     * change, so two memos agree. The summary is facts only, as its prompt says; an empty reply is sent back once, then to
+     * the thorough model, and a summary that cannot be written fails the memo (#1065).
      * The open findings are then grouped into risks, and each key risk is written up from its findings' documents;
      * the summary says what the project is, read from the core documents.
      */
@@ -2444,9 +2433,6 @@ export function nodeAi(o: AiOptions) {
         const fresh = open.filter((f) => ratings[f.id] && (kept.get(f.id)?.key !== keyOf(f) || kept.get(f.id)?.rating !== ratings[f.id]));   // only what is new is written
         if (fresh.length) await say(dealId, { rated: fresh.map((f) => ({ id: f.id, key: keyOf(f), rating: ratings[f.id] })) }, true);
       } catch (e) { return failure(e, 'The ratings could not be worked out'); }
-      // the model's own advice, to the reader or to the deal's own side. A document's terms or recommendation, reported, is a fact:
-      // "the borrower should maintain a DSCR of 1.20x" passes, "the lenders should insist on it" does not.
-      const advises = (t: string) => /\b((we|you|lenders?|investors?|the (lenders?|bank|investors?|buyer|team|deal team)) (should|ought to|must|need to)|we (recommend|suggest|advise|urge)|(is|are) (recommended|advisable|advised)|it would be (prudent|advisable|wise)|consider (asking|requiring|seeking|obtaining|negotiating))\b/i.test(t);
       // Grouping or write-up failures fall back to the findings. An unreachable service stops the memo.
       let groups: RiskGroup[] = [];
       if (open.length > 1) {
@@ -2473,12 +2459,12 @@ export function nodeAi(o: AiOptions) {
       const writeUp = async (g: (typeof key)[number]): Promise<RiskGroup> => {
         const fs = g.findings.map((id) => byId.get(id)!);
         const ask = `Write up this risk on the deal for a deal memo read by a managing director at an investment bank. It is rated ${g.rating} (${g.rating === 'High' ? d.high : g.rating === 'Medium' ? d.medium : d.low}) and brings together these findings:\n${fs.map((f) => `- ${f.title} (${f.workstream || 'no workstream'}): ${plain(f).slice(f.title.length + 2)}`).join('\n')}\n\nWrite one or two paragraphs, at most 200 words in all, of plain banker's prose: what the issue is; the evidence, with the figures, terms and dates the documents give, each sentence cited; and which figures, terms or dates elsewhere in the deal's documents it touches (the base case, the financing terms, the timetable, or closing), named as the documents give them. Facts only: no advice, no recommendation, no next steps, no mitigants, no judging or comparative words (such as weak, loose, overstated or adequate), and no conclusions of your own beyond what the documents say. Do not say what is still open or which questions were asked: the memo adds the questions still unanswered after it. Name no person. Never write an id.`;
-        const options = memoRiskReadOptions(m.thorough, advises, ids);
+        const options = memoRiskReadOptions(m.thorough, ids);
         const sourceIds = fs.flatMap((f) => (f.sources ?? []).map((s) => s.docId)).filter((id): id is string => !!id);
         const r = await read('memoRisk', [dealId], m.standard, ask, fs.map(plain).join(' '), { [dealId]: sourceIds },
           MEMO_RISK_SHAPE, options);
         if (!r.ok) { if (r.error.kind === 'unreachable') throw Object.assign(new Error(r.error.message), { code: 'unreachable' }); return g; }
-        if (!memoRiskKept(r.value.reply, advises) || !r.value.sent.length) return g;
+        if (!memoRiskKept(r.value.reply) || !r.value.sent.length) return g;
         const paras = memoRiskParagraphs(r.value.reply.paragraphs).map((p) => unid(p, ids)).filter((p) => p.trim());
         const out = fit(paras.join(PARAGRAPH_SEAM), r.value.reply.sources as Cited[], r.value.sent, false, true);
         return { ...g, body: out.text.split(PARAGRAPH_SEAM).filter((p) => p.trim()), sources: out.sources };
@@ -2498,7 +2484,7 @@ export function nodeAi(o: AiOptions) {
       // the memo's first page is its one-page summary, laid out for two paragraphs (decisions: deal memo; #1222)
       const parasOf = (reply: { paragraphs?: unknown } | null) => prose(reply?.paragraphs)
         .map((p) => unid(withoutMemoMarks(p), ids)).filter((p) => p.trim()).slice(0, 2);
-      const summary = await readMemoSummary(dealId, m, prompt, facts, parasOf, advises);
+      const summary = await readMemoSummary(dealId, m, prompt, facts, parasOf);
       if (!summary.ok) return summary;
       return ok({ summary: summary.value, ratings, risks });
     },

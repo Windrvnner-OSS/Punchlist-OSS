@@ -117,13 +117,20 @@ describe('the deal memo’s ratings and summary', () => {
     expect(s.rates[1].prompt).toContain('f_1 (Technical)'); expect(s.rates[1].prompt).not.toContain('f_2 (Technical)');
   });
 
-  it('sends back a summary that advises, and fails the memo if it still does (#1065)', async () => {
-    const advice = { paragraphs: ['A solar project. The lenders should insist on a higher contingency.'] };
-    const once = setup(by({ f_1: 'High' }), (_c, n) => (n === 1 ? advice : { paragraphs: ['A solar project. Contingency is 4% of EPC.'] }));
+  it('keeps a summary as the model wrote it, whatever words it uses: the prompt is the only guard against advice', async () => {
+    const said = { paragraphs: ['A solar project. The lenders should insist on a higher contingency. We recommend a P90 case.'] };
+    const s = setup(by({ f_1: 'High' }), () => said); await deal(s.repo); await finding(s.repo, 'f_1', 'One');
+    expect(val(await s.ai.memo!('d1')).summary).toEqual(said.paragraphs);
+    expect(s.sums).toHaveLength(1);
+    expect(s.sums[0].prompt).toContain('no advice');
+  });
+
+  it('sends back an empty summary, and fails the memo if it is still empty (#1065)', async () => {
+    const good = { paragraphs: ['A solar project. Contingency is 4% of EPC.'] };
+    const once = setup(by({ f_1: 'High' }), (_c, n) => (n === 1 ? { paragraphs: [] } : good));
     await deal(once.repo); await finding(once.repo, 'f_1', 'One');
-    expect(val(await once.ai.memo!('d1')).summary).toEqual(['A solar project. Contingency is 4% of EPC.']);
-    expect(once.sums[1].prompt).toContain('That gives advice or a judgment. Write it again with facts only.');
-    const never = setup(by({ f_1: 'High' }), () => advice); await deal(never.repo); await finding(never.repo, 'f_1', 'One');
+    expect(val(await once.ai.memo!('d1')).summary).toEqual(good.paragraphs);
+    const never = setup(by({ f_1: 'High' }), () => ({ paragraphs: [] })); await deal(never.repo); await finding(never.repo, 'f_1', 'One');
     const m = await never.ai.memo!('d1');
     expect(!m.ok && m.error.kind).toBe('failed');
     expect(never.sums.map((c) => c.model)).toEqual(['standard', 'standard', 'thorough']);

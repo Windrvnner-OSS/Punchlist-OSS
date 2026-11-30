@@ -1193,12 +1193,12 @@ describe('drafts, reassessments, the brief, the import layout and whether an ans
     expect(s.calls.map((c) => c.model)).toEqual(['standard', 'standard', 'thorough']);
   });
 
-  it('a draft is asked for under 30,000 characters, and one that runs over is sent back to be cut down', async () => {
+  it('a draft is asked for under 29,490 characters, and one that runs over is sent back to be cut down', async () => {
     const s = setup((c, n) => (n === 1 ? { status: 'found', text: 'x'.repeat(31_000), sources: [] } : { status: 'found', text: 'Shorter.', sources: [] }));
     await s.ai.draft({ dealId: 'd1', questionId: 'q_1', questionText: 'Confirm the lock-up ratio.' });
-    expect(s.calls[0].system ?? s.calls[0].prompt).toMatch(/30,000 characters/);
+    expect(s.calls[0].system ?? s.calls[0].prompt).toMatch(/29,490 characters/);
     expect(s.calls.length).toBe(2);
-    expect(s.calls[1].prompt).toMatch(/"text" must be under 30,000 characters/);
+    expect(s.calls[1].prompt).toMatch(/"text" must be under 29,490 characters/);
   });
 
   const title =
@@ -1266,11 +1266,10 @@ describe('drafts, reassessments, the brief, the import layout and whether an ans
     expect(asked[0].prompt).toContain('no next steps');
     // answered replies are not shown: no response, question or responder reaches the write-up
     for (const t of ['The agreed ratio is 1.25x', 'Which lock-up ratio was agreed', 'Sponsor counsel', 'Q12', 'response to']) expect(asked[0].prompt).not.toContain(t); expect(sentNames(asked[0])).toEqual(expect.arrayContaining([FA.name, TS.name]));   // the findings' own documents are read
-    // a write-up that advises is sent back, then goes to the thorough model; if it still advises, the findings' own words stand
-    const once = await make(risk((n) => n === 1)); expect(val(await once.ai.memo!('d1')).risks![0].body).toHaveLength(1);
-    expect(once.calls.filter(isRisk).map((c) => c.model)).toEqual(['standard', 'standard']);
-    const never = await make(risk(() => true)); const r = val(await never.ai.memo!('d1')).risks![0];
-    expect(r.body).toBeUndefined(); expect(never.calls.filter(isRisk).map((c) => c.model)).toEqual(['standard', 'standard', 'thorough']);
+    // a write-up is kept as the model wrote it, whatever words it uses: nothing is sent back for saying what lenders should do
+    const said = await make(risk(() => true)); const kept = val(await said.ai.memo!('d1')).risks![0];
+    expect(kept.body![0]).toContain('The lenders should insist on 1.30x.');
+    expect(said.calls.filter(isRisk).map((c) => c.model)).toEqual(['standard']);
   });
 
   it('the thorough model is a fallback only: it is asked after the standard model has failed twice, and once', async () => {
@@ -1636,7 +1635,6 @@ describe('deal memo model replies', () => {
 
   it.each([
     ['empty', []],
-    ['advising', [`${creditWords} The lenders should ask for a waiver. [1]`]],
   ])('falls back to the findings\' own words when the write-up is %s (#806)', async (_name, paragraphs) => {
     const standIn = await setupMemoReplies([distributionRisk], (call) => citedRiskReply(call, paragraphs));
     const memo = val(await standIn.ai.memo!('d1'));
