@@ -22,6 +22,13 @@ describe('a reply with text longer than the target cannot be used', () => {
     expect(overlongText(reply({ body: ['x'.repeat(20_000), 'y'.repeat(9_488)] }))).toBe(false);
     expect(overlongText(reply({ items: [{ need: ['x'.repeat(20_000), 'y'.repeat(20_000)] }] }))).toBe(true);
   });
+  it('counts the strings of a list together as the app reads them, passing over entries that are not text', () => {
+    expect(overlongText(reply({ body: ['x'.repeat(20_000), null, 'y'.repeat(20_000)] }))).toBe(true);
+  });
+  it('is true when the answer is over, whatever incidental object comes first in the reply', () => {
+    const answer = reply({ items: [{ id: 'a', body: [over] }] });
+    expect(overlongText(`I considered {"option": "a"}.\n${answer}`)).toBe(true);
+  });
   it('reads a reply in a fence or with words around it, as the app reads every reply', () => {
     expect(overlongText(`Here it is:\n\`\`\`json\n${reply({ text: over })}\n\`\`\``)).toBe(true);
   });

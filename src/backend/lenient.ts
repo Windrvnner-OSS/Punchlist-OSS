@@ -35,18 +35,24 @@ function blocks(reply: string): string[] {
  */
 export function readJson(reply: string, keys: string[]): Record<string, unknown> | null {
   const text = String(reply ?? '').replace(/^﻿/, '').trim(); if (!text) return null;
-  const fenced = [...text.matchAll(/```[a-zA-Z0-9]*\s*([\s\S]*?)(?:```|$)/g)].map((m) => m[1].trim()).filter(Boolean);
   // a reply that is a list and nothing else
-  for (const whole of [text, ...fenced]) if (whole.startsWith('[')) { const v = parse(whole); if (Array.isArray(v)) return { [keys[0]]: v }; }
-  const open = text.indexOf('{'); const close = text.lastIndexOf('}');
-  const candidates = [...fenced.filter((f) => f.startsWith('{')), ...blocks(text), ...(open >= 0 && close > open ? [text.slice(open, close + 1)] : []), ...(open >= 0 ? [text.slice(open)] : [])];   // the last is a reply cut off before it closed
+  for (const whole of [text, ...fencedIn(text)]) if (whole.startsWith('[')) { const v = parse(whole); if (Array.isArray(v)) return { [keys[0]]: v }; }
   let fallback: Record<string, unknown> | null = null;
-  for (const c of candidates.filter((x, i, all) => all.indexOf(x) === i)) {
-    const v = parse(c); if (!isObject(v)) continue;
+  for (const v of objectsIn(text)) {
     if (keys.some((k) => k in v)) return v;
     fallback ??= v;
   }
   return keys.length ? null : fallback;
+}
+
+/** the contents of the fenced blocks of a reply */
+const fencedIn = (text: string) => [...text.matchAll(/```[a-zA-Z0-9]*\s*([\s\S]*?)(?:```|$)/g)].map((m) => m[1].trim()).filter(Boolean);
+
+/** every object a reply holds, in the order `readJson` looks at them: its answer, and any aside in braces before it */
+export function objectsIn(text: string): Record<string, unknown>[] {
+  const open = text.indexOf('{'); const close = text.lastIndexOf('}');
+  const candidates = [...fencedIn(text).filter((f) => f.startsWith('{')), ...blocks(text), ...(open >= 0 && close > open ? [text.slice(open, close + 1)] : []), ...(open >= 0 ? [text.slice(open)] : [])];   // the last is a reply cut off before it closed
+  return candidates.filter((x, i, all) => all.indexOf(x) === i).map(parse).filter(isObject);
 }
 
 /**
