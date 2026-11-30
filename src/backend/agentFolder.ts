@@ -9,7 +9,7 @@ import { folderKey } from './folderList';
 import { fitFolderPresentation, type FolderFinding } from './agentFolderResult';
 import type { AgentRun } from './agentRun';
 import { cites, dealDocKey, foundAt, withPlaces } from './agentRun';
-import { batchesOf, sameDoc, type Batch } from './agentBatches';
+import { batchesOf, sameDoc, splitBatch, type Batch } from './agentBatches';
 import { codeOf, type Cited, type DealDoc, type Run, type Sent } from './agentKit';
 import type { ResearchStep } from '../ports';
 import type { Source } from '../domain/model';
@@ -28,9 +28,14 @@ type Place = { read: Set<string>; agreed: boolean };
 /** a folder as listed for this run, by the folder's own name (or names, `; `-separated) */
 type FolderList = { label: string; docs: DealDoc[] };
 type BatchAnswer = { at: string; got: Sent[]; text: string; sources: Source[] };
-/** A batch resolves its own final attachment attempt and the reply on it. */
-type BatchOutcome = { attached?: Set<string>; answer?: BatchAnswer; failure?: string };
-type BatchReading = { batch: Batch; at: string; step: ResearchStep; outcome: BatchOutcome };
+/** the records one request sent, and the ones of them that could be opened on this PC */
+type Attempt = { recs: DealDoc[]; attached: Set<string> };
+/**
+ * What a batch gave: one answer or failure for each part it was read in, which is the whole batch unless the service
+ * refused it as too long and it was read in halves (#451).
+ */
+type BatchOutcome = { attempts: Attempt[]; answers: BatchAnswer[]; failures: string[] };
+type BatchReading = { batch: Batch; at: string; step: ResearchStep; outcome: BatchOutcome; attempt?: Attempt };
 
 /** keep the last `limits.folderChatsKept` of a map, the most recent last */
 function keepRecent<V>(map: Map<string, V>, key: string, value: V): void {
@@ -114,7 +119,8 @@ export class FolderReader {
       place.agreed = true;
       this.memory.asks.delete(where);
     }
-    const pass = new FolderPass(this.run, { label: folder.label, lookFor, toRead }, this.batches(todo));
+    const reading = { label: folder.label, lookFor, toRead };
+    const pass = new FolderPass(this.run, reading, this.batches(todo), this.limits.width);
     // when it throws, nothing of it reached an answer: nothing is kept as read
     await pass.readAll();
     // a batch that failed is not kept as read, so reading on takes it again
@@ -192,12 +198,15 @@ class FolderPass {
   readonly readNow = new Set<string>();
   /** one outcome per started batch, applied to the conversation in order after the workers finish */
   private readonly outcomes: BatchOutcome[] = [];
-  /** what each batch found, in the batches' order, whichever finishes first */
-  private readonly findings: (FolderFinding | undefined)[] = [];
+  /** what each part found, in the batches' order */
+  private readonly findings: FolderFinding[] = [];
   /** the batches that found nothing */
-  private quietBatches = 0;
   /** the next batch to start */
   private nextBatch = 0;
+  /** what the first batch to fail for good threw: no more is sent once it is set */
+  private broke: unknown = null;
+  /** whether a part of a batch was not begun because the person stopped the read (#451) */
+  private partsStopped = false;
   private fast = '';
 
   /** `toRead`: how many of the folder's documents this read is of, not counting the clean drafts paired with them */
@@ -205,14 +214,16 @@ class FolderPass {
     private readonly run: AgentRun,
     private readonly folder: { label: string; lookFor: string; toRead: number },
     private readonly batches: Batch[],
+    /** the most records a request sends: lowered for the batches not begun once the service refuses one as too long */
+    private width: number,
   ) {
     this.before = new Set(run.shown());
     this.room = run.room();
   }
 
-  /** whether the person stopped the read before every batch was started */
+  /** whether the person stopped the read before every batch, or every half of one, was started */
   stoppedEarly(): boolean {
-    return this.nextBatch < this.batches.length;
+    return this.nextBatch < this.batches.length || this.partsStopped;
   }
 
   /**
@@ -221,52 +232,100 @@ class FolderPass {
    */
   async readAll(): Promise<void> {
     this.fast = (await this.run.kit.models()).fast;
-    let broke: unknown = null;
     const worker = async () => {
-      while (!broke && !this.run.progress.stopped && this.nextBatch < this.batches.length) {
+      while (!this.broke && !this.run.progress.stopped && this.nextBatch < this.batches.length) {
         const index = this.nextBatch++;
         try {
           await this.readBatch(index);
         } catch (e) {
-          broke ??= e;
+          this.broke ??= e;
         }
       }
     };
     await Promise.all(Array.from({ length: Math.min(control.limits.folderAtOnce, this.batches.length) }, worker));
-    if (broke) throw broke;
-    for (const [index, { answer }] of this.outcomes.entries()) {
-      if (answer) this.recordRead(index, answer);
+    if (this.broke) throw this.broke;
+    for (const { answers } of this.outcomes) {
+      for (const answer of answers) this.recordRead(answer);
     }
   }
 
   /**
-   * One batch, read on the fast model; what it found is kept in `findings`, in the batch's place. Its two calls are
-   * awaited here and nowhere deeper, so that batches read side by side interleave as they always have.
+   * One batch, read on the fast model, in parts no larger than the size the service has taken in this read; what it
+   * found is kept in its outcome. Its two calls are awaited here and nowhere deeper, so that batches read side by side
+   * interleave as they always have.
    */
   private async readBatch(index: number): Promise<void> {
-    const reading = this.startBatch(index);
+    const outcome: BatchOutcome = { attempts: [], answers: [], failures: [] };
+    this.outcomes[index] = outcome;
+    await this.readParts(this.fit(this.batches[index]), outcome, false);
+  }
+
+  /** the parts of a batch no larger than `width`, cut as a refused batch is (`splitBatch`) */
+  private fit(batch: Batch): Batch[] {
+    const halves = batch.recs.length > this.width ? splitBatch(batch) : [];
+    return halves.length ? halves.flatMap((half) => this.fit(half)) : [batch];
+  }
+
+  /**
+   * The parts of a batch one after the other. `checkStop`: whether the person may have stopped the read since the
+   * batch began; a part not begun then is listed as not read (#451).
+   */
+  private async readParts(parts: Batch[], outcome: BatchOutcome, checkStop: boolean): Promise<void> {
+    for (const [at, part] of parts.entries()) {
+      if (this.broke) return;
+      if (this.run.progress.stopped && (checkStop || at > 0)) {
+        outcome.failures.push(`${placesOf(part).toLowerCase()} (the reading was stopped)`);
+        this.partsStopped = true;
+        continue;
+      }
+      await this.readPart(part, outcome);
+    }
+  }
+
+  /**
+   * One part of a batch. A part the service refuses as too long, after listing fewer tracked changes while it lists
+   * any (#1381), is read in halves, down to one document, and the smaller size is kept for the parts not yet begun
+   * (#451); one document refused alone is the only one not read.
+   */
+  private async readPart(batch: Batch, outcome: BatchOutcome): Promise<void> {
+    const reading = this.startPart(batch, outcome);
     try {
-      // a batch refused as too long lists fewer tracked changes, while it lists any, before it is not read (#1381)
       const read = await withFewerChanges((share) => this.askBatch(reading, share));
+      this.keepAttempt(reading);
       if (!read) return finish(reading.step, 'could not be opened');
       if (!read.reply) return this.notRead(reading, 'the reply on them could not be read', 'could not be read');
       this.accept(reading, read.got, read.reply);
     } catch (e) {
       const code = codeOf(e);
+      const halves = code === 'toolong' ? splitBatch(batch) : [];
+      // the halves send these files again: what this request attached must not stand for them
+      if (halves.length) delete reading.attempt;
+      this.keepAttempt(reading);
       if (code === 'unreachable') throw e;
-      const why = code === 'toolong' ? 'they were too long to send together'
-        : code === 'cutoff' ? 'the reply on them was cut off'
-        : 'they could not be read';
-      this.notRead(reading, why, 'could not be read');
+      if (halves.length) await this.readInHalves(reading, halves);
+      else this.notRead(reading, whyNotRead(code, batch.recs.length), 'could not be read');
     }
   }
 
-  /** a batch's documents sent and the fast model's reply on them; null when none of them could be opened on this PC */
+  /** a refused part read again as its halves, which are asked at the smaller size from here on (#451) */
+  private async readInHalves(reading: BatchReading, halves: Batch[]): Promise<void> {
+    this.width = Math.min(this.width, Math.ceil(reading.batch.recs.length / 2));
+    finish(reading.step, 'read in halves');
+    await this.readParts(halves, reading.outcome, true);
+  }
+
+  /** the request that was sent, if one was, counted for the files it could not open */
+  private keepAttempt(reading: BatchReading): void {
+    if (reading.attempt) reading.outcome.attempts.push(reading.attempt);
+    delete reading.attempt;
+  }
+
+  /** a part's documents sent and the fast model's reply on them; null when none of them could be opened on this PC */
   private async askBatch(reading: BatchReading, share: ChangeShare) {
     const { kit } = this.run;
-    delete reading.outcome.attached;
+    delete reading.attempt;
     const { files, listing, got } = await kit.send(reading.batch.recs, this.run.spansDeals, share);
-    reading.outcome.attached = new Set(got.map(dealDocKey));
+    reading.attempt = { recs: reading.batch.recs, attached: new Set(got.map(dealDocKey)) };
     if (!got.length) {
       return null;
     }
@@ -277,13 +336,10 @@ class FolderPass {
     return { got, reply: await kit.askJson(ask, BATCH_KEYS, '{"text": "…", "sources": […]}') };
   }
 
-  private startBatch(index: number): BatchReading {
-    const batch = this.batches[index];
-    const at = batch.first === batch.last ? `Document ${batch.first}` : `Documents ${batch.first}–${batch.last}`;
+  private startPart(batch: Batch, outcome: BatchOutcome): BatchReading {
+    const at = placesOf(batch);
     const text = `Reviewed ${at.toLowerCase()} of ${this.folder.toRead} in ${quoted(this.folder.label)}`;
     const step = this.run.step({ kind: 'read', text });
-    const outcome: BatchOutcome = {};
-    this.outcomes[index] = outcome;
     return { batch, at, step, outcome };
   }
 
@@ -298,13 +354,13 @@ class FolderPass {
   private accept(reading: BatchReading, got: Sent[], reply: Record<string, unknown>): void {
     const { kit } = this.run;
     const { text, sources } = kit.fit(prose(reply.text).join(' '), reply.sources as Cited[], got, true);
-    reading.outcome.answer = { at: reading.at, got, text, sources };
+    reading.outcome.answers.push({ at: reading.at, got, text, sources });
     if (sources.length) reading.step.found = sources.map(foundAt);
     finish(reading.step, sources.length ? `${sources.length} ${noun(sources.length, 'passage')}` : 'nothing on this');
   }
 
   /** After the batch workers finish, put successful reads into the conversation in folder order. */
-  private recordRead(index: number, { at, got, text, sources }: BatchAnswer): void {
+  private recordRead({ at, got, text, sources }: BatchAnswer): void {
     const cited: Sent[] = [];
     for (const doc of got) {
       this.readNow.add(dealDocKey(doc));
@@ -315,7 +371,6 @@ class FolderPass {
       else if (!wasListed) this.run.quiet.add(sent);
     }
     if (!sources.length) {
-      this.quietBatches++;
       return;
     }
     const ids = this.run.idsOf(sources);
@@ -324,16 +379,16 @@ class FolderPass {
     const excerpt = withPlaces(text, ids, sources);
     const unmarked = places.filter((place) => !excerpt.includes(`[${place}]`));
     const otherPlaces = unmarked.length ? ` Passages at ${unmarked.join(', ')}.` : '';
-    this.findings[index] = {
+    this.findings.push({
       full: `${at}: ${handles}. ${excerpt}${otherPlaces}`,
       short: `${at}: passages at ${places.join(', ')}.`,
       cited,
-    };
+    });
   }
 
   /** a batch that could not be read: tell the main session why */
   private notRead(reading: BatchReading, why: string, result: string): void {
-    reading.outcome.failure = `${reading.at.toLowerCase()} (${why})`;
+    reading.outcome.failures.push(`${reading.at.toLowerCase()} (${why})`);
     finish(reading.step, result);
   }
 
@@ -344,22 +399,24 @@ class FolderPass {
    */
   result(heading: string): string {
     const missing = this.unavailableFiles();
-    const failures = this.outcomes.flatMap(({ failure }) => failure ? [failure] : []);
-    const failed = failures.length
-      ? `\n${failures.length} ${noun(failures.length, 'batch', 'batches')} could not be read.` : '';
+    const failures = this.outcomes.flatMap(({ failures }) => failures);
+    const failedBatches = this.outcomes.filter((outcome) => outcome.failures.length).length;
+    const failed = failedBatches
+      ? `\n${failedBatches} ${noun(failedBatches, 'batch', 'batches')} could not be read.` : '';
     const unavailable = missing.size
       ? `\n${missing.size} unavailable ${noun(missing.size, 'file')}. If asked to retry, read the folder again.` : '';
     const unread = failed + unavailable;
-    const hasFindings = this.findings.some(Boolean);
-    const quiet = this.quietBatches
-      ? `\n${this.quietBatches} ${noun(this.quietBatches, 'batch', 'batches')} said nothing about it; their documents `
+    const hasFindings = this.findings.length > 0;
+    const quietBatches = this.outcomes.filter((outcome) => quietOutcome(outcome)).length;
+    const quiet = quietBatches
+      ? `\n${quietBatches} ${noun(quietBatches, 'batch', 'batches')} said nothing about it; their documents `
         + 'are not listed, but can be read by path.'
       : '';
     const said = heading + (hasFindings ? '\nWhat they say:'
       : unread ? '\nNone of the files read says anything about it.' : '\nNone of them says anything about it.');
     const notes = (hasFindings ? quiet : '') + unread;
     const room = this.room - said.length - notes.length;
-    const findings = this.findings.filter((finding) => finding !== undefined);
+    const findings = this.findings;
     const paths = [...missing.values()].map((doc) => this.run.kit.where(doc.rec));
     const listing = { before: this.before, line: (doc: Sent) => this.run.docLine(doc) };
     const { names, found } = fitFolderPresentation(findings, paths, listing, room);
@@ -371,12 +428,29 @@ class FolderPass {
 
   /** Only batches that resolved their attachments know which files were unavailable. */
   private unavailableFiles(): Map<string, DealDoc> {
-    const available = new Set(this.outcomes.flatMap(({ attached }) => attached ? [...attached] : []));
-    const attempted = this.batches.flatMap((batch, index) => this.outcomes[index]?.attached ? batch.recs : []);
+    const attempts = this.outcomes.flatMap((outcome) => outcome.attempts);
+    const available = new Set(attempts.flatMap(({ attached }) => [...attached]));
+    const attempted = attempts.flatMap(({ recs }) => recs);
     const unavailable = attempted.filter((doc) => !available.has(dealDocKey(doc)));
     return new Map(unavailable.map((doc) => [dealDocKey(doc), doc]));
   }
 
+}
+
+/** why a part is not read: the service's refusal or cut-off, or the read itself failing */
+function whyNotRead(code: string | undefined, records: number): string {
+  if (code === 'toolong') return records > 1 ? 'they were too long to send together' : 'it was too long to send';
+  return code === 'cutoff' ? 'the reply on them was cut off' : 'they could not be read';
+}
+
+/** whether a batch was read and found nothing: none of its parts cited anything */
+function quietOutcome({ answers }: BatchOutcome): boolean {
+  return answers.length > 0 && answers.every((answer) => answer.sources.length === 0);
+}
+
+/** a batch's places in the folder, as its step and its failures name them */
+function placesOf(batch: Batch): string {
+  return batch.first === batch.last ? `Document ${batch.first}` : `Documents ${batch.first}–${batch.last}`;
 }
 
 function readCoverage(read: number, requested: number): string {

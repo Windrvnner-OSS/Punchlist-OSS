@@ -1,4 +1,5 @@
 import type { Deal, Operation } from '../domain/model';
+import { wordStartMatcher } from '../domain/words';
 import { GROUP_HEADING } from './commands/deals';
 import { isMine } from './commands/members';
 import { indexingTotals } from './dealCounts';
@@ -14,11 +15,10 @@ function newestFirst(a: Deal, b: Deal) {
 
 /** Home's example rotation uses the original deal order. Both lists show their newest entries first. */
 export function dealRows(state: DealState, view: 'add' | 'rail' | 'home', query = '') {
-  const search = query.trim().toLowerCase();
+  const matches = wordStartMatcher(query);
   const rows = Object.values(state.deals).map((deal) => ({ deal, mine: isMine(state, deal.id) }));
   if (view === 'add') {
-    return rows.filter(({ deal }) => deal.name.toLowerCase().includes(search)
-      || deal.counterparty.toLowerCase().includes(search))
+    return rows.filter(({ deal }) => matches(`${deal.name} ${deal.counterparty}`))
       .sort((a, b) => Number(a.mine) - Number(b.mine) || newestFirst(a.deal, b.deal));
   }
   const mine = rows.filter((row) => row.mine);

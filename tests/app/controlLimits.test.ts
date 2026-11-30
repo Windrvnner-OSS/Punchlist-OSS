@@ -51,7 +51,6 @@ const WRITES_AND_KEEPS: Limit[] = [
   ['memo.summaryWords', 170, 50, 1000],
   ['memo.riskTitleWords', 12, 3, 50],
   ['limits.whyWords', 20, 5, 200],
-  ['limits.modelTextMax', 30_000, 1000, 32_000],
   ['limits.titleMax', 300, 50, 1000],
   ['limits.dealNameMax', 120, 40, 255],
   ['limits.folderLabelMax', 60, 20, 255],

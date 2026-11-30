@@ -370,7 +370,6 @@ function kit(
     system: 'rules',
     workstreams: ['Legal', 'Technical'],
     workstreamOf: (w) => (typeof w === 'string' ? w : ''),
-    fitParas: (p) => p,
     lines: async () => log.slice(),
     say: async (l) => {
       log.push(l);
@@ -502,6 +501,7 @@ describe('third-party reports at deal scale', () => {
     expect(ask).toContain('Where it is unclear whether something is an issue, list it.');
     expect(ask).toContain('as this was desktop research we could not verify the soil quality');
     expect(ask).toMatch(/permit, consent or license/);
+    expect(ask).not.toContain('lenders');
     expect(ask).not.toContain(SCOPE);
   });
 
@@ -1327,6 +1327,15 @@ describe('a report read names the deal\'s findings by their ids (#1162)', () => 
     expect(cites).toEqual([{ id: 'f_open', locs: ['p. 3'] }]);
     expect(raisedTitles(findings)).toEqual(['Lease parcels unrecorded']);
     expect([...findings.values()].find((f) => f.issue)!.issue!.earlier).toBe('f_closed');
+  });
+
+  it('refuses a reply with an issue whose detail is over the target for a cell, to be asked again', async () => {
+    const { k, calls } = kit(docs(), { findings: known() });
+    await sweep(k);
+    const unusable = calls.find((c) => c.kind === 'report')!.unusable!;
+    const reply = (body: string[]) => JSON.stringify({ advisor: 'Counsel', issues: [{ title: 'T', body }] });
+    expect(await unusable(reply(['A fact. [1]']))).toBe(false);
+    expect(await unusable(reply(['It is set at 1.25x. '.repeat(2_000)]))).toBe(true);
   });
 
   it('refuses a reply whose "covered" or "earlier" is a label or an id it was not shown, to be asked again',

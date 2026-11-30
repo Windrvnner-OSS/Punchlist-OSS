@@ -2,7 +2,7 @@
 // field synced in meanwhile. Real Store, stand-in folders, the other-PC stand-in, a deal of 2,000 questions.
 import { describe, it, expect } from 'vitest';
 import { Store } from '../../src/app/store';
-import { CHANGED_ELSEWHERE } from '../../src/app/changedElsewhere';
+import { CHANGED_ELSEWHERE, changedElsewhere } from '../../src/app/changedElsewhere';
 import { questionFieldCommit } from '../../src/app/questionFields';
 import { memRepo, disk, type MemRepo } from '../adapters/memRepo';
 import { MemoryLocal } from '../../src/adapters/local';
@@ -93,7 +93,7 @@ describe('a field save queued behind another save of the record', () => {
     await theirs(m, 'question', question.id, { [field]: peerValue });
     release();
     expect((await first).ok).toBe(true);
-    expect(await pick).toEqual({ ok: false, error: { kind: 'conflict', message: CHANGED_ELSEWHERE } });
+    expect(await pick).toEqual({ ok: false, error: changedElsewhere('conflict') });
     const synced = m.store.get().questions[question.id];
     expect(synced[field]).toBe(peerValue);
     expect(synced.text).toBe(revisedText);
@@ -114,7 +114,8 @@ describe('a field save queued behind another save of the record', () => {
     go();
     expect((await first).ok).toBe(true);
     const r = await second;
-    expect(r.ok ? null : r.error).toEqual({ kind: 'conflict', message: CHANGED_ELSEWHERE });                         // 4. refused, not written
+    // 4. refused, not written
+    expect(r.ok ? null : r.error).toEqual(changedElsewhere('conflict'));
     expect(m.store.get().deals[dealId].counterparty).toBe('Theirs');
   });
 

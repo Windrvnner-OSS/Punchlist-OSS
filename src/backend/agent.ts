@@ -209,7 +209,7 @@ class Answering {
     const { run } = this;
     // stopped by the person: answered now, from what was found
     const last = turnNumber === this.limits.turns || this.stopped;
-    if (this.stopped && !run.steps.some((x) => x.text === 'Stopped')) {
+    if (this.stopped && !run.steps.some((x) => x.kind === 'stop')) {
       run.steps.push({ kind: 'stop', text: 'Stopped', result: 'answered from what was found', done: true });
     }
     // a turn refused as too long lists fewer tracked changes, while it lists any (#1381)

@@ -6,7 +6,7 @@ import type { Question, Finding, QuestionStatus } from './model';
 import { localYmd } from './model';
 import { splitCited } from './cite';
 import { isRealDate } from './model';
-import { AI_LABEL } from '../control';
+import { AI_LABEL, control } from '../control';
 
 export const IMPORT_FIELDS = [['n', 'Number'], ['text', 'Question'], ['askedBy', 'Submitted by'], ['received', 'Received'], ['workstream', 'Workstream'], ['priority', 'Priority'], ['response', 'Response'], ['respondedBy', 'Responded by'], ['responded', 'Date'], ['status', 'Status']] as const;
 export type ImportField = typeof IMPORT_FIELDS[number][0];
@@ -232,12 +232,17 @@ export const EXCEL_CELL_MAX = 32767;
 /**
  * Nothing that goes into a cell of the Q&A log or the findings export may be longer than one Excel cell holds, so an
  * export is always whole and comes back unchanged. One rule, checked by the store before anything is
- * saved (see `overLimit`). Typing stops there; the model is told the limit and asked to shorten text that runs over, and
- * only then is its text cut at a sentence (`fitText`, `fitParas`).
+ * saved (see `overLimit`). Typing stops there; the model is told the target, and text it writes that runs over is
+ * sent back to be shortened, never cut.
  */
 export const TEXT_MAX = EXCEL_CELL_MAX;
 /** Whether a text has reached the most one cell holds. */
 export const atLimit = (text: string): boolean => text.length >= TEXT_MAX;
+/** what the model is told to stay under (`limits.textShare` of one cell); text over it is sent back, never cut */
+export const MODEL_TEXT_MAX = Math.floor((EXCEL_CELL_MAX * control.limits.textShare) / 100);
+/** Whether one text, or paragraphs saved together in one cell with a blank line between, is longer than the target. */
+export const overTarget = (text: string | readonly string[]): boolean =>
+  (typeof text === 'string' ? text : text.join('\n\n')).length > MODEL_TEXT_MAX;
 export const TOO_LONG = `Keep it to at most ${TEXT_MAX.toLocaleString('en-US')} characters, the most one Excel cell holds`;
 /** the name of the first text in a question or finding that would not fit in its export cell, or null */
 export function overLimit(kind: string, r: Record<string, unknown>): string | null {
@@ -246,35 +251,8 @@ export function overLimit(kind: string, r: Record<string, unknown>): string | nu
   if (kind === 'finding' && Array.isArray(r.body) && r.body.join('\n\n').length > TEXT_MAX) return 'detail';   // the paragraphs share one cell
   return null;
 }
-/** the note that ends text cut to fit one cell, so a cut is never silent */
+/** the note that ends an export cell cut to fit the file, so a cut is never silent (`fitCells`) */
 const CUT_NOTE = ' … [cut: longer than Excel allows in one cell]';
-/** the last kept paragraph with the cut note on its end, shortened if need be so that all the paragraphs fit one cell */
-function noteOnLast(kept: string[]): void {
-  const last = kept.pop() ?? '';
-  const room = TEXT_MAX - (kept.length ? kept.join('\n\n').length + 2 : 0);
-  kept.push(fitText(`${last}${CUT_NOTE}`, room));
-}
-/**
- * A model's paragraphs cut to fit one cell together: whole paragraphs while they fit; the paragraph that does not fit is
- * cut at a sentence and ends with the cut note; with no room for that, the last whole paragraph is cut and ends with it.
- */
-export function fitParas(paras: string[]): string[] {
-  const out: string[] = []; let used = 0;
-  for (const p of paras) {
-    const room = TEXT_MAX - used - (out.length ? 2 : 0);
-    if (p.length <= room) { out.push(p); used += p.length + (out.length > 1 ? 2 : 0); continue; }
-    if (room > 200) out.push(fitText(p, room)); else noteOnLast(out);
-    break;
-  }
-  return out;
-}
-/** a model's text cut to fit, at the last sentence end before the limit (or the limit itself), ending with the cut note */
-export function fitText(text: string, max = TEXT_MAX): string {
-  if (text.length <= max) return text;
-  if (max <= CUT_NOTE.length) return CUT_NOTE.trim().slice(0, max);
-  const head = text.slice(0, max - CUT_NOTE.length); const end = Math.max(head.lastIndexOf('. '), head.lastIndexOf('.\n'));
-  return `${end > head.length / 2 ? head.slice(0, end + 1) : head}${CUT_NOTE}`;
-}
 /** export cells over the cell limit, cut and marked; the count is told to the person */
 export function fitCells(table: (string | number)[][]): { table: (string | number)[][]; cut: number } {
   let cut = 0;

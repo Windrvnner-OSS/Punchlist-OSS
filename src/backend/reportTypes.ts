@@ -114,7 +114,6 @@ export interface ReportKit {
   fit: (text: string, cited: Cited[] | undefined, sent: Sent[]) => { text: string; sources: Source[] };
   workstreams: readonly string[];
   workstreamOf: (w: unknown) => string;
-  fitParas: (p: string[]) => string[];
   /** the deal's findings, open, closed and deleted */
   findings: () => Promise<Known[]>;
   /**

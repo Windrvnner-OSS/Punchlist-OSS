@@ -1,6 +1,5 @@
 import { z } from 'zod';
 import { control } from '../../control';
-import { fitParas } from '../../domain/importExport';
 import { define } from '../command';
 import { Finding, FindingId, DealId, Source, Tombstone, docKey, wordingHash } from '../../domain/model';
 import { setFindingStatus, reviewFinding, checkFinding } from '../../domain/transitions';
@@ -317,7 +316,10 @@ export const ApplyReassessment = define({
       || (markOf(f) !== input.from.mark && !fromCited) || unread.length > 0
       || responses !== input.from.responses);
     const mark = reassessedMark(f, news, input.from?.responses, responses);
-    const next: Finding = { ...f, body: fitParas(input.result.body), sources, ownWords: reworded ? undefined : f.ownWords, ...mark, updatedAt: ctx.at, ...(cleared ? { reviewed: null } : {}) };
+    const next: Finding = {
+      ...f, body: input.result.body, sources, ownWords: reworded ? undefined : f.ownWords, ...mark,
+      updatedAt: ctx.at, ...(cleared ? { reviewed: null } : {}),
+    };
     return ok({
       dealId: f.dealId,
       upserts: [{ kind: 'finding', record: next, expectedRev: f.rev }],

@@ -296,6 +296,13 @@ const SPEC = {
     compactAt: count(125_000, 'Tokens at which a long conversation is compacted into a file.', 20_000, 180_000),
     compactShare: count(80, 'Percent of limits.inputTokens at which a long conversation is compacted, when that comes before limits.compactAt.', 30, 95),
     partShare: count(60, 'Percent of limits.outputTokens, and of limits.inputTokens, that a batch of items is sized to fill. The rest is margin: what an item takes is only estimated, and the prompt\'s own words and documents also count.', 20, 95),
+    textShare: count(
+      90,
+      "Percent of Excel's 32,767-character cell limit that text a model writes is asked to stay within. Text that runs "
+        + 'over it is sent back to be shortened, never cut.',
+      50,
+      99,
+    ),
     checkReplyTokens: count(250, 'About how many tokens the standard model\'s reply on one checklist item takes (a place and its quote, or a finding written up), to size a check\'s batches.', 10, 5_000),
     glanceReplyTokens: count(
       20,
@@ -365,15 +372,12 @@ const SPEC = {
       + 'are reports.', 10, 1000),
     coreBest: count(100, "How many of a deal's best-ranked documents head the core set, and are described up front "
       + '(not the pool the fast model picks from; that is limits.shortlist).', 10, 1000),
-    titleWords: count(40, "How many words of a document's first page make its title in the search index. A change applies "
-      + 'to documents indexed after it; those already indexed keep their title until read again.', 5, 200),
+    titleWords: count(40, "How many words of a document's first page make its title in the search index. A change "
+      + 'applies to documents indexed after it; those already indexed keep their title until read again.', 5, 200),
     keywordsKept: count(30, 'Most search terms kept from the model\'s description of a document, and the most it is '
       + 'asked for.', 5, 200),
     whyWords: count(20, 'Most words the model is asked to use for the one-sentence reason it gives with a suggested '
       + 'answer.', 5, 200),
-    modelTextMax: count(30_000, 'Most characters of one text (a response, a note) the model is given from a record. '
-      + 'Kept under the 32,767 characters a spreadsheet cell holds, '
-      + 'so that an exported text is never cut.', 1000, 32_000),
     titleMax: count(300, 'Most characters in the title a person gives a finding.', 50, 1000),
     dealNameMax: count(120, 'Most characters in the name of a deal, "Project " included. A recovered copy adds '
       + ' (recovered) to its name.', 40, 255),

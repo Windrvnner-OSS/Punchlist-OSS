@@ -41,7 +41,6 @@ it('keeps draft wording choices when identical offers become saved approvals (#5
   const offers = questions.slice(0, 120).map((text, at) => ({
     at, text: `${text} Include supporting records.`,
   }));
-  const split = { ...offers[0], also: ['Provide the latest independent energy yield report.'] };
   const destination = { layer: 'technology' as const, name: 'Wind' };
   const id = listId(destination.layer, destination.name);
   expect((await app.store.dispatch(BringInList, {
@@ -50,7 +49,7 @@ it('keeps draft wording choices when identical offers become saved approvals (#5
   app.store.services.ai.readList = async ({ lines }) => ok({
     lines: lines.map((_, index) => ({ n: index + 1, k: 'item' })),
   });
-  app.store.services.ai.reword = async () => ok([split, ...offers.slice(1)]);
+  app.store.services.ai.reword = async () => ok(offers);
 
   const draft = open();
   draft.setLayer(destination.layer);
@@ -75,11 +74,11 @@ it('keeps draft wording choices when identical offers become saved approvals (#5
   await replacement.next();
   replacement.setAllWording(true);
   await replacement.bringIn();
-  expect(app.store.get().firmList[id].items).toHaveLength(2_001);
+  expect(app.store.get().firmList[id].items).toHaveLength(2_000);
 
   const reopened = open();
   await reopened.next();
-  expect(reopened.view.listReview.review?.rewords[0]).toMatchObject({ text: split.text, also: split.also });
+  expect(reopened.view.listReview.review?.rewords[0]).toMatchObject({ text: offers[0].text });
   expect(reopened.view.listReview.useReword.has(0)).toBe(false);
   expect(reopened.view.listReview.useReword).toEqual(new Set([1]));
   await reopened.bringIn();

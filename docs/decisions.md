@@ -106,12 +106,12 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A responder column is read as the response's author.
 - On import, real date cells are read as dates and plain numbers are not. An ambiguous date is settled by the row's other date, its neighbors, and the rule that no date is in the future; otherwise it is left blank and listed.
 - Marking imported questions that have a response as Answered is optional and off by default.
-- Merge, its preview, and Update Q&A Log find each row's question with one lookup, like an XLOOKUP: the question with the same number, exact text and sender (Submitted by), else the one with the exact text and sender; a row or question naming no sender matches any sender, the same sender first; a row that matches neither is a new question. Text is compared as the file holds it (below). Update Q&A Log also finds a question's row by the sender it last wrote there. The preview's counts come only from the import's own plan (#1080). Nothing is matched by similar words, but the preview suggests, for such a row, a question with the same words apart from capitals, spacing and punctuation; it is used only once the person accepts it. A row that matches a deleted question brings it back. "Will overwrite" is shown field by field first.
+- Merge, its preview, and Update Q&A Log find each row's question with one lookup, like an XLOOKUP: the question with the same number, exact text and sender (Submitted by), else the one with the exact text and sender; a row or question naming no sender matches any sender, the same sender first; a row that matches neither is a new question. Text is compared as the file holds it (below). Update Q&A Log also finds a question's row by the sender it last wrote there. The preview's counts come only from the import's own plan (#1080). This lookup never matches by similar words; for a row that matches neither way, the preview suggests a question with the same words apart from capitals, spacing and punctuation, used only once the person accepts it. A row that matches a deleted question brings it back. "Will overwrite" is shown field by field first.
 - The same list imported on two PCs makes one set of questions, with ids derived from the deal, number, party, and wording.
 - Two questions with the same number are both kept and marked; a person renumbers one. Undo, Restore, and a kept
   version's Restore bring a deleted question back under its own number, even when another question holds it (#13, #116).
 - Export has no finding or link columns and always carries every column of the log.
-- Excel's cell limit (32,767 characters) is the most any one text can hold. At the limit a text box's outline turns red, typing stops, and its tooltip says why; text a model returns that runs longer is cut at a sentence and ends with a visible note.
+- Excel's cell limit (32,767 characters) is the most any one text can hold. At the limit a text box's outline turns red, typing stops, and its tooltip says why; text a model writes is asked to stay within 90% of that limit (`limits.textShare`), and text that runs longer is sent back for a shorter version, never cut.
 - No person in the app is named in a prompt, export, spreadsheet, or the memo. An accepted AI draft exports as "AI draft, accepted on" a date, and findings export the date reviewed but not the reviewer. Who responded from outside the firm is kept.
 - Each deal has one consolidated Q&A log, in the team's own folder and format; the app keeps no copy and never gates it. One file is one deal's Q&A log: a file another deal already uses as its log can't be imported into a second deal (#38).
 - An import can make a spreadsheet the deal's log ("Make this the deal's Q&A log", checked for a file with two or more parties). If there is no log, the first update creates one in the app's layout, in a folder a person picks. A later party's file only adds and updates questions and is never written to.
@@ -171,7 +171,6 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   cells; any other line is text and is never split or altered, even where it holds " | " or a backslash. A list
   the service refuses as too long, or answers with a reply cut off, is read in halves, down to one line (#1227).
 - A spreadsheet row brought in keeps every cell, separated by tabs, as a spreadsheet copies a row (#1061).
-- An item that joins two conditions becomes two items, and "(if applicable)" goes only on an item that may not apply to every deal.
 - Findings is the worklist and the Checklist is the coverage record; nothing is opened or closed on the Checklist.
 - An opened gap says what is needed and which documents were read, naming any that couldn't be read.
 - A document opened from the Checklist opens in reading mode and returns to the same item.
@@ -186,15 +185,15 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A rewording accepted when a list was brought in is offered again for that list. Remapping sections keeps the review's
   choices for the same rows. Import asks for a fresh review if the destination items or General wording used for a
   checked removal changed. Refresh and Retry keep choices for the same rows when their offered wording or duplicate
-  matches still apply. This includes each part of a split and the exact General wording. A new file, paste, or sheet starts
+  matches still apply. This includes the exact General wording. A new file, paste, or sheet starts
   a new review. While General is in two versions, duplicate checks use only items both versions hold (#56).
 - **Choose Columns** preselects a column only when its heading is a known name; otherwise the person picks it (#1018).
 - In an open checklist import, a review that needs the model waits for a pending review request. The Duplicates line
   and footer show the latest retry failure, and a partial check keeps its pairs and checked removals (#378).
 - **Add All Unresolved to Q&A…** keeps a chosen link with its exact question and point, and writes it only if both are unchanged at commit (#88).
 - **Add All Unresolved to Q&A…** offers an open question under **Already Asked?** for a gap or open finding only when
-  it passes two steps (#1218). First, keyword matching with the search index's own words (numbers and short words
-  such as DSCR, EPC, and O&M count; its filler words are left out and plurals are folded): a point's confidence is the
+  it passes two steps (#1218). First, a cheap screen by keyword matching with the search index's own words (numbers
+  and short words such as DSCR, EPC, and O&M count; its filler words are left out and plurals are folded): a point's confidence is the
   share of its words (its wording and what it needs) that the open question naming most of them names, reached when
   shared x 100 is at least `limits.askedCutoff` x the point's words (default 80; whole percent from 0, which checks
   every point that shares a word with a question, to 100, only a point whose words a question names all of); ties go
@@ -203,6 +202,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   the model is asked for all such pairs, in calls sized to its limits, whether the question already asks for what the
   point lacks. A pair it does not confirm, or a service that cannot check, makes no offer and the point is asked as a
   new question. A person ticks each offer; nothing is linked automatically. A link a person approved is kept (#88).
+  The duplicate check proper is made when an answer is drafted: a model searches the Q&A log for earlier questions that
+  already ask the same (#1571).
 - **Add All Unresolved to Q&A…** sizes its calls to the model's limits and retries quietly; whatever still fails is offered for Retry.
 
 ## Conversations
@@ -214,11 +215,12 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Every chat shows AI text the same way: a finding's or question's text at the answer's size, with its sources as the answer's chips above it. The send button is a paper airplane pointing to the top right. Screen text says "AI", never "the model".
 - A deal page's ask box is the conversation composer in place: it is one line at rest and pushes the page down when used (option A).
 - **Past Conversations** in every composer opens a searchable list, set to This Deal or All Deals.
+- Typed searches over a list (Past Conversations, Find a deal, the list pickers, the Q&A filter, the queue strip's search, the question finder, and the slash-command menu) match the start of words: every typed word must start a word of the text, in any order, so "contrac" finds "contract" and "cat" does not find "location".
 - A **Log Question** that can't be saved goes back at the head of its box with the chip on, ahead of anything typed while it was saving, with a blank line between; sending the box then logs that question alone and leaves the rest in the box. One the app keeps to retry stays with **Retry** instead (#955).
 - There is no Conversations tab.
-- One run of the chat agent in a chat, or of the check agent on a batch of items, takes up to `limits.chatTurns` (25)
-  turns, and one search run in a chat up to `limits.searchCalls` (15) calls. Both are inputs in the control file
-  (`src/control.ts`). The turn cap is the only stop on a check's calls; its cost per deal is not otherwise
+- One run of the chat agent in a chat, or of the check agent on a batch of items, takes up to `limits.chatTurns`
+  (default 25) turns, and one search run in a chat up to `limits.searchCalls` (default 15) calls. Both are settings in the control
+  file (`src/control.ts`). The turn cap is the only stop on a check's calls; its cost per deal is not otherwise
   bounded (#1066).
   `limits.chatTurns` is at least 2, so that a run can use a tool and then answer (#1498).
 - Conversations are kept per person in the shared folder and follow the person between PCs. In the app, each person sees only their own; the files are readable by anyone with access to the folder, and no encryption is planned.
@@ -301,18 +303,18 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - When an agreement is core, its whole family is core too: schedules, exhibits, annexes, amendments, side letters, signature pages, and change orders, identified from names and paths only; see docs/core-families-design.md.
 - Synonyms and abbreviations come from a library in the control file (`lists.synonyms`).
 - Only documents that are read get a description, which is tried at most `limits.describeTries` times (default 3, range 1 to 5), resting `timings.describeRest` (default 1 minute) before the first retry; later rests grow fivefold.
-- Each call carries at most `limits.docsPerCall` documents (default 8, range 1 to 20).
+- Each call carries at most `limits.docsPerCall` documents, a control-file setting (default 8, range 1 to 20).
 - Every limit on what the app or model reads at once, retries, writes or keeps is a setting in the control file, with its
   default and range there: batches (`limits.checklistBatch`, `sameBatch`, `issuesBatch`, `memoRateBatch`, `heardBatch`,
   `arrivals`, `sortPaths`) and parallel work (`describeAtOnce`, `sameAtOnce`, `folderAtOnce`); retries and waits
   (`describeTries`, `replyTries`, `logRetries`, `stuckParts`, `replanNow`, `ssoTries`, `recordTries`, `busyTries`,
   `dropTries`, `timings.describeRest`, `replyRetryFirst`, `replyRetryMax`, `logRetryEvery`, `recordWait`,
-  `convertWait`, `processWait`); what is
-  written (`memo.riskWords`, `summaryWords`, `riskTitleWords`, `limits.whyWords`, `keywordsKept`, `modelTextMax`,
-  `titleMax`, `dealNameMax`, `folderLabelMax`); and what is kept (`undoKept`, `auditEntries`, `putAwayKept`,
+  `convertWait`, `processWait`); what is written (`memo.riskWords`, `summaryWords`, `riskTitleWords`,
+  `limits.whyWords`, `keywordsKept`, `titleMax`, `dealNameMax`, `folderLabelMax`); and what is kept (`undoKept`, `auditEntries`, `putAwayKept`,
   `folderChatsKept`, `openPdfsKept`, `historyTurns`, `coreBest`, `titleWords`). Layout sizes (the memo's 12 rows, a tag's
   30 characters), ranking weights, file-format limits and timers that only poll stay in the code.
-- The app keeps at most 500 of its own files per person in the model service's file store and never touches other files.
+- The app keeps at most `limits.storedFiles` of its own files per person, a control-file setting (default 500, range 10
+  to 5,000), in the model service's file store and never touches other files.
 
 ## Storage and sharing between PCs
 
@@ -388,9 +390,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   An unreachable service follows its own recovery path. Keep everything the person typed.
 - A connector retries a busy or failing service up to `limits.aiRetries` times (default 2), honoring Retry-After, before it reports the service
   unreachable (#1110).
-- Every AI feature adapts to a reply that is cut off or a request that is too long, at limits the control file sets (#451 and #452 are still to do).
-- A model reply may hold up to 32,000 tokens (`limits.outputTokens`): a temporary hold until real reply sizes are
-  measured (#1079).
+- Every AI feature adapts to a reply that is cut off or a request that is too long, at limits the control file sets.
+- A model reply may hold up to `limits.outputTokens` tokens, a control-file setting (default 32,000, range 1,000 to
+  200,000), a temporary hold until real reply sizes are measured (#1079).
 - For deal document analysis, send PDFs whole so the model can read the pages directly. Use extracted
   word counts to rank and select documents. PDF checklist uploads are disabled until the model can read the original
   PDF during import (#118). If a service refuses a PDF as too large, the planned fallback is
@@ -421,7 +423,10 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 
 [CLAUDE.md](../CLAUDE.md) covers how to work on the app: commits, checks, mock-ups, readable code, and asking before design decisions. Beyond it, these rules apply:
 
-- The file is the source of truth. The app never changes, repairs, normalizes or reinterprets content handed to it; what it shows matches what the file's native app shows.
+- The file is the source of truth. The app never changes, repairs, normalizes or reinterprets content handed to it; what
+  it shows matches what the file's native app shows. This covers what a file holds; the rules that find a deal by name
+  (the "Project " prefix, matching names ignoring how many spaces lie between words) are deliberate and act on names,
+  never on file content.
 - Text a file holds or the model writes is stored, shown and written back as given, edge spaces and tabs included (#1215).
 - That covers a model's answer, title, quote, reason, paragraphs, rewording, question wording and merged answer, a left-out line, a firm, a log's name and a file's name (#1215).
 - A value a file gives is compared with the app's character for character: a name, a workstream, a response, a cell of a kept edit (#1215).

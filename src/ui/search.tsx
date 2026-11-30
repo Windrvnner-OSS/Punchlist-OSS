@@ -10,8 +10,9 @@ import type { Store } from '../app/store';
 import { revealChecklistRow } from './checklist';
 import { navigate } from './nav';
 import {
-  isWholeSearchPlace, searchGroups, loadAllForSearch, ownDealsLoading, GROUP_PAGE,
-  type Hit, type HitGroup, type HitKind,
+  isWholeSearchPlace, searchGroups, expandedRow, firstHitRow, selectedRow, searchItemKey, searchItemsOf,
+  loadAllForSearch, ownDealsLoading, GROUP_PAGE,
+  type Hit, type HitGroup, type HitKind, type SearchItem,
 } from '../app/search';
 import { TwinLabel } from './dealLabel';
 import { bareDealName } from '../app/commands/deals';
@@ -53,7 +54,7 @@ export function SearchBox({ float }: { float?: boolean }) {
 
   // worked out again only when the state or the query changes, not on each arrow key (2,000 items a deal, many deals)
   const groups = useMemo(() => (open ? searchGroups(s, q, expanded) : []), [open, s, q, expanded]);
-  const items = useMemo(() => groups.flatMap(itemsOf), [groups]);
+  const items = useMemo(() => groups.flatMap(searchItemsOf), [groups]);
   const { current: cur, reset: resetSelection, point, onKey: selectByKey } = useSearchSelection(items, res);
   // refocus: back to what had the focus before search took it, or to the page if that was nothing
   const leave = (refocus: boolean) => {
@@ -105,7 +106,7 @@ export function SearchBox({ float }: { float?: boolean }) {
       <div class="palres" id="pal-res" role="listbox" aria-label="Search results" ref={res}>
         {groups.length ? groups.map((g) => {
           const first = n;
-          n += itemsOf(g).length;
+          n += searchItemsOf(g).length;
           return <ResultGroup key={g.kind} g={g} first={first} cur={cur} query={q}
             onPoint={point} onPick={(index) => pick(items[index])} />;
         })
@@ -140,37 +141,17 @@ function revealOpenChecklistHit(store: Store, hit: Hit): boolean {
   return true;
 }
 
-type Item = { hit: Hit } | { more: HitGroup };
-/** A group's rows in the order they show: its "Show N More" first, on the label's line, then its results. */
-const itemsOf = (g: HitGroup): Item[] => [
-  ...(g.more ? [{ more: g }] : []),
-  ...g.hits.map((hit) => ({ hit })),
-];
-/** Until the arrows move, the first result is the one Enter opens, never a "Show N More" above it. */
-const firstHit = (items: Item[]) => Math.max(0, items.findIndex((it) => 'hit' in it));
-
-// #501: a hit keeps its identity when another deal loads and inserts rows before it.
-function itemKey(item: Item): string {
-  return 'hit' in item ? JSON.stringify([item.hit.kind, item.hit.hash, item.hit.key]) : `more:${item.more.kind}`;
-}
+type Item = SearchItem;
 
 type Selection = string | { kind: HitKind; offset: number } | null;
-
-// Keyboard Show More starts at the first newly revealed hit, even when the More row disappears (#628).
-function expandedRow(items: Item[], { kind, offset }: { kind: HitKind; offset: number }): number {
-  const first = items.findIndex((item) => 'hit' in item && item.hit.kind === kind);
-  const row = first + offset;
-  const item = items[row];
-  return first >= 0 && item && 'hit' in item && item.hit.kind === kind ? row : -1;
-}
 
 /** Keyboard selection scrolls after the result rows render. Pointing only highlights a row (#628). */
 function useSearchSelection(items: Item[], results: RefObject<HTMLDivElement | null>) {
   const [selection, select] = useState<Selection>(null);
   const expansion = typeof selection === 'object' && selection;
-  const index = expansion ? expandedRow(items, expansion) : items.findIndex((item) => itemKey(item) === selection);
-  const current = index < 0 ? firstHit(items) : index;
-  const key = items[current] ? itemKey(items[current]) : null;
+  const index = expansion ? expandedRow(items, expansion) : selectedRow(items, selection as string | null);
+  const current = index < 0 ? firstHitRow(items) : index;
+  const key = items[current] ? searchItemKey(items[current]) : null;
   const scroll = useRef(false);
   useLayoutEffect(() => {
     if (selection !== key) select(key);
@@ -181,7 +162,7 @@ function useSearchSelection(items: Item[], results: RefObject<HTMLDivElement | n
   return {
     current,
     reset: () => select(null),
-    point: (row: number) => select(itemKey(items[row])),
+    point: (row: number) => select(searchItemKey(items[row])),
     onKey: (event: KeyboardEvent, pick: (item: Item | undefined) => void) => {
       if (event.key === 'Enter') {
         event.preventDefault();
@@ -196,7 +177,7 @@ function useSearchSelection(items: Item[], results: RefObject<HTMLDivElement | n
       const direction = event.key === 'ArrowDown' ? 1 : -1;
       const row = (current + direction + items.length) % items.length;
       scroll.current = row !== current;
-      select(itemKey(items[row]));
+      select(searchItemKey(items[row]));
     },
   };
 }
