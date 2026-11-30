@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { roomPath } from '../../src/backend/families';
 import { describe, it, expect } from 'vitest';
 import { nodeAi, type AiDocs, type AiOptions, type Checklist, type UsageEntry } from '../../src/backend/ai';
 import { StandInService, type ConverseInput } from '../../src/backend/service';
@@ -2395,7 +2396,9 @@ describe('when something changes', () => {
     const agent = (c: Call) => {
       if (!/raised on the deal earlier/.test(c.prompt)) return base(c);
       const id = /^(f_\w+): /m.exec(c.prompt)![1];
-      return /This is turn 1 of/.test(c.prompt) ? { tool: 'read', docs: [WAIVER] } : { items: [{ id, result: 'ok' }] };
+      const waiver = recs.d1.find((r) => r.name === WAIVER);
+      const read = { tool: 'read', docs: waiver ? [roomPath(waiver)] : [] };
+      return /This is turn 1 of/.test(c.prompt) ? read : { items: [{ id, result: 'ok' }] };
     };
     const verify = (c: Call) => ({ stands: !sentNames(c).includes(WAIVER) });
     const s = setup(twelve(), recs, { flags: LOCKUP_FLAG, checklist: () => TWELVE, agent, verify });
