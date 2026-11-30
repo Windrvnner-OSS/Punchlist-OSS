@@ -2,9 +2,16 @@
 // Reading an issues list: the list is read from its file in one call, each point in the list's own words, then every
 // point is titled and compared with the deal's findings and the earlier points in one call. At deal scale: a 164-point
 // list against 126 findings, 23 points repeating a finding and 4 repeating an earlier point, and a 400-point list.
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { setup, val, Mem, type Call } from './reviewKit';
 import { tokensOf, tooLong, UNREAD_REPLY } from '../../src/backend/limits';
+
+const setting = vi.hoisted(() => ({ issuesBatch: 400 }));
+vi.mock('../../src/control', async (original) => {
+  const actual = await original<typeof import('../../src/control')>();
+  const limits = { ...actual.control.limits, get issuesBatch() { return setting.issuesBatch; } };
+  return { ...actual, control: { ...actual.control, limits } };
+});
 
 type P = { n: string; text: string };
 const isRead = (c: Call) => c.prompt.includes('is an issues list');
@@ -115,6 +122,13 @@ describe('reading an issues list', () => {
     expect(n).toBe(400);
     expect(reads.length).toBe(1);
     expect(s.calls.length).toBe(2);                                              // the read and the comparison
+  });
+  it.each([50, 100, 400])('compares a 400-point list %i points at a time, as limits.issuesBatch says', async (batch) => {
+    setting.issuesBatch = batch;
+    const { n, s } = await read(stand(plain(400)));
+    expect(n).toBe(400);
+    expect(s.calls.filter(isSort)).toHaveLength(Math.ceil(400 / batch));
+    setting.issuesBatch = 400;
   });
   it('reads a list whose reply is cut off at the length limit as failed, importing nothing', async () => {
     const { r, reads } = await read(stand(LIST, { cut: true }));

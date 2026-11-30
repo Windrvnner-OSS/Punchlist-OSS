@@ -854,8 +854,6 @@ export function nodeAi(o: AiOptions) {
     run.queue.push(...phraseByKind(run.points, run.leftOut));
     run.leftOut = [];
   };
-  /** points titled and compared with the findings in one call: a list of deal size (a few hundred points) is one call */
-  const ISSUES_BATCH = 400;
   const MEMO_RATE_BATCH = 40;   // open findings rated in one call for the deal memo
   /** a reply's text with its white space collapsed */
   const clean = (t: unknown) => String(t ?? '').replace(/\s+/g, ' ').trim();
@@ -2749,7 +2747,7 @@ export function nodeAi(o: AiOptions) {
       // Two steps. The list is read from its file in one call, each point in the list's own words. Then the points
       // are sorted into workstreams and compared with the deal's findings and each other, with no file: the whole
       // list in one call, as the checklist's duplicate check is asked, in parts only for a list longer than
-      // ISSUES_BATCH. A reply that cannot be read is asked for again for half as many points. Nothing is half
+      // `limits.issuesBatch`. A reply that cannot be read is asked for again for half as many points. Nothing is half
       // done: a point that cannot be read or sorted fails the whole, to be asked again.
       // a call that fails (a timeout, a server error) is asked again twice by every call's own retry (retry.ts), which
       // also covers that case, so it is not asked again here too; only a reply that cannot be read is (`unread`), twice
@@ -2854,7 +2852,11 @@ export function nodeAi(o: AiOptions) {
         const left = [...missing]; const h = Math.ceil(left.length / 2);
         return (await ask(left.slice(0, h), halves - 1, from, share)) && (left.length > h ? ask(left.slice(h), halves - 1, from, share) : true);
       };
-      const parts = Array.from({ length: Math.ceil(points.length / ISSUES_BATCH) }, (_, k) => range(k * ISSUES_BATCH, Math.min(points.length, (k + 1) * ISSUES_BATCH)));
+      const { issuesBatch } = control.limits;
+      const parts = Array.from(
+        { length: Math.ceil(points.length / issuesBatch) },
+        (_, k) => range(k * issuesBatch, Math.min(points.length, (k + 1) * issuesBatch)),
+      );
       try {
         let next = 0, whole = true;
         await Promise.all(Array.from({ length: Math.min(control.limits.sameAtOnce, parts.length) }, async () => { while (whole && next < parts.length) { try { whole = (await ask(parts[next++], 3)) && whole; } catch (e) { whole = false; throw e; } } }));
@@ -2867,7 +2869,7 @@ export function nodeAi(o: AiOptions) {
       const byId = new Map(i.findings.map((f) => [f.id, f]));
       const pairs = [...loose].sort((a, b) => a - b).map((k) => { const same = sorted.get(k)!.same!; return { k, a: points[k].text, b: 'finding' in same ? `the finding ${full(byId.get(same.finding)!)}` : `the earlier point ${points[same.point].text}` }; });
       if (pairs.length) {
-        const done = await inParts(pairs, partSize({ cap: ISSUES_BATCH, out: 8, outLimit: outLimit(fast), in: tokensEach(pairs.map((p) => `${p.a} ${p.b}`)), inLimit: inLimit(fast) }), async (part) => {
+        const done = await inParts(pairs, partSize({ cap: control.limits.issuesBatch, out: 8, outLimit: outLimit(fast), in: tokensEach(pairs.map((p) => `${p.a} ${p.b}`)), inLimit: inLimit(fast) }), async (part) => {
           const reply = await tried(async () => {
             // a pair is not a saved record, so the pairs are numbered per prompt (#1162)
             const r = await askJson<{ same?: unknown }>({ kind: 'issuesList', split: true, model: fast, system: JSON_ONLY, prompt: `Each pair below is a point of an issues list brought in on a deal (A), and a finding already raised on the deal or an earlier point of the same list (B), each in full.\n\n${part.map((p, n) => `Pair ${n + 1}\nA: ${p.a}\nB: ${p.b}`).join('\n\n')}\n\nWhich pairs raise the same issue, so that settling one settles the other? Be strict: only when you are sure. Two points on the same clause that ask for different things are not the same.\nReply as JSON: {"same": [1, 3]}` }, ['same']);
