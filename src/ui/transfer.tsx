@@ -8,7 +8,8 @@ import { Modal, DialogHead } from './dialogs';
 import { plural } from './counts';
 import { checkedOf, chosenOf } from './fieldValue';
 import {
-  exportQuestions, exportFindings, qaExportView, qaFilterFromPage, findingExportView, findingFilterFromPage,
+  exportQuestions, exportFindings, toggledFirm, qaExportView, qaFilterFromPage, findingExportView,
+  findingFilterFromPage,
   type QaExportFilter, type FindingExportFilter,
 } from '../app/transfer';
 import type { Store } from '../app/store';
@@ -37,7 +38,7 @@ export function ExportQaDialog({ dealId }: { dealId: string }) {
   const exporting = useExport(store, () => exportQuestions(store, dealId, filter), 'question');
   const { firms, allFirms, firmCounts, firmsTotal, total, workstreams } = qaExportView(state, dealId, filter);
   const pickFirm = (firm: string, on: boolean) => {
-    change({ askedBy: on ? [...filter.askedBy, firm] : filter.askedBy.filter((x) => x !== firm) });
+    change({ askedBy: toggledFirm(filter.askedBy, firm, on) });
   };
   return (
     <Modal onClose={exporting.close} label="Export Q&A log" blur className="sdlg xdlg">
