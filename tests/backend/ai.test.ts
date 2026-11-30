@@ -2256,7 +2256,7 @@ describe('the first pass', () => {
     // the check agent takes them four at a time
     const firstTurns = s.agentCalls.filter((c) => /This is turn 1 of/.test(c.prompt));
     expect(firstTurns.map((c) => c.prompt.match(/^m\d+: /gm)!.length)).toEqual([4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 1]);
-    // all 45 pass: the standard model sees only the sample, a tenth of them but at least five
+    // all 45 pass: the standard model sees only the sample (10 percent of them, at least 5, as shipped)
     expect(s.calls.map((c) => itemsIn(c).length)).toEqual([5]);
     expect(asked).toEqual([{ id: 'd1', name: 'Project Proseware', product: '', sector: '' }]);                                                        // a deal with no product or sector set says so, as empty words
   });
@@ -2638,7 +2638,7 @@ describe('when something changes', () => {
     // all six items it named, in its order, in one call of the fast model: each still comes out as it was
     expect(looked.map((c) => [c.model, itemsIn(c).map((it) => numOf(it.text)).join()])[0])
       .toEqual(['fast', '5,2,10,3,7,12']);
-    // all six are passes, so the sample takes at least five of them (max(5, ceil(6 / 10))): which five depends on
+    // all six are passes, so the sample takes the least of 5 (limits.sampleLeast, as shipped): which five depends on
     // the round, so only the count and the pool are checked
     expect(looked.map((c) => c.model)).toEqual(['fast', 'standard']);
     const sampled = itemsIn(looked[1]).map((it) => numOf(it.text));

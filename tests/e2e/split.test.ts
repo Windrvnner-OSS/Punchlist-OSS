@@ -11,6 +11,8 @@ import { SetFindingStatus, DeleteFinding } from '../../src/app/commands/findings
 import { view } from '../../src/backend/rounds';
 import { roundOfWork } from '../../src/backend/roundsObserver';
 import { isAgentAsk, itemsIn } from '../backend/reviewKit';
+/** the sample size a round started with this control file carries */
+const SAMPLE = { percent: control.limits.samplePercent, least: control.limits.sampleLeast };
 
 afterAll(() => { for (const r of roots) fs.rmSync(r, { recursive: true, force: true }); });
 const val = <T>(r: { ok: true; value: T } | { ok: false; error: { message: string } }): T => { if (!r.ok) throw new Error(r.error.message); return r.value; };
@@ -18,9 +20,13 @@ const val = <T>(r: { ok: true; value: T } | { ok: false; error: { message: strin
 const tally = (p: Pair) => { const all = [...checks(p.svcA), ...checks(p.svcB)].filter(([m]) => m !== 'fast').flatMap(([, ns]) => ns); const out = new Map<number, number>(); for (const n of all) out.set(n, (out.get(n) ?? 0) + 1); return out; };
 /**
  * How many items the standard model settles in a first pass when the fast agent passes every item but `flagged`
- * (#1553): each flagged item, and a sample of the passes (a tenth of them, at least five, as many as there are).
+ * (#1553): each flagged item, and a sample of the passes (`control.limits.samplePercent` of them, at least
+ * `sampleLeast`, as many as there are).
  */
-const sampleOf = (passes: number) => Math.min(passes, Math.max(5, Math.ceil(passes / 10)));
+const sampleOf = (passes: number) => Math.min(
+  passes,
+  Math.max(control.limits.sampleLeast, Math.ceil((passes * control.limits.samplePercent) / 100)),
+);
 const settledOf = (items: number, flagged: number) => flagged + sampleOf(items - flagged);
 /** how many items have a result in the log, as the office has it: every item of a first pass gets one (#1553) */
 const resulted = (p: Pair) => new Set(
@@ -298,7 +304,7 @@ describe('two PCs share a deal\'s checks', () => {
     try {
       // a PC that crashed long ago left a check round open, over documents that are not the ones there now
       const ghost = { v: 1, at: '2026-11-01T09:00:00.000Z', pc: 'ghost' };
-      const plan = { id: 'r_00000000000000000000000000_ghost', kind: 'quick', by: 'ghost', label: 'Old laptop', docs: 'x', docList: ['doc_gone'], core: { key: 'c', ids: [] }, codeBase: 0, block: 10, pieces: [{ key: 'item:c1', text: 'x', reason: 'settled', stage: 'glance' }] };
+      const plan = { id: 'r_00000000000000000000000000_ghost', kind: 'quick', by: 'ghost', label: 'Old laptop', docs: 'x', docList: ['doc_gone'], core: { key: 'c', ids: [] }, codeBase: 0, sample: SAMPLE, block: 10, pieces: [{ key: 'item:c1', text: 'x', reason: 'settled', stage: 'glance' }] };
       fs.writeFileSync(`${p.sync.A}/checks-ghost-${p.dealId}.jsonl`, [{ ...ghost, n: 1, plan }, { ...ghost, n: 2, member: { round: plan.id, pc: 'ghost', label: 'Old laptop', epoch: 1, ok: true } }].map((l) => JSON.stringify(l)).join('\n') + '\n');
       // first seen now, it is given a lapse; then the PCs with the deal open write it off (that it is written off at once after a restart is pinned in tests/backend/rounds.test.ts)
       await until('the ghost round to be written off', () => { p.net.now(); return roundsOf(p.sync.A, p.dealId).get(plan.id)?.end?.kind === 'abandoned'; }, 10000);
@@ -346,7 +352,10 @@ describe('two PCs share a deal\'s checks', () => {
       const [ra, rb] = (await Promise.all([p.A.backend.ai.checkAll!({ dealId: p.dealId }), p.B.backend.ai.checkAll!({ dealId: p.dealId })])).map((r) => val(r));
       await allEnded(p);
       // the two summaries agree, the time included: it is when the work was finished, whichever PC wrote it down
-      expect(ra).toEqual(rb); expect(ra.at).toBeTruthy(); expect(ra.sample).toEqual({ size: 6, overturned: 0 });                         // a tenth of the sixty passed, at least five: six, each counted once
+      // the sample of the sixty passed (10 percent, at least 5): six, each counted once
+      expect(ra).toEqual(rb);
+      expect(ra.at).toBeTruthy();
+      expect(ra.sample).toEqual({ size: 6, overturned: 0 });
       expect(val(await p.A.backend.ai.checked!(p.dealId)).at).toBe(ra.at); expect(val(await p.B.backend.ai.checked!(p.dealId)).at).toBe(ra.at);
       const quick = [...roundsOf(p.sync.A, p.dealId).values()].find((r) => r.def.kind === 'quick' && r.end?.kind === 'done')!; const fulls = logOf(p.sync.A, p.dealId).filter((l) => l.full?.round && quick.ids.has(l.full.round));
       expect(fulls.length).toBeGreaterThanOrEqual(1); expect(new Set(fulls.map((l) => JSON.stringify(l.full))).size).toBe(1);
@@ -585,7 +594,7 @@ describe('two PCs share a deal\'s checks', () => {
     const p = await pair({ items: 10 });
     try {
       const { docsHash } = await import('../../src/backend/rounds');
-      const by = p.A.backend.installId; const plan = { id: `r_00000000000000000000000000_${by}`, kind: 'first', by, label: 'Office', docs: docsHash(['doc_gone']), docList: ['doc_gone'], core: { key: 'c', ids: ['doc_gone'] }, codeBase: 0, block: 10, pieces: [{ key: 'item:c1', text: 'Clause 1 of the finance documents is in order', reason: 'new', stage: 'check' }] };
+      const by = p.A.backend.installId; const plan = { id: `r_00000000000000000000000000_${by}`, kind: 'first', by, label: 'Office', docs: docsHash(['doc_gone']), docList: ['doc_gone'], core: { key: 'c', ids: ['doc_gone'] }, codeBase: 0, sample: SAMPLE, block: 10, pieces: [{ key: 'item:c1', text: 'Clause 1 of the finance documents is in order', reason: 'new', stage: 'check' }] };
       fs.appendFileSync(`${p.sync.A}/checks-${by}-${p.dealId}.jsonl`, [{ v: 1, at: new Date().toISOString(), n: 900, pc: by, plan }, { v: 1, at: new Date().toISOString(), n: 901, pc: by, left: { round: plan.id, pc: by } }].map((l) => JSON.stringify(l)).join('\n') + '\n');
       p.net.now();
       const started = aiOf(p.B).firstPass(p.dealId);
@@ -768,7 +777,7 @@ describe('two PCs share a deal\'s checks', () => {
       // a PC that has gone left a deep check open over one of the two documents there are now
       const [d1] = (p.A.backend.docs as any).records(p.dealId).map((r: { docId: string }) => r.docId).sort();
       const ghost = { v: 1, at: '2026-11-01T09:00:00.000Z', pc: 'ghost' };
-      const plan = { id: 'r_00000000000000000000000000_ghost', kind: 'deep', by: 'ghost', label: 'Old laptop', docs: 'x', docList: [d1], core: { key: 'c', ids: [] }, block: 10, pieces: p.list.items.map((it) => ({ key: `item:${it.id}`, text: it.text, reason: 'new', stage: 'check' })) };
+      const plan = { id: 'r_00000000000000000000000000_ghost', kind: 'deep', by: 'ghost', label: 'Old laptop', docs: 'x', docList: [d1], core: { key: 'c', ids: [] }, sample: SAMPLE, block: 10, pieces: p.list.items.map((it) => ({ key: `item:${it.id}`, text: it.text, reason: 'new', stage: 'check' })) };
       fs.writeFileSync(`${p.sync.A}/checks-ghost-${p.dealId}.jsonl`, [{ ...ghost, n: 1, plan }, { ...ghost, n: 2, member: { round: plan.id, pc: 'ghost', label: 'Old laptop', epoch: 1, ok: true } }].map((l) => JSON.stringify(l)).join('\n') + '\n');
       await until('the left round to be finished', () => { p.net.now(); return roundsOf(p.sync.A, p.dealId).get(plan.id)?.end?.kind === 'done'; }, 15000);
       expect(logOf(p.sync.A, p.dealId).some((l) => l.due?.round === plan.id)).toBe(true);
@@ -780,7 +789,7 @@ describe('two PCs share a deal\'s checks', () => {
     try {
       const me = p.A.backend.installId; const [d1] = (p.A.backend.docs as any).records(p.dealId).map((r: { docId: string }) => r.docId).sort();
       const was = { v: 1, at: '2026-11-01T09:00:00.000Z', pc: me }; const n = Math.max(0, ...logOf(p.sync.A, p.dealId).map((l) => l.n ?? 0)) + 1;
-      const plan = { id: 'r_00000000000000000000000000_again', kind: 'deep', by: me, label: 'Office', docs: 'x', docList: [d1], core: { key: 'c', ids: [] }, block: 10, pieces: p.list.items.map((it) => ({ key: `item:${it.id}`, text: it.text, reason: 'new', stage: 'check' })) };
+      const plan = { id: 'r_00000000000000000000000000_again', kind: 'deep', by: me, label: 'Office', docs: 'x', docList: [d1], core: { key: 'c', ids: [] }, sample: SAMPLE, block: 10, pieces: p.list.items.map((it) => ({ key: `item:${it.id}`, text: it.text, reason: 'new', stage: 'check' })) };
       fs.appendFileSync(`${p.sync.A}/checks-${me}-${p.dealId}.jsonl`, [{ ...was, n, plan }, { ...was, n: n + 1, member: { round: plan.id, pc: me, label: 'Office', epoch: 1, ok: true } }].map((l) => JSON.stringify(l)).join('\n') + '\n');
       val(await aiOf(p.A).firstPass(p.dealId));
       await until('the round to be finished', () => { p.net.now(); return roundsOf(p.sync.A, p.dealId).get(plan.id)?.end?.kind === 'done'; }, 15000);
@@ -799,7 +808,7 @@ describe('two PCs share a deal\'s checks', () => {
       const pieces = p.list.items.map((it) => ({ key: `item:${it.id}`, text: it.text, reason: 'new', stage: 'check' }));
       const plan = {
         id: 'r_00000000000000000000000000_first', kind: 'first', by: 'ghost', label: 'Old laptop', docs: 'x',
-        docList: [d1], core: { key: 'c', ids: [] }, block: 10, pieces,
+        docList: [d1], core: { key: 'c', ids: [] }, sample: SAMPLE, block: 10, pieces,
       };
       const member = { round: plan.id, pc: 'ghost', label: 'Old laptop', epoch: 1, ok: true };
       const lines = [{ ...ghost, n: 1, plan }, { ...ghost, n: 2, member }];
