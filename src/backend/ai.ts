@@ -971,8 +971,8 @@ export function nodeAi(o: AiOptions) {
   /** a turn's reply as text: its text, or the tool calls it made */
   const conversedText = (r: Conversed) => r.text || JSON.stringify(r.calls ?? '');
   /**
-   * the reply a caller's check of it reads: the tool calls where there are any, as the loop reads them (`replyOf`), else
-   * the text; words a service sends along with a call are not the reply
+   * the reply a caller's check of it reads: the tool calls where there are any, as the loop reads them (`replyOf`),
+   * else the text; words a service sends along with a call are not the reply
    */
   const checkedText = (r: Conversed) => (r.calls?.length ? JSON.stringify(r.calls) : r.text);
   /** a turn its caller still cannot use fails as an empty one in a conversation does, to be asked again (#1105) */
