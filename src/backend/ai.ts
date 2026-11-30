@@ -489,7 +489,6 @@ function memoGroupRows(value: unknown, ids: Set<string>): RiskGroup[] {
 const withoutMarks = (text: string, space = '') => text.replace(/\s*\[\d+\]/g, space);
 const withoutMemoMarks = (text: string, space = '') => withoutMarks(text, space)
   .replace(/\{([^{}|]+)\|[^{}]*\}/g, '$1');
-const MEMO_RISK_WORDS = 200;
 const MEMO_RISK_SHAPE = '{"paragraphs": ["one paragraph per string, with [n] markers"], "sources": [...]}';
 
 /** Count paragraph breaks inside strings, including the separator used to fit citations across paragraphs (#659). */
@@ -508,7 +507,7 @@ function memoRiskFits(paragraphs: string[], ids: Set<string>): boolean {
   if (hasUnwritableText(paragraphs)) return false;
   const prose = paragraphs.map((paragraph) => withoutMemoMarks(unid(paragraph, ids), ' ')).join(' ');
   const words = prose.match(/\S+/g) ?? [];
-  return words.length > 0 && words.length <= MEMO_RISK_WORDS;
+  return words.length > 0 && words.length <= control.memo.riskWords;
 }
 
 /** A Check verdict, or null when the reply gives none of the three. */
@@ -548,7 +547,7 @@ function memoRiskReadOptions(escalate: string, advises: (text: string) => boolea
     return memoRiskFits(paragraphs, ids) && !paragraphs.some(advises);
   };
   const wrong = 'it is empty, has characters a document cannot hold, gives advice or a judgment, or is longer than '
-    + `two paragraphs and ${MEMO_RISK_WORDS} words: shorten it to fit`;
+    + `two paragraphs and ${control.memo.riskWords} words: shorten it to fit`;
   return { escalate, usable, wrong, retrySharedModel: true };
 }
 
@@ -593,8 +592,8 @@ function memoSummaryPrompt(
   const deal = facts ? ` (${facts})` : '';
   const ratingInstructions = unratedCount ? 'Describe the issues in facts. Leave rating labels to the counts. ' : '';
   return `Write the summary of a deal memo for a managing director at an investment bank, about this deal${deal}: `
-    + 'two paragraphs, at most 170 words in all. First what the project and the financing are, with the figures '
-    + 'the documents give (size, capacity, location, sponsor, offtake, structure, timetable). '
+    + `two paragraphs, at most ${control.memo.summaryWords} words in all. First what the project and the financing are, `
+    + 'with the figures the documents give (size, capacity, location, sponsor, offtake, structure, timetable). '
     + `Then ${riskInstructions}${ratingInstructions}`
     + 'Facts only: no advice, no recommendation, no next steps, and no judgment of how the deal or the work is going. '
     + 'Name no person. Never write an id.';
@@ -2445,7 +2444,7 @@ export function nodeAi(o: AiOptions) {
             + 'underlying problem for the deal; findings that are evidence of the same problem, or that bear on the '
             + 'same term, figure or approval, go together, even across workstreams. A finding unlike any other is a '
             + 'risk on its own. Put every finding in exactly one risk. Give each risk a short plain title of your own '
-            + '(at most 12 words) that says what the problem is, as a fact, with no judging words.\n'
+            + `(at most ${control.memo.riskTitleWords} words) that says what the problem is, as a fact, with no judging words.\n`
             + 'Reply as JSON: {"risks": [{"title": "…", "findings": ["id", "id"]}]}';
           const input: Ask = { kind: 'memoGroups', model: m.standard, system: JSON_ONLY, unusable, prompt };
           const reply = await askJson<{ risks?: unknown }>(input, ['risks']);
@@ -2458,7 +2457,7 @@ export function nodeAi(o: AiOptions) {
       // Write-ups use findings and documents only. Q&A responses and responder names stay out.
       const writeUp = async (g: (typeof key)[number]): Promise<RiskGroup> => {
         const fs = g.findings.map((id) => byId.get(id)!);
-        const ask = `Write up this risk on the deal for a deal memo read by a managing director at an investment bank. It is rated ${g.rating} (${g.rating === 'High' ? d.high : g.rating === 'Medium' ? d.medium : d.low}) and brings together these findings:\n${fs.map((f) => `- ${f.title} (${f.workstream || 'no workstream'}): ${plain(f).slice(f.title.length + 2)}`).join('\n')}\n\nWrite one or two paragraphs, at most 200 words in all, of plain banker's prose: what the issue is; the evidence, with the figures, terms and dates the documents give, each sentence cited; and which figures, terms or dates elsewhere in the deal's documents it touches (the base case, the financing terms, the timetable, or closing), named as the documents give them. Facts only: no advice, no recommendation, no next steps, no mitigants, no judging or comparative words (such as weak, loose, overstated or adequate), and no conclusions of your own beyond what the documents say. Do not say what is still open or which questions were asked: the memo adds the questions still unanswered after it. Name no person. Never write an id.`;
+        const ask = `Write up this risk on the deal for a deal memo read by a managing director at an investment bank. It is rated ${g.rating} (${g.rating === 'High' ? d.high : g.rating === 'Medium' ? d.medium : d.low}) and brings together these findings:\n${fs.map((f) => `- ${f.title} (${f.workstream || 'no workstream'}): ${plain(f).slice(f.title.length + 2)}`).join('\n')}\n\nWrite one or two paragraphs, at most ${control.memo.riskWords} words in all, of plain banker's prose: what the issue is; the evidence, with the figures, terms and dates the documents give, each sentence cited; and which figures, terms or dates elsewhere in the deal's documents it touches (the base case, the financing terms, the timetable, or closing), named as the documents give them. Facts only: no advice, no recommendation, no next steps, no mitigants, no judging or comparative words (such as weak, loose, overstated or adequate), and no conclusions of your own beyond what the documents say. Do not say what is still open or which questions were asked: the memo adds the questions still unanswered after it. Name no person. Never write an id.`;
         const options = memoRiskReadOptions(m.thorough, advises, ids);
         const sourceIds = fs.flatMap((f) => (f.sources ?? []).map((s) => s.docId)).filter((id): id is string => !!id);
         const r = await read('memoRisk', [dealId], m.standard, ask, fs.map(plain).join(' '), { [dealId]: sourceIds },
@@ -2503,7 +2502,7 @@ export function nodeAi(o: AiOptions) {
         `${answerFromDocs(i.answer)}\n\n`,
         `Does the answer address the question: ${GIVES_WHAT_ASKED} `,
         'Say "yes" if it does, "partly" if it gives some of it, "no" if it does not. ',
-        'Add "why": one short sentence, under twenty words, saying what it gives or leaves out.\n',
+        `Add "why": one short sentence, under ${control.limits.whyWords} words, saying what it gives or leaves out.\n`,
         'Reply as JSON: {"verdict": "yes" | "partly" | "no", "why": "…"}',
       ].join('');
       const keys = ['verdict', 'why'];

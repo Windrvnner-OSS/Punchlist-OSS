@@ -2,17 +2,26 @@
 import { roomPath } from '../../src/backend/families';
 import { describe, it, expect, vi } from 'vitest';
 
-const describing = vi.hoisted(() => ({ tries: 3, rest: 60_000, keywords: 30, atOnce: 4, heard: 50, arrivals: 100 }));
+const describing = vi.hoisted(() => ({ tries: 3, rest: 60_000, keywords: 30, atOnce: 4, heard: 50, arrivals: 100, riskWords: 200, summaryWords: 170, riskTitleWords: 12, whyWords: 20 }));
 vi.mock('../../src/control', async (original) => {
   const actual = await original<typeof import('../../src/control')>();
-  const limits = { ...actual.control.limits, get describeTries() { return describing.tries; },
+  const limits = {
+    ...actual.control.limits,
+    get describeTries() { return describing.tries; },
     get keywordsKept() { return describing.keywords; },
     get describeAtOnce() { return describing.atOnce; },
     get heardBatch() { return describing.heard; },
     get arrivals() { return describing.arrivals; },
+    get whyWords() { return describing.whyWords; },
   };
   const timings = { ...actual.control.timings, get describeRest() { return describing.rest; } };
-  return { ...actual, control: { ...actual.control, limits, timings } };
+  const memo = {
+    ...actual.control.memo,
+    get riskWords() { return describing.riskWords; },
+    get summaryWords() { return describing.summaryWords; },
+    get riskTitleWords() { return describing.riskTitleWords; },
+  };
+  return { ...actual, control: { ...actual.control, limits, timings, memo } };
 });
 import { nodeAi, type AiDocs, type AiOptions, type Checklist, type UsageEntry } from '../../src/backend/ai';
 import { StandInService, type ConverseInput } from '../../src/backend/service';
@@ -1355,6 +1364,14 @@ describe('drafts, reassessments, the brief, the import layout and whether an ans
     expect(odd.calls).toHaveLength(2);   // sent back once, then given up (#1058)
   });
 
+  it('asks for a reason in as few words as the control file says when it checks that an answer addresses a question', async () => {
+    describing.whyWords = 9;
+    const s = setup(() => ({ verdict: 'yes', why: 'It gives it.' }));
+    val(await s.ai.addresses!({ dealId: 'd1', question: 'What is the lock-up ratio?', answer: 'It is 1.25x.' }));
+    expect(s.calls[0].prompt).toContain('one short sentence, under 9 words');
+    describing.whyWords = 20;
+  });
+
   it('sends a Check verdict that is not yes, partly or no back once, saying what is wrong (#1058)', async () => {
     const good = { verdict: 'yes', why: 'It gives it.' };
     const s = setup((_c, n) => (n === 1 ? { verdict: 'maybe', why: 'Hard to say.' } : good));
@@ -1551,6 +1568,32 @@ describe('deal memo model replies', () => {
     expect(memo.risks![0]).toEqual({
       ...distributionRisk, body: valid, sources: [...lockUp.sources, ...testPeriod.sources],
     });
+  });
+
+  it.each([60, 120])('asks for a key risk write-up of at most %i words and sends back a longer one, as memo.riskWords says', async (most) => {
+    describing.riskWords = most;
+    const within = [`${'covenant '.repeat(most / 2 - 1)}threshold. [1]`, `${'distribution '.repeat(most / 2 - 1)}test. [2]`];
+    const over = [`${'covenant '.repeat(most / 2)}threshold. [1]`, `${'distribution '.repeat(most / 2)}test. [2]`];
+    const standIn = await setupMemoReplies([distributionRisk], (call, attempt) => ({
+      paragraphs: attempt === 1 ? over : within,
+      sources: [{ doc: tag(call, FA), page: 14 }, { doc: tag(call, TS), page: 3 }],
+    }));
+    const memo = val(await standIn.ai.memo!('d1'));
+    const writes = standIn.calls.filter(memoWrite);
+    expect(writes[0].prompt).toContain(`at most ${most} words in all`);
+    expect(writes).toHaveLength(2);
+    expect(writes[1].prompt).toContain(`${most} words`);
+    expect(memo.risks![0].body).toEqual(within);
+    describing.riskWords = 200;
+  });
+
+  it('asks for the summary, risk titles and reasons in the number of words the control file says', async () => {
+    Object.assign(describing, { summaryWords: 90, riskTitleWords: 7 });
+    const standIn = await setupMemoReplies([distributionRisk]);
+    val(await standIn.ai.memo!('d1'));
+    expect(standIn.calls.some((c) => c.prompt.includes('Write the summary of a deal memo') && c.prompt.includes('at most 90 words in all'))).toBe(true);
+    expect(standIn.calls.some((c) => c.prompt.includes('(at most 7 words)'))).toBe(true);
+    Object.assign(describing, { summaryWords: 170, riskTitleWords: 12 });
   });
 
   it('accepts a deal memo key risk write-up of exactly 200 words with two cited paragraphs', async () => {
