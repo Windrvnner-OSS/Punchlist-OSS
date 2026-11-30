@@ -2,26 +2,36 @@
 // The goal of the separation: nothing outside src/ui and src/shell reaches for a browser global (#1240).
 import fs from 'node:fs';
 import path from 'node:path';
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 const LAYERS = ['src/app', 'src/backend', 'src/domain', 'src/ports'];
-const NAMES = '(?:window|document|location|navigator)';
-// A browser global used as a value: a member of `window`, `document`, `location` or `navigator` (also `window?.x` and
-// `window .x`), a `typeof` check of one, one handed on whole (`const w = window`, which covers destructuring from it),
-// one reached through `globalThis` (also `globalThis["window"]`), `localStorage`, or either animation-frame function.
-const GLOBALS = new RegExp([
-  String.raw`(?<![\w$.])${NAMES}\s*\??\s*\.`,
-  String.raw`\btypeof\s+${NAMES}\b`,
-  String.raw`(?:[^=!<>]=|=>|\breturn)\s*(?:${NAMES}|globalThis)\s*(?:[;,)\]}]|$)`,
-  String.raw`\bglobalThis\s*\??\s*\.\s*(?:window|document|location|navigator|localStorage)\b`,
-  String.raw`\blocalStorage\b`,
-  String.raw`\b(?:request|cancel)AnimationFrame\b`,
-].join('|'));
-/** a backend variable that is a record named `document`, not the browser's: this file, this line, nothing else */
-const LOCAL_NAMED_DOCUMENT = {
-  file: 'src/backend/documents.ts',
-  line: 'if (document.name && !isGone(sight, id)) out.set(id, document);',
+// Every name the browser provides as a global. Any use of one as an identifier counts, as a value or as a member holder
+// (`window.x`, `(window as any).x`, `foo(window)`, `c ? window : null`, `typeof window`, `const w = window`).
+const BROWSER_GLOBALS = [
+  'window', 'document', 'location', 'navigator', 'localStorage', 'sessionStorage', 'indexedDB',
+  'requestAnimationFrame', 'cancelAnimationFrame', 'globalThis', 'self',
+].join('|');
+// Not a use: after a dot (`a.window`), nor part of a longer name.
+const GLOBAL_TOKEN = new RegExp(String.raw`(?<![\w$])(?<!\.\s*)(?<!\?\.\s*)(?:${BROWSER_GLOBALS})(?![\w$])`, 'g');
+/** A property name or a declared name, not a use: `{ window: 1 }`, `document?: T`, `const document =`. */
+const isName = (before: string, after: string) => (/(?:^|[{,;])\s*$/.test(before) && /^\s*\??\s*(?::|\?\()/.test(after))
+  || /\b(?:const|let|var|function|class|async)\s+$/.test(before);
+/** `globalThis.crypto` and `globalThis.fetch` are Node's as much as the browser's. */
+const withoutNodeMembers = (code: string) => code.replace(/\bglobalThis\s*\.\s*(?:crypto|fetch)\b/g, '');
+const usesBrowserGlobal = (line: string) => {
+  const code = withoutNodeMembers(line);
+  return [...code.matchAll(GLOBAL_TOKEN)]
+    .some((found) => !isName(code.slice(0, found.index), code.slice(found.index + found[0].length)));
 };
+/** Backend variables that are records named `document`, not the browser's: these files, these lines, nothing else. */
+const LOCAL_NAMED_DOCUMENT = [
+  { file: 'src/backend/documents.ts', line: 'for (const [id, document] of docs) {' },
+  { file: 'src/backend/documents.ts', line: 'if (document.name && !isGone(sight, id)) out.set(id, document);' },
+  {
+    file: 'src/backend/convert.ts',
+    line: "return Object.assign(convert, { id: 'libreoffice', changes, sheets, workbook, edit, document, text });",
+  },
+];
 
 /** After one of these a `/` starts a regular expression, not a division. */
 const BEFORE_REGEX = '(,=:[!&|?{};+-*%<>~^';
@@ -109,8 +119,8 @@ function codeOnly(code: string): string {
   return scan.out.join('');
 }
 
-const isLocalNamedDocument = (file: string, line: string) => file === LOCAL_NAMED_DOCUMENT.file
-  && line.trim() === LOCAL_NAMED_DOCUMENT.line;
+const isLocalNamedDocument = (file: string, line: string) => LOCAL_NAMED_DOCUMENT
+  .some((local) => local.file === file && local.line === line.trim());
 
 function sourcesIn(dir: string): string[] {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -124,7 +134,7 @@ const offendingLines = (file: string, source: string) => {
   const code = codeOnly(source).split('\n');
   return source.split('\n')
     .map((line, index) => ({ at: `${file}:${index + 1}`, line, code: code[index] }))
-    .filter(({ line, code: text }) => GLOBALS.test(text) && !isLocalNamedDocument(file, line))
+    .filter(({ line, code: text }) => usesBrowserGlobal(text) && !isLocalNamedDocument(file, line))
     .map(({ at, line }) => `${at}  ${line.trim()}`);
 };
 
@@ -132,4 +142,34 @@ it('no file in app, backend, domain or ports reads a browser global', () => {
   const offending = LAYERS.flatMap(sourcesIn)
     .flatMap((file) => offendingLines(file, fs.readFileSync(file, 'utf8')));
   expect(offending).toEqual([]);
+});
+
+const FLAGGED = [
+  '(window as any).x', '(window as unknown as W).x', '<any>window', 'foo(window)', 'foo(a, window, b)',
+  'c ? window : null', 'window || x', 'x ?? document', '[window]', '({ w: window })', 'window as any', 'self.window',
+  'self.document', 'window?.x', 'window .x', 'const w = window;', 'globalThis["window"]', 'const { hash } = location;',
+  'const { body } = document;', 'const x = `a ${b + `c ${window.name}`} d`;', 'typeof window',
+  'cancelAnimationFrame(1);', 'sessionStorage.getItem(k)', 'indexedDB.open(n)', 'self.setTimeout(f)', 'x = self;',
+  'foo(globalThis)',
+];
+const CLEAN = [
+  '// window.x', 'const s = "window.x";', 'const r = /["window.x]/;', 'const t = `a window.b ${1 + 1} c`;',
+  '/* document.x */', 'a.window.name', 'x.location.href', '({ window: 1 })', 'foo.navigator', 'a?.document',
+  'type T = { document?: string; location: number };', 'const t = `${a.self}`;', 'const document = 1;',
+  'globalThis.crypto.randomUUID()', 'globalThis.fetch', '{ async document(f) {} }',
+];
+
+describe('what the guard flags', () => {
+  it.each(FLAGGED)('flags %s', (line) => {
+    expect(offendingLines('src/app/planted.ts', line)).toHaveLength(1);
+  });
+  it.each(CLEAN)('does not flag %s', (line) => {
+    expect(offendingLines('src/app/planted.ts', line)).toEqual([]);
+  });
+  it('excepts a backend record named document in its own file and line only', () => {
+    const { file, line } = LOCAL_NAMED_DOCUMENT[1];
+    expect(offendingLines(file, line)).toEqual([]);
+    expect(offendingLines(`${file}x`, line)).toHaveLength(1);
+    expect(offendingLines(file, `${line} x(window);`)).toHaveLength(1);
+  });
 });
