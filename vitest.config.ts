@@ -10,7 +10,6 @@ const gateDir = insideGate(process.env.PUNCHLIST_GATE_DIR);
 const serialScaleFiles = [
   'tests/app/attachmentsRecovered.test.ts',
   'tests/app/checklistItems.test.ts',
-  'tests/backend/check-fill-scale.test.ts',
   'tests/backend/checklistImportAi.test.ts',
   'tests/backend/cut-off.test.ts',
   'tests/backend/related.test.ts',

@@ -23,8 +23,6 @@
     "tests/backend/ai.test.ts": 8545,
     "tests/backend/changeLog.test.ts": 5507,
     "tests/backend/check-away.test.ts": 21446,
-    "tests/backend/check-fill-scale.test.ts": 190175,
-    "tests/backend/check-search.test.ts": 20691,
     "tests/backend/checklistImportAi.test.ts": 11971,
     "tests/backend/core-scale.test.ts": 5117,
     "tests/backend/csvFile.test.ts": 6710,
