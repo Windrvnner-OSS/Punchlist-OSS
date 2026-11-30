@@ -1,6 +1,7 @@
 // @vitest-environment node
-// A draft finds earlier responses with a model that searches the deal's Q&A log with its own query (#1571): what it
-// is shown, what it may name, and what happens when the search cannot be completed. At the scale of a real log.
+// A draft finds earlier responses with the chat agent's loop: a model that searches the deal's Q&A log with its own
+// query (#1571): what it is shown, what it may name, and what happens when the search cannot be completed. At the
+// scale of a real log.
 import { describe, it, expect } from 'vitest';
 import { setup, earlierFinds, doc, val, deal, qid, type Call } from './reviewKit';
 import type { Repository } from '../../src/ports';
@@ -71,21 +72,20 @@ describe('a draft asks a model to search the Q&A log for earlier responses', () 
     expect(s.earlierCalls.length).toBe(0);
   });
 
-  it('fails the draft when the model names a question it was not shown, instead of drafting without earlier responses',
-    async () => {
-      const s = setup((c) => (isDraft(c) ? { status: 'none' } : {}), { d1: [FA] },
-        { earlier: (c) => (c.prompt.includes('You searched Q&A')
-          ? { earlier: [qid(99)] } : { tool: 'search', query: 'lock-up' }) });
-      await deal(s.repo);
-      await questions(s.repo, [answered(1, 'Which lock-up ratio applies?')]);
-      const r = await draftOf(s);
-      expect(r.ok).toBe(false);
-      expect(s.calls.filter(isDraft).length).toBe(0);
-    });
+  it('fails the draft when the model names a question that is not among those it may reuse', async () => {
+    const s = setup((c) => (isDraft(c) ? { status: 'none' } : {}), { d1: [FA] },
+      { earlier: (c) => (c.prompt.includes('You searched Q&A')
+        ? { text: qid(99) } : { tool: 'search', what: 'qa', query: 'lock-up' }) });
+    await deal(s.repo);
+    await questions(s.repo, [answered(1, 'Which lock-up ratio applies?')]);
+    const r = await draftOf(s);
+    expect(r.ok).toBe(false);
+    expect(s.calls.filter(isDraft).length).toBe(0);
+  });
 
   it('fails the draft when the model keeps searching until its turns run out', async () => {
     const s = setup((c) => (isDraft(c) ? { status: 'none' } : {}), { d1: [FA] }, {
-      earlier: (_c, n) => ({ tool: 'search', query: `lock-up ${n}` }), turns: 3,
+      earlier: (_c, n) => ({ tool: 'search', what: 'qa', query: `lock-up ${n}` }), turns: 3,
     });
     await deal(s.repo);
     await questions(s.repo, [answered(1, 'Which lock-up ratio applies?')]);
@@ -96,7 +96,8 @@ describe('a draft asks a model to search the Q&A log for earlier responses', () 
 
   it('drafts as before from the documents when the model searched and names no earlier response', async () => {
     const s = setup((c) => (isDraft(c) ? { status: 'none' } : {}), { d1: [FA] }, {
-      earlier: (c) => (c.prompt.includes('You searched Q&A') ? { earlier: [] } : { tool: 'search', query: 'lock-up' }),
+      earlier: (c) => (c.prompt.includes('You searched Q&A')
+        ? { text: 'None.' } : { tool: 'search', what: 'qa', query: 'lock-up' }),
     });
     await deal(s.repo);
     await questions(s.repo, [answered(1, 'Which lock-up ratio applies?')]);
@@ -104,35 +105,26 @@ describe('a draft asks a model to search the Q&A log for earlier responses', () 
     expect(s.calls.filter(isDraft).length).toBe(1);
   });
 
-  it('fails the draft when the model answers without having searched the Q&A log', async () => {
-    const s = setup((c) => (isDraft(c) ? { status: 'none' } : {}), { d1: [FA] }, { earlier: () => ({ earlier: [] }) });
-    await deal(s.repo);
-    await questions(s.repo, [answered(1, 'Which lock-up ratio applies?')]);
-    expect((await draftOf(s)).ok).toBe(false);
-    expect(s.calls.filter(isDraft).length).toBe(0);
-  });
-
-  it('takes {"tool": "answer", …} as an answer, as the inline way of calling tools writes it', async () => {
+  it('cannot read a document through the search: it is given none, only the Q&A log', async () => {
     const s = setup((c) => (isDraft(c) ? { status: 'none' } : {}), { d1: [FA] }, {
-      earlier: (c) => (c.prompt.includes('You searched Q&A')
-        ? { tool: 'answer', earlier: rowsIn(c) } : { tool: 'search', query: 'lock-up' }),
+      earlier: (c, n) => (n === 1 ? { tool: 'search', what: 'documents', query: 'credit agreement' }
+        : { text: c.prompt.includes('Credit Agreement.pdf') ? 'read it' : 'None.' }),
     });
     await deal(s.repo);
     await questions(s.repo, [answered(1, 'Which lock-up ratio applies?')]);
-    val(await draftOf(s));
-    expect(s.earlierCalls.length).toBe(2);
-    expect(s.calls.find(isDraft)!.prompt).toContain(`${qid(1)}`);
+    expect(val(await draftOf(s)).status).toBe('none');
+    expect(s.earlierCalls.every((c) => !c.prompt.includes('Credit Agreement.pdf'))).toBe(true);
   });
 
   describe('a call that fails is asked again quietly before the draft fails (decisions: Retries)', () => {
     const search = (c: Call) => (c.prompt.includes('You searched Q&A')
-      ? { earlier: rowsIn(c) } : { tool: 'search', query: 'lock-up' });
+      ? { text: rowsIn(c).join('\n') } : { tool: 'search', what: 'qa', query: 'lock-up' });
     const failing = (failures: Set<number>) => (c: Call, n: number) => {
       if (failures.has(n)) throw new Error('the service failed');
       return search(c);
     };
-    const drafted = async (earlier: (c: Call, n: number) => unknown) => {
-      const s = setup((c) => (isDraft(c) ? { status: 'none' } : {}), { d1: [FA] }, { earlier });
+    const drafted = async (earlier: (c: Call, n: number) => unknown, more: object = {}) => {
+      const s = setup((c) => (isDraft(c) ? { status: 'none' } : {}), { d1: [FA] }, { earlier, ...more });
       await deal(s.repo);
       await questions(s.repo, [answered(1, 'Which lock-up ratio applies?')]);
       return { s, r: await draftOf(s) };
@@ -169,92 +161,11 @@ describe('a draft asks a model to search the Q&A log for earlier responses', () 
       expect(r.ok).toBe(true);
       expect(s.calls.find(isDraft)!.prompt).toContain(qid(1));
     });
-  });
-
-  describe('the rules hold however the model writes its reply and calls its tools', () => {
-    const searchThenAnswer = (c: Call) => (c.prompt.includes('You searched Q&A')
-      ? { tool: 'answer', earlier: rowsIn(c) } : { tool: 'search', query: 'lock-up' });
-    const run = async (earlier: (c: Call, n: number) => unknown, more: object = {}) => {
-      const s = setup((c) => (isDraft(c) ? { status: 'none' } : {}), { d1: [FA] }, { earlier, ...more });
-      await deal(s.repo);
-      await questions(s.repo, [answered(1, 'Which lock-up ratio applies?')]);
-      return { s, r: await draftOf(s) };
-    };
 
     it.each(['inline', 'hybrid', 'native'] as const)('drafts with the earlier response in %s mode', async (mode) => {
-      const { s, r } = await run(searchThenAnswer, { toolCalls: mode });
-      expect(r.ok).toBe(true);
-      expect(s.earlierCalls.length).toBe(2);
-      expect(s.calls.find(isDraft)!.prompt).toContain(qid(1));
-    });
-
-    it('asks again an answer written with words around its JSON when it comes before any search', async () => {
-      const { r } = await run(() => 'Here is my answer: {"earlier": []}');
-      expect(r.ok).toBe(false);
-    });
-
-    it('asks again an answer written with words around its JSON that names a question it was not shown', async () => {
-      const wrapped = (c: Call) => (c.prompt.includes('You searched Q&A')
-        ? `Found: {"earlier": ["${qid(99)}", "${qid(1)}"]}` : { tool: 'search', query: 'lock-up' });
-      const { r } = await run(wrapped);
-      expect(r.ok).toBe(false);
-    });
-
-    /** a service that sends words along with a tool call, as some services do */
-    const wordsWithCalls = (s: ReturnType<typeof setup>) => {
-      const converse = s.svc.converse.bind(s.svc);
-      s.svc.converse = async (input) => {
-        const r = await converse(input);
-        return r.calls?.length ? { ...r, text: 'I will call a tool now.' } : r;
-      };
-    };
-    const runWithWords = async (earlier: (c: Call, n: number) => unknown, mode: 'hybrid' | 'native') => {
-      const s = setup((c) => (isDraft(c) ? { status: 'none' } : {}), { d1: [FA] }, { earlier, toolCalls: mode });
-      wordsWithCalls(s);
-      await deal(s.repo);
-      await questions(s.repo, [answered(1, 'Which lock-up ratio applies?')]);
-      return { s, r: await draftOf(s) };
-    };
-
-    it.each(['hybrid', 'native'] as const)('applies both rules to a %s call that comes with words', async (mode) => {
-      const first = await runWithWords(() => ({ tool: 'answer', earlier: [] }), mode);
-      expect(first.r.ok).toBe(false);
-      const unseen = (c: Call) => (c.prompt.includes('You searched Q&A')
-        ? { tool: 'answer', earlier: [qid(99), qid(1)] } : { tool: 'search', query: 'lock-up' });
-      const second = await runWithWords(unseen, mode);
-      expect(second.r.ok).toBe(false);
-      const fine = await runWithWords(searchThenAnswer, mode);
-      expect(fine.r.ok).toBe(true);
-      expect(fine.s.calls.find(isDraft)!.prompt).toContain(qid(1));
-    });
-
-    it('asks again a bare list of ids that names a question it was not shown', async () => {
-      const unseen = (c: Call) => (c.prompt.includes('You searched Q&A')
-        ? JSON.stringify([qid(99), qid(1)]) : { tool: 'search', query: 'lock-up' });
-      const { r } = await run(unseen);
-      expect(r.ok).toBe(false);
-    });
-
-    it('reads a bare list of ids after a search as the answer, not as a tool', async () => {
-      const bare = (c: Call) => (c.prompt.includes('You searched Q&A')
-        ? JSON.stringify([qid(1)]) : { tool: 'search', query: 'lock-up' });
-      const { s, r } = await run(bare);
+      const { s, r } = await drafted(search, { toolCalls: mode });
       expect(r.ok).toBe(true);
       expect(s.calls.find(isDraft)!.prompt).toContain(qid(1));
     });
-  });
-
-  it('fails the draft rather than reuse an eligible question it was not shown, even with retries off', async () => {
-    const s = setup((c) => (isDraft(c) ? { status: 'none' } : {}), { d1: [FA] }, {
-      retry: { retries: 0, sleep: async () => {} },
-      earlier: (c) => (c.prompt.includes('You searched')
-        ? { earlier: [qid(1)] } : { tool: 'search', query: 'interconnection' }),
-    });
-    await deal(s.repo);
-    await questions(s.repo, [
-      answered(1, 'Which lock-up ratio applies?'), answered(2, 'The interconnection timetable?'),
-    ]);
-    expect((await draftOf(s)).ok).toBe(false);
-    expect(s.calls.filter(isDraft).length).toBe(0);
   });
 });

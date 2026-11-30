@@ -85,7 +85,6 @@ import {
 import { docFamilies } from './related';
 import type { ChangeList } from './convert';
 import { chatAgent, type AgentKit, type Sent, type Cited } from './agent';
-import { earlierAgent, type FoundEarlier } from './agentEarlier';
 import { AI_DRAFTED, questionIdsIn, questionsForIds, responseHeader } from './qaRow';
 import { citesUnsent, docHandle, docsUnusable, namesOnlyShown, sentAs, unknownIds, unknownInPairs } from './recordIds';
 import type { DealDoc, Looked, QuestionRecord, Unusable } from './agentKit';
@@ -2268,31 +2267,40 @@ export function nodeAi(o: AiOptions) {
       q.id !== questionId && !!q.text?.trim() && !!q.response?.trim() && typeof q.n === 'number'
       && (q.status === 'answered' || q.status === 'closed'));
   }
-  const EARLIER_SEARCH = 'Find the responses already given on this deal to a question that asks what this one asks. '
-    + 'Search the Q&A log with your own words, then answer with the ids of those that answer it as it is asked.';
+  /** what the chat agent's loop is told when it looks for earlier responses: it has the Q&A log and nothing else */
+  const EARLIER_RULES = 'You are looking through a deal\'s Q&A log for responses already given to a question like the '
+    + 'one you are asked about. Search it with "what": "qa", in your own words, as often as you need. Then answer '
+    + 'with only the ids, exactly as listed, of the questions that already ask what this question asks, one on '
+    + 'each line, so that their response answers it as it is asked. A question that only touches the same '
+    + 'subject does not count. When none does, answer "None." and nothing else.';
+  /** the kit the chat agent is given to look for earlier responses: the questions a draft may reuse, no documents */
+  const earlierKit = (pool: Reusable[]): AgentKit => ({
+    ...agentKit,
+    questions: async () => pool as QuestionRecord[],
+    records: () => [],
+    ranking: async () => [],
+    folder: async () => ({ folders: [], docs: [], near: [] }),
+    brief: async () => ok([]),
+    rules: EARLIER_RULES,
+  });
   /**
-   * The responses on a deal to questions that ask what this one asks, in the order the model named them (#1571). A
-   * model on the fast tier searches the deal's Q&A log with its own queries, using the chat's search tool
-   * (agentEarlier.ts), but only among the questions a person marked Answered or Closed, which have a response (a typed
-   * response leaves a question open until a person marks it, so it may not have been given yet). Deleted questions are
-   * not listed (their records are gone from the deal), and nor is the question itself. No question to search means no
-   * call; a search that cannot be completed fails, never reads as "none".
+   * The responses on a deal to questions that ask what this one asks, in the order the model named them (#1571). The
+   * chat agent's loop (agent.ts) on the fast model searches the deal's Q&A log with its own queries, but only among
+   * the questions a person marked Answered or Closed, which have a response (a typed response leaves a question open
+   * until a person marks it, so it may not have been given yet). Deleted questions are not listed (their records are
+   * gone from the deal), and nor is the question itself. No question to search means no call; a search that cannot be
+   * completed fails, never reads as "none". The ids it names are a proposal: only those in the pool are kept.
    */
   async function earlierOn(dealId: string, text: string, pool: Reusable[], model: string): Promise<Result<Alike[]>> {
     if (!pool.length) return ok([]);
-    const kit: AgentKit = { ...agentKit, questions: async () => pool as QuestionRecord[] };
     const question = { deals: [dealId], withDeal: false, model, about: '', history: '', must: {},
-      message: `${EARLIER_SEARCH}\n\nThe question: ${text}` };
-    let found: FoundEarlier;
-    try {
-      found = await earlierAgent(kit, agentOpts).find(question);
-    } catch (e) {
-      return failure(e, `${SERVICE} did not answer`);
+      message: `The question: ${text}` };
+    const found = await chatAgent(earlierKit(pool), agentOpts).answer(question);
+    if (!found.ok) {
+      const unreachable = found.error.kind === 'unreachable';
+      return fail(unreachable ? found.error : { kind: 'failed', message: 'Earlier responses could not be searched' });
     }
-    if (found.outcome !== 'answered') {
-      return fail({ kind: 'failed', message: 'Earlier responses could not be searched' });
-    }
-    return ok(found.ids.flatMap((id) => pool.filter((q) => q.id === id)).map((q) => ({
+    return ok(found.value.named.flatMap((id) => pool.filter((q) => q.id === id)).map((q) => ({
       id: q.id,
       n: q.n,
       text: q.text,
