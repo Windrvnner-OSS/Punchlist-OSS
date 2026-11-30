@@ -4,7 +4,7 @@
  */
 import { installPopups } from '../ui/popups';
 import { render } from 'preact';
-import type { Store } from '../app/store';
+import type { Schedule, Store } from '../app/store';
 import { registry } from '../app/commands/undo';
 import { CreateDeal, AddFolders, RemoveFolder, RestoreFolder, DeleteDeal, EditDeal, RecordIndexingProgress } from '../app/commands/deals';
 import { AddUnresolved } from '../app/commands/addUnresolved';
@@ -40,6 +40,12 @@ export const COMMANDS = [
   ChooseQaVersion, RestoreQaVersion, TakeFromQaLog, RestoreQuestionSnapshots,
 ];
 for (const c of COMMANDS) registry.set(c.name, c);
+
+/** The window's frame, which the Store renders its peer changes on (#1240). */
+export const frameSchedule: Schedule = (fn) => {
+  const frame = requestAnimationFrame(fn);
+  return () => cancelAnimationFrame(frame);
+};
 
 /** Theme, focus refresh, mount, and start: the same in both shells once the Store is made. */
 export async function run(store: Store) {

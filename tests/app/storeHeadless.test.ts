@@ -1,0 +1,47 @@
+// @vitest-environment node
+// The Store runs with no window: what it told the browser directly (the address, a connected event, a frame) it now
+// says to whoever subscribed (#1240).
+import { describe, it, expect } from 'vitest';
+import { Store } from '../../src/app/store';
+import { MemoryLocal } from '../../src/adapters/local';
+import { csvCodec } from '../../src/adapters/spreadsheet';
+import { mockAi, mockDocuments, mockSession, type MockOptions } from '../../src/adapters/mocks';
+import { CreateDeal } from '../../src/app/commands/deals';
+import { CreateFinding } from '../../src/app/commands/findings';
+import { movedHash } from '../../src/app/recovered';
+import { recoveryApp, recoveryDeal } from './recoveryKit';
+import { memRepo, disk } from '../adapters/memRepo';
+
+const clock = { now: () => '2026-11-19T10:00:00.000Z' };
+let sequence = 0;
+const ids = { next: (kind: string) => `${kind}_01HZZZZZZZZZZZZZZZZ${String(sequence++).padStart(7, '0')}` };
+const fsStub = { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) };
+
+describe('a Store with no browser globals', () => {
+  it('two peer changes in one tick render the listeners once, on the scheduler the shell gave', async () => {
+    const options = { latency: [0, 0] as [number, number] };
+    const repo = memRepo(clock.now, disk());
+    const frames: Array<() => void> = [];
+    const store = new Store({
+      repo, ai: mockAi(options, repo), docs: mockDocuments(options), fs: fsStub, sheets: csvCodec,
+      session: mockSession(options), local: new MemoryLocal(), clock, ids,
+    }, [CreateDeal, CreateFinding], { schedule: (fn) => { frames.push(fn); return () => {}; } });
+    await store.boot();
+    await store.dispatch(CreateDeal, { name: 'Peer', folders: [] });
+    const dealId = Object.keys(store.get().deals)[0];
+    await store.dispatch(CreateFinding, { dealId, title: 'Original', workstream: 'Legal' });
+    const finding = Object.values(store.get().findings)[0];
+    store.ui({ route: { name: 'deal', dealId } });
+    let rendered = 0;
+    store.subscribe(() => { rendered++; }, { peerFrame: true });
+    const who = { by: 'sroe', from: 'PC B', at: '2026-11-10T17:42:00.000Z' };
+    repo.peer.edit('finding', finding.id, { ...finding, title: 'One' }, who);
+    repo.peer.edit('finding', finding.id, { ...finding, title: 'Two' }, who);
+    await repo.sync();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(frames).toHaveLength(1);
+    rendered = 0;
+    frames[0]();
+    expect(rendered).toBe(1);
+  });
+});

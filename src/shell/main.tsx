@@ -11,7 +11,7 @@ import { csvCodec } from '../adapters/spreadsheet';
 import { tableFrom, type Sheet } from '../domain/sheets';
 import type { AiSignIn, SpreadsheetCodec, SyncState } from '../ports';
 import { ok, fail } from '../domain/result';
-import { COMMANDS, run } from './common';
+import { COMMANDS, frameSchedule, run } from './common';
 import { assertControl, SERVICE } from '../control';
 
 // A value out of range in the control file stops the app here, before anything starts, with the reason on screen.
@@ -54,7 +54,7 @@ const signin: AiSignIn | undefined = si ? {
 const store: Store = new Store({
   repo, ...(signin ? { signin } : {}),
   ai: mockAi(mockOpts, repo), docs: mockDocuments(mockOpts), fs: browserFiles, sheets, session: mockSession(mockOpts), local: new BrowserLocal(), clock: systemClock, ids: ulidIds,
-}, COMMANDS);
+}, COMMANDS, { schedule: frameSchedule });
 (window as any).store = store; // for browser tests and the console
 store.subscribe((s) => { person = s.user?.name ?? ''; });
 

@@ -217,10 +217,18 @@ const isKeptNotice = (x: unknown): x is KeptNotice => {
   return typeof notice?.text === 'string' && (notice.glyph === 'done' || notice.glyph === 'warn');
 };
 
+/** Runs a function once, a moment later; the returned function cancels it. */
+export type Schedule = (fn: () => void) => () => void;
+/** The default where no shell gives one: a short timer, about a frame. */
+const timerSchedule: Schedule = (fn) => {
+  const timer = setTimeout(fn, 16);
+  return () => clearTimeout(timer);
+};
+
 export class Store {
   private state: State;
   private listeners = new Map<Listener, boolean>();
-  private peerRenderFrame: number | null = null;
+  private peerRenderFrame: (() => void) | null = null;
   private commands = new Map<string, Command<any>>();
   private queues = new Map<string, Promise<unknown>>();
   /**
@@ -238,7 +246,11 @@ export class Store {
   /** this window, as recorded on the operations it starts */
   private readonly windowId = globalThis.crypto.randomUUID();
 
-  constructor(public readonly services: Services, commands: Command<any>[]) {
+  /** Runs a function once, a moment later, and returns how to cancel it: the shell passes the window's frame (#1240). */
+  private readonly schedule: Schedule;
+
+  constructor(public readonly services: Services, commands: Command<any>[], options: { schedule?: Schedule } = {}) {
+    this.schedule = options.schedule ?? timerSchedule;
     this.state = initialState(capabilities(services));
     settleChecklistFilter(this);
     this.conversations = services.conversations ?? localConversations(services.local);
@@ -275,14 +287,14 @@ export class Store {
   /** Finding records apply immediately; only the list's view notifications share a frame (#359). */
   private deferPeerRender() {
     if (this.peerRenderFrame !== null) return;
-    this.peerRenderFrame = requestAnimationFrame(() => {
+    this.peerRenderFrame = this.schedule(() => {
       this.peerRenderFrame = null;
       for (const [listener, deferPeer] of this.listeners) if (deferPeer) listener(this.state);
     });
   }
   private cancelPeerRender() {
     if (this.peerRenderFrame === null) return;
-    cancelAnimationFrame(this.peerRenderFrame);
+    this.peerRenderFrame();
     this.peerRenderFrame = null;
   }
   /** UI-only state (route, selection, filters, toasts). Never touches records. */
