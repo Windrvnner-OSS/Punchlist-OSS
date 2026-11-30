@@ -103,6 +103,10 @@ half of each draft's changes, the rest counted, until none is listed, before any
 the next try of an answer read that halves its documents, or leaves one out, after a refusal as too long with no
 changes left to list (each `readRound` makes a new share). Only a request that sends fewer because a document cannot
 be opened on this PC keeps its halving.
+The duplicate check (`sameMeaning`) cuts a call the service refuses as too long into calls that compare each of its
+pairs once: the pairs inside the items brought in, and the pairs between them and the items shown beside them, which a
+call asks for alone (`splitCompare` in `src/backend/sameSplit.ts`). A call showing as many tokens as one already
+refused is cut without being sent. A pair too long even alone leaves its item listed as missed, to be asked about again.
 Every model call goes through one retry policy (`src/backend/retry.ts`): two more
 tries, with a doubling wait, for an empty reply, for a reply its caller cannot use (one naming a question id it was
 not shown), or for a failure that resending can fix (that is, not unreachable, cut off, too long, or a 4xx error).
@@ -189,7 +193,10 @@ The code is in `src/backend/ai.ts`, `agent.ts`, and `lenient.ts`.
 - **The chat agent** (`src/backend/agent.ts`) works in turns on the model the person chose, calling its `search`, `read`, `folder`, and `brief` tools until it answers, within `limits.chatTurns` turns. Before its first turn, code attaches the files given with the question (a finding's own documents among them); from the first turn the model chooses whether to search and what to search for, and `limits.chatTurns` is at least 2, so that a run can use a tool and then answer. Every search is ranked by the same keyword scoring (BM25, `bm25` in `wordIndex.ts`) and comes a page at a time: a document page is the next batch of the ranking's matches, at most `limits.docsPerCall`, cut as a folder read's batches are (a blackline with its clean draft), which a helper on the fast model reads with no pick of its own, naming any it could not open, and findings and Q&A come `limits.searchPage` records a page, each whole, or fewer when that many would hold more than half of what the kept conversation holds before it is compacted (`limits.compactAt`), so that a search of everything fits its page of each. What one folder read hands back, heading and all, is bounded by half of what is left of that room once what the model holds is counted, a kept conversation's tokens among it (`AgentRun.room`), never by a fixed size. The model asks for any page. `brief` returns each deal's brief on its open findings (`dealBrief`), written once until a finding changes. Its steps are shown live and kept with the answer. The answer may carry an `offer` (new deal, open page, add unresolved, log question), which `src/app/answerOffer.ts` checks against the deals and the conversation, keeps with the answer, and runs only when the person presses its button. The composer's slash commands are in `src/app/slashCommands.ts`.
   The folder tool reconciles all batch outcomes before it records successful reads and counts each requested
   document once. A later citation can bring a previously quiet document into the model's visible listing.
-  The final attachment attempt from each batch determines the unavailable-file count. The tool reserves space
+  A batch the service refuses as too long, after `withFewerChanges`, is read in halves by document (a blackline stays
+  with its clean draft), down to one; the smaller size holds for the batches not yet begun, and only a document
+  refused alone is not read (`splitBatch` in `agentBatches.ts`). The final attachment attempt of each part
+  determines the unavailable-file count. The tool reserves space
   for readable retry paths alongside compact citations. It chooses the locations and actual document listing lines
   before fitting excerpts. An excerpt carries the same verified locations, including any the helper left out of
   its prose. Retry paths use readable names, and the same folder and query retry unread files (#480, #1430).
