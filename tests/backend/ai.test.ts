@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { roomPath } from '../../src/backend/families';
+import { roomPath } from '../../src/backend/roomPath';
 import { describe, it, expect } from 'vitest';
 import { nodeAi, type AiDocs, type AiOptions, type Checklist, type UsageEntry } from '../../src/backend/ai';
 import { StandInService, type ConverseInput } from '../../src/backend/service';

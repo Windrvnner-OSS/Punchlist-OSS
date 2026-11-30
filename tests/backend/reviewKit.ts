@@ -6,7 +6,7 @@ import { StoreKeeper, fromStoreName } from '../../src/backend/storeKeeper';
 import { memRepo, Mem } from '../adapters/memRepo';
 import type { Repository } from '../../src/ports';
 import type { DocRecord } from '../../src/backend/documents';
-import { roomPath } from '../../src/backend/families';
+import { roomPath } from '../../src/backend/roomPath';
 
 export { Mem };
 /** A disk that fills part way through a write: `tear` keeps that many characters of the next append, then throws. */
