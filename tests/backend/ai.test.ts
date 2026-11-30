@@ -1278,7 +1278,7 @@ describe('drafts, reassessments, the brief, the import layout and whether an ans
       const once = setup((c, n) => (n === 1 ? bad : good(c))); await deal(once.repo); await finding(once.repo, 'f_1', 'Lock-up differs', { sources: [{ doc: FA.name, loc: 'p. 14', docId: FA.docId }] });
       expect(val(await once.ai.reassess({ dealId: 'd1', findingId: 'f_1' })).body).toEqual(['Still 1.25x. [1]']); expect(once.calls.map((c) => c.model)).toEqual(['standard', 'standard']);   // one failure: the standard model again, not a dearer one
       // what could be read is sent back with what is wrong with it; what could not be read at all is simply asked again
-      const putRight = 'That cannot be used: "body" has no paragraphs in it. Send the whole reply again, put right.';
+      const putRight = 'That cannot be used: "body" has no paragraphs in it, or is over 29,490 characters. Send the whole reply again, put right.';
       const correction = `${once.calls[0].prompt}\n\nYou replied:\n{"body":[]}\n\n${putRight}`;
       if (typeof bad === 'object' && 'body' in bad) expect(once.calls[1].prompt).toBe(correction);
       else expect(once.calls[1].prompt).toBe(once.calls[0].prompt);
@@ -1968,6 +1968,7 @@ describe('the first pass', () => {
       const over = (c: Call) => ({ ...good(c), body: [long] });
       const once = await make((c, n) => (n === 1 ? over(c) : good(c)));
       expect(val(await once.ai.reassess({ dealId: 'd1', findingId: 'f_1' })).body).toEqual(fits);
+      expect(once.calls[1].prompt).toContain('"body" has no paragraphs in it, or is over 29,490 characters');   // sent back, saying why
       const never = await make(over);
       const r = await never.ai.reassess({ dealId: 'd1', findingId: 'f_1' });
       expect(r.ok).toBe(false);
@@ -1981,6 +1982,7 @@ describe('the first pass', () => {
       const i = { dealId: 'd1', question: 'When is COD?', app: 'COD is in March.', log: 'COD is March 3.' };
       const once = setup((_c, n) => ({ text: n === 1 ? long : 'COD is March 3.' }));
       expect(val(await once.ai.merge!(i))).toEqual({ text: 'COD is March 3.' });
+      expect(once.calls[1].prompt).toContain('That cannot be used: "text" is empty or over 29,490 characters');
       const never = setup(() => ({ text: long }));
       expect((await never.ai.merge!(i)).ok).toBe(false);
     });

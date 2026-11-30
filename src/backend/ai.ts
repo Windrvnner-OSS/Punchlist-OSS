@@ -42,7 +42,7 @@
  * Nothing here asks the person a question part-way: every call and every run ends with a result or a failure.
  */
 import { withoutDraftCredits } from './draftReply';
-import { MODEL_TEXT_MAX } from '../domain/importExport';
+import { MODEL_TEXT_MAX, overTarget } from '../domain/importExport';
 import { overlongText } from './overlongText';
 import { withoutMarkers } from '../domain/cite';
 import { ok, fail, type Failure, type Result } from '../domain/result';
@@ -1757,11 +1757,6 @@ export function nodeAi(o: AiOptions) {
       + 'likeliest to bear on this. You have not seen the others, so do not say what the data room as a whole does or '
       + `does not contain; say what these documents show.\n\n${asking.ask}\n\nReply as JSON: ${asking.shape}${need}`;
   }
-  /** the reads whose text goes into a cell: a draft's response and a finding's detail (docs/decisions.md, cell limit) */
-  const CELL_READS = new Set(['draft', 'reassess']);
-  /** `unusable` for a read, and for one that writes into a cell, a reply with text over the target as well */
-  const cellText = (kind: string, unusable: (text: string) => boolean) =>
-    CELL_READS.has(kind) ? (text: string) => overlongText(text) || unusable(text) : unusable;
   /**
    * Ask an answer's read: a reply that cannot be used is sent back once to the same model, and only if that fails too
    * the question goes once to the `escalate` model.
@@ -1804,7 +1799,7 @@ export function nodeAi(o: AiOptions) {
     let pool: Sent[] | undefined;
     // checked on every reply, whether or not it can be sent back: it names only the ids it was shown, and cites only
     // the documents it was given (#1105, #1162)
-    const unusable = cellText(kind, docsUnusable(sent, deals.length > 1, keys, where, again?.shown));
+    const unusable = docsUnusable(sent, deals.length > 1, keys, where, again?.shown);
     const asking: ReadAsking = {
       kind, ask, shape, keys, deals, again, unusable, using: model, canRetry: readCanRetry(model, again),
     };
@@ -2271,6 +2266,8 @@ export function nodeAi(o: AiOptions) {
         } catch (e) { return failure(e, `${SERVICE} did not answer`); }
       }
       if (!r.ok) return r;
+      // sent back once and then to the thorough model; a response still over the target is never kept, cut or whole
+      if (overTarget(prose(r.value.reply.text))) return fail({ kind: 'failed', message: UNREAD_REPLY });
       const out = fit(prose(r.value.reply.text).join('\n\n'), r.value.reply.sources as Cited[], r.value.sent, false);
       // in the order the model named them; a reply escalated past its retry may still name one never shown: not reused
       const reused = [...new Set(listOf(r.value.reply.reused).map((x) => String(x).trim()))]
@@ -2308,8 +2305,9 @@ export function nodeAi(o: AiOptions) {
       const shape = '{"body": ["one paragraph per string, with [n] markers"], "sources": [...]}';
       // a reply that names a question id it was not shown is a failed reply, asked again (#1105)
       const shown = said.map((q) => q.id);
-      const usable = (reply: Record<string, unknown>) => parasOf(reply).length > 0;
-      const again = { escalate: m.thorough, usable, wrong: '"body" has no paragraphs in it', shown };
+      const usable = (reply: Record<string, unknown>) => parasOf(reply).length > 0 && !overTarget(parasOf(reply));
+      const wrong = `"body" has no paragraphs in it, or is over ${MODEL_TEXT_MAX.toLocaleString('en-US')} characters`;
+      const again = { escalate: m.thorough, usable, wrong, shown };
       const about = `${f.title} ${f.body.join(' ')}`;
       let page: DealDoc[];
       try {
@@ -2326,7 +2324,8 @@ export function nodeAi(o: AiOptions) {
       // the responses it was shown by id are named by their questions' numbers before the finding is kept (#1105)
       const numbers = new Map(said.flatMap((q) => (q.n === undefined ? [] : [[q.id, q.n] as const])));
       const paras = parasOf(r.value.reply).map((p) => questionsForIds(p, numbers));
-      if (!paras.length) return fail({ kind: 'failed', message: UNREAD_REPLY });
+      // sent back once and then to the thorough model; a detail still over the target is never kept, cut or whole
+      if (!paras.length || overTarget(paras)) return fail({ kind: 'failed', message: UNREAD_REPLY });
       // a finding: a place cited twice is one source, as when it was raised
       const out = fit(paras.join(PARAGRAPH_SEAM), r.value.reply.sources as Cited[], r.value.sent, false, true);
       // a finding stays as written unless one of this deal's own documents bears it out
@@ -2597,14 +2596,15 @@ export function nodeAi(o: AiOptions) {
         `Keep it under ${MODEL_TEXT_MAX.toLocaleString('en-US')} characters: it goes into one Excel cell.\n`,
         'Reply as JSON: {"text": "…"}',
       ].join('');
-      const wrong = '"text" is empty';
+      const wrong = `"text" is empty or over ${MODEL_TEXT_MAX.toLocaleString('en-US')} characters`;
+      const usable = (r: { text?: unknown } | null) => !!mergedText(r) && !overTarget(mergedText(r));
       let reply: { text?: unknown } | null;
       try {
-        const ask = { kind: 'merge', model: (await models()).fast, system: JSON_ONLY, prompt, unusable: overlongText } as const;
-        reply = await askSentBack(ask, ['text'], (r) => !!mergedText(r), wrong);
+        const ask = { kind: 'merge', model: (await models()).fast, system: JSON_ONLY, prompt } as const;
+        reply = await askSentBack(ask, ['text'], usable, wrong);
       } catch (e) { return failure(e, UNREACHED); }
       const text = mergedText(reply);
-      if (!text) return fail({ kind: 'failed', message: UNUSABLE_REPLY });
+      if (!text || overTarget(text)) return fail({ kind: 'failed', message: UNUSABLE_REPLY });
       return ok({ text });
     },
     async reword(i) {

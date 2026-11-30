@@ -3,13 +3,16 @@
 import { overTarget } from '../domain/importExport';
 import { readJson } from './lenient';
 
-/** Whether a string, or strings saved together in one cell, anywhere in a parsed reply are over the target. */
-function anyOver(value: unknown): boolean {
+/** the field whose paragraphs are saved together in one cell: a finding's detail */
+const DETAIL = 'body';
+
+/** Whether a string anywhere in a parsed reply, or a detail's paragraphs together, are over the target. */
+function anyOver(value: unknown, key = ''): boolean {
   if (typeof value === 'string') return overTarget(value);
   if (!value || typeof value !== 'object') return false;
-  if (!Array.isArray(value)) return Object.values(value).some(anyOver);
-  if (value.length && value.every((x) => typeof x === 'string') && overTarget(value)) return true;
-  return value.some(anyOver);
+  if (!Array.isArray(value)) return Object.entries(value).some(([k, v]) => anyOver(v, k));
+  if (key === DETAIL && value.every((x) => typeof x === 'string') && overTarget(value)) return true;
+  return value.some((x) => anyOver(x));
 }
 
 /** `Unusable` for a call whose reply text can reach a cell: true when any text in the reply is over the target. */
