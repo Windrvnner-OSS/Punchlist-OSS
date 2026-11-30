@@ -681,6 +681,8 @@ export function nodeAi(o: AiOptions) {
    * left out, and, with `dealId`, every short name the deal's files use given its long form as well.
    */
   const words = (t: string, dealId?: string): Set<string> => {
+    // with `search.builtInSynonyms` on, a deal's short names are learned before its first search uses them
+    if (dealId) learnBuiltInShorts(dealId, o.docs.records(dealId));
     const long = dealId ? shorts.get(dealId)?.map : undefined;
     const out = new Set<string>();
     for (const w of indexWords(t, STOP)) {
@@ -1365,7 +1367,6 @@ export function nodeAi(o: AiOptions) {
     pre?: { all: DocRecord[]; bl: ReturnType<typeof cleanOf> },
   ): DocRecord[] {
     const all = pre?.all ?? o.docs.records(dealId);
-    learnBuiltInShorts(dealId, all);
     const q = words(what, dealId);
     // a blackline whose clean draft is unclear is not read for its changes; a standalone one is
     const bl = pre?.bl ?? cleanOf(dealId);
