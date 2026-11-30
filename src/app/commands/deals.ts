@@ -94,6 +94,7 @@ export const CreateDeal = define({
       audit: [{ kind: 'created', recordId: id, dealId: id, text: name }],
       indexFolders: input.indexHere ? deal.folders.map((folder) => folder.path) : undefined,
       message: `${name} created`,
+      dealIds: [id],
       alwaysSay: input.indexHere,
       // the firm's general list goes on the new deal straight after, in an operation of its own: a deal's items are filed
       // under the deal, and this change is filed with the list of deals

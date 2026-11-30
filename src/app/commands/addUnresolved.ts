@@ -62,7 +62,9 @@ export const AddUnresolved = define({
   plan(state, input, ctx) {
     const d = state.deals[input.dealId]; if (!d) return fail(notFound('Deal not found', input.dealId));
     const qs = dealQuestions(state, d.id);
-    if (!approvedLinksStillMatch(state, d.id, qs, input.link)) return fail({ kind: 'rejected', message: UNRESOLVED_LINK_CHANGED, reason: 'linkChanged' });
+    if (!approvedLinksStillMatch(state, d.id, qs, input.link)) {
+      return fail({ kind: 'rejected', message: UNRESOLVED_LINK_CHANGED, reason: 'linkChanged' });
+    }
     const linking = new Set(input.link.map((l) => l.questionId));
     // asked about already, by a question that is not one this change links
     const asked = (l: { linkedItem?: string; linkedFinding?: string }) => qs.find((q) => !linking.has(q.id) && ((!!l.linkedItem && q.linkedItem?.id === l.linkedItem) || (!!l.linkedFinding && q.linkedFinding === l.linkedFinding)));

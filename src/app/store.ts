@@ -188,6 +188,12 @@ const KEPT_REPLIES = new Set(['ApplyDraft']);
 function keepsWork(command: string, input: unknown): boolean { return KEPT_REPLIES.has(command) && (input as { result?: { status?: unknown } } | null)?.result?.status !== 'failed'; }
 /** the key a kept reply's tries share, so the one that goes through settles every earlier one still waiting */
 const replyKey = (input: unknown) => `reply:${(input as { requestOpId?: unknown } | null)?.requestOpId}`;
+/** the deal a refused plan is for, which a refusal naming a deal names (#27) */
+const namedDeals = (plan: Plan): string[] | undefined => {
+  const id = plan.purgeDeal ?? plan.dealId;
+  return id ? [id] : undefined;
+};
+
 /** what keeps a reply from being written for now; any other refusal (the question deleted, in two versions) is the record's to settle */
 const NOT_YET = new Set<Failure['kind']>(['conflict', 'unreachable', 'failed', 'storageFull']);
 /** a reply refused because another PC's change reached the folder first is planned again at once, this many times while more keep arriving */
@@ -415,19 +421,24 @@ export class Store {
       // it is back to what the text was typed over (one PC's change, then another's putting it back)
       const own = this.fieldWrote.get(key)?.value; const since = (this.fieldLanded.get(key) ?? 0) > (opts.landed ?? 0);
       const moved = !!opts.watch?.moved; if (opts.watch) this.fieldWaits.delete(opts.watch);
-      if (now !== undefined && now !== own && (since || moved || now !== opts.over)) return fail(changedElsewhere('conflict'));
+      if (now !== undefined && now !== own && (since || moved || now !== opts.over)) {
+        return fail(changedElsewhere('conflict'));
+      }
     }
     const at = this.services.clock.now();
     const actor = this.state.user?.name ?? 'Unknown';
     const firm = FIRM;
     const planned = command.plan(this.state, input, { at, actor, firm, opId, ids: this.services.ids });
-    if (!planned.ok) return this.refuse(planned.error, opts);
+    if (!planned.ok) {
+      const dealId = (input as { dealId?: unknown } | null)?.dealId;      // a refusal naming a deal names the input's
+      return this.refuse(planned.error, opts, planned.error.message, typeof dealId === 'string' ? [dealId] : undefined);
+    }
     const plan = planned.value;
     // nothing longer than an export cell holds is saved: the one place the limit is checked (domain/importExport.ts)
     const long = plan.upserts.map((u) => overLimit(u.kind, u.record as Record<string, unknown>)).find(Boolean);
     if (long) return this.refuse({ kind: 'invalid', message: TOO_LONG, fields: { [long]: TOO_LONG } }, opts);
     const blocked = this.blockedBy(plan);
-    if (blocked) return this.refuse(blocked, opts);
+    if (blocked) return this.refuse(blocked, opts, blocked.message, namedDeals(plan));
     if (!plan.upserts.length && !plan.removes?.length) {
       return this.finishUnchanged(command, input, plan, opId, opts, at, previousRev);
     }
@@ -479,8 +490,9 @@ export class Store {
     return ok({ opId });
   }
 
-  private refuse(error: Failure, opts: DispatchOptions, notice = error.message) {
-    if (!opts.quiet && !opts.quietRefusal?.(error)) this.toast(notice, 'warn');
+  private refuse(error: Failure, opts: DispatchOptions, notice = error.message, dealIds?: string[]) {
+    if (opts.quiet || opts.quietRefusal?.(error)) return fail(error);
+    this.toast(notice, 'warn', undefined, false, undefined, undefined, dealIds);
     return fail(error);
   }
 
@@ -645,12 +657,21 @@ export class Store {
    */
   private blockedBy(plan: Plan): Extract<Failure, { kind: 'rejected' }> | null {
     const s = this.state;
-    const waits = plan.purgeDeal ? deleteWaits(s, plan.purgeDeal) : null; if (waits) return { kind: 'rejected', message: waits };
+    const waits = plan.purgeDeal ? deleteWaits(s, plan.purgeDeal) : null;
+    if (waits) return { kind: 'rejected', message: waits };
     const reopened = new Set((plan.reopen ?? []).map((r) => r.id));
     const kinds = new Set<string>(CLASH_KINDS);                                     // a tombstone shares its record's id: writing one is not editing the record
     const touched = [...plan.upserts.filter((u) => kinds.has(u.kind) && !u.resolves && !reopened.has(u.record.id)).map((u) => u.record.id), ...(plan.removes ?? []).filter((r) => kinds.has(r.kind) && !r.resolves).map((r) => r.id)];
     const late = touched.find((id) => this.newer.has(id));
-    if (late) { const label = s.questions[late] ? `Q${s.questions[late].n}` : s.findings[late] ? findingName(s.findings[late].title) : s.items[late] ? 'This checklist item' : s.firmList[late] ? 'This list of the firm’s' : s.deals[late]?.name ?? 'This'; return { kind: 'rejected', message: `${label} was last changed on a newer version of Punchlist. Update this PC to change it.` }; }
+    if (late) {
+      const label = s.questions[late] ? `Q${s.questions[late].n}`
+        : s.findings[late] ? findingName(s.findings[late].title)
+          : s.items[late] ? 'This checklist item'
+            : s.firmList[late] ? 'This list of the firm’s'
+              : s.deals[late]?.name ?? 'This';
+      const message = `${label} was last changed on a newer version of Punchlist. Update this PC to change it.`;
+      return { kind: 'rejected', message };
+    }
     const hit = touched.map((id) => s.conflicts[id]).find(Boolean);
     if (!hit) return null;
     const message = `${conflictLabel(s, hit)} has ${versionsWord(hit.versions.length).toLowerCase()}. Choose one first`;
@@ -684,7 +705,11 @@ export class Store {
       if (msg && op?.inverse) this.toast(msg, 'done', { label: 'Undo', opId: r.value.opId });
     }
     if (kept && !r.ok && NOT_YET.has(r.error.kind)) { this.waitReply(opId, cmd, follow.input, r.error.kind); return true; }
-    if (kept && !r.ok && r.error.kind === 'rejected') { await this.holdReply(opId, cmd, follow.input, r.error.kind); this.sayHeld(opId, follow.input, r.error); return true; }   // said once held, so the notice counts it
+    if (kept && !r.ok && r.error.kind === 'rejected') {
+      await this.holdReply(opId, cmd, follow.input, r.error.kind);
+      this.sayHeld(opId, follow.input, r.error);   // said once held, so the notice counts it
+      return true;
+    }
     return false;
   }
 
@@ -797,7 +822,11 @@ export class Store {
         counted.push(req);
         const r = await this.tryReply(w.cmd, w.input, { keep: true, again: w.last }).catch(() => fail({ kind: 'failed' as const, message: 'threw' }));
         if (r.ok) { open = true; this.endWait(req); continue; }
-        if (r.error.kind === 'rejected') { await this.holdReply(req, w.cmd, w.input, r.error.kind); this.sayHeld(req, w.input, r.error); continue; }
+        if (r.error.kind === 'rejected') {
+          await this.holdReply(req, w.cmd, w.input, r.error.kind);
+          this.sayHeld(req, w.input, r.error);
+          continue;
+        }
         if (!NOT_YET.has(r.error.kind)) { this.endWait(req); continue; }
         w.last = r.error.kind;
         if (r.error.kind === 'conflict') continue;                                  // this question only: the others are tried

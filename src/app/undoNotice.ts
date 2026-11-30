@@ -29,8 +29,9 @@ export function latestUndoNotice(ui: Notices): Notice | undefined {
 }
 
 /**
- * Replace the names of the deals a notice carries by id (`dealIds`) with their display forms, the longest name first so a
- * name inside another's is not cut out of it. A deal the notice does not carry is never touched, whatever its name.
+ * Replace the names of the deals a notice carries by id (`dealIds`) with their display forms, the longest name first
+ * so a name inside another's is not cut out of it. A deal the notice does not carry is never touched, whatever its
+ * name.
  * The notice keeps the original text for its tooltip.
  */
 export function replaceNoticeDealNames(

@@ -1,7 +1,8 @@
 /**
  * The cause of a failure where the kind alone does not tell it and the words must not be read for it:
  * `diskFull` (no room to write), `versions` (the record has versions nobody has chosen between),
- * `changedElsewhere` (a field no longer holds the value its text was typed over), `linkChanged` (a chosen link changed).
+ * `changedElsewhere` (a field no longer holds the value its text was typed over),
+ * `linkChanged` (a chosen link changed).
  */
 export type Reason = 'diskFull' | 'versions' | 'changedElsewhere' | 'linkChanged';
 
