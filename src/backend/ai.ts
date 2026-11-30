@@ -77,7 +77,7 @@ import { roomPath } from './roomPath';
 import { foldersOf, matchFolders, inside } from './folderList';
 import { cleanDrafts, againstOf, type Against } from './blacklines';
 import { coreSet, shortNamesIn } from './core';
-import { sweep as sweepReports, type ReportLine } from './reports';
+import { sweep as sweepReports, ADVISOR_REPORTS, NOT_ADVISOR_REPORTS, type ReportLine } from './reports';
 import {
   ReportSweeps, knownFindings, raiseFinding, citeFinding, reportCandidates,
 } from './reportsKit';
@@ -288,7 +288,7 @@ const stoppedOn = (stopped: unknown) => (stopped as { code?: string }).code === 
 /** sent after a prompt whose reply was cut off at the length limit, to ask for the whole reply again in less room */
 const SHORTER = 'Your reply to this was cut off at the length limit. Send the whole reply again in the same form, about half as long: keep what matters most and say less about the rest.';
 
-const RULES = `Answer only from the documents you are given. Reply with one JSON object and nothing else.
+const BASE_RULES = `Answer only from the documents you are given. Reply with one JSON object and nothing else.
 Cite like this: put [1], [2] … after each sentence that rests on a document, and list the sources in the same order:
 "sources": [{"doc": "its id", "page": 12, "quote": "a few words from that page"}]. \
 For a spreadsheet give "cell": "Sheet name!B12" in place of "page".
@@ -297,6 +297,19 @@ Never refer to a finding by an id or a code: say what it is about in words.
 A calculation may use plain symbols (+ − × ÷ * / = %) without writing them out in words, like this: "CFADS / debt service = 41.2m / 31.2m = 1.32x". No LaTeX or other math markup: no \\frac, \\times, ^{…} or _{…}, and no $ around a formula.
 Keep any one piece of text you write (a response, a finding's detail) under \
 ${MODEL_TEXT_MAX.toLocaleString('en-US')} characters: each goes into one spreadsheet cell.`;
+
+/**
+ * How every read of documents treats an advisor's report: vetted work and an early place to look, neither settled nor
+ * above the documents themselves, and standing in for a document the advisor reviewed that the data room lacks.
+ */
+const ADVISOR_RULE = `Some documents are ${ADVISOR_REPORTS}. ${NOT_ADVISOR_REPORTS} `
+  + 'An advisor’s report is vetted work: use it as a basis for your own, as one of the first places to look for an '
+  + 'issue or a question, but do not take it as settled or weigh it above the documents themselves. Where the '
+  + 'documents it covers are given, check it against them. Where it says it reviewed a document that is not given, '
+  + 'name that document in "need" if seeing it would settle the point. If it cannot be had, rely on the report for it, '
+  + 'cite the report, and do not call that document missing or raise a gap or finding only because it is not there.';
+/** the system text of a read of documents; the issue sweep keeps BASE_RULES to still raise an advisor's own points */
+const RULES = `${BASE_RULES}\n${ADVISOR_RULE}`;
 
 type Outcome = 'ok' | 'finding' | 'gap' | 'unsettled';
 /** why an item was left unsettled when the documents chosen for it could not be read here */
@@ -1241,7 +1254,7 @@ export function nodeAi(o: AiOptions) {
     const { docs, earlier } = reportCandidates(all, { where, shut, blacklines: cleanOf(dealId) });
     const m = await models();
     await sweepReports({
-      dealId, docs, earlier, where, system: RULES, models: { fast: m.fast, standard: m.standard },
+      dealId, docs, earlier, where, system: BASE_RULES, models: { fast: m.fast, standard: m.standard },
       workstreams: WORKSTREAMS, workstreamOf,
       lines: async () => (await lines(dealId)).flatMap((l) => (l.report ? [l.report] : [])),
       say: async (report) => { await say(dealId, { report }); },
@@ -3062,7 +3075,7 @@ export function nodeAi(o: AiOptions) {
         return undefined;
       }
       const prompt = `Documents:\n${listing}\n\n${ask}`;
-      const asked = { kind: 'verify', model, system: JSON_ONLY, files, prompt };
+      const asked = { kind: 'verify', model, system: `${JSON_ONLY}\n${ADVISOR_RULE}`, files, prompt };
       return askJson<{ stands?: unknown }>(asked, ['stands']);
     });
   }

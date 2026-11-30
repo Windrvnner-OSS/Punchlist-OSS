@@ -87,13 +87,20 @@ export function stateOf(lines: ReportLine[]) {
 /** the fields a sort's reply is read for */
 const SORT_KEYS = ['reports', 'unsure'];
 
-const SORT_ASK = [
-  'Which of them are reports by a third-party advisor or consultant: an outside firm’s report, review, assessment,',
+/** what a report by an outside advisor is, as every prompt that names one words it */
+export const ADVISOR_REPORTS = [
+  'reports by a third-party advisor or consultant: an outside firm’s report, review, assessment,',
   'opinion or memo on the project, such as an independent or technical engineer’s report, an environmental or social',
   'assessment, a legal due diligence report, an insurance advisor’s report, a model audit, a market study, or a tax',
-  'or accounting review? Not the deal’s own documents (agreements, permits, the financial model, board papers, the',
+  'or accounting review',
+].join(' ');
+/** what is not one */
+export const NOT_ADVISOR_REPORTS = [
+  'Not the deal’s own documents (agreements, permits, the financial model, board papers, the',
   'information memorandum), and not the project company’s own reports.',
 ].join(' ');
+
+const SORT_ASK = `Which of them are ${ADVISOR_REPORTS}? ${NOT_ADVISOR_REPORTS}`;
 
 /** the prompt that sorts a part of the deal's paths */
 function sortAsk(k: ReportKit, part: DocRecord[]) {
