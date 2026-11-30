@@ -2986,15 +2986,17 @@ export function nodeAi(o: AiOptions) {
     return found;
   }
   /**
-   * Whether a finding still stands as written, going by the documents now (any given in `also`, then its own) and by
-   * the responses that bear on it, with any given in `heard`. Null when there is nothing to read it against, none of
-   * it can be opened on this PC, or the reply cannot be used. Throws when the service fails.
+   * Whether a finding still stands as written, going by the documents now (the arrivals named, its own, then any the
+   * agent read) and by the responses that bear on it, with any given in `heard`. Null when there is nothing to read
+   * it against, none of it can be opened on this PC, or the reply cannot be used. Throws when the service fails.
    */
   async function verify(
-    dealId: string, f: Raised, model: string, also: string[] = [], heard: Asked[] = [],
+    dealId: string, f: Raised, model: string, named: string[] = [], read: string[] = [], heard: Asked[] = [],
   ): Promise<{ stands: boolean } | null> {
-    // what prompted the re-check first (named arrivals, then what the agent read), then the finding's own sources
-    const ids = [...also, ...f.sources.map((x) => x.docId).filter((x): x is string => !!x)];
+    // what prompted the re-check first (the arrivals named), then the finding's own sources, then what the agent read:
+    // the cap never drops the first two
+    const own = f.sources.map((x) => x.docId).filter((x): x is string => !!x);
+    const ids = [...named, ...own, ...read];
     const docs = await sendable(dealId, withClean(dealId, recordsFor(dealId, ids, width)));
     if (!docs.length) return null;
     // a closed finding is asked the other way round: "stands" is whether it stays closed
@@ -3023,9 +3025,9 @@ export function nodeAi(o: AiOptions) {
     return recordsFor(dealId, [...own, ...found], width).map((rec) => ({ dealId, rec }));
   }
   /** a verify whose unusable or failed reply is null; an unreachable service still throws */
-  async function verifyOrNull(dealId: string, f: Raised, model: string, also: string[], heard: Asked[]) {
+  async function verifyOrNull(dealId: string, f: Raised, model: string, read: string[], heard: Asked[]) {
     try {
-      return await verify(dealId, f, model, also, heard);
+      return await verify(dealId, f, model, [], read, heard);
     } catch (e) {
       if (unreachable(e)) throw e;
       return null;
@@ -3038,7 +3040,7 @@ export function nodeAi(o: AiOptions) {
   async function verifyHeard(dealId: string, f: Raised, heard: Asked[], m: { fast: string; standard: string }) {
     const key = `heard/${f.id}`;
     try {
-      const found = await findingDocs(dealId, key, f, m.fast);
+      const found = await findingDocs(dealId, 'heard', f, m.fast);
       const fast = await verifyOrNull(dealId, f, m.fast, found, heard);
       return fast?.stands ? fast : await verifyOrNull(dealId, f, m.standard, found, heard);
     } finally {
@@ -4281,9 +4283,12 @@ export function nodeAi(o: AiOptions) {
     const found = named.length ? [] : await findingDocs(dealId, R.def.id, f, x.m.fast);
     const looker = nd === 'fast' ? x.m.fast : x.m.standard;
     try {
-      v = await verify(dealId, f, looker, [...named, ...found]);
+      v = await verify(dealId, f, looker, named, found);
     } catch (e) {
-      if (unreachable(e)) throw e;
+      if (unreachable(e)) {
+        foundFor.delete(`${R.def.id}/${f.id}`);                                    // a resumed round asks again
+        throw e;
+      }
     }
     if (nd === 'standard' || v?.stands !== false) foundFor.delete(`${R.def.id}/${f.id}`);
     let marked = false;

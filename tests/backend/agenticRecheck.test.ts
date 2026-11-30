@@ -2,8 +2,9 @@
 // A finding's recheck and a reassessment read what the finding cites and what the check agent chooses to read;
 // no document is picked for them by shared words (#1442).
 import { describe, it, expect } from 'vitest';
+import type { Checklist } from '../../src/backend/ai';
 import {
-  setup, deal, finding, question, val, doc, agentReads, sentNames, Mem, type Call,
+  setup, deal, finding, question, val, doc, agentReads, itemsIn, OK, sentNames, Mem, type Call,
 } from './reviewKit';
 import { roomPath } from '../../src/backend/families';
 
@@ -164,5 +165,99 @@ describe('the responses recheck, further', () => {
     const r = await s.ai.responses('d1');
     expect(r.ok).toBe(false);
     expect(s.verifyCalls).toEqual([]);
+  });
+});
+
+const LIST: Checklist = {
+  broad: Array.from({ length: 12 }, (_, i) => ({ id: `i${i + 1}`, text: `Point ${i + 1} is in order` })),
+  product: [],
+  sector: [],
+};
+const settled = (c: Call) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, ...OK(c) })) });
+const arrival = (n: number) => doc(n, `Offtake notice ${n}.pdf`, { summary: `Notice number ${n} about the offtake.` });
+const unreachable = () => Object.assign(new Error('The service could not be reached'), { code: 'unreachable' });
+const pathOf = (recs: Record<string, ReturnType<typeof doc>[]>, name: string) =>
+  roomPath(Object.values(recs).flat().find((r) => r.name === name)!);
+/** an agent whose first turn on a recheck reads the paths `reads()` gives at that moment */
+function agentThatReadsNow(recs: Record<string, ReturnType<typeof doc>[]>, reads: () => string[]) {
+  const usual = agentReads(recs);
+  return (c: Call) => {
+    if (!isRecheck(c)) return usual(c);
+    if (/This is turn 1 of/.test(c.prompt)) return { tool: 'read', docs: reads().map((n) => pathOf(recs, n)) };
+    const [id] = [...c.prompt.matchAll(/^(f_\w+): /gm)].map((m) => m[1]);
+    return { items: [{ id, result: 'ok' }] };
+  };
+}
+/** a deal with a first pass behind it and `count` open findings citing `sources` */
+async function roundDeal(
+  recs: Record<string, ReturnType<typeof doc>[]>, more: Parameters<typeof setup>[2],
+  count = 1, sources: object[] = SOURCES,
+) {
+  const s = setup(settled, recs, { checklist: () => LIST, ...more });
+  await deal(s.repo);
+  for (let i = 1; i <= count; i++) await finding(s.repo, `f_${i}`, `${TITLE} ${i}`, { sources });
+  val(await s.ai.firstPass('d1'));
+  return s;
+}
+const firstTurnsOf = (calls: Call[]) => calls.filter((c) => isRecheck(c) && /This is turn 1 of/.test(c.prompt));
+
+describe('what a recheck reads, in order and across tries', () => {
+  it('asks the agent again for a second response on the same finding, and reads its new answer', async () => {
+    const recs = { d1: [CREDIT, NOTICE, WORDY] };
+    let reads = [CREDIT.name];
+    const s = setup(() => ({}), recs, {
+      shared: new Mem(), installId: 'pc', agent: agentThatReadsNow(recs, () => reads),
+      hears: (c) => ({ affected: [`f_1 ${/^(q_\w+)/m.exec(c.prompt)![1]}`] }), verify: () => ({ stands: true }),
+    });
+    await deal(s.repo);
+    await finding(s.repo, 'f_1', TITLE, { sources: [] });
+    await question(s.repo, 'q_12', 12, 'First?', 'Yes.', { respondedBy: 'C', responded: '2026-11-10' });
+    await s.ai.responses('d1');
+    reads = [NOTICE.name];
+    await question(s.repo, 'q_13', 13, 'Second?', 'Yes.', { respondedBy: 'C', responded: '2026-11-11' });
+    await s.ai.responses('d1');
+    expect(firstTurnsOf(s.agentCalls)).toHaveLength(2);
+    expect(sentNames(s.verifyCalls[s.verifyCalls.length - 1])).toEqual([NOTICE.name]);
+  });
+
+  it('asks the agent again when a round is resumed after the service could not be reached', async () => {
+    const recs = { d1: [CREDIT, NOTICE] };
+    let down = false;
+    const s = await roundDeal(recs, {
+      agent: agentThatReadsNow(recs, () => [NOTICE.name]),
+      verify: () => { if (down) throw unreachable(); return { stands: true }; },
+    });
+    recs.d1.push(arrival(30));
+    down = true;
+    await s.ai.firstPass('d1').catch(() => undefined);
+    const tried = firstTurnsOf(s.agentCalls).length;
+    down = false;
+    val(await s.ai.firstPass('d1'));
+    expect(firstTurnsOf(s.agentCalls).length).toBeGreaterThan(tried);
+  });
+
+  it('sends the finding’s own sources before what the agent read, whatever the call holds', async () => {
+    const own = Array.from({ length: 11 }, (_, i) => doc(100 + i, `Cited ${i}.pdf`));
+    const read = Array.from({ length: 20 }, (_, i) => doc(200 + i, `Read ${i}.pdf`));
+    const recs = { d1: [CREDIT, ...own, ...read] };
+    const sources = [CREDIT, ...own].map((r) => ({ doc: r.name, loc: 'p. 1', docId: r.docId }));
+    const s = await roundDeal(recs, {
+      width: 8, agent: agentThatReadsNow(recs, () => read.map((r) => r.name)), verify: () => ({ stands: true }),
+    }, 1, sources);
+    recs.d1.push(arrival(900));
+    val(await s.ai.firstPass('d1'));
+    const sent = sentNames(s.verifyCalls[0]);
+    expect(sent).toHaveLength(8);
+    expect(sent.every((name) => name === CREDIT.name || name.startsWith('Cited'))).toBe(true);
+  });
+
+  it('leaves a finding that cites nothing unchecked, with nothing picked, when the agent reads nothing', async () => {
+    const recs = { d1: [NOTICE, WORDY] };
+    const more = { agent: agentThatReadsNow(recs, () => []), verify: () => ({ stands: false }) };
+    const s = await roundDeal(recs, more, 1, []);
+    recs.d1.push(arrival(30));
+    expect(val(await s.ai.firstPass('d1')).marked).toEqual([]);
+    expect(s.verifyCalls).toEqual([]);
+    expect(s.pickCalls).toEqual([]);
   });
 });
