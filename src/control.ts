@@ -336,6 +336,29 @@ const SPEC = {
       200,
     ),
     folderDocs: count(200, 'A folder the chat is asked to read is always read whole, a batch of limits.docsPerCall at a time; one with more documents than this is started only once the person says so.', 8, 5000),
+    describeAtOnce: count(4, 'Documents described at the same time in the background (one call each, a few at a '
+      + 'time so reading the deal is not held up).', 1, 20),
+    sameAtOnce: count(4, 'Parts of the duplicate check, or of a list of points compared with the findings, asked at '
+      + 'the same time.', 1, 20),
+    folderAtOnce: count(3, 'Batches of a folder review the chat agent reads at the same time.', 1, 20),
+    checklistBatch: count(120, 'Most checklist items sent in one call when a list is brought in, reworded, merged or '
+      + 'phrased; fewer when the output limit is small, and halved after a cut-off.', 10, 1000),
+    sameBatch: count(3000, 'Most items asked about in one call of the duplicate check; a list this long or shorter is '
+      + 'asked about whole, so the model compares each item with every other.', 100, 20_000),
+    issuesBatch: count(400, 'Most points titled and compared with the findings in one call; a list of deal size is one '
+      + 'call.', 10, 5000),
+    memoRateBatch: count(40, 'Most open findings rated for the deal memo in one call.', 5, 500),
+    heardBatch: count(50, 'Most responses the fast model is asked about in one call, to find which open findings each '
+      + 'could change.', 5, 500),
+    arrivals: count(100, 'Most new documents put to the fast model in one question, to find which findings and '
+      + 'items they could affect.', 10, 1000),
+    sortPaths: count(150, 'Most document paths shown to the fast model in one call when it sorts out which documents '
+      + 'are reports.', 10, 1000),
+    coreBest: count(100, "How many of a deal's best-ranked documents head the core set, and are described up front "
+      + '(not the pool the fast model picks from; that is limits.shortlist).', 10, 1000),
+    titleWords: count(40, "How many words of a document's first page make its title in the search index.", 5, 200),
+    keywordsKept: count(30, 'Most search terms kept from the model\'s description of a document, and the most it is '
+      + 'asked for.', 5, 200),
     describeTries: count(3, 'Times a document the model cannot describe, or a look or read of it that cannot finish, is '
       + 'tried before it is left alone for good; it is still found by its path and its words. Later tries wait '
       + 'timings.describeRest, then five times as long after each failure.', 1, 5),

@@ -22,6 +22,23 @@ const RETRIES: Limit[] = [
   ['limits.ssoTries', 3, 1, 20],
 ];
 
+/** limits on how much goes into one model call, and how many calls or reads run at once */
+const BATCHES: Limit[] = [
+  ['limits.describeAtOnce', 4, 1, 20],
+  ['limits.sameAtOnce', 4, 1, 20],
+  ['limits.folderAtOnce', 3, 1, 20],
+  ['limits.checklistBatch', 120, 10, 1000],
+  ['limits.sameBatch', 3000, 100, 20_000],
+  ['limits.issuesBatch', 400, 10, 5000],
+  ['limits.memoRateBatch', 40, 5, 500],
+  ['limits.heardBatch', 50, 5, 500],
+  ['limits.arrivals', 100, 10, 1000],
+  ['limits.sortPaths', 150, 10, 1000],
+  ['limits.coreBest', 100, 10, 1000],
+  ['limits.titleWords', 40, 5, 200],
+  ['limits.keywordsKept', 30, 5, 200],
+];
+
 const at = (c: Control, path: string): number => {
   const [group, key] = path.split('.');
   return (c as unknown as Record<string, Record<string, number>>)[group][key];
@@ -33,7 +50,7 @@ const withValue = (path: string, value: number): Control => {
   return copy as unknown as Control;
 };
 
-describe.each([['retries', RETRIES]])('the %s limits in the control file', (_name, limits) => {
+describe.each([['retries', RETRIES], ['batch', BATCHES]])('the %s limits in the control file', (_name, limits) => {
   it.each(limits)('%s ships as %i, with a note', (path, shipped) => {
     expect(at(control, path)).toBe(shipped);
     expect(notes[path]).toMatch(/\S/);
