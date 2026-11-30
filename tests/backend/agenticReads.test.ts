@@ -144,7 +144,8 @@ describe('a memo summary whose agent cannot search', () => {
       if (isFind(c)) throw new Error('the agent broke');
       return agentFinds(recs, [[CREDIT]])(c);
     };
-    const s = setup(() => ({ paragraphs: ['A solar project.', 'Financed by a senior loan.'] }), recs, { agent: broken });
+    const rows = () => ({ paragraphs: ['A solar project.', 'Financed by a senior loan.'] });
+    const s = setup(rows, recs, { agent: broken });
     await deal(s.repo);
     expect((await s.ai.memo!('d1')).ok).toBe(false);
     expect(s.calls).toEqual([]);

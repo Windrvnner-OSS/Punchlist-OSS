@@ -28,7 +28,12 @@ import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 
 let n = 0; const L = (o: Partial<RLine>, pc = 'a'): RLine => ({ at: '2026-11-12T09:00:00.000Z', n: ++n, pc, ...o });
 const item = (id: string, stage: Piece['stage'] = 'check'): Piece => ({ key: `item:${id}`, text: id, reason: 'new', stage });
-const plan = (id: string, kind: RoundDef['kind'], pieces: Piece[], more: Partial<RoundDef> = {}): RoundDef => ({ id, kind, by: 'a', docs: 'h', docList: [], block: 2, pieces, ...more });
+const plan = (
+  id: string,
+  kind: RoundDef['kind'],
+  pieces: Piece[],
+  more: Partial<RoundDef> = {},
+): RoundDef => ({ id, kind, by: 'a', docs: 'h', docList: [], block: 2, pieces, ...more });
 
 describe('the state of a round, from its lines', () => {
   it('does not follow a nonstring merge destination from a damaged log', () => {

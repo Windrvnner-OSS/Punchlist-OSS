@@ -103,7 +103,8 @@ describe('finding the documents a request is answered from', () => {
     expect(await findDocuments(run, request)).toEqual(['doc_1', 'doc_2']);
   });
 
-  it('keeps a document the agent chose but could not open, so the read that follows fails on it, not on nothing', async () => {
+  it('keeps a document the agent chose but could not open, so the read that follows fails on it, not on nothing',
+    async () => {
     const { run } = agentOf({ docs: [], unread: ['doc_9'] });
     expect(await findDocuments(run, request)).toEqual(['doc_9']);
     const some = agentOf({ docs: ['doc_1'], unread: ['doc_9'] });

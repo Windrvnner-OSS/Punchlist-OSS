@@ -294,7 +294,10 @@ export function setup(script: Hook, recs: Record<string, DocRecord[]>, more: Set
     ...(describes ? { describe: (d: string, id: string, r: { summary: string; keywords: string[] }) => { recs[d] = recs[d].map((x) => (x.docId !== id || x.summary !== undefined ? x : { ...x, ...r })); } } : {}) };
   const repo = options.repo ?? memRepo(clock); let n = 0;
   const ai = nodeAi({ service: svc, docs, keeper, usage: (e) => usage.push(e), clock, newId: () => `01HZZZZZZZZZZZZZZZZ${String(n++).padStart(7, '0')}`, retry: { sleep: async () => {} }, ...options, repo });
-  return { ai, svc, all, calls, agentCalls, earlierCalls, fixCalls, affectCalls, verifyCalls, hearCalls, describeCalls, usage, repo, recs };
+  return {
+    ai, svc, all, calls, agentCalls, earlierCalls, fixCalls, affectCalls, verifyCalls, hearCalls, describeCalls,
+    usage, repo, recs,
+  };
 }
 /** `count` changed passages of a Word draft, about 120 characters a line in the prompt (#1092) */
 export const clauseChanges = (count: number): AiDocs['changes'] => async () => {

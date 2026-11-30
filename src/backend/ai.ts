@@ -664,7 +664,10 @@ function memoSummaryPrompt(
 }
 
 export function nodeAi(o: AiOptions) {
-  const clock = o.clock ?? (() => new Date().toISOString()); const L = control.limits; const width = o.width ?? L.docsPerCall; const batch = Math.max(1, o.batch ?? L.itemsPerCall);
+  const clock = o.clock ?? (() => new Date().toISOString());
+  const L = control.limits;
+  const width = o.width ?? L.docsPerCall;
+  const batch = Math.max(1, o.batch ?? L.itemsPerCall);
   let offered: Awaited<ReturnType<ModelService['models']>> | null = null;
   const models = async () => (offered ??= await o.service.models());
   // ── the words a search compares ─────────────────────────────────────────────────────────────────────────────────────
@@ -3986,7 +3989,8 @@ export function nodeAi(o: AiOptions) {
      *     data room answers to the documents it said would, or those do not settle it either.
      *   - An item the documents satisfy leaves nothing to see.
      * The check agent chooses what an item reads. No call is given more than a handful of documents. The standard
-     * model does the checking. Items whose reply cannot be used are sent back to it, and what it fails twice goes once to the
+     * model does the checking. Items whose reply cannot be used are sent back to it, and what it fails twice goes
+     * once to the
      * thorough model. An item that is still not settled is left unsettled and is tried again on the next run.
      *
      * When documents arrive after a run has finished, the pass follows the change through, as cheaply as it can without
@@ -4425,7 +4429,8 @@ export function nodeAi(o: AiOptions) {
     const st = mine.get(dealId); if (!st) return;
     if (nowMs() - st.lastRenew > T.lapse) st.epoch++;
     const have = new Set(o.docs.records(dealId).map((r) => r.docId));
-    // a PC owns work only once it has every document the round was set up on, as it did when core documents were its gate
+    // a PC owns work only once it has every document the round was set up on, as it did when core documents were
+    // its gate
     const needs = [...R.def.docList, ...R.pieces.flatMap((p) => p.also ?? [])];
     st.lastRenew = nowMs(); st.rejoin = false;
     await say(dealId, { member: { round: R.def.id, pc: me, ...whoAmI(), epoch: st.epoch, ok: needs.every((id) => have.has(id)) } });

@@ -34,7 +34,11 @@ const checking = (items: { id: string; text: string }[]) => ({
 function refusing(s: ReturnType<typeof setup>) {
   const orig = s.svc.complete.bind(s.svc); const refused = { n: 0, reads: 0 };
   s.svc.complete = async (input) => {
-    if (wasLines(input.prompt).length > TAKES) { refused.n++; if (input.prompt.startsWith('Documents:')) refused.reads++; throw tooLong('too long', 400); }
+    if (wasLines(input.prompt).length > TAKES) {
+      refused.n++;
+      if (input.prompt.startsWith('Documents:')) refused.reads++;
+      throw tooLong('too long', 400);
+    }
     return orig(input);
   };
   return refused;

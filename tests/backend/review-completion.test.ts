@@ -30,7 +30,10 @@ describe('what is recorded and shown as checked', () => {
     const lines = checkLines(shared);
     expect(r.unsettled.length).toBe(25); expect(checked.at).toBeNull(); expect(gaps).toEqual([]); expect(lines.find((l) => l.full)).toBeUndefined();
     // nothing was read to a result, so nothing counts as read; and only the first attempt at each batch of four was sent back to be put right
-    expect(val(await s.ai.progress('d1'))).toEqual({ folders: [{ folder: 'vdr', files: 3, read: 0 }], checklist: { items: 25, satisfied: 0, findings: 0, gaps: 0, unsettled: 25 } });
+    expect(val(await s.ai.progress('d1'))).toEqual({
+      folders: [{ folder: 'vdr', files: 3, read: 0 }],
+      checklist: { items: 25, satisfied: 0, findings: 0, gaps: 0, unsettled: 25 },
+    });
     // the agent looks at the 25 items in 7 batches of four, and each batch's unusable answer is sent back once to be
     // put right; no look cited a document, so the standard model has nothing to settle and is never asked
     const used = s.usage.find((u) => u.run === 'firstPass')!.calls
@@ -96,13 +99,17 @@ describe('what is recorded and shown as checked', () => {
     expect(sentNames(part.calls[1])).toEqual(['Term sheet.pdf']);
     expect(b.sources.map((x) => x.doc)).toEqual(['Term sheet.pdf']);
     expect(b.read).toEqual({ docs: 1, of: 3 });
-    val(await part.ai.firstPass('d1')); expect(val(await part.ai.progress('d1')).folders).toEqual([{ folder: 'vdr', files: 3, read: 1 }]);
+    val(await part.ai.firstPass('d1'));
+    expect(val(await part.ai.progress('d1')).folders).toEqual([{ folder: 'vdr', files: 3, read: 1 }]);
   });
 
   it('a copy of a document is counted where it sits, and the document only once, at its first place', async () => {
     const A = doc(1, 'Credit Agreement.pdf', { copies: [{ folder: 'vdr', rel: 'old/FA.pdf', name: 'FA.pdf' }, { folder: 'reports', rel: 'FA copy.pdf', name: 'FA copy.pdf' }] });
     const s = setup(() => 'x', { d1: [A, TS] }, {}); await deal(s.repo);
-    expect(val(await s.ai.progress('d1')).folders).toEqual([{ folder: 'vdr', files: 2, read: 0, copies: 1 }, { folder: 'reports', files: 0, read: 0, copies: 1 }]);
+    expect(val(await s.ai.progress('d1')).folders).toEqual([
+      { folder: 'vdr', files: 2, read: 0, copies: 1 },
+      { folder: 'reports', files: 0, read: 0, copies: 1 },
+    ]);
   });
 
   it('a first run that was cut short, then more documents: what the cut-short run settled is set against the documents as they are now', async () => {

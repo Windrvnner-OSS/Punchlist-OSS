@@ -8,7 +8,9 @@ import { StoreKeeper } from '../../src/backend/storeKeeper';
 import { StandInService } from '../../src/backend/service';
 import { nodeAi } from '../../src/backend/ai';
 import { memRepo } from '../adapters/memRepo';
-import { setup, doc, val, ask, deal, finding, itemsIn, Mem, checkLines, type Call, OK, nth, affectedAs, agentReads, isAgentAsk }
+import {
+  setup, doc, val, ask, deal, finding, itemsIn, Mem, checkLines, type Call, OK, nth, affectedAs, agentReads, isAgentAsk,
+}
   from './reviewKit';
 import type { DocRecord } from '../../src/backend/documents';
 
@@ -96,7 +98,11 @@ describe('other', () => {
     const shared = new Mem(); const repo = memRepo(clock); const recs: Record<string, DocRecord[]> = { d1: [doc(1, 'Credit Agreement.pdf', { words: ['facility', 'agreement', 'margin'] })] };
     const LIST = () => ({ broad: [{ id: 'k1', text: 'A decommissioning bond is in place' }], product: [], sector: [] });
     let u = 0; const ahead = () => new Date(Date.UTC(2026, 10, 10, 9, 5, 0, u++)).toISOString(); let w = 0; const behind = () => new Date(Date.UTC(2026, 10, 10, 9, 0, 0, w++)).toISOString();   // the second PC's clock is five minutes behind the first's
-    const office = setup((c) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, result: 'more', need: 'decommissioning bond' })) }), recs, { shared, installId: 'office', repo, clock: ahead, checklist: LIST, }); await deal(repo);
+    const bond = (c: Call) => ({
+      items: itemsIn(c).map((it) => ({ id: it.tag, result: 'more', need: 'decommissioning bond' })),
+    });
+    const office = setup(bond, recs, { shared, installId: 'office', repo, clock: ahead, checklist: LIST });
+    await deal(repo);
     const r1 = val(await office.ai.firstPass('d1'));                                                          // office: a gap
     recs.d1.push(doc(2, 'Decommissioning bond.pdf', { words: ['decommissioning', 'bond'] }));                // the bond arrives; home, later in real time, follows it through and finds the item satisfied
     const home = setup((c) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, ...OK(c) })) }), recs, { shared,
@@ -141,7 +147,18 @@ describe('other', () => {
     const tries = new Map<string, number>(); let now = Date.UTC(2026, 10, 10, 9, 0, 0); const at = () => new Date(now += 1).toISOString();
     const s = setup((c) => (c.prompt.includes('This is turn 1 of')
       ? { tool: 'search', what: 'documents', query: 'facility term sheet information memorandum' }
-      : { text: 'x', sources: [] }), recs, { describes: true, clock: at, wanted: async (d, ids) => recs[d].filter((r) => ids.includes(r.docId)).map((r) => ({ docId: r.docId, name: r.name, read: () => { if (r.name === 'Too large.pdf') throw new Error('413 too large'); return new TextEncoder().encode(r.name); } })) });
+      : { text: 'x', sources: [] }), recs, {
+      describes: true,
+      clock: at,
+      wanted: async (d, ids) => recs[d].filter((r) => ids.includes(r.docId)).map((r) => ({
+        docId: r.docId,
+        name: r.name,
+        read: () => {
+          if (r.name === 'Too large.pdf') throw new Error('413 too large');
+          return new TextEncoder().encode(r.name);
+        },
+      })),
+    });
     for (let round = 0; round < 3; round++) { val(await s.ai.answer(ask(`Round ${round}`))); await s.ai.described('d1'); recs.d1 = [...recs.d1, doc(50 + round, `New file ${round}.pdf`, { words: [] })]; now += 10 * 60_000; }   // the data room changes: the core documents are chosen again
     recs.d1 = recs.d1.filter((r) => r.name !== 'Too large.pdf'); now += 24 * 3600_000;                       // the file that could not be sent is taken out of the data room, and a day passes
     val(await s.ai.answer(ask('Once more'))); await s.ai.described('d1');

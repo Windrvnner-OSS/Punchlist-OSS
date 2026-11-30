@@ -44,9 +44,20 @@ const blocksOf = (page) => page.evaluate(() => [...document.querySelectorAll('#o
   const listed = at.row === `#overview-${id}` && at.sub === '' && at.subOn === 0;
   say('a-deal-opens-on-overview', onOverview && listed && /^Home›Project Proseware·/.test(at.trail), JSON.stringify(at));
   await page.waitForFunction(() => { const m = /^([\d,]+) of ([\d,]+)/.exec(document.querySelector('#ov-docs .dcrow .rd')?.textContent ?? ''); return m && +m[1].replace(/,/g, '') > 0 && +m[1].replace(/,/g, '') < +m[2].replace(/,/g, ''); }, null, { timeout: 20000 });
-  const ix = await docs(page); const m = ix.map((r) => /^([\d,]+) of ([\d,]+) indexed$/.exec(r.text)); const page0 = await page.evaluate(() => ({ brief: !!document.querySelector('.brieflet'), figs: !!document.getElementById('ov-standing'), gaps: !!document.querySelector('.gaps'), line: document.querySelector('.emptyline')?.textContent, folders: !!document.getElementById('f-folders'), cards: !!document.querySelector('.folders') }));
+  const ix = await docs(page);
+  const m = ix.map((r) => /^([\d,]+) of ([\d,]+) indexed$/.exec(r.text));
+  const page0 = await page.evaluate(() => ({
+    brief: !!document.querySelector('.brieflet'),
+    figs: !!document.getElementById('ov-standing'),
+    gaps: !!document.querySelector('.gaps'),
+    line: document.querySelector('.emptyline')?.textContent,
+    folders: !!document.getElementById('f-folders'),
+    cards: !!document.querySelector('.folders'),
+  }));
   say('while-indexing-the-folders-count-up', ix.length === 3 && m.every(Boolean) && ix[0].name === '2 folders' && !ix[0].part && ix[1].part && ix[2].part && ix[1].name === 'vdr' && ix[2].name === 'advisor reports' && ix.every((r) => r.live && r.read === 0 && !r.cut) && Math.abs(num(m[0][1]) - num(m[1][1]) - num(m[2][1])) <= num(m[0][2]) * 0.05 && num(m[0][2]) === num(m[1][2]) + num(m[2][2]) && new Set(ix.map((r) => r.bar)).size === 1, JSON.stringify(ix));
-  say('while-indexing-nothing-is-shown-that-is-not-there-yet', !page0.brief && !page0.figs && !page0.gaps && page0.line === 'Indexing' && page0.folders && !page0.cards && await noOverflow(page), JSON.stringify(page0));
+  const nothingYet = !page0.brief && !page0.figs && !page0.gaps && page0.line === 'Indexing'
+    && page0.folders && !page0.cards && await noOverflow(page);
+  say('while-indexing-nothing-is-shown-that-is-not-there-yet', nothingYet, JSON.stringify(page0));
   // the Checklist page before anything has been checked
   await page.click('.dtabs a:has-text("Checklist")');
   await page.waitForSelector('#ck-none');
@@ -81,7 +92,9 @@ const blocksOf = (page) => page.evaluate(() => [...document.querySelectorAll('#o
   const rd = await docs(page);
   const r = rd.map((x) => /^([\d,]+) of ([\d,]+) read$/.exec(x.text));
   const told = await page.evaluate((i) => ({ n: store.get().progress[i].folders.length }), id);
-  say('documents-show-what-has-been-read', rd.length === 3 && r.every(Boolean) && num(r[0][1]) === num(r[1][1]) + num(r[2][1]) && num(r[0][2]) === num(r[1][2]) + num(r[2][2]) && told.n === 2 && rd.every((x) => !x.live && !x.cut) && new Set(rd.map((x) => x.bar)).size === 1
+  say('documents-show-what-has-been-read', rd.length === 3 && r.every(Boolean)
+    && num(r[0][1]) === num(r[1][1]) + num(r[2][1]) && num(r[0][2]) === num(r[1][2]) + num(r[2][2]) && told.n === 2
+    && rd.every((x) => !x.live && !x.cut) && new Set(rd.map((x) => x.bar)).size === 1
     && rd.slice(0, 3).every((x, i) => Math.abs(x.read - num(r[i][1]) / num(r[i][2])) < 0.02 && x.read < 0.5)
     && await noOverflow(page),
     JSON.stringify({ rd, told }));
@@ -291,7 +304,8 @@ const blocksOf = (page) => page.evaluate(() => [...document.querySelectorAll('#o
   say('a-checklist-filter-stays-with-its-deal', carried === 'all', carried);
   // a deal with one folder has no line for the total
   await page.goto(URL + '#overview-' + id2); await page.waitForSelector('#ov-docs .dcrow'); const one = await docs(page);
-  say('one-folder-has-no-total-line', one.length === 1 && one[0].name === 'reports' && !one[0].part, JSON.stringify(one));
+  const onlyReports = one.length === 1 && one[0].name === 'reports' && !one[0].part;
+  say('one-folder-has-no-total-line', onlyReports, JSON.stringify(one));
   await page.click('#u-menu'); await page.waitForSelector('#s-landing'); await page.click('#s-landing [data-landing="overview"]'); await page.keyboard.press('Escape'); await page.goto(URL + '#deals'); await page.waitForSelector('.dealrow'); const back = await page.evaluate(() => [...document.querySelectorAll('.dealrow')].every((a) => a.getAttribute('href').startsWith('#overview-')));
   say('the-choice-is-remembered-and-new-deals-follow-it', kept.row === '#checklist' && kept.pref === 'checklist' && made === `#checklist-${id2}` && back, JSON.stringify({ kept, made, back }));
   say('no-page-errors-landing', page.errors.length === 0, JSON.stringify(page.errors));
@@ -299,7 +313,8 @@ const blocksOf = (page) => page.evaluate(() => [...document.querySelectorAll('#o
 
 // ---- both themes, at the usual window and the smallest one: nothing is cut off and nothing spills ----
 for (const scheme of ['light', 'dark']) for (const [w, h] of [[1280, 736], [1024, 640]]) { const { ctx, page } = await fresh(scheme, w, h); const tag = `${scheme}-${w}`;
-  const id = await newDeal(page, 'Proseware', ['C:\\Deals\\Proseware\\vdr', 'C:\\Deals\\Proseware\\advisor reports']); await page.waitForSelector('#ov-checklist', { timeout: 60000 });
+  const id = await newDeal(page, 'Proseware', ['C:\\Deals\\Proseware\\vdr', 'C:\\Deals\\Proseware\\advisor reports']);
+  await page.waitForSelector('#ov-checklist', { timeout: 60000 });
   // the first pass's figures and gaps have arrived, not only their blocks: its counts can come a moment later (#695)
   await page.waitForSelector('.gaps li span');
   await page.waitForFunction(() => document.querySelector('#ov-checklist .tot')?.textContent === '24 in all');
