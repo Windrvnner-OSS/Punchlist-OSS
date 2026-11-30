@@ -341,8 +341,8 @@ const SPEC = {
       + 'timings.describeRest, then five times as long after each failure.', 1, 5),
     replyTries: count(5, 'Times a reply to a person that could not be saved is tried again with its kept text before it '
       + 'is held for the person to retry.', 1, 20),
-    logRetries: count(40, 'Times the Q&A log file is tried again, timings.logRetryEvery apart, when it cannot be '
-      + 'written, before the person is told.', 1, 1000),
+    logRetries: count(40, 'Times a Q&A log file that is busy (open elsewhere) is tried again, timings.logRetryEvery '
+      + 'apart, before the person is told.', 1, 1000),
     stuckParts: count(3, 'Parts of a model call cut off even when asked alone, one after another, after which a run '
       + 'stops asking.', 1, 20),
     replanNow: count(10, 'Times a reply refused because another PC\'s change reached the folder first is planned again '
@@ -374,8 +374,7 @@ const SPEC = {
     replyRetryFirst: time(5 * SECOND, 'First wait before a reply that could not be saved is tried again; it doubles '
       + 'each time up to timings.replyRetryMax.', SECOND, MINUTE),
     replyRetryMax: time(MINUTE, 'Longest wait between tries of a reply that could not be saved.', MINUTE, HOUR),
-    logRetryEvery: time(30 * SECOND, 'How often the Q&A log file is tried again when it cannot be written '
-      + '(limits.logRetries).', SECOND, HOUR),
+    logRetryEvery: time(30 * SECOND, 'How often a busy Q&A log file is tried again (limits.logRetries).', SECOND, HOUR),
   },
   lists: {
     searchFiller: words([
