@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { expect, it, vi } from 'vitest';
 import { docsHash, type RLine, type RoundDef } from '../../src/backend/rounds';
-import { checkLines, deal, doc, itemsIn, Mem, OK, setup } from './reviewKit';
+import { checkLines, deal, doc, itemsIn, Mem, nth, OK, setup, val } from './reviewKit';
 
 const OFFICE = 'office';
 const PEER = 'peer';
@@ -31,7 +31,7 @@ function roundLog(shared: Mem, docList: string[], item: { id: string; text: stri
   return { log, plan, say };
 }
 
-it('drops a late merged result when the PC wakes between reading the round and claiming the batch (#823)', async () => {
+async function heldBatch(reply: Parameters<typeof setup>[0], openingNumber = 1) {
   const shared = new Mem();
   const document = doc(1, 'Credit Agreement.pdf');
   const item = { id: 'margin', text: 'The margin is as agreed' };
@@ -41,15 +41,13 @@ it('drops a late merged result when the PC wakes between reading the round and c
   const mayClaim = deferred<boolean>();
   const claimed = deferred<void>();
   const mayReturn = deferred<void>();
-  let now = Date.parse(AT);
+  const time = { now: Date.parse(AT) };
   let paused = false;
 
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
-  const { ai, repo } = setup((call) => ({ items: itemsIn(call).map((it) => ({ id: it.tag, ...OK(call) })) }), {
-    d1: [document],
-  }, {
+  const { ai, repo } = setup(reply, { d1: [document] }, {
     shared, installId: OFFICE, checklist: () => ({ broad: [item], product: [], sector: [] }),
-    now: () => now, timing: { watch: WATCH, renew: WATCH, lapse: LAPSE },
+    now: () => time.now, timing: { watch: WATCH, renew: WATCH, lapse: LAPSE },
     inTouch: () => {
       // The first batch look has read the log once the office is a member of the existing round.
       if (paused || !log().some((line) => line.member?.round === SOURCE && line.pc === OFFICE)) return true;
@@ -66,11 +64,25 @@ it('drops a late merged result when the PC wakes between reading the round and c
     },
   });
   await deal(repo);
+  say(OFFICE, { opening: { id: SOURCE, kind: 'first', by: OFFICE }, n: openingNumber });
   say(OFFICE, { plan: plan(SOURCE, OFFICE) });
   const run = ai.firstPass('d1');
+  const close = async () => {
+    mayClaim.resolve(true);
+    mayReturn.resolve();
+    await ai.close();
+    await run;
+    vi.useRealTimers();
+  };
+  return { ai, close, claimed, docList, item, log, mayClaim, mayReturn, plan, read, run, say, time };
+}
+
+it('drops a late merged result when the PC wakes between reading the round and claiming the batch (#823)', async () => {
+  const batch = await heldBatch((call) => ({ items: itemsIn(call).map((it) => ({ id: it.tag, ...OK(call) })) }));
+  const { claimed, close, docList, item, log, mayClaim, mayReturn, plan, read, run, say, time } = batch;
   try {
     await read.promise;
-    now += LAPSE + 1;
+    time.now += LAPSE + 1;
     await vi.advanceTimersByTimeAsync(WATCH);
     expect(log().some((line) => line.member?.round === SOURCE && line.member.epoch === 2)).toBe(true);
     mayClaim.resolve(true);
@@ -87,10 +99,181 @@ it('drops a late merged result when the PC wakes between reading the round and c
     expect((await run).ok).toBe(true);
     expect(log().filter((line) => line.pc === OFFICE && line.item === item.id)).toEqual([]);
   } finally {
-    mayClaim.resolve(true);
-    mayReturn.resolve();
-    await ai.close();
-    await run;
-    vi.useRealTimers();
+    await close();
   }
 });
+
+type HeldBatch = Awaited<ReturnType<typeof heldBatch>>;
+
+function finishRound({ docList, item, say }: HeldBatch, round: string) {
+  const pass = { item: item.id, result: 'ok' as const, docs: docList, round };
+  say(PEER, pass);
+  say(PEER, { done: { round, items: [item.id], docs: docList } });
+  return pass;
+}
+
+function finishChain(batch: HeldBatch) {
+  const { plan, say } = batch;
+  let target = KEPT;
+  for (let index = 51; index > 0; index--) {
+    const next = `r_0${String(index).padStart(3, '0')}`;
+    say(next, { plan: plan(next, next) });
+    say(next, { merged: { round: target, into: next, extra: [] } });
+    target = next;
+  }
+  return [finishRound(batch, target)];
+}
+
+function finishCompetingMerges(batch: HeldBatch, alternateFirst: boolean, laterCheck: boolean) {
+  const { plan, say } = batch;
+  const original = 'r_0001';
+  const alternate = 'r_0000';
+  const independent = 'r_later';
+  const alternateMerge = { merged: { round: KEPT, into: alternate, extra: [] } };
+
+  say(alternate, { opening: { id: alternate, kind: 'first', by: alternate } });
+  say(original, { plan: plan(original, original) });
+  if (laterCheck) say(PEER, { plan: { ...plan(independent, PEER), kind: 'deep' } });
+  say(alternate, { plan: plan(alternate, alternate) });
+
+  if (alternateFirst) say(alternate, alternateMerge);
+  say(original, { merged: { round: KEPT, into: original, extra: [] } });
+  const originalPass = finishRound(batch, original);
+  if (!alternateFirst) say(alternate, alternateMerge);
+  const alternatePass = finishRound(batch, alternate);
+  if (laterCheck) finishRound(batch, independent);
+  return [alternatePass, originalPass];
+}
+
+function finishWithYieldedOpening(batch: HeldBatch) {
+  const { plan, say } = batch;
+  const yielded = 'r_Z';
+  const independent = 'r_deep';
+  // These lines arrive after the office already started the batch, with their original sequence numbers.
+  say(yielded, { opening: { id: yielded, kind: 'first', by: yielded }, n: 1 });
+  say(independent, { opening: { id: independent, kind: 'deep', by: independent }, n: 2 });
+  say(independent, { plan: { ...plan(independent, independent), kind: 'deep' }, n: 3 });
+  say(yielded, { merged: { round: yielded, into: KEPT, extra: [] } });
+  finishRound(batch, KEPT);
+  finishRound(batch, independent);
+  return [];
+}
+
+it.each([
+  { name: '51 merges', finish: finishChain, keep: true },
+  {
+    name: 'competing merge records',
+    finish: (batch: HeldBatch) => finishCompetingMerges(batch, false, false),
+    keep: true,
+  },
+  {
+    name: 'competing merges and a later check',
+    finish: (batch: HeldBatch) => finishCompetingMerges(batch, false, true),
+    keep: false,
+  },
+  {
+    name: 'reversed competing merges and a later check',
+    finish: (batch: HeldBatch) => finishCompetingMerges(batch, true, true),
+    keep: false,
+  },
+  { name: 'a yielded opening and a later check', finish: finishWithYieldedOpening, keep: false, openingNumber: 9 },
+])('decides whether to keep a held finding after $name (#1457)', async ({ finish, keep, openingNumber }) => {
+  const batch = await heldBatch((call) => ({
+    items: itemsIn(call).map(({ tag }) => ({
+      id: tag, result: 'finding', title: 'Credit margin exceeds the agreed rate', workstream: 'Legal',
+      body: ['The margin is 3.25%. [1]'], next: '', sources: [{ doc: nth(call, 1), page: 1 }],
+    })),
+  }), openingNumber);
+  const { ai, close, claimed, item, log, mayClaim, mayReturn, plan, read, run, say } = batch;
+  try {
+    await read.promise;
+    mayClaim.resolve(true);
+    await claimed.promise;
+    say(PEER, { plan: plan(KEPT, PEER) });
+    await vi.advanceTimersByTimeAsync(WATCH);
+    expect(log().some((line) => line.member?.round === KEPT && line.pc === OFFICE)).toBe(true);
+
+    const passes = finish(batch);
+    await vi.advanceTimersByTimeAsync(WATCH);
+
+    mayReturn.resolve();
+    val(await run);
+    const wroteFinding = log().some((line) => line.pc === OFFICE && line.item === item.id && line.result === 'finding');
+    expect(wroteFinding).toBe(keep);
+    if (keep) {
+      for (const pass of passes) say(PEER, pass);
+    }
+    expect(val(await ai.checklist('d1')).find((row) => row.id === item.id)?.result)
+      .toBe(keep ? 'finding' : 'satisfied');
+  } finally {
+    await close();
+  }
+});
+
+const damagedMerges: [string, { round: string; into: string }[]][] = [
+  ['a round merged into itself', [{ round: 'r_Q', into: 'r_Q' }]],
+  ['two rounds merged into each other', [{ round: 'r_Q', into: 'r_P' }, { round: 'r_P', into: 'r_Q' }]],
+];
+
+/** Counts reads once armed, and fails them past a bound, so a loop over the log fails a test instead of hanging it. */
+class LoopGuard extends Mem {
+  armed = false;
+  reads = 0;
+  private count() {
+    if (this.armed && ++this.reads > 2000) throw new Error('the log was read in a loop');
+  }
+  read(name: string) {
+    this.count();
+    return super.read(name);
+  }
+  list() {
+    this.count();
+    return super.list();
+  }
+  size(name: string) {
+    this.count();
+    return super.size(name);
+  }
+}
+
+it.each(damagedMerges)('a check request still returns when the log holds %s (#1457)', async (_name, merges) => {
+  const shared = new LoopGuard();
+  const document = doc(1, 'Credit Agreement.pdf');
+  const item = { id: 'margin', text: 'The margin is as agreed' };
+  const docs = docsHash([document.docId]);
+  const { log, say } = roundLog(shared, [document.docId], item);
+  const gate = deferred<void>();
+  const { ai, repo } = setup((call) => ({ items: itemsIn(call).map((it) => ({ id: it.tag, ...OK(call) })) }),
+    { d1: [document] }, {
+      shared,
+      installId: OFFICE,
+      checklist: () => ({ broad: [item], product: [], sector: [] }),
+      now: () => Date.parse(AT),
+      wanted: async (_deal, ids) => {
+        await gate.promise;
+        const read = () => new TextEncoder().encode(document.name);
+        return ids.includes(document.docId) ? [{ ...document, read }] : [];
+      },
+    });
+  await deal(repo);
+  const plan = (id: string): RoundDef => ({
+    id, by: PEER, kind: 'quick', docs, docList: [document.docId], core: { key: docs, ids: [document.docId] }, block: 1,
+    pieces: [{ key: `item:${item.id}`, text: item.text, reason: 'new', stage: 'check' }],
+  });
+  say(PEER, { plan: plan('r_Q') });
+  const run = ai.checkAll({ dealId: 'd1' });
+  const joined = async () => {
+    while (!log().some((line) => line.member?.round === 'r_Q' && line.pc === OFFICE)) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+  };
+  await joined();
+  say(PEER, { plan: plan('r_P') });
+  for (const merged of merges) say(PEER, { merged: { ...merged, extra: [] } });
+  shared.armed = true;
+  gate.resolve();
+  // a loop in the log must not keep the request waiting for ever
+  await run.catch(() => undefined);
+  expect(shared.reads).toBeLessThan(2000);
+  await ai.close();
+}, 15000);
