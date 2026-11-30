@@ -34,16 +34,17 @@ const isTurn = (c: Call) => !!c.system?.includes('You work in turns');
 const isRead = (c: Call) => c.prompt.startsWith('Documents:\n');
 const readNames = (c: Call) =>
   [...c.prompt.matchAll(/^(?:\w+\/)?doc_[0-9a-f]{24}: (?:.*\/)?(.+?\.pdf)/gm)].map((m) => m[1]);
-const SEARCH_PPA = { tool: 'search', what: 'documents', query: 'PPA' };
+const searchFor = (query: string) => ({ tool: 'search', what: 'documents', query });
 
-/** the documents the chat's search reads for the word "PPA" */
-async function readForPpa(): Promise<string[]> {
+/** the documents the chat's search reads for the word "PPA", asked once of each room in turn by one app */
+async function readFor(query: string, rooms: DocRecord[][]): Promise<string[]> {
+  let room = rooms[0];
   const turns: Call[] = []; const reads: Call[] = [];
   const svc = new StandInService(async (c) => {
     const call = c as Call;
     if (isTurn(call)) {
       turns.push(call);
-      return JSON.stringify(turns.length === 1 ? SEARCH_PPA : { text: 'ok', sources: [] });
+      return JSON.stringify(turns.length === 1 ? searchFor(query) : { text: 'ok', sources: [] });
     }
     if (isRead(call)) reads.push(call);
     return JSON.stringify({ text: '', sources: [] });
@@ -51,25 +52,40 @@ async function readForPpa(): Promise<string[]> {
   (svc as { converse?: unknown }).converse = undefined;
   const keeper = new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock });
   const docs = {
-    records: () => ROOM,
-    wanted: async (_d: string, ids: string[]) => ROOM.filter((r) => ids.includes(r.docId))
+    records: () => room,
+    wanted: async (_d: string, ids: string[]) => room.filter((r) => ids.includes(r.docId))
       .map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) })),
   };
   const ai = nodeAi({ service: svc, keeper, repo: memRepo(clock), clock, docs, width: 8 });
-  expect((await ai.answer({ dealId: 'd1', message: 'Hello', history: [], model: 'standard' })).ok).toBe(true);
+  for (const next of rooms) {
+    room = next;
+    turns.length = 0;
+    reads.length = 0;
+    expect((await ai.answer({ dealId: 'd1', message: 'Hello', history: [], model: 'standard' })).ok).toBe(true);
+  }
   return reads.flatMap(readNames).sort();
 }
 
 describe('built-in abbreviations and short names (search.builtInSynonyms)', () => {
   it('off: a search for PPA finds only the file that says PPA', async () => {
     mutable.on = false;
-    expect(await readForPpa()).toEqual(['Power Purchase Agreement (PPA).pdf']);
+    expect(await readFor('PPA', [ROOM])).toEqual(['Power Purchase Agreement (PPA).pdf']);
   }, 60_000);
 
   it('on: PPA also finds the file that names it only in full', async () => {
     mutable.on = true;
-    expect(await readForPpa()).toEqual([
+    expect(await readFor('PPA', [ROOM])).toEqual([
       'Power Purchase Agreement (PPA).pdf', 'Power Purchase Agreement Amendment.pdf',
+    ]);
+  }, 60_000);
+
+  it('on: a file renamed to spell an abbreviation out is learned from at once, its content unchanged', async () => {
+    mutable.on = true;
+    const csa = (n: number, name: string) => doc(n, `Supply/${name}.pdf`);
+    const room = [csa(11, 'Custom Supply Arrangement (CSA)'), csa(12, 'Custom Supply Arrangement Amendment')];
+    const before = [{ ...room[0], rel: 'Supply/Material.pdf' }, room[1]];
+    expect(await readFor('CSA', [before, room])).toEqual([
+      'Custom Supply Arrangement (CSA).pdf', 'Custom Supply Arrangement Amendment.pdf',
     ]);
   }, 60_000);
 });

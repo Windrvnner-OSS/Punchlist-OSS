@@ -299,7 +299,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   dated family. An independent file of the same name makes a blackline's dated-family fallback unclear (#433).
 - A document-page error and its **Retry** use the paper text color. **Retry** is always underlined (#439).
 - "Read" means given to the model in a check that came to a result.
-- Synonyms and abbreviations come from a library in the control file (`lists.synonyms`). Searching for them as long forms, built-in and from a deal's own paths, is off unless `search.builtInSynonyms` is on (#1585).
+- Synonyms and abbreviations come from a library in the control file (`lists.synonyms`). Searching for them as long
+  forms, built-in and from a deal's own paths, is off unless `search.builtInSynonyms` is on (#1585).
 - No set of documents is chosen before a check or a question: the check agent chooses what to read, and nothing is described before a call reads it (#1585).
 - Only documents that are read get a description, which is tried at most `limits.describeTries` times (default 3, range 1 to 5), resting `timings.describeRest` (default 1 minute) before the first retry; later rests grow fivefold.
 - Each call carries at most `limits.docsPerCall` documents, a control-file setting (default 8, range 1 to 20).

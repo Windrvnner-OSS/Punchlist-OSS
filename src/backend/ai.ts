@@ -1270,7 +1270,7 @@ export function nodeAi(o: AiOptions) {
   function learnBuiltInShorts(dealId: string, all: DocRecord[]) {
     if (!control.search.builtInSynonyms) return;
     const learned = shortNamesIn(all.map(where));
-    learnShort(dealId, { ...learned, ...libraryShort }, docsHash(all.map((r) => r.docId)));
+    learnShort(dealId, { ...learned, ...libraryShort }, docsHash(all.map((r) => `${r.docId}|${where(r)}`)));
   }
   /** take in a deal's short names, as `words` reads them */
   function learnShort(dealId: string, short: Record<string, string>, from: unknown = short) {
