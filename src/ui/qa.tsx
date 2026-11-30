@@ -69,7 +69,12 @@ export function QaPage({ dealId }: { dealId: string }) {
   const LONG = 200, MARGIN = 30; const big = list.length > LONG;
   const rowH = useRef(58); const [win, setWin] = useState({ from: 0, to: 80 });
   const span = (top: number, height: number) => { const from = Math.max(0, Math.floor(top / rowH.current) - MARGIN); return { from, to: from + Math.ceil(height / rowH.current) + 2 * MARGIN }; };
-  const onScroll = () => { const l = listRef.current; if (!l) return; tuckOn(l); if (!big) return; const w = span(l.scrollTop, l.clientHeight); if (Math.abs(w.from - win.from) > MARGIN / 3) setWin(w); };
+  const onScroll = () => {
+    const l = listRef.current; if (!l) return; tuckOn(l); if (!big) return;
+    const w = span(l.scrollTop, l.clientHeight);
+    const reachedTop = w.from === 0 && win.from !== 0;   // the first rows are always drawn at the top, never left as space
+    if (reachedTop || Math.abs(w.from - win.from) > MARGIN / 3) setWin(w);
+  };
   /** the row at `i` drawn and scrolled into view, for the keyboard and for the open question */
   const reveal = (i: number) => {
     const l = listRef.current; if (!big || !l || i < 0) return;

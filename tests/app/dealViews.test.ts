@@ -51,6 +51,8 @@ describe('headless views for deals and folders', () => {
       named[3].id, named[2].id, newerMine.id, olderMine.id,
     ]);
     expect(dealRows(state, 'add', 'northwind')).toHaveLength(112);
+    expect(dealRows(state, 'add', 'alpin').slice(-4).map(({ deal }) => deal.id)).toContain(named[0].id);
+    expect(dealRows(state, 'add', 'lpine')).toHaveLength(0);
     expect(dealRows(state, 'rail').map(({ deal }) => deal.id)).toEqual([newerMine.id, olderMine.id]);
     expect(dealRows(state, 'home').map(({ deal }) => deal.id)).toEqual([olderMine.id, newerMine.id]);
     expect(railDealGroups(state).map(({ group, deals }) => [group, deals.length])).toEqual([

@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, it, expect } from 'vitest';
 import { parse, under, rewrite, ruleFrom, candidates, profileCandidate, topsOf, key, ancestors, deeper } from '../../src/domain/relink';
 
