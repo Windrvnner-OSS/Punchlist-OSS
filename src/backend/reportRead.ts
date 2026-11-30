@@ -147,21 +147,25 @@ class ReportRead {
 
   /**
    * The ordinals of a title that are on the deal, found by hashing from 1. A title with none stops at the first miss.
-   * One with some goes on past a gap until every finding of that title is accounted for. Titles count as `idFor`
-   * counts them, in any case and spacing. A finding of that title that is not this report's own keeps it from ever
-   * being accounted for, so the probe ends at the findings on the deal plus the ones of that title: each ordinal is
-   * a finding, and the gaps are the ones of that title that are missing.
+   * One with some goes on past a gap until every finding that still has that title is accounted for: a finding a person
+   * renamed is still the report's own, but is not one of those. Titles count as `idFor` counts them, in any case and
+   * spacing. A finding of that title that is not this report's own keeps it from ever being accounted for, so the
+   * probe ends at the findings on the deal plus the ones of that title: each ordinal is a finding, and the gaps are the
+   * ones of that title that are missing.
    */
   private ownIds(title: string, known: Known[]) {
     const key = titleKey(title);
     const had = this.owned.get(key);
     if (had) return had;
     const own = new Set<string>();
-    const sameTitle = known.filter((f) => titleKey(f.title) === key).length;
-    for (let n = 1; n <= known.length + sameTitle && own.size < sameTitle; n++) {
+    const titled = new Set(known.filter((f) => titleKey(f.title) === key).map((f) => f.id));
+    let accounted = 0;
+    for (let n = 1; n <= known.length + titled.size && accounted < titled.size; n++) {
       const id = this.k.idFor(this.rec.docId, title, n);
-      if (this.ids.has(id)) own.add(id);
-      else if (!own.size) break;
+      if (this.ids.has(id)) {
+        own.add(id);
+        if (titled.has(id)) accounted++;
+      } else if (!own.size) break;
     }
     this.owned.set(key, own);
     return own;

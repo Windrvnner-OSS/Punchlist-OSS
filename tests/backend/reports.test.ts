@@ -1551,6 +1551,21 @@ describe('an advisor report read that does not finish (#1212)', () => {
     expect(stateOf(log).read.get(docs()[0].docId)?.issues).toEqual([{ title: titles[2], finding: last }]);
   });
 
+  it('a finding renamed by a person does not hide the report\'s next finding of the old title', async () => {
+    const title = 'Inverter warranty is short';
+    const id = (n: number) => reportFindingId('d1', docs()[0].docId, title, n);
+    const found = new Map<string, Known & { issue?: Issue }>([
+      [id(1), { id: id(1), title: 'Inverter warranty shorter than the debt tenor' }],
+      [id(2), { id: id(2), title }],
+    ]);
+    const answer = ({ kind }: Asked) => (kind === 'report'
+      ? { advisor: 'a', issues: [{ covered: id(2), sources: [] }] } : undefined);
+    const { k, log } = kit(docs(), { findings: found, answer });
+    k.idFor = (doc, name, n) => reportFindingId('d1', doc, name, n);
+    await sweep(k);
+    expect(stateOf(log).read.get(docs()[0].docId)?.issues).toEqual([{ title, finding: id(2) }]);
+  });
+
   it('probing for a report\'s own ordinals stops at the findings on the deal plus those of its title', async () => {
     const title = 'Inverter warranty is short';
     const own = `f_${docs()[0].docId}_${title}_1`;
