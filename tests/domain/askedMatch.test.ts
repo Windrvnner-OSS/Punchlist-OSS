@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, it, expect } from 'vitest';
 import { askedMatcher, reaches } from '../../src/domain/askedMatch';
 
