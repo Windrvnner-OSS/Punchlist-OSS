@@ -266,6 +266,7 @@ async function raiseBeforeCut(r: ReportRead, got: Awaited<ReturnType<typeof ask>
   if (!kept.length || (await got.unusable(JSON.stringify({ issues: kept })))) return;
   await r.takeAll(kept as Record<string, unknown>[], known);
 }
+
 /**
  * Read one report. Returns the line to write; `'not'` when the model says it is not a report; `'lost'` when this PC
  * cannot send it; or null when the read could not finish (a reply that cannot be read, or one cut off at the length
