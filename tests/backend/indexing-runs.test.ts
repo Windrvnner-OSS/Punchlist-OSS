@@ -67,8 +67,17 @@ describe('a run that loses the data room or the disk is a broken run, not a fini
 
   it('the folder cannot be listed once the run is under way: the run stops; it does not finish with nothing in it', async () => {
     const root = tmp(); const vdr = path.join(root, 'vdr'); for (let i = 0; i < 4; i++) put(vdr, `f${i}.pdf`, pdf('doc ' + i));
-    const x = pc(root, 'A'); const real = fs.readdirSync; (fs as any).readdirSync = (d: any, ...r: any[]) => { if (typeof d === 'string' && d.startsWith(vdr)) throw Object.assign(new Error('gone'), { code: 'ENOENT' }); return (real as any)(d, ...r); };
-    let p: any; try { val(await x.docs.index('d1', [folder(vdr, 4)])); await x.docs.settled('d1'); p = val(await x.docs.poll('d1')); } finally { (fs as any).readdirSync = real; }
+    const x = pc(root, 'A'); const real = fs.readdirSync; const realAsync = fs.promises.readdir;
+    const gone = (d: any) => typeof d === 'string' && d.startsWith(vdr);
+    const missing = () => Object.assign(new Error('gone'), { code: 'ENOENT' });
+    (fs as any).readdirSync = (d: any, ...r: any[]) => { if (gone(d)) throw missing(); return (real as any)(d, ...r); };
+    (fs.promises as any).readdir = async (d: any, ...r: any[]) => { if (gone(d)) throw missing(); return (realAsync as any)(d, ...r); };
+    let p: any;
+    try {
+      val(await x.docs.index('d1', [folder(vdr, 4)]));
+      await x.docs.settled('d1');
+      p = val(await x.docs.poll('d1'));
+    } finally { (fs as any).readdirSync = real; (fs.promises as any).readdir = realAsync; }
     expect(p.done).toBe(false); expect(p.stopped).toBe(true); expect(p.why).toBe('The data room stopped answering.'); expect(x.done).toEqual([]);
     expect(p.folders).toMatchObject([{ path: vdr, files: 4, indexed: 0 }]);                              // the count the deal had for it stands; nothing is said to be indexed
   });

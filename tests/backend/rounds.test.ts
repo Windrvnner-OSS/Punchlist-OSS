@@ -28,7 +28,10 @@ import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 
 let n = 0; const L = (o: Partial<RLine>, pc = 'a'): RLine => ({ at: '2026-11-12T09:00:00.000Z', n: ++n, pc, ...o });
 const item = (id: string, stage: Piece['stage'] = 'check'): Piece => ({ key: `item:${id}`, text: id, reason: 'new', stage });
-const plan = (id: string, kind: RoundDef['kind'], pieces: Piece[], more: Partial<RoundDef> = {}): RoundDef => ({ id, kind, by: 'a', docs: 'h', docList: [], core: { key: 'c', ids: [] }, block: 2, pieces, ...more });
+const plan = (id: string, kind: RoundDef['kind'], pieces: Piece[], more: Partial<RoundDef> = {}): RoundDef => ({
+  id, kind, by: 'a', docs: 'h', docList: [], core: { key: 'c', ids: [] }, block: 2,
+  sample: { percent: 10, least: 5 }, pieces, ...more,
+});
 
 describe('the state of a round, from its lines', () => {
   it('does not follow a nonstring merge destination from a damaged log', () => {
@@ -158,7 +161,9 @@ describe('what each piece still needs', () => {
     expect(need(R, f, items[0])).toBe('wait'); expect(sampled(R, f, items[0].key)).toBeNull();                 // one look and the finding's fast answer are not in yet
     v = view([...v.lines, L({ skipped: { round: 'r', key: 'item:i11', why: 'It is no longer on the checklist' } }), L({ verified: { round: 'r', stage: 'fast', findings: [{ finding: 'f', stands: true, marked: false }] } })]);
     R = v.rounds.get('r')!; f = factsOf(v, R);
-    const drawn = R.pieces.filter((p) => sampled(R, f, p.key)); expect(drawn.length).toBe(5);                      // twelve passed (eleven items and the finding): a tenth, but at least five
+    // twelve passed (eleven items and the finding): 10 percent, but at least 5
+    const drawn = R.pieces.filter((p) => sampled(R, f, p.key));
+    expect(drawn.length).toBe(5);
     for (const p of R.pieces) expect(need(R, f, p)).toBe(p.key === 'item:i11' ? null : drawn.includes(p) ? (p.key.startsWith('item:') ? 'sample' : 'standard') : null);
   });
 
@@ -192,7 +197,9 @@ describe('what each piece still needs', () => {
     const items = Array.from({ length: 60 }, (_, i) => item(`i${i}`, 'glance')); const glanced = (ps: Piece[]) => L({ glanced: { round: 'r', items: ps.map((p) => ({ item: p.key.slice(5), same: true })) } });
     const v = view([L({ plan: plan('r', 'quick', items.slice(0, 50), { block: 60 }) }), glanced(items)]); const R = v.rounds.get('r')!; const f = factsOf(v, R);
     const drawn = () => R.pieces.filter((p) => sampled(R, f, p.key)).map((p) => p.key);
-    const before = drawn(); expect(before.length).toBe(5);                                                     // fifty passed: a tenth, five
+    // fifty passed: 10 percent is 5, the least
+    const before = drawn();
+    expect(before.length).toBe(5);
     for (const p of items.slice(50)) R.pieces.push(p);                                                         // as a merge adds them, on the same round and facts
     const fresh = view([L({ plan: plan('r', 'quick', items, { block: 60 }) }), glanced(items)]); const F = fresh.rounds.get('r')!; const ff = factsOf(fresh, F);
     expect(drawn()).toEqual(F.pieces.filter((p) => sampled(F, ff, p.key)).map((p) => p.key)); expect(drawn().length).toBe(6);   // sixty passed: drawn again, six
@@ -277,7 +284,7 @@ describe('a look leads every check but a deep one (#1553)', () => {
     expect(needs(kind, pieces, lines('r', [lookOf('i0', 'finding'), lookOf('i1', 'ok')]))).toEqual(['check', 'sample']);
   });
 
-  it('a first pass samples its passes: at least five of 40, a tenth of 2,000, the same on every PC', () => {
+  it('a first pass samples its passes: at least 5 of 40, 10 percent of 2,000, the same on every PC', () => {
     for (const [count, drawn] of [[40, 5], [2000, 200]] as const) {
       const pieces = fresh(count); const ok = lines('r', pieces.map((p) => lookOf(p.key.slice(5), 'ok')));
       const alone = needs('first', pieces, ok); expect(alone.filter((x) => x === 'sample').length).toBe(drawn);
