@@ -22,6 +22,13 @@ import { memRepo } from '../adapters/memRepo';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { nodeSession, initialsOf } from '../../src/backend/session';
 import { control } from '../../src/control';
+
+const opened = vi.hoisted(() => ({ openPdfsKept: 20 }));
+vi.mock('../../src/control', async (original) => {
+  const actual = await original<typeof import('../../src/control')>();
+  const limits = { ...actual.control.limits, get openPdfsKept() { return opened.openPdfsKept; } };
+  return { ...actual, control: { ...actual.control, limits } };
+});
 import { hasImpress, hasOffice, soffice } from './officePrerequisites';
 
 const made: string[] = []; afterAll(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
@@ -96,6 +103,20 @@ const keepLines = (root: string, lines: object[]) => {
   fs.writeFileSync(path.join(root, 'shared', 'docs-office-d1.jsonl'), text);
 };
 const indexAll = async (x: ReturnType<typeof pc>, vdr: string, deal = 'd1') => { val(await x.docs.index(deal, [folder(vdr)])); await x.docs.settled(deal); return val(await x.docs.poll(deal)); };
+
+describe('converted copies kept for the documents a person has open', () => {
+  it.each([3, 20])('keeps the last %i, as limits.openPdfsKept says, among 30 Word files opened one after another', async (most) => {
+    opened.openPdfsKept = most;
+    const root = tmp(); const vdr = path.join(root, 'vdr');
+    const files = Array.from({ length: 30 }, (_, i) => ({ name: `Memo ${i}.docx`, bytes: new Uint8Array([...NOTES, i % 256, Math.floor(i / 256)]) }));
+    for (const f of files) put(vdr, `01 Legal/${f.name}`, f.bytes);
+    const a = pc(root, 'office', undefined, { index: true });
+    await indexAll(a, vdr);
+    for (const f of files) val(await a.docs.page('d1', { doc: f.name, docId: idOf(f.bytes) }, 'p. 1'));
+    expect(a.work().filter((n) => n.endsWith('.pdf'))).toHaveLength(most);
+    opened.openPdfsKept = 20;
+  });
+});
 
 describe('documents on real folders', () => {
   it("keeps every word on each PC's own index, also for documents another PC indexed first, and nothing of it in the shared folder", async () => {
