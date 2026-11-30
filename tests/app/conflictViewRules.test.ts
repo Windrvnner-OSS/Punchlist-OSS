@@ -41,6 +41,17 @@ describe('where a record was changed and where it was deleted', () => {
   });
 });
 
+describe('a deleted side that is this PC', () => {
+  const versions = [version('a', 'Ann', { deleted: true, here: true }), version('b', 'Bo'), version('c', 'Cy')];
+  it('is named by its PC in the change and delete sides', () => {
+    expect(changedAndDeletedOn(versions)).toEqual({ changedOn: 'Bo and Cy', deletedOn: 'Ann' });
+  });
+  it('is called This PC when it is set aside, and by name when it is picked around', () => {
+    expect(otherVersionsLabel(versions, 'b')).toBe('This PC’s version and Cy’s version');
+    expect(otherVersionsLabel(versions, 'a')).toBe('Bo’s version and Cy’s version');
+  });
+});
+
 describe('the versions a choice sets aside', () => {
   const two = [version('a', 'Ann', { here: true }), version('b', 'Bo')];
   const three = [...two, version('c', 'Cy')];
@@ -76,6 +87,10 @@ describe('the cells a Q&A log kept', () => {
   it('splits the response from the other fields', () => {
     expect(keptFieldKeys({ response: 'x', status: 'Open', owner: 'Ann' }))
       .toEqual({ hasResponse: true, others: ['status', 'owner'] });
+  });
+  it('keeps the other fields in the order the log kept them, across several keys', () => {
+    const kept = { owner: 'a', status: 'b', response: 'c', due: 'd', text: 'e' };
+    expect(keptFieldKeys(kept).others).toEqual(['owner', 'status', 'due', 'text']);
   });
   it('has no response when the log kept none, and nothing when it kept nothing', () => {
     expect(keptFieldKeys({ status: 'Open' })).toEqual({ hasResponse: false, others: ['status'] });
