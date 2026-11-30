@@ -1305,9 +1305,10 @@ export function nodeAi(o: AiOptions) {
   }
   /**
    * The documents in a folder a person named, in the order to read them for something, across the deals asked
-   * about, ranked by code alone: by how many of the words a file answers to; then by path; each document's earlier drafts
-   * straight after it. No model is asked (#286). A blackline whose clean draft is unclear is left out, as everywhere else. `near` are the data room's folders a level
-   * or two down, when the name matches none, so that the model can name one that is there.
+   * about, ranked by code alone: by how many of the words a file answers to; then by path; each document's earlier
+   * drafts straight after it. No model is asked (#286). A blackline whose clean draft is unclear is left out, as
+   * everywhere else. `near` are the data room's folders a level or two down, when the name matches none, so that the
+   * model can name one that is there.
    */
   async function folderList(deals: string[], said: string, what: string): Promise<{ folders: string[]; docs: { dealId: string; rec: DocRecord }[]; near: string[] }> {
     const q = words(what);
@@ -3842,8 +3843,8 @@ export function nodeAi(o: AiOptions) {
      *   - An item with no document behind it becomes a gap: what the model read does not settle it, and nothing in the
      *     data room answers to the documents it said would, or those do not settle it either.
      *   - An item the documents satisfy leaves nothing to see.
-     * The check agent chooses what an item reads. No call is given more than a handful of documents. The standard model does the
-     * checking. Items whose reply cannot be used are sent back to it, and what it fails twice goes once to the
+     * The check agent chooses what an item reads. No call is given more than a handful of documents. The standard
+     * model does the checking. Items whose reply cannot be used are sent back to it, and what it fails twice goes once to the
      * thorough model. An item that is still not settled is left unsettled and is tried again on the next run.
      *
      * When documents arrive after a run has finished, the pass follows the change through, as cheaply as it can without
