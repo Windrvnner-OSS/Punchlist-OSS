@@ -13,7 +13,7 @@ import { SERVICE } from '../control';
 import { commandLabel } from './commandLabels';
 import { capabilities } from './capabilities';
 import { SharedFolderConnection, SignInConnection } from './connection';
-import { CHANGED_ELSEWHERE } from './changedElsewhere';
+import { changedElsewhere } from './changedElsewhere';
 import { overLimit, TOO_LONG } from '../domain/importExport';
 import type { Command, Plan } from './command';
 import { fingerprint, firstReadableVersionData, sameContent } from '../domain/versions';
@@ -189,6 +189,12 @@ const KEPT_REPLIES = new Set(['ApplyDraft']);
 function keepsWork(command: string, input: unknown): boolean { return KEPT_REPLIES.has(command) && (input as { result?: { status?: unknown } } | null)?.result?.status !== 'failed'; }
 /** the key a kept reply's tries share, so the one that goes through settles every earlier one still waiting */
 const replyKey = (input: unknown) => `reply:${(input as { requestOpId?: unknown } | null)?.requestOpId}`;
+/** the deal a refused plan is for, which a refusal naming a deal names (#27) */
+const namedDeals = (plan: Plan): string[] | undefined => {
+  const id = plan.purgeDeal ?? plan.dealId;
+  return id ? [id] : undefined;
+};
+
 /** what keeps a reply from being written for now; any other refusal (the question deleted, in two versions) is the record's to settle */
 const NOT_YET = new Set<Failure['kind']>(['conflict', 'unreachable', 'failed', 'storageFull']);
 /** a reply refused because another PC's change reached the folder first is planned again at once, this many times while more keep arriving */
@@ -300,11 +306,11 @@ export class Store {
    * (#1114).
    */
   toast(text: string, glyph: ToastGlyph, action?: State['ui']['toasts'][number]['action'],
-    sticky: ToastLinger = false, more?: string, cut?: string) {
+    sticky: ToastLinger = false, more?: string, cut?: string, dealIds?: string[]) {
     const id = ++this.toastSeq;
     if (sticky === 'kept') this.keepNotice({ text, glyph });
     const list = [...this.state.ui.toasts.filter((t) => !t.sticky || t.text !== text), {
-      id, text, action, sticky: !!sticky, more, cut, glyph,
+      id, text, action, sticky: !!sticky, more, cut, glyph, ...(dealIds ? { dealIds } : {}),
       ...(sticky === 'stays' || sticky === 'kept' ? { stays: true } : {}),
       ...(sticky === 'kept' ? { kept: true } : {}),
     }];
@@ -410,19 +416,21 @@ export class Store {
       // it is back to what the text was typed over (one PC's change, then another's putting it back)
       const own = this.fieldWrote.get(key)?.value; const since = (this.fieldLanded.get(key) ?? 0) > (opts.landed ?? 0);
       const moved = !!opts.watch?.moved; if (opts.watch) this.fieldWaits.delete(opts.watch);
-      if (now !== undefined && now !== own && (since || moved || now !== opts.over)) return fail({ kind: 'conflict', message: CHANGED_ELSEWHERE });
+      if (now !== undefined && now !== own && (since || moved || now !== opts.over)) {
+        return fail(changedElsewhere('conflict'));
+      }
     }
     const at = this.services.clock.now();
     const actor = this.state.user?.name ?? 'Unknown';
     const firm = FIRM;
     const planned = command.plan(this.state, input, { at, actor, firm, opId, ids: this.services.ids });
-    if (!planned.ok) return this.refuse(planned.error, opts);
+    if (!planned.ok) return this.refusePlanned(planned.error, input, opts);
     const plan = planned.value;
     // nothing longer than an export cell holds is saved: the one place the limit is checked (domain/importExport.ts)
     const long = plan.upserts.map((u) => overLimit(u.kind, u.record as Record<string, unknown>)).find(Boolean);
     if (long) return this.refuse({ kind: 'invalid', message: TOO_LONG, fields: { [long]: TOO_LONG } }, opts);
     const blocked = this.blockedBy(plan);
-    if (blocked) return this.refuse(blocked, opts);
+    if (blocked) return this.refuse(blocked, opts, blocked.message, namedDeals(plan));
     if (!plan.upserts.length && !plan.removes?.length) {
       return this.finishUnchanged(command, input, plan, opId, opts, at, previousRev);
     }
@@ -466,7 +474,7 @@ export class Store {
     if (plan.message && (!opts.quiet || plan.alwaysSay)) {
       const action = plan.inverse ? { label: 'Undo', opId } : undefined;
       // a command's message is completed work
-      this.toast(plan.message, 'done', action, false, undefined, plan.messageCut);
+      this.toast(plan.message, 'done', action, false, undefined, plan.messageCut, plan.dealIds);
     }
     if (plan.effect) this.startEffect(plan.effect, opId);
     if (plan.dealId && plan.indexFolders?.length) indexCommittedFolders(this, plan.dealId, plan.indexFolders);
@@ -474,8 +482,15 @@ export class Store {
     return ok({ opId });
   }
 
-  private refuse(error: Failure, opts: DispatchOptions, notice = error.message) {
-    if (!opts.quiet && !opts.quietRefusal?.(error)) this.toast(notice, 'warn');
+  /** a command's own refusal: if it names a deal, it names the input's, so the notice carries that deal's id (#27) */
+  private refusePlanned(error: Failure, input: unknown, opts: DispatchOptions) {
+    const dealId = (input as { dealId?: unknown } | null)?.dealId;
+    return this.refuse(error, opts, error.message, typeof dealId === 'string' ? [dealId] : undefined);
+  }
+
+  private refuse(error: Failure, opts: DispatchOptions, notice = error.message, dealIds?: string[]) {
+    if (opts.quiet || opts.quietRefusal?.(error)) return fail(error);
+    this.toast(notice, 'warn', undefined, false, undefined, undefined, dealIds);
     return fail(error);
   }
 
@@ -1869,7 +1884,7 @@ export class Store {
       return;
     }
     if (r.error.kind === 'failed') {
-      const why = r.error.message === 'The disk is full' ? 'the disk is full' : 'this PC’s copy can’t be written';
+      const why = r.error.reason === 'diskFull' ? 'the disk is full' : 'this PC’s copy can’t be written';
       const text = `Conversation not saved — ${why}. Your message is still here to copy or retry.`;
       this.toast(text, 'warn', retry, true);
       return;

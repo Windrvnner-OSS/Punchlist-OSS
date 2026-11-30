@@ -94,12 +94,15 @@ function rels(zip: ZipPackage, part: string): Map<string, { type: string; target
   return out;
 }
 
+/** whether two sheet names are one sheet: Excel does not tell names apart by their capitals */
+const sameSheetName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
 /** the part that holds the sheet named `sheet` */
 function sheetPart(zip: ZipPackage, sheet: string): string {
   const workbook = partText(zip, 'xl/workbook.xml');
   if (workbook === null) throw new Error('the file has no workbook');
   for (const m of workbook.matchAll(/<(?:\w+:)?sheet\b[^>]*>/g)) {
-    if (unescapeXml(attr(m[0], 'name') ?? '') !== sheet) continue;
+    if (!sameSheetName(unescapeXml(attr(m[0], 'name') ?? ''), sheet)) continue;
     const id = /\sr:id="([^"]*)"/.exec(m[0])?.[1] ?? /\s\w+:id="([^"]*)"/.exec(m[0])?.[1];
     const target = id && rels(zip, 'xl/workbook.xml').get(id);
     if (target) return target.target;
@@ -337,7 +340,7 @@ function growNameRanges(body: string, sheet: string, grownRows: Grown[]): string
     if (!qualified) return whole;
     const label = unescapeXml(qualified);
     const name = label.startsWith("'") ? label.slice(1, -1).replace(/''/g, "'") : label;
-    if (name.toLowerCase() !== sheet.toLowerCase()) return whole;
+    if (!sameSheetName(name, sheet)) return whole;
     const rangeEnd = /(!\$?[A-Z]+\$?\d+:\$?[A-Z]+\$?)(\d+)\b/gi;
     return grownRows.reduce((text, grown) => growRanges(text, grown, rangeEnd), whole);
   });
