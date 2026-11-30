@@ -1,6 +1,6 @@
 // @vitest-environment node
-// Editing the control file's `limits.busyTries`, `limits.dropTries` and `timings.processWait` changes how often North is
-// asked again when it is busy or drops a request, and how long an uploaded file may be processed.
+// Editing the control file's `limits.busyTries`, `limits.dropTries` and `timings.processWait` changes how often
+// North is asked again when it is busy or drops a request, and how long an uploaded file may be processed.
 import { describe, expect, it, vi } from 'vitest';
 import { northService } from '../../src/backend/north';
 import { tokenHolder } from '../../src/backend/signInToken';
