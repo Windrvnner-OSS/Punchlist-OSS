@@ -8,6 +8,7 @@ import { setLogQuestion, showsLogQuestion } from './refusedCommands';
 import { openNewDeal } from './dealFolders';
 import { openAddUnresolved } from './addUnresolved';
 
+import { wordStartMatcher } from '../domain/words';
 export type SlashCommandId = 'unresolved' | 'logQuestion' | 'newDeal';
 /** `command`: what the menu shows and typing after "/" matches; `about`: what it does, under it in the menu. */
 export interface SlashCommand { id: SlashCommandId; command: string; about: string }
@@ -28,8 +29,8 @@ const COMMANDS: (SlashCommand & { deal: boolean })[] = [
  */
 export function slashCommands(scope: Scope, text: string): SlashCommand[] | null {
   if (!text.startsWith('/') || text.includes('\n')) return null;
-  const typed = text.slice(1).toLowerCase();
-  return COMMANDS.filter((command) => (!command.deal || scope.kind === 'deal') && command.command.includes(typed))
+  const matches = wordStartMatcher(text.slice(1));
+  return COMMANDS.filter((command) => (!command.deal || scope.kind === 'deal') && matches(command.command))
     .map(({ id, command, about }) => ({ id, command, about }));
 }
 
