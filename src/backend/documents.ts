@@ -163,8 +163,12 @@ const REST_MS = 10_000;
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const KEPT_OPEN = 20;                                          // converted PDFs kept for the documents a person has open
 
-/** a file found under a folder: where it is, its place from the folder's top, and its size and date */
-export interface Listed { abs: string; rel: string; size: number; mtimeMs: number }
+/**
+ * A file found under a folder: where it is, its place from the folder's top, and its size and date. `unreadable` is the
+ * code of the error that stopped its details being read (locked, not allowed, or a share failing for it): it is still
+ * listed, with no size or date, so that indexing names it instead of dropping it.
+ */
+export interface Listed { abs: string; rel: string; size: number; mtimeMs: number; unreadable?: string }
 /**
  * Every file under a folder, in a fixed order; housekeeping files (SKIP) are left out. Read without holding up everything
  * else this process does: the look at an indexed deal's folders runs on a timer, on a data room of thousands of files over
@@ -184,12 +188,16 @@ export async function walk(dir: string, failed?: { dir: string; code: string }[]
     const kept = entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)).filter((e) => !SKIP.test(e.name));
     // the files of one folder are looked at a few dozen at a time; their order in the listing stays the folder's order
     const stats = new Map<string, fs.Stats>();
+    const unreadable = new Map<string, string>();
     const files = kept.filter((e) => e.isFile());
     for (let i = 0; i < files.length; i += 32) {
       await Promise.all(files.slice(i, i + 32).map(async (e) => {
         try {
           stats.set(e.name, await fs.promises.stat(path.join(d, e.name)));
-        } catch { /* gone since it was listed */ }
+        } catch (err) {
+          const code = (err as { code?: string })?.code ?? '';
+          if (code !== 'ENOENT') unreadable.set(e.name, code || 'UNKNOWN');   // ENOENT: gone since it was listed
+        }
       }));
     }
     for (const e of kept) {
@@ -198,7 +206,9 @@ export async function walk(dir: string, failed?: { dir: string; code: string }[]
       if (e.isDirectory()) await into(abs, r);
       else {
         const st = stats.get(e.name);
+        const code = unreadable.get(e.name);
         if (st) out.push({ abs, rel: r, size: st.size, mtimeMs: st.mtimeMs });
+        else if (code) out.push({ abs, rel: r, size: 0, mtimeMs: 0, unreadable: code });
       }
     }
   };
@@ -522,7 +532,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     // moved or renamed: look through the deal's folders for the same contents
     let folders: string[] = []; try { folders = await o.folders(dealId); } catch { /* none to look in */ }
     for (const folder of folders) for (const f of await walk(localOf(dealId, folder))) {
-      if (f.size !== d.size || hashOf(f.abs, f) !== d.hash) continue;
+      if (f.unreadable || f.size !== d.size || hashOf(f.abs, f) !== d.hash) continue;
       try { say(dealId, { docId: d.docId, hash: d.hash, name: path.basename(f.abs), folder, rel: f.rel, size: f.size, ...(d.pages !== undefined ? { pages: d.pages } : {}), ...(d.via !== undefined ? { via: d.via } : {}), ...(d.tracked !== undefined ? { tracked: d.tracked } : {}) }); } catch { /* found all the same */ }
       saveHashes(true); return f.abs;
     }
@@ -822,6 +832,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     // `size` is the size of the bytes the fingerprint was worked out from, so that the two always describe the same file; `failed` says the file is known, from this session, not to turn into pages
     const bring = async (i: number): Promise<{ hash: string | null; local: string | null; size: number; broke?: string; failed?: boolean; read?: boolean }> => {
       const { f, folder } = list[i]; const name = path.basename(f.abs); const had = hashes[f.abs];
+      if (f.unreadable) return { hash: null, local: null, size: 0 };         // its details could not be read: it is named, not read
       const hash = had && had.size === f.size && had.mtimeMs === f.mtimeMs ? had.hash : null;
       if (hash && !need(name, known(dealId, docIdFor(hash)))) return { hash, local: null, size: f.size };
       const no = unpagedHere.get(f.abs); if (hash && no && no.size === f.size && no.mtimeMs === f.mtimeMs) return { hash, local: null, size: f.size, failed: true };
@@ -1213,7 +1224,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     sameRoom: safe(async (paths: string[], dealIds: string[]): Promise<Result<RoomMatch[]>> => {
       // the folders' files as the New deal form listed them, each with its path from the folder's own name
       const withRoom = async (p: string) => (await listing(p)).map((f) => ({ ...f, room: roomPath({ folder: p, rel: f.rel }) }));
-      const files = (await Promise.all(paths.filter(isDir).map(withRoom))).flat();
+      const files = (await Promise.all(paths.filter(isDir).map(withRoom))).flat().filter((f) => !f.unreadable);
       if (!files.length) return ok([]);
       const out: RoomMatch[] = [];
       for (const dealId of dealIds) {

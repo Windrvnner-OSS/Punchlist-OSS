@@ -255,6 +255,27 @@ describe('documents on real folders', () => {
         /10 files could not be turned into pages and were not indexed: .*folder 1\/empty 0\.pdf/,
       );
     }, 120000);
+    it('a file whose details cannot be read (locked, not allowed, or the share failing for it) is listed as unreadable and named', async () => {
+      const root = tmp(); const vdr = path.join(root, 'vdr');
+      for (let i = 0; i < 300; i++) put(vdr, `folder ${i % 10}/doc ${i}.pdf`, pdf(`document ${i}`));
+      const codes = ['EBUSY', 'EACCES', 'EPERM', 'EIO'];
+      const locked = (p: unknown) => typeof p === 'string' && /doc [12]\d\.pdf$/.test(p);   // 20 files
+      const pstat = fs.promises.stat;
+      const spy = vi.spyOn(fs.promises, 'stat').mockImplementation((async (p: fs.PathLike, o?: fs.StatOptions) => {
+        if (locked(p)) throw Object.assign(new Error('stat failed'), { code: codes[String(p).length % 4] });
+        return pstat(p, o as never);
+      }) as never);
+      try {
+        const listed = await walk(vdr);
+        const unreadable = listed.filter((f) => f.unreadable);
+        expect(listed.length).toBe(300);
+        expect(unreadable.length).toBe(20);
+        expect(unreadable.every((f) => f.size === 0 && codes.includes(f.unreadable as string))).toBe(true);
+        const a = pc(root, 'office'); const p = await indexAll(a, vdr);
+        expect(p.log.join('\n')).toMatch(/^20 files could not be read: /m);
+        expect(a.docs.records('d1').length).toBe(280);
+      } finally { spy.mockRestore(); }
+    }, 120000);
     it('an empty spreadsheet is named as not read on every run, never recorded as having no text', async () => {
       const root = tmp(); const vdr = path.join(root, 'vdr');
       for (let i = 0; i < 50; i++) put(vdr, `doc ${i}.pdf`, pdf(`document ${i}`));
