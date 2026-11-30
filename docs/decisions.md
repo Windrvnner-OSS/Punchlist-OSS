@@ -413,8 +413,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 [CLAUDE.md](../CLAUDE.md) covers how to work on the app: commits, checks, mock-ups, readable code, and asking before design decisions. Beyond it, these rules apply:
 
 - The file is the source of truth. The app never changes, repairs, normalizes or reinterprets content handed to it; what
-  it shows matches what the file's native app shows. This covers what a file holds; the rules that find a deal or folder
-  by name (the "Project " prefix, matching names ignoring how many spaces lie between words) are deliberate and act on names, never on file content.
+  it shows matches what the file's native app shows. This covers what a file holds; the rules that find a deal by name
+  (the "Project " prefix, matching names ignoring how many spaces lie between words) are deliberate and act on names,
+  never on file content.
 - Text a file holds or the model writes is stored, shown and written back as given, edge spaces and tabs included (#1215).
 - That covers a model's answer, title, quote, reason, paragraphs, rewording, question wording and merged answer, a left-out line, a firm, a log's name and a file's name (#1215).
 - A value a file gives is compared with the app's character for character: a name, a workstream, a response, a cell of a kept edit (#1215).
