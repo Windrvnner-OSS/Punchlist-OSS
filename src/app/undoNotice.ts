@@ -10,7 +10,7 @@ import type { State } from './state';
 
 type Notice = State['ui']['toasts'][number];
 type NoticeAction = Notice['action'];
-type UndoNotice = Pick<Notice, 'id' | 'text' | 'glyph' | 'action'>;
+type UndoNotice = Pick<Notice, 'id' | 'text' | 'glyph' | 'action' | 'cut' | 'dealIds'>;
 
 type Notices = Pick<State['ui'], 'toasts'>;
 
@@ -29,12 +29,18 @@ export function latestUndoNotice(ui: Notices): Notice | undefined {
 }
 
 /**
- * Replace literal deal names in a notice with their display forms, in deal order.
+ * Replace the names of the deals a notice carries by id (`dealIds`) with their display forms, the longest name first
+ * so a name inside another's is not cut out of it. A deal the notice does not carry is never touched, whatever its
+ * name.
  * The notice keeps the original text for its tooltip.
  */
-export function replaceNoticeDealNames(s: Pick<State, 'deals'>, text: string, displayName: (name: string) => string) {
-  for (const { name } of Object.values(s.deals)) {
-    if (text.includes(name)) text = text.split(name).join(displayName(name));
+export function replaceNoticeDealNames(
+  s: Pick<State, 'deals'>, notice: Pick<Notice, 'text' | 'dealIds'>, displayName: (name: string) => string,
+) {
+  const names = (notice.dealIds ?? []).flatMap((id) => s.deals[id]?.name ?? []);
+  let text = notice.text;
+  for (const name of [...new Set(names)].sort((a, b) => b.length - a.length)) {
+    text = text.split(name).join(displayName(name));
   }
   return text;
 }
@@ -46,11 +52,13 @@ const CAN_CLEAR: ReadonlySet<string> = new Set(['storageFull', 'unreachable']);
  * Signed out, nothing can run: says so, and shows the notice again with its action, to stay until it is used after
  * sign-in or dismissed (it would otherwise go after `Store.TOAST_MS`). Returns whether it was signed out.
  */
-export function keepUntilSignedIn(store: Store, text: string, glyph: Notice['glyph'], action: NoticeAction): boolean {
+export function keepUntilSignedIn(
+  store: Store, text: string, glyph: Notice['glyph'], action: NoticeAction, shown: Pick<Notice, 'cut' | 'dealIds'> = {},
+): boolean {
   const signedOut = store.readOnly();
   if (!signedOut) return false;
   store.toast(signedOut, 'warn');
-  store.toast(text, glyph, action, true);
+  store.toast(text, glyph, action, true, undefined, shown.cut, shown.dealIds);
   return true;
 }
 
@@ -59,7 +67,9 @@ export async function undoFromNotice(store: Store, notice: UndoNotice): Promise<
   store.dismissToast(notice.id);   // at once: the panel the undo changes takes back the focus the button had
   const opId = notice.action?.opId;
   if (!opId) return;   // only a notice with an Undo comes here; its callers check
-  if (keepUntilSignedIn(store, notice.text, notice.glyph, notice.action)) return;
+  if (keepUntilSignedIn(store, notice.text, notice.glyph, notice.action, notice)) return;
   const result = await store.undo(opId);
-  if (!result.ok && CAN_CLEAR.has(result.error.kind)) store.toast(notice.text, notice.glyph, notice.action);
+  if (!result.ok && CAN_CLEAR.has(result.error.kind)) {
+    store.toast(notice.text, notice.glyph, notice.action, false, undefined, notice.cut, notice.dealIds);
+  }
 }

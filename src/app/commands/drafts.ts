@@ -11,7 +11,7 @@ import { define } from '../command';
 import { Question, QuestionId, DealId, Source, wordingHash , localYmd, Finding } from '../../domain/model';
 import { setResponse, setQuestionStatus, isDraftStale } from '../../domain/transitions';
 import { ok, fail, notFound, rejected } from '../../domain/result';
-import { CHANGED_ELSEWHERE } from '../changedElsewhere';
+import { changedElsewhere } from '../changedElsewhere';
 
 const Target = z.object({ dealId: DealId, questionId: QuestionId });
 
@@ -125,7 +125,7 @@ export const AcceptDraft = define({
       if (!q.draft || q.draft.status !== 'found') return fail(rejected('There is no draft to take'));
       if (isDraftStale(q)) return fail(rejected('The question changed since this was drafted; draft it again'));
       if (q.response.trim() && !input.replace) return fail(rejected('This question already has a response'));
-      if (input.over !== undefined && q.response !== input.over) return fail({ kind: 'conflict', message: CHANGED_ELSEWHERE });
+      if (input.over !== undefined && q.response !== input.over) return fail(changedElsewhere('conflict'));
       const linked = q.linkedFinding ? state.findings[q.linkedFinding] : undefined;
       const prov = { origin: 'ai' as const, sources: q.draft.sources, actor: ctx.actor, at: ctx.at };
       const r1 = setResponse(q, q.draft.text, prov, linked, { at: ctx.at, actor: ctx.actor });

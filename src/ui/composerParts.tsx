@@ -8,6 +8,7 @@ import { attachFiles, removeAttachment, addToSources, MAX_ATTACHED } from '../ap
 import { canAddToSources } from '../app/citations';
 import type { Scope } from '../app/conversations';
 import type { Attachment } from '../app/state';
+import { canChooseModel } from '../app/dealUi';
 
 /** Where the files attached in a conversation go: a deal (and finding), or the person's own files. */
 export type AttachTarget = { dealId: string; findingId?: string; conv: string };
@@ -84,7 +85,7 @@ export function ModelPill({ open, setOpen, up = true }: {
   const store = useStore();
   const state = useAppState();
   useDismiss(open, () => setOpen(false), '.mwrap');
-  if (state.models.length < 2) return null;
+  if (!canChooseModel(state)) return null;
   const current = state.models.find((model) => model.id === state.model);
   const choose = (id: string) => {
     store.setPrefs({ model: id });
