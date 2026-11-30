@@ -164,6 +164,11 @@ const SPEC = {
     ),
     medium: text('Affects terms in the documents or the base case', 'What a Medium risk means in the deal memo.', 1, 160),
     low: text('No effect on terms', 'What a Low risk means in the deal memo.', 1, 160),
+    riskWords: count(200, 'Most words in the write-up of one key risk in the deal memo. A longer one is sent back to '
+      + 'be shortened, and kept as the model wrote it if it stays long.', 50, 1000),
+    summaryWords: count(170, "Most words the model is asked to write in the memo's one-page summary; the summary and "
+      + "its table must still fit the memo's first page.", 50, 1000),
+    riskTitleWords: count(12, 'Most words the model is asked to use for the title of a risk in the deal memo.', 3, 50),
     keyRisks: count(8, 'Most High and Medium risks written out in the body of the deal memo; every High risk is, and the rest go to its appendix.', 1, 20),
   },
   north: {
@@ -297,6 +302,13 @@ const SPEC = {
     compactAt: count(125_000, 'Tokens at which a long conversation is compacted into a file.', 20_000, 180_000),
     compactShare: count(80, 'Percent of limits.inputTokens at which a long conversation is compacted, when that comes before limits.compactAt.', 30, 95),
     partShare: count(60, 'Percent of limits.outputTokens, and of limits.inputTokens, that a batch of items is sized to fill. The rest is margin: what an item takes is only estimated, and the prompt\'s own words and documents also count.', 20, 95),
+    textShare: count(
+      90,
+      "Percent of Excel's 32,767-character cell limit that text a model writes is asked to stay within. Text that runs "
+        + 'over it is sent back to be shortened, never cut.',
+      50,
+      99,
+    ),
     checkReplyTokens: count(250, 'About how many tokens the standard model\'s reply on one checklist item takes (a place and its quote, or a finding written up), to size a check\'s batches.', 10, 5_000),
     glanceReplyTokens: count(
       20,
@@ -312,7 +324,11 @@ const SPEC = {
     chatTurns: count(25,
       'About how many turns one run of the chat agent, in a chat or of the check agent on a batch of items, '
       + 'takes before it answers with what it has. At least two, so that a run can use a tool and then answer.', 2, 100),
-    aiRetries: count(2, 'Times an AI call that failed, or gave an empty reply, is asked again quietly before the failure is shown. A service that cannot be reached is waited for instead.', 0, 5),
+    aiRetries: count(2,
+      'Times an AI call that failed, or gave an empty reply, is asked again quietly before the failure is shown, '
+      + 'and a busy or dropped model service is asked again as often by the OpenAI-compatible, Claude and cloud '
+      + 'connectors (North uses limits.busyTries and limits.dropTries). '
+      + 'A service that cannot be reached is waited for instead.', 0, 5),
     askedCutoff: count(
       80,
       "Percent of an unresolved point's words (as the search index keeps them) that an open question must name " +
@@ -342,6 +358,66 @@ const SPEC = {
       200,
     ),
     folderDocs: count(200, 'A folder the chat is asked to read is always read whole, a batch of limits.docsPerCall at a time; one with more documents than this is started only once the person says so.', 8, 5000),
+    describeAtOnce: count(4, 'Documents described at the same time in the background (one call each, a few at a '
+      + 'time so reading the deal is not held up).', 1, 20),
+    sameAtOnce: count(4, 'Parts of the duplicate check, or of a list of points compared with the findings, asked at '
+      + 'the same time.', 1, 20),
+    folderAtOnce: count(3, 'Batches of a folder review the chat agent reads at the same time.', 1, 20),
+    checklistBatch: count(120, 'Most checklist items sent in one call when a list is brought in, reworded, merged or '
+      + 'phrased; fewer when the output limit is small, and halved after a cut-off.', 10, 1000),
+    sameBatch: count(3000, 'Most items asked about in one call of the duplicate check; a list this long or shorter is '
+      + 'asked about whole, so the model compares each item with every other.', 100, 20_000),
+    issuesBatch: count(400, 'Most points titled and compared with the findings in one call; a list of deal size is one '
+      + 'call.', 10, 5000),
+    memoRateBatch: count(40, 'Most open findings rated for the deal memo in one call.', 5, 500),
+    heardBatch: count(50, 'Most responses the fast model is asked about in one call, to find which open findings each '
+      + 'could change.', 5, 500),
+    arrivals: count(100, 'Most new documents put to the fast model in one question, to find which findings and '
+      + 'items they could affect.', 10, 1000),
+    sortPaths: count(150, 'Most document paths shown to the fast model in one call when it sorts out which documents '
+      + 'are reports.', 10, 1000),
+    coreBest: count(100, "How many of a deal's best-ranked documents head the core set, and are described up front "
+      + '(not the pool the fast model picks from; that is limits.shortlist).', 10, 1000),
+    titleWords: count(40, "How many words of a document's first page make its title in the search index. A change "
+      + 'applies to documents indexed after it; those already indexed keep their title until read again.', 5, 200),
+    whyWords: count(20, 'Most words the model is asked to use for the one-sentence reason it gives with a suggested '
+      + 'answer.', 5, 200),
+    titleMax: count(300, 'Most characters in the title a person gives a finding.', 50, 1000),
+    dealNameMax: count(120, 'Most characters in the name of a deal, "Project " included. A recovered copy adds '
+      + ' (recovered) to its name.', 40, 255),
+    folderLabelMax: count(60, "Most characters in a deal folder's label.", 20, 255),
+    undoKept: count(200, 'Settled operations kept for Undo. The journal may hold 50 more before the oldest are '
+      + 'pruned; the last import of each deal is always kept.', 50, 5000),
+    auditEntries: count(200, "Most entries of a record's change history read for its audit trail.", 10, 100_000),
+    putAwayKept: count(2000, 'Suggestions put away with Not this one that are remembered on a PC; past this many the '
+      + 'oldest come back as suggestions.', 100, 100_000),
+    folderChatsKept: count(30,
+      'Folder reads the chat agent remembers (by conversation, folder and what it was read for), '
+      + 'for a run of the app; the least recent are forgotten, and read again if asked for.', 5, 1000),
+    openPdfsKept: count(20, 'Documents converted to PDF that are kept for the documents a person has open.', 1, 500),
+    historyTurns: count(6, 'Most recent messages of a chat sent to the model with the next question.', 1, 50),
+    describeTries: count(3,
+      'Times a document the model cannot describe, or a look or read of it that cannot finish, is '
+      + 'tried before it is left alone for good; it is still found by its path and its words. Later tries wait '
+      + 'timings.describeRest, then five times as long after each failure.', 1, 5),
+    replyTries: count(5,
+      'Times a reply to a person that could not be saved is tried again with its kept text before it '
+      + 'is held for the person to retry.', 1, 20),
+    logRetries: count(40, 'Times a Q&A log file that is busy (open elsewhere) is tried again, timings.logRetryEvery '
+      + 'apart, before the person is told.', 1, 1000),
+    recordTries: count(3,
+      "Times a finished folder look's counts are written to the deal again after another PC's change "
+      + 'reached it first (timings.recordWait between tries).', 1, 20),
+    busyTries: count(3, 'Times a call to the model service that says it is busy is made in all, the first included, '
+      + 'before the service counts as not reached.', 1, 10),
+    dropTries: count(2, 'Times a call to the model service that lost its connection is made again before the '
+      + 'service counts as not reached.', 0, 10),
+    stuckParts: count(3, 'Parts of a model call cut off even when asked alone, one after another, after which a run '
+      + 'stops asking.', 1, 20),
+    replanNow: count(10, 'Times a reply refused because another PC\'s change reached the folder first is planned again '
+      + 'at once while more changes keep arriving.', 1, 100),
+    ssoTries: count(3, 'Times single sign-on opens by itself when its tokens are refused soon after they were taken, '
+      + 'before the person is asked to sign in.', 1, 20),
   },
   timings: {
     roundLapse: time(15 * MINUTE, 'A PC in a shared check that is quiet this long has gone; the others take its work.', 1 * MINUTE, 2 * HOUR),
@@ -362,6 +438,20 @@ const SPEC = {
     folderRetryEvery: time(15 * SECOND, 'How often it looks again during that wait.', 1 * SECOND, 5 * MINUTE),
     folderCheck: time(5 * MINUTE, "How often each PC lists the folders of its deals (names, sizes and dates; nothing is opened) to find documents added, changed or removed since they were read; closed deals are left out. Also done when a deal is opened and before each check.", 1 * MINUTE, 24 * HOUR),
     checkFolderWait: time(2 * MINUTE, 'How long a check waits for documents it has just found in the data room to be read before it starts without them; they are checked once they are read.', 10 * SECOND, 30 * MINUTE),
+    convertWait: time(2 * MINUTE,
+      'How long converting one document to PDF (a Word, PowerPoint or spreadsheet file) may '
+      + 'take before it counts as failed; a failed read is tried again the next time the document is read.',
+      10 * SECOND, HOUR),
+    describeRest: time(MINUTE, 'Wait after a document could not be described, before it is tried again (and five times '
+      + 'as long after each further failure; see limits.describeTries).', 10 * SECOND, HOUR),
+    processWait: time(5 * MINUTE, 'How long an uploaded file may be processed by the model service before it counts as '
+      + 'failed.', 10 * SECOND, HOUR),
+    recordWait: time(2 * SECOND,
+      "Wait before a finished folder look's counts are written to the deal again.", SECOND, MINUTE),
+    replyRetryFirst: time(5 * SECOND, 'First wait before a reply that could not be saved is tried again; it doubles '
+      + 'each time up to timings.replyRetryMax.', SECOND, MINUTE),
+    replyRetryMax: time(MINUTE, 'Longest wait between tries of a reply that could not be saved.', MINUTE, HOUR),
+    logRetryEvery: time(30 * SECOND, 'How often a busy Q&A log file is tried again (limits.logRetries).', SECOND, HOUR),
   },
   lists: {
     searchFiller: words([
@@ -445,13 +535,15 @@ page pages www http https com`.split(/\s+/),
       'supplemental indenture', 'side letter', 'joinder', 'waiver', 'novation', 'addendum', 'rider', 'change order', 'co', 'pco', 'variation order', 'variation', 'vo', 'signature page',
       'omnibus amendment', 'waiver and amendment', 'deed of amendment', 'deed of variation', 'amendment agreement', 'amendment and restatement agreement', 'supplemental agreement',
       'supplemental deed', 'deed of novation', 'novation agreement', 'joinder agreement'],
-      'Words that name a part of an agreement or a change to it, abbreviations included (lower case, singular): a document named with one (Schedule 3, First Amendment, Side Letter re PPA) is never in a series.', 1, 200),
+      'Words that name a part of an agreement or a change to it, abbreviations included (lower case, singular): '
+        + 'a document named with one (Schedule 3, First Amendment, Side Letter re PPA) is never in a series.', 1, 200),
     instrumentWords: words(['agreement', 'contract', 'lease', 'deed', 'guarantee', 'guaranty', 'policy', 'permit', 'license', 'licence', 'bond', 'opinion', 'easement', 'mortgage', 'indenture',
       'debenture', 'charge', 'note', 'fee letter', 'letter of credit', 'confirmation', 'certificate of incorporation', 'certificate of formation', 'estoppel', 'consent', 'notice to proceed'],
       'Words that make a document an instrument (lower case, singular): one other documents can belong to, and never a series member, so "Lease Agreement - Parcel 12" stays its own document.', 1, 200),
     seriesWords: words(['report', 'minutes', 'log', 'statement', 'accounts', 'invoice', 'notice of borrowing', 'borrowing request', 'drawdown request', 'request for information', 'rfi', 'letter',
       'correspondence', 'return', 'certificate of insurance', 'newsletter', 'update', 'sheet', 'photo', 'photograph', 'drawing'],
-      'Kinds of periodic or running records (lower case, singular): only these make a series (monthly reports, board minutes, notices of borrowing).', 1, 200),
+      'Kinds of periodic or running records (lower case, singular): only these make a series '
+        + '(monthly reports, board minutes, notices of borrowing).', 1, 200),
     partWords: words(['phase', 'parcel', 'tract', 'lot', 'unit', 'site', 'block', 'wtg', 'turbine', 'holdco', 'project', 'plant', 'investor', 'title', 'register', 'account', 'pad', 'building',
       'area', 'zone', 'trade', 'landowner', 'lender', 'bank', 'spv'],
       'Words after which a number names a part, not a period (Parcel 12, WTG 07, Phase 2): such documents are never folded into a series (lower case).', 1, 200),

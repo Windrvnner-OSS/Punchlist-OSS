@@ -65,6 +65,9 @@ export function deletedRows(notes: ShownNote[]): DeletedRow[] {
   ]).sort((a, b) => b.at.localeCompare(a.at));
 }
 
+/** Group labels show once Deleted holds more than one group, or a removed list beside a group (#1397). */
+export const showsGroupLabels = (groupCount: number, listCount: number) => groupCount > 1 || listCount > 0;
+
 export function deletedGroups(state: DeletedState, dealId: string) {
   const rows = deletedRows(visibleDeletedNotes(state, dealId));
   return (['finding', 'question'] as const).map((kind) => ({

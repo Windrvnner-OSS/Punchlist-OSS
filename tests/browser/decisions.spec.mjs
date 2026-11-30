@@ -4,6 +4,7 @@ import { openRename } from './dealMenu.mjs';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { openOnFindings } from './landing.mjs';
 import { followUp } from './followUp.mjs';
+import { noticeClock } from './noticeClock.mjs';
 import {
   checkHeadingRecovery, checkHeadingRow, checkKeptHeading, checkMouseStep, checkPendingSheetStep,
   checkManualLayout, headingWorkbook,
@@ -53,17 +54,13 @@ const apart = (a, b) => !a || !b || a.r <= b.l || b.r <= a.l || a.b <= b.t || b.
   say('two-toasts-each-with-undo', two.length === 2 && two.every((t) => t.undo) && two[1].newest && !two[0].newest, JSON.stringify(two));
   say('toasts-clear-of-the-composer', tr.t < 60 && apart(tr, comp), JSON.stringify({ tr, comp }));
   // undo the OLDER one (reviewed), leaving the newer in place; it sits behind the newest until the deck is pointed at
-  await page.hover('.toasts'); await page.waitForTimeout(300);
+  await page.hover('.toasts');
   const fid = await page.evaluate(() => store.get().ui.route.findingId);
   await page.locator('.toast').first().locator('.tundo').click(); await page.waitForFunction(() => document.querySelectorAll('.toast').length <= 2);
-  await page.waitForTimeout(400);
   // the pointer resting on a toast stops its clock
-  await page.evaluate(() => store.toast('Stay while I read you', 'done', { label: 'Undo', run() {} }))
-  await page.hover('#toast')
-  await page.waitForTimeout(9200);
-  const held = await page.evaluate(() => [...document.querySelectorAll('.toast .ttext')].some((t) => t.textContent === 'Stay while I read you'));
-  await page.mouse.move(640, 500); await toastsGone(page);
-  say('toast-waits-while-hovered-then-goes', held);
+  const timing = await noticeClock(browser, URL);
+  await toastsGone(page);
+  say('toast-waits-while-hovered-then-goes', Object.values(timing).every(Boolean), JSON.stringify(timing));
   // reading bar
   await page.click('.opening .ref .rb'); await page.waitForSelector('.docnav'); await page.evaluate(() => store.toast('Finding marked closed', 'done', { label: 'Undo', run() {} })); await page.waitForSelector('#toast');
   const bar = await rect(page, '.docnav'), tr2 = await rect(page, '.toasts'), comp2 = await rect(page, '#pcomposer');
@@ -106,13 +103,15 @@ const apart = (a, b) => !a || !b || a.r <= b.l || b.r <= a.l || a.b <= b.t || b.
   say('attachment-stays-in-its-conversation', leakF === 0 && leakD === 0);
   await toastsGone(page);
   await page.click('.askbox .chip.att [data-addsrc]'); await page.waitForFunction((n) => store.get().findings[store.get().ui.route.findingId].sources.length === n + 1, f0.sources.length);
+  const sourceNotice = 'side-letter.pdf added to the finding’s sources';
+  await page.locator('#toast').filter({ hasText: sourceNotice }).locator('.tundo').waitFor();
   const added = await page.evaluate((i) => ({ src: store.get().findings[i].sources.at(-1),
     toast: document.querySelector('#toast .ttext')?.textContent, undo: !!document.querySelector('#toast .tundo'),
     stillOffered: !!document.querySelector('.askbox .chip.att [data-addsrc]'),
     listed: [...document.querySelectorAll('.opening .rsch-chip')].map((b) => b.textContent) }), fid);
   const once = added.listed.filter((t) => /side-letter\.pdf/.test(t)).length === 1;
   say('add-to-sources-is-explicit-with-undo', added.src.doc === 'side-letter.pdf' && added.src.loc === ''
-    && added.toast === 'side-letter.pdf added to the finding’s sources' && added.undo && !added.stillOffered && once,
+    && added.toast === sourceNotice && added.undo && !added.stillOffered && once,
     JSON.stringify(added));
   await page.click('#toast .tundo'); await page.waitForFunction((n) => store.get().findings[store.get().ui.route.findingId].sources.length === n, f0.sources.length);
   await page.fill('#pask', 'Does the side letter change this?'); await page.press('#pask', 'Enter'); await page.waitForSelector('.msgs .matt .chip.att'); await page.waitForSelector('.msgs .ai:not(.pending)', { timeout: 10000 });
@@ -304,10 +303,22 @@ const apart = (a, b) => !a || !b || a.r <= b.l || b.r <= a.l || a.b <= b.t || b.
   await page.waitForFunction((n) => { const d = Object.values(store.get().deals)[0]; const f = store.get().indexing[d.id]?.folders[0]; return (f && f.indexed > n) || d.stage === 'ready'; }, gotTo, { timeout: 20000 });
   const auto = await page.evaluate(() => { const d = Object.values(store.get().deals)[0]; return { stalled: !!document.getElementById('ix-stalled'), marked: store.get().ui.indexStalled.includes(d.id), toasts: document.querySelectorAll('.toast').length }; });
   say('indexing-left-unfinished-resumes-by-itself-when-the-app-opens', !auto.stalled && !auto.marked && auto.toasts === 0, JSON.stringify(auto));
-  await page.waitForFunction(() => Object.keys(store.get().findings).length === 3, null, { timeout: 40000 }); await page.waitForSelector('#ov-docs .dcrow .rd');
-  const s2 = await page.evaluate(() => { const d = Object.values(store.get().deals)[0]; return { stage: d.stage, done: d.folders.every((f) => f.indexed === f.files), stalled: !!document.getElementById('ix-stalled'), shown: document.querySelector('#ov-docs .dcrow .rd').textContent, live: !!document.querySelector('#ov-docs .fbar .live') }; });
+  await page.waitForFunction(() => Object.keys(store.get().findings).length === 3, null, { timeout: 40000 });
+  await page.waitForSelector('#ov-docs .dcrow .rd');
+  const s2 = await page.evaluate(() => {
+    const d = Object.values(store.get().deals)[0];
+    return {
+      stage: d.stage,
+      done: d.folders.every((f) => f.indexed === f.files),
+      stalled: !!document.getElementById('ix-stalled'),
+      shown: document.querySelector('#ov-docs .dcrow .rd').textContent,
+      live: !!document.querySelector('#ov-docs .fbar .live'),
+    };
+  });
   // (a folder's own `reviewed` count is no longer filled in: what has been read is what the backend reports, and it is on the page)
-  say('resume-finishes-and-the-first-pass-runs', s2.stage === 'ready' && s2.done && !s2.stalled && /^[\d,]+ of [\d,]+ read$/.test(s2.shown) && !s2.live, JSON.stringify(s2));
+  const resumed = s2.stage === 'ready' && s2.done && !s2.stalled && !s2.live
+    && /^[\d,]+ of [\d,]+ read$/.test(s2.shown);
+  say('resume-finishes-and-the-first-pass-runs', resumed, JSON.stringify(s2));
   say('no-page-errors-indexing', page.errors.length === 0, JSON.stringify(page.errors));
   await ctx.close(); }
 

@@ -4,6 +4,7 @@
 import { describe, it, expect } from 'vitest';
 import { setup, val, doc, deal, finding, agentFinds, sentNames, type Call } from './reviewKit';
 import type { DocRecord } from '../../src/backend/documents';
+import { roomPath } from '../../src/backend/roomPath';
 
 const CREDIT = doc(1, 'Credit Agreement.pdf', { summary: 'Senior credit agreement.', keywords: ['lock-up'] });
 const NOTICE = doc(2, 'Waiver letter.pdf', { summary: 'Letter about a waiver.' });
@@ -74,6 +75,30 @@ describe('a memo summary reads what the agent chose', () => {
   });
 });
 
+describe('a draft whose agent chose more documents than one call holds', () => {
+  it('reads the ones left over in the second round, so none it chose is dropped', async () => {
+    const recs = { d1: [CREDIT, NOTICE] };
+    const usual = agentFinds(recs, [[CREDIT], [CREDIT]]);
+    // the first search opens one document a turn: the credit agreement, then the waiver letter
+    let finds = 0;
+    let turn = 0;
+    const agent = (c: Call) => {
+      if (/This is turn 1 of/.test(c.prompt)) {
+        finds++;
+        turn = 1;
+        return usual(c);
+      }
+      turn++;
+      return finds === 1 && turn === 2 ? { tool: 'read', docs: [roomPath(NOTICE)] } : usual(c);
+    };
+    const reply = (_c: Call, n: number) => (n === 1 ? { status: 'none', need: ['the waiver'] } : { status: 'none' });
+    const s = setup(reply, recs, { width: 1, agent });
+    val(await draft(s));
+    expect(sentNames(s.calls[0])).toEqual([CREDIT.name]);
+    expect(sentNames(s.calls[1])).toEqual([NOTICE.name]);
+  });
+});
+
 describe('a memo risk whose finding already names a full call of documents', () => {
   it('reads them without asking the agent, so a broken agent changes nothing', async () => {
     const recs = { d1: [CREDIT, NOTICE, WORDY] };
@@ -119,7 +144,8 @@ describe('a memo summary whose agent cannot search', () => {
       if (isFind(c)) throw new Error('the agent broke');
       return agentFinds(recs, [[CREDIT]])(c);
     };
-    const s = setup(() => ({ paragraphs: ['A solar project.', 'Financed by a senior loan.'] }), recs, { agent: broken });
+    const rows = () => ({ paragraphs: ['A solar project.', 'Financed by a senior loan.'] });
+    const s = setup(rows, recs, { agent: broken });
     await deal(s.repo);
     expect((await s.ai.memo!('d1')).ok).toBe(false);
     expect(s.calls).toEqual([]);

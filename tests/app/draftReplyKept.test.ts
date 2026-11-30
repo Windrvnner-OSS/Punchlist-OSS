@@ -4,6 +4,17 @@
  * keeps showing as being written meanwhile, and a restart in between still writes it. Deal of 2,000 questions, three PCs.
  */
 import { describe, it, expect, vi } from 'vitest';
+
+const limit = vi.hoisted(() => ({ replyTries: 5, replanNow: 10 }));
+vi.mock('../../src/control', async (original) => {
+  const actual = await original<typeof import('../../src/control')>();
+  const limits = {
+    ...actual.control.limits,
+    get replyTries() { return limit.replyTries; },
+    get replanNow() { return limit.replanNow; },
+  };
+  return { ...actual, control: { ...actual.control, limits } };
+});
 import { Store } from '../../src/app/store';
 import { FIRM } from '../../src/app/state';
 import { memRepo, disk, refuse, toAQuestion, quota, type Disk } from '../adapters/memRepo';
@@ -118,6 +129,28 @@ describe('a draft reply that other PCs keep crossing', () => {
     await until(() => pendingApply(w) === 0);
     expect(w.store.liveRequests.has(opId)).toBe(false);
   });
+  it('plans a crossed reply again at once as many times as limits.replanNow says, before it waits', async () => {
+    const readsBeforeWaiting = async (times: number) => {
+      limit.replanNow = times;
+      const w = await world(); const q = w.qs()[1600];
+      const opId = await w.draft(q);
+      const fired = crossAtReread(w, q, 40);
+      const current = w.repo.peek('question', q.id)!.envelope.data as Question;
+      w.repo.peer.change(
+        'question',
+        q.id,
+        { ...current, status: 'closed', updatedAt: clock.now() },
+        { ...PCS[0], at: clock.now() },
+      );
+      w.answer(); await w.store.settled(opId);
+      limit.replanNow = 10;
+      return fired.n;
+    };
+    const few = await readsBeforeWaiting(2);
+    const many = await readsBeforeWaiting(10);
+    expect(few).toBeGreaterThan(0);
+    expect(many).toBeGreaterThan(few * 2);
+  }, 60_000);
 });
 
 describe('a draft reply while the folder cannot be written', () => {
@@ -480,6 +513,29 @@ describe('waiting replies stay cheap and end when they cannot be written', () =>
     await until(() => pendingApply(w) === 0);
   });
 
+  it.each([1, 2, 5, 8])(
+    'a folder that refuses every write is tried %i times (limits.replyTries),' +
+      ' then the reply is kept',
+    async (tries) => {
+    limit.replyTries = tries;
+    const w = await world(); const q = w.qs()[1200];
+    const opId = await w.draft(q); let refused = 0;
+    const back = refuse(
+      w.repo.shared,
+      (text) => toAQuestion(text) && text.includes('"status":"found"'),
+      () => {
+        refused++;
+        return gone();
+      },
+    );
+    w.answer(); await w.store.settled(opId);
+    await until(() => !w.store.liveRequests.has(opId), 10_000);
+    expect(w.now(q.id).draft?.status).toBe('failed');
+    expect(w.store.hasKeptReply(opId)).toBe(true);
+    expect(refused).toBe(tries);
+    back(); limit.replyTries = 5;
+  }, 30_000);
+
   it('Draft all over drafts whose tries ran out writes their kept text and asks the model for none of them', async () => {
     const w = await world((i) => i >= 600 && i < 640); let asked = 0;
     const draftFn = w.store.services.ai.draft; w.store.services.ai.draft = (async (i: any) => { asked++; return draftFn(i); }) as any;
@@ -611,6 +667,10 @@ describe('every reply gets its own five tries, start-up waits its turn, and two 
     expect(w.store.hasKeptReply(opId)).toBe(true);
     expect(pendingApply(w)).toBe(1);                                               // kept for the next start too
     await until(() => w.store.get().ui.toasts.some((t) => t.text === `Draft not saved: Q${q.n} has versions to choose between`));
+    // the refusal says by its type, not by its words, that the cause is the open choice between versions
+    const more = { dealId: w.dealId, questionId: q.id, response: 'More' } as any;
+    const refused = await w.store.dispatch(SetResponse, more, { quiet: true });
+    expect(refused).toMatchObject({ ok: false, error: { kind: 'rejected', versions: true } });
     const c = w.store.get().conflicts[q.id]; const mine = c.versions.find((v) => (v.data as Question | null)?.response === 'Typed here')!;
     expect((await w.store.dispatch(ResolveConflict, { dealId: w.dealId, recordId: q.id, keep: mine.id })).ok).toBe(true);
     w.store.retryKeptReply(opId);

@@ -30,3 +30,28 @@ export function fold(w: string): string {
 export function indexWords(text: string, filler = INDEX_FILLER): string[] {
   return tokens(text).filter((w) => !filler.has(w)).map(fold);
 }
+
+let lastTyped: { text: string; matcher: (text: string) => boolean } | undefined;
+
+/** A text's words as a person types them, in lower case: split at anything that is not a letter or a digit. */
+const typedWordsOf = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+
+/**
+ * Whether a text matches what is typed in a search box: every typed word starts a word of the text, in any order, so
+ * "contrac" finds "contract" and "cat" does not find "location". Words are split where a person types a break, so
+ * "nextera" finds "NextEra", with no plural folding. A blank box keeps every text; typed characters with no letter
+ * or digit match none. The last typed text is kept, so one search over thousands of rows splits it once.
+ */
+export function wordStartMatcher(typed: string): (text: string) => boolean {
+  if (lastTyped?.text === typed) return lastTyped.matcher;
+  const typedWords = typedWordsOf(typed);
+  const blank = !typed.trim();
+  const matcher = (text: string) => {
+    if (blank) return true;
+    if (!typedWords.length) return false;
+    const words = typedWordsOf(text);
+    return typedWords.every((typedWord) => words.some((word) => word.startsWith(typedWord)));
+  };
+  lastTyped = { text: typed, matcher };
+  return matcher;
+}

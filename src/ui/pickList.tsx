@@ -4,7 +4,7 @@ import { useDismiss } from './hooks';
 import { Icon } from './icons';
 import { ChoiceCheck } from './moreMenu';
 import { key } from '../domain/checklist';
-import { pickNames } from '../app/dealUi';
+import { offersSearch, pickNames } from '../app/dealUi';
 
 /** One of the firm's lists for a layer, and how many items it has. */
 export type PickName = { name: string; n: number };
@@ -28,9 +28,6 @@ export function wholeRows(sc: HTMLElement) {
   if (foot > 0) sc.style.maxHeight = `${foot}px`;
 }
 
-/** A menu with more lists than this opens with a search box. */
-export const SEARCH_FROM = 9;
-
 /**
  * A deal's structure, sector or technology, picked from the firm's lists for that layer: a button that opens a menu of
  * them. A value typed before the lists existed stays, shown as not in the firm's lists, until a person picks another.
@@ -50,7 +47,7 @@ export function PickList({
   const [open, setOpen] = useState(false); const [q, setQ] = useState('');
   const menu = useRef<HTMLDivElement>(null); const search = useRef<HTMLInputElement>(null);
   const close = () => setOpen(false);
-  const searching = names.length >= SEARCH_FROM;
+  const searching = offersSearch(names);
   const { known, shown } = pickNames(names, q, cur);
   const pick = (v: string) => { close(); (document.querySelector(`#${id} > button`) as HTMLElement | null)?.focus(); if (key(v) !== key(cur)) onPick(v); };
 

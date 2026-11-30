@@ -379,11 +379,8 @@ it('keeps other choices after a list replacement and a reopened Section remap (#
 it('restores checks only for identical wording returned after a failed refresh and restart (#56)', async () => {
   const questions = portfolioQuestions().slice(0, 2_000);
   const wording = { at: 120, text: 'Provide the latest independent energy yield report.' };
-  const split = {
-    at: 121, text: 'Confirm the current grid connection capacity.',
-    also: ['Provide the latest grid connection agreement.'],
-  };
-  app.store.services.ai.reword = async () => ok([wording, split]);
+  const second = { at: 121, text: 'Confirm the current grid connection capacity.' };
+  app.store.services.ai.reword = async () => ok([wording, second]);
   const prior = priorItems(questions, 'offshore wind');
   const id = await savePriorList('technology', 'Wind', prior);
   const session = await technologyReview(questions, 'Wind', false, true);
@@ -410,11 +407,11 @@ it('restores checks only for identical wording returned after a failed refresh a
   await keptImportsReady;
   const reopened = open();
   expect(reopened.view.step).toBe('review');
-  const changedSplit = { ...split, also: ['Provide an executed amendment to the grid connection agreement.'] };
+  const changedSecond = { ...second, text: 'Confirm the current grid connection capacity and its limits.' };
   const revoked = { at: 2, text: prior[2].text };
-  app.store.services.ai.reword = async () => ok([revoked, wording, changedSplit]);
+  app.store.services.ai.reword = async () => ok([revoked, wording, changedSecond]);
   await reopened.retryWording();
-  expect(reopened.view.listReview.review?.rewords.slice(-2)).toEqual([wording, changedSplit]);
+  expect(reopened.view.listReview.review?.rewords.slice(-2)).toEqual([wording, changedSecond]);
   expect(reopened.view.listReview.useReword.has(120)).toBe(true);
   expect(reopened.view.listReview.useReword.has(revoked.at)).toBe(false);
   expect(reopened.view.listReview.useReword.has(121)).toBe(false);

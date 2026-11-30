@@ -52,10 +52,15 @@ export function takeFocusAfter(): string[] {
 }
 
 /**
- * The last page left for a finding page, so deleting a finding goes back where the person came from: the Checklist
- * when it was opened there, else the Findings page. Stepping from one finding to the next does not change it.
+ * Applies the current address, then again on each hash change; the app is told the address being left, to remember the
+ * page before a finding (#1408). The first apply, on mount, leaves nothing. Returns how to stop listening.
  */
-let beforeFinding = '';
-if (typeof window !== 'undefined') window.addEventListener('hashchange', (e) => { const old = new URL(e.oldURL).hash.slice(1); if (!old.startsWith('finding-')) beforeFinding = old; });
-export const afterDeletingFinding = (dealId: string) =>
-  beforeFinding === pageHash('checklist', dealId) ? beforeFinding : pageHash('findings', dealId);
+export function followHash(store: Store, apply: () => void): () => void {
+  const changed = (event: HashChangeEvent) => {
+    store.leftAddress(event.oldURL);
+    apply();
+  };
+  apply();
+  window.addEventListener('hashchange', changed);
+  return () => window.removeEventListener('hashchange', changed);
+}

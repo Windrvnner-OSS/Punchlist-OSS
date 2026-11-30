@@ -8,7 +8,6 @@ import { watchCheck } from '../app/checking';
 import { showTip, hideTip } from './tip';
 import { ReadOnlyContext } from './editField';
 import { useAppState, useStore, fmtDate, whenText, whenInSentence, useDismiss, useMinuteTick } from './hooks';
-import { afterDeletingFinding } from './nav';
 import { Icon } from './icons';
 import { ChoiceCheck } from './moreMenu';
 import { Ref } from './ref';
@@ -411,7 +410,7 @@ export function FindingOpening({ dealId, findingId, onOpen, pane }: { dealId: st
   const del = async () => {
     const result = await store.dispatch(DeleteFinding, { dealId, findingId }, { idempotencyKey: 'fdel-' + f.id });
     // #763: the deleted page names the draft and can restore the finding with its edit.
-    if (result.ok && !editDrafts.has(f.id)) location.hash = afterDeletingFinding(dealId);
+    if (result.ok && !editDrafts.has(f.id)) location.hash = store.afterDeletingFinding(dealId);
   };
   return (
       <div class="opening">

@@ -67,7 +67,7 @@ import type { Cited, DealDoc, Run, Sent } from './agentKit';
 import { AgentRun } from './agentRun';
 import { catchUp, pageNumber, search, type What } from './agentSearch';
 import { FolderMemory, FolderReader } from './agentFolder';
-import { KeptConversation, type Turn } from './agentTalk';
+import { askTurn, KeptConversation, type Turn } from './agentTalk';
 import { inlineTools, NATIVE_TOOLS, toolSpecs } from './agentPrompts';
 import { questionIdsIn, questionsForIds } from './qaRow';
 import { docsUnusable } from './recordIds';
@@ -99,11 +99,12 @@ const REPLY_KEYS = ['tool', 'text'];
 
 export function chatAgent(kit: AgentKit, opts: AgentOptions = {}) {
   const limits: Limits = {
-    turns: Math.max(1, opts.turns ?? 25),
-    width: Math.max(1, opts.width ?? 8),
-    folderDocs: Math.max(1, opts.folderDocs ?? 200),
-    searchPage: Math.max(1, opts.searchPage ?? 25),
-    compactAt: (model) => (typeof opts.compactAt === 'function' ? opts.compactAt(model) : opts.compactAt ?? 125_000),
+    turns: Math.max(1, opts.turns ?? control.limits.chatTurns),
+    width: Math.max(1, opts.width ?? control.limits.docsPerCall),
+    folderDocs: Math.max(1, opts.folderDocs ?? control.limits.folderDocs),
+    searchPage: Math.max(1, opts.searchPage ?? control.limits.searchPage),
+    compactAt: (model) => (typeof opts.compactAt === 'function'
+      ? opts.compactAt(model) : opts.compactAt ?? control.limits.compactAt),
   };
   /**
    * the steps of answers being worked on now, by run id, for the window to ask about; dropped when the answer is
@@ -208,7 +209,7 @@ class Answering {
     const { run } = this;
     // stopped by the person: answered now, from what was found
     const last = turnNumber === this.limits.turns || this.stopped;
-    if (this.stopped && !run.steps.some((x) => x.text === 'Stopped')) {
+    if (this.stopped && !run.steps.some((x) => x.kind === 'stop')) {
       run.steps.push({ kind: 'stop', text: 'Stopped', result: 'answered from what was found', done: true });
     }
     // a turn refused as too long lists fewer tracked changes, while it lists any (#1381)
@@ -234,16 +235,7 @@ class Answering {
     if (got.length < run.whole.length) run.whole = got;
     const turn = this.turnOf(turnNumber, last, files, listing);
     this.turnNow = turn;
-    return kit.talk
-      ? this.conversation.ask(turn)
-      : kit.askJson(
-        {
-          kind: 'answer', model: question.model, system: turn.system, prompt: turn.full(true), files,
-          unusable: turn.unusable,
-        },
-        turn.keys,
-        turn.shape,
-      );
+    return askTurn(kit, question, this.conversation, turn);
   }
 
   /** the pieces of this turn's prompt */

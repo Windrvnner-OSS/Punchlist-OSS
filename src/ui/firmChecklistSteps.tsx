@@ -144,8 +144,7 @@ function rewordingRow(view: ImportView, review: Review, rewording: Rewording) {
         disabled={listReview.wording!.locked(at)} onChange={() => listReview.flipReword(at)} />
       <div>
         <div class="rv-was"><i>Was</i>{review.items[at].text}</div>
-        {[rewording.text, ...(rewording.also ?? [])].map((text, k) => (
-          <div class="rv-new" key={k}><i>New</i>{text}</div>))}
+        <div class="rv-new"><i>New</i>{rewording.text}</div>
       </div>
     </label>
   );
@@ -204,10 +203,9 @@ function reviewLine({ work, target, listReview }: ImportView): string {
   if (target.split && !work.busy) return target.splitSays;
   if (work.busy === 'importing') return 'Importing';
   if (work.busy === 'reviewing') return `Asking ${SERVICE}`;
-  const { items, reworded, split, removed } = listReview.counts;
+  const { items, reworded, removed } = listReview.counts;
   const parts = [`Import ${plural(items, 'item')}`];
   if (reworded) parts.push(`${reworded.toLocaleString('en-US')} reworded`);
-  if (split) parts.push(`${split.toLocaleString('en-US')} split`);
   if (removed) parts.push(`${removed.toLocaleString('en-US')} removed`);
   return parts.join(' · ');
 }
