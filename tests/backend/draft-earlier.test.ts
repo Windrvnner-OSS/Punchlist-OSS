@@ -105,7 +105,7 @@ describe('a draft asks a model to search the Q&A log for earlier responses', () 
     expect(s.calls.filter(isDraft).length).toBe(1);
   });
 
-  it('reuses only the questions the model gives as ids of their own, never one it mentions in other words', async () => {
+  it('reuses only the questions the model gives on a line of their own, not ones it mentions in words', async () => {
     const s = setup((c) => (isDraft(c) ? { status: 'none' } : {}), { d1: [FA] }, {
       earlier: (c) => (c.prompt.includes('You searched Q&A')
         ? { text: `${qid(1)} does not ask this.\n${qid(2)}\nNone for ${qid(3)}.` }
