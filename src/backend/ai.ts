@@ -72,7 +72,7 @@ import type { WordIndex } from './wordIndex';
 import { families, roomPath, type Draft } from './families';
 import { foldersOf, matchFolders, inside } from './folderList';
 import { cleanDrafts, againstOf, type Against } from './blacklines';
-import { coreSet, shortNamesIn, BEST as CORE_BEST } from './core';
+import { coreSet, shortNamesIn } from './core';
 import { sweep as sweepReports, type ReportLine } from './reports';
 import {
   ReportSweeps, knownFindings, raiseFinding, citeFinding, reportFindingId, reportCandidates,
@@ -1203,7 +1203,7 @@ export function nodeAi(o: AiOptions) {
   let cores = new Map<string, { key: string; ids: string[]; best: number }>();
   async function coreOf(dealId: string, quiet = false): Promise<string[]> {
     const all = o.docs.records(dealId); if (!all.length) return [];
-    if (o.coreFor) { const ids = o.coreFor(dealId); if (!quiet) describeSoon(dealId, ids.slice(0, CORE_BEST)); return ids; }
+    if (o.coreFor) { const ids = o.coreFor(dealId); if (!quiet) describeSoon(dealId, ids.slice(0, control.limits.coreBest)); return ids; }
     // Overview's figures go by the set already worked out, if any: the searches kept on items change with every result of a check, and the set is worked out again when a check or question next needs it
     const had = cores.get(dealId); if (quiet && had) return had.ids;
     // a document in a folder this person may not open is never core: core documents are kept out of every choice there, so an item that names one waits for it as its own.
@@ -1233,7 +1233,7 @@ export function nodeAi(o: AiOptions) {
     return set.ids;
   }
   /** the core documents marked for the fast model when it picks: the best 100, which come first in the set */
-  const starred = (core: string[]) => new Set(core.slice(0, CORE_BEST));
+  const starred = (core: string[]) => new Set(core.slice(0, control.limits.coreBest));
   /** take in a deal's short names, as `words` reads them */
   function learnShort(dealId: string, short: Record<string, string>, from: unknown = short) {
     if (shorts.get(dealId)?.from === from) return;
