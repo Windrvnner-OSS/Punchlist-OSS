@@ -8,13 +8,17 @@ import type { DocRecord } from '../../src/backend/documents';
 const CREDIT = doc(1, 'Credit Agreement.pdf', { summary: 'Senior credit agreement.', keywords: ['lock-up'] });
 const NOTICE = doc(2, 'Waiver letter.pdf', { summary: 'Letter about a waiver.' });
 /** shares the words of the question below, and the agent never opens it */
-const WORDY = doc(3, 'Lock-up ratio agreed memo.pdf', { summary: 'Which lock-up ratio was agreed.', keywords: ['lock-up'] });
+const WORDY = doc(3, 'Lock-up ratio agreed memo.pdf', {
+  summary: 'Which lock-up ratio was agreed.', keywords: ['lock-up'],
+});
 const QUESTION = 'Which lock-up ratio was agreed?';
 const isFind = (c: Call) => c.prompt.includes('Find the documents that answer the request below');
 
-const isFindName = (names: string[][], recs: Record<string, DocRecord[]>) => names.map((n) => n.map((x) => Object.values(recs).flat().find((r) => r.name === x)!));
+const recordsNamed = (recs: Record<string, DocRecord[]>, names: string[][]) =>
+  names.map((turn) => turn.map((name) => Object.values(recs).flat().find((r) => r.name === name)!));
 /** `agentFinds` with the documents named */
-const agentReading = (recs: Record<string, DocRecord[]>, turns: string[][]) => agentFinds(recs, isFindName(turns, recs));
+const agentReading = (recs: Record<string, DocRecord[]>, turns: string[][]) =>
+  agentFinds(recs, recordsNamed(recs, turns));
 
 const draft = (s: ReturnType<typeof setup>) => s.ai.draft({ dealId: 'd1', questionId: 'q_1', questionText: QUESTION });
 

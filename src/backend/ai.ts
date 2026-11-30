@@ -1389,8 +1389,8 @@ export function nodeAi(o: AiOptions) {
     return given.filter((r, i, all) => all.indexOf(r) === i).slice(0, Math.max(0, room));
   }
   /**
-   * The documents the check agent chooses to read for a request; none is picked by words. Empty when the agent could not
-   * be run; throws when the service cannot be reached (the path of a finding's recheck, #1442).
+   * The documents the check agent chooses to read for a request; none is picked by words. Empty when the agent
+   * could not be run; throws when the service cannot be reached (the path of a finding's recheck, #1442).
    */
   async function findFor(dealId: string, request: string): Promise<string[]> {
     if (!o.docs.records(dealId).length) return [];                     // nothing in the data room to look through
@@ -1778,7 +1778,8 @@ export function nodeAi(o: AiOptions) {
       try {
         for (const d of deals) {
           const still = `${lookFor}\nWhat has been read does not settle it. Still needed: ${need.join('; ')}`;
-          const extra = recordsFor(d, await findFor(d, still), Infinity).filter((r) => !have.has(r.docId)).slice(0, room);
+          const found = recordsFor(d, await findFor(d, still), Infinity);
+          const extra = found.filter((r) => !have.has(r.docId)).slice(0, room);
           if (extra.length) extras.push({ d, recs: extra });
         }
       }
