@@ -315,7 +315,10 @@ export const ApplyReassessment = define({
       || (markOf(f) !== input.from.mark && !fromCited) || unread.length > 0
       || responses !== input.from.responses);
     const mark = reassessedMark(f, news, input.from?.responses, responses);
-    const next: Finding = { ...f, body: input.result.body, sources, ownWords: reworded ? undefined : f.ownWords, ...mark, updatedAt: ctx.at, ...(cleared ? { reviewed: null } : {}) };
+    const next: Finding = {
+      ...f, body: input.result.body, sources, ownWords: reworded ? undefined : f.ownWords, ...mark,
+      updatedAt: ctx.at, ...(cleared ? { reviewed: null } : {}),
+    };
     return ok({
       dealId: f.dealId,
       upserts: [{ kind: 'finding', record: next, expectedRev: f.rev }],

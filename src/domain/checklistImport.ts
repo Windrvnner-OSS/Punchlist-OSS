@@ -53,9 +53,16 @@ export function sameWording(items: { text: string }[]): number[][] {
  * then: each row whose wording matches an item's `was` (by key) and not already its new wording, with that new
  * wording. A row that matches no earlier rewording is left to the model's suggestions, if any.
  */
-export function earlierRewordings(items: { text: string }[], before: { text: string; was?: string }[] | undefined): { at: number; text: string }[] {
+export function earlierRewordings(
+  items: { text: string }[], before: { text: string; was?: string }[] | undefined,
+): { at: number; text: string }[] {
   // a row the file had twice (in two sections), reworded alike, left the same wording twice: that is one rewording
   const by = new Map<string, string>();
-  for (const it of before ?? []) if (it.was && key(it.was) !== key(it.text) && !by.has(key(it.was))) by.set(key(it.was), it.text);
-  return items.flatMap((it, at) => { const text = by.get(key(it.text)); return text === undefined ? [] : [{ at, text }]; });
+  for (const it of before ?? []) {
+    if (it.was && key(it.was) !== key(it.text) && !by.has(key(it.was))) by.set(key(it.was), it.text);
+  }
+  return items.flatMap((it, at) => {
+    const text = by.get(key(it.text));
+    return text === undefined ? [] : [{ at, text }];
+  });
 }

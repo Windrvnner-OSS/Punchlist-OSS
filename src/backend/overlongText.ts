@@ -1,5 +1,5 @@
 // A model's text goes into one Excel cell. A reply with text over the target (`limits.textShare` of a cell) cannot
-// be used: it is asked again like any reply its caller cannot use, and is never cut (docs/decisions.md, Excel's cell limit).
+// be used: it is asked again like any reply its caller cannot use, and is never cut (docs/decisions.md, cell limit).
 import { overTarget } from '../domain/importExport';
 import { readJson } from './lenient';
 

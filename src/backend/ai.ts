@@ -705,6 +705,18 @@ export function nodeAi(o: AiOptions) {
       + ' and figure; say nothing about how the point was found. Give every point a question, with that point\'s id.',
     `Reply as JSON: {"items": [{"id": "${points[0].id}", "text": "…"}]}`,
   ].join('\n');
+  /** what `reword` asks for a part of a checklist, its items numbered per prompt since they carry no record ids (#1162) */
+  const rewordAsk = (model: string, part: string[]): Ask => {
+    const intro = ['These are items of a due diligence checklist for project-finance deals. Each will be checked',
+      'against a deal\'s documents, so each should say plainly one thing that must be true.'].join(' ');
+    const asking = ['Propose new wording only for an item that is unclear (shorthand, an abbreviation a reader may not',
+      'know, a bare noun). Keep its meaning exactly: add nothing, drop nothing, keep every figure. Write each item as',
+      'one plain sentence saying what must be true. Leave out every item that reads well already.'].join(' ');
+    const items = part.map((t, n) => `${n + 1}: ${t.replace(/\s+/g, ' ')}`).join('\n');
+    const shape = 'Reply as JSON: {"items": [{"n": 3, "text": "…"}]}';
+    return { kind: 'reword', split: true, model, system: JSON_ONLY, unusable: overlongText,
+      prompt: `${intro}\n${items}\n\n${asking}\n${shape}` };
+  };
   /** why a `phrase` reply brought no question back, as the run's failure says it when no point gets one */
   const phraseWhy = (cut: boolean, reply: { items?: unknown } | null) => {
     if (cut) return `${SERVICE}’s reply was cut off, so nothing was added`;
@@ -2376,8 +2388,8 @@ export function nodeAi(o: AiOptions) {
     /**
      * The deal memo's summary and ratings. Each open finding is rated High, Medium or Low against the control file's
      * definitions; a rating is kept in the deal's check log, which every PC reads, and holds until the finding's words
-     * change, so two memos agree. The summary is facts only, as its prompt says; an empty reply is sent back once, then to
-     * the thorough model, and a summary that cannot be written fails the memo (#1065).
+     * change, so two memos agree. The summary is facts only, as its prompt says; an empty reply is sent back once,
+     * then to the thorough model, and a summary that cannot be written fails the memo (#1065).
      * The open findings are then grouped into risks, and each key risk is written up from its findings' documents;
      * the summary says what the project is, read from the core documents.
      */
@@ -2614,12 +2626,13 @@ export function nodeAi(o: AiOptions) {
       const done = await inParts(i.items, partSize({ cap: CHECKLIST_BATCH, out: control.limits.rewordReplyTokens, outLimit: outLimit(fast), in: tokensEach(i.items), inLimit: inLimit(fast) }), async (part) => {
         let reply: { items?: unknown } | null; let cut = false;
         // the items come as texts with no record ids, so they are numbered per prompt (#1162)
-        try { reply = await askJson({ kind: 'reword', split: true, model: fast, system: JSON_ONLY, prompt: `These are items of a due diligence checklist for project-finance deals. Each will be checked against a deal's documents, so each should say plainly one thing that must be true.\n${part.map((t, n) => `${n + 1}: ${t.replace(/\s+/g, ' ')}`).join('\n')}\n\nPropose new wording only for an item that is unclear (shorthand, an abbreviation a reader may not know, a bare noun)). Keep its meaning exactly: add nothing, drop nothing, keep every figure. Write each item as one plain sentence saying what must be true. Leave out every item that reads well already.\nReply as JSON: {"items": [{"n": 3, "text": "…"}]}`, unusable: overlongText }, ['items']); }
+        try { reply = await askJson(rewordAsk(fast, part), ['items']); }
         catch (e) { if (!isCutOff(e)) throw e; cut = true; reply = (e as { partial?: { items?: unknown } | null }).partial ?? null; }
         if (!cut && (!reply || !Array.isArray(reply.items))) {
           throw Object.assign(new Error(UNREAD_REPLY), { code: 'unread' });
         }
-        const rows = listOf(reply?.items) as { n?: unknown; text?: unknown }[]; const kept = cut ? rows.slice(0, -1) : rows;
+        const rows = listOf(reply?.items) as { n?: unknown; text?: unknown }[];
+        const kept = cut ? rows.slice(0, -1) : rows;
         const got = new Map<number, { text: string }>(); let last = 0; let inOrder = true;
         for (const x of kept) {
           const n = int(x?.n);

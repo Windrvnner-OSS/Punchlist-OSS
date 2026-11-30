@@ -291,7 +291,13 @@ const SPEC = {
     compactAt: count(125_000, 'Tokens at which a long conversation is compacted into a file.', 20_000, 180_000),
     compactShare: count(80, 'Percent of limits.inputTokens at which a long conversation is compacted, when that comes before limits.compactAt.', 30, 95),
     partShare: count(60, 'Percent of limits.outputTokens, and of limits.inputTokens, that a batch of items is sized to fill. The rest is margin: what an item takes is only estimated, and the prompt\'s own words and documents also count.', 20, 95),
-    textShare: count(90, 'Percent of Excel\'s 32,767-character cell limit that text a model writes is asked to stay within. Text that runs over it is sent back to be shortened, never cut.', 50, 99),
+    textShare: count(
+      90,
+      "Percent of Excel's 32,767-character cell limit that text a model writes is asked to stay within. Text that runs "
+        + 'over it is sent back to be shortened, never cut.',
+      50,
+      99,
+    ),
     checkReplyTokens: count(250, 'About how many tokens the standard model\'s reply on one checklist item takes (a place and its quote, or a finding written up), to size a check\'s batches.', 10, 5_000),
     glanceReplyTokens: count(
       20,

@@ -232,8 +232,8 @@ export const EXCEL_CELL_MAX = 32767;
 /**
  * Nothing that goes into a cell of the Q&A log or the findings export may be longer than one Excel cell holds, so an
  * export is always whole and comes back unchanged. One rule, checked by the store before anything is
- * saved (see `overLimit`). Typing stops there; the model is told the target, and text it writes that runs over is sent back
- * to be shortened, never cut.
+ * saved (see `overLimit`). Typing stops there; the model is told the target, and text it writes that runs over is
+ * sent back to be shortened, never cut.
  */
 export const TEXT_MAX = EXCEL_CELL_MAX;
 /** Whether a text has reached the most one cell holds. */
