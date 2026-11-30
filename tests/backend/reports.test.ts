@@ -6,7 +6,14 @@
 // pages of issues it takes and however the replies are cut; nothing is raised twice (an issue a finding already covers,
 // a second sweep, a second PC, a read that stopped partway); a new draft raises only what is new and marks what it
 // drops.
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+
+const describing = vi.hoisted(() => ({ tries: 3 }));
+vi.mock('../../src/control', async (original) => {
+  const actual = await original<typeof import('../../src/control')>();
+  const limits = { ...actual.control.limits, get describeTries() { return describing.tries; } };
+  return { ...actual, control: { ...actual.control, limits } };
+});
 import {
   sweep,
   stateOf,
@@ -676,6 +683,19 @@ describe('third-party reports at deal scale', () => {
     expect(raisedTitles(findings).sort()).toEqual(
       [...ISSUES['Phase I Environmental Site Assessment.pdf'], ...ISSUES['Legal Due Diligence Report.pdf']].sort(),
     );
+  });
+
+  it.each([1, 2, 5])('a report that cannot be read is tried %i times, as limits.describeTries says, and then left alone', async (tries) => {
+    describing.tries = tries;
+    const docs = room().filter((d) => /^Independent Engineer Report\.pdf$/.test(d.name));
+    const log: ReportLine[] = [];
+    const findings = new Map<string, Known & { issue?: Issue }>();
+    let refused = 0;
+    const answer = ({ kind }: { kind: string }) =>
+      kind === 'report' ? (refused++, Object.assign(new Error('too long'), { code: 'toolong' })) : undefined;
+    for (let i = 0; i < 8; i++) await sweep(kit(docs, { log, findings, answer }).k);
+    expect(refused).toBe(tries);
+    describing.tries = 3;
   });
 
   it('a failure that is not the document’s own (a usage limit, a bad key) stops the sweep and counts no try, '

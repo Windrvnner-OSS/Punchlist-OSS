@@ -40,7 +40,7 @@ export interface ReportLine {
   read?: ReadLine;
   /** an owed page added to its finding, or no longer needed (the finding is gone) */
   cited?: { doc: string; finding: string };
-  /** a look or a read that could not finish for want of a usable reply: after `TRIES` it is not asked again */
+  /** a look or a read that could not finish for want of a usable reply: after `limits.describeTries` it is not asked again */
   tried?: { doc: string; step: 'look' | 'read' };
 }
 
@@ -135,8 +135,6 @@ export interface ReportKit {
 
 /** paths shown to the fast model in one call when sorting */
 export const SORT_PART = 150;
-/** looks or reads of one document that could not finish before it is left alone, as describing a document is */
-export const TRIES = 3;
 
 const codeOf = (e: unknown) => (e as { code?: string } | null)?.code;
 /** a reply the service cut off: it carries what came back as `partial` */

@@ -1056,8 +1056,6 @@ export function nodeAi(o: AiOptions) {
     return reviewOf(await askJson<{ summary?: unknown; keywords?: unknown }>(input, ['summary', 'keywords']));
   }
   const AT_ONCE = 4;                                                             // documents described at a time
-  const TRIES = 3;                                                               // a document the model cannot describe is asked about this many times, and then left alone for good
-  const REST_MS = 60_000;                                                        // and not before a rest after each failure that grows fivefold: a minute, then five
   const asked = new Set<string>();                                               // documents queued or being described now
   const failed = new Map<string, { tries: number; at: string }>();               // failures seen by this run of the app, for when there is nowhere shared to count them
   const waiting = new Map<string, { ids: string[]; run: Promise<void> | null }>();
@@ -1069,7 +1067,8 @@ export function nodeAi(o: AiOptions) {
     if (r.summary !== undefined || asked.has(descriptionKey(dealId, r.docId))) return false;
     const mine = failed.get(descriptionKey(dealId, r.docId));
     const f = mine && (!r.undescribed || mine.tries > r.undescribed.tries) ? mine : r.undescribed;
-    return !f || (f.tries < TRIES && now - Date.parse(f.at) >= REST_MS * 5 ** (f.tries - 1));
+    return !f || (f.tries < control.limits.describeTries
+      && now - Date.parse(f.at) >= control.timings.describeRest * 5 ** (f.tries - 1));
   }
   /** one more failed try to describe a document, counted here and, where it can be, on every PC */
   function missedDescription(dealId: string, id: string, was?: DocRecord) {
@@ -1082,7 +1081,8 @@ export function nodeAi(o: AiOptions) {
    * the usage log. Nothing waits for it unless it asks to (`described`).
    *
    * A document the model gives nothing usable for, or that cannot be sent, is tried again only when it is next read,
-   * and only after a rest: a minute after the first failure, five after the second. After the third it is not asked
+   * and only after a rest (`timings.describeRest` after the first failure, five times as long after each
+   * further one). After `limits.describeTries` failures it is not asked
    * about again, on any PC: it is still found by its path and its words. A service that cannot be reached is not a
    * failure of the document: the round stops, and what was left is queued again the next time it is read.
    */

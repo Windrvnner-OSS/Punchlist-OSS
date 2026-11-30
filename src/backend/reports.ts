@@ -22,11 +22,12 @@
  * may not open are not. Reports are read one at a time, so a read is shown what the reads
  * before it raised. A report is read once: a read that stops partway (the service out of reach, a reply that cannot
  * be used, an issue with no page that opens) is not written, and is done again at the next sweep, where what it raised
- * already is covered by the findings it wrote; after `TRIES` reads that could not finish, the last is kept as it
+ * already is covered by the findings it wrote; after `limits.describeTries` reads that could not finish, the last is kept as it
  * stands, or the document is left alone. Work is claimed first, so two PCs seldom pay for
  * the same call; two that start on one report before either claim arrives can both read it, and the second
  * raises again only what it titles differently from the first.
  */
+import { control } from '../control';
 import type { DocRecord } from './documents';
 import { list as listOf, readJson, word } from './lenient';
 import { unknownIds } from './recordIds';
@@ -34,11 +35,11 @@ import { read } from './reportRead';
 import { withFewerChanges, type ChangeShare } from './limits';
 import {
   type ReportKit, type ReportLine, type ReadLine,
-  SORT_PART, TRIES, isCut, isTooLong, isUnreachable, yes,
+  SORT_PART, isCut, isTooLong, isUnreachable, yes,
 } from './reportTypes';
 
 export type { ReportKit, ReportLine, ReadIssue, Known, Issue } from './reportTypes';
-export { SORT_PART, TRIES } from './reportTypes';
+export { SORT_PART } from './reportTypes';
 
 /** a sort's reply that names a file by an id it was not shown: a failed reply, asked again (#1162) */
 const sortUnusable = (part: DocRecord[]) => (text: string) => {
@@ -178,7 +179,7 @@ async function sortFresh(k: ReportKit) {
 async function lookUnclear(k: ReportKit) {
   const st = stateOf(await k.lines());
   const unclear = k.docs.filter((r) => st.verdict.has(r.docId) && st.verdict.get(r.docId) === null);
-  for (const rec of unclear.filter((r) => st.tries('look', r.docId) < TRIES)) {
+  for (const rec of unclear.filter((r) => st.tries('look', r.docId) < control.limits.describeTries)) {
     const held = await k.claim([`reports:look:${rec.docId}`]);
     if (!held.length) continue;
     try {
@@ -229,7 +230,7 @@ async function readOne(k: ReportKit, rec: DocRecord, count: Count): Promise<bool
     const now = stateOf(await k.lines());
     if (now.read.has(rec.docId)) return false;                       // another PC read it meanwhile
     const before = (k.earlier.get(rec.docId) ?? []).map((d) => now.read.get(d)).find(Boolean);
-    const last = now.tries('read', rec.docId) >= TRIES - 1;
+    const last = now.tries('read', rec.docId) >= control.limits.describeTries - 1;
     const got = await read(k, rec, before, last).catch(tooLongIsNull);
     if (got === 'lost') return false;          // another PC took the read over, or this PC cannot send it
     return await readDone(k, rec, got, before, count);
@@ -249,7 +250,7 @@ async function readOne(k: ReportKit, rec: DocRecord, count: Count): Promise<bool
 async function readAll(k: ReportKit, count: Count) {
   const st = stateOf(await k.lines());
   const due = (r: DocRecord) => st.verdict.get(r.docId) === true && !st.read.has(r.docId);
-  const todo = k.docs.filter((r) => due(r) && st.tries('read', r.docId) < TRIES);
+  const todo = k.docs.filter((r) => due(r) && st.tries('read', r.docId) < control.limits.describeTries);
   const failed: { doc: string; e: unknown }[] = [];
   for (const rec of todo) {
     try {

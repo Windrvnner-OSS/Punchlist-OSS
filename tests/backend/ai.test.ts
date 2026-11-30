@@ -1,6 +1,14 @@
 // @vitest-environment node
 import { roomPath } from '../../src/backend/families';
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+
+const describing = vi.hoisted(() => ({ tries: 3, rest: 60_000 }));
+vi.mock('../../src/control', async (original) => {
+  const actual = await original<typeof import('../../src/control')>();
+  const limits = { ...actual.control.limits, get describeTries() { return describing.tries; } };
+  const timings = { ...actual.control.timings, get describeRest() { return describing.rest; } };
+  return { ...actual, control: { ...actual.control, limits, timings } };
+});
 import { nodeAi, type AiDocs, type AiOptions, type Checklist, type UsageEntry } from '../../src/backend/ai';
 import { StandInService, type ConverseInput } from '../../src/backend/service';
 import { StoreKeeper, fromStoreName } from '../../src/backend/storeKeeper';
@@ -1790,6 +1798,25 @@ describe('what a document is', () => {
     expect(u.describeCalls.length).toBe(asked + 1);
   });
 
+  it('a document the model cannot describe is tried as often, after as long a rest, as the control file says', async () => {
+    describing.tries = 2; describing.rest = 10_000;
+    let now = Date.UTC(2026, 10, 10, 9); const tick = () => new Date(now++).toISOString();
+    const recs = { d1: [bare(FA, 'lender'), bare(SIDE, 'step-in')] };
+    const opts = {
+      describes: true as const,
+      clock: tick,
+      pick: (c: Call) => ({ read: idsOf(c, FA, SIDE) }),
+      describe: (c: Call) => (/Side letter/.test(c.prompt) ? 'no' : { summary: 'A credit agreement.', keywords: [] }),
+    };
+    const s = searching(() => ({ text: 'ok', sources: [] }), 'lender step-in', recs, opts);
+    const sideAsks = () => s.describeCalls.filter((c) => /Side letter/.test(c.prompt)).length;
+    const read = async () => { val(await s.ai.answer(ask('Lender step-in?'))); await s.ai.described('d1'); };
+    await read(); expect(sideAsks()).toBe(1);
+    now += 9_000; await read(); expect(sideAsks()).toBe(1);
+    now += 2_000; await read(); expect(sideAsks()).toBe(2);
+    now += 24 * 60 * 60_000; await read(); expect(sideAsks()).toBe(2);
+    describing.tries = 3; describing.rest = 60_000;
+  });
   it('a document the model cannot describe is tried three times, each after a longer rest, and then left alone for good, on every PC', async () => {
     let now = Date.UTC(2026, 10, 10, 9); const tick = () => new Date(now++).toISOString(); const MIN = 60_000;
     const recs = { d1: [bare(FA, 'lender'), bare(SIDE, 'step-in')] };
