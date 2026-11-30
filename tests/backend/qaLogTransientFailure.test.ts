@@ -120,6 +120,12 @@ describe('a save whose edit fails', () => {
     const r = await nodeQaLogs({ convert: editing(error) }).save({ folder, file, sheet: SHEET, steps, stamp });
     expect(!r.ok && r.error.kind).toBe(kind);
   });
+  it('is failed, not rejected, when a workbook LibreOffice must edit hits a passing failure', async () => {
+    const { folder, file, stamp } = log('.xlsx');                       // not a zip, so LibreOffice edits it
+    const converter = editing(new Error('LibreOffice did not start'));
+    const r = await nodeQaLogs({ convert: converter }).save({ folder, file, sheet: SHEET, steps, stamp });
+    expect(!r.ok && r.error.kind).toBe('failed');
+  });
   it('is rejected when a CSV log\'s own text is not valid', async () => {
     const { folder, file } = log('.csv');
     const bad = new Uint8Array([0xff, 0xfe, 0x41]);
