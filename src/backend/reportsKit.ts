@@ -4,7 +4,6 @@
  */
 import type { Repository } from '../ports';
 import type { Source } from '../domain/model';
-import { derivedId } from '../domain/derivedId';
 import type { DocRecord } from './documents';
 import { families } from './families';
 import type { Known, Issue } from './reports';
@@ -25,53 +24,45 @@ export async function knownFindings(repo: Repository, dealId: string): Promise<K
   if (!held.ok) throw failed(held);
   const notes = await repo.list('tombstone', dealId);
   if (!notes.ok) throw failed(notes);
-  type Finding = { id: string; title?: unknown; status?: string };
+  type Finding = { id: string; title?: unknown; status?: string; report?: unknown };
+  const reportOf = (d: { report?: unknown }) => (typeof d.report === 'string' ? { report: d.report } : {});
   const live: Known[] = [];
   for (const l of held.value) {
     const d = l.envelope.data as Finding;
     if (typeof d.title !== 'string') continue;
-    live.push({ id: d.id, title: d.title, ...(d.status === 'closed' ? { closed: true } : {}) });
+    live.push({ id: d.id, title: d.title, ...reportOf(d), ...(d.status === 'closed' ? { closed: true } : {}) });
   }
   // a finding a person deleted: an issue it covers is not raised again
-  type Note = { kind?: string; snapshot?: { id?: unknown; title?: unknown } };
+  type Note = { kind?: string; snapshot?: { id?: unknown; title?: unknown; report?: unknown } };
   const gone: Known[] = [];
   for (const l of notes.value) {
     const d = l.envelope.data as Note;
     const { id, title } = d.snapshot ?? {};
     const isFinding = (d.kind ?? 'finding') === 'finding';
-    if (isFinding && typeof id === 'string' && typeof title === 'string') gone.push({ id, title, deleted: true });
+    if (isFinding && typeof id === 'string' && typeof title === 'string') {
+      gone.push({ id, title, ...reportOf(d.snapshot ?? {}), deleted: true });
+    }
   }
   return [...live, ...gone];
 }
 
-/** a finding a person deleted, by its deletion note */
-async function wasDeleted(repo: Repository, dealId: string, id: string) {
-  const notes = await repo.list('tombstone', dealId);
-  return notes.ok && notes.value.some((l) => (l.envelope.data as { snapshot?: { id?: unknown } }).snapshot?.id === id);
-}
-
 /**
- * Write a new finding for an advisor's issue under its fixed id. True when it is there: written now, by another PC, or
- * by this one before a restart. One a person deleted is not written again.
+ * Write a new finding for an advisor's issue under its own id, which records the report that raised it. True when it
+ * is written. A finding a person deleted stays deleted: the read lists it as known, so an issue it covers is given as
+ * covered (reportRead.ts).
  */
 export async function raiseFinding(w: FindingWrites, dealId: string, id: string, f: Issue): Promise<boolean> {
-  const had = await w.repo.get('finding', id);
-  if (had.ok && had.value) return true;
-  if (await wasDeleted(w.repo, dealId, id)) return true;
   const now = w.clock();
   const data = {
     id, dealId, rev: 0, createdAt: now, updatedAt: now,
     title: f.title, workstream: f.workstream, status: 'open', raisedAt: now,
-    body: f.body, sources: f.sources,
+    body: f.body, sources: f.sources, report: f.report,
     origin: 'ai', note: '', reviewed: null, updated: false,
     ...(f.earlier ? { earlier: f.earlier } : {}),
   };
   const index = { dealId, add: [{ kind: 'finding' as const, id }] };
   const wrote = await w.repo.transaction({ writes: [{ kind: 'finding', id, data, expectedRev: null }], index });
-  if (!wrote.ok) {
-    const again = await w.repo.get('finding', id);
-    return !!(again.ok && again.value);
-  }
+  if (!wrote.ok) return false;
   w.announce?.('finding', id);
   return true;
 }
@@ -107,10 +98,6 @@ export async function citeFinding(w: FindingWrites, id: string, add: Source[]): 
   }
   return false;
 }
-
-/** a report's finding's fixed id: the same on every PC for the same deal, report and issue title */
-export const reportFindingId = (dealId: string, doc: string, title: string, n: number) =>
-  derivedId('f', [dealId, 'report', doc, title.toLowerCase().replace(/\s+/g, ' '), String(n)]);
 
 /** what tells which of a deal's documents the sweep may read */
 export interface Candidates {

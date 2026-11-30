@@ -47,10 +47,18 @@ export interface ReportLine {
 
 export interface ReadIssue { title: string; finding?: string; covered?: string }
 
+/** a reply the sweep does not accept is sent back once, with what is wrong */
+export interface SendBack {
+  usable: (reply: Record<string, unknown> | null) => boolean;
+  wrong: string;
+}
+
 /** a finding on the deal, as a report's issues are compared with it */
 export interface Known {
   id: string;
   title: string;
+  /** the document id of the report whose read raised it, when one did */
+  report?: string;
   closed?: boolean;
   /** a person deleted it: an issue it covers is not raised again */
   deleted?: boolean;
@@ -62,6 +70,8 @@ export interface Issue {
   workstream: string;
   body: string[];
   sources: Source[];
+  /** the document id of the report whose read raises it */
+  report: string;
   /** a closed finding on the same issue: a person settled that one, and the advisor raises it again */
   earlier?: string;
 }
@@ -97,9 +107,12 @@ export interface ReportKit {
   models: { fast: string; standard: string };
   /**
    * one call, its reply read as JSON; null when it cannot be read. Throws when the service fails, or with
-   * `code: 'cutoff'` and `partial` when the reply was cut off
+   * `code: 'cutoff'` and `partial` when the reply was cut off. With `back`, a reply it does not accept is sent back
+   * once with what is wrong, as the app's other thin replies are
    */
-  ask: (input: AskInput, keys: string[]) => Promise<Record<string, unknown> | null>;
+  ask: (input: AskInput, keys: string[], back?: SendBack) => Promise<Record<string, unknown> | null>;
+  /** asks for another sweep, for a report whose read did not finish and has tries left */
+  again?: () => void;
   /**
    * a reply naming an id it was not shown (the documents sent, and with `shown` those ids), or citing a document it
    * was not given, as `ask` refuses it (#1162)
@@ -117,8 +130,7 @@ export interface ReportKit {
   /** the deal's findings, open, closed and deleted */
   findings: () => Promise<Known[]>;
   /**
-   * write a new finding under this id; false when it could not be written. An id already there, or one a person
-   * deleted, is not written again
+   * write a new finding under this id; false when it could not be written. An id already there is not written again
    */
   raise: (id: string, issue: Issue) => Promise<boolean>;
   /**
@@ -128,8 +140,8 @@ export interface ReportKit {
   cite: (id: string, sources: Source[]) => Promise<boolean>;
   /** mark an open finding "May be out of date" with this reason */
   mark: (id: string, why: string) => Promise<void>;
-  /** a finding's fixed id: the same on every PC for the same report and issue */
-  idFor: (doc: string, title: string, n: number) => string;
+  /** a new finding's id, unique to it */
+  newId: () => string;
   system: string;
 }
 
