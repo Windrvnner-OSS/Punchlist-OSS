@@ -85,15 +85,15 @@ function keepRemovals(previous: Review, current: Review, checked: Set<number>) {
 
 function keepWording(previous: Review, current: Review, checked: Set<number>, defaults: Set<number>) {
   const remembered = new Map<number, WordingChoice>(previous.pendingWording?.map((choice) => [choice.at, choice]));
-  for (const { at, text, also, earlier } of previous.rewords) {
-    remembered.set(at, { at, text, also, earlier, checked: checked.has(at) });
+  for (const { at, text, earlier } of previous.rewords) {
+    remembered.set(at, { at, text, earlier, checked: checked.has(at) });
   }
   const useReword = new Set<number>();
-  for (const { at, text, also, earlier } of current.rewords) {
+  for (const { at, text, earlier } of current.rewords) {
     const prior = remembered.get(at);
     // An identical offer can become a saved approval. A revoked approval loses its previous check (#56).
     const revoked = prior?.earlier && !earlier;
-    const applies = prior?.text === text && sameContent(prior.also, also) && !revoked;
+    const applies = prior?.text === text && !revoked;
     if (applies ? prior.checked : defaults.has(at)) useReword.add(at);
     remembered.delete(at);
   }

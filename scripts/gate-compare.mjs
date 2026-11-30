@@ -86,7 +86,8 @@ function stageTimes(before, after) {
     const now = stepsAfter.get(step.cmd);
     const delta = now ? (now.secs - step.secs).toFixed(1) : 'n/a';
     const columns = [`${step.secs}s`, `${now?.secs ?? '-'}s`, delta].map((cell) => cell.padStart(9));
-    lines.push(`${columns.join('')}  ${step.cmd}`);
+    const overlap = now?.overlaps ? ' (browser slot)' : '';
+    lines.push(`${columns.join('')}  ${step.cmd}${overlap}`);
     if (step.status === 0 && now?.status !== 0) problems.push(`Stage ${now ? 'failed' : 'did not run'}: ${step.cmd}`);
   }
   return { lines, problems };

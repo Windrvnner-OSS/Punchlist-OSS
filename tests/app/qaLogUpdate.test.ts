@@ -14,6 +14,14 @@ import type { QaLogFiles } from '../../src/ports';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { recoveryApp, recoveryDeal, type RecoveryApp } from './recoveryKit';
 
+const setting = vi.hoisted(() => ({ logRetries: 40, logRetryEvery: 30_000 }));
+vi.mock('../../src/control', async (original) => {
+  const actual = await original<typeof import('../../src/control')>();
+  const limits = { ...actual.control.limits, get logRetries() { return setting.logRetries; } };
+  const timings = { ...actual.control.timings, get logRetryEvery() { return setting.logRetryEvery; } };
+  return { ...actual, control: { ...actual.control, limits, timings } };
+});
+
 const NAME = 'Portfolio lender requests.csv';
 const COLUMNS = ['Number', 'Question', 'Response', 'Submitted by'];
 const MAPPING = suggestMapping(COLUMNS);
@@ -203,6 +211,23 @@ it('stops after 40 retries and offers a fresh manual attempt', async () => {
   if (stopped?.kind !== 'retryLimit') throw new Error('Expected a manual retry after the automatic limit');
   expect(await stopped.retry()).toMatchObject({ kind: 'updated' });
   expect(save).toHaveBeenCalledTimes(42);
+});
+
+it('retries a busy log as often and as many times as the control file says', async () => {
+  setting.logRetries = 3;
+  setting.logRetryEvery = 10_000;
+  const { store, dealId, save } = await fixture(2_000);
+  const announce = vi.fn((_outcome: QaLogUpdateOutcome) => undefined);
+  save.mockResolvedValue(BUSY);
+  vi.useFakeTimers();
+  await updateQaLog(store, dealId, { announce });
+  await vi.advanceTimersByTimeAsync(30_000 - 1);
+  expect(save).toHaveBeenCalledTimes(3);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(save).toHaveBeenCalledTimes(4);
+  expect(announce.mock.lastCall?.[0]).toMatchObject({ kind: 'retryLimit', minutes: 1 });
+  setting.logRetries = 40;
+  setting.logRetryEvery = 30_000;
 });
 
 it('replaces a waiting timer when Retry Now succeeds', async () => {

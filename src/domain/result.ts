@@ -1,13 +1,20 @@
+/**
+ * The cause of a failure where the kind alone does not tell it and the words must not be read for it:
+ * `diskFull` (no room to write), `changedElsewhere` (a field no longer holds the value its text was typed over),
+ * `linkChanged` (a chosen link changed).
+ */
+export type Reason = 'diskFull' | 'changedElsewhere' | 'linkChanged';
+
 /** A typed outcome. Ports and commands return these instead of throwing. */
 export type Failure =
   | { kind: 'invalid'; message: string; fields?: Record<string, string> }
-  | { kind: 'conflict'; message: string; recordId?: string; expected?: number; actual?: number }
+  | { kind: 'conflict'; message: string; recordId?: string; expected?: number; actual?: number; reason?: Reason }
   | { kind: 'notFound'; message: string; recordId?: string }
   // a business rule said no; `versions`: it is because a choice between versions is open
-  | { kind: 'rejected'; message: string; versions?: true }
+  | { kind: 'rejected'; message: string; versions?: true; reason?: Reason }
   | { kind: 'storageFull'; message: string }
   | { kind: 'unreachable'; message: string }
-  | { kind: 'failed'; message: string }; // service failed for this one call
+  | { kind: 'failed'; message: string; reason?: Reason }; // service failed for this one call
 
 export type Result<T> = { ok: true; value: T } | { ok: false; error: Failure };
 

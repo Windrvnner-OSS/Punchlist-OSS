@@ -42,6 +42,7 @@ export const SetDealMember = define({
       audit: [],                                                       // a person's own list: nothing about the deal itself changed
       inverse: { command: 'SetDealMember', input: { dealId: d.id, on: !input.on } },
       ...memberNotice(label, d.name, input.on),
+      dealIds: [d.id],
     });
   },
 });

@@ -16,8 +16,9 @@ function useOnline(): boolean {
 }
 /** the time, moved on every half minute: the dot appears once a wait has lasted, with nothing else changing */
 function useNow(): number {
-  const [now, set] = useState(() => Date.now());
-  useEffect(() => { const t = setInterval(() => set(Date.now()), 30_000); return () => clearInterval(t); }, []);
+  const store = useStore();
+  const [now, set] = useState(() => store.now());
+  useEffect(() => store.repeat(30_000, () => set(store.now())), []);
   return now;
 }
 

@@ -7,6 +7,7 @@
  * app's own layout at its first update, in a folder a person picks. Replying to one party is an export filtered by
  * Submitted by, not a write into their file.
  */
+import { control } from '../control';
 import { dialogReportsFailure, resumeQaImportStep } from './qaImportJournal';
 import type { Store } from './store';
 import { localYmd, type QaLog, type Question } from '../domain/model';
@@ -371,8 +372,6 @@ type UpdateOptions = {
 type WaitingUpdate = { timer: ReturnType<typeof setTimeout>; tries: number; dismiss?: () => void };
 type LogUpdates = { running: Map<string, Promise<void>>; waiting: Map<string, WaitingUpdate> };
 const logUpdates = new WeakMap<Store, LogUpdates>();
-const RETRY_MS = 30_000;
-const LOG_RETRIES = 40;
 
 async function runLogUpdate<T>(store: Store, dealId: string, busy: T, run: (updates: LogUpdates) => Promise<T>) {
   let updates = logUpdates.get(store);
@@ -403,7 +402,7 @@ function writtenOutcome(store: Store, dealId: string, written: WrittenLog): QaLo
     clashed: clash ? clashed.length : 0, action };
 }
 
-/** Update now, then retry a busy file every half minute for up to 20 minutes. */
+/** Update now, then retry a busy file every `timings.logRetryEvery`, `limits.logRetries` times. */
 export function updateQaLog(store: Store, dealId: string, options: UpdateOptions = {}): Promise<QaLogUpdateOutcome> {
   return attemptQaLog(store, dealId, options, false);
 }
@@ -411,9 +410,12 @@ export function updateQaLog(store: Store, dealId: string, options: UpdateOptions
 function waitForLog(store: Store, dealId: string, options: UpdateOptions,
   updates: LogUpdates, tries: number, by?: string): QaLogUpdateOutcome {
   const retry = () => updateQaLog(store, dealId, options);
-  if (tries >= LOG_RETRIES) return { kind: 'retryLimit', minutes: RETRY_MS * LOG_RETRIES / 60_000, retry };
+  const { logRetries } = control.limits;
+  const { logRetryEvery } = control.timings;
+  const minutes = Math.max(1, Math.round(logRetryEvery * logRetries / 60_000));
+  if (tries >= logRetries) return { kind: 'retryLimit', minutes, retry };
   const queued: WaitingUpdate = {
-    timer: setTimeout(() => void retryWhenIdle(store, dealId, options, updates, queued), RETRY_MS),
+    timer: setTimeout(() => void retryWhenIdle(store, dealId, options, updates, queued), logRetryEvery),
     tries: tries + 1,
   };
   updates.waiting.set(dealId, queued);

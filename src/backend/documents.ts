@@ -161,7 +161,6 @@ const ONE_FILE = ['EACCES', 'EPERM', 'EBUSY'];
 /** a file that stayed locked for the whole wait is read once each for this long, then waited for again, so it costs one wait every 10 seconds */
 const REST_MS = 10_000;
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
-const KEPT_OPEN = 20;                                          // converted PDFs kept for the documents a person has open
 
 /**
  * A file found under a folder: where it is, its place from the folder's top, and its size and date. `unreadable` is the
@@ -1203,7 +1202,7 @@ export function nodeDocuments(o: DocumentsOptions) {
       let file: string; try { file = await pdfOf(dealId, d, at); } catch { return fail({ kind: 'notFound', message: d.via !== undefined && o.convert && o.convert.id !== d.via ? `${ref.doc} was indexed with a different converter than this PC has, so it can’t be shown here` : `${ref.doc} could not be converted to PDF on this PC, so it can’t be shown here` }); }
       if (file !== at) {                                                    // a converted copy stays only while it is among the last few opened
         const i = open.indexOf(d.docId); if (i >= 0) open.splice(i, 1); open.push(d.docId);
-        while (open.length > KEPT_OPEN) { const old = open.shift() as string; discard(old); }
+        while (open.length > control.limits.openPdfsKept) { const old = open.shift() as string; discard(old); }
       }
       return ok({ kind: 'pdf', url: urlFor(tokenFor(file)), page: pageOf(loc) ?? 1,
         ...(d.pages !== undefined ? { pages: d.pages } : {}) });

@@ -7,7 +7,7 @@ import { nextQuestionNumber, sharedNumbers, type State } from '../state';
 import { sameWords } from '../../domain/importExport';
 import { keepAside, otherCopies, type ShownNote } from './keptVersions';
 import { AskOrigin, linksForAsk } from '../askSubmission';
-import { CHANGED_ELSEWHERE } from '../changedElsewhere';
+import { changedElsewhere } from '../changedElsewhere';
 
 const Field = z.enum(['text', 'askedBy', 'received', 'workstream', 'priority', 'respondedBy', 'responded']);
 const YMDorBlank = z.string().refine((v) => v === '' || isRealDate(v), 'Enter a real date as YYYY-MM-DD');
@@ -262,7 +262,7 @@ export const UseAsResponse = define({
     if (!q || q.dealId !== input.dealId) return fail(notFound('Question not found', input.questionId));
     // A response changed after the confirmation is a different response, including on Retry.
     const current = q.response.trim() ? q.response : '';
-    if (input.over !== undefined && input.over !== current) return fail(rejected(CHANGED_ELSEWHERE));
+    if (input.over !== undefined && input.over !== current) return fail(changedElsewhere('rejected'));
     const linked = q.linkedFinding ? state.findings[q.linkedFinding] : undefined;
     const r = setResponse(q, input.text, { origin: 'chat', sources: input.sources, actor: ctx.actor, at: ctx.at }, linked, { at: ctx.at, actor: ctx.actor });
     if (!r.ok) return r;

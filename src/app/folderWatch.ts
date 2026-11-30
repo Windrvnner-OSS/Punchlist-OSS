@@ -67,12 +67,13 @@ async function look(store: Store, dealId: string, opts: { forCheckBy?: number },
 
 /** the counts of a finished run, written to the deal only when they differ, so a look that changed nothing adds no change of its own */
 async function record(store: Store, dealId: string, p: { folders: Folder[]; log: string[] }) {
-  for (let tries = 0; tries < 3; tries++) {
+  for (let tries = 0; tries < control.limits.recordTries; tries++) {
     const d = store.get().deals[dealId]; if (!d || d.stage !== 'ready') return;   // a folder added meanwhile is being indexed: watchIndexing writes the deal
     const folders = withProgress(d.folders, p.folders);
     if (folders.every((f, i) => f.files === d.folders[i].files && f.size === d.folders[i].size && f.indexed === d.folders[i].indexed)) break;
     const w = await store.dispatch(RecordIndexingProgress, { dealId, folders, log: p.log.length ? p.log : d.log, done: true }, { quiet: true });
-    if (w.ok) break; await wait(2000);
+    if (w.ok) break;
+    await wait(control.timings.recordWait);
   }
   store.forgetDrafts(dealId); void store.refreshProgress(dealId);
 }

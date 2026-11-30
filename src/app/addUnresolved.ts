@@ -1,7 +1,7 @@
 import { SERVICE } from '../control';
 import { fail, ok, type Result } from '../domain/result';
 import type { AiService } from '../ports';
-import { AddUnresolved, UNRESOLVED_LINK_CHANGED } from './commands/addUnresolved';
+import { AddUnresolved, isLinkChanged } from './commands/addUnresolved';
 import { unresolvedPoints, unresolvedTargets, type State, type Unresolved } from './state';
 import type { Store } from './store';
 import {
@@ -177,10 +177,10 @@ export async function submitUnresolved(store: Store, dealId: string, selected: S
     })),
   }, {
     idempotencyKey: 'add-unresolved-' + dealId,
-    quietRefusal: (error) => error.message === UNRESOLVED_LINK_CHANGED,
+    quietRefusal: isLinkChanged,
   });
   if (result.ok) return { kind: 'added' };
-  if (result.error.message === UNRESOLVED_LINK_CHANGED) {
+  if (isLinkChanged(result.error)) {
     const latest = changedUnresolved(store.get(), dealId, selected);
     if (latest.count) return latest;
   }
