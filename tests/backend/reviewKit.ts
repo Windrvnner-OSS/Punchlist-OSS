@@ -43,7 +43,7 @@ export const sentNames = (c: Call) => c.files.map((f) => fromStoreName(f.name)!.
 let t = 0; export const clock = () => new Date(Date.UTC(2026, 10, 10, 9, 0, 0, t++)).toISOString();
 
 export const isCoreAsk = (c: { prompt: string }) => c.prompt.includes('Which are the core documents');
-/** the earlier-responses agent's call: a model looking through the Q&A log for responses to a question being drafted */
+/** the chat agent's call for earlier responses to a question being drafted: a model looking through the Q&A log */
 export const isEarlierAsk = (c: { system?: string }) => !!c.system?.includes('looking through a deal\'s Q&A log');
 export const isFixAsk = (c: { prompt: string }) => c.prompt.includes('It cannot be read as written');
 export const isAffectsAsk = (c: { prompt: string }) => c.prompt.includes('Which of them could the new documents change?');
@@ -197,13 +197,13 @@ export const agentWalks = (flags?: Flags) => {
   };
 };
 /**
- * A stand-in earlier-responses model: it searches the Q&A log for `query`, then names the questions it was shown whose
- * wording matches `pattern`
+ * A stand-in model looking for earlier responses: it searches the Q&A log for `query`, then names the questions it
+ * was shown whose wording matches `pattern`
  */
 export const earlierFinds = (query: string, pattern: RegExp) => (c: Call) => {
   const rows = [...c.prompt.matchAll(/^(q_\w+)[^\n]*\nQuestion: (.*)$/gm)];
-  if (!c.prompt.includes('You searched Q&A')) return { tool: 'search', query };
-  return { earlier: rows.filter((row) => pattern.test(row[2])).map((row) => row[1]) };
+  if (!c.prompt.includes('You searched Q&A')) return { tool: 'search', what: 'qa', query };
+  return { text: rows.filter((row) => pattern.test(row[2])).map((row) => row[1]).join('\n') || 'None.' };
 };
 /** what a test may give `setup` besides the app's own options; `changes`: a Word draft's tracked changes */
 type SetupMore = Partial<AiOptions> & {
@@ -225,7 +225,8 @@ export function setup(script: Hook, recs: Record<string, DocRecord[]>, more: Set
   const {
     flags,
     agent = agentReads(recs, flags),
-    earlier = () => ({ earlier: [] }),
+    earlier = (c: Call) => (c.prompt.includes('You searched Q&A')
+      ? { text: 'None.' } : { tool: 'search', what: 'qa', query: 'earlier' }),
     fix = () => '{}',
     affects = () => 'I cannot say',
     verify = () => ({ stands: true }),
