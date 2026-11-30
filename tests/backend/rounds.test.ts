@@ -50,6 +50,8 @@ describe('the state of a round, from its lines', () => {
     ];
     expect(keptRound(view(lines), 'a')?.def.id).toBe('a');
     expect(resultGroups(lines)('a')).toBe('a');
+    expect(view(lines).rounds.get('a')?.end).toBeNull();
+    expect(view(lines).rounds.get('b')?.ids).toEqual(new Set(['b']));
   });
 
   it('ignores both records of a two-round merge loop in both readers (#1457)', () => {

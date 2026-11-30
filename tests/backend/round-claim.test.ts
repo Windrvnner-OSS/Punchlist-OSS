@@ -209,3 +209,63 @@ it.each([
     await close();
   }
 });
+
+const damagedMerges: [string, { round: string; into: string }[]][] = [
+  ['a round merged into itself', [{ round: 'r_Q', into: 'r_Q' }]],
+  ['two rounds merged into each other', [{ round: 'r_Q', into: 'r_P' }, { round: 'r_P', into: 'r_Q' }]],
+];
+
+/** Counts reads once armed, and fails them past a bound, so a loop over the log fails a test instead of hanging it. */
+class LoopGuard extends Mem {
+  armed = false;
+  reads = 0;
+  private count() {
+    if (this.armed && ++this.reads > 2000) throw new Error('the log was read in a loop');
+  }
+  read(name: string) {
+    this.count();
+    return super.read(name);
+  }
+  list() {
+    this.count();
+    return super.list();
+  }
+  size(name: string) {
+    this.count();
+    return super.size(name);
+  }
+}
+
+it.each(damagedMerges)('a check request still returns when the log holds %s (#1457)', async (_name, merges) => {
+  const shared = new LoopGuard();
+  const document = doc(1, 'Credit Agreement.pdf');
+  const item = { id: 'margin', text: 'The margin is as agreed' };
+  const docs = docsHash([document.docId]);
+  const { log, say } = roundLog(shared, [document.docId], item);
+  const gate = deferred<void>();
+  const { ai, repo } = setup((call) => ({ items: itemsIn(call).map((it) => ({ id: it.tag, ...OK(call) })) }),
+    { d1: [document] }, {
+      shared, installId: OFFICE, checklist: () => ({ broad: [item], product: [], sector: [] }), now: () => Date.parse(AT),
+      wanted: async (_deal, ids) => {
+        await gate.promise;
+        return ids.includes(document.docId) ? [{ ...document, read: () => new TextEncoder().encode(document.name) }] : [];
+      },
+    });
+  await deal(repo);
+  const plan = (id: string): RoundDef => ({
+    id, by: PEER, kind: 'quick', docs, docList: [document.docId], core: { key: docs, ids: [document.docId] }, block: 1,
+    pieces: [{ key: `item:${item.id}`, text: item.text, reason: 'new', stage: 'check' }],
+  });
+  say(PEER, { plan: plan('r_Q') });
+  const run = ai.checkAll({ dealId: 'd1' });
+  const joined = async () => { while (!log().some((line) => line.member?.round === 'r_Q' && line.pc === OFFICE)) await new Promise((r) => setTimeout(r, 5)); };
+  await joined();
+  say(PEER, { plan: plan('r_P') });
+  for (const merged of merges) say(PEER, { merged: { ...merged, extra: [] } });
+  shared.armed = true;
+  gate.resolve();
+  // a loop in the log must not keep the request waiting for ever
+  await run.catch(() => undefined);
+  expect(shared.reads).toBeLessThan(2000);
+  await ai.close();
+}, 15000);
