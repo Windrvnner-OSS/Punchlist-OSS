@@ -60,16 +60,6 @@ async function renameDeals(page, names) {
   const rows = await page.$$eval('#ov-docs .dcrow[data-away]', (r) => r.map((x) => x.querySelector('.rd')?.textContent ?? ''));
   say('overview-says-once', rows.length === 7 && rows[0] === 'Not on this PC' && rows.slice(1).every((t) => t === '') && !(await page.$('#f-folders')), JSON.stringify(rows));
 
-  // the deal's core documents are in those folders too: their line says no count read, and "Not on this PC" stays said once
-  await page.evaluate(async ([id, fs]) => { const p0 = store.services.ai.progress; store.services.ai.progress = async (d) => { const x = await p0?.(d); const v = x?.ok ? x.value : {};
-    const list = fs.map((folder) => ({ folder, files: 120, read: 0, core: 5, coreRead: 2 }));
-    return d === id ? { ok: true, value: { ...v, folders: list } } : x; };
-    await store.refreshProgress(id);
-  }, [ids.Proseware, folders.filter((f) => f.dealId === ids.Proseware).map((f) => f.folder)]);
-  await page.waitForSelector('#ov-core');
-  const core = await page.$eval('#ov-core', (r) => ({ away: r.hasAttribute('data-away'), rd: r.querySelector('.rd').textContent, bar: !!r.querySelector('.fbar') }));
-  say('core-documents-not-read', core.away && core.rd === '' && !core.bar, JSON.stringify(core));
-
   // 2 the dialog asks for two top folders, not 46
   await page.click('#f-locate'); await page.waitForSelector('.lfdlg');
   const tops = await page.$$eval('.lfdlg .lfrow', (r) => r.map((x) => [x.querySelector('.n').textContent, x.querySelector('.p').textContent]));

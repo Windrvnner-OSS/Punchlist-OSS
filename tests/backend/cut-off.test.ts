@@ -312,7 +312,7 @@ describe.each(['flagged', 'silent'] as Mode[])('a reply cut off at the length li
         ],
       })),
       room(),
-      { library: [] },
+      {},
     );
     await deal(s.repo); capped(s, 300, mode, (p) => !p.includes('It cannot be read as written'));
     const a = val(await s.ai.answer({ dealId: 'd1', message: 'What margin applies under the credit agreement?', history: [], model: 'standard' }));
@@ -321,7 +321,6 @@ describe.each(['flagged', 'silent'] as Mode[])('a reply cut off at the length li
       searchForMargin((c) => ({ text: `${LONG} ${LONG} ${LONG}`, sources: [{ doc: nth(c, 1), page: 3 }] })),
       room(),
       {
-        library: [],
       },
     );
     await deal(t.repo); capped(t, 300, mode);
@@ -342,7 +341,7 @@ describe.each(['flagged', 'silent'] as Mode[])('a reply cut off at the length li
             }
           : {},
       room(),
-      { library: [] },
+      {},
     );
     await deal(s.repo); capped(s, 200, mode, isDraft);
     const r = val(await s.ai.draft({ dealId: 'd1', questionId: 'q_new', questionText: 'Which margin applies under the credit agreement and the term sheet?' }));
@@ -376,7 +375,6 @@ describe('limits the service sets', () => {
       searchForMargin((c) => ({ text: 'The margin is 2.25%. [1]', sources: [{ doc: nth(c, 1), page: 3 }] })),
       room(),
       {
-        library: [],
       },
     );
     await deal(s.repo); const orig = s.svc.complete.bind(s.svc);
@@ -406,7 +404,7 @@ describe('faults found in the first build', () => {
             + `"sources": [{"doc": "${nth(c, 1)}", "page": 3}], "reused": []}`
           : {},
       room(),
-      { library: [] },
+      {},
     );
     await deal(s.repo);
     const r = val(await s.ai.draft({ dealId: 'd1', questionId: 'q_new', questionText: 'What is the diameter of the pipeline under the credit agreement?' }));
@@ -455,7 +453,7 @@ describe('faults found in the first build', () => {
 
   it('a reply cut after a closing bracket inside its text is still cut off, and a chat repair that is cut is never shown', async () => {
     const cutText = '{"text": "Under clause 4.2] of the draft the borrower must raise it where the borrower';
-    const s = setup(() => cutText, room(), { library: [], fix: () => cutText });
+    const s = setup(() => cutText, room(), { fix: () => cutText });
     await deal(s.repo);
     const a = await s.ai.answer({ dealId: 'd1', message: 'What margin applies under the credit agreement?', history: [], model: 'standard' });
     expect(!a.ok && a.error.message).toBe(TOO_LONG_REPLY);
@@ -465,7 +463,7 @@ describe('faults found in the first build', () => {
     const s = setup(
       searchForMargin((c) => ({ text: 'The margin is as stated. [1]', sources: [{ doc: nth(c, 2), page: 1 }] })),
       { d1: [FA, TS, doc(3, 'Facility side letter.pdf', { words: ['facility', 'agreement', 'margin', 'lender'] })] },
-      { library: [] },
+      {},
     );
     await deal(s.repo); const orig = s.svc.complete.bind(s.svc); let first = ''; let refused = 0;      // whichever document is ranked first is the long one
     s.svc.complete = async (input) => { if (input.prompt.startsWith('Documents:')) { first ||= input.files![0]; if (input.files!.includes(first)) { refused++; throw tooLong('too long', 400); } } return orig(input); };
@@ -480,7 +478,6 @@ describe('faults found in the first build', () => {
       () => ({ text: 'The margin is 2.25%.', sources: [] }),
       room(),
       {
-        library: [],
       },
     );
     await deal(s.repo);

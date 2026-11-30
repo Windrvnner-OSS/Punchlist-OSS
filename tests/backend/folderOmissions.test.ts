@@ -24,7 +24,7 @@ function readPermits(records: DocRecord[], wanted?: AiDocs['wanted'], more: {
       return reply(call);
     }
     return { text: '', sources: [] };
-  }, { d1: records }, { wanted, compactAt, folderDocs: records.length, width, library: [] });
+  }, { d1: records }, { wanted, compactAt, folderDocs: records.length, width });
   s.svc.tokensPerChar = 0;
   return { ...s, turns, batches, room: compactAt * control.limits.charsPerToken / 2 };
 }
@@ -241,7 +241,7 @@ it('names a document that becomes unavailable after the model rejects the first 
     }
     return { text: '', sources: [] };
   }, { d1: [draft] }, {
-    library: [], changes: clauseChanges(5),
+    changes: clauseChanges(5),
     wanted: async (_, ids) => visible && ids.includes(draft.docId)
       ? [{ docId: draft.docId, name: draft.name, read: () => new TextEncoder().encode(draft.name) }]
       : [],
@@ -276,7 +276,7 @@ it('names a single unavailable file when its name and a citation fit together', 
     }
     return { text: '', sources: [] };
   }, { d1: [consent, missing] }, {
-    library: [], compactAt, width: 1,
+    compactAt, width: 1,
     wanted: async (_, ids) => ids.includes(consent.docId)
       ? [{ docId: consent.docId, name: consent.name, read: () => new TextEncoder().encode(consent.name) }]
       : [],
@@ -344,7 +344,7 @@ it('retains independent evidence when a later citation has an oversized document
       return { text: `${quote} [1]`, sources: [{ doc: source.docId, page: 2, quote }] };
     }
     return { text: '', sources: [] };
-  }, { d1: [clean, earlier, lender, borrower] }, { library: [], compactAt: 330, width: 2 });
+  }, { d1: [clean, earlier, lender, borrower] }, { compactAt: 330, width: 2 });
   svc.tokensPerChar = 0;
   try {
     const result = val(await ai.answer(ask('Anything to add?')));

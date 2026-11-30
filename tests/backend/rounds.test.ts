@@ -25,7 +25,7 @@ import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 
 let n = 0; const L = (o: Partial<RLine>, pc = 'a'): RLine => ({ at: '2026-11-12T09:00:00.000Z', n: ++n, pc, ...o });
 const item = (id: string, stage: Piece['stage'] = 'check'): Piece => ({ key: `item:${id}`, text: id, reason: 'new', stage });
-const plan = (id: string, kind: RoundDef['kind'], pieces: Piece[], more: Partial<RoundDef> = {}): RoundDef => ({ id, kind, by: 'a', docs: 'h', docList: [], core: { key: 'c', ids: [] }, block: 2, pieces, ...more });
+const plan = (id: string, kind: RoundDef['kind'], pieces: Piece[], more: Partial<RoundDef> = {}): RoundDef => ({ id, kind, by: 'a', docs: 'h', docList: [], block: 2, pieces, ...more });
 
 describe('the state of a round, from its lines', () => {
   it('an opening ends with its round line, a done that names it, a merge or an abandonment; a round ends done, merged or abandoned', () => {
@@ -34,6 +34,13 @@ describe('the state of a round, from its lines', () => {
     expect([...v.openings.values()].map((o) => o.ended)).toEqual([true, true, true]);
     const r1 = v.rounds.get('r1')!; expect(r1.end).toBeNull(); expect([...r1.ids].sort()).toEqual(['r1', 'r3']); expect(r1.pieces.map((p) => p.key)).toEqual(['item:x', 'item:y']);
     const w = view([...v.lines, L({ abandoned: { round: 'r1' } })]); expect(w.rounds.get('r1')!.end).toEqual({ kind: 'abandoned' });
+  });
+
+  it('a round written by an older build, with its core documents, reads like one without them', () => {
+    const older = { ...plan('r', 'first', [item('x')]), core: { key: 'c', ids: ['doc_1'] } };
+    const read = (def: RoundDef) => view([L({ plan: def })]).rounds.get('r')!.pieces.map((p) => p.key);
+    expect(read(older)).toEqual(['item:x']);
+    expect(read(plan('r', 'first', [item('x')]))).toEqual(['item:x']);
   });
 
   it('members join, renew and leave; a member line after `left` is a rejoin', () => {

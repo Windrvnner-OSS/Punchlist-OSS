@@ -2,7 +2,6 @@
 // No rule reads words in a file or folder name to decide what a document is: names are compared as written.
 import { describe, it, expect } from 'vitest';
 import { cleanDrafts, againstOf, type BlacklineDoc } from '../../src/backend/blacklines';
-import { coreSet, type CoreDoc, type CoreItem } from '../../src/backend/core';
 import { families } from '../../src/backend/families';
 import { docFamilies } from '../../src/backend/related';
 import { control } from '../../src/control';
@@ -19,9 +18,6 @@ const read = (paths: string[]) =>
     series: L.seriesWords,
     part: L.partWords,
   } as never);
-const core = (docs: CoreDoc[], items: CoreItem[]) => coreSet({
-  docs, items, library: [['PPA', 'power purchase agreement']], filler: new Set(['the', 'of', 'pdf']), ask: new Set(),
-});
 const doc = (docId: string, rel: string): BlacklineDoc => ({
   docId,
   name: rel.split('/').pop()!,
@@ -40,11 +36,6 @@ describe('no rule reads words in a file or folder name', () => {
     const pairs = cleanDrafts(docs);
     expect(Object.fromEntries(pairs)).toEqual({ r: 'p' });
     expect(Object.fromEntries(againstOf(docs, pairs))).toEqual({ r: 'unknown' });
-  });
-  it('a file named Tracker or Index is an ordinary document, not a hub', () => {
-    const s = core([{ docId: 'a', path: 'Room/PPA Tracker.xlsx' }, { docId: 'b', path: 'Room/Document Index.pdf' }],
-      [{ id: 'i', text: 'PPA tracker' }, { id: 'j', text: 'Document index' }]);
-    expect(s.hubs).toEqual([]);
   });
   it('a blackline is compared with its original by name as written, "signed" included', () => {
     const docs = [doc('r', 'Legal/SPA Redline to SPA signed.pdf'), doc('c', 'Legal/SPA.docx')];

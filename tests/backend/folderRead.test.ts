@@ -188,7 +188,7 @@ describe('reading a whole folder from the chat', () => {
 
   it('the ranking is the order: what the words ask for first, then by path', async () => {
     const recs = [doc('Permits/Aaa note.pdf'), doc('Permits/Zzz expiry schedule.pdf'), doc('Permits/Bbb environmental report.pdf')];
-    const s = setup(recs, (_c, k) => (k === 1 ? { tool: 'folder', folder: 'Permits', lookFor: 'expiry' } : { text: 'ok', sources: [] }), { width: 1, library: [] });   // no library group names these, so none of them is core
+    const s = setup(recs, (_c, k) => (k === 1 ? { tool: 'folder', folder: 'Permits', lookFor: 'expiry' } : { text: 'ok', sources: [] }), { width: 1 });   // no library group names these, so none of them is core
     expect((await s.ai.answer(ask('When do they expire?'))).ok).toBe(true);
     expect(s.batches.map((b) => listed(b)[0].path)).toEqual(['VDR/Permits/Zzz expiry schedule.pdf', 'VDR/Permits/Aaa note.pdf', 'VDR/Permits/Bbb environmental report.pdf']);
   });

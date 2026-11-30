@@ -1,7 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
 import { docFamilies, type DocFamilies } from '../../src/backend/related';
-import { coreSet, type CoreDoc } from '../../src/backend/core';
 import { control } from '../../src/control';
 import expected from './fixtures/familyRooms/prototype.json';
 
@@ -208,26 +207,4 @@ describe('complete families: what the design promises', () => {
       const t0 = performance.now(); read(paths); expect(performance.now() - t0, name).toBeLessThan(1000);
     }
   }, 60_000);
-});
-
-describe('complete families in the core set', () => {
-  const library = [['EPC', 'EPC contract'], ['PPA', 'power purchase agreement']];
-  const docs: CoreDoc[] = ['Build/EPC Contract.pdf', 'Build/Schedule 1 - Scope.pdf', 'Build/Schedule 2 - Price.pdf', 'Build/First Amendment.pdf', 'Offtake/PPA.pdf', 'Offtake/Appendix 1.pdf', 'Offtake/Side Letter re PPA.pdf', 'Misc/Exhibit B.pdf']
-    .map((p) => ({ docId: p, path: p }));
-  const families: Pick<DocFamilies, 'members' | 'alone'> = {
-    members: new Map([['Build/EPC Contract.pdf', ['Build/Schedule 1 - Scope.pdf', 'Build/Schedule 2 - Price.pdf', 'Build/First Amendment.pdf']], ['Offtake/PPA.pdf', ['Offtake/Appendix 1.pdf', 'Offtake/Side Letter re PPA.pdf', 'Misc/Exhibit B.pdf']], ['Misc/Other Agreement.pdf', ['Misc/Exhibit B.pdf']]]),
-    alone: new Set(['Build/Schedule 1 - Scope.pdf', 'Build/Schedule 2 - Price.pdf', 'Build/First Amendment.pdf', 'Offtake/Appendix 1.pdf', 'Offtake/Side Letter re PPA.pdf']),
-  };
-  const run = (text: string) => coreSet({ docs, items: [{ id: 'i1', text }], library, filler: new Set(['the', 'of', 'to', 'pdf']), ask: new Set(), families });
-  it('with the EPC contract core, its whole family is core, after the items\' picks and never among the best', () => {
-    const s = run('The EPC contract is in force');
-    expect(s.ids).toEqual(expect.arrayContaining(['Build/EPC Contract.pdf', 'Build/Schedule 1 - Scope.pdf', 'Build/Schedule 2 - Price.pdf', 'Build/First Amendment.pdf']));
-    expect(s.ids.slice(0, s.best)).not.toContain('Build/Schedule 2 - Price.pdf');
-  });
-  it('with only a member core, its agreement and family come in; a document in two families brings in neither', () => {
-    const s = run('Side letter fees');
-    expect(s.ids).toEqual(expect.arrayContaining(['Offtake/Side Letter re PPA.pdf', 'Offtake/PPA.pdf', 'Offtake/Appendix 1.pdf', 'Misc/Exhibit B.pdf']));
-    const t = coreSet({ docs, items: [{ id: 'i1', text: 'Exhibit B' }], library, filler: new Set(['the', 'pdf']), ask: new Set(), families });
-    expect(t.ids).toContain('Misc/Exhibit B.pdf'); expect(t.ids).not.toContain('Offtake/PPA.pdf');
-  });
 });

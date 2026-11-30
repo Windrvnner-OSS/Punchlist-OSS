@@ -1,6 +1,6 @@
 # Core documents, part 2: complete families
 
-Status: built, in `src/backend/related.ts` and step 5 of the core set (`core.ts`). This is part 2 of the [core-documents design](core-documents-design.md) (section "Parts"). It replaces that design's "Related documents" and "Series" bullets under "Families, complete", and reverses two of its series examples: change orders (which are amendments of their contract) and leases by parcel (which are separate instruments).
+Status: built, in `src/backend/related.ts`.
 
 A family is an agreement together with the documents that belong to it, such as its drafts, schedules, exhibits, and amendments. The goals are these: families are complete wherever they can be found; everything stays searchable, and only the newest draft is core; a document that can't be told to be an earlier draft is included; and a run of monthly reports does not flood the set. A document whose agreement can't be told is left out of every family (it stays searchable and is ranked on its own). This differs from the "include it" rule for drafts, because a document placed under the wrong agreement misleads.
 

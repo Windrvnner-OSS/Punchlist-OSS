@@ -45,7 +45,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - The counterparty sits alone at the top right of every deal page. Structure, Sector, and Technology appear on Overview only.
 - Overview shows Findings, Checklist, and Q&A side by side. Each has a heading with "N in all" and one bar in up to three parts (open in red, in progress in the accent color, and done in gray), each part named on a leader line. Below them are Gaps in the Documents and Documents. There is no AI summary and there are no big numbers.
 - Each heading and figure on Overview opens its page filtered to what it counts. The open part of the Checklist bar is "to resolve" (flagged items, gaps, and "finding deleted"); "not settled" is shown separately. Words that don't fit move to the part's hover text.
-- Documents on Overview shows each folder's "N of M read", one Core documents row, and up to two deals, shown as "Also in Project X", that hold most of this deal's documents.
+- Documents on Overview shows each folder's "N of M read", and up to two deals, shown as "Also in Project X", that hold most of this deal's documents.
 - The Findings page has **New Finding** as its one button and a ⋯ menu with **Import…**, **Export…**, and **Deleted…**; its filter menu holds Workstream and Reviewed. The list doesn't mark who raised a finding. It is grouped by workstream (A to Z, with "No workstream" last), and open findings marked "May be out of date" come first in each group.
 - Finding and question pages use the slim rail (the sidebar folded to icons) and the queue strip.
 - "Project " is added in front of a deal name that lacks it. A name that starts with that word in any capitalization, followed by anything other than a letter, accent, or digit, has the word rewritten as "Project" and the rest kept as typed; misspellings are not corrected. A deal's name keeps its spaces as typed; only the spaces at its ends go, and matching a name (a duplicate, the name typed to delete a deal) ignores how many spaces lie between words. Deals may share a name; they are told apart by counterparty, then by creation date, in the sidebar, Add Deal, search, and the confirmations and notices that name a deal, as "Project Kestrel (Wingtip)" (#27).
@@ -297,9 +297,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   dated family. An independent file of the same name makes a blackline's dated-family fallback unclear (#433).
 - A document-page error and its **Retry** use the paper text color. **Retry** is always underlined (#439).
 - "Read" means given to the model in a check that came to a result.
-- Core documents are worked out on each PC without a model; see docs/core-documents-design.md.
-- When an agreement is core, its whole family is core too: schedules, exhibits, annexes, amendments, side letters, signature pages, and change orders, identified from names and paths only; see docs/core-families-design.md.
-- Synonyms and abbreviations come from a library in the control file (`lists.synonyms`).
+- Synonyms and abbreviations come from a library in the control file (`lists.synonyms`). Searching for them as long forms, built-in and from a deal's own paths, is off unless `search.builtInSynonyms` is on (#1585).
+- No set of documents is chosen before a check or a question: the check agent chooses what to read, and nothing is described before a call reads it (#1585).
 - Only documents that are read get a description, which is tried at most three times.
 - Each call carries at most `limits.docsPerCall` documents (default 8, range 1 to 20).
 - The app keeps at most 500 of its own files per person in the model service's file store and never touches other files.
@@ -499,7 +498,6 @@ These decisions are built and wait to be confirmed:
 - Two versions and kept log edits share the update notice.
 - Once two PCs' imports of one list have synced, the second PC's Undo of its import is refused.
 - The recovered copy of a deal deleted elsewhere is built, including who sees it, what it holds, and its notice's wording (#220).
-- Periodic records whose names differ only by a period are a series and take one place in the core set, their newest member's; every document stays searchable (docs/core-families-design.md).
 - Reports with a named cadence in their title or folder stay independent across periods. Dated revisions of
   the same report within a period still group. A report title can state its period with a full date, an expression
   for the stated cadence, or an explicitly labeled running period. Skip dates labeled as filing or issuance and
@@ -510,7 +508,7 @@ These decisions are built and wait to be confirmed:
 - An issues list or an advisor report is read like the app's other documents: the model reads the whole file once and returns each issues-list point in the list's own words, never reworded, with its spacing and line breaks as written (#1059), and each advisor-report issue with its place in the file. There is no paging and no stop rule (#1026).
 - A document's word index and a search no longer drop a word or number for its length, and a Word file is indexed from
   its body and all its header, footer, footnote and endnote parts (#1025).
-- The core set and a document's most-used words split text as the word index does and drop no word, letter or number
+- A document's most-used words split text as the word index does and drop no word, letter or number
   for its length (#1147).
 - The browser demo's word-comparing stand-ins use the words the search index keeps (one split, the control file's
   filler left out) and drop no word, letter or number for its length (#1220).

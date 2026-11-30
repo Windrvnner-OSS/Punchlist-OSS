@@ -64,7 +64,7 @@ function kit(DOCS: DocRecord[], items: string[], want: (text: string) => string[
     return { id: m[1], ...(id ? { result: 'ok', where } : OK(c)) };
   }) });
   return setup(script, { d1: DOCS }, {
-    shared: new Mem(), installId: 'pc', docs, agent: agentOf(want, DOCS, o.onAnswer), coreFor: () => [],
+    shared: new Mem(), installId: 'pc', docs, agent: agentOf(want, DOCS, o.onAnswer),
     checklist: () => ({ broad: items.map((text, i) => ({ id: `c${i + 1}`, text })), product: [], sector: [] }),
   } as never);
 }

@@ -1,5 +1,4 @@
-// A generated but realistic US renewables data room of 1,779 files, as paths only: the core-set scale test's room
-// (docs/core-documents-design.md). Material contracts with amendments, exhibits, notices and numbered drafts; financing
+// A generated but realistic US renewables data room of 1,779 files, as paths only: a scale test's room. Material contracts with amendments, exhibits, notices and numbered drafts; financing
 // drafts in dated folders with blacklines; another project's precedents; correspondence, Q&A exports and site photos.
 const P: string[] = []; const add = (p: string) => P.push(p);
 const pad = (n: number) => String(n).padStart(2, '0');

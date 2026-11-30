@@ -304,10 +304,10 @@ const apart = (a, b) => !a || !b || a.r <= b.l || b.r <= a.l || a.b <= b.t || b.
   await page.waitForFunction((n) => { const d = Object.values(store.get().deals)[0]; const f = store.get().indexing[d.id]?.folders[0]; return (f && f.indexed > n) || d.stage === 'ready'; }, gotTo, { timeout: 20000 });
   const auto = await page.evaluate(() => { const d = Object.values(store.get().deals)[0]; return { stalled: !!document.getElementById('ix-stalled'), marked: store.get().ui.indexStalled.includes(d.id), toasts: document.querySelectorAll('.toast').length }; });
   say('indexing-left-unfinished-resumes-by-itself-when-the-app-opens', !auto.stalled && !auto.marked && auto.toasts === 0, JSON.stringify(auto));
-  await page.waitForFunction(() => Object.keys(store.get().findings).length === 3, null, { timeout: 40000 }); await page.waitForSelector('#ov-core');
-  const s2 = await page.evaluate(() => { const d = Object.values(store.get().deals)[0]; return { stage: d.stage, done: d.folders.every((f) => f.indexed === f.files), stalled: !!document.getElementById('ix-stalled'), shown: document.querySelector('#ov-docs .dcrow .rd').textContent, core: document.getElementById('ov-core').textContent, live: !!document.querySelector('#ov-docs .fbar .live') }; });
+  await page.waitForFunction(() => Object.keys(store.get().findings).length === 3, null, { timeout: 40000 }); await page.waitForSelector('#ov-docs .dcrow .rd');
+  const s2 = await page.evaluate(() => { const d = Object.values(store.get().deals)[0]; return { stage: d.stage, done: d.folders.every((f) => f.indexed === f.files), stalled: !!document.getElementById('ix-stalled'), shown: document.querySelector('#ov-docs .dcrow .rd').textContent, live: !!document.querySelector('#ov-docs .fbar .live') }; });
   // (a folder's own `reviewed` count is no longer filled in: what has been read is what the backend reports, and it is on the page)
-  say('resume-finishes-and-the-first-pass-runs', s2.stage === 'ready' && s2.done && !s2.stalled && /^[\d,]+ of [\d,]+ read$/.test(s2.shown) && /^Core documents[\d,]+ of [\d,]+ read$/.test(s2.core) && !s2.live, JSON.stringify(s2));
+  say('resume-finishes-and-the-first-pass-runs', s2.stage === 'ready' && s2.done && !s2.stalled && /^[\d,]+ of [\d,]+ read$/.test(s2.shown) && !s2.live, JSON.stringify(s2));
   say('no-page-errors-indexing', page.errors.length === 0, JSON.stringify(page.errors));
   await ctx.close(); }
 
