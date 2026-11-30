@@ -4425,7 +4425,8 @@ export function nodeAi(o: AiOptions) {
     const st = mine.get(dealId); if (!st) return;
     if (nowMs() - st.lastRenew > T.lapse) st.epoch++;
     const have = new Set(o.docs.records(dealId).map((r) => r.docId));
-    const needs = R.pieces.flatMap((p) => p.also ?? []);
+    // a PC owns work only once it has every document the round was set up on, as it did when core documents were its gate
+    const needs = [...R.def.docList, ...R.pieces.flatMap((p) => p.also ?? [])];
     st.lastRenew = nowMs(); st.rejoin = false;
     await say(dealId, { member: { round: R.def.id, pc: me, ...whoAmI(), epoch: st.epoch, ok: needs.every((id) => have.has(id)) } });
   }
