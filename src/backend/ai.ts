@@ -2993,8 +2993,8 @@ export function nodeAi(o: AiOptions) {
   async function verify(
     dealId: string, f: Raised, model: string, named: string[] = [], read: string[] = [], heard: Asked[] = [],
   ): Promise<{ stands: boolean } | null> {
-    // what prompted the re-check first (the arrivals named), then the finding's own sources, then what the agent read:
-    // the cap never drops the first two
+    // what prompted the re-check first (the arrivals named), then the finding's own sources, then what the agent read;
+    // the width cap keeps them in that order, so named arrivals beyond the width leave no room for the rest
     const own = f.sources.map((x) => x.docId).filter((x): x is string => !!x);
     const ids = [...named, ...own, ...read];
     const docs = await sendable(dealId, withClean(dealId, recordsFor(dealId, ids, width)));
@@ -4290,7 +4290,7 @@ export function nodeAi(o: AiOptions) {
         throw e;
       }
     }
-    if (nd === 'standard' || v?.stands !== false) foundFor.delete(`${R.def.id}/${f.id}`);
+    if (nd === 'standard' || v?.stands === true) foundFor.delete(`${R.def.id}/${f.id}`);
     let marked = false;
     if (nd === 'standard' && v && !v.stands) {
       const arrivedName = x.recs.find((r) => r.docId === named[0])?.name ?? 'A document';

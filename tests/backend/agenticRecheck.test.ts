@@ -4,7 +4,7 @@
 import { describe, it, expect } from 'vitest';
 import type { Checklist } from '../../src/backend/ai';
 import {
-  setup, deal, finding, question, val, doc, agentReads, itemsIn, OK, sentNames, Mem, type Call,
+  setup, deal, finding, question, val, doc, agentReads, itemsIn, OK, sentNames, Mem, checkLines, type Call,
 } from './reviewKit';
 import { roomPath } from '../../src/backend/families';
 
@@ -251,13 +251,31 @@ describe('what a recheck reads, in order and across tries', () => {
     expect(sent.every((name) => name === CREDIT.name || name.startsWith('Cited'))).toBe(true);
   });
 
-  it('leaves a finding that cites nothing unchecked, with nothing picked, when the agent reads nothing', async () => {
+  it('reports a finding that cites nothing as not rechecked, with nothing picked, when the agent reads nothing', async () => {
     const recs = { d1: [NOTICE, WORDY] };
-    const more = { agent: agentThatReadsNow(recs, () => []), verify: () => ({ stands: false }) };
+    const shared = new Mem();
+    const more = {
+      shared, installId: 'pc', agent: agentThatReadsNow(recs, () => []), verify: () => ({ stands: false }),
+    };
     const s = await roundDeal(recs, more, 1, []);
     recs.d1.push(arrival(30));
     expect(val(await s.ai.firstPass('d1')).marked).toEqual([]);
     expect(s.verifyCalls).toEqual([]);
     expect(s.pickCalls).toEqual([]);
+    const looks = checkLines(shared).filter((l) => l.verified).map((l) => l.verified);
+    // the standard look is written as "no answer", so the round counts the finding as unchecked
+    expect(looks.some((l) => l.stage === 'standard' && l.findings[0].stands === null)).toBe(true);
+  });
+
+  it('runs the agent once for both looks of a round, even when the fast look gives no usable answer', async () => {
+    const recs = { d1: [CREDIT, NOTICE] };
+    let looks = 0;
+    const s = await roundDeal(recs, {
+      agent: agentThatReadsNow(recs, () => [NOTICE.name]),
+      verify: () => (looks++ === 0 ? { stands: 'maybe' } : { stands: true }),
+    });
+    recs.d1.push(arrival(30));
+    val(await s.ai.firstPass('d1'));
+    expect(firstTurnsOf(s.agentCalls)).toHaveLength(1);
   });
 });
