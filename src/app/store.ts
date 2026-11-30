@@ -9,7 +9,7 @@
  * while pending) are dropped. Every successful operation keeps its inverse so
  * Undo is itself an ordinary operation.
  */
-import { SERVICE } from '../control';
+import { control, SERVICE } from '../control';
 import { commandLabel } from './commandLabels';
 import { capabilities } from './capabilities';
 import { SharedFolderConnection, SignInConnection } from './connection';
@@ -129,11 +129,9 @@ export const DRAFT_GIVE_UP_MS = 15 * 60_000;
 /** how soon start-up is tried again when the deals could not all be read: the pace of the offline check */
 export const BOOT_RETRY_MS = 10_000;
 
-/** suggestions put away ("Not this one") remembered on this PC; past this many the oldest are let go, the card coming back at worst */
-export const NOT_THESE_KEEP = 2000;
 
-/** settled operations kept for Undo; older ones are pruned once the journal is this much over */
-const JOURNAL_KEEP = 200, JOURNAL_SLACK = 50;
+/** the journal may hold this many more settled operations than `limits.undoKept` before the older ones are pruned */
+const JOURNAL_SLACK = 50;
 
 
 /**
@@ -199,20 +197,10 @@ const namedDeals = (plan: Plan): string[] | undefined => {
 
 /** what keeps a reply from being written for now; any other refusal (the question deleted, in two versions) is the record's to settle */
 const NOT_YET = new Set<Failure['kind']>(['conflict', 'unreachable', 'failed', 'storageFull']);
-/** a reply refused because another PC's change reached the folder first is planned again at once, this many times while more keep arriving */
-const REPLAN_NOW = 10;
 /** held replies said in one notice: those held within this long of the first */
 const HELD_GATHER = 300;
 /** a kept reply waiting to be written: its tries so far, when it is next due, and the gap after that */
 type WaitingReply = { cmd: Command<any>; input: unknown; last?: Failure['kind']; tries: number; due: number; gap: number };
-/** past that, or while the folder cannot be written, it waits: tried again after this, doubling to the longest, and at once when the folder is back */
-export const REPLY_RETRY_FIRST = 5_000, REPLY_RETRY_MAX = 60_000;
-/**
- * A reply is tried this many times in all, its first try and then one a round with the waits above (about 75 seconds), before
- * it stops (a stalled draft does not retry for ever). It then shows as failed, and its Retry writes the kept
- * text, with no new request to the model (`retryKeptReply`).
- */
-export const REPLY_TRIES = 5;
 
 const CHECK_UNFINISHED = 'The check did not finish. Findings already marked stay marked';
 /** the notices kept on this PC until they are closed (Store.toast, 'kept') */
@@ -552,7 +540,7 @@ export class Store {
 
   /**
    * The journal exists for Undo and for recovering interrupted work, not as a permanent log. Settled
-   * operations beyond the most recent JOURNAL_KEEP are removed, so the journal cannot fill storage.
+   * operations beyond the most recent `limits.undoKept` are removed, so the journal cannot fill storage.
    * Pending and interrupted operations are never removed, nor a save that could not be written (pending in the journal),
    * nor a deal's last import while it can be undone.
    */
@@ -638,7 +626,7 @@ export class Store {
   private pruning = false;
   private async pruneJournal() {
     const all = Object.values(this.state.ops);
-    if (this.pruning || all.length <= JOURNAL_KEEP + JOURNAL_SLACK) return;
+    if (this.pruning || all.length <= control.limits.undoKept + JOURNAL_SLACK) return;
     this.pruning = true;
     try {
       // each deal's last import stays, however old, for "Undo last import", while the deal does; also while a newer
@@ -648,7 +636,7 @@ export class Store {
       const kept = new Set([...this.stoppedReplies.values()].flatMap((w) => w.entries));   // a stopped reply's entry is pending in the journal, for the next start
       const settled = all.filter((operation) => this.canPrune(operation, kept, lasts))
         .sort((left, right) => left.startedAt.localeCompare(right.startedAt) || left.id.localeCompare(right.id));
-      const drop = settled.slice(0, Math.max(0, all.length - JOURNAL_KEEP));
+      const drop = settled.slice(0, Math.max(0, all.length - control.limits.undoKept));
       if (!drop.length) return;
       const r = await this.services.repo.transaction({ writes: [], deletes: drop.map((o) => ({ kind: 'op' as RecordKind, id: o.id, expectedRev: null })) });
       if (!r.ok) return;
@@ -737,7 +725,7 @@ export class Store {
     const ids = cmd.targets(this.state, input as any);
     if (ids.some((id) => this.revOf(id) === undefined) && !(await this.reloadTargets(ids))) return fail({ kind: 'unreachable', message: 'The Punchlist folder could not be read' });
     let r = await this.dispatch(cmd, input as any, opts);
-    for (let n = 0; n < REPLAN_NOW && !r.ok && r.error.kind === 'conflict'; n++) {
+    for (let n = 0; n < control.limits.replanNow && !r.ok && r.error.kind === 'conflict'; n++) {
       const { recordId, expected } = r.error;
       await this.reloadTargets(cmd.targets(this.state, input as any));
       // the window still holds the version the refused plan was made on: planned again, it would be refused the same way
@@ -754,7 +742,7 @@ export class Store {
     { for (const [req, w] of [...this.stoppedReplies]) if (w.last !== 'rejected') this.retryKeptReply(req);
     void this.tryWaiting(true); } };
   /** how long a kept reply waits between tries (tests shorten it) */
-  readonly replyWait = { first: REPLY_RETRY_FIRST, max: REPLY_RETRY_MAX };
+  readonly replyWait = { first: control.timings.replyRetryFirst, max: control.timings.replyRetryMax };
   /** kept replies waiting to be written, by the request they answer, oldest first */
   private waitingReplies = new Map<string, WaitingReply>();
   /**
@@ -788,6 +776,11 @@ export class Store {
     const first = this.replyWait.first;
     this.waitingReplies.set(requestOpId, { cmd, input, last, tries, due: Date.now() + (tries ? first : 0), gap: tries ? Math.min(first * 2, this.replyWait.max) : first });
     this.liveRequests.add(requestOpId); this.pulse();
+    // a budget of one try is spent by the try that just failed: no second attempt is scheduled
+    if (tries >= control.limits.replyTries) {
+      this.stopReply(requestOpId);
+      return;
+    }
     this.nextRound();
   }
   /** the round's timer is set for the reply due first (a round under way sets it when it ends) */
@@ -849,7 +842,10 @@ export class Store {
     const at = Date.now();
     for (const req of counted) {
       const w = this.waitingReplies.get(req); if (!w) continue;
-      if (++w.tries >= REPLY_TRIES) { this.stopReply(req); continue; }
+      if (++w.tries >= control.limits.replyTries) {
+        this.stopReply(req);
+        continue;
+      }
       w.due = at + w.gap; w.gap = Math.min(w.gap * 2, this.replyWait.max);
     }
     if (!this.waitingReplies.size) return;
@@ -1936,7 +1932,7 @@ export class Store {
    */
   putAway(answerId: string, questionId: string) {
     const key = `${answerId}|${questionId}`; const kept = this.readNotThese().filter((x) => x !== key);
-    this.keepNotThese([...kept, key].slice(-NOT_THESE_KEEP));
+    this.keepNotThese([...kept, key].slice(-control.limits.putAwayKept));
   }
   private keepNotThese(notThese: string[]) {
     this.set({ ...this.state, ui: { ...this.state.ui, notThese } });

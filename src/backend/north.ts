@@ -26,7 +26,7 @@
  */
 import type { ConverseInput, Conversed, ModelService } from './service';
 import type { SignInToken } from './signInToken';
-import { SERVICE } from '../control';
+import { SERVICE, control } from '../control';
 import { cutOff, limitsOf, saysTooLong, tooLong } from './limits';
 import { retryDroppedRequest } from './requestRetry';
 
@@ -62,6 +62,17 @@ const unreachable = (why: string) => Object.assign(new Error(`${SERVICE} could n
 /** a file name North accepts: Latin letters, digits and plain punctuation; accents dropped, anything else an underscore */
 export const latinName = (name: string) => name.replace(/[\\/]/g, '_').normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9 ._()&,+'-]/g, '_');
 
+/** the options of one call to North: its time limit (`timings.modelCall`), the token, and a JSON body's type */
+function requestInit(o: NorthOptions, token: string, method: string, json: boolean, body?: BodyInit): RequestInit {
+  const type: Record<string, string> = json && body ? { 'Content-Type': 'application/json' } : {};
+  const signal = AbortSignal.timeout(o.timeoutMs ?? control.timings.modelCall);
+  return { method, signal, headers: { Authorization: `Bearer ${token}`, ...type }, body };
+}
+/** how long an upload may wait for North to process it (`timings.processWait`) */
+const processWait = (o: NorthOptions) => o.processMs ?? control.timings.processWait;
+const stillProcessing = (name: string, ms: number) =>
+  new Error(`${SERVICE} was still processing ${name} after ${Math.round(ms / 1000)} seconds`);
+
 export function northService(o: NorthOptions): ModelService & { chat(input: Parameters<ModelService['complete']>[0] & Partial<ConverseInput>): Promise<Conversed>; agentTools(): Promise<string[]> } {
   const base = `${o.address.replace(/\/+$/, '')}/api`;
   const fetch = o.fetch ?? globalThis.fetch;
@@ -83,9 +94,9 @@ export function northService(o: NorthOptions): ModelService & { chat(input: Para
     for (;;) {
       const token = await o.token.get();
       let r: Response;
-      try { r = await fetch(base + path, { method, signal: AbortSignal.timeout(o.timeoutMs ?? 10 * 60_000), headers: { Authorization: `Bearer ${token}`, ...(json && body ? { 'Content-Type': 'application/json' } : {}) }, body }); }
+      try { r = await fetch(base + path, requestInit(o, token, method, json, body)); }
       catch (e) {
-        if (retryDroppedRequest(e, method) && ++dropped <= (o.dropTries ?? 2)) {
+        if (retryDroppedRequest(e, method) && ++dropped <= (o.dropTries ?? control.limits.dropTries)) {
           await sleep(1000 * 2 ** (dropped - 1));
           continue;
         }
@@ -94,7 +105,7 @@ export function northService(o: NorthOptions): ModelService & { chat(input: Para
       if (r.ok) { try { return (await r.json()) as T; } catch (e) { if (e instanceof SyntaxError) throw e; throw unreachable((e as Error).message); } }   // a reply that stalls past the timeout, or drops
       const e = await failure(r);
       if (e.status === 401) { o.token.refused(token); continue; }        // signed out or expired: wait for a sign-in, then again
-      if (e.retryable && ++busy < (o.busyTries ?? 3)) {
+      if (e.retryable && ++busy < (o.busyTries ?? control.limits.busyTries)) {
         await sleep(Math.min(e.retryAfterMs ?? 1000 * 2 ** busy, 60_000));
         continue;
       }
@@ -159,10 +170,10 @@ export function northService(o: NorthOptions): ModelService & { chat(input: Para
       const form = new FormData();
       form.append('file', new Blob([file.bytes as Uint8Array<ArrayBuffer>]), latinName(file.name));
       let f = await call<{ id: string; status: string; status_details?: string | null }>('POST', '/v1/files', form, false);
-      const until = Date.now() + (o.processMs ?? 5 * 60_000);
+      const until = Date.now() + processWait(o);
       while (f.status !== 'processed') {
         if (f.status === 'error') { await this.remove(f.id).catch(() => undefined); throw new Error(`${SERVICE} could not read ${file.name}${f.status_details ? `: ${f.status_details}` : ''}`); }
-        if (Date.now() > until) throw new Error(`${SERVICE} was still processing ${file.name} after ${Math.round((o.processMs ?? 300_000) / 1000)} seconds`);
+        if (Date.now() > until) throw stillProcessing(file.name, processWait(o));
         await sleep(o.pollMs ?? 1000);
         f = await call('GET', `/v1/files/${encodeURIComponent(f.id)}`);
       }

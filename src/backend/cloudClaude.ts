@@ -123,7 +123,7 @@ const busy = (status: number) => status === 408 || status === 429 || status >= 5
 async function waitForService(reply: Response | undefined, retries: number, retryMs: number) {
   const delay = reply?.headers.get('retry-after');
   void reply?.body?.cancel().catch(() => undefined);
-  if (retries === 2) throw unreachable(`${SERVICE} could not be reached.`);
+  if (retries >= control.limits.aiRetries) throw unreachable(`${SERVICE} could not be reached.`);
   await sleep(delay && +delay >= 0 ? Math.min(+delay * 1000, 60_000) : retryMs * 2 ** retries);
 }
 

@@ -87,7 +87,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - **Discuss** opens the conversation; "Q&A" in the breadcrumb returns to the page with the same question open.
 - A draft's card has **Check**, which asks the AI whether the answer addresses the question and replies "Answers it.", "Partly answers it.", or "Doesn't answer it.", with its reason. **Check**, **Use as Response**, and ✕ sit at the card's bottom right.
 - A ready draft has one action, **Use as Response**, which marks the question Answered (or leaves it Closed if it was closed in the meantime). Closing a question never discards a draft, and a typed response stays as typed.
-- A draft that can't be saved is retried five times with backoff, then shows as failed, with its text kept for **Retry** (#22).
+- A draft that can't be saved is retried `limits.replyTries` times (default 5) with backoff (`timings.replyRetryFirst`, doubling up to `timings.replyRetryMax`), then shows as failed, with its text kept for **Retry** (#22).
 - **Draft from Documents** is offered on any open question without a draft; when it would replace typed text, it asks for confirmation on the button and offers **Undo**. **Draft All** drafts only questions with no response. An accepted draft records the firm as the responder.
 - A used draft, or a response taken from a conversation, keeps its label and sources only until a person changes its words.
 - Drafting quotes, word for word and with credit, a response already given to the same question, then adds what the documents say. Whether a question was already asked is decided only when a response is drafted: a model searches the Q&A log with its own query, among questions marked Answered or Closed that have a response (**Already Asked?** is a separate first screen), and no check runs in the background (#1571). The model sees earlier responses and questions only by their permanent ids, never their numbers, so a calendar quarter such as Q3 2027 stays in a draft, and a sentence naming an earlier response's id is dropped with the source only it cited (#286, #1105).
@@ -119,7 +119,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A linked Q&A log follows the exact selected headings when columns move. A selected unnamed column needs a heading
   and review in Import Q&A Log before Update Q&A Log writes to the file. Update Q&A Log also asks for review if a saved
   heading is missing or a moved heading cannot be identified. Retained cells in unnamed columns stay in the archive (#282).
-- **Update Q&A Log** brings every column up to date and first saves the old version to the folder's archive; it never deletes anything else. A log open elsewhere is retried every 30 seconds for 20 minutes; the notice names who has it open only when the lock file does.
+- **Update Q&A Log** brings every column up to date and first saves the old version to the folder's archive; it never deletes anything else. A log open elsewhere is retried every `timings.logRetryEvery` (default 30 seconds), `limits.logRetries` times (default 40, 20 minutes); the notice names who has it open only when the lock file does.
 - An edit made in the log wins over the app's value, exactly as written: a cell is compared character for character, so a "?" stays a "?". Only the file's own storage (line breaks kept as one "\n", an .xlsx keeps control characters exactly, through Excel's own "_xHHHH_" codes (#1149), and other formats keep their own storage) is allowed for. Matching a row to a question only picks the row and never changes text. Where both changed, the question is in two versions.
 - A Q&A log cell is written exactly as given, in every format; a CSV cell that starts with =, +, - or @ gets no added character (#1107).
 - An edit saved to the log just before an update moved the log is merged in. Where its row is unclear, the person places it, and what can't be merged stays in the archive. "Not fully merged" comes first in the notice, which stays until dismissed.
@@ -226,7 +226,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   bounded (#1066).
   `limits.chatTurns` is at least 2, so that a run can use a tool and then answer (#1498).
 - Conversations are kept per person in the shared folder and follow the person between PCs. In the app, each person sees only their own; the files are readable by anyone with access to the folder, and no encryption is planned.
-- Answers cite sources sentence by sentence with a dotted underline, without numbered markers (#636). While a finding is being edited, each citation shows as a tag of at most 30 characters after its sentence (#636). An answer can become a finding, a question, or a response.
+- Answers cite sources sentence by sentence with a dotted underline, without numbered markers (#636). While a finding is being edited, each citation shows as a tag of at most 30 characters, the tag's display width, after its sentence (#636). An answer can become a finding, a question, or a response.
 - Cited phrases show the pointer cursor when they open a source. Hover-only citations keep the default cursor (#440).
 - Source chips keep the cited location and tags whole. The name shortens to fit and appears in full on hover (#441).
 - Chat is an agent with search, read, folder, and brief tools. Its answer may offer one action, which the app checks against the deals and the conversation before it shows the button, and checks that its deal still exists when it is pressed. A deal the answer names must be in the person's own list, by its exact name, which no other deal there has (#1054). The brief tool catches up on a deal with the deal brief, the AI paragraphs on its open findings, asked for two and all kept as written (#1017, #1222). A folder read always covers the whole folder; reading more than `limits.folderDocs` documents asks first, and **Stop** answers from what was found. Decided, not built yet: opening a folder shows only its direct contents (see the check loop under AI and models).
@@ -252,11 +252,11 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 
 - The deal memo is a templated memo of Findings, Checklist, and Q&A: a one-page summary, the memo itself from page two, and an appendix.
 - The memo's first-page checklist counts match Overview's, with turned-off items as "N turned off" (#1064).
-- Risk at a glance ranks workstreams by weighted risk (High 9, Medium 3, Low 1), in at most 12 rows.
+- Risk at a glance ranks workstreams by weighted risk (High 9, Medium 3, Low 1), in at most 12 rows, which is what fits the memo's first page.
 - Key risks lists every High risk, then the oldest Medium risks up to `memo.keyRisks`, A to Z within each severity.
 - The memo keeps usable risk groups when other entries in the model's reply are malformed.
   Each open finding has one risk, on its own if the model left it out (#658).
-- The memo asks for a key risk write-up of at most two paragraphs and 200 words. A longer one is sent back to be
+- The memo asks for a key risk write-up of at most two paragraphs and `memo.riskWords` words (default 200, range 50 to 1000). A longer one is sent back to be
   shortened through the usual retry and escalation, and is kept as the model wrote it if it stays long (#659, #806).
 - The memo reports facts only: no recommendation, mitigants, next steps, or judging words.
 - A memo whose one-page summary can't be written fails with Retry and is not saved (#1065).
@@ -304,8 +304,17 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Core documents are worked out on each PC without a model; see docs/core-documents-design.md.
 - When an agreement is core, its whole family is core too: schedules, exhibits, annexes, amendments, side letters, signature pages, and change orders, identified from names and paths only; see docs/core-families-design.md.
 - Synonyms and abbreviations come from a library in the control file (`lists.synonyms`).
-- Only documents that are read get a description, which is tried at most three times.
+- Only documents that are read get a description, which is tried at most `limits.describeTries` times (default 3, range 1 to 5), resting `timings.describeRest` (default 1 minute) before the first retry; later rests grow fivefold.
 - Each call carries at most `limits.docsPerCall` documents, a control-file setting (default 8, range 1 to 20).
+- Every limit on what the app or model reads at once, retries, writes or keeps is a setting in the control file, with its
+  default and range there: batches (`limits.checklistBatch`, `sameBatch`, `issuesBatch`, `memoRateBatch`, `heardBatch`,
+  `arrivals`, `sortPaths`) and parallel work (`describeAtOnce`, `sameAtOnce`, `folderAtOnce`); retries and waits
+  (`describeTries`, `replyTries`, `logRetries`, `stuckParts`, `replanNow`, `ssoTries`, `recordTries`, `busyTries`,
+  `dropTries`, `timings.describeRest`, `replyRetryFirst`, `replyRetryMax`, `logRetryEvery`, `recordWait`,
+  `convertWait`, `processWait`); what is written (`memo.riskWords`, `summaryWords`, `riskTitleWords`,
+  `limits.whyWords`, `keywordsKept`, `titleMax`, `dealNameMax`, `folderLabelMax`); and what is kept (`undoKept`, `auditEntries`, `putAwayKept`,
+  `folderChatsKept`, `openPdfsKept`, `historyTurns`, `coreBest`, `titleWords`). Layout sizes (the memo's 12 rows, a tag's
+  30 characters), ranking weights, file-format limits and timers that only poll stay in the code.
 - The app keeps at most `limits.storedFiles` of its own files per person, a control-file setting (default 500, range 10
   to 5,000), in the model service's file store and never touches other files.
 
@@ -382,7 +391,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   An advisor-report reply whose issues are not a list is thin; `"issues": []` says the report raises none (#1212).
 - Retryable model failures and empty replies are retried quietly, up to twice by default after 2 and 4 seconds.
   An unreachable service follows its own recovery path. Keep everything the person typed.
-- A connector retries a busy or failing service up to twice, honoring Retry-After, before it reports the service
+- A connector retries a busy or failing service up to `limits.aiRetries` times (default 2), honoring Retry-After, before it reports the service
   unreachable (#1110).
 - Every AI feature adapts to a reply that is cut off or a request that is too long, at limits the control file sets.
 - A model reply may hold up to `limits.outputTokens` tokens, a control-file setting (default 32,000, range 1,000 to

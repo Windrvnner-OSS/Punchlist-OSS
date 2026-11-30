@@ -99,11 +99,12 @@ const REPLY_KEYS = ['tool', 'text'];
 
 export function chatAgent(kit: AgentKit, opts: AgentOptions = {}) {
   const limits: Limits = {
-    turns: Math.max(1, opts.turns ?? 25),
-    width: Math.max(1, opts.width ?? 8),
-    folderDocs: Math.max(1, opts.folderDocs ?? 200),
-    searchPage: Math.max(1, opts.searchPage ?? 25),
-    compactAt: (model) => (typeof opts.compactAt === 'function' ? opts.compactAt(model) : opts.compactAt ?? 125_000),
+    turns: Math.max(1, opts.turns ?? control.limits.chatTurns),
+    width: Math.max(1, opts.width ?? control.limits.docsPerCall),
+    folderDocs: Math.max(1, opts.folderDocs ?? control.limits.folderDocs),
+    searchPage: Math.max(1, opts.searchPage ?? control.limits.searchPage),
+    compactAt: (model) => (typeof opts.compactAt === 'function'
+      ? opts.compactAt(model) : opts.compactAt ?? control.limits.compactAt),
   };
   /**
    * the steps of answers being worked on now, by run id, for the window to ask about; dropped when the answer is

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { control } from '../../control';
 import { define } from '../command';
 import { Finding, FindingId, DealId, Source, Tombstone, docKey, wordingHash } from '../../domain/model';
 import { setFindingStatus, reviewFinding, checkFinding } from '../../domain/transitions';
@@ -10,7 +11,7 @@ const Target = z.object({ dealId: DealId, findingId: FindingId });
 const live = (state: any, i: { dealId: string; findingId: string }): Finding | null => { const f = state.findings[i.findingId]; return f && f.dealId === i.dealId ? f : null; };
 
 /** the longest title a person can give a finding */
-export const TITLE_MAX = 300;
+export const TITLE_MAX = control.limits.titleMax;
 export const trimmedFindingTitle = z.string().trim();
 
 export const CreateFinding = define({

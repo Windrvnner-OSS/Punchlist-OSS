@@ -6,11 +6,20 @@
 // pages of issues it takes and however the replies are cut; nothing is raised twice (an issue a finding already covers,
 // a second sweep, a second PC, a read that stopped partway); a new draft raises only what is new and marks what it
 // drops.
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+
+const describing = vi.hoisted(() => ({ tries: 3, sortPaths: 150 }));
+vi.mock('../../src/control', async (original) => {
+  const actual = await original<typeof import('../../src/control')>();
+  const limits = { ...actual.control.limits, get describeTries() { return describing.tries; },
+    get sortPaths() { return describing.sortPaths; },
+  };
+  return { ...actual, control: { ...actual.control, limits } };
+});
+import { control } from '../../src/control';
 import {
   sweep,
   stateOf,
-  SORT_PART,
   type ReportLine,
   type Issue,
   type Known,
@@ -242,7 +251,7 @@ describe('third-party reports at deal scale', () => {
     const r = await sweep(k);
     const ms = performance.now() - t0;
     // 12 calls of paths only
-    expect(calls.filter((c) => c.kind === 'reportSort').length).toBe(Math.ceil(1779 / SORT_PART));
+    expect(calls.filter((c) => c.kind === 'reportSort').length).toBe(Math.ceil(1779 / control.limits.sortPaths));
     // every issue of every report is a finding, once; the IE's 60 issues take one call
     expect(raisedTitles(findings).sort()).toEqual([...all].sort());
     expect(calls.filter((c) => c.kind === 'report' && c.name === 'Independent Engineer Report.pdf').length).toBe(1);
@@ -483,6 +492,33 @@ describe('third-party reports at deal scale', () => {
     expect(raisedTitles(findings).sort()).toEqual(
       [...ISSUES['Phase I Environmental Site Assessment.pdf'], ...ISSUES['Legal Due Diligence Report.pdf']].sort(),
     );
+  });
+
+  it.each([40, 400, 1000])(
+    'shows the fast model %i paths at a time when sorting' +
+    ', as limits.sortPaths says',
+    async (paths) => {
+    describing.sortPaths = paths;
+    const { k, calls } = kit(room());
+    await sweep(k);
+    expect(calls.filter((c) => c.kind === 'reportSort')).toHaveLength(Math.ceil(1779 / paths));
+    describing.sortPaths = 150;
+  });
+
+  it.each([1, 2, 5])(
+    'a report that cannot be read is tried %i times' +
+    ', as limits.describeTries says, and then left alone',
+    async (tries) => {
+    describing.tries = tries;
+    const docs = room().filter((d) => /^Independent Engineer Report\.pdf$/.test(d.name));
+    const log: ReportLine[] = [];
+    const findings = new Map<string, Known & { issue?: Issue }>();
+    let refused = 0;
+    const answer = ({ kind }: { kind: string }) =>
+      kind === 'report' ? (refused++, Object.assign(new Error('too long'), { code: 'toolong' })) : undefined;
+    for (let i = 0; i < 8; i++) await sweep(kit(docs, { log, findings, answer }).k);
+    expect(refused).toBe(tries);
+    describing.tries = 3;
   });
 
   it('a failure that is not the document’s own (a usage limit, a bad key) stops the sweep and counts no try, '

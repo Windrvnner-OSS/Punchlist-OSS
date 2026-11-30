@@ -1,10 +1,17 @@
 // @vitest-environment node
 // The core set at deal scale (docs/core-documents-design.md, acceptance criteria): a generated 1,779-file data room and
 // the 2,400-item checklist, with the control file's library and word lists, as the app works it out.
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { coreSet, type CoreDoc } from '../../src/backend/core';
 import { families } from '../../src/backend/families';
 import { control } from '../../src/control';
+
+const setting = vi.hoisted(() => ({ coreBest: 100 }));
+vi.mock('../../src/control', async (original) => {
+  const actual = await original<typeof import('../../src/control')>();
+  const limits = { ...actual.control.limits, get coreBest() { return setting.coreBest; } };
+  return { ...actual, control: { ...actual.control, limits } };
+});
 import { paths } from './fixtures/relecloudRoom';
 import { dealList } from './dealList';
 
@@ -37,6 +44,13 @@ describe('the core set at deal scale', () => {
     // no cap, but a set to read up front, not the data room: a few hundred documents at most
     expect(s.best).toBe(100); expect(s.ids.length).toBeGreaterThan(100); expect(s.ids.length).toBeLessThan(400);
     console.log(`core set: ${s.ids.length} of ${paths.length} documents (${s.hubs.length} hubs), ${s.idle} items adding none, in ${Math.round(ms)} ms`);
+  });
+  it.each([10, 250])('heads the core set with the best %i documents, as limits.coreBest says', (best) => {
+    setting.coreBest = best;
+    const s = coreSet({ docs, items, standIn, library, filler, ask });
+    expect(s.best).toBe(best);
+    expect(s.ids.length).toBeGreaterThanOrEqual(best);
+    setting.coreBest = 100;
   });
   it('with 30 most-used words for each document, as a described data room has, still well under 10 seconds', () => {
     const vocab = ['agreement', 'party', 'lender', 'borrower', 'project', 'company', 'notice', 'payment', 'term', 'price', 'energy', 'capacity', 'site', 'permit', 'insurance', 'contractor', 'owner', 'section', 'schedule', 'date', 'default', 'termination', 'warranty', 'tax', 'lease', 'county', 'interconnection', 'module', 'turbine', 'equity', 'security', 'account', 'fee', 'report', 'engineer', 'completion', 'commercial', 'operation', 'delay', 'damages'];

@@ -6,6 +6,7 @@
  * A converter's id is recorded with a document's pages: a PC whose converter differs (another LibreOffice version)
  * does not show or send those pages, since they could break in different places.
  */
+import { control } from '../control';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -400,7 +401,7 @@ export function holdFolder(profile: string): { folder: string; free: () => void 
  * Comments are not printed.
  */
 export function libreOfficeConverter(o: { soffice?: string; timeoutMs?: number; profile?: string } = {}): Converter {
-  const soffice = o.soffice ?? 'soffice'; const timeoutMs = o.timeoutMs ?? 120_000;
+  const soffice = o.soffice ?? 'soffice'; const timeoutMs = o.timeoutMs ?? control.timings.convertWait;
   const profile = o.profile ?? path.join(os.tmpdir(), 'punchlist-libreoffice');
   let folder = profile;                                                                               // the settings folder this run holds, set by `one`
   const start = (...args: string[]) => run(soffice, [`-env:UserInstallation=${pathToFileURL(folder).href}`, '--headless', '--norestore', '--nologo', ...args], timeoutMs);

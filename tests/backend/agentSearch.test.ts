@@ -4,7 +4,7 @@
  * search's BM25 keyword scoring, 25 a page, each record whole and each Q&A row in full; the model asks for any page
  * (#1102).
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { nodeAi, type AiOptions } from '../../src/backend/ai';
 import { StandInService } from '../../src/backend/service';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
@@ -15,6 +15,18 @@ import { pageNumber } from '../../src/backend/agentSearch';
 import { inlineTools, toolSpecs } from '../../src/backend/agentPrompts';
 import { qaRow } from '../../src/backend/qaRow';
 import { qid } from './reviewKit';
+
+/** the settings the chat reads when its options give none; a test sets the ones it needs */
+const setting = vi.hoisted(() => ({ compactAt: 125_000, searchPage: 25 }));
+vi.mock('../../src/control', async (original) => {
+  const actual = await original<typeof import('../../src/control')>();
+  const limits = {
+    ...actual.control.limits,
+    get compactAt() { return setting.compactAt; },
+    get searchPage() { return setting.searchPage; },
+  };
+  return { ...actual, control: { ...actual.control, limits } };
+});
 
 class Mem implements Folder {
   files = new Map<string, string>();
@@ -129,6 +141,28 @@ describe('searching the Q&A log from the chat, a page at a time', () => {
     const pages = Number(/Page 1 of (\d+)\./.exec(first)?.[1]);
     expect(pages).toBeGreaterThan(2);
     expect(result(s, 3)).toContain(longText(shown).trim());                // page 2 starts where page 1 stopped
+  }, 60_000);
+
+  it('a page holds as many rows as limits.compactAt allows when the options give no number', async () => {
+    setting.compactAt = 4_000;
+    try {
+      const s = setup(calls(qa(), qa(2)));
+      await questions(s.repo, 40);
+      expect((await s.ai.answer(ask('What is outstanding?'))).ok).toBe(true);
+      const shown = (result(s, 2).match(/^Question: /gm) ?? []).length;
+      expect(shown).toBeGreaterThan(1);
+      expect(shown).toBeLessThan(25);
+    } finally { setting.compactAt = 125_000; }
+  }, 60_000);
+
+  it.each([3, 10])('a page holds %i rows when limits.searchPage says so', async (page) => {
+    setting.searchPage = page;
+    try {
+      const s = setup(calls(qa(), qa(2)), { searchPage: undefined } as Partial<AiOptions>);
+      await questions(s.repo, 40);
+      expect((await s.ai.answer(ask('What is outstanding?'))).ok).toBe(true);
+      expect((result(s, 2).match(/^Question: /gm) ?? []).length).toBe(page);
+    } finally { setting.searchPage = 25; }
   }, 60_000);
 
   it('a search of everything keeps its findings and Q&A pages within what the conversation holds', async () => {
