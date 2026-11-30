@@ -20,8 +20,8 @@ import { signedOut } from '../../src/backend/signInToken';
 import { SERVICE } from '../../src/control';
 import { tokensOf } from '../../src/backend/limits';
 import {
-  qid, LISTED_ID, listedIds, listed, itemsIn, queriedIn, affectedAs, affectedMatching, clauseChanges, wasLines,
-  agentReads, isAgentAsk, type Flags,
+  qid, LISTED_ID, listedIds, itemsIn, queriedIn, affectedAs, affectedMatching, clauseChanges, wasLines,
+  agentReads, agentFinds, isAgentAsk, type Flags,
 } from './reviewKit';
 
 class Mem implements Folder { files = new Map<string, string>(); list() { return [...this.files.keys()]; } size(n: string) { return this.files.get(n)?.length ?? -1; } read(n: string) { return this.files.get(n) ?? null; } append(n: string, t: string) { this.files.set(n, (this.files.get(n) ?? '') + t); } write(n: string, t: string) { this.files.set(n, t); } }
@@ -55,16 +55,12 @@ const isCoreAsk = (c: { prompt: string }) => c.prompt.includes('Which are the co
 const isFixAsk = (c: { prompt: string }) => c.prompt.includes('It cannot be read as written');
 const isAffectsAsk = (c: { prompt: string }) => c.prompt.includes('Which of them could the new documents change?');
 const isVerifyAsk = (c: { prompt: string }) => c.prompt.includes('does it still stand as written?') || c.prompt.includes('does it stay closed?');
-const isPickAsk = (c: { prompt: string }) => c.prompt.includes('Which of them should be read for this?');
 const isDescribeAsk = (c: { prompt: string }) => c.prompt.startsWith('Describe the document ');
 const isHearAsk = (c: { prompt: string }) => c.prompt.includes('Which findings could a response change?');
 /** a turn of the chat agent's main session (agent.ts), as opposed to a call that reads documents */
 const isTurn = (c: { system?: string }) => !!c.system?.includes('You work in turns');
 /** what a test's script says, as the main session's answer: the same words and citations, tagged by the main session's own list; no "need", which only the search helper's reading has */
 const asAnswer = (r: unknown) => { if (!r || typeof r !== 'object' || Array.isArray(r)) return r; const { need: _n, ...rest } = r as Record<string, unknown>; return rest; };
-/** the ids a pick's listing gives these documents, in the order asked for */
-const idsOf = (c: Call, ...docs: DocRecord[]) =>
-  docs.map((d) => listed(c).find((r) => r.path === d.name || r.path.endsWith(`/${d.name}`))?.id ?? 'doc_?');
 
 /**
  * `calls` are the questions put to the model. `coreCalls` catch any ask about which documents are core: there should be none, as core.ts works them out.
@@ -83,7 +79,6 @@ type SetupMore = Partial<AiOptions> & {
   agent?: Reply;
   flags?: Flags;
   turn?: Reply;
-  pick?: Reply;
   fix?: Reply;
   affects?: Reply;
   verify?: Reply;
@@ -102,12 +97,11 @@ function setup(
   recs: Record<string, DocRecord[]> = { d1: [FA, TS, IM, MODEL, SIDE, MINUTES], d2: [OTHER] },
   more: SetupMore = {},
 ) {
-  const calls: Call[] = []; const coreCalls: Call[] = []; const pickCalls: Call[] = []; const fixCalls: Call[] = []; const affectCalls: Call[] = []; const verifyCalls: Call[] = []; const hearCalls: Call[] = []; const describeCalls: Call[] = []; const turns: Call[] = []; const agentCalls: Call[] = []; const usage: UsageEntry[] = [];
+  const calls: Call[] = []; const coreCalls: Call[] = []; const fixCalls: Call[] = []; const affectCalls: Call[] = []; const verifyCalls: Call[] = []; const hearCalls: Call[] = []; const describeCalls: Call[] = []; const turns: Call[] = []; const agentCalls: Call[] = []; const usage: UsageEntry[] = [];
   const {
     flags,
     agent = agentReads(recs, flags),
     turn,
-    pick = () => 'I cannot say',
     fix = () => '{}',
     affects = () => 'I cannot say',
     verify = () => ({ stands: true }),
@@ -122,7 +116,7 @@ function setup(
     talks = false,
     ...options
   } = more;
-  const svc = new StandInService((c) => { const call = c as Call; const r = isAgentAsk(call) ? (agentCalls.push(call), agent(call, agentCalls.length)) : isFixAsk(call) ? (fixCalls.push(call), fix(call, fixCalls.length)) : isDescribeAsk(call) ? (describeCalls.push(call), describe(call, describeCalls.length)) : isHearAsk(call) ? (hearCalls.push(call), hears(call, hearCalls.length)) : isAffectsAsk(call) ? (affectCalls.push(call), affects(call, affectCalls.length)) : isVerifyAsk(call) ? (verifyCalls.push(call), verify(call, verifyCalls.length)) : isCoreAsk(call) ? (coreCalls.push(call), {}) : isPickAsk(call) ? (pickCalls.push(call), pick(call, pickCalls.length)) : isTurn(call) ? (turns.push(call), turn ? turn(call, turns.length) : asAnswer(script(call, calls.length + 1))) : (calls.push(call), script(call, calls.length)); return typeof r === 'string' ? r : JSON.stringify(r); });
+  const svc = new StandInService((c) => { const call = c as Call; const r = isAgentAsk(call) ? (agentCalls.push(call), agent(call, agentCalls.length)) : isFixAsk(call) ? (fixCalls.push(call), fix(call, fixCalls.length)) : isDescribeAsk(call) ? (describeCalls.push(call), describe(call, describeCalls.length)) : isHearAsk(call) ? (hearCalls.push(call), hears(call, hearCalls.length)) : isAffectsAsk(call) ? (affectCalls.push(call), affects(call, affectCalls.length)) : isVerifyAsk(call) ? (verifyCalls.push(call), verify(call, verifyCalls.length)) : isCoreAsk(call) ? (coreCalls.push(call), {}) : isTurn(call) ? (turns.push(call), turn ? turn(call, turns.length) : asAnswer(script(call, calls.length + 1))) : (calls.push(call), script(call, calls.length)); return typeof r === 'string' ? r : JSON.stringify(r); });
   if (!talks) (svc as { converse?: unknown }).converse = undefined;      // a service that keeps no conversations, as most tests have it; `talks` for one that does
   const keeper = new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock });
   const docs: AiDocs = { ...(wordIndex ? { wordIndex } : {}), ...(changes ? { changes } : {}), records: (d) => recs[d] ?? [], wanted: async (d, ids) => (recs[d] ?? []).filter((r) => ids.includes(r.docId)).map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) })),
@@ -131,7 +125,7 @@ function setup(
     ...(describes === true ? { undescribed: (d: string, id: string) => { recs[d] = recs[d].map((x) => (x.docId === id && x.summary === undefined ? { ...x, undescribed: { tries: (x.undescribed?.tries ?? 0) + 1, at: (more.clock ?? clock)() } } : x)); } } : {}) };
   const repo = (options.repo as MemRepo | undefined) ?? memRepo(clock); const trace: { dealId: string; reason: string; docs: string[] }[] = []; const announced: string[] = []; let n = 0;
   const ai = nodeAi({ service: svc, docs, keeper, trace: (e) => trace.push(e), announce: (_k, id) => announced.push(id), usage: (e) => usage.push(e), clock, newId: () => `01HZZZZZZZZZZZZZZZZ${String(n++).padStart(7, '0')}`, retry: { sleep: async () => {} }, library: TEST_LIBRARY, ...options, repo });
-  return { ai, svc, calls, turns, agentCalls, coreCalls, pickCalls, fixCalls, affectCalls, verifyCalls, hearCalls, describeCalls, usage, repo, trace, announced, recs };
+  return { ai, svc, calls, turns, agentCalls, coreCalls, fixCalls, affectCalls, verifyCalls, hearCalls, describeCalls, usage, repo, trace, announced, recs };
 }
 const isFirstTurn = (c: Call) => /^This is turn 1 of at most /m.test(c.prompt);
 const searchFor = (query: string, what = 'documents') => ({ tool: 'search', what, query });
@@ -350,34 +344,11 @@ describe('answers', () => {
     );
   });
 
-  it('which documents are core is worked out with no model, from names and folders, and again only when the documents or checklist change (core.ts)', async () => {
-    const recs = { d1: [SIDE, MINUTES, MODEL, IM, TS, { ...FA, folder: 'C:\\Users\\adoe\\OneDrive\\Proseware\\VDR', rel: '01 Finance documents/Credit Agreement.pdf' }] };
-    const s = setup(() => ({ text: 'ok', sources: [] }), recs, { width: 2 });
-    // a draft's reading shows the core set: nothing in the question points anywhere, so its pick falls back on them
-    const draft = (x: ReturnType<typeof setup>, text: string) =>
-      x.ai.draft({ dealId: 'd1', questionId: 'q_1', questionText: text });
-    await draft(s, 'Anything to worry about?');
-    await draft(s, 'And otherwise?');
-    expect(s.coreCalls.length).toBe(0);                                                                                                                   // no model is asked which are core
-    expect(sentNames(s.calls[0])).toEqual(['Credit Agreement.pdf', 'Information memorandum.pdf']);                                                    // a handful, here two; nothing in the question points anywhere, so the best core documents
-    // each by its full path from the root of the data room
-    expect(s.calls[0].prompt).toContain(`${FA.docId}: VDR/01 Finance documents/Credit Agreement.pdf (40 pages)`);
-    recs.d1.push(doc(9, 'Grid permit.pdf'));
-    await draft(s, 'And now?');
-    expect(s.coreCalls.length).toBe(0);
-    const none = setup(() => ({ text: 'ok', sources: [] }), undefined, { library: [] });
-    await draft(none, 'Anything?');
-    // no checklist and no library: no core, and nothing answers to the question, so no model is asked
-    expect(none.calls.length).toBe(0);
-  });
-
   it('a chat search reads a page of the keyword ranking as it is, with no pick: only what answers to the words',
     async () => {
     const s = searching(() => ({ text: 'x', sources: [] }), 'hedging approved', undefined, {
-      pick: () => ({ read: [1] }),
-    });
+      });
     val(await s.ai.answer(ask('Was the hedging approved?', { attachments: [{ doc: FA.name, docId: FA.docId }] })));
-    expect(s.pickCalls).toEqual([]);
     expect(readOrder(s.calls[0])).toEqual(['vdr/Board minutes March.pdf']);
     // what was given goes to the main session whole
     expect(sentNames(s.turns[0])).toEqual(['Credit Agreement.pdf']);
@@ -391,67 +362,6 @@ describe('answers', () => {
     val(await two.ai.answer(ask('lock-up and hedging')));
     expect(readOrder(two.calls[0])).toHaveLength(2);
     expect(two.turns[1].prompt).toContain('Page 1 of 2. Ask for page 2 for more.');
-  });
-
-  it('what a draft reads is settled in two steps: a keyword ranking of the deal’s files, then the fast model’s pick ' +
-    'from the top of it', async () => {
-    const draft = (x: ReturnType<typeof setup>, text: string) =>
-      x.ai.draft({ dealId: 'd1', questionId: 'q_1', questionText: text });
-    const found = (c: Call) =>
-      ({ status: 'found', text: 'The board approved the swap. [1]', sources: [{ doc: tag(c, MINUTES), page: 2 }] });
-    const s = setup((c, n) => (n === 1 ? { status: 'none', need: ['what the board decided'] } : found(c)), undefined,
-      { pick: (c, n) => ({ read: n === 1 ? [...idsOf(c, TS, SIDE), idsOf(c, TS)[0]] : idsOf(c, MINUTES) }) });
-    const r = val(await draft(s, 'Was the hedging approved?'));
-    expect(s.pickCalls.map((c) => c.model)).toEqual(['fast', 'fast']); expect(s.pickCalls[0].files).toEqual([]);
-    // ranked: the one file whose record answers to the question's words, then core documents by importance, then the
-    // rest
-    expect(s.pickCalls[0].prompt).toContain(
-      `${MINUTES.docId}: vdr/Board minutes March.pdf — Board minutes approving the hedging strategy.\n`
-        + `${FA.docId} *: vdr/Credit Agreement.pdf`,
-    );
-    // the handful of eight
-    expect(s.pickCalls[0].prompt).toContain('Which of them should be read for this?\nWas the hedging approved?');
-    expect(s.pickCalls[0].prompt).toContain('Choose up to 8,');
-    // the pick in its order; a file given twice counts once
-    expect(s.calls[0].files.map((f) => fromStoreName(f.name)!.name)).toEqual([
-      'Term sheet (signed).pdf',
-      'Side letter.pdf',
-    ]);
-    expect(s.pickCalls[1].prompt).toContain('Still needed: what the board decided'); expect(s.pickCalls[1].prompt).not.toContain('Side letter.pdf');
-    // the second pick is from what has not been read
-    expect(s.pickCalls[1].prompt).toContain(`${MINUTES.docId}: vdr/Board minutes March.pdf`);
-    expect(sentNames(s.calls[1])).toContain('Board minutes March.pdf'); expect(r.sources.map((x) => x.doc)).toEqual(['Board minutes March.pdf']);
-    expect(s.trace).toEqual([{ dealId: 'd1', reason: 'what the board decided', docs: [MINUTES.docId] }]);
-    // nothing bears on it: no document is read
-    const none = setup(() => ({ status: 'none' }), undefined, { pick: () => ({ read: [] }) });
-    expect(val(await draft(none, 'What is the tax position?')).status).toBe('none');
-    expect(none.calls.length).toBe(0);
-    // more than the handful is cut to it
-    const pickFour = (c: Call) => ({ read: idsOf(c, MODEL, IM, FA, TS) });
-    const many = setup(() => ({ status: 'none' }), undefined, { width: 2, pick: pickFour });
-    val(await draft(many, 'Anything?'));
-    expect(many.calls[0].files.map((f) => fromStoreName(f.name)!.name))
-      .toEqual(['Model v12.xlsx', 'Information memorandum.pdf']);
-    // only the top of the ranking is put to the model
-    const short = setup(() => ({ status: 'none' }), undefined, {
-      shortlist: 3,
-      pick: (c) => ({ read: idsOf(c, SIDE, FA, IM) }),
-    });
-    val(await draft(short, 'What does the side letter say about step-in?'));
-    expect(short.pickCalls[0].prompt).toContain(
-      `${SIDE.docId}: vdr/Side letter.pdf — Side letter on step-in rights.\n`
-        + `${FA.docId} *: vdr/Credit Agreement.pdf — Senior credit agreement between the borrower and the lenders.\n`
-        + `${IM.docId} *: vdr/Information memorandum.pdf — Overview of the project.\n\n`,
-    );
-    expect(short.calls[0].files.length).toBe(3);
-    // the service cannot be reached: that is the failure, not a reason to match by words
-    const refused = () => {
-      throw Object.assign(new Error('ECONNREFUSED'), { code: 'unreachable' });
-    };
-    const down = setup(() => ({ status: 'none' }), undefined, { pick: refused });
-    const d = await draft(down, 'lock-up');
-    expect(!d.ok && d.error.kind).toBe('unreachable');
-    expect(down.calls.length).toBe(0);
   });
 
   it('a clause number, a page for a spreadsheet, or a cell for a PDF is not a citation', async () => {
@@ -484,14 +394,16 @@ describe('answers', () => {
       status: 'found', text: 'The board approved the swap. [1]', sources: sources(c),
       need: ['the side letter on step-in'],
     });
-    const s = setup((c, n) => (n === 1 ? { status: 'none', need: ['board minutes on hedging'] } : found(c)));
-    // nothing in the question points at a file, so it starts from the core documents
+    const s = setup((c, n) => (n === 1 ? { status: 'none', need: ['board minutes on hedging'] } : found(c)),
+      undefined, { agent: agentFinds({ d1: [FA, TS, IM, MODEL, SIDE, MINUTES] }, [[FA], [MINUTES]]) });
+    // the agent chooses what it reads first, and then what the model says it still needs
     const r = val(await draft(s, 'Did the directors agree to it?'));
     expect(s.calls.length).toBe(2); expect(sentNames(s.calls[0])).not.toContain('Board minutes March.pdf'); expect(sentNames(s.calls[1])).toContain('Board minutes March.pdf'); expect(s.calls[0].prompt).toContain('"need"'); expect(s.calls[1].prompt).not.toContain('"need"');
     expect(r.sources).toEqual([{ doc: 'Board minutes March.pdf', loc: 'p. 2', docId: MINUTES.docId }]);
     expect(s.trace).toEqual([{ dealId: 'd1', reason: 'board minutes on hedging', docs: [MINUTES.docId] }]);
     // nothing answers to it: no second call
-    const none = setup(() => ({ status: 'none', need: ['the insurance report'] }));
+    const none = setup(() => ({ status: 'none', need: ['the insurance report'] }), undefined,
+      { agent: agentFinds({ d1: [FA] }, [[FA]]) });
     expect(val(await draft(none, 'Is it insured?')).status).toBe('none');
     expect(none.calls.length).toBe(1);
   });
@@ -501,7 +413,8 @@ describe('answers', () => {
     // the second round: what is still needed takes up to half the call, and the first round's weakest documents give way
     const reply = (_c: Call, n: number) =>
       (n === 1 ? { status: 'none', need: ['board minutes on hedging'] } : { status: 'none' });
-    const s = setup(reply, undefined, { width: 4 });
+    const four = [FA, TS, IM, MODEL];
+    const s = setup(reply, undefined, { width: 4, agent: agentFinds({ d1: [FA, TS, IM, MODEL, SIDE, MINUTES] }, [four, [MINUTES]]) });
     val(await s.ai.draft({ dealId: 'd1', questionId: 'q_1', questionText: 'Did the directors agree to it?' }));
     const first = s.calls[0].files.map((f) => fromStoreName(f.name)!.name); const second = s.calls[1].files.map((f) => fromStoreName(f.name)!.name);
     expect(first.length).toBe(4); expect(second).toEqual([...first.slice(0, 3), 'Board minutes March.pdf']);
@@ -608,7 +521,7 @@ describe('the chat agent', () => {
         : { text: 'Done.', sources: [] },
     });
     val(await s.ai.answer(ask('What is the lock-up ratio?')));
-    expect([s.coreCalls.length, s.pickCalls.length, s.calls.length]).toEqual([0, 0, 0]);
+    expect([s.coreCalls.length, s.calls.length]).toEqual([0, 0]);
     expect(s.turns[0].prompt).not.toContain('You searched');
     expect(s.turns[1].prompt).toContain('You searched documents for “lock-up ratio”');
     expect(s.turns[1].prompt).toContain('Documents: This search made as many calls as one search may.');
@@ -622,7 +535,7 @@ describe('the chat agent', () => {
   });
 
   it('reads a document only by its id or whole path, never by a bare name or the end of another name', async () => {
-    const s = setup(helper, undefined, { pick: () => ({ read: [] }), turn: (_c, n) => n === 1
+    const s = setup(helper, undefined, { turn: (_c, n) => n === 1
       ? { tool: 'read', docs: ['Agreement.pdf', 'Credit Agreement.pdf', 'VDR/credit agreement.PDF'] }
       : { text: 'Done.', sources: [] } });
     val(await s.ai.answer(ask('What does the agreement say?')));
@@ -635,7 +548,7 @@ describe('the chat agent', () => {
     const asked = [['Report.pdf'], ['vdr/Late/Report.pdf']];
     const done = { text: 'Done.', sources: [] };
     const turn = (_c: Call, n: number) => (n <= asked.length ? { tool: 'read', docs: asked[n - 1] } : done);
-    const s = setup(helper, { d1: [early, late] }, { pick: () => ({ read: [] }), turn });
+    const s = setup(helper, { d1: [early, late] }, { turn });
     val(await s.ai.answer(ask('What does the report say?')));
     const last = s.turns[s.turns.length - 1].prompt;
     expect(last).toContain('No document was attached. Not found: Report.pdf.');
@@ -648,7 +561,7 @@ describe('the chat agent', () => {
     const turn = (_c: Call, n: number) => (n === 1
       ? { tool: 'read', docs: ['vdr/Early/Report.pdf', 'vdr/Late/Report.pdf'] }
       : { text: 'It says so. [1]', sources: [{ doc: late.docId, page: 3 }] });
-    const s = setup(helper, { d1: [early, late] }, { pick: () => ({ read: [] }), turn });
+    const s = setup(helper, { d1: [early, late] }, { turn });
     const answered = val(await s.ai.answer(ask('What does the report say?')));
     const reads = answered.research!.steps.filter((x) => x.kind === 'read');
     expect(reads.map((x) => x.result).sort()).toEqual(['40 pages', 'p. 3']);
@@ -658,7 +571,7 @@ describe('the chat agent', () => {
     const queries = ['B', '5'];
     const search = (n: number) => ({ tool: 'search', what: 'documents', query: queries[n - 1], notes: '' });
     const turn = (_c: Call, n: number) => (n <= 2 ? search(n) : { text: 'Done. [1]', sources: [] });
-    const s = setup(helper, recs, { pick: () => 'I cannot say', turn });
+    const s = setup(helper, recs, { turn });
     const r = val(await s.ai.answer({ ...ask('Which schedule?'), runId: 'r2' }));
     const searched = r.research!.steps.filter((x) => x.kind === 'search' && /“[B5]”/.test(x.text));
     const one = '1 listed · 1 opened · 1 passage';
@@ -1735,9 +1648,6 @@ describe('what a document is', () => {
     expect(s.svc.uploads).toBe(4);                                                                                                         // the side letter and the minutes were never sent anywhere
     // asked again, nothing is described twice; and the listing now shows the description
     val(await s.ai.answer(ask('And the margin?'))); await s.ai.described('d1'); expect(s.describeCalls.length).toBe(4);   // describing a document does not change which are core
-    // a draft's pick lists them
-    await s.ai.draft({ dealId: 'd1', questionId: 'q_1', questionText: 'And the margin?' });
-    expect(s.pickCalls.at(-1)!.prompt).toContain('vdr/Credit Agreement.pdf — This is Credit Agreement.pdf.'); expect(s.pickCalls.at(-1)!.prompt).toContain('vdr/Side letter.pdf — words: step-in, lender');
     // a document outside the core is described the first time a call reads it
     const t = searching(() => ({ text: 'ok', sources: [] }), 'step-in rights', BARE(), { describes: true });
     val(await t.ai.answer(ask('Who has step-in rights?'))); await t.ai.described('d1');
@@ -1796,7 +1706,6 @@ describe('what a document is', () => {
     const opts = {
       describes: true as const,
       clock: tick,
-      pick: (c: Call) => ({ read: idsOf(c, FA, SIDE) }),
       describe: (c: Call) => (/Side letter/.test(c.prompt) ? 'no' : { summary: 'A credit agreement.', keywords: [] }),
     };
     const s = searching(() => ({ text: 'ok', sources: [] }), 'lender step-in', recs, opts);
@@ -1821,7 +1730,7 @@ describe('what a document is', () => {
       () => ({ text: 'ok', sources: [] }),
       'lender step-in',
       { d1: [bare(SIDE, 'step-in')] },
-      { ...opts, describes: 'here', library: [], pick: (c: Call) => ({ read: idsOf(c, SIDE) }) },
+      { ...opts, describes: 'here', library: [], },
     );
     await read(lone); await read(lone); expect(sideAsks(lone)).toBe(1); now += MIN; await read(lone); expect(sideAsks(lone)).toBe(2); now += 5 * MIN; await read(lone); expect(sideAsks(lone)).toBe(3); now += 60 * MIN; await read(lone); expect(sideAsks(lone)).toBe(3);
     // a document that cannot be sent at all is a failed try too, and costs no call
@@ -2026,7 +1935,6 @@ describe('the first pass', () => {
         return { summary: `This is ${/Describe the document (.*)\.\n/.exec(c.prompt)![1]}.`, keywords: [] }; } }); await deal(s.repo);
     val(await s.ai.firstPass('d1'));
     expect(described).toBe(2); expect(s.svc.uploads).toBe(2);                                                                                          // the two documents read; nothing else left this PC
-    expect(s.pickCalls.length).toBe(0);                                                                           // no document is picked or searched for in code
     expect(s.usage.map((e) => e.run).sort()).toEqual(['describe', 'firstPass']);
     expect(s.usage.find((e) => e.run === 'describe')!.calls.map((l) => `${l.kind}/${l.model} ×${l.calls} docs ${l.docs}`)).toEqual(['describe/fast ×2 docs 2']);
   });
@@ -2167,8 +2075,7 @@ describe('the first pass', () => {
     // items keyed by id
     const k = setup((c) => ({ items: { b1: OK(c), b2: OK(c) } }), undefined, {
       checklist: () => ({ broad: LIST.broad.slice(0, 2), product: [], sector: [] }),
-      pick: (c) => ({ read: idsOf(c, TS, FA) }),
-    });
+      });
     await deal(k.repo);
     expect(val(await k.ai.firstPass('d1'))).toEqual({ written: [], gaps: [], unsettled: [], marked: [] }); expect(k.calls.length).toBe(1);
   });
@@ -2860,7 +2767,7 @@ describe('documents by their permanent id (#1162)', () => {
     'a reply citing %s is asked again, and the next reply is taken', async (_label, wrong) => {
     const cite = (n: number) => [{ doc: n === 1 ? wrong : FA.docId, page: 3 }];
     const s = setup((_c, n) => ({ status: 'found', text: 'It is 1.25x. [1]', sources: cite(n) }), { d1: [FA, SIDE] },
-      { library: [], pick: () => ({ read: [FA.docId] }) });
+      { library: [], agent: agentFinds({ d1: [FA, SIDE] }, [[FA]]) });
     const r = val(await draftOf(s, 'What is the lock-up ratio?'));
     expect(s.calls.length).toBe(2);
     expect(s.calls[1].prompt).toBe(s.calls[0].prompt);
@@ -2946,36 +2853,6 @@ describe('documents by their permanent id (#1162)', () => {
     expect(s.turns[1].prompt).toContain(`Passages:\nd1/${FA.docId} p. 1\nd2/${FA.docId} p. 1`);
   });
 
-  it('a pick lists the ranking by docId and reads the documents the reply names by id', async () => {
-    const s = setup(() => ({ status: 'none' }), undefined, { pick: () => ({ read: [MINUTES.docId, TS.docId] }) });
-    await draftOf(s, 'Was the hedging approved?');
-    expect(s.pickCalls[0].prompt).toContain(`${MINUTES.docId}: vdr/Board minutes March.pdf`);
-    expect(s.pickCalls[0].prompt).toContain(`${FA.docId} *: vdr/Credit Agreement.pdf`);
-    expect(s.pickCalls[0].prompt).not.toMatch(/^\d+\*?: /m);
-    expect(sentNames(s.calls[0])).toEqual(['Board minutes March.pdf', 'Term sheet (signed).pdf']);
-  });
-
-  it('a pick naming an id it was not shown is asked again', async () => {
-    const s = setup(() => ({ status: 'none' }), undefined,
-      { pick: (_c, n) => ({ read: n === 1 ? [OTHER.docId] : [MINUTES.docId] }) });
-    await draftOf(s, 'Was the hedging approved?');
-    expect(s.pickCalls.length).toBe(2);
-    expect(sentNames(s.calls[0])).toEqual(['Board minutes March.pdf']);
-  });
-
-  it('sizes the pick prompt at deal scale (300 documents)', async () => {
-    const many = Array.from({ length: 300 }, (_, i) => doc(100 + i, `Schedule ${i + 1} to the facility.pdf`));
-    const s = setup(
-      () => ({ status: 'none' }),
-      { d1: many },
-      { library: [], shortlist: 300, pick: () => ({ read: [] }) },
-    );
-    await draftOf(s, 'What does the facility schedule say?');
-    const tokens = tokensOf(s.pickCalls[0].prompt);
-    expect(s.pickCalls[0].prompt).toContain(`${many[0].docId}: `);
-    expect(tokens).toBeLessThan(20_000);
-  });
-
   it('a quoted "D2 road" or "R1.2 billion" passes through as written', async () => {
     const said = 'The D2 road is paid for out of the R1.2 billion facility. [1]';
     const s = setup(
@@ -3023,8 +2900,7 @@ describe('text the model writes is kept as given, edge spaces and tabs included'
     const s = setup((c) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, ...edged(c) })) }),
       { d1: [FA, TS] }, {
         checklist: () => ({ broad: [LIST.broad[0]], product: [], sector: [] }),
-        pick: (c) => ({ read: idsOf(c, FA, TS) }),
-      });
+        });
     await deal(s.repo);
     const r = val(await s.ai.firstPass('d1'));
     expect((await findingData(s.repo, r.written[0])).title).toBe(' Lock-up ratio differs\t');

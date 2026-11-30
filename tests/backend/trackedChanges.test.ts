@@ -3,6 +3,7 @@
 // the rest counted, and again, until none is listed, before any document is left out (#1381). Tested at deal scale:
 // a 150-page facility agreement draft with 1,000 changed passages beside the deal's other documents.
 import { describe, it, expect } from 'vitest';
+import { roomPath } from '../../src/backend/roomPath';
 import { tooLong, withFewerChanges, type ChangeShare } from '../../src/backend/limits';
 import {
   setup, doc, deal, finding, itemsIn, OK, val, ask, sentNames, clauseChanges, wasLines, isVerifyAsk, affectedAs,
@@ -31,9 +32,9 @@ const checking = (items: { id: string; text: string }[]) => ({
 
 /** a service that refuses, as too long, any request that lists more than `TAKES` change lines */
 function refusing(s: ReturnType<typeof setup>) {
-  const orig = s.svc.complete.bind(s.svc); const refused = { n: 0 };
+  const orig = s.svc.complete.bind(s.svc); const refused = { n: 0, reads: 0 };
   s.svc.complete = async (input) => {
-    if (wasLines(input.prompt).length > TAKES) { refused.n++; throw tooLong('too long', 400); }
+    if (wasLines(input.prompt).length > TAKES) { refused.n++; if (input.prompt.startsWith('Documents:')) refused.reads++; throw tooLong('too long', 400); }
     return orig(input);
   };
   return refused;
@@ -168,8 +169,18 @@ describe('a draft whose request is refused as too long later in a run', () => {
     const memo = doc(4, 'Facility memo.pdf', { words: ['facility', 'agreement', 'ratio', 'margin'] });
     const reads = (_c: Call, n: number) => (n === 1 ? { status: 'none', need: ['the pricing letter fees'] }
       : { status: 'found', text: 'The ratio is 1.20x.', sources: [] });
+    // the agent chooses the draft, the credit agreement and the memo first, then the letter for what is still needed
+    let finds = 0;
+    const agent = (c: Call) => {
+      if (/This is turn 1 of/.test(c.prompt)) {
+        const names = finds++ === 0 ? [DRAFT, FA, memo] : [letter];
+        return { tool: 'read', docs: names.map((r) => roomPath(r)) };
+      }
+      const [id] = [...c.prompt.matchAll(/^(\S+): /gm)].map((m) => m[1]);
+      return { items: [{ id, result: 'ok' }] };
+    };
     const s = setup(reads, { d1: [DRAFT, FA, memo, letter] },
-      { changes: clauseChanges(PASSAGES), library: [], width: 3 });
+      { changes: clauseChanges(PASSAGES), library: [], width: 3, agent });
     await deal(s.repo); const refused = refusing(s);
     const question = 'What ratio does the facility markup set?';
     val(await s.ai.draft({ dealId: 'd1', questionId: 'q_1', questionText: question }));
@@ -177,8 +188,8 @@ describe('a draft whose request is refused as too long later in a run', () => {
     expect(s.calls.length).toBe(2);
     expect(sentNames(second)).toEqual(expect.arrayContaining([DRAFT.name, letter.name]));
     expect(wasLines(second.prompt).length).toBe(LISTED);
-    // 1,000 and 500 refused in each round
-    expect(refused.n).toBe(4);
+    // 1,000 and 500 refused in each round of the read itself (the agent's own look at the draft is refused too)
+    expect(refused.reads).toBe(4);
   });
 
   it('a check handful refused for its documents lists every change again once it sends fewer', async () => {
