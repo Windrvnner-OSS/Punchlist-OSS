@@ -167,7 +167,7 @@ const SPEC = {
     riskWords: count(200, 'Most words in the write-up of one key risk in the deal memo. A longer one is sent back to '
       + 'be shortened, and kept as the model wrote it if it stays long.', 50, 1000),
     summaryWords: count(170, "Most words the model is asked to write in the memo's one-page summary; the summary and "
-      + "its table must still fit the memo's first page (12 rows, `GLANCE_ROWS`).", 50, 200),
+      + "its table must still fit the memo's first page.", 50, 1000),
     riskTitleWords: count(12, 'Most words the model is asked to use for the title of a risk in the deal memo.', 3, 50),
     keyRisks: count(8, 'Most High and Medium risks written out in the body of the deal memo; every High risk is, and the rest go to its appendix.', 1, 20),
   },

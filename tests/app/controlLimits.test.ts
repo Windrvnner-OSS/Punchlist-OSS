@@ -45,7 +45,7 @@ const BATCHES: Limit[] = [
 /** limits on how much the model or a person writes into a record, and how much the app keeps */
 const WRITES_AND_KEEPS: Limit[] = [
   ['memo.riskWords', 200, 50, 1000],
-  ['memo.summaryWords', 170, 50, 200],
+  ['memo.summaryWords', 170, 50, 1000],
   ['memo.riskTitleWords', 12, 3, 50],
   ['limits.whyWords', 20, 5, 200],
   ['limits.modelTextMax', 30_000, 1000, 32_000],
