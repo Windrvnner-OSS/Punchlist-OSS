@@ -5,6 +5,7 @@
 import { installPopups } from '../ui/popups';
 import { render } from 'preact';
 import type { Schedule, Store } from '../app/store';
+import { CONNECTED } from '../app/connection';
 import { registry } from '../app/commands/undo';
 import { CreateDeal, AddFolders, RemoveFolder, RestoreFolder, DeleteDeal, EditDeal, RecordIndexingProgress } from '../app/commands/deals';
 import { AddUnresolved } from '../app/commands/addUnresolved';
@@ -67,6 +68,8 @@ export async function run(store: Store) {
   // a window closing stops counting as alive at once, so one opened next does not wait on its drafts
   window.addEventListener('pagehide', () => store.closing());
 
+  // editField.tsx listens to this event: a field sends its own text again once the app is connected
+  store.onConnected(() => window.dispatchEvent(new Event(CONNECTED)));
   store.watchSignIn();     // read-only while nobody is signed in to Intelligence (desktop)
   render(<App store={store} />, document.getElementById('root')!);
   installPopups();         // menus and popovers in the top layer, in popup glass over their backdrop (popups.ts)

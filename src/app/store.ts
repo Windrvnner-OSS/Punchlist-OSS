@@ -12,7 +12,7 @@
 import { SERVICE } from '../control';
 import { commandLabel } from './commandLabels';
 import { capabilities } from './capabilities';
-import { CONNECTED, SharedFolderConnection, SignInConnection } from './connection';
+import { SharedFolderConnection, SignInConnection } from './connection';
 import { CHANGED_ELSEWHERE } from './changedElsewhere';
 import { overLimit, TOO_LONG } from '../domain/importExport';
 import type { Command, Plan } from './command';
@@ -2090,12 +2090,18 @@ export class Store {
     if (this.probe) { clearInterval(this.probe); this.probe = null; }
     if (this.state.net.down) this.set({ ...this.state, net: { ...this.state.net, down: false } });
   }
+  private connectedListeners = new Set<() => void>();
+  /** told once each time the app is connected again after being out of reach: the window lets its fields send again */
+  onConnected(listener: () => void): () => void {
+    this.connectedListeners.add(listener);
+    return () => this.connectedListeners.delete(listener);
+  }
   private netUp() {
     if (this.probe) { clearInterval(this.probe); this.probe = null; }
     if (this.state.net.down) {
       this.set({ ...this.state, net: { ...this.state.net, down: false } });
       this.toast('Connected again', 'done');
-      if (typeof window !== 'undefined') window.dispatchEvent(new Event(CONNECTED));
+      for (const listener of this.connectedListeners) listener();
     }
     for (const [req, w] of [...this.stoppedReplies]) if (w.last === 'unreachable') this.retryKeptReply(req);   // replies that ran out of tries while the folder was away get theirs again
     if (this.waitingReplies.size) void this.tryWaiting(true);   // replies waiting for the folder are written at once

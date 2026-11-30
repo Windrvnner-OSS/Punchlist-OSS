@@ -18,6 +18,25 @@ const ids = { next: (kind: string) => `${kind}_01HZZZZZZZZZZZZZZZZ${String(seque
 const fsStub = { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) };
 
 describe('a Store with no browser globals', () => {
+  it('the network probe coming back tells onConnected once', async () => {
+    let down = true;
+    const options: MockOptions = { latency: [0, 0], unreachable: () => down };
+    const repo = memRepo(clock.now, disk());
+    const store = new Store({
+      repo, ai: mockAi(options, repo), docs: mockDocuments(options), fs: fsStub, sheets: csvCodec,
+      session: mockSession(options), local: new MemoryLocal(), clock, ids,
+    }, []);
+    await store.boot();
+    expect(store.get().net.down).toBe(true);
+    let connected = 0;
+    store.onConnected(() => { connected++; });
+    down = false;
+    await store.probeOnce();
+    await store.probeOnce();
+    expect(store.get().net.down).toBe(false);
+    expect(connected).toBe(1);
+  });
+
   it('two peer changes in one tick render the listeners once, on the scheduler the shell gave', async () => {
     const options = { latency: [0, 0] as [number, number] };
     const repo = memRepo(clock.now, disk());
