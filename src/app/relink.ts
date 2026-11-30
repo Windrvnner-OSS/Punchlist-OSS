@@ -144,3 +144,9 @@ export async function useLocated(store: Store) {
   const now = await lookAgain(store);
   notice(store, now?.missing ?? store.get().ui.missingFolders?.missing ?? 0);
 }
+
+/** A row names up to four deals; more than four name three and count the rest (#1403). */
+export function dealsNamed(deals: string[]): string {
+  if (deals.length <= 4) return deals.join(', ');
+  return `${deals.slice(0, 3).join(', ')} and ${deals.length - 3} more`;
+}

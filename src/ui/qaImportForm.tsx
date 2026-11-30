@@ -11,7 +11,8 @@ import { num, plural } from './counts';
 import { titleStyle } from './titleStyle';
 import { HeadingRowField } from './headingRowField';
 import { IMPORT_FIELDS, type Mapping, type ImportField, type Prepared } from '../domain/importExport';
-import type { ImportMode, QaPreviewRow } from '../app/qaImport';
+import { previewFields, unreadSummary, type ImportMode, type QaPreviewRow } from '../app/qaImport';
+import { offersSheetPicker } from '../app/listRead';
 import { logChoice } from '../app/qaLog';
 import { SERVICE, AI_LABEL } from '../control';
 import type { ImportTable, ImportChange } from '../app/transfer';
@@ -19,8 +20,6 @@ import type { Suggestion } from '../domain/qaMatch';
 import type { Store } from '../app/store';
 import type { Busy, ImportPlan, QaImportActions, QaImportState } from './qaImport';
 
-/** The unread dates and values the footer's tooltip names; the rest are counted */
-const UNREAD_NAMED = 8;
 const MERGE_TIP = 'Matched by wording, then by number';
 
 type ReadQa = QaImportState & { table: ImportTable; mapping: Mapping };
@@ -102,7 +101,7 @@ function HeadingsRow({ importKey, table, busy, wantedSheet, actions }: {
   const sheet = (busy === 'reading' && wantedSheet) || table.sheet;
   return (
     <div class="srow"><div class="k">Headings</div><div class="imwhere">
-      {table.sheets.length > 1 && <label><span>Sheet</span>
+      {offersSheetPicker(table) && <label><span>Sheet</span>
         <select class="field" id="im-sheet" aria-label="Sheet" value={sheet} disabled={importing}
           onChange={(e) => void actions.reread({ sheet: chosenOf(e) })}>
           {table.sheets.map((sheet) => <option key={sheet} value={sheet}>{sheet}</option>)}
@@ -167,8 +166,7 @@ function ColumnPick({ field, label, columns, value, unapplied, importing, onMap 
 
 /** The first rows with a question, in the mapped columns */
 function PreviewRow({ mapping, rows }: { mapping: Mapping; rows: QaPreviewRow[] }) {
-  // the number is left out of the preview: the question and response need the width
-  const shown = IMPORT_FIELDS.filter(([field]) => field !== 'n' && mapping[field] != null);
+  const shown = previewFields(mapping);
   return (
     <div class="srow top"><div class="k">Preview</div><div class="imprev"><table>
       <thead><tr>{shown.map(([field, label]) => <th key={field} data-k={field}>{titleStyle(label)}</th>)}</tr></thead>
@@ -299,10 +297,7 @@ function ImportFoot({ qa, plan, onImport }: { qa: ReadQa; plan: ImportPlan; onIm
 
 /** Which dates and values were not read, for the tooltip on the line that counts them */
 function unreadText(prepared: Prepared | null) {
-  const unread = prepared?.unread ?? [];
-  if (!unread.length) return '';
-  const more = unread.length - UNREAD_NAMED;
-  return `${unread.slice(0, UNREAD_NAMED).join(' · ')}${more > 0 ? ` · and ${more} more` : ''}`;
+  return unreadSummary(prepared?.unread ?? []);
 }
 
 /** The footer line takes the focus and shows the unread dates and values on hover or focus, when there are some */
