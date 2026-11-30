@@ -1587,7 +1587,7 @@ describe('what a document is', () => {
     val(await s.ai.answer(ask('Who is the sponsor?'))); expect(sentNames(s.calls[1])).toEqual(['Information memorandum.pdf']);
   });
 
-  it('a description is read loosely and capped; when the service cannot be reached, nothing is kept and the next read asks again', async () => {
+  it('a description is read loosely and every keyword kept; when the service cannot be reached, nothing is kept and the next read asks again', async () => {
     const bareTwo = { d1: [bare(FA, 'lender'), bare(SIDE, 'step-in')] };
     const s = searching(() => ({ text: 'ok', sources: [] }), 'lender step-in', bareTwo, { describes: true,
       describe: () => ({ summary: ' A senior credit agreement. ', keywords: ['lock-up', ' covenant ', 7, '', ...Array.from({ length: 40 }, (_, i) => `k${i}`)], type: 'Credit agreement' }) });
@@ -1595,7 +1595,7 @@ describe('what a document is', () => {
     const fa = s.recs.d1.find((r) => r.name === FA.name)!;
     expect(fa.summary).toBe(' A senior credit agreement. ');
     expect(fa.keywords!.slice(0, 3)).toEqual(['lock-up', 'covenant', 'k0']);
-    expect(fa.keywords!.length).toBe(30);
+    expect(fa.keywords!.length).toBe(42);                                   // two named, then all forty: no cap
     expect(s.describeCalls[0].prompt).toContain('Include the other words people use for the same things');
     // the service down while describing: nothing is kept, no try is counted against the document, the answer is not held up, and the next read asks again
     let down = true;

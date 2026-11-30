@@ -1009,13 +1009,13 @@ export function nodeAi(o: AiOptions) {
   // ── what a document is: asked only of documents that are read ───────────────────────────────────────────────────────
   // 'licence' is the UK spelling on purpose: other parties name documents that way, and search must find them
   const DESCRIBE_FIELDS = '"summary": two or three sentences: what it is, the parties, its date, what it covers.\n'
-    + '"keywords": up to thirty terms someone would search for to find it. Include the other words people use for '
+    + '"keywords": the terms someone would search for to find it. Include the other words people use for '
     + 'the same things (for a permit: consent, license, licence, approval), since it is found by these words.';
   /** a description as a reply gave it, or null when it has no summary */
   function reviewOf(reply: { summary?: unknown; keywords?: unknown } | null | undefined): Review | null {
     if (!reply || typeof reply.summary !== 'string' || !reply.summary.trim()) return null;
     const keywords = typeof reply.keywords === 'string' ? reply.keywords.split(/[,;\n]/) : reply.keywords;
-    return { summary: reply.summary, keywords: strings(keywords).slice(0, 30) };
+    return { summary: reply.summary, keywords: strings(keywords) };
   }
   /**
    * What a document is, said by the fast model from the document itself. Null when its reply cannot be used. Throws
