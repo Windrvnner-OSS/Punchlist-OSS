@@ -8,6 +8,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { control } from '../control';
 import { isJwt, jwtExpiry } from '../backend/signInToken';
 
 /** a cookie as Electron's session.cookies.get gives it */
@@ -31,14 +32,12 @@ export function pickSsoToken(cookies: Cookie[], ssoSite: string, now = Date.now(
   return best?.value ?? null;
 }
 
-/** single sign-on stops opening by itself once this many of its tokens are refused soon after they were taken */
-export const SSO_TRIES = 3;
 /** a refusal this soon after the token was taken counts as single sign-on not working; a later one is an ordinary sign-out */
 const SOON_MS = 5 * 60_000;
 
 /**
  * Keeps a provider that refuses the SSO cookie from sending the sign-in window into a loop (open, take the cookie, refused,
- * open again). A refused SSO token is never taken again, and after SSO_TRIES quick refusals the window no longer opens by
+ * open again). A refused SSO token is never taken again, and after `limits.ssoTries` quick refusals the window no longer opens by
  * itself: the person signs in with an API key, or presses Single sign-on to try again.
  */
 export function ssoTries() {
@@ -60,9 +59,9 @@ export function ssoTries() {
       const exp = last ? expiresAt ?? jwtExpiry(last) : null;
       if (last && (exp === null || exp > now)) { refused.add(last); if (now - at < SOON_MS) quick++; }
       last = '';
-      return quick < SSO_TRIES;
+      return quick < control.limits.ssoTries;
     },
-    gaveUp: () => quick >= SSO_TRIES,
+    gaveUp: () => quick >= control.limits.ssoTries,
   };
 }
 
