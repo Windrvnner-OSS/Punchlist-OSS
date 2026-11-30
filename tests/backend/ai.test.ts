@@ -547,7 +547,7 @@ describe('answers', () => {
   it('asked across deals, only the best few documents are read, and between equals the more important one', async () => {
     const s = searching(() => ({ text: 'ok', sources: [] }), 'lock-up', undefined, { width: 2 });
     await deal(s.repo, 'd1'); await deal(s.repo, 'd2', 'Project Wingtip'); val(await s.ai.answer({ message: 'What is the lock-up?', history: [], model: 'standard' }));
-    expect(sentNames(s.calls[0])).toEqual(['Credit Agreement.pdf', 'Wingtip credit agreement.pdf']);                                                // one from each deal: both d1 documents mention the lock-up equally, and the credit agreement is the first core document
+    expect(sentNames(s.calls[0])).toEqual(['Credit Agreement.pdf', 'Wingtip credit agreement.pdf']);                                                // one from each deal: both d1 documents mention the lock-up equally, and the credit agreement comes first by path
   });
 
   it('what was attached, and what a finding already cites, is always read; the conversation so far goes with the question', async () => {

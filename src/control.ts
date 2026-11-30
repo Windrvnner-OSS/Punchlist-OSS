@@ -376,8 +376,6 @@ const SPEC = {
       + 'items they could affect.', 10, 1000),
     sortPaths: count(150, 'Most document paths shown to the fast model in one call when it sorts out which documents '
       + 'are reports.', 10, 1000),
-    coreBest: count(100, "How many of a deal's best-ranked documents head the core set, and are described up front "
-      + '(not the pool the fast model picks from; that is limits.shortlist).', 10, 1000),
     titleWords: count(40, "How many words of a document's first page make its title in the search index. A change "
       + 'applies to documents indexed after it; those already indexed keep their title until read again.', 5, 200),
     whyWords: count(20, 'Most words the model is asked to use for the one-sentence reason it gives with a suggested '
