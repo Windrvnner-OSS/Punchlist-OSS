@@ -1952,11 +1952,17 @@ describe('the first pass', () => {
     it('a finding whose detail runs over is asked for again and stored whole', async () => {
       const { s, stored } = await run((n) => (n === 1 ? [long] : fits));
       expect(s.calls.length).toBeGreaterThan(1);
+      expect(s.calls[1].prompt).toContain('Your last reply had a text over 29,490 characters');   // asked again, with the reason
       expect(stored.map((f) => f.body)).toEqual([fits]);
     });
-    it('a finding whose detail always runs over is not stored, cut or whole', async () => {
-      const { stored } = await run(() => [long]);
-      expect(stored).toEqual([]);
+    it('a finding whose detail always runs over is not stored, cut or whole, and its item is left unsettled', async () => {
+      let n = 0;
+      const s = setup((c) => (++n, { items: itemsIn(c).map((it) => ({ id: it.tag, ...findingReply(c, [long]) })) }), undefined, { checklist: () => one });
+      await deal(s.repo);
+      const r = val(await s.ai.firstPass('d1'));
+      expect(await storedFindings(s.repo)).toEqual([]);
+      expect(r.written).toEqual([]);
+      expect(r.unsettled).toEqual(['x1']);                                       // shown to the person as not settled
     });
     it('a reassessment whose detail runs over is asked for again, and fails if it always does', async () => {
       const good = (c: Call) => ({ body: fits, sources: [{ doc: tag(c, FA), page: 14 }] });
@@ -1971,12 +1977,14 @@ describe('the first pass', () => {
       expect(once.calls[1].prompt).toContain('"body" has no paragraphs in it, or is over 29,490 characters');   // sent back, saying why
       const never = await make(over);
       const r = await never.ai.reassess({ dealId: 'd1', findingId: 'f_1' });
-      expect(r.ok).toBe(false);
+      expect(!r.ok && r.error.kind).toBe('failed');                                // a failed update, shown with Retry
+      expect(!r.ok && r.error.message).toBeTruthy();
     });
     it('a draft that always runs over fails, never cut', async () => {
       const s = setup(() => ({ status: 'found', text: long, sources: [] }));
       const d = await s.ai.draft({ dealId: 'd1', questionId: 'q_1', questionText: 'Confirm the lock-up ratio.' });
-      expect(d.ok).toBe(false);
+      expect(!d.ok && d.error.kind).toBe('failed');                                // a failed draft, shown with Retry
+      expect(!d.ok && d.error.message).toBeTruthy();
     });
     it('a merged answer over the target is asked for again, and fails if it always is', async () => {
       const i = { dealId: 'd1', question: 'When is COD?', app: 'COD is in March.', log: 'COD is March 3.' };
@@ -1984,7 +1992,9 @@ describe('the first pass', () => {
       expect(val(await once.ai.merge!(i))).toEqual({ text: 'COD is March 3.' });
       expect(once.calls[1].prompt).toContain('That cannot be used: "text" is empty or over 29,490 characters');
       const never = setup(() => ({ text: long }));
-      expect((await never.ai.merge!(i)).ok).toBe(false);
+      const r = await never.ai.merge!(i);
+      expect(!r.ok && r.error.kind).toBe('failed');
+      expect(!r.ok && r.error.message).toBe('The AI’s reply could not be used');
     });
   });
 

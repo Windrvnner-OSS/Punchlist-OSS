@@ -551,11 +551,12 @@ describe('model-written text is kept whole up to one Excel cell (#1104)', () => 
     const s = setup((c) => (isPhrase(c) ? (++n, { items: [{ id: point[0].id, text: n === 1 ? text : 'Please send it.' }] }) : {}), {}, stand);
     expect(val(await s.ai.phrase!({ dealId: 'd', items: point }))).toEqual(['Please send it.']);
     expect(n).toBeGreaterThan(1);
+    expect(s.calls.filter(isPhrase)[1].prompt).toContain('Your last reply had a text over 29,490 characters');
   });
   it('never saves a question that is over the target on every try, cut or whole', async () => {
     const r = await phraseWith(sentence.repeat(1000)).ai.phrase!({ dealId: 'd', items: point });
-    expect(r.ok && r.value).not.toEqual([expect.stringContaining('cut:')]);
-    expect(r.ok && r.value.some((q) => (q ?? '').length > 29_490)).not.toBe(true);
+    expect(!r.ok && r.error.kind).toBe('failed');                                // shown to the person, with Retry
+    expect(!r.ok && r.error.message).toBeTruthy();
   });
   it('keeps a 700-character reworded item whole', async () => {
     const text = 'Wetlands delineation complete. '.repeat(22).trim();
@@ -567,8 +568,11 @@ describe('model-written text is kept whole up to one Excel cell (#1104)', () => 
     let n = 0;
     const once = setup((c) => (isReword(c) ? (++n, { items: [{ n: 1, text: n === 1 ? text : 'Wetlands delineation is complete.' }] }) : {}), {}, stand);
     expect(val(await once.ai.reword!({ items: ['Wetlands'] }))).toEqual([{ at: 0, text: 'Wetlands delineation is complete.' }]);
+    expect(once.calls.filter(isReword)[1].prompt).toContain('Your last reply had a text over 29,490 characters');
     const never = setup((c) => (isReword(c) ? { items: [{ n: 1, text }] } : {}), {}, stand);
-    expect((await never.ai.reword!({ items: ['Wetlands'] })).ok).toBe(false);
+    const r = await never.ai.reword!({ items: ['Wetlands'] });
+    expect(!r.ok && r.error.kind).toBe('failed');                                // the review fails, shown to the person
+    expect(!r.ok && r.error.message).toBeTruthy();
   });
   it('asks for no reason on a rewording, and returns none even when the model gives one', async () => {
     const why = ` clear\n  reason ${'long '.repeat(40)}\t`;

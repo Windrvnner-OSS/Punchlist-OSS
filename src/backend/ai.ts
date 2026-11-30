@@ -291,6 +291,10 @@ const PICK_INTRO = 'These are files from the data room of a project-finance deal
   + 'by its id, then its full path from the root of the data room, with a short description where there is one, or '
   + 'else the words it uses most. The deal\'s core documents are marked *.';
 
+/** what a call that is asked again after a reply with text over the target is told, in its prompt */
+const OVER_TARGET_REASON = `\n\nYour last reply had a text over ${MODEL_TEXT_MAX.toLocaleString('en-US')} characters. `
+  + `Keep every text you write under ${MODEL_TEXT_MAX.toLocaleString('en-US')} characters: each goes into one spreadsheet cell.`;
+
 const RULES = `Answer only from the documents you are given. Reply with one JSON object and nothing else.
 Cite like this: put [1], [2] … after each sentence that rests on a document, and list the sources in the same order:
 "sources": [{"doc": "its id", "page": 12, "quote": "a few words from that page"}]. \
@@ -666,10 +670,15 @@ export function nodeAi(o: AiOptions) {
   const complete = async ({ kind, split: _split, unusable, ...input }: Ask): Promise<string> => {
     const b = kind === 'describe' ? undefined : budget.getStore();
     // each try is counted in the usage log and against a search's calls, since each is paid for; a search out of calls is not asked again
+    // a call that checks its replies and got one with text over the target says why when it asks again
+    let reason = '';
+    const tried = (text: string) => { if (unusable && overlongText(text)) reason = OVER_TARGET_REASON; };
     return retried(async () => {
       spend(b);
-      let reply = ''; try { reply = await o.service.complete(input); return reply; } finally { count(kind, input, String(reply ?? '')); }
-    }, (r) => failedReply(String(r ?? ''), unusable));
+      const sent = reason ? { ...input, prompt: `${input.prompt}${reason}` } : input;
+      let reply = '';
+      try { reply = await o.service.complete(sent); return reply; } finally { count(kind, sent, String(reply ?? '')); }
+    }, (r) => { tried(String(r ?? '')); return failedReply(String(r ?? ''), unusable); });
   };
   /**
    * Ask, and read the reply. A reply that cannot be read even loosely is sent back once to the model that wrote it, with
