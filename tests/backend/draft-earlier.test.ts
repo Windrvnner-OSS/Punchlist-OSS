@@ -170,4 +170,34 @@ describe('a draft asks a model to search the Q&A log for earlier responses', () 
       expect(s.calls.find(isDraft)!.prompt).toContain(qid(1));
     });
   });
+
+  describe('the rules hold however the model writes its reply and calls its tools', () => {
+    const searchThenAnswer = (c: Call) => (c.prompt.includes('You searched Q&A')
+      ? { tool: 'answer', earlier: rowsIn(c) } : { tool: 'search', query: 'lock-up' });
+    const run = async (earlier: (c: Call, n: number) => unknown, more: object = {}) => {
+      const s = setup((c) => (isDraft(c) ? { status: 'none' } : {}), { d1: [FA] }, { earlier, ...more });
+      await deal(s.repo);
+      await questions(s.repo, [answered(1, 'Which lock-up ratio applies?')]);
+      return { s, r: await draftOf(s) };
+    };
+
+    it.each(['inline', 'hybrid', 'native'] as const)('drafts with the earlier response in %s tool mode', async (mode) => {
+      const { s, r } = await run(searchThenAnswer, { toolCalls: mode });
+      expect(r.ok).toBe(true);
+      expect(s.earlierCalls.length).toBe(2);
+      expect(s.calls.find(isDraft)!.prompt).toContain(qid(1));
+    });
+
+    it('asks again an answer written with words around its JSON when it comes before any search', async () => {
+      const { r } = await run(() => 'Here is my answer: {"earlier": []}');
+      expect(r.ok).toBe(false);
+    });
+
+    it('asks again an answer written with words around its JSON that names a question it was not shown', async () => {
+      const wrapped = (c: Call) => (c.prompt.includes('You searched Q&A')
+        ? `Found: {"earlier": ["${qid(99)}", "${qid(1)}"]}` : { tool: 'search', query: 'lock-up' });
+      const { r } = await run(wrapped);
+      expect(r.ok).toBe(false);
+    });
+  });
 });

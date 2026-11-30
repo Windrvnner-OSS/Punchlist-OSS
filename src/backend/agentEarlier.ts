@@ -9,7 +9,7 @@
  */
 import type { Research } from '../ports';
 import { control } from '../control';
-import { strings, list as listOf } from './lenient';
+import { isObject, strings, list as listOf, readJson } from './lenient';
 import { codeOf, type AgentKit, type AgentQuestion, type Run } from './agentKit';
 import { AgentRun } from './agentRun';
 import { askTurn, KeptConversation, type Turn } from './agentTalk';
@@ -114,12 +114,7 @@ class EarlierLoop {
    * (#1105): a draft is never made without the Q&A log having been searched
    */
   private unusable(text: string): boolean {
-    let reply: Record<string, unknown> | null = null;
-    try {
-      reply = JSON.parse(text);
-    } catch {
-      return false;
-    }
+    const reply = replyIn(text);
     if (!reply || toolOf(reply)) return false;
     const shown = this.shown();
     return this.run.searched.size === 0 || this.idsIn(reply).some((id) => !shown.has(id));
@@ -160,4 +155,23 @@ class EarlierLoop {
 function toolOf(reply: Record<string, unknown>): string {
   const tool = typeof reply.tool === 'string' ? reply.tool.trim().toLowerCase() : '';
   return tool === 'answer' ? '' : tool;
+}
+
+/**
+ * A reply's text as the reply it gives: the tool calls of a turn that called its tools natively (the first, as `{"tool":
+ * name, …args}`, and "answer" as its args), else the JSON block in the text, with any words around it, read as the loop
+ * reads it.
+ */
+function replyIn(text: string): Record<string, unknown> | null {
+  try {
+    const calls: unknown = JSON.parse(text);
+    if (Array.isArray(calls)) {
+      const call = calls[0] as { name?: unknown; args?: unknown } | undefined;
+      const args = isObject(call?.args) ? call.args : {};
+      return call?.name === 'answer' ? args : { ...args, tool: call?.name };
+    }
+  } catch {
+    // not JSON as a whole: the text may have words around its JSON block
+  }
+  return readJson(text, EARLIER_KEYS);
 }
