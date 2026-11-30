@@ -33,6 +33,15 @@ describe('splitBatch (#451)', () => {
     expect(new Set(halves.flatMap((h) => names(h.recs)))).toEqual(new Set(names(batch.recs)));
   });
 
+  it('holds a clean draft once in a half when two blacklines share it', () => {
+    const clean = rec('P5 clean');
+    const cleans = new Map<string, DocRecord>([[todo[4].rec.docId, clean], [todo[5].rec.docId, clean]]);
+    const [batch] = batchesOf(todo, () => cleans, 9);
+    const second = splitBatch(batch)[1];
+    expect(names(second.recs).filter((name) => name === 'P5 clean').length).toBe(1);
+    expect(names(second.recs)).toEqual(expect.arrayContaining(['P5', 'P6', 'P5 clean']));
+  });
+
   it('has nothing to split when the batch holds one document', () => {
     const [batch] = batchesOf([todo[0]], undefined, 8);
     expect(splitBatch(batch)).toEqual([]);

@@ -204,9 +204,10 @@ class FolderPass {
   /** what each part found, in the batches' order */
   private readonly findings: FolderFinding[] = [];
   /** the batches that found nothing */
-  private quietBatches = 0;
   /** the next batch to start */
   private nextBatch = 0;
+  /** what the first batch to fail for good threw: no more is sent once it is set */
+  private broke: unknown = null;
   /** whether a part of a batch was not begun because the person stopped the read (#451) */
   private partsStopped = false;
   private fast = '';
@@ -234,19 +235,18 @@ class FolderPass {
    */
   async readAll(): Promise<void> {
     this.fast = (await this.run.kit.models()).fast;
-    let broke: unknown = null;
     const worker = async () => {
-      while (!broke && !this.run.progress.stopped && this.nextBatch < this.batches.length) {
+      while (!this.broke && !this.run.progress.stopped && this.nextBatch < this.batches.length) {
         const index = this.nextBatch++;
         try {
           await this.readBatch(index);
         } catch (e) {
-          broke ??= e;
+          this.broke ??= e;
         }
       }
     };
     await Promise.all(Array.from({ length: Math.min(AT_ONCE, this.batches.length) }, worker));
-    if (broke) throw broke;
+    if (this.broke) throw this.broke;
     for (const { answers } of this.outcomes) {
       for (const answer of answers) this.recordRead(answer);
     }
@@ -275,6 +275,7 @@ class FolderPass {
    */
   private async readParts(parts: Batch[], outcome: BatchOutcome, checkStop: boolean): Promise<void> {
     for (const [at, part] of parts.entries()) {
+      if (this.broke) return;
       if (this.run.progress.stopped && (checkStop || at > 0)) {
         outcome.failures.push(`${placesOf(part).toLowerCase()} (the reading was stopped)`);
         this.partsStopped = true;
@@ -304,18 +305,16 @@ class FolderPass {
       if (halves.length) delete reading.attempt;
       this.keepAttempt(reading);
       if (code === 'unreachable') throw e;
-      if (halves.length) {
-        this.width = Math.min(this.width, Math.ceil(batch.recs.length / 2));
-        finish(reading.step, 'read in halves');
-        await this.readParts(halves, outcome, true);
-        return;
-      }
-      const alone = batch.recs.length > 1 ? 'they were too long to send together' : 'it was too long to send';
-      const why = code === 'toolong' ? alone
-        : code === 'cutoff' ? 'the reply on them was cut off'
-        : 'they could not be read';
-      this.notRead(reading, why, 'could not be read');
+      if (halves.length) await this.readInHalves(reading, halves);
+      else this.notRead(reading, whyNotRead(code, batch.recs.length), 'could not be read');
     }
+  }
+
+  /** a refused part read again as its halves, which are asked at the smaller size from here on (#451) */
+  private async readInHalves(reading: BatchReading, halves: Batch[]): Promise<void> {
+    this.width = Math.min(this.width, Math.ceil(reading.batch.recs.length / 2));
+    finish(reading.step, 'read in halves');
+    await this.readParts(halves, reading.outcome, true);
   }
 
   /** the request that was sent, if one was, counted for the files it could not open */
@@ -375,7 +374,6 @@ class FolderPass {
       else if (!wasListed) this.run.quiet.add(sent);
     }
     if (!sources.length) {
-      this.quietBatches++;
       return;
     }
     const ids = this.run.idsOf(sources);
@@ -412,8 +410,9 @@ class FolderPass {
       ? `\n${missing.size} unavailable ${noun(missing.size, 'file')}. If asked to retry, read the folder again.` : '';
     const unread = failed + unavailable;
     const hasFindings = this.findings.length > 0;
-    const quiet = this.quietBatches
-      ? `\n${this.quietBatches} ${noun(this.quietBatches, 'batch', 'batches')} said nothing about it; their documents `
+    const quietBatches = this.outcomes.filter((outcome) => quietOutcome(outcome)).length;
+    const quiet = quietBatches
+      ? `\n${quietBatches} ${noun(quietBatches, 'batch', 'batches')} said nothing about it; their documents `
         + 'are not listed, but can be read by path.'
       : '';
     const said = heading + (hasFindings ? '\nWhat they say:'
@@ -439,6 +438,17 @@ class FolderPass {
     return new Map(unavailable.map((doc) => [dealDocKey(doc), doc]));
   }
 
+}
+
+/** why a part is not read: the service's refusal or cut-off, or the read itself failing */
+function whyNotRead(code: string | undefined, records: number): string {
+  if (code === 'toolong') return records > 1 ? 'they were too long to send together' : 'it was too long to send';
+  return code === 'cutoff' ? 'the reply on them was cut off' : 'they could not be read';
+}
+
+/** whether a batch was read and found nothing: none of its parts cited anything */
+function quietOutcome({ answers }: BatchOutcome): boolean {
+  return answers.length > 0 && answers.every((answer) => answer.sources.length === 0);
 }
 
 /** a batch's places in the folder, as its step and its failures name them */

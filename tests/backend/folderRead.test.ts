@@ -608,6 +608,34 @@ describe('a folder read when the service refuses a batch as too long (#451)', ()
     expect(s.turns[1].prompt).toContain('VDR/Permits/P001.pdf');
   });
 
+  it('stopped between the parts of a later batch cut at the smaller size, the later part is not sent', async () => {
+    let ai: ReturnType<typeof setup>['ai'] | null = null;
+    const reads = async (c: Call) => {
+      if (lists(c, 'Permits/P025.pdf')) expect((await ai!.stop!('run-1')).ok).toBe(true);
+      return refuseOver(4, [])(c);
+    };
+    const s = setup(permits(40), folderThenAnswer, { reads });
+    ai = s.ai;
+    expect((await s.ai.answer({ ...ask('Review the permits folder'), runId: 'run-1' })).ok).toBe(true);
+    expect(s.turns[1].prompt).toContain('documents 29–32 (the reading was stopped)');
+    expect(s.batches.some((c) => lists(c, 'Permits/P029.pdf'))).toBe(false);
+  });
+
+  it('stops sending halves once another batch finds the service cannot be reached', async () => {
+    const unreachable = () => {
+      throw Object.assign(new Error('down'), { code: 'unreachable' });
+    };
+    const reads = async (c: Call) => {
+      if (lists(c, 'Permits/P017.pdf')) return unreachable();
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      return refuseOver(4, [])(c);
+    };
+    const s = setup(permits(24), folderThenAnswer, { reads });
+    const answer = await s.ai.answer(ask('Anything odd?'));
+    expect(!answer.ok && answer.error.kind).toBe('unreachable');
+    expect(s.batches.every((c) => listed(c).length > 4)).toBe(true);
+  });
+
   const stoppedRead = async (count: number) => {
     let ai: ReturnType<typeof setup>['ai'] | null = null;
     const reads = async (c: Call, k: number) => {
@@ -634,5 +662,17 @@ describe('a folder read when the service refuses a batch as too long (#451)', ()
     expect(s.turns[1].prompt).toContain('The person stopped the reading of VDR/Permits');
     expect(s.turns[1].prompt).toContain('3 batches could not be read');
     expect(s.turns[1].prompt).toContain(notRead);
+  });
+
+  it('counts the batches that said nothing as batches, not as the halves they were read in', async () => {
+    const refusing = refuseOver(4, []);
+    const reads = (c: Call) => {
+      const first = listed(c).find((x) => x.path.endsWith('Permits/P001.pdf'));
+      if (!first || listed(c).length > 4) return refusing(c);
+      return { text: 'It is there. [1]', sources: [{ doc: first.tag, page: 1, quote: 'there' }] };
+    };
+    const s = setup(permits(24), folderThenAnswer, { reads });
+    expect((await s.ai.answer(ask('Anything odd?'))).ok).toBe(true);
+    expect(s.turns[1].prompt).toContain('2 batches said nothing about it');
   });
 });
