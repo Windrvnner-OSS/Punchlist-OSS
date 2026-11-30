@@ -1,7 +1,7 @@
 import type { Operation } from '../domain/model';
 import { fail, ok, type Result } from '../domain/result';
 import {
-  parseDate, prepareImport, type ImportRow, type Mapping, type Prepared,
+  IMPORT_FIELDS, parseDate, prepareImport, type ImportRow, type Mapping, type Prepared,
 } from '../domain/importExport';
 import { ImportQuestions } from './commands/importQuestions';
 import { KeepQaLog, RecordQaLogExport } from './commands/qaLogs';
@@ -290,4 +290,18 @@ async function makeTheLog(store: Store, dealId: string, submission: Submission) 
     mapping: choices.mapping, make: choices.makeLog, rows,
   };
   return keepImportedLog(store, dealId, log, submission.key);
+}
+
+/** The preview shows the mapped columns; the number is left out, the question and response need the width (#1402). */
+export const previewFields = (mapping: Mapping) =>
+  IMPORT_FIELDS.filter(([field]) => field !== 'n' && mapping[field] != null);
+
+/** How many unread dates and values are named before "and N more" (#1402). */
+export const UNREAD_NAMED = 8;
+
+/** The unread dates and values named, then how many more there are (#1402). */
+export function unreadSummary(unread: string[]): string {
+  if (!unread.length) return '';
+  const more = unread.length - UNREAD_NAMED;
+  return `${unread.slice(0, UNREAD_NAMED).join(' · ')}${more > 0 ? ` · and ${more} more` : ''}`;
 }

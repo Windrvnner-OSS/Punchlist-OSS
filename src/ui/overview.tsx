@@ -19,6 +19,7 @@ import { PickList, type PickName } from './pickList';
 import { AskFirst } from './dialogs';
 import { previewSwap } from '../app/checklistImport';
 import { num } from './counts';
+import { shownParts, shownSubParts } from '../app/overviewParts';
 
 /**
  * The page a deal opens on unless the person chose another in Settings: how the findings, the checklist and the
@@ -201,7 +202,7 @@ const overlaps = (pl: Placed[], W: number) => pl.some((A, a) => A.lx < -1 || A.l
 
 /** One column: its heading and total, its bar, and each part's words on a leader line from the part. Placed once the words can be measured, and again when the column's width changes. */
 function Leaders({ line: l }: { line: Line }) {
-  const shown = l.segs.filter((g) => g.n > 0);
+  const shown = shownParts(l.segs);
   const col = useRef<HTMLDivElement>(null); const [laid, setPl] = useState<{ at: Placed[]; top: number; bot: number; key: string } | null>(null);
   const key = shown.map((g) => `${g.k}${g.n}${g.word}${(g.sub ?? []).map(([w, n]) => w + n).join()}`).join('|');
   const pl = laid?.key === key ? laid : null;            // a placing made for other parts is not used while the new one is worked out
@@ -233,7 +234,7 @@ function Leaders({ line: l }: { line: Line }) {
       <div class="plabs" />
       {!shown.length && <span class="plab nil">None yet</span>}
       {shown.map((g, i) => { const at = pl?.at[i]; const y = at ? (at.up ? pl!.top - 19 : pl!.bot + 15) : 0;
-        const made = (g.sub ?? []).filter(([, k]) => k > 0);
+        const made = shownSubParts(g.sub);
         return <span key={i} data-i={i} class={`plab ${g.k} ${at?.bare ? 'bare' : ''}`}
           title={at?.bare && made.length ? made.map(([w, k]) => `${num(k)} ${w}`).join(' · ') : undefined}
           style={at ? { left: `${at.lx}px`, top: `${y - 9}px`, maxWidth: `${Math.ceil(at.w) + 1}px` }
