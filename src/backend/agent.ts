@@ -67,7 +67,7 @@ import type { Cited, DealDoc, Run, Sent } from './agentKit';
 import { AgentRun } from './agentRun';
 import { catchUp, pageNumber, search, type What } from './agentSearch';
 import { FolderMemory, FolderReader } from './agentFolder';
-import { KeptConversation, type Turn } from './agentTalk';
+import { askTurn, KeptConversation, type Turn } from './agentTalk';
 import { inlineTools, NATIVE_TOOLS, toolSpecs } from './agentPrompts';
 import { questionIdsIn, questionsForIds } from './qaRow';
 import { docsUnusable } from './recordIds';
@@ -234,16 +234,7 @@ class Answering {
     if (got.length < run.whole.length) run.whole = got;
     const turn = this.turnOf(turnNumber, last, files, listing);
     this.turnNow = turn;
-    return kit.talk
-      ? this.conversation.ask(turn)
-      : kit.askJson(
-        {
-          kind: 'answer', model: question.model, system: turn.system, prompt: turn.full(true), files,
-          unusable: turn.unusable,
-        },
-        turn.keys,
-        turn.shape,
-      );
+    return askTurn(kit, question, this.conversation, turn);
   }
 
   /** the pieces of this turn's prompt */

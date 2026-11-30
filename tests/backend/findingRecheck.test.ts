@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
 import type { Checklist } from '../../src/backend/ai';
+import { roomPath } from '../../src/backend/families';
 import {
   setup, deal, finding, val, doc, itemsIn, affectsShown, agentReads, sentNames, OK, type Call,
 } from './reviewKit';
@@ -24,7 +25,10 @@ function recheckAgent(recs: Parameters<typeof agentReads>[0], read: (c: Call) =>
   const usual = agentReads(recs);
   return (c: Call) => {
     if (!isRecheck(c)) return usual(c);
-    if (/This is turn 1 of/.test(c.prompt)) return { tool: 'read', docs: read(c) };
+    if (/This is turn 1 of/.test(c.prompt)) {
+      const rooms = Object.values(recs).flat();
+      return { tool: 'read', docs: read(c).map((name) => roomPath(rooms.find((r) => r.name === name)!)) };
+    }
     const [id] = [...c.prompt.matchAll(/^(f_\w+): /gm)].map((m) => m[1]);
     return { items: [{ id, result: 'ok' }] };
   };
