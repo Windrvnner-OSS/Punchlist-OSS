@@ -793,13 +793,6 @@
   {
     "file": "src/ui/overview.tsx",
     "kind": "list",
-    "line": "const made = (g.sub ?? []).filter(([, k]) => k > 0);",
-    "count": 1,
-    "issue": 1399
-  },
-  {
-    "file": "src/ui/overview.tsx",
-    "kind": "list",
     "line": "const masks = Array.from({ length: 1 << can.length }, (_, m) => m).sort((a, b) => bits(a) - bits(b));",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
@@ -810,13 +803,6 @@
     "line": "const overlaps = (pl: Placed[], W: number) => pl.some((A, a) => A.lx < -1 || A.lx + A.w > W + 1 || pl.some((B, b) => b > a && A.up === B.up && ((A.lx < B.lx + B.w + 12 && B.lx < A.lx + A.w + 12) || (B.x > A.lx - 4 && B.x < A.lx + A.w + 4) || (A.x > B.lx - 4 && A.x < B.lx + B.w + 4))));",
     "count": 2,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/overview.tsx",
-    "kind": "list",
-    "line": "const shown = l.segs.filter((g) => g.n > 0);",
-    "count": 1,
-    "issue": 1399
   },
   {
     "file": "src/ui/overview.tsx",
@@ -880,20 +866,6 @@
     "line": "const then = new Date(iso);",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/pastList.tsx",
-    "kind": "list",
-    "line": "const lastWhole = rows.filter(isWhole).pop();",
-    "count": 1,
-    "issue": 1400
-  },
-  {
-    "file": "src/ui/pastList.tsx",
-    "kind": "list",
-    "line": "if (rows.every(isWhole)) return;",
-    "count": 1,
-    "issue": 1400
   },
   {
     "file": "src/ui/pdfPage.tsx",
