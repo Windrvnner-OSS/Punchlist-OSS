@@ -8,7 +8,8 @@ import { Modal, DialogHead } from './dialogs';
 import { plural } from './counts';
 import { checkedOf, chosenOf } from './fieldValue';
 import {
-  exportQuestions, exportFindings, toggledFirm, qaExportView, qaFilterFromPage, findingExportView, findingFilterFromPage,
+  exportQuestions, exportFindings, toggledFirm, qaExportView, qaFilterFromPage, findingExportView,
+  findingFilterFromPage,
   type QaExportFilter, type FindingExportFilter,
 } from '../app/transfer';
 import type { Store } from '../app/store';
