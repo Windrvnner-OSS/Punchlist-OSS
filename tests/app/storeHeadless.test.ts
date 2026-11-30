@@ -59,7 +59,12 @@ describe('a Store with no browser globals', () => {
     const store = new Store({
       repo, ai: mockAi(options, repo), docs: mockDocuments(options), fs: fsStub, sheets: csvCodec,
       session: mockSession(options), local: new MemoryLocal(), clock, ids,
-    }, [CreateDeal, CreateFinding], { schedule: (fn) => { frames.push(fn); return () => {}; } });
+    }, [CreateDeal, CreateFinding], {
+      schedule: (fn) => {
+        frames.push(fn);
+        return () => {};
+      },
+    });
     await store.boot();
     await store.dispatch(CreateDeal, { name: 'Peer', folders: [] });
     const dealId = Object.keys(store.get().deals)[0];
