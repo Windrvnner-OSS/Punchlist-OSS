@@ -1,5 +1,6 @@
 import type { AgentKit, DealDoc } from './agentKit';
 import type { DocRecord } from './documents';
+import type { Page } from './recordSearch';
 
 /** the documents in one batch and the positions of its first and last requests */
 export type Batch = { first: number; last: number; recs: DealDoc[] };
@@ -43,4 +44,15 @@ function withCleanDraft(doc: DealDoc, cleanDrafts: AgentKit['cleanDrafts'],
   }
   const clean = cleans.get(doc.rec.docId);
   return clean ? [{ dealId: doc.dealId, rec: clean }] : [];
+}
+
+/**
+ * Page `page` (from 1) of a document ranking: one call's batch of it, cut as a folder read's batches are. The pages of
+ * the chat's document search and of the check agent's `find`.
+ */
+export function findPage(
+  ranking: DealDoc[], page: number, width: number, cleanDrafts?: AgentKit['cleanDrafts'],
+): Page<DealDoc> {
+  const batches = batchesOf(ranking, cleanDrafts, width);
+  return { items: batches[page - 1]?.recs ?? [], page, pages: batches.length, total: ranking.length };
 }

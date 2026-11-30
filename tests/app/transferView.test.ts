@@ -41,11 +41,15 @@ it('exports the same rows as the Q&A page for every shared status and workstream
       expect(page.list.length).toBeGreaterThan(0);
       expect(questionRowsFor(state, deal.id, filter)).toEqual(page.list);
 
-      for (const askedBy of [firms, ['', 'Northwind Capital '], []]) {
+      const selections: [string[], boolean][] = [
+        [firms, true], [firms.filter(Boolean), false], [['', 'Northwind Capital '], false], [[], false],
+      ];
+      for (const [askedBy, allFirms] of selections) {
         const selection = { ...filter, askedBy };
         const view = qaExportView(state, deal.id, selection);
         const selected = page.list.filter((row) => askedBy.includes(row.askedBy));
         expect(view.firms).toEqual(firms);
+        expect(view.allFirms).toBe(allFirms);
         expect(view.workstreams).toEqual(page.workstreams);
         expect(view.firmsTotal).toBe(page.list.length);
         expect(view.total).toBe(selected.length);
@@ -71,6 +75,13 @@ it('keeps screen-only Q&A filters out of the export and shows zero counts for fi
   expect([...view.firmCounts.values()]).toEqual([0, 0, 0, 0]);
   expect(view.firmsTotal).toBe(0);
   expect(view.total).toBe(0);
+  expect(view.allFirms).toBe(true);
+});
+
+it('treats all firms as checked for an empty deal and keeps the preview at zero', () => {
+  const state = initialState();
+  const view = qaExportView(state, deal.id, qaFilterFromPage(state, deal.id));
+  expect(view).toMatchObject({ firms: [], allFirms: true, firmsTotal: 0, total: 0 });
 });
 
 it('exports saved status even when the page also shows another version or a selected row outside the filter', () => {

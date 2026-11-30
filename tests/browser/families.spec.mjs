@@ -81,7 +81,7 @@ async function chipsInReadingMode(page, selected, shot) {
 
 async function workbookChip(page, index, loc) {
   await page.evaluate(({ index, doc, loc }) => {
-    const answer = Object.values(store.get().threads).flat().find((item) => item.sources?.some((src) => src.precedent));
+    const answer = Object.values(store.get().threads).flat().find((item) => item.sources?.some((src) => src.reading));
     Object.assign(answer.sources[index], { doc, loc });
     store.ui({ doc: 1 });
   }, { index, doc: WORKBOOK_NAME, loc });
@@ -162,40 +162,31 @@ for (const [scheme, w, h] of [['dark', 1280, 736], ['light', 1280, 736], ['dark'
     && /AI's reading/.test(chips[0][2]) && chips[1][1] === '' && chips.every((c) => c[3]), JSON.stringify(chips));
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/D-reading-${tag}.png` });
   const blackline = await chipsInReadingMode(page, 0, SHOTS && `${SHOTS}/441-${tag}.png`);
-  // 5 an answer that cites another project's document beside this deal's own: its chip says "precedent", the tooltip says why
-  await page.goto(URL + `#overview-${id}`); await page.waitForSelector('#hask'); await page.fill('#hask', 'How does the lock-up compare with the precedent?'); await page.press('#hask', 'Enter');
-  await page.waitForSelector('.msgs .ai:not(.pending) .rsch-chip', { timeout: 15000 }); await page.waitForTimeout(300);
-  const pre = await page.evaluate(() => [...document.querySelectorAll('.msgs .ai:not(.pending) .rsch-chip')].map((c) => { const r = c.querySelector('.rdg'); const b = c.getBoundingClientRect(), m = document.querySelector('.msgs').getBoundingClientRect(); return [r?.textContent ?? '', r?.title ?? '', b.right <= m.right + 1 && b.height <= 30]; }));
-  say(`${tag}:precedent-chip`, pre.length === 2 && pre[0][0] === '' && pre[1][0] === 'precedent' && pre[1][1] === "Another project's document, not this deal's terms." && pre.every((c) => c[2]), JSON.stringify(pre));
-  if (SHOTS) await page.screenshot({ path: `${SHOTS}/E-precedent-${tag}.png` });
-  const precedent = await chipsInReadingMode(page, 1, SHOTS && `${SHOTS}/441-precedent-${tag}.png`);
   const taggedWorkbooks = [];
   // On main, only the funding model's pill edge has 5px of overflow. Both tags' text fits.
   for (const [loc, maxOverflow] of [["'DEBT FUNDING MODEL'!AA15", 5], ["'DEBT SERVICE MODEL'!AA15", 0]]) {
-    const workbook = await measureWorkbook(page, 1, loc);
+    const workbook = await measureWorkbook(page, 0, loc);
     taggedWorkbooks.push({ ...workbook, maxOverflow });
   }
-  const wideTagged = await measureWorkbook(page, 1, "'WORKING CAPITAL RECONCILIATION'!XFD1048576");
-  const wideUntagged = await measureWorkbook(page, 0, "'WORKING CAPITAL RECONCILIATION'!Z515");
-  const shown = [...blackline.measurements, ...precedent.measurements];
+  const wideTagged = await measureWorkbook(page, 0, "'WORKING CAPITAL RECONCILIATION'!XFD1048576");
+  const wideUntagged = await measureWorkbook(page, 1, "'WORKING CAPITAL RECONCILIATION'!Z515");
+  const shown = blackline.measurements;
   const details = shown.map(({ name, location, tag: badge }) => [name, location, badge]);
   const expected = [
     ['Credit agreement (blackline).pdf', 'p. 12', 'reading'],
     ['Credit agreement (draft 1).pdf', 'p. 142', ''],
-    ['Credit agreement (draft 1).pdf', 'p. 142', ''],
-    ['Coho Solar credit agreement (executed).pdf', 'p. 88', 'precedent'],
   ];
   say(`${tag}:chip-places-and-tags-stay-whole-in-reading-mode`,
     JSON.stringify(details) === JSON.stringify(expected)
     && shown.every(({ fits, detailsFit, ellipsis, label, name, location }) =>
       fits && detailsFit && ellipsis && label === `Open ${name}, ${location}`)
-    && [blackline, precedent].every(({ tooltip, fullName }) => fullName && tooltip === fullName)
+    && [blackline].every(({ tooltip, fullName }) => fullName && tooltip === fullName)
     && taggedWorkbooks.every(({ chipOverflow, maxOverflow, detailsFit, tag: badge, tooltip }) =>
-      chipOverflow <= maxOverflow && detailsFit && badge === 'precedent' && tooltip)
+      chipOverflow <= maxOverflow && detailsFit && badge === 'reading' && tooltip)
     // The long locations already overflow on main (#818). The tooltip should still work without adding overflow.
-    && wideTagged.tag === 'precedent' && wideTagged.tooltip && wideTagged.chipOverflow <= 135
+    && wideTagged.tag === 'reading' && wideTagged.tooltip && wideTagged.chipOverflow <= 135
     && wideUntagged.tag === '' && wideUntagged.tooltip && wideUntagged.chipOverflow <= 12,
-    JSON.stringify({ blackline, precedent, taggedWorkbooks, wideTagged, wideUntagged }));
+    JSON.stringify({ blackline, taggedWorkbooks, wideTagged, wideUntagged }));
   say(`${tag}:no-page-errors`, page.errors.length === 0, JSON.stringify(page.errors));
   await ctx.close();
 }

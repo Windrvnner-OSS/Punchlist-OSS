@@ -20,10 +20,11 @@ const ROLE = 'You are researching a question about a project-finance deal from i
 const CITE_RULE = 'Cite only documents listed under "Documents opened so far", by their ids. A finding or a response '
   + 'from the Q&A log is not a document: say what it is in words and give it no marker. Name a question of the Q&A log '
   + 'only as "response <id>", with the id its row is shown by.';
-const SEARCH_HELP = 'A helper searches the documents by their words, file names and folder paths, reads a page of '
-  + 'the best matches, and returns passages with document and page. "findings" and "qa" search the deal\'s findings '
-  + 'and its questions and responses. Search in other words, or for a document by the name it is likely to have, when '
-  + 'a search finds nothing useful. Results come a page at a time: give "page" for the next one.';
+const SEARCH_HELP = 'Use search when you need evidence from the deal. Choose a few specific words from the '
+  + 'conversation that are likely to appear in the sources. A helper searches documents by words, names and paths, '
+  + 'reads a page of the best matches, and returns passages with document and page. "findings" and "qa" search the '
+  + 'deal\'s findings and its questions and responses. Search in other words, or for a document by the name it is '
+  + 'likely to have, when a search finds nothing useful. Results come a page at a time: give "page" for the next one.';
 const readHelp = (width: number) => `Have up to ${width} documents attached to your next turn, by id or by path, so `
   + 'that you can look through them yourself. Do this when the passages a search returned are not enough to answer.';
 const FOLDER_WHEN = 'Have every document in a folder read, the most important first, when you are asked to read or '

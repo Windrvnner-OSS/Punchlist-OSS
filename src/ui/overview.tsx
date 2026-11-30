@@ -363,7 +363,7 @@ function Documents({ deal: d }: { deal: Deal }) {
         const twin = dealTwin(s, match);
         const who = twin || match.counterparty;
         const tip = `The same files, by content, are in ${match.name}’s data room. `
-          + 'Files other deals also hold, such as precedents, are not counted';
+          + 'Files that several other deals also hold are not counted';
         return <div class="dcrow also" key={match.id} data-also={match.id}>
           <a class="fn" href={`#${dealHash(s.prefs, match.id)}`} title={`${match.name}${who ? ` · ${who}` : ''}`}>
             <span class="an">Also in {match.name}</span>{twin && <span class="copies">{twin}</span>}

@@ -3,7 +3,7 @@
 // comes to counts in the round it was merged into (#795). End to end on the real backend, as in split.test.ts.
 import { describe, it, expect, afterAll } from 'vitest';
 import fs from 'node:fs';
-import { pair, aiOf, roots, checks, logOf, roundsOf, allEnded, until, numOf, rowsOf as rows, FAST, type Pair }
+import { pair, aiOf, roots, checks, looked, logOf, roundsOf, allEnded, until, numOf, rowsOf as rows, FAST, type Pair }
   from './splitKit';
 import { itemsIn, val } from '../backend/reviewKit';
 
@@ -12,9 +12,12 @@ const ITEMS = 400;
 const LAPSE = 4000;
 /** the item the office raises a finding on, in its first block; the laptop passes it */
 const FOUND = 3;
-/** a call that checks item 3 (not one that only names it, such as a search) */
-const checksFound = (c: { model: string; prompt: string }) =>
-  itemsIn(c as Parameters<typeof itemsIn>[0]).some((it) => numOf(it.text) === FOUND);
+/** a call of the standard model that settles item 3 (not one that only names it, such as a look or a search) */
+const checksFound = (c: { model: string; prompt: string }) => c.model === 'standard'
+  && itemsIn(c as Parameters<typeof itemsIn>[0]).some((it) => numOf(it.text) === FOUND);
+/** a call of the standard model on any items */
+const settles = (c: { model: string; prompt: string }) => c.model === 'standard'
+  && itemsIn(c as Parameters<typeof itemsIn>[0]).length > 0;
 
 type Release = 'merged' | 'done' | 'long' | 'later' | 'closed' | 'slept' | 'woke';
 /**
@@ -22,7 +25,9 @@ type Release = 'merged' | 'done' | 'long' | 'later' | 'closed' | 'slept' | 'woke
  * until the office has written the merge (`merged`), or until the kept round has ended too (`done`) and then: more
  * than a lapse has passed with the office awake (`long`), a later check has run (`later`), the office has closed
  * (`closed`), or the office has slept (`slept`). In `woke`, the office sleeps before taking its batch, then waits
- * for the kept round to end. The held call raises a finding on item 3, which the laptop has passed.
+ * for the kept round to end. The held call is the standard model's settling of item 3, which the fast agent flagged on
+ * the office and which the laptop has passed: it raises a finding (#1553: the standard model comes only after every
+ * look of a round is in, so the laptop's standard calls wait for the merge, to keep the kept round open until then).
  */
 async function mergeWhileOut(release: Release) {
   let merging = false;
@@ -47,9 +52,12 @@ async function mergeWhileOut(release: Release) {
       finding: (n) => n === FOUND,
       hold: (c) => (merging && checksFound(c) ? held() : undefined),
     },
-    scriptB: { delay: 5 },
+    // the laptop's standard model waits for the merge: the laptop passes every item at its look, but its round ends
+    // only after the sample, so the office's round is merged away while the kept round is still open
+    scriptB: { delay: 5, hold: (c) => (settles(c) ? mergedWait() : undefined) },
   });
   const aId = p.A.backend.installId;
+  const mergedWait = () => until('the office to merge its round away', mergedByOffice, 60000);
   if (release === 'woke') {
     wakeWhenPlanned = () => merging && logOf(p.sync.A, p.dealId).some((line) => line.plan && line.pc === aId);
   }
@@ -77,10 +85,12 @@ async function mergeWhileOut(release: Release) {
   p.net.pause('both');
   const b = aiOf(p.B).firstPass(p.dealId);
   await until('the laptop to open its round', () => logOf(p.sync.B, p.dealId).some((l) => l.plan));
-  await until('the laptop to pass item 3', () => checks(p.svcB).some(([, ns]) => ns.includes(FOUND)));
+  await until('the laptop to pass item 3', () => looked(p.svcB).some((ns) => ns.includes(FOUND)));
   merging = true;
   const a = aiOf(p.A).firstPass(p.dealId);
-  await until('the office to send item 3', () => checks(p.svcA).some(([, ns]) => ns.includes(FOUND)));
+  // the agent flags item 3, and the standard model settles it once every look of the office's round is in (#1553)
+  const officeSettlesItem3 = () => checks(p.svcA).some(([m, ns]) => m === 'standard' && ns.includes(FOUND));
+  await until('the office to send item 3', officeSettlesItem3);
   if (release === 'woke') expect(asleep).toBe(3 * LAPSE);
   p.net.resume();
   const later = release === 'later'
@@ -144,8 +154,14 @@ describe('a batch still out when its round is merged away (#795)', () => {
         p.net.now();
         return [...roundsOf(p.sync.A, p.dealId).values()].every((r) => r.end);
       }, 60000);
+      // The office's passes were written as its looks came in, before its round was merged away (#1553). What was
+      // still out then, the standard model's settling of the flagged item 3 and of the sample, is not written after.
       const aId = p.A.backend.installId;
-      expect(logOf(p.sync.A, p.dealId).filter((l) => l.pc === aId && l.item)).toEqual([]);
+      const office = logOf(p.sync.A, p.dealId).filter((l) => l.pc === aId);
+      const mergedAt = office.findIndex((l) => l.merged);
+      expect(mergedAt, 'the office merged its round away').toBeGreaterThanOrEqual(0);
+      expect(office.slice(mergedAt).filter((l) => l.item || l.sample)).toEqual([]);
+      expect(office.filter((l) => l.item === `c${FOUND}`)).toEqual([]);
     } finally { await p.close(); }
   }, 120000);
 });

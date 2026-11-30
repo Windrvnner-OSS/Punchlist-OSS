@@ -305,11 +305,16 @@ describe('reading a whole folder from the chat', () => {
 });
 
 /** a folder of `count` documents where every batch finds something, its text `Batch <n> MARK<n> ` then `filler` */
-function everyBatchFinds(count: number, filler: string, more: Parameters<typeof setup>[2] = {}) {
+function everyBatchFinds(
+  count: number,
+  filler: string,
+  { searchFirst = false, ...more }: Parameters<typeof setup>[2] & { searchFirst?: boolean } = {},
+) {
   const recs = Array.from({ length: count }, (_v, i) => doc(`Permits/Permit ${String(i + 1).padStart(4, '0')}.pdf`));
-  const turn = (_c: Call, k: number) =>
-    k === 1 ? { tool: 'folder', folder: 'permits', lookFor: 'expiry' } : { text: 'ok', sources: [] };
-  return setup(recs, turn, {
+  const folder = { tool: 'folder', folder: 'permits', lookFor: 'expiry' };
+  const search = { tool: 'search', what: 'all', query: 'permits' };
+  const tools = searchFirst ? [search, folder] : [folder];
+  return setup(recs, (_c, k) => tools[k - 1] ?? { text: 'ok', sources: [] }, {
     folderDocs: 5000,
     reads: (c, k) => {
       const first = listed(c)[0];
@@ -361,16 +366,17 @@ describe('a folder read is bounded by the model\'s room (#480)', () => {
 
   it('the findings and their listing fit the room; each batch is full, places, or counted (#480)', async () => {
     const compactAt = 2_500;
-    const s = everyBatchFinds(200, 'y'.repeat(600), { compactAt });
+    const s = everyBatchFinds(200, 'y'.repeat(600), { compactAt, searchFirst: true });
     expect((await s.ai.answer(ask('Review the permits folder'))).ok).toBe(true);
-    const { block, full, places, over } = handed(s.turns[1].prompt);
+    const [, before, after] = s.turns.map((turn) => turn.prompt);
+    const { block, full, places, over } = handed(after);
     expect(full).toBe(0);
     expect(places).toBeGreaterThan(0);
     expect(over).toBeGreaterThan(0);
     expect(full + places + over).toBe(25);
     expect(block).toMatch(/\d+ more batches? found passages/);
-    const room = (roomAt(compactAt) * 2 - s.turns[0].prompt.length) / 2;
-    expect(resultCost(s.turns[0].prompt, s.turns[1].prompt)).toBeLessThanOrEqual(room);
+    const room = (roomAt(compactAt) * 2 - before.length) / 2;
+    expect(resultCost(before, after)).toBeLessThanOrEqual(room);
   });
 
   it('six folder reads in one answer keep every turn\'s prompt within the room before compaction (#480)', async () => {
@@ -416,10 +422,10 @@ describe('a folder read is bounded by the model\'s room (#480)', () => {
   }, 60_000);
 
   it('a read with no room left counts every batch that found something (#480)', async () => {
-    const s = everyBatchFinds(40, 'q'.repeat(300), { compactAt: 300 });
+    const s = everyBatchFinds(40, 'q'.repeat(300), { compactAt: 300, searchFirst: true });
     expect((await s.ai.answer(ask('Review the permits folder'))).ok).toBe(true);
-    const { full, places, over } = handed(s.turns[1].prompt);
-    expect(s.turns[0].prompt.length).toBeGreaterThan(300 * control.limits.charsPerToken);
+    const { full, places, over } = handed(s.turns[2].prompt);
+    expect(s.turns[1].prompt.length).toBeGreaterThan(300 * control.limits.charsPerToken);
     expect([full, places, over]).toEqual([0, 0, 5]);
   });
 
@@ -427,17 +433,19 @@ describe('a folder read is bounded by the model\'s room (#480)', () => {
     async () => {
       const s = everyBatchFinds(200, 'y'.repeat(600), {
         compactAt: 1_500,
+        searchFirst: true,
         reads: (c, k) => (k % 2
           ? { text: `Batch ${k} ${'y'.repeat(600)} [1]`, sources: [{ doc: listed(c)[0].tag, page: 1, quote: 'y' }] }
           : { text: '', sources: [] }),
       });
       expect((await s.ai.answer(ask('Review the permits folder'))).ok).toBe(true);
-      const { block, full, places, over } = handed(s.turns[1].prompt);
+      const [, before, after] = s.turns.map((turn) => turn.prompt);
+      const { block, full, places, over } = handed(after);
       expect(full + places + over).toBe(13);
       expect(over).toBeGreaterThan(0);
       expect(block).toContain('12 batches said nothing about it');
-      const room = (roomAt(1_500) * 2 - s.turns[0].prompt.length) / 2;
-      expect(resultCost(s.turns[0].prompt, s.turns[1].prompt)).toBeLessThanOrEqual(room);
+      const room = (roomAt(1_500) * 2 - before.length) / 2;
+      expect(resultCost(before, after)).toBeLessThanOrEqual(room);
     });
 
   it('a kept conversation\'s tokens count against the room (#480)', async () => {

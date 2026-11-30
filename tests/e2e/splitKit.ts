@@ -7,8 +7,8 @@ import { tmp, put, pdf, pcApp, until, StandInService, type PcApp } from './kit';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { startIndexing } from '../../src/app/indexing';
 import {
-  isPickAsk,
-  isPickForAsk,
+  isAgentAsk,
+  agentWalks,
   isDescribeAsk,
   isAffectsAsk,
   isVerifyAsk,
@@ -58,8 +58,13 @@ export const numOf = (text: string) => +(/Clause (\d+)/.exec(text)?.[1] ?? 0);
 export interface Script {
   /** milliseconds each model call takes */
   delay?: number;
-  /** items the documents raise a finding on */
+  /**
+   * items the documents raise a finding on: the check agent flags them as findings in a look (#1553), and the
+   * standard model, which settles what the agent flagged, gives the finding
+   */
   finding?: (n: number, model: string) => boolean;
+  /** items the check agent flags as findings, whatever the standard model then says of them (#1553) */
+  flagged?: (n: number) => boolean;
   /** items left unsettled: the reply on them cannot be used */
   weak?: (n: number, model: string) => boolean;
   /** the fast model's look disagrees on these (it says more is needed) */
@@ -76,18 +81,18 @@ export interface Script {
 /** a stand-in model for one PC, with the script its replies follow (which can be changed during a test) */
 export function model(script: Script = {}) {
   const s = { script };
+  // the check agent flags the items the script raises a finding on, as it is now, not as the script is at first (#1553)
+  const agent = agentWalks((item) => {
+    const n = numOf(item.text);
+    return s.script.finding?.(n, 'fast') || s.script.flagged?.(n) ? 'finding' : undefined;
+  });
   const svc = new StandInService(async (c) => {
     const sc = s.script; await new Promise((r) => setTimeout(r, sc.delay ?? 15)); const held = sc.hold?.(c); if (held) await held;
     if (sc.down?.()) throw Object.assign(new Error('ECONNREFUSED'), { code: 'unreachable' });
     if (sc.signedOut?.()) throw signedOut();
     const ref = (n: number) => nth(c, n);
     if (isDescribeAsk(c as any)) return JSON.stringify({ summary: 'A finance document.', keywords: ['finance'] });
-    if (isPickAsk(c as any) || isPickForAsk(c as any))
-      return JSON.stringify({
-        read: listed(c as any)
-          .slice(0, 2)
-          .map((r) => r.id),
-      });
+    if (isAgentAsk(c as any)) return JSON.stringify(agent(c as any));
     if (isAffectsAsk(c as any) || isHearAsk(c as any)) return JSON.stringify({ affected: [] });
     if (isVerifyAsk(c as any)) { const title = /Title: (.*)/.exec(c.prompt)?.[1] ?? ''; const st = sc.stands ? sc.stands(title, c.model) : true; return st === null ? 'no idea' : JSON.stringify({ stands: st }); }
     const items = itemsIn(c as any);
@@ -103,6 +108,14 @@ export function model(script: Script = {}) {
 export type Model = ReturnType<typeof model>;
 /** the items each call to a model checked, by model: [model, item numbers] */
 export const checks = (svc: StandInService) => svc.calls.filter((c) => itemsIn(c as any).length).map((c) => [c.model, itemsIn(c as any).map((it) => numOf(it.text))] as [string, number[]]);
+/**
+ * the calls the fast check agent made, a turn each (#1553): every item of a first pass or a quick check starts with
+ * the agent's look, so these are what a PC does while the pass is under way, before the standard model settles any
+ */
+export const turns = (svc: StandInService) => svc.calls.filter((c) => isAgentAsk(c as any));
+/** the item numbers each block the fast check agent started on lists, in the order the PC asked (#1553) */
+export const looked = (svc: StandInService) => turns(svc).filter((c) => /This is turn 1 of/.test(c.prompt))
+  .map((c) => [...c.prompt.split('\n\n')[1].matchAll(/^\S+: (.*)$/gm)].map((m) => numOf(m[1])));
 export const verifies = (svc: StandInService) => svc.calls.filter((c) => isVerifyAsk(c as any)).map((c) => [c.model, /Title: (.*)/.exec(c.prompt)?.[1] ?? ''] as [string, string]);
 
 export interface Pair {
@@ -159,7 +172,10 @@ export async function pair(o: { items?: number; list?: { id: string; text: strin
   if (o.meet) {
     const own = o.scriptA?.hold; const bId = B.backend.installId;
     const met = () => logOf(sync.A, dealId).some((l) => l.member && l.member.pc === bId && logOf(sync.A, dealId).some((x) => x.plan?.id === l.member!.round));
-    svcA.set({ ...o.scriptA, hold: (c) => own?.(c) ?? (itemsIn(c as any).length && !met() ? until('the laptop to join the round', met, 30000) : undefined) });
+    // the agent's turns count: every item starts at its look, before any call of the standard model (#1553)
+    const checking = (c: { model: string; prompt: string }) => itemsIn(c as any).length > 0 || isAgentAsk(c as any);
+    const joined = () => until('the laptop to join the round', met, 30000);
+    svcA.set({ ...o.scriptA, hold: (c) => own?.(c) ?? (checking(c) && !met() ? joined() : undefined) });
   }
   svcA.calls.length = 0; svcB.calls.length = 0; list.on = true;
   const close = async () => {

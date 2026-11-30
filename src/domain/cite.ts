@@ -32,6 +32,11 @@ function lastSentence(s: string): [string, string] {
 /** The same words with the citation markers taken out (for text that leaves the app: a response, a spreadsheet cell). */
 export const withoutMarkers = (text: string, sourceCount: number): string => splitCited(text, sourceCount).map((p) => p.text).join('');
 
+/** Finding history and search share their existing numeric marker removal (#1482). */
+export function findingTextWithoutNumericMarkers(paragraphs: readonly string[]): string {
+  return paragraphs.join(' ').replace(/\s*\[\d+\]/g, '');
+}
+
 /** A marker, with the source it names, or the text between markers. */
 export interface MarkerPiece { text: string; ref?: number }
 

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
-import { restsOnAllSources, splitCited } from '../../src/domain/cite';
+import { findingTextWithoutNumericMarkers, restsOnAllSources, splitCited } from '../../src/domain/cite';
 
 const flat = (t: string, n = 3) => splitCited(t, n).map((p) => [p.text, p.refs]);
 describe('citation markers', () => {
@@ -75,4 +75,9 @@ it('cites the whole text only when sources are present and no paragraph already 
   expect(restsOnAllSources(['Lender consent required. [2]'], 2)).toBe(false);
   expect(restsOnAllSources(['Lender consent required.', 'The waiver expires in March. [1]'], 2)).toBe(false);
   expect(restsOnAllSources(['Reviewer’s own conclusion.'], 2, true)).toBe(false);
+});
+
+it('joins finding paragraphs and removes numeric citation markers', () => {
+  expect(findingTextWithoutNumericMarkers(['A 1.3x test [1].', 'Schedule [draft] applies.']))
+    .toBe('A 1.3x test. Schedule [draft] applies.');
 });

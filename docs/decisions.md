@@ -56,7 +56,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Search uses the usual separator spacing after an ellipsized single-word counterparty (#790).
 - The New Deal form has Name and Counterparty; Structure, Sector, and Technology pick lists; and Folders. × closes it, and there is no Cancel. **Create** stays unavailable until there is a name.
 - Before a new deal is made, a duplicate check asks "Is this Project X?" when the folders' files, or the name and counterparty, match a team deal; nothing is refused.
-- The folders hold a deal's data room when every document of the deal has a file among them with the same name (in any case) and size, and the smallest of those files is identical by content. Files in a precedents folder, and files attached in the app, are not counted. (#1018)
+- The folders hold a deal's data room when every document of the deal has a file among them with the same name (in any case) and size, and the smallest of those files is identical by content. Files attached in the app are not counted. (#1018)
 - Each deal has a Deleted list for findings and questions, showing who deleted each and when, with **Restore**. A deleted record reached by a link says so and offers **Restore**; a question being typed on a deleted finding's page stays there, with **Log Question** off (#340). A deleted question's number is never reused. An imported issues list can be removed from the Deleted list. **Remove** asks first, naming the findings it deletes, the marks it takes off, and the findings it keeps; the removal applies only to that list as approved, so any change to the deal's findings or marks since refuses it and asks again (#410).
 - Notices stack, up to three at the top of the page, for 8 seconds each (paused on hover or focus), each with its own **Undo**, and only on the PC that acted.
 - Unseen changes that another PC made to a deal deleted elsewhere are kept on that PC as "Project X (recovered)", with a notice that stays until closed and says who deleted the original; keeping or deleting the copy is that person's call. Details still open are in GitHub Issues.
@@ -90,7 +90,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A draft that can't be saved is retried five times with backoff, then shows as failed, with its text kept for **Retry** (#22).
 - **Draft from Documents** is offered on any open question without a draft; when it would replace typed text, it asks for confirmation on the button and offers **Undo**. **Draft All** drafts only questions with no response. An accepted draft records the firm as the responder.
 - A used draft, or a response taken from a conversation, keeps its label and sources only until a person changes its words.
-- Drafting quotes, word for word and with credit, a response already given to a similar question, then adds what the documents say. The model sees earlier responses and questions only by their permanent ids, never their numbers, so a calendar quarter such as Q3 2027 stays in a draft, and a sentence naming an earlier response's id is dropped with the source only it cited (#286, #1105).
+- Drafting quotes, word for word and with credit, a response already given to the same question, then adds what the documents say. Whether a question was already asked is decided only when a response is drafted: a model searches the Q&A log with its own query, among questions marked Answered or Closed that have a response (**Already Asked?** is a separate first screen), and no check runs in the background (#1571). The model sees earlier responses and questions only by their permanent ids, never their numbers, so a calendar quarter such as Q3 2027 stays in a draft, and a sentence naming an earlier response's id is dropped with the source only it cited (#286, #1105).
 - A typed response, or one taken from a conversation, doesn't change the status; a person marks the question Answered.
 - Emptying a response is announced in a notice with **Undo**.
 - A response on a question linked to a finding marks that finding; a response on an unlinked question is checked once against the open findings.
@@ -106,7 +106,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A responder column is read as the response's author.
 - On import, real date cells are read as dates and plain numbers are not. An ambiguous date is settled by the row's other date, its neighbors, and the rule that no date is in the future; otherwise it is left blank and listed.
 - Marking imported questions that have a response as Answered is optional and off by default.
-- Merge, its preview, and Update Q&A Log find each row's question with one lookup, like an XLOOKUP: the question with the same number, exact text and sender (Submitted by), else the one with the exact text and sender; a row or question naming no sender matches any sender, the same sender first; a row that matches neither is a new question. Text is compared as the file holds it (below). Update Q&A Log also finds a question's row by the sender it last wrote there. The preview's counts come only from the import's own plan (#1080). Nothing is matched by similar words, but the preview suggests, for such a row, a question with the same words apart from capitals, spacing and punctuation; it is used only once the person accepts it. A row that matches a deleted question brings it back. "Will overwrite" is shown field by field first.
+- Merge, its preview, and Update Q&A Log find each row's question with one lookup, like an XLOOKUP: the question with the same number, exact text and sender (Submitted by), else the one with the exact text and sender; a row or question naming no sender matches any sender, the same sender first; a row that matches neither is a new question. Text is compared as the file holds it (below). Update Q&A Log also finds a question's row by the sender it last wrote there. The preview's counts come only from the import's own plan (#1080). This lookup never matches by similar words; for a row that matches neither way, the preview suggests a question with the same words apart from capitals, spacing and punctuation, used only once the person accepts it. A row that matches a deleted question brings it back. "Will overwrite" is shown field by field first.
 - The same list imported on two PCs makes one set of questions, with ids derived from the deal, number, party, and wording.
 - Two questions with the same number are both kept and marked; a person renumbers one. Undo, Restore, and a kept
   version's Restore bring a deleted question back under its own number, even when another question holds it (#13, #116).
@@ -177,7 +177,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A document opened from the Checklist opens in reading mode and returns to the same item.
 - A "Satisfied" result should cite a source that opens. A result the model can't place should be left not settled,
   as should one whose documents have all left the deal. Citation enforcement when tiers share a model is tracked
-  in #43.
+  in #43. A check's unanswered item is a gap instead (see the check loop under AI and models).
 - A question can be linked to a checklist item, and **Add All Unresolved to Q&A…** offers one for each gap or open finding that has none. Closing settled questions is offered (**Close This Question**) but never done by the app (#2).
 - An item that is no longer in the current master checklist lists gets an icon, for information only (#2).
 - Linking the Checklist, Findings, and Q&A follows docs/linking-design.md, which covers only what is not yet built (#2). The next step is letting a person mark a gap resolved, with its source and with Undo. The rest waits until it is requested.
@@ -193,8 +193,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   and footer show the latest retry failure, and a partial check keeps its pairs and checked removals (#378).
 - **Add All Unresolved to Q&A…** keeps a chosen link with its exact question and point, and writes it only if both are unchanged at commit (#88).
 - **Add All Unresolved to Q&A…** offers an open question under **Already Asked?** for a gap or open finding only when
-  it passes two steps (#1218). First, keyword matching with the search index's own words (numbers and short words
-  such as DSCR, EPC, and O&M count; its filler words are left out and plurals are folded): a point's confidence is the
+  it passes two steps (#1218). First, a cheap screen by keyword matching with the search index's own words (numbers
+  and short words such as DSCR, EPC, and O&M count; its filler words are left out and plurals are folded): a point's confidence is the
   share of its words (its wording and what it needs) that the open question naming most of them names, reached when
   shared x 100 is at least `limits.askedCutoff` x the point's words (default 80; whole percent from 0, which checks
   every point that shares a word with a question, to 100, only a point whose words a question names all of); ties go
@@ -203,6 +203,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   the model is asked for all such pairs, in calls sized to its limits, whether the question already asks for what the
   point lacks. A pair it does not confirm, or a service that cannot check, makes no offer and the point is asked as a
   new question. A person ticks each offer; nothing is linked automatically. A link a person approved is kept (#88).
+  The duplicate check proper is made when an answer is drafted: a model searches the Q&A log for earlier questions that
+  already ask the same (#1571).
 - **Add All Unresolved to Q&A…** sizes its calls to the model's limits and retries quietly; whatever still fails is offered for Retry.
 
 ## Conversations
@@ -216,18 +218,21 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - **Past Conversations** in every composer opens a searchable list, set to This Deal or All Deals.
 - A **Log Question** that can't be saved goes back at the head of its box with the chip on, ahead of anything typed while it was saving, with a blank line between; sending the box then logs that question alone and leaves the rest in the box. One the app keeps to retry stays with **Retry** instead (#955).
 - There is no Conversations tab.
-- One run of the chat agent, in a chat or in the checks' gap search, takes up to `limits.chatTurns` (25) turns, and one
-  search run up to `limits.searchCalls` (15) calls. Both are inputs in the control file (`src/control.ts`) and are the
-  only stops on a check's calls; its cost per deal is not otherwise bounded (#1066).
+- One run of the chat agent in a chat, or of the check agent on a batch of items, takes up to `limits.chatTurns`
+  (default 25) turns, and one search run in a chat up to `limits.searchCalls` (default 15) calls. Both are settings in the control
+  file (`src/control.ts`). The turn cap is the only stop on a check's calls; its cost per deal is not otherwise
+  bounded (#1066).
+  `limits.chatTurns` is at least 2, so that a run can use a tool and then answer (#1498).
 - Conversations are kept per person in the shared folder and follow the person between PCs. In the app, each person sees only their own; the files are readable by anyone with access to the folder, and no encryption is planned.
 - Answers cite sources sentence by sentence with a dotted underline, without numbered markers (#636). While a finding is being edited, each citation shows as a tag of at most 30 characters after its sentence (#636). An answer can become a finding, a question, or a response.
 - Cited phrases show the pointer cursor when they open a source. Hover-only citations keep the default cursor (#440).
 - Source chips keep the cited location and tags whole. The name shortens to fit and appears in full on hover (#441).
-- Chat is an agent with search, read, folder, and brief tools. Its answer may offer one action, which the app checks against the deals and the conversation before it shows the button, and checks that its deal still exists when it is pressed. A deal the answer names must be in the person's own list, by its exact name, which no other deal there has (#1054). The brief tool catches up on a deal with the deal brief, the AI paragraphs on its open findings, asked for two and all kept as written (#1017, #1222). A folder read always covers the whole folder; reading more than `limits.folderDocs` documents asks first, and **Stop** answers from what was found.
+- Chat is an agent with search, read, folder, and brief tools. Its answer may offer one action, which the app checks against the deals and the conversation before it shows the button, and checks that its deal still exists when it is pressed. A deal the answer names must be in the person's own list, by its exact name, which no other deal there has (#1054). The brief tool catches up on a deal with the deal brief, the AI paragraphs on its open findings, asked for two and all kept as written (#1017, #1222). A folder read always covers the whole folder; reading more than `limits.folderDocs` documents asks first, and **Stop** answers from what was found. Decided, not built yet: opening a folder shows only its direct contents (see the check loop under AI and models).
   Folder results count unavailable files once across batches and fit retry paths alongside compact citations.
   Excerpts use remaining room and keep the selected locations. The same folder and query retry unread files (#480, #1430).
-- While chat works, it shows "Researching" with the full trace; once it has answered, it shows "Researched · N steps · N of M documents searched · time", never "read" (option D).
+- While chat works, it shows "Researching" with the full trace; once it has answered, it shows "Researched · N steps · N of M documents searched · time", never "read" (option D). An answer with no steps shows no research label (#1498).
 - Tool calls run inline by default; the hybrid and native modes are set by `models.toolCalls`.
+- From the first chat turn, the model uses the conversation to decide whether to search and what terms to use (#1498).
 - The chat's search gives its results a page at a time, ranked by one keyword scoring (BM25): documents `limits.docsPerCall` a page from the ranking, findings and Q&A `limits.searchPage` a page, or fewer when that many would hold more than half of what the kept conversation holds before it is compacted, each record whole and each Q&A row in full. The model asks for any page (#1102, #1091).
 - A question asked across deals reaches only the person's own deals.
 - A chat is one conversation on the model service; past its limit, it is compacted into an uploaded transcript.
@@ -265,7 +270,6 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A folder can be removed from a deal after a confirmation, with Undo, and restored later; new checks stop reading it, and existing citations still open.
 - Punchlist reads linked data-room files in place. An empty folder is never taken as a deal folder. Each PC finds a deal's folders by itself where it can; otherwise it asks once, with **Locate…**.
 - A document's id is the SHA-256 hash of its bytes, so identical copies are one document.
-- The chat agent opens a document only by its id, its whole path, or its whole file name (in any case); anything else is "Not found" (#1018, #1162).
 - Indexing (building each PC's word index of the data room) asks no model and uploads nothing, and it resumes by itself once the data room is available again.
 - A spreadsheet is read for its words whatever its size, after every other file; a .csv is read a piece at a time.
   One that cannot be read is named in the indexing log on every run and never recorded as having no text; it is read
@@ -283,7 +287,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   truth for the deal's terms. A blackline is the model's reading and never settles an item or closes a finding by itself.
   A control-file switch selects pipeline A (the default) or pipeline B.
   Blackline recognition, clean-draft pairing and original identification use file names and folders (#434).
-  The index stores no extracted cover text (docs/other-project-documents-design.md).
+  The index stores no extracted cover text (docs/blackline-provenance-design.md).
 - A blackline whose name finds no clean draft stands alone and is read on its own. A shared word alone does not
   make the clean draft unclear (#1018).
 - An "A vs B" blackline pairs only when both names share their first index word: numbers and short tokens count, filler words and plural endings follow the index split, and names with no index word share none (#1224).
@@ -299,8 +303,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - When an agreement is core, its whole family is core too: schedules, exhibits, annexes, amendments, side letters, signature pages, and change orders, identified from names and paths only; see docs/core-families-design.md.
 - Synonyms and abbreviations come from a library in the control file (`lists.synonyms`).
 - Only documents that are read get a description, which is tried at most three times.
-- Each call carries at most `limits.docsPerCall` documents (default 8, range 1 to 20).
-- The app keeps at most 500 of its own files per person in the model service's file store and never touches other files.
+- Each call carries at most `limits.docsPerCall` documents, a control-file setting (default 8, range 1 to 20).
+- The app keeps at most `limits.storedFiles` of its own files per person, a control-file setting (default 500, range 10
+  to 5,000), in the model service's file store and never touches other files.
 
 ## Storage and sharing between PCs
 
@@ -349,17 +354,27 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A part of items sent to a model is sized with every id counted as it is written, the documents listed beside it
   included. When new documents arrive, each part of findings and checklist items is sized by the arrivals it lists and
   by a reply naming each item with one arrival; the answers of the parts that came whole are kept when another part
-  cannot be read, and the items of that part go by shared words (#1162).
+  cannot be read (#1162).
+- Finding rechecks are agentic: the agent chooses what to read, and no document is picked for a finding by shared
+  words (#1442).
 - A saved conversation whose model thread names no opened documents (one saved before documents were named by id) keeps
   its messages; its next question starts a new model conversation from the history text (#1162).
 - There are three tiers, Fast, Standard, and Thorough, named only by tier. The control file sets each tier's model and which ones people can pick. For automated checks, Thorough is a fallback
   after Standard fails twice.
-- To manage cost, use the fast model for initial sorting and Standard for confirmation. Batch work to fit the
-  service's limits and report items left unchecked.
-- The first pass checks the documents against the checklist in batches; a run never stops to ask a person.
-- Check again runs the fast model on everything, then the standard model to confirm what it flags and a sample of what passed, and offers **Check Again in Depth** when too much is overturned.
+- Keep cost low by using the cheaper model, never by guessing. Batch work to fit the service's limits and report
+  items left unchecked.
+- The check loop. A check works through the checklist in small batches of items, each run
+  independently. The fast model runs the loop as an agent, and the standard model confirms its findings and a sample
+  of its passes. The agent opens a folder, which shows only its direct contents (each subfolder with a count of what
+  is under it, each file with its summary); searches the whole tree by names, paths, and summaries, which returns full
+  paths a page at a time; and reads a document. No whole tree is handed to it. A run is capped at a maximum number of
+  steps, and an item the agent has not answered is a gap, never dropped.
+- The first pass checks the documents against the checklist in batches; a run never stops to ask a person. It runs
+  the check loop above.
+- Check again runs the fast model on everything, then the standard model to confirm what it flags and a sample of what passed, and offers **Check Again in Depth** when too much is overturned. It runs the check loop above on every item.
+- The standard model's sample of passes is a tenth of them, at least five, set by `limits.samplePercent` (10) and `limits.sampleLeast` (5) in the control file (#1553).
 - Check again is always in the deal's ⋯ menu. On Overview, a Check again line shows only when a check is due (running, incomplete, or with items not yet checked), and offers **Check the N Left Out** when that applies. A check requested while the PC is out of sync starts once it is back in sync.
-- The first pass and Check again search the word index item by item, and hand anything that would be a gap to the chat agent's search. A gap shows its search trail ("Searched for …").
+- A gap shows its search trail ("Searched for …").
 - For new documents and responses, one fast call says what they affect, and only that is looked at.
 - An unreadable reply is repaired or sent back once; a thin reply is sent back with what is wrong.
 - Retryable model failures and empty replies are retried quietly, up to twice by default after 2 and 4 seconds.
@@ -367,8 +382,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A connector retries a busy or failing service up to twice, honoring Retry-After, before it reports the service
   unreachable (#1110).
 - Every AI feature adapts to a reply that is cut off or a request that is too long, at limits the control file sets (#451 and #452 are still to do).
-- A model reply may hold up to 32,000 tokens (`limits.outputTokens`): a temporary hold until real reply sizes are
-  measured (#1079).
+- A model reply may hold up to `limits.outputTokens` tokens, a control-file setting (default 32,000, range 1,000 to
+  200,000), a temporary hold until real reply sizes are measured (#1079).
 - For deal document analysis, send PDFs whole so the model can read the pages directly. Use extracted
   word counts to rank and select documents. PDF checklist uploads are disabled until the model can read the original
   PDF during import (#118). If a service refuses a PDF as too large, the planned fallback is
@@ -399,14 +414,17 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 
 [CLAUDE.md](../CLAUDE.md) covers how to work on the app: commits, checks, mock-ups, readable code, and asking before design decisions. Beyond it, these rules apply:
 
-- The file is the source of truth. The app never changes, repairs, normalizes or reinterprets content handed to it; what it shows matches what the file's native app shows.
+- The file is the source of truth. The app never changes, repairs, normalizes or reinterprets content handed to it; what
+  it shows matches what the file's native app shows. This covers what a file holds; the rules that find a deal by name
+  (the "Project " prefix, matching names ignoring how many spaces lie between words) are deliberate and act on names,
+  never on file content.
 - Text a file holds or the model writes is stored, shown and written back as given, edge spaces and tabs included (#1215).
 - That covers a model's answer, title, quote, reason, paragraphs, rewording, question wording and merged answer, a left-out line, a firm, a log's name and a file's name (#1215).
 - A value a file gives is compared with the app's character for character: a name, a workstream, a response, a cell of a kept edit (#1215).
 - A file response that differs from a drafted or quoted one only in spacing is stored as the file has it and keeps its origin and sources; other words make it a person's own, with none (#1215).
 - A paragraph typed into a finding's detail is trimmed; the model's paragraphs beside it stay as written. A title, name or response typed in the app is trimmed, as are a lookup key, a structural token and the one-line text sent in a prompt (#1215).
 - Keep friction low, with as few controls and steps as possible.
-- The attribution check allows a `Co-authored-by` trailer naming exactly the repository's own coding-agent identity (set in `scripts/aiAttribution.mjs`) and refuses every other AI co-author trailer (#877).
+- A `Co-authored-by` trailer already on `main` does not block work: the attribution check skips those commits by id and refuses every new AI co-author trailer (#877, #1560).
 - Never guess identities. Never cite finding codes.
 - The unused references module is removed (#770).
 - Deleting a finding or a question asks first ("Delete Q38?", with **Keep It** or **Delete**), as do removing a folder and a list swap that turns items off; each keeps its Undo.
@@ -488,7 +506,7 @@ These decisions are built and wait to be confirmed:
 - Once two PCs' imports of one list have synced, the second PC's Undo of its import is refused.
 - The recovered copy of a deal deleted elsewhere is built, including who sees it, what it holds, and its notice's wording (#220).
 - Periodic records whose names differ only by a period are a series and take one place in the core set, their newest member's; every document stays searchable (docs/core-families-design.md).
-- Reports with a named cadence in their title or reporting folder stay independent across periods. Dated revisions of
+- Reports with a named cadence in their title or folder stay independent across periods. Dated revisions of
   the same report within a period still group. A report title can state its period with a full date, an expression
   for the stated cadence, or an explicitly labeled running period. Skip dates labeled as filing or issuance and
   dates in an agreement the report discusses. A reporting period after a filing date in the same phrase needs
