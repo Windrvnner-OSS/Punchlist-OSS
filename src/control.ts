@@ -377,7 +377,8 @@ const SPEC = {
     auditEntries: count(200, "Most entries of a record's change history read for its audit trail.", 10, 100_000),
     putAwayKept: count(2000, 'Suggestions put away with Not this one that are remembered on a PC; past this many the '
       + 'oldest come back as suggestions.', 100, 100_000),
-    folderChatsKept: count(30, 'Conversations the chat agent keeps its folder reads for.', 5, 1000),
+    folderChatsKept: count(30, 'Folder reads the chat agent remembers (by conversation, folder and what it was read for), '
+      + 'for a run of the app; the least recent are forgotten, and read again if asked for.', 5, 1000),
     openPdfsKept: count(20, 'Documents converted to PDF that are kept for the documents a person has open.', 1, 500),
     historyTurns: count(6, 'Most recent messages of a chat sent to the model with the next question.', 1, 50),
     describeTries: count(3, 'Times a document the model cannot describe, or a look or read of it that cannot finish, is '

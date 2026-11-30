@@ -6,10 +6,14 @@
 import { describe, it, expect, vi } from 'vitest';
 import { control } from '../../src/control';
 
-const setting = vi.hoisted(() => ({ folderAtOnce: 3 }));
+const setting = vi.hoisted(() => ({ folderAtOnce: 3, folderChatsKept: 30 }));
 vi.mock('../../src/control', async (original) => {
   const actual = await original<typeof import('../../src/control')>();
-  const limits = { ...actual.control.limits, get folderAtOnce() { return setting.folderAtOnce; } };
+  const limits = {
+    ...actual.control.limits,
+    get folderAtOnce() { return setting.folderAtOnce; },
+    get folderChatsKept() { return setting.folderChatsKept; },
+  };
   return { ...actual, control: { ...actual.control, limits } };
 });
 import { nodeAi, type AiOptions } from '../../src/backend/ai';
@@ -144,6 +148,26 @@ describe('reading a whole folder from the chat', () => {
     expect(s.batches.length).toBe(50);
     expect(most).toBe(atOnce);
     setting.folderAtOnce = 3;
+  });
+
+  it('remembers what the last conversations read of a folder, as many as limits.folderChatsKept says', async () => {
+    setting.folderChatsKept = 5;
+    const { all } = room();
+    const s = setup(
+      all,
+      (c) => (/You (had|have had) all/.test(c.prompt) ? { text: 'Done.', sources: [] } : { tool: 'folder', folder: 'the permits folder', lookFor: 'expiry dates' }),
+      { folderDocs: 500 },
+    );
+    const readIn = async (conversation: string) => {
+      const before = s.batches.length;
+      const r = await s.ai.answer({ ...ask('Review the permits folder: when do they expire?'), conversation });
+      expect(r.ok).toBe(true);
+      return s.batches.length - before;
+    };
+    for (const c of ['c1', 'c2', 'c3', 'c4', 'c5', 'c6']) expect(await readIn(c)).toBe(50);
+    expect(await readIn('c6')).toBe(0);
+    expect(await readIn('c1')).toBe(50);
+    setting.folderChatsKept = 30;
   });
 
   it('lists the folder by priority and reads all of it, a batch at a time; a folder over the size set is read only once the person agrees', async () => {

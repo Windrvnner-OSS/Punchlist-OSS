@@ -19,8 +19,6 @@ import { withFewerChanges, type ChangeShare } from './limits';
 
 /** the fields a batch's reply is read for */
 const BATCH_KEYS = ['text', 'sources'];
-/** how many conversations the agent keeps folder reads and asks for */
-const KEPT = 30;
 
 /**
  * what a conversation has had read of a folder for something, by document, and whether the person agreed to it being
@@ -34,11 +32,11 @@ type BatchAnswer = { at: string; got: Sent[]; text: string; sources: Source[] };
 type BatchOutcome = { attached?: Set<string>; answer?: BatchAnswer; failure?: string };
 type BatchReading = { batch: Batch; at: string; step: ResearchStep; outcome: BatchOutcome };
 
-/** keep the last few of a map, the most recent last */
+/** keep the last `limits.folderChatsKept` of a map, the most recent last */
 function keepRecent<V>(map: Map<string, V>, key: string, value: V): void {
   map.delete(key);
   map.set(key, value);
-  while (map.size > KEPT) map.delete(map.keys().next().value!);
+  while (map.size > control.limits.folderChatsKept) map.delete(map.keys().next().value!);
 }
 
 /** what the agent keeps of folder reads from one answer to the next, for the app's run */
@@ -46,7 +44,7 @@ export class FolderMemory {
   /**
    * What each conversation has had read of each folder, for each thing (by document), and whether the person agreed to
    * a large one being read whole: so that "read on" in the same conversation carries on, and a new conversation reads
-   * afresh. The last 30, for the app's run.
+   * afresh. The last `limits.folderChatsKept`, for the app's run.
    */
   readonly places = new Map<string, Place>();
   /**
