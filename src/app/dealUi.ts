@@ -28,7 +28,7 @@ export function myDeals(state: Pick<State, 'deals' | 'members' | 'user'>) {
   return Object.values(state.deals).filter((deal) => isMine(state, deal.id));
 }
 
-/** A menu with more lists than this opens with a search box (#1401). */
+/** A menu of this many lists or more opens with a search box (#1401). */
 export const SEARCH_FROM = 9;
 
 export const offersSearch = (names: unknown[]) => names.length >= SEARCH_FROM;
