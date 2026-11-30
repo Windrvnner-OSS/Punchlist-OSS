@@ -1,43 +1,74 @@
 // @vitest-environment node
 /** Cutting a duplicate check's comparison after the service refuses it as too long (#452). */
 import { describe, it, expect } from 'vitest';
-import { splitCompare, type Compare } from '../../src/backend/sameSplit';
+import { halveForCutOff, samePrompt, splitCompare, type Compare } from '../../src/backend/sameSplit';
 
-const range = (from: number, to: number) => Array.from({ length: to - from }, (_, k) => from + k);
+const range = (from: number, to: number) => Array.from({ length: to - from }, (_v, k) => from + k);
 const shown = (part: Compare) => part.mine.length + part.rest.length;
 
-/** every pair a comparison covers: an item brought in with a later one of them, or with any item of the rest */
-const pairsOf = ({ mine, rest }: Compare): Set<string> => {
-  const pairs = new Set<string>();
+/** the pairs a call compares: an item brought in with a later one of them and the rest, or, crossing, the rest */
+function pairsOf({ mine, rest, cross }: Compare): string[] {
+  const pairs: string[] = [];
   for (const [at, a] of mine.entries()) {
-    for (const b of [...mine.slice(at + 1), ...rest]) pairs.add(`${a}:${b}`);
+    for (const b of cross ? rest : [...mine.slice(at + 1), ...rest]) pairs.push(`${a}:${b}`);
   }
   return pairs;
-};
+}
 
-/** the comparisons a part comes to when it is cut until each shows at most `fits` items */
+/** the calls a part comes to when it is cut until each shows at most `fits` items */
 function leaves(part: Compare, fits: number): Compare[] {
   if (shown(part) <= fits) return [part];
   return splitCompare(part).flatMap((child) => leaves(child, fits));
 }
 
 describe('splitCompare (#452)', () => {
-  it('covers every pair of the part, and each comparison shows no more than it fits', () => {
+  it('compares every pair of the part once, in calls that each show no more than they fit', () => {
     const part = { mine: range(0, 60), rest: range(60, 140) };
     const cut = leaves(part, 12);
     expect(cut.every((leaf) => shown(leaf) <= 12)).toBe(true);
-    const covered = new Set(cut.flatMap((leaf) => [...pairsOf(leaf)]));
-    for (const pair of pairsOf(part)) expect(covered.has(pair)).toBe(true);
+    const compared = new Map<string, number>();
+    for (const pair of cut.flatMap(pairsOf)) compared.set(pair, (compared.get(pair) ?? 0) + 1);
+    expect([...compared.keys()].sort()).toEqual(pairsOf(part).sort());
+    expect(Math.max(...compared.values())).toBe(1);
   });
 
-  it('cuts the longer side, and a child of a part with others to compare against shows fewer items', () => {
-    for (const part of [{ mine: range(0, 40), rest: range(40, 50) }, { mine: range(0, 5), rest: range(5, 90) }]) {
-      for (const child of splitCompare(part)) expect(shown(child)).toBeLessThan(shown(part));
+  it('cuts only the longer side of a call that crosses, and never shows more than the call it cuts', () => {
+    const calls = [
+      { mine: range(0, 40), rest: range(40, 50), cross: true },
+      { mine: range(0, 5), rest: range(5, 90), cross: true },
+      { mine: range(0, 30), rest: [] },
+      { mine: range(0, 30), rest: range(30, 60) },
+    ];
+    for (const part of calls) {
+      for (const child of splitCompare(part)) expect(shown(child)).toBeLessThanOrEqual(shown(part));
     }
   });
 
-  it('has nothing to cut for one item and one other, and asks nothing of a lone item with none to compare', () => {
-    expect(splitCompare({ mine: [3], rest: [9] })).toEqual([]);
+  it('has nothing to cut for one item crossing one other, and asks nothing of a lone item with none to compare', () => {
+    expect(splitCompare({ mine: [3], rest: [9], cross: true })).toEqual([]);
     expect(splitCompare({ mine: [3, 4], rest: [] }).every((c) => c.mine.length > 1 || c.rest.length > 0)).toBe(true);
+  });
+});
+
+describe('halveForCutOff (#452)', () => {
+  it('halves what is asked about; the first half is shown the second, unless the call only crosses', () => {
+    expect(halveForCutOff({ mine: [0, 1, 2, 3], rest: [9] })).toEqual([
+      { mine: [0, 1], rest: [2, 3, 9] },
+      { mine: [2, 3], rest: [9] },
+    ]);
+    expect(halveForCutOff({ mine: [0, 1, 2, 3], rest: [9], cross: true })).toEqual([
+      { mine: [0, 1], rest: [9], cross: true },
+      { mine: [2, 3], rest: [9], cross: true },
+    ]);
+  });
+});
+
+describe('samePrompt (#452)', () => {
+  it('asks a crossing call only for pairs with an item outside the first ones, and no other call so', () => {
+    const lines = ['a', 'b', 'c'];
+    expect(samePrompt(2, lines, false)).not.toContain('outside that range');
+    expect(samePrompt(2, lines, true)).toContain('Only a pair of one item from 1 to 2 and one from outside that range');
+    const head = 'Items 1 to 2 are being brought in; the others are already listed.\n';
+    expect(samePrompt(2, lines, false)).toContain(`${head}1: a\n2: b\n3: c`);
   });
 });

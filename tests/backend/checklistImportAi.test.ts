@@ -621,6 +621,40 @@ describe('the duplicate check when the service refuses a call as too long (#452)
     expect(asked.filter(takes).length).toBeLessThanOrEqual(30);
   }, 60_000);
 
+  it('compares each pair once after a cut: 2,000 items and 300 general items, 200 lines to a call', async () => {
+    const items = list.slice(0, 2000);
+    const general = range(0, 300).map((k) => `General item ${k} is in place`);
+    const all = [...items, ...general];
+    const place = new Map(all.map((t, k) => [t, k]));
+    const width = all.length;
+    const compared = new Uint8Array(width * width);
+    let pairs = 0;
+    let answered = 0;
+    const s = setup((c) => {
+      if (!isSame(c)) return {};
+      if (lines(c).length > 200) return refuse();
+      answered++;
+      const here = lines(c).map((t) => place.get(t)!);
+      const mine = here.slice(0, asking(c));
+      const rest = here.slice(asking(c));
+      const crossing = c.prompt.includes('outside that range');
+      mine.forEach((a, at) => {
+        for (const b of crossing ? rest : [...mine.slice(at + 1), ...rest]) {
+          const key = Math.min(a, b) * width + Math.max(a, b);
+          compared[key]++;
+          pairs++;
+        }
+      });
+      return { pairs: [] };
+    }, {}, { shared: new Mem(), installId: 'pc' });
+    const out = val(await s.ai.sameMeaning!({ items, against: general }));
+    expect(out.missed).toBeUndefined();
+    expect(compared.reduce((most, count) => Math.max(most, count), 0)).toBe(1);
+    expect(pairs).toBe((2000 * 1999) / 2 + 2000 * 300);
+    // the same list took 727 calls when each cut call compared the items brought in with each other again
+    expect(answered).toBeLessThanOrEqual(380);
+  }, 120_000);
+
   it('never sends a call as heavy as one the service refused, and asks the rest at the smaller size', async () => {
     const items = list.slice(0, 200);
     const sizes: { weight: number; refused: boolean }[] = [];

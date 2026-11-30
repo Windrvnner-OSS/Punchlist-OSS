@@ -67,7 +67,7 @@ import { cutOff, isCutOff, isTooLong, tokensOf, tooLong, TOO_LONG_REPLY, TOO_LON
   withFewerChanges, type ChangeShare } from './limits';
 import { UNREAD_REPLY, UNUSABLE_REPLY, UNREACHED, CUT_ON_IT, CUT_BEFORE_IT, UNUSABLE_ON_IT } from './limits';
 import { inParts, partSize, type PartReply, type PartsDone } from './parts';
-import { splitCompare, type Compare } from './sameSplit';
+import { halveForCutOff, samePrompt, splitCompare, type Compare } from './sameSplit';
 import { tokens, fold, indexWords } from './words';
 import type { WordIndex } from './wordIndex';
 import { families, roomPath, type Draft } from './families';
@@ -2747,7 +2747,11 @@ export function nodeAi(o: AiOptions) {
         if (refusedAt < Infinity && weigh(shown) >= refusedAt) return cutAndAsk(part, halves);
         let reply: { pairs?: unknown } | null = null; let cut = false;
         // the items come as texts with no record ids, so they are numbered per prompt (#1162)
-        try { reply = await askJson({ kind: 'sameMeaning', split: true, model: (await models()).fast, system: JSON_ONLY, prompt: `These are items of a due diligence checklist for project-finance deals. Items 1 to ${mine.length} are being brought in; the others are already listed.\n${shown.map((g, k) => `${k + 1}: ${text(g)}`).join('\n')}\n\nWhich of items 1 to ${mine.length} ask for exactly the same thing as another item, so that checking one settles the other? Be strict: only pairs you are sure of, each named once. Two items on the same subject that ask for different things are not a pair (an executed agreement and its terms are different things). "why": a few words on what both ask for.\nReply as JSON: {"pairs": [{"a": 2, "b": 9, "why": "…"}]}` }, ['pairs']); }
+        const prompt = samePrompt(mine.length, shown.map(text), !!part.cross);
+        try {
+          const input = { kind: 'sameMeaning', split: true, model: (await models()).fast, system: JSON_ONLY, prompt };
+          reply = await askJson(input, ['pairs']);
+        }
         // An error from the service would most likely come again, and a service that does not answer may take the
         // connector's whole wait each time: no more parts are begun, and those not begun are counted as missed with it
         catch (e) {
@@ -2770,7 +2774,10 @@ export function nodeAi(o: AiOptions) {
           // a reply too long to arrive whole is the likeliest cause, and half as many items give a shorter one; the first
           // half is shown the second, so a pair between them is still asked about (and if the first half fails, its items
           // are listed as missed, to be asked about again against everything)
-          if (halves > 0 && mine.length > 1) { const h = Math.ceil(mine.length / 2); await ask({ mine: mine.slice(0, h), rest: [...mine.slice(h), ...part.rest] }, halves - 1); await ask({ mine: mine.slice(h), rest: part.rest }, halves - 1); return; }
+          if (halves > 0 && mine.length > 1) {
+            for (const half of halveForCutOff(part)) await ask(half, halves - 1);
+            return;
+          }
           lose(mine, 'failed'); return;
         }
         answered = true; take(reply.pairs as unknown[]);
