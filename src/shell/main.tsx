@@ -11,7 +11,8 @@ import { csvCodec } from '../adapters/spreadsheet';
 import { tableFrom, type Sheet } from '../domain/sheets';
 import type { AiSignIn, SpreadsheetCodec, SyncState } from '../ports';
 import { ok, fail } from '../domain/result';
-import { COMMANDS, frameSchedule, run } from './common';
+import { COMMANDS } from '../app/commands/all';
+import { frameSchedule, run } from './common';
 import { assertControl, SERVICE } from '../control';
 
 // A value out of range in the control file stops the app here, before anything starts, with the reason on screen.

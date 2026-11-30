@@ -9,7 +9,8 @@ import { BrowserLocal } from '../adapters/local';
 import { csvCodec } from '../adapters/spreadsheet';
 import { bridged, type BridgeApi, type Available } from './bridge';
 import { render } from 'preact';
-import { COMMANDS, frameSchedule, run } from './common';
+import { COMMANDS } from '../app/commands/all';
+import { frameSchedule, run } from './common';
 import { ConnectPage } from '../ui/connect';
 import { SignInPage } from '../ui/signin';
 
