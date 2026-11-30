@@ -18,9 +18,13 @@ const val = <T>(r: { ok: true; value: T } | { ok: false; error: { message: strin
 const tally = (p: Pair) => { const all = [...checks(p.svcA), ...checks(p.svcB)].filter(([m]) => m !== 'fast').flatMap(([, ns]) => ns); const out = new Map<number, number>(); for (const n of all) out.set(n, (out.get(n) ?? 0) + 1); return out; };
 /**
  * How many items the standard model settles in a first pass when the fast agent passes every item but `flagged`
- * (#1553): each flagged item, and a sample of the passes (a tenth of them, at least five, as many as there are).
+ * (#1553): each flagged item, and a sample of the passes (`control.limits.samplePercent` of them, at least
+ * `sampleLeast`, as many as there are).
  */
-const sampleOf = (passes: number) => Math.min(passes, Math.max(5, Math.ceil(passes / 10)));
+const sampleOf = (passes: number) => Math.min(
+  passes,
+  Math.max(control.limits.sampleLeast, Math.ceil((passes * control.limits.samplePercent) / 100)),
+);
 const settledOf = (items: number, flagged: number) => flagged + sampleOf(items - flagged);
 /** how many items have a result in the log, as the office has it: every item of a first pass gets one (#1553) */
 const resulted = (p: Pair) => new Set(
@@ -346,7 +350,10 @@ describe('two PCs share a deal\'s checks', () => {
       const [ra, rb] = (await Promise.all([p.A.backend.ai.checkAll!({ dealId: p.dealId }), p.B.backend.ai.checkAll!({ dealId: p.dealId })])).map((r) => val(r));
       await allEnded(p);
       // the two summaries agree, the time included: it is when the work was finished, whichever PC wrote it down
-      expect(ra).toEqual(rb); expect(ra.at).toBeTruthy(); expect(ra.sample).toEqual({ size: 6, overturned: 0 });                         // a tenth of the sixty passed, at least five: six, each counted once
+      // the sample of the sixty passed (10 percent, at least 5): six, each counted once
+      expect(ra).toEqual(rb);
+      expect(ra.at).toBeTruthy();
+      expect(ra.sample).toEqual({ size: 6, overturned: 0 });
       expect(val(await p.A.backend.ai.checked!(p.dealId)).at).toBe(ra.at); expect(val(await p.B.backend.ai.checked!(p.dealId)).at).toBe(ra.at);
       const quick = [...roundsOf(p.sync.A, p.dealId).values()].find((r) => r.def.kind === 'quick' && r.end?.kind === 'done')!; const fulls = logOf(p.sync.A, p.dealId).filter((l) => l.full?.round && quick.ids.has(l.full.round));
       expect(fulls.length).toBeGreaterThanOrEqual(1); expect(new Set(fulls.map((l) => JSON.stringify(l.full))).size).toBe(1);

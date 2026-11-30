@@ -20,7 +20,8 @@ function deferred<T>() {
 function roundLog(shared: Mem, docList: string[], item: { id: string; text: string }) {
   const docs = docsHash(docList);
   const plan = (id: string, by: string): RoundDef => ({
-    id, by, kind: 'first', docs, docList, core: { key: docs, ids: docList }, block: 1,
+    id, by, kind: 'first', docs, docList, core: { key: docs, ids: docList },
+    sample: { percent: 10, least: 5 }, block: 1,
     pieces: [{ key: `item:${item.id}`, text: item.text, reason: 'new', stage: 'check' }],
   });
   const log = (): RLine[] => checkLines(shared);
