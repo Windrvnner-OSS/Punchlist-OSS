@@ -105,6 +105,31 @@ describe('a draft asks a model to search the Q&A log for earlier responses', () 
     expect(s.calls.filter(isDraft).length).toBe(1);
   });
 
+  it('reuses only the questions the model gives as ids of their own, never one it mentions in other words', async () => {
+    const s = setup((c) => (isDraft(c) ? { status: 'none' } : {}), { d1: [FA] }, {
+      earlier: (c) => (c.prompt.includes('You searched Q&A')
+        ? { text: `${qid(1)} does not ask this.\n${qid(2)}\nNone for ${qid(3)}.` }
+        : { tool: 'search', what: 'qa', query: 'lock-up' }),
+    });
+    await deal(s.repo);
+    await questions(s.repo, [1, 2, 3].map((n) => answered(n, `Which lock-up ratio applies, case ${n}?`)));
+    val(await draftOf(s));
+    const prompt = s.calls.find(isDraft)!.prompt;
+    expect(prompt).toContain(qid(2));
+    expect(prompt).not.toContain(qid(1));
+    expect(prompt).not.toContain(qid(3));
+  });
+
+  it('says so when the service cannot be reached, as every other call does', async () => {
+    const s = setup((c) => (isDraft(c) ? { status: 'none' } : {}), { d1: [FA] }, {
+      earlier: () => { throw Object.assign(new Error('ECONNREFUSED'), { code: 'unreachable' }); },
+    });
+    await deal(s.repo);
+    await questions(s.repo, [answered(1, 'Which lock-up ratio applies?')]);
+    const r = await draftOf(s);
+    expect(!r.ok && r.error.kind).toBe('unreachable');
+  });
+
   it('cannot read a document through the search: it is given none, only the Q&A log', async () => {
     const s = setup((c) => (isDraft(c) ? { status: 'none' } : {}), { d1: [FA] }, {
       earlier: (c, n) => (n === 1 ? { tool: 'search', what: 'documents', query: 'credit agreement' }

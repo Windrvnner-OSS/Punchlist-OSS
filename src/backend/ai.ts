@@ -2286,9 +2286,12 @@ export function nodeAi(o: AiOptions) {
   /**
    * The responses on a deal to questions that ask what this one asks, in the order the model named them (#1571): the
    * chat agent's loop (agent.ts) searches the Q&A log with its own queries, among only the questions in `pool`. No
-   * question to search means no call; a search that cannot be completed fails, never reads as "none". The ids it
-   * names are a proposal: only those in the pool are kept.
+   * question to search means no call; a search that cannot be completed fails, never reads as "none". What it
+   * names is a proposal: only a question of the pool, on a line of its own, is kept.
    */
+  /** the questions of `pool` an answer gives on a line of its own, as the chat shows a question's id: "Q12" */
+  const namedOnTheirOwn = (answer: string, pool: Reusable[]) => answer.split('\n')
+    .flatMap((line) => pool.filter((q) => line.trim() === `Q${q.n}`));
   async function earlierOn(dealId: string, text: string, pool: Reusable[], model: string): Promise<Result<Alike[]>> {
     if (!pool.length) return ok([]);
     const question = { deals: [dealId], withDeal: false, model, about: '', history: '', must: {},
@@ -2298,7 +2301,7 @@ export function nodeAi(o: AiOptions) {
       const unreachable = found.error.kind === 'unreachable';
       return fail(unreachable ? found.error : { kind: 'failed', message: 'Earlier responses could not be searched' });
     }
-    return ok(found.value.named.flatMap((id) => pool.filter((q) => q.id === id)).map((q) => ({
+    return ok(namedOnTheirOwn(found.value.text, pool).map((q) => ({
       id: q.id,
       n: q.n,
       text: q.text,
