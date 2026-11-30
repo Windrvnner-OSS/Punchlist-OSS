@@ -2,12 +2,13 @@
 import { roomPath } from '../../src/backend/families';
 import { describe, it, expect, vi } from 'vitest';
 
-const describing = vi.hoisted(() => ({ tries: 3, rest: 60_000, keywords: 30, atOnce: 4 }));
+const describing = vi.hoisted(() => ({ tries: 3, rest: 60_000, keywords: 30, atOnce: 4, heard: 50 }));
 vi.mock('../../src/control', async (original) => {
   const actual = await original<typeof import('../../src/control')>();
   const limits = { ...actual.control.limits, get describeTries() { return describing.tries; },
     get keywordsKept() { return describing.keywords; },
     get describeAtOnce() { return describing.atOnce; },
+    get heardBatch() { return describing.heard; },
   };
   const timings = { ...actual.control.timings, get describeRest() { return describing.rest; } };
   return { ...actual, control: { ...actual.control, limits, timings } };
@@ -2582,6 +2583,18 @@ describe('when something changes', () => {
     val(await question(s.repo, qid(3), fell));
     expect((await s.ai.reassess({ dealId: 'd1', findingId: 'f_1' })).ok).toBe(false);
     expect(s.fixCalls.length).toBeGreaterThan(0);
+  });
+
+  it.each([20, 50, 150])('asks about responses %i at a time, as limits.heardBatch says', async (batch) => {
+    describing.heard = batch;
+    const s = setup(() => ({}), undefined, { shared: new Mem(), installId: 'office', hears: () => ({ affected: [] }) });
+    await deal(s.repo); await finding(s.repo, 'f_1', 'Lock-up differs');
+    for (let k = 1; k <= 300; k++) {
+      val(await question(s.repo, `q_${k}`, { n: k, text: `Question ${k}?`, response: `Response ${k}.`, respondedBy: 'Sponsor counsel', responded: '2026-11-10' }));
+    }
+    val(await s.ai.responses('d1'));
+    expect(s.hearCalls).toHaveLength(Math.ceil(300 / batch));
+    describing.heard = 50;
   });
 
   it('a response on a question linked to no finding is followed through like a new document: the fast model says which findings it could change, and one that no longer stands is marked', async () => {

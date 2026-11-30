@@ -4042,7 +4042,6 @@ export function nodeAi(o: AiOptions) {
      */
     responses(dealId: string): Promise<Result<{ heard: string[]; marked: string[] }>> { return hear(dealId); },
   };
-  const HEARD_AT_ONCE = 50;
   /**
    * The fast model's question on responses tied to no finding: which of the open findings `listed` each could change.
    * Each question is named by its id, never by its number (#1105), and each finding by its id (#1162).
@@ -4075,8 +4074,8 @@ export function nodeAi(o: AiOptions) {
       const todo = (q: Asked) => findings.filter((f) => !past.get(keyOf(q))?.against.has(f.id));          // the open findings this response has not been set against
       const fresh = (await answered(dealId)).filter((q) => !q.linkedFinding && typeof q.n === 'number' && todo(q).length > 0); if (!fresh.length) return ok({ heard: [], marked });
       const bearsOn = new Map<string, Asked[]>();                                // finding → the responses said to bear on it
-      for (let at = 0; at < fresh.length; at += HEARD_AT_ONCE) {
-        const group = fresh.slice(at, at + HEARD_AT_ONCE); const listed = findings.filter((f) => group.some((q) => todo(q).includes(f)));
+      for (let at = 0; at < fresh.length; at += control.limits.heardBatch) {
+        const group = fresh.slice(at, at + control.limits.heardBatch); const listed = findings.filter((f) => group.some((q) => todo(q).includes(f)));
         const reply = await askAffects(group, listed);
         if (!reply || !('affected' in reply)) return fail({ kind: 'failed', message: 'The responses could not be looked at' });      // nothing is recorded, so they are looked at the next time
         for (const t of strings(reply.affected)) {
