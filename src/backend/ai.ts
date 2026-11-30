@@ -2656,20 +2656,26 @@ export function nodeAi(o: AiOptions) {
       const done = await inParts(i.items, partSize({ cap: CHECKLIST_BATCH, out: control.limits.rewordReplyTokens, outLimit: outLimit(fast), in: tokensEach(i.items), inLimit: inLimit(fast) }), async (part) => {
         let reply: { items?: unknown } | null; let cut = false;
         // the items come as texts with no record ids, so they are numbered per prompt (#1162)
-        try { reply = await askJson(rewordAsk(fast, part), ['items']); }
+        try {
+          reply = await askJson(rewordAsk(fast, part), ['items']);
+        }
         catch (e) { if (!isCutOff(e)) throw e; cut = true; reply = (e as { partial?: { items?: unknown } | null }).partial ?? null; }
         if (!cut && (!reply || !Array.isArray(reply.items))) {
           throw Object.assign(new Error(UNREAD_REPLY), { code: 'unread' });
         }
         const rows = listOf(reply?.items) as { n?: unknown; text?: unknown }[];
         const kept = cut ? rows.slice(0, -1) : rows;
-        const got = new Map<number, { text: string }>(); let last = 0; let inOrder = true;
+        const got = new Map<number, { text: string }>();
+        let last = 0;
+        let inOrder = true;
         for (const x of kept) {
           const n = int(x?.n);
           const text = typeof x?.text === 'string' ? x.text : '';
           // a whole entry of a cut-off reply is checked as any reply is (`unusable` does not see a cut-off one)
           if (overTarget(text)) throw Object.assign(new Error(UNREAD_REPLY), { code: 'unread' });
-          if (n === null || n < 1 || n > part.length) continue; if (n <= last) inOrder = false; last = Math.max(last, n);
+          if (n === null || n < 1 || n > part.length) continue;
+          if (n <= last) inOrder = false;
+          last = Math.max(last, n);
           if (!text.trim() || text.trim() === part[n - 1].trim() || got.has(n - 1)) continue;
           got.set(n - 1, { text });
         }
