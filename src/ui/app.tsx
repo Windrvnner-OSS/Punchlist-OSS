@@ -355,7 +355,7 @@ export function Notices() {
       <InterruptedBar />
       <div class="toasts" role="status" ref={box} onMouseEnter={sync} onMouseLeave={sync} onFocusIn={sync} onFocusOut={() => requestAnimationFrame(sync)}>
         {shown.map((t) => {
-          const words = t.cut ? t.text : replaceNoticeDealNames(s, t.text, middleName);
+          const words = t.cut ? t.text : replaceNoticeDealNames(s, t, middleName);
           return (
             <Notice key={t.id} id={t === newest ? 'toast' : undefined} glyph={t.glyph}
               tip={t.more ?? (t.cut || words !== t.text ? t.text : undefined)} full={t.text}

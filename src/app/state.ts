@@ -98,6 +98,8 @@ export interface Toast {
   more?: string;
   /** The part of the message that gives way when it does not fit. */
   cut?: string;
+  /** The deals the words name, by id: only their names are shortened when the line is long. */
+  dealIds?: string[];
   /** What the notice reports: completed work, or a failure or refusal. Set by the caller, never read from the words. */
   glyph: 'done' | 'warn';
 }

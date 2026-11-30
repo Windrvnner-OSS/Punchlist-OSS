@@ -9,7 +9,8 @@ import { BrowserLocal } from '../adapters/local';
 import { csvCodec } from '../adapters/spreadsheet';
 import { bridged, type BridgeApi, type Available } from './bridge';
 import { render } from 'preact';
-import { COMMANDS, run } from './common';
+import { COMMANDS } from '../app/commands/all';
+import { frameSchedule, run } from './common';
 import { ConnectPage } from '../ui/connect';
 import { SignInPage } from '../ui/signin';
 
@@ -31,7 +32,7 @@ if (startup.stage === 'signin') {
 } else {
   const store: Store = new Store({
     ...services, sheets: services.sheets ?? csvCodec, local: new BrowserLocal(), clock: systemClock, ids: ulidIds,
-  }, COMMANDS);
+  }, COMMANDS, { schedule: frameSchedule });
   (window as unknown as { store: Store }).store = store; // for the desktop tests and the console
   await run(store);
 }

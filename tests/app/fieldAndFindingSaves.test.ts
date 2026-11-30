@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { atLimit, TEXT_MAX } from '../../src/domain/importExport';
 import { KEPT_TEXT_KEY } from '../../src/ports';
 import { MemoryLocal } from '../../src/adapters/local';
-import { CHANGED_ELSEWHERE } from '../../src/app/changedElsewhere';
+import { changedElsewhere } from '../../src/app/changedElsewhere';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { EditFinding } from '../../src/app/commands/findings';
 import type { FieldCommit, FieldInput } from '../../src/app/fieldSave';
@@ -146,7 +146,7 @@ it('recognizes a stale queued field write and keeps the newer text until the per
   type(laterEdit);
   const peerText = 'Confirm the lending entities in the executed facility agreement.';
   save.receive({ value: peerText, rev: 2 });
-  pending[0].resolve({ ok: false, error: { kind: 'conflict', message: CHANGED_ELSEWHERE } });
+  pending[0].resolve({ ok: false, error: changedElsewhere('conflict') });
 
   await expect(stale).resolves.toEqual({ kind: 'changedElsewhere' });
   expect(save.view.external).toBe(true);
@@ -290,7 +290,7 @@ it('keeps unsaved typing and handed text when the typing’s save is refused as 
   const saving = save.save(firstEdit, commit);
   save.takeHanded(handed);
   save.receive({ value: theirs, rev: 2 });
-  pending[0].resolve({ ok: false, error: { kind: 'conflict', message: CHANGED_ELSEWHERE } });
+  pending[0].resolve({ ok: false, error: changedElsewhere('conflict') });
   await saving;
   expect(text()).toBe(`${firstEdit}\n\n${handed}`);
   expect(save.view.external).toBe(true);

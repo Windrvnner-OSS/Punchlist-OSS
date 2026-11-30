@@ -12,21 +12,22 @@
 import { SERVICE } from '../control';
 import { commandLabel } from './commandLabels';
 import { capabilities } from './capabilities';
-import { CONNECTED, SharedFolderConnection, SignInConnection } from './connection';
-import { CHANGED_ELSEWHERE } from './changedElsewhere';
+import { SharedFolderConnection, SignInConnection } from './connection';
+import { changedElsewhere } from './changedElsewhere';
 import { overLimit, TOO_LONG } from '../domain/importExport';
 import type { Command, Plan } from './command';
 import { fingerprint, firstReadableVersionData, sameContent } from '../domain/versions';
 import type { ShownNote, DeletedCopy } from './commands/keptVersions';
 import { settleChecklistFilter } from './checklistView';
 import { type State, type Message, type Prefs, type PageState, type Conflict, initialState, DEFAULT_PREFS, FIRM, versionsWord, bucketOf, deleteWaits } from './state';
+import { PeerRender, Subscribers, timerSchedule, type Schedule } from './storeSeams';
 import { conflictLabel, findingName } from './recordLabel';
 import { z } from 'zod';
 import type { Services, ConversationStore } from '../ports';
 import type { Transaction, Loaded, Version, CheckSummary } from '../ports';
 import { ok, fail, rejected, versionsOpen, type Result, type Failure } from '../domain/result';
 import { Operation, AuditEntry, Deal, Question, Finding, Tombstone, Member, CURRENT_SCHEMA, CLASH_KINDS, memberId, type RecordKind, type Folder } from '../domain/model';
-import { keepUnseen, movedHash } from './recovered';
+import { keepUnseen, movedRouteHash } from './recovered';
 import { scopeOfKey } from './conversations';
 import { Item, ListRecord } from '../domain/checklist';
 import { Undo, changedSince } from './commands/undo';
@@ -188,6 +189,12 @@ const KEPT_REPLIES = new Set(['ApplyDraft']);
 function keepsWork(command: string, input: unknown): boolean { return KEPT_REPLIES.has(command) && (input as { result?: { status?: unknown } } | null)?.result?.status !== 'failed'; }
 /** the key a kept reply's tries share, so the one that goes through settles every earlier one still waiting */
 const replyKey = (input: unknown) => `reply:${(input as { requestOpId?: unknown } | null)?.requestOpId}`;
+/** the deal a refused plan is for, which a refusal naming a deal names (#27) */
+const namedDeals = (plan: Plan): string[] | undefined => {
+  const id = plan.purgeDeal ?? plan.dealId;
+  return id ? [id] : undefined;
+};
+
 /** what keeps a reply from being written for now; any other refusal (the question deleted, in two versions) is the record's to settle */
 const NOT_YET = new Set<Failure['kind']>(['conflict', 'unreachable', 'failed', 'storageFull']);
 /** a reply refused because another PC's change reached the folder first is planned again at once, this many times while more keep arriving */
@@ -220,7 +227,7 @@ const isKeptNotice = (x: unknown): x is KeptNotice => {
 export class Store {
   private state: State;
   private listeners = new Map<Listener, boolean>();
-  private peerRenderFrame: number | null = null;
+  private readonly peerRender: PeerRender;
   private commands = new Map<string, Command<any>>();
   private queues = new Map<string, Promise<unknown>>();
   /**
@@ -238,7 +245,8 @@ export class Store {
   /** this window, as recorded on the operations it starts */
   private readonly windowId = globalThis.crypto.randomUUID();
 
-  constructor(public readonly services: Services, commands: Command<any>[]) {
+  constructor(public readonly services: Services, commands: Command<any>[], options: { schedule?: Schedule } = {}) {
+    this.peerRender = new PeerRender(options.schedule ?? timerSchedule);
     this.state = initialState(capabilities(services));
     settleChecklistFilter(this);
     this.conversations = services.conversations ?? localConversations(services.local);
@@ -255,7 +263,7 @@ export class Store {
     this.listeners.set(fn, !!options.peerFrame);
     return () => {
       this.listeners.delete(fn);
-      if (this.peerRenderFrame !== null && ![...this.listeners.values()].some(Boolean)) this.cancelPeerRender();
+      if (this.peerRender.pending && ![...this.listeners.values()].some(Boolean)) this.peerRender.cancel();
     };
   }
   /** told the ids of a deleted deal's records in its copy, old → new, once the copy is kept: the window moves what it keeps by id */
@@ -266,7 +274,7 @@ export class Store {
     this.state = next;
     if ((this.fieldWrote.size || this.fieldWaits.size)
       && (next.questions !== prev.questions || next.deals !== prev.deals)) this.forgetMoved();
-    if (!peer) this.cancelPeerRender();
+    if (!peer) this.peerRender.cancel();
     for (const [listener, deferPeer] of this.listeners) {
       if (peer && deferPeer) this.deferPeerRender();
       else listener(next);
@@ -274,16 +282,9 @@ export class Store {
   }
   /** Finding records apply immediately; only the list's view notifications share a frame (#359). */
   private deferPeerRender() {
-    if (this.peerRenderFrame !== null) return;
-    this.peerRenderFrame = requestAnimationFrame(() => {
-      this.peerRenderFrame = null;
+    this.peerRender.defer(() => {
       for (const [listener, deferPeer] of this.listeners) if (deferPeer) listener(this.state);
     });
-  }
-  private cancelPeerRender() {
-    if (this.peerRenderFrame === null) return;
-    cancelAnimationFrame(this.peerRenderFrame);
-    this.peerRenderFrame = null;
   }
   /** UI-only state (route, selection, filters, toasts). Never touches records. */
   ui(patch: Partial<State['ui']> | ((ui: State['ui']) => Partial<State['ui']>)) {
@@ -305,11 +306,11 @@ export class Store {
    * (#1114).
    */
   toast(text: string, glyph: ToastGlyph, action?: State['ui']['toasts'][number]['action'],
-    sticky: ToastLinger = false, more?: string, cut?: string) {
+    sticky: ToastLinger = false, more?: string, cut?: string, dealIds?: string[]) {
     const id = ++this.toastSeq;
     if (sticky === 'kept') this.keepNotice({ text, glyph });
     const list = [...this.state.ui.toasts.filter((t) => !t.sticky || t.text !== text), {
-      id, text, action, sticky: !!sticky, more, cut, glyph,
+      id, text, action, sticky: !!sticky, more, cut, glyph, ...(dealIds ? { dealIds } : {}),
       ...(sticky === 'stays' || sticky === 'kept' ? { stays: true } : {}),
       ...(sticky === 'kept' ? { kept: true } : {}),
     }];
@@ -415,19 +416,21 @@ export class Store {
       // it is back to what the text was typed over (one PC's change, then another's putting it back)
       const own = this.fieldWrote.get(key)?.value; const since = (this.fieldLanded.get(key) ?? 0) > (opts.landed ?? 0);
       const moved = !!opts.watch?.moved; if (opts.watch) this.fieldWaits.delete(opts.watch);
-      if (now !== undefined && now !== own && (since || moved || now !== opts.over)) return fail({ kind: 'conflict', message: CHANGED_ELSEWHERE });
+      if (now !== undefined && now !== own && (since || moved || now !== opts.over)) {
+        return fail(changedElsewhere('conflict'));
+      }
     }
     const at = this.services.clock.now();
     const actor = this.state.user?.name ?? 'Unknown';
     const firm = FIRM;
     const planned = command.plan(this.state, input, { at, actor, firm, opId, ids: this.services.ids });
-    if (!planned.ok) return this.refuse(planned.error, opts);
+    if (!planned.ok) return this.refusePlanned(planned.error, input, opts);
     const plan = planned.value;
     // nothing longer than an export cell holds is saved: the one place the limit is checked (domain/importExport.ts)
     const long = plan.upserts.map((u) => overLimit(u.kind, u.record as Record<string, unknown>)).find(Boolean);
     if (long) return this.refuse({ kind: 'invalid', message: TOO_LONG, fields: { [long]: TOO_LONG } }, opts);
     const blocked = this.blockedBy(plan);
-    if (blocked) return this.refuse(blocked, opts);
+    if (blocked) return this.refuse(blocked, opts, blocked.message, namedDeals(plan));
     if (!plan.upserts.length && !plan.removes?.length) {
       return this.finishUnchanged(command, input, plan, opId, opts, at, previousRev);
     }
@@ -471,7 +474,7 @@ export class Store {
     if (plan.message && (!opts.quiet || plan.alwaysSay)) {
       const action = plan.inverse ? { label: 'Undo', opId } : undefined;
       // a command's message is completed work
-      this.toast(plan.message, 'done', action, false, undefined, plan.messageCut);
+      this.toast(plan.message, 'done', action, false, undefined, plan.messageCut, plan.dealIds);
     }
     if (plan.effect) this.startEffect(plan.effect, opId);
     if (plan.dealId && plan.indexFolders?.length) indexCommittedFolders(this, plan.dealId, plan.indexFolders);
@@ -479,8 +482,15 @@ export class Store {
     return ok({ opId });
   }
 
-  private refuse(error: Failure, opts: DispatchOptions, notice = error.message) {
-    if (!opts.quiet && !opts.quietRefusal?.(error)) this.toast(notice, 'warn');
+  /** a command's own refusal: if it names a deal, it names the input's, so the notice carries that deal's id (#27) */
+  private refusePlanned(error: Failure, input: unknown, opts: DispatchOptions) {
+    const dealId = (input as { dealId?: unknown } | null)?.dealId;
+    return this.refuse(error, opts, error.message, typeof dealId === 'string' ? [dealId] : undefined);
+  }
+
+  private refuse(error: Failure, opts: DispatchOptions, notice = error.message, dealIds?: string[]) {
+    if (opts.quiet || opts.quietRefusal?.(error)) return fail(error);
+    this.toast(notice, 'warn', undefined, false, undefined, undefined, dealIds);
     return fail(error);
   }
 
@@ -1874,7 +1884,7 @@ export class Store {
       return;
     }
     if (r.error.kind === 'failed') {
-      const why = r.error.message === 'The disk is full' ? 'the disk is full' : 'this PC’s copy can’t be written';
+      const why = r.error.reason === 'diskFull' ? 'the disk is full' : 'this PC’s copy can’t be written';
       const text = `Conversation not saved — ${why}. Your message is still here to copy or retry.`;
       this.toast(text, 'warn', retry, true);
       return;
@@ -1989,7 +1999,7 @@ export class Store {
     const route = this.state.ui.route;
     if ('dealId' in route && route.dealId === dealId) {
       const sel = this.state.ui.selectedQuestion; this.ui({ selectedQuestion: sel ? ids[sel] ?? null : null });
-      if (typeof location !== 'undefined') location.hash = movedHash(location.hash.slice(1), ids);
+      this.navigated.notify(movedRouteHash(route, ids));
       void this.loadDeal(copyId);
     }
     const open = this.state.prefs.qaOpen[dealId]; if (open && ids[open]) this.setPrefs({ qaOpen: { ...this.state.prefs.qaOpen, [copyId]: ids[open] } });
@@ -2078,12 +2088,17 @@ export class Store {
     if (this.probe) { clearInterval(this.probe); this.probe = null; }
     if (this.state.net.down) this.set({ ...this.state, net: { ...this.state.net, down: false } });
   }
+  /** told the address to show when a kept copy of a deal moves the page, and when the app is connected again */
+  private readonly navigated = new Subscribers<[string]>();
+  readonly onNavigate = this.navigated.subscribe;
+  private readonly connected = new Subscribers<[]>();
+  readonly onConnected = this.connected.subscribe;
   private netUp() {
     if (this.probe) { clearInterval(this.probe); this.probe = null; }
     if (this.state.net.down) {
       this.set({ ...this.state, net: { ...this.state.net, down: false } });
       this.toast('Connected again', 'done');
-      if (typeof window !== 'undefined') window.dispatchEvent(new Event(CONNECTED));
+      this.connected.notify();
     }
     for (const [req, w] of [...this.stoppedReplies]) if (w.last === 'unreachable') this.retryKeptReply(req);   // replies that ran out of tries while the folder was away get theirs again
     if (this.waitingReplies.size) void this.tryWaiting(true);   // replies waiting for the folder are written at once

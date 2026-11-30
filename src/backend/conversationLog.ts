@@ -15,7 +15,7 @@
  */
 import type { Folder } from './logRepository';
 import type { ConversationStore, KeptMessage } from '../ports';
-import { ok, fail } from '../domain/result';
+import { ok, fail, type Failure } from '../domain/result';
 import { appendOwn, healOwn, holdsFailedAppend, readOwn, wholeLines } from './ownFile';
 
 export interface ConversationLogOptions {
@@ -37,6 +37,14 @@ const later = (a: Line, b: Line) => (a.at !== b.at ? a.at > b.at : a.pc !== b.pc
 /** the same message, whatever order its fields come in (a window that read it back may have reordered them) */
 const canon = (v: unknown): string => JSON.stringify(v, (_k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : x));
 const same = (a: KeptMessage, b: KeptMessage) => canon(a) === canon(b);
+
+/** this PC's copy could not be written: for want of room (`reason: 'diskFull'`, said as that) or for another cause */
+function copyNotWritten(error: unknown): Failure {
+  if ((error as { code?: string } | null)?.code === 'ENOSPC') {
+    return { kind: 'failed', message: 'The disk is full', reason: 'diskFull' };
+  }
+  return { kind: 'failed', message: 'This PC’s copy of the conversation could not be written' };
+}
 
 export function conversationLog(o: ConversationLogOptions): ConversationStore & { close(): void } {
   const clock = o.clock ?? (() => new Date().toISOString());
@@ -138,7 +146,7 @@ export function conversationLog(o: ConversationLogOptions): ConversationStore & 
         // unless part of it is still there, to be cut off later: a number it holds is not given to another line (#126)
         // and never below a number already read from this PC's files: those lines are not read again to raise it (#759)
         if (!holdsFailedAppend(o.local, own(file))) seq = Math.max(before, highestOwn);
-        return fail({ kind: 'failed' as const, message: (e as { code?: string })?.code === 'ENOSPC' ? 'The disk is full' : 'This PC’s copy of the conversation could not be written' });
+        return fail(copyNotWritten(e));
       }
     },
     watch(onChange) {
