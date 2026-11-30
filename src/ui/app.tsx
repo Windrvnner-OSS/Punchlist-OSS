@@ -56,7 +56,9 @@ function Shell() {
       const backTo = takeFocusAfter();
       requestAnimationFrame(() => { const back = backTo.map((sel) => document.querySelector<HTMLElement>(sel)).find(Boolean); if (back) back.focus(); else if (!document.activeElement || document.activeElement === document.body) document.getElementById('view')?.focus({ preventScroll: true }); });
     };
-    apply(); window.addEventListener('hashchange', apply); return () => window.removeEventListener('hashchange', apply);
+    // #1408: the app remembers the page left for a finding; the first apply, on mount, leaves nothing
+    const changed = (e: HashChangeEvent) => { store.leftAddress(e.oldURL); apply(); };
+    apply(); window.addEventListener('hashchange', changed); return () => window.removeEventListener('hashchange', changed);
   }, []);
   useLayoutEffect(() => {                                 // title and body classes change with the frame they describe
     const r = s.ui.route; const d = 'dealId' in r && r.dealId ? s.deals[r.dealId] : null;

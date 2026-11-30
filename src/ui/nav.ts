@@ -50,12 +50,3 @@ export function takeFocusAfter(): string[] {
   focusAfter = null;
   return f;
 }
-
-/**
- * The last page left for a finding page, so deleting a finding goes back where the person came from: the Checklist
- * when it was opened there, else the Findings page. Stepping from one finding to the next does not change it.
- */
-let beforeFinding = '';
-if (typeof window !== 'undefined') window.addEventListener('hashchange', (e) => { const old = new URL(e.oldURL).hash.slice(1); if (!old.startsWith('finding-')) beforeFinding = old; });
-export const afterDeletingFinding = (dealId: string) =>
-  beforeFinding === pageHash('checklist', dealId) ? beforeFinding : pageHash('findings', dealId);

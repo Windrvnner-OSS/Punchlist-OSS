@@ -693,13 +693,6 @@
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
   },
   {
-    "file": "src/ui/nav.ts",
-    "kind": "list",
-    "line": "if (typeof window !== 'undefined') window.addEventListener('hashchange', (e) => { const old = new URL(e.oldURL).hash.slice(1); if (!old.startsWith('finding-')) beforeFinding = old; });",
-    "count": 1,
-    "issue": 1408
-  },
-  {
     "file": "src/ui/notice.tsx",
     "kind": "limit",
     "line": "const shortName = name.length > least ? `${name.slice(0, least).join(' ')}…` : name.join(' ');",
