@@ -3,8 +3,15 @@
  * Asking the chat to read a whole folder: which folder a name means, the ranked list of its documents, and
  * reading them a batch at a time, at realistic scale (a data room of 700 documents, 400 of them in the folder).
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { control } from '../../src/control';
+
+const setting = vi.hoisted(() => ({ folderAtOnce: 3 }));
+vi.mock('../../src/control', async (original) => {
+  const actual = await original<typeof import('../../src/control')>();
+  const limits = { ...actual.control.limits, get folderAtOnce() { return setting.folderAtOnce; } };
+  return { ...actual, control: { ...actual.control, limits } };
+});
 import { nodeAi, type AiOptions } from '../../src/backend/ai';
 import { StandInService } from '../../src/backend/service';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
@@ -114,6 +121,30 @@ const everyDocumentSays = (c: Call) => {
 describe('reading a whole folder from the chat', () => {
   /** the grid permit's tag, as the batch that read it gave it, and a stand-in that finds the expiry in it alone */
   const gridReads = (seen: { tag?: string }) => (c: Call) => { const g = listed(c).find((x) => x.path.endsWith('Interconnection permit.pdf')); if (g) seen.tag = g.tag; return g ? { text: 'It expires on March 1, 2031. [1]', sources: [{ doc: g.tag, page: 1, quote: 'expires on March 1, 2031' }] } : { text: '', sources: [] }; };
+
+  it.each([1, 3, 6])('reads %i batches of a folder at the same time, as limits.folderAtOnce says', async (atOnce) => {
+    setting.folderAtOnce = atOnce;
+    const { all } = room();
+    let inFlight = 0;
+    let most = 0;
+    const slowRead = async () => {
+      inFlight++;
+      most = Math.max(most, inFlight);
+      await new Promise((resolve) => setTimeout(resolve, 2));
+      inFlight--;
+      return { text: '', sources: [] };
+    };
+    const s = setup(
+      all,
+      (_c, k) => (k === 1 ? { tool: 'folder', folder: 'the permits folder', lookFor: 'expiry dates' } : { text: 'Done.', sources: [] }),
+      { folderDocs: 500, reads: slowRead },
+    );
+    const r = await s.ai.answer({ ...ask('Review the permits folder: when do they expire?'), conversation: 'c1' });
+    expect(r.ok).toBe(true);
+    expect(s.batches.length).toBe(50);
+    expect(most).toBe(atOnce);
+    setting.folderAtOnce = 3;
+  });
 
   it('lists the folder by priority and reads all of it, a batch at a time; a folder over the size set is read only once the person agrees', async () => {
     const { all } = room(); const seen: { tag?: string } = {};

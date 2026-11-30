@@ -3,6 +3,7 @@
  * time on the fast model, a few batches at once, the most important first. The whole folder is read, never part of it
  *, and a large one only once the person has agreed.
  */
+import { control } from '../control';
 import { prose } from './lenient';
 import { folderKey } from './folderList';
 import { fitFolderPresentation, type FolderFinding } from './agentFolderResult';
@@ -16,8 +17,6 @@ import { batchAsk, noun, oneLine, quoted } from './agentPrompts';
 import { docsUnusable } from './recordIds';
 import { withFewerChanges, type ChangeShare } from './limits';
 
-/** batches of a folder review read at the same time */
-const AT_ONCE = 3;
 /** the fields a batch's reply is read for */
 const BATCH_KEYS = ['text', 'sources'];
 /** how many conversations the agent keeps folder reads and asks for */
@@ -235,7 +234,7 @@ class FolderPass {
         }
       }
     };
-    await Promise.all(Array.from({ length: Math.min(AT_ONCE, this.batches.length) }, worker));
+    await Promise.all(Array.from({ length: Math.min(control.limits.folderAtOnce, this.batches.length) }, worker));
     if (broke) throw broke;
     for (const [index, { answer }] of this.outcomes.entries()) {
       if (answer) this.recordRead(index, answer);
