@@ -365,8 +365,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   included. When new documents arrive, each part of findings and checklist items is sized by the arrivals it lists and
   by a reply naming each item with one arrival; the answers of the parts that came whole are kept when another part
   cannot be read (#1162).
-- Finding rechecks are agentic: the agent chooses what to read, and no document is picked for a finding by shared
-  words (#1442).
+- The agent chooses which documents to read for a finding's recheck, a draft, and the deal memo; no document is picked
+  for them by shared words, a shortlist, or a model's pick from a ranking (#1442).
+- The agent uses the latest version of a document unless it is asked for an older one.
 - A saved conversation whose model thread names no opened documents (one saved before documents were named by id) keeps
   its messages; its next question starts a new model conversation from the history text (#1162).
 - There are three tiers, Fast, Standard, and Thorough, named only by tier. The control file sets each tier's model and which ones people can pick. For automated checks, Thorough is a fallback
@@ -394,10 +395,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Every AI feature adapts to a reply that is cut off or a request that is too long, at limits the control file sets.
 - A model reply may hold up to `limits.outputTokens` tokens, a control-file setting (default 32,000, range 1,000 to
   200,000), a temporary hold until real reply sizes are measured (#1079).
-- For deal document analysis, send PDFs whole so the model can read the pages directly. Use extracted
-  word counts to rank and select documents. PDF checklist uploads are disabled until the model can read the original
-  PDF during import (#118). If a service refuses a PDF as too large, the planned fallback is
-  to send sections of up to 200 pages with a 10-page overlap (#119).
+- For deal document analysis, send PDFs whole so the model can read the pages directly. PDF checklist uploads are
+  disabled until the model can read the original PDF during import (#118). If a service refuses a PDF as too large,
+  the planned fallback is to send sections of up to 200 pages with a 10-page overlap (#119).
 - The model service sits behind one connector interface, chosen by `models.service`.
 - Intelligence sign-in is by API key or single sign-on, each turned on or off in the control file. Sign-in comes first; with nobody signed in, the app is read-only and keeps everything typed.
 - North, custom model gateways, Azure OpenAI, Amazon Bedrock and Google Vertex AI offer single sign-on.
