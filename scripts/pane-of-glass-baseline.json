@@ -1367,20 +1367,6 @@
   {
     "file": "src/ui/search.tsx",
     "kind": "list",
-    "line": "const first = items.findIndex((item) => 'hit' in item && item.hit.kind === kind);",
-    "count": 1,
-    "issue": 1405
-  },
-  {
-    "file": "src/ui/search.tsx",
-    "kind": "list",
-    "line": "const firstHit = (items: Item[]) => Math.max(0, items.findIndex((it) => 'hit' in it));",
-    "count": 1,
-    "issue": 1405
-  },
-  {
-    "file": "src/ui/search.tsx",
-    "kind": "list",
     "line": "const fit = [...twin.querySelectorAll('.ww')].filter((word) => end(twin, word) <= room + 0.5).pop();",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
@@ -1391,13 +1377,6 @@
     "line": "const floor = name.length <= 28 ? full : leading + [...firstWord].slice(0, 14).join('');",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/search.tsx",
-    "kind": "list",
-    "line": "const index = expansion ? expandedRow(items, expansion) : items.findIndex((item) => itemKey(item) === selection);",
-    "count": 1,
-    "issue": 1405
   },
   {
     "file": "src/ui/search.tsx",

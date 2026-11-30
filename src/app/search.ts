@@ -250,3 +250,31 @@ export async function loadAllForSearch(store: Store) {
   const now = store.get(); for (const [id, list] of itemsByDeal(now.items)) indexOf(list, `items|${id}`);
   for (const [id, rows] of Object.entries(now.checklists)) if (Array.isArray(rows) && rows.length) indexOf(rows, `rows|${id}`);
 }
+
+export type SearchItem = { hit: Hit } | { more: HitGroup };
+
+/** A group's rows in the order they show: its "Show N More" first, on the label's line, then its results (#1405). */
+export const searchItemsOf = (group: HitGroup): SearchItem[] => [
+  ...(group.more ? [{ more: group }] : []),
+  ...group.hits.map((hit) => ({ hit })),
+];
+
+/** Until the arrows move, the first result is the one Enter opens, never a "Show N More" above it (#1405). */
+export const firstHitRow = (items: SearchItem[]) => Math.max(0, items.findIndex((item) => 'hit' in item));
+
+// #501: a hit keeps its identity when another deal loads and inserts rows before it.
+export function searchItemKey(item: SearchItem): string {
+  return 'hit' in item ? JSON.stringify([item.hit.kind, item.hit.hash, item.hit.key]) : `more:${item.more.kind}`;
+}
+
+/** The row whose key is selected, or -1 (#1405). */
+export const selectedRow = (items: SearchItem[], selection: string | null) =>
+  items.findIndex((item) => searchItemKey(item) === selection);
+
+// Keyboard Show More starts at the first newly revealed hit, even when the More row disappears (#628).
+export function expandedRow(items: SearchItem[], { kind, offset }: { kind: HitKind; offset: number }): number {
+  const first = items.findIndex((item) => 'hit' in item && item.hit.kind === kind);
+  const row = first + offset;
+  const item = items[row];
+  return first >= 0 && item && 'hit' in item && item.hit.kind === kind ? row : -1;
+}
