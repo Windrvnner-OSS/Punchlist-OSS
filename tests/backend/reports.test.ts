@@ -8,16 +8,18 @@
 // drops.
 import { describe, it, expect, vi } from 'vitest';
 
-const describing = vi.hoisted(() => ({ tries: 3 }));
+const describing = vi.hoisted(() => ({ tries: 3, sortPaths: 150 }));
 vi.mock('../../src/control', async (original) => {
   const actual = await original<typeof import('../../src/control')>();
-  const limits = { ...actual.control.limits, get describeTries() { return describing.tries; } };
+  const limits = { ...actual.control.limits, get describeTries() { return describing.tries; },
+    get sortPaths() { return describing.sortPaths; },
+  };
   return { ...actual, control: { ...actual.control, limits } };
 });
+import { control } from '../../src/control';
 import {
   sweep,
   stateOf,
-  SORT_PART,
   type ReportKit,
   type ReportLine,
   type Issue,
@@ -445,7 +447,7 @@ describe('third-party reports at deal scale', () => {
     const r = await sweep(k);
     const ms = performance.now() - t0;
     // 12 calls of paths only
-    expect(calls.filter((c) => c.kind === 'reportSort').length).toBe(Math.ceil(1779 / SORT_PART));
+    expect(calls.filter((c) => c.kind === 'reportSort').length).toBe(Math.ceil(1779 / control.limits.sortPaths));
     // every issue of every report is a finding, once; the IE's 60 issues take one call
     expect(raisedTitles(findings).sort()).toEqual([...all].sort());
     expect(calls.filter((c) => c.kind === 'report' && c.name === 'Independent Engineer Report.pdf').length).toBe(1);
@@ -683,6 +685,14 @@ describe('third-party reports at deal scale', () => {
     expect(raisedTitles(findings).sort()).toEqual(
       [...ISSUES['Phase I Environmental Site Assessment.pdf'], ...ISSUES['Legal Due Diligence Report.pdf']].sort(),
     );
+  });
+
+  it.each([40, 400, 1000])('shows the fast model %i paths at a time when sorting, as limits.sortPaths says', async (paths) => {
+    describing.sortPaths = paths;
+    const { k, calls } = kit(room());
+    await sweep(k);
+    expect(calls.filter((c) => c.kind === 'reportSort')).toHaveLength(Math.ceil(1779 / paths));
+    describing.sortPaths = 150;
   });
 
   it.each([1, 2, 5])('a report that cannot be read is tried %i times, as limits.describeTries says, and then left alone', async (tries) => {

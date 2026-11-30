@@ -133,8 +133,6 @@ export interface ReportKit {
   system: string;
 }
 
-/** paths shown to the fast model in one call when sorting */
-export const SORT_PART = 150;
 
 const codeOf = (e: unknown) => (e as { code?: string } | null)?.code;
 /** a reply the service cut off: it carries what came back as `partial` */

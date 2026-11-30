@@ -35,11 +35,10 @@ import { read } from './reportRead';
 import { withFewerChanges, type ChangeShare } from './limits';
 import {
   type ReportKit, type ReportLine, type ReadLine,
-  SORT_PART, isCut, isTooLong, isUnreachable, yes,
+  isCut, isTooLong, isUnreachable, yes,
 } from './reportTypes';
 
 export type { ReportKit, ReportLine, ReadIssue, Known, Issue } from './reportTypes';
-export { SORT_PART } from './reportTypes';
 
 /** a sort's reply that names a file by an id it was not shown: a failed reply, asked again (#1162) */
 const sortUnusable = (part: DocRecord[]) => (text: string) => {
@@ -111,8 +110,9 @@ function sortAsk(k: ReportKit, part: DocRecord[]) {
 
 /** Step 1: the fast model sorts paths it has not seen. A part whose reply cannot be used is left for the next sweep. */
 async function sort(k: ReportKit, todo: DocRecord[]) {
-  for (let at = 0; at < todo.length; at += SORT_PART) {
-    const part = todo.slice(at, at + SORT_PART);
+  const { sortPaths } = control.limits;
+  for (let at = 0; at < todo.length; at += sortPaths) {
+    const part = todo.slice(at, at + sortPaths);
     const prompt = sortAsk(k, part);
     const unusable = sortUnusable(part);
     const input = { kind: 'reportSort', split: true, model: k.models.fast, system: k.system, prompt, unusable };
