@@ -1,6 +1,6 @@
 // @vitest-environment node
 // Editing the control file's `limits.chatTurns` changes how many turns an agent works before it must stop, when the
-// caller gives no number of its own (the earlier-responses agent is the one run here).
+// caller gives no number of its own (the chat agent's search for earlier responses is the one run here).
 import { expect, it, vi } from 'vitest';
 import { setup, doc, val, deal, qid } from './reviewKit';
 
@@ -16,7 +16,7 @@ const FA = doc(1, 'Credit Agreement.pdf', { summary: 'Senior credit agreement.',
 it.each([2, 4, 7])('stops a search that never ends after %i turns', async (turns) => {
   setting.chatTurns = turns;
   const s = setup((c) => (c.prompt.includes('Draft a response to this question') ? { status: 'none' } : {}),
-    { d1: [FA] }, { earlier: (_c, n) => ({ tool: 'search', query: `lock-up ${n}` }) });
+    { d1: [FA] }, { earlier: (_c, n) => ({ tool: 'search', what: 'qa', query: `lock-up ${n}` }) });
   await deal(s.repo);
   const data = { id: qid(1), dealId: 'd1', askedBy: 'Lender B', n: 1, text: 'Which lock-up ratio applies?',
     response: 'Response 1.', status: 'answered' };

@@ -91,8 +91,8 @@ npm run ai:check -- <openai|claude|north>    # the AI check on a live service, w
   only for the inputs it actually receives: Excel Q&A logs, checklists in the formats listed in docs/decisions.md,
   and documents in the deal folder.
 - **Send deal PDFs whole for AI analysis.** Send the original file so the model can read the pages directly.
-  Word counts may be used to rank and pick documents. See docs/decisions.md for the planned handling of PDFs that
-  the model service refuses as too large (#119) and the current checklist import behavior.
+  See docs/decisions.md for the planned handling of PDFs that the model service refuses as too large (#119) and the
+  current checklist import behavior.
 - **Never assume a limit that isn't real.** The model reads whole files, so no arbitrary cap (pages, documents, sizes,
   words, counts) limits what it reads: its input limit and the existing batching decide, and a cap needs a service
   refusal or a decision behind it. Unless a decision says so, nothing is marked unreadable or dropped from a check or

@@ -5,7 +5,6 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import { chatAgent } from '../../src/backend/agent';
-import { earlierAgent } from '../../src/backend/agentEarlier';
 import { checkAgent, type CheckQuestion } from '../../src/backend/agentCheckLoop';
 import { inlineCheckTools, checkToolSpecs } from '../../src/backend/agentCheckTools';
 import { inlineTools, toolSpecs } from '../../src/backend/agentPrompts';
@@ -287,17 +286,6 @@ describe('with no limits from its caller, the check agent reads the control file
     await checkAgent(kit).check(question());
     expect(resultOf(seen, 2).split('\n').filter((l) => /\.pdf/.test(l))).toHaveLength(width);
     setting.docsPerCall = 8;
-  });
-
-  it.each([2, 4])('has the earlier-responses agent work %i turns, as limits.chatTurns says', async (turns) => {
-    setting.chatTurns = turns;
-    const { kit, seen } = kitWith((n) => ({ tool: 'search', query: `lock-up ${n}` }), {
-      words: () => new Set(['lock']), questions: async () => [], dealName: async () => 'Deal',
-    });
-    const found = await earlierAgent(kit).find(question());
-    setting.chatTurns = 25;
-    expect(found.outcome).toBe('capped');
-    expect(seen.prompts).toHaveLength(turns);
   });
 
   it.each([2, 4])('has the chat agent work %i turns, as limits.chatTurns says', async (turns) => {

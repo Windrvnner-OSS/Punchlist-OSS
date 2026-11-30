@@ -23,10 +23,8 @@
  * before it raised. A report is read once: a read that stops partway (the service out of reach, a reply that cannot
  * be used, an issue with no page that opens) is not written, and is done again at the next sweep, where what it raised
  * already is covered by the findings it wrote; after `limits.describeTries` reads that could not finish, the last is
- * kept as it
- * stands, or the document is left alone. Work is claimed first, so two PCs seldom pay for
- * the same call; two that start on one report before either claim arrives can both read it, and the second
- * raises again only what it titles differently from the first.
+ * kept as it stands, or the document is left alone. Work is claimed first, so two PCs seldom pay for the same call; two
+ * that start on one report before either claim arrives can both read it, and each raises its own findings.
  */
 import { control } from '../control';
 import type { DocRecord } from './documents';
@@ -89,13 +87,20 @@ export function stateOf(lines: ReportLine[]) {
 /** the fields a sort's reply is read for */
 const SORT_KEYS = ['reports', 'unsure'];
 
-const SORT_ASK = [
-  'Which of them are reports by a third-party advisor or consultant: an outside firm’s report, review, assessment,',
+/** what a report by an outside advisor is, as every prompt that names one words it */
+export const ADVISOR_REPORTS = [
+  'reports by a third-party advisor or consultant: an outside firm’s report, review, assessment,',
   'opinion or memo on the project, such as an independent or technical engineer’s report, an environmental or social',
   'assessment, a legal due diligence report, an insurance advisor’s report, a model audit, a market study, or a tax',
-  'or accounting review? Not the deal’s own documents (agreements, permits, the financial model, board papers, the',
+  'or accounting review',
+].join(' ');
+/** what is not one */
+export const NOT_ADVISOR_REPORTS = [
+  'Not the deal’s own documents (agreements, permits, the financial model, board papers, the',
   'information memorandum), and not the project company’s own reports.',
 ].join(' ');
+
+const SORT_ASK = `Which of them are ${ADVISOR_REPORTS}? ${NOT_ADVISOR_REPORTS}`;
 
 /** the prompt that sorts a part of the deal's paths */
 function sortAsk(k: ReportKit, part: DocRecord[]) {
@@ -205,7 +210,7 @@ interface Count { read: number; raised: number }
 
 /** Write what a read came to. True when the model answered, which shows the service is taking calls. */
 async function readDone(
-  k: ReportKit, rec: DocRecord, got: ReadLine | 'not' | null, before: ReadLine | undefined, count: Count,
+  k: ReportKit, rec: DocRecord, got: ReadLine | 'not' | null, before: ReadLine | undefined, count: Count, last: boolean,
 ) {
   if (got === 'not') {
     await k.say({ looked: { doc: rec.docId, report: false } });
@@ -213,6 +218,8 @@ async function readDone(
   }
   if (!got) {
     await k.say({ tried: { doc: rec.docId, step: 'read' } });
+    // what it raised stands, so the next read lists it as covered and asks for the rest, while tries remain (#1212)
+    if (!last) k.again?.();
     return true;
   }
   for (const f of got.dropped ?? []) await k.mark(f, `No longer raised in ${rec.name}`);
@@ -227,6 +234,16 @@ async function readDone(
 async function readOne(k: ReportKit, rec: DocRecord, count: Count): Promise<boolean> {
   const held = await k.claim([`reports:read:${rec.docId}`]);
   if (!held.length) return false;
+  // a read can outlast the claim's lease, so it is renewed while the read runs, as other long work renews its claim
+  // one renewal at a time; it is waited for when the read ends, so it cannot land after the release and hold the
+  // claim, or clear the claim of the read that follows
+  let inFlight: Promise<unknown> | undefined;
+  const renewing = setInterval(() => {
+    inFlight ??= k.claim(held).catch(() => undefined).finally(() => {
+      inFlight = undefined;
+    });
+  }, control.timings.describeRenew);
+  (renewing as { unref?: () => void }).unref?.();
   try {
     const now = stateOf(await k.lines());
     if (now.read.has(rec.docId)) return false;                       // another PC read it meanwhile
@@ -234,8 +251,10 @@ async function readOne(k: ReportKit, rec: DocRecord, count: Count): Promise<bool
     const last = now.tries('read', rec.docId) >= control.limits.describeTries - 1;
     const got = await read(k, rec, before, last).catch(tooLongIsNull);
     if (got === 'lost') return false;          // another PC took the read over, or this PC cannot send it
-    return await readDone(k, rec, got, before, count);
+    return await readDone(k, rec, got, before, count, last);
   } finally {
+    clearInterval(renewing);
+    await inFlight;
     await k.release(held);
   }
 }

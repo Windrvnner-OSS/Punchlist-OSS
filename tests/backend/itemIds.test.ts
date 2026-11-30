@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { itemId } from '../../src/domain/checklist';
 import { tokensOf } from '../../src/backend/limits';
 import { control } from '../../src/control';
-import { checkLines, deal, doc, itemsIn, listed, Mem, OK, setup, val, type Call } from './reviewKit';
+import { checkLines, deal, doc, itemsIn, Mem, OK, setup, val, type Call } from './reviewKit';
 
 const PERMIT = 'The environmental permit for operation is in place';
 /** an item whose own words start like a per-prompt label: they pass through as written */
@@ -14,7 +14,6 @@ const items = [PERMIT, ROAD].map((text) => ({ id: itemId('d1', text), text }));
 const [permitId, roadId] = items.map((it) => it.id);
 const room = [doc(1, 'Permit.pdf'), doc(2, 'Road access.pdf'), doc(3, 'Licence.pdf')];
 const checklist = () => ({ broad: items, product: [], sector: [] });
-const pickAll = (c: Call) => ({ read: listed(c).map((r) => r.id) });
 /** an item id with its last character changed: a malformed id the prose check alone would miss */
 const nearly = (id: string) => id.slice(0, -1) + (id.endsWith('0') ? '1' : '0');
 /** a check reply that settles every item, each named by the given id */
@@ -22,7 +21,7 @@ const settle = (c: Call, ids: string[]) => ({ items: ids.map((id) => ({ id, ...O
 
 async function firstPass(script: (c: Call, n: number) => unknown, more: Parameters<typeof setup>[2] = {}) {
   const shared = new Mem();
-  const s = setup(script, { d1: room }, { shared, installId: 'pc', checklist, pick: pickAll, ...more });
+  const s = setup(script, { d1: room }, { shared, installId: 'pc', checklist, ...more });
   await deal(s.repo);
   const pass = val(await s.ai.firstPass('d1'));
   const results = new Map(checkLines(shared).filter((l) => l.item).map((l) => [l.item, l.result]));
@@ -137,7 +136,7 @@ describe('parts are sized with each item\'s id counted (#1162)', () => {
   it('a check part\'s item lines, ids and all, fit its share of the input limit', async () => {
     const shared = new Mem();
     const s = setup((c) => settle(c, itemsIn(c).map((it) => it.tag)), { d1: room },
-      { shared, installId: 'pc', checklist: () => ({ broad: short, product: [], sector: [] }), pick: pickAll });
+      { shared, installId: 'pc', checklist: () => ({ broad: short, product: [], sector: [] }) });
     s.svc.inputLimit = () => LIMIT;
     await deal(s.repo);
     val(await s.ai.firstPass('d1'));

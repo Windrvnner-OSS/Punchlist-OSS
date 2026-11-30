@@ -279,7 +279,6 @@ const SPEC = {
       1,
       20,
     ),
-    shortlist: count(100, 'Best-ranked documents the fast model picks a call\'s documents from.', 8, 1000),
     itemsPerCall: count(20, 'Most checklist items the standard model is given in one call on documents a check already has.', 1, 50),
     checkBatch: count(4, 'Checklist items one run of the check agent works on together.', 1, 20),
     inputTokens: count(180_000, 'Most tokens one model call may send, documents included. Batches of items are '
@@ -616,7 +615,6 @@ const ACROSS: ((c: Control) => string | null)[] = [
   (c) => c.models.service !== 'openai' || (c.openai.address && c.models.openaiFast && c.models.openaiStandard && c.models.openaiThorough) ? null : "models.service 'openai' needs openai.address, models.openaiFast, models.openaiStandard and models.openaiThorough set",
   (c) => c.models.service !== 'north' || !c.signIn.sso || c.north.ssoSite ? null : "signIn.sso on North needs north.ssoSite set (or turn signIn.sso off)",
   (c) => c.limits.outputTokens < c.limits.inputTokens ? null : 'limits.outputTokens must be less than limits.inputTokens',
-  (c) => c.limits.shortlist >= c.limits.docsPerCall ? null : 'limits.shortlist must be at least limits.docsPerCall',
   (c) => c.timings.roundRenew < c.timings.roundLapse ? null : 'timings.roundRenew must be shorter than timings.roundLapse, or a live PC would be taken for gone',
   (c) => c.timings.describeRenew < c.timings.describeLapse ? null : 'timings.describeRenew must be shorter than timings.describeLapse',
   (c) => c.timings.roundRetryMax >= c.timings.roundRetryFirst ? null : 'timings.roundRetryMax must be at least timings.roundRetryFirst',

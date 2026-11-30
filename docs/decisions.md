@@ -137,6 +137,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - The first pass (a deal's first check against the checklist) raises a finding on one citation that opens; an item raises at most one finding.
 - A check matches a problem to a finding by its checklist item, never by its title; a reworded item is a new item.
 - Every issue that an outside advisor raises in a report in the data room is a finding, whether or not a checklist item covers it. An information memorandum is not swept for issues, and a note on the limits of the advisor's own work is not an issue.
+- An outside advisor's report is vetted work and one of the first places to look for an issue or a question, in checks, rechecks, chat, Q&A drafts, and the memo. It is a basis for the app's own work, neither settled nor weighed above the documents themselves. Where the documents it covers are in the data room, it is checked against them; a document an advisor reviewed that is not in the data room is not a gap or a finding on its own.
 - Title, workstream, and detail stay editable; a finding has no next step. The fast model fills in the
   workstream from the firm's list only, or leaves it blank.
 - The workstreams are Technical, Legal, Commercial, Financial, Structure, Insurance, Tax, Regulatory & permits, Real estate, HR & benefits, IT & cyber, Antitrust & FDI, Compliance, and Environmental & social. A firm can set its own in `firm.workstreams`, and a record keeps a workstream that was taken off the list.
@@ -281,6 +282,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A PDF, or a document converted to one, any page of whose text cannot be read keeps its pages and is listed without
   words, named as not read on every run and read again by the next run and the next check of the folders, also after a
   restart; it is never recorded with no words or with only some pages' words (#1056).
+- Indexing reads every file in a deal folder, dot-named and empty files included. Only housekeeping files of the operating system and Office (`~$` lock files, `.DS_Store`, `Thumbs.db`, `desktop.ini`, `$RECYCLE.BIN`, `System Volume Information`) are left out. The indexing log names a file that cannot be read or whose details cannot be read, an attached file that is missing, and every empty file, once. A link to a file is read as that file; a link to a folder or to nothing is named.
 - A deal's folders are checked for changes every 5 minutes.
 - LibreOffice, bundled with the app, is the only document converter; a converted document that has tracked changes shows them as markup, and one with none is converted as it is.
 - For tracked changes and blacklines, a Word file's own tracked changes are fact, and the clean draft is the source of
@@ -364,8 +366,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   included. When new documents arrive, each part of findings and checklist items is sized by the arrivals it lists and
   by a reply naming each item with one arrival; the answers of the parts that came whole are kept when another part
   cannot be read (#1162).
-- Finding rechecks are agentic: the agent chooses what to read, and no document is picked for a finding by shared
-  words (#1442).
+- The agent chooses which documents to read for a finding's recheck, a draft, and the deal memo; no document is picked
+  for them by shared words, a shortlist, or a model's pick from a ranking (#1442).
+- The agent uses the latest version of a document unless it is asked for an older one.
 - A saved conversation whose model thread names no opened documents (one saved before documents were named by id) keeps
   its messages; its next question starts a new model conversation from the history text (#1162).
 - There are three tiers, Fast, Standard, and Thorough, named only by tier. The control file sets each tier's model and which ones people can pick. For automated checks, Thorough is a fallback
@@ -393,10 +396,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Every AI feature adapts to a reply that is cut off or a request that is too long, at limits the control file sets.
 - A model reply may hold up to `limits.outputTokens` tokens, a control-file setting (default 32,000, range 1,000 to
   200,000), a temporary hold until real reply sizes are measured (#1079).
-- For deal document analysis, send PDFs whole so the model can read the pages directly. Use extracted
-  word counts to rank and select documents. PDF checklist uploads are disabled until the model can read the original
-  PDF during import (#118). If a service refuses a PDF as too large, the planned fallback is
-  to send sections of up to 200 pages with a 10-page overlap (#119).
+- For deal document analysis, send PDFs whole so the model can read the pages directly. PDF checklist uploads are
+  disabled until the model can read the original PDF during import (#118). If a service refuses a PDF as too large,
+  the planned fallback is to send sections of up to 200 pages with a 10-page overlap (#119).
 - The model service sits behind one connector interface, chosen by `models.service`.
 - Intelligence sign-in is by API key or single sign-on, each turned on or off in the control file. Sign-in comes first; with nobody signed in, the app is read-only and keeps everything typed.
 - North, custom model gateways, Azure OpenAI, Amazon Bedrock and Google Vertex AI offer single sign-on.
