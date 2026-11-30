@@ -1,6 +1,7 @@
 import { render } from 'preact';
 import { act } from 'preact/test-utils';
 import { expect, it, vi } from 'vitest';
+import { WithTime } from './withTime';
 import { ResearchView } from '../../src/ui/research';
 
 it('shows the starting trace while working and hides it once an answer completes without research steps', () => {
@@ -9,21 +10,21 @@ it('shows the starting trace while working and hides it once an answer completes
   const source = { doc: 'Credit agreement.pdf', docId: 'doc_agreement', loc: 'p. 2' };
   const open = vi.fn();
   try {
-    act(() => { render(<ResearchView research={research} working />, host); });
+    act(() => { render(<WithTime><ResearchView research={research} working /></WithTime>, host); });
     act(() => { host.querySelector<HTMLButtonElement>('.rsch-pill')!.click(); });
     expect(host.textContent).toContain('Starting…');
 
-    act(() => { render(<ResearchView research={research} sources={[source]} onOpen={open} />, host); });
+    act(() => { render(<WithTime><ResearchView research={research} sources={[source]} onOpen={open} /></WithTime>, host); });
     expect(host.querySelector('.rsch-pill')).toBeNull();
     expect(host.textContent).not.toContain('Starting…');
     host.querySelector<HTMLButtonElement>('[aria-label="Open Credit agreement.pdf, p. 2"]')!.click();
     expect(open).toHaveBeenCalledWith(source);
 
-    act(() => { render(<ResearchView research={research} />, host); });
+    act(() => { render(<WithTime><ResearchView research={research} /></WithTime>, host); });
     expect(host.firstElementChild).toBeNull();
 
     const step = { kind: 'search' as const, text: 'Searched documents for “lock-up”', result: '', done: true };
-    act(() => { render(<ResearchView research={{ ...research, steps: [step] }} />, host); });
+    act(() => { render(<WithTime><ResearchView research={{ ...research, steps: [step] }} /></WithTime>, host); });
     expect(host.querySelector('.rsch-pill')!.textContent).toContain('Researched');
   } finally {
     act(() => { render(null, host); });
