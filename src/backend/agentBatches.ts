@@ -2,8 +2,10 @@ import type { AgentKit, DealDoc } from './agentKit';
 import type { DocRecord } from './documents';
 import type { Page } from './recordSearch';
 
-/** the documents in one batch and the positions of its first and last requests */
-export type Batch = { first: number; last: number; recs: DealDoc[] };
+/** one document of the list at its place (from 1), with the records it is read with (its clean draft, if any) */
+export type Unit = { at: number; recs: DealDoc[] };
+/** the documents in one batch and the positions of its first and last requests, and the units they are made of */
+export type Batch = { first: number; last: number; recs: DealDoc[]; units: Unit[] };
 /** whether two documents are the same document of the same deal */
 export const sameDoc = (a: { dealId: string; rec: DocRecord }, b: { dealId: string; rec: DocRecord }) =>
   a.dealId === b.dealId && a.rec.docId === b.rec.docId;
@@ -24,13 +26,33 @@ export function batchesOf(todo: DealDoc[], cleanDrafts: AgentKit['cleanDrafts'],
     const notIn = (batch: Batch) => pair.filter((p) => !batch.recs.some((y) => sameDoc(y, p)));
     const full = !!current && current.recs.length > 0 && current.recs.length + notIn(current).length > width;
     if (!current || full) {
-      current = { first: i + 1, last: i + 1, recs: [] };
+      current = { first: i + 1, last: i + 1, recs: [], units: [] };
       batches.push(current);
     }
     current.recs.push(...notIn(current));
+    current.units.push({ at: i + 1, recs: pair });
     current.last = i + 1;
   }
   return batches;
+}
+
+/**
+ * A batch the service refused as too long, in two halves by unit, so that a blackline stays with its clean draft; each
+ * half has its own first and last place. Nothing when the batch is one unit: it cannot be made smaller (#451).
+ */
+export function splitBatch(batch: Batch): Batch[] {
+  if (batch.units.length < 2) return [];
+  const half = Math.ceil(batch.units.length / 2);
+  return [batch.units.slice(0, half), batch.units.slice(half)].map(batchOfUnits);
+}
+
+/** the batch of some neighboring units: a record two of them share (a listed clean draft) is held once */
+function batchOfUnits(units: Unit[]): Batch {
+  const recs: DealDoc[] = [];
+  for (const rec of units.flatMap((unit) => unit.recs)) {
+    if (!recs.some((held) => sameDoc(held, rec))) recs.push(rec);
+  }
+  return { first: units[0].at, last: units[units.length - 1].at, recs, units };
 }
 
 /** a document's clean draft, when it is a blackline that has one; each deal's pairs looked up once (`cleansOf`) */
