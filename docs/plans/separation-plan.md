@@ -96,7 +96,7 @@ screen at it; run the screen's browser suite; `node scripts/check-pane-of-glass.
 ### Task 4: Timer and clock lines, #1407 (PR 11)
 
 docs/development.md: a decision never covers a `timer` entry, so all 16 lines move (the 2 `date` lines in
-connection.tsx too). Approach: the Store owns time. `Store.after(ms, fn): () => void`, `Store.every(ms, fn):
+connection.tsx too). Approach: the Store owns time. `Store.after(ms, fn): () => void`, `Store.repeat(ms, fn):
 () => void` and `Store.now(): number` live in `src/app` (timers built on the Task 1 scheduler), tested with fake
 timers in Node; screens call them and keep only the DOM work. Owners: hover delay (queueStrip), debounce (pdfPage),
 composition end (editField), clock ticks (connection, hooks, research), animation delays (docName, tip, homeExamples),
