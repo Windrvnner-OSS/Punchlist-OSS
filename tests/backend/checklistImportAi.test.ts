@@ -6,6 +6,7 @@ import { describe, it, expect } from 'vitest';
 import { setup, val, Mem, type Call } from './reviewKit';
 import { dealList } from './dealList';
 import { SERVICE } from '../../src/control';
+import { tooLong } from '../../src/backend/limits';
 
 const range = (from: number, to: number) => Array.from({ length: to - from }, (_, k) => from + k);
 
@@ -462,14 +463,23 @@ describe('questions for the counterparty on what is unresolved (#2)', () => {
   });
 });
 
+// the stand-in model pairs the list's repeats whenever both are in the call, as a model that reads well would
+const judgeOf = (all: string[], twins: [number, number][]) => (c: { prompt: string }) => {
+  const at = new Map(all.map((t, k) => [t, k]));
+  const shown = lines(c).map((t) => at.get(t)!);
+  const pos = new Map(shown.map((g, k) => [g, k + 1]));
+  const m = asking(c);
+  const pairs = [];
+  for (const [a, b] of twins) {
+    const x = pos.get(a);
+    const y = pos.get(b);
+    if (x && y && (x <= m || y <= m)) pairs.push(x <= m ? { a: x, b: y, why: 'same' } : { a: y, b: x, why: 'same' });
+  }
+  return { pairs };
+};
+
 describe('the duplicate check on a list of deal size', () => {
-  // the stand-in model pairs the list's repeats whenever both are in the call, as a model that reads well would
   const { items: list, repeats } = dealList();
-  const judgeOf = (all: string[], twins: [number, number][]) => (c: { prompt: string }) => {
-    const at = new Map(all.map((t, k) => [t, k])); const shown = lines(c).map((t) => at.get(t)!); const pos = new Map(shown.map((g, k) => [g, k + 1])); const m = asking(c); const pairs = [];
-    for (const [a, b] of twins) { const x = pos.get(a), y = pos.get(b); if (x && y && (x <= m || y <= m)) pairs.push(x <= m ? { a: x, b: y, why: 'same' } : { a: y, b: x, why: 'same' }); }
-    return { pairs };
-  };
   const judge = judgeOf(list, repeats);
   const sorted = (ps: number[][]) => ps.sort((x, y) => x[0] - y[0] || x[1] - y[1]);
 
@@ -570,5 +580,74 @@ describe('model-written text is kept whole up to one Excel cell (#1104)', () => 
     const s = setup((c) => (isReword(c) ? { items: [{ n: 1, texts, why: 'many' }] } : {}), {}, stand);
     const [row] = val(await s.ai.reword!({ items: ['A; B; C; D; E; F; G; H'] }));
     expect([row.text, ...row.also!]).toEqual(texts);
+  });
+});
+
+describe('the duplicate check when the service refuses a call as too long (#452)', () => {
+  const { items: list } = dealList();
+  const refuse = () => {
+    throw tooLong('too long', 400);
+  };
+  /** what the stand-in service takes: a call showing more characters than `most` is refused as too long */
+  const refuseOver = (most: number, judge: (c: { prompt: string }) => unknown) => (c: Call) => {
+    if (!isSame(c)) return {};
+    return lines(c).join('\n').length > most ? refuse() : judge(c);
+  };
+
+  it('cuts both sides it shows: 7,000 items and the general list are all compared within the limit', async () => {
+    const second = list.map((t) => `${t} (second set)`);
+    const third = list.slice(0, 2200).map((t) => `${t} (third set)`);
+    const long = [...list, ...second, ...third];
+    const general = range(0, 100).map((k) => `General item ${k} is in place`);
+    expect(long.length).toBe(7000);
+    // within a part, across the parts, across the halves of a part, and with the general list
+    const twins: [number, number][] = [[5, 4000], [3500, 6100], [10, 6990], [2990, 3010], [100, 7005], [1400, 1600]];
+    const limit = 5000;
+    const judge = judgeOf([...long, ...general], twins);
+    const takes = (c: Call) => lines(c).length <= limit;
+    const s = setup((c) => (isSame(c) && !takes(c) ? refuse() : judge(c)), {}, { shared: new Mem(), installId: 'pc' });
+    const out = val(await s.ai.sameMeaning!({ items: long, against: general }));
+    expect(out.pairs.map((p) => [p.a, p.b, p.inAgainst])).toEqual([
+      [5, 4000, false],
+      [10, 6990, false],
+      [100, 5, true],
+      [1400, 1600, false],
+      [2990, 3010, false],
+      [3500, 6100, false],
+    ]);
+    expect(out.missed).toBeUndefined();
+    const asked = s.calls.filter(isSame);
+    expect(asked.filter((c) => !takes(c)).length).toBeLessThanOrEqual(6);
+    expect(asked.filter(takes).length).toBeLessThanOrEqual(30);
+  }, 60_000);
+
+  it('never sends a call as heavy as one the service refused, and asks the rest at the smaller size', async () => {
+    const items = list.slice(0, 200);
+    const sizes: { weight: number; refused: boolean }[] = [];
+    const judge = judgeOf(items, [[10, 100], [120, 170]]);
+    const s = setup((c) => {
+      if (!isSame(c)) return {};
+      const weight = lines(c).join('\n').length;
+      sizes.push({ weight, refused: weight > 600 });
+      return weight > 600 ? refuse() : judge(c);
+    }, {}, { shared: new Mem(), installId: 'pc' });
+    const out = val(await s.ai.sameMeaning!({ items, against: [] }));
+    expect(out.pairs.map((p) => [p.a, p.b])).toEqual([[10, 100], [120, 170]]);
+    expect(out.missed).toBeUndefined();
+    sizes.forEach(({ weight }, k) => {
+      const before = sizes.slice(0, k).filter((size) => size.refused).map((size) => size.weight);
+      // weight is counted in characters here, the app's estimate in tokens of them: the same order
+      if (before.length) expect(weight).toBeLessThan(Math.min(...before));
+    });
+  });
+
+  it('a pair too long even when shown alone leaves only its item missed, to be asked about again', async () => {
+    // two items that are each too long to be shown with the other, in a list of items the service takes by the dozen
+    const items = list.slice(0, 200).map((t, k) => (k === 50 || k === 150 ? `${t} ${'x'.repeat(400)}` : t));
+    const judge = judgeOf(items, [[10, 100], [120, 170]]);
+    const s = setup(refuseOver(600, judge), {}, { shared: new Mem(), installId: 'pc' });
+    const out = val(await s.ai.sameMeaning!({ items, against: [] }));
+    expect(out.pairs.map((p) => [p.a, p.b])).toEqual([[10, 100], [120, 170]]);
+    expect(out.missed).toEqual({ kind: 'failed', at: [50] });
   });
 });
