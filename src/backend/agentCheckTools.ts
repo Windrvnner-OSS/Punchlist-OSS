@@ -13,7 +13,7 @@ import { findPage } from './agentBatches';
 import { noun, oneLine, quoted } from './agentPrompts';
 
 const ROLE = 'You are checking a batch of due-diligence checklist items against a deal\'s data room. '
-  + 'You work in turns.';
+  + 'You work in turns. Use the latest version of a document unless asked for an older one.';
 const CITE_RULE = 'Cite only documents listed under "Documents opened so far", by their ids, with the page, or the '
   + 'sheet and cell, and a few words quoted from it.';
 const FOLDER_HELP = 'Open one folder of the data room: you see only what is directly in it, its subfolders (each with '

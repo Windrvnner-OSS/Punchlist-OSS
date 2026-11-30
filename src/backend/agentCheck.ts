@@ -69,13 +69,19 @@ const RECHECK = 'This finding was raised on the deal earlier. Find the documents
   + 'written, the newest included, and read them before you answer. Answer with result "ok" when they show that it '
   + 'still stands, "finding" when they show that it does not, "gap" when the data room has nothing on it.';
 
+/** the request to find the documents a question or a draft is answered from, for `findDocuments` */
+export const FIND_FOR = 'Find the documents that answer the request below, and read them before you answer. '
+  + 'Answer with result "ok" once you have read what it needs, "gap" when the data room has nothing on it.';
+
 /**
- * The documents the agent reads to find out whether a finding still stands (`text`, its words as written), by id.
- * Nothing is picked for it; what it opens is what it chose. A run that failed or ran out of turns gives what it had
- * read by then; the service not being reachable throws.
+ * The documents the agent reads to answer `request` (`lead`: how it is put to the agent; by default, whether a finding
+ * still stands), by id. Nothing is picked for it; what it opens is what it chose. A run that failed or ran out of
+ * turns gives what it had read by then; the service not being reachable throws.
  */
-export async function findDocuments(run: CheckRun, finding: { id: string; text: string }): Promise<string[]> {
-  const question = questionFor(run, [finding]);
-  const done = await run.agent.check({ ...question, message: `${RECHECK}\n\n${checkLine(finding)}` });
+export async function findDocuments(
+  run: CheckRun, request: { id: string; text: string }, lead = RECHECK,
+): Promise<string[]> {
+  const question = questionFor(run, [request]);
+  const done = await run.agent.check({ ...question, message: `${lead}\n\n${checkLine(request)}` });
   return done.docs;
 }
