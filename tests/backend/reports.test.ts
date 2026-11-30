@@ -1374,7 +1374,8 @@ describe('an advisor report read that does not finish (#1212)', () => {
 
   it.each([[null], ['none'], [{}], ['Issue one; issue two'], [{ a: 1 }]])(
     'an issues value that is not a list (%j) is a thin reply, not a finished read', async (issues) => {
-      const { k, log } = kit(docs(), { answer: ({ kind }) => (kind === 'report' ? { advisor: 'a', issues } : undefined) });
+      const answer = ({ kind }: Asked) => (kind === 'report' ? { advisor: 'a', issues } : undefined);
+      const { k, log } = kit(docs(), { answer });
       await sweep(k);
       expect(stateOf(log).read.size).toBe(0);
       expect(stateOf(log).tries('read', docs()[0].docId)).toBe(1);
@@ -1495,6 +1496,36 @@ describe('an advisor report read that does not finish (#1212)', () => {
     await sweep(k);
     expect([...findings.keys()].sort()).toEqual([1, 2, 3, 4, 5, 6, 7].map(id).sort());
     expect(findings.get(id(7))?.issue?.body[0]).toBe('wording 7');
+  });
+
+  it('a known issue the model gives again as a new row becomes a second finding, never a lost one', async () => {
+    const title = 'Inverter warranty is short';
+    const first = `f_${docs()[0].docId}_${title}_1`;
+    const found = new Map<string, Known & { issue?: Issue }>([[first, { id: first, title }]]);
+    const row = {
+      title, workstream: 'Technical', body: ['the same issue again'],
+      sources: [{ doc: docs()[0].docId, page: 3, quote: 'again' }],
+    };
+    const answer = ({ kind }: Asked) => (kind === 'report' ? { advisor: 'a', issues: [row] } : undefined);
+    const { k, findings } = kit(docs(), { findings: found, answer });
+    await sweep(k);
+    expect([...findings.keys()].sort()).toEqual([first, `f_${docs()[0].docId}_${title}_2`]);
+  });
+
+  it('600 new issues on a deal with 2,000 findings hash a handful of ids each, not one per finding', async () => {
+    const known = new Map<string, Known & { issue?: Issue }>(
+      Array.from({ length: 2000 }, (_, i) => [`f_other_${i}`, { id: `f_other_${i}`, title: `Other issue ${i}` }]),
+    );
+    const { k, findings } = kit(docs(), { findings: known, answer: bySize(titles(600), Infinity) });
+    const idFor = k.idFor;
+    let hashed = 0;
+    k.idFor = (...args) => {
+      hashed++;
+      return idFor(...args);
+    };
+    await sweep(k);
+    expect(raisedTitles(findings).length).toBe(600);
+    expect(hashed).toBeLessThanOrEqual(600 * 2);
   });
 
   it('600 issues cut by output size are read within the three tries, and one needing a 4th call is left incomplete',

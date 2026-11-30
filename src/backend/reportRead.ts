@@ -93,7 +93,8 @@ export function readAsk(r: ReadAt, known: Known[]) {
 
 /** a finding this report raised: its id is the one `idFor` gives the report and its title, at some ordinal */
 function isOwn(k: ReportKit, doc: string, f: Known, known: Known[]) {
-  for (let n = 1; n <= known.length; n++) if (k.idFor(doc, f.title, n) === f.id) return true;
+  const sameTitle = known.filter((x) => x.title === f.title).length;
+  for (let n = 1; n <= sameTitle; n++) if (k.idFor(doc, f.title, n) === f.id) return true;
   return false;
 }
 
@@ -108,6 +109,8 @@ class ReportRead {
   dropped = new Set<string>();
   /** how many issues of each title the report has given: another of the same title gets its own finding id */
   titles = new Map<string, number>();
+  /** the ids of the deal's findings, and of those this read raised, so an ordinal is chosen without hashing them all */
+  private ids = new Set<string>();
   /** issues given with no page that opens */
   unplaced = 0;
   /** pages that could not be added to a finding now: a later sweep adds them */
@@ -165,7 +168,7 @@ class ReportRead {
     // the next ordinal of this title whose finding is not already on the deal: a read that resumes after a cut has the
     // findings it raised before in view, however the reply lists them
     let nth = (this.titles.get(title) ?? 0) + 1;
-    while (known.some((f) => f.id === k.idFor(this.rec.docId, title, nth))) nth++;
+    while (this.ids.has(k.idFor(this.rec.docId, title, nth))) nth++;
     this.titles.set(title, nth);
     const id = k.idFor(this.rec.docId, title, nth);
     const issue: Issue = {
@@ -178,12 +181,14 @@ class ReportRead {
     const was = known.find((f) => f.id === row.earlier) ?? covering;
     if (was?.closed && !was.deleted) issue.earlier = was.id;
     if (!(await k.raise(id, issue))) return false;
+    this.ids.add(id);
     this.issues.push({ title, finding: id });
     return true;
   }
 
   /** each row of a reply, in order. False when a finding could not be written */
   async takeAll(rows: Record<string, unknown>[], known: Known[]) {
+    for (const f of known) this.ids.add(f.id);
     for (const row of rows) {
       if (row && typeof row === 'object' && !(await this.take(row, known))) return false;
     }
