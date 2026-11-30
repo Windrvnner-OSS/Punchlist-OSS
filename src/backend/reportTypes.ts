@@ -98,7 +98,11 @@ export interface ReportKit {
    * one call, its reply read as JSON; null when it cannot be read. Throws when the service fails, or with
    * `code: 'cutoff'` and `partial` when the reply was cut off
    */
-  ask: (input: AskInput, keys: string[]) => Promise<Record<string, unknown> | null>;
+  ask: (
+    input: AskInput, keys: string[],
+    /** a reply `usable` refuses is sent back once with `wrong` */
+    sentBack?: { usable: (reply: Record<string, unknown> | null) => boolean; wrong: string },
+  ) => Promise<Record<string, unknown> | null>;
   /**
    * a reply naming an id it was not shown (the documents sent, and with `shown` those ids), or citing a document it
    * was not given, as `ask` refuses it (#1162)

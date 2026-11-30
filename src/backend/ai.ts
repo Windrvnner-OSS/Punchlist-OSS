@@ -1162,7 +1162,7 @@ export function nodeAi(o: AiOptions) {
       say: async (report) => { await say(dealId, { report }); },
       claim: (keys) => claimFree(dealId, keys),
       release: async (keys) => { if (o.shared) await release(dealId, keys).catch(() => undefined); },
-      ask: (input, keys) => askJson(input, keys),
+      ask: (input, keys, back) => (back ? askSentBack(input, keys, back.usable, back.wrong) : askJson(input, keys)),
       unusable: (sent, keys, shown) => docsUnusable(sent, false, keys, where, shown),
       send: async (rec, share) => {
         const r = await send(sentOf(dealId, [rec]), false, share);

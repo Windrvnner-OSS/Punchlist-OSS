@@ -92,9 +92,10 @@ export function readAsk(r: ReadAt, known: Known[]) {
 }
 
 /** a finding this report raised: its id is the one `idFor` gives the report and its title */
-function isOwn(k: ReportKit, doc: string, f: Known) {
-  for (let n = 1; n <= 5; n++) if (k.idFor(doc, f.title, n) === f.id) return true;
-  return false;
+/** which finding of its title this report raised, counting from 1; 0 when the finding is not one of its own */
+function ownOrdinal(k: ReportKit, doc: string, f: Known) {
+  for (let n = 1; n <= 5; n++) if (k.idFor(doc, f.title, n) === f.id) return n;
+  return 0;
 }
 
 /** the title as the model wrote it; a blank one is none (#1215) */
@@ -152,8 +153,10 @@ class ReportRead {
     if (!f.deleted) await this.cite(f.id, this.placed(row));
     // a finding this report raised itself, in a read that did not finish, is its own: a later draft that drops it
     // marks it
-    const own = isOwn(this.k, this.rec.docId, f);
-    this.issues.push(own ? { title: f.title, finding: f.id } : { title: f.title, covered: f.id });
+    const own = ownOrdinal(this.k, this.rec.docId, f);
+    // a read that resumes after a cut gets its earlier findings back as covered: the next of that title is the next one
+    if (own) this.titles.set(f.title, Math.max(this.titles.get(f.title) ?? 0, own));
+    this.issues.push(own > 0 ? { title: f.title, finding: f.id } : { title: f.title, covered: f.id });
   }
 
   /** a new issue: a finding of its own */
@@ -235,17 +238,34 @@ async function ask(r: ReportRead, known: Known[]) {
   const unusable = async (text: string) => (await cites(text)) || named(text);
   const input = { kind: 'report', split: true, model: k.models.standard, system: k.system, files: r.s.files, prompt,
     unusable };
+  // a reply with no issues list is sent back with what is wrong, once (#1212)
+  const sentBack = { usable: hasIssuesOrIsNotReport, wrong: NO_ISSUES };
   try {
-    return { reply: await k.ask(input, keys), cut: false };
+    return { reply: await k.ask(input, keys, sentBack), cut: false, rows: [] as unknown[], unusable };
   } catch (e) {
     if (!isCut(e)) throw e;
-    return { reply: null, cut: true };
+    const partial = (e as { partial?: { issues?: unknown } | null }).partial;
+    return { reply: null, cut: true, rows: listOf(partial?.issues), unusable };
   }
 }
 
 /** a reply that says the document is not a report by an outside advisor, and gives no issues */
 const notReport = (reply: Record<string, unknown>) => 'report' in reply && !yes(reply.report) && !('issues' in reply);
 
+const NO_ISSUES = 'the reply has no "issues" list; give "issues": [] when the report raises none';
+/** a reply is a read when it lists issues (an empty list says there are none) or says the file is not a report */
+const hasIssuesOrIsNotReport = (reply: Record<string, unknown> | null) =>
+  reply === null || 'issues' in reply || notReport(reply);
+
+/**
+ * A reply cut off keeps its entries before the last, which may be cut in two (#1162). One naming a finding it was not
+ * shown or a document it was not given fails the whole prefix. The read is not finished either way: one try is counted.
+ */
+async function raiseBeforeCut(r: ReportRead, got: Awaited<ReturnType<typeof ask>>, known: Known[]) {
+  const kept = got.rows.slice(0, -1);
+  if (!kept.length || (await got.unusable(JSON.stringify({ issues: kept })))) return;
+  await r.takeAll(kept as Record<string, unknown>[], known);
+}
 /**
  * Read one report. Returns the line to write; `'not'` when the model says it is not a report; `'lost'` when this PC
  * cannot send it; or null when the read could not finish (a reply that cannot be read, or one cut off at the length
@@ -270,7 +290,8 @@ export async function read(
     return 'lost';
   }
   const { r, got } = sentAndAsked;
-  if (!got.reply) return null;
+  if (got.cut) await raiseBeforeCut(r, got, known);
+  if (!got.reply || !hasIssuesOrIsNotReport(got.reply)) return null;
   if (notReport(got.reply)) return 'not';
   r.heard(got.reply);
   if (!(await r.takeAll(listOf(got.reply.issues) as Record<string, unknown>[], known))) return null;

@@ -548,10 +548,10 @@ describe('third-party reports at deal scale', () => {
     ]);
   });
 
-  it('a reply cut off at the length limit writes nothing, and is read again by the '
-    + 'next sweep', async () => {
+  it('a reply cut off at the length limit raises the issues before its last, writes no read, and is read again by '
+    + 'the next sweep (#1212)', async () => {
     const docs = room().filter((d) => d.name === 'Independent Engineer Report.pdf');
-    const { k, findings, calls } = kit(docs, {
+    const { k, findings, calls, log } = kit(docs, {
       answer: ({ kind, prompt, name }) => {
         if (kind !== 'report') return undefined;
         const r = readReply(prompt, name);
@@ -559,8 +559,10 @@ describe('third-party reports at deal scale', () => {
       },
     });
     await sweep(k);
-    expect(raisedTitles(findings).length).toBe(0);
+    expect(raisedTitles(findings)).toEqual(ISSUES['Independent Engineer Report.pdf'].slice(0, 6));
     expect(calls.filter((c) => c.kind === 'report').length).toBe(1);
+    expect(stateOf(log).read.size).toBe(0);
+    expect(stateOf(log).tries('read', docs[0].docId)).toBe(1);
   });
 
   it('a read that fails writes nothing; the next sweep reads it again', async () => {
@@ -1165,6 +1167,30 @@ describe('third-party reports in the app’s checks', () => {
     ).toEqual(five);
   });
 
+  it('a reply with no issues list is sent back once with what is wrong, then read (#1212)', async () => {
+    const five = ['A1 issue', 'A2 issue', 'A3 issue', 'A4 issue', 'A5 issue'];
+    const docs = recs().filter((r) => r.name === 'Market Consultant Report.pdf');
+    let first = true;
+    const reports = (c: Call) => {
+      if (!c.files.length) return sortReply(c.prompt);
+      if (!first) return readReply(c.prompt, '', five);
+      first = false;
+      return { report: true };
+    };
+    const s = setupReports(script, { d1: docs }, { shared: new Mem(), installId: 'pc1', checklist, reports });
+    await deal(s.repo);
+    val(await s.ai.firstPass('d1'));
+    await s.ai.settled();
+    const reads = s.reportCalls.filter((c) => c.files.length);
+    expect(reads.length).toBe(2);
+    expect(reads[1].prompt).toContain('the reply has no "issues" list');
+    expect(
+      val(await s.repo.list('finding', 'd1'))
+        .map((l) => (l.envelope.data as Finding).title)
+        .sort(),
+    ).toEqual(five);
+  });
+
   it('a sweep the service could not finish is taken up again, by the next first pass when nothing else asks '
     + 'for it', async () => {
     const docs = recs().filter((r) => r.name === 'Legal Due Diligence Report.pdf');
@@ -1306,5 +1332,109 @@ describe('a report read names the deal\'s findings by their ids (#1162)', () => 
       expect(await unusable(reply({ title: 'T', earlier: 'f_closed', covered: '' }))).toBe(false);
       // and the words of the reply are held to the same ids (docsUnusable's `shown`)
       expect(shownTo.at(-1)).toEqual(['f_open', 'f_closed']);
+    });
+});
+
+describe('an advisor report read that does not finish (#1212)', () => {
+  const name = 'Independent Engineer Report.pdf';
+  const docs = () => room().filter((d) => d.name === name);
+  const titles = (n: number) => Array.from({ length: n }, (_, i) => `Engineering issue number ${i + 1}`);
+  const cutWith = (issues: unknown[], rest: Record<string, unknown> = {}) =>
+    Object.assign(new Error('cut'), { code: 'cutoff', partial: { advisor: 'the advisor', issues, ...rest } });
+  type Asked = { kind: string; prompt: string; name: string };
+  /** the stand-in model's reply, cut once its rows (a listed finding comes back as a short one) pass `budget` */
+  const bySize = (all: string[], budget: number) => ({ kind, prompt, name: file }: Asked) => {
+    if (kind !== 'report') return undefined;
+    const reply = readReply(prompt, file, all);
+    const rows: unknown[] = [];
+    let size = 0;
+    for (const row of reply.issues) {
+      size += JSON.stringify(row).length;
+      if (size > budget) return cutWith([...rows, { title: 'the row the cut fell in' }]);
+      rows.push(row);
+    }
+    return reply;
+  };
+
+  it('a reply with no issues list is not a finished read; an empty list is', async () => {
+    const thin = kit(docs(), { answer: ({ kind }) => (kind === 'report' ? { report: true } : undefined) });
+    await sweep(thin.k);
+    expect(stateOf(thin.log).read.size).toBe(0);
+    expect(stateOf(thin.log).tries('read', docs()[0].docId)).toBe(1);
+    const none = kit(docs(), { answer: ({ kind }) => (kind === 'report' ? { advisor: 'a', issues: [] } : undefined) });
+    await sweep(none.k);
+    expect(stateOf(none.log).read.get(docs()[0].docId)?.issues).toEqual([]);
+  });
+
+  it('a reply cut off in its last issue keeps the issues before it, and the next read finds them covered', async () => {
+    const all = titles(7);
+    let cut = true;
+    const { k, findings, calls, log } = kit(docs(), {
+      answer: ({ kind, prompt, name: file }) => {
+        if (kind !== 'report') return undefined;
+        const reply = readReply(prompt, file, all);
+        if (!cut) return reply;
+        cut = false;
+        return cutWith([...reply.issues.slice(0, 6), { title: all[6].slice(0, 12) }]);
+      },
+    });
+    await sweep(k);
+    expect(raisedTitles(findings)).toEqual(all.slice(0, 6));
+    await sweep(k);
+    expect(raisedTitles(findings)).toEqual(all);
+    expect(calls.filter((c) => c.kind === 'report').length).toBe(2);
+    expect(stateOf(log).read.get(docs()[0].docId)?.issues.length).toBe(7);
+  });
+
+  it('a prefix that names a finding it was not shown raises nothing, and a cut before the issues makes no progress',
+    async () => {
+      const bad = kit(docs(), {
+        answer: ({ kind }) => (kind === 'report'
+          ? cutWith([{ title: 'A', covered: 'not an id', sources: [] }, { title: 'B' }]) : undefined),
+      });
+      await sweep(bad.k);
+      expect(raisedTitles(bad.findings)).toEqual([]);
+      const early = kit(docs(), { answer: ({ kind }) => (kind === 'report' ? cutWith([]) : undefined) });
+      await sweep(early.k);
+      expect(raisedTitles(early.findings)).toEqual([]);
+      expect(stateOf(early.log).tries('read', docs()[0].docId)).toBe(1);
+    });
+
+  it('two issues with one title keep their own findings when the read resumes after a cut', async () => {
+    const same = ['Inverter warranty is short', 'Inverter warranty is short'];
+    const id = (n: number) => `f_${docs()[0].docId}_${same[0]}_${n}`;
+    const row = (text: string) => ({
+      title: same[0], workstream: 'Technical', body: [text], sources: [{ doc: docs()[0].docId, page: 3, quote: text }],
+    });
+    let first = true;
+    const { k, findings } = kit(docs(), {
+      answer: ({ kind }) => {
+        if (kind !== 'report') return undefined;
+        if (first) {
+          first = false;
+          return cutWith([row('first wording'), { title: 'cut here' }]);
+        }
+        return { advisor: 'a', issues: [{ covered: id(1), sources: [] }, row('second wording')] };
+      },
+    });
+    await sweep(k);
+    await sweep(k);
+    expect([...findings.keys()].sort()).toEqual([id(1), id(2)]);
+  });
+
+  it('600 issues cut by output size are read within the three tries, and one needing a 4th call is left incomplete',
+    async () => {
+      const all = titles(600);
+      const fits = kit(docs(), { answer: bySize(all, 112_000) });
+      for (let sweeps = 0; sweeps < 3; sweeps++) await sweep(fits.k);
+      expect(raisedTitles(fits.findings).length).toBe(600);
+      expect(stateOf(fits.log).read.size).toBe(1);
+      const short = kit(docs(), { answer: bySize(all, 108_000) });
+      for (let sweeps = 0; sweeps < 5; sweeps++) await sweep(short.k);
+      expect(stateOf(short.log).read.size).toBe(0);
+      expect(stateOf(short.log).tries('read', docs()[0].docId)).toBe(3);
+      expect(short.calls.filter((c) => c.kind === 'report').length).toBe(3);
+      expect(raisedTitles(short.findings).length).toBeGreaterThan(0);
+      expect(raisedTitles(short.findings).length).toBeLessThan(600);
     });
 });
