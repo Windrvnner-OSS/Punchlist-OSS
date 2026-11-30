@@ -1422,6 +1422,17 @@ describe('an advisor report read that does not finish (#1212)', () => {
     expect([...findings.keys()].sort()).toEqual([id(1), id(2)]);
   });
 
+  it('a read that did not finish asks for another sweep while it has tries left, and not on its last', async () => {
+    const cut = ({ kind }: Asked) => (kind === 'report' ? cutWith([{ title: 'A' }, { title: 'B' }]) : undefined);
+    const { k } = kit(docs(), { answer: cut });
+    let again = 0;
+    k.again = () => {
+      again++;
+    };
+    for (let sweeps = 0; sweeps < 3; sweeps++) await sweep(k);
+    expect(again).toBe(2);
+  });
+
   it('600 issues cut by output size are read within the three tries, and one needing a 4th call is left incomplete',
     async () => {
       const all = titles(600);

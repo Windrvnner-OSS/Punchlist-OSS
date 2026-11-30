@@ -135,6 +135,8 @@ export interface ReportKit {
   /** a finding's fixed id: the same on every PC for the same report and issue */
   idFor: (doc: string, title: string, n: number) => string;
   system: string;
+  /** ask for another sweep: a read that did not finish and has tries left is taken up again (#1212) */
+  again?: () => void;
 }
 
 /** paths shown to the fast model in one call when sorting */
