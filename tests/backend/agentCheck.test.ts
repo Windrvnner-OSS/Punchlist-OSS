@@ -4,7 +4,7 @@
  * gap with its places, or as a weak look that must never be taken for a gap.
  */
 import { describe, expect, it } from 'vitest';
-import { checkBatch, checkLine } from '../../src/backend/agentCheck';
+import { checkBatch, checkLine, findDocuments } from '../../src/backend/agentCheck';
 import type { Checked, CheckQuestion } from '../../src/backend/agentCheckLoop';
 import type { Source } from '../../src/domain/model';
 
@@ -92,5 +92,21 @@ describe('one batch of checklist items', () => {
   it('lets an unreachable service through', async () => {
     const agent = { check: async () => { throw Object.assign(new Error('x'), { code: 'unreachable' }); } };
     await expect(checkBatch({ agent, model: 'fast', dealId: 'd1' }, items)).rejects.toThrow();
+  });
+});
+
+describe('finding the documents a request is answered from', () => {
+  const request = { id: 'read', text: 'The lock-up ratio' };
+
+  it('gives the documents the agent read', async () => {
+    const { run } = agentOf({ docs: ['doc_1', 'doc_2'] });
+    expect(await findDocuments(run, request)).toEqual(['doc_1', 'doc_2']);
+  });
+
+  it('keeps a document the agent chose but could not open, so the read that follows fails on it, not on nothing', async () => {
+    const { run } = agentOf({ docs: [], unread: ['doc_9'] });
+    expect(await findDocuments(run, request)).toEqual(['doc_9']);
+    const some = agentOf({ docs: ['doc_1'], unread: ['doc_9'] });
+    expect(await findDocuments(some.run, request)).toEqual(['doc_1', 'doc_9']);
   });
 });

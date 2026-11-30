@@ -75,7 +75,8 @@ export const FIND_FOR = 'Find the documents that answer the request below, and r
 
 /**
  * The documents the agent reads to answer `request` (`lead`: how it is put to the agent; by default, whether a finding
- * still stands), by id. Nothing is picked for it; what it opens is what it chose. A run that ran out of turns gives what
+ * still stands), by id. Nothing is picked for it; what it opens is what it chose, and so is what it could not
+ * open. A run that ran out of turns gives what
  * it had read by then; a run that failed having read nothing, or the service not being reachable, throws.
  */
 export async function findDocuments(
@@ -84,5 +85,7 @@ export async function findDocuments(
   const question = questionFor(run, [request]);
   const done = await run.agent.check({ ...question, message: `${lead}\n\n${checkLine(request)}` });
   if (done.outcome === 'failed' && !done.docs.length) throw new Error(FAILED);
-  return done.docs;
+  // a document it chose but could not open stays among them: the read that follows then fails on it, and a document
+  // that is not there is never taken for one that says nothing
+  return [...done.docs, ...done.unread];
 }
