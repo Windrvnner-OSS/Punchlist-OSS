@@ -769,24 +769,33 @@ export function nodeDocuments(o: DocumentsOptions) {
     folders: DealFolder[],
   ): Promise<number> {
     let unreadCount = 0;
+    let namedCount = 0;                                   // every name added to `names`, for the timing
     for (const d of all(dealId).values()) {
-      const place = [d, ...(d.copies ?? [])].find((p) => p.folder === ATTACHED);
-      const unindexed = !!o.index && !o.index.has(dealId, d.docId);
-      if (!place || (d.words !== undefined && !unindexed)) continue;
+      const places = [d, ...(d.copies ?? [])];
+      const place = places.find((p) => p.folder === ATTACHED);
+      if (!place) continue;
       // a place leading out of the folder is not read (#1156)
       const at = insideRoot(attachments, place.rel);
-      if (at === null || !fs.existsSync(at)) continue;
+      // an attached file that is not there (not yet synced here, or taken away) is named; one a folder also holds is not lost
+      if ((at === null || !fs.existsSync(at)) && places.every((p) => p.folder === ATTACHED)) {
+        names.push(place.name);
+        namedCount++;
+        continue;
+      }
+      const unindexed = !!o.index && !o.index.has(dealId, d.docId);
+      if ((d.words !== undefined && !unindexed) || at === null || !fs.existsSync(at)) continue;
       const read = await readFile(dealId, d.docId, place.name, at, d, false);
       if (read.textUnread) {
         names.push(place.name);
         unreadCount++;
+        namedCount++;
       }
       if (!wordsChanged(d.words, read.words) && read.pages === d.pages) continue;
       const line = { docId: d.docId, hash: d.hash, name: place.name, folder: ATTACHED, rel: place.rel, size: d.size };
       say(dealId, { ...line, ...readOf(read) });
     }
     if (unreadCount) for (const f of folders) unreadAt.add(placeKey(f.path, ''));
-    return unreadCount;
+    return namedCount;
   }
 
   // ---- indexing

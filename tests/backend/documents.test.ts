@@ -2123,6 +2123,20 @@ describe('a place named by a record stays inside the folder it is in (#1156)', (
       expect(wordIndex(nodeFolder(path.join(root, 'local-office'))).has('d1', idOf(bytes))).toBe(false);
     });
   }
+  it('names an attachment whose file is gone, on every run, and the look at the folders still finds nothing new', async () => {
+    const root = tmp(); const vdr = path.join(root, 'vdr'); put(vdr, 'a.pdf', pdf('inside'));
+    const kept = Array.from({ length: 40 }, (_, i) => pdf(`attached ${i}`));
+    const rel = (i: number) => `d1/office/attached ${i}.pdf`;
+    for (const [i, bytes] of kept.entries()) put(path.join(root, 'shared', 'attachments'), rel(i), bytes);
+    keepLines(root, kept.map((bytes, i) => olderLine(ATTACHED, bytes, rel(i), [`attached${i}`], 1)));
+    const x = pc(root, 'office', undefined, { index: true });
+    fs.rmSync(path.join(root, 'shared', 'attachments', rel(3)));
+    fs.rmSync(path.join(root, 'shared', 'attachments', rel(7)));
+    for (let run = 0; run < 2; run++) {
+      expect((await indexAll(x, vdr)).log).toContainEqual(expect.stringMatching(/^2 files could not be read: .*attached [37]\.pdf/));
+    }
+    expect(val(await x.docs.freshen!('d1'))).toBe('same');   // naming them does not make the next look read the folders again
+  }, 120000);
   it('never opens a file of a deal folder that a record places outside that folder', async () => {
     const root = tmp(); const vdr = path.join(root, 'vdr'); const bytes = pdf('outside');
     put(vdr, 'a.pdf', pdf('inside')); put(root, 'outside.pdf', bytes);
