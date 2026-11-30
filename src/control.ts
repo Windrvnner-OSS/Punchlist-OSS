@@ -365,7 +365,8 @@ const SPEC = {
       + 'are reports.', 10, 1000),
     coreBest: count(100, "How many of a deal's best-ranked documents head the core set, and are described up front "
       + '(not the pool the fast model picks from; that is limits.shortlist).', 10, 1000),
-    titleWords: count(40, "How many words of a document's first page make its title in the search index.", 5, 200),
+    titleWords: count(40, "How many words of a document's first page make its title in the search index. A change applies "
+      + 'to documents indexed after it; those already indexed keep their title until read again.', 5, 200),
     keywordsKept: count(30, 'Most search terms kept from the model\'s description of a document, and the most it is '
       + 'asked for.', 5, 200),
     whyWords: count(20, 'Most words the model is asked to use for the one-sentence reason it gives with a suggested '
