@@ -82,6 +82,8 @@ type Answered = {
   thread?: ModelThread;
   /** the action the model offers under its answer, as it gave it: the app checks it (app/answerOffer.ts) */
   offer?: unknown;
+  /** the question ids the answer's text names, each once, in order, as the model wrote them (before their numbers) */
+  named: string[];
 };
 /** the agent's limits, its options with their defaults */
 type Limits = {
@@ -345,7 +347,7 @@ class Answering {
     const thread = this.conversation.thread();
     const research = { steps: run.steps.map((s) => ({ ...s })), ms: kit.now() - run.progress.t0, read };
     const offer = reply.offer === undefined ? {} : { offer: offerOf(reply.offer, numbers) };
-    return ok({ ...fitted, read, research, ...(thread ? { thread } : {}), ...offer });
+    return ok({ ...fitted, read, research, named: questionIdsIn(said), ...(thread ? { thread } : {}), ...offer });
   }
 
   /** an attached document's step shows the places the answer cites in it */
