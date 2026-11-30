@@ -80,9 +80,10 @@ import {
 import { docFamilies } from './related';
 import type { ChangeList } from './convert';
 import { chatAgent, type AgentKit, type Sent, type Cited } from './agent';
+import { earlierAgent, type FoundEarlier } from './agentEarlier';
 import { AI_DRAFTED, questionIdsIn, questionsForIds, responseHeader } from './qaRow';
 import { citesUnsent, docHandle, docsUnusable, namesOnlyShown, sentAs, unknownIds, unknownInPairs } from './recordIds';
-import type { DealDoc, Looked, Unusable } from './agentKit';
+import type { DealDoc, Looked, QuestionRecord, Unusable } from './agentKit';
 import { checkBatch, checkLine, findDocuments, type BatchResult } from './agentCheck';
 import { checkAgent } from './agentCheckLoop';
 import { treeKit } from './agentTreeKit';
@@ -954,9 +955,14 @@ export function nodeAi(o: AiOptions) {
   type Talk = Ask & ConverseInput & { tried?: number };
   /** a turn's reply as text: its text, or the tool calls it made */
   const conversedText = (r: Conversed) => r.text || JSON.stringify(r.calls ?? '');
+  /**
+   * the reply a caller's check of it reads: the tool calls where there are any, as the loop reads them (`replyOf`),
+   * else the text; words a service sends along with a call are not the reply
+   */
+  const checkedText = (r: Conversed) => (r.calls?.length ? JSON.stringify(r.calls) : r.text);
   /** a turn its caller still cannot use fails as an empty one in a conversation does, to be asked again (#1105) */
   async function refuseUnusable(r: Conversed, unusable?: Unusable): Promise<void> {
-    if (unusable && await unusable(conversedText(r))) throw new Error('The reply could not be used.');
+    if (unusable && await unusable(checkedText(r))) throw new Error('The reply could not be used.');
   }
   // Only a turn that begins a conversation is asked again, and as a new one: in a kept conversation the failed or empty turn
   // may already be part of it (North keeps it), and asking there again would send the turn, and its documents, twice, or an
@@ -978,7 +984,7 @@ export function nodeAi(o: AiOptions) {
     };
     if (input.results?.length || input.conversation) return once();
     const failed = async (r: Conversed) => (!String(r.text ?? '').trim() && !r.calls?.length)
-      || (!!unusable && await unusable(conversedText(r)));
+      || (!!unusable && await unusable(checkedText(r)));
     return retried(once, failed, tried);
   };
   /** models that refused a way of calling tools in this run of the app, and the way they stepped down to */
@@ -2128,10 +2134,6 @@ export function nodeAi(o: AiOptions) {
   type Alike = { id: string; n: number; text: string; response: string; by: string; ai: boolean };
   type AlikeQuestion = Pick<Question, 'id'> & Partial<Pick<Question,
     'n' | 'text' | 'response' | 'askedBy' | 'status' | 'provenance'>>;
-  const ALIKE = 5;                                                               // earlier responses one draft is shown at most
-  const ALIKE_SHARE = 0.5;                                                       // of the question's weight in words, how much another question must share to be shown
-  /** the words of a text as `words` gives them for the deal (its short names given their long form), and with each hyphenated word also written whole, so "lock-up" and "lockup" meet */
-  const alikeWords = (t: string, dealId: string) => new Set([...words(t, dealId), ...words(t.replace(/(\p{L})[-\u2010\u2011\u2013](?=\p{L})/gu, '$1'), dealId)]);
   /** A spacing-only edit can move the boundary without changing the quoted characters (#287). */
   function draftCitationStart(response: string, prefixLength: number | undefined): number {
     if (prefixLength === undefined) return 0;
@@ -2156,31 +2158,46 @@ export function nodeAi(o: AiOptions) {
     const draftCitationPrefixLength = quotation.replace(/\s/g, '').length;
     return sources.map((source) => ({ ...source, draftCitationPrefixLength }));
   }
-  /**
-   * The responses on a deal to questions that read like this one, likeliest first: every other question a person marked
-   * Answered or Closed (a typed response leaves a question open until a person marks it, so it may not have been given yet),
-   * ranked by the words they share, each word weighed by how rare it is in the deal's questions, so "lock-up" counts
-   * for more than "provide". A thousand questions take a few milliseconds; no model is asked. Deleted questions are not
-   * listed (their records are gone from the deal), and nor is the question itself.
-   */
-  async function alike(dealId: string, questionId: string, text: string): Promise<Alike[]> {
-    const mine = alikeWords(text, dealId); if (!mine.size) return [];
+  type Reusable = AlikeQuestion & Required<Pick<Question, 'n' | 'text' | 'response'>>;
+  /** the questions a draft may reuse: others a person marked Answered or Closed, each with its response */
+  async function answeredBeforeDraft(dealId: string, questionId: string): Promise<Reusable[]> {
     const questions = await live<AlikeQuestion>('question', dealId) ?? [];
-    const log = questions.filter((q) => q.id !== questionId && q.text?.trim());
-    const sets = log.map((q) => alikeWords(q.text!, dealId)); const df = new Map<string, number>();
-    for (const set of sets) for (const w of set) if (mine.has(w)) df.set(w, (df.get(w) ?? 0) + 1);     // how rare a word is, counted over the whole log
-    const weight = (w: string) => Math.log(1 + (log.length + 1) / ((df.get(w) ?? 0) + 1)); let whole = 0; for (const w of mine) whole += weight(w);
-    const given = (q: (typeof log)[number]) => !!q.response?.trim() && (q.status === 'answered' || q.status === 'closed') && typeof q.n === 'number';
-    return log.map((q, k) => { if (!given(q)) return { q, share: 0 }; let got = 0; for (const w of mine) if (sets[k].has(w)) got += weight(w); return { q, share: got / whole }; })
-      .filter((x) => x.share >= ALIKE_SHARE).sort((a, b) => b.share - a.share || a.q.n! - b.q.n!).slice(0, ALIKE)
-      .map(({ q }) => ({
-        id: q.id,
-        n: q.n!,
-        text: q.text!,
-        response: priorResponse(q.response!, q.provenance),
-        by: (q.askedBy ?? '').trim(),
-        ai: q.provenance?.origin === 'ai',
-      }));
+    return questions.filter((q): q is Reusable =>
+      q.id !== questionId && !!q.text?.trim() && !!q.response?.trim() && typeof q.n === 'number'
+      && (q.status === 'answered' || q.status === 'closed'));
+  }
+  const EARLIER_SEARCH = 'Find the responses already given on this deal to a question that asks what this one asks. '
+    + 'Search the Q&A log with your own words, then answer with the ids of those that answer it as it is asked.';
+  /**
+   * The responses on a deal to questions that ask what this one asks, in the order the model named them (#1571). A
+   * model on the fast tier searches the deal's Q&A log with its own queries, using the chat's search tool
+   * (agentEarlier.ts), but only among the questions a person marked Answered or Closed, which have a response (a typed
+   * response leaves a question open until a person marks it, so it may not have been given yet). Deleted questions are
+   * not listed (their records are gone from the deal), and nor is the question itself. No question to search means no
+   * call; a search that cannot be completed fails, never reads as "none".
+   */
+  async function earlierOn(dealId: string, text: string, pool: Reusable[], model: string): Promise<Result<Alike[]>> {
+    if (!pool.length) return ok([]);
+    const kit: AgentKit = { ...agentKit, questions: async () => pool as QuestionRecord[] };
+    const question = { deals: [dealId], withDeal: false, model, about: '', history: '', must: {},
+      message: `${EARLIER_SEARCH}\n\nThe question: ${text}` };
+    let found: FoundEarlier;
+    try {
+      found = await earlierAgent(kit, agentOpts).find(question);
+    } catch (e) {
+      return failure(e, `${SERVICE} did not answer`);
+    }
+    if (found.outcome !== 'answered') {
+      return fail({ kind: 'failed', message: 'Earlier responses could not be searched' });
+    }
+    return ok(found.ids.flatMap((id) => pool.filter((q) => q.id === id)).map((q) => ({
+      id: q.id,
+      n: q.n,
+      text: q.text,
+      response: priorResponse(q.response, q.provenance),
+      by: (q.askedBy ?? '').trim(),
+      ai: q.provenance?.origin === 'ai',
+    })));
   }
   const one = (t: string) => t.replace(/\s+/g, ' ').trim();
   /** what a draft is told of earlier responses: each named only by its question's id, never its number (#286, #1105) */
@@ -2233,10 +2250,14 @@ export function nodeAi(o: AiOptions) {
     async stop(runId) { return ok(agent.stop(runId)); },
     // A draft goes to the standard model: only the main conversation uses the model the person chose.
     async draft(i) {
-      // Responses already given to questions like this one, from any party: the deal's Q&A log is searched by words, with no model
-      const earlier = await alike(i.dealId, i.questionId, i.questionText);
-      if (!o.docs.records(i.dealId).length && !earlier.length) return ok({ status: 'none', text: '', sources: [] });
+      // Responses already given to this question, from any party: a model searches the deal's Q&A log for them (#1571)
+      const pool = await answeredBeforeDraft(i.dealId, i.questionId);
+      if (!o.docs.records(i.dealId).length && !pool.length) return ok({ status: 'none', text: '', sources: [] });
       let m: Awaited<ReturnType<typeof models>>; try { m = await models(); } catch (e) { return failure(e, `${SERVICE} did not answer`); }
+      const searched = await earlierOn(i.dealId, i.questionText, pool, m.fast);
+      if (!searched.ok) return searched;
+      const earlier = searched.value;
+      if (!o.docs.records(i.dealId).length && !earlier.length) return ok({ status: 'none', text: '', sources: [] });
       const asAnswered = (q: Alike) => `As answered ${q.by ? `to ${q.by} ` : ''}(Q${q.n})`;
       const prior = priorResponses(earlier);
       const ask = `Draft a response to this question from the documents: ${i.questionText}${prior}\nIf ${earlier.length ? 'neither the documents nor those responses answer' : 'the documents do not answer'} it, say so with "status": "none" and nothing else.\nThe response must be under ${control.limits.modelTextMax.toLocaleString('en-US')} characters (it goes into one Excel cell); if it would be longer, cut it down to what matters.`;
