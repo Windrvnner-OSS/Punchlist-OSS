@@ -1,6 +1,6 @@
 // Fails when an allowance file grows relative to main: every entry, whether it cites an issue or a decision, may only
 // be kept, lowered or removed, and a decision must already be on main's scripts/verified-decisions.json.
-// Three unchanged display entries can switch from their original issues to the decision in #1384.
+// A few unchanged display entries can switch from their original issues to the decision in #1384.
 // A pane-of-glass issue entry may move to the new text of an edited line (scripts/allowance-moves.mjs).
 // Needs full history (CI's static job has it).
 import { existsSync, readFileSync } from 'node:fs';
@@ -14,12 +14,14 @@ const verifiedFile = 'scripts/verified-decisions.json';
 const displayDecision = 'Formatting a value for display, and screen-only state such as focus, an open menu, '
   + 'or scroll position, stay in `src/ui` (#1384).';
 
-// Exact original entries reviewed under #1240, including the three matches on the research label's line.
+// Exact original entries reviewed under #1240 and #1398, including the three matches on the research label's line.
 const reviewedDisplayEntries = [
   [1245, 1, 'src/ui/docPanel.tsx', 'pattern', 'const isNumber = (cell: string) => /^[\\d.,()%-]+$/.test(cell);'],
   [1376, 3, 'src/ui/research.tsx', 'pattern',
     "const now = (text: string) => text.replace(/^Searched /, 'Searching ')"
     + ".replace(/^Reviewed /, 'Reviewing ').replace(/^Listed /, 'Listing ');"],
+  // The menu draws its last, already ordered option under a rule (decisions.md, dropdown order; design.md, Menus).
+  [1398, 1, 'src/ui/filterMenu.tsx', 'list', 'const middle = pinLast ? rest.slice(0, -1) : rest;'],
 ];
 
 // On the branch introducing an allowance, main's own screens are the record of the exceptions that already exist.
