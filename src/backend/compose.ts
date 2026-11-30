@@ -54,7 +54,7 @@ export interface BackendOptions {
   checklist?: AiOptions['checklist'];
   clock?: () => string;
   /** passed through to the checks, for tests that want small batches */
-  tuning?: Pick<AiOptions, 'width' | 'batch' | 'shortlist'>;
+  tuning?: Pick<AiOptions, 'width' | 'batch'>;
   /** the times PCs share a deal's checks by (short ones in tests) */
   timing?: AiOptions['timing'];
   /** whether this PC's own files are in sync with the shared folder: the shell asks Windows; tests stand in */

@@ -181,9 +181,11 @@ The code is in `src/backend/ai.ts`, `agent.ts`, and `lenient.ts`.
 
 - **There is one way of asking.** The app picks a handful of documents (`limits.docsPerCall`, 8 by default), uploads them or sends them inline according to the provider route, asks a question, and reads a JSON answer.
   Larger sets of documents are batched across calls.
-- **Picking the handful.** A keyword ranking with no model (by paths, words, summaries, and synonyms) comes first, and then the fast model picks from the top results; the chat's search reads a page of the ranking as it stands, with no pick.
-  A finding's recheck and its reassessment pick nothing by words: they read what the finding cites, the arrivals named
-  for it, and the documents the check agent chooses to read.
+- **Choosing the handful.** Nothing is picked by words. A draft, a memo summary and a memo risk read what they must have
+  (attachments, a finding's own documents) and the documents the check agent chooses to read (`findFor` in `ai.ts`,
+  the path a finding's recheck takes); a second round asks the agent again for what the first answer says is still
+  needed. A finding's recheck and its reassessment read what the finding cites, the arrivals named for it, and the
+  agent's reads. The chat's search reads a page of the agent's own search ranking as it stands.
 - **The deal is the retrieval boundary.** A question on a deal reads only that deal's documents.
 - **Nothing unverifiable is passed on.** Replies are read leniently, but a citation is kept only if it names a document that was sent and a page that document has.
 - **Model tiers.** The fast model sorts and the standard model answers. For automated checks, Thorough is a fallback
