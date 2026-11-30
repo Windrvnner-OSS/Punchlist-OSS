@@ -2268,14 +2268,14 @@ export function nodeAi(o: AiOptions) {
     brief: async () => ok([]),
     rules: EARLIER_RULES,
   });
+  /** an answer in the asked form: question ids and "None.", each on a line of its own, as the chat shows them */
+  const inAskedForm = (answer: string) => answer.split('\n').every((line) => /^(Q\d+|None\.)?$/.test(line.trim()));
   /**
    * The responses on a deal to questions that ask what this one asks, in the order the model named them (#1571): the
    * chat agent's loop (agent.ts) searches the Q&A log with its own queries, among only the questions in `pool`. No
-   * question to search means no call; a search that cannot be completed fails, never reads as "none". An answer that is not
-   * ids and "None." on lines of their own, or that came before any search, is a failed search.
+   * question to search means no call; a search that cannot be completed fails, never reads as "none". An answer
+   * that is not ids and "None." on lines of their own, or that came before any search, is a failed search.
    */
-  /** an answer in the asked form: question ids and "None.", each on a line of its own, as the chat shows them */
-  const inAskedForm = (answer: string) => answer.split('\n').every((line) => /^(Q\d+|None\.)?$/.test(line.trim()));
   async function earlierOn(dealId: string, text: string, pool: Reusable[], model: string): Promise<Result<Alike[]>> {
     if (!pool.length) return ok([]);
     const question = { deals: [dealId], withDeal: false, model, about: '', history: '', must: {},

@@ -118,7 +118,9 @@ describe('a draft asks a model to search the Q&A log for earlier responses', () 
   });
 
   it('fails the draft when the model answers without having searched the Q&A log', async () => {
-    const s = setup((c) => (isDraft(c) ? { status: 'none' } : {}), { d1: [FA] }, { earlier: () => ({ text: 'None.' }) });
+    const s = setup((c) => (isDraft(c) ? { status: 'none' } : {}), { d1: [FA] }, {
+      earlier: () => ({ text: 'None.' }),
+    });
     await deal(s.repo);
     await questions(s.repo, [answered(1, 'Which lock-up ratio applies?')]);
     expect((await draftOf(s)).ok).toBe(false);
