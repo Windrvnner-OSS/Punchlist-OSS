@@ -1268,7 +1268,8 @@ describe('drafts, reassessments, the brief, the import layout and whether an ans
     for (const t of ['The agreed ratio is 1.25x', 'Which lock-up ratio was agreed', 'Sponsor counsel', 'Q12', 'response to']) expect(asked[0].prompt).not.toContain(t); expect(sentNames(asked[0])).toEqual(expect.arrayContaining([FA.name, TS.name]));   // the findings' own documents are read
     // a write-up is kept as the model wrote it, whatever words it uses: nothing is sent back for saying what
     // lenders should do
-    const said = await make(risk(() => true)); const kept = val(await said.ai.memo!('d1')).risks![0];
+    const said = await make(risk(() => true));
+    const kept = val(await said.ai.memo!('d1')).risks![0];
     expect(kept.body![0]).toContain('The lenders should insist on 1.30x.');
     expect(said.calls.filter(isRisk).map((c) => c.model)).toEqual(['standard']);
   });
@@ -1990,7 +1991,8 @@ describe('the first pass', () => {
     it('a reassessment whose detail runs over is asked for again, and fails if it always does', async () => {
       const good = (c: Call) => ({ body: fits, sources: [{ doc: tag(c, FA), page: 14 }] });
       const make = async (reply: (c: Call, n: number) => object) => {
-        const s = setup(reply); await deal(s.repo);
+        const s = setup(reply);
+        await deal(s.repo);
         await finding(s.repo, 'f_1', 'Lock-up differs', { sources: [{ doc: FA.name, loc: 'p. 14', docId: FA.docId }] });
         return s;
       };

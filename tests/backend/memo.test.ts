@@ -121,7 +121,9 @@ describe('the deal memo’s ratings and summary', () => {
     const said = {
       paragraphs: ['A solar project. The lenders should insist on a higher contingency. We recommend a P90 case.'],
     };
-    const s = setup(by({ f_1: 'High' }), () => said); await deal(s.repo); await finding(s.repo, 'f_1', 'One');
+    const s = setup(by({ f_1: 'High' }), () => said);
+    await deal(s.repo);
+    await finding(s.repo, 'f_1', 'One');
     expect(val(await s.ai.memo!('d1')).summary).toEqual(said.paragraphs);
     expect(s.sums).toHaveLength(1);
     expect(s.sums[0].prompt).toContain('no advice');
