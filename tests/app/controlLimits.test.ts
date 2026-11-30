@@ -39,6 +39,24 @@ const BATCHES: Limit[] = [
   ['limits.keywordsKept', 30, 5, 200],
 ];
 
+/** limits on how much the model or a person writes into a record, and how much the app keeps */
+const WRITES_AND_KEEPS: Limit[] = [
+  ['memo.riskWords', 200, 50, 1000],
+  ['memo.summaryWords', 170, 50, 1000],
+  ['memo.riskTitleWords', 12, 3, 50],
+  ['limits.whyWords', 20, 5, 200],
+  ['limits.modelTextMax', 30_000, 1000, 32_000],
+  ['limits.titleMax', 300, 50, 1000],
+  ['limits.dealNameMax', 120, 40, 255],
+  ['limits.folderLabelMax', 60, 20, 255],
+  ['limits.undoKept', 200, 50, 5000],
+  ['limits.auditEntries', 200, 10, 100_000],
+  ['limits.putAwayKept', 2000, 100, 100_000],
+  ['limits.folderChatsKept', 30, 5, 1000],
+  ['limits.openPdfsKept', 20, 1, 500],
+  ['limits.historyTurns', 6, 1, 50],
+];
+
 const at = (c: Control, path: string): number => {
   const [group, key] = path.split('.');
   return (c as unknown as Record<string, Record<string, number>>)[group][key];
@@ -50,7 +68,7 @@ const withValue = (path: string, value: number): Control => {
   return copy as unknown as Control;
 };
 
-describe.each([['retries', RETRIES], ['batch', BATCHES]])('the %s limits in the control file', (_name, limits) => {
+describe.each([['retries', RETRIES], ['batch', BATCHES], ['writing and keeping', WRITES_AND_KEEPS]])('the %s limits in the control file', (_name, limits) => {
   it.each(limits)('%s ships as %i, with a note', (path, shipped) => {
     expect(at(control, path)).toBe(shipped);
     expect(notes[path]).toMatch(/\S/);

@@ -164,6 +164,11 @@ const SPEC = {
     ),
     medium: text('Affects terms in the documents or the base case', 'What a Medium risk means in the deal memo.', 1, 160),
     low: text('No effect on terms', 'What a Low risk means in the deal memo.', 1, 160),
+    riskWords: count(200, 'Most words in the write-up of one key risk in the deal memo. A longer one is sent back to '
+      + 'be shortened, and kept as the model wrote it if it stays long.', 50, 1000),
+    summaryWords: count(170, "Most words the model is asked to write in the memo's one-page summary; the summary and "
+      + "its table must still fit the memo's first page.", 50, 1000),
+    riskTitleWords: count(12, 'Most words the model is asked to use for the title of a risk in the deal memo.', 3, 50),
     keyRisks: count(8, 'Most High and Medium risks written out in the body of the deal memo; every High risk is, and the rest go to its appendix.', 1, 20),
   },
   north: {
@@ -359,6 +364,22 @@ const SPEC = {
     titleWords: count(40, "How many words of a document's first page make its title in the search index.", 5, 200),
     keywordsKept: count(30, 'Most search terms kept from the model\'s description of a document, and the most it is '
       + 'asked for.', 5, 200),
+    whyWords: count(20, 'Most words the model is asked to use for the one-sentence reason it gives with a suggested '
+      + 'answer.', 5, 200),
+    modelTextMax: count(30_000, 'Most characters of one text (a response, a note) the model is given from a record. '
+      + 'Kept under the 32,767 characters a spreadsheet cell holds, so that an exported text is never cut.', 1000, 32_000),
+    titleMax: count(300, 'Most characters in the title a person gives a finding.', 50, 1000),
+    dealNameMax: count(120, 'Most characters in the name of a deal, "Project " included. A recovered copy adds '
+      + ' (recovered) to its name.', 40, 255),
+    folderLabelMax: count(60, "Most characters in a deal folder's label.", 20, 255),
+    undoKept: count(200, 'Settled operations kept for Undo. The journal may hold 50 more before the oldest are '
+      + 'pruned; the last import of each deal is always kept.', 50, 5000),
+    auditEntries: count(200, "Most entries of a record's change history read for its audit trail.", 10, 100_000),
+    putAwayKept: count(2000, 'Suggestions put away with Not this one that are remembered on a PC; past this many the '
+      + 'oldest come back as suggestions.', 100, 100_000),
+    folderChatsKept: count(30, 'Conversations the chat agent keeps its folder reads for.', 5, 1000),
+    openPdfsKept: count(20, 'Documents converted to PDF that are kept for the documents a person has open.', 1, 500),
+    historyTurns: count(6, 'Most recent messages of a chat sent to the model with the next question.', 1, 50),
     describeTries: count(3, 'Times a document the model cannot describe, or a look or read of it that cannot finish, is '
       + 'tried before it is left alone for good; it is still found by its path and its words. Later tries wait '
       + 'timings.describeRest, then five times as long after each failure.', 1, 5),
