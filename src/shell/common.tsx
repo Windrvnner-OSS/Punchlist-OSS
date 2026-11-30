@@ -69,6 +69,7 @@ export async function run(store: Store) {
   window.addEventListener('pagehide', () => store.closing());
 
   // editField.tsx listens to this event: a field sends its own text again once the app is connected
+  store.onNavigate((hash) => { location.hash = hash; });
   store.onConnected(() => window.dispatchEvent(new Event(CONNECTED)));
   store.watchSignIn();     // read-only while nobody is signed in to Intelligence (desktop)
   render(<App store={store} />, document.getElementById('root')!);

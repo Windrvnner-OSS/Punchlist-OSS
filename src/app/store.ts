@@ -19,7 +19,7 @@ import type { Command, Plan } from './command';
 import { fingerprint, firstReadableVersionData, sameContent } from '../domain/versions';
 import type { ShownNote, DeletedCopy } from './commands/keptVersions';
 import { settleChecklistFilter } from './checklistView';
-import { type State, type Message, type Prefs, type PageState, type Conflict, initialState, DEFAULT_PREFS, FIRM, versionsWord, bucketOf, deleteWaits } from './state';
+import { type State, type Message, type Prefs, type PageState, type Conflict, initialState, DEFAULT_PREFS, FIRM, versionsWord, bucketOf, deleteWaits, hashOfRoute } from './state';
 import { conflictLabel, findingName } from './recordLabel';
 import { z } from 'zod';
 import type { Services, ConversationStore } from '../ports';
@@ -2001,7 +2001,7 @@ export class Store {
     const route = this.state.ui.route;
     if ('dealId' in route && route.dealId === dealId) {
       const sel = this.state.ui.selectedQuestion; this.ui({ selectedQuestion: sel ? ids[sel] ?? null : null });
-      if (typeof location !== 'undefined') location.hash = movedHash(location.hash.slice(1), ids);
+      this.moveTo(movedHash(hashOfRoute(route), ids));
       void this.loadDeal(copyId);
     }
     const open = this.state.prefs.qaOpen[dealId]; if (open && ids[open]) this.setPrefs({ qaOpen: { ...this.state.prefs.qaOpen, [copyId]: ids[open] } });
@@ -2089,6 +2089,15 @@ export class Store {
   private stopProbe() {
     if (this.probe) { clearInterval(this.probe); this.probe = null; }
     if (this.state.net.down) this.set({ ...this.state, net: { ...this.state.net, down: false } });
+  }
+  private navigators = new Set<(hash: string) => void>();
+  /** told the address to show when the app moves the page itself (a deal kept as a copy): the window sets its hash */
+  onNavigate(listener: (hash: string) => void): () => void {
+    this.navigators.add(listener);
+    return () => this.navigators.delete(listener);
+  }
+  private moveTo(hash: string) {
+    for (const listener of this.navigators) listener(hash);
   }
   private connectedListeners = new Set<() => void>();
   /** told once each time the app is connected again after being out of reach: the window lets its fields send again */

@@ -18,6 +18,21 @@ const ids = { next: (kind: string) => `${kind}_01HZZZZZZZZZZZZZZZZ${String(seque
 const fsStub = { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) };
 
 describe('a Store with no browser globals', () => {
+  it('a copy taken after a deleted deal moves the selected question and tells onNavigate the moved address', async () => {
+    const app = recoveryApp();
+    const dealId = await recoveryDeal(app);
+    await app.store.dispatch(CreateDeal, { name: 'Copy', folders: [] });
+    const copyId = Object.keys(app.store.get().deals).find((id) => id !== dealId)!;
+    const question = 'q_01HZZZZZZZZZZZZZZZZ0000001';
+    const copyQuestion = 'q_01HZZZZZZZZZZZZZZZZ0000002';
+    app.store.ui({ route: { name: 'qa', dealId }, selectedQuestion: question });
+    const told: string[] = [];
+    app.store.onNavigate((hash) => told.push(hash));
+    await app.store.tookCopy(dealId, copyId, { [dealId]: copyId, [question]: copyQuestion });
+    expect(app.store.get().ui.selectedQuestion).toBe(copyQuestion);
+    expect(told).toEqual([movedHash(`qa-${dealId}`, { [dealId]: copyId })]);
+  });
+
   it('the network probe coming back tells onConnected once', async () => {
     let down = true;
     const options: MockOptions = { latency: [0, 0], unreachable: () => down };
