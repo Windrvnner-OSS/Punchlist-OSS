@@ -776,7 +776,10 @@ export class Store {
     this.waitingReplies.set(requestOpId, { cmd, input, last, tries, due: Date.now() + (tries ? first : 0), gap: tries ? Math.min(first * 2, this.replyWait.max) : first });
     this.liveRequests.add(requestOpId); this.pulse();
     // a budget of one try is spent by the try that just failed: no second attempt is scheduled
-    if (tries >= control.limits.replyTries) { this.stopReply(requestOpId); return; }
+    if (tries >= control.limits.replyTries) {
+      this.stopReply(requestOpId);
+      return;
+    }
     this.nextRound();
   }
   /** the round's timer is set for the reply due first (a round under way sets it when it ends) */
@@ -838,7 +841,10 @@ export class Store {
     const at = Date.now();
     for (const req of counted) {
       const w = this.waitingReplies.get(req); if (!w) continue;
-      if (++w.tries >= control.limits.replyTries) { this.stopReply(req); continue; }
+      if (++w.tries >= control.limits.replyTries) {
+        this.stopReply(req);
+        continue;
+      }
       w.due = at + w.gap; w.gap = Math.min(w.gap * 2, this.replyWait.max);
     }
     if (!this.waitingReplies.size) return;

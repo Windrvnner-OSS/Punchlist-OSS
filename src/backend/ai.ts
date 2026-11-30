@@ -590,10 +590,16 @@ const inBatches = <T>(items: T[], size: number): T[][] =>
   Array.from({ length: Math.ceil(items.length / size) }, (_, k) => items.slice(k * size, (k + 1) * size));
 /** Each of `parts` asked by one of `most` workers; false once a part is unanswered, and then no more begin. */
 async function allAsked<T>(most: number, parts: T[], ask: (part: T) => Promise<boolean>) {
-  let next = 0, whole = true;
+  let next = 0;
+  let whole = true;
   await inWorkers(most, parts.length, async () => {
     while (whole && next < parts.length) {
-      try { whole = (await ask(parts[next++])) && whole; } catch (e) { whole = false; throw e; }
+      try {
+        whole = (await ask(parts[next++])) && whole;
+      } catch (e) {
+        whole = false;
+        throw e;
+      }
     }
   });
   return whole;

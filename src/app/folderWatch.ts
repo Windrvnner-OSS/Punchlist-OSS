@@ -72,7 +72,8 @@ async function record(store: Store, dealId: string, p: { folders: Folder[]; log:
     const folders = withProgress(d.folders, p.folders);
     if (folders.every((f, i) => f.files === d.folders[i].files && f.size === d.folders[i].size && f.indexed === d.folders[i].indexed)) break;
     const w = await store.dispatch(RecordIndexingProgress, { dealId, folders, log: p.log.length ? p.log : d.log, done: true }, { quiet: true });
-    if (w.ok) break; await wait(control.timings.recordWait);
+    if (w.ok) break;
+    await wait(control.timings.recordWait);
   }
   store.forgetDrafts(dealId); void store.refreshProgress(dealId);
 }
