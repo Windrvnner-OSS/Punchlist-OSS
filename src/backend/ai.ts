@@ -77,7 +77,8 @@ import { families, roomPath, type Draft } from './families';
 import { foldersOf, matchFolders, inside } from './folderList';
 import { cleanDrafts, againstOf, type Against } from './blacklines';
 import { coreSet, shortNamesIn, BEST as CORE_BEST } from './core';
-import { sweep as sweepReports, stateOf as reportStateOf, incompleteReports, type ReportLine } from './reports';
+import { sweep as sweepReports, type ReportLine } from './reports';
+import { reportReadStatus, announcing } from './reportStatus';
 import {
   ReportSweeps, knownFindings, raiseFinding, citeFinding, reportFindingId, reportCandidates,
 } from './reportsKit';
@@ -1173,16 +1174,6 @@ export function nodeAi(o: AiOptions) {
     return reportCandidates(all, { where, shut, blacklines: cleanOf(dealId) });
   }
 
-  /** the reports whose read stayed incomplete after every try, for Overview (#1212) */
-  function reportReadStatus(dealId: string, all: CheckLine[], records: DocRecord[]) {
-    const lines = all.flatMap((line) => line.report ? [line.report] : []);
-    const state = reportStateOf(lines);
-    // most deals have none: the folders are only worked through for a deal that has a report out of tries
-    if (!incompleteReports(records, state).length) return {};
-    const incomplete = incompleteReports(reportCandidatesOf(dealId, records).docs, state);
-    return incomplete.length ? { incompleteReports: incomplete } : {};
-  }
-
   async function sweepDealReports(dealId: string) {
     const all = o.docs.records(dealId);
     if (!all.length) return;
@@ -1211,17 +1202,7 @@ export function nodeAi(o: AiOptions) {
     });
   }
 
-  /**
-   * The reports sweep. When it ends, the window reads the deal's progress again: a read that used its last try may have
-   * raised nothing, so no finding says so, and Overview lists it (#1212).
-   */
-  async function reports(dealId: string) {
-    try {
-      await sweepDealReports(dealId);
-    } finally {
-      o.announce?.('progress', dealId);
-    }
-  }
+  const reports = (dealId: string) => announcing(() => sweepDealReports(dealId), () => o.announce?.('progress', dealId));
 
   /** resolves when the documents of a deal that were waiting to be described have been */
   const described = (dealId: string): Promise<void> => waiting.get(dealId)?.run ?? Promise.resolve();
@@ -4090,7 +4071,7 @@ export function nodeAi(o: AiOptions) {
         const has = new Set(o.docs.records(dealId).map((r) => r.docId)); const items = (await shownItems(dealId, latest, done)).map(({ id }) => { const l = latest.get(id); return unmoored(l, (d) => has.has(d)) ? 'unsettled' : l?.result; }); const count = (r: Outcome) => items.filter((x) => x === r).length;
         const records = o.docs.records(dealId);
         const also = await alsoIn(dealId, records);
-        const incomplete = reportReadStatus(dealId, all, records);
+        const incomplete = reportReadStatus(all, records, () => reportCandidatesOf(dealId, records).docs);
         return ok({
           folders: [...folders.values()], ...(also.length ? { alsoIn: also } : {}), ...incomplete,
           checklist: {
