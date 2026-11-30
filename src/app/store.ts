@@ -9,7 +9,7 @@
  * while pending) are dropped. Every successful operation keeps its inverse so
  * Undo is itself an ordinary operation.
  */
-import { SERVICE } from '../control';
+import { control, SERVICE } from '../control';
 import { commandLabel } from './commandLabels';
 import { capabilities } from './capabilities';
 import { CONNECTED, SharedFolderConnection, SignInConnection } from './connection';
@@ -190,20 +190,10 @@ function keepsWork(command: string, input: unknown): boolean { return KEPT_REPLI
 const replyKey = (input: unknown) => `reply:${(input as { requestOpId?: unknown } | null)?.requestOpId}`;
 /** what keeps a reply from being written for now; any other refusal (the question deleted, in two versions) is the record's to settle */
 const NOT_YET = new Set<Failure['kind']>(['conflict', 'unreachable', 'failed', 'storageFull']);
-/** a reply refused because another PC's change reached the folder first is planned again at once, this many times while more keep arriving */
-const REPLAN_NOW = 10;
 /** held replies said in one notice: those held within this long of the first */
 const HELD_GATHER = 300;
 /** a kept reply waiting to be written: its tries so far, when it is next due, and the gap after that */
 type WaitingReply = { cmd: Command<any>; input: unknown; last?: Failure['kind']; tries: number; due: number; gap: number };
-/** past that, or while the folder cannot be written, it waits: tried again after this, doubling to the longest, and at once when the folder is back */
-export const REPLY_RETRY_FIRST = 5_000, REPLY_RETRY_MAX = 60_000;
-/**
- * A reply is tried this many times in all, its first try and then one a round with the waits above (about 75 seconds), before
- * it stops (a stalled draft does not retry for ever). It then shows as failed, and its Retry writes the kept
- * text, with no new request to the model (`retryKeptReply`).
- */
-export const REPLY_TRIES = 5;
 
 const CHECK_UNFINISHED = 'The check did not finish. Findings already marked stay marked';
 /** the notices kept on this PC until they are closed (Store.toast, 'kept') */
@@ -717,7 +707,7 @@ export class Store {
     const ids = cmd.targets(this.state, input as any);
     if (ids.some((id) => this.revOf(id) === undefined) && !(await this.reloadTargets(ids))) return fail({ kind: 'unreachable', message: 'The Punchlist folder could not be read' });
     let r = await this.dispatch(cmd, input as any, opts);
-    for (let n = 0; n < REPLAN_NOW && !r.ok && r.error.kind === 'conflict'; n++) {
+    for (let n = 0; n < control.limits.replanNow && !r.ok && r.error.kind === 'conflict'; n++) {
       const { recordId, expected } = r.error;
       await this.reloadTargets(cmd.targets(this.state, input as any));
       // the window still holds the version the refused plan was made on: planned again, it would be refused the same way
@@ -734,7 +724,7 @@ export class Store {
     { for (const [req, w] of [...this.stoppedReplies]) if (w.last !== 'rejected') this.retryKeptReply(req);
     void this.tryWaiting(true); } };
   /** how long a kept reply waits between tries (tests shorten it) */
-  readonly replyWait = { first: REPLY_RETRY_FIRST, max: REPLY_RETRY_MAX };
+  readonly replyWait = { first: control.timings.replyRetryFirst, max: control.timings.replyRetryMax };
   /** kept replies waiting to be written, by the request they answer, oldest first */
   private waitingReplies = new Map<string, WaitingReply>();
   /**
@@ -829,7 +819,7 @@ export class Store {
     const at = Date.now();
     for (const req of counted) {
       const w = this.waitingReplies.get(req); if (!w) continue;
-      if (++w.tries >= REPLY_TRIES) { this.stopReply(req); continue; }
+      if (++w.tries >= control.limits.replyTries) { this.stopReply(req); continue; }
       w.due = at + w.gap; w.gap = Math.min(w.gap * 2, this.replyWait.max);
     }
     if (!this.waitingReplies.size) return;

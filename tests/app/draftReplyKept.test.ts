@@ -4,6 +4,17 @@
  * keeps showing as being written meanwhile, and a restart in between still writes it. Deal of 2,000 questions, three PCs.
  */
 import { describe, it, expect, vi } from 'vitest';
+
+const limit = vi.hoisted(() => ({ replyTries: 5, replanNow: 10 }));
+vi.mock('../../src/control', async (original) => {
+  const actual = await original<typeof import('../../src/control')>();
+  const limits = {
+    ...actual.control.limits,
+    get replyTries() { return limit.replyTries; },
+    get replanNow() { return limit.replanNow; },
+  };
+  return { ...actual, control: { ...actual.control, limits } };
+});
 import { Store } from '../../src/app/store';
 import { FIRM } from '../../src/app/state';
 import { memRepo, disk, refuse, toAQuestion, quota, type Disk } from '../adapters/memRepo';
@@ -118,6 +129,22 @@ describe('a draft reply that other PCs keep crossing', () => {
     await until(() => pendingApply(w) === 0);
     expect(w.store.liveRequests.has(opId)).toBe(false);
   });
+  it('plans a crossed reply again at once as many times as limits.replanNow says, before it waits', async () => {
+    const readsBeforeWaiting = async (times: number) => {
+      limit.replanNow = times;
+      const w = await world(); const q = w.qs()[1600];
+      const opId = await w.draft(q);
+      const fired = crossAtReread(w, q, 40);
+      w.repo.peer.change('question', q.id, { ...(w.repo.peek('question', q.id)!.envelope.data as Question), status: 'closed', updatedAt: clock.now() }, { ...PCS[0], at: clock.now() });
+      w.answer(); await w.store.settled(opId);
+      limit.replanNow = 10;
+      return fired.n;
+    };
+    const few = await readsBeforeWaiting(2);
+    const many = await readsBeforeWaiting(10);
+    expect(few).toBeGreaterThan(0);
+    expect(many).toBeGreaterThan(few * 2);
+  }, 60_000);
 });
 
 describe('a draft reply while the folder cannot be written', () => {
@@ -479,6 +506,19 @@ describe('waiting replies stay cheap and end when they cannot be written', () =>
     expect([draftLines(w, q1.id).length, draftLines(w, q2.id).length]).toEqual([1, 1]);
     await until(() => pendingApply(w) === 0);
   });
+
+  it.each([2, 5, 8])('a folder that refuses every write is tried %i times, as limits.replyTries says, and then the reply is kept', async (tries) => {
+    limit.replyTries = tries;
+    const w = await world(); const q = w.qs()[1200];
+    const opId = await w.draft(q); let refused = 0;
+    const back = refuse(w.repo.shared, (text) => toAQuestion(text) && text.includes('"status":"found"'), () => { refused++; return gone(); });
+    w.answer(); await w.store.settled(opId);
+    await until(() => !w.store.liveRequests.has(opId), 10_000);
+    expect(w.now(q.id).draft?.status).toBe('failed');
+    expect(w.store.hasKeptReply(opId)).toBe(true);
+    expect(refused).toBe(tries);
+    back(); limit.replyTries = 5;
+  }, 30_000);
 
   it('Draft all over drafts whose tries ran out writes their kept text and asks the model for none of them', async () => {
     const w = await world((i) => i >= 600 && i < 640); let asked = 0;
