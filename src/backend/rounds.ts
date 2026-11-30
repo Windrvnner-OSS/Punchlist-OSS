@@ -70,12 +70,11 @@ export interface RoundDef {
   /** for `rest`: the check round whose left-out pieces this one works */
   of?: string;
   /** the share of passes the standard model checks again, and the fewest, as set when the round started (#1553) */
-  sample?: SampleSize;
+  sample: SampleSize;
 }
 /** the size of a sample: a percent of the passes, rounded up, and at least `least` (all of them when fewer passed) */
 export interface SampleSize { percent: number; least: number }
-/** a round planned before the setting existed was drawn with a tenth of the passes, at least five */
-const SAMPLE_BEFORE_SETTING: SampleSize = { percent: 10, least: 5 };
+
 export type Outcome = 'ok' | 'finding' | 'gap' | 'unsettled';
 /** A finding's answer from a look: whether it still stands (null: can't tell), and whether it was marked. */
 export interface VerifiedFinding { finding: string; stands: boolean | null; marked: boolean }
@@ -158,6 +157,61 @@ export interface View {
 
 type Merges = Map<string, { sources: Set<string>; extra: Map<string, Piece> }>;
 
+function isLowerRoundId(target: unknown, source: unknown): boolean {
+  return typeof target === 'string' && typeof source === 'string' && target < source;
+}
+
+/** Recorded merges identify one check, including when the same round was merged into two destinations (#1457). */
+export function resultGroups(lines: RLine[]) {
+  const parents = new Map<string, string>();
+  function root(id: string) {
+    let kept = id;
+    while (parents.has(kept)) kept = parents.get(kept)!;
+    while (id !== kept) {
+      const parent = parents.get(id)!;
+      parents.set(id, kept);
+      id = parent;
+    }
+    return kept;
+  }
+  for (const { merged } of lines) {
+    if (!merged || !isLowerRoundId(merged.into, merged.round)) continue;
+    const source = root(merged.round);
+    const target = root(merged.into);
+    // Join both groups under the lower ID. Parent links always descend, so no link can form a cycle.
+    if (source < target) parents.set(target, source);
+    else if (target < source) parents.set(source, target);
+  }
+  return (id?: string) => id === undefined ? undefined : root(id);
+}
+
+/** Follow the recorded end of each round when checking whether a held batch can still write (#1457). */
+export function keptRound(v: View, id?: string): RoundState | undefined {
+  let round = id === undefined ? undefined : v.rounds.get(id);
+  while (round?.end?.kind === 'merged') {
+    round = v.rounds.get(round.end.into);
+  }
+  return round;
+}
+
+/** A merged check began with its first opening, independent of the order its plans and merges arrived (#795). */
+export function isLatestCheck(view: View, roundId: string): boolean {
+  const group = resultGroups(view.lines);
+  const starts = new Map<string, number>();
+  for (const [id, { n }] of view.rounds) {
+    const check = group(id)!;
+    starts.set(check, Math.min(starts.get(check) ?? n, n));
+  }
+  // An opening can merge before it has a plan. Only checks with a plan can replace the held batch's results.
+  for (const [id, { n }] of view.openings) {
+    const check = group(id)!;
+    const started = starts.get(check);
+    if (started !== undefined && n < started) starts.set(check, n);
+  }
+  const started = starts.get(group(roundId)!);
+  return started !== undefined && [...starts.values()].every((other) => other <= started);
+}
+
 /** the state of every round, from the deal's lines in order */
 export function view(lines: RLine[]): View {
   const out: View = { rounds: new Map(), openings: new Map(), wanted: [], dues: [], lines };
@@ -223,6 +277,9 @@ function readMember(out: View, member: NonNullable<RLine['member']>, n: number) 
 
 /** a round merged into another: its lines count for that one, and its extra pieces join that one's list */
 function readMerged(out: View, merged: NonNullable<RLine['merged']>, merges: Merges) {
+  // A record into a higher or equal ID breaks the lower-ID rule: it ends nothing, and every reader of merges
+  // skips it (#1457).
+  if (!isLowerRoundId(merged.into, merged.round)) return;
   endOpening(out, merged.round);
   const round = out.rounds.get(merged.round);
   if (round && !round.end) round.end = { kind: 'merged', into: merged.into };
@@ -437,7 +494,7 @@ export const unitOf = (blocks: Map<string, number>, p: Piece) =>
 
 /**
  * Which pieces a quick check samples: of everything the fast model passed (items it agreed with, and findings it let
- * stand), the round's share of them (`RoundDef.sample`, a tenth and at least five by default), chosen by hash from
+ * stand), the round's share of them (`RoundDef.sample`, set when it started), chosen by hash from
  * the round's id rather than at random, so every PC draws the same sample whoever did the work. The sample is
  * known once every look and every fast answer is in; null means not known yet.
  */
@@ -487,7 +544,7 @@ function draw(r: RoundState, facts: Map<string, PieceFacts>): Set<string> | null
     ...looks.filter((p) => inPool(facts.get(p.key)!)),
     ...(r.def.kind === 'quick' ? findings.filter((p) => facts.get(p.key)!.fast!.stands === true) : []),
   ];
-  const { percent, least } = r.def.sample ?? SAMPLE_BEFORE_SETTING;
+  const { percent, least } = r.def.sample;
   const size = Math.min(pool.length, Math.max(least, Math.ceil((pool.length * percent) / 100)));
   const hashed = pool.map((p) => ({ key: p.key, hash: hex(`${r.def.id}\u0000${p.key}`) }));
   hashed.sort((a, b) => (a.hash < b.hash ? -1 : 1));

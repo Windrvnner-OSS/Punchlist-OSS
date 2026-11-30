@@ -6,7 +6,8 @@ import { RestoreFinding } from '../app/commands/findings';
 import { RestoreQuestion } from '../app/commands/questions';
 import { RemoveIssuesList } from '../app/commands/issuesList';
 import {
-  deletedGroups, deletedIssuesLists, issuesListRemoval, removalTargetPresent, visibleDeletedNotes, type DeletedRow,
+  deletedGroups, deletedIssuesLists, issuesListRemoval, removalTargetPresent, showsGroupLabels, visibleDeletedNotes,
+  type DeletedRow,
 } from '../app/deletedView';
 import { type Finding, type Question } from '../domain/model';
 import { RestoreVersion } from '../app/commands/keptVersions';
@@ -120,7 +121,7 @@ export function DeletedDialog({ dealId }: { dealId: string }) {
         {!groups.length && !lists.length && <p class="emptyline" id="del-none">Nothing deleted on {s.deals[dealId]?.name ?? 'this deal'}.</p>}
         {groups.map((g) => (
           <div key={g.kind}>
-            {(groups.length > 1 || lists.length > 0) && (
+            {showsGroupLabels(groups.length, lists.length) && (
               <GroupLabel label={g.kind === 'finding' ? 'Findings' : 'Questions'} count={g.rows.length} />)}
             {g.rows.map((r) => { const who = r.actor.split(' · ')[0]; const q = r.t.kind === 'question' ? (r.snapshot as Question | undefined) : undefined; const words = r.from ? said(r) : null;
               return (

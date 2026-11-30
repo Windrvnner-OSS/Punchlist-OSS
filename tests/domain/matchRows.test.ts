@@ -1,3 +1,4 @@
+// @vitest-environment node
 // Which row of the deal's log stands for each question: the row with the same sender and exact text; of two such rows,
 // the one with the question's number, whatever order the questions come in.
 import { describe, it, expect } from 'vitest';

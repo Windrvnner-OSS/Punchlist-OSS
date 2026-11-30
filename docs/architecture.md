@@ -23,7 +23,7 @@ src/
   adapters/  browser implementations: the demo's record store and folders, local storage, mock services
   backend/   the real backend on Node, assembled by composeBackend (compose.ts)
   ui/        Preact components
-  shell/     main.tsx (browser demo) and desktop.tsx (desktop window), which wire in the adapters; common.tsx registers the commands; bridge.ts is the desktop bridge
+  shell/     main.tsx (browser demo) and desktop.tsx (desktop window), which wire in the adapters; common.tsx registers the commands and connects the Store to the window (address, connected event, frame); bridge.ts is the desktop bridge
   desktop/   the Electron main process and preload script
   control.ts the control file: every value a deployment may change, importing nothing
 ```
@@ -46,7 +46,7 @@ The design uses no event sourcing, no CQRS, and no message bus. A command is a f
 
 ## The Store and commands
 
-Everything that changes a record is a command (`src/app/command.ts`, `src/app/commands/`). Every command must be registered in `COMMANDS` (`src/shell/common.tsx`), because the Store looks up follow-up commands and retries by name. A command has:
+Everything that changes a record is a command (`src/app/command.ts`, `src/app/commands/`). Every command must be registered in `COMMANDS` (`src/app/commands/all.ts`), because the Store looks up follow-up commands and retries by name. A command has:
 
 - An input schema
 - A `targets` function that names the records it writes
@@ -103,6 +103,10 @@ half of each draft's changes, the rest counted, until none is listed, before any
 the next try of an answer read that halves its documents, or leaves one out, after a refusal as too long with no
 changes left to list (each `readRound` makes a new share). Only a request that sends fewer because a document cannot
 be opened on this PC keeps its halving.
+The duplicate check (`sameMeaning`) cuts a call the service refuses as too long into calls that compare each of its
+pairs once: the pairs inside the items brought in, and the pairs between them and the items shown beside them, which a
+call asks for alone (`splitCompare` in `src/backend/sameSplit.ts`). A call showing as many tokens as one already
+refused is cut without being sent. A pair too long even alone leaves its item listed as missed, to be asked about again.
 Every model call goes through one retry policy (`src/backend/retry.ts`): two more
 tries, with a doubling wait, for an empty reply, for a reply its caller cannot use (one naming a question id it was
 not shown), or for a failure that resending can fix (that is, not unreachable, cut off, too long, or a 4xx error).
@@ -189,7 +193,10 @@ The code is in `src/backend/ai.ts`, `agent.ts`, and `lenient.ts`.
 - **The chat agent** (`src/backend/agent.ts`) works in turns on the model the person chose, calling its `search`, `read`, `folder`, and `brief` tools until it answers, within `limits.chatTurns` turns. Before its first turn, code attaches the files given with the question (a finding's own documents among them); from the first turn the model chooses whether to search and what to search for, and `limits.chatTurns` is at least 2, so that a run can use a tool and then answer. Every search is ranked by the same keyword scoring (BM25, `bm25` in `wordIndex.ts`) and comes a page at a time: a document page is the next batch of the ranking's matches, at most `limits.docsPerCall`, cut as a folder read's batches are (a blackline with its clean draft), which a helper on the fast model reads with no pick of its own, naming any it could not open, and findings and Q&A come `limits.searchPage` records a page, each whole, or fewer when that many would hold more than half of what the kept conversation holds before it is compacted (`limits.compactAt`), so that a search of everything fits its page of each. What one folder read hands back, heading and all, is bounded by half of what is left of that room once what the model holds is counted, a kept conversation's tokens among it (`AgentRun.room`), never by a fixed size. The model asks for any page. `brief` returns each deal's brief on its open findings (`dealBrief`), written once until a finding changes. Its steps are shown live and kept with the answer. The answer may carry an `offer` (new deal, open page, add unresolved, log question), which `src/app/answerOffer.ts` checks against the deals and the conversation, keeps with the answer, and runs only when the person presses its button. The composer's slash commands are in `src/app/slashCommands.ts`.
   The folder tool reconciles all batch outcomes before it records successful reads and counts each requested
   document once. A later citation can bring a previously quiet document into the model's visible listing.
-  The final attachment attempt from each batch determines the unavailable-file count. The tool reserves space
+  A batch the service refuses as too long, after `withFewerChanges`, is read in halves by document (a blackline stays
+  with its clean draft), down to one; the smaller size holds for the batches not yet begun, and only a document
+  refused alone is not read (`splitBatch` in `agentBatches.ts`). The final attachment attempt of each part
+  determines the unavailable-file count. The tool reserves space
   for readable retry paths alongside compact citations. It chooses the locations and actual document listing lines
   before fitting excerpts. An excerpt carries the same verified locations, including any the helper left out of
   its prose. Retry paths use readable names, and the same folder and query retry unread files (#480, #1430).
@@ -199,7 +206,7 @@ The code is in `src/backend/ai.ts`, `agent.ts`, and `lenient.ts`.
 
 The first pass checks a deal's documents against the checklist once the deal's folders finish indexing. A person can ask for another check, either quick or deep. Each item comes out as satisfied, a finding (with a source that opens), a gap, or not settled, and a run never stops to ask anything (`firstPass` and `checkAll` in `src/backend/ai.ts`).
 
-The fast model leads every check but a deep one: each item of a first pass, a quick check and a check of what was left out starts at a look by the check agent. A look is a `looked` line in the round (`looked` in `rounds.ts`, read through `roundsLook.ts`) with the documents it cited, so any PC can settle a flagged item from the log alone. A new item the look passes is written as a result; a finding or a look that could not tell is flagged, and the standard model settles it on the documents the look cited, once every look in the round is in. The standard model also settles a sample of the passes again: a share of them (a tenth, at least five, by the `limits.samplePercent` and `limits.sampleLeast` values in the control file, written into the round's plan so every PC draws with the same ones), drawn by hash of the round id and the item so every PC draws the same, and a sampled item's later line replaces its pass. A deep check skips the look and has the standard model judge every item.
+The fast model leads every check but a deep one: each item of a first pass, a quick check and a check of what was left out starts at a look by the check agent. A look is a `looked` line in the round (`looked` in `rounds.ts`, read through `roundsLook.ts`) with the documents it cited, so any PC can settle a flagged item from the log alone. A new item the look passes is written as a result; a finding or a look that could not tell is flagged, and the standard model settles it on the documents the look cited, once every look in the round is in. The standard model also settles a sample of the passes again: a share of them (a tenth, at least five, as shipped, by the `limits.samplePercent` and `limits.sampleLeast` values in the control file, written into the round's plan so every PC draws with the ones it started with), drawn by hash of the round id and the item so every PC draws the same, and a sampled item's later line replaces its pass. A deep check skips the look and has the standard model judge every item.
 
 Results go into per-PC `checks-<install>-<deal>.jsonl` files, ordered by a running number rather than by the clock, so every PC shows the same results. Each check runs as a round (`src/backend/rounds.ts`): one shared run of checks on one deal, which every PC with the deal can take part in. The PC that starts a round writes the list of pieces of work. Each PC works out its own share from the same lines, using rendezvous hashing over the members that are active. Work that costs a model call is claimed first, and a member that is quiet for 15 minutes has its work taken over. If every member leaves a round, any PC that has the deal open and holds its documents finishes it. Two PCs that open a round of the same kind while out of sync merge them into the round with the lower id; a batch still running in the merged round writes its results for the kept round, even once that has ended, unless a later round has begun.
 

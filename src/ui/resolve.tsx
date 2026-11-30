@@ -12,6 +12,7 @@ import { Icon } from './icons';
 import { ChoiceHead, Stepper } from './choiceCards';
 import { titleStyle } from './titleStyle';
 import { qaKept } from '../app/state';
+import { keptFieldKeys, queuePosition } from '../app/conflictView';
 import { inTwoVersions, logVersionQueue, nextLogVersion } from '../app/qaView';
 import { logOf, type VersionPick } from '../app/qaLog';
 import {
@@ -20,7 +21,7 @@ import {
 } from '../app/drafting';
 import { typedResponse } from '../app/fieldDrafts';
 import { cellValue } from '../domain/logWrite';
-import { IMPORT_FIELDS, TEXT_MAX, type ImportField } from '../domain/importExport';
+import { IMPORT_FIELDS, TEXT_MAX } from '../domain/importExport';
 import { limitClass, limitTitle } from './limit';
 import { AI_LABEL } from '../control';
 import type { Question } from '../domain/model';
@@ -119,7 +120,7 @@ export function ResolveDialog({ dealId, questionId }: { dealId: string; question
   const close = () => store.ui({ dialog: null });
   // the ones to step through, as they were when Resolve opened: one resolved keeps its place, so "3 of 112" holds still
   const [queue] = useState(() => logVersionQueue(store.get(), dealId, questionId));
-  const at = Math.max(0, queue.indexOf(questionId));
+  const at = queuePosition(queue, questionId, 0);
   const q = s.questions[questionId] as Question | undefined; const kept = q ? qaKept(s, q) : {};
   const log = logOf(store, dealId);
   const [pick, setPick] = useState<VersionPick | null>(null);
@@ -141,7 +142,7 @@ export function ResolveDialog({ dealId, questionId }: { dealId: string; question
     setFields(fields);
   }, [questionId]);
   const go = (id: string | undefined) => { if (id) store.ui({ selectedQuestion: id, dialog: { kind: 'resolveQa', dealId, questionId: id } }); };
-  const resp = 'response' in kept; const others = (Object.keys(kept) as ImportField[]).filter((k) => k !== 'response');
+  const { hasResponse: resp, others } = keptFieldKeys(kept);
   const appText = q?.response ?? ''; const logText = kept.response ?? '';
 
   const mergeIt = (again = false) => {

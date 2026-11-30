@@ -1,10 +1,17 @@
 // @vitest-environment node
 // Asking about many things a part at a time, when the service may cut a reply off or refuse a request as too long at
 // a limit the app cannot know (parts.ts, decisions: Cut-off output). Tested at deal scale: 2,400 checklist items.
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { inParts, partSize } from '../../src/backend/parts';
 import { cutOff, tooLong, saysTooLong } from '../../src/backend/limits';
 import { unfinished } from '../../src/backend/lenient';
+
+const setting = vi.hoisted(() => ({ stuckParts: 3 }));
+vi.mock('../../src/control', async (original) => {
+  const actual = await original<typeof import('../../src/control')>();
+  const limits = { ...actual.control.limits, get stuckParts() { return setting.stuckParts; } };
+  return { ...actual, control: { ...actual.control, limits } };
+});
 
 const range = (n: number) => Array.from({ length: n }, (_, k) => k);
 /** a stand-in service whose replies hold at most `fits` items: a longer part comes back cut after `fits` whole items and part of the next */
@@ -43,6 +50,13 @@ describe('asking in parts', () => {
     const r = await inParts(range(2000), 20, async (part) => { sizes.push(part.length); throw cutOff('cut off'); });
     expect(r.got.size).toBe(0); expect(r.left).toEqual([0, 1, 2]); expect(r.unasked).toEqual(range(2000).slice(3)); expect((r.stopped as { code?: string }).code).toBe('cutoff');
     expect(sizes.length).toBeLessThan(10);
+  });
+  it.each([1, 3, 6])('stops asking after %i items cut off alone in a row, as limits.stuckParts says', async (stuck) => {
+    setting.stuckParts = stuck;
+    const r = await inParts(range(2000), 20, async () => { throw cutOff('cut off'); });
+    expect(r.left).toEqual(range(stuck));
+    expect(r.unasked).toEqual(range(2000).slice(stuck));
+    setting.stuckParts = 3;
   });
   it('a long item costs two calls (its part, then itself alone) and the parts keep their size, however often long items come', async () => {
     for (const every of [5, 10, 50]) {

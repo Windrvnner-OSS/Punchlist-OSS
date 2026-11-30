@@ -5,7 +5,7 @@ import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'
 import { PassThrough } from 'node:stream';
 import { spawnSync } from 'node:child_process';
 import { sheetPart, type Sheet } from '../../src/domain/sheets';
-import { nodeDocuments, docIdFor, hashBytes } from '../../src/backend/documents';
+import { nodeDocuments, docIdFor, hashBytes, walk } from '../../src/backend/documents';
 import { roomPath, ATTACHED } from '../../src/backend/families';
 import {
   holdFolder, libreOfficeConverter, shortExt, pdfPages, pdfLook, readChangeList, type Converter,
@@ -22,6 +22,13 @@ import { memRepo } from '../adapters/memRepo';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { nodeSession, initialsOf } from '../../src/backend/session';
 import { control } from '../../src/control';
+
+const opened = vi.hoisted(() => ({ openPdfsKept: 20 }));
+vi.mock('../../src/control', async (original) => {
+  const actual = await original<typeof import('../../src/control')>();
+  const limits = { ...actual.control.limits, get openPdfsKept() { return opened.openPdfsKept; } };
+  return { ...actual, control: { ...actual.control, limits } };
+});
 import { hasImpress, hasOffice, soffice } from './officePrerequisites';
 
 const made: string[] = []; afterAll(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
@@ -53,12 +60,12 @@ const MODEL = new TextEncoder().encode('PK\u0003\u0004 stands in for Model v12.x
 const MODEL_WORDS = ['line', '5', '1', '10', '12', '13', '15', '16', '18', '19', '21', '22', '24', '25', '27', '28',
   '3', '30', '31', '33', '34', '36', '37', '39', '4', '40', '6', '7', '9', '11'];
 
-/** a data room with five documents, two system files that are not documents, and an empty one */
+/** a data room with five documents and two housekeeping files that are not documents */
 function room() {
   const root = tmp(); const vdr = path.join(root, 'vdr');
   put(vdr, '01 Legal/Credit Agreement.pdf', FA); put(vdr, '01 Legal/Shareholders Agreement.pdf', SHA);
   put(vdr, '02 Technical/Energy Yield Report.pdf', EYR); put(vdr, '03 Financial/Model v12.xlsx', MODEL); put(vdr, '03 Financial/Notes.docx', NOTES);
-  put(vdr, '03 Financial/~$Notes.docx', 'lock'); put(vdr, 'Thumbs.db', 'x'); put(vdr, '.sync', 'x'); put(vdr, 'empty.pdf', '');
+  put(vdr, '03 Financial/~$Notes.docx', 'lock'); put(vdr, 'Thumbs.db', 'x');
   return { root, vdr };
 }
 /** a converter for tests: quick, and refuses a file called Locked, or one that holds only "locked" (an attached file is kept under its id, not its name) */
@@ -96,6 +103,26 @@ const keepLines = (root: string, lines: object[]) => {
   fs.writeFileSync(path.join(root, 'shared', 'docs-office-d1.jsonl'), text);
 };
 const indexAll = async (x: ReturnType<typeof pc>, vdr: string, deal = 'd1') => { val(await x.docs.index(deal, [folder(vdr)])); await x.docs.settled(deal); return val(await x.docs.poll(deal)); };
+
+describe('converted copies kept for the documents a person has open', () => {
+  it.each([3, 20])(
+    'keeps the last %i' +
+    ', as limits.openPdfsKept says, among 30 Word files opened one after another',
+    async (most) => {
+    opened.openPdfsKept = most;
+    const root = tmp(); const vdr = path.join(root, 'vdr');
+    const files = Array.from({ length: 30 }, (_, i) => ({
+      name: `Memo ${i}.docx`,
+      bytes: new Uint8Array([...NOTES, i % 256, Math.floor(i / 256)]),
+    }));
+    for (const f of files) put(vdr, `01 Legal/${f.name}`, f.bytes);
+    const a = pc(root, 'office', undefined, { index: true });
+    await indexAll(a, vdr);
+    for (const f of files) val(await a.docs.page('d1', { doc: f.name, docId: idOf(f.bytes) }, 'p. 1'));
+    expect(a.work().filter((n) => n.endsWith('.pdf'))).toHaveLength(most);
+    opened.openPdfsKept = 20;
+  });
+});
 
 describe('documents on real folders', () => {
   it("keeps every word on each PC's own index, also for documents another PC indexed first, and nothing of it in the shared folder", async () => {
@@ -199,13 +226,164 @@ describe('documents on real folders', () => {
     const b = pc(root, 'office', undefined, { foldersNow: () => [written] });
     expect(b.docs.records('d1').map((r) => r.name)).toContain('Credit Agreement.pdf');
   });
-  it('counts what is in a folder, leaving out what the system keeps for itself', async () => {
+  it('counts what is in a folder, leaving out the housekeeping files of the system', async () => {
     const { root, vdr } = room(); const a = pc(root, 'office');
     expect(val(await a.docs.scanFolder(vdr))).toEqual({ files: 5, size: `${Math.round((FA.length + SHA.length + EYR.length + MODEL.length + NOTES.length) / 1e3)} KB` });
     const none = await a.docs.scanFolder(path.join(root, 'nowhere')); expect(!none.ok && none.error.kind).toBe('notFound');
     const file = await a.docs.scanFolder(path.join(vdr, '01 Legal/Credit Agreement.pdf')); expect(!file.ok && file.error.kind).toBe('notFound');
   });
 
+  describe('files that stay out of the index', () => {
+    /** a data room of 2,000 documents in 20 folders, with dot-named, empty and housekeeping files among them */
+    function bigRoom() {
+      const root = tmp(); const vdr = path.join(root, 'vdr');
+      for (let i = 0; i < 2000; i++) put(vdr, `folder ${i % 20}/doc ${i}.pdf`, `document ${i}`);
+      for (let i = 0; i < 100; i++) put(vdr, `folder 0/.note ${i}.docx`, `note ${i}`);
+      for (let i = 0; i < 10; i++) put(vdr, `.hidden ${i}/real ${i}.pdf`, `hidden ${i}`);
+      for (let i = 0; i < 50; i++) put(vdr, `folder 1/empty ${i}.pdf`, '');
+      for (let i = 0; i < 50; i++) put(vdr, `folder 2/~$doc ${i}.docx`, 'lock');
+      const housekeeping = [
+        'Thumbs.db', 'desktop.ini', '$RECYCLE.BIN/x.pdf', 'System Volume Information/y.pdf', 'folder 3/THUMBS.DB',
+        '.DS_Store', 'folder 4/.DS_Store',
+      ];
+      for (const rel of housekeeping) put(vdr, rel, 'x');
+      return vdr;
+    }
+    it('lists dot-named files, dot-named folders and empty files, and only the housekeeping files stay out', async () => {
+      const rels = (await walk(bigRoom())).map((f) => f.rel);
+      expect(rels.length).toBe(2000 + 100 + 10 + 50);
+      expect(rels).toContain('.hidden 0/real 0.pdf');
+      expect(rels).toContain('folder 0/.note 0.docx');
+      expect(rels).toContain('folder 1/empty 0.pdf');
+      expect(rels.filter((r) => /~\$|thumbs\.db|desktop\.ini|recycle|system volume/i.test(r))).toEqual([]);
+    });
+    it('a folder holding only dot-named files is not empty, and one holding only housekeeping files is', async () => {
+      const root = tmp();
+      const dotted = path.join(root, 'dotted');
+      const housekeeping = path.join(root, 'housekeeping');
+      put(dotted, '.notes.docx', 'notes');
+      put(housekeeping, '~$a.docx', 'lock');
+      put(housekeeping, 'Thumbs.db', 'x');
+      const a = pc(root, 'office');
+      expect(val(await a.docs.scanFolder(dotted)).files).toBe(1);
+      expect(val(await a.docs.scanFolder(housekeeping)).files).toBe(0);
+    });
+    it('indexing reads dot-named documents and names every empty file as empty', async () => {
+      const root = tmp(); const vdr = path.join(root, 'vdr');
+      for (let i = 0; i < 200; i++) put(vdr, `folder ${i % 10}/doc ${i}.pdf`, pdf(`document ${i}`));
+      for (let i = 0; i < 20; i++) put(vdr, `.hidden ${i}/real ${i}.pdf`, pdf(`hidden ${i}`));
+      for (let i = 0; i < 20; i++) put(vdr, `folder 0/.note ${i}.pdf`, pdf(`note ${i}`));
+      for (let i = 0; i < 10; i++) put(vdr, `folder 1/empty ${i}.pdf`, '');
+      for (let i = 0; i < 20; i++) put(vdr, `folder 2/~$doc ${i}.docx`, 'lock');
+      const a = pc(root, 'office'); const p = await indexAll(a, vdr);
+      expect(p.log[0]).toBe('Indexed 240 files');
+      expect(a.docs.records('d1').map((r) => r.name)).toEqual(expect.arrayContaining(['real 0.pdf', '.note 0.pdf']));
+      expect(p.log).toContainEqual(expect.stringMatching(/^10 files are empty: .*folder 1\/empty 0\.pdf/));
+    }, 120000);
+    it('a file whose details cannot be read (locked, not allowed, or the share failing for it) is listed as unreadable and named', async () => {
+      const root = tmp(); const vdr = path.join(root, 'vdr');
+      for (let i = 0; i < 300; i++) put(vdr, `folder ${i % 10}/doc ${i}.pdf`, pdf(`document ${i}`));
+      const codes = ['EBUSY', 'EACCES', 'EPERM', 'EIO'];
+      const locked = (p: unknown) => typeof p === 'string' && /doc [12]\d\.pdf$/.test(p);   // 20 files
+      const pstat = fs.promises.stat;
+      const spy = vi.spyOn(fs.promises, 'stat').mockImplementation((async (p: fs.PathLike, o?: fs.StatOptions) => {
+        if (locked(p)) throw Object.assign(new Error('stat failed'), { code: codes[String(p).length % 4] });
+        return pstat(p, o as never);
+      }) as never);
+      try {
+        const listed = await walk(vdr);
+        const unreadable = listed.filter((f) => f.unreadable);
+        expect(listed.length).toBe(300);
+        expect(unreadable.length).toBe(20);
+        expect(unreadable.every((f) => f.size === 0 && codes.includes(f.unreadable as string))).toBe(true);
+        const a = pc(root, 'office'); const p = await indexAll(a, vdr);
+        expect(p.log.join('\n')).toMatch(/^20 files could not be read: /m);
+        expect(a.docs.records('d1').length).toBe(280);
+      } finally { spy.mockRestore(); }
+    }, 120000);
+    it('a folder that shows only dot-named folders (a share that dropped) takes nothing from the deal', async () => {
+      const { root, vdr } = room(); const a = pc(root, 'office'); await indexAll(a, vdr);
+      const before = a.docs.records('d1').map((r) => r.name).sort(); expect(before.length).toBe(5);
+      const away = path.join(root, 'vdr-away'); fs.renameSync(vdr, away);
+      put(vdr, '.snapshot/old/Copy.pdf', pdf('a copy kept by the share'));
+      await indexAll(a, vdr);
+      expect(a.docs.records('d1').map((r) => r.name).filter((n) => before.includes(n)).sort()).toEqual(before);
+    }, 120000);
+    it('a folder holding a real dot-named document next to other documents still lists and indexes it', async () => {
+      const { root, vdr } = room(); put(vdr, '.Side letter.pdf', pdf('side letter'));
+      const a = pc(root, 'office'); await indexAll(a, vdr);
+      expect(a.docs.records('d1').map((r) => r.name)).toContain('.Side letter.pdf');
+    }, 120000);
+    it('every empty file, whatever its type, is counted in the log on every run, though identical files are one document', async () => {
+      const root = tmp(); const vdr = path.join(root, 'vdr');
+      for (let i = 0; i < 100; i++) put(vdr, `doc ${i}.pdf`, pdf(`document ${i}`));
+      const types = ['pdf', 'docx', 'xlsx', 'csv', 'txt', 'msg'];
+      for (let i = 0; i < 60; i++) put(vdr, `empty ${i}.${types[i % types.length]}`, '');
+      put(vdr, 'empty without extension', '');
+      const a = pc(root, 'office');
+      for (let run = 0; run < 2; run++) {
+        const log = (await indexAll(a, vdr)).log;
+        expect(log).toContainEqual(expect.stringMatching(/^61 files are empty: empty 0\.pdf, empty 1\.docx, .* and 56 more$/));
+        // an empty file is named once: not again as unread, not paged, or without text
+        expect(log.filter((line) => !/^Indexed |^61 files are empty/.test(line))).toEqual([]);
+      }
+    }, 120000);
+    /** whether this machine lets a test make symbolic links (Windows needs a privilege) */
+    const canLink = (() => {
+      const probe = tmp();
+      try { fs.symlinkSync(probe, path.join(probe, 'link'), 'dir'); return true; } catch { return false; }
+    })();
+    it.skipIf(!canLink)('reads a link to a file as that file, and names a link to a folder or to nothing', async () => {
+      const root = tmp(); const vdr = path.join(root, 'vdr'); const elsewhere = path.join(root, 'elsewhere');
+      for (let i = 0; i < 200; i++) put(vdr, `folder ${i % 10}/doc ${i}.pdf`, pdf(`document ${i}`));
+      for (let i = 0; i < 10; i++) {
+        put(elsewhere, `target ${i}.pdf`, pdf(`linked ${i}`));
+        fs.symlinkSync(path.join(elsewhere, `target ${i}.pdf`), path.join(vdr, `folder 0/link ${i}.pdf`));
+      }
+      for (let i = 0; i < 3; i++) fs.symlinkSync(elsewhere, path.join(vdr, `folder 1/dirlink ${i}`), 'dir');
+      for (let i = 0; i < 2; i++) {
+        fs.symlinkSync(path.join(elsewhere, 'missing.pdf'), path.join(vdr, `folder 2/dangling ${i}.pdf`));
+      }
+      const listed = await walk(vdr);
+      expect(listed.filter((f) => !f.unreadable).length).toBe(210);
+      expect(listed.filter((f) => f.unreadable).map((f) => path.basename(f.rel)).sort())
+        .toEqual(['dangling 0.pdf', 'dangling 1.pdf', 'dirlink 0', 'dirlink 1', 'dirlink 2']);
+      const a = pc(root, 'office'); const p = await indexAll(a, vdr);
+      expect(a.docs.records('d1').map((r) => r.name)).toContain('link 0.pdf');
+      expect(p.log).toContainEqual(expect.stringMatching(/^5 files could not be read: /));
+    }, 120000);
+    it('an empty file that cannot be opened is named once, as not read', async () => {
+      const root = tmp(); const vdr = path.join(root, 'vdr');
+      for (let i = 0; i < 50; i++) put(vdr, `doc ${i}.pdf`, pdf(`document ${i}`));
+      put(vdr, 'locked empty.pdf', '');
+      const realStream = fs.createReadStream;
+      const spy = vi.spyOn(fs, 'createReadStream').mockImplementation(((f: fs.PathLike, ...rest: unknown[]) => {
+        if (String(f).endsWith('locked empty.pdf')) {
+          const stream = new PassThrough();
+          setTimeout(() => stream.destroy(Object.assign(new Error('EACCES'), { code: 'EACCES' })), 5);
+          return stream;
+        }
+        return (realStream as (...a: unknown[]) => fs.ReadStream)(f, ...rest);
+      }) as never);
+      try {
+        const log = (await indexAll(pc(root, 'office'), vdr)).log;
+        const lines = log.filter((line) => /locked empty\.pdf/.test(line));
+        expect(lines).toEqual(['1 file could not be read: locked empty.pdf']);
+      } finally { spy.mockRestore(); }
+    }, 120000);
+    it('an empty spreadsheet is named as empty on every run, and the look at the folders settles', async () => {
+      const root = tmp(); const vdr = path.join(root, 'vdr');
+      for (let i = 0; i < 50; i++) put(vdr, `doc ${i}.pdf`, pdf(`document ${i}`));
+      put(vdr, 'Empty model.xlsx', '');
+      const a = pc(root, 'office');
+      for (let run = 0; run < 2; run++) {
+        const log = (await indexAll(a, vdr)).log;
+        expect(log).toContainEqual('1 file is empty: Empty model.xlsx');
+      }
+      // an empty file has nothing more to read until it changes, and a change shows in the listing
+      expect(val(await a.docs.freshen!('d1'))).toBe('same');
+    }, 120000);
+  });
   it('indexing records every file under an id taken from its contents, with its pages and the words it uses most; nothing is uploaded and no model is asked', async () => {
     const { root, vdr } = room(); const a = pc(root, 'office');
     expect(val(await a.docs.poll('d1'))).toEqual({ folders: [], log: [], done: true });                                       // nothing under way
@@ -871,7 +1049,20 @@ fs.appendFileSync(${JSON.stringify(seen)}, src + '\\t' + fs.readFileSync(src).le
       const inside = (p: unknown, self: boolean) => typeof p === 'string' && p.split(path.sep).some((_, i, a) => i > 0 && (self || i < a.length - 1) && dirs.test(a.slice(0, i + 1).join(path.sep)));
       const no = () => { throw Object.assign(new Error(code), { code }); }; const held: [string, unknown][] = [];
       for (const name of ['readdirSync', 'statSync', 'openSync', 'readFileSync', 'createReadStream', 'existsSync'] as const) { const real = fs[name] as (...a: unknown[]) => unknown; held.push([name, real]); (fs as unknown as Record<string, unknown>)[name] = (p: unknown, ...r: unknown[]) => (inside(p, name === 'readdirSync') ? (name === 'existsSync' ? false : no()) : real(p, ...r)); }
-      opened = () => { for (const [name, real] of held.splice(0)) (fs as unknown as Record<string, unknown>)[name] = real; };
+      // the listing reads through the promise forms, which are held back the same way
+      const promised: [string, unknown][] = [];
+      for (const name of ['readdir', 'stat'] as const) {
+        const real = fs.promises[name] as (...a: unknown[]) => Promise<unknown>;
+        promised.push([name, real]);
+        (fs.promises as unknown as Record<string, unknown>)[name] = async (p: unknown, ...r: unknown[]) => {
+          if (inside(p, name === 'readdir')) no();
+          return real(p, ...r);
+        };
+      }
+      opened = () => {
+        for (const [name, real] of held.splice(0)) (fs as unknown as Record<string, unknown>)[name] = real;
+        for (const [name, real] of promised.splice(0)) (fs.promises as unknown as Record<string, unknown>)[name] = real;
+      };
       return { mockRestore: opened };
     };
     const office = pc(root, 'office'); const count = (x: ReturnType<typeof pc>) => x.docs.records('d1').length;
@@ -1684,13 +1875,14 @@ describe('a data room that cannot be reached for a while', () => {
     const { vdr, a, ids, said, open } = await big();
     const at = path.join(vdr, '03 Legal', 'Agreement 3.pdf');
     const io = () => Object.assign(new Error('EIO: i/o error'), { code: 'EIO' });
-    const exists = fs.existsSync, stat = fs.statSync;
+    const exists = fs.existsSync, stat = fs.statSync, pstat = fs.promises.stat;
     const s1 = vi.spyOn(fs, 'existsSync').mockImplementation((p) => (p === at ? false : exists(p)));
     const s2 = vi.spyOn(fs, 'statSync').mockImplementation(((p: fs.PathLike, o?: fs.StatSyncOptions) => { if (p === at) throw io(); return stat(p, o as never); }) as never);
+    const s3 = vi.spyOn(fs.promises, 'stat').mockImplementation((async (p: fs.PathLike, o?: fs.StatOptions) => { if (p === at) throw io(); return pstat(p, o as never); }) as never);
     try {
       const r = await open(3); expect(!r.ok && r.error.kind).toBe('notFound');
       expect(a.docs.records('d1').length).toBe(N); expect(said()).not.toMatch(TOOK); expect(a.docs.away('d1', [ids[3]])).toEqual([ids[3]]);   // an i/o error is the data room not answering, as indexing takes it: a check waits for it
-    } finally { s1.mockRestore(); s2.mockRestore(); }
+    } finally { s1.mockRestore(); s2.mockRestore(); s3.mockRestore(); }
     expect((await open(3)).ok).toBe(true);
   });
 
@@ -1801,10 +1993,11 @@ describe('a data room that cannot be reached for a while', () => {
   it('a read of the folder that loses files from its listing because the folder stops answering part-way takes none of them out', async () => {
     const { vdr, a, said } = await big();
     const lost = path.join(vdr, '11 Legal') + path.sep;
-    const io = () => Object.assign(new Error('EIO: i/o error'), { code: 'EIO' }); const stat = fs.statSync;
+    const io = () => Object.assign(new Error('EIO: i/o error'), { code: 'EIO' }); const stat = fs.statSync; const pstat = fs.promises.stat;
     // the last subfolder lists its names, and then nothing about any file in it can be read
     const s = vi.spyOn(fs, 'statSync').mockImplementation(((p: fs.PathLike, o?: fs.StatSyncOptions) => { if (typeof p === 'string' && p.startsWith(lost)) throw io(); return stat(p, o as never); }) as never);
-    try { const p = await indexAll(a, vdr); expect(p.done).toBe(true); } finally { s.mockRestore(); }
+    const sp = vi.spyOn(fs.promises, 'stat').mockImplementation((async (p: fs.PathLike, o?: fs.StatOptions) => { if (typeof p === 'string' && p.startsWith(lost)) throw io(); return pstat(p, o as never); }) as never);
+    try { const p = await indexAll(a, vdr); expect(p.done).toBe(true); } finally { s.mockRestore(); sp.mockRestore(); }
     expect(a.docs.records('d1').length).toBe(N); expect(said()).not.toMatch(TOOK);
     fs.rmSync(path.join(vdr, '11 Legal', 'Agreement 11.pdf')); await indexAll(a, vdr);         // a file that really went is still taken out by the next read
     expect(a.docs.records('d1').length).toBe(N - 1);
@@ -2002,6 +2195,20 @@ describe('a place named by a record stays inside the folder it is in (#1156)', (
       expect(wordIndex(nodeFolder(path.join(root, 'local-office'))).has('d1', idOf(bytes))).toBe(false);
     });
   }
+  it('names an attachment whose file is gone, on every run, and the look at the folders still finds nothing new', async () => {
+    const root = tmp(); const vdr = path.join(root, 'vdr'); put(vdr, 'a.pdf', pdf('inside'));
+    const kept = Array.from({ length: 40 }, (_, i) => pdf(`attached ${i}`));
+    const rel = (i: number) => `d1/office/attached ${i}.pdf`;
+    for (const [i, bytes] of kept.entries()) put(path.join(root, 'shared', 'attachments'), rel(i), bytes);
+    keepLines(root, kept.map((bytes, i) => olderLine(ATTACHED, bytes, rel(i), [`attached${i}`], 1)));
+    const x = pc(root, 'office', undefined, { index: true });
+    fs.rmSync(path.join(root, 'shared', 'attachments', rel(3)));
+    fs.rmSync(path.join(root, 'shared', 'attachments', rel(7)));
+    for (let run = 0; run < 2; run++) {
+      expect((await indexAll(x, vdr)).log).toContainEqual(expect.stringMatching(/^2 files could not be read: .*attached [37]\.pdf/));
+    }
+    expect(val(await x.docs.freshen!('d1'))).toBe('same');   // naming them does not make the next look read the folders again
+  }, 120000);
   it('never opens a file of a deal folder that a record places outside that folder', async () => {
     const root = tmp(); const vdr = path.join(root, 'vdr'); const bytes = pdf('outside');
     put(vdr, 'a.pdf', pdf('inside')); put(root, 'outside.pdf', bytes);
