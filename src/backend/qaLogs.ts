@@ -18,18 +18,18 @@ import { editLog, libreOfficeSheets } from './spreadsheets';
 import { decodeText } from '../domain/textEncoding';
 import { saveLog, createLog, sha256, restoreAside, keptEdits, settleKept, type KeptEdit } from './qaLogFolder';
 import { fixedCells } from './xlsxEdit';
+import { isRefusal, refusal } from './refusal';
 import { mergeKept, type KeptAsk, type KeptTable } from '../domain/keptMerge';
 import { keptLogColumns, logLayoutChanged, resolveLogMapping } from '../domain/qaLogLayout';
 
 const EXT = /^\.(xlsx|xlsm|xls|ods|csv)$/i;
 
-/** a failure that may pass: a file held a moment (an error code), or LibreOffice taking too long, stopping, or saying nothing */
-const brief = (e: unknown) => !!(e as NodeJS.ErrnoException).code || /timed? ?out|took too long|^exit -?\d+|nothing was reported/i.test((e as Error)?.message ?? '');
-
 /** A shared archive or working file can change before its local copy is made (#278). */
 function copyLogFile(source: string, target: string, hash?: string): string {
   fs.copyFileSync(source, target);
-  if (hash && sha256(fs.readFileSync(target)) !== hash) throw new Error('The copied Q&A log bytes changed');
+  if (hash && sha256(fs.readFileSync(target)) !== hash) {
+    throw Object.assign(new Error('The copied Q&A log bytes changed'), { changed: true });
+  }
   return target;
 }
 
@@ -37,10 +37,11 @@ function copyArchivedBase(base: NonNullable<KeptEdit['base']>, target: string): 
   try {
     return copyLogFile(base.file, target, base.hash);
   } catch (error) {
+    // A vanished or changed base cannot be merged, but the kept edit can still be filed as it is (#278).
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-      // A vanished base cannot be merged, but the kept edit can still be filed as it is (#278).
-      throw new Error('The Q&A log archive disappeared', { cause: error });
+      throw refusal(new Error('The Q&A log archive disappeared', { cause: error }));
     }
+    if ((error as { changed?: boolean }).changed) throw refusal(error as Error);
     throw error;
   }
 }
@@ -136,10 +137,23 @@ function keptFileResults(files: KeptEdit[], outcomes: Map<KeptEdit, KeptOutcome>
   });
 }
 
+/** a CSV file's text; invalid text is the file's own refusal, a file that can't be opened is not */
+function csvText(file: string): string {
+  const bytes = new Uint8Array(fs.readFileSync(file));
+  try {
+    return decodeText(bytes);
+  } catch (error) {
+    throw refusal(error as Error);
+  }
+}
+
 export function nodeQaLogs(o: { convert?: Converter; now?: () => Date }): QaLogFiles {
   const conv: Converter = o.convert ?? Object.assign(() => Promise.reject(new Error('no converter')), { id: 'none' });   // a CSV log needs none
   /** every sheet of a file, as text */
-  const sheets = async (file: string): Promise<Sheet[]> => (/\.csv$/i.test(file) ? [{ name: 'Sheet1', grid: parseCsv(decodeText(new Uint8Array(fs.readFileSync(file)))) }] : o.convert?.sheets ? o.convert.sheets(file) : Promise.reject(new Error('no spreadsheet reader')));
+  const sheets = async (file: string): Promise<Sheet[]> => {
+    if (/\.csv$/i.test(file)) return [{ name: 'Sheet1', grid: parseCsv(csvText(file)) }];
+    return o.convert?.sheets ? o.convert.sheets(file) : Promise.reject(new Error('no spreadsheet reader'));
+  };
   /** the log's place, or why it can't be used */
   const where = (folder: string, file: string) => {
     if (!EXT.test(path.extname(file))) return fail({ kind: 'invalid' as const, message: 'Only .xlsx, .xlsm, .xls, .ods and .csv logs can be updated' });
@@ -191,9 +205,10 @@ export function nodeQaLogs(o: { convert?: Converter; now?: () => Date }): QaLogF
           const next = withSteps(now, opts.sheet, m.steps); const t = next && tableFrom(next, opts); if (!next || !t) continue;
           steps.push(...m.steps); for (const c of m.clashes) clashes.add(c); now = next; table = t; done.set(k, { left: m.left > 0, clashes: m.clashes, ...(m.steps.length || m.ask.length ? { steps: true as const } : {}) });
         } catch (e) {
-          // held for a moment (EBUSY), or a reader that timed out: left for the next update; one that can't be read as a
-          // spreadsheet at all (damaged) is filed as it is, or it would be tried at every update
-          if (brief(e)) { if (files.at(-1) === k) files.pop(); } else if (files.at(-1) !== k) files.push(k);
+          // only a typed refusal (the file itself causes it: damaged, or its archive copy gone) is filed as it
+          // is, or it would be tried at every update; any other failure (a timeout, a file held for a moment)
+          // is left for the next
+          if (isRefusal(e)) { if (files.at(-1) !== k) files.push(k); } else if (files.at(-1) === k) files.pop();
         }
       }
     } catch { return { ...read, kept: { files: [], steps: [], clashes: [], ask: [] } }; }   // the log itself could not be read so: next time
@@ -235,8 +250,8 @@ export function nodeQaLogs(o: { convert?: Converter; now?: () => Date }): QaLogF
         // refuse them again at every update; a LibreOffice edit that fails may be a moment's trouble, so it is "failed"
         let bytes: Uint8Array;
         try { bytes = await editLog(conv, base, req.sheet, steps); } catch (e) {
-          const refused = !brief(e) && ((e as { refused?: boolean }).refused || /\.(xlsx|xlsm|csv)$/i.test(req.file));
-          return fail({ kind: refused ? 'rejected' : 'failed', message: `The log was not saved: ${(e as Error).message}` });
+          const kind = isRefusal(e) ? 'rejected' : 'failed';
+          return fail({ kind, message: `The log was not saved: ${(e as Error).message}` });
         }
         const out = path.join(work, `out${ext}`); fs.writeFileSync(out, bytes);
         const wrong = writtenAsMeant(await sheets(base), await sheets(out), req.sheet, steps);   // nothing is saved unless the new file reads as meant

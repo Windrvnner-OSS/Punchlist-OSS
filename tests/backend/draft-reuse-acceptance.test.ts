@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
-import { setup, doc, val, nth } from './reviewKit';
+import { setup as kitSetup, earlierFinds, doc, val, nth } from './reviewKit';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { Store } from '../../src/app/store';
 import { MemoryLocal } from '../../src/adapters/local';
@@ -12,6 +12,10 @@ import { CreateQuestion, DeleteQuestion, RestoreQuestion, SetResponse, SetQuesti
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { AcceptDraft, ApplyDraft, RequestDraft } from '../../src/app/commands/drafts';
 import type { AiService, Repository } from '../../src/ports';
+
+/** the stand-in model looks for the lock-up ratio among earlier questions, as a person would search for it */
+const setup: typeof kitSetup = (script, recs, more = {}) =>
+  kitSetup(script, recs, { earlier: earlierFinds('lock-up ratio', /lock-up ratio/), ...more });
 
 const wording = 'Which lock-up ratio applies from financial close under the credit agreement?';
 const savedResponse = [
