@@ -16,6 +16,7 @@ import {
 import { CONNECTED } from '../app/connection';
 import { isDayText } from '../domain/dateTime';
 import { fmtDate, StoreContext } from './hooks';
+import { realTime } from '../app/storeTime';
 import { createContext, type ComponentChildren, type JSX } from 'preact';
 import { useContext, useLayoutEffect, useRef, useState } from 'preact/hooks';
 
@@ -202,10 +203,12 @@ function useLocalInput(start: string, value: string, type: 'text' | 'date') {
   const ref = useRef<HTMLTextAreaElement | HTMLInputElement | null>(null);
   const date = useDateInput(type, ref);
   const composition = useRef<FieldComposition>('idle');
-  const compositionEnd = useRef<number | null>(null);
+  const compositionEnd = useRef<(() => void) | null>(null);
+  // no Store in scope (a bare field): the real timers, which is what the Store's own are
+  const { after } = useContext(StoreContext) ?? realTime;
   return {
     ...date, draft, draftRef, setDraft, focused, focusedRef, setFocused, held, setHeld, atFocus, halfAtFocus,
-    notSavedAtFocus, untouched, ref, composition, compositionEnd,
+    notSavedAtFocus, untouched, ref, composition, compositionEnd, after,
   };
 }
 type LocalInput = ReturnType<typeof useLocalInput>;
@@ -269,7 +272,7 @@ function markHalf(input: LocalInput, save: FieldSave) {
 
 function cancelCompositionEnd(input: LocalInput) {
   if (input.compositionEnd.current === null) return;
-  window.clearTimeout(input.compositionEnd.current);
+  input.compositionEnd.current();
   input.compositionEnd.current = null;
 }
 
@@ -297,11 +300,11 @@ function compositionEvents(input: LocalInput, save: FieldSave, typed: (text: str
     }
     // Chromium can fire compositionend before the blur that caused it, in one event turn.
     cancelCompositionEnd(input);
-    input.compositionEnd.current = window.setTimeout(() => {
+    input.compositionEnd.current = input.after(0, () => {
       input.compositionEnd.current = null;
       input.composition.current = 'idle';
       typed(input.draftRef.current);
-    }, 0);
+    });
   };
   const onInput = (event: Event) => {
     const composing = (event as InputEvent).isComposing;
