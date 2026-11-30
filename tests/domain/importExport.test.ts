@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, it, expect } from 'vitest';
 import { parseDate, prepareImport, suggestMapping, questionsSheet, findingsSheet } from '../../src/domain/importExport';
 import { csvCodec } from '../../src/adapters/spreadsheet';

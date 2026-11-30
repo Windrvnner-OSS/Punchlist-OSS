@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, it, expect } from 'vitest';
 import { MODEL_TEXT_MAX, overTarget, TEXT_MAX } from '../../src/domain/importExport';
 import { control, notes, checkControl } from '../../src/control';

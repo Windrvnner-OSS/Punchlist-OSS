@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, it, expect } from 'vitest';
 import { suggestChecklistColumns, prepareChecklist, sameWording, earlierRewordings } from '../../src/domain/checklistImport';
 

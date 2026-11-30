@@ -154,8 +154,10 @@ describe('questions for the counterparty on what is unresolved (#2)', () => {
     let seed = 7;
     const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
     let calls = 0;
-    const phrased = (c: Call, keep: (l: string, n: number) => boolean) =>
-      ({ items: answer(c).items.filter((_, n) => keep(lines(c)[n], n)) });
+    const phrased = (c: Call, keep: (line: string, index: number, total: number) => boolean) => {
+      const points = lines(c);
+      return { items: answer(c).items.filter((_, index) => keep(points[index], index, points.length)) };
+    };
     const most = 2 * 2000 - 1;
     const shapes: [string, (c: Call) => unknown][] = [
       ['findings never phrased, empty', (c) => phrased(c, (l) => !isFinding(l))],
@@ -169,8 +171,8 @@ describe('questions for the counterparty on what is unresolved (#2)', () => {
       ['10% of points skipped at random', (c) => phrased(c, () => rnd() >= 0.1)],
       ['30% of points skipped at random', (c) => phrased(c, () => rnd() >= 0.3)],
       ['50% of points skipped at random', (c) => phrased(c, () => rnd() >= 0.5)],
-      ['the first half of every reply only', (c) => phrased(c, (_, n) => n < Math.floor(lines(c).length / 2))],
-      ['the last half of every reply only', (c) => phrased(c, (_, n) => n >= Math.floor(lines(c).length / 2))],
+      ['the first half of every reply only', (c) => phrased(c, (_, n, total) => n < Math.floor(total / 2))],
+      ['the last half of every reply only', (c) => phrased(c, (_, n, total) => n >= Math.floor(total / 2))],
     ];
     for (const [name, reply] of shapes) {
       calls = 0;

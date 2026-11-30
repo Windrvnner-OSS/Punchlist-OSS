@@ -19,7 +19,18 @@ const dealId = await page.evaluate(async (N) => {
   await run('ImportQuestions', { dealId, mode: 'append', rows }); store.ui({ toasts: [] }); return dealId;
 }, N);
 const qid = (n) => page.evaluate((n) => Object.values(store.get().questions).find((q) => q.n === n).id, n);
-const open = async (id) => { await page.evaluate((id) => store.ui({ selectedQuestion: id }), id); await page.waitForFunction((id) => store.get().ui.selectedQuestion === id && !!document.querySelector('.qpanel [aria-label="Response"], .qpanel .draft'), id); await page.waitForTimeout(150); };
+const open = async (id) => {
+  await page.evaluate((id) => store.ui({ selectedQuestion: id }), id);
+  await page.waitForFunction((id) => {
+    const state = store.get();
+    const panel = document.querySelector(`.qpanel[aria-label="Q${state.questions[id].n}"]:not([inert])`);
+    return state.ui.selectedQuestion === id && !!panel?.querySelector('[aria-label="Response"], .draft');
+  }, id);
+};
+const responseSaved = (id, text) => page.waitForFunction(({ id, text }) => {
+  const field = document.querySelector('.qpanel [aria-label="Response"]');
+  return store.get().questions[id].response === text && field?.value === text;
+}, { id, text });
 const panel = () => page.evaluate(() => ({ draftBtn: !!document.querySelector('#q-draft'),
   box: document.querySelector('.qpanel [aria-label="Response"]')?.value ?? null,
   draftShown: !!document.querySelector('.qpanel .draft'),
@@ -45,7 +56,10 @@ const typed = 'The sponsor confirms 1.25x, per the signed term sheet';
 
 { // the issue's steps: the save fails, and Draft from documents is not offered beside the text that is not saved
   await open(a); await refuse();
-  await page.focus('.qpanel [aria-label="Response"]'); await page.keyboard.type(typed, { delay: 0 }); await page.locator('.qpanel .qlbl').first().click(); await page.waitForTimeout(900);
+  await page.focus('.qpanel [aria-label="Response"]');
+  await page.keyboard.type(typed, { delay: 0 });
+  await page.locator('.qpanel .qlbl').first().click();
+  await page.waitForSelector('.qpanel .efstate.fail');
   const p = await panel();
   say('Draft from Documents is still offered beside a response that could not be saved', p.box === typed
     && p.notSaved && p.draftBtn, JSON.stringify(p));
@@ -75,7 +89,9 @@ const typed = 'The sponsor confirms 1.25x, per the signed term sheet';
   const row = await page.evaluate((a) => document.querySelector(`.md .li[data-q="${a}"] .rs`)?.hasAttribute('data-draft') ?? null, a);
   say('its row still shows the draft is waiting, so it is never out of sight', row === (await page.evaluate((a) => store.get().questions[a].draft?.status === 'found', a)), JSON.stringify({ row }));
   // Retry saves the typed text; the draft never wrote over it
-  await page.click('.qpanel .efstate.fail'); await page.waitForTimeout(900);
+  await page.click('.qpanel .efstate.fail');
+  await responseSaved(a, typed);
+  await page.waitForSelector('.qpanel .efstate.fail', { state: 'detached' });
   const q = await page.evaluate((a) => store.get().questions[a], a);
   say('Retry saves the typed text as the response', q.response === typed && !(await panel()).notSaved, JSON.stringify({ response: q.response }));
 }
@@ -84,7 +100,10 @@ const typed = 'The sponsor confirms 1.25x, per the signed term sheet';
   const d = await qid(1999); await open(d);   // far down the list, so the Draft all above did not reach it
   await page.focus('.qpanel [aria-label="Response"]'); await page.keyboard.type('The lock-up ', { delay: 0 });
   await page.evaluate(([dl, q]) => store.dispatch(store.commandNamed('RequestDraft'), { dealId: dl, questionId: q }, { quiet: true }), [dealId, d]);
-  await page.waitForTimeout(100); await page.keyboard.type('is 1.25x', { delay: 0 }); await page.waitForTimeout(2500);
+  await page.waitForTimeout(100);
+  await page.keyboard.type('is 1.25x', { delay: 0 });
+  await responseSaved(d, 'The lock-up is 1.25x');
+  await page.waitForFunction((id) => ['found', 'none'].includes(store.get().questions[id].draft?.status), d);
   const p = await panel(); const q = await page.evaluate((d) => store.get().questions[d], d);
   say('typing goes on in the box while a draft from elsewhere arrives, and is saved', p.box === 'The lock-up is 1.25x' && p.inBox && q.response === 'The lock-up is 1.25x', JSON.stringify({ p, response: q.response, draft: q.draft?.status ?? null }));
 }
@@ -95,7 +114,8 @@ const typed = 'The sponsor confirms 1.25x, per the signed term sheet';
   await page.evaluate(([dl, q]) => store.dispatch(store.commandNamed('RequestDraft'), { dealId: dl, questionId: q }, { quiet: true }), [dealId, e]);
   await page.waitForFunction((e) => ['found', 'none'].includes(store.get().questions[e].draft?.status), e, { timeout: 8000 });
   await page.keyboard.press('Control+A'); await page.keyboard.press('Backspace'); await page.waitForTimeout(200);
-  await page.keyboard.type('Rewritten answer', { delay: 0 }); await page.waitForTimeout(1500);
+  await page.keyboard.type('Rewritten answer', { delay: 0 });
+  await responseSaved(e, 'Rewritten answer');
   const p = await panel(); const q = await page.evaluate((e) => store.get().questions[e], e);
   say('emptying the box with a draft waiting keeps the box and what is typed next', p.box === 'Rewritten answer' && p.inBox && q.response === 'Rewritten answer' && q.status === 'open', JSON.stringify({ p, response: q.response, status: q.status }));
 }

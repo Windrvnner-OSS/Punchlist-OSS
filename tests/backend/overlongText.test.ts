@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, it, expect } from 'vitest';
 import { overlongText } from '../../src/backend/overlongText';
 import { MODEL_TEXT_MAX } from '../../src/domain/importExport';
