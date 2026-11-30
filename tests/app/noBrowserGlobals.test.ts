@@ -27,65 +27,86 @@ const LOCAL_NAMED_DOCUMENT = {
 const BEFORE_REGEX = '(,=:[!&|?{};+-*%<>~^';
 const blanked = (text: string) => text.replace(/[^\n]/g, ' ');
 
+/** The end of a quoted text or regular expression opened by the character at `from`, or the end of its line. */
+function quotedEnd(source: string, from: number, isRegex: boolean, lineEnd: number): number {
+  let inClass = false;
+  for (let at = from + 1; at < lineEnd; at++) {
+    if (source[at] === '\\') at++;
+    else if (isRegex && source[at] === '[') inClass = true;
+    else if (isRegex && source[at] === ']') inClass = false;
+    else if (source[at] === source[from] && !inClass) return at + 1;
+  }
+  return lineEnd;
+}
+
 /** The end (exclusive) of the quoted text, comment or regular expression starting at `from`, or `from` if none does. */
 function textEnd(source: string, from: number, previous: string): number {
-  const char = source[from];
   const newline = source.indexOf('\n', from);
   const lineEnd = newline < 0 ? source.length : newline;
   if (source.startsWith('//', from)) return lineEnd;
   const blockEnd = source.indexOf('*/', from + 2);
   if (source.startsWith('/*', from)) return blockEnd < 0 ? source.length : blockEnd + 2;
-  const isRegex = char === '/' && BEFORE_REGEX.includes(previous);
-  if (char !== '"' && char !== "'" && !isRegex) return from;
-  let inClass = false;
-  for (let at = from + 1; at < source.length && source[at] !== '\n'; at++) {
-    if (source[at] === '\\') at++;
-    else if (isRegex && source[at] === '[') inClass = true;
-    else if (isRegex && source[at] === ']') inClass = false;
-    else if (source[at] === char && !inClass) return at + 1;
-  }
-  return lineEnd;
+  const isRegex = source[from] === '/' && BEFORE_REGEX.includes(previous);
+  if (source[from] !== '"' && source[from] !== "'" && !isRegex) return from;
+  return quotedEnd(source, from, isRegex, lineEnd);
 }
 
 /** `globalThis["window"]` is `globalThis.window`: its quoted name is code. */
 const unquotedMembers = (source: string) => source
   .replace(/\bglobalThis[ \t]*\[[ \t]*(["'])(\w+)\1[ \t]*\]/g, 'globalThis.$2');
 
+interface Scan {
+  source: string;
+  out: string[];
+  /** the open templates and `${...}` expressions, innermost last; the file's own code is the first */
+  frames: Array<'template' | { braces: number }>;
+  previous: string;
+}
+
+/** Inside a template's text: blank it, and open a frame at `${`. Returns how many characters it took. */
+function templateText(scan: Scan, at: number): number {
+  const { source } = scan;
+  const opensCode = source.startsWith('${', at);
+  const width = source[at] === '\\' || opensCode ? 2 : 1;
+  if (source[at] === '`') scan.frames.pop();
+  if (opensCode) scan.frames.push({ braces: 0 });
+  scan.out.push(blanked(source.slice(at, at + width)));
+  return width;
+}
+
+/** In code: blank what is not code, track the frames, keep the rest. Returns how many characters it took. */
+function codeText(scan: Scan, at: number, frame: { braces: number }): number {
+  const char = scan.source[at];
+  const end = textEnd(scan.source, at, scan.previous);
+  if (end > at) {
+    scan.out.push(blanked(scan.source.slice(at, end)));
+    return end - at;
+  }
+  if (char === '`') {
+    scan.frames.push('template');
+    scan.out.push(' ');
+    return 1;
+  }
+  if (char === '}' && frame.braces === 0 && scan.frames.length > 1) {
+    scan.frames.pop();
+    scan.out.push(' ');
+    return 1;
+  }
+  if (char === '{') frame.braces++;
+  if (char === '}') frame.braces--;
+  scan.out.push(char);
+  if (!/\s/.test(char)) scan.previous = char;
+  return 1;
+}
+
 /** Blank out the text of comments, strings and regular expressions; keep the code, including `${...}` in templates. */
 function codeOnly(code: string): string {
-  const source = unquotedMembers(code);
-  const out: string[] = [];
-  const frames: Array<'template' | { braces: number }> = [{ braces: 0 }];
-  let previous = '(';
-  for (let i = 0; i < source.length; i++) {
-    const frame = frames[frames.length - 1];
-    const char = source[i];
-    if (frame === 'template') {
-      const width = char === '\\' ? 2 : source.startsWith('${', i) ? 2 : 1;
-      if (char === '`') frames.pop();
-      if (source.startsWith('${', i)) frames.push({ braces: 0 });
-      out.push(blanked(source.slice(i, i + width)));
-      i += width - 1;
-      continue;
-    }
-    const end = textEnd(source, i, previous);
-    if (end > i) {
-      out.push(blanked(source.slice(i, end)));
-      i = end - 1;
-    } else if (char === '`') {
-      frames.push('template');
-      out.push(' ');
-    } else if (char === '}' && frame.braces === 0 && frames.length > 1) {
-      frames.pop();
-      out.push(' ');
-    } else {
-      if (char === '{') frame.braces++;
-      if (char === '}') frame.braces--;
-      out.push(char);
-      if (!/\s/.test(char)) previous = char;
-    }
+  const scan: Scan = { source: unquotedMembers(code), out: [], frames: [{ braces: 0 }], previous: '(' };
+  for (let at = 0; at < scan.source.length;) {
+    const frame = scan.frames[scan.frames.length - 1];
+    at += frame === 'template' ? templateText(scan, at) : codeText(scan, at, frame);
   }
-  return out.join('');
+  return scan.out.join('');
 }
 
 const isLocalNamedDocument = (file: string, line: string) => file === LOCAL_NAMED_DOCUMENT.file
