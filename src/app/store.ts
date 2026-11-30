@@ -250,8 +250,8 @@ export class Store {
     this.conversations = services.conversations ?? localConversations(services.local);
     for (const c of [...commands, Undo]) this.commands.set(c.name, c);
     services.ai = this.watchModel(services.ai);
-    services.repo.watch((ch) => void (ch.kind === 'sync' ? this.refreshSync()
-      : ch.kind === 'progress' ? this.refreshProgress(ch.id) : this.reloadRecord(ch.kind, ch.id, true)));
+    services.repo.watch((ch) => void (ch.kind === 'sync'
+      ? this.refreshSync() : this.reloadRecord(ch.kind, ch.id, true)));
   }
 
   // ---- state access -------------------------------------------------------

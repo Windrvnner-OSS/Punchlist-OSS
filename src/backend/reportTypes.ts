@@ -99,11 +99,7 @@ export interface ReportKit {
    * one call, its reply read as JSON; null when it cannot be read. Throws when the service fails, or with
    * `code: 'cutoff'` and `partial` when the reply was cut off
    */
-  ask: (
-    input: AskInput, keys: string[],
-    /** a reply `usable` refuses is sent back once with `wrong` */
-    sentBack?: { usable: (reply: Record<string, unknown> | null) => boolean; wrong: string },
-  ) => Promise<Record<string, unknown> | null>;
+  ask: (input: AskInput, keys: string[]) => Promise<Record<string, unknown> | null>;
   /**
    * a reply naming an id it was not shown (the documents sent, and with `shown` those ids), or citing a document it
    * was not given, as `ask` refuses it (#1162)
@@ -135,8 +131,6 @@ export interface ReportKit {
   /** a finding's fixed id: the same on every PC for the same report and issue */
   idFor: (doc: string, title: string, n: number) => string;
   system: string;
-  /** ask for another sweep: a read that did not finish and has tries left is taken up again (#1212) */
-  again?: () => void;
 }
 
 
@@ -150,6 +144,4 @@ export const isUnreachable = (e: unknown) => codeOf(e) === 'unreachable';
  * the sweep goes on to the next report.
  */
 export const isTooLong = (e: unknown) => codeOf(e) === 'toolong';
-/** a title as a finding's id counts it: the same in any case and spacing */
-export const titleKey = (title: string) => title.toLowerCase().replace(/\s+/g, ' ');
 export const yes = (x: unknown) => x === true || ['true', 'yes'].includes(word(x));

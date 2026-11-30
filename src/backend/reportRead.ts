@@ -11,7 +11,7 @@ import { unknownIds } from './recordIds';
 import { withFewerChanges } from './limits';
 import {
   type ReportKit, type ReadLine, type ReadIssue, type Known, type Issue, type SentDoc,
-  isCut, titleKey, yes,
+  isCut, yes,
 } from './reportTypes';
 
 /** sentences of one paragraph, written out for the model */
@@ -92,6 +92,12 @@ export function readAsk(r: ReadAt, known: Known[]) {
   return `Documents:\n${r.s.listing}\n\n${body}${replyAsk(id, r.before?.issues)}`;
 }
 
+/** a finding this report raised: its id is the one `idFor` gives the report and its title */
+function isOwn(k: ReportKit, doc: string, f: Known) {
+  for (let n = 1; n <= 5; n++) if (k.idFor(doc, f.title, n) === f.id) return true;
+  return false;
+}
+
 /** the title as the model wrote it; a blank one is none (#1215) */
 const titleOf = (row: Record<string, unknown>) => (typeof row.title === 'string' && row.title.trim() ? row.title : '');
 
@@ -103,10 +109,6 @@ class ReportRead {
   dropped = new Set<string>();
   /** how many issues of each title the report has given: another of the same title gets its own finding id */
   titles = new Map<string, number>();
-  /** the ids of the deal's findings, and of those this read raised, so an ordinal is chosen without hashing them all */
-  private ids = new Set<string>();
-  /** by title, the ids of the findings this report raised: the ones `idFor` gives the report and the title */
-  private owned = new Map<string, Set<string>>();
   /** issues given with no page that opens */
   unplaced = 0;
   /** pages that could not be added to a finding now: a later sweep adds them */
@@ -140,44 +142,18 @@ class ReportRead {
     const title = titleOf(row);
     // one only a closed finding covers is raised again, so it must come written out: as covered only, it has no page
     if (covering?.closed && !covering.deleted && !title) { this.unplaced++; return true; }
-    if (covering && !(covering.closed && title)) { await this.covered(row, covering, known); return true; }
+    if (covering && !(covering.closed && title)) { await this.covered(row, covering); return true; }
     if (!title) return true;
     return this.raise(row, title, known, covering);
   }
 
-  /**
-   * The ordinals of a title that are on the deal, found by hashing from 1. A title with none stops at the first miss.
-   * One with some goes on past a gap until every finding that still has that title is accounted for: a finding a person
-   * renamed is still the report's own, but is not one of those. Titles count as `idFor` counts them, in any case and
-   * spacing. A finding of that title that is not this report's own keeps it from ever being accounted for, so the
-   * probe ends at the findings on the deal plus the ones of that title: each ordinal is a finding, and the gaps are the
-   * ones of that title that are missing.
-   */
-  private ownIds(title: string, known: Known[]) {
-    const key = titleKey(title);
-    const had = this.owned.get(key);
-    if (had) return had;
-    const own = new Set<string>();
-    const titled = new Set(known.filter((f) => titleKey(f.title) === key).map((f) => f.id));
-    let accounted = 0;
-    for (let n = 1; n <= known.length + titled.size && accounted < titled.size; n++) {
-      const id = this.k.idFor(this.rec.docId, title, n);
-      if (this.ids.has(id)) {
-        own.add(id);
-        if (titled.has(id)) accounted++;
-      } else if (!own.size) break;
-    }
-    this.owned.set(key, own);
-    return own;
-  }
-
   /** an issue a finding already covers raises none, whatever else the reply gives with it */
-  async covered(row: Record<string, unknown>, f: Known, known: Known[]) {
+  async covered(row: Record<string, unknown>, f: Known) {
     // the report is a source of the finding that covers its issue, whoever raised it; a deleted one is left as it is
     if (!f.deleted) await this.cite(f.id, this.placed(row));
     // a finding this report raised itself, in a read that did not finish, is its own: a later draft that drops it
     // marks it
-    const own = this.ownIds(f.title, known).has(f.id);
+    const own = isOwn(this.k, this.rec.docId, f);
     this.issues.push(own ? { title: f.title, finding: f.id } : { title: f.title, covered: f.id });
   }
 
@@ -187,10 +163,7 @@ class ReportRead {
     const fitted = k.fit(prose(row.body).join(PARAGRAPH_SEAM), row.sources as Cited[], this.s.sent);
     // an issue stands on a page of the report a person can open, as any finding does
     if (!fitted.text || !fitted.sources.length) { this.unplaced++; return true; }
-    // the next ordinal of this title whose finding is not already on the deal: a read that resumes after a cut has the
-    // findings it raised before in view, however the reply lists them
-    let nth = (this.titles.get(title) ?? 0) + 1;
-    while (this.ids.has(k.idFor(this.rec.docId, title, nth))) nth++;
+    const nth = (this.titles.get(title) ?? 0) + 1;
     this.titles.set(title, nth);
     const id = k.idFor(this.rec.docId, title, nth);
     const issue: Issue = {
@@ -203,14 +176,12 @@ class ReportRead {
     const was = known.find((f) => f.id === row.earlier) ?? covering;
     if (was?.closed && !was.deleted) issue.earlier = was.id;
     if (!(await k.raise(id, issue))) return false;
-    this.ids.add(id);
     this.issues.push({ title, finding: id });
     return true;
   }
 
   /** each row of a reply, in order. False when a finding could not be written */
   async takeAll(rows: Record<string, unknown>[], known: Known[]) {
-    for (const f of known) this.ids.add(f.id);
     for (const row of rows) {
       if (row && typeof row === 'object' && !(await this.take(row, known))) return false;
     }
@@ -266,35 +237,16 @@ async function ask(r: ReportRead, known: Known[]) {
   const unusable = async (text: string) => (await cites(text)) || named(text) || overlongText(text);
   const input = { kind: 'report', split: true, model: k.models.standard, system: k.system, files: r.s.files, prompt,
     unusable };
-  // a reply with no issues list is sent back with what is wrong, once (#1212)
-  const sentBack = { usable: hasIssuesOrIsNotReport, wrong: NO_ISSUES };
   try {
-    // "advisor" is a key too: a reply with only it is a thin reply to send back, not one that cannot be read
-    return { reply: await k.ask(input, [...keys, 'advisor'], sentBack), cut: false, rows: [] as unknown[], unusable };
+    return { reply: await k.ask(input, keys), cut: false };
   } catch (e) {
     if (!isCut(e)) throw e;
-    const partial = (e as { partial?: { issues?: unknown } | null }).partial;
-    return { reply: null, cut: true, rows: listOf(partial?.issues), unusable };
+    return { reply: null, cut: true };
   }
 }
 
 /** a reply that says the document is not a report by an outside advisor, and gives no issues */
 const notReport = (reply: Record<string, unknown>) => 'report' in reply && !yes(reply.report) && !('issues' in reply);
-
-const NO_ISSUES = 'the reply has no "issues" list; give "issues": [] when the report raises none';
-/** a reply is a read when its issues are a list (an empty one says there are none) or it says the file is no report */
-const hasIssuesOrIsNotReport = (reply: Record<string, unknown> | null) =>
-  reply === null || Array.isArray(reply.issues) || notReport(reply);
-
-/**
- * A reply cut off keeps its entries before the last, which may be cut in two (#1162). One naming a finding it was not
- * shown or a document it was not given fails the whole prefix. The read is not finished either way: one try is counted.
- */
-async function raiseBeforeCut(r: ReportRead, got: Awaited<ReturnType<typeof ask>>, known: Known[]) {
-  const kept = got.rows.slice(0, -1);
-  if (!kept.length || (await got.unusable(JSON.stringify({ issues: kept })))) return;
-  await r.takeAll(kept as Record<string, unknown>[], known);
-}
 
 /**
  * Read one report. Returns the line to write; `'not'` when the model says it is not a report; `'lost'` when this PC
@@ -320,8 +272,7 @@ export async function read(
     return 'lost';
   }
   const { r, got } = sentAndAsked;
-  if (got.cut) await raiseBeforeCut(r, got, known);
-  if (!got.reply || !hasIssuesOrIsNotReport(got.reply)) return null;
+  if (!got.reply) return null;
   if (notReport(got.reply)) return 'not';
   r.heard(got.reply);
   if (!(await r.takeAll(listOf(got.reply.issues) as Record<string, unknown>[], known))) return null;

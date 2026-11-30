@@ -86,14 +86,6 @@ export function stateOf(lines: ReportLine[]) {
   return { verdict, read, owed, tries: triesOf };
 }
 
-/** the reports that are not read and have used every try, as Overview lists them (#1212) */
-export function incompleteReports(docs: DocRecord[], st: ReturnType<typeof stateOf>) {
-  return docs
-    .filter(({ docId }) => st.verdict.get(docId) === true && !st.read.has(docId)
-      && st.tries('read', docId) >= control.limits.describeTries)
-    .map(({ docId, name }) => ({ docId, name }));
-}
-
 /** the fields a sort's reply is read for */
 const SORT_KEYS = ['reports', 'unsure'];
 
@@ -213,7 +205,7 @@ interface Count { read: number; raised: number }
 
 /** Write what a read came to. True when the model answered, which shows the service is taking calls. */
 async function readDone(
-  k: ReportKit, rec: DocRecord, got: ReadLine | 'not' | null, before: ReadLine | undefined, count: Count, last: boolean,
+  k: ReportKit, rec: DocRecord, got: ReadLine | 'not' | null, before: ReadLine | undefined, count: Count,
 ) {
   if (got === 'not') {
     await k.say({ looked: { doc: rec.docId, report: false } });
@@ -221,7 +213,6 @@ async function readDone(
   }
   if (!got) {
     await k.say({ tried: { doc: rec.docId, step: 'read' } });
-    if (!last) k.again?.();
     return true;
   }
   for (const f of got.dropped ?? []) await k.mark(f, `No longer raised in ${rec.name}`);
@@ -243,7 +234,7 @@ async function readOne(k: ReportKit, rec: DocRecord, count: Count): Promise<bool
     const last = now.tries('read', rec.docId) >= control.limits.describeTries - 1;
     const got = await read(k, rec, before, last).catch(tooLongIsNull);
     if (got === 'lost') return false;          // another PC took the read over, or this PC cannot send it
-    return await readDone(k, rec, got, before, count, last);
+    return await readDone(k, rec, got, before, count);
   } finally {
     await k.release(held);
   }

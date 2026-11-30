@@ -79,7 +79,6 @@ import { foldersOf, matchFolders, inside } from './folderList';
 import { cleanDrafts, againstOf, type Against } from './blacklines';
 import { coreSet, shortNamesIn } from './core';
 import { sweep as sweepReports, type ReportLine } from './reports';
-import { reportReadStatus, announcing } from './reportStatus';
 import {
   ReportSweeps, knownFindings, raiseFinding, citeFinding, reportFindingId, reportCandidates,
 } from './reportsKit';
@@ -151,7 +150,7 @@ export interface AiOptions {
   service: Pick<ModelService, 'complete' | 'models'> & Partial<Pick<ModelService, 'converse' | 'upload' | 'remove' | 'outputLimit' | 'inputLimit'>>;
   docs: AiDocs; keeper: Pick<StoreKeeper, 'ensure'>; repo: Repository;
   /** tell the window about a finding the first pass wrote */
-  announce?: (kind: 'finding' | 'progress', id: string) => void;
+  announce?: (kind: 'finding', id: string) => void;
   /** what each run cost in calls, told when the run ends; a run that made no call tells nothing */
   usage?: (entry: UsageEntry) => void;
   /** why a document outside the core set was read: called once per branch-out */
@@ -1239,17 +1238,12 @@ export function nodeAi(o: AiOptions) {
     await claim(dealId, free);
     return free;
   }
-  /** the reports the sweep reads: the newest draft of each, in a folder this person may open */
-  function reportCandidatesOf(dealId: string, all: DocRecord[]) {
-    let shut = new Map<string, string>();
-    try { shut = o.docs.shut?.(dealId, all.map((r) => r.docId)) ?? shut; } catch { /* none known */ }
-    return reportCandidates(all, { where, shut, blacklines: cleanOf(dealId) });
-  }
-
-  async function sweepDealReports(dealId: string) {
+  async function reports(dealId: string) {
     const all = o.docs.records(dealId);
     if (!all.length) return;
-    const { docs, earlier } = reportCandidatesOf(dealId, all);
+    let shut = new Map<string, string>();
+    try { shut = o.docs.shut?.(dealId, all.map((r) => r.docId)) ?? shut; } catch { /* none known */ }
+    const { docs, earlier } = reportCandidates(all, { where, shut, blacklines: cleanOf(dealId) });
     const m = await models();
     await sweepReports({
       dealId, docs, earlier, where, system: RULES, models: { fast: m.fast, standard: m.standard },
@@ -1258,8 +1252,7 @@ export function nodeAi(o: AiOptions) {
       say: async (report) => { await say(dealId, { report }); },
       claim: (keys) => claimFree(dealId, keys),
       release: async (keys) => { if (o.shared) await release(dealId, keys).catch(() => undefined); },
-      again: () => reportsSoon(dealId),
-      ask: (input, keys, back) => (back ? askSentBack(input, keys, back.usable, back.wrong) : askJson(input, keys)),
+      ask: (input, keys) => askJson(input, keys),
       unusable: (sent, keys, shown) => docsUnusable(sent, false, keys, where, shown),
       send: async (rec, share) => {
         const r = await send(sentOf(dealId, [rec]), false, share);
@@ -1273,8 +1266,6 @@ export function nodeAi(o: AiOptions) {
       idFor: (doc, title, n) => reportFindingId(dealId, doc, title, n),
     });
   }
-
-  const reports = (dealId: string) => announcing(() => sweepDealReports(dealId), () => o.announce?.('progress', dealId));
 
   /** resolves when the documents of a deal that were waiting to be described have been */
   const described = (dealId: string): Promise<void> => waiting.get(dealId)?.run ?? Promise.resolve();
@@ -4142,16 +4133,8 @@ export function nodeAi(o: AiOptions) {
           for (const c of r.copies ?? []) { const g = entry(c.folder); g.copies = (g.copies ?? 0) + 1; }
         }
         const has = new Set(o.docs.records(dealId).map((r) => r.docId)); const items = (await shownItems(dealId, latest, done)).map(({ id }) => { const l = latest.get(id); return unmoored(l, (d) => has.has(d)) ? 'unsettled' : l?.result; }); const count = (r: Outcome) => items.filter((x) => x === r).length;
-        const records = o.docs.records(dealId);
-        const also = await alsoIn(dealId, records);
-        const incomplete = reportReadStatus(all, records, () => reportCandidatesOf(dealId, records).docs);
-        return ok({
-          folders: [...folders.values()], ...(also.length ? { alsoIn: also } : {}), ...incomplete,
-          checklist: {
-            items: items.length, satisfied: count('ok'), findings: count('finding'), gaps: count('gap'),
-            unsettled: items.length - count('ok') - count('finding') - count('gap'),
-          },
-        });
+        const also = await alsoIn(dealId, o.docs.records(dealId));
+        return ok({ folders: [...folders.values()], ...(also.length ? { alsoIn: also } : {}), checklist: { items: items.length, satisfied: count('ok'), findings: count('finding'), gaps: count('gap'), unsettled: items.length - count('ok') - count('finding') - count('gap') } });
       } catch { return fail({ kind: 'failed', message: 'The checklist results could not be read' }); }
     },
     /**
