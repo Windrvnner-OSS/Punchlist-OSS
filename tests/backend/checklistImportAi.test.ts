@@ -555,7 +555,7 @@ describe('model-written text is kept whole up to one Excel cell (#1104)', () => 
   it('never saves a question that is over the target on every try, cut or whole', async () => {
     const r = await phraseWith(sentence.repeat(1000)).ai.phrase!({ dealId: 'd', items: point });
     expect(r.ok && r.value).not.toEqual([expect.stringContaining('cut:')]);
-    expect(r.ok && r.value.some((q) => q.length > 29_490)).not.toBe(true);
+    expect(r.ok && r.value.some((q) => (q ?? '').length > 29_490)).not.toBe(true);
   });
   it('keeps a 700-character reworded item whole', async () => {
     const text = 'Wetlands delineation complete. '.repeat(22).trim();
