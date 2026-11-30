@@ -1,3 +1,4 @@
+// @vitest-environment node
 // Ids made from what a record is.
 import { describe, it, expect } from 'vitest';
 import { derivedId } from '../../src/domain/derivedId';
