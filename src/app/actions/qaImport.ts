@@ -1,30 +1,21 @@
 /** Preview and apply a Q&A import: the preview writes nothing, the apply reports what it did (#1627). */
-import { z } from 'zod';
+import type { z } from 'zod';
 import { defineAction } from '../action';
-import { ImportQuestions, ImportRowSchema } from '../commands/importQuestions';
+import { ImportQuestions, ImportQuestionsInput, NOTHING_TO_IMPORT } from '../commands/importQuestions';
 import { previewImport } from '../transfer';
-import { AcceptedMatch } from '../../domain/qaMatch';
 import { fail, ok, rejected } from '../../domain/result';
 import type { Store } from '../store';
 import { loadedDeal } from './loadedDeal';
 
-/** The text `ImportQuestions` refuses an empty log with. */
-const NOTHING = 'Nothing to import';
-
-const ImportInput = z.object({
-  dealId: z.string().min(1).describe('The deal whose Q&A log the rows join'),
-  mode: z.enum(['merge', 'append']).describe('Merge matches rows to existing questions; append adds every row as new'),
-  rows: z.array(ImportRowSchema).min(1, NOTHING).describe('The rows of the log'),
-  answerResponded: z.boolean().optional().describe('True to mark the questions that have a response as answered'),
-  accepted: z.array(AcceptedMatch).optional()
-    .describe('Rows that matched no question, which the person chose to match'),
-});
+/** The import command's own input; the defaulted fields may be left out, and the apply fills them. */
+const ImportInput = ImportQuestionsInput.partial({ answerResponded: true, accepted: true });
 
 type Input = z.infer<typeof ImportInput>;
 
 /** What the import would do to the deal, from its records after they are loaded. */
 async function previewOf(store: Store, input: Input) {
-  if (!input.rows.length) return fail(rejected(NOTHING));
+  // run() bypasses schema parsing, so the one-row minimum is checked here too
+  if (!input.rows.length) return fail(rejected(NOTHING_TO_IMPORT));
   const loaded = await loadedDeal(store, input.dealId);
   if (!loaded.ok) return loaded;
   return previewImport(store, input.dealId, input.mode, input.rows, input.answerResponded, input.accepted);
