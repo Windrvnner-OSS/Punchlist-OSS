@@ -429,6 +429,11 @@ export interface DocumentService {
   /** ids of the documents loaded in this user's store right now, across all deals. Read-only; changes as the store rotates. */
   cached(): Promise<Result<string[]>>;
   /**
+   * Every document known in a deal that is still on it, each once, with where its first place is: its name, its
+   * `folder` inside the data room (as `places` gives it) and its pages when it has them. Read-only.
+   */
+  list?(dealId: string): Promise<Result<DocListing[]>>;
+  /**
    * The drafts of the document's family, newest first, the document itself among them; empty when it is
    * in no family. `date` is the one read from its folder's name, if any; `folder` is its folder inside the data room.
    */
@@ -467,6 +472,7 @@ export interface RoomMatch { dealId: string; files: number; matched: number }
 export interface DocumentRef { doc: string; docId: string }
 /** One point of an issues list, as `issuesList` reads it. `same`: the finding (`finding`, by id) or the earlier point (`point`, its place in the list) it repeats. */
 export interface IssuePoint { n: string; text: string; title: string; workstream: string; same?: { finding: string } | { point: number } }
+export interface DocListing { docId: string; name: string; folder: string; pages?: number }
 export interface DocPlaceRef { folder: string; name: string }
 export interface DraftRef { doc: string; docId: string; date: string | null; folder: string }
 /** `pages` is the document's page count when it is known, for stepping through its pages in reading mode */

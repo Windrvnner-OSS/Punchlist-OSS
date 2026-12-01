@@ -25,7 +25,7 @@ import { control } from '../control';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { failedAs, failedWith, ok, fail, type Result } from '../domain/result';
-import type { DocumentService, DocumentRef, PageView, IndexTiming, FolderPlace } from '../ports';
+import type { DocumentService, DocumentRef, PageView, IndexTiming, FolderPlace, DocListing } from '../ports';
 import { candidates, profileCandidate, ruleFrom, rewrite, topsOf, key, deeper, type Rule, type DealFolder as MissingFolder } from '../domain/relink';
 import type { Folder as DealFolder } from '../domain/model';
 import type { Folder } from './logRepository';
@@ -516,6 +516,12 @@ export function nodeDocuments(o: DocumentsOptions) {
     const kept = (p: { folder: string }) => p.folder === ATTACHED || have.has(windowsPath(p.folder));
     return (d: DocRecord) => [d, ...(d.copies ?? [])].some(kept);
   };
+  /** a place's folder inside the data room, as the data room shows it */
+  const roomFolder = (p: DocPlace) => path.posix.dirname(roomPath(p).replace(/\\/g, '/'));
+  /** a record as the document listing gives it: where its first place is, and its pages when it has them */
+  const asListing = (r: DocRecord): DocListing => ({
+    docId: r.docId, name: r.name, folder: roomFolder(r), ...(r.pages !== undefined ? { pages: r.pages } : {}),
+  });
   const known = (dealId: string, docId: string): DocRecord | undefined => { const d = all(dealId).get(docId); return d?.name ? d : undefined; };
   function say(dealId: string, line: Omit<DocLine, 'v' | 'pc' | 'at'>) {
     const before = both(dealId); const full: DocLine = { v: 1, pc: o.installId, at: clock(), ...line };
@@ -1295,13 +1301,17 @@ export function nodeDocuments(o: DocumentsOptions) {
     carryAttached: safe(async (fromDealId, toDealId) => ok(await carryAttached(fromDealId, toDealId))),
     unsendable: safe(async (dealId, docIds) => ok(await unsendable(dealId, docIds))),
     cached: safe(async () => ok(o.keeper.loaded())),
+    list: safe(async (dealId) => ok([...records(dealId).values()].filter(onDeal(dealId)).map(asListing))),
     drafts: safe(async (dealId, docId) => {
       const all = [...records(dealId).values()];
       const fam = families(all.map((r) => ({ docId: r.docId, path: roomPath(r), ...(r.seen ? { seen: r.seen } : {}) })))
         .find((f) => f.drafts.some((d) => d.docId === docId));
       if (!fam) return ok([]);
       const at = new Map(all.map((r) => [r.docId, r]));
-      return ok(fam.drafts.map((d) => { const r = at.get(d.docId)!; return { doc: r.name, docId: d.docId, date: d.date, folder: path.posix.dirname(roomPath(r).replace(/\\/g, '/')) }; }));
+      return ok(fam.drafts.map((d) => {
+        const r = at.get(d.docId)!;
+        return { doc: r.name, docId: d.docId, date: d.date, folder: roomFolder(r) };
+      }));
     }),
     /**
      * Is the data room in these folders one a deal already has? Each of `dealIds` whose every data-room document
@@ -1325,7 +1335,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     }),
     places: safe(async (dealId, docId) => {
       const r = records(dealId).get(docId); if (!r) return ok([]);
-      return ok([r, ...(r.copies ?? [])].map((p) => ({ folder: path.posix.dirname(roomPath(p).replace(/\\/g, '/')), name: p.name })));
+      return ok([r, ...(r.copies ?? [])].map((p) => ({ folder: roomFolder(p), name: p.name })));
     }),
     findFolders: safe(async (dealIds) => {
       const known = rulesHere(); const home = o.home ?? os.homedir(); const missing: MissingFolder[] = []; const empty: MissingFolder[] = []; let placed = 0;
