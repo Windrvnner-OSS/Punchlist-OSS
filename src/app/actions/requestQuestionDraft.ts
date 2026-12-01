@@ -30,6 +30,10 @@ export function requestQuestionDraft(store: Store, question: Pick<Question, 'dea
   });
 }
 
+/** The stored question with this id: an own key only, as "toString" is not a question id. */
+const ownQuestion = (store: Store, id: string) =>
+  (Object.hasOwn(store.get().questions, id) ? store.get().questions[id] : undefined);
+
 export const RequestQuestionDraft = defineAction({
   name: 'RequestQuestionDraft',
   description: 'Draft a response to a question from the deal\'s documents: drafted, no answer found, or failed',
@@ -40,7 +44,7 @@ export const RequestQuestionDraft = defineAction({
   }),
   /** The window starts the request with `requestQuestionDraft` and shows it pending; a caller waits for its end. */
   async run(store, input) {
-    const question = store.get().questions[input.questionId];
+    const question = ownQuestion(store, input.questionId);
     // a question on another deal is not this deal's: the same pairing RequestDraft enforces
     if (question && question.dealId !== input.dealId) return fail(notFound('Question not found', input.questionId));
     const asked = question ?? { dealId: input.dealId, id: input.questionId };
@@ -49,7 +53,7 @@ export const RequestQuestionDraft = defineAction({
     if (started && !started.ok) return started;
     const opId = started ? started.value.opId : question?.draft?.opId;
     if (opId) await store.settled(opId);
-    return ok({ questionId: input.questionId, outcome: draftOutcome(store.get().questions[input.questionId]) });
+    return ok({ questionId: input.questionId, outcome: draftOutcome(ownQuestion(store, input.questionId)) });
   },
 });
 

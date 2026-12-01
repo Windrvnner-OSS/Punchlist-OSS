@@ -4,7 +4,8 @@
  * the app holds, with no model call.
  */
 import { int, prose } from './lenient';
-import { pageOf, rankRecords, type Page } from './recordSearch';
+import { pageOfList, type Page } from '../domain/page';
+import { rankRecords } from './recordSearch';
 import { findPage } from './agentBatches';
 import { qaRow, qaText } from './qaRow';
 import type { AgentRun } from './agentRun';
@@ -123,7 +124,7 @@ async function searchFindings(run: AgentRun, asked: Asked, report: Report): Prom
   const ranked = rankRecords(all, asked.words, (f) => `${f.title} ${f.body.join(' ')}`);
   const line = (f: (typeof all)[number]) =>
     `Finding “${f.title}” (${f.status}${f.deal ? `, ${f.deal}` : ''}): ${oneLine(f.body.join(' '))}`;
-  const shown = pageOf(ranked, asked.page, run.pages.searchPage, run.pages.chars, line);
+  const shown = pageOfList(ranked, asked.page, run.pages.searchPage, run.pages.chars, line);
   const listing = ranked.length
     ? listed('Findings', 'findings', asked, shown, line)
     : noneFound('Findings', 'none answers to these words', missed.length, deals.length);
@@ -143,7 +144,7 @@ async function searchQuestions(run: AgentRun, asked: Asked, report: Report): Pro
   const { all, missed } = await gather(run, async (dealId) => byNumber(await run.kit.questions(dealId)));
   const ranked = rankRecords(all, asked.words, qaText);
   const row = (x: (typeof all)[number]) => qaRow(x, x.deal);
-  const shown = pageOf(ranked, asked.page, run.pages.searchPage, run.pages.chars, row);
+  const shown = pageOfList(ranked, asked.page, run.pages.searchPage, run.pages.chars, row);
   const listing = ranked.length
     ? listed('Q&A', 'qa', asked, shown, row)
     : noneFound('Q&A', 'no question answers to these words', missed.length, deals.length);

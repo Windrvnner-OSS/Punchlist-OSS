@@ -10,10 +10,16 @@ import { MakeDealMemo } from './dealMemo';
 import { ApplyIssuesList, PreviewIssuesList } from './issuesList';
 import { OpenGaps } from './openGaps';
 import { ApplyQaImport, PreviewQaImport } from './qaImport';
+import { GetDeal, ListDeals } from './readDeals';
+import { GetDocument, ListDocuments } from './readDocuments';
+import { GetFinding, ListFindings } from './readFindings';
+import { GetChecklistItem, ListChecklistItems } from './readItems';
+import { GetQuestion, ListQuestions } from './readQuestions';
 import { RequestQuestionDraft } from './requestQuestionDraft';
 import { ApplyUnresolved, PreviewUnresolved } from './unresolved';
 
 export const ACTIONS = [CheckEverything, MakeDealMemo, DealBrief, OpenGaps, ChecklistStanding, Ask, CheckAnswer,
-  RequestQuestionDraft, DraftAll, PreviewQaImport, ApplyQaImport,
-  PreviewIssuesList, ApplyIssuesList, PreviewChecklistImport, ApplyChecklistImport,
+  RequestQuestionDraft, DraftAll, ListDeals, GetDeal, ListQuestions, GetQuestion,
+  ListFindings, GetFinding, ListChecklistItems, GetChecklistItem, ListDocuments, GetDocument,
+  PreviewQaImport, ApplyQaImport, PreviewIssuesList, ApplyIssuesList, PreviewChecklistImport, ApplyChecklistImport,
   PreviewUnresolved, ApplyUnresolved];
