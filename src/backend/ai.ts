@@ -73,6 +73,7 @@ import { askAll, askCut, halveForCutOff, LostItems, Refusals, samePrompt, splitC
 import type { Compare } from './sameSplit';
 import { tokens, fold, indexWords } from './words';
 import type { WordIndex } from './wordIndex';
+import { confirmQuotes } from './quoteCheck';
 import { families, type Draft } from './families';
 import { roomPath } from './roomPath';
 import { foldersOf, matchFolders, inside } from './folderList';
@@ -337,7 +338,7 @@ interface CheckLine extends RLine {
   docs?: string[];
   need?: string;
   /** For a satisfied item, the places it was settled on. */
-  where?: { docId: string; loc: string; quote?: string }[];
+  where?: { docId: string; loc: string; quote?: string; quoteConfirmed?: true }[];
   /** For an unsettled item, what stopped it. */
   why?: string;
   /** What the search looked for to settle the item and how many documents answered each search. */
@@ -2233,7 +2234,7 @@ export function nodeAi(o: AiOptions) {
       if (!it || out.has(it.id)) continue;
       const result = word(r.result);
       if (result === 'ok') {
-        const where = fit('', r.where as Cited[], sent, false).sources;
+        const where = await confirmQuotes(fit('', r.where as Cited[], sent, false).sources, sent[0].dealId, o.docs.pageText);
         // a blackline's pages are the model's reading of a change: alone they never settle an item
         if (!quick && where.length && where.every((x) => x.reading)) {
           const need = `a document of this deal that shows it, not only a blackline: ${it.text}`;
@@ -3478,7 +3479,7 @@ export function nodeAi(o: AiOptions) {
       finding?: string,
       more: { where?: Source[] | CheckLine['where']; why?: string; pass?: true } = {},
     ) => {
-      const where = result === 'ok' ? (more.where ?? []).flatMap((x) => (x.docId ? [{ docId: x.docId, loc: x.loc, ...(x.quote ? { quote: x.quote } : {}) }] : [])) : [];
+      const where = result === 'ok' ? (more.where ?? []).flatMap((x) => (x.docId ? [{ docId: x.docId, loc: x.loc, ...(x.quote ? { quote: x.quote } : {}), ...(x.quoteConfirmed ? { quoteConfirmed: true as const } : {}) }] : [])) : [];
       // the documents a satisfied item was settled on count among those it was read against, so that one of them going is noticed
       const trail = trailOf.get(it.id)?.length
         ? { trail: trailOf.get(it.id)! }
@@ -4232,7 +4233,7 @@ export function nodeAi(o: AiOptions) {
           return { id, text: l?.text ?? text ?? '', result: !l?.result ? 'unchecked' as const : l.result === 'ok' ? 'satisfied' as const : l.result,
             ...(l?.result === 'finding' && l.finding ? { findingId: l.finding } : {}), ...(l?.result === 'gap' && l.need ? { need: l.need } : {}),
             docs: given.filter((d) => !unread.includes(d)).map((d) => ({ docId: d, name: name.get(d)! })), ...(unread.length ? { unread: unread.map((d) => ({ docId: d, name: name.get(d)! })) } : {}),
-            ...(l?.result === 'ok' && l.where?.some((x) => name.has(x.docId)) ? { sources: l.where.filter((x) => name.has(x.docId)).map((x) => ({ doc: name.get(x.docId)!, docId: x.docId, loc: x.loc, ...(x.quote ? { quote: x.quote } : {}) })) } : {}),
+            ...(l?.result === 'ok' && l.where?.some((x) => name.has(x.docId)) ? { sources: l.where.filter((x) => name.has(x.docId)).map((x) => ({ doc: name.get(x.docId)!, docId: x.docId, loc: x.loc, ...(x.quote ? { quote: x.quote } : {}), ...(x.quoteConfirmed ? { quoteConfirmed: true as const } : {}) })) } : {}),
             ...(l?.result === 'unsettled' && l.why ? { why: l.why } : {}), ...(l?.result && l.at ? { at: l.at } : {}), ...(gap && l?.trail?.length ? { searched: l.trail } : {}) };
         }));
     }),
