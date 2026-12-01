@@ -42,6 +42,8 @@ export const ApplyQaImport = defineAction({
       ...input, answerResponded: input.answerResponded ?? false, accepted: input.accepted ?? [],
     });
     if (!done.ok) return fail(done.error);
+    // an import that writes nothing records no operation, so there is no opId to Undo
+    if (done.value.unchanged) return ok({ opId: undefined as string | undefined, created: 0, updated: 0, restored: 0 });
     return ok({ opId: done.value.opId, created, updated, restored });
   },
 });

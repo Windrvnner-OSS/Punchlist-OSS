@@ -3,7 +3,8 @@ import { z } from 'zod';
 import { defineAction } from '../action';
 import { ImportIssuesListInput, NOTHING_TO_IMPORT } from '../commands/issuesList';
 import { importIssuesList, readPastedIssuesList, reviewIssuesList } from '../issuesList';
-import { fail, notFound, ok, rejected } from '../../domain/result';
+import { fail, ok, rejected } from '../../domain/result';
+import type { Store } from '../store';
 import { loadedDeal } from './loadedDeal';
 
 const { dealId, points } = ImportIssuesListInput.shape;
@@ -18,13 +19,16 @@ const IssuePointInput = points.element.pick({ n: true, text: true, title: true, 
 
 /** The list's file, as the documents service names it. */
 const DocumentRefInput = z.object({
-  doc: z.string().describe('The list\'s file name'),
-  docId: z.string().describe('The id of the list\'s file'),
+  doc: z.string().describe('The name the documents service gave the attached file'),
+  docId: z.string().describe('The id the documents service gave the attached file'),
 });
+
+/** A paste of no words says nothing, as an import of no points is refused. */
+const hasWords = (text: string) => text.trim() !== '';
 
 const PreviewInput = z.object({
   dealId,
-  text: z.string().describe('The issues list, pasted as text'),
+  text: z.string().refine(hasWords, NOTHING_TO_IMPORT).describe('The issues list, pasted as text'),
 });
 
 const ApplyInput = z.object({
@@ -36,16 +40,25 @@ const ApplyInput = z.object({
     .describe('The positions of points to keep as findings of their own, whatever they repeat'),
 });
 
+/**
+ * What the import wrote, from the operation it recorded: the findings it made are those its Undo removes, and every
+ * other point went on a finding already there, so the counts hold even when the records moved since the review.
+ */
+function writtenCounts(store: Store, opId: string, points: number) {
+  const inverse = store.get().ops[opId]?.inverse?.input as { created: string[] };
+  return { created: inverse.created.length, joined: points - inverse.created.length };
+}
+
 export const PreviewIssuesList = defineAction({
   name: 'PreviewIssuesList',
   description: 'Read a pasted issues list and say which points join a finding and which make one, without importing',
   confirms: false,
   input: PreviewInput,
   async run(store, input) {
+    // run() bypasses schema parsing, so the paste is checked here too
+    if (!hasWords(input.text)) return fail(rejected(NOTHING_TO_IMPORT));
     const loaded = await loadedDeal(store, input.dealId);
     if (!loaded.ok) return loaded;
-    // a deal that is not there loads as empty, and the list must not be attached to it
-    if (!store.get().deals[input.dealId]) return fail(notFound('Deal not found', input.dealId));
     // like the window, reading the list attaches it to the deal as a file of its own
     const read = await readPastedIssuesList(store, input.dealId, input.text);
     if (!read) return fail(rejected('The issues list was not read'));
@@ -67,7 +80,8 @@ export const ApplyIssuesList = defineAction({
     const review = reviewIssuesList(store.get(), input.dealId, list, new Set(input.separate));
     const done = await importIssuesList(store, { dealId: input.dealId, list, points: review.input });
     if (!done.ok) return fail(done.error);
-    const joined = review.goes.filter((target) => target !== undefined).length;
-    return ok({ opId: done.value.opId, created: review.fresh.length, joined });
+    // an import that finds everything on its finding writes nothing: no counts and no operation, as the window has it
+    if (done.value.unchanged) return ok({ opId: undefined as string | undefined, created: 0, joined: 0 });
+    return ok({ opId: done.value.opId, ...writtenCounts(store, done.value.opId, input.points.length) });
   },
 });

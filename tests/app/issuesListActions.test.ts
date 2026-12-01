@@ -7,8 +7,8 @@ import { CATALOG } from '../../src/app/catalog';
 import { Undo } from '../../src/app/commands/undo';
 import { Store } from '../../src/app/store';
 import { dealFindings } from '../../src/app/state';
-import { fail, ok, rejected } from '../../src/domain/result';
-import type { AiService, IssuePoint } from '../../src/ports';
+import { fail, notFound, ok, rejected } from '../../src/domain/result';
+import type { AiService, DocumentService, IssuePoint } from '../../src/ports';
 import { make, largeDeal, refusal } from './dealKit';
 
 const DOC = { docId: 'doc_sponsorlist14', doc: 'Sponsor issues list.txt' };
@@ -39,8 +39,9 @@ async function listDeal(overrides: { issuesList?: AiService['issuesList'] } = {}
   const points = pointsFor(titles);
   const issuesList = vi.fn<NonNullable<AiService['issuesList']>>(overrides.issuesList ?? (async () => ok({ points })));
   made.store.services.ai.issuesList = issuesList;
-  made.store.services.docs.attach = async () => ok(DOC);
-  return { ...made, dealId, points, issuesList };
+  const attach = vi.fn<DocumentService['attach']>(async () => ok(DOC));
+  made.store.services.docs.attach = attach;
+  return { ...made, dealId, points, issuesList, attach };
 }
 
 const operations = (store: Store) => Object.keys(store.get().ops).length;
@@ -58,9 +59,12 @@ describe('the issues list actions in the catalog', () => {
 
 describe('the issues list actions on a deal of 150 findings and a list of 120 points', { timeout: 120_000 }, () => {
   it('previews which points join a finding and which make one, and writes no operation', async () => {
-    const { store, dealId, points } = await listDeal();
+    const { store, dealId, points, attach } = await listDeal();
     const before = operations(store);
     const preview = await PreviewIssuesList.run(store, { dealId, text: 'the pasted list' });
+    expect(attach).toHaveBeenCalledExactlyOnceWith(dealId, {
+      name: 'Pasted issues list.txt', bytes: new TextEncoder().encode('the pasted list'),
+    });
     expect(preview.ok && preview.value).toMatchObject({ doc: DOC, points });
     const { raised, fresh } = preview.ok ? preview.value : { raised: [], fresh: [] };
     expect(raised).toHaveLength(REPEAT_EXISTING + REPEAT_EARLIER);
@@ -81,7 +85,7 @@ describe('the issues list actions on a deal of 150 findings and a list of 120 po
     expect(issuesList).not.toHaveBeenCalled();
     if (!applied.ok) throw new Error(applied.error.message);
     expect(applied.value).toMatchObject({ created: fresh.length, joined: raised.length });
-    expect(store.get().ops[applied.value.opId]).toBeDefined();
+    expect(store.get().ops[applied.value.opId!]).toBeDefined();
     const made = dealFindings(store.get(), dealId).filter(({ id }) => !findingsBefore.has(id));
     expect(made).toHaveLength(applied.value.created);
     const marked = listed(store, dealId);
@@ -97,7 +101,7 @@ describe('the issues list actions on a deal of 150 findings and a list of 120 po
     const applied = await ApplyIssuesList.run(store, { dealId, doc: DOC, points });
     if (!applied.ok) throw new Error(applied.error.message);
     expect(listed(store, dealId).length).toBeGreaterThan(0);
-    expect(refusal(await store.dispatch(Undo, { opId: applied.value.opId }))).toBeNull();
+    expect(refusal(await store.dispatch(Undo, { opId: applied.value.opId! }))).toBeNull();
     expect(listed(store, dealId)).toEqual([]);
     expect(dealFindings(store.get(), dealId).map(({ id, onLists }) => [id, onLists])).toEqual(before);
   });
@@ -115,6 +119,35 @@ describe('the issues list actions on a deal of 150 findings and a list of 120 po
     expect(own).toHaveLength(2);
   });
 
+  it('reports nothing written, and no operation, when the same list is applied again', async () => {
+    const { store, dealId, points } = await listDeal();
+    const first = await ApplyIssuesList.run(store, { dealId, doc: DOC, points });
+    expect(first.ok && first.value).toMatchObject({ created: POINTS - REPEAT_EXISTING - REPEAT_EARLIER });
+    const operationsBefore = operations(store);
+    const findingsBefore = dealFindings(store.get(), dealId).length;
+    const again = await ApplyIssuesList.run(store, { dealId, doc: DOC, points });
+    expect(again.ok && again.value).toEqual({ created: 0, joined: 0 });
+    expect(again.ok && again.value.opId).toBeUndefined();
+    expect(operations(store)).toBe(operationsBefore);
+    expect(dealFindings(store.get(), dealId)).toHaveLength(findingsBefore);
+  });
+
+  it('takes the preview\'s own output as the apply\'s input, and refuses a paste of no words', async () => {
+    const { store, dealId } = await listDeal();
+    const preview = await PreviewIssuesList.run(store, { dealId, text: 'the pasted list' });
+    if (!preview.ok) throw new Error(preview.error.message);
+    const { doc, points } = preview.value;
+    expect(points.filter((point) => point.same)).toHaveLength(REPEAT_EXISTING + REPEAT_EARLIER);
+    const parsed = ApplyIssuesList.input.parse({ dealId, doc, points });
+    expect(parsed.points).toEqual(points);
+    expect(PreviewIssuesList.input.safeParse({ dealId, text: '' })).toMatchObject({ success: false });
+    const blank = PreviewIssuesList.input.safeParse({ dealId, text: ' \n ' });
+    expect(!blank.success && blank.error.issues[0].message).toBe('Nothing to import');
+    expect(refusal(await PreviewIssuesList.run(store, { dealId, text: ' ' }))).toMatchObject({
+      message: 'Nothing to import',
+    });
+  });
+
   it('refuses with the service\'s own error and writes nothing when reading the list fails', async () => {
     const { store, dealId } = await listDeal({ issuesList: async () => fail(rejected('The model service is busy')) });
     const before = operations(store);
@@ -127,11 +160,11 @@ describe('the issues list actions on a deal of 150 findings and a list of 120 po
 describe('the issues list actions on a store that has not loaded the deal', () => {
   /** A second window over the same records: it has booted but loaded no deal. */
   async function reopened() {
-    const { store, dealId, points } = await listDeal();
+    const { store, dealId, points, attach } = await listDeal();
     const window = new Store({ ...store.services });
     await window.boot();
     expect(window.get().dealLoad[dealId]).not.toBe('loaded');
-    return { window, dealId, points };
+    return { window, dealId, points, attach };
   }
 
   it('load the deal first, then preview and apply', async () => {
@@ -144,10 +177,11 @@ describe('the issues list actions on a store that has not loaded the deal', () =
   });
 
   it('refuse a deal that is not there', async () => {
-    const { window, points } = await reopened();
+    const { window, points, attach } = await reopened();
     const unknown = await PreviewIssuesList.run(window, { dealId: 'deal_unknown', text: 'a list' });
-    expect(refusal(unknown)).not.toBeNull();
+    expect(refusal(unknown)).toMatchObject({ kind: notFound('Deal not found', 'deal_unknown').kind });
+    expect(attach).not.toHaveBeenCalled();
     const refused = await ApplyIssuesList.run(window, { dealId: 'deal_unknown', doc: DOC, points });
-    expect(refusal(refused)).not.toBeNull();
+    expect(refusal(refused)).toMatchObject({ kind: notFound('Deal not found', 'deal_unknown').kind });
   });
 });
