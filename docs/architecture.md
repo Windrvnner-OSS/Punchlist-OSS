@@ -76,13 +76,13 @@ There is no optimistic state: the screen never shows a change that the repositor
   `CheckAnswer`, `RequestQuestionDraft` (how the draft ended), `DraftAll` (how each question ended), and a preview and
   an apply for each import: `PreviewQaImport`/`ApplyQaImport`, `PreviewIssuesList`/`ApplyIssuesList`,
   `PreviewChecklistImport`/`ApplyChecklistImport` and `PreviewUnresolved`/`ApplyUnresolved`. A preview writes no
-  record and returns what would change; an apply takes what the preview returned, writes it as one change with one
-  **Undo**, and returns what it wrote (the window's own import dialogs are unchanged; none of the eight is marked as
-  confirming, so a caller outside the window asks before an apply). It has the
-  same name, description, input schema and `confirms` as a command, and a `run(store, input)` that returns its result
-  as data. `ACTIONS` (`src/app/actions/all.ts`) lists them, and `CATALOG` (`src/app/catalog.ts`) is the commands and
-  actions together, each marked by `kind`. The window reacts to an action's result, for example with a toast; a caller
-  outside the window reads the data.
+  operation and returns what would change. `ApplyQaImport` takes the same rows as its preview; each other apply takes
+  back what its preview returned. An apply returns what it wrote with the id of its operation for **Undo**, or, for
+  `ApplyChecklistImport`, the ids of its operations, which `undoBringIn` takes back together. None of the eight is
+  marked as confirming. An action has the same name, description, input schema and `confirms` as a command, and a
+  `run(store, input)` that returns its result as data. `ACTIONS` (`src/app/actions/all.ts`) lists them, and `CATALOG`
+  (`src/app/catalog.ts`) is the commands and actions together, each marked by `kind`. The window reacts to an
+  action's result, for example with a toast; a caller outside the window reads the data.
 - `FieldSave` (`src/app/fieldSave.ts`) remembers the value that a field's text was typed over, sends saves, and keeps
   the draft through refusals and changes from elsewhere. `EditField` shows **Keep Mine** and **Take Theirs** when
   the app needs the person to choose.
