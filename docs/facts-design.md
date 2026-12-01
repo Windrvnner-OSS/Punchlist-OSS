@@ -94,7 +94,8 @@ Fact   id        x_ and a ULID, drawn when the fact is made
 Value  text      the value, as the document states it, or as the person typed it
        source    optional Source (doc, loc, docId, quote): a value from a document cites it; a typed one cites none
        origin    'ai' | 'human'
-       by        the person, for 'human'
+       by        the person who typed the value ('human'), took it with Update from Documents, or kept it in a
+                 choice between two versions; unset only while no person has acted on the value
        at        when the value was written (bookkeeping between PCs; section 4)
        why       for an 'ai' value that replaced another: what changed, in a few words
 ```
@@ -160,12 +161,14 @@ Value  text      the value, as the document states it, or as the person typed it
 - **A fact reading** is a backend write of a round, not a command (section 4): it makes new facts, supersedes 'ai'
   values and sets `stale` (section 6), and it has no inverse.
 - **`UpdateFactFromDocuments`.** Who: a person. What it does: takes `stale.proposed` as the new value, or reads the
-  fact again when there is none. Like `CorrectFact`, it clears Reviewed, because the value is a new one.
+  fact again when there is none. It sets `by` on the value it takes, so a reading never replaces it; like `CorrectFact`,
+  it clears Reviewed, because the value is a new one.
 - **`ReviewFact`** (new). Who: a person. What it does: sets or clears the fact's Reviewed mark, as `ReviewFinding`
   does for a finding (`reviewed` is `{ by, at }` or null; `confirms: false`), so an AI value a person has checked is
   kept as it stands, with its origin and source, and the app never overstates (linking-design.md rule 2). A Reviewed
   fact is not replaced by a reading: it gets `stale`, as a Reviewed finding gets "May be out of date". Undo restores
-  the mark as it was. A person's choice between two versions of a fact keeps the kept version's own mark.
+  the mark as it was. A person's choice between two versions of a fact keeps the kept version's own mark and sets
+  `by` on its value (new: the choice runs through `ResolveConflict`, which gains that step for a fact).
 
 - Every command has an `inverse`. A change of value is undone by `RestoreFactValue`, which makes the replaced value
   current again and moves the value it displaces to the front of `earlier`; it does not put the whole record back as
@@ -186,9 +189,10 @@ Value  text      the value, as the document states it, or as the person typed it
 
 ## 6. What an automatic run may change
 
-- **A fact with an 'ai' value no person reviewed.** May: replace the value when a document states it differently; the
-  old value goes to `earlier`. Never: edit or drop an earlier value.
-- **A fact whose current value is 'human' or Reviewed.** May: set `stale` with the proposed value and the reason.
+- **A fact whose value no person has acted on** (an 'ai' value with no `by`, not Reviewed). May: replace the value
+  when a document states it differently; the old value goes to `earlier`. Never: edit or drop an earlier value.
+- **A fact whose current value a person has acted on** (`by` is set: typed, taken with **Update from Documents**, or
+  kept in a choice between versions; or Reviewed). May: set `stale` with the proposed value and the reason.
   Never: replace the value.
 - **A fact in two versions, or deleted.** May: nothing; in two versions, the reading is kept and written after the
   choice (section 4);
@@ -219,7 +223,7 @@ Value  text      the value, as the document states it, or as the person typed it
 
 - A person's value is never replaced by the app. This follows the rule on what the app may change (section 1), the
   rule that a typed response stays as typed, and "An edit made in the log wins over the app's value".
-- **What the app writes by itself.** New facts, superseding an 'ai' value that no person reviewed, `stale` on a fact,
+- **What the app writes by itself.** New facts, superseding a value no person has acted on, `stale` on a fact,
   the core record and its 'ai' entries (section 8), a re-read of an open finding the model raised, and the existing mark
   on a finding. A fact's value and a finding's words keep the earlier version; `stale`, the mark and the core set's
   'ai' entries are the app's own bookkeeping and keep none. None resolves or closes anything or touches a person's
@@ -355,8 +359,9 @@ is opened. Nothing is written into the chat.
 
 Each needs a test that fails without it, at deal scale (2,000 documents, 100+ facts, 100+ findings and items):
 
-- A 'human' value is never replaced by a reading; the reading sets `stale` and a person's **Update from Documents**
-  takes it.
+- A value a person has acted on (typed, taken with **Update from Documents**, kept in a choice between versions) or
+  Reviewed is never replaced by a reading; the reading sets `stale`, and a person's **Update from Documents** takes
+  the proposed value.
 - A reading that finds its fact in two versions is kept as an `owed` line, is written by `payOwed` on another PC after
   the person chooses, and then sets `stale` and never replaces the chosen value; one that finds its fact deleted is
   dropped and writes nothing.
@@ -368,8 +373,7 @@ Each needs a test that fails without it, at deal scale (2,000 documents, 100+ fa
   versions sets `stale` and replaces nothing. Correcting a fact or taking a value with **Update from Documents**
   clears Reviewed, and Undo puts the mark back; Undo of `ReviewFact` puts back the earlier mark and its `by` and `at`.
 - A fact reviewed on this PC while a reading runs is not replaced by that reading.
-- An unreviewed 'ai' value, including one a person took with **Update from Documents** or kept in a choice between
-  versions, can be replaced by a later reading, and its value stays in `earlier`.
+- An 'ai' value no person has acted on can be replaced by a later reading, and its value stays in `earlier`.
 - A fact deleted by a person is not written to by a reading naming it.
 - Two simulated PCs: each reading is done by one PC; two differing values for one fact are two versions.
 - A correction one person types on two PCs from the same value is one version, and so are two readings that differ only
@@ -388,7 +392,8 @@ Each follows an existing rule where one exists, named above:
 
 - A fact's id is drawn, and nothing compares names (sections 3 and 9).
 - Earlier values live inside the record (section 3).
-- A person's value is not replaced by an automatic run (section 6).
+- A value a person has acted on (typed, taken, kept in a choice, or Reviewed) is not replaced by an automatic run
+  (section 6).
 - A reading blocked by two versions is kept as an `owed` line and written after the choice as `stale`; one for a
   deleted fact is dropped (section 4).
 - Narrowing is by the documents an item or finding cites, with no new link (section 7).
