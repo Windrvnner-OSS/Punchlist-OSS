@@ -823,9 +823,9 @@ export class LogRepository implements Repository {
     const changed = new Set<string>();
     let names: string[];
     try { names = this.o.shared.list().filter((n) => CHANGE_FILE.test(n)); }
-    catch {
+    catch (error) {
       if (tell) this.tellSync();
-      return requiredScope === undefined ? undefined : UNREADABLE;
+      return requiredScope === undefined ? undefined : unreadable(error);
     }
     // a deal not read yet waits its turn (a new one, from another PC, joins the queue); its files are read whole when it comes
     const now: string[] = [];

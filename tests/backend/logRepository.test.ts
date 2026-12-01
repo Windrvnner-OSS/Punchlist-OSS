@@ -2205,4 +2205,14 @@ describe('a write that throws keeps its text (#1646)', () => {
     const every = await repo.list('question');
     expect(!every.ok && every.error).toEqual({ kind: 'unreachable', message });
   });
+
+  it('says the Punchlist folder cannot be read, then what was thrown, for a change to the firm lists', async () => {
+    const shared = new Mem();
+    const repo = pc('Office', 'adoe', shared, new Mem()).repo;
+    shared.list = () => { throw new Error('listboom'); };
+    const firm = { kind: 'firmList' as const, id: 'firm', data: { id: 'firm', lists: [] }, expectedRev: null };
+    const result = await repo.transaction({ writes: [firm], audit: [] });
+    const message = 'The Punchlist folder cannot be read: listboom';
+    expect(!result.ok && result.error).toEqual({ kind: 'unreachable', message });
+  });
 });
