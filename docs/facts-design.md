@@ -24,11 +24,13 @@ the pull request that builds the first step that needs them. Until then the line
 - Replaced: "The app never rewrites a finding by itself." An automatic re-run of an item, and of a finding it touches,
   is allowed when a fact changes materially (section 7). It never changes a status a person set, and its update follows
   the line "An update that replaces the finding's words clears Reviewed and keeps the earlier text under 'Previous
-  version'". This is an exception to "only a person changes a record's state", and is recorded as one.
+  version'", except that a finding a person marked Reviewed is not re-read (section 6). This is an exception to "only
+  a person changes a record's state", and is recorded as one.
 - Added: a deal keeps a versioned list of facts, each with its source; facts apply at once with no confirmation; a
   superseded value goes to history and is never deleted; a person can correct a fact; a new document that states a fact
   differently supersedes the old value. #67's text, where a person confirms each proposed value, is replaced to match.
-- Added: `facts.rerun` in the control file (`auto` or `approve`, section 6); a red count on an item that a fact change
+- Added: the replaced-by link, when its step is built (a model proposal that code checks by id and a person can
+  remove); `facts.rerun` in the control file (`auto` or `approve`, section 6); a red count on an item that a fact change
   made worse, cleared when the item is opened (section 10); the core set as the model's survey and its record
   (section 8).
 - The build pull request also amends "Only a person changes a record's state" in CLAUDE.md and AGENTS.md (the same text
@@ -50,8 +52,8 @@ draft is covered by new-document screening (section 7). A reader of a fact (`bri
 - **A deal deleted elsewhere:** `recoveredDeal` and `COPIED` (`src/domain/recovered.ts`)
 - **Work one PC does for the deal:** a piece of a round, claimed and taken over by `src/backend/rounds.ts`
 - **What new documents affect:** `affects` (`src/backend/ai.ts`), the one fast call for new documents
-- **A model write that cannot land yet:** `Store.waitReply` and the interrupted-action list with **Retry** and
-  **Discard**
+- **A model write that cannot land yet:** `KEPT_REPLIES`, `Store.waitReply`, `holdReply` and `resumeReplies`
+  (`src/app/store.ts`), as `ApplyDraft` uses them
 - **A mark that something may be out of date:** a finding's `updated` and `updatedWhy`, shown as "May be out of date"
   with **Update from Documents**
 - **A finding re-read:** `Reassess` and `ApplyReassessment`
@@ -123,8 +125,10 @@ Value  text      the value, as the document states it, or as the person typed it
   written or no longer applies. A record in two versions is held (`holdReply`): the reading stays pending in this PC's
   journal, never dropped, and is written at the next start (`resumeReplies`). New work: `ResolveConflict` on a fact
   also writes its held readings at once. A fact has no screen of its own for a held reading; the person's choice
-  between the two versions is what releases it. A reading that names a deleted fact is refused by its plan, and is not
-  written.
+  between the two versions is what releases it. `ApplyFactReading` carries a string `requestOpId`, as `ApplyDraft`
+  does, so `resumeReplies` takes it up. A
+  reading that names a deleted fact is refused for good by its plan, and dropped with its kept entry; it is the app's
+  proposal, not a person's work, and Restore brings the fact back as it was.
 - **Old builds.** There is no migration code (architecture.md, "Known limits"). `schemaOf` gives a fact schema 1.
 
 ## 5. Commands, Undo and who can change what
@@ -160,7 +164,8 @@ Value  text      the value, as the document states it, or as the person typed it
   old value goes to `earlier`. Never: edit or drop an earlier value.
 - **A fact whose current value is 'human'.** May: set `stale` with the proposed value and the reason.
   Never: replace the value.
-- **A fact in two versions, or deleted.** May: nothing; the reading is kept as in section 4. Never: write to it.
+- **A fact in two versions, or deleted.** May: nothing; in two versions, the reading is held (section 4);
+  deleted, it is dropped (section 4). Never: write to it.
 - **A new fact.** May: make it, citing a document and place that code checked.
   Never: make one that names a document or page that does not exist (the reading's own check, new, treats such a reply
   as unusable and asks again by the retry policy).
@@ -230,16 +235,19 @@ Core   id        k_ derived from the deal (derivedId('k', ['core', dealId])), so
   `agentTree.ts`). It browses a folder at a time, with counts, and never reads a folder whole (the chat agent's folder
   tool, `agentFolder.ts`, does, and a large one only once the person has agreed). It opens a document through the
   existing per-document description (`describe` on the documents port, `describeSoon` in `src/backend/ai.ts`: the whole
-  file, once, a short description back), which the survey waits for (new: `describeSoon` is not waited for today), so
+  file, once, a short description back), which the survey waits for with `described`, so
   a summary, never the whole text, returns to its
-  conversation. A document whose description fails every try (`limits.describeTries`) is reported to the agent as not
-  read, never as empty, and the run is recorded `complete: false`, so the next run asks again. The agent's step limit
+  conversation. A document whose description failed every try (`limits.describeTries`) is not asked about again on any
+  PC (the
+  description rule in decisions.md); the agent is told it is not described, never that it is empty, and a person can add
+  it to the set by hand. The agent's step limit
   is the only bound. A survey cut short keeps what it
   found and is not recorded complete (`complete: false`); the next run continues it. A failed run is retried by the
   usual policy and records nothing.
 - **Re-run with new documents.** The one fast call for new documents also names which arrivals are key framing
   documents, given the descriptions of the current core documents, and which current core document, if any, an arrival
-  replaces (the replaced-by link, which the model proposes when it describes a document and code checks by id).
+  replaces (the replaced-by link, a later build step that does not exist yet: the model proposes it when it describes a
+  document and code checks the id).
   Code writes the new member and takes an 'ai' entry out of `docs` when a link replaces it; the replaced document stays
   searchable. A person's added entry is not taken out by a link. A new core document starts a fact reading of that
   document alone.
@@ -262,7 +270,8 @@ Core   id        k_ derived from the deal (derivedId('k', ['core', dealId])), so
   again: comparing names to stop that would be a guess (CLAUDE.md, "Keep it simple").
 - **Recovered copy.** `COPIED` gains `fact` and `core`. `recoveredIds` gives a fact its new id as it does a question
   (`derivedId('x', ['recovered', copyId, oldId])`), and a core record the id `derivedId('k', ['core', copyId])`, as
-  an item takes `itemId(copyId, text)`, so the copy's lookup by deal finds it. A value's `docId` is a content hash and
+  an item takes `itemId(copyId, text)` (new: `recoveredIds` gives every other kind the `['recovered', ...]` form today),
+  so the copy's lookup by deal finds it. A value's `docId` is a content hash and
   stays; the copy re-indexes its documents under the same ids. Facts and their tombstones are copied with their
   earlier values.
 - **History.** `earlier` is the history (section 3), so a fact's whole history is in its record, in the copy, and in
@@ -302,8 +311,8 @@ Each needs a test that fails without it, at deal scale (2,000 documents, 100+ fa
 
 - A 'human' value is never replaced by a reading; the reading sets `stale` and a person's **Update from Documents**
   takes it.
-- A reading that finds its fact in two versions, or deleted, is not written and is not lost; **Retry** writes it
-  against the version chosen.
+- A reading that finds its fact in two versions is held, survives a restart, and is written against the version the
+  person chooses; one that finds its fact deleted is dropped and writes nothing.
 - A fact deleted by a person is not written to by a reading naming it.
 - Two simulated PCs: each reading is done by one PC; two differing values for one fact are two versions.
 - A correction one person types on two PCs from the same value is one version.
@@ -320,7 +329,7 @@ Each follows an existing rule where one exists, named above:
 - A fact's id is drawn, and nothing compares names (sections 3 and 9).
 - Earlier values live inside the record (section 3).
 - A person's value is not replaced by an automatic run (section 6).
-- A reading blocked by two versions or a deletion waits as an interrupted action (section 4).
+- A reading blocked by two versions is held; one for a deleted fact is dropped (section 4).
 - Narrowing is by the documents an item or finding cites, with no new link (section 7).
 - With `facts.rerun` set to `approve`, only findings wait for approval (section 6).
 - "Worse" is the three-step table in section 10, for fact-driven changes only.
