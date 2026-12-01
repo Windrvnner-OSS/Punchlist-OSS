@@ -88,7 +88,7 @@ import type { ChangeList } from './convert';
 import { chatAgent, type AgentKit, type Sent, type Cited } from './agent';
 import { AI_DRAFTED, questionIdsIn, questionsForIds, responseHeader } from './qaRow';
 import {
-  citesUnsent, docHandle, docsUnusable, namesOnlyShown, sentAs, unknownIds, unknownInPairs, unknownValuesReason,
+  citesUnsent, docHandle, docsUnusable, namesOnlyShown, sentAs, unknownIds, unknownInPairs, notGivenNote, unknownValuesReason,
   unshownIdsReason, unshownPairsReason,
 } from './recordIds';
 import type { DealDoc, Looked, QuestionRecord, Unusable } from './agentKit';
@@ -536,12 +536,16 @@ function mergedText(reply: { text?: unknown } | null): string {
   return prose(reply?.text)[0] ?? '';
 }
 
+/** what is wrong with a reply, as the send-back says it: fixed, or told from the reply (#1665) */
+type WrongWith = string | ((reply: Record<string, unknown>) => string);
+
 function readCorrection(
-  prompt: string, reply: Record<string, unknown> | null, again: { wrong: string },
+  prompt: string, reply: Record<string, unknown> | null, again: { wrong: WrongWith },
 ): string {
   if (!reply) return prompt;
   const previous = JSON.stringify(reply);
-  const wrong = `That cannot be used: ${again.wrong}. Send the whole reply again, put right.`;
+  const said = typeof again.wrong === 'function' ? again.wrong(reply) : again.wrong;
+  const wrong = `That cannot be used: ${said}. Send the whole reply again, put right.`;
   return `${prompt}\n\nYou replied:\n${previous}\n\n${wrong}`;
 }
 
@@ -1861,7 +1865,7 @@ export function nodeAi(o: AiOptions) {
   }
   /** what an answer's read asks with, and the model it is on: one that escalates changes `using` and `canRetry` */
   type ReadAgain = {
-    escalate: string; usable: (reply: Record<string, unknown>) => boolean; wrong: string; shown?: string[];
+    escalate: string; usable: (reply: Record<string, unknown>) => boolean; wrong: WrongWith; shown?: string[];
   };
   type ReadAsking = {
     kind: string; ask: string; shape: string; keys: string[]; deals: string[]; again?: ReadAgain;
@@ -2390,12 +2394,14 @@ export function nodeAi(o: AiOptions) {
    */
   function draftCheck(earlier: Alike[], escalate: string) {
     const ids = earlier.map((q) => q.id);
-    const reusedShown = (reply: Record<string, unknown>) =>
-      listOf(reply.reused).every((x) => ids.includes(String(x).trim()));
+    const unshownReused = (reply: Record<string, unknown>) =>
+      listOf(reply.reused).map((x) => String(x).trim()).filter((x) => !ids.includes(x));
+    const reusedShown = (reply: Record<string, unknown>) => unshownReused(reply).length === 0;
     const usable = (reply: Record<string, unknown>) =>
       prose(reply.text).join('\n\n').length <= MODEL_TEXT_MAX && reusedShown(reply);
-    const wrong = `"text" must be under ${modelTextCells()} characters, and "reused" `
-      + 'may name only the earlier responses above, by their ids: put it right';
+    const wrong = (reply: Record<string, unknown>) => `"text" must be under ${modelTextCells()} characters, `
+      + 'and "reused" may name only the earlier responses above, by their ids'
+      + `${notGivenNote(unshownReused(reply))}: put it right`;
     const unusable = (text: string) => unshownIdsReason(text, ids);
     return { escalate, usable, wrong, shown: ids, unusable };
   }
@@ -2453,8 +2459,7 @@ export function nodeAi(o: AiOptions) {
           const keys = ['status', 'text', 'reused'];
           const input = { kind: 'draft', model: m.standard, system: PRIOR_RULES, prompt, unusable: again.unusable };
           let reply = await askJson(input, keys, shape);
-          const correction = `${prompt}\n\nYou replied:\n${JSON.stringify(reply)}\n\n`
-            + `That cannot be used: ${again.wrong}. Send the whole reply again, put right.`;
+          const correction = readCorrection(prompt, reply, again);
           if (reply && !again.usable(reply)) {
             reply = await askJson({ ...input, prompt: correction }, keys, shape, false);
           }

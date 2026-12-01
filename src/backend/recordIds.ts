@@ -44,6 +44,12 @@ export const idsNotGiven = (offenders: readonly unknown[]): string | false => {
   return `\n\nYour last reply named ${named.join(', ')}, which you were not given. Name only ids you were given.`;
 };
 
+/** the values a send-back says were not given, as written, once each: ` (not given: "Q3")`, or nothing (#1665) */
+export const notGivenNote = (values: readonly unknown[]): string => {
+  const named = [...new Set(values.map((value) => JSON.stringify(value) ?? 'undefined'))];
+  return named.length ? ` (not given: ${named.join(', ')})` : '';
+};
+
 /** the retry's reason when `values`, each meant to be an id, hold one that is not exactly one of those shown */
 export const unknownValuesReason = (values: readonly unknown[], shown: readonly string[]) =>
   idsNotGiven(unknownIds(values, shown));
