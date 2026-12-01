@@ -175,8 +175,7 @@ export function ConflictView({ conflict: c, tail, stepper, label }: {
     if (busy) return;
     setBusy(true);
     const input = { dealId: c.dealId, recordId: c.id, keep: id };
-    await store.dispatch(ResolveConflict, input, { idempotencyKey: 'resolve-' + c.id });
-    setBusy(false);
+    await store.dispatch(ResolveConflict, input, { idempotencyKey: 'resolve-' + c.id }).finally(() => setBusy(false));
   };
   const toDeleted = c.kind === 'question' || c.kind === 'finding';
   const tip = !pv ? 'Pick a version' : toDeleted ? `${others} goes to Deleted` : undefined;

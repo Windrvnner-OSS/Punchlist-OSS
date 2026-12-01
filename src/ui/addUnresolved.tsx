@@ -81,8 +81,7 @@ export function AddUnresolvedDialog({ dealId }: { dealId: string }) {
   const retryOut = async () => {
     if (!ready || redo || busy || !store.get().can.phrase) return;
     setRedo(true);
-    const update = await retryUnresolved(store, dealId, ready.out);
-    setRedo(false);
+    const update = await retryUnresolved(store, dealId, ready.out).finally(() => setRedo(false));
     if (update) setReady(update);
   };
   const selected = selectUnresolved(ready, choices.off, choices.linked);
@@ -97,8 +96,7 @@ export function AddUnresolvedDialog({ dealId }: { dealId: string }) {
     if (busy || !ready || (!kept.length && !links.length)) return;
     setBusy(true);
     setError('');
-    const result = await submitUnresolved(store, dealId, selected);
-    setBusy(false);
+    const result = await submitUnresolved(store, dealId, selected).finally(() => setBusy(false));
     if (result.kind === 'added') {
       clearUnresolvedChoices(store, dealId);
       store.ui({ dialog: null });

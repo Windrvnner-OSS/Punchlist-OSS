@@ -194,8 +194,8 @@ export function QaPage({ dealId }: { dealId: string }) {
     (document.activeElement as HTMLElement | null)?.blur?.();
     setAdding(true);
     const workstream = workstreamForNew(F.workstream);   // the one the list is filtered to
-    const r = await store.dispatch(CreateQuestion, { dealId, text: '', workstream }, { idempotencyKey: 'qa-add' });
-    setAdding(false);
+    const r = await store.dispatch(CreateQuestion, { dealId, text: '', workstream }, { idempotencyKey: 'qa-add' })
+      .finally(() => setAdding(false));   // a rejection must not leave the question list inert (#1633)
     if (!r.ok) return;
     const qid = createdRecord(store.get(), r.value.opId, 'questions')?.id;
     // the filter is left as the person set it: the open question is listed whatever the filter, marked if outside it
