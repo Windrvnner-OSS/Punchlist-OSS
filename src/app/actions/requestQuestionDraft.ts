@@ -2,7 +2,7 @@
 import { z } from 'zod';
 import { defineAction } from '../action';
 import { RequestDraft } from '../commands/drafts';
-import { ok } from '../../domain/result';
+import { fail, notFound, ok } from '../../domain/result';
 import type { Question } from '../../domain/model';
 import type { Store } from '../store';
 
@@ -41,6 +41,8 @@ export const RequestQuestionDraft = defineAction({
   /** The window starts the request with `requestQuestionDraft` and shows it pending; a caller waits for its end. */
   async run(store, input) {
     const question = store.get().questions[input.questionId];
+    // a question on another deal is not this deal's: the same pairing RequestDraft enforces
+    if (question && question.dealId !== input.dealId) return fail(notFound('Question not found', input.questionId));
     const asked = question ?? { dealId: input.dealId, id: input.questionId };
     // nothing comes back when a kept reply is written again: its own request is the one to wait for
     const started = await requestQuestionDraft(store, asked);

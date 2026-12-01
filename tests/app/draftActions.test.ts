@@ -69,10 +69,11 @@ const questionRows = (count: number) => Array.from({ length: count }, (_, index)
 } as const));
 
 /** A deal with `count` imported questions and `FINDINGS` findings, as a large data room has. */
-async function largeDeal(store: Store, count = QUESTIONS) {
+async function largeDeal(store: Store, count = QUESTIONS, name = 'Proseware') {
   await store.boot();
-  await store.dispatch(CreateDeal, { name: 'Proseware', folders: [] });
-  const dealId = Object.values(store.get().deals)[0].id;
+  const before = new Set(Object.keys(store.get().deals));
+  await store.dispatch(CreateDeal, { name, folders: [] });
+  const dealId = Object.keys(store.get().deals).find((id) => !before.has(id))!;
   await store.loadDeal(dealId);
   for (let i = 0; i < FINDINGS; i++) {
     await store.dispatch(CreateFinding, { dealId, title: `Finding ${i}`, workstream: 'Legal' }, { quiet: true });
@@ -113,6 +114,18 @@ describe('the request a draft action', () => {
       expect(result).toEqual({ ok: true, value: { questionId: question.id, outcome: expectedOutcome(n) } });
     }
     expect(questionAt(store, dealId, 1).draft).toMatchObject({ status: 'found', text: DRAFT });
+  });
+
+  it('refuses a question that is on another deal and drafts nothing for either deal', async () => {
+    let calls = 0;
+    const store = make(async (input) => { calls++; return standIn(input); });
+    const dealA = await largeDeal(store, 50);
+    const dealB = await largeDeal(store, 50, 'Contoso');
+    const other = questionAt(store, dealB, 4);
+    const result = await RequestQuestionDraft.run(store, { dealId: dealA, questionId: other.id });
+    expect(refusal(result)).toMatchObject({ kind: 'notFound' });
+    expect(store.get().questions[other.id].draft).toBeUndefined();
+    expect(calls).toBe(0);
   });
 
   it('passes a refused request through unchanged and starts no model call', async () => {
