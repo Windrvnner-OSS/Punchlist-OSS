@@ -28,6 +28,10 @@ export function myDeals(state: Pick<State, 'deals' | 'members' | 'user'>) {
   return Object.values(state.deals).filter((deal) => isMine(state, deal.id));
 }
 
+/** The deals named exactly `named`: nothing is folded or stripped, so "Harbor" and "harbor" differ (#1054). */
+export const dealsNamed = <T extends { name: string }>(deals: T[], named: string): T[] =>
+  deals.filter((deal) => deal.name === named);
+
 /** A menu of this many lists or more opens with a search box (#1401). */
 export const SEARCH_FROM = 9;
 

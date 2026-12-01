@@ -6,6 +6,7 @@ import { mockAi, mockDocuments, mockFirstPass, mockSession, type MockOptions } f
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateFinding } from '../../src/app/commands/findings';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
+import { dealQuestions } from '../../src/app/state';
 import { Store } from '../../src/app/store';
 import type { Failure } from '../../src/domain/result';
 import type { FileSystem, SpreadsheetCodec } from '../../src/ports';
@@ -14,16 +15,24 @@ import { memRepo } from '../adapters/memRepo';
 let tick = 0;
 const clock = { now: () => new Date(Date.UTC(2026, 10, 9, 16, 0, 0, tick++)).toISOString() };
 let seq = 0;
-const ids = { next: (prefix: string) => `${prefix}_01HXXXXXXXXXXXXXXXXV${String(seq++).padStart(6, '0')}` };
+export const ids = { next: (prefix: string) => `${prefix}_01HXXXXXXXXXXXXXXXXV${String(seq++).padStart(6, '0')}` };
 export const FINDINGS = 150;
 export const QUESTIONS = 2000;
 
-type Overrides = { ai?: Record<string, unknown>; fs?: Partial<FileSystem>; document?: SpreadsheetCodec['document'] };
+type Overrides = {
+  repo?: ReturnType<typeof memRepo>;
+  ai?: Record<string, unknown>;
+  fs?: Partial<FileSystem>;
+  document?: SpreadsheetCodec['document'];
+};
 
-/** A Store over the mock services, with `overrides` laid over the model service, the files and the Word maker. */
+/**
+ * A Store over the mock services, with `overrides` laid over the model service, the files and the Word maker; a given
+ * `repo` starts a new Store on the same records.
+ */
 export function make(overrides: Overrides = {}) {
   const opts: MockOptions = { latency: [0, 0] };
-  const repo = memRepo(clock.now);
+  const repo = overrides.repo ?? memRepo(clock.now);
   const fs: FileSystem = {
     pickFolders: null,
     pathFor: null,
@@ -83,6 +92,37 @@ export async function emptyDeal(made: ReturnType<typeof make>, name = 'Proseware
   await made.store.boot();
   await made.store.dispatch(CreateDeal, { name, folders: [] });
   return Object.values(made.store.get().deals)[0].id;
+}
+
+/** Two questions of one number: a twin of question `index` is written, and a store is booted over the same repo. */
+export async function withTwinQuestion(made: ReturnType<typeof make>, dealId: string, index: number) {
+  const first = dealQuestions(made.store.get(), dealId)[index];
+  const twin = { ...first, id: ids.next('q'), text: 'A twin' };
+  const write = { kind: 'question' as const, id: twin.id, data: twin, expectedRev: null };
+  const written = await made.repo.transaction({
+    writes: [write],
+    index: { dealId, add: [{ kind: 'question' as const, id: twin.id }] },
+  });
+  expect(written.ok).toBe(true);
+  const again = make({ repo: made.repo });
+  await again.store.boot();
+  return { again, first, twin };
+}
+
+/** Makes the repo refuse to list any deal's records, as a store that cannot load a deal sees it. */
+export function failDealLoads(made: ReturnType<typeof make>) {
+  const list = made.repo.list.bind(made.repo);
+  made.repo.list = (async (kind: any, dealId?: string) =>
+    dealId ? { ok: false, error: { kind: 'failed', message: 'disk on fire' } } : list(kind, dealId)) as any;
+}
+
+/** Two deals of one name, as the store holds them (the mock first pass renames a deal), and their ids. */
+export async function twoDealsOfOneName(made: ReturnType<typeof make>) {
+  await made.store.boot();
+  await made.store.dispatch(CreateDeal, { name: 'Proseware', folders: [] });
+  await made.store.dispatch(CreateDeal, { name: 'Proseware', folders: [] });
+  const dealIds = Object.keys(made.store.get().deals);
+  return { dealIds, name: made.store.get().deals[dealIds[0]].name };
 }
 
 export const refusal = (result: { ok: boolean; error?: Failure }) => (result.ok ? null : result.error);

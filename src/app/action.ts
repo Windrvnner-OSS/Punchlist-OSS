@@ -25,4 +25,4 @@ export const defineAction = <I, In, D>(action: Omit<Action<I, In, D>, 'kind'>): 
 
 /** The refusal for a deal that is not in the store, or nothing when it is: no action starts work on it (#1642). */
 export const dealMissing = (store: Store, dealId: string): Result<never> | undefined =>
-  (store.get().deals[dealId] ? undefined : fail(notFound('Deal not found', dealId)));
+  (Object.hasOwn(store.get().deals, dealId) ? undefined : fail(notFound('Deal not found', dealId)));
