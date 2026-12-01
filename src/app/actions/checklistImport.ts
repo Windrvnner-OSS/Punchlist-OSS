@@ -1,0 +1,117 @@
+/**
+ * Preview and apply a checklist list import (#1627): the preview reads a pasted list as the window does and writes
+ * nothing; the apply brings the previewed items in, to the firm's list and then to each deal that uses it.
+ */
+import { z } from 'zod';
+import { defineAction } from '../action';
+import { LIST_HAS_NO_ITEMS, ListReviewRevisions } from '../commands/checklist';
+import {
+  bringInReviewed, checklistReviewPlan, checklistSelection, listTarget, makeReview, requestChecklistReview,
+} from '../checklistImport';
+import { initialChoices, whyNoNext } from '../checklistImportSession';
+import { reviewedListRevisions } from '../checklistReview';
+import {
+  checklistCellRows, checklistItemsAsRead, checklistPaste, checklistWrittenLines, readList, tieChecklistLines,
+  type ChecklistText,
+} from '../listRead';
+import { settled } from '../settled';
+import type { Store } from '../store';
+import { firmOf, FirmLayerList, ListItem, type Layer } from '../../domain/checklist';
+import { fail, ok, rejected } from '../../domain/result';
+
+const { layer, name, file } = FirmLayerList.shape;
+
+/** A paste of no words holds no list, as the window's paste step has it, and so no items. */
+const hasWords = (text: string) => !!checklistPaste(text);
+
+const PreviewInput = z.object({
+  layer,
+  name: name.optional(),
+  text: z.string().refine(hasWords, LIST_HAS_NO_ITEMS).describe('The checklist, pasted as text'),
+});
+
+const RewordingInput = z.object({
+  at: z.number().int().nonnegative().describe('The position of the item the rewording is for'),
+  text: z.string().describe('The suggested wording'),
+  earlier: z.boolean().optional().describe('True when a person took this wording when the list was last brought in'),
+});
+
+const positions = (what: string) => z.array(z.number().int().nonnegative()).optional().describe(what);
+
+const ApplyInput = z.object({
+  layer,
+  name: name.optional(),
+  items: z.array(ListItem).describe('The list\'s items, as the preview returned them'),
+  file,
+  rewords: z.array(RewordingInput).optional().describe('The suggested rewordings, as the preview returned them'),
+  remove: positions('The positions of items to leave out, such as those that repeat another'),
+  useReword: positions('The positions of items to bring in with their suggested rewording'),
+  revisions: ListReviewRevisions
+    .describe('The revisions the preview was made against, as it returned them; refused if they changed since'),
+});
+
+/** The list the import lands in, refused before any model call when it is unnamed or in two versions. */
+function destination(store: Store, input: { layer: Layer; name?: string }) {
+  const state = store.get();
+  const target = listTarget(state, firmOf(state.firmList), input.layer, input.name ?? '');
+  const choices = initialChoices(input, state.can.reword);
+  return { target, choices, refused: whyNoNext(target, choices) };
+}
+
+/** The pasted list read as the window reads it: the items, and every line left out, as written. */
+async function readPaste(store: Store, source: ChecklistText) {
+  const read = await settled(() => readList(store.services.ai, source.lines, checklistCellRows(source, null)));
+  if (!read.ok) return read;
+  const written = checklistWrittenLines(source, null);
+  // a reading of the lines always ties out, so neither step below gives null
+  const tied = tieChecklistLines(source.lines, read.value, new Set(), written)!;
+  const items = checklistItemsAsRead(false, null, { item: null, section: null }, tied)!.items;
+  const left = tied.left.map((line, at) => ({ line, text: tied.leftText[at] }));
+  return ok({ items, left });
+}
+
+export const PreviewChecklistImport = defineAction({
+  name: 'PreviewChecklistImport',
+  description: 'Read a pasted checklist: its items, the lines left out, its repeats and rewordings; import nothing',
+  confirms: false,
+  input: PreviewInput,
+  async run(store, input) {
+    // run() bypasses schema parsing, so the paste is checked here too
+    const source = checklistPaste(input.text);
+    if (!source) return fail(rejected(LIST_HAS_NO_ITEMS));
+    const { target, choices, refused } = destination(store, input);
+    if (refused) return fail(rejected(refused));
+    const read = await readPaste(store, source);
+    if (!read.ok) return read;
+    const plan = checklistReviewPlan(store.get().can, read.value.items, target, choices, null, '');
+    const replies = plan.needsCall
+      ? await settled(async () => ok(await requestChecklistReview(store, plan.texts, choices, target.generalTexts)))
+      : ok([null, null] as const);
+    if (!replies.ok) return replies;
+    const [rewordReply, sameReply] = replies.value;
+    const { review, checked } = makeReview({ ...plan, ...choices, rewordReply, sameReply });
+    // a removal of a row the general list repeats relies on the general list as reviewed, so its revision is kept;
+    // the review was made against this same target, so the revisions are never refused here
+    const againstGeneral = new Set(review.pairs.filter((pair) => pair.inAgainst).map((pair) => pair.a));
+    return ok({
+      layer: target.layer, name: target.name, file: source.name, ...read.value,
+      target: { id: target.id, replaces: target.replaces?.items.length ?? null },
+      duplicates: review.pairs, generalTexts: review.generalTexts, rewords: review.rewords, asked: review.asked,
+      missed: review.sameMissed?.at ?? [],
+      useReword: [...checked], revisions: reviewedListRevisions(review, target, againstGeneral)!,
+    });
+  },
+});
+
+export const ApplyChecklistImport = defineAction({
+  name: 'ApplyChecklistImport',
+  description: 'Bring in the items of a previewed checklist, to the firm\'s list and each deal that uses it',
+  confirms: false,
+  input: ApplyInput,
+  async run(store, input) {
+    const review = { items: input.items, rewords: input.rewords ?? [] };
+    const { items } = checklistSelection(review, new Set(input.remove), new Set(input.useReword));
+    const target = { layer: input.layer, name: input.name ?? '' };
+    return bringInReviewed(store, target, items, input.file, input.revisions);
+  },
+});
