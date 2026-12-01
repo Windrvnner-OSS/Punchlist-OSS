@@ -61,8 +61,10 @@ function inPreview(input: z.infer<typeof ApplyInput>) {
 function writtenCounts(store: Store, opId: string, docId: string) {
   const { created, marked } = recordedUndo(store, opId, RevertIssuesList);
   const onRaised = marked.reduce((sum, finding) => sum + finding.marks.length, 0);
-  const marksOf = (findingId: string) => store.get().findings[findingId].onLists!.filter(({ doc }) => doc === docId);
-  const onMade = created.reduce((sum, findingId) => sum + marksOf(findingId).length - 1, 0);
+  // a finding another change removed since the write has no marks left to count
+  const marksOf = (findingId: string) =>
+    (store.get().findings[findingId]?.onLists ?? []).filter(({ doc }) => doc === docId);
+  const onMade = created.reduce((sum, findingId) => sum + Math.max(0, marksOf(findingId).length - 1), 0);
   return { created: created.length, joined: onRaised + onMade };
 }
 
