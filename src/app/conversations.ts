@@ -9,6 +9,7 @@ import { Ask } from './actions/ask';
 import { CheckAnswer } from './actions/checkAnswer';
 import { checkedOffer } from './answerOffer';
 import type { Store } from './store';
+import { followResearch } from './chatResearch';
 import { settled } from './settled';
 import { addPasted } from './pastedQuestions';
 import { dealQuestions, type State, type Message, myDeals } from './state';
@@ -285,23 +286,12 @@ export async function retry(store: Store, scope: Scope, messageId: string) {
 /** The person stops an answer being worked on: it comes back at once from what was found so far. */
 export async function stopAnswer(store: Store, messageId: string) { try { await store.services.ai.stop?.(messageId); } catch { /* the answer carries on and comes back as usual */ } }
 
-/** how often the window asks the backend for the steps of an answer it is working on */
-const FOLLOW_MS = 700;
 async function answer(store: Store, scope: Scope, messageId: string, text: string, prior: Message[], attachments: { doc: string; docId: string }[]) {
   const key = convKey(scope); const ai = store.services.ai;
   // While the chat agent works, its steps so far are asked for and kept for the "Researching" view (option D), by the pending message.
   const setSteps = (r: Research | null) => store.ui((ui) => { const { [messageId]: _was, ...rest } = ui.researching; return { researching: r ? { ...rest, [messageId]: r } : rest }; });
   let following = !!ai.research;
-  const follow = async () => {
-    while (following) {
-      await new Promise((ok) => setTimeout(ok, FOLLOW_MS));
-      if (!following) break;
-      // a poll that rejects is a poll that found nothing: the next one asks again
-      const p = await settled(() => ai.research!(messageId));
-      if (following && p.ok && p.value) setSteps(p.value);
-    }
-  };
-  if (following) void follow();
+  if (following) void followResearch((id) => ai.research!(id), messageId, () => following, setSteps);
   const r = await settled(() => Ask.run(store, {
     dealId: dealIdOf(scope),
     findingId: scope.kind === 'finding' ? scope.findingId : undefined,

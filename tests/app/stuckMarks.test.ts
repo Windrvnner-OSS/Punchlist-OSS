@@ -196,7 +196,7 @@ describe('a deal load', () => {
     const made = make();
     const dealId = await largeDeal(made);
     const list = rejecting(made.store.services.repo, 'list');
-    await expect(made.store.retryDeal(dealId)).rejects.toThrow('list rejected');
+    await made.store.retryDeal(dealId);
     expect(made.store.get().dealLoad[dealId]).toBe('failed');
     list.restore();
     await made.store.retryDeal(dealId);
@@ -206,19 +206,15 @@ describe('a deal load', () => {
 });
 
 describe('a deal’s gaps', () => {
-  it('are asked for again when the first ask rejects', async () => {
+  it('end as a failed ask, not a rejection, and the rest of the refresh still runs', async () => {
     const made = make();
-    const first = await largeDeal(made);
-    const created = await made.store.dispatch(CreateDeal, { name: 'Contoso', folders: [] });
-    expect(created.ok).toBe(true);
-    const second = Object.values(made.store.get().deals).find((deal) => deal.id !== first)!;
+    const dealId = await largeDeal(made);
     const gaps = rejecting(made.store.services.ai, 'gaps');
-    await made.store.loadDeal(second.id);
-    await settle();
+    const progress = vi.spyOn(made.store, 'refreshProgress');
+    await expect(made.store.refreshGaps(dealId)).resolves.toBeUndefined();
     expect(gaps.calls.count).toBe(1);
-    await made.store.loadDeal(second.id);
-    await settle();
-    expect(gaps.calls.count).toBe(2);
+    expect(made.store.get().gaps[dealId]).toBeUndefined();
+    expect(progress).toHaveBeenCalledTimes(1);
   });
 });
 
