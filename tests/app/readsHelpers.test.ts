@@ -9,7 +9,7 @@ async function twoProsewares() {
   const made = make();
   await made.store.boot();
   await made.store.dispatch(CreateDeal, { name: 'Proseware', folders: [] });
-  await made.store.dispatch(CreateDeal, { name: 'proseware ', folders: [] });
+  await made.store.dispatch(CreateDeal, { name: 'Proseware', folders: [] });
   const ids = Object.keys(made.store.get().deals);
   // the mock first pass renames a deal, so a test asks by the name the store holds
   const name = made.store.get().deals[ids[0]].name;
@@ -19,16 +19,16 @@ async function twoProsewares() {
 describe('resolveDeal', () => {
   it('refuses a name two of the deals share and lists both', async () => {
     const { made, ids, name } = await twoProsewares();
-    const error = refusal(resolveDeal(made.store, name.toUpperCase()));
+    const error = refusal(resolveDeal(made.store, name));
     expect(error?.kind).toBe('rejected');
     for (const id of ids) expect(error?.message).toContain(id);
   });
 
-  it('trims and ignores case when it looks a name up', async () => {
-    const { made, ids, name } = await twoProsewares();
-    const error = refusal(resolveDeal(made.store, ` ${name.toUpperCase()} `));
-    expect(error?.kind).toBe('rejected');
-    for (const id of ids) expect(error?.message).toContain(id);
+  it('takes a name exactly: padding and case make it another name', async () => {
+    const { made, name } = await twoProsewares();
+    for (const other of [` ${name} `, name.toUpperCase()]) {
+      expect(refusal(resolveDeal(made.store, other))?.kind).toBe('notFound');
+    }
   });
 
   it('takes the id of either deal', async () => {
@@ -57,7 +57,7 @@ describe('resolveDeal', () => {
 });
 
 describe('readDeal', () => {
-  it('refuses with one fixed sentence when the deal\'s records cannot be listed', async () => {
+  it('refuses as the Store does when the deal\'s records cannot be listed', async () => {
     const made = make();
     await made.store.boot();
     await made.store.dispatch(CreateDeal, { name: 'Proseware', folders: [] });
@@ -66,7 +66,10 @@ describe('readDeal', () => {
     made.repo.list = (async (kind: any, dealId?: string) =>
       dealId ? { ok: false, error: { kind: 'failed', message: 'disk on fire' } } : list(kind, dealId)) as any;
     const result = await readDeal(made.store, name);
-    expect(refusal(result)).toEqual({ kind: 'failed', message: 'The deal could not be read' });
+    expect(refusal(result)).toEqual({
+      kind: 'unreachable',
+      message: 'The deal could not be loaded. Retry when it is available.',
+    });
   });
 
   it('hands back a deal whose records load', async () => {
@@ -74,7 +77,7 @@ describe('readDeal', () => {
     await made.store.boot();
     await made.store.dispatch(CreateDeal, { name: 'Proseware', folders: [] });
     const name = Object.values(made.store.get().deals)[0].name;
-    const result = await readDeal(made.store, name.toLowerCase());
+    const result = await readDeal(made.store, name);
     expect(result.ok && result.value.name).toBe(name);
   });
 });
@@ -83,13 +86,13 @@ describe('paged', () => {
   const rows = Array.from({ length: 2000 }, (_, index) => `row ${index}`);
 
   it('cuts 2,000 rows into pages of 25', () => {
-    const last = paged(rows, 80, (row) => row);
+    const last = paged(rows, 80);
     expect(last.items).toHaveLength(25);
     expect(last.pages).toBe(80);
-    expect(paged(rows, 81, (row) => row).items).toHaveLength(0);
+    expect(paged(rows, 81).items).toHaveLength(0);
   });
 
   it('starts at the first page', () => {
-    expect(paged(rows, undefined, (row) => row).items[0]).toBe('row 0');
+    expect(paged(rows, undefined).items[0]).toBe('row 0');
   });
 });

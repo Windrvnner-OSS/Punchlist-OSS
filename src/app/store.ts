@@ -124,6 +124,8 @@ const FIELD_SAVES = new Set(['EditQuestionField', 'SetResponse', 'EditDeal', 'Ed
  * the shared `alive` key this often; a window not heard from for STALE_MS is gone, and only then is its pending work
  * interrupted.
  */
+/** What a refusal says when a deal's records could not be loaded (the Store's retry and the read actions). */
+export const DEAL_LOAD_FAILED = 'The deal could not be loaded. Retry when it is available.';
 export const ALIVE_MS = 5_000, STALE_MS = 20_000;
 /**
  * a draft asked for on another PC is taken as abandoned once this PC has seen it pending this long, by its own clock
@@ -1302,8 +1304,7 @@ export class Store {
       if (operation.dealId) {
         await this.loadDeal(operation.dealId, { gaps: false });
         if (this.state.dealLoad[operation.dealId] !== 'loaded') {
-          const message = 'The deal could not be loaded. Retry when it is available.';
-          return this.refuse({ kind: 'unreachable', message }, opts);
+          return this.refuse({ kind: 'unreachable', message: DEAL_LOAD_FAILED }, opts);
         }
       }
       const result = await this.dispatchAction(command, operation.input as any, {

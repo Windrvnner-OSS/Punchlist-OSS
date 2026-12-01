@@ -12,7 +12,7 @@ export const ListDeals = defineAction({
   input: z.object({ page: pageField }),
   async run(store, input) {
     const rows = myDeals(store.get()).sort((a, b) => byName(a.name, b.name) || a.id.localeCompare(b.id));
-    return { ok: true, value: paged(rows, input.page, (deal) => deal.name) };
+    return { ok: true, value: paged(rows, input.page) };
   },
 });
 

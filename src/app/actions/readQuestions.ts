@@ -30,7 +30,7 @@ export const ListQuestions = defineAction({
     const deal = await readDeal(store, input.deal);
     if (!deal.ok) return deal;
     const rows = dealQuestions(store.get(), deal.value.id);
-    return { ok: true, value: paged(rows, input.page, (question) => question.text) };
+    return { ok: true, value: paged(rows, input.page) };
   },
 });
 

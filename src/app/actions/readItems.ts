@@ -18,7 +18,7 @@ export const ListChecklistItems = defineAction({
   async run(store, input) {
     const deal = await readDeal(store, input.deal);
     if (!deal.ok) return deal;
-    return { ok: true, value: paged(dealItems(store.get(), deal.value.id), input.page, (item) => item.text) };
+    return { ok: true, value: paged(dealItems(store.get(), deal.value.id), input.page) };
   },
 });
 

@@ -36,7 +36,7 @@ export const ListDocuments = defineAction({
   async run(store, input) {
     const deal = await readDeal(store, input.deal);
     if (!deal.ok) return deal;
-    return { ok: true, value: paged(citedDocuments(store, deal.value.id), input.page, (row) => row.doc) };
+    return { ok: true, value: paged(citedDocuments(store, deal.value.id), input.page) };
   },
 });
 

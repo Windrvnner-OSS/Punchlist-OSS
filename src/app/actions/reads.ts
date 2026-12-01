@@ -5,7 +5,7 @@ import type { Deal } from '../../domain/model';
 import { type Page, pageOfList } from '../../domain/page';
 import { fail, notFound, rejected, type Result } from '../../domain/result';
 import { dealsNamed, myDeals } from '../dealUi';
-import type { Store } from '../store';
+import { DEAL_LOAD_FAILED, type Store } from '../store';
 
 export const dealField = z.string().min(1).describe("A deal's id or its name");
 
@@ -30,17 +30,17 @@ export function resolveDeal(store: Store, deal: string): Result<Deal> {
   return { ok: true, value: matches[0] };
 }
 
-/** The deal a caller means, with its records loaded; a failed load has no text, so one sentence says it. */
+/** The deal a caller means, with its records loaded; a failed load is refused as the Store refuses it. */
 export async function readDeal(store: Store, deal: string): Promise<Result<Deal>> {
   const resolved = resolveDeal(store, deal);
   if (!resolved.ok) return resolved;
   await store.loadDeal(resolved.value.id, { gaps: false });
   if (store.get().dealLoad[resolved.value.id] !== 'loaded') {
-    return fail({ kind: 'failed', message: 'The deal could not be read' });
+    return fail({ kind: 'unreachable', message: DEAL_LOAD_FAILED });
   }
   return resolved;
 }
 
-/** a page of `rows` (from 1), as many as the app gives a search at a time */
-export const paged = <T>(rows: T[], page: number | undefined, line: (row: T) => string): Page<T> =>
-  pageOfList(rows, page ?? 1, control.limits.searchPage, Infinity, line);
+/** a page of `rows` (from 1), no limit on characters, as many as the app gives a search at a time */
+export const paged = <T>(rows: T[], page: number | undefined): Page<T> =>
+  pageOfList(rows, page ?? 1, control.limits.searchPage, Infinity, () => '');

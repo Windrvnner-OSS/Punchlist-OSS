@@ -14,7 +14,7 @@ export const ListFindings = defineAction({
     const deal = await readDeal(store, input.deal);
     if (!deal.ok) return deal;
     const rows = dealFindings(store.get(), deal.value.id);
-    return { ok: true, value: paged(rows, input.page, (finding) => finding.title) };
+    return { ok: true, value: paged(rows, input.page) };
   },
 });
 
