@@ -1,11 +1,10 @@
 import { z } from 'zod';
 import { commandLabel } from '../commandLabels';
-import { define, type Command, type Plan } from '../command';
+import { define, type Plan } from '../command';
 import { OpId, type Operation } from '../../domain/model';
 import { fingerprint } from '../../domain/versions';
 import { ok, fail, notFound, rejected, type Result } from '../../domain/result';
 import { bucketOf } from '../state';
-
 
 /**
  * The records an action wrote that are no longer as it left them, by `kind/id`: changed, gone, or back (a tombstone shares

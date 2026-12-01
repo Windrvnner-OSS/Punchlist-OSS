@@ -27,7 +27,8 @@ async function exportedCommands() {
   for (const file of files) {
     const module = await import(file);
     for (const value of Object.values(module)) {
-      if (looksLikeCommand(value)) found.push({ file: path.relative(commandsDir, file), name: (value as { name: string }).name });
+      if (!looksLikeCommand(value)) continue;
+      found.push({ file: path.relative(commandsDir, file), name: (value as { name: string }).name });
     }
   }
   return found;
@@ -67,7 +68,8 @@ function newStore() {
   const repo = memRepo(() => new Date().toISOString());
   const clock = { now: () => new Date().toISOString() };
   const ids = { next: (prefix: string) => `${prefix}_01HZZZZZZZZZZZZZZZZ0000001` };
-  const fsPort = { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) };
+  const save = async () => ({ ok: true as const, value: 'saved' as const });
+  const fsPort = { pickFolders: null, pathFor: null, save };
   const services = {
     repo, ai: mockAi(opts, repo), docs: mockDocuments(opts), fs: fsPort, sheets: csvCodec,
     session: mockSession(opts), local: new MemoryLocal(), clock, ids,
@@ -77,7 +79,9 @@ function newStore() {
 
 describe('the one list of commands', () => {
   it('holds every command the command files export, and no name twice', async () => {
-    const missing = (await exportedCommands())
+    const found = await exportedCommands();
+    expect(found.length).toBeGreaterThanOrEqual(COMMANDS.length);
+    const missing = found
       .filter((found) => found.name !== Undo.name && !commandNames.has(found.name))
       .map((found) => `${found.file}: ${found.name}`);
     expect(missing).toEqual([]);
@@ -113,7 +117,10 @@ describe('the check for a second command list', () => {
     ['a short list with Undo', '[CreateDeal, CreateQuestion, Undo]'],
     ['a single command passed on', 'recoveryApp(x, [EditDeal])'],
     ['a lookup filled by name', 'lookup.set(c.name, c)'],
-    ['seven commands given to a Store', 'new Store(services, [CreateDeal, EditDeal, DeleteDeal, CreateQuestion, SetResponse, Undo, ImportQuestions])'],
+    [
+      'seven commands given to a Store',
+      'new Store(services, [CreateDeal, EditDeal, DeleteDeal, CreateQuestion, SetResponse, Undo, ImportQuestions])',
+    ],
   ])('flags %s', (_what, source) => {
     expect(flagged(source)).toBe(true);
   });
