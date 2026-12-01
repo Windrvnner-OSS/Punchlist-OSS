@@ -229,8 +229,9 @@ Core   id        k_ derived from the deal (derivedId('k', ['core', dealId])), so
   deal's items: a person adds and removes
   documents, which is `SetCoreDocuments` (one command, one Undo), never the record.
 - **A person's add and remove stand.** A run's result is the person's added entries, plus the agent's documents
-  that are not in `removed`. A removal of an 'ai' entry is kept in `removed`, so the survey does not bring it back; a
-  removal of a person's own entry drops it.
+  that are not in `removed`. Every removal, whoever added the entry, is kept in `removed`, so the survey does not
+  bring the document back; a person who adds a document again takes it out of `removed`. A test covers add, remove,
+  then a survey that continues.
 - **The survey** is the check agent's loop (`src/backend/agentCheckLoop.ts`, with the folder listing of
   `agentTree.ts`). It browses a folder at a time, with counts, and never reads a folder whole (the chat agent's folder
   tool, `agentFolder.ts`, does, and a large one only once the person has agreed). It opens a document through the
