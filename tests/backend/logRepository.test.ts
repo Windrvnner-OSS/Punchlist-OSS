@@ -2154,3 +2154,25 @@ describe('a precondition on the set of records under a deal (#410)', () => {
     expect(gone).toMatchObject({ ok: false, error: { kind: 'conflict', recordId: 'q7' } });
   });
 });
+
+describe('a write that throws keeps its text (#1646)', () => {
+  const question = { kind: 'question' as const, id: 'q1', data: { id: 'q1', dealId: 'd1', text: 'Q' }, expectedRev: null };
+
+  it('says this PC’s own copy could not be written, then what was thrown', async () => {
+    const local = new Mem();
+    const repo = pc('Office', 'adoe', new Mem(), local).repo;
+    local.append = () => { throw new Error('boom'); };
+    const result = await repo.transaction({ writes: [question] });
+    const message = 'This PC’s own copy of the changes cannot be written to: boom';
+    expect(!result.ok && result.error).toEqual({ kind: 'failed', message });
+  });
+
+  it('says the Punchlist folder cannot be written to, then what was thrown', async () => {
+    const shared = new Mem();
+    const repo = pc('Office', 'adoe', shared, new Mem()).repo;
+    shared.append = () => { throw new Error('boom'); };
+    const result = await repo.transaction({ writes: [question] });
+    const message = 'The Punchlist folder cannot be written to: boom';
+    expect(!result.ok && result.error).toEqual({ kind: 'unreachable', message });
+  });
+});
