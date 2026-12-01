@@ -64,11 +64,21 @@ describe('ListDocuments', () => {
   it('sorts by name and then id, whatever order the findings cite them in', async () => {
     const made = make();
     const dealId = await emptyDeal(made);
-    await finding(made, dealId, 'One', cite('z1', 'Zeta.pdf'), cite('b2', 'Same.pdf'), cite('a1', 'Alpha.pdf'));
-    await finding(made, dealId, 'Two', cite('b1', 'Same.pdf'));
+    await finding(
+      made, dealId, 'One',
+      cite('z1', 'Zeta.pdf'), cite('b2', 'Same.pdf'), cite('b1', 'Same.pdf'), cite('a1', 'Alpha.pdf'),
+    );
     const result = await list(made, dealId);
     const order = result.ok ? result.value.items.map((row) => row.docId) : [];
     expect(order).toEqual(['a1', 'b1', 'b2', 'z1']);
+  });
+
+  it('orders numbers in names as numbers, as the app sorts names', async () => {
+    const made = make();
+    const dealId = await emptyDeal(made);
+    await finding(made, dealId, 'One', cite('d1', 'Doc 10.pdf'), cite('d2', 'Doc 9.pdf'));
+    const result = await list(made, dealId);
+    expect(result.ok && result.value.items.map((row) => row.doc)).toEqual(['Doc 9.pdf', 'Doc 10.pdf']);
   });
 
   it('pages 60 cited documents as 25, 25 and 10', async () => {

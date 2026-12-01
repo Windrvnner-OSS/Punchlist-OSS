@@ -106,6 +106,14 @@ describe('ListDeals', () => {
     expect(names).toEqual([...names].sort());
   });
 
+  it('orders numbers in names as numbers, as the app lists deals', async () => {
+    const made = await booted();
+    for (const name of ['Deal 10', 'Deal 9']) await made.store.dispatch(CreateDeal, { name, folders: [] });
+    const result = await ListDeals.run(made.store, ListDeals.input.parse({}));
+    const names = result.ok ? result.value.items.map((deal) => deal.name) : [];
+    expect(names.map((name) => name.replace(/\D/g, ''))).toEqual(['9', '10']);
+  });
+
   it('puts two deals with one name key in id order', async () => {
     const made = await booted();
     await made.store.dispatch(CreateDeal, { name: 'Proseware', folders: [] });

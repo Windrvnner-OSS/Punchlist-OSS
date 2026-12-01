@@ -1,8 +1,8 @@
 /** The deals a person has, and one deal by id or name, handed back as data (#1616). */
 import { z } from 'zod';
+import { byName } from '../../domain/order';
 import { defineAction } from '../action';
 import { myDeals } from '../dealUi';
-import { dealNameKey } from '../state';
 import { dealField, pageField, paged, resolveDeal } from './reads';
 
 export const ListDeals = defineAction({
@@ -11,9 +11,7 @@ export const ListDeals = defineAction({
   confirms: false,
   input: z.object({ page: pageField }),
   async run(store, input) {
-    const rows = myDeals(store.get()).sort(
-      (a, b) => dealNameKey(a.name).localeCompare(dealNameKey(b.name)) || a.id.localeCompare(b.id),
-    );
+    const rows = myDeals(store.get()).sort((a, b) => byName(a.name, b.name) || a.id.localeCompare(b.id));
     return { ok: true, value: paged(rows, input.page, (deal) => deal.name) };
   },
 });

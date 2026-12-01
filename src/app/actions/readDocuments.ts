@@ -1,6 +1,7 @@
 /** The documents a deal's findings cite, and one of them by its id, handed back as data (#1616). */
 import { z } from 'zod';
 import { docKey } from '../../domain/model';
+import { byName } from '../../domain/order';
 import { fail, notFound } from '../../domain/result';
 import { defineAction } from '../action';
 import { dealFindings } from '../state';
@@ -24,8 +25,7 @@ function citedDocuments(store: Store, dealId: string): CitedDocument[] {
       byId.set(row.docId, row);
     }
   }
-  const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
-  return [...byId.values()].sort((a, b) => compare(a.doc, b.doc) || compare(a.docId, b.docId));
+  return [...byId.values()].sort((a, b) => byName(a.doc, b.doc) || byName(a.docId, b.docId));
 }
 
 export const ListDocuments = defineAction({
