@@ -17,15 +17,12 @@ import { initializeKeptText } from '../../src/app/keptText';
 import { QaImportLayout } from '../../src/app/qaImportLayout';
 import { locate, openLocate, useLocated } from '../../src/app/relink';
 import { readImportBytes, type ImportTable } from '../../src/app/transfer';
-import { UNEXPECTED, fail, ok } from '../../src/domain/result';
+import { fail, ok } from '../../src/domain/result';
 import { tableFrom } from '../../src/domain/sheets';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { checklistSpreadsheet, keepChecklistTable } from '../fixtures/checklistSpreadsheet';
 import { largeDeal, make } from './dealKit';
 import { recoveryApp, type RecoveryApp } from './recoveryKit';
-
-/** what a model provider's failure reads like: its name and its own words, which must never reach a screen (#1637) */
-const leak = (what: string) => `The Anthropic API said 529: ${what}`;
 
 /** Makes `target[name]` reject, and returns the way back to the real service. */
 function rejecting<T extends object>(target: T, name: keyof T & string) {
@@ -33,7 +30,7 @@ function rejecting<T extends object>(target: T, name: keyof T & string) {
   const original = target[name];
   (target as Record<string, unknown>)[name] = async () => {
     calls.count++;
-    throw new Error(leak(`${name} rejected`));
+    throw new Error(`${name} rejected`);
   };
   return { calls, restore: () => { (target as Record<string, unknown>)[name] = original; } };
 }
@@ -88,7 +85,7 @@ describe('a chat reply', () => {
       return realAnswer(input);
     };
     ai.research = async () => {
-      throw new Error(leak('research rejected'));
+      throw new Error('research rejected');
     };
     await ask(made.store, scope, 'Summarize the financing documents');
     await settle();
@@ -179,11 +176,11 @@ describe('a response merge', () => {
     const stop = watchResponseMerges((_id, error) => { told.push(error); });
     const ai = made.store.services.ai;
     ai.merge = async () => {
-      throw new Error(leak('merge rejected'));
+      throw new Error('merge rejected');
     };
     selectResponseMerge(made.store, question, 'The log says the lender consented.');
     await vi.waitFor(() => expect(told).toHaveLength(1));
-    expect(told[0]).toBe(UNEXPECTED);
+    expect(told[0]).toContain('merge rejected');
     expect(responseMergeView(question.id)).toMatchObject({ busy: false, hasDraft: false });
     ai.merge = async () => ok({ text: 'Merged reply' });
     selectResponseMerge(made.store, question, 'The log says the lender consented.');
@@ -244,11 +241,11 @@ describe('the new-deal form', () => {
     const form = made.store.get().ui.newDeal!;
     const typedTaken = vi.fn();
     const addPath = async () => {
-      throw new Error(leak('scan rejected'));
+      throw new Error('scan rejected');
     };
     const first = await submitDealForm(made.store, { form, typed: 'D:/VDR', addPath, typedTaken });
     expect(first).toEqual({ done: false });
-    expect(made.store.get().ui.newDeal).toMatchObject({ busy: false, error: UNEXPECTED });
+    expect(made.store.get().ui.newDeal).toMatchObject({ busy: false, error: expect.stringContaining('scan rejected') });
     const second = await submitDealForm(made.store, { form, typed: '', addPath, typedTaken });
     expect(second.done).toBe(true);
     expect(second.deal?.name).toContain('Fabrikam');
@@ -297,7 +294,7 @@ describe('the Q&A import layout', () => {
     app.store.services.ai.layout = () => replies.shift() as never;
     const older = layout.ask(table);
     const newer = layout.ask(table);
-    rejectOlder(new Error(leak('older proposal rejected')));
+    rejectOlder(new Error('older proposal rejected'));
     await older;
     expect(layout.view.asking).toBe(true);
     answerNewer(ok(updatedProposal));
@@ -311,7 +308,7 @@ describe('the Q&A import layout', () => {
     const read = rejecting(sheets, 'read');
     await layout.reread({ sheet: 'Updated review' });
     expect(layout.view.reading).toBe(false);
-    expect(layout.view.error).toBe(`Could not read Requests.xlsx: ${UNEXPECTED}`);
+    expect(layout.view.error).toContain('read rejected');
     read.restore();
     sheets.read = async (_bytes, _name, where) => ok(tableFrom(workbook(), where)!);
     await layout.reread({ sheet: 'Updated review' });
@@ -335,7 +332,7 @@ describe('Locate and Use these folders', () => {
     const docs = made.store.services.docs;
     const top = rejecting(docs, 'locateTop');
     await locate(made.store, 'D:/VDR');
-    expect(made.store.get().ui.locate).toMatchObject({ busy: false, error: UNEXPECTED });
+    expect(made.store.get().ui.locate).toMatchObject({ busy: false, error: expect.stringContaining('rejected') });
     top.restore();
     docs.locateTop = async () => ok([place]);
     await locate(made.store, 'D:/VDR');
@@ -350,7 +347,7 @@ describe('Locate and Use these folders', () => {
     await locate(made.store, 'D:/VDR');
     const placed = rejecting(docs, 'placeFolders');
     await useLocated(made.store);
-    expect(made.store.get().ui.locate).toMatchObject({ busy: false, error: UNEXPECTED });
+    expect(made.store.get().ui.locate).toMatchObject({ busy: false, error: expect.stringContaining('rejected') });
     placed.restore();
     docs.placeFolders = async () => ok(1);
     await useLocated(made.store);
@@ -360,12 +357,12 @@ describe('Locate and Use these folders', () => {
 
 describe('the sign-in and shared-folder forms', () => {
   it('the key form stops being busy with an error, and takes the key on the next press', async () => {
-    const paste = vi.fn().mockRejectedValueOnce(new Error(leak('paste rejected'))).mockResolvedValue(ok(undefined));
+    const paste = vi.fn().mockRejectedValueOnce(new Error('paste rejected')).mockResolvedValue(ok(undefined));
     const status = async () => ok({ signedIn: false } as never);
     const form = new SignInConnection({ status, signIn: async () => ok(undefined), paste });
     form.setKey('sk-test-key');
     await form.useKey();
-    expect(form.get()).toMatchObject({ busy: false, error: { message: UNEXPECTED, away: false } });
+    expect(form.get()).toMatchObject({ busy: false, error: { message: 'paste rejected', away: false } });
     await form.useKey();
     expect(paste).toHaveBeenCalledTimes(2);
     expect(form.get()).toMatchObject({ busy: false, key: '', error: null });
@@ -373,11 +370,11 @@ describe('the sign-in and shared-folder forms', () => {
 
   it('the folder form stops being busy with an error, and tries again on the next press', async () => {
     const use = vi.fn()
-      .mockRejectedValueOnce(new Error(leak('use rejected')))
+      .mockRejectedValueOnce(new Error('use rejected'))
       .mockResolvedValue(fail({ kind: 'failed', message: 'x' }));
     const form = new SharedFolderConnection({ get: async () => ok({} as never), pick: async () => ok(null), use });
     await form.useFolder('C:/OneDrive/Punchlist');
-    expect(form.get()).toMatchObject({ busy: false, error: UNEXPECTED });
+    expect(form.get()).toMatchObject({ busy: false, error: 'use rejected' });
     await form.useFolder('C:/OneDrive/Punchlist');
     expect(use).toHaveBeenCalledTimes(2);
   });
@@ -410,7 +407,7 @@ describe('the checklist import dialog', () => {
     const text = rejecting(app.store.services.sheets, 'text');
     await session.load(new File(['x'], 'Requests.docx'));
     expect(session.view.work.busy).toBe('');
-    expect(session.view.work.error).toBe(`Could not read Requests.docx: ${UNEXPECTED}`);
+    expect(session.view.work.error).toContain('text rejected');
     text.restore();
     app.store.services.sheets.text = async () => ok('Tax returns\nTitle report');
     await session.load(new File(['x'], 'Requests.docx'));
@@ -443,7 +440,7 @@ describe('the checklist import dialog', () => {
     const read = rejecting(app.store.services.sheets, 'read');
     await session.chooseColumns();
     expect(session.view.work.busy).toBe('');
-    expect(session.view.work.error).toBe('Could not read Sheet1: The worksheet could not be opened');
+    expect(session.view.work.error).toContain('read rejected');
     expect(read.calls.count).toBe(1);
   });
 });

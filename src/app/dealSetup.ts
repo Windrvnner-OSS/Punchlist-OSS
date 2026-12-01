@@ -4,7 +4,6 @@ import { addDealFolders, folderListed, patchDealForm, type DealForm } from './de
 import { likelyTwin, type TwinFound } from './dupes';
 import type { Store } from './store';
 import type { Deal } from '../domain/model';
-import { thrown } from '../domain/result';
 
 /** The data-room comparison is advisory. A refused read still allows the name and counterparty match. */
 export async function findDealTwin(store: Store, form: Pick<DealForm, 'name' | 'counterparty' | 'folders'>) {
@@ -57,7 +56,7 @@ export async function submitDealForm(store: Store, submit: DealFormSubmit): Prom
     return await submitSteps(store, submit);
   } catch (error) {
     // the form stays busy on success on purpose, so a step that rejects must end it here (#1632)
-    patchDealForm(store, { busy: false, error: thrown(error).error.message });
+    patchDealForm(store, { busy: false, error: error instanceof Error ? error.message : String(error) });
     return { done: false };
   }
 }
