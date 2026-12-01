@@ -36,7 +36,12 @@ const refresh = (store: Pick<Store, 'refreshChecklist'>, { dealId }: { dealId: s
 /** Closing from the checklist is guarded even if its caller bypasses the preview. */
 export const CloseSettledQuestions = define({
   name: 'CloseSettledQuestions',
-  input: z.object({ dealId: DealId, questionIds: z.array(QuestionId).min(1) }),
+  description: 'Close the questions whose checklist items are settled, refusing if any has changed since',
+  confirms: false,
+  input: z.object({
+    dealId: DealId,
+    questionIds: z.array(QuestionId).min(1).describe('The questions to close'),
+  }),
   targets: (_state, input) => input.questionIds,
   prepare: (store, input) => refresh(store, input),
   plan(state, { dealId, questionIds }, ctx) {

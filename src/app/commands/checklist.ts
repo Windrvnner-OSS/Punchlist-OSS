@@ -16,7 +16,12 @@ import { conflictLabel } from '../recordLabel';
 import { sameContent } from '../../domain/versions';
 
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
-const Wanted = z.object({ text: z.string(), section: z.string().optional(), subsection: z.string().optional(), from: z.array(ItemFrom).min(1) });
+const Wanted = z.object({
+  text: z.string().describe('The item\'s wording'),
+  section: z.string().optional().describe('The section heading it goes under'),
+  subsection: z.string().optional().describe('The subsection heading it goes under'),
+  from: z.array(ItemFrom).min(1).describe('The firm lists the item came from'),
+});
 type Wanted = z.infer<typeof Wanted>;
 
 /**
@@ -53,8 +58,14 @@ const loaded = (state: State, dealId: string) => state.dealLoad[dealId] === 'loa
 /** Items added to one deal: "Add them" (the firm's items the deal is missing), or those a new deal starts with. */
 export const AddDealItems = define({
   name: 'AddDealItems',
+  description: 'Add checklist items from the firm\'s lists to a deal',
+  confirms: false,
   /** `fresh`: the deal was created on this PC a moment ago, so it holds no items yet and need not be loaded */
-  input: z.object({ dealId: DealId, items: z.array(Wanted).min(1), fresh: z.boolean().optional() }),
+  input: z.object({
+    dealId: DealId,
+    items: z.array(Wanted).min(1).describe('The items to add'),
+    fresh: z.boolean().optional().describe('True when the deal was just created, so it holds no items yet'),
+  }),
   targets: (_s, i) => [i.dealId],
   plan(state, input, ctx) {
     if (!state.deals[input.dealId]) return fail(notFound('Deal not found', input.dealId));
@@ -74,8 +85,15 @@ export const AddDealItems = define({
 /** A person turns items off for a deal, or on again. This is also how adding items is undone: they are turned off. */
 export const SetItemsOff = define({
   name: 'SetItemsOff',
+  description: 'Turn checklist items off for a deal, or on again',
+  confirms: false,
   /** `offBySwap`: of `off`, the items a swap had turned off before (an Undo of Turn on), which keep that mark so swapping back turns them on */
-  input: z.object({ dealId: DealId, off: z.array(ItemId).default([]), on: z.array(ItemId).default([]), offBySwap: z.array(ItemId).optional() }),
+  input: z.object({
+    dealId: DealId,
+    off: z.array(ItemId).default([]).describe('The items to turn off'),
+    on: z.array(ItemId).default([]).describe('The items to turn on'),
+    offBySwap: z.array(ItemId).optional().describe('Of the items turned off, those a list swap had turned off before'),
+  }),
   targets: (_s, i) => [...i.off, ...i.on],
   plan(state, input, ctx) {
     const a = setOff(state, input.off, true, ctx, new Set(input.offBySwap ?? [])); if (!a.ok) return a;
@@ -93,7 +111,11 @@ export const SetItemsOff = define({
 });
 
 /** an item's grouping: the section and subsection it is listed under, if any */
-const Group = z.object({ id: ItemId, section: z.string().optional(), subsection: z.string().optional() });
+const Group = z.object({
+  id: ItemId,
+  section: z.string().optional().describe('The section heading to list the item under'),
+  subsection: z.string().optional().describe('The subsection heading to list the item under'),
+});
 type Group = z.infer<typeof Group>;
 
 /**
@@ -128,7 +150,12 @@ export function regrouped(state: Pick<State, 'items' | 'firmList' | 'conflicts'>
 /** Group a deal's items under the sections and subsections given, with Undo putting the old grouping back. Nothing else of an item changes, turned off or not. */
 export const RegroupDealItems = define({
   name: 'RegroupDealItems',
-  input: z.object({ dealId: DealId, groups: z.array(Group).min(1) }),
+  description: 'Group a deal\'s checklist items under the sections and subsections of the firm\'s list',
+  confirms: false,
+  input: z.object({
+    dealId: DealId,
+    groups: z.array(Group).min(1).describe('The items and the section and subsection each is listed under'),
+  }),
   targets: (_s, i) => i.groups.map((g) => g.id),
   plan(state, input, ctx) {
     const upserts: Upsert[] = []; const was: Group[] = [];
@@ -150,8 +177,10 @@ export const LIST_CHANGED_SINCE_REVIEW = 'The list changed. Go back and review i
 
 const generalListId = listId('broad', '');
 const ListReviewRevisions = z.object({
-  destination: z.number().int().nonnegative().nullable(),
-  general: z.number().int().nonnegative().optional(),
+  destination: z.number().int().nonnegative().nullable()
+    .describe('The revision of the list being replaced that the person reviewed, or null when it was new'),
+  general: z.number().int().nonnegative().optional()
+    .describe('The revision of the general list that the person reviewed'),
 });
 export type ListReviewRevisions = z.infer<typeof ListReviewRevisions>;
 
@@ -178,9 +207,12 @@ function sameImportedList(current: ListRecord, next: ListRecord) {
  */
 export const BringInList = define({
   name: 'BringInList',
+  description: 'Bring in one of the firm\'s checklist lists, general or for a structure, sector or technology',
+  confirms: false,
   input: z.object({
-    list: FirmLayerList.omit({ by: true, at: true }),
-    reviewed: ListReviewRevisions.optional(),
+    list: FirmLayerList.omit({ by: true, at: true }).describe('The list to bring in'),
+    reviewed: ListReviewRevisions.optional()
+      .describe('The revisions the person reviewed; refused if they changed since'),
   }),
   targets: (_s, i) => [listId(i.list.layer, i.list.name)],
   plan(state, input, ctx) {
@@ -214,7 +246,12 @@ export const BringInList = define({
 /** The undo of a bring-in: one list as it was, or gone when it was new. */
 export const RestoreList = define({
   name: 'RestoreList',
-  input: z.object({ id: ListId, list: ListRecord.nullable() }),
+  description: 'Put one of the firm\'s lists back as it was, or remove it when it was new; Undo of bringing in a list',
+  confirms: false,
+  input: z.object({
+    id: ListId,
+    list: ListRecord.nullable().describe('The list as it was, or null when it did not exist'),
+  }),
   targets: (_s, i) => [i.id],
   plan(state, input, ctx) {
     const cur = state.firmList[input.id];
