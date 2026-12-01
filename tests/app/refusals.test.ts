@@ -14,6 +14,14 @@ import { ChecklistStanding } from '../../src/app/actions/checklistStanding';
 import { DealBrief } from '../../src/app/actions/dealBrief';
 import { DraftAll } from '../../src/app/actions/draftAll';
 import { OpenGaps } from '../../src/app/actions/openGaps';
+import { IndexDeal } from '../../src/app/actions/indexDeal';
+import { IndexingProgress } from '../../src/app/actions/indexingProgress';
+import { LookForNewDocuments } from '../../src/app/actions/lookForNewDocuments';
+import { ReadCitedPage } from '../../src/app/actions/readCitedPage';
+import { SearchDeal } from '../../src/app/actions/searchDeal';
+import { CreateDeal } from '../../src/app/commands/deals';
+import { SetDealMember } from '../../src/app/commands/members';
+import { mockDocId } from '../../src/adapters/mocks';
 import { dealQuestions } from '../../src/app/state';
 import type { Failure } from '../../src/domain/result';
 import { largeDeal, make, QUESTIONS, refusal } from './dealKit';
@@ -28,6 +36,7 @@ type Row = {
 
 const MISSING = { kind: 'notFound' } as const;
 const NOT_OFFERED = { kind: 'rejected' } as const;
+const INVALID = { kind: 'invalid' } as const;
 const SIGNED_OUT = { kind: 'rejected', reason: 'signedOut' } as const;
 
 /** The deal the rows share: 2,000 questions and 150 findings, built once. */
@@ -61,6 +70,11 @@ const rows = (): Row[] => {
     noDeal(Ask, { ...gone, message: 'Who signs?' }),
     noDeal(CheckAnswer, { ...gone, question: 'Who signs?', answer: 'The CEO' }),
     noDeal(DraftAll, gone),
+    noDeal(ReadCitedPage, { ...gone, doc: 'Escrow.pdf', docId: mockDocId('nope', 'Escrow.pdf'), loc: 'p. 1' }),
+    noDeal(IndexingProgress, gone),
+    noDeal(IndexDeal, gone),
+    noDeal(LookForNewDocuments, gone),
+    noDeal(SearchDeal, { ...gone, query: 'x' }),
     {
       action: RequestQuestionDraft, refusal: 'a deal that is not there', expected: MISSING,
       run: async () => {
@@ -86,6 +100,26 @@ const rows = (): Row[] => {
       const second = refusal(await CheckEverything.run(made.store, { dealId }));
       await first;
       return second;
+    }),
+    onDeal(SearchDeal, 'a deal that is not the person\'s own', MISSING, async ({ made, dealId }) => {
+      await made.store.dispatch(SetDealMember, { dealId, on: false }, { quiet: true });
+      return refusal(await SearchDeal.run(made.store, { dealId, query: 'x' }));
+    }),
+    onDeal(IndexDeal, 'a folder that is not on the deal', INVALID, async ({ made, dealId }) =>
+      refusal(await IndexDeal.run(made.store, { dealId, folders: ['C:\\Deals\\Elsewhere'] }))),
+    {
+      action: IndexDeal, refusal: 'a deal with no folders', expected: INVALID,
+      run: async () => {
+        const made = make();
+        await made.store.boot();
+        await made.store.dispatch(CreateDeal, { name: 'Empty', folders: [] });
+        const dealId = Object.values(made.store.get().deals)[0].id;
+        return refusal(await IndexDeal.run(made.store, { dealId }));
+      },
+    },
+    onDeal(LookForNewDocuments, 'nothing could be looked at', NOT_OFFERED, async ({ made, dealId }) => {
+      made.store.services.docs = { ...made.store.services.docs, freshen: undefined };
+      return refusal(await LookForNewDocuments.run(made.store, { dealId }));
     }),
     onDeal(RequestQuestionDraft, 'nobody signed in', SIGNED_OUT, async ({ made, dealId, questionId }) => {
       (made.store as any).set({ ...made.store.get(), signin: { out: true, sso: true, apiKey: false } });
