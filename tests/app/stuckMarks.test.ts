@@ -167,3 +167,92 @@ describe('a new-deal folder read', () => {
   });
 });
 
+describe('a response merge', () => {
+  it('stops being busy, tells its listener, and drafts again on the next press', async () => {
+    const made = make();
+    const dealId = await largeDeal(made);
+    const question = Object.values(made.store.get().questions).find((q) => q.dealId === dealId)!;
+    const told: (string | undefined)[] = [];
+    const stop = watchResponseMerges((_id, error) => { told.push(error); });
+    const ai = made.store.services.ai;
+    ai.merge = async () => {
+      throw new Error('merge rejected');
+    };
+    selectResponseMerge(made.store, question, 'The log says the lender consented.');
+    await vi.waitFor(() => expect(told).toHaveLength(1));
+    expect(told[0]).toContain('merge rejected');
+    expect(responseMergeView(question.id)).toMatchObject({ busy: false, hasDraft: false });
+    ai.merge = async () => ok({ text: 'Merged reply' });
+    selectResponseMerge(made.store, question, 'The log says the lender consented.');
+    await vi.waitFor(() => expect(told).toHaveLength(2));
+    expect(told[1]).toBeUndefined();
+    expect(unhandled).toEqual([]);
+    stop();
+  });
+});
+
+describe('a deal load', () => {
+  it('ends failed, not loading, when the records read rejects, and loads on retry', async () => {
+    const made = make();
+    const dealId = await largeDeal(made);
+    const list = rejecting(made.store.services.repo, 'list');
+    await expect(made.store.retryDeal(dealId)).rejects.toThrow('list rejected');
+    expect(made.store.get().dealLoad[dealId]).toBe('failed');
+    list.restore();
+    await made.store.retryDeal(dealId);
+    expect(made.store.get().dealLoad[dealId]).toBe('loaded');
+    expect(Object.values(made.store.get().questions).filter((q) => q.dealId === dealId)).toHaveLength(2000);
+  });
+});
+
+describe('a deal’s gaps', () => {
+  it('are asked for again when the first ask rejects', async () => {
+    const made = make();
+    const first = await largeDeal(made);
+    const created = await made.store.dispatch(CreateDeal, { name: 'Contoso', folders: [] });
+    expect(created.ok).toBe(true);
+    const second = Object.values(made.store.get().deals).find((deal) => deal.id !== first)!;
+    const gaps = rejecting(made.store.services.ai, 'gaps');
+    await made.store.loadDeal(second.id);
+    await settle();
+    expect(gaps.calls.count).toBe(1);
+    await made.store.loadDeal(second.id);
+    await settle();
+    expect(gaps.calls.count).toBe(2);
+  });
+});
+
+describe('a document’s drafts and places', () => {
+  it.each(['drafts', 'places'] as const)('are asked for again after the %s read rejects', async (which) => {
+    const made = make();
+    const dealId = await largeDeal(made);
+    const docs = made.store.services.docs;
+    const load = (which === 'drafts' ? made.store.loadDrafts : made.store.loadPlaces).bind(made.store);
+    const read = rejecting(docs, which);
+    await load(dealId, 'doc-1');
+    expect(read.calls.count).toBe(1);
+    await load(dealId, 'doc-1');
+    expect(read.calls.count).toBe(2);
+  });
+});
+
+describe('the new-deal form', () => {
+  it('ends not busy, with an error, when a read rejects, and creates the deal on the next press', async () => {
+    const made = make();
+    await made.store.boot();
+    openNewDeal(made.store);
+    made.store.ui((ui) => ({ newDeal: { ...ui.newDeal!, name: 'Fabrikam' } }));
+    const form = made.store.get().ui.newDeal!;
+    const typedTaken = vi.fn();
+    const addPath = async () => {
+      throw new Error('scan rejected');
+    };
+    const first = await submitDealForm(made.store, { form, typed: 'D:/VDR', addPath, typedTaken });
+    expect(first).toEqual({ done: false });
+    expect(made.store.get().ui.newDeal).toMatchObject({ busy: false, error: expect.stringContaining('scan rejected') });
+    const second = await submitDealForm(made.store, { form, typed: '', addPath, typedTaken });
+    expect(second.done).toBe(true);
+    expect(second.deal?.name).toContain('Fabrikam');
+  });
+});
+

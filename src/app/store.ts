@@ -12,6 +12,7 @@
 import { control, SERVICE } from '../control';
 import { commandLabel } from './commandLabels';
 import { capabilities } from './capabilities';
+import { settled } from './settled';
 import { SharedFolderConnection, SignInConnection } from './connection';
 import { changedElsewhere } from './changedElsewhere';
 import { overLimit, TOO_LONG } from '../domain/importExport';
@@ -1666,13 +1667,24 @@ export class Store {
     }
     if (opts.gaps !== false && this.state.dealLoad[dealId] === 'loaded' && !this.gapsAsked.has(dealId)) {
       this.gapsAsked.add(dealId);
-      void this.refreshGaps(dealId);
+      // a rejected ask is asked again the next time the deal loads (#1632)
+      this.refreshGaps(dealId).catch(() => this.gapsAsked.delete(dealId));
       void this.services.ai.responses?.(dealId).catch(() => undefined);      // responses the backend could not look at when they were saved (it was unreachable) are looked at now; with none, this costs nothing
+    }
+  }
+  /** The deal's records as listed; a list that rejects ends the load as failed, then rejects (#1632). */
+  private async listDealRecords(dealId: string) {
+    const list = (kind: RecordKind) => this.services.repo.list(kind, dealId);
+    try {
+      return await Promise.all([list('question'), list('finding'), list('tombstone'), list('item')]);
+    } catch (error) {
+      this.set({ ...this.state, dealLoad: { ...this.state.dealLoad, [dealId]: 'failed' } });
+      throw error;
     }
   }
   private async loadDealRecords(dealId: string): Promise<void> {
     this.set({ ...this.state, dealLoad: { ...this.state.dealLoad, [dealId]: 'loading' } });
-    const [qs, fs, ts, is] = await Promise.all([this.services.repo.list('question', dealId), this.services.repo.list('finding', dealId), this.services.repo.list('tombstone', dealId), this.services.repo.list('item', dealId)]);
+    const [qs, fs, ts, is] = await this.listDealRecords(dealId);
     if (!qs.ok || !fs.ok || !ts.ok || !is.ok) {
       const e = (!qs.ok && qs.error) || (!fs.ok && fs.error) || (!ts.ok && ts.error) || (!is.ok && is.error) as Failure;
       this.set({ ...this.state, dealLoad: { ...this.state.dealLoad, [dealId]: 'failed' } });
@@ -1976,14 +1988,18 @@ export class Store {
   /** Read a document's drafts once; a failure is not kept, so the next showing asks again. */
   async loadDrafts(dealId: string, docId: string) {
     const key = `${dealId}|${docId}`; if (this.state.drafts[key] || this.draftsAsked.has(key)) return;
-    this.draftsAsked.add(key); const r = await this.services.docs.drafts(dealId, docId); this.draftsAsked.delete(key);
+    this.draftsAsked.add(key);
+    const r = await settled(() => this.services.docs.drafts(dealId, docId));
+    this.draftsAsked.delete(key);
     if (r.ok) this.set({ ...this.state, drafts: { ...this.state.drafts, [key]: r.value } });
   }
   private placesAsked = new Set<string>();
   /** Read where a document sits once; a failure is not kept, so the next showing asks again. */
   async loadPlaces(dealId: string, docId: string) {
     const key = `${dealId}|${docId}`; if (this.state.places[key] || this.placesAsked.has(key)) return;
-    this.placesAsked.add(key); const r = await this.services.docs.places(dealId, docId); this.placesAsked.delete(key);
+    this.placesAsked.add(key);
+    const r = await settled(() => this.services.docs.places(dealId, docId));
+    this.placesAsked.delete(key);
     if (r.ok) this.set({ ...this.state, places: { ...this.state.places, [key]: r.value } });
   }
   /** Forget a deal's drafts and places once its indexing finishes: a draft or a copy may have arrived, and each is read again when next shown. */

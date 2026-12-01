@@ -4,6 +4,7 @@
  * through RequestDraft/ApplyDraft, so a stop or a reload leaves nothing half-done.
  */
 import type { Store } from './store';
+import { settled } from './settled';
 import { AcceptDraft, canRequestDraft } from './commands/drafts';
 import { eligibleForDraft, runDraftAll, stopDraftAll, typingIn } from './actions/draftAll';
 import { requestDraft, requestQuestionDraft } from './actions/requestQuestionDraft';
@@ -148,7 +149,7 @@ export function selectResponseMerge(
 async function finishResponseMerge(
   store: Store, questionId: string, model: MergeModel, input: Parameters<MergeModel>[0], before: string,
 ) {
-  const result = await model(input);
+  const result = await settled(() => model(input));
   merging.delete(questionId);
   const drafts = mergeDrafts();
   const state = store.get();
