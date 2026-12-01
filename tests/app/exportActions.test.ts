@@ -88,7 +88,11 @@ describe('the export actions', () => {
   it('report a canceled save with the rows it would have held', async () => {
     const { store, dealId } = await exportDeal('canceled');
     const result = await ExportQuestions.run(store, { dealId, ...ALL_QUESTIONS, askedBy: ['Lender'] });
-    expect(result.ok && result.value).toMatchObject({ status: 'canceled', rows: LENDER_QUESTIONS });
+    expect(result.ok && result.value).toEqual({
+      status: 'canceled',
+      rows: LENDER_QUESTIONS,
+      fileName: 'Project Proseware Q&A log - Lender.csv',
+    });
   });
 
   it('refuse a selection with no questions and a deal that is not there', async () => {

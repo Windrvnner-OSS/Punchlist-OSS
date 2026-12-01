@@ -13,7 +13,7 @@ import { ok } from '../../src/domain/result';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { dealQuestions, dealFindings } from '../../src/app/state';
 import {
-  qaFilterFromPage, exportQuestions, exportFindings, readImportFile, previewImport,
+  qaFilterFromPage, exportQuestions, exportFindings, readImportFile, previewImport, type QaExportFilter,
 } from '../../src/app/transfer';
 import { readListFile } from '../../src/app/listRead';
 import { search, loadAllForSearch } from '../../src/app/search';
@@ -194,7 +194,9 @@ describe('export and import through the ports', () => {
     // exactly a cell: saved, exported whole, and a merge of that file changes nothing
     const full = Array.from({ length: 900 }, (_, i) => `Clause ${i}: the lender may sweep cash.\r\n`).join('').slice(0, TEXT_MAX);
     expect((await store.dispatch(SetResponse, { dealId, questionId: q1.id, response: full })).ok).toBe(true);
-    const ex = await exportQuestions(store, dealId, { status: 'all', workstream: '', askedBy: [q1.askedBy] }); expect(ex.ok && ex.value.rows).toBe(1);
+    const filter: QaExportFilter = { status: 'all', workstream: '', askedBy: [q1.askedBy] };
+    const ex = await exportQuestions(store, dealId, filter);
+    expect(ex.ok && ex.value.rows).toBe(1);
     const back = await readImportFile(store, fileOf('log.csv', saved[0].bytes)); if (!back.ok) throw new Error(back.error.message);
     const p = prepareImport(back.value.rows, back.value.mapping);
     expect(p.rows[0].response.endsWith('[cut: longer than Excel allows in one cell]')).toBe(false);
@@ -213,7 +215,8 @@ describe('export and import through the ports', () => {
     setSave({ ok: false, error: { kind: 'failed', message: 'disk' } });
     expect((await exportFindings(store, dealId, { status: 'all', workstream: '', reviewedOnly: false })).ok).toBe(false);
     setSave({ ok: true, value: 'saved' });
-    const okr = await exportFindings(store, dealId, { status: 'all', workstream: '', reviewedOnly: false }); expect(okr.ok && okr.value.rows).toBe(1);
+    const okr = await exportFindings(store, dealId, { status: 'all', workstream: '', reviewedOnly: false });
+    expect(okr.ok && okr.value.rows).toBe(1);
     expect(saved.map((s) => s.name)).toEqual(['Project Datum findings.csv']);                      // the stand-in writes CSV; the app writes .xlsx through LibreOffice
     const t = readCsv(saved[0].bytes); expect(t.ok && t.value.columns.slice(0, 5)).toEqual(['Title', 'Detail', 'Workstream', 'Status', 'Raised']);
     expect(t.ok && [t.value.rows[0][0], t.value.rows[0][2], t.value.rows[0][3]]).toEqual(['Curtailment risk', 'Technical', 'Open']);
