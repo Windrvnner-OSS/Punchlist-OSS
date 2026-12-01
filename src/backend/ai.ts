@@ -102,6 +102,7 @@ import {
 } from './rounds';
 import { lookResult, lookSame, lookOf, lookBefore } from './roundsLook';
 import { retrier, type RetryOptions } from './retry';
+import { withDataRule } from './documentData';
 
 /** One thing the first pass checks. `id` is the checklist's own and must stay the same from run to run. */
 export interface ChecklistItem { id: string; text: string; /** its section and subsection headings, where its list has them: they help match it to documents (core.ts) */ heads?: string }
@@ -836,7 +837,7 @@ export function nodeAi(o: AiOptions) {
       const sent = reason ? { ...input, prompt: `${input.prompt}${reason}` } : input;
       let reply = '';
       try {
-        reply = await o.service.complete(sent);
+        reply = await o.service.complete(withDataRule(sent));
         return reply;
       } finally {
         count(kind, sent, String(reply ?? ''));
@@ -1151,7 +1152,7 @@ export function nodeAi(o: AiOptions) {
       spend(b);
       let reply = '';
       try {
-        const r = await o.service.converse!(input);
+        const r = await o.service.converse!(withDataRule(input));
         reply = conversedText(r);
         return r;
       } finally {
