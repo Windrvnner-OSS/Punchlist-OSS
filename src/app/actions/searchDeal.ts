@@ -3,7 +3,8 @@ import { z } from 'zod';
 import { fail, notFound, ok, type Failure, type Result } from '../../domain/result';
 import { dealMissing, defineAction } from '../action';
 import type { State } from '../state';
-import { DEAL_LOAD_FAILED, type Store } from '../store';
+import { DEAL_LOAD_FAILED } from '../dealLoadFailed';
+import type { Store } from '../store';
 import { isMine } from '../commands/members';
 import { allHits, fold, GROUP_PAGE, loadDealForSearch, type Hit, type HitKind } from '../search';
 
