@@ -383,3 +383,9 @@ it('shares single-request rules while Draft all limits replacements on a portfol
       .toMatchObject({ ok: false, error: { message } });
   }
 });
+
+it('has no editor name, and does not reject, when the audit read rejects', async () => {
+  const { store, q } = await mergeFixture();
+  store.services.repo.audit = async () => { throw new Error('audit gone'); };
+  expect(await lastQuestionEditor(store, q.id)).toBe('');
+});
