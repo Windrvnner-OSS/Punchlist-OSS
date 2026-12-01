@@ -94,7 +94,7 @@ export const ApplyDraft = define({
  */
 export const RecoverDrafts = define({
   name: 'RecoverDrafts',
-  description: 'Mark drafts left pending by a session that ended as failed, so that they can be tried again',
+  description: 'Mark as failed the drafts left pending by a session that ended, so that they can be tried again',
   confirms: false,
   input: z.object({
     dealId: DealId,
@@ -135,7 +135,7 @@ export const DiscardDraft = define({
  */
 export const AcceptDraft = define({
     name: 'AcceptDraft',
-    description: 'Use a question\'s draft as its response, marking the question answered',
+    description: 'Use a question\'s draft as its response, marking the question answered if it is open',
     // The window asks first when the draft would replace a response already there: Replace Your Text (src/ui/qa.tsx)
     confirms: true,
     // `replace`: the person confirmed the draft goes in place of the response already there; Undo brings it back

@@ -62,7 +62,7 @@ function asReopened(v: Version) {
 
 export const ResolveConflict = define({
   name: 'ResolveConflict',
-  description: 'Choose which of a record\'s two versions, written on different PCs, to keep',
+  description: 'Choose which of a record\'s versions, written on different PCs, to keep',
   confirms: false,
   input: z.object({
     dealId: DealOrNone,

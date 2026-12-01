@@ -226,7 +226,8 @@ export const RevertImport = define({
     buried: z.array(Tombstone).default([])
       .describe('The deleted questions the import brought back, as they were deleted'),
     /** what the change it takes back was, for the notice and the history; an import when not given */
-    said: z.string().optional().describe('What the change being taken back was, for the notice; an import when blank'),
+    said: z.string().optional()
+      .describe('What the change being taken back was, for the notice; an import when not given'),
   }),
   targets: (_s, i) => [...i.created, ...i.buried.map((t) => t.id), ...i.restore.map((q) => q.id), ...i.findings.map((f) => f.id)],
   plan(state, input, ctx) {

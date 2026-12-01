@@ -50,7 +50,8 @@ Everything that changes a record is a command (`src/app/command.ts`, `src/app/co
 
 - A one-line `description` of what it does for a person
 - An input schema in which every field, nested ones included, has a `.describe(...)`; `inputSchemaOf` (`src/app/commandSchema.ts`) generates its JSON Schema
-- `confirms`: true when the window asks first, in the app's own confirm, before the command runs. `tests/app/commandDescriptions.test.ts` checks it against the confirms in `src/ui`
+- `confirms`: true when the window may ask first, in the app's own confirm, before the command runs; the comment on
+  the attribute says when. `tests/app/commandDescriptions.test.ts` accounts for every confirm in `src/ui` against it
 - A `targets` function that names the records it writes
 - A pure `plan` function that returns either a rejection or the result: the writes, the history entries, an inverse command for **Undo**, a message, and an optional effect
 

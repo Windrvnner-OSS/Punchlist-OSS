@@ -179,7 +179,7 @@ export const AddFolders = define({
 /** Indexing finished (or its final counts changed): the deal is written once, through this command. Progress under way is only shown, never saved. */
 export const RecordIndexingProgress = define({
   name: 'RecordIndexingProgress',
-  description: 'Save the folder counts and log lines when indexing a deal\'s folders finishes',
+  description: 'Save the folder counts and log lines of indexing; the deal stays indexing until it is done',
   confirms: false,
   input: z.object({
     dealId: DealId,

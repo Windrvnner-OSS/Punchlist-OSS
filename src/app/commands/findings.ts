@@ -287,7 +287,7 @@ function reassessedMark(finding: Finding, news: boolean, before: string | undefi
 /** Reassess: the model re-reads the finding against the documents and responses now in the deal. Two phases like drafts. */
 export const Reassess = define({
   name: 'Reassess',
-  description: 'Have the model re-read a finding against the deal\'s documents and responses, and propose new detail',
+  description: 'Ask the model to re-read a finding against the deal\'s documents and responses',
   confirms: false,
   input: Target,
   targets: (_s, i) => [i.findingId],
@@ -313,7 +313,7 @@ export const Reassess = define({
  */
 export const ApplyReassessment = define({
   name: 'ApplyReassessment',
-  description: 'Write the model\'s re-reading of a finding into it, unless a person changed it meanwhile',
+  description: 'Write the model\'s re-reading into an open finding, with Undo; refused if changed or closed meanwhile',
   confirms: false,
   input: Target.extend({
     requestOpId: z.string().describe('The operation that asked for the update'),
