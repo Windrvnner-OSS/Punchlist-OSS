@@ -1758,12 +1758,18 @@ export class Store {
   }
   /** How far the review of the deal has got: documents read, core documents read. Read-only; nothing is shown for a backend that does not say. */
   async refreshProgress(dealId: string) {
-    const p = await this.services.ai.progress?.(dealId); if (!p?.ok) return;
+    const progress = this.services.ai.progress;
+    if (!progress) return;
+    const p = await settled(() => progress.call(this.services.ai, dealId));
+    if (!p.ok) return;
     this.set({ ...this.state, progress: { ...this.state.progress, [dealId]: p.value } });
   }
   /** When everything on the deal was last checked. Read-only; a check that is running keeps its place. */
   async refreshChecked(dealId: string) {
-    const c = await this.services.ai.checked?.(dealId); if (!c?.ok) return;
+    const checked = this.services.ai.checked;
+    if (!checked) return;
+    const c = await settled(() => checked.call(this.services.ai, dealId));
+    if (!c.ok) return;
     const { ended, checking, ...state } = c.value; const was = this.state.checks[dealId];
     this.set({ ...this.state, checks: { ...this.state.checks, [dealId]: { ...(was ?? {}), ...state, checking, ...(was?.busy ? { busy: was.busy } : {}) } } });
     // a check asked for on this PC that ended while it was out of sync with the shared folder: told now, as it would have been then

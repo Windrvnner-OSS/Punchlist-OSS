@@ -16,6 +16,8 @@ import { initializeKeptImports, keptImportsReady } from '../../src/app/keptImpor
 import { initializeKeptText } from '../../src/app/keptText';
 import { QaImportLayout } from '../../src/app/qaImportLayout';
 import { locate, openLocate, useLocated } from '../../src/app/relink';
+import { submitUnresolved } from '../../src/app/addUnresolved';
+import { ChecklistStanding } from '../../src/app/actions/checklistStanding';
 import { readImportBytes, type ImportTable } from '../../src/app/transfer';
 import { fail, ok } from '../../src/domain/result';
 import { tableFrom } from '../../src/domain/sheets';
@@ -442,5 +444,36 @@ describe('the checklist import dialog', () => {
     expect(session.view.work.busy).toBe('');
     expect(session.view.work.error).toContain('read rejected');
     expect(read.calls.count).toBe(1);
+  });
+});
+
+describe('a checklist or review read that rejects', () => {
+  it('is a failed result with its own text when the checklist rejects', async () => {
+    const made = make();
+    const dealId = await largeDeal(made);
+    rejecting(made.store.services.ai, 'checklist');
+    const read = await ChecklistStanding.run(made.store, { dealId });
+    expect(read.ok === false && read.error.message).toBe('checklist rejected');
+  });
+
+  it('gives Add unresolved its failed outcome when the checklist rejects', async () => {
+    const made = make();
+    const dealId = await largeDeal(made);
+    rejecting(made.store.services.ai, 'checklist');
+    const outcome = await submitUnresolved(made.store, dealId, { points: [], links: [] });
+    expect(outcome.kind).toBe('failed');
+  });
+
+  it.each(['progress', 'checked'] as const)('leaves the deal as it was when %s rejects', async (name) => {
+    const made = make();
+    const dealId = await largeDeal(made);
+    await settle();
+    const slice = () => (name === 'progress' ? made.store.get().progress : made.store.get().checks);
+    const before = slice();
+    rejecting(made.store.services.ai, name);
+    await (name === 'progress' ? made.store.refreshProgress(dealId) : made.store.refreshChecked(dealId));
+    await settle();
+    expect(slice()).toBe(before);
+    expect(unhandled).toEqual([]);
   });
 });

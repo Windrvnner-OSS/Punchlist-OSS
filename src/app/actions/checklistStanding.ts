@@ -2,6 +2,7 @@
 import { z } from 'zod';
 import { defineAction } from '../action';
 import { fail, rejected } from '../../domain/result';
+import { settled } from '../settled';
 
 export const ChecklistStanding = defineAction({
   name: 'ChecklistStanding',
@@ -11,6 +12,7 @@ export const ChecklistStanding = defineAction({
   async run(store, input) {
     const ai = store.services.ai;
     if (!ai.checklist) return fail(rejected('The checklist is not available'));
-    return ai.checklist(input.dealId);
+    const checklist = ai.checklist;
+    return settled(() => checklist.call(ai, input.dealId));
   },
 });
