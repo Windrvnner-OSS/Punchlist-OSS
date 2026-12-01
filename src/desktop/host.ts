@@ -55,7 +55,11 @@ export function serve(services: Services) {
     async call(service: string, name: string, args: unknown): Promise<unknown> {
       const run = method(service, name);
       if (!run || !Array.isArray(args)) return { ok: false, error: { kind: 'failed', message: `The window asked for ${service}.${name}, which the app does not offer.` } };
-      try { return await run(...args); } catch (e) { return thrown(e); }
+      try {
+        return await run(...args);
+      } catch (e) {
+        return thrown(e);
+      }
     },
   };
 }

@@ -332,14 +332,25 @@ describe('Store', () => {
 
   it('a repository that throws mid-write is reported as unfinished with Reload, and the journal entry is marked failed', async () => {
     const kv = disk(); const real = memRepo(clock.now, kv); let n = 0; let armed = false;
-    const repo: Repository = { get: (k, i) => real.get(k, i), list: (k, d) => real.list(k, d), audit: (r) => real.audit(r), watch: (f) => real.watch(f), transaction: async (tx) => { if (armed && ++n === 2) throw new Error('The Anthropic API said 529: disk went away'); return real.transaction(tx); } };
+    const repo: Repository = {
+      get: (k, i) => real.get(k, i),
+      list: (k, d) => real.list(k, d),
+      audit: (r) => real.audit(r),
+      watch: (f) => real.watch(f),
+      transaction: async (tx) => {
+        if (armed && ++n === 2) throw new Error('The Anthropic API said 529: disk went away');
+        return real.transaction(tx);
+      },
+    };
     const { store } = makeStore(kv, repo); await store.boot();
     await store.dispatch(CreateDeal, { name: 'Proseware', folders: [] } as any); const dealId = Object.keys(store.get().deals)[0];
     armed = true;                                                    // the journal entry is written, then the record write throws
     const r = await store.dispatch(CreateQuestion, { dealId, text: 'Half written', workstream: 'Legal' });
     expect(r.ok).toBe(false);
     const t = store.get().ui.toasts.find((x) => x.text === 'That didn’t finish ·'); expect(t?.action?.label).toBe('Reload');
-    const op = Object.values(store.get().ops).find((o) => o.command === 'CreateQuestion')!; expect(op.state).toBe('failed'); expect(op.error).toBe(UNEXPECTED);
+    const op = Object.values(store.get().ops).find((o) => o.command === 'CreateQuestion')!;
+    expect(op.state).toBe('failed');
+    expect(op.error).toBe(UNEXPECTED);
     expect(Object.values(store.get().questions).length).toBe(0);
   });
 

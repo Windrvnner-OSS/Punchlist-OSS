@@ -263,7 +263,11 @@ export function nodeQaLogs(o: { convert?: Converter; now?: () => Date }): QaLogF
         // a log whose own content refuses the steps (a formula, a totals row, a read-back that differs) is "rejected": it would
         // refuse them again at every update; a LibreOffice edit that fails may be a moment's trouble, so it is "failed"
         let bytes: Uint8Array;
-        try { bytes = await editLog(conv, base, req.sheet, steps); } catch (e) { return editFailure(e); }
+        try {
+          bytes = await editLog(conv, base, req.sheet, steps);
+        } catch (e) {
+          return editFailure(e);
+        }
         const out = path.join(work, `out${ext}`); fs.writeFileSync(out, bytes);
         const wrong = writtenAsMeant(await sheets(base), await sheets(out), req.sheet, steps);   // nothing is saved unless the new file reads as meant
         if (wrong) return fail({ kind: 'rejected', message: `The log was not saved: in the new version ${wrong}` });
