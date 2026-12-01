@@ -89,9 +89,14 @@ function IssuesListImport({ dealId, fresh: afresh }: { dealId: string; fresh: bo
     const mine = ++token.current;
     setBusy('reading');
     setError('');
-    const read = await reader(() => token.current === mine);
+    let read: Awaited<ReturnType<Reader>>;
+    try {
+      read = await reader(() => token.current === mine);
+    } finally {
+      // a newer read or the dialog closing owns the mark now (#1633)
+      if (token.current === mine) setBusy('');
+    }
     if (!read || token.current !== mine) return;
-    setBusy('');
     if (!read.ok) {
       setError(`Couldn’t read ${name}: ${read.error.message}`);
       return;
@@ -115,9 +120,13 @@ function IssuesListImport({ dealId, fresh: afresh }: { dealId: string; fresh: bo
     if (busy) return;
     setBusy('importing'); setError(''); setRestart(false); setSwapping(false);
     holding.current = true;
-    const result = await submitIssuesList(store, KEY, { dealId, list, points: input }, () => nowKept.current);
-    setBusy('');
-    holding.current = false;
+    let result: Awaited<ReturnType<typeof submitIssuesList>>;
+    try {
+      result = await submitIssuesList(store, KEY, { dealId, list, points: input }, () => nowKept.current);
+    } finally {
+      setBusy('');
+      holding.current = false;
+    }
     if (!result.ok) {
       setError(`Couldn’t import: ${result.error.message}`);
       return;
