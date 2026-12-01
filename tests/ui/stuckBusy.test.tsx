@@ -355,6 +355,18 @@ describe('Export', () => {
   });
 });
 
+describe('Export, a failed write', () => {
+  it('shows the failure’s own text after the usual sentence, and offers Retry', async () => {
+    const { store, dealId } = await bigDeal();
+    plan.exportQuestions = async () => ({ ok: false, error: { kind: 'failed', message: 'disk full' } });
+    const host = await mount(store, <ExportQaDialog dealId={dealId} />);
+    const go = () => host.querySelector<HTMLButtonElement>('.xfoot .btn.pri')!;
+    await click(go());
+    expect(host.querySelector('.xfoot .err')?.textContent).toBe('Couldn’t build the export: disk full');
+    expect(go().textContent).toBe('Retry');
+  });
+});
+
 describe('Start-up failure', () => {
   it('enables Retry again when retrying the start rejects', async () => {
     const { store } = make();
