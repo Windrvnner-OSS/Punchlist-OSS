@@ -15,7 +15,7 @@ const titleOf = (snap: unknown) => { const x = (snap ?? {}) as { text?: unknown;
 
 const current = (s: State, kind: string, id: string) => bucketOf(s, kind)?.[id];
 /** the deal a choice is filed under: '' for the firm's list, which belongs to no deal and so keeps no history entry of its own */
-const DealOrNone = z.union([DealId, z.literal('')]);
+const DealOrNone = z.union([DealId, z.literal('')]).describe('The deal the record is filed under, or blank for none');
 
 type Version = State['conflicts'][string]['versions'][number];
 type QuestionDraft = NonNullable<Question['draft']>;
@@ -62,7 +62,13 @@ function asReopened(v: Version) {
 
 export const ResolveConflict = define({
   name: 'ResolveConflict',
-  input: z.object({ dealId: DealOrNone, recordId: z.string().min(1), keep: z.string().min(1) }),
+  description: 'Choose which of a record\'s versions, written on different PCs, to keep',
+  confirms: false,
+  input: z.object({
+    dealId: DealOrNone,
+    recordId: z.string().min(1).describe('The id of the record that has two versions'),
+    keep: z.string().min(1).describe('The id of the version to keep'),
+  }),
   targets: (_s, i) => [i.recordId],
   plan(state, input, ctx) {
     const c = state.conflicts[input.recordId];
@@ -132,19 +138,30 @@ export const ResolveConflict = define({
 
 /** a version as Undo of a choice stands it again (`asReopened`) */
 const ReopenedVersion = z.object({
-  id: z.string(), by: z.string(), from: z.string(), at: z.string(), data: z.unknown(),
-  here: z.boolean().optional(), deleted: z.boolean().optional(), held: z.unknown().optional(),
-  drafts: z.array(z.string()).optional(),
+  id: z.string().describe('The id of the version'),
+  by: z.string().describe('Who wrote the version'),
+  from: z.string().describe('The PC the version was written on'),
+  at: z.string().describe('When the version was written'),
+  data: z.unknown().describe('The record as this version has it'),
+  here: z.boolean().optional().describe('True when this PC wrote the version'),
+  deleted: z.boolean().optional().describe('True when the version is the record being deleted'),
+  held: z.unknown().optional().describe('The record as it was, when the version is its deletion'),
+  drafts: z.array(z.string()).optional().describe('The draft requests that this version used or discarded'),
 });
 
 /** The inverse of a choice: the versions stand again, unchosen, and the record shows as it did before the choice. */
 export const ReopenConflict = define({
   name: 'ReopenConflict',
+  description: 'Take back a choice between versions, so that both versions stand again for a person to choose',
+  confirms: false,
   // `made`: the entries the choice listed under Deleted, which go again; `cleared`: entries it took away, which come back
   input: z.object({
-    dealId: DealOrNone, recordId: z.string().min(1), kind: z.enum(CLASH_KINDS),
-    versions: z.array(ReopenedVersion).min(2),
-    made: z.array(z.string()).optional(), cleared: z.array(Tombstone).optional(),
+    dealId: DealOrNone,
+    recordId: z.string().min(1).describe('The id of the record that has two versions'),
+    kind: z.enum(CLASH_KINDS).describe('What kind of record it is'),
+    versions: z.array(ReopenedVersion).min(2).describe('The versions to stand again'),
+    made: z.array(z.string()).optional().describe('The Deleted entries the choice made, which go again'),
+    cleared: z.array(Tombstone).optional().describe('The Deleted entries the choice took away, which come back'),
   }),
   targets: (_s, i) => [i.recordId],
   plan(state, input, ctx) {

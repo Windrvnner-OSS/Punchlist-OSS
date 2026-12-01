@@ -6,8 +6,16 @@ import { checklistQuestionTarget } from './checklistQuestion';
 import { findingItem, namedItem, type State } from './state';
 
 export const AskOrigin = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('finding'), findingId: FindingId, itemId: z.string().min(1).nullable() }),
-  z.object({ kind: z.literal('checklist'), itemId: z.string().min(1), findingId: FindingId.optional() }),
+  z.object({
+    kind: z.literal('finding').describe('The question is asked from a finding'),
+    findingId: FindingId,
+    itemId: z.string().min(1).nullable().describe('The checklist item the finding is about, or null when none'),
+  }),
+  z.object({
+    kind: z.literal('checklist').describe('The question is asked from a checklist item'),
+    itemId: z.string().min(1).describe('The checklist item the question is asked for'),
+    findingId: FindingId.optional().describe('The finding the item is flagged by, when one'),
+  }),
 ]);
 
 function fromFinding(state: State, dealId: string, findingId: string, itemId: string | null) {

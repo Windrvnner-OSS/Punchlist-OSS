@@ -9,7 +9,8 @@ import { keepAside, otherCopies, type ShownNote } from './keptVersions';
 import { AskOrigin, linksForAsk } from '../askSubmission';
 import { changedElsewhere } from '../changedElsewhere';
 
-const Field = z.enum(['text', 'askedBy', 'received', 'workstream', 'priority', 'respondedBy', 'responded']);
+const Field = z.enum(['text', 'askedBy', 'received', 'workstream', 'priority', 'respondedBy', 'responded'])
+  .describe('Which field of the question to change');
 const YMDorBlank = z.string().refine((v) => v === '' || isRealDate(v), 'Enter a real date as YYYY-MM-DD');
 
 /**
@@ -26,10 +27,17 @@ const onChecklist = (state: State, dealId: string, id: string): boolean => {
 
 export const CreateQuestion = define({
   name: 'CreateQuestion',
+  description: 'Add a question to a deal\'s Q&A list, optionally linked to a finding or a checklist item',
+  confirms: false,
   input: z.object({
-    dealId: DealId, text: z.string().default(''), workstream: z.string().default(''), askedBy: z.string().default(''),
-    received: YMDorBlank.default(''), linkedFinding: FindingId.optional(), linkedItem: z.string().min(1).optional(),
-    askOrigin: AskOrigin.optional(),
+    dealId: DealId,
+    text: z.string().default('').describe('The question as asked'),
+    workstream: z.string().default('').describe('The workstream the question belongs to'),
+    askedBy: z.string().default('').describe('Who asked it; the firm when left blank'),
+    received: YMDorBlank.default('').describe('The date it was received, as YYYY-MM-DD, or blank'),
+    linkedFinding: FindingId.optional().describe('The finding the question is about'),
+    linkedItem: z.string().min(1).optional().describe('The id of the checklist item the question is for'),
+    askOrigin: AskOrigin.optional().describe('Where the question is asked from; its links are worked out from it'),
   }),
   targets: (_s, i) => [numbering(i.dealId)],
   async prepare(store, { dealId, askOrigin }, { retained }) {
@@ -73,7 +81,14 @@ export const CreateQuestion = define({
 
 export const EditQuestionField = define({
   name: 'EditQuestionField',
-  input: z.object({ dealId: DealId, questionId: QuestionId, field: Field, value: z.string() }),
+  description: 'Change one field of a question, such as its text, who asked it, its dates or its priority',
+  confirms: false,
+  input: z.object({
+    dealId: DealId,
+    questionId: QuestionId,
+    field: Field,
+    value: z.string().describe('The new value; dates are YYYY-MM-DD and priority is High, Medium, Low or blank'),
+  }),
   targets: (_s, i) => [i.questionId],
   plan(state, input, ctx) {
     const q = state.questions[input.questionId];
@@ -99,6 +114,8 @@ export const EditQuestionField = define({
  */
 export const RenumberQuestion = define({
   name: 'RenumberQuestion',
+  description: 'Give a question the next free number when another question holds the same number',
+  confirms: false,
   input: z.object({ dealId: DealId, questionId: QuestionId }),
   targets: (_s, i) => [i.questionId, numbering(i.dealId)],
   plan(state, input, ctx) {
@@ -118,7 +135,13 @@ export const RenumberQuestion = define({
 
 export const SetQuestionStatus = define({
   name: 'SetQuestionStatus',
-  input: z.object({ dealId: DealId, questionId: QuestionId, status: QuestionStatus }),
+  description: 'Set a question to open, answered or closed',
+  confirms: false,
+  input: z.object({
+    dealId: DealId,
+    questionId: QuestionId,
+    status: QuestionStatus.describe('The status to set: open, answered or closed'),
+  }),
   targets: (_s, i) => [i.questionId],
   plan(state, input, ctx) {
     const q = state.questions[input.questionId];
@@ -143,7 +166,15 @@ export const SetQuestionStatus = define({
  */
 export const SetQuestionsStatus = define({
   name: 'SetQuestionsStatus',
-  input: z.object({ dealId: DealId, set: z.array(z.object({ questionId: QuestionId, status: QuestionStatus })).min(1) }),
+  description: 'Set the status of several questions in one change, with one Undo',
+  confirms: false,
+  input: z.object({
+    dealId: DealId,
+    set: z.array(z.object({
+      questionId: QuestionId,
+      status: QuestionStatus.describe('The status to set: open, answered or closed'),
+    })).min(1).describe('The questions to change and the status each takes'),
+  }),
   targets: (_s, i) => i.set.map((x) => x.questionId),
   plan(state, input, ctx) {
     const upserts = []; const audit = []; const back = [];
@@ -170,7 +201,13 @@ export const SetQuestionsStatus = define({
 /** A person types or clears a response. Linked finding is marked/unmarked in the same transaction. */
 export const SetResponse = define({
   name: 'SetResponse',
-  input: z.object({ dealId: DealId, questionId: QuestionId, response: z.string() }),
+  description: 'Type or clear a question\'s response',
+  confirms: false,
+  input: z.object({
+    dealId: DealId,
+    questionId: QuestionId,
+    response: z.string().describe('The response text; blank clears the response'),
+  }),
   targets: (s, i) => { const q = s.questions[i.questionId]; return q?.linkedFinding ? [i.questionId, q.linkedFinding] : [i.questionId]; },
   plan(state, input, ctx) {
     const q = state.questions[input.questionId];
@@ -205,6 +242,9 @@ export const SetResponse = define({
 
 export const DeleteQuestion = define({
   name: 'DeleteQuestion',
+  description: 'Delete a question; it can be restored from Deleted',
+  // The window asks first: the Delete on a question (src/ui/qa.tsx)
+  confirms: true,
   input: z.object({ dealId: DealId, questionId: QuestionId }),
   targets: (_s, i) => [i.questionId],
   plan(state, input, ctx) {
@@ -225,8 +265,14 @@ export const DeleteQuestion = define({
 
 export const RestoreQuestion = define({
   name: 'RestoreQuestion',
+  description: 'Put a deleted question back',
+  confirms: false,
   // `copy`: which deletion note's copy to bring back, when two PCs deleted different words; the others become entries under Deleted
-  input: z.object({ dealId: DealId, questionId: QuestionId, copy: z.string().optional() }),
+  input: z.object({
+    dealId: DealId,
+    questionId: QuestionId,
+    copy: z.string().optional().describe('Which copy to bring back when two PCs deleted different words'),
+  }),
   targets: (_s, i) => [i.questionId],
   plan(state, input, ctx) {
     const t = state.tombstones[input.questionId] as ShownNote | undefined;
@@ -251,10 +297,16 @@ export const RestoreQuestion = define({
 /** An answer from a conversation becomes the question's response. Status stays as it is: a person sets that. */
 export const UseAsResponse = define({
   name: 'UseAsResponse',
+  description: 'Use an answer from a conversation as a question\'s response',
+  // The window asks first when the question already has a response to replace: the Replace prompt (src/ui/answer.tsx)
+  confirms: true,
   input: z.object({
-    dealId: DealId, questionId: QuestionId, sources: z.array(Source).default([]),
-    text: z.string().refine((v) => v.trim() !== '', 'Nothing written'),   // kept as given, edge spaces included
-    over: z.string().optional(),
+    dealId: DealId,
+    questionId: QuestionId,
+    sources: z.array(Source).default([]).describe('The documents the answer cites'),
+    text: z.string().refine((v) => v.trim() !== '', 'Nothing written')   // kept as given, edge spaces included
+      .describe('The answer\'s text'),
+    over: z.string().optional().describe('The response the person agreed to replace; refused if it has changed since'),
   }),
   targets: (s, i) => { const q = s.questions[i.questionId]; return q?.linkedFinding ? [i.questionId, q.linkedFinding] : [i.questionId]; },
   plan(state, input, ctx) {

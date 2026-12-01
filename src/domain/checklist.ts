@@ -55,21 +55,26 @@ export function itemId(dealId: string, text: string): string {
  * headings. `was` is the file's own wording when a person took a suggested rewording, so that the same file brought in
  * again offers that rewording already checked rather than adding the old wording as a second item.
  */
-export const ListItem = z.object({ text: z.string().min(1), section: z.string().optional(), subsection: z.string().optional(), was: z.string().optional() }).loose();
+export const ListItem = z.object({
+  text: z.string().min(1).describe('The item\'s wording'),
+  section: z.string().optional().describe('The section heading it is under'),
+  subsection: z.string().optional().describe('The subsection heading it is under'),
+  was: z.string().optional().describe('The file\'s own wording, when a person took a suggested rewording'),
+}).loose();
 export type ListItem = z.infer<typeof ListItem>;
 
 /** One list: the general list (no name), or the list for one structure, sector or technology. */
 export const FirmLayerList = z.object({
-  layer: z.enum(LAYERS),
+  layer: z.enum(LAYERS).describe('Which layer the list is for: general, structure, sector or technology'),
   /** the structure, sector or technology the list is for, as it reads in pick lists; '' for the general list */
-  name: z.string(),
-  items: z.array(ListItem),
+  name: z.string().describe('The structure, sector or technology the list is for; blank for the general list'),
+  items: z.array(ListItem).describe('The list\'s items'),
   /** who brought this list in, and when */
-  by: z.string(),
-  at: z.string(),
+  by: z.string().describe('Who brought the list in'),
+  at: z.string().describe('When the list was brought in'),
   /** the file it came from, and the file's own date (YYYY-MM-DD, '' when unknown): an older file asks before it replaces a newer one */
-  file: z.string().default(''),
-  fileDate: z.string().default(''),
+  file: z.string().default('').describe('The file the list came from'),
+  fileDate: z.string().default('').describe('The file\'s own date as YYYY-MM-DD, or blank when unknown'),
 }).loose();
 export type FirmLayerList = z.infer<typeof FirmLayerList>;
 
@@ -78,12 +83,12 @@ export type FirmLayerList = z.infer<typeof FirmLayerList>;
  * its own, so two different lists brought in on two PCs at once both stand, and only the same list brought in on two PCs
  * at once can be in two versions. Its id is fixed by what the list is (`listId`), so the same list on two PCs is one record.
  */
-export const ListId = z.string().regex(/^l_[0-9a-f]{24}$/);
+export const ListId = z.string().regex(/^l_[0-9a-f]{24}$/).describe('The id of a checklist list');
 export const ListRecord = FirmLayerList.extend({
   id: ListId,
-  rev: z.number().int().nonnegative(),
-  createdAt: z.string(),
-  updatedAt: z.string(),
+  rev: z.number().int().nonnegative().describe('How many times the record has been written'),
+  createdAt: z.string().describe('When the record was made'),
+  updatedAt: z.string().describe('When the record was last written'),
 });
 export type ListRecord = z.infer<typeof ListRecord>;
 
@@ -104,11 +109,17 @@ export function firmOf(records: Record<string, ListRecord> | ListRecord[]): Firm
 
 /** Where an item came from: a layer of the firm's list (and which list in it). 'deal' stays in the schema but nothing
  * writes it: there is no Add an item. */
-export const ItemFrom = z.object({ layer: z.enum([...LAYERS, 'deal']), value: z.string().default(''), /** the rev of that list that added the item (linking design, section 5): a PC whose copy of the list is older offers no "Add them" */ rev: z.number().int().nonnegative().optional() }).loose();
+export const ItemFrom = z.object({
+  layer: z.enum([...LAYERS, 'deal']).describe('The layer of the firm\'s list that the item came from'),
+  value: z.string().default('').describe('Which list in that layer'),
+  /** the rev of that list that added the item (linking design, section 5): a PC whose copy of the list is older
+   *  offers no "Add them" */
+  rev: z.number().int().nonnegative().optional().describe('The revision of that list that added the item'),
+}).loose();
 export type ItemFrom = z.infer<typeof ItemFrom>;
 
 /** One item on one deal (kind `item`). Its wording never changes; turning it off and on is the only change a person makes. */
-export const ItemId = z.string().regex(/^i_[0-9a-f]{24}$/);
+export const ItemId = z.string().regex(/^i_[0-9a-f]{24}$/).describe('The id of a checklist item');
 export const Item = z.object({
   id: ItemId,
   dealId: DealId,

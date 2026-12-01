@@ -62,7 +62,12 @@ export function otherCopies(t: ShownNote, chosen: unknown): Aside[] {
  */
 export const RestoreVersion = define({
   name: 'RestoreVersion',
-  input: z.object({ dealId: DealId, entryId: z.string().min(1) }),
+  description: 'Bring back the words of a Deleted entry, as the record or beside it as a second version',
+  confirms: false,
+  input: z.object({
+    dealId: DealId,
+    entryId: z.string().min(1).describe('The id of the Deleted entry to bring back'),
+  }),
   targets: (s, i) => { const of = (s.tombstones[i.entryId] as ShownNote | undefined)?.of; return of ? [i.entryId, of] : [i.entryId]; },
   plan(state, input, ctx) {
     const e = state.tombstones[input.entryId] as ShownNote | undefined;

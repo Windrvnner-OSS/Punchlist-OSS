@@ -48,7 +48,10 @@ The design uses no event sourcing, no CQRS, and no message bus. A command is a f
 
 Everything that changes a record is a command (`src/app/command.ts`, `src/app/commands/`). `COMMANDS` (`src/app/commands/all.ts`) is the one list of commands. Every command must be in it. The Store fills its own lookup from it (and adds **Undo**), because it finds follow-up commands and retries by name, and passes the lookup to each plan as `PlanCtx.commands`, which is how **Undo** finds the inverse command. A test builds a Store from the list by default. A command has:
 
-- An input schema
+- A one-line `description` of what it does for a person
+- An input schema in which every field, nested ones included, has a `.describe(...)`; `inputSchemaOf` (`src/app/commandSchema.ts`) generates its JSON Schema
+- `confirms`: true when the window may ask first, in the app's own confirm, before the command runs; the comment on
+  the attribute says when. `tests/app/commandDescriptions.test.ts` accounts for every confirm in `src/ui` against it
 - A `targets` function that names the records it writes
 - A pure `plan` function that returns either a rejection or the result: the writes, the history entries, an inverse command for **Undo**, a message, and an optional effect
 

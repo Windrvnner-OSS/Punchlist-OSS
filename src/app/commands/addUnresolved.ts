@@ -14,7 +14,10 @@ import { dealQuestions, nextQuestionNumber, itemStanding, unresolvedTargets, typ
 import { canLinkUnresolved, isApprovedLink } from '../unresolvedLinks';
 import type { ChecklistRow } from '../../ports';
 
-const Link = z.object({ linkedItem: z.string().min(1).optional(), linkedFinding: FindingId.optional() }).refine((x) => !!x.linkedItem || !!x.linkedFinding, 'A question here is for an item or a finding');
+const Link = z.object({
+  linkedItem: z.string().min(1).optional().describe('The id of the checklist item the question is for'),
+  linkedFinding: FindingId.optional().describe('The finding the question is about'),
+}).refine((x) => !!x.linkedItem || !!x.linkedFinding, 'A question here is for an item or a finding');
 const onChecklist = (state: State, dealId: string, id: string) => (state.items[id] ? state.items[id].dealId === dealId : (Array.isArray(state.checklists[dealId]) && (state.checklists[dealId] as { id: string }[]).some((r) => r.id === id)));
 
 type ChosenLink = { questionId: string; linkedItem?: string; linkedFinding?: string; approval: string };
@@ -48,10 +51,18 @@ function pointRevisions(state: State, links: ChosenLink[]): NonNullable<Plan['ex
 
 export const AddUnresolved = define({
   name: 'AddUnresolved',
+  description: 'Add questions for unresolved checklist items and findings, and link open ones to them, in one change',
+  confirms: false,
   input: z.object({
     dealId: DealId,
-    add: z.array(z.object({ text: z.string().min(1), workstream: z.string().default('') }).and(Link)),
-    link: z.array(z.object({ questionId: QuestionId, approval: z.string().min(1) }).and(Link)),
+    add: z.array(z.object({
+      text: z.string().min(1).describe('The new question as asked'),
+      workstream: z.string().default('').describe('The workstream the question belongs to'),
+    }).and(Link)).describe('The new questions to add, each for an item or a finding'),
+    link: z.array(z.object({
+      questionId: QuestionId,
+      approval: z.string().min(1).describe('A fingerprint of the link the person was shown, refused if it has changed'),
+    }).and(Link)).describe('Open questions to link to an item or a finding'),
   }).refine((x) => x.add.length + x.link.length > 0, 'Nothing to add'),
   targets: (_state, input) => [numbering(input.dealId), ...input.link.flatMap((link) => [
     link.questionId, ...(link.linkedFinding ? [link.linkedFinding] : []), ...(link.linkedItem ? [link.linkedItem] : []),

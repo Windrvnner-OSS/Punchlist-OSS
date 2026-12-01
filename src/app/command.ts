@@ -75,6 +75,14 @@ export interface Plan {
 
 export interface Command<I = unknown, In = I> {
   name: string;
+  /** one line, for a person: what the command does */
+  description: string;
+  /**
+   * true when the window may ask the person first, in the app's own confirm, before the command runs; the comment on
+   * the attribute says when (some commands ask only in some cases)
+   */
+  confirms: boolean;
+  /** every field of the schema carries a `.describe(...)`, which `inputSchemaOf` hands on */
   input: z.ZodType<I, In>;
   /** records this command will write; used to sequence operations per record */
   targets(state: State, input: I): string[];

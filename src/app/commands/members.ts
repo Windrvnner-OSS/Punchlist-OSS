@@ -25,7 +25,13 @@ function memberNotice(label: string, name: string, on: boolean) {
 /** Add a deal to the person's list ("Add to my deals"), or take it off again; each is the other's Undo. */
 export const SetDealMember = define({
   name: 'SetDealMember',
-  input: z.object({ dealId: DealId, on: z.boolean() }),
+  description: 'Add a deal to the person\'s deals, or take it off their list; nothing is deleted',
+  // The window asks first when taking a deal off: the Remove from My Deals dialog (src/ui/addDeal.tsx)
+  confirms: true,
+  input: z.object({
+    dealId: DealId,
+    on: z.boolean().describe('True to add the deal to the person\'s deals, false to take it off'),
+  }),
   targets: (s, i) => [memberId(i.dealId, s.user?.name ?? '')],
   plan(state, input, ctx) {
     const d = state.deals[input.dealId];

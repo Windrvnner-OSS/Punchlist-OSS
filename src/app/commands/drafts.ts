@@ -26,10 +26,14 @@ export const canRequestDraft = (q: Question) => q.status === 'open' && !!q.text.
 
 export const RequestDraft = define({
   name: 'RequestDraft',
+  description: 'Ask the model to draft a response to a question from the deal\'s documents',
+  confirms: false,
   // the model is not the person's choice: drafts are routed (see ai.ts). A question with a response can be drafted: the draft
   // waits beside it and replaces it only when the person says so. `empty`: Draft all's request, for a
   // question with no response only; one saved while it waited is left alone
-  input: Target.extend({ empty: z.boolean().optional() }),
+  input: Target.extend({
+    empty: z.boolean().optional().describe('True when asked for by Draft all, for a question with no response only'),
+  }),
   targets: (_s, i) => [i.questionId],
   plan(state, input, ctx) {
     const q = liveQuestion(state, input);
@@ -53,12 +57,21 @@ export const RequestDraft = define({
 
 export const ApplyDraft = define({
   name: 'ApplyDraft',
+  description: 'Write the model\'s draft response beside a question, unless the request has been superseded',
+  confirms: false,
   input: Target.extend({
-    requestOpId: z.string(),
+    requestOpId: z.string().describe('The operation that asked for the draft'),
     result: z.union([
-      z.object({ status: z.enum(['found', 'none']), text: z.string(), sources: z.array(Source) }),
-      z.object({ status: z.literal('failed'), error: z.string().optional() }),
-    ]),
+      z.object({
+        status: z.enum(['found', 'none']).describe('Whether the documents answered the question'),
+        text: z.string().describe('The drafted response'),
+        sources: z.array(Source).describe('The documents the draft cites'),
+      }),
+      z.object({
+        status: z.literal('failed').describe('The draft could not be made'),
+        error: z.string().optional().describe('Why it failed'),
+      }),
+    ]).describe('The model\'s reply'),
   }),
   targets: (_s, i) => [i.questionId],
   plan(state, input, ctx) {
@@ -81,7 +94,12 @@ export const ApplyDraft = define({
  */
 export const RecoverDrafts = define({
   name: 'RecoverDrafts',
-  input: z.object({ dealId: DealId, liveRequestIds: z.array(z.string()) }),
+  description: 'Mark as failed the drafts left pending by a session that ended, so that they can be tried again',
+  confirms: false,
+  input: z.object({
+    dealId: DealId,
+    liveRequestIds: z.array(z.string()).describe('The requests that may still be running, which are left alone'),
+  }),
   targets: (s, i) => Object.values(s.questions as Record<string, Question>).filter((q) => q.dealId === i.dealId && q.draft?.status === 'pending' && !i.liveRequestIds.includes(q.draft.opId ?? '')).map((q) => q.id),
   plan(state, input, ctx) {
     const qs = Object.values(state.questions).filter((q) => q.dealId === input.dealId && q.draft?.status === 'pending' && !input.liveRequestIds.includes(q.draft.opId ?? ''));
@@ -91,6 +109,8 @@ export const RecoverDrafts = define({
 
 export const DiscardDraft = define({
   name: 'DiscardDraft',
+  description: 'Throw away a question\'s draft response',
+  confirms: false,
   input: Target,
   targets: (_s, i) => [i.questionId],
   plan(state, input, ctx) {
@@ -115,9 +135,17 @@ export const DiscardDraft = define({
  */
 export const AcceptDraft = define({
     name: 'AcceptDraft',
+    description: 'Use a question\'s draft as its response, marking the question answered if it is open',
+    // The window asks first when the draft would replace a response already there: Replace Your Text (src/ui/qa.tsx)
+    confirms: true,
     // `replace`: the person confirmed the draft goes in place of the response already there; Undo brings it back
     // `over`: the response the person confirmed replacing. One that changed since (a coworker's, synced in) is not replaced
-    input: Target.extend({ replace: z.boolean().optional(), over: z.string().optional() }),
+    input: Target.extend({
+      replace: z.boolean().optional()
+        .describe('True when the person agreed that the draft replaces the response there'),
+      over: z.string().optional()
+        .describe('The response the person agreed to replace; refused if it has changed since'),
+    }),
     targets: (s, i) => { const q = (s.questions as Record<string, Question>)[i.questionId]; return q?.linkedFinding ? [i.questionId, q.linkedFinding] : [i.questionId]; },
     plan(state, input, ctx) {
       const q = liveQuestion(state, input);
@@ -155,8 +183,13 @@ export const AcceptDraft = define({
 /** Generic inverse: put a question back exactly as it was, reversing the linked finding's mark if the response changed. */
 export const RestoreQuestionSnapshot = define({
   name: 'RestoreQuestionSnapshot',
+  description: 'Put a question back as it was, which is how Undo takes back a change to it',
+  confirms: false,
   /** `finding`: the linked finding exactly as it was before the action being undone, or null when that action left it alone. Absent: the mark is worked out from the response, as before. */
-  input: Target.extend({ snapshot: Question, finding: Finding.nullable().optional() }),
+  input: Target.extend({
+    snapshot: Question.describe('The question as it was'),
+    finding: Finding.nullable().optional().describe('The linked finding as it was, or null when it was left alone'),
+  }),
   targets: (s, i) => { const q = (s.questions as Record<string, Question>)[i.questionId]; return q?.linkedFinding ? [i.questionId, q.linkedFinding] : [i.questionId]; },
   plan(state, input, ctx) {
     const q = liveQuestion(state, input);

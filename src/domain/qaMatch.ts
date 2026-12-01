@@ -8,7 +8,11 @@ import { QuestionId, type Question } from './model';
 import { fileForms, type ImportRow } from './importExport';
 
 /** a row of the file, by its line in the file, the person chose to be that question */
-export const AcceptedMatch = z.object({ line: z.number().int().positive(), text: z.string(), questionId: QuestionId });
+export const AcceptedMatch = z.object({
+  line: z.number().int().positive().describe('The row\'s line in the file'),
+  text: z.string().describe('The row\'s question text'),
+  questionId: QuestionId,
+});
 export type AcceptedMatch = z.infer<typeof AcceptedMatch>;
 
 /** a row that matched no question, and the question it could be */

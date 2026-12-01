@@ -10,10 +10,16 @@ import { addItems, missingItems, setOff, usableFirm } from './checklist';
 
 /** the longest a folder's label can be, on a new deal, on folders added later and when it is changed */
 export const FOLDER_LABEL_MAX = control.limits.folderLabelMax;
-const LabelText = z.string().trim().max(FOLDER_LABEL_MAX, `Keep the label under ${FOLDER_LABEL_MAX} characters`);
+const LabelText = z.string().trim().max(FOLDER_LABEL_MAX, `Keep the label under ${FOLDER_LABEL_MAX} characters`)
+  .describe('The name shown for the folder');
 // Older operations and callers can write deal records without asking this PC to index a folder.
-const IndexHere = z.literal(true).optional();
-const FolderInput = z.object({ path: z.string().min(1), label: LabelText, files: z.number().int().nonnegative(), size: z.string() });
+const IndexHere = z.literal(true).optional().describe('True when this PC indexes the folders now');
+const FolderInput = z.object({
+  path: z.string().min(1).describe('The folder\'s path on the PC'),
+  label: LabelText,
+  files: z.number().int().nonnegative().describe('How many files the folder holds'),
+  size: z.string().describe('The folder\'s size as shown, such as "1.2 GB"'),
+});
 
 /** A deal's name as it is kept: the spaces at both ends trimmed, and everything else as typed (#1121). */
 export const cleanName = (n: string) => n.trim();
@@ -57,14 +63,20 @@ export const dealNameRoom = (typed: string) => {
 
 export const CreateDeal = define({
   name: 'CreateDeal',
+  description: 'Create a deal with its data room folders, and add it to the person\'s deals',
+  // The window asks first only when a deal of the same name or data room exists: the twin check
+  // (src/ui/twin.tsx, mounted in src/ui/dialogs.tsx)
+  confirms: true,
   input: z.object({
-    name: z.string().trim().min(1, 'Give the deal a name'),
-    folders: z.array(FolderInput).min(0),
+    name: z.string().trim().min(1, 'Give the deal a name')
+      .describe('The deal\'s name; "Project " is put in front when missing'),
+    folders: z.array(FolderInput).min(0).describe('The data room folders to add to the deal'),
     indexHere: IndexHere,
-    counterparty: z.string().trim().optional(),
-    product: z.string().trim().optional(),
-    sector: z.string().trim().optional(),
-    technology: z.string().trim().optional(),
+    counterparty: z.string().trim().optional().describe('The other party to the deal'),
+    product: z.string().trim().optional().describe('The deal\'s structure, as named in the firm\'s checklist lists'),
+    sector: z.string().trim().optional().describe('The deal\'s sector, as named in the firm\'s checklist lists'),
+    technology: z.string().trim().optional()
+      .describe('The deal\'s technology, as named in the firm\'s checklist lists'),
   }),
   targets: () => [],
   plan(state, input, ctx) {
@@ -124,7 +136,13 @@ function liveAt(d: Pick<Deal, 'removed'>, at: number, path: string, n: number): 
 
 export const AddFolders = define({
   name: 'AddFolders',
-  input: z.object({ dealId: DealId, folders: z.array(FolderInput).min(1), indexHere: IndexHere }),
+  description: 'Add data room folders to a deal',
+  confirms: false,
+  input: z.object({
+    dealId: DealId,
+    folders: z.array(FolderInput).min(1).describe('The folders to add'),
+    indexHere: IndexHere,
+  }),
   targets: (_s, i) => [i.dealId],
   plan(state, input, ctx) {
     const d = state.deals[input.dealId];
@@ -162,7 +180,14 @@ export const AddFolders = define({
 /** Indexing finished (or its final counts changed): the deal is written once, through this command. Progress under way is only shown, never saved. */
 export const RecordIndexingProgress = define({
   name: 'RecordIndexingProgress',
-  input: z.object({ dealId: DealId, folders: z.array(Folder), log: z.array(z.string()), done: z.boolean() }),
+  description: 'Save the folder counts and log lines of indexing; the deal stays indexing until it is done',
+  confirms: false,
+  input: z.object({
+    dealId: DealId,
+    folders: z.array(Folder).describe('The deal\'s folders with their final counts'),
+    log: z.array(z.string()).describe('The indexing log lines to keep'),
+    done: z.boolean().describe('True when indexing has finished'),
+  }),
   targets: (_s, i) => [i.dealId],
   plan(state, input, ctx) {
     const d = state.deals[input.dealId];
@@ -182,7 +207,13 @@ export const RecordIndexingProgress = define({
  */
 export const RemoveFolder = define({
   name: 'RemoveFolder',
-  input: z.object({ dealId: DealId, path: z.string().min(1) }),
+  description: 'Take a folder off a deal; it stays listed under Removed and can be restored',
+  // The window asks first: the folder dialog's remove (src/ui/dialogs.tsx)
+  confirms: true,
+  input: z.object({
+    dealId: DealId,
+    path: z.string().min(1).describe('The path of the folder to take off the deal'),
+  }),
   targets: (_s, i) => [i.dealId],
   plan(state, input, ctx) {
     const d = state.deals[input.dealId];
@@ -221,7 +252,15 @@ export function foldersWithRemoved(d: Pick<Deal, 'folders' | 'removed'>): { f: F
 /** Undo of RemoveFolder, and Restore in the Folders dialog: the folder goes back as it was, in its place. */
 export const RestoreFolder = define({
   name: 'RestoreFolder',
-  input: z.object({ dealId: DealId, folder: Folder, at: z.number().int().nonnegative(), indexHere: IndexHere }),
+  description: 'Put a removed folder back on a deal, in its place and with its counts',
+  confirms: false,
+  input: z.object({
+    dealId: DealId,
+    folder: Folder.describe('The folder to put back'),
+    at: z.number().int().nonnegative()
+      .describe('Where the folder stood among the deal\'s folders, removed ones counted'),
+    indexHere: IndexHere,
+  }),
   targets: (_s, i) => [i.dealId],
   plan(state, input, ctx) {
     const d = state.deals[input.dealId];
@@ -259,6 +298,9 @@ export const GROUP_HEADING: Record<Deal['group'], string> = { live: 'Live', moni
  */
 export const EditDeal = define({
   name: 'EditDeal',
+  description: 'Change a deal\'s name, group, parties, structure, sector, technology or a folder\'s label',
+  // The window asks first when picking another list takes checklist items off (src/ui/overview.tsx); other edits do not
+  confirms: true,
   input: z.object({
     dealId: DealId,
     name: z
@@ -267,24 +309,30 @@ export const EditDeal = define({
       .pipe(z.string().min(1, 'A deal needs a name'))
       .transform(withProject)
       .pipe(z.string().max(DEAL_NAME_MAX, `Keep the name under ${DEAL_NAME_MAX} characters`))
-      .optional(),
-    group: DealGroup.optional(),
-    counterparty: z.string().trim().optional(),
-    product: z.string().trim().optional(),
-    sector: z.string().trim().optional(),
-    technology: z.string().trim().optional(),
+      .optional()
+      .describe('The new name; "Project " is put in front when missing'),
+    group: DealGroup.optional().describe('The group the deal sits under: live, monitor, pitch or closed'),
+    counterparty: z.string().trim().optional().describe('The other party to the deal'),
+    product: z.string().trim().optional().describe('The deal\'s structure, as named in the firm\'s checklist lists'),
+    sector: z.string().trim().optional().describe('The deal\'s sector, as named in the firm\'s checklist lists'),
+    technology: z.string().trim().optional()
+      .describe('The deal\'s technology, as named in the firm\'s checklist lists'),
     /** relabel one folder, named by its path */
-    folder: z.object({ path: z.string().min(1), label: LabelText }).optional(),
+    folder: z.object({
+      path: z.string().min(1).describe('The path of the folder to relabel'),
+      label: LabelText,
+    }).optional().describe('The folder to relabel and its new label'),
     /**
      * checklist items turned off or on in the same change: how Undo takes back the items a new structure,
      * sector or technology added
      */
-    itemsOff: z.array(ItemId).optional(),
-    itemsOn: z.array(ItemId).optional(),
+    itemsOff: z.array(ItemId).optional().describe('Checklist items to turn off in the same change'),
+    itemsOn: z.array(ItemId).optional().describe('Checklist items to turn on in the same change'),
     /** a person picked another list for a layer: the old list's items go off and the new list's come back on */
-    swap: z.boolean().optional(),
+    swap: z.boolean().optional()
+      .describe('True when another list is picked for a layer: its items come on and the old list\'s go off'),
     /** of itemsOff, those to mark as turned off by a swap: how Undo and Redo keep a swap's mark */
-    offBySwap: z.array(ItemId).optional(),
+    offBySwap: z.array(ItemId).optional().describe('Of the items turned off, those that a swap turned off'),
   }),
   targets: (_s, i) => [i.dealId],
   plan(state, input, ctx) {
@@ -347,9 +395,17 @@ export const matchesDealName = (typed: string, name: string) => sameName(typed) 
 
 export const DeleteDeal = define({
   name: 'DeleteDeal',
+  description: 'Delete a deal and everything filed under it, once its name has been typed to confirm',
+  // The window asks twice: the delete-deal dialog (src/ui/dialogs.tsx, mounted in src/ui/app.tsx)
+  confirms: true,
   // `seen`: what this PC had taken in when the person began deleting (Repository.seen): work from another PC that arrives
   // while they confirm was never in front of them, so that PC keeps it
-  input: z.object({ dealId: DealId, typedName: z.string(), seen: z.record(z.string(), z.array(z.tuple([z.number(), z.number()]))).optional() }),
+  input: z.object({
+    dealId: DealId,
+    typedName: z.string().describe('The deal\'s name as the person typed it to confirm'),
+    seen: z.record(z.string(), z.array(z.tuple([z.number(), z.number()]))).optional()
+      .describe('What this PC had taken in when the person began deleting, so that later work from another PC is kept'),
+  }),
   targets: (_s, i) => [i.dealId],
   plan(state, input, ctx) {
     const d = state.deals[input.dealId];
