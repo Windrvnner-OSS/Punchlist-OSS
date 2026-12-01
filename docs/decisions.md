@@ -312,15 +312,17 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Each call carries at most `limits.docsPerCall` documents, a control-file setting (default 8, range 1 to 20).
 - Every limit on what the app or model reads at once, retries, writes or keeps is a setting in the control file, with its
   default and range there: batches (`limits.checklistBatch`, `sameBatch`, `issuesBatch`, `memoRateBatch`, `heardBatch`,
-  `arrivals`, `sortPaths`, `unzippedMB`) and parallel work (`describeAtOnce`, `sameAtOnce`, `folderAtOnce`); retries and waits
-  (`describeTries`, `replyTries`, `logRetries`, `stuckParts`, `replanNow`, `ssoTries`, `recordTries`, `busyTries`,
+  `arrivals`, `sortPaths`, `unzippedMB`) and parallel work (`describeAtOnce`, `sameAtOnce`, `folderAtOnce`);
+  retries and waits (`describeTries`, `replyTries`, `logRetries`, `stuckParts`, `replanNow`, `ssoTries`,
+  `recordTries`, `busyTries`,
   `dropTries`, `timings.describeRest`, `replyRetryFirst`, `replyRetryMax`, `logRetryEvery`, `recordWait`,
   `convertWait`, `processWait`); what is written (`memo.riskWords`, `summaryWords`, `riskTitleWords`,
   `limits.whyWords`, `keywordsKept`, `titleMax`, `dealNameMax`, `folderLabelMax`); and what is kept (`undoKept`, `auditEntries`, `putAwayKept`,
   `folderChatsKept`, `openPdfsKept`, `historyTurns`, `coreBest`, `titleWords`). Layout sizes (the memo's 12 rows, a tag's
   30 characters), ranking weights, file-format limits and timers that only poll stay in the code.
-- Unpacking a Word, PowerPoint or Excel file stops at `limits.unzippedMB` (default 100 MB, range 1 to 1,000). A file over
-  it is named as unread, is read again on the next run, and is never saved as having no text.
+- The app's own unpacking of a Word, PowerPoint or Excel file stops at `limits.unzippedMB` (default 100 MB, range 1 to
+  1,000). A file over it is named as unread, is read again on the next run, and is never saved as having no text.
+  The converter's own unpacking is not covered.
 - The app keeps at most `limits.storedFiles` of its own files per person, a control-file setting (default 500, range 10
   to 5,000), in the model service's file store and never touches other files.
 

@@ -41,6 +41,11 @@ describe('unzip', () => {
     expect(unzip(two, every, 120).size).toBe(2);
   });
 
+  it('names a part that comes after the limit is used up exactly, not a RangeError', () => {
+    const full = deflatedZip({ 'a.xml': Buffer.alloc(100, 'a'), 'b.xml': Buffer.alloc(10, 'a') });
+    expect(() => unzip(full, every, 100)).toThrow(UnzipTooLarge);
+  });
+
   it('does not unpack a part it was not asked for', () => {
     expect(unzip(two, (name) => name === 'a.xml', 100).size).toBe(1);
   });

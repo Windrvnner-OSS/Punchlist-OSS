@@ -15,16 +15,19 @@ vi.mock('../../src/control', async (original) => {
 const main = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const rel = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const cell = (ref: string, text: string) => `<c r="${ref}" t="inlineStr"><is><t>${text}</t></is></c>`;
-const rows = Array.from({ length: 30_000 }, (_, i) => `<row r="${i + 1}">${cell(`A${i + 1}`, 'a question asked')}</row>`);
+const row = (n: number) => `<row r="${n}">${cell(`A${n}`, 'a question asked')}</row>`;
+const rows = Array.from({ length: 30_000 }, (_, i) => row(i + 1));
 
 /** a one-sheet workbook whose sheet part unpacks to about 1.5 MB */
 const workbook = () => deflatedZip({
   'xl/workbook.xml': Buffer.from(
-    `<workbook xmlns="${main}" xmlns:r="${rel}"><sheets><sheet name="Log" sheetId="1" r:id="rId1"/></sheets></workbook>`),
+    `<workbook xmlns="${main}" xmlns:r="${rel}">`
+    + '<sheets><sheet name="Log" sheetId="1" r:id="rId1"/></sheets></workbook>'),
   'xl/_rels/workbook.xml.rels': Buffer.from(
     `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">`
     + `<Relationship Id="rId1" Type="${rel}/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`),
-  'xl/worksheets/sheet1.xml': Buffer.from(`<worksheet xmlns="${main}"><sheetData>${rows.join('')}</sheetData></worksheet>`),
+  'xl/worksheets/sheet1.xml': Buffer.from(
+    `<worksheet xmlns="${main}"><sheetData>${rows.join('')}</sheetData></worksheet>`),
 });
 const add = [{ kind: 'cell' as const, row: 30_001, col: 0, value: 'one more' }];
 

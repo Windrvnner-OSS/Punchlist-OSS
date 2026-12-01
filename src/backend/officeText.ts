@@ -17,7 +17,9 @@ export const DIRECT = /\.(docx|docm|pptx|pptm)$/i;
  * The parts of a zip file whose names pass `want`, by name. Throws on a file that is not a zip it can read, and
  * `UnzipTooLarge` when the parts together unpack to more than `maxBytes`.
  */
-export function unzip(bytes: Uint8Array, want: (name: string) => boolean, maxBytes = unzipLimitBytes()): Map<string, Buffer> {
+export function unzip(
+  bytes: Uint8Array, want: (name: string) => boolean, maxBytes = unzipLimitBytes(),
+): Map<string, Buffer> {
   const b = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   // the end of the central directory is in the last 64 KB (its comment can be up to 65,535 bytes)
   let end = -1; for (let i = b.length - 22; i >= Math.max(0, b.length - 22 - 65535); i--) if (b.readUInt32LE(i) === 0x06054b50) { end = i; break; }
@@ -31,12 +33,22 @@ export function unzip(bytes: Uint8Array, want: (name: string) => boolean, maxByt
     if (!want(name)) continue;
     const start = local + 30 + b.readUInt16LE(local + 26) + b.readUInt16LE(local + 28); const raw = b.subarray(start, start + size);
     if (method !== 0 && method !== 8) throw new Error('a zip method this reader does not know');
-    const part = method === 0 ? Buffer.from(raw) : inflateWithin(raw, room);
+    const part = method === 0 ? Buffer.from(raw) : unpackWithin(raw, room, maxBytes);
     room -= part.length;
     if (room < 0) throw new UnzipTooLarge(maxBytes);
     out.set(name, part);
   }
   return out;
+}
+
+/** a deflated part's contents within the `room` left of the `maxBytes` all the parts may take */
+function unpackWithin(raw: Uint8Array, room: number, maxBytes: number): Buffer {
+  try {
+    return inflateWithin(raw, room);
+  } catch (error) {
+    if (error instanceof UnzipTooLarge) throw new UnzipTooLarge(maxBytes);
+    throw error;
+  }
 }
 
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
