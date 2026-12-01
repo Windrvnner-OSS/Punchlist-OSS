@@ -205,7 +205,7 @@ it('reads a file that cannot be read as a failed result with its own text, and a
   expect(attach).not.toHaveBeenCalled();
 });
 
-it.each(['attach', 'issuesList'] as const)('reads a list as a failed result with its own text when %s rejects', async (port) => {
+it.each(['attach', 'issuesList'] as const)('fails a list read with the text when %s rejects', async (port) => {
   const { store, dealId } = await seedDeal();
   const boom = async (): Promise<never> => { throw new Error('boom'); };
   store.services.docs.attach = port === 'attach' ? boom : async () => ok(DOC);

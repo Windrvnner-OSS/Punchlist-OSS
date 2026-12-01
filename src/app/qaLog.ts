@@ -179,7 +179,9 @@ export async function chooseLogFolder(store: Store, dealId: string): Promise<Res
 async function startLog(store: Store, dealId: string): Promise<Result<QaLog | null>> {
   const files = store.services.qaLogs!; const d = store.get().deals[dealId]; if (!d) return fail({ kind: 'notFound', message: 'Deal not found' });
   const folder = await pickFolder(store); if (!folder.ok || !folder.value) return folder.ok ? ok(null) : folder;
-  const grid = questionsSheet(dealQuestions(store.get(), dealId)); const w = await settled(() => store.services.sheets.write('Q&A log', grid)); if (!w.ok) return w;
+  const grid = questionsSheet(dealQuestions(store.get(), dealId));
+  const w = await settled(() => store.services.sheets.write('Q&A log', grid));
+  if (!w.ok) return w;
   const twin = dealTwin(store.get(), d, true).replace(/[\\/:*?"<>|]/g, ' ');   // a deal that shares its name says which it is, so the two logs' files differ
   const name = `${d.name}${twin ? ` (${twin})` : ''} Q&A log`; const made = await files.create({ folder: folder.value, file: `${name}.${w.value.ext}`, bytes: w.value.bytes }); if (!made.ok) return made;
   const columns = grid[0].map(String);

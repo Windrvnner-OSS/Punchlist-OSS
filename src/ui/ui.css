@@ -1499,6 +1499,7 @@ textarea.rsv-r.draftbox{field-sizing:content;min-height:calc(5 * 1.6em + 20px);r
 .lnkdlg .lout{padding:9px 8px 9px 34px;border-top:1px solid var(--line);font-size:13px;color:var(--ink-2)}.lnkdlg .lout b{font-weight:500;color:var(--ink);margin-right:6px}
 .lnkdlg .xfoot{flex:none;margin-top:0}
 .lnkdlg .llist>.loadfail,.lnkdlg .llist>.emptyline{padding:0}   /* in line with the title, as the group labels are */
+#au-why{display:contents}   /* carries the tooltip for a failed Retry without a box of its own */
 #au-out{margin-left:-4px}   /* the gap before it is then as wide as the space after its dot */
 #au-out .tundo{background:none;border:0;padding:0;margin-left:2px;font:inherit;font-weight:500;color:var(--accent);cursor:pointer}#au-out .tundo:hover{text-decoration:underline;text-underline-offset:3px}   /* points that could not be drafted, beside the count */
 .lnkdlg .srow{border-top:0}

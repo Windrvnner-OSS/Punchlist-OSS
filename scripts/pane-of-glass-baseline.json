@@ -9,7 +9,7 @@
   {
     "file": "src/ui/addUnresolved.tsx",
     "kind": "limit",
-    "line": "{ready && !error && ready.out.length > 0 && <span id=\"au-out\" title={outWhy || undefined}>{kept.length || links.length ? '· ' : ''}{redo ? `Drafting ${ready.out.length.toLocaleString('en-US')} more…` : <>{ready.out.length.toLocaleString('en-US')} point{ready.out.length === 1 ? '' : 's'} could not be drafted. <button type=\"button\" class=\"tundo\" id=\"au-retry-out\" disabled={busy} onClick={() => void retryOut()}>Retry</button></>}</span>}<span class=\"grow\" />",
+    "line": "{ready && !error && ready.out.length > 0 && <span id=\"au-out\">{kept.length || links.length ? '· ' : ''}{redo ? `Drafting ${ready.out.length.toLocaleString('en-US')} more…` : <>{ready.out.length.toLocaleString('en-US')} point{ready.out.length === 1 ? '' : 's'} could not be drafted. <button type=\"button\" class=\"tundo\" id=\"au-retry-out\" disabled={busy} onClick={() => void retryOut()}>Retry</button></>}</span>}<span class=\"grow\" />",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
   },

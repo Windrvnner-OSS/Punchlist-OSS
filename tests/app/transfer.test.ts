@@ -12,7 +12,9 @@ import { RequestDraft, AcceptDraft } from '../../src/app/commands/drafts';
 import { ok } from '../../src/domain/result';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { dealQuestions, dealFindings } from '../../src/app/state';
-import { qaFilterFromPage, exportQuestions, exportFindings, readImportFile, previewImport } from '../../src/app/transfer';
+import {
+  qaFilterFromPage, exportQuestions, exportFindings, readImportFile, previewImport,
+} from '../../src/app/transfer';
 import { readListFile } from '../../src/app/listRead';
 import { search, loadAllForSearch } from '../../src/app/search';
 import { prepareImport, suggestMapping, TEXT_MAX } from '../../src/domain/importExport';
@@ -291,9 +293,11 @@ describe('a port that rejects gives a failed result with its own text', () => {
   const boom = async (): Promise<never> => { throw new Error('boom'); };
   const text = (r: { ok: boolean; error?: { message: string } }) => (r.ok ? '' : r.error?.message);
   async function dealWithQuestion() {
-    const made = make(); await made.store.boot();
+    const made = make();
+    await made.store.boot();
     await made.store.dispatch(CreateDeal, { name: 'Datum', folders: [] });
-    const dealId = Object.keys(made.store.get().deals)[0]; await made.store.loadDeal(dealId);
+    const dealId = Object.keys(made.store.get().deals)[0];
+    await made.store.loadDeal(dealId);
     await made.store.dispatch(CreateQuestion, { dealId, text: 'What is the DSCR covenant?' });
     return { ...made, dealId };
   }

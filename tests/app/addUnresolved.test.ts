@@ -118,6 +118,7 @@ it('says why a rejected phrase call failed, with its own text', async () => {
   const { store, dealId } = env;
   const { preview } = await previewOf(env);
   store.services.ai.phrase = async () => { throw new Error('model gone'); };
-  const retried = await retryUnresolved(store, dealId, preview.points.slice(0, 1).map((p) => ({ ...p, what: 'A point never phrased' })) as never);
+  const unphrased = preview.points.slice(0, 1).map((point) => ({ ...point, what: 'A point never phrased' }));
+  const retried = await retryUnresolved(store, dealId, unphrased as never);
   expect(retried.ok ? '' : retried.error.message).toBe('model gone');
 });

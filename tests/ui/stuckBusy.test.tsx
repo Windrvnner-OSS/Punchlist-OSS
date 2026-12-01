@@ -143,7 +143,7 @@ describe('Add all unresolved, points that could not be drafted', () => {
     await vi.waitFor(() => expect(host.querySelector('#au-retry-out')).not.toBeNull());
     await click(button(host, '#au-retry-out'));
     expect(calls.count).toBe(1);
-    expect(host.querySelector('#au-out')?.getAttribute('title')).toBe('phrase rejected');
+    expect(host.querySelector('#au-why')?.getAttribute('title')).toBe('phrase rejected');
     await click(button(host, '#au-retry-out'));
     expect(calls.count).toBe(2);
     expect(host.querySelector('#au-retry-out')).not.toBeNull();
@@ -159,10 +159,11 @@ describe('Add all unresolved, a retry that fails', () => {
     const host = await mount(store, <AddUnresolvedDialog dealId={dealId} />);
     await vi.waitFor(() => expect(host.querySelector('#au-retry-out')).not.toBeNull());
     await click(button(host, '#au-retry-out'));
-    expect(host.querySelector('#au-out')?.getAttribute('title')).toBe('The model said no');
+    expect(host.querySelector('#au-why')?.getAttribute('title')).toBe('The model said no');
     expect(host.querySelector('#au-count.err, [role=alert]')).toBeNull();
     expect(host.querySelector('#au-retry-out')).not.toBeNull();
-    plan.retryUnresolved = async () => ({ ok: true, value: (preview: unknown) => ({ ...(preview as object), out: [] }) });
+    const cleared = (preview: unknown) => ({ ...(preview as object), out: [] });
+    plan.retryUnresolved = async () => ({ ok: true, value: cleared });
     await click(button(host, '#au-retry-out'));
     expect(host.querySelector('#au-retry-out')).toBeNull();
   });
