@@ -13,7 +13,7 @@ function locate(starts: number[], at: number): { item: number; offset: number } 
 
 /**
  * The range of `quote` in the page's text items (joined as they are), or null when the quote is blank or does not
- * occur exactly once. Occurrences may overlap each other: "aa" occurs twice in "aaa".
+ * occur exactly once. Occurrences may overlap: "aa" occurs twice in "aaa".
  */
 export function findQuoteInItems(items: string[], quote: string): QuoteRange | null {
   if (!quote.trim()) return null;

@@ -922,7 +922,6 @@ details.prev{margin-top:14px;border-top:1px solid var(--line);padding-top:10px}d
 /* the page's text over its picture: invisible, but selectable, copyable and findable; PDF.js sizes and places each line */
 .page.pdf .textLayer{--scale-factor:1;position:absolute;top:0;left:0;transform-origin:0 0;overflow:clip;line-height:1;text-size-adjust:none}
 .page.pdf .textLayer :is(span,br){position:absolute;transform-origin:0 0;white-space:pre;color:transparent;cursor:text}
-.page.pdf .textLayer ::selection{background:Highlight;color:transparent}
 /* the cited quote: a wash over the picture, so its words stay legible */
 ::highlight(quote){background:color-mix(in srgb,var(--paper-hl) 60%,transparent);color:transparent}
 .page.pdf canvas{display:block;width:100%}.page.pdf .pg{margin:0;padding:8px 16px}
