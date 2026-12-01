@@ -325,6 +325,11 @@ class Answering {
     return `The questions you sent: ${told}`;
   }
 
+  /** the questions taken from the paste, as the answer carries them; nothing when none were */
+  private takenQuestions(): { questions?: string[] } {
+    return this.pasted?.taken.length ? { questions: [...this.pasted.taken] } : {};
+  }
+
   /** the deal's questions as the import would match a pasted text against them; none when they cannot be read now */
   private async questionsOfTheLog() {
     const rows = await this.kit.questions(this.question.deals[0]);
@@ -374,8 +379,10 @@ class Answering {
     const thread = this.conversation.thread();
     const research = { steps: run.steps.map((s) => ({ ...s })), ms: kit.now() - run.progress.t0, read };
     const offer = reply.offer === undefined ? {} : { offer: offerOf(reply.offer, numbers) };
-    const taken = this.pasted?.taken.length ? { questions: [...this.pasted.taken] } : {};
-    return ok({ ...fitted, read, research, named: idsOnTheirOwn(said), ...(thread ? { thread } : {}), ...offer, ...taken });
+    return ok({
+      ...fitted, read, research, named: idsOnTheirOwn(said), ...(thread ? { thread } : {}), ...offer,
+      ...this.takenQuestions(),
+    });
   }
 
   /** an attached document's step shows the places the answer cites in it */
