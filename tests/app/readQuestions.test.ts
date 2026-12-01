@@ -1,9 +1,9 @@
 // ListQuestions and GetQuestion: a deal's questions, read by number or id on a 2,000 question deal (#1616).
 import { describe, expect, it } from 'vitest';
-import { CATALOG } from '../../src/app/catalog';
 import { GetQuestion, ListQuestions } from '../../src/app/actions/readQuestions';
+import { CATALOG } from '../../src/app/catalog';
 import { dealQuestions } from '../../src/app/state';
-import { largeDeal, make, QUESTIONS, refusal } from './dealKit';
+import { ids, largeDeal, make, QUESTIONS, refusal } from './dealKit';
 
 async function large() {
   const made = make();
@@ -50,7 +50,7 @@ describe('GetQuestion', () => {
   it('refuses two questions of one number and lists both', async () => {
     const { made, dealId } = await large();
     const first = dealQuestions(made.store.get(), dealId)[6];
-    const twin = { ...first, id: 'q_01HXXXXXXXXXXXXXXXXXXXXXXX', text: 'A twin' };
+    const twin = { ...first, id: ids.next('q'), text: 'A twin' };
     const write = { kind: 'question' as const, id: twin.id, data: twin, expectedRev: null };
     const index = { dealId, add: [{ kind: 'question' as const, id: twin.id }] };
     const written = await made.repo.transaction({ writes: [write], index });

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { GetDeal, ListDeals } from '../../src/app/actions/readDeals';
 import { CATALOG } from '../../src/app/catalog';
 import { CreateDeal } from '../../src/app/commands/deals';
+import { firstMember } from '../../src/domain/model';
 import { make, refusal } from './dealKit';
 
 async function booted() {
@@ -72,10 +73,25 @@ describe('ListDeals', () => {
   it('puts two deals with one name key in id order', async () => {
     const made = await booted();
     await made.store.dispatch(CreateDeal, { name: 'Proseware', folders: [] });
-    await made.store.dispatch(CreateDeal, { name: 'proseware ', folders: [] });
-    const result = await ListDeals.run(made.store, ListDeals.input.parse({}));
+    const first = Object.values(made.store.get().deals)[0];
+    // an id that sorts before the first deal's, so the order is not the order the deals were made in
+    const earlier = { ...first, id: 'd_00000000000000000000000000', name: first.name };
+    const member = firstMember(earlier.id, made.store.get().user!.name, earlier.createdAt);
+    const writes = [
+      { kind: 'deal' as const, id: earlier.id, data: earlier, expectedRev: null },
+      { kind: 'member' as const, id: member.id, data: member, expectedRev: null },
+    ];
+    const add = [
+      { kind: 'deal' as const, id: earlier.id },
+      { kind: 'member' as const, id: member.id },
+    ];
+    const index = { dealId: '_', add };
+    const written = await made.repo.transaction({ writes, index });
+    expect(written.ok).toBe(true);
+    const again = make({ repo: made.repo });
+    await again.store.boot();
+    const result = await ListDeals.run(again.store, ListDeals.input.parse({}));
     const ids = result.ok ? result.value.items.map((deal) => deal.id) : [];
-    expect(ids).toHaveLength(2);
-    expect(ids).toEqual([...ids].sort());
+    expect(ids).toEqual([earlier.id, first.id]);
   });
 });

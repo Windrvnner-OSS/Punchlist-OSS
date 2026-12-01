@@ -14,7 +14,7 @@ import { memRepo } from '../adapters/memRepo';
 let tick = 0;
 const clock = { now: () => new Date(Date.UTC(2026, 10, 9, 16, 0, 0, tick++)).toISOString() };
 let seq = 0;
-const ids = { next: (prefix: string) => `${prefix}_01HXXXXXXXXXXXXXXXXV${String(seq++).padStart(6, '0')}` };
+export const ids = { next: (prefix: string) => `${prefix}_01HXXXXXXXXXXXXXXXXV${String(seq++).padStart(6, '0')}` };
 export const FINDINGS = 150;
 export const QUESTIONS = 2000;
 
