@@ -682,7 +682,7 @@ export function nodeDocuments(o: DocumentsOptions) {
   /** what `textAt` read of the last `openPdfsKept` documents it was asked about, by document id */
   const pagesKept = new Map<string, string[]>();
   const sheetsKept = new Map<string, Sheet[]>();
-  /** `read`'s result, kept by `key` while it is among the last `openPdfsKept` asked for; a read that throws keeps nothing */
+  /** `read`'s result, kept by `key` among the last `openPdfsKept` asked for; a read that throws keeps nothing */
   async function keptRead<T>(kept: Map<string, T>, key: string, read: () => Promise<T>): Promise<T> {
     const have = kept.get(key);
     const made = have ?? await read();
