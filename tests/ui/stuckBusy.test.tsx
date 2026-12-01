@@ -18,6 +18,8 @@ import { IssuesListDialog } from '../../src/ui/issuesList';
 import { ImportDialog } from '../../src/ui/qaImport';
 import { ExportQaDialog } from '../../src/ui/transfer';
 import { App } from '../../src/ui/app';
+import { QaPage } from '../../src/ui/qa';
+import { ConflictView } from '../../src/ui/conflict';
 import { largeDeal, make } from '../app/dealKit';
 
 /** What each wrapped app function does in place of the real one; unset, the real one runs. */
@@ -391,5 +393,44 @@ describe('The save hook', () => {
     await inAct(() => settle());
     expect(button(host, '#save-form').disabled).toBe(false);
     expect(unhandled).toHaveLength(0);
+  });
+});
+
+/** A store whose dispatch rejects, counting the calls: a command whose reload step throws instead of failing. */
+function rejectingDispatch(store: any) {
+  const calls = { count: 0 };
+  store.dispatch = reject(calls, 'dispatch');
+  return calls;
+}
+
+describe('Add question', () => {
+  it('lets the next click add a question when the command rejects', async () => {
+    const { store, dealId } = await bigDeal();
+    const calls = rejectingDispatch(store);
+    const host = await mount(store, <QaPage dealId={dealId} />);
+    await click(button(host, '#qa-add'));
+    await click(button(host, '#qa-add'));
+    expect(calls.count).toBe(2);
+    expect(unhandled).toHaveLength(2);
+  });
+});
+
+describe('Keep a version of a clash', () => {
+  it('enables Keep again when the command rejects, and Keep works on the next click', async () => {
+    const { store, dealId } = await bigDeal();
+    const question = Object.values(store.get().questions)[0] as any;
+    const version = (id: string, from: string) => ({ id, by: 'A', from, at: '2026-11-09T16:00:00.000Z',
+      data: question, raw: question });
+    const conflict = { kind: 'question' as const, id: question.id, dealId,
+      versions: [version('v1', 'PC A'), version('v2', 'PC B')] };
+    const calls = rejectingDispatch(store);
+    const host = await mount(store, <ConflictView conflict={conflict} />);
+    await click(host.querySelector<HTMLElement>('[data-version="v1"]')!);
+    await click(button(host, '.cfl-keep'));
+    expect(calls.count).toBe(1);
+    expect(unhandled).toHaveLength(1);
+    expect(button(host, '.cfl-keep').disabled).toBe(false);
+    await click(button(host, '.cfl-keep'));
+    expect(calls.count).toBe(2);
   });
 });
