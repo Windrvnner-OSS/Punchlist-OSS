@@ -1754,7 +1754,9 @@ describe('who is using the app', () => {
     const holder = tokenHolder({}); const svc = new StandInService(); const offered = svc.offered;
     svc.models = async () => { await holder.get(); return offered; };
     const r = await nodeSession({ service: svc, local: local(), waitMs: 30, signingIn: () => false, signedOut: holder.waiting }).load();
-    expect(!r.ok && r.error).toEqual({ kind: 'rejected', message: 'Nobody is signed in. Enter an API key in Settings, then Retry.' });   // not 'unreachable': the start screen shows it
+    expect(!r.ok && r.error).toEqual({
+      kind: 'rejected', reason: 'signedOut', message: 'Nobody is signed in. Enter an API key in Settings, then Retry.',
+    });   // not 'unreachable': the start screen shows it
     holder.set('key');
   });
   it('with the single sign-on window closed (API keys off), start-up says to sign in, not to enter a key, and Retry opens the window again and waits on it', async () => {
@@ -1763,7 +1765,7 @@ describe('who is using the app', () => {
     let open = false; let opened = 0;
     const session = nodeSession({ service: svc, local: local(), waitMs: 30, signingIn: () => holder.waiting() && open, signedOut: () => holder.waiting() && !open, signInAgain: () => { opened++; open = true; } });
     const r = await session.load();
-    expect(!r.ok && r.error).toEqual({ kind: 'rejected', message: 'Nobody is signed in.' });
+    expect(!r.ok && r.error).toEqual({ kind: 'rejected', reason: 'signedOut', message: 'Nobody is signed in.' });
     // a load that is not the start screen's Retry (the offline bar's own retry) leaves the window closed
     expect((await session.load()).ok).toBe(false); expect(opened).toBe(0);
     // Retry: the window opens again, and start-up waits on it past the usual wait until the person signs in
