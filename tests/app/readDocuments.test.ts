@@ -48,6 +48,19 @@ describe('ListDocuments', () => {
     ]);
   });
 
+  it('lists a document id cited under two names once, with the first name seen', async () => {
+    const made = make();
+    const dealId = await emptyDeal(made);
+    await finding(made, dealId, 'One', cite('d1', 'Old name.pdf'));
+    await finding(made, dealId, 'Two', cite('d1', 'New name.pdf'));
+    const result = await list(made, dealId);
+    const inListOrder = dealFindings(made.store.get(), dealId);
+    const firstName = inListOrder[0].sources[0].doc; // the name of the first finding the list walks
+    expect(result.ok && result.value.items).toEqual([
+      { docId: 'd1', doc: firstName, findings: inListOrder.map((row) => row.id) },
+    ]);
+  });
+
   it('sorts by name and then id, whatever order the findings cite them in', async () => {
     const made = make();
     const dealId = await emptyDeal(made);

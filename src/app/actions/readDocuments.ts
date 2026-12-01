@@ -13,10 +13,14 @@ export type CitedDocument = { docId: string; doc: string; findings: string[] };
 /** The deal's cited documents (no port lists its folder), sorted by name and then id; each finding is listed once. */
 function citedDocuments(store: Store, dealId: string): CitedDocument[] {
   const byId = new Map<string, CitedDocument>();
+  const seen = new Map<string, Set<string>>(); // docId to the finding ids already listed for it
   for (const finding of dealFindings(store.get(), dealId)) {
     for (const source of finding.sources) {
       const row = byId.get(docKey(source)) ?? { docId: docKey(source), doc: source.doc, findings: [] };
-      if (!row.findings.includes(finding.id)) row.findings.push(finding.id);
+      const listed = seen.get(row.docId) ?? new Set<string>();
+      if (!listed.has(finding.id)) row.findings.push(finding.id);
+      listed.add(finding.id);
+      seen.set(row.docId, listed);
       byId.set(row.docId, row);
     }
   }
