@@ -19,7 +19,7 @@ import type { Repository, Transaction, Loaded, Version, SyncState, Recovered, Wr
 import {
   CURRENT_SCHEMA, CLASH_KINDS, Envelope, schemaOf, type AuditEntry, type ClashKind, type Operation, type RecordKind,
 } from '../domain/model';
-import { failedAs, failedWith, ok, fail, versionsOpen, type Result, type Failure } from '../domain/result';
+import { errorText, failedAs, failedWith, ok, fail, versionsOpen, type Result, type Failure } from '../domain/result';
 import { Combined, isLine, recKey, type Line, type RecChange, type RecState } from './changeLog';
 import { lineSchema, type Ver } from './changeLines';
 import { shareOwn, wholeLines } from './ownFile';
@@ -340,6 +340,11 @@ const UNREADABLE = { kind: 'unreachable' as const, message: 'The Punchlist folde
  * it): not "unreachable", which the window takes for being offline, since nothing is wrong with the connection
  */
 const LOCKED = { kind: 'failed' as const, message: 'Part of the Punchlist folder can’t be opened just now. Try again in a moment.' };
+/** The folder could not be listed: the failure that says so, with the text of what was thrown (#1646). */
+const unreadable = (error: unknown): Failure => ({
+  ...UNREADABLE,
+  message: `${UNREADABLE.message}: ${errorText(error)}`,
+});
 const NEWER = 'This was last changed on a newer version of Punchlist. Update this PC to change it.';
 // Said on screen as they are (an Undo's refusal, say), so they name no record id: the failure carries it as `recordId`.
 // A held draft's notice tells this refusal apart by its type (`versionsOpen`), not by its words.
@@ -535,7 +540,12 @@ export class LogRepository implements Repository {
     // the deals' own files come first: a sync client's copy of a deal's file whose name does not say its deal is read with them
     if (scope !== GLOBAL && !this.readScope(GLOBAL, names)) return false;
     let mine: string[];
-    try { mine = (names ?? this.o.shared.list()).filter((n) => CHANGE_FILE.test(n) && this.scopeOf(n) === scope); } catch { this.miss = UNREADABLE; return false; }
+    try {
+      mine = (names ?? this.o.shared.list()).filter((n) => CHANGE_FILE.test(n) && this.scopeOf(n) === scope);
+    } catch (error) {
+      this.miss = unreadable(error);
+      return false;
+    }
     const changed = new Set<string>(); const whole = this.readFiles(mine, changed);
     if (!whole) this.miss = LOCKED;
     // A file of the deal that cannot be opened just now leaves the deal unread: a read of it fails, not as unreachable (the window
@@ -548,7 +558,7 @@ export class LogRepository implements Repository {
     return true;
   }
   /** why the last read of a deal failed: the folder could not be listed, or one of its files would not open */
-  private miss: typeof UNREADABLE | typeof LOCKED = UNREADABLE;
+  private miss: Failure = UNREADABLE;
   /** announce the records, among those a deal's files changed, that were read before the deal (see readScope) */
   private tellEarlier(changed: Set<string>, scope: string) {
     this.tell([...changed].filter((k) => {
@@ -559,7 +569,13 @@ export class LogRepository implements Repository {
   /** Read every deal not read yet, now: for a caller that needs them all (a record whose deal is not known, say). False when the folder cannot be listed or a file will not open (`miss` says which). */
   private readAll(): boolean {
     if (this.allRead) return true;
-    let names: string[]; try { names = this.o.shared.list(); } catch { this.miss = UNREADABLE; return false; }
+    let names: string[];
+    try {
+      names = this.o.shared.list();
+    } catch (error) {
+      this.miss = unreadable(error);
+      return false;
+    }
     if (this.stepTimer) { clearTimeout(this.stepTimer); this.stepTimer = null; }
     for (const n of names) { const s = this.scopeOf(n); if (CHANGE_FILE.test(n) && !this.isRead(s) && !this.pending.includes(s)) this.pending.push(s); }
     // one that cannot be read ends this: the call fails anyway, and the others are read in the background meanwhile
@@ -1094,7 +1110,11 @@ export class LogRepository implements Repository {
     if (!pending.size) return read;
 
     let names: string[];
-    try { names = this.o.shared.list(); } catch { return fail(UNREADABLE); }
+    try {
+      names = this.o.shared.list();
+    } catch (error) {
+      return failedAs('unreachable', UNREADABLE.message, error);
+    }
     const changed = new Set<string>();
     const files = names.filter((name) => pending.has(name));
     // A getter can remember the confirmed receipt. Only a queued write can persist it here (#565).
