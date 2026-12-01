@@ -6,7 +6,7 @@ import { ApplyChecklistImport, PreviewChecklistImport } from '../../src/app/acti
 import { CATALOG } from '../../src/app/catalog';
 import { bringIn, undoBringIn } from '../../src/app/checklistImport';
 import { CreateDeal } from '../../src/app/commands/deals';
-import { LIST_CHANGED_SINCE_REVIEW } from '../../src/app/commands/checklist';
+import { LIST_CHANGED_SINCE_REVIEW, LIST_HAS_NO_ITEMS } from '../../src/app/commands/checklist';
 import { firmOf, listId } from '../../src/domain/checklist';
 import type { LineRead } from '../../src/domain/listRead';
 import { fail, ok } from '../../src/domain/result';
@@ -41,7 +41,8 @@ function modelReading(lines: string[]): LineRead[] {
 }
 
 /** A firm of three open deals whose model service reads, rewords and compares as the stand-ins say. */
-async function firmApp(overrides: { readList?: AiService['readList'] } = {}) {
+type StandIns = Pick<AiService, 'readList' | 'sameMeaning'>;
+async function firmApp(overrides: Partial<StandIns> = {}) {
   const app = recoveryApp();
   const { store } = app;
   await store.boot();
@@ -51,7 +52,7 @@ async function firmApp(overrides: { readList?: AiService['readList'] } = {}) {
     overrides.readList ?? (async () => ok({ lines: modelReading(lines) })));
   store.services.ai.readList = readList;
   store.services.ai.reword = async () => ok(REWORDS);
-  store.services.ai.sameMeaning = async () => ok({ pairs: [] });
+  store.services.ai.sameMeaning = overrides.sameMeaning ?? (async () => ok({ pairs: [] }));
   return { ...app, text, readList };
 }
 
@@ -192,5 +193,62 @@ describe('the checklist import actions on a general list of 300 items and 3 deal
     expect(ApplyChecklistImport.input.parse(preview)).toMatchObject({
       layer: 'broad', items: preview.items, rewords: preview.rewords, revisions: preview.revisions,
     });
+  });
+});
+
+describe('the checklist import preview against what the firm holds and what the model says', () => {
+  it('names the list it replaces and the revision it was previewed against', async () => {
+    const app = await firmApp();
+    const held = [{ text: 'Insurance is in place' }, { text: 'The model is audited' }];
+    expect((await bringIn(app.store, { layer: 'broad', name: '', items: held, file: '', fileDate: '' })).ok).toBe(true);
+    const preview = await previewed(app);
+    const { rev } = app.store.get().firmList[listId('broad', '')]!;
+    expect(preview.target).toEqual({ id: listId('broad', ''), replaces: held.length });
+    expect(preview.revisions).toEqual({ destination: rev });
+  });
+
+  it('adds a pair the model finds to those worded the same', async () => {
+    const pair = { a: 5, b: 6, inAgainst: false, why: 'Asks for the same agreement' };
+    const app = await firmApp({ sameMeaning: async () => ok({ pairs: [pair] }) });
+    const preview = await previewed(app);
+    expect(preview.duplicates).toHaveLength(REPEATS + 1);
+    expect(preview.duplicates).toContainEqual(pair);
+    expect(preview.asked).toEqual({ reword: 'done', same: 'done' });
+  });
+
+  it('says the duplicate check failed, rather than that it found none', async () => {
+    const unreachable = async () => fail({ kind: 'unreachable' as const, message: 'Unavailable' });
+    const preview = await previewed(await firmApp({ sameMeaning: unreachable }));
+    expect(preview.asked.same).toBe('unreachable');
+    const partly = async () => ok({ pairs: [], missed: { kind: 'failed' as const, at: [3, 4] } });
+    expect((await previewed(await firmApp({ sameMeaning: partly }))).missed).toEqual([3, 4]);
+  });
+
+  it('places a line the first reading missed by reading the list again, thoroughly', async () => {
+    const { lines } = pastedList();
+    const first = modelReading(lines).filter(({ n }) => n !== 2);
+    const app = await firmApp({
+      readList: async ({ thorough }) => ok({ lines: thorough ? modelReading(lines) : first }),
+    });
+    const preview = await previewed(app);
+    expect(app.readList.mock.calls.map(([request]) => request.thorough)).toEqual([undefined, true]);
+    expect(preview.items).toHaveLength(ITEMS);
+  });
+
+  it('refuses a list in two versions before asking the model', async () => {
+    const app = await firmApp();
+    const id = listId('broad', '');
+    const split = { [id]: { id, kind: 'firmList', versions: [{}, {}] } };
+    (app.store as unknown as { set: (state: unknown) => void }).set({ ...app.store.get(), conflicts: split });
+    const preview = await PreviewChecklistImport.run(app.store, { layer: 'broad', text: app.text });
+    expect(preview.ok ? null : preview.error.message).toBe('The general list has two versions. Choose one first');
+    expect(app.readList).not.toHaveBeenCalled();
+  });
+
+  it('refuses an empty paste when run directly', async () => {
+    const app = await firmApp();
+    const preview = await PreviewChecklistImport.run(app.store, { layer: 'broad', text: ' \n\t\n' });
+    expect(preview.ok ? null : preview.error).toEqual({ kind: 'rejected', message: LIST_HAS_NO_ITEMS });
+    expect(app.readList).not.toHaveBeenCalled();
   });
 });
