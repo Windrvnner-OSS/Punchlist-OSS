@@ -13,8 +13,8 @@ export const CheckAnswer = defineAction({
     answer: z.string().min(1).describe('The text of the answer to check against the question'),
   }),
   async run(store, input) {
-    const { addresses } = store.services.ai;
-    if (!addresses) return fail(rejected('Checking an answer is not available'));
-    return addresses(input);
+    const ai = store.services.ai;
+    if (!ai.addresses) return fail(rejected('Checking an answer is not available'));
+    return ai.addresses(input);
   },
 });

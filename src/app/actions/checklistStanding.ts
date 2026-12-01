@@ -9,8 +9,8 @@ export const ChecklistStanding = defineAction({
   confirms: false,
   input: z.object({ dealId: z.string().min(1).describe('The deal whose checklist to read') }),
   async run(store, input) {
-    const { checklist } = store.services.ai;
-    if (!checklist) return fail(rejected('The checklist is not available'));
-    return checklist(input.dealId);
+    const ai = store.services.ai;
+    if (!ai.checklist) return fail(rejected('The checklist is not available'));
+    return ai.checklist(input.dealId);
   },
 });

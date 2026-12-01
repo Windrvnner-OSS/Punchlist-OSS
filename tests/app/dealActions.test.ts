@@ -1,7 +1,7 @@
 // @vitest-environment node
 // The deal memo, deal brief, open gaps, checklist standing, ask and answer check are actions: each runs through the one
 // catalog and returns its result as data, and the window reacts to that data (#1625).
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { CATALOG } from '../../src/app/catalog';
 import { Ask } from '../../src/app/actions/ask';
 import { CheckAnswer } from '../../src/app/actions/checkAnswer';
@@ -253,6 +253,17 @@ describe('the ask action', () => {
     await Ask.run(made.store, { message: 'Which deal has the larger reserve?' });
     expect(seen[0].dealId).toBeUndefined();
     expect([...seen[0].dealIds].sort()).toEqual([first, second].sort());
+  });
+
+  it('refreshes the cached documents after an answer, and not when the answer throws', async () => {
+    const made = make({ ai: { answer: recordingAnswer([]) } });
+    const dealId = await largeDeal(made);
+    const touched = vi.spyOn(made.store, 'touchCached');
+    await Ask.run(made.store, { dealId, message: 'Q' });
+    expect(touched).toHaveBeenCalledTimes(1);
+    made.store.services.ai.answer = async () => { throw new Error('boom'); };
+    await expect(Ask.run(made.store, { dealId, message: 'Q' })).rejects.toThrow('boom');
+    expect(touched).toHaveBeenCalledTimes(1);
   });
 
   it('passes the conversation fields on as given', async () => {
