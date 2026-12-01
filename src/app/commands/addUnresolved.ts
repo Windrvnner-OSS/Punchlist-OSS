@@ -61,6 +61,9 @@ export const ChosenQuestion = z.object({
   approval: z.string().min(1).describe('A fingerprint of the link the person was shown, refused if it has changed'),
 });
 
+/** What a change of no questions and no links is refused with, shared with the apply action (#1627). */
+export const NOTHING_TO_ADD = 'Nothing to add';
+
 export const AddUnresolved = define({
   name: 'AddUnresolved',
   description: 'Add questions for unresolved checklist items and findings, and link open ones to them, in one change',
@@ -69,7 +72,7 @@ export const AddUnresolved = define({
     dealId: DealId,
     add: z.array(NewQuestion.and(Link)).describe('The new questions to add, each for an item or a finding'),
     link: z.array(ChosenQuestion.and(Link)).describe('Open questions to link to an item or a finding'),
-  }).refine((x) => x.add.length + x.link.length > 0, 'Nothing to add'),
+  }).refine((x) => x.add.length + x.link.length > 0, NOTHING_TO_ADD),
   targets: (_state, input) => [numbering(input.dealId), ...input.link.flatMap((link) => [
     link.questionId, ...(link.linkedFinding ? [link.linkedFinding] : []), ...(link.linkedItem ? [link.linkedItem] : []),
   ])],

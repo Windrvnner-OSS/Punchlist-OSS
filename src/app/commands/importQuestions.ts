@@ -63,7 +63,7 @@ export function importMatches(
   return withAccepted(matchQuestions(rows, pools), rows, accepted, known);
 }
 
-/** What an import of no rows is refused with. */
+/** What an import of no rows, or an issues list of no points, is refused with. */
 export const NOTHING_TO_IMPORT = 'Nothing to import';
 
 /** The input of the import, shared with the actions that preview and apply it. */

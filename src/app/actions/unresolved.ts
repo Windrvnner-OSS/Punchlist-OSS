@@ -8,12 +8,12 @@ import { defineAction } from '../action';
 import {
   changedSinceShown, prepareUnresolved, selectUnresolved, submitUnresolved, type SentLink, type UnresolvedPreview,
 } from '../addUnresolved';
-import { ChosenQuestion, NewQuestion } from '../commands/addUnresolved';
+import { ChosenQuestion, NewQuestion, NOTHING_TO_ADD } from '../commands/addUnresolved';
 import { unresolvedTargets, type Unresolved } from '../state';
 import type { Store } from '../store';
 import { linkApproval } from '../unresolvedLinks';
 import { DealId } from '../../domain/model';
-import { fail, ok } from '../../domain/result';
+import { fail, ok, rejected } from '../../domain/result';
 import { loadedDeal } from './loadedDeal';
 
 const { questionId, approval } = ChosenQuestion.shape;
@@ -98,6 +98,8 @@ export const ApplyUnresolved = defineAction({
   async run(store, input) {
     const loaded = await loadedDeal(store, input.dealId);
     if (!loaded.ok) return loaded;
+    // run() bypasses schema parsing, so the command's minimum is checked here, refused as the other applies refuse it
+    if (!input.points.length && !input.links.length) return fail(rejected(NOTHING_TO_ADD));
     // the sent points are rebuilt from the checklist's gaps before the submit reads it again, so it is read first here
     await store.refreshChecklist(input.dealId);
     const selected = sentSelection(store, input);

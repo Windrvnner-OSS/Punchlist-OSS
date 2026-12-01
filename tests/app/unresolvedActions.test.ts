@@ -4,14 +4,14 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ApplyUnresolved, PreviewUnresolved } from '../../src/app/actions/unresolved';
 import { changedSinceShown } from '../../src/app/addUnresolved';
-import { AddUnresolved } from '../../src/app/commands/addUnresolved';
+import { NOTHING_TO_ADD } from '../../src/app/commands/addUnresolved';
 import { CATALOG } from '../../src/app/catalog';
 import { CreateFinding, EditFinding } from '../../src/app/commands/findings';
 import { CreateQuestion, DeleteQuestion, SetResponse } from '../../src/app/commands/questions';
 import { Undo } from '../../src/app/commands/undo';
 import { dealQuestions, unresolvedTargets } from '../../src/app/state';
 import { Store } from '../../src/app/store';
-import { notFound, ok } from '../../src/domain/result';
+import { notFound, ok, rejected } from '../../src/domain/result';
 import type { AiService } from '../../src/ports';
 import { make, largeDeal, QUESTIONS, refusal } from './dealKit';
 
@@ -192,12 +192,11 @@ describe('the unresolved actions on a deal of 2,000 questions', { timeout: 120_0
     expect(operations(store)).toBe(before);
   });
 
-  it('refuses no points and no links with the command\'s own refusal, writing nothing', async () => {
+  it('refuses no points and no links as the other applies refuse nothing, writing nothing', async () => {
     const { store, dealId } = await unresolvedDeal();
     const before = operations(store);
-    const own = await store.dispatch(AddUnresolved, { dealId, add: [], link: [] });
     const applied = await ApplyUnresolved.run(store, { dealId, points: [], links: [] });
-    expect(refusal(applied)).toEqual(refusal(own));
+    expect(refusal(applied)).toEqual(rejected(NOTHING_TO_ADD));
     expect(operations(store)).toBe(before);
   });
 

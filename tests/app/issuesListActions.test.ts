@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { NOT_IN_PREVIEW } from '../../src/app/actions/importParts';
 import { ApplyIssuesList, PreviewIssuesList } from '../../src/app/actions/issuesList';
 import { CATALOG } from '../../src/app/catalog';
+import { NOTHING_TO_IMPORT } from '../../src/app/commands/importQuestions';
 import { Undo } from '../../src/app/commands/undo';
 import { Store } from '../../src/app/store';
 import { dealFindings } from '../../src/app/state';
@@ -147,6 +148,14 @@ describe('the issues list actions on a deal of 150 findings and a list of 120 po
     expect(refusal(await PreviewIssuesList.run(store, { dealId, text: ' ' }))).toMatchObject({
       message: 'Nothing to import',
     });
+  });
+
+  it('refuses no points with the command\'s text, as the other applies refuse nothing, writing nothing', async () => {
+    const { store, dealId } = await listDeal();
+    const before = operations(store);
+    const applied = await ApplyIssuesList.run(store, { dealId, doc: DOC, points: [] });
+    expect(refusal(applied)).toEqual(rejected(NOTHING_TO_IMPORT));
+    expect(operations(store)).toBe(before);
   });
 
   it.each([

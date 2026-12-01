@@ -16,10 +16,11 @@ const ImportInput = ImportQuestionsInput.partial({ answerResponded: true, accept
 type Input = z.infer<typeof ImportInput>;
 
 /** The deal's records, loaded for an import of at least one row. */
-function importable(store: Store, input: Input) {
+async function importable(store: Store, input: Input) {
+  const loaded = await loadedDeal(store, input.dealId);
+  if (!loaded.ok) return loaded;
   // run() bypasses schema parsing, so the one-row minimum is checked here too
-  if (!input.rows.length) return Promise.resolve(fail(rejected(NOTHING_TO_IMPORT)));
-  return loadedDeal(store, input.dealId);
+  return input.rows.length ? loaded : fail(rejected(NOTHING_TO_IMPORT));
 }
 
 /** What the import would do to the deal, from its records after they are loaded. */

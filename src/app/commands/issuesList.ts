@@ -13,6 +13,7 @@ import { ok, fail, notFound, rejected } from '../../domain/result';
 import { derivedId } from '../../domain/derivedId';
 import { key as wording, sha256Hex } from '../../domain/checklist';
 import { issuesListDestinations } from '../issuesListJoins';
+import { NOTHING_TO_IMPORT } from './importQuestions';
 
 /** what a finding's history says when an import marks it: its page leaves it out of the last change, as the mark itself says it */
 export const LISTED = 'Issues list imported';
@@ -54,10 +55,7 @@ function pointId(state: { findings: Record<string, unknown>; tombstones: Record<
   for (let k = 0; ; k++) { const id = derivedId('f', [dealId, m.doc, m.n, wording(m.text), String(k)]); if (!state.findings[id] && !state.tombstones[id] && !made.has(id)) return id; }
 }
 
-/** What an import of no points is refused with. */
-export const NOTHING_TO_IMPORT = 'Nothing to import';
-
-// the list: `doc`, its file's id (as the documents service gives it, from the file's bytes), and `list`, its file's name
+// the list: `doc`, its file's id (as the documents service gives it, from its bytes), and `list`, its file's name
 export const ImportIssuesListInput = z.object({
   dealId: DealId,
   doc: z.string().min(1).describe('The id of the list\'s file'),

@@ -1,7 +1,8 @@
 /** Preview and apply an issues list import: the preview writes no operation, the apply reports what it did (#1627). */
 import { z } from 'zod';
 import { defineAction } from '../action';
-import { ImportIssuesListInput, NOTHING_TO_IMPORT, RevertIssuesList } from '../commands/issuesList';
+import { NOTHING_TO_IMPORT } from '../commands/importQuestions';
+import { ImportIssuesListInput, RevertIssuesList } from '../commands/issuesList';
 import { importIssuesList, readPastedIssuesList, reviewIssuesList } from '../issuesList';
 import { dealFindings } from '../state';
 import { fail, ok, rejected } from '../../domain/result';
@@ -91,6 +92,8 @@ export const ApplyIssuesList = defineAction({
   async run(store, input) {
     const loaded = await loadedDeal(store, input.dealId);
     if (!loaded.ok) return loaded;
+    // run() bypasses schema parsing, so the one-point minimum is checked here too
+    if (!input.points.length) return fail(rejected(NOTHING_TO_IMPORT));
     if (!inPreview(store, input)) return fail(rejected(NOT_IN_PREVIEW));
     const list = { doc: input.doc, points: input.points };
     const review = reviewIssuesList(store.get(), input.dealId, list, new Set(input.separate));
