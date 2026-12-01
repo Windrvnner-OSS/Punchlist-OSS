@@ -158,8 +158,7 @@ export function ResolveDialog({ dealId, questionId }: { dealId: string; question
     setBusy(true);
     const r = await keepResponseVersion(store, dealId, q.id, pick, {
       merged: merged.text, fields, seen: seen.current,
-    });
-    setBusy(false);
+    }).finally(() => setBusy(false));
     if (!r.ok) {
       store.toast(r.error.message, 'warn');
       return;

@@ -50,8 +50,8 @@ export function CloseSettledDialog({ dealId }: { dealId: string }) {
     setBusy(true);
     setMoved(0);
     setFailed('');
-    const outcome = await closeSettledQuestions(store, dealId, pickedIds, 'close-settled-' + dealId);
-    setBusy(false);
+    const outcome = await closeSettledQuestions(store, dealId, pickedIds, 'close-settled-' + dealId)
+      .finally(() => setBusy(false));
     if (outcome.kind === 'changed') setMoved(outcome.count);
     if (outcome.kind === 'failed') setFailed(outcome.message);
     if (outcome.kind === 'closed') {
