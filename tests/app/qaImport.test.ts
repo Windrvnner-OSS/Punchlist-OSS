@@ -12,7 +12,6 @@ import { previewImport, proposeLayout, readImportBytes, type ImportTable } from 
 import { QaImportLayout } from '../../src/app/qaImportLayout';
 import { SetResponse } from '../../src/app/commands/questions';
 import { ImportQuestions, UndoLastImport, undoLastImportPlan } from '../../src/app/commands/importQuestions';
-import { TakeFromQaLog } from '../../src/app/commands/qaLogs';
 import { logOf, updateQaLog } from '../../src/app/qaLog';
 import { dealQuestions, qaChanged, qaKept, qaVersions } from '../../src/app/state';
 import { ok } from '../../src/domain/result';
@@ -325,7 +324,7 @@ function lenderReviewSheets() {
 
 it('keeps 120 accepted matches off the other sheet of a 2,000-question workbook (#1210)', async () => {
   await useKeptPort();
-  const app = recoveryApp(undefined, [UndoLastImport]);
+  const app = recoveryApp();
   const sheets = lenderReviewSheets();
   app.store.services.sheets = {
     ...app.store.services.sheets,
@@ -399,7 +398,7 @@ function mockLogUpdate(app: ReturnType<typeof recoveryApp>, rows: string[][]) {
 
 it('takes all 25 first responses typed only in a 2,376-question log (#1392)', async () => {
   await useKeptPort();
-  const app = recoveryApp(undefined, [TakeFromQaLog]);
+  const app = recoveryApp();
   try {
     const dealId = await recoveryDeal(app);
     const rows = portfolioLogRows(() => '');
@@ -436,7 +435,7 @@ it('takes all 25 first responses typed only in a 2,376-question log (#1392)', as
 
 it('keeps both exact responses in 120 conflicts on a 2,376-question log', async () => {
   await useKeptPort();
-  const app = recoveryApp(undefined, [TakeFromQaLog]);
+  const app = recoveryApp();
   try {
     const dealId = await recoveryDeal(app);
     const original = 'The data room holds the draft.';

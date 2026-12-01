@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { afterEach, expect, it, vi, type Mock } from 'vitest';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
-import { RecordQaLogExport, TakeFromQaLog } from '../../src/app/commands/qaLogs';
+import { RecordQaLogExport } from '../../src/app/commands/qaLogs';
 import { DeleteQuestion, SetResponse } from '../../src/app/commands/questions';
 import {
   exportQaLog, keepImportedLog, keptRowTaken, logOf, markQaLogSeen, updateQaLog, type QaLogUpdateOutcome,
@@ -31,7 +31,7 @@ const BUSY = ok({ status: 'later' as const, by: 'lender.team' });
 const apps: RecoveryApp[] = [];
 
 async function fixture(size = 216) {
-  const app = recoveryApp(undefined, [DeleteQuestion, TakeFromQaLog]);
+  const app = recoveryApp();
   apps.push(app);
   const dealId = await recoveryDeal(app);
   const { store } = app;

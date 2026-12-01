@@ -6,22 +6,35 @@ import { MemoryLocal } from '../../src/adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
 import { CreateDeal } from '../../src/app/commands/deals';
-import { CreateQuestion, EditQuestionField, SetQuestionStatus, SetResponse, DeleteQuestion, RestoreQuestion } from '../../src/app/commands/questions';
+import {
+  CreateQuestion,
+  EditQuestionField,
+  SetQuestionStatus,
+  SetResponse,
+  DeleteQuestion,
+  RestoreQuestion,
+} from '../../src/app/commands/questions';
 import { CreateFinding, EditFinding } from '../../src/app/commands/findings';
-import { RestoreQuestionSnapshot } from '../../src/app/commands/drafts';
-import { registry } from '../../src/app/commands/undo';
 import { dealQuestions, dealFindings } from '../../src/app/state';
 import { Question, Finding, Deal, Tombstone, CURRENT_SCHEMA } from '../../src/domain/model';
 import '../ui/keptTextSession';
 import { visibleDeletedNotes as deletedOf } from '../../src/app/deletedView';
 
-const COMMANDS = [CreateDeal, CreateQuestion, EditQuestionField, SetQuestionStatus, SetResponse, DeleteQuestion, RestoreQuestion, CreateFinding, EditFinding, RestoreQuestionSnapshot];
-for (const c of COMMANDS) registry.set(c.name, c);
 let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 12, 9, 0, 0, t++)).toISOString() };
 let n = 0; const ids = { next: (p: string) => `${p}_01HFWDXXXXXXXXXXXXV${String(n++).padStart(7, '0')}` };
 function make(kv = disk()) {
   const opts = { latency: [0, 0] as [number, number] }; const repo = memRepo(clock.now, kv);
-  const store = new Store({ repo, ai: mockAi(opts, repo) as any, docs: mockDocuments(opts), fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec, session: mockSession(opts), local: new MemoryLocal(), clock, ids }, COMMANDS);
+  const store = new Store({
+    repo,
+    ai: mockAi(opts, repo) as any,
+    docs: mockDocuments(opts),
+    fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) },
+    sheets: csvCodec,
+    session: mockSession(opts),
+    local: new MemoryLocal(),
+    clock,
+    ids,
+  });
   return { store, repo, kv };
 }
 /** what a newer build on another PC put on a record: fields this build does not know, in an ordinary change to it */

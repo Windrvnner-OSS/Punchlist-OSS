@@ -23,15 +23,15 @@ No behavior changes: a move, not a redesign.
    `IndexedKeptImports`) sits outside the Store and the browser adapters need `window`: a later CLI wires its own
    (desktop bridge or backend adapters). Store, `src/backend`, `src/domain`, `src/ports` import nothing from `src/ui`
    or `src/shell`, and the Store already runs under Node in `tests/desktop/bridge.test.ts`. Navigation intent is
-   written to `location.hash` from many screens (`conversation.tsx` `navigate` is the existing pattern). The command registry (`COMMANDS`) is assembled in `src/shell/common.tsx`, next to `render`, so
-   nothing without a window can reuse it.
+   written to `location.hash` from many screens (`conversation.tsx` `navigate` is the existing pattern). The command list (`COMMANDS`) is in `src/app/commands/all.ts`, and the Store owns the lookup built
+   from it, so nothing about the commands needs a window.
 
 ## Goals
 
 - The 60 tracked lines are moved to `src/app` or `src/backend`, each with a test there; the baseline entries are removed.
 - Any rule found by the audit in item 2 is moved the same way.
 - Module-level screen state that is business state (pending asks, route intent) moves under the Store.
-- `src/app` and below touch no `window`, `document` or `location`; the command registry lives outside the shell's
+- `src/app` and below touch no `window`, `document` or `location`; the command list lives in `src/app/commands/all.ts`, outside the shell's
   window code, so a headless entry point can be built later (step 5).
 
 ## Non-goals
@@ -50,8 +50,8 @@ C. Convert every feature to a command first. Rejected: redesign beyond the ask; 
 ## Order of PRs
 
 1. Headless seam: remove the three browser-global uses from the Store (hash, event, animation frame: the UI does that
-   work through a subscription, the existing `navigate` pattern) and move the `COMMANDS` list out of
-   `src/shell/common.tsx`, updating docs/architecture.md lines 26 and 49 in the same PR.
+   work through a subscription, the existing `navigate` pattern) and keep the `COMMANDS` list in
+   `src/app/commands/all.ts`, with the Store owning the lookup, and update docs/architecture.md in the same PR.
 2. Only the module-level state the audit finds is business state (`placeKept.waiting`, `nav.pending` candidates).
 3. The 18 sub-issues, grouped by file: qa.tsx, conflict.tsx, timers (#1407), then the single-line ones.
 4. Audit sweep of rules only, not formatting: timers, `.sort(`/`.filter(` and the other constructs the check lists as

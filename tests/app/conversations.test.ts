@@ -10,11 +10,9 @@ import { Store } from '../../src/app/store';
 import { memRepo, disk, type Disk, type MemRepo } from '../adapters/memRepo';
 import { MemoryLocal } from '../../src/adapters/local';
 import { mockAi, mockDocuments, mockSession, mockFirstPass , mockAttachedId } from '../../src/adapters/mocks';
-import { CreateDeal, AddFolders, DeleteDeal, RecordIndexingProgress } from '../../src/app/commands/deals';
-import { CreateQuestion, EditQuestionField, SetQuestionStatus, SetResponse, DeleteQuestion, RestoreQuestion, UseAsResponse } from '../../src/app/commands/questions';
-import { RequestDraft, ApplyDraft, RecoverDrafts, DiscardDraft, AcceptDraft, RestoreQuestionSnapshot } from '../../src/app/commands/drafts';
-import { CreateFinding, SetFindingStatus, ReviewFinding, DeleteFinding, RestoreFinding, RestoreFindingSnapshot, Reassess, ApplyReassessment, AttachDocumentToFinding } from '../../src/app/commands/findings';
-import { registry } from '../../src/app/commands/undo';
+import { CreateDeal } from '../../src/app/commands/deals';
+import { CreateQuestion, SetResponse, UseAsResponse } from '../../src/app/commands/questions';
+import { CreateFinding } from '../../src/app/commands/findings';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import {
   ask, retry, convKey, conversationDocs, docIndex, suggestions, useAnswer, answerText, askVerdict, type Scope,
@@ -26,13 +24,6 @@ import { dealFindings } from '../../src/app/state';
 import type { AiService, DocumentService, LocalStore } from '../../src/ports';
 import { ok, fail } from '../../src/domain/result';
 
-const COMMANDS = [
-  CreateDeal, AddFolders, DeleteDeal, RecordIndexingProgress, CreateQuestion, EditQuestionField, SetQuestionStatus,
-  SetResponse, DeleteQuestion, RestoreQuestion, UseAsResponse, RequestDraft, ApplyDraft, RecoverDrafts, DiscardDraft,
-  AcceptDraft, RestoreQuestionSnapshot, CreateFinding, SetFindingStatus, ReviewFinding, DeleteFinding, RestoreFinding,
-  RestoreFindingSnapshot, Reassess, ApplyReassessment, AttachDocumentToFinding, SetDealMember,
-];
-for (const c of COMMANDS) registry.set(c.name, c);
 let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 9, 10, 0, 0, t++)).toISOString() };
 let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(seq++).padStart(7, '0')}` };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -40,7 +31,17 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 function make(over: { ai?: Partial<AiService>; docs?: Partial<DocumentService>; kv?: Disk; local?: LocalStore; repo?: MemRepo } = {}) {
   const opts = { latency: [0, 0] as [number, number] }; const kv = over.kv ?? disk(); const local = over.local ?? new MemoryLocal();
   const repo = over.repo ?? memRepo(clock.now, kv);                     // a second window of the same PC shares its store
-  const store = new Store({ repo, ai: { ...mockAi(opts, repo), ...over.ai }, docs: { ...mockDocuments(opts), ...over.docs }, fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec, session: mockSession(opts), local, clock, ids }, COMMANDS);
+  const store = new Store({
+    repo,
+    ai: { ...mockAi(opts, repo), ...over.ai },
+    docs: { ...mockDocuments(opts), ...over.docs },
+    fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) },
+    sheets: csvCodec,
+    session: mockSession(opts),
+    local,
+    clock,
+    ids,
+  });
   return { store, kv, repo, local };
 }
 async function deal(store: Store, name = 'Datum') { await store.boot(); await store.dispatch(CreateDeal, { name, folders: [] }); const id = Object.values(store.get().deals).find((d) => d.name === `Project ${name}`)!.id; await store.loadDeal(id); return id; }

@@ -5,17 +5,14 @@ import { expect, it } from 'vitest';
 import { MemoryLocal } from '../../src/adapters/local';
 import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
 import { csvCodec } from '../../src/adapters/spreadsheet';
-import { COMMANDS } from '../../src/app/commands/all';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
-import { registry } from '../../src/app/commands/undo';
 import { addPasted } from '../../src/app/pastedQuestions';
 import { dealQuestions } from '../../src/app/state';
 import { Store } from '../../src/app/store';
 import { dealList } from '../backend/dealList';
 import { disk, memRepo } from '../adapters/memRepo';
 
-for (const command of COMMANDS) registry.set(command.name, command);
 const at = new Date(2026, 10, 25, 0, 10).toISOString();
 const clock = { now: () => at };
 let seq = 0;
@@ -35,7 +32,7 @@ async function start() {
     repo, ai: mockAi(opts, repo), docs: mockDocuments(opts),
     fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true, value: 'saved' as const }) },
     sheets: csvCodec, session: mockSession(opts), local: new MemoryLocal(), clock, ids,
-  }, COMMANDS);
+  });
   await store.boot();
   await store.dispatch(CreateDeal, { name: 'Southridge', folders: [] });
   const dealId = Object.keys(store.get().deals)[0];

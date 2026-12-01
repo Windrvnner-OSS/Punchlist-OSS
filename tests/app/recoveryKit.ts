@@ -1,26 +1,15 @@
 /** Real journal and record storage, copied at a controlled interruption boundary. */
+import { CreateDeal } from '../../src/app/commands/deals';
 import { Store } from '../../src/app/store';
 import { MemoryLocal } from '../../src/adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
-import { CreateDeal } from '../../src/app/commands/deals';
-import { CreateQuestion, SetResponse } from '../../src/app/commands/questions';
-import { CreateFinding, SetFindingStatus } from '../../src/app/commands/findings';
-import { AddDealItems, SetItemsOff } from '../../src/app/commands/checklist';
-import { ImportQuestions } from '../../src/app/commands/importQuestions';
-import { KeepQaLog, RecordQaLogExport } from '../../src/app/commands/qaLogs';
-import type { Command } from '../../src/app/command';
 import { memRepo, disk, type Disk } from '../adapters/memRepo';
 import type { Transaction } from '../../src/ports';
 
-const commands = [
-  CreateDeal, CreateQuestion, SetResponse, CreateFinding, SetFindingStatus,
-  AddDealItems, SetItemsOff, ImportQuestions,
-  KeepQaLog, RecordQaLogExport,
-];
 let sequence = 0;
 
-export function recoveryApp(saved = disk(), moreCommands: Command<any>[] = []) {
+export function recoveryApp(saved = disk()) {
   const clock = { now: () => new Date(Date.UTC(2026, 10, 19, 10, 0, 0, sequence++)).toISOString() };
   const repo = memRepo(clock.now, saved);
   const options = { latency: [0, 0] as [number, number] };
@@ -34,7 +23,7 @@ export function recoveryApp(saved = disk(), moreCommands: Command<any>[] = []) {
     fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true, value: 'saved' }) },
     session: mockSession(options), local: new MemoryLocal(), clock,
     ids: { next: (kind) => `${kind}_01HZZZZZZZZZZZZZZZZ${String(sequence++).padStart(7, '0')}` },
-  }, [...commands, ...moreCommands]);
+  });
   return { store, repo, saved };
 }
 export type RecoveryApp = ReturnType<typeof recoveryApp>;

@@ -10,7 +10,6 @@ import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { ask, convKey, type Scope } from '../../src/app/conversations';
 import { CreateDeal } from '../../src/app/commands/deals';
-import { registry } from '../../src/app/commands/undo';
 import type { KeptMessage } from '../../src/ports';
 import { Mem, Tearing } from './reviewKit';
 import { wholeLines } from '../../src/backend/ownFile';
@@ -144,7 +143,6 @@ describe('conversations in the synced folder', () => {
   });
 
   it('the app: asked at the office, the conversation is on the home PC when it starts, and carries on there', async () => {
-    registry.set(CreateDeal.name, CreateDeal);
     // each PC is an install of its own, on one shared folder for the records and one for the conversations
     const shared = new Mem(); const records = new Mem(); const opts = { latency: [0, 0] as [number, number] }; let n = 0;
     const app = (pc: string) => {
@@ -161,8 +159,7 @@ describe('conversations in the synced folder', () => {
           conversations: conversationLog({ shared, local: new Mem(), installId: pc, user: () => 'adoe', clock }),
           clock: { now: clock },
           ids: { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(n++).padStart(7, '0')}` },
-        },
-        [CreateDeal],
+        }
       );
     };
     const office = app('office'); await office.boot(); await office.dispatch(CreateDeal, { name: 'Proseware', folders: [] });
@@ -285,7 +282,18 @@ describe('conversations in the synced folder', () => {
   it('an answer retried here wins over the failed copy kept earlier, and is kept once the folder is back', async () => {
     const shared = new Refusing();
     const kept = conversationLog({ shared, local: new Mem(), installId: 'pc', user: () => 'adoe', clock });
-    const store = new Store({ repo: memRepo(clock), ai: mockAi({ latency: [0, 0] }), docs: mockDocuments({}), fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec, session: mockSession({ latency: [0, 0] }), local: new MemoryLocal(), conversations: kept, clock: { now: clock }, ids: { next: (p: string) => `${p}_${t++}` } } as any, []);
+    const store = new Store({
+      repo: memRepo(clock),
+      ai: mockAi({ latency: [0, 0] }),
+      docs: mockDocuments({}),
+      fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) },
+      sheets: csvCodec,
+      session: mockSession({ latency: [0, 0] }),
+      local: new MemoryLocal(),
+      conversations: kept,
+      clock: { now: clock },
+      ids: { next: (p: string) => `${p}_${t++}` },
+    } as any);
     await store.boot();
     const at = clock(); const q = { id: 'q1', role: 'me' as const, text: 'Q', state: 'done' as const, at };
     store.setThread('all:c1', [q, { id: 'a1', role: 'ai', text: '', state: 'failed', at }]); await new Promise((r) => setTimeout(r, 5));

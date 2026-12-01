@@ -455,6 +455,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   checkbox (#1238).
 - Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in
   `src/ui` (#1384).
+- The window, a command-line program and an MCP server call one list of actions that runs in the backend, and only
+  display work stays in the window (#1619).
 
 ## Deal screen
 

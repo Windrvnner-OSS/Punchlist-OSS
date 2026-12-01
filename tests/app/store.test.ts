@@ -2,17 +2,19 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { Store, STALE_MS } from '../../src/app/store';
 import { memRepo, disk, refuse, quota, toAQuestion, type MemRepo } from '../adapters/memRepo';
 import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
-import { CreateDeal, AddFolders, DeleteDeal, RecordIndexingProgress } from '../../src/app/commands/deals';
-import { CreateQuestion, EditQuestionField, SetQuestionStatus, SetResponse, DeleteQuestion, RestoreQuestion } from '../../src/app/commands/questions';
-import { RequestDraft, ApplyDraft, RecoverDrafts, DiscardDraft, AcceptDraft, RestoreQuestionSnapshot } from '../../src/app/commands/drafts';
-import { CreateFinding, SetFindingStatus, ReviewFinding, DeleteFinding, RestoreFinding, RestoreFindingSnapshot, Reassess, ApplyReassessment } from '../../src/app/commands/findings';
-import { registry } from '../../src/app/commands/undo';
+import { CreateDeal } from '../../src/app/commands/deals';
+import {
+  CreateQuestion,
+  EditQuestionField,
+  SetQuestionStatus,
+  SetResponse,
+  DeleteQuestion,
+} from '../../src/app/commands/questions';
+import { RequestDraft } from '../../src/app/commands/drafts';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { MemoryLocal } from '../../src/adapters/local';
 import type { Repository } from '../../src/ports';
 
-export const COMMANDS = [CreateDeal, AddFolders, DeleteDeal, RecordIndexingProgress, CreateQuestion, EditQuestionField, SetQuestionStatus, SetResponse, DeleteQuestion, RestoreQuestion, RequestDraft, ApplyDraft, RecoverDrafts, DiscardDraft, AcceptDraft, RestoreQuestionSnapshot, CreateFinding, SetFindingStatus, ReviewFinding, DeleteFinding, RestoreFinding, RestoreFindingSnapshot, Reassess, ApplyReassessment];
-for (const c of COMMANDS) registry.set(c.name, c);
 
 let t = 0;
 const clock = { now: () => new Date(Date.UTC(2026, 10, 9, 10, 0, 0, t++)).toISOString() };
@@ -22,7 +24,17 @@ const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(seq++).padS
 function makeStore(kv = disk(), repo?: Repository, local = new MemoryLocal()) {
   const r = repo ?? memRepo(clock.now, kv);
   const opts = { latency: [0, 0] as [number, number] };
-  const store = new Store({ repo: r, ai: mockAi(opts), docs: mockDocuments(opts), fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec, session: mockSession(opts), local, clock, ids }, COMMANDS);
+  const store = new Store({
+    repo: r,
+    ai: mockAi(opts),
+    docs: mockDocuments(opts),
+    fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) },
+    sheets: csvCodec,
+    session: mockSession(opts),
+    local,
+    clock,
+    ids,
+  });
   return { store, kv, repo: r };
 }
 

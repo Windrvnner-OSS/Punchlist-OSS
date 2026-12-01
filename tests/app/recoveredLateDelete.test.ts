@@ -41,7 +41,7 @@ async function withHeldDelete(check: (world: Recovery) => Promise<void>, windows
     }));
     const stores = [B.store];
     if (windows === 2) {
-      const other = new Store(B.store.services, [DeleteQuestion]);
+      const other = new Store(B.store.services);
       await other.boot();
       await other.loadDeal(dealId, { gaps: false });
       stores.push(other);

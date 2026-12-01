@@ -2,7 +2,6 @@
 // The issues list import as kept on this PC, the import that lets it go, and a finding's points grouped by list (#951).
 import { expect, it } from 'vitest';
 import { MemoryKeptImports } from '../../src/adapters/keptImports';
-import { ImportIssuesList } from '../../src/app/commands/issuesList';
 import {
   importKey, initializeKeptImports, keepImport, keptImport, keptImportsReady,
 } from '../../src/app/keptImports';
@@ -51,7 +50,7 @@ it('reads back a kept list and its marks, and opens fresh past a damaged one', a
 
 it('lets the kept list go while the import runs and keeps it again when the import fails', async () => {
   await keptPort();
-  const app = recoveryApp(undefined, [ImportIssuesList]);
+  const app = recoveryApp();
   try {
     const dealId = await recoveryDeal(app);
     const key = importKey.issues(dealId);

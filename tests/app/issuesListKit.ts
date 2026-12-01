@@ -26,7 +26,8 @@ export function planIssuesListSeed(
     const at = clock.now();
     const opId = ids.next('op');
     const parsed = CreateFinding.input.parse(input);
-    const planned = CreateFinding.plan(store.get(), parsed, { at, actor, firm: FIRM, opId, ids });
+    const context = { at, actor, firm: FIRM, opId, ids, commands: store.commands };
+    const planned = CreateFinding.plan(store.get(), parsed, context);
     if (!planned.ok) throw new Error(planned.error.message);
     return { plan: planned.value, at, opId };
   });

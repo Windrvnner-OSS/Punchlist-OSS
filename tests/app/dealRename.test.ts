@@ -24,7 +24,7 @@ afterEach(async () => {
 });
 
 async function fixture(kept?: string) {
-  app = recoveryApp(undefined, [EditDeal]);
+  app = recoveryApp();
   const id = await recoveryDeal(app);
   const local = new MemoryLocal();
   if (kept !== undefined) {
@@ -260,7 +260,7 @@ it.each(['same box', 'restarted app'] as const)('saves typing kept through a sav
     saveKeptDrafts();
     app.store.closing();
     await app.repo.close();
-    app = recoveryApp(app.saved, [EditDeal]);
+    app = recoveryApp(app.saved);
     await app.store.boot();
     await app.store.loadDeal(id, { gaps: false });
     target = (await start()).header();

@@ -10,11 +10,22 @@ import { CreateDeal, EditDeal, DeleteDeal, withProject, dealNameRoom } from '../
 import { SetDealMember } from '../../src/app/commands/members';
 import { checkedOffer } from '../../src/app/answerOffer';
 import { nameDir } from '../../src/ui/hooks';
-import { CreateQuestion, DeleteQuestion, RestoreQuestion, EditQuestionField, SetResponse, SetQuestionStatus } from '../../src/app/commands/questions';
-import { CreateFinding, EditFinding, ReviewFinding, DeleteFinding, RestoreFinding, RestoreFindingSnapshot, ApplyReassessment } from '../../src/app/commands/findings';
-import { ImportQuestions, RevertImport } from '../../src/app/commands/importQuestions';
-import { RecoverDrafts, RestoreQuestionSnapshot } from '../../src/app/commands/drafts';
-import { registry } from '../../src/app/commands/undo';
+import {
+  CreateQuestion,
+  DeleteQuestion,
+  RestoreQuestion,
+  SetResponse,
+  SetQuestionStatus,
+} from '../../src/app/commands/questions';
+import {
+  CreateFinding,
+  EditFinding,
+  ReviewFinding,
+  DeleteFinding,
+  RestoreFinding,
+  ApplyReassessment,
+} from '../../src/app/commands/findings';
+import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { dealFindings, dealQuestions, dealHash, pageHash, DEAL_PAGES, itemStanding } from '../../src/app/state';
 import type { ChecklistRow } from '../../src/ports';
 import { previewImport, proposeLayout, readImportBytes } from '../../src/app/transfer';
@@ -24,9 +35,6 @@ import { searchGroups, allHits, fold, GROUP_SHOWN } from '../../src/app/search';
 import { prepareImport, suggestMapping } from '../../src/domain/importExport';
 import { toParagraphs, withoutMarkers, splitCited } from '../../src/domain/cite';
 
-const COMMANDS = [RestoreQuestionSnapshot, SetQuestionStatus, ApplyReassessment, CreateDeal, EditDeal, CreateQuestion, DeleteQuestion, RestoreQuestion, EditQuestionField, SetResponse, CreateFinding, EditFinding, ReviewFinding, DeleteFinding, RestoreFinding, RestoreFindingSnapshot, ImportQuestions, RevertImport, RecoverDrafts];
-COMMANDS.push(SetDealMember);   // the offered-page test takes a deal off the person's list
-for (const c of COMMANDS) registry.set(c.name, c);
 let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 9, 16, 0, 0, t++)).toISOString() };
 let seq = 0; const ids = { next: (p: string) => `${p}_01HYYYYYYYYYYYYYYYV${String(seq++).padStart(7, '0')}` };
 /** a log that doesn't start at A1, on the second sheet, with headings the app's own rules don't know: as LibreOffice reads it */
@@ -35,7 +43,17 @@ const ODD: Sheet[] = [{ name: 'Cover', grid: [['Project Proseware'], ['Confident
 const codec: SpreadsheetCodec = { ...csvCodec, async read(bytes, name, opts) { if (name !== 'odd.xlsx') return csvCodec.read(bytes, name, opts); const t = tableFrom(ODD, opts); return t ? { ok: true, value: t } : { ok: false, error: { kind: 'invalid', message: 'The file has no rows' } }; } };
 function make(local = new MemoryLocal(), ai: Record<string, unknown> = {}) {
   const opts: MockOptions = { latency: [0, 0] }; const repo = memRepo(clock.now);
-  const store = new Store({ repo, ai: { ...mockAi(opts, repo), ...ai } as any, docs: mockDocuments(opts), fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: codec, session: mockSession(opts), local, clock, ids }, COMMANDS);
+  const store = new Store({
+    repo,
+    ai: { ...mockAi(opts, repo), ...ai } as any,
+    docs: mockDocuments(opts),
+    fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) },
+    sheets: codec,
+    session: mockSession(opts),
+    local,
+    clock,
+    ids,
+  });
   return { store, repo, opts, local };
 }
 async function deal(m: ReturnType<typeof make>, name: string, firstPass = false) {

@@ -10,10 +10,8 @@ import { memRepo, disk } from '../adapters/memRepo';
 import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
 import { CreateDeal, RecordIndexingProgress } from '../../src/app/commands/deals';
 import { CreateQuestion } from '../../src/app/commands/questions';
-import { RequestDraft, ApplyDraft } from '../../src/app/commands/drafts';
 import { draftAll } from '../../src/app/drafting';
 import { ok } from '../../src/domain/result';
-import { registry } from '../../src/app/commands/undo';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { MemoryLocal } from '../../src/adapters/local';
 import { connection } from '../../src/app/connection';
@@ -22,8 +20,6 @@ import { nodeFolder } from '../../src/backend/nodeFolder';
 import { StandInService } from '../../src/backend/service';
 import type { AiSignIn, Session } from '../../src/ports';
 
-const COMMANDS = [CreateDeal, RecordIndexingProgress, CreateQuestion, RequestDraft, ApplyDraft];
-for (const c of COMMANDS) registry.set(c.name, c);
 let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 17, 10, 0, 0, t++)).toISOString() };
 let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(seq++).padStart(7, '0')}` };
 const tick = (ms = 5) => new Promise((r) => setTimeout(r, ms));
@@ -37,7 +33,18 @@ const drafted: string[] = [];   // the questions the model was asked to draft, b
 function makeStore(signin: AiSignIn, session?: Session, draftMs = 0) {
   const opts = { latency: [0, 0] as [number, number] };
   const ai = { ...mockAi(opts), draft: async (i: { questionId: string }) => { drafted.push(i.questionId); await tick(draftMs); return ok({ status: 'found' as const, text: 'Provided in the data room, folder 2.2.', sources: [] }); } };
-  return new Store({ repo: memRepo(clock.now, disk()), ai, docs: mockDocuments(opts), fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec, session: session ?? mockSession(opts), local: new MemoryLocal(), clock, ids, signin }, COMMANDS);
+  return new Store({
+    repo: memRepo(clock.now, disk()),
+    ai,
+    docs: mockDocuments(opts),
+    fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) },
+    sheets: csvCodec,
+    session: session ?? mockSession(opts),
+    local: new MemoryLocal(),
+    clock,
+    ids,
+    signin,
+  });
 }
 
 describe('read-only while nobody is signed in', () => {
@@ -64,7 +71,17 @@ describe('read-only while nobody is signed in', () => {
   });
   it('without a sign-in service (the browser demo) nothing is ever read-only', async () => {
     const opts = { latency: [0, 0] as [number, number] };
-    const store = new Store({ repo: memRepo(clock.now, disk()), ai: mockAi(opts), docs: mockDocuments(opts), fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec, session: mockSession(opts), local: new MemoryLocal(), clock, ids }, COMMANDS);
+    const store = new Store({
+      repo: memRepo(clock.now, disk()),
+      ai: mockAi(opts),
+      docs: mockDocuments(opts),
+      fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) },
+      sheets: csvCodec,
+      session: mockSession(opts),
+      local: new MemoryLocal(),
+      clock,
+      ids,
+    });
     await store.boot(); store.watchSignIn(10); await tick(20);
     expect(store.readOnly()).toBeNull(); expect(store.get().signin).toBeUndefined();
   });

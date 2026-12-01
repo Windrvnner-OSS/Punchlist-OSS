@@ -2,11 +2,9 @@ import { describe, it, expect } from 'vitest';
 import { Store } from '../../src/app/store';
 import { memRepo, disk, refuseNext, refuse, quota, toAQuestion, ELSEWHERE, type MemRepo } from '../adapters/memRepo';
 import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
-import { CreateDeal, AddFolders, DeleteDeal, RecordIndexingProgress } from '../../src/app/commands/deals';
-import { CreateQuestion, EditQuestionField, SetQuestionStatus, SetResponse, DeleteQuestion, RestoreQuestion } from '../../src/app/commands/questions';
-import { RequestDraft, ApplyDraft, RecoverDrafts, DiscardDraft, AcceptDraft, RestoreQuestionSnapshot } from '../../src/app/commands/drafts';
-import { CreateFinding, SetFindingStatus, ReviewFinding, DeleteFinding, RestoreFinding, RestoreFindingSnapshot, Reassess, ApplyReassessment } from '../../src/app/commands/findings';
-import { registry } from '../../src/app/commands/undo';
+import { CreateDeal } from '../../src/app/commands/deals';
+import { CreateQuestion, EditQuestionField, SetResponse, DeleteQuestion } from '../../src/app/commands/questions';
+import { RequestDraft, DiscardDraft, AcceptDraft } from '../../src/app/commands/drafts';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { MemoryLocal } from '../../src/adapters/local';
 import { isDraftStale } from '../../src/domain/transitions';
@@ -14,8 +12,6 @@ import { draftAll, typingIn, eligibleForDraft } from '../../src/app/drafting';
 import type { AiService } from '../../src/ports';
 import { ok, fail } from '../../src/domain/result';
 
-const COMMANDS = [CreateDeal, AddFolders, DeleteDeal, RecordIndexingProgress, CreateQuestion, EditQuestionField, SetQuestionStatus, SetResponse, DeleteQuestion, RestoreQuestion, RequestDraft, ApplyDraft, RecoverDrafts, DiscardDraft, AcceptDraft, RestoreQuestionSnapshot, CreateFinding, SetFindingStatus, ReviewFinding, DeleteFinding, RestoreFinding, RestoreFindingSnapshot, Reassess, ApplyReassessment];
-for (const c of COMMANDS) registry.set(c.name, c);
 let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 9, 10, 0, 0, t++)).toISOString() };
 let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(seq++).padStart(7, '0')}` };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -24,7 +20,17 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const foundDraft: AiService['draft'] = async (i) => ok({ status: 'found', text: `The documents bear on this: ${i.questionText}`, sources: [{ doc: 'Information memorandum.pdf', loc: 'p. 22', docId: 'doc_im' }, { doc: 'Credit agreement (draft 1).pdf', loc: 'p. 142', docId: 'doc_fa' }] });
 function make(ai?: Partial<AiService>, kv = disk()) {
   const opts = { latency: [0, 0] as [number, number] };
-  const store = new Store({ repo: memRepo(clock.now, kv), ai: { ...mockAi(opts), draft: foundDraft, ...ai }, docs: mockDocuments(opts), fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec, session: mockSession(opts), local: new MemoryLocal(), clock, ids }, COMMANDS);
+  const store = new Store({
+    repo: memRepo(clock.now, kv),
+    ai: { ...mockAi(opts), draft: foundDraft, ...ai },
+    docs: mockDocuments(opts),
+    fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) },
+    sheets: csvCodec,
+    session: mockSession(opts),
+    local: new MemoryLocal(),
+    clock,
+    ids,
+  });
   return { store, kv };
 }
 async function dealWithQuestion(store: Store, text = 'Please confirm the lock-up test.') {
@@ -265,7 +271,17 @@ describe('the firm name', () => {
   });
   it('preferences saved with a firm name from before load without it', async () => {
     const local = new MemoryLocal(); local.write('prefs', { theme: 'dark', model: null, firm: 'Old Name' });
-    const store = new Store({ repo: memRepo(clock.now), ai: mockAi({ latency: [0, 0] }), docs: mockDocuments({ latency: [0, 0] }), fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec, session: mockSession({ latency: [0, 0] }), local, clock, ids }, COMMANDS);
+    const store = new Store({
+      repo: memRepo(clock.now),
+      ai: mockAi({ latency: [0, 0] }),
+      docs: mockDocuments({ latency: [0, 0] }),
+      fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) },
+      sheets: csvCodec,
+      session: mockSession({ latency: [0, 0] }),
+      local,
+      clock,
+      ids,
+    });
     await store.boot(); expect(store.get().prefs.theme).toBe('dark'); expect('firm' in store.get().prefs).toBe(false);
   });
 

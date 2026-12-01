@@ -7,8 +7,7 @@ import { StoreContext } from '../../src/ui/hooks';
 import { ImportDialog } from '../../src/ui/qaImport';
 import { keptImport, keepImport, importKey, keptImportsReady } from '../../src/app/keptImports';
 import { readImportBytes } from '../../src/app/transfer';
-import { ImportQuestions, lastImport, RevertImport } from '../../src/app/commands/importQuestions';
-import { registry } from '../../src/app/commands/undo';
+import { ImportQuestions, lastImport } from '../../src/app/commands/importQuestions';
 import { SetResponse } from '../../src/app/commands/questions';
 import { prepareImport, suggestMapping } from '../../src/domain/importExport';
 import { copyRecoveryDisk, recoveryApp, recoveryDeal, operationWrite } from '../app/recoveryKit';
@@ -143,15 +142,8 @@ async function openPortfolioImport(app: ReturnType<typeof recoveryApp>, dealId: 
 async function undoImportedRows(app: ReturnType<typeof recoveryApp>) {
   const undo = app.store.get().ui.toasts.find(({ action }) => action?.label === 'Undo')?.action?.opId;
   expect(undo).toBeDefined();
-  const previous = registry.get(RevertImport.name);
-  registry.set(RevertImport.name, RevertImport);
-  try {
-    expect((await app.store.undo(undo!)).ok).toBe(true);
-    expect(Object.values(app.store.get().questions)).toHaveLength(0);
-  } finally {
-    if (previous) registry.set(RevertImport.name, previous);
-    else registry.delete(RevertImport.name);
-  }
+  expect((await app.store.undo(undo!)).ok).toBe(true);
+  expect(Object.values(app.store.get().questions)).toHaveLength(0);
 }
 
 it.each([

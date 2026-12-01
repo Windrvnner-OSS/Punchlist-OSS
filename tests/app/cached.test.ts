@@ -3,25 +3,38 @@ import { Store } from '../../src/app/store';
 import { memRepo } from '../adapters/memRepo';
 import { MemoryLocal } from '../../src/adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
-import { mockAi, mockDocuments, mockSession, mockFirstPass, mockDocId, type MockOptions } from '../../src/adapters/mocks';
+import {
+  mockAi,
+  mockDocuments,
+  mockSession,
+  mockFirstPass,
+  mockDocId,
+  type MockOptions,
+} from '../../src/adapters/mocks';
 import { CreateDeal } from '../../src/app/commands/deals';
-import { CreateFinding, AttachDocumentToFinding, RestoreFindingSnapshot } from '../../src/app/commands/findings';
-import { RecoverDrafts } from '../../src/app/commands/drafts';
-import { registry } from '../../src/app/commands/undo';
+import { CreateFinding, AttachDocumentToFinding } from '../../src/app/commands/findings';
 import { ask, conversationDocs, docIndex, loadPage, pageKeyFor, convKey } from '../../src/app/conversations';
 import { search } from '../../src/app/search';
 import { dealFindings } from '../../src/app/state';
 import type { AiService, DocumentService } from '../../src/ports';
 import { ok } from '../../src/domain/result';
 
-const COMMANDS = [CreateDeal, CreateFinding, AttachDocumentToFinding, RestoreFindingSnapshot, RecoverDrafts];
-for (const c of COMMANDS) registry.set(c.name, c);
 let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 9, 12, 0, 0, t++)).toISOString() };
 let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZY${String(seq++).padStart(7, '0')}` };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 function make(over: { opts?: Partial<MockOptions>; ai?: Partial<AiService>; docs?: Partial<DocumentService> } = {}) {
   const opts: MockOptions = { latency: [0, 0], ...over.opts }; const repo = memRepo(clock.now);
-  const store = new Store({ repo, ai: { ...mockAi(opts, repo), ...over.ai }, docs: { ...mockDocuments(opts), ...over.docs }, fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec, session: mockSession(opts), local: new MemoryLocal(), clock, ids }, COMMANDS);
+  const store = new Store({
+    repo,
+    ai: { ...mockAi(opts, repo), ...over.ai },
+    docs: { ...mockDocuments(opts), ...over.docs },
+    fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) },
+    sheets: csvCodec,
+    session: mockSession(opts),
+    local: new MemoryLocal(),
+    clock,
+    ids,
+  });
   return { store, repo, opts };
 }
 async function dealWithFindings(m: ReturnType<typeof make>, name = 'Datum') {

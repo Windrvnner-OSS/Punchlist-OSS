@@ -20,11 +20,10 @@ import { FIRM } from '../../src/app/state';
 import { memRepo, disk, refuse, toAQuestion, quota, type Disk } from '../adapters/memRepo';
 import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
 import { CreateDeal } from '../../src/app/commands/deals';
-import { CreateQuestion, SetQuestionStatus, SetResponse } from '../../src/app/commands/questions';
-import { RequestDraft, ApplyDraft, AcceptDraft, RecoverDrafts, DiscardDraft, RestoreQuestionSnapshot } from '../../src/app/commands/drafts';
-import { ResolveConflict, ReopenConflict } from '../../src/app/commands/conflicts';
-import { ImportQuestions, RevertImport } from '../../src/app/commands/importQuestions';
-import { registry } from '../../src/app/commands/undo';
+import { SetQuestionStatus, SetResponse } from '../../src/app/commands/questions';
+import { RequestDraft, ApplyDraft, DiscardDraft } from '../../src/app/commands/drafts';
+import { ResolveConflict } from '../../src/app/commands/conflicts';
+import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { readCsv } from '../../src/domain/sheets';
 import { prepareImport, suggestMapping } from '../../src/domain/importExport';
@@ -33,8 +32,6 @@ import { draftAll } from '../../src/app/drafting';
 import { ok } from '../../src/domain/result';
 import type { Question } from '../../src/domain/model';
 
-const COMMANDS = [CreateDeal, CreateQuestion, SetQuestionStatus, SetResponse, RequestDraft, ApplyDraft, AcceptDraft, RecoverDrafts, DiscardDraft, RestoreQuestionSnapshot, ImportQuestions, RevertImport, ResolveConflict, ReopenConflict];
-for (const c of COMMANDS) registry.set(c.name, c);
 let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 17, 10, 0, 0, t++)).toISOString() };
 let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(seq++).padStart(7, '0')}` };
 const rowsFrom = (csv: string) => { const r = readCsv(new TextEncoder().encode(csv)); if (!r.ok) throw new Error('csv'); return prepareImport(r.value.rows, suggestMapping(r.value.columns)).rows; };
@@ -55,7 +52,7 @@ function open(d: Disk, local = new MemoryLocal(), clk = clock) {
   const fs = { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) };
   const docs = mockDocuments(opts);
   const session = mockSession(opts);
-  const store = new Store({ repo, ai, docs, fs, sheets: csvCodec, session, local, clock: clk, ids }, COMMANDS);
+  const store = new Store({ repo, ai, docs, fs, sheets: csvCodec, session, local, clock: clk, ids });
   Object.assign(store.replyWait, { first: 20, max: 80 });
   return { store, repo, answer, local };
 }
@@ -84,7 +81,8 @@ async function seedQuestions(store: Store, dealId: string, rows: ReturnType<type
   const opId = ids.next('op');
   const at = clock.now();
   const actor = store.get().user?.name ?? 'Unknown';
-  const planned = ImportQuestions.plan(store.get(), input, { at, actor, firm: FIRM, opId, ids });
+  const context = { at, actor, firm: FIRM, opId, ids, commands: store.commands };
+  const planned = ImportQuestions.plan(store.get(), input, context);
   if (!planned.ok) throw new Error(planned.error.message);
   const { upserts, index } = planned.value;
   const seeded = await store.services.repo.transaction({
@@ -312,7 +310,7 @@ describe('what waiting replies must not do', () => {
     const opId = await w.draft(q);
     const back = refuse(w.repo.shared, toAQuestion, gone);
     w.answer(); await w.store.settled(opId); await pause(50);
-    const b = new Store({ ...w.store.services }, [...(w.store as any).commands.values()]);
+    const b = new Store({ ...w.store.services });
     Object.assign(b.replyWait, { first: 20, max: 80 });
     await b.boot(); await b.loadDeal(w.dealId);
     await pause(300);                                                              // window A tries again meanwhile, each try in place of the last
@@ -428,7 +426,7 @@ describe('waiting replies across restarts and windows', () => {
 
   it('a second window opened before the draft was asked for: the first closes while its reply waits, and the open one writes it', async () => {
     const w = await world(); const q = w.qs()[1200];
-    const b = new Store({ ...w.store.services }, [...(w.store as any).commands.values()]);
+    const b = new Store({ ...w.store.services });
     Object.assign(b.replyWait, { first: 20, max: 80 });
     await b.boot(); await b.loadDeal(w.dealId);
     const opId = await w.draft(q);
@@ -590,7 +588,7 @@ describe('waiting replies stay cheap and end when they cannot be written', () =>
     await until(() => w.store.hasKeptReply(opId));
     back();
     t += 16 * 60_000;
-    const b = new Store({ ...w.store.services }, [...(w.store as any).commands.values()]);
+    const b = new Store({ ...w.store.services });
     Object.assign(b.replyWait, { first: 20, max: 80 });
     await b.boot(); await b.loadDeal(w.dealId);
     await until(() => (w.repo.peek('question', q.id)!.envelope.data as Question).draft?.status === 'found');

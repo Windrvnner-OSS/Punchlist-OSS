@@ -8,8 +8,6 @@ import { MemoryLocal } from '../../src/adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
 import { CreateDeal } from '../../src/app/commands/deals';
-import { CreateQuestion, DeleteQuestion } from '../../src/app/commands/questions';
-import { registry } from '../../src/app/commands/undo';
 import './keptTextSession';
 import { StoreContext } from '../../src/ui/hooks';
 import { Composer } from '../../src/ui/conversation';
@@ -18,8 +16,6 @@ import { convKey } from '../../src/app/conversations';
 import { ok } from '../../src/domain/result';
 import type { DocumentService } from '../../src/ports';
 
-const COMMANDS = [CreateDeal, CreateQuestion, DeleteQuestion];
-for (const c of COMMANDS) registry.set(c.name, c);
 let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 14, 9, 0, 0, t++)).toISOString() };
 let seq = 0; const ids = { next: (p: string) => `${p}_01HYYYYYYYYYYYYYYYC${String(seq++).padStart(7, '0')}` };
 const settle = (ms = 20) => act(() => new Promise<void>((r) => setTimeout(r, ms)));
@@ -31,7 +27,7 @@ async function mount(name: string, docs: Partial<DocumentService> = {}, underCon
     repo, ai: mockAi(opts, repo), docs: { ...mockDocuments(opts), ...docs }, sheets: csvCodec,
     fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) },
     session: mockSession(opts), local: new MemoryLocal(), clock, ids,
-  }, COMMANDS);
+  });
   await store.boot(); await store.dispatch(CreateDeal, { name, folders: [] });
   const dealId = Object.values(store.get().deals).find((d) => d.name === `Project ${name}`)!.id; await store.loadDeal(dealId);
   const host = document.createElement('div'); document.body.appendChild(host);

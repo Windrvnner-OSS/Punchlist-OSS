@@ -7,15 +7,14 @@ import { mockAi, mockDocuments } from '../../src/adapters/mocks';
 import { MemoryLocal } from '../../src/adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { CreateDeal, EditDeal } from '../../src/app/commands/deals';
-import { AddDealItems, SetItemsOff, RegroupDealItems, BringInList, RestoreList, offeredItems, unlistedItems } from '../../src/app/commands/checklist';
-import { ResolveConflict, ReopenConflict } from '../../src/app/commands/conflicts';
-import { CreateQuestion, DeleteQuestion, SetQuestionsStatus } from '../../src/app/commands/questions';
+import { AddDealItems, SetItemsOff, BringInList, offeredItems, unlistedItems } from '../../src/app/commands/checklist';
+import { ResolveConflict } from '../../src/app/commands/conflicts';
+import { CreateQuestion, SetQuestionsStatus } from '../../src/app/commands/questions';
 import { settledQuestions, unresolvedPoints } from '../../src/app/state';
 import { AddUnresolved } from '../../src/app/commands/addUnresolved';
 import { linkApproval } from '../../src/app/unresolvedLinks';
-import { RevertImport } from '../../src/app/commands/importQuestions';
 import { CreateFinding } from '../../src/app/commands/findings';
-import { registry, Undo } from '../../src/app/commands/undo';
+import { Undo } from '../../src/app/commands/undo';
 import { bringIn, undoBringIn } from '../../src/app/checklistImport';
 import { conflictLabel } from '../../src/app/recordLabel';
 import { itemId, firmOf, listId, type Layer } from '../../src/domain/checklist';
@@ -31,8 +30,6 @@ class Mem implements Folder {
   write(n: string, t: string) { this.files.set(n, t); }
 }
 function carry(...fs: Mem[]) { for (const a of fs) for (const b of fs) if (a !== b) for (const [n, t] of a.files) { const have = b.files.get(n) ?? ''; if (t.length > have.length) b.files.set(n, t); } }
-const COMMANDS: any[] = [CreateDeal, EditDeal, CreateQuestion, DeleteQuestion, SetQuestionsStatus, AddUnresolved, RevertImport, CreateFinding, AddDealItems, SetItemsOff, RegroupDealItems, BringInList, RestoreList, ResolveConflict, ReopenConflict, Undo];
-for (const c of COMMANDS) registry.set(c.name, c);
 let idn = 0;
 function pc(label: string, user: string) {
   const shared = new Mem(), local = new Mem(); let tick = 0;
@@ -46,7 +43,7 @@ function pc(label: string, user: string) {
       } }),
     },
     local: new MemoryLocal(),
-    clock: { now }, ids: { next: (p: string) => `${p}_01HPRBFXXXXXXXXXXXT${String(idn++).padStart(7, '0')}` } } as any, COMMANDS);
+    clock: { now }, ids: { next: (p: string) => `${p}_01HPRBFXXXXXXXXXXXT${String(idn++).padStart(7, '0')}` } } as any);
   return { repo, shared, local, store, label };
 }
 type PC = ReturnType<typeof pc>;

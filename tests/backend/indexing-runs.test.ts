@@ -12,8 +12,7 @@ import { memRepo } from '../adapters/memRepo';
 import { MemoryLocal } from '../../src/adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { mockAi, mockSession } from '../../src/adapters/mocks';
-import { CreateDeal, EditDeal, DeleteDeal, RecordIndexingProgress, AddFolders, RemoveFolder } from '../../src/app/commands/deals';
-import { registry } from '../../src/app/commands/undo';
+import { CreateDeal, AddFolders, RemoveFolder } from '../../src/app/commands/deals';
 import { watchIndexing, startIndexing, liveFolders, RETRY, followDeals } from '../../src/app/indexing';
 
 const made: string[] = []; afterAll(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
@@ -35,11 +34,20 @@ function pc(root: string, name: string, o: any = {}) {
   return { docs, done, shared, local, conv, workPath };
 }
 const folder = (p: string, files = 0) => ({ path: p, label: path.basename(p), files, size: '', indexed: 0, reviewed: 0 });
-const COMMANDS = [CreateDeal, EditDeal, DeleteDeal, RecordIndexingProgress, AddFolders, RemoveFolder]; for (const c of COMMANDS) registry.set(c.name, c);
 let ct = 0; const sclock = { now: () => new Date(Date.UTC(2026, 10, 10, 16, 0, 0, ct++)).toISOString() };
 let seq = 0; const ids = { next: (p: string) => `${p}_01HXXXXXXXXXXXXXXXV${String(seq++).padStart(7, '0')}` };
 function make(docs: any) { const opts = { latency: [0, 0] as [number, number] }; const repo = memRepo(sclock.now);
-  const store = new Store({ repo, ai: mockAi(opts, repo), docs, fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec, session: mockSession(opts), local: new MemoryLocal(), clock: sclock, ids }, COMMANDS); return { store, repo }; }
+  const store = new Store({
+    repo,
+    ai: mockAi(opts, repo),
+    docs,
+    fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) },
+    sheets: csvCodec,
+    session: mockSession(opts),
+    local: new MemoryLocal(),
+    clock: sclock,
+    ids,
+  }); return { store, repo }; }
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 

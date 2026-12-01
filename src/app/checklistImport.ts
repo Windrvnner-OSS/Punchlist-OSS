@@ -98,7 +98,15 @@ function heldNow(store: Store, deal: { id: string; product?: string; sector?: st
 export function previewSwap(store: Store, dealId: string, field: 'product' | 'sector' | 'technology', to: string): { off: number; on: number } | null {
   const s = store.get();
   const input = EditDeal.input.safeParse({ dealId, [field]: to, swap: true }); if (!input.success) return null;
-  const planned = EditDeal.plan(s, input.data, { at: store.services.clock.now(), actor: s.user?.name ?? 'Unknown', firm: FIRM, opId: 'preview', ids: store.services.ids });
+  const context = {
+    at: store.services.clock.now(),
+    actor: s.user?.name ?? 'Unknown',
+    firm: FIRM,
+    opId: 'preview',
+    ids: store.services.ids,
+    commands: store.commands,
+  };
+  const planned = EditDeal.plan(s, input.data, context);
   if (!planned.ok || !planned.value.inverse) return null;
   // the inverse turns back on what this turns off, and off what it adds or turns on
   const back = planned.value.inverse.input as { itemsOff?: string[]; itemsOn?: string[] };

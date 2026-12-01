@@ -5,9 +5,7 @@ import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateFinding, DeleteFinding } from '../../src/app/commands/findings';
-import { CreateQuestion, DeleteQuestion, SetResponse, UseAsResponse } from '../../src/app/commands/questions';
-import { RestoreQuestionSnapshot } from '../../src/app/commands/drafts';
-import { registry } from '../../src/app/commands/undo';
+import { CreateQuestion, DeleteQuestion, SetResponse } from '../../src/app/commands/questions';
 import {
   answerQuestionChoices, answerText, answerWasUsed, composerScope, composerText, convKey, findingFromAnswer,
   pastConversationList, questionFromAnswer, responseToReplace, scopeHash, scopeValid,
@@ -27,7 +25,6 @@ import { copyRecoveryDisk, holdRecoveryWrite, operationWrite, recoveryApp, recov
 
 const local = new MemoryLocal();
 initializeKeptText(local);
-registry.set(RestoreQuestionSnapshot.name, RestoreQuestionSnapshot);
 const { answerCardDraft, saveAnswerFinding } = await import('../../src/app/answerDrafts');
 afterEach(saveKeptDrafts);
 /** The composer drafts as saved to disk, which is what a restart brings back. */
@@ -54,10 +51,7 @@ async function start(docs: Partial<DocumentService> = {}) {
     repo, ai: { ...mockAi(opts, repo), answer: asked }, docs: { ...mockDocuments(opts), ...docs },
     fs: { pickFolders: null, pathFor: null, save: async () => ok('saved' as const) },
     sheets: csvCodec, session: mockSession(opts), local: new MemoryLocal(), clock, ids,
-  }, [
-    CreateDeal, CreateFinding, DeleteFinding, CreateQuestion, DeleteQuestion, SetResponse,
-    UseAsResponse, RestoreQuestionSnapshot,
-  ]);
+  });
   await store.boot();
   expect((await store.dispatch(CreateDeal, { name: 'Southridge', folders: [] })).ok).toBe(true);
   const dealId = Object.keys(store.get().deals)[0];

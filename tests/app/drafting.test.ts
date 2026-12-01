@@ -1,11 +1,10 @@
 // @vitest-environment node
 import { afterEach, expect, it, vi } from 'vitest';
 import { MemoryLocal } from '../../src/adapters/local';
-import { ApplyDraft, RequestDraft, RestoreQuestionSnapshot } from '../../src/app/commands/drafts';
+import { RequestDraft } from '../../src/app/commands/drafts';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
-import { RecordQaLogExport, RestoreQaVersion } from '../../src/app/commands/qaLogs';
+import { RecordQaLogExport } from '../../src/app/commands/qaLogs';
 import { SetResponse } from '../../src/app/commands/questions';
-import { registry } from '../../src/app/commands/undo';
 import {
   canRequestDraft, eligibleForDraft, editResponseMerge, hasLogVersion, keepResolvedMerges,
   keepResponseVersion, lastQuestionEditor, requestQuestionDraft,
@@ -37,11 +36,9 @@ const MAPPING = suggestMapping(COLUMNS);
 const DRAFT = 'The project company maintains the authorizations listed in Schedule 6.';
 const TYPED = 'The project team will confirm the outstanding authorization numbers.';
 
-registry.set(RestoreQuestionSnapshot.name, RestoreQuestionSnapshot);
-registry.set(RestoreQaVersion.name, RestoreQaVersion);
 
 async function fixture(size = 312) {
-  const app = recoveryApp(disk(), [ApplyDraft]);
+  const app = recoveryApp(disk());
   apps.push(app);
   const { store } = app;
   const dealId = await recoveryDeal(app);

@@ -11,10 +11,6 @@ import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { SetResponse } from '../../src/app/commands/questions';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
-import {
-  KeepQaLog, SetQaLogFolder, RecordQaLogExport, RestoreQaLogs, TakeFromQaLog, RestoreQuestionSnapshots,
-} from '../../src/app/commands/qaLogs';
-import { registry } from '../../src/app/commands/undo';
 import { dealQuestions, FIRM } from '../../src/app/state';
 import { keepImportedLog, exportQaLog, logOf } from '../../src/app/qaLog';
 import { prepareImport, suggestMapping } from '../../src/domain/importExport';
@@ -22,11 +18,6 @@ import { nodeQaLogs } from '../../src/backend/qaLogs';
 import { temporaryFixtureName } from '../backend/qaLogWorkingFiles';
 import { ok } from '../../src/domain/result';
 
-const COMMANDS = [
-  CreateDeal, ImportQuestions, SetResponse, KeepQaLog, SetQaLogFolder, RecordQaLogExport, RestoreQaLogs, TakeFromQaLog,
-  RestoreQuestionSnapshots,
-];
-for (const c of COMMANDS) registry.set(c.name, c);
 let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 17, 10, 0, 0, t++)).toISOString() };
 let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(seq++).padStart(7, '0')}` };
 
@@ -39,7 +30,18 @@ async function setup() {
   const rows = Array.from({ length: N }, (_, k) => [String(k + 1), text(k + 1), '']);
   fs.writeFileSync(path.join(folder, FILE), [columns, ...rows].map((r) => r.join(',')).join('\r\n') + '\r\n');
   const opts = { latency: [0, 0] as [number, number] }; const repo = memRepo(clock.now, disk());
-  const store = new Store({ repo, ai: mockAi(opts, repo), docs: mockDocuments(opts), fs: { pickFolders: async () => ok([]), pathFor: null, save: async () => ok('saved' as const) }, sheets: csvCodec, session: mockSession(opts), local: new MemoryLocal(), qaLogs: nodeQaLogs({}), clock, ids }, COMMANDS);
+  const store = new Store({
+    repo,
+    ai: mockAi(opts, repo),
+    docs: mockDocuments(opts),
+    fs: { pickFolders: async () => ok([]), pathFor: null, save: async () => ok('saved' as const) },
+    sheets: csvCodec,
+    session: mockSession(opts),
+    local: new MemoryLocal(),
+    qaLogs: nodeQaLogs({}),
+    clock,
+    ids,
+  });
   await store.boot(); await store.dispatch(CreateDeal, { name: 'Proseware', folders: [] }); const dealId = Object.keys(store.get().deals)[0]; await store.loadDeal(dealId);
   // Only the complete log is setup; every save and race below still uses the real files.
   const imported = prepareImport(rows, suggestMapping(columns)).rows.map((row) => ({ ...row, askedBy: FIRM }));

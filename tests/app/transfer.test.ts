@@ -7,19 +7,16 @@ import { readCsv } from '../../src/domain/sheets';
 import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateQuestion, EditQuestionField, SetResponse, SetQuestionStatus } from '../../src/app/commands/questions';
-import { CreateFinding, ReviewFinding } from '../../src/app/commands/findings';
-import { RecoverDrafts, RequestDraft, ApplyDraft, AcceptDraft } from '../../src/app/commands/drafts';
+import { CreateFinding } from '../../src/app/commands/findings';
+import { RequestDraft, AcceptDraft } from '../../src/app/commands/drafts';
 import { ok } from '../../src/domain/result';
-import { ImportQuestions, RevertImport } from '../../src/app/commands/importQuestions';
-import { registry } from '../../src/app/commands/undo';
+import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { dealQuestions, dealFindings } from '../../src/app/state';
 import { exportQuestions, exportFindings, readImportFile, previewImport } from '../../src/app/transfer';
 import { readListFile } from '../../src/app/listRead';
 import { search, loadAllForSearch } from '../../src/app/search';
 import { prepareImport, suggestMapping, TEXT_MAX } from '../../src/domain/importExport';
 
-const COMMANDS = [CreateDeal, CreateQuestion, EditQuestionField, SetResponse, SetQuestionStatus, CreateFinding, ReviewFinding, ImportQuestions, RevertImport, RecoverDrafts, RequestDraft, ApplyDraft, AcceptDraft];
-for (const c of COMMANDS) registry.set(c.name, c);
 let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 9, 10, 0, 0, t++)).toISOString() };
 let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(seq++).padStart(7, '0')}` };
 function make(kv = disk()) {
@@ -27,7 +24,24 @@ function make(kv = disk()) {
   const saved: { name: string; bytes: Uint8Array }[] = []; const calls = { brief: 0 }; let saveResult: any = { ok: true, value: 'saved' };
   // a draft is always found, with two sources, so a test can take an AI draft as a response
   const ai = { ...mockAi(opts, repo), draft: async () => ok({ status: 'found' as const, text: 'The lock-up is 1.10x.', sources: [{ doc: 'Credit agreement.pdf', loc: 'p. 41', docId: 'doc_fa' }, { doc: 'Model.xlsx', loc: 'CFADS!C3', docId: 'doc_model' }] }) };
-  const store = new Store({ repo, ai: { ...ai, dealBrief: (id) => { calls.brief++; return ai.dealBrief(id); } }, docs: mockDocuments(opts), fs: { pickFolders: null, pathFor: null, save: async (name, bytes) => { if (saveResult.ok && saveResult.value === 'saved') saved.push({ name, bytes }); return saveResult; } }, sheets: csvCodec, session: mockSession(opts), local: new MemoryLocal(), clock, ids }, COMMANDS);
+  const store = new Store({
+    repo,
+    ai: { ...ai, dealBrief: (id) => { calls.brief++; return ai.dealBrief(id); } },
+    docs: mockDocuments(opts),
+    fs: {
+      pickFolders: null,
+      pathFor: null,
+      save: async (name, bytes) => {
+        if (saveResult.ok && saveResult.value === 'saved') saved.push({ name, bytes });
+        return saveResult;
+      },
+    },
+    sheets: csvCodec,
+    session: mockSession(opts),
+    local: new MemoryLocal(),
+    clock,
+    ids,
+  });
   return { store, kv, repo, saved, calls, setSave: (r: any) => { saveResult = r; } };
 }
 const fileOf = (name: string, bytes: Uint8Array) => ({ name, size: bytes.length, arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer });

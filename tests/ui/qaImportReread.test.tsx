@@ -79,7 +79,7 @@ function holdSheetReads(app: RecoveryApp, csv: string, otherSheet: boolean, alte
 async function dialog(csv = CSV, { legacy = false, otherSheet = false, alternateCsv, merge = false }: {
   legacy?: boolean; otherSheet?: boolean; alternateCsv?: string[]; merge?: boolean;
 } = {}) {
-  const app = recoveryApp(undefined, [UndoLastImport]);
+  const app = recoveryApp();
   const dealId = await recoveryDeal(app);
   await keptImportsReady;
   const { letGo, failing, restore } = holdSheetReads(app, csv, otherSheet, alternateCsv);

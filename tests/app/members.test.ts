@@ -4,15 +4,12 @@ import { memRepo } from '../adapters/memRepo';
 import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
 import { CreateDeal, DeleteDeal } from '../../src/app/commands/deals';
 import { SetDealMember, isMine } from '../../src/app/commands/members';
-import { registry } from '../../src/app/commands/undo';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { MemoryLocal } from '../../src/adapters/local';
 import { ok, type Result } from '../../src/domain/result';
 import { ask } from '../../src/app/conversations';
 
 // a deal shows for the people who created it or added it
-const COMMANDS = [CreateDeal, DeleteDeal, SetDealMember];
-for (const c of COMMANDS) registry.set(c.name, c);
 let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 15, 10, 0, 0, t++)).toISOString() };
 let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(seq++).padStart(7, '0')}` };
 
@@ -22,7 +19,17 @@ async function person(name: string, shared?: ReturnType<typeof memRepo>['shared'
   const repo = memRepo(clock.now, { user: () => name, ...(shared ? { shared } : {}) });
   const base = mockSession(opts);
   const session = { load: async (): Promise<Result<any>> => { const r = await base.load(); return r.ok ? ok({ ...r.value, user: { ...r.value.user, name } }) : r; } };
-  const store = new Store({ repo, ai: mockAi(opts, repo), docs: mockDocuments(opts), fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec, session, local: new MemoryLocal(), clock, ids }, COMMANDS);
+  const store = new Store({
+    repo,
+    ai: mockAi(opts, repo),
+    docs: mockDocuments(opts),
+    fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) },
+    sheets: csvCodec,
+    session,
+    local: new MemoryLocal(),
+    clock,
+    ids,
+  });
   await store.boot();
   return { store, repo };
 }

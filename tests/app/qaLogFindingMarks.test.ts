@@ -3,14 +3,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateFinding } from '../../src/app/commands/findings';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
-import { RestoreQuestionSnapshots, TakeFromQaLog } from '../../src/app/commands/qaLogs';
+import { TakeFromQaLog } from '../../src/app/commands/qaLogs';
 import { CreateQuestion, SetResponse } from '../../src/app/commands/questions';
-import { registry, Undo } from '../../src/app/commands/undo';
+import { Undo } from '../../src/app/commands/undo';
 import { dealFindings, dealQuestions } from '../../src/app/state';
 import { dealList } from '../backend/dealList';
 import { pc, row } from './pcs';
 
-registry.set(RestoreQuestionSnapshots.name, RestoreQuestionSnapshots);
 afterEach(() => vi.restoreAllMocks());
 
 const reserve = { title: 'Reserve has no confirmed funding source', body: ['The reserve terms leave funding open.'] };

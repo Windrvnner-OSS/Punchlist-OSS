@@ -6,10 +6,16 @@ import { Store } from '../../src/app/store';
 import { memRepo, disk } from '../adapters/memRepo';
 import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
 import { CreateDeal } from '../../src/app/commands/deals';
-import { CreateFinding, DeleteFinding, EditFinding, SetFindingStatus, RestoreFinding } from '../../src/app/commands/findings';
+import {
+  CreateFinding,
+  DeleteFinding,
+  EditFinding,
+  SetFindingStatus,
+  RestoreFinding,
+} from '../../src/app/commands/findings';
 import { CreateQuestion } from '../../src/app/commands/questions';
-import { ImportIssuesList, RevertIssuesList, RemoveIssuesList, RestoreIssuesList, removable } from '../../src/app/commands/issuesList';
-import { registry, Undo } from '../../src/app/commands/undo';
+import { ImportIssuesList, RemoveIssuesList, removable } from '../../src/app/commands/issuesList';
+import { Undo } from '../../src/app/commands/undo';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { MemoryLocal } from '../../src/adapters/local';
 import { dealFindings } from '../../src/app/state';
@@ -20,8 +26,6 @@ import { derivedId } from '../../src/domain/derivedId';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { issuesListClock, planIssuesListSeed } from './issuesListKit';
 
-const COMMANDS = [CreateDeal, CreateFinding, DeleteFinding, RestoreFinding, EditFinding, SetFindingStatus, CreateQuestion, ImportIssuesList, RevertIssuesList, RemoveIssuesList, RestoreIssuesList];
-for (const c of COMMANDS) registry.set(c.name, c);
 const clock = issuesListClock();
 let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(seq++).padStart(7, '0')}` };
 const LIST = 'Credit Agreement Issues List – Sponsor counsel (Nov 14).pdf'; const DOC = 'doc_sponsorlist14';
@@ -181,7 +185,7 @@ async function startDeal() {
     repo, ai: mockAi(opts, repo), docs: mockDocuments(opts),
     fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) },
     sheets: csvCodec, session: mockSession(opts), local: new MemoryLocal(), clock, ids,
-  }, [...COMMANDS, Undo]);
+  }, );
   await store.boot();
   await store.dispatch(CreateDeal, { name: 'Proseware', folders: [] });
   const dealId = Object.values(store.get().deals)[0].id;

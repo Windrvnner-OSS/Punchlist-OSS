@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { DeleteQuestion, RestoreQuestion } from '../../src/app/commands/questions';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
-import { ChooseQaVersion, KeepQaLog, RecordQaLogExport } from '../../src/app/commands/qaLogs';
+import { KeepQaLog, RecordQaLogExport } from '../../src/app/commands/qaLogs';
 import { submitQaImport } from '../../src/app/qaImport';
 import { chooseVersion } from '../../src/app/qaLog';
 import { qaKept } from '../../src/app/state';
@@ -11,7 +11,7 @@ import { prepareImport } from '../../src/domain/importExport';
 import { failRecoveryWrite, operationWrite, recoveryApp, recoveryDeal } from './recoveryKit';
 
 it.each([false, true])('keeps a newer conflict resolution after log retry (restored: %s)', async (restoreQuestion) => {
-  const app = recoveryApp(undefined, [ChooseQaVersion, DeleteQuestion, RestoreQuestion]);
+  const app = recoveryApp();
   const dealId = await recoveryDeal(app);
   try {
     const file = 'Lender Q&A.csv';

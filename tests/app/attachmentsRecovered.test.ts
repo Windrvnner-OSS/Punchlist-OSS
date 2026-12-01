@@ -95,7 +95,7 @@ describe('attachment carry after a restart (#744)', () => {
 
       stop();
       const local = olderCopy ? new MemoryLocal() : B.store.services.local;
-      const reopened = new Store({ ...B.store.services, local }, []);
+      const reopened = new Store({ ...B.store.services, local });
       reopened.ui({ attachments: [kept] });
       vi.useFakeTimers();
       if (delayUpload || olderCopy) docs.reconnect();
@@ -194,7 +194,7 @@ describe('a recovered copy whose source cannot be looked up (#744)', () => {
       const [kept] = B.store.get().ui.attachments;
       stop();
       // a restart that no longer remembers which deal the copy came from: the source is looked up
-      const reopened = new Store({ ...B.store.services, local: new MemoryLocal() }, []);
+      const reopened = new Store({ ...B.store.services, local: new MemoryLocal() });
       reopened.ui({ attachments: [kept] });
       const list = reopened.services.repo.list.bind(reopened.services.repo);
       let reachable = false;

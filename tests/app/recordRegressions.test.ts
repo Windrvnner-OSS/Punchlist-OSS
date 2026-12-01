@@ -7,15 +7,10 @@ import { csvCodec } from '../../src/adapters/spreadsheet';
 import { mockAi, mockDocuments, mockSession, type MockOptions } from '../../src/adapters/mocks';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateQuestion, SetResponse, SetQuestionStatus, EditQuestionField } from '../../src/app/commands/questions';
-import { CreateFinding, ReviewFinding } from '../../src/app/commands/findings';
-import { RecoverDrafts } from '../../src/app/commands/drafts';
-import { registry } from '../../src/app/commands/undo';
 import { dealQuestions, dealFindings } from '../../src/app/state';
 import { localYmd } from '../../src/domain/model';
 import { findingsSheet } from '../../src/domain/importExport';
 
-const COMMANDS = [CreateDeal, CreateQuestion, SetResponse, SetQuestionStatus, EditQuestionField, CreateFinding, ReviewFinding, RecoverDrafts];
-for (const c of COMMANDS) registry.set(c.name, c);
 let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 9, 15, 0, 0, t++)).toISOString() };
 let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZW${String(seq++).padStart(7, '0')}` };
 /** A second "window": its own Store over the same records (the PC's one store, as the desktop app's windows share its backend) and the same per-person local data. */
@@ -24,7 +19,17 @@ function windowOn(repo: MemRepo, shared: Map<string, string>, peers: ((k: string
   const opts: MockOptions = { latency: [0, 0] };
   const mine: ((k: string) => void)[] = []; peers.push(mine);
   const local = { read: (k: string) => { const raw = shared.get(k); return raw ? JSON.parse(raw) : null; }, write: (k: string, v: unknown) => { shared.set(k, JSON.stringify(v)); for (const p of peers) if (p !== mine) for (const fn of p) fn(k); return { ok: true as const, value: undefined }; }, watch: (fn: (k: string) => void) => { mine.push(fn); return () => {}; } };
-  return new Store({ repo, ai: mockAi(opts, repo), docs: mockDocuments(opts), fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec, session: mockSession(opts), local, clock: at, ids }, COMMANDS);
+  return new Store({
+    repo,
+    ai: mockAi(opts, repo),
+    docs: mockDocuments(opts),
+    fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) },
+    sheets: csvCodec,
+    session: mockSession(opts),
+    local,
+    clock: at,
+    ids,
+  });
 }
 const msg = (id: string, role: 'me' | 'ai', text: string) => ({ id, role, text, state: 'done' as const, at: clock.now() });
 
