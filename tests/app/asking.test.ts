@@ -132,7 +132,7 @@ it('refuses stale single and bulk closes, and closes and undoes a fresh selectio
   expect(statuses()).toEqual(['open', 'open']);
 
   store.services.ai.checklist = async () => fail({ kind: 'failed', message: 'The checklist could not be read' });
-  expect(await run(ids)).toEqual({ kind: 'checklist-unavailable' });
+  expect(await run(ids)).toEqual({ kind: 'checklist-unavailable', message: 'The checklist could not be read' });
   expect(statuses()).toEqual(['open', 'open']);
 
   rows([agreement, insurance]);

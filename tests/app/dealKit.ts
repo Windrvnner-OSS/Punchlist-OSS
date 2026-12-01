@@ -78,4 +78,11 @@ export async function largeDeal(made: ReturnType<typeof make>, name = 'Proseware
   return dealId;
 }
 
+/** A deal with nothing in it: the actions refuse a deal the store lacks, so a test that needs only one makes it. */
+export async function emptyDeal(made: ReturnType<typeof make>, name = 'Proseware') {
+  await made.store.boot();
+  await made.store.dispatch(CreateDeal, { name, folders: [] });
+  return Object.values(made.store.get().deals)[0].id;
+}
+
 export const refusal = (result: { ok: boolean; error?: Failure }) => (result.ok ? null : result.error);

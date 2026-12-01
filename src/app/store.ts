@@ -1756,7 +1756,11 @@ export class Store {
   async refreshChecklist(dealId: string) {
     if (!this.services.ai.checklist) return;
     const c = await ChecklistStanding.run(this, { dealId });
-    this.set({ ...this.state, checklists: { ...this.state.checklists, [dealId]: c.ok ? c.value : 'failed' } });
+    const failures = { ...this.state.checklistFailures };
+    if (c.ok) delete failures[dealId];
+    else failures[dealId] = c.error.message;
+    const checklists = { ...this.state.checklists, [dealId]: c.ok ? c.value : ('failed' as const) };
+    this.set({ ...this.state, checklists, checklistFailures: failures });
   }
   /** How far the review of the deal has got: documents read, core documents read. Read-only; nothing is shown for a backend that does not say. */
   async refreshProgress(dealId: string) {

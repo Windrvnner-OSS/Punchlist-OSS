@@ -9,7 +9,7 @@
  */
 import { control } from '../control';
 import { dialogReportsFailure, resumeQaImportStep } from './qaImportJournal';
-import { errorText, settled } from './settled';
+import { settled } from './settled';
 import type { Store } from './store';
 import { localYmd, type QaLog, type Question } from '../domain/model';
 import { dealQuestions, dealTwin, qaChanged, qaKept } from './state';
@@ -19,7 +19,7 @@ import {
 } from './commands/qaLogs';
 import { windowsPath as samePath } from '../domain/sheets';
 import { questionsSheet, suggestMapping, type Mapping, type ImportField } from '../domain/importExport';
-import { ok, fail, invalid, rejected, type Failure, type Result } from '../domain/result';
+import { errorText, ok, fail, invalid, rejected, type Failure, type Result } from '../domain/result';
 import { logHeaders } from '../domain/qaLogLayout';
 import { readLinkedLog, writeLinkedLog, type PlaceKept } from './qaLogFile';
 

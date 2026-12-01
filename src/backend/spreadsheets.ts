@@ -5,7 +5,7 @@
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { pdfLines, type Converter } from './convert';
 import type { SpreadsheetCodec } from '../ports';
-import { ok, fail } from '../domain/result';
+import { failedAs, failedWith, ok, fail } from '../domain/result';
 import {
   cellsAsShown, encodeLike, exportDocument, isWorkbook, readCsv, tableFrom,
 } from '../domain/sheets';
@@ -26,27 +26,45 @@ export function libreOfficeSheets(convert: Converter): SpreadsheetCodec {
         // cells as the file shows them; a real date cell stays YYYY-MM-DD, which is how the import reads a date
         const t = tableFrom(cellsAsShown(await convert.sheets(file), await convert.sheets(file, true)), opts);
         return t ? ok(t) : fail({ kind: 'invalid', message: 'The file has no rows' });
-      } catch { return fail({ kind: 'invalid', message: 'That file could not be read as a spreadsheet' }); }
+      } catch (error) {
+        return failedAs('invalid', 'That file could not be read as a spreadsheet', error);
+      }
       finally { fs.rmSync(dir, { recursive: true, force: true }); }
     },
     async write(sheetName, rows) {
       if (!convert.workbook) return fail({ kind: 'failed', message: 'Couldn’t build the workbook' });
-      try { return ok({ bytes: await convert.workbook(exportDocument(sheetName, rows)), ext: 'xlsx' }); } catch { return fail({ kind: 'failed', message: 'Couldn’t build the workbook' }); }
+      try {
+        return ok({ bytes: await convert.workbook(exportDocument(sheetName, rows)), ext: 'xlsx' });
+      } catch (error) {
+        return failedWith('Couldn’t build the workbook', error);
+      }
     },
     // Extracts document text. The checklist importer checks its allowed formats before calling this reader.
     async text(bytes, name) {
-      if (/\.pdf$/i.test(name)) { try { return ok(await pdfLines(bytes)); } catch { return fail({ kind: 'invalid', message: 'That PDF could not be read' }); } }
+      if (/\.pdf$/i.test(name)) {
+        try {
+          return ok(await pdfLines(bytes));
+        } catch (error) {
+          return failedAs('invalid', 'That PDF could not be read', error);
+        }
+      }
       // LibreOffice would read any bytes as plain text, so a file that is not what its name says is refused first
       const zip = bytes[0] === 0x50 && bytes[1] === 0x4b; const ole = bytes[0] === 0xd0 && bytes[1] === 0xcf; const rtf = new TextDecoder().decode(bytes.slice(0, 5)) === '{\\rtf';
       const fits = /\.(docx|docm|odt)$/i.test(name) ? zip : /\.doc$/i.test(name) ? ole || rtf : /\.rtf$/i.test(name) ? rtf : false;
       if (!convert.text || !fits) return fail({ kind: 'invalid', message: 'That file could not be read' });
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-list-'));
       try { const file = path.join(dir, `list${path.extname(name).toLowerCase()}`); fs.writeFileSync(file, bytes); return ok(await convert.text(file)); }
-      catch { return fail({ kind: 'invalid', message: 'That file could not be read' }); }
+      catch (error) {
+        return failedAs('invalid', 'That file could not be read', error);
+      }
       finally { fs.rmSync(dir, { recursive: true, force: true }); }
     },
     ...(convert.document ? { async document(fodt: string) {
-      try { return ok(await convert.document!(fodt)); } catch { return fail({ kind: 'failed', message: 'Couldn’t make the deal memo' }); }
+      try {
+        return ok(await convert.document!(fodt));
+      } catch (error) {
+        return failedWith('Couldn’t make the deal memo', error);
+      }
     } } : {}),
   };
 }

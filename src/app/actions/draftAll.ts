@@ -4,7 +4,7 @@
  * stop or a reload leaves nothing half-done.
  */
 import { z } from 'zod';
-import { defineAction } from '../action';
+import { dealMissing, defineAction } from '../action';
 import { RequestDraft, canRequestDraft } from '../commands/drafts';
 import { dealQuestions } from '../state';
 import { isDraftStale } from '../../domain/transitions';
@@ -135,5 +135,9 @@ export const DraftAll = defineAction({
   description: 'Draft a response for every open question without one: how each ended, one entry per question',
   confirms: true,
   input: z.object({ dealId: z.string().min(1).describe('The deal whose open questions are drafted') }),
-  run: async (store, input) => ok(await runDraftAll(store, input.dealId)),
+  async run(store, input) {
+    const missing = dealMissing(store, input.dealId);
+    if (missing) return missing;
+    return ok(await runDraftAll(store, input.dealId));
+  },
 });

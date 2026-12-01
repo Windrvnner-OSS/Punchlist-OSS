@@ -1,9 +1,9 @@
 /**
  * The cause of a failure where the kind alone does not tell it and the words must not be read for it:
  * `diskFull` (no room to write), `changedElsewhere` (a field no longer holds the value its text was typed over),
- * `linkChanged` (a chosen link changed).
+ * `linkChanged` (a chosen link changed), `checklistUnread` (the checklist could not be read).
  */
-export type Reason = 'diskFull' | 'changedElsewhere' | 'linkChanged';
+export type Reason = 'diskFull' | 'changedElsewhere' | 'linkChanged' | 'checklistUnread';
 
 /** A typed outcome. Ports and commands return these instead of throwing. */
 export type Failure =
@@ -25,3 +25,16 @@ export const rejected = (message: string): Failure => ({ kind: 'rejected', messa
 /** a write refused for versions nobody has chosen between: typed, so a caller never reads the words */
 export const versionsOpen = (message: string): Failure => ({ kind: 'rejected', message, versions: true });
 export const notFound = (message: string, recordId?: string): Failure => ({ kind: 'notFound', message, recordId });
+
+export const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/** A thrown error as a failure of the kind the caller reports: what was being done, then the error's text (#1643). */
+export const failedAs = (
+  kind: 'failed' | 'invalid' | 'notFound' | 'rejected' | 'unreachable' | 'storageFull',
+  what: string,
+  error: unknown,
+) =>
+  fail({ kind, message: `${what}: ${errorText(error)}` });
+
+/** A thrown error as a failed result that says what was being done, then the error's own text (#1643). */
+export const failedWith = (what: string, error: unknown) => failedAs('failed', what, error);

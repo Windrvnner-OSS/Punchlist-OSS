@@ -1215,7 +1215,9 @@ fs.appendFileSync(${JSON.stringify(seen)}, src + '\\t' + fs.readFileSync(src).le
     expect(a.work().length).toBe(20); expect(a.work()).not.toContain(`${idOf(`memo ${names[0]}`)}.pdf`); expect(a.work()).toContain(`${idOf(`memo ${names[22]}`)}.pdf`);
     const before = a.converted.length; val(await a.docs.page('d1', { doc: names[22], docId: idOf(`memo ${names[22]}`) }, 'p. 1')); expect(a.converted.length).toBe(before);   // still open: not converted again
     const b = pc(root, 'bare', new StandInService(), { convert: null }); const r = await b.docs.page('d1', { doc: names[0], docId: idOf(`memo ${names[0]}`) }, 'p. 1');
-    expect(!r.ok && r.error).toEqual({ kind: 'notFound', message: 'Memo 01.docx could not be converted to PDF on this PC, so it can’t be shown here' });
+    expect(!r.ok && r.error.kind).toBe('notFound');
+    const shown = 'Memo 01\\.docx could not be converted to PDF on this PC, so it can’t be shown here';
+    expect(!r.ok && r.error.message).toMatch(new RegExp(`^${shown}: .+`));
   });
 
   it('pages made by one converter are not shown or sent from a PC that has another', async () => {
@@ -1344,8 +1346,12 @@ fs.appendFileSync(${JSON.stringify(seen)}, src + '\\t' + fs.readFileSync(src).le
     // a Word file is attached as pages too; one that will not convert, or a PDF that will not open, is not attached at all
     const memo = val(await a.docs.attach('d1', { name: 'Memo.docx', bytes: new TextEncoder().encode('memo') })); expect(a.docs.records('d1').find((x) => x.docId === memo.docId)).toMatchObject({ pages: 3 });
     expect([...svc.files.values()].map((f) => fromStoreName(f.name)!.name)).toContain('Memo.docx.pdf'); expect(a.work()).toEqual([]);
-    const locked = await a.docs.attach('d1', { name: 'Locked.docx', bytes: new TextEncoder().encode('locked') }); expect(!locked.ok && locked.error).toEqual({ kind: 'rejected', message: 'Locked.docx could not be converted to PDF, so it was not attached' });
-    const broken = await a.docs.attach('d1', { name: 'Broken.pdf', bytes: new TextEncoder().encode('junk') }); expect(!broken.ok && broken.error.message).toBe('Broken.pdf could not be opened, so it was not attached');
+    const locked = await a.docs.attach('d1', { name: 'Locked.docx', bytes: new TextEncoder().encode('locked') });
+    expect(!locked.ok && locked.error.kind).toBe('rejected');
+    const notAttached = 'Locked\\.docx could not be converted to PDF, so it was not attached';
+    expect(!locked.ok && locked.error.message).toMatch(new RegExp(`^${notAttached}: .+`));
+    const broken = await a.docs.attach('d1', { name: 'Broken.pdf', bytes: new TextEncoder().encode('junk') });
+    expect(!broken.ok && broken.error.message).toMatch(/^Broken\.pdf could not be opened, so it was not attached: .+/);
     expect(a.docs.records('d1').length).toBe(2); expect(fs.readdirSync(path.join(root, 'shared', 'attachments', 'd1', 'office')).length).toBe(2);
   });
 
@@ -2278,5 +2284,62 @@ describe('a place named by a record stays inside the folder it is in (#1156)', (
     put(root, 'shared/attachments/d1/office/copy.pdf', bytes);
     keepLines(root, lines('d1/office/copy.pdf'));
     expect(await opens(pc(root, 'office').docs, bytes)).toBe(true);
+  });
+});
+
+describe('a failure underneath a document call keeps its text (#1646)', () => {
+  /** The stand-in converter with `name` made to throw, so the call under test meets what a real one would do. */
+  const throwing = (name: 'changes') => {
+    const { convert } = standInConverter();
+    return Object.assign(convert, { [name]: async () => { throw new Error('boom'); } });
+  };
+
+  it('says why a spreadsheet could not be opened', async () => {
+    const root = tmp();
+    const vdr = path.join(root, 'vdr');
+    put(vdr, 'Budget.xlsx', MODEL);
+    const convert = standInConverter().convert;
+    const office = pc(root, 'office', undefined, { convert });
+    await indexAll(office, vdr);
+    convert.sheets = async () => { throw new Error('boom'); };
+    const shown = await office.docs.page('d1', { doc: 'Budget.xlsx', docId: idOf(MODEL) }, 'Sheet1!A1');
+    expect(!shown.ok && shown.error).toEqual({ kind: 'failed', message: 'Budget.xlsx could not be opened: boom' });
+  });
+
+  it('says why the changes in a document could not be read', async () => {
+    const root = tmp();
+    const vdr = path.join(root, 'vdr');
+    put(vdr, 'Draft.docx', 'draft');
+    const office = pc(root, 'office', undefined, { convert: throwing('changes') });
+    await indexAll(office, vdr);
+    const { docId } = office.docs.records('d1').find((record) => record.name === 'Draft.docx')!;
+    const listed = await office.docs.changes('d1', docId);
+    const message = 'The changes in Draft.docx could not be read: boom';
+    expect(!listed.ok && listed.error).toEqual({ kind: 'failed', message });
+  });
+
+  it('says why the Punchlist folder could not be reached, and what was thrown when it is full', async () => {
+    const office = pc(tmp(), 'office');
+    office.keeper.loaded = () => { throw new Error('boom'); };
+    const reached = await office.docs.cached!();
+    const message = 'The Punchlist folder could not be reached: boom';
+    expect(!reached.ok && reached.error).toEqual({ kind: 'unreachable', message });
+    office.keeper.loaded = () => { throw Object.assign(new Error('no room'), { code: 'ENOSPC' }); };
+    const full = await office.docs.cached!();
+    expect(!full.ok && full.error).toEqual({ kind: 'storageFull', message: 'The Punchlist folder is full: no room' });
+  });
+
+  it('gives the changes of a document again from memory once its file is gone', async () => {
+    const root = tmp();
+    const vdr = path.join(root, 'vdr');
+    const file = put(vdr, 'Draft.docx', 'draft');
+    const listed = { passages: [], tracked: 2, complete: true };
+    const convert = Object.assign(standInConverter().convert, { changes: async () => listed });
+    const office = pc(root, 'office', undefined, { convert });
+    await indexAll(office, vdr);
+    const { docId } = office.docs.records('d1').find((record) => record.name === 'Draft.docx')!;
+    expect(val(await office.docs.changes('d1', docId))).toBe(listed);
+    fs.rmSync(file);
+    expect(val(await office.docs.changes('d1', docId))).toBe(listed);
   });
 });

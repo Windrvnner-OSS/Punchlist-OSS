@@ -4,7 +4,7 @@ import { mockAi } from '../../src/adapters/mocks';
 import { capabilities } from '../../src/app/capabilities';
 import { ok, fail } from '../../src/domain/result';
 import type { Services } from '../../src/ports';
-import { make } from './importKit';
+import { deal, make } from './importKit';
 
 const aiOffered = {
   checklist: true,
@@ -54,7 +54,7 @@ it.each(optionalPorts)('reflects the %s port appearing and disappearing after St
 
 it('loads the deal and only refreshes checklist rows where the service is available', async () => {
   const { store } = make();
-  const dealId = 'Project Fern';
+  const dealId = await deal(store);
   const load = vi.spyOn(store, 'loadDeal').mockResolvedValue(undefined);
   const checklist = vi.fn(async () => ok([]));
   store.services.ai.checklist = checklist;

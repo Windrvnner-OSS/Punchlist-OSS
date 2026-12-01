@@ -8,7 +8,7 @@ import { useAppState, useStore } from './hooks';
 import { Icon } from './icons';
 import { Modal } from './dialogs';
 import { closeSettledQuestions } from '../app/commands/closeSettled';
-import { settledChecklistAvailable, settledPreview, settledQuestionCount, settledQuestionIds }
+import { settledChecklistAvailable, settledPreview, settledQuestionCount, settledQuestionIds, unreadChecklist }
   from '../app/settledView';
 import type { Settled } from '../app/state';
 import type { Question } from '../domain/model';
@@ -64,7 +64,8 @@ export function CloseSettledDialog({ dealId }: { dealId: string }) {
       <div class="shead"><h2>Close Settled Questions</h2><button type="button" class="x" aria-label="Close"
         disabled={busy} onClick={shut}><Icon name="close" size={15} /></button></div>
       <div class="llist" id="cs-list">
-        {failed ? <p class="loadfail" id="cs-failed">Couldn’t load the checklist. <button type="button" class="tundo" id="cs-retry" onClick={() => setTries(tries + 1)}>Retry</button></p>
+        {failed ? <p class="loadfail" id="cs-failed">{unreadChecklist(s, dealId)}{' '}
+          <button type="button" class="tundo" id="cs-retry" onClick={() => setTries(tries + 1)}>Retry</button></p>
           : !fresh ? <><div class="lgrp">To Close</div>{Array.from({ length: 6 }, (_, i) => <div class="phrow"
             key={i}><span class="bx" /><span><i /><i /></span></div>)}</>
           : <>
@@ -100,7 +101,7 @@ export function CloseThisQuestion({ q, ro, settled }: { q: Question; ro: string 
   const close = async () => {
     const outcome = await closeSettledQuestions(store, q.dealId, [q.id], 'close-settled-' + q.id);
     if (outcome.kind === 'checklist-unavailable') {
-      store.toast(`Couldn’t load the checklist, so Q${q.n} was not closed`, 'warn');
+      store.toast(outcome.message, 'warn');
     }
     if (outcome.kind === 'changed') store.toast(`Q${q.n}’s item is no longer settled, so it was not closed`, 'warn');
   };

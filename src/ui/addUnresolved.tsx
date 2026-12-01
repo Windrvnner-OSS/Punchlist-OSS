@@ -16,8 +16,8 @@ import {
   pruneUnresolvedChoices, unresolvedChoices,
 } from '../app/addUnresolvedChoices';
 import {
-  narrowUnresolved, prepareUnresolved, retryUnresolved, selectUnresolved, submitUnresolved,
-  UNREAD_CHECKLIST as unread, type UnresolvedPreview,
+  isUnreadChecklist, narrowUnresolved, prepareUnresolved, retryUnresolved, selectUnresolved, submitUnresolved,
+  type UnresolvedPreview,
 } from '../app/addUnresolved';
 
 const plural = (n: number) => `${n.toLocaleString('en-US')} question${n === 1 ? '' : 's'}`;
@@ -79,42 +79,68 @@ function RetryWhy({ why, children }: { why: string; children: preact.ComponentCh
   return <span id="au-why" title={why || undefined}>{children}</span>;
 }
 
-export function AddUnresolvedDialog({ dealId }: { dealId: string }) {
-  const store = useStore();
+/**
+ * The preview being prepared: the checklist is read and the points phrased again whenever the deal or a retry changes.
+ * `unread` is the failure's message when the app says the checklist read is the cause, else nothing (#1645).
+ */
+function usePreparedUnresolved(
+  store: ReturnType<typeof useStore>,
+  dealId: string,
+  onReady: (preview: UnresolvedPreview) => void,
+) {
   const [ready, setReady] = useState<UnresolvedPreview | null>(null);
   const [count, setCount] = useState<number | null>(null);
   const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [unread, setUnread] = useState<string | undefined>();
   const [tries, setTries] = useState(0);
-  const [choices, setChoices] = useState(() => unresolvedChoices(store, dealId));
-  const syncChoices = (preview: UnresolvedPreview) => {
-    const current = unresolvedChoices(store, dealId);
-    setChoices(keepUnresolvedChoices(store, dealId, pruneUnresolvedChoices(preview, current)));
-  };
   useEffect(() => {
     const wait = new AbortController();
     setError('');
+    setUnread(undefined);
     setReady(null);
     const { linked } = unresolvedChoices(store, dealId);
     void prepareUnresolved(store, dealId, { count: setCount, signal: wait.signal }, linked).then((result) => {
       if (!result || wait.signal.aborted) return;
       if (result.ok) {
         setReady(result.value);
-        syncChoices(result.value);
-      } else setError(result.error.message);
+        onReady(result.value);
+      } else {
+        setError(result.error.message);
+        if (isUnreadChecklist(result.error)) setUnread(result.error.message);
+      }
     });
     return () => wait.abort();
   }, [dealId, tries]);
-  const shut = () => { if (!busy) store.ui({ dialog: null }); };
-  const { redo, outWhy, retryOut } = useRetryOut(store, dealId, { ready, busy, setReady });
-  const selected = selectUnresolved(ready, choices.off, choices.linked);
-  const { points: kept, links, draftPoints, linkedPoints } = selected;
+  return { ready, setReady, count, error, setError, unread, tries, setTries };
+}
+
+/** What is unchecked and what is linked, kept per deal so a stray click outside loses none of it. */
+function useUnresolvedChoices(store: ReturnType<typeof useStore>, dealId: string) {
+  const [choices, setChoices] = useState(() => unresolvedChoices(store, dealId));
+  const syncChoices = (preview: UnresolvedPreview) => {
+    const current = unresolvedChoices(store, dealId);
+    setChoices(keepUnresolvedChoices(store, dealId, pruneUnresolvedChoices(preview, current)));
+  };
   const checkLink = (link: UnresolvedPreview['links'][number], on: boolean) => {
     setChoices(keepUnresolvedChoices(store, dealId, chooseUnresolvedLink(choices, link, on)));
   };
   const checkPoint = (key: string, on: boolean) => {
     setChoices(keepUnresolvedChoices(store, dealId, chooseUnresolvedDraft(choices, key, on)));
   };
+  return { choices, syncChoices, checkLink, checkPoint };
+}
+
+export function AddUnresolvedDialog({ dealId }: { dealId: string }) {
+  const store = useStore();
+  const [busy, setBusy] = useState(false);
+  const { choices, syncChoices, checkLink, checkPoint } = useUnresolvedChoices(store, dealId);
+  const { ready, setReady, count, error, setError, unread, tries, setTries } = usePreparedUnresolved(
+    store, dealId, syncChoices,
+  );
+  const shut = () => { if (!busy) store.ui({ dialog: null }); };
+  const { redo, outWhy, retryOut } = useRetryOut(store, dealId, { ready, busy, setReady });
+  const selected = selectUnresolved(ready, choices.off, choices.linked);
+  const { points: kept, links, draftPoints, linkedPoints } = selected;
   const run = async () => {
     if (busy || !ready || (!kept.length && !links.length)) return;
     setBusy(true);
@@ -130,13 +156,15 @@ export function AddUnresolvedDialog({ dealId }: { dealId: string }) {
       setError(`${plural(result.count)} changed since, so nothing was added`);
     } else setError(result.message);
   };
+  const unreadList = !ready && unread !== undefined;
   const go = kept.length ? `Add ${plural(kept.length)}` : links.length ? `Link ${plural(links.length)}` : 'Add questions';
   return (
     <Modal onClose={shut} label="Add all unresolved to Q&A" blur className={`sdlg xdlg lnkdlg ${(!ready && !error) || (ready && ready.points.length + ready.links.length > 8) ? 'tall' : ''}`}>
       <div class="shead"><h2>Add All Unresolved to Q&amp;A</h2><button type="button" class="x" aria-label="Close"
         disabled={busy} onClick={shut}><Icon name="close" size={15} /></button></div>
       <div class="llist" id="au-list">
-        {!ready && error === unread ? <p class="loadfail" id="au-failed">{unread}. <button type="button" class="tundo" id="au-retry" onClick={() => setTries(tries + 1)}>Retry</button></p>
+        {unreadList ? <p class="loadfail" id="au-failed">{unread}{' '}
+          <button type="button" class="tundo" id="au-retry" onClick={() => setTries(tries + 1)}>Retry</button></p>
           : !ready ? <>{!error && <div class="lgrp">New Questions{count !== null &&
             <span>{count.toLocaleString('en-US')}</span>}</div>}{!error
             && Array.from({ length: 9 }, (_, i) => <div class="phrow" key={i}><span
@@ -151,7 +179,8 @@ export function AddUnresolvedDialog({ dealId }: { dealId: string }) {
         <RetryWhy why={outWhy}>
         {ready && !error && ready.out.length > 0 && <span id="au-out">{kept.length || links.length ? '· ' : ''}{redo ? `Drafting ${ready.out.length.toLocaleString('en-US')} more…` : <>{ready.out.length.toLocaleString('en-US')} point{ready.out.length === 1 ? '' : 's'} could not be drafted. <button type="button" class="tundo" id="au-retry-out" disabled={busy} onClick={() => void retryOut()}>Retry</button></>}</span>}<span class="grow" />
         </RetryWhy>
-        {error && !ready && error !== unread ? <button class="btn sm pri" type="button" id="au-retry" onClick={() => setTries(tries + 1)}>Retry</button>
+        {error && !ready && !unreadList
+          ? <button class="btn sm pri" type="button" id="au-retry" onClick={() => setTries(tries + 1)}>Retry</button>
           : <button class="btn sm pri" type="button" id="au-go" disabled={!ready || busy || (!kept.length && !links.length)} onClick={() => void run()}>{go}</button>}</div>}
     </Modal>
   );

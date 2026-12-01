@@ -203,6 +203,8 @@ export interface State {
   progress: Record<string, import('../ports').DealProgress>;
   /** every checklist item of each deal and how it stands, as the backend reports it. Read-only; absent until asked for. */
   checklists: Record<string, import('../ports').ChecklistRow[] | 'failed'>;
+  /** The message of a checklist read that failed, by deal; gone once a later read works (#1645) */
+  checklistFailures: Record<string, string>;
   /** local, per user: conversation threads by scope key, and preferences */
   threads: Record<string, Message[]>;
   prefs: Prefs;
@@ -224,6 +226,9 @@ export interface State {
 
 export { dealUiOnRouteChange, myDeals } from './dealUi';
 
+/** No checklist read yet, and no failed read to say why (#1645). */
+const NO_CHECKLIST_READS = { checklists: {}, checklistFailures: {} };
+
 export const initialState = (can = capabilities()): State => ({
   can,
   boot: { stage: 'session' },
@@ -244,7 +249,7 @@ export const initialState = (can = capabilities()): State => ({
   gaps: {},
   checks: {},
   progress: {},
-  checklists: {},
+  ...NO_CHECKLIST_READS,
   threads: {},
   prefs: DEFAULT_PREFS,
   pages: {},

@@ -1,6 +1,6 @@
 /** Whether an answer addresses a question, as a verdict for a person to read; nothing is changed (#1625). */
 import { z } from 'zod';
-import { defineAction } from '../action';
+import { dealMissing, defineAction } from '../action';
 import { fail, rejected } from '../../domain/result';
 
 export const CheckAnswer = defineAction({
@@ -13,6 +13,8 @@ export const CheckAnswer = defineAction({
     answer: z.string().min(1).describe('The text of the answer to check against the question'),
   }),
   async run(store, input) {
+    const missing = dealMissing(store, input.dealId);
+    if (missing) return missing;
     const ai = store.services.ai;
     if (!ai.addresses) return fail(rejected('Checking an answer is not available'));
     return ai.addresses(input);

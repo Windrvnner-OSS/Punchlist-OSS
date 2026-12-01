@@ -14,8 +14,7 @@ import { memoDocument } from '../domain/memoDoc';
 import { safeFileName } from '../domain/importExport';
 import { localYmd } from '../domain/model';
 import { AI_LABEL, SERVICE, control } from '../control';
-import { ok, fail, rejected, type Failure, type Result } from '../domain/result';
-import { errorText, failedWith } from './settled';
+import { errorText, failedWith, ok, fail, rejected, type Failure, type Result } from '../domain/result';
 
 /**
  * The checklist as the memo counts it: each row under the list it comes from (the first of its lists, general first, as

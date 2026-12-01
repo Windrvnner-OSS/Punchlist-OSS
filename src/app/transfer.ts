@@ -5,7 +5,7 @@
  * Exports change nothing. Imports change records only through ImportQuestions.
  */
 import type { Store } from './store';
-import { failedWith, settled } from './settled';
+import { settled } from './settled';
 import type { SheetPreview } from '../ports';
 import { IMPORT_FIELDS } from '../domain/importExport';
 import {
@@ -16,7 +16,7 @@ import type { Question, Finding } from '../domain/model';
 import { questionsSheet, findingsSheet, safeFileName, fitCells, suggestMapping, sameWords, type Mapping, type ImportRow } from '../domain/importExport';
 import { ImportQuestions, importMatches } from './commands/importQuestions';
 import { suggestMatches, type AcceptedMatch, type Suggestion } from '../domain/qaMatch';
-import { ok, fail, type Result } from '../domain/result';
+import { failedWith, ok, fail, type Result } from '../domain/result';
 
 const MIME = { xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', csv: 'text/csv' } as const;
 

@@ -1,6 +1,6 @@
 /** Check everything on a deal again, and hand back what the check came to (#1624). */
 import { z } from 'zod';
-import { defineAction } from '../action';
+import { dealMissing, defineAction } from '../action';
 import { fail, rejected, type Result } from '../../domain/result';
 import type { CheckSummary } from '../../ports';
 import { freshen, FOLDER_CHECK } from '../folderWatch';
@@ -58,6 +58,8 @@ export const CheckEverything = defineAction({
   }),
   /** A caller outside the window: the deal's check is no longer marked as running once the result is back. */
   async run(store, input) {
+    const missing = dealMissing(store, input.dealId);
+    if (missing) return missing;
     if (checkIsRunning(store.get(), input.dealId)) return fail(rejected(CHECK_RUNNING));
     const result = await runCheck(store, input);
     store.clearCheckRunning(input.dealId);

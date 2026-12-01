@@ -105,8 +105,9 @@ describe('desktop bridge', () => {
   it('answers "unreachable" when the main process cannot be reached, never a rejection', async () => {
     const b = backendAt(tmp()); let down = true; const { api } = channel({ repo: b.repo, session: b.session }, { down: () => down });
     const s = bridged(api, await api.describe());
-    expect(await s.repo.list('deal')).toMatchObject({ ok: false, error: { kind: 'unreachable' } });
-    expect(await s.session.load()).toMatchObject({ ok: false, error: { kind: 'unreachable' } });
+    const message = 'The app’s backend could not be reached: gone';
+    expect(await s.repo.list('deal')).toEqual({ ok: false, error: { kind: 'unreachable', message } });
+    expect(await s.session.load()).toEqual({ ok: false, error: { kind: 'unreachable', message } });
     down = false; expect((await s.repo.list('deal')).ok).toBe(true);
   });
 
