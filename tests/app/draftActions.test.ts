@@ -1,10 +1,11 @@
 // @vitest-environment node
 // Request a draft and draft all open questions are actions: they return how each question ended as data (#1626).
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { CATALOG } from '../../src/app/catalog';
 import { DraftAll } from '../../src/app/actions/draftAll';
 import { RequestQuestionDraft } from '../../src/app/actions/requestQuestionDraft';
-import { draftAll, stopDraftAll } from '../../src/app/drafting';
+import { draftAll, stopDraftAll, typingIn } from '../../src/app/drafting';
+import { DiscardDraft } from '../../src/app/commands/drafts';
 import { CreateFinding } from '../../src/app/commands/findings';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { SetResponse, SetQuestionStatus } from '../../src/app/commands/questions';
@@ -221,6 +222,44 @@ describe('the draft all action', { timeout: 60_000 }, () => {
     const entries = result.ok ? result.value : [];
     expect(entries.every((entry) => entry.outcome === 'failed')).toBe(true);
     expect(store.get().ui.batch).toBeNull();
+  });
+  it('shows no batch afterwards when the run itself throws', async () => {
+    const store = make();
+    const dealId = await largeDeal(store, 40);
+    vi.spyOn(store, 'dispatch').mockRejectedValue(new Error('boom'));
+    await expect(DraftAll.run(store, { dealId })).rejects.toThrow('boom');
+    expect(store.get().ui.batch).toBeNull();
+  });
+
+  it('skips a question whose response is being typed, and asks the model nothing for it', async () => {
+    const asked: string[] = [];
+    const store = make(async (input) => { asked.push(input.questionId); return standIn(input); });
+    const dealId = await largeDeal(store, 60);
+    const typing = questionAt(store, dealId, 10);
+    typingIn.add(typing.id);
+    try {
+      const result = await DraftAll.run(store, { dealId });
+      const entry = result.ok ? result.value.find((found) => found.questionId === typing.id) : undefined;
+      expect(entry?.outcome).toBe('skipped');
+      expect(asked).not.toContain(typing.id);
+    } finally {
+      typingIn.delete(typing.id);
+    }
+  });
+
+  it('reports a question whose draft was discarded while it was being made as gone', async () => {
+    const store = make();
+    const dealId = await largeDeal(store, 40);
+    const target = questionAt(store, dealId, 1);
+    store.services.ai.draft = async (input) => {
+      if (input.questionId === target.id) {
+        await store.dispatch(DiscardDraft, { dealId, questionId: target.id }, { quiet: true });
+      }
+      return standIn(input);
+    };
+    const result = await DraftAll.run(store, { dealId });
+    const entry = result.ok ? result.value.find((found) => found.questionId === target.id) : undefined;
+    expect(entry?.outcome).toBe('gone');
   });
 });
 
