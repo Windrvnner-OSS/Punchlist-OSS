@@ -49,7 +49,7 @@ import { withoutMarkers } from '../domain/cite';
 import { failedWith, ok, fail, rejected, signedOut, type Failure, type Result } from '../domain/result';
 import type { AiService, Repository, CheckSummary, CheckState, DealProgress, ChecklistRow, PhraseItem } from '../ports';
 import { WORKSTREAMS, CHECK_REASON, type Provenance, type Question, type Source } from '../domain/model';
-import type { ConverseInput, Conversed, ModelService } from './service';
+import { replyOfCall, type ConverseInput, type Conversed, type ModelService } from './service';
 import type { ToolMode } from './agent';
 import { withSignInCap } from './signInToken';
 import type { StoreKeeper } from './storeKeeper';
@@ -1168,7 +1168,10 @@ export function nodeAi(o: AiOptions) {
   /** models and the step down that one unclear refusal suggested, until the model takes tool results again */
   const doubted = new Set<string>();
   /** a turn's reply: the first tool it called, as the JSON block would name it ("answer" is the answer itself), or its text read as that block */
-  const replyOf = (r: Conversed, keys: string[]) => { const c = r.calls?.[0]; return c ? (c.name === 'answer' ? c.args : { ...c.args, tool: c.name }) : json(r.text, ...keys); };
+  const replyOf = (r: Conversed, keys: string[]) => {
+    const c = r.calls?.[0];
+    return c ? replyOfCall(c) : json(r.text, ...keys);
+  };
   const out = (r: Conversed, reply: Record<string, unknown> | null, tokens = r.tokens) => ({ reply, conversation: r.conversation, ...(tokens !== undefined ? { tokens } : {}), ...(r.calls?.length ? { calls: r.calls.map((c) => c.id) } : {}) });
   async function talkJson(input: Talk, keys: string[], shape: string): Promise<{ reply: Record<string, unknown> | null; conversation: string; tokens?: number; calls?: string[] }> {
     let r: Conversed;
