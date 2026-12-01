@@ -157,12 +157,6 @@ export interface AiService {
     thread?: ModelThread;
     /** the conversation, as the window names it: a folder read carries on within it */
     conversation?: string;
-    /**
-     * Given only in a deal's own conversation: checks and holds the question texts the model proposes from what the
-     * person pasted, to be added when the answer is done (app/pastedQuestions.ts). Takes the tool's input as the model
-     * gave it; returns what the model is told.
-     */
-    addQuestions?: (input: unknown) => string;
   }): Promise<Result<{
     text: string;
     sources: Source[];
@@ -171,6 +165,11 @@ export interface AiService {
     thread?: ModelThread;
     /** an action the model proposes, unchecked (app/answerOffer.ts) */
     offer?: unknown;
+    /**
+     * The questions the model took from what the person pasted, each exactly as they wrote it, in a deal's own
+     * conversation (domain/pastedQuestions.ts): the app adds them to the Q&A log once the answer is good.
+     */
+    questions?: string[];
   }>>;
   /**
    * Optional. The steps an answer still being worked on has taken so far (the `runId` it was asked with), for the

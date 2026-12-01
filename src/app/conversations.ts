@@ -7,7 +7,7 @@
 import { carriedThread } from './threads';
 import { checkedOffer } from './answerOffer';
 import type { Store } from './store';
-import { QuestionAdder } from './pastedQuestions';
+import { addPasted } from './pastedQuestions';
 import { dealQuestions, type State, type Message, myDeals } from './state';
 import { docKey, ownFilesId, type Question, type Source } from '../domain/model';
 import { CreateQuestion, UseAsResponse } from './commands/questions';
@@ -291,8 +291,6 @@ async function answer(store: Store, scope: Scope, messageId: string, text: strin
   let following = !!ai.research;
   const follow = async () => { while (following) { await new Promise((ok) => setTimeout(ok, FOLLOW_MS)); if (!following) break; const p = await ai.research!(messageId); if (following && p.ok && p.value) setSteps(p.value); } };
   if (following) void follow();
-  const said = personSaid(prior, text);
-  const adder = scope.kind === 'deal' ? new QuestionAdder(store, scope.dealId, said, messageId) : undefined;
   const r = await ai.answer({
     dealId: scope.kind === 'all' ? undefined : scope.dealId,
     // asked across deals, only the person's own deals are searched
@@ -303,7 +301,6 @@ async function answer(store: Store, scope: Scope, messageId: string, text: strin
     questionId: scope.kind === 'question' ? scope.questionId : undefined,
     message: text, history: prior.filter((m) => m.state === 'done').map((m) => ({ role: m.role, text: m.text })), model: store.get().model || store.get().prefs.model || 'standard',   // before the models have loaded (just after a sign-in): the person's own default, else the standard tier
     attachments, runId: messageId, conversation: key,
-    ...(adder ? { addQuestions: (input: unknown) => adder.add(input) } : {}),
     // the model service's conversation, as the last answer left it, is carried on
     ...((t) => (t ? { thread: t } : {}))(carriedThread(prior)),
   }).finally(() => { following = false; setSteps(null); });
@@ -311,20 +308,16 @@ async function answer(store: Store, scope: Scope, messageId: string, text: strin
   // apply only to the message this request was made for, if it is still pending
   const stillPending = () => (store.get().threads[key] ?? []).some((m) => m.id === messageId && m.state === 'pending');
   if (!stillPending()) return;
-  if (r.ok && adder) await addPasted(store, adder);
+  if (r.ok && scope.kind === 'deal') await addTaken(store, scope.dealId, r.value.questions ?? [], messageId);
   if (!stillPending()) return;                           // the conversation changed while the questions were added
   const list = store.get().threads[key] ?? [];
   store.setThread(key, list.map((m) => (m.id !== messageId ? m : answered(store, scope, m, r))));
   if (r.ok) await proposeFor(store, scope, messageId);
 }
 
-/** What the person wrote in a conversation, this message last: the texts the model may add as questions (#1054). */
-const personSaid = (prior: Message[], text: string) =>
-  [...prior.filter((m) => m.role === 'me').map((m) => m.text), text];
-
 /** The questions the model took from a paste are added now that its answer is good: one import, one Undo. */
-async function addPasted(store: Store, adder: QuestionAdder) {
-  const result = await adder.finish();
+async function addTaken(store: Store, dealId: string, texts: string[], messageId: string) {
+  const result = await addPasted(store, dealId, texts, messageId);
   if (!result.ok && result.error.kind === 'invalid') store.toast(result.error.message, 'warn');
 }
 

@@ -1,13 +1,13 @@
 // @vitest-environment node
 // The chat agent's tool for adding pasted questions: offered only when the app supplies the check, handed the model's
 // list as it gave it, and its result (counts, never the questions) reaches the model on its next turn.
-import { expect, it, vi } from 'vitest';
+import { expect, it } from 'vitest';
 import { chatAgent } from '../../src/backend/agent';
 import type { AgentKit, Ask } from '../../src/backend/agentKit';
 
 const PASTE = Array.from({ length: 250 }, (_, k) => `Please confirm item ${k} of the lock-up schedule.`);
 
-async function run(replies: object[], addQuestions?: (input: unknown) => string) {
+async function run(replies: object[], pasted?: string[], log: object[] = []) {
   const prompts: Ask[] = [];
   const kit = {
     models: async () => ({ fast: 'fast' }),
@@ -18,41 +18,46 @@ async function run(replies: object[], addQuestions?: (input: unknown) => string)
     records: () => [], folder: async () => ({ folders: [], near: [], docs: [] }), where: () => '',
     send: async () => ({ files: [], listing: '', got: [] }), words: () => new Set(),
     fit: (text: string) => ({ text, sources: [] }),
-    questions: async () => [], findings: async () => [], dealName: async () => 'Deal', rules: 'Rules.', now: () => 0,
+    questions: async () => log, findings: async () => [], dealName: async () => 'Deal', rules: 'Rules.', now: () => 0,
   } as unknown as AgentKit;
   const answered = await chatAgent(kit).answer({
     deals: ['d1'], withDeal: false, model: 'standard', message: PASTE.join('\n'), about: '', history: '',
-    must: { d1: [] }, ...(addQuestions ? { addQuestions } : {}),
+    must: { d1: [] }, ...(pasted ? { pasted } : {}),
   });
   return { prompts, answered };
 }
 
-it('hands the tool the model\'s list exactly as given, and shows the model the result on its next turn', async () => {
+it('checks the model\'s list against what the person wrote, exactly as given, and tells it the result', async () => {
   const given = [PASTE[0], `  ${PASTE[1]}  `, 'curly “quote”'];
-  const add = vi.fn(() => 'This batch: accepted 1, refused 2. 1 are held in all.');
-  const { prompts, answered } = await run([{ tool: 'add_questions', questions: given }], add);
-  expect(add).toHaveBeenCalledTimes(1);
-  expect(add).toHaveBeenCalledWith(expect.objectContaining({ questions: given }));
-  expect(prompts[1].prompt).toContain('accepted 1, refused 2');
-  expect(answered.ok).toBe(true);
+  const { prompts, answered } = await run([{ tool: 'add_questions', questions: given }], [PASTE.join('\n')]);
+  expect(prompts[1].prompt).toContain('accepted 1, refused 2 (entries 2, 3)');
+  expect(prompts[1].prompt).not.toContain('curly');
+  expect(answered.ok && answered.value.questions).toEqual([PASTE[0]]);
 });
 
-it('offers the tool only when the app can check and add', async () => {
-  const withIt = await run([], () => '');
+it('says how many of a batch the log already holds', async () => {
+  const log = [{ id: 'q_1', n: 1, text: PASTE[0], askedBy: 'Counterparty' }];
+  const { prompts, answered } = await run([{ tool: 'add_questions', questions: PASTE.slice(0, 3) }], [PASTE.join('\n')], log);
+  expect(prompts[1].prompt).toMatch(/1 of them is already in the log/);
+  expect(answered.ok && answered.value.questions).toEqual(PASTE.slice(0, 3));
+});
+
+it('offers the tool only where the app says what the person pasted', async () => {
+  const withIt = await run([], [PASTE.join('\n')]);
   const without = await run([]);
   expect(withIt.prompts[0].system).toContain('add_questions');
   expect(without.prompts[0].system).not.toContain('add_questions');
   const refused = await run([{ tool: 'add_questions', questions: [PASTE[0]] }]);
   expect(refused.prompts[1].prompt).toContain('There is no tool "add_questions"');
-  const unknown = await run([{ tool: 'nothing' }], () => '');
+  const unknown = await run([{ tool: 'nothing' }], [PASTE.join('\n')]);
   expect(unknown.prompts[1].prompt).toContain('"brief" or "add_questions", or answer');
+  expect(withIt.answered.ok && withIt.answered.value.questions).toBeUndefined();
 });
 
-it('takes three calls for a paste of 250 questions without using the turn limit up', async () => {
-  const add = vi.fn(() => 'ok');
+it('takes a paste of 250 questions in three calls and carries every text back with the answer', async () => {
   const calls = [PASTE.slice(0, 100), PASTE.slice(100, 200), PASTE.slice(200)]
     .map((questions) => ({ tool: 'add_questions', questions }));
-  const { prompts } = await run(calls, add);
-  expect(add).toHaveBeenCalledTimes(3);
+  const { prompts, answered } = await run(calls, [PASTE.join('\n')]);
   expect(prompts).toHaveLength(4);
+  expect(answered.ok && answered.value.questions).toEqual(PASTE);
 });

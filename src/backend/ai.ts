@@ -40,6 +40,7 @@
  *
  * Nothing here asks the person a question part-way: every call and every run ends with a result or a failure.
  */
+import { personWrote } from '../domain/pastedQuestions';
 import { withoutDraftCredits } from './draftReply';
 import { MODEL_TEXT_MAX, overTarget } from '../domain/importExport';
 import { overlongText, OVER_TARGET_REASON } from './overlongText';
@@ -2349,12 +2350,14 @@ export function nodeAi(o: AiOptions) {
       const said = (list: typeof i.history) => list.map((m) => `${m.role === 'me' ? 'Person' : 'You'}: ${m.text}`).join('\n');
       const history = said(i.history.slice(-control.limits.historyTurns));
       // the chat agent works it out in turns, with search and read (agent.ts); how much was read goes back with the answer, so that "none" is never taken to mean none in the whole data room
+      // the person's pasted questions are added only in a deal's own conversation: not on Home, a finding or a question
+      const addsQuestions = !!i.dealId && !i.findingId && !i.questionId;
       return agent.answer({
         deals, withDeal: !i.dealId, model: i.model, message: i.message, about, history, must,
         ...(i.runId ? { runId: i.runId } : {}),
         ...(i.conversation ? { conversation: i.conversation } : {}),
         ...(i.thread ? { thread: i.thread } : {}),
-        ...(i.addQuestions ? { addQuestions: i.addQuestions } : {}),
+        ...(addsQuestions ? { pasted: personWrote(i.history, i.message) } : {}),
         ...(o.service.converse && i.history.length ? { transcript: said(i.history) } : {}),
       });
     },

@@ -1,6 +1,6 @@
 // @vitest-environment node
-// Pasted questions added in a deal's conversation: the app gives the model's tool a check built from what the person
-// wrote, and adds what it took, once, after a good answer; a failed answer adds nothing; other conversations get no tool.
+// Pasted questions added in a deal's conversation: the answer carries the texts the model took, and the app adds them
+// once, after a good answer. A failed answer, a conversation that is gone, or any other kind of conversation adds none.
 import { expect, it, vi } from 'vitest';
 import { MemoryLocal } from '../../src/adapters/local';
 import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
@@ -37,59 +37,43 @@ async function start(answer: (input: Answer) => Promise<ReturnType<typeof ok> | 
   await store.loadDeal(dealId, { gaps: false });
   return { store, dealId, asked };
 }
-const said = (text: string) => ok({ text, sources: [] });
+const said = (text: string, questions?: string[]) => ok({ text, sources: [], ...(questions ? { questions } : {}) });
 
-it('adds the questions the model took from the paste once the answer is done, as one import', async () => {
-  const { store, dealId, asked } = await start(async (input) => {
-    input.addQuestions!({ questions: pasted.slice(0, 125) });
-    expect(dealQuestions(store.get(), dealId)).toHaveLength(0);
-    input.addQuestions!({ questions: pasted.slice(125) });
-    return said('Added 250 questions.');
-  });
-  const scope: Scope = { kind: 'deal', dealId };
-  await ask(store, scope, pasted.join('\n'));
+it('adds the questions the answer carries once it is done, as one import', async () => {
+  const { store, dealId, asked } = await start(async () => said('Added 250 questions.', pasted));
+  await ask(store, { kind: 'deal', dealId }, pasted.join('\n'));
   expect(asked).toHaveBeenCalledTimes(1);
   expect(dealQuestions(store.get(), dealId).map((q) => q.text).sort()).toEqual([...pasted].sort());
   expect(Object.values(store.get().ops).filter((op) => op.command === 'ImportQuestions')).toHaveLength(1);
 });
 
-it('takes a text from an earlier message of the person too', async () => {
-  const { store, dealId } = await start(async (input) => {
-    input.addQuestions!({ questions: input.message === 'Add those.' ? pasted.slice(0, 3) : [] });
-    return said('Done.');
-  });
-  const scope: Scope = { kind: 'deal', dealId };
-  await ask(store, scope, pasted.slice(0, 3).join('\n'));
-  await ask(store, scope, 'Add those.');
-  expect(dealQuestions(store.get(), dealId)).toHaveLength(3);
-});
-
 it('adds nothing when the answer fails', async () => {
-  const { store, dealId } = await start(async (input) => {
-    input.addQuestions!({ questions: pasted });
-    return fail({ kind: 'failed', message: 'The service did not answer' });
-  });
+  const { store, dealId } = await start(async () => fail({ kind: 'failed', message: 'The service did not answer' }));
   await ask(store, { kind: 'deal', dealId }, pasted.join('\n'));
   expect(dealQuestions(store.get(), dealId)).toHaveLength(0);
 });
 
-it('gives the model no tool outside a deal\'s own conversation', async () => {
-  const seen: unknown[] = [];
-  const { store, dealId } = await start(async (input) => { seen.push(input.addQuestions); return said('Ok.'); });
+it('adds nothing outside a deal\'s own conversation, whatever an answer carries', async () => {
+  const { store, dealId } = await start(async () => said('Ok.', pasted));
   await ask(store, { kind: 'all' }, 'Hello');
   await ask(store, { kind: 'finding', dealId, findingId: 'f_1' }, 'Hello');
   await ask(store, { kind: 'question', dealId, questionId: 'q_1' }, 'Hello');
-  expect(seen).toEqual([undefined, undefined, undefined]);
+  expect(dealQuestions(store.get(), dealId)).toHaveLength(0);
 });
 
 it('adds nothing when the conversation is gone by the time the answer comes', async () => {
   const scope: Scope = { kind: 'deal', dealId: '' };
-  const { store, dealId } = await start(async (input) => {
-    input.addQuestions!({ questions: pasted });
+  const { store, dealId } = await start(async () => {
     store.setThread(convKey(scope), []);
-    return said('Added.');
+    return said('Added.', pasted);
   });
   scope.dealId = dealId;
   await ask(store, scope, pasted.join('\n'));
   expect(dealQuestions(store.get(), dealId)).toHaveLength(0);
+});
+
+it('sends a request the desktop window can pass across its process boundary', async () => {
+  const { store, dealId, asked } = await start(async () => said('Ok.'));
+  await ask(store, { kind: 'deal', dealId }, 'What is open?');
+  expect(() => structuredClone(asked.mock.calls[0][0])).not.toThrow();
 });
