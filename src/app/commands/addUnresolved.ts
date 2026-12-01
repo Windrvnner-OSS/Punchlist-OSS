@@ -49,20 +49,26 @@ function pointRevisions(state: State, links: ChosenLink[]): NonNullable<Plan['ex
     : { kind: 'item' as const, id: link.linkedItem!, rev: state.items[link.linkedItem!]?.rev ?? 0 }));
 }
 
+/** A new question, before the item or finding it is for. */
+export const NewQuestion = z.object({
+  text: z.string().min(1).describe('The new question as asked'),
+  workstream: z.string().default('').describe('The workstream the question belongs to'),
+});
+
+/** An open question to link, before the item or finding it is linked to. */
+export const ChosenQuestion = z.object({
+  questionId: QuestionId,
+  approval: z.string().min(1).describe('A fingerprint of the link the person was shown, refused if it has changed'),
+});
+
 export const AddUnresolved = define({
   name: 'AddUnresolved',
   description: 'Add questions for unresolved checklist items and findings, and link open ones to them, in one change',
   confirms: false,
   input: z.object({
     dealId: DealId,
-    add: z.array(z.object({
-      text: z.string().min(1).describe('The new question as asked'),
-      workstream: z.string().default('').describe('The workstream the question belongs to'),
-    }).and(Link)).describe('The new questions to add, each for an item or a finding'),
-    link: z.array(z.object({
-      questionId: QuestionId,
-      approval: z.string().min(1).describe('A fingerprint of the link the person was shown, refused if it has changed'),
-    }).and(Link)).describe('Open questions to link to an item or a finding'),
+    add: z.array(NewQuestion.and(Link)).describe('The new questions to add, each for an item or a finding'),
+    link: z.array(ChosenQuestion.and(Link)).describe('Open questions to link to an item or a finding'),
   }).refine((x) => x.add.length + x.link.length > 0, 'Nothing to add'),
   targets: (_state, input) => [numbering(input.dealId), ...input.link.flatMap((link) => [
     link.questionId, ...(link.linkedFinding ? [link.linkedFinding] : []), ...(link.linkedItem ? [link.linkedItem] : []),

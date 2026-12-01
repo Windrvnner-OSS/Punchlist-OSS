@@ -7,11 +7,13 @@ import { settled } from './settled';
 import type { Store } from './store';
 import {
   canLinkUnresolved, confirmedLinks, isApprovedLink, linkApproval, unresolvedPointFingerprint,
-  type ApprovedLinks, type UnresolvedLink,
+  type ApprovedLinks, type LinkApproval, type UnresolvedLink,
 } from './unresolvedLinks';
 
 type DraftedPoint = Unresolved & { text: string };
-type SelectedUnresolved = { points: DraftedPoint[]; links: UnresolvedLink[] };
+/** A link, with the approval it was sent with when it comes from an action's input rather than the window (#1627). */
+type SelectedLink = UnresolvedLink & { approval?: LinkApproval };
+type SelectedUnresolved = { points: DraftedPoint[]; links: SelectedLink[] };
 export type UnresolvedPreview = SelectedUnresolved & { out: Unresolved[] };
 type Changed = { kind: 'changed'; count: number; keys: ReadonlySet<string>; invalidLinks: ReadonlySet<string> };
 export const UNREAD_CHECKLIST = 'Couldn’t load the checklist';
@@ -144,7 +146,9 @@ export function narrowUnresolved(
 
 const target = (p: Unresolved) => (p.kind === 'finding' ? { linkedFinding: p.findingId } : { linkedItem: p.itemId });
 
-type Submitted = { kind: 'added' } | { kind: 'failed'; message: string } | Changed;
+type Submitted = { kind: 'added'; opId: string } | { kind: 'failed'; message: string } | Changed;
+
+const approvalOf = (link: SelectedLink) => link.approval ?? linkApproval(link);
 
 function changedUnresolved(state: State, dealId: string, selected: SelectedUnresolved): Changed {
   const targets = new Map(unresolvedTargets(state, dealId).map((point) => [point.key, point]));
@@ -156,7 +160,7 @@ function changedUnresolved(state: State, dealId: string, selected: SelectedUnres
     // If the target changed, its draft also belongs to the older wording. Offer it afresh on reopen.
     if (point && unresolvedPointFingerprint(point) !== unresolvedPointFingerprint(link.point)) keys.delete(point.key);
     const eligible = q?.dealId === dealId && canLinkUnresolved(q, !!state.conflicts[q.id]);
-    if (!point || !eligible || !isApprovedLink({ point, q }, linkApproval(link))) invalidLinks.add(link.point.key);
+    if (!point || !eligible || !isApprovedLink({ point, q }, approvalOf(link))) invalidLinks.add(link.point.key);
   }
   const count = invalidLinks.size + selected.points.filter((point) => !targets.has(point.key)).length;
   return { kind: 'changed', count, keys, invalidLinks };
@@ -174,13 +178,13 @@ export async function submitUnresolved(store: Store, dealId: string, selected: S
     dealId,
     add: selected.points.map((point) => ({ text: point.text, workstream: point.workstream, ...target(point) })),
     link: selected.links.map((link) => ({
-      questionId: link.q.id, ...target(link.point), approval: linkApproval(link).fingerprint,
+      questionId: link.q.id, ...target(link.point), approval: approvalOf(link).fingerprint,
     })),
   }, {
     idempotencyKey: 'add-unresolved-' + dealId,
     quietRefusal: isLinkChanged,
   });
-  if (result.ok) return { kind: 'added' };
+  if (result.ok) return { kind: 'added', opId: result.value.opId };
   if (isLinkChanged(result.error)) {
     const latest = changedUnresolved(store.get(), dealId, selected);
     if (latest.count) return latest;
