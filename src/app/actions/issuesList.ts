@@ -1,10 +1,11 @@
 /** Preview and apply an issues list import: the preview writes no operation, the apply reports what it did (#1627). */
 import { z } from 'zod';
 import { defineAction } from '../action';
-import { ImportIssuesListInput, NOTHING_TO_IMPORT } from '../commands/issuesList';
+import { ImportIssuesListInput, NOTHING_TO_IMPORT, RevertIssuesList } from '../commands/issuesList';
 import { importIssuesList, readPastedIssuesList, reviewIssuesList } from '../issuesList';
 import { fail, ok, rejected } from '../../domain/result';
 import type { Store } from '../store';
+import { recordedUndo } from './importParts';
 import { loadedDeal } from './loadedDeal';
 
 const { dealId, points } = ImportIssuesListInput.shape;
@@ -45,7 +46,7 @@ const ApplyInput = z.object({
  * other point went on a finding already there, so the counts hold even when the records moved since the review.
  */
 function writtenCounts(store: Store, opId: string, points: number) {
-  const inverse = store.get().ops[opId]?.inverse?.input as { created: string[] };
+  const inverse = recordedUndo(store, opId, RevertIssuesList);
   return { created: inverse.created.length, joined: points - inverse.created.length };
 }
 

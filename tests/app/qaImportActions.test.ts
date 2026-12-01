@@ -88,6 +88,18 @@ describe('the Q&A import actions on a deal of 2,000 questions', { timeout: 120_0
     expect(dealQuestions(store.get(), dealId).filter(imported)).toHaveLength(0);
   });
 
+  it('counts what each of two merges run at once wrote, not what was there before either', async () => {
+    const { store, dealId } = await dealWithDeleted();
+    const [first, second] = [rowFor(QUESTIONS + 1), rowFor(QUESTIONS + 2)];
+    const applied = await Promise.all([
+      ApplyQaImport.run(store, input(dealId, [first])),
+      ApplyQaImport.run(store, input(dealId, [first, second])),
+    ]);
+    const created = applied.map((result) => (result.ok ? result.value.created : Number.NaN));
+    expect(created[0] + created[1]).toBe(2);
+    expect(dealQuestions(store.get(), dealId)).toHaveLength(QUESTIONS - DELETED + 2);
+  });
+
   it('creates and updates nothing when the same merge is applied again', async () => {
     const { store, dealId } = await dealWithDeleted();
     expect((await ApplyQaImport.run(store, input(dealId))).ok).toBe(true);
