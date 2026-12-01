@@ -418,8 +418,13 @@ for (const [index, size] of SIZES.entries()) {
   await page.evaluate((d) => store.ui({ dialog: { kind: 'closeSettled', dealId: d } }), id); await page.waitForSelector('#cs-failed', { timeout: 10000 });
   const cs = await page.evaluate(() => ({ text: document.getElementById('cs-failed').textContent, foot: !!document.querySelector('.lnkdlg .xfoot'), tall: document.querySelector('.lnkdlg').classList.contains('tall'), empty: !!document.querySelector('#cs-list .emptyline') }));
   await page.evaluate(() => { window.__ckFail = false; });
-  say('a checklist that cannot be read is said so with Retry, and the dialog asks the model once however often it is opened', phrased === 1 && again === 1 && add.said === 'Couldn’t load the checklist. Retry' && !add.foot && !add.tall && !add.none && add.rows === 0 && back
-    && cs.text === 'Couldn’t load the checklist. Retry' && !cs.foot && !cs.tall && !cs.empty && !page.errors.length, JSON.stringify({ phrased, again, add, back, cs, errors: page.errors }));
+  // the failed read's own text, then Retry (#1645)
+  const said = 'checklist failed Retry';
+  const addOk = add.said === said && !add.foot && !add.tall && !add.none && add.rows === 0 && back;
+  const closeOk = cs.text === said && !cs.foot && !cs.tall && !cs.empty;
+  say('a checklist that cannot be read says so with Retry, and the dialog asks the model once however often it opens',
+    phrased === 1 && again === 1 && addOk && closeOk && !page.errors.length,
+    JSON.stringify({ phrased, again, add, back, cs, errors: page.errors }));
   await ctx.close();
 }
 

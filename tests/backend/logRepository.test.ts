@@ -2154,3 +2154,65 @@ describe('a precondition on the set of records under a deal (#410)', () => {
     expect(gone).toMatchObject({ ok: false, error: { kind: 'conflict', recordId: 'q7' } });
   });
 });
+
+describe('a write that throws keeps its text (#1646)', () => {
+  const data = { id: 'q1', dealId: 'd1', text: 'Q' };
+  const question = { kind: 'question' as const, id: 'q1', data, expectedRev: null };
+
+  it('says this PC’s own copy could not be written, then what was thrown', async () => {
+    const local = new Mem();
+    const repo = pc('Office', 'adoe', new Mem(), local).repo;
+    local.append = () => { throw new Error('boom'); };
+    const result = await repo.transaction({ writes: [question] });
+    const message = 'This PC’s own copy of the changes cannot be written to: boom';
+    expect(!result.ok && result.error).toEqual({ kind: 'failed', message });
+  });
+
+  it('says the Punchlist folder cannot be written to, then what was thrown', async () => {
+    const shared = new Mem();
+    const repo = pc('Office', 'adoe', shared, new Mem()).repo;
+    shared.append = () => { throw new Error('boom'); };
+    const result = await repo.transaction({ writes: [question] });
+    const message = 'The Punchlist folder cannot be written to: boom';
+    expect(!result.ok && result.error).toEqual({ kind: 'unreachable', message });
+  });
+
+  it('says the Punchlist folder cannot be read, then what was thrown, for a pending journal entry', async () => {
+    const shared = new Mem();
+    const repo = pc('Office', 'adoe', shared, new Mem()).repo;
+    const pending = { kind: 'op' as const, id: 'op1', data: { state: 'pending' } };
+    val(await repo.transaction({ writes: [{ ...pending, expectedRev: null }] }));
+    shared.append = () => { throw new Error('append boom'); };
+    const again = await repo.transaction({ writes: [{ ...pending, expectedRev: 1 }, question] });
+    expect(again.ok).toBe(false);
+    shared.list = () => { throw new Error('listboom'); };
+    const got = await repo.get('op', 'op1');
+    const message = 'The Punchlist folder cannot be read: listboom';
+    expect(!got.ok && got.error).toEqual({ kind: 'unreachable', message });
+  });
+
+  it('says the Punchlist folder cannot be read, then what was thrown, for a deal or every deal', async () => {
+    const shared = new Mem();
+    const local = new Mem();
+    const first = pc('Office', 'adoe', shared, local).repo;
+    val(await first.transaction({ writes: [{ ...question, expectedRev: null }] }));
+    await first.close();
+    const repo = pc('Office', 'adoe', shared, local).repo;
+    shared.list = () => { throw new Error('listboom'); };
+    const message = 'The Punchlist folder cannot be read: listboom';
+    const deal = await repo.list('question', 'd1');
+    expect(!deal.ok && deal.error).toEqual({ kind: 'unreachable', message });
+    const every = await repo.list('question');
+    expect(!every.ok && every.error).toEqual({ kind: 'unreachable', message });
+  });
+
+  it('says the Punchlist folder cannot be read, then what was thrown, for a change to the firm lists', async () => {
+    const shared = new Mem();
+    const repo = pc('Office', 'adoe', shared, new Mem()).repo;
+    shared.list = () => { throw new Error('listboom'); };
+    const firm = { kind: 'firmList' as const, id: 'firm', data: { id: 'firm', lists: [] }, expectedRev: null };
+    const result = await repo.transaction({ writes: [firm], audit: [] });
+    const message = 'The Punchlist folder cannot be read: listboom';
+    expect(!result.ok && result.error).toEqual({ kind: 'unreachable', message });
+  });
+});

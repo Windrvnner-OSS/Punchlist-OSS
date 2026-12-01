@@ -8,7 +8,7 @@ import { candidates, ruleFrom, rewrite, topsOf, under, key as pathKey, type Rule
 import { ulid } from 'ulid';
 import type { AiService, DocumentService, FileSystem, Session, Clock, Ids, Repository, ChecklistRow, Research, ResearchStep, CheckState, IssuePoint } from '../ports';
 import { CHECK_REASON, type Deal, type Folder, type RecordKind } from '../domain/model';
-import { ok, fail, type Result } from '../domain/result';
+import { failedWith, ok, fail, type Result } from '../domain/result';
 import { fold, indexWords } from '../backend/words';
 import { key } from '../domain/checklist';
 import { mockTableReading, mockTextReads } from './mockListRead';
@@ -573,7 +573,9 @@ export const browserFiles: FileSystem = {
       const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: mime })); const a = document.createElement('a');
       a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
       return ok('saved' as const);
-    } catch (e: any) { return fail({ kind: 'failed', message: 'Couldn’t save the file' }); }
+    } catch (error) {
+      return failedWith('Couldn’t save the file', error);
+    }
   },
 };
 

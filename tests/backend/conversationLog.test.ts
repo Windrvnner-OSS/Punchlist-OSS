@@ -463,3 +463,32 @@ describe('conversations in the synced folder', () => {
     expect(there.ok && there.value['deal:d1:c1'].map((m) => m.id)).toEqual(['m1', 'm2', 'm3']);
   });
 });
+
+describe('a failure underneath keeps its text (#1646)', () => {
+  it('says the Punchlist folder could not be read, then what was thrown', async () => {
+    const local = new Mem();
+    const log = conversationLog({ shared: new Mem(), local, installId: 'pc', user: () => 'adoe', clock });
+    local.list = () => { throw new Error('boom'); };
+    const result = await log.load();
+    const message = 'The Punchlist folder could not be read: boom';
+    expect(!result.ok && result.error).toEqual({ kind: 'unreachable', message });
+  });
+
+  it('says the Punchlist folder could not be written, then what was thrown', async () => {
+    const shared = new Refusing();
+    const log = conversationLog({ shared, local: new Mem(), installId: 'pc', user: () => 'adoe', clock });
+    shared.refuse = true;
+    const result = await log.save('all:c1', [msg('m1', 'me', 'Q', clock())]);
+    const message = 'The Punchlist folder could not be written: EACCES';
+    expect(!result.ok && result.error).toEqual({ kind: 'unreachable', message });
+  });
+
+  it('says this PC’s copy could not be written, then what was thrown', async () => {
+    const local = new Refusing();
+    const log = conversationLog({ shared: new Mem(), local, installId: 'pc', user: () => 'adoe', clock });
+    local.refuse = true;
+    const result = await log.save('all:c1', [msg('m1', 'me', 'Q', clock())]);
+    const message = 'This PC’s copy of the conversation could not be written: EACCES';
+    expect(!result.ok && result.error).toEqual({ kind: 'failed', message });
+  });
+});

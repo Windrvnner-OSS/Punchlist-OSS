@@ -46,7 +46,7 @@ import { MODEL_TEXT_MAX, overTarget } from '../domain/importExport';
 import { overlongText, OVER_TARGET_REASON } from './overlongText';
 import { rewordPrompt } from './rewordPrompt';
 import { withoutMarkers } from '../domain/cite';
-import { ok, fail, type Failure, type Result } from '../domain/result';
+import { failedWith, ok, fail, type Failure, type Result } from '../domain/result';
 import type { AiService, Repository, CheckSummary, CheckState, DealProgress, ChecklistRow, PhraseItem } from '../ports';
 import { WORKSTREAMS, CHECK_REASON, type Provenance, type Question, type Source } from '../domain/model';
 import type { ConverseInput, Conversed, ModelService } from './service';
@@ -714,6 +714,45 @@ function pastedQuestionsSetup(
   if (noneIndexedYet && !adds) return { about, reply: none };
   const note = `${about}${about ? '\n' : ''}${none} If the question needs documents, answer that: "${none}"`;
   return { about: noneIndexedYet ? note : about, ...(adds ? { pasted: personWrote(i.history, i.message) } : {}) };
+}
+
+/** The parts of a check's state that are present: how the last check ended, and the one running now. */
+function whatIsOn<Ended, Checking>(ended: Ended, checking: Checking) {
+  return { ...(ended ? { ended } : {}), ...(checking ? { checking } : {}) };
+}
+
+type DealAbout = { name?: string; product?: string; sector?: string };
+
+/** The checklist the service builds from a deal's details, merged with the standard one. */
+async function builtItems(
+  build: AiOptions['checklist'],
+  merge: (checklist: Checklist) => ChecklistItem[],
+  dealId: string,
+  about: DealAbout,
+): Promise<ChecklistItem[]> {
+  if (!build) return [];
+  const details = { ...about, id: dealId, name: String(about.name ?? ''), product: String(about.product ?? '') };
+  return merge(await build({ ...details, sector: String(about.sector ?? '') }));
+}
+
+/** Runs a read that may throw: its thrown text follows the lead-in `what` (#1646). */
+async function attempt<Value>(what: string, run: () => Promise<Value>): Promise<Result<Value>> {
+  try {
+    return ok(await run());
+  } catch (error) {
+    return failedWith(what, error);
+  }
+}
+
+/** A read of the checklist's results that throws fails with the thrown text kept (#1646). */
+function unreadChecks<Args extends unknown[], Value>(read: (...args: Args) => Promise<Result<Value>>) {
+  return async (...args: Args): Promise<Result<Value>> => {
+    try {
+      return await read(...args);
+    } catch (error) {
+      return failedWith('The checklist results could not be read', error);
+    }
+  };
 }
 
 export function nodeAi(o: AiOptions) {
@@ -2639,10 +2678,10 @@ export function nodeAi(o: AiOptions) {
       return ok({ summary: summary.value, ratings, risks });
     },
     /** Checklist items with no document behind them, as the first pass left them. No model is asked. */
-    async gaps(dealId) {
-      try { const { latest, done } = await outcomes(dealId); return ok(gapsOf(latest, done)); }
-      catch { return fail({ kind: 'failed', message: 'The checklist results could not be read' }); }
-    },
+    gaps: unreadChecks(async (dealId: string): Promise<Result<{ title: string }[]>> => {
+      const { latest, done } = await outcomes(dealId);
+      return ok(gapsOf(latest, done));
+    }),
     /**
      * Whether an answer addresses a question: the standard model judges from the two texts, with no documents.
      * A verdict that is not one of the three is sent back once with what is wrong (decisions: AI and models; #1058).
@@ -3350,6 +3389,9 @@ export function nodeAi(o: AiOptions) {
     return markFailure(result.error, id, dealId);
   }
 
+  const itemsOf = async (dealId: string, about: DealAbout) =>
+    runList.get(dealId) ?? (await dealItems(dealId)) ?? builtItems(o.checklist, merge, dealId, about);
+
   /**
    * Everything a run over one deal's checklist and findings works with, read once at its start. With `round`, what it
    * writes belongs to that round: result lines carry its id and its documents, a finding it raises takes the round's
@@ -3359,9 +3401,9 @@ export function nodeAi(o: AiOptions) {
     // (the checklist is read once for a first pass or a check, and kept while it runs: see `runList`)
     const deal = await o.repo.get('deal', dealId); if (!deal.ok || !deal.value) return fail<never>({ kind: 'notFound', message: 'No such deal' });
     const about = deal.value.envelope.data as { name?: string; product?: string; sector?: string } & Record<string, unknown>; const recs = o.docs.records(dealId);
-    let list: ChecklistItem[];
-    try { list = runList.get(dealId) ?? (await dealItems(dealId)) ?? (o.checklist ? merge(await o.checklist({ ...about, id: dealId, name: String(about.name ?? ''), product: String(about.product ?? ''), sector: String(about.sector ?? '') })) : []); }
-    catch { return fail<never>({ kind: 'failed', message: 'The checklist could not be read' }); }
+    const listed = await attempt('The checklist could not be read', () => itemsOf(dealId, about));
+    if (!listed.ok) return listed;
+    const list = listed.value;
     const [have, tombs] = [await o.repo.list('finding', dealId), await o.repo.list('tombstone', dealId)]; if (!have.ok) return have; if (!tombs.ok) return tombs;
     let m: Awaited<ReturnType<typeof models>>; let latest: Map<string, CheckLine>; let done: string[] | undefined; let known: string[] | undefined;
     let everChecked = false;
@@ -4152,8 +4194,7 @@ export function nodeAi(o: AiOptions) {
      * model. For each of the deal's folders: its documents, how many of them have been read, how many are core, and
      * how many of the core ones have been read, and how many of its files are copies of a document counted elsewhere. For the checklist: how its items stand.
      */
-    async progress(dealId: string): Promise<Result<DealProgress>> {
-      try {
+    progress: unreadChecks(async (dealId: string): Promise<Result<DealProgress>> => {
         const all = await lines(dealId); const read = new Set<string>(); const latest = new Map<string, CheckLine>(); let done: string[] | undefined; let core: string[] = [];
         const group = resultGroups(all);
         for (const l of all) { if (l.item) { keep(latest, l, group); if (l.result && l.result !== 'unsettled') for (const id of l.docs ?? []) read.add(id); } else if (l.done) done = l.done.items; }
@@ -4168,16 +4209,14 @@ export function nodeAi(o: AiOptions) {
         const has = new Set(o.docs.records(dealId).map((r) => r.docId)); const items = (await shownItems(dealId, latest, done)).map(({ id }) => { const l = latest.get(id); return unmoored(l, (d) => has.has(d)) ? 'unsettled' : l?.result; }); const count = (r: Outcome) => items.filter((x) => x === r).length;
         const also = await alsoIn(dealId, o.docs.records(dealId));
         return ok({ folders: [...folders.values()], ...(also.length ? { alsoIn: also } : {}), checklist: { items: items.length, satisfied: count('ok'), findings: count('finding'), gaps: count('gap'), unsettled: items.length - count('ok') - count('finding') - count('gap') } });
-      } catch { return fail({ kind: 'failed', message: 'The checklist results could not be read' }); }
-    },
+    }),
     /**
      * Every checklist item of a deal and how it stands, from what is recorded: no model is asked. The items are the ones
      * `progress` counts, in the same order, so the two always agree. An item no check has reached is `unchecked`. The
      * documents named are the ones read for the item when it came to its result; a check that came to none names none,
      * and a document the deal no longer has is left out. On a gap, one with no readable text is named apart, as not read.
      */
-    async checklist(dealId: string): Promise<Result<ChecklistRow[]>> {
-      try {
+    checklist: unreadChecks(async (dealId: string): Promise<Result<ChecklistRow[]>> => {
         const latest = new Map<string, CheckLine>(); let done: string[] | undefined;
         const all = await lines(dealId);
         const group = resultGroups(all);
@@ -4194,17 +4233,17 @@ export function nodeAi(o: AiOptions) {
             ...(l?.result === 'ok' && l.where?.some((x) => name.has(x.docId)) ? { sources: l.where.filter((x) => name.has(x.docId)).map((x) => ({ doc: name.get(x.docId)!, docId: x.docId, loc: x.loc, ...(x.quote ? { quote: x.quote } : {}) })) } : {}),
             ...(l?.result === 'unsettled' && l.why ? { why: l.why } : {}), ...(l?.result && l.at ? { at: l.at } : {}), ...(gap && l?.trail?.length ? { searched: l.trail } : {}) };
         }));
-      } catch { return fail({ kind: 'failed', message: 'The checklist results could not be read' }); }
-    },
+    }),
     /** When everything on the deal was last checked, and whether that check's sample suggests a deeper one. No model is asked. */
-    async checked(dealId: string): Promise<Result<CheckState>> {
-      try { const all = await lines(dealId); const { full, latest } = await outcomes(dealId, all); const ended = await endedNote(dealId); const checking = await checkingNow(dealId);
+    checked: unreadChecks(async (dealId: string): Promise<Result<CheckState>> => {
+        const all = await lines(dealId);
+        const { full, latest } = await outcomes(dealId, all);
+        const [ended, checking] = [await endedNote(dealId), await checkingNow(dealId)];
         // what the latest check left out and is still not settled, and whether the documents have changed since
         const lo = leftOf(view(all), latest); const end = lo?.round.end?.kind === 'done' ? lo.round.end.at : '';
         const left = lo && (lo.items.length || lo.findings.length) ? { items: lo.items.length, findings: lo.findings.length, at: end, changed: lo.round.def.docs !== docsHash(o.docs.records(dealId).map((r) => r.docId)) } : null;
-        return ok({ at: full?.at ?? null, offerDeep: deeper(full), left, ...(ended ? { ended } : {}), ...(checking ? { checking } : {}) }); }
-      catch { return fail({ kind: 'failed', message: 'The checklist results could not be read' }); }
-    },
+        return ok({ at: full?.at ?? null, offerDeep: deeper(full), left, ...whatIsOn(ended, checking) });
+    }),
     /**
      * Follow through the responses received on questions that are linked to no finding. (A response on a question
      * linked to a finding marks that finding in the app, with no model.) Such a response is treated as a new document

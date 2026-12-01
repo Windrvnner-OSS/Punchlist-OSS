@@ -127,7 +127,7 @@ describe('Add all unresolved', () => {
     await click(button(host, '#au-go'));
     const afterFirst = calls.count;
     expect(afterFirst).toBeGreaterThan(0);
-    expect(host.querySelector('#au-count')?.textContent).toBe('Couldn’t load the checklist, so nothing was added');
+    expect(host.querySelector('#au-count')?.textContent).toBe('checklist rejected');
     expect(button(host, '#au-go').disabled).toBe(false);
     await click(button(host, '#au-go'));
     expect(calls.count).toBeGreaterThan(afterFirst);

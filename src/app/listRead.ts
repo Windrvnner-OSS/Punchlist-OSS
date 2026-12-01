@@ -16,8 +16,8 @@ import { prepareChecklist, suggestChecklistColumns, type ChecklistMapping } from
 import { keptImport, keepImport } from './keptImports';
 import { readImportBytes, type ImportTable } from './transfer';
 import type { Store } from './store';
-import { failedWith, settled } from './settled';
-import { ok, fail, type Result } from '../domain/result';
+import { settled } from './settled';
+import { failedWith, ok, fail, type Result } from '../domain/result';
 
 /** The sheet picker is offered only for a workbook with more than one sheet (#1410). */
 export const offersSheetPicker = <T extends { sheets: string[] }>(table: T | null | undefined): table is T =>
