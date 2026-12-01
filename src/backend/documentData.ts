@@ -24,7 +24,7 @@ export function asData(text: string, label?: string): string {
  * A call to the model service with the data rule on its system text. A turn of a kept conversation is left as it is:
  * the conversation holds the system text it began with (every connector keeps it from the first turn).
  */
-export function withDataRule<T extends { system?: string; conversation?: string }>(input: T): T {
+export function withDataRule<T extends { prompt: string; system?: string; conversation?: string }>(input: T): T {
   if (input.conversation) return input;
   return { ...input, system: input.system ? `${input.system}\n\n${DATA_RULE}` : DATA_RULE };
 }
