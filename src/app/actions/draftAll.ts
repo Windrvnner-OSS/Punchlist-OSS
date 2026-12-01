@@ -1,0 +1,139 @@
+/**
+ * Draft all: request a draft for every eligible open question, four in flight, stoppable, and say how each ended
+ * (#1626). Progress lives in UI state; every change to a question still goes through RequestDraft/ApplyDraft, so a
+ * stop or a reload leaves nothing half-done.
+ */
+import { z } from 'zod';
+import { defineAction } from '../action';
+import { RequestDraft, canRequestDraft } from '../commands/drafts';
+import { dealQuestions } from '../state';
+import { isDraftStale } from '../../domain/transitions';
+import { ok } from '../../domain/result';
+import type { Question } from '../../domain/model';
+import type { Store } from '../store';
+import { draftOutcome, retryKeptDraft, type DraftOutcome } from './requestQuestionDraft';
+
+export type DraftAllEntry = { questionId: string; outcome: DraftOutcome };
+
+const WORKERS = 4;
+const SIGN_IN_POLL_MS = 500;
+
+export const eligibleForDraft = (q: Question) => canRequestDraft(q) && !q.response.trim()
+  && (!q.draft || q.draft.status === 'failed' || isDraftStale(q));
+
+const stops = new Map<string, boolean>();
+/** questions whose response a person is typing right now (the response field has focus): Draft all leaves them alone */
+export const typingIn = new Set<string>();
+
+export function stopDraftAll(store: Store, dealId: string) {
+  stops.set(dealId, true);
+  store.ui((ui) => ({ batch: ui.batch && ui.batch.dealId === dealId ? { ...ui.batch, stopping: true } : ui.batch }));
+}
+
+/** One more question dealt with: the batch the window shows moves on. */
+function countDone(store: Store, dealId: string) {
+  store.ui((ui) => ({ batch: ui.batch?.dealId === dealId ? { ...ui.batch, done: ui.batch.done + 1 } : ui.batch }));
+}
+
+/**
+ * While nobody is signed in (read-only), the batch waits for the sign-in and then carries on, as calls under way
+ * do; Stop still ends it (decisions: "Intelligence sign-in"). Whether it waited.
+ */
+async function waitForSignIn(store: Store, dealId: string): Promise<boolean> {
+  let waited = false;
+  while (store.readOnly() && !stops.get(dealId)) {
+    waited = true;
+    await new Promise((resolve) => setTimeout(resolve, SIGN_IN_POLL_MS));
+  }
+  return waited;
+}
+
+type Held = (question: Question) => boolean;
+type Tally = { refused: Set<string>; skipped: Set<string> };
+
+/** The question as it is now when its turn comes, or nothing when a draft would no longer be right for it. */
+function stillToDraft(store: Store, dealId: string, question: Question, held: Held): Question | undefined {
+  // a response typed or saved since the batch began is never replaced by a draft
+  const now = dealQuestions(store.get(), dealId).find((other) => other.id === question.id);
+  if (!now || !eligibleForDraft(now) || typingIn.has(question.id) || held(now)) return undefined;
+  return now;
+}
+
+/** Ask the model for one question's draft and wait for it; false when signed out just now, so its turn comes again. */
+async function askOne(store: Store, dealId: string, question: Question, tally: Tally): Promise<boolean> {
+  const request = { dealId, questionId: question.id, empty: true };
+  const requested = await store.dispatch(RequestDraft, request, { quiet: true });
+  if (!requested.ok && store.readOnly()) return false;
+  if (requested.ok) {
+    await store.settled(requested.value.opId);
+  } else {
+    tally.refused.add(question.id);   // refused (a paused deal, say): counted as failed, not lost
+  }
+  return true;
+}
+
+/** A worker: takes questions off the queue until it is empty or the batch is stopped. */
+async function work(store: Store, dealId: string, queue: Question[], held: Held, tally: Tally) {
+  while (queue.length) {
+    if (stops.get(dealId)) {
+      for (const left of queue.splice(0)) tally.skipped.add(left.id);
+      break;
+    }
+    const question = queue.shift()!;
+    const now = stillToDraft(store, dealId, question, held);
+    if (!now) {
+      tally.skipped.add(question.id);
+      countDone(store, dealId);
+      continue;
+    }
+    // after a wait (hours, it may be), the question is looked at again: another PC may have answered or drafted it
+    if ((await waitForSignIn(store, dealId)) || stops.get(dealId)) {
+      queue.unshift(question);
+      continue;
+    }
+    // a draft whose text came back but could not be saved is written from that text, not asked of the model again
+    const kept = retryKeptDraft(store, now.draft?.opId);
+    if (!kept && !(await askOne(store, dealId, question, tally))) {
+      queue.unshift(question);
+      continue;
+    }
+    countDone(store, dealId);
+  }
+}
+
+/** How each question the batch took on ended: by how its draft ended, never "without an answer" for an error. */
+function entriesOf(store: Store, todo: Question[], tally: Tally): DraftAllEntry[] {
+  const now = store.get().questions;
+  return todo.map((question) => {
+    if (tally.skipped.has(question.id)) return { questionId: question.id, outcome: 'skipped' as const };
+    if (tally.refused.has(question.id)) return { questionId: question.id, outcome: 'failed' as const };
+    return { questionId: question.id, outcome: draftOutcome(now[question.id]) };
+  });
+}
+
+/**
+ * The batch itself. `held`: a question whose response box holds text that is not saved, which a draft would hide: it
+ * is left alone too. The batch the window shows ends here, however the run ends.
+ */
+export async function runDraftAll(store: Store, dealId: string, held: Held = () => false): Promise<DraftAllEntry[]> {
+  const todo = dealQuestions(store.get(), dealId).filter((q) => eligibleForDraft(q) && !held(q));
+  if (!todo.length) return [];
+  stops.set(dealId, false);
+  store.ui({ batch: { dealId, total: todo.length, done: 0, stopping: false } });
+  const tally: Tally = { refused: new Set(), skipped: new Set() };
+  const queue = todo.slice();
+  try {
+    await Promise.all(Array.from({ length: WORKERS }, () => work(store, dealId, queue, held, tally)));
+  } finally {
+    store.ui({ batch: null });
+  }
+  return entriesOf(store, todo, tally);
+}
+
+export const DraftAll = defineAction({
+  name: 'DraftAll',
+  description: 'Draft a response for every open question without one: how each ended, one entry per question',
+  confirms: true,
+  input: z.object({ dealId: z.string().min(1).describe('The deal whose open questions are drafted') }),
+  run: async (store, input) => ok(await runDraftAll(store, input.dealId)),
+});
