@@ -23,9 +23,10 @@ first and is built only if they agree. The rule on what the app may change is th
   core-family and core-series lines, and the core-set clause of the line that splits the core set and a document's
   most-used words as the word index does (the word-index part stays). The core set becomes the model's survey
   (section 8).
-- Replaced: "The app never rewrites a finding by itself." The rule is that the app may update content the app or the
-  model wrote when documents change, keeping the earlier version, and that a person decides whatever resolves or closes
-  a record and anything that touches a person's own edits or reviews. The design follows it (section 6).
+- The rule on what the app may change is already recorded (decisions.md, CLAUDE.md, AGENTS.md, architecture.md and
+  linking-design.md): the app may update its own AI-written content when documents change and keeps the earlier text,
+  and a person decides anything that resolves or closes a record and anything that changes a person's own edits or
+  reviews. The design follows it (section 6) and needs no further amendment of those files.
 - Added: a deal keeps a versioned list of facts, each with its source; facts apply at once with no confirmation; a
   superseded value goes to history and is never deleted; a person can correct a fact; a new document that states a fact
   differently supersedes the old value. #67's text, where a person confirms each proposed value, is replaced to match.
@@ -33,12 +34,6 @@ first and is built only if they agree. The rule on what the app may change is th
   remove); a red count on an item that a fact change
   made worse, cleared when the item is opened (section 10); the core set as the model's survey and its record
   (section 8).
-- The build pull request makes every place that says only a person changes a record's state say that rule: the product
-  rule in CLAUDE.md and AGENTS.md (the same text in both), the line in architecture.md ("Only a command that a person
-  triggered changes a record's state. The backend adds findings and may mark a finding 'to reassess', and nothing
-  more"), rule 1 of linking-design.md, and the comments that say a finding is never rewritten (the `checkAll`
-  comment in `src/ports/index.ts`, the `mark` comment in `src/backend/ai.ts`). Where those files have already been
-  changed to say it, the build only checks them. A decision line cannot override a rule written in those files.
 - "An update that replaces the finding's words clears Reviewed and keeps the earlier text under 'Previous version'"
   (decisions.md) stays as it is: an automatic update never reaches a finding a person marked Reviewed (section 6).
 - **Proposal: `ConfirmFact`.** A person confirms an AI value as it stands (section 5), so a confirmed value is never
@@ -228,7 +223,7 @@ Value  text      the value, as the document states it, or as the person typed it
   the core record and its 'ai' entries (section 8), a re-read of an open finding the model raised, and the existing mark
   on a finding. A fact's value and a finding's words keep the earlier version; `stale`, the mark and the core set's
   'ai' entries are the app's own bookkeeping and keep none. None resolves or closes anything or touches a person's
-  edit or review. All but the last need the rule files in section 1 to say so.
+  edit or review. All of them are within the recorded rule (section 1).
 - **A source that leaves the data room** does not change a fact. The fact keeps its value and source (decisions.md,
   "nothing linked to it is deleted"), and gets `stale` with the reason a finding gets ("A document it cites is no
   longer in the data room"), set by code, with no model call.
