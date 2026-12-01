@@ -15,6 +15,7 @@ import type { FolderSearch } from '../ports';
 import { control } from '../control';
 import { topsOf } from '../domain/relink';
 import { startIndexing } from './indexing';
+import { settled } from './settled';
 
 /** how long to keep looking as the app opens, and how often; a copy tests may shorten */
 export const FOLDER_TIMING = { wait: control.timings.folderWait, every: control.timings.folderRetryEvery };
@@ -120,7 +121,7 @@ export async function locate(store: Store, top: string) {
   const picked = chosen.value[0];
   const set = (x: Partial<NonNullable<ReturnType<Store['get']>['ui']['locate']>>) => { const l = store.get().ui.locate; if (l) store.ui({ locate: { ...l, ...x } }); };
   set({ busy: true, error: '' });
-  const r = await store.services.docs.locateTop(dealIds(store), top, picked);
+  const r = await settled(() => store.services.docs.locateTop(dealIds(store), top, picked));
   const l = store.get().ui.locate; if (!l) return;           // closed meanwhile
   if (!r.ok) { set({ busy: false, error: r.error.message }); return; }
   if (!r.value.length) { set({ busy: false, error: `None of the deal folders are in ${picked}` }); return; }
@@ -132,7 +133,7 @@ export async function useLocated(store: Store) {
   const l = store.get().ui.locate; if (!l) return;
   const places = l.located.flatMap((x) => x.places);
   store.ui({ locate: { ...l, busy: true, error: '' } });
-  const r = await store.services.docs.placeFolders(places);
+  const r = await settled(() => store.services.docs.placeFolders(places));
   if (!r.ok) { const now = store.get().ui.locate; if (now) store.ui({ locate: { ...now, busy: false, error: r.error.message } }); return; }
   store.ui({ locate: null });
   // the data room may have changed since it was read elsewhere: each deal's folders placed now are read again on this PC

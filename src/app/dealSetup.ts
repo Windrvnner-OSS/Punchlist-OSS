@@ -52,6 +52,16 @@ type DealFormSubmit = {
  * when the form stays open (a failed read, a twin to ask about, or an error it now shows).
  */
 export async function submitDealForm(store: Store, submit: DealFormSubmit): Promise<{ done: boolean; deal?: Deal }> {
+  try {
+    return await submitSteps(store, submit);
+  } catch (error) {
+    // the form stays busy on success on purpose, so a step that rejects must end it here (#1632)
+    patchDealForm(store, { busy: false, error: error instanceof Error ? error.message : String(error) });
+    return { done: false };
+  }
+}
+
+async function submitSteps(store: Store, submit: DealFormSubmit): Promise<{ done: boolean; deal?: Deal }> {
   const { form, existing, anyway } = submit;
   patchDealForm(store, { busy: true, error: '' });
   if (!(await takeTypedPath(submit))) {

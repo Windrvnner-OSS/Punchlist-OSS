@@ -12,6 +12,7 @@
 import { control, SERVICE } from '../control';
 import { commandLabel } from './commandLabels';
 import { capabilities } from './capabilities';
+import { askOnce, listDealRecords, settled } from './settled';
 import { SharedFolderConnection, SignInConnection } from './connection';
 import { changedElsewhere } from './changedElsewhere';
 import { overLimit, TOO_LONG } from '../domain/importExport';
@@ -1672,7 +1673,7 @@ export class Store {
   }
   private async loadDealRecords(dealId: string): Promise<void> {
     this.set({ ...this.state, dealLoad: { ...this.state.dealLoad, [dealId]: 'loading' } });
-    const [qs, fs, ts, is] = await Promise.all([this.services.repo.list('question', dealId), this.services.repo.list('finding', dealId), this.services.repo.list('tombstone', dealId), this.services.repo.list('item', dealId)]);
+    const [qs, fs, ts, is] = await listDealRecords(this.services.repo, dealId);
     if (!qs.ok || !fs.ok || !ts.ok || !is.ok) {
       const e = (!qs.ok && qs.error) || (!fs.ok && fs.error) || (!ts.ok && ts.error) || (!is.ok && is.error) as Failure;
       this.set({ ...this.state, dealLoad: { ...this.state.dealLoad, [dealId]: 'failed' } });
@@ -1742,7 +1743,7 @@ export class Store {
    * request supersedes an older one. No summary is asked for: Overview has none. */
   async refreshGaps(dealId: string) {
     const n = (this.gapsSeq.get(dealId) ?? 0) + 1; this.gapsSeq.set(dealId, n);
-    const g = await OpenGaps.run(this, { dealId });
+    const g = await settled(() => OpenGaps.run(this, { dealId }));
     if (this.gapsSeq.get(dealId) !== n) return;
     if (!g.ok && g.error.kind === 'unreachable') this.netDown();
     if (g.ok) this.set({ ...this.state, gaps: { ...this.state.gaps, [dealId]: g.value } });
@@ -1972,19 +1973,18 @@ export class Store {
     const cur = this.state.cached; const same = Object.keys(cur).length === r.value.length && r.value.every((id) => cur[id]);
     if (!same) this.set({ ...this.state, cached: next });
   }
-  private draftsAsked = new Set<string>();
+  private readonly asked = { drafts: new Set<string>(), places: new Set<string>() };
   /** Read a document's drafts once; a failure is not kept, so the next showing asks again. */
   async loadDrafts(dealId: string, docId: string) {
-    const key = `${dealId}|${docId}`; if (this.state.drafts[key] || this.draftsAsked.has(key)) return;
-    this.draftsAsked.add(key); const r = await this.services.docs.drafts(dealId, docId); this.draftsAsked.delete(key);
-    if (r.ok) this.set({ ...this.state, drafts: { ...this.state.drafts, [key]: r.value } });
+    const key = `${dealId}|${docId}`; if (this.state.drafts[key] || this.asked.drafts.has(key)) return;
+    const drafts = await askOnce(this.asked.drafts, key, () => this.services.docs.drafts(dealId, docId));
+    if (drafts) this.set({ ...this.state, drafts: { ...this.state.drafts, [key]: drafts } });
   }
-  private placesAsked = new Set<string>();
   /** Read where a document sits once; a failure is not kept, so the next showing asks again. */
   async loadPlaces(dealId: string, docId: string) {
-    const key = `${dealId}|${docId}`; if (this.state.places[key] || this.placesAsked.has(key)) return;
-    this.placesAsked.add(key); const r = await this.services.docs.places(dealId, docId); this.placesAsked.delete(key);
-    if (r.ok) this.set({ ...this.state, places: { ...this.state.places, [key]: r.value } });
+    const key = `${dealId}|${docId}`; if (this.state.places[key] || this.asked.places.has(key)) return;
+    const places = await askOnce(this.asked.places, key, () => this.services.docs.places(dealId, docId));
+    if (places) this.set({ ...this.state, places: { ...this.state.places, [key]: places } });
   }
   /** Forget a deal's drafts and places once its indexing finishes: a draft or a copy may have arrived, and each is read again when next shown. */
   forgetDrafts(dealId: string) {

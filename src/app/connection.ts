@@ -9,6 +9,7 @@
  *   - OneDrive out for 15 minutes is also told once, in an ordinary notice.
  */
 import type { State } from './state';
+import { settled } from './settled';
 import { control, SERVICE } from '../control';
 import type { AiSignIn, SharedFolderChoice, SharedFolderStatus, SharedPlace, SignInStatus } from '../ports';
 
@@ -150,7 +151,7 @@ export class SignInConnection {
     const state = this.get();
     if (!canUseSignInKey(state)) return;
     this.form.update({ busy: true, error: null });
-    const result = await this.signin.paste(state.key);
+    const result = await settled(() => this.signin.paste(state.key));
     if (!result.ok) {
       const { message, kind } = result.error;
       this.form.update({ busy: false, error: { message, away: kind === 'unreachable' } });
@@ -240,7 +241,7 @@ export class SharedFolderConnection {
 
   async useFolder(path: string) {
     this.form.update({ busy: true, error: '' });
-    const result = await this.place.use(path);
+    const result = await settled(() => this.place.use(path));
     // On success the backend restarts the window on this folder.
     if (!result.ok) this.form.update({ busy: false, error: result.error.message });
   }
