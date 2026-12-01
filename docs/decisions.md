@@ -320,9 +320,10 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   `limits.whyWords`, `keywordsKept`, `titleMax`, `dealNameMax`, `folderLabelMax`); and what is kept (`undoKept`, `auditEntries`, `putAwayKept`,
   `folderChatsKept`, `openPdfsKept`, `historyTurns`, `coreBest`, `titleWords`). Layout sizes (the memo's 12 rows, a tag's
   30 characters), ranking weights, file-format limits and timers that only poll stay in the code.
-- The app's own unpacking of a Word, PowerPoint or Excel file stops at `limits.unzippedMB` (default 100 MB, range 1 to
-  1,000). A file over it is named as unread, is read again on the next run, and is never saved as having no text.
-  The converter's own unpacking is not covered.
+- Unpacking a Word, PowerPoint or Excel file stops at `limits.unzippedMB` (default 100 MB, range 1 to 1,000). A file
+  over it is named as unread, is read again on the next run, and is never saved as having no text. The app's own
+  reader counts what it unpacks. The converter is refused a file whose zip declares more than the limit, whatever the
+  conversion is for, so no file over it is unpacked anywhere; a file that misstates its sizes is not caught.
 - The app keeps at most `limits.storedFiles` of its own files per person, a control-file setting (default 500, range 10
   to 5,000), in the model service's file store and never touches other files.
 

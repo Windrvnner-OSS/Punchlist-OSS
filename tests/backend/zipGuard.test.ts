@@ -1,9 +1,14 @@
 // @vitest-environment node
 // Unpacking a zip package stops at a size, so one that unpacks to far more than it weighs cannot fill memory.
 import { describe, it, expect } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { deflateRawSync } from 'node:zlib';
 import { deflatedZip } from './zipFixture';
-import { UnzipTooLarge, inflateWithin, partText, readZip } from '../../src/backend/zipParts';
+import {
+  UnzipTooLarge, assertUnzipsWithin, declaredUnzippedBytes, inflateWithin, partText, readZip,
+} from '../../src/backend/zipParts';
 import { unzip } from '../../src/backend/officeText';
 
 describe('inflateWithin', () => {
@@ -48,5 +53,35 @@ describe('unzip', () => {
 
   it('does not unpack a part it was not asked for', () => {
     expect(unzip(two, (name) => name === 'a.xml', 100).size).toBe(1);
+  });
+});
+
+describe('assertUnzipsWithin', () => {
+  const written = (bytes: Uint8Array | string) => {
+    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'zip-guard-')), 'in.docx');
+    fs.writeFileSync(file, bytes);
+    return file;
+  };
+  const two = deflatedZip({ 'a.xml': Buffer.alloc(60, 'a'), 'b.xml': Buffer.alloc(40, 'a') });
+
+  it('adds up the sizes the zip declares for its parts', () => {
+    expect(declaredUnzippedBytes(written(two))).toBe(100);
+  });
+
+  it('passes a package of exactly the limit and refuses one byte over', () => {
+    expect(() => assertUnzipsWithin(written(two), 100)).not.toThrow();
+    expect(() => assertUnzipsWithin(written(two), 99)).toThrow(UnzipTooLarge);
+  });
+
+  it('leaves a file that is not a zip (an old .doc, a CSV) to its reader', () => {
+    expect(declaredUnzippedBytes(written('Tenor,Margin\n'))).toBeNull();
+    expect(() => assertUnzipsWithin(written('Tenor,Margin\n'), 1)).not.toThrow();
+  });
+
+  it('counts a part that declares 4 GB or more (ZIP64) as over any limit', () => {
+    const big = Buffer.from(two);
+    const directory = big.readUInt32LE(big.length - 22 + 16);
+    big.writeUInt32LE(0xffffffff, directory + 24);
+    expect(() => assertUnzipsWithin(written(big), 1024 * 1024 * 1000)).toThrow(UnzipTooLarge);
   });
 });
