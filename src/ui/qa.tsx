@@ -43,6 +43,12 @@ import { showQaLogUpdate } from './qaLogNotice';
 import { showTip, hideTip } from './tip';
 import { openResolve } from './resolve';
 import { focusSearchResult } from './nav';
+import type { Store } from '../app/store';
+
+/** Ask for a draft of a question; the draft shows as pending at once and its end is not waited for here. */
+const requestDraft = (store: Store, q: Question) => {
+  void RequestQuestionDraft.run(store, { dealId: q.dealId, questionId: q.id });
+};
 
 export { WORKSTREAMS };
 const PRIORITIES = ['High', 'Medium', 'Low'];
@@ -685,7 +691,7 @@ function Detail({ q, busy, onClose, onKeyDown, pos, of, step, nextId, onDeleted 
             : (offer || settled) && <span class={`racts ${offer && settled ? 'two' : ''}`}>{offer && <span class="needs"
               title={ro ?? undefined}><button type="button" class="btn sm" id="q-draft" disabled={!!ro}
               title={ro ?? 'Draft from Documents'} aria-label="Draft from Documents"
-              onClick={() => void RequestQuestionDraft.run(store, { dealId: q.dealId, questionId: q.id })}><span class="long">Draft from Documents</span><span
+              onClick={() => requestDraft(store, q)}><span class="long">Draft from Documents</span><span
               class="short">Draft</span></button></span>}{settled && <CloseThisQuestion q={q} ro={ro}
               settled={settled} />}</span>}
         </div>
@@ -752,7 +758,7 @@ function DraftActions({ q, typed, over, elsewhere = false }: {
   const [ask, setAsk] = useState<null | { typed: string; over: string; rev: number }>(null);
   useEffect(() => { if (ask && ask.rev !== q.rev) setAsk(null); }, [q.rev]);
   const d = q.draft!;
-  const redraft = () => void RequestQuestionDraft.run(store, { dealId: q.dealId, questionId: q.id });
+  const redraft = () => requestDraft(store, q);
   const discard = () => void store.dispatch(DiscardDraft, { dealId: q.dealId, questionId: q.id }, { idempotencyKey: 'discard-' + q.id });
   const use = async (asked: null | { typed: string; over: string }) => {
     setAsk(null);
