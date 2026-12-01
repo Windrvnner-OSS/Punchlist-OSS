@@ -16,6 +16,7 @@ import {
   checklistSourceLines, checklistWrittenLines, clearChecklistHeading, loadChecklistSource, rereadChecklistTable,
   tieChecklistLines, type ChecklistText,
 } from './listRead';
+import { settled } from './settled';
 import type { Store } from './store';
 import type { ImportLocation, ImportTable } from './transfer';
 
@@ -496,16 +497,13 @@ export class ChecklistImportSession {
     const reviewed = reviewedListRevisions(review, target, remove);
     if (!reviewed) return this.activity('', LIST_CHANGED_SINCE_REVIEW);
     this.activity('importing');
-    try {
-      const result = await submitChecklist(this.store, this.key, target, items, file, reviewed);
-      if (!result.ok) return this.activity('', `Couldn’t import: ${result.error.message}`);
-      // Once written, the dialog goes back to the lists, even if this session was closed during the write.
-      this.dispose();
-      this.store.ui({ firmChecklist: { step: 'lists' } });
-      showChecklistOutcome(this.store, target.layer, target.name, result.value);
-    } catch (error) {
-      this.activity('', `Couldn’t import: ${error instanceof Error ? error.message : String(error)}`);
-    }
+    // a call that rejects is a failed result, shown as a fixed sentence (#1637)
+    const result = await settled(() => submitChecklist(this.store, this.key, target, items, file, reviewed));
+    if (!result.ok) return this.activity('', `Couldn’t import: ${result.error.message}`);
+    // Once written, the dialog goes back to the lists, even if this session was closed during the write.
+    this.dispose();
+    this.store.ui({ firmChecklist: { step: 'lists' } });
+    showChecklistOutcome(this.store, target.layer, target.name, result.value);
   };
 }
 

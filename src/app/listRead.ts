@@ -17,7 +17,7 @@ import { keptImport, keepImport } from './keptImports';
 import { readImportBytes, type ImportTable } from './transfer';
 import type { Store } from './store';
 import { settled } from './settled';
-import { ok, fail, type Result } from '../domain/result';
+import { ok, fail, thrown, type Result } from '../domain/result';
 
 /** The sheet picker is offered only for a workbook with more than one sheet (#1410). */
 export const offersSheetPicker = <T extends { sheets: string[] }>(table: T | null | undefined): table is T =>
@@ -197,8 +197,7 @@ export async function rereadChecklistTable(
   try {
     read = await readChecklistColumns(store, table, options, byColumns);
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'The worksheet could not be opened';
-    read = fail({ kind: 'failed', message });
+    read = thrown(error, 'The worksheet could not be opened');
   }
   if (requests.finishTableRead(token)) events.finished(read);
 }
