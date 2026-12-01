@@ -1,5 +1,6 @@
 import { SERVICE } from '../control';
-import { fail, ok, type Failure, type Result } from '../domain/result';
+import { plural } from '../domain/counts';
+import { fail, ok, rejected, type Failure, type Result } from '../domain/result';
 import type { Question } from '../domain/model';
 import type { AiService } from '../ports';
 import { AddUnresolved, isLinkChanged } from './commands/addUnresolved';
@@ -152,7 +153,11 @@ export function narrowUnresolved(
 
 const target = (p: Unresolved) => (p.kind === 'finding' ? { linkedFinding: p.findingId } : { linkedItem: p.itemId });
 
-type Submitted = { kind: 'added'; opId: string } | { kind: 'failed'; message: string } | Changed;
+type Submitted = { kind: 'added'; opId: string } | { kind: 'failed'; error: Failure } | Changed;
+
+/** The refusal of a submit whose questions moved since they were shown: how many did. */
+export const changedSinceShown = (count: number) =>
+  rejected(`${plural(count, 'question')} changed since, so nothing was added`);
 
 /** The approval a link is checked by: the one it was sent with, or for the window's own link, its own. */
 const approvalOf = (link: UnresolvedLink | SentLink) => ('approval' in link ? link.approval : linkApproval(link));
@@ -177,7 +182,7 @@ export async function submitUnresolved(store: Store, dealId: string, selected: S
   await store.refreshChecklist(dealId);
   const state = store.get();
   if (!Array.isArray(state.checklists[dealId])) {
-    return { kind: 'failed', message: unreadChecklist(state, dealId) };
+    return { kind: 'failed', error: { kind: 'failed', message: unreadChecklist(state, dealId) } };
   }
   const changed = changedUnresolved(state, dealId, selected);
   if (changed.count) return changed;
@@ -196,5 +201,5 @@ export async function submitUnresolved(store: Store, dealId: string, selected: S
     const latest = changedUnresolved(store.get(), dealId, selected);
     if (latest.count) return latest;
   }
-  return { kind: 'failed', message: result.error.message };
+  return { kind: 'failed', error: result.error };
 }

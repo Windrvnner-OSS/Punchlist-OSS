@@ -3,6 +3,8 @@
 // operation; the apply takes the preview's data back, asks the model nothing, and reports what it wrote (#1627).
 import { describe, expect, it, vi } from 'vitest';
 import { ApplyUnresolved, PreviewUnresolved } from '../../src/app/actions/unresolved';
+import { changedSinceShown } from '../../src/app/addUnresolved';
+import { AddUnresolved } from '../../src/app/commands/addUnresolved';
 import { CATALOG } from '../../src/app/catalog';
 import { CreateFinding, EditFinding } from '../../src/app/commands/findings';
 import { CreateQuestion, DeleteQuestion, SetResponse } from '../../src/app/commands/questions';
@@ -90,7 +92,7 @@ describe('the unresolved actions on a deal of 2,000 questions', { timeout: 120_0
     const fresh = await freshStore(store, dealId);
     expect(ApplyUnresolved.input.safeParse({ dealId, ...preview }).success).toBe(true);
     const applied = await ApplyUnresolved.run(fresh, { dealId, ...preview });
-    if (!applied.ok || applied.value.kind !== 'added') throw new Error(JSON.stringify(applied));
+    if (!applied.ok) throw new Error(applied.error.message);
     // the linked point is linked, not asked again: every other phrased point is a new question
     expect(applied.value).toMatchObject({ added: preview.points.length - 1, linked: 1 });
     expect([phrase.mock.calls.length, covers.mock.calls.length]).toEqual(asked);
@@ -109,7 +111,7 @@ describe('the unresolved actions on a deal of 2,000 questions', { timeout: 120_0
     const preview = await previewOf(store, dealId);
     const [dropped, ...points] = preview.points;
     const applied = await ApplyUnresolved.run(store, { dealId, points, links: [] });
-    expect(applied.ok && applied.value).toMatchObject({ kind: 'added', added: points.length, linked: 0 });
+    expect(applied.ok && applied.value).toMatchObject({ added: points.length, linked: 0 });
     const keys = new Set(unresolvedTargets(store.get(), dealId).map((point) => point.key));
     expect([...keys].sort()).toEqual([dropped.key, preview.out[0].key].sort());
   });
@@ -121,13 +123,13 @@ describe('the unresolved actions on a deal of 2,000 questions', { timeout: 120_0
     await store.dispatch(SetResponse, { dealId, questionId: linked.questionId, response: 'Renewed in March.' });
     const before = operations(store);
     const moved = await ApplyUnresolved.run(store, { dealId, ...preview });
-    expect(moved.ok && moved.value).toMatchObject({ kind: 'changed', count: 1, invalidLinks: [linked.point] });
+    expect(refusal(moved)).toEqual(changedSinceShown(1));
     expect(operations(store)).toBe(before);
     const applied = await ApplyUnresolved.run(store, { dealId, points: preview.points, links: [] });
-    expect(applied.ok && applied.value).toMatchObject({ kind: 'added', added: preview.points.length });
+    expect(applied.ok && applied.value).toMatchObject({ added: preview.points.length });
     const written = operations(store);
     const again = await ApplyUnresolved.run(store, { dealId, points: preview.points, links: [] });
-    expect(again.ok && again.value).toMatchObject({ kind: 'changed', count: preview.points.length });
+    expect(refusal(again)).toEqual(changedSinceShown(preview.points.length));
     expect(operations(store)).toBe(written);
   });
 
@@ -140,7 +142,7 @@ describe('the unresolved actions on a deal of 2,000 questions', { timeout: 120_0
     await store.dispatch(EditFinding, { dealId, findingId, title, workstream: 'Legal', body: [] });
     const before = operations(store);
     const moved = await ApplyUnresolved.run(store, { dealId, points: [], links: [linked] });
-    expect(moved.ok && moved.value).toMatchObject({ kind: 'changed', count: 1, invalidLinks: [linked.point] });
+    expect(refusal(moved)).toEqual(changedSinceShown(1));
     expect(operations(store)).toBe(before);
     expect(store.get().questions[linked.questionId].linkedFinding).toBeUndefined();
   });
@@ -153,10 +155,8 @@ describe('the unresolved actions on a deal of 2,000 questions', { timeout: 120_0
     await store.dispatch(CreateQuestion, { dealId, text: 'Asked by hand', linkedFinding: findingId });
     const before = operations(store);
     const applied = await ApplyUnresolved.run(store, { dealId, ...preview });
-    // the points still unresolved, as plain keys, and no link refused: the offered link still holds
-    const keys = unresolvedTargets(store.get(), dealId).map((target) => target.key);
-    expect(keys).not.toContain(point.key);
-    expect(applied.ok && applied.value).toEqual({ kind: 'changed', count: 1, keys, invalidLinks: [] });
+    expect(unresolvedTargets(store.get(), dealId).map((target) => target.key)).not.toContain(point.key);
+    expect(refusal(applied)).toEqual(changedSinceShown(1));
     expect(operations(store)).toBe(before);
   });
 
@@ -166,7 +166,7 @@ describe('the unresolved actions on a deal of 2,000 questions', { timeout: 120_0
     const made = { ...preview.links[0], fingerprint: JSON.stringify(['a fingerprint of nothing previewed']) };
     const before = operations(store);
     const applied = await ApplyUnresolved.run(store, { dealId, points: [], links: [made] });
-    expect(applied.ok && applied.value).toMatchObject({ kind: 'changed', count: 1, invalidLinks: [made.point] });
+    expect(refusal(applied)).toEqual(changedSinceShown(1));
     expect(operations(store)).toBe(before);
     expect(store.get().questions[made.questionId].linkedFinding).toBeUndefined();
   });
@@ -185,10 +185,19 @@ describe('the unresolved actions on a deal of 2,000 questions', { timeout: 120_0
     await store.dispatch(DeleteQuestion, { dealId, questionId: linked.questionId });
     const before = operations(store);
     const gone = await ApplyUnresolved.run(store, { dealId, points: [], links: [linked] });
-    expect(gone.ok && gone.value).toMatchObject({ kind: 'changed', count: 1, invalidLinks: [linked.point] });
+    expect(refusal(gone)).toEqual(changedSinceShown(1));
     const never = { key: 'i:none', text: 'Is the item there?' };
     const unknown = await ApplyUnresolved.run(store, { dealId, points: [never], links: [] });
-    expect(unknown.ok && unknown.value).toMatchObject({ kind: 'changed', count: 1 });
+    expect(refusal(unknown)).toEqual(changedSinceShown(1));
+    expect(operations(store)).toBe(before);
+  });
+
+  it('refuses no points and no links with the command\'s own refusal, writing nothing', async () => {
+    const { store, dealId } = await unresolvedDeal();
+    const before = operations(store);
+    const own = await store.dispatch(AddUnresolved, { dealId, add: [], link: [] });
+    const applied = await ApplyUnresolved.run(store, { dealId, points: [], links: [] });
+    expect(refusal(applied)).toEqual(refusal(own));
     expect(operations(store)).toBe(before);
   });
 

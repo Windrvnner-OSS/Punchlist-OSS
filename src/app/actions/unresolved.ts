@@ -6,14 +6,14 @@
 import { z } from 'zod';
 import { defineAction } from '../action';
 import {
-  prepareUnresolved, selectUnresolved, submitUnresolved, type SentLink, type UnresolvedPreview,
+  changedSinceShown, prepareUnresolved, selectUnresolved, submitUnresolved, type SentLink, type UnresolvedPreview,
 } from '../addUnresolved';
 import { ChosenQuestion, NewQuestion } from '../commands/addUnresolved';
 import { unresolvedTargets, type Unresolved } from '../state';
 import type { Store } from '../store';
 import { linkApproval } from '../unresolvedLinks';
 import { DealId } from '../../domain/model';
-import { fail, ok, type Result } from '../../domain/result';
+import { fail, ok } from '../../domain/result';
 import { loadedDeal } from './loadedDeal';
 
 const { questionId, approval } = ChosenQuestion.shape;
@@ -63,23 +63,15 @@ function sentSelection(store: Store, input: z.infer<typeof ApplyInput>) {
 }
 
 /**
- * What the apply did, as plain data: what it wrote, or the window's refusal when points moved since the preview (the
- * points still unresolved as previewed, and the links no longer approved, by key).
+ * What the apply wrote, or the window's refusal: one of the command's own, or, when points or links moved since the
+ * preview, how many did, as the window says it. The command adds every point and links every link, or refuses all.
  */
-type Applied =
-  | { kind: 'added'; opId: string; added: number; linked: number }
-  | { kind: 'changed'; count: number; keys: string[]; invalidLinks: string[] };
-
-/** The outcome as data; the command adds every point and links every link it is given, or refuses them all. */
 function appliedOutcome(
   submitted: Awaited<ReturnType<typeof submitUnresolved>>, sent: { points: unknown[]; links: unknown[] },
-): Result<Applied> {
-  if (submitted.kind === 'failed') return fail({ kind: 'failed', message: submitted.message });
-  if (submitted.kind === 'changed') {
-    const { count, keys, invalidLinks } = submitted;
-    return ok({ kind: 'changed', count, keys: [...keys], invalidLinks: [...invalidLinks] });
-  }
-  return ok({ kind: 'added', opId: submitted.opId, added: sent.points.length, linked: sent.links.length });
+) {
+  if (submitted.kind === 'failed') return fail(submitted.error);
+  if (submitted.kind === 'changed') return fail(changedSinceShown(submitted.count));
+  return ok({ opId: submitted.opId, added: sent.points.length, linked: sent.links.length });
 }
 
 export const PreviewUnresolved = defineAction({
@@ -97,6 +89,7 @@ export const PreviewUnresolved = defineAction({
   },
 });
 
+/** Applied again, the points it added are no longer unresolved, so the repeat is refused as changed since. */
 export const ApplyUnresolved = defineAction({
   name: 'ApplyUnresolved',
   description: 'Add the previewed questions and make the previewed links; refused if the points changed since',
@@ -105,6 +98,7 @@ export const ApplyUnresolved = defineAction({
   async run(store, input) {
     const loaded = await loadedDeal(store, input.dealId);
     if (!loaded.ok) return loaded;
+    // the sent points are rebuilt from the checklist's gaps before the submit reads it again, so it is read first here
     await store.refreshChecklist(input.dealId);
     const selected = sentSelection(store, input);
     return appliedOutcome(await submitUnresolved(store, input.dealId, selected), selected);
