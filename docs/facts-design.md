@@ -146,13 +146,15 @@ Value  text      the value, as the document states it, or as the person typed it
   mark) and `payOwed` writes it on the next run on any PC once the person has chosen. A person who chooses on another PC
   releases it the same way, with no restart of the PC that read. A reading released after a choice never replaces the
   chosen value: it sets `stale` with the value it proposes (section 6), so the app never picks over a person's choice.
-  A reading that names a deleted fact is refused by code and dropped; Restore brings the fact back as it was.
+  The choice between replacing and setting `stale` is made on the record read inside the write's transaction (with its
+  `rev`), so a `ReviewFact` made on this PC while the model ran is seen. A reading that names a deleted fact is
+  refused by code and dropped; Restore brings the fact back as it was.
 - **Old builds.** There is no migration code (architecture.md, "Known limits"). `schemaOf` gives a fact schema 1.
 
 ## 5. Commands, Undo and who can change what
 
 - **`CorrectFact`.** Who: a person. What it does: writes a new 'human' value; the old value goes to the front of
-  `earlier`; clears `stale`.
+  `earlier`; clears `stale` and Reviewed (the value is a new one).
 - **`DeleteFact`, `RestoreFact`.** Who: a person. What it does: as `DeleteFinding` and `RestoreFinding`; the delete
   confirms first and has Undo.
 - **A fact reading** is a backend write of a round, not a command (section 4): it makes new facts, supersedes 'ai'
@@ -167,8 +169,9 @@ Value  text      the value, as the document states it, or as the person typed it
 
 - Every command has an `inverse`. A change of value is undone by `RestoreFactValue`, which makes the replaced value
   current again and moves the value it displaces to the front of `earlier`; it does not put the whole record back as
-  `RestoreFindingSnapshot` does (it also puts back `stale`), so no undone value leaves the record, including one a
-  person typed and then undid. Undo
+  `RestoreFindingSnapshot` does (it also puts back `stale` and `reviewed`), so no undone value leaves the record,
+  including one a person typed and then undid. `RestoreFactValue` is also the inverse of `ReviewFact`, which puts back
+  the mark with its `by` and `at`. Undo
   runs it on the PC that ran the command and is refused if the record has changed since (architecture.md, "The Store
   and commands"). The inverse of a delete is `RestoreFact`; of a new fact, `DeleteFact`.
 - **An automatic write offers no Undo.** No person acted, so no notice with **Undo** is shown, and notices appear only
@@ -304,11 +307,12 @@ Core   id        k_ derived from the deal (derivedId('k', ['core', dealId])), so
 
 - **Deleted.** `DeleteFact` writes a `Tombstone` of kind `fact` with the record as its snapshot. The Deleted list shows
   facts beside findings and questions (it lists those kinds today), with who deleted each and when, and **Restore**.
-  A re-run lists a deleted fact to the model, by id, as removed by a person, and code refuses any reading that names
-  it. A reading that proposes the same thing as a new fact, without its id, makes a new fact: a later document can
-  state a deleted fact again, and the new fact cites that document. Stopping it would mean comparing names, which is a
-  guess (CLAUDE.md, "Do the simplest thing that meets the ask"). This is the rule: it comes back as a new fact, as a Q&A
-  row that matches a deleted question brings it back (decisions.md), and the person can delete it again.
+  A re-run shows the model only the deal's live facts. A reading that names a deleted fact's id is refused. Any
+  other reading is a new fact, so a deleted fact that a document states again comes back as a new fact, whichever
+  reading reads that document (a new document, a document added to the core set, a recovered copy's first pass, or
+  **Update from Documents**). Stopping it would mean comparing names, which is a guess (CLAUDE.md, "Do the simplest
+  thing that meets the ask"). It differs from a Q&A row, which has an exact key and brings the same question back; a
+  fact has none. The person can delete the new fact again.
 - **Recovered copy.** `COPIED` gains `fact` and `core`. `recoveredIds` gives a fact its new id as it does a question
   (`derivedId('x', ['recovered', copyId, oldId])`), and a core record the id `derivedId('k', ['core', copyId])`, as
   an item takes `itemId(copyId, text)` (new: `recoveredIds` gives every other kind the `['recovered', ...]` form today),
@@ -362,7 +366,10 @@ Each needs a test that fails without it, at deal scale (2,000 documents, 100+ fa
   attached survives a re-read; an immaterial change marks nothing.
 - A Reviewed fact is not replaced by a reading and gets `stale`; a reading released after a person's choice between
   versions sets `stale` and replaces nothing. Correcting a fact or taking a value with **Update from Documents**
-  clears Reviewed, and Undo puts the mark back.
+  clears Reviewed, and Undo puts the mark back; Undo of `ReviewFact` puts back the earlier mark and its `by` and `at`.
+- A fact reviewed on this PC while a reading runs is not replaced by that reading.
+- An unreviewed 'ai' value, including one a person took with **Update from Documents** or kept in a choice between
+  versions, can be replaced by a later reading, and its value stays in `earlier`.
 - A fact deleted by a person is not written to by a reading naming it.
 - Two simulated PCs: each reading is done by one PC; two differing values for one fact are two versions.
 - A correction one person types on two PCs from the same value is one version, and so are two readings that differ only

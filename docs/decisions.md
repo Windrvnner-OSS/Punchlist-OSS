@@ -514,6 +514,8 @@ menu (Deal memo); and Check again's place and **Check the N Left Out** (Findings
 
 ## Deal facts
 
+The deal facts follow docs/facts-design.md, which covers only what is not yet built (#67).
+
 - A fact is reviewed with the same Reviewed mark as a finding (#67).
 - A deleted fact that a later document states again comes back as a new fact (#67).
 
