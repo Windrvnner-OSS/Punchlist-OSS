@@ -13,6 +13,8 @@ import { withProgress } from './indexing';
 import { lookAgain } from './relink';
 import { control } from '../control';
 import type { Folder } from '../domain/model';
+import { errorText, type Failure } from '../domain/result';
+import { settled } from './settled';
 
 /** how often to look; a copy tests may shorten */
 export const FOLDER_CHECK = {
@@ -21,46 +23,112 @@ export const FOLDER_CHECK = {
   /** how long before the check gives up waiting the run must end for the check to cover its documents in place of a first pass */ margin: 10_000,
 };
 
-interface Look { listed: Promise<void>; done: Promise<void> }
+/**
+ * How a look ended. `same`: the service said nothing changed. `finished`: a run ended and its counts were recorded.
+ * `stopped`: the data room stopped answering. `gaveUp`: the run was stuck for `stuck` or 30 polls failed.
+ * `notLooked`: the deal is not ready, the service cannot look, or its folders are unknown on this PC.
+ * `failed`: the service failed or threw, with its own text.
+ */
+export type Outcome = 'same' | 'finished' | 'stopped' | 'gaveUp' | 'notLooked' | { failed: Failure };
+
+interface Look { listed: Promise<void>; done: Promise<Outcome> }
 const looks = new WeakMap<Store, Map<string, Look>>();
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+const MAX_FAILED_POLLS = 30;
 
 /**
- * Look at a deal's folders again and, when that starts a run, follow it to its end and write the new counts to the deal.
- * Resolves when there is nothing more to wait for. One look a deal at a time: a second call joins the first.
- * `forCheckBy`: a check will start by then at the latest; a run that ends well before it leaves its documents to that check.
+ * Look at a deal's folders again and, when that starts a run, follow it to its end and write the new counts to the
+ * deal. Resolves when there is nothing more to wait for, whatever the outcome. One look a deal at a time: a second
+ * call joins the first. `forCheckBy`: a check will start by then at the latest; a run that ends well before it
+ * leaves its documents to that check.
  */
-export function freshen(store: Store, dealId: string, opts: { forCheckBy?: number } = {}): Promise<void> { return begin(store, dealId, opts).done; }
+export async function freshen(store: Store, dealId: string, opts: { forCheckBy?: number } = {}): Promise<void> {
+  await begin(store, dealId, opts).done;
+}
+
+/** the same look, resolving with how it ended */
+export const freshenOutcome = (store: Store, dealId: string): Promise<Outcome> => begin(store, dealId, {}).done;
+
 /** the same look, resolving once the folders have been listed: the run it starts, if any, is followed on its own */
 const listed = (store: Store, dealId: string) => begin(store, dealId, {}).listed;
 
 function begin(store: Store, dealId: string, opts: { forCheckBy?: number }): Look {
-  const map = looks.get(store) ?? new Map<string, Look>(); looks.set(store, map);
-  const had = map.get(dealId); if (had) return had;
-  let onListed = () => {}; const lst = new Promise<void>((r) => { onListed = r; });
-  const done = look(store, dealId, opts, onListed).catch(() => undefined).finally(() => { onListed(); map.delete(dealId); });
-  const l = { listed: lst, done }; map.set(dealId, l); return l;
+  const map = looks.get(store) ?? new Map<string, Look>();
+  looks.set(store, map);
+  const had = map.get(dealId);
+  if (had) return had;
+  let onListed = () => {};
+  const lst = new Promise<void>((r) => { onListed = r; });
+  const done = look(store, dealId, opts, onListed)
+    .catch((e): Outcome => ({ failed: { kind: 'failed', message: errorText(e) } }))
+    .finally(() => {
+      onListed();
+      map.delete(dealId);
+    });
+  const l = { listed: lst, done };
+  map.set(dealId, l);
+  return l;
 }
 
-async function look(store: Store, dealId: string, opts: { forCheckBy?: number }, onListed: () => void) {
-  const docs = store.services.docs; const d0 = store.get().deals[dealId];
-  // a folder said to have no files on this PC may have its files again, a network drive connected late: what the Overview says is looked at again
+/** the time before which a look for a check holds off the run's end, when the check starts late enough for it */
+function quietOption(forCheckBy: number | undefined) {
+  if (forCheckBy === undefined || forCheckBy - FOLDER_CHECK.margin <= Date.now()) return undefined;
+  return { quietUntil: forCheckBy - FOLDER_CHECK.margin };
+}
+
+async function look(
+  store: Store,
+  dealId: string,
+  opts: { forCheckBy?: number },
+  onListed: () => void,
+): Promise<Outcome> {
+  const docs = store.services.docs;
+  const d0 = store.get().deals[dealId];
+  // a folder said to have no files on this PC may have its files again, a network drive connected late:
+  // what the Overview says is looked at again
   if (d0 && store.get().ui.missingFolders?.empty?.some((f) => f.dealId === dealId)) await lookAgain(store);
-  if (!docs.freshen || !d0 || d0.stage !== 'ready') return;          // a deal still being indexed is followed by watchIndexing
-  const quiet = opts.forCheckBy !== undefined && opts.forCheckBy - FOLDER_CHECK.margin > Date.now() ? { quietUntil: opts.forCheckBy - FOLDER_CHECK.margin } : undefined;
-  const r = await docs.freshen(dealId, quiet); onListed(); if (!r.ok || r.value === 'unknown') return;
-  // Followed until it ends. Whatever the look found, the deal's counts are then set to what this PC has indexed, so counts a
-  // look before could not write (it gave up, or the write was refused) are put right by the next one.
-  let last = -1, since = Date.now(), failures = 0;
+  // a deal still being indexed is followed by watchIndexing
+  if (!docs.freshen || !d0 || d0.stage !== 'ready') return 'notLooked';
+  const r = await settled(() => docs.freshen!(dealId, quietOption(opts.forCheckBy)));
+  onListed();
+  if (!r.ok) return { failed: r.error };
+  if (r.value === 'unknown') return 'notLooked';
+  if (r.value === 'same') return 'same';
+  return followRun(store, dealId);
+}
+
+/**
+ * A run followed until it ends. Whatever the look found, the deal's counts are then set to what this PC has indexed,
+ * so counts a look before could not write (it gave up, or the write was refused) are put right by the next one.
+ */
+async function followRun(store: Store, dealId: string): Promise<Outcome> {
+  const docs = store.services.docs;
+  let last = -1;
+  let since = Date.now();
+  let failures = 0;
   for (;;) {
-    const d = store.get().deals[dealId]; if (!d || d.stage !== 'ready') return;
+    const d = store.get().deals[dealId];
+    if (!d || d.stage !== 'ready') return 'notLooked';
     const p = await docs.poll(dealId);
-    if (!p.ok) { if (++failures >= 30) return; await wait(FOLDER_CHECK.poll); continue; }
+    if (!p.ok) {
+      if (++failures >= MAX_FAILED_POLLS) return 'gaveUp';
+      await wait(FOLDER_CHECK.poll);
+      continue;
+    }
     failures = 0;
-    if (p.value.stopped) return;                                      // the data room stopped answering: the next look reads it again
-    if (p.value.done) { await record(store, dealId, p.value); return; }
+    // the data room stopped answering: the next look reads it again
+    if (p.value.stopped) return 'stopped';
+    if (p.value.done) {
+      await record(store, dealId, p.value);
+      return 'finished';
+    }
     const got = p.value.folders.reduce((a, f) => a + f.indexed, 0);
-    if (got !== last) { last = got; since = Date.now(); } else if (Date.now() - since > FOLDER_CHECK.stuck) return;
+    if (got !== last) {
+      last = got;
+      since = Date.now();
+    } else if (Date.now() - since > FOLDER_CHECK.stuck) {
+      return 'gaveUp';
+    }
     await wait(FOLDER_CHECK.poll);
   }
 }
