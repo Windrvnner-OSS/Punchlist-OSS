@@ -297,8 +297,9 @@ describe('the checklist import undo on a general list of 300 items and 3 deals',
   it('undoes nothing, and says so, when the list changed since', async () => {
     const app = await firmApp();
     const { opIds } = await applied(app);
-    const other = [{ text: 'Insurance is in place' }];
-    expect((await bringIn(app.store, { layer: 'broad', name: '', items: other, file: '', fileDate: '' })).ok).toBe(true);
+    const items = [{ text: 'Insurance is in place' }];
+    const other = { layer: 'broad' as const, name: '', items, file: '', fileDate: '' };
+    expect((await bringIn(app.store, other)).ok).toBe(true);
     const before = operations(app.store);
     const undone = await UndoChecklistImport.run(app.store, { opIds });
     expect(refusal(undone)).toEqual(rejected('The list has changed since, so nothing was undone'));
