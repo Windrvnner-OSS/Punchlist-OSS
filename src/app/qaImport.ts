@@ -14,7 +14,7 @@ import { unappliedColumnsWarning, unappliedImportColumns } from './qaImportColum
 import { dialogReportsFailure, findQaImportStep, resumeQaImportStep, stillRunningImport } from './qaImportJournal';
 import { DEAL_LOAD_FAILED } from './dealLoadFailed';
 import { keepImportedLog, logTakenBy } from './qaLog';
-import { DEAL_LOAD_FAILED, type Store } from './store';
+import type { Store } from './store';
 import { readImportFile, type ImportPreview, type ImportTable } from './transfer';
 
 export type ImportMode = 'merge' | 'append';
