@@ -75,46 +75,65 @@ export function findingExportView(state: State, dealId: string, filter: FindingE
   return { workstreams, total: findingRowsFor(state, dealId, filter).length };
 }
 
+/** How an export ended: the file was written or the person canceled the save, with its rows and file name (#1628). */
+export type SheetExport = { status: 'saved' | 'canceled'; rows: number; fileName: string };
+
 async function saveSheet(
   store: Store,
   fileName: string,
   sheetName: string,
   table: (string | number)[][],
-): Promise<Result<'saved' | 'canceled'>> {
+): Promise<Result<Pick<SheetExport, 'status' | 'fileName'>>> {
   const fit = fitCells(table);
   const file = await settled(() => store.services.sheets.write(sheetName, fit.table));
   if (!file.ok) return file;
   const { ext, bytes } = file.value;
-  const saved = await settled(() => store.services.fs.save(`${safeFileName(fileName)}.${ext}`, bytes, MIME[ext]));
-  if (saved.ok && saved.value === 'saved' && fit.cut) {
+  const savedName = `${safeFileName(fileName)}.${ext}`;
+  const saved = await settled(() => store.services.fs.save(savedName, bytes, MIME[ext]));
+  if (!saved.ok) return saved;
+  if (saved.value === 'saved' && fit.cut) {
     const [cells, was] = fit.cut === 1 ? ['cell', 'was'] : ['cells', 'were'];
     const text = `${fit.cut} ${cells} ${was} longer than Excel allows and ${was} cut at 32,767 characters in the file. `
       + 'Nothing in the app changed.';
     store.toast(text, 'warn', undefined, true);
   }
-  return saved;
+  return ok({ status: saved.value, fileName: savedName });
 }
 
-/** Returns how many rows were written, or 'canceled' if the person dismissed the save dialog. */
+/** The file name of a Q&A log: the deal's name, and the firm when the export is of one firm's questions. */
+function qaFileName(dealName: string, filter: QaExportFilter): string {
+  const firm = filter.askedBy.length === 1 ? filter.askedBy[0] : '';
+  return `${dealName} Q&A log${firm ? ' - ' + firm : ''}`;
+}
+
+/** Writes the filtered questions to a file; `canceled` when the person dismissed the save dialog. */
 export async function exportQuestions(
   store: Store,
   dealId: string,
-  f: QaExportFilter,
-): Promise<Result<number | 'canceled'>> {
-  const s = store.get(); const d = s.deals[dealId]; if (!d) return fail({ kind: 'notFound', message: 'Deal not found' });
-  const rows = questionRowsFor(s, dealId, f); if (!rows.length) return fail({ kind: 'rejected', message: 'Nothing to export' });
-  const r = await saveSheet(store, `${d.name} Q&A log${f.askedBy.length === 1 && f.askedBy[0] ? ' - ' + f.askedBy[0] : ''}`, 'Q&A log', questionsSheet(rows));
-  return r.ok ? ok(r.value === 'canceled' ? 'canceled' : rows.length) : r;
+  filter: QaExportFilter,
+): Promise<Result<SheetExport>> {
+  const state = store.get();
+  const deal = state.deals[dealId];
+  if (!deal) return fail({ kind: 'notFound', message: 'Deal not found' });
+  const rows = questionRowsFor(state, dealId, filter);
+  if (!rows.length) return fail({ kind: 'rejected', message: 'Nothing to export' });
+  const saved = await saveSheet(store, qaFileName(deal.name, filter), 'Q&A log', questionsSheet(rows));
+  return saved.ok ? ok({ ...saved.value, rows: rows.length }) : saved;
 }
+
+/** Writes the filtered findings to a file; `canceled` when the person dismissed the save dialog. */
 export async function exportFindings(
   store: Store,
   dealId: string,
-  f: FindingExportFilter,
-): Promise<Result<number | 'canceled'>> {
-  const s = store.get(); const d = s.deals[dealId]; if (!d) return fail({ kind: 'notFound', message: 'Deal not found' });
-  const rows = findingRowsFor(s, dealId, f); if (!rows.length) return fail({ kind: 'rejected', message: 'Nothing to export' });
-  const r = await saveSheet(store, `${d.name} findings`, 'Findings', findingsSheet(rows));
-  return r.ok ? ok(r.value === 'canceled' ? 'canceled' : rows.length) : r;
+  filter: FindingExportFilter,
+): Promise<Result<SheetExport>> {
+  const state = store.get();
+  const deal = state.deals[dealId];
+  if (!deal) return fail({ kind: 'notFound', message: 'Deal not found' });
+  const rows = findingRowsFor(state, dealId, filter);
+  if (!rows.length) return fail({ kind: 'rejected', message: 'Nothing to export' });
+  const saved = await saveSheet(store, `${deal.name} findings`, 'Findings', findingsSheet(rows));
+  return saved.ok ? ok({ ...saved.value, rows: rows.length }) : saved;
 }
 
 export interface ImportTable {
