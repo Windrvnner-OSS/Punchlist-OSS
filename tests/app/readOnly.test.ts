@@ -33,7 +33,18 @@ const drafted: string[] = [];   // the questions the model was asked to draft, b
 function makeStore(signin: AiSignIn, session?: Session, draftMs = 0) {
   const opts = { latency: [0, 0] as [number, number] };
   const ai = { ...mockAi(opts), draft: async (i: { questionId: string }) => { drafted.push(i.questionId); await tick(draftMs); return ok({ status: 'found' as const, text: 'Provided in the data room, folder 2.2.', sources: [] }); } };
-  return new Store({ repo: memRepo(clock.now, disk()), ai, docs: mockDocuments(opts), fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec, session: session ?? mockSession(opts), local: new MemoryLocal(), clock, ids, signin });
+  return new Store({
+    repo: memRepo(clock.now, disk()),
+    ai,
+    docs: mockDocuments(opts),
+    fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) },
+    sheets: csvCodec,
+    session: session ?? mockSession(opts),
+    local: new MemoryLocal(),
+    clock,
+    ids,
+    signin,
+  });
 }
 
 describe('read-only while nobody is signed in', () => {
@@ -60,7 +71,17 @@ describe('read-only while nobody is signed in', () => {
   });
   it('without a sign-in service (the browser demo) nothing is ever read-only', async () => {
     const opts = { latency: [0, 0] as [number, number] };
-    const store = new Store({ repo: memRepo(clock.now, disk()), ai: mockAi(opts), docs: mockDocuments(opts), fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec, session: mockSession(opts), local: new MemoryLocal(), clock, ids });
+    const store = new Store({
+      repo: memRepo(clock.now, disk()),
+      ai: mockAi(opts),
+      docs: mockDocuments(opts),
+      fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) },
+      sheets: csvCodec,
+      session: mockSession(opts),
+      local: new MemoryLocal(),
+      clock,
+      ids,
+    });
     await store.boot(); store.watchSignIn(10); await tick(20);
     expect(store.readOnly()).toBeNull(); expect(store.get().signin).toBeUndefined();
   });

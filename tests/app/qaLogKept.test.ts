@@ -36,7 +36,18 @@ async function setup() {
   const rows = Array.from({ length: N }, (_, k) => [String(k + 1), text(k + 1), '', '']);
   fs.writeFileSync(path.join(folder, FILE), [columns, ...rows].map((r) => r.join(',')).join('\r\n') + '\r\n');
   const opts = { latency: [0, 0] as [number, number] }; const repo = memRepo(clock.now, disk());
-  const store = new Store({ repo, ai: mockAi(opts, repo), docs: mockDocuments(opts), fs: { pickFolders: async () => ok([]), pathFor: null, save: async () => ok('saved' as const) }, sheets: csvCodec, session: mockSession(opts), local: new MemoryLocal(), qaLogs: nodeQaLogs({}), clock, ids });
+  const store = new Store({
+    repo,
+    ai: mockAi(opts, repo),
+    docs: mockDocuments(opts),
+    fs: { pickFolders: async () => ok([]), pathFor: null, save: async () => ok('saved' as const) },
+    sheets: csvCodec,
+    session: mockSession(opts),
+    local: new MemoryLocal(),
+    qaLogs: nodeQaLogs({}),
+    clock,
+    ids,
+  });
   await store.boot(); await store.dispatch(CreateDeal, { name: 'Proseware', folders: [] }); const dealId = Object.keys(store.get().deals)[0]; await store.loadDeal(dealId);
   // Only the complete log is setup; every save and race below still uses the real files.
   const imported = prepareImport(rows, suggestMapping(columns)).rows.map((row) => ({ ...row, askedBy: FIRM }));

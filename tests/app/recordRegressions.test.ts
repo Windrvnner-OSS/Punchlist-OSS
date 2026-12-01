@@ -19,7 +19,17 @@ function windowOn(repo: MemRepo, shared: Map<string, string>, peers: ((k: string
   const opts: MockOptions = { latency: [0, 0] };
   const mine: ((k: string) => void)[] = []; peers.push(mine);
   const local = { read: (k: string) => { const raw = shared.get(k); return raw ? JSON.parse(raw) : null; }, write: (k: string, v: unknown) => { shared.set(k, JSON.stringify(v)); for (const p of peers) if (p !== mine) for (const fn of p) fn(k); return { ok: true as const, value: undefined }; }, watch: (fn: (k: string) => void) => { mine.push(fn); return () => {}; } };
-  return new Store({ repo, ai: mockAi(opts, repo), docs: mockDocuments(opts), fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec, session: mockSession(opts), local, clock: at, ids });
+  return new Store({
+    repo,
+    ai: mockAi(opts, repo),
+    docs: mockDocuments(opts),
+    fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) },
+    sheets: csvCodec,
+    session: mockSession(opts),
+    local,
+    clock: at,
+    ids,
+  });
 }
 const msg = (id: string, role: 'me' | 'ai', text: string) => ({ id, role, text, state: 'done' as const, at: clock.now() });
 

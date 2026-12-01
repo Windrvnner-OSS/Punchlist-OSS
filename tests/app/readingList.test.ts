@@ -15,7 +15,17 @@ let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 9, 14, 0, 0, t
 let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZX${String(seq++).padStart(7, '0')}` };
 function make() {
   const opts: MockOptions = { latency: [0, 0] }; const repo = memRepo(clock.now);
-  const store = new Store({ repo, ai: mockAi(opts, repo), docs: mockDocuments(opts), fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec, session: mockSession(opts), local: new MemoryLocal(), clock, ids });
+  const store = new Store({
+    repo,
+    ai: mockAi(opts, repo),
+    docs: mockDocuments(opts),
+    fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) },
+    sheets: csvCodec,
+    session: mockSession(opts),
+    local: new MemoryLocal(),
+    clock,
+    ids,
+  });
   return { store, repo, opts };
 }
 async function deal(m: ReturnType<typeof make>, name: string) {

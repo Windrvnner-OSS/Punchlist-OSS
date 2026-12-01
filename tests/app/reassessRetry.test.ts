@@ -24,7 +24,17 @@ describe('Update from documents fails after its retries', () => {
     const opts = { latency: [0, 0] as [number, number] }; const repo = memRepo(clock.now, disk());
     let calls = 0; const NEW = { body: ['The liability cap is 20% of the contract price.'], sources: [] };
     const ai = { ...mockAi(opts, repo), reassess: async () => (++calls === 1 ? fail({ kind: 'failed' as const, message: 'said 500' }) : ok(NEW)) };
-    const store = new Store({ repo, ai, docs: mockDocuments(opts), fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec, session: mockSession(opts), local: new MemoryLocal(), clock, ids });
+    const store = new Store({
+      repo,
+      ai,
+      docs: mockDocuments(opts),
+      fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) },
+      sheets: csvCodec,
+      session: mockSession(opts),
+      local: new MemoryLocal(),
+      clock,
+      ids,
+    });
     await store.boot(); await store.dispatch(CreateDeal, { name: 'Proseware', folders: [] });
     const dealId = Object.values(store.get().deals)[0].id; await store.loadDeal(dealId);
     const csv = ['No.,Question', ...Array.from({ length: 2000 }, (_, i) => `${i + 1},"Question ${i + 1} on item ${i * 7919 % 10007}?"`)].join('\n');

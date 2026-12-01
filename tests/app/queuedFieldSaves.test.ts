@@ -38,7 +38,17 @@ function start() {
   };
   const hold = () => { gate = new Promise<void>((r) => { release = r; }); return () => release(); };
   const opts = { latency: [0, 0] as [number, number] };
-  const store = new Store({ repo, ai: mockAi(opts, repo), docs: mockDocuments(opts), fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec, session: mockSession(opts), local: new MemoryLocal(), clock, ids });
+  const store = new Store({
+    repo,
+    ai: mockAi(opts, repo),
+    docs: mockDocuments(opts),
+    fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) },
+    sheets: csvCodec,
+    session: mockSession(opts),
+    local: new MemoryLocal(),
+    clock,
+    ids,
+  });
   /** hold the next write of a deal itself, before it is applied */
   const holdWrite = () => { writeGate = new Promise<void>((r) => { releaseWrite = r; }); return () => releaseWrite(); };
   return { store, repo, hold, holdWrite };
