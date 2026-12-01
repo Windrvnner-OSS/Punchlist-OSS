@@ -89,12 +89,14 @@ async function look(
   if (d0 && store.get().ui.missingFolders?.empty?.some((f) => f.dealId === dealId)) await lookAgain(store);
   // a deal still being indexed is followed by watchIndexing
   if (!docs.freshen || !d0 || d0.stage !== 'ready') return 'notLooked';
-  const r = await settled(() => docs.freshen!(dealId, quietOption(opts.forCheckBy)));
+  const freshenRun = docs.freshen;
+  const r = await settled(() => freshenRun(dealId, quietOption(opts.forCheckBy)));
   onListed();
   if (!r.ok) return { failed: r.error };
   if (r.value === 'unknown') return 'notLooked';
-  if (r.value === 'same') return 'same';
-  return followRun(store, dealId);
+  // `same` is followed as a run is: the first poll that is done sets the counts a look before could not write
+  const followed = await followRun(store, dealId);
+  return r.value === 'same' && followed === 'finished' ? 'same' : followed;
 }
 
 /**
