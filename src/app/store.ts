@@ -218,6 +218,9 @@ const isKeptNotice = (x: unknown): x is KeptNotice => {
   return typeof notice?.text === 'string' && (notice.glyph === 'done' || notice.glyph === 'warn');
 };
 
+/** What a deal's records that cannot be loaded are refused with. */
+export const DEAL_NOT_LOADED = 'The deal could not be loaded. Retry when it is available.';
+
 export class Store {
   private state: State;
   private listeners = new Map<Listener, boolean>();
@@ -1302,8 +1305,7 @@ export class Store {
       if (operation.dealId) {
         await this.loadDeal(operation.dealId, { gaps: false });
         if (this.state.dealLoad[operation.dealId] !== 'loaded') {
-          const message = 'The deal could not be loaded. Retry when it is available.';
-          return this.refuse({ kind: 'unreachable', message }, opts);
+          return this.refuse({ kind: 'unreachable', message: DEAL_NOT_LOADED }, opts);
         }
       }
       const result = await this.dispatchAction(command, operation.input as any, {
