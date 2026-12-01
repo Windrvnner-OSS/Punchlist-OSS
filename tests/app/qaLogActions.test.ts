@@ -2,9 +2,8 @@
 // Keeping an imported log and updating the log are actions: they return how they ended as data (#1628).
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CATALOG } from '../../src/app/catalog';
-import { KeepImportedQaLog } from '../../src/app/actions/keepImportedQaLog';
 import { UpdateQaLog } from '../../src/app/actions/updateQaLog';
-import { logOf } from '../../src/app/qaLog';
+import { keepImportedLog } from '../../src/app/qaLog';
 import { dealQuestions } from '../../src/app/state';
 import { suggestMapping } from '../../src/domain/importExport';
 import { ok } from '../../src/domain/result';
@@ -12,7 +11,6 @@ import type { QaLogFiles } from '../../src/ports';
 import { emptyDeal, largeDeal, make, QUESTIONS, refusal } from './dealKit';
 import { columns, files, PATH } from './qaLogFixture';
 
-const FOLDER = 'X:\\Deals\\Proseware\\Q&A';
 const LOGGED_QUESTIONS = 2;
 const BUSY = ok({ status: 'later' as const, by: 'lender.team' });
 
@@ -21,8 +19,8 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const keepInput = (dealId: string, rows: string[][], make = true) => ({
-  dealId, path: PATH, sheet: 'Log', headerRow: 1, columns, mapping: suggestMapping(columns), make, rows,
+const keepInput = (rows: string[][]) => ({
+  path: PATH, sheet: 'Log', headerRow: 1, columns, mapping: suggestMapping(columns), make: true, rows,
 });
 
 /** A deal with the stand-in log files, and the folder picker answering `picked`. */
@@ -48,54 +46,24 @@ async function loggedDeal(over: Partial<QaLogFiles> = {}) {
   const table = { columns, cols: [0, 1, 2], lines: [2, 3], lastRow: 3, rows, stamp: 's1' };
   const read: QaLogFiles['read'] = async () => ok(table);
   app.store.services.qaLogs = { ...app.f, read, ...over };
-  const kept = await KeepImportedQaLog.run(app.store, keepInput(dealId, rows));
+  const kept = await keepImportedLog(app.store, dealId, keepInput(rows));
   expect(kept.ok).toBe(true);
   return { ...app, dealId };
 }
 
 describe('the Q&A log actions', () => {
-  it('are in the catalog', () => {
-    expect(CATALOG.find((entry) => entry.name === 'KeepImportedQaLog')).toBe(KeepImportedQaLog);
+  it('is in the catalog', () => {
     expect(CATALOG.find((entry) => entry.name === 'UpdateQaLog')).toBe(UpdateQaLog);
   });
 
-  it('refuse a deal that is not there', async () => {
+  it('says in its description that a busy file is retried and that canceled can mean a kept edit to place', () => {
+    expect(UpdateQaLog.description).toMatch(/retried in the background/);
+    expect(UpdateQaLog.description).toMatch(/kept edit needs a person to place it/);
+  });
+
+  it('refuses a deal that is not there', async () => {
     const { store } = logApp();
-    const kept = await KeepImportedQaLog.run(store, keepInput('missing', []));
-    expect(refusal(kept)).toMatchObject({ kind: 'notFound', message: 'Deal not found' });
     expect(refusal(await UpdateQaLog.run(store, { dealId: 'missing' }))).toMatchObject({ message: 'Deal not found' });
-  });
-});
-
-describe('KeepImportedQaLog', () => {
-  it('keeps a first import as the deal\'s log and returns its name, file and folder', async () => {
-    const app = logApp();
-    const dealId = await emptyDeal(app);
-    const result = await KeepImportedQaLog.run(app.store, keepInput(dealId, []));
-    const expected = { name: 'Lender A Q&A', file: 'Lender A Q&A.xlsx', folder: FOLDER };
-    expect(result).toEqual(ok({ log: expected }));
-    expect(logOf(app.store, dealId)).toMatchObject(expected);
-  });
-
-  it('keeps nothing from a file that is not yet the log when it is not made one', async () => {
-    const app = logApp();
-    const dealId = await emptyDeal(app);
-    expect(await KeepImportedQaLog.run(app.store, keepInput(dealId, [], false))).toEqual(ok({ log: null }));
-    expect(logOf(app.store, dealId)).toBeUndefined();
-  });
-
-  it.each([
-    { what: 'another file made the log', input: { path: 'X:\\Deals\\Other\\Bidder C.xlsx', make: true } },
-    { what: 'another file not made the log', input: { path: 'X:\\Deals\\Other\\Bidder C.xlsx', make: false } },
-    { what: 'no path', input: { path: '', make: true } },
-  ])('returns no log when $what, and the deal\'s log stays as it was', async ({ input }) => {
-    const app = logApp();
-    const dealId = await emptyDeal(app);
-    await KeepImportedQaLog.run(app.store, keepInput(dealId, []));
-    const before = logOf(app.store, dealId);
-    const result = await KeepImportedQaLog.run(app.store, { ...keepInput(dealId, []), ...input });
-    expect(result).toEqual(ok({ log: null }));
-    expect(logOf(app.store, dealId)).toEqual(before);
   });
 });
 
