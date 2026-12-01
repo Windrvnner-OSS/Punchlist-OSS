@@ -10,10 +10,10 @@ import { CreateFinding, EditFinding } from '../../src/app/commands/findings';
 import { CreateQuestion, DeleteQuestion, SetResponse } from '../../src/app/commands/questions';
 import { Undo } from '../../src/app/commands/undo';
 import { dealQuestions, unresolvedTargets } from '../../src/app/state';
-import { Store } from '../../src/app/store';
+import type { Store } from '../../src/app/store';
 import { notFound, ok, rejected } from '../../src/domain/result';
 import type { AiService } from '../../src/ports';
-import { make, largeDeal, QUESTIONS, refusal } from './dealKit';
+import { freshStore, make, largeDeal, operations, QUESTIONS, refusal } from './dealKit';
 
 /** The open question the model says covers the Alpha finding, and that finding, as the link tests have them. */
 const COVERING = 'Certificate renewal lender compliance';
@@ -44,16 +44,7 @@ async function previewOf(store: Store, dealId: string) {
   return preview.value;
 }
 
-const operations = (store: Store) => Object.keys(store.get().ops).length;
 const questions = (store: Store, dealId: string) => dealQuestions(store.get(), dealId);
-
-/** A store of its own over the same services, that has not loaded the deal. */
-async function freshStore(store: Store, dealId: string) {
-  const fresh = new Store(store.services);
-  await fresh.boot();
-  expect(fresh.get().dealLoad[dealId]).not.toBe('loaded');
-  return fresh;
-}
 
 describe('the unresolved actions in the catalog', () => {
   it('are both in the catalog and neither asks first', () => {

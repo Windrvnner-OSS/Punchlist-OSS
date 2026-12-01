@@ -12,6 +12,7 @@ import { firmOf, listId } from '../../src/domain/checklist';
 import type { LineRead } from '../../src/domain/listRead';
 import { fail, ok } from '../../src/domain/result';
 import type { AiService } from '../../src/ports';
+import { operations } from './dealKit';
 import { recoveryApp } from './recoveryKit';
 
 const ITEMS = 300;
@@ -57,7 +58,6 @@ async function firmApp(overrides: Partial<StandIns> = {}) {
   return { ...app, text, readList };
 }
 
-const operations = (store: ReturnType<typeof recoveryApp>['store']) => Object.keys(store.get().ops).length;
 const generalItems = (store: ReturnType<typeof recoveryApp>['store']) =>
   store.get().firmList[listId('broad', '')]?.items ?? [];
 const dealItems = (store: ReturnType<typeof recoveryApp>['store']) =>

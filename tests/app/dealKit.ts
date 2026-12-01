@@ -85,4 +85,15 @@ export async function emptyDeal(made: ReturnType<typeof make>, name = 'Proseware
   return Object.values(made.store.get().deals)[0].id;
 }
 
+/** How many operations the store holds. */
+export const operations = (store: Store) => Object.keys(store.get().ops).length;
+
+/** A second window over the same records: a store of its own that has booted but not loaded the deal. */
+export async function freshStore(store: Store, dealId: string) {
+  const fresh = new Store({ ...store.services });
+  await fresh.boot();
+  expect(fresh.get().dealLoad[dealId]).not.toBe('loaded');
+  return fresh;
+}
+
 export const refusal = (result: { ok: boolean; error?: Failure }) => (result.ok ? null : result.error);

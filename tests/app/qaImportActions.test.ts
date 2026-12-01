@@ -5,9 +5,8 @@ import { CATALOG } from '../../src/app/catalog';
 import { ApplyQaImport, PreviewQaImport } from '../../src/app/actions/qaImport';
 import { DeleteQuestion } from '../../src/app/commands/questions';
 import { Undo } from '../../src/app/commands/undo';
-import { Store } from '../../src/app/store';
 import { dealQuestions } from '../../src/app/state';
-import { QUESTIONS, largeDeal, make, refusal } from './dealKit';
+import { QUESTIONS, freshStore, largeDeal, make, operations, refusal } from './dealKit';
 
 const NEW_ROWS = 100;
 const DELETED = 50;
@@ -64,11 +63,11 @@ describe('the Q&A import actions in the catalog', () => {
 describe('the Q&A import actions on a deal of 2,000 questions', { timeout: 120_000 }, () => {
   it('previews what 2,000 rows would do and writes no operation', async () => {
     const { store, dealId } = await dealWithDeleted();
-    const before = Object.keys(store.get().ops).length;
+    const before = operations(store);
     const preview = await PreviewQaImport.run(store, input(dealId));
     expect(preview.ok && preview.value).toMatchObject({ created: NEW_ROWS, restored: DELETED });
     expect(preview.ok && preview.value.updated).toBe(CHANGED);
-    expect(Object.keys(store.get().ops).length).toBe(before);
+    expect(operations(store)).toBe(before);
   });
 
   it('applies with the preview\'s counts and an operation id that Undo takes back', async () => {
@@ -103,9 +102,9 @@ describe('the Q&A import actions on a deal of 2,000 questions', { timeout: 120_0
   it('creates and updates nothing when the same merge is applied again', async () => {
     const { store, dealId } = await dealWithDeleted();
     expect((await ApplyQaImport.run(store, input(dealId))).ok).toBe(true);
-    const operations = Object.keys(store.get().ops).length;
+    const written = operations(store);
     const again = await ApplyQaImport.run(store, input(dealId));
-    expect(Object.keys(store.get().ops).length).toBe(operations);
+    expect(operations(store)).toBe(written);
     expect(again.ok && again.value).toEqual({ created: 0, updated: 0, restored: 0 });
     expect(again.ok && again.value.opId).toBeUndefined();
   });
@@ -122,12 +121,12 @@ describe('the Q&A import actions on a deal of 2,000 questions', { timeout: 120_0
 
   it('refuses no rows with the command\'s text, and writes nothing', async () => {
     const { store, dealId } = await dealWithDeleted();
-    const before = Object.keys(store.get().ops).length;
+    const before = operations(store);
     const apply = await ApplyQaImport.run(store, input(dealId, []));
     expect(refusal(apply)).toMatchObject({ message: 'Nothing to import' });
     const preview = await PreviewQaImport.run(store, input(dealId, []));
     expect(refusal(preview)).toMatchObject({ message: 'Nothing to import' });
-    expect(Object.keys(store.get().ops).length).toBe(before);
+    expect(operations(store)).toBe(before);
   });
 
   it('refuses a deal that does not exist', async () => {
@@ -139,9 +138,7 @@ describe('the Q&A import actions on a deal of 2,000 questions', { timeout: 120_0
 
   it('previews and applies on a fresh store that has not loaded the deal', async () => {
     const { store, dealId } = await dealWithDeleted();
-    const fresh = new Store(store.services);
-    await fresh.boot();
-    expect(fresh.get().dealLoad[dealId]).not.toBe('loaded');
+    const fresh = await freshStore(store, dealId);
     const preview = await PreviewQaImport.run(fresh, input(dealId));
     expect(preview.ok && preview.value).toMatchObject({ created: NEW_ROWS, restored: DELETED });
     const applied = await ApplyQaImport.run(fresh, input(dealId));

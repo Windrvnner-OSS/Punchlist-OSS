@@ -7,11 +7,11 @@ import { ApplyIssuesList, PreviewIssuesList } from '../../src/app/actions/issues
 import { CATALOG } from '../../src/app/catalog';
 import { NOTHING_TO_IMPORT } from '../../src/app/commands/importQuestions';
 import { Undo } from '../../src/app/commands/undo';
-import { Store } from '../../src/app/store';
+import type { Store } from '../../src/app/store';
 import { dealFindings } from '../../src/app/state';
 import { fail, notFound, ok, rejected } from '../../src/domain/result';
 import type { AiService, DocumentService, IssuePoint } from '../../src/ports';
-import { make, largeDeal, refusal } from './dealKit';
+import { freshStore, make, largeDeal, operations, refusal } from './dealKit';
 
 const DOC = { docId: 'doc_sponsorlist14', doc: 'Sponsor issues list.txt' };
 const POINTS = 120;
@@ -46,7 +46,6 @@ async function listDeal(overrides: { issuesList?: AiService['issuesList'] } = {}
   return { ...made, dealId, points, issuesList, attach };
 }
 
-const operations = (store: Store) => Object.keys(store.get().ops).length;
 const listed = (store: Store, dealId: string) => dealFindings(store.get(), dealId)
   .filter((finding) => finding.onLists?.some((mark) => mark.doc === DOC.docId));
 
@@ -186,9 +185,7 @@ describe('the issues list actions on a store that has not loaded the deal', () =
   /** A second window over the same records: it has booted but loaded no deal. */
   async function reopened() {
     const { store, dealId, points, attach } = await listDeal();
-    const window = new Store({ ...store.services });
-    await window.boot();
-    expect(window.get().dealLoad[dealId]).not.toBe('loaded');
+    const window = await freshStore(store, dealId);
     return { window, dealId, points, attach };
   }
 
