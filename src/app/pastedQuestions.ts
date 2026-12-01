@@ -4,7 +4,7 @@
  * each time they wrote it. Taken texts are held until the answer is done and then added as one import with one Undo,
  * so a run that fails part way adds nothing and two identical questions of one paste are never merged into one.
  */
-import { ImportQuestions } from './commands/importQuestions';
+import { ImportQuestions, importMatches } from './commands/importQuestions';
 import type { Store } from './store';
 import type { ImportRow } from '../domain/importExport';
 
@@ -34,11 +34,15 @@ export class Claims {
     return false;
   }
 
-  /** how many characters, spaces and line breaks aside, of the messages something was taken from no text covers */
+  /**
+   * How many characters, spaces and line breaks aside, of the messages something was taken from no text covers; while
+   * nothing has been taken, the latest message is the paste.
+   */
   left(): number {
     let count = 0;
+    const none = !this.touched.some(Boolean);
     for (const [which, message] of this.said.entries()) {
-      if (!this.touched[which]) continue;
+      if (none ? which !== this.said.length - 1 : !this.touched[which]) continue;
       for (let at = 0; at < message.length; at++) {
         if (!this.covered[which][at] && /\S/.test(message[at])) count++;
       }
@@ -88,17 +92,29 @@ export class QuestionAdder {
     if (readOnly) return `The Q&A log cannot be changed now: ${readOnly}.`;
     const texts = (raw as { questions?: unknown } | null)?.questions;
     if (!Array.isArray(texts)) return 'Give "questions": a list of the questions, each exactly as the person wrote it.';
-    let refused = 0;
-    let accepted = 0;
-    for (const text of texts) {
-      if (typeof text === 'string' && this.claims.claim(text)) {
-        this.taken.push(text);
-        accepted++;
-      } else refused++;
+    const refused: number[] = [];
+    const batch: string[] = [];
+    for (const [at, text] of texts.entries()) {
+      if (typeof text === 'string' && this.claims.claim(text)) batch.push(text);
+      else refused.push(at + 1);
     }
-    return `This batch: accepted ${accepted}, refused ${refused} (a question is taken only exactly as the person wrote `
-      + `it, once for each time they wrote it). ${this.taken.length} are held in all, to be added when you answer. `
+    this.taken.push(...batch);
+    return `This batch: accepted ${batch.length}, refused ${refused.length}${this.where(refused)}. `
+      + `A question is taken only exactly as the person wrote it, once for each time they wrote it. `
+      + `${this.alreadyIn(batch)}${this.taken.length} are held in all, to be added when you answer. `
       + `${this.claims.left()} characters of the paste are not yet in any question.`;
+  }
+
+  /** where the refused entries of a batch stood, counting from 1, so that the model can send them again right */
+  private where(refused: number[]): string {
+    return refused.length ? ` (entries ${refused.join(', ')})` : '';
+  }
+
+  /** how many of a batch match a question the log already holds, which the import will not add again */
+  private alreadyIn(batch: string[]): string {
+    const matched = importMatches(this.store.get(), this.dealId, 'merge', batch.map(questionRow), []).size;
+    if (!matched) return '';
+    return `${matched} of them ${matched === 1 ? 'is' : 'are'} already in the log and will not be added again. `;
   }
 
   /** add everything held, as one import; nothing held adds nothing */

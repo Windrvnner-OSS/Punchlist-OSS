@@ -308,10 +308,12 @@ async function answer(store: Store, scope: Scope, messageId: string, text: strin
     ...((t) => (t ? { thread: t } : {}))(carriedThread(prior)),
   }).finally(() => { following = false; setSteps(null); });
   store.touchCached();                                   // answering may have loaded documents into the store
-  if (r.ok && adder) await addPasted(store, adder);
   // apply only to the message this request was made for, if it is still pending
+  const stillPending = () => (store.get().threads[key] ?? []).some((m) => m.id === messageId && m.state === 'pending');
+  if (!stillPending()) return;
+  if (r.ok && adder) await addPasted(store, adder);
+  if (!stillPending()) return;                           // the conversation changed while the questions were added
   const list = store.get().threads[key] ?? [];
-  if (!list.some((m) => m.id === messageId && m.state === 'pending')) return;
   store.setThread(key, list.map((m) => (m.id !== messageId ? m : answered(store, scope, m, r))));
   if (r.ok) await proposeFor(store, scope, messageId);
 }

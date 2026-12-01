@@ -343,7 +343,9 @@ class Answering {
     }
     if (tool === 'brief') return catchUp(this.run);
     if (tool === 'add_questions' && this.question.addQuestions) return this.addQuestions(reply);
-    return `There is no tool "${tool}": use "search", "read", "folder" or "brief", or answer.`;
+    const names = ['search', 'read', 'folder', 'brief', ...(this.question.addQuestions ? ['add_questions'] : [])]
+      .map((name) => `"${name}"`);
+    return `There is no tool "${tool}": use ${names.slice(0, -1).join(', ')} or ${names.at(-1)}, or answer.`;
   }
 
   /** the main session's answer, with the citations that can be stood behind; on the last turn, its notes if no text */

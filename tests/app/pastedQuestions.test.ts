@@ -143,3 +143,27 @@ it('writes nothing when the person is signed out, and says so', async () => {
   expect(done.ok).toBe(true);
   expect(dealQuestions(store.get(), dealId)).toHaveLength(existing.length);
 });
+
+it('says how many of a batch are already in the log, which it will not add again', async () => {
+  const { store, dealId } = await start();
+  const again = existing[7];
+  const adder = new QuestionAdder(store, dealId, [`${again}\n${paste}`], 'run-7');
+  const told = adder.add({ questions: [again, pasted[0], pasted[1]] });
+  expect(told).toContain('accepted 3');
+  expect(told).toMatch(/1 of them (is|are) already in the log/);
+  await adder.finish();
+  expect(dealQuestions(store.get(), dealId)).toHaveLength(existing.length + 2);
+});
+
+it('says where in the batch the refused entries stood, so the model can send them right', async () => {
+  const { store, dealId } = await start();
+  const adder = new QuestionAdder(store, dealId, [paste], 'run-8');
+  const told = adder.add({ questions: [pasted[0], 'not written', pasted[1], 'nor this'] });
+  expect(told).toContain('refused 2 (entries 2, 4)');
+});
+
+it('counts the latest message as the paste while nothing has been taken from any', () => {
+  const claims = new Claims(['What is open?', paste]);
+  expect(claims.claim('A text nobody wrote')).toBe(false);
+  expect(claims.left()).toBe(paste.replace(/\s/g, '').length);
+});

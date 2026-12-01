@@ -8,7 +8,7 @@ import { csvCodec } from '../../src/adapters/spreadsheet';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { COMMANDS } from '../../src/app/commands/all';
 import { registry } from '../../src/app/commands/undo';
-import { ask, type Scope } from '../../src/app/conversations';
+import { ask, convKey, type Scope } from '../../src/app/conversations';
 import { dealQuestions } from '../../src/app/state';
 import { Store } from '../../src/app/store';
 import { fail, ok } from '../../src/domain/result';
@@ -80,4 +80,16 @@ it('gives the model no tool outside a deal\'s own conversation', async () => {
   await ask(store, { kind: 'finding', dealId, findingId: 'f_1' }, 'Hello');
   await ask(store, { kind: 'question', dealId, questionId: 'q_1' }, 'Hello');
   expect(seen).toEqual([undefined, undefined, undefined]);
+});
+
+it('adds nothing when the conversation is gone by the time the answer comes', async () => {
+  const scope: Scope = { kind: 'deal', dealId: '' };
+  const { store, dealId } = await start(async (input) => {
+    input.addQuestions!({ questions: pasted });
+    store.setThread(convKey(scope), []);
+    return said('Added.');
+  });
+  scope.dealId = dealId;
+  await ask(store, scope, pasted.join('\n'));
+  expect(dealQuestions(store.get(), dealId)).toHaveLength(0);
 });

@@ -44,6 +44,8 @@ it('offers the tool only when the app can check and add', async () => {
   expect(without.prompts[0].system).not.toContain('add_questions');
   const refused = await run([{ tool: 'add_questions', questions: [PASTE[0]] }]);
   expect(refused.prompts[1].prompt).toContain('There is no tool "add_questions"');
+  const unknown = await run([{ tool: 'nothing' }], () => '');
+  expect(unknown.prompts[1].prompt).toContain('"brief" or "add_questions", or answer');
 });
 
 it('takes three calls for a paste of 250 questions without using the turn limit up', async () => {
