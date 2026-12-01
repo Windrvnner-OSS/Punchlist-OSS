@@ -155,7 +155,10 @@ npm run ai:check -- <openai|claude|north>    # the AI check on a live service, w
 - Lost work comes first. Anything that can lose what a person typed or chose is fixed before anything else. So is
   anything the app silently drops, skips, caps, truncates, alters, or marks unreadable in what it reads, and any
   failed read saved as "no text".
-- Only a person changes a record's state; the app and the model propose. Big actions, including deletes, ask first in the app's own confirmation dialog and keep their **Undo**. Deleting a deal asks twice and has no **Undo**.
+- The app may update its own AI-written content when documents change, and keeps the earlier text so nothing is lost.
+  A person decides anything that resolves or closes a record, and anything that changes a person's own edits or
+  reviews. Big actions, including deletes, ask first in the app's own confirmation dialog and keep their **Undo**.
+  Deleting a deal asks twice and has no **Undo**.
 - Screens carry no explainer or helper text; explanations go in tooltips. Use en-US throughout.
 - The look follows Perplexity, Harvey, and Apple, in glass: no generic AI look and no thin full-height lines down a left edge. Match the existing screens and never regress them.
 - Mock up any UI first, in dark and light, at 1280x736 and 1024x640, and check it both by script and by eye.
