@@ -54,6 +54,9 @@ function pointId(state: { findings: Record<string, unknown>; tombstones: Record<
   for (let k = 0; ; k++) { const id = derivedId('f', [dealId, m.doc, m.n, wording(m.text), String(k)]); if (!state.findings[id] && !state.tombstones[id] && !made.has(id)) return id; }
 }
 
+/** What an import of no points is refused with. */
+const NOTHING_TO_IMPORT = 'Nothing to import';
+
 export const ImportIssuesList = define({
   name: 'ImportIssuesList',
   description: 'Bring in an advisor\'s issues list: each point becomes a finding or goes on one that is already there',
@@ -63,7 +66,7 @@ export const ImportIssuesList = define({
     dealId: DealId,
     doc: z.string().min(1).describe('The id of the list\'s file'),
     list: Given.describe('The list\'s file name'),
-    points: z.array(Point).min(1, 'Nothing to import').describe('The list\'s points, in order'),
+    points: z.array(Point).min(1, NOTHING_TO_IMPORT).describe('The list\'s points, in order'),
   }),
   targets: (_s, i) => [...new Set(i.points.flatMap((p) => (p.join ? [p.join] : [])))],
   plan(state, input, ctx) {

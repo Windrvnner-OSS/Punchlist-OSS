@@ -63,21 +63,27 @@ export function importMatches(
   return withAccepted(matchQuestions(rows, pools), rows, accepted, known);
 }
 
+/** What an import of no rows is refused with. */
+export const NOTHING_TO_IMPORT = 'Nothing to import';
+
+/** The input of the import, shared with the actions that preview and apply it. */
+export const ImportQuestionsInput = z.object({
+  dealId: DealId,
+  mode: z.enum(['merge', 'append'])
+    .describe('Merge matches rows to existing questions; append adds every row as new'),
+  rows: z.array(ImportRowSchema).min(1, NOTHING_TO_IMPORT).describe('The rows of the log'),
+  /** the person checked "Mark questions that have a response as Answered" */
+  answerResponded: z.boolean().default(false).describe('True to mark the questions that have a response as answered'),
+  /** suggestions the person accepted, for rows that matched nothing */
+  accepted: z.array(AcceptedMatch).default([])
+    .describe('Rows that matched no question, which the person chose to match'),
+});
+
 export const ImportQuestions = define({
   name: 'ImportQuestions',
   description: 'Bring in the rows of a Q&A log as questions, merging them with existing ones or adding them all',
   confirms: false,
-  input: z.object({
-    dealId: DealId,
-    mode: z.enum(['merge', 'append'])
-      .describe('Merge matches rows to existing questions; append adds every row as new'),
-    rows: z.array(ImportRowSchema).min(1, 'Nothing to import').describe('The rows of the log'),
-    /** the person checked "Mark questions that have a response as Answered" */
-    answerResponded: z.boolean().default(false).describe('True to mark the questions that have a response as answered'),
-    /** suggestions the person accepted, for rows that matched nothing */
-    accepted: z.array(AcceptedMatch).default([])
-      .describe('Rows that matched no question, which the person chose to match'),
-  }),
+  input: ImportQuestionsInput,
   targets: (s, i) => [...dealQuestions(s, i.dealId).map((q) => q.id), ...Object.values(s.tombstones).filter((t) => t.kind === 'question' && t.dealId === i.dealId).map((t) => t.id), numbering(i.dealId)],
   plan(state, input, ctx) {
     const d = state.deals[input.dealId];
