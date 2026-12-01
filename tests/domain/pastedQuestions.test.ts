@@ -100,3 +100,9 @@ it('counts what the log already holds across batches, as the one import will mat
   expect(adder.add({ questions: [same] })).toMatch(/1 of them is already in the log/);
   expect(adder.add({ questions: [same] })).not.toContain('already in the log');   // the log has the one; this makes a new question
 });
+
+it('takes a text from the latest message that holds it, so an earlier repeat never hides what is left of the paste', () => {
+  const claims = new Claims([pasted[0], `${pasted[0]}\n${pasted[1]}`]);
+  expect(claims.claim(pasted[0])).toBe(true);
+  expect(claims.left()).toBe(pasted[1].replace(/\s/g, '').length);
+});

@@ -19,11 +19,11 @@ export class Claims {
     this.cursor = said.map(() => 0);
   }
 
-  /** take a text from the first message that still holds it somewhere nothing was taken yet; false when none does */
+  /** take a text from the latest message that still holds it somewhere nothing was taken yet; false when none does */
   claim(text: string): boolean {
     if (!text.trim()) return false;
-    for (const [which, message] of this.said.entries()) {
-      const at = this.freeSpot(which, message, text);
+    for (let which = this.said.length - 1; which >= 0; which--) {
+      const at = this.freeSpot(which, this.said[which], text);
       if (at < 0) continue;
       this.covered[which].fill(1, at, at + text.length);
       this.touched[which] = true;
