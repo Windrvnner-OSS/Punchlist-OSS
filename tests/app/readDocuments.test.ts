@@ -4,8 +4,8 @@ import { GetDocument, ListDocuments } from '../../src/app/actions/readDocuments'
 import { CATALOG } from '../../src/app/catalog';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateFinding } from '../../src/app/commands/findings';
-import { control } from '../../src/control';
 import { dealFindings } from '../../src/app/state';
+import { control } from '../../src/control';
 import type { DocListing } from '../../src/ports';
 import { emptyDeal, make, refusal } from './dealKit';
 
@@ -17,7 +17,8 @@ const get = (made: Made, deal: string, document: string) =>
 
 const listed = (docId: string, name: string, folder = 'Legal'): DocListing => ({ docId, name, folder });
 /** a deal whose backend lists the given documents */
-const withList = (...documents: DocListing[]) => make({ docs: { list: async () => ({ ok: true, value: documents }) } });
+const withList = (...documents: DocListing[]) =>
+  make({ docs: { list: async () => ({ ok: true, value: documents }) } });
 
 const cite = (docId: string, doc: string) => ({ docId, doc, loc: 'p. 1' });
 
@@ -89,17 +90,20 @@ describe('ListDocuments', () => {
     expect(result.ok && result.value.items.map((row) => row.doc)).toEqual(['Doc 9.pdf', 'Doc 10.pdf']);
   });
 
-  it('pages 60 cited documents as 25, 25 and 10', async () => {
+  it('pages two full search pages and a part page of cited documents', async () => {
     const made = withList();
     const dealId = await emptyDeal(made);
-    const cited = Array.from({ length: 60 }, (_, i) => cite(`d${i}`, `Doc ${String(i).padStart(2, '0')}.pdf`));
+    const full = control.limits.searchPage;
+    const rest = 10;
+    const total = full * 2 + rest;
+    const cited = Array.from({ length: total }, (_, i) => cite(`d${i}`, `Doc ${String(i).padStart(2, '0')}.pdf`));
     await finding(made, dealId, 'Many', ...cited);
     const sizes = [];
     for (const page of [1, 2, 3]) {
       const result = await list(made, dealId, page);
       sizes.push(result.ok ? result.value.items.length : -1);
     }
-    expect(sizes).toEqual([25, 25, 10]);
+    expect(sizes).toEqual([full, full, rest]);
   });
 });
 

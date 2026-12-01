@@ -46,9 +46,9 @@ function mergeDocuments(store: Store, dealId: string, listed: DocListing[]): Doc
 
 /** The deal's documents; a backend that cannot list them is refused, and a list that rejects is a failed read. */
 async function dealDocuments(store: Store, dealId: string): Promise<Result<DocumentRow[]>> {
-  const { docs } = store.services;
-  if (!docs.list) return fail(rejected('The backend does not offer this'));
-  const listed = await settled(() => docs.list!(dealId));
+  const list = store.services.docs.list?.bind(store.services.docs);
+  if (!list) return fail(rejected('The backend does not offer this'));
+  const listed = await settled(() => list(dealId));
   return listed.ok ? ok(mergeDocuments(store, dealId, listed.value)) : listed;
 }
 
