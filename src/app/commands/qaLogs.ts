@@ -20,7 +20,12 @@ const withLogs = (d: Deal, logs: QaLog[], at: string): Deal => ({ ...d, qaLogs: 
 /** A log imported (the deal's first, or the same file again): the deal's log from now on. What the last update wrote stays, if it had one. */
 export const KeepQaLog = define({
   name: 'KeepQaLog',
-  input: z.object({ dealId: DealId, log: QaLog.omit({ last: true }) }),
+  description: 'Keep a Q&A log\'s file and table layout as the deal\'s log, after it is imported',
+  confirms: false,
+  input: z.object({
+    dealId: DealId,
+    log: QaLog.omit({ last: true }).describe('The log\'s file and where its table is'),
+  }),
   targets: (_s, i) => [i.dealId],
   plan(state, input, ctx) {
     const d = state.deals[input.dealId]; if (!d) return fail(notFound('Deal not found', input.dealId));
@@ -54,7 +59,13 @@ export function fileTaken(
 /** The folder the log is in, when it has moved; the file keeps its name. What the app wrote stays: it is about the log's cells. */
 export const SetQaLogFolder = define({
   name: 'SetQaLogFolder',
-  input: z.object({ dealId: DealId, name: z.string().min(1), folder: z.string().min(1) }),
+  description: 'Record the folder a deal\'s Q&A log has moved to',
+  confirms: false,
+  input: z.object({
+    dealId: DealId,
+    name: z.string().min(1).describe('The name of the log'),
+    folder: z.string().min(1).describe('The folder the log\'s file is now in'),
+  }),
   targets: (_s, i) => [i.dealId],
   plan(state, input, ctx) {
     const d = state.deals[input.dealId]; if (!d) return fail(notFound('Deal not found', input.dealId));
@@ -68,9 +79,17 @@ export const SetQaLogFolder = define({
 /** An update saved: what the log holds of the app's, so the next one knows which cells are still the app's. No Undo: the file is written. */
 export const RecordQaLogExport = define({
   name: 'RecordQaLogExport',
+  description: 'Record what an update of the Q&A log\'s file wrote, so the next one knows which cells are the app\'s',
+  confirms: false,
   input: z.object({
-    dealId: DealId, name: z.string().min(1), last: QaLog.shape.last.unwrap(),
-    source: z.object({ dealRev: z.number().int(), questions: z.record(QuestionId, z.number().int()) }).optional(),
+    dealId: DealId,
+    name: z.string().min(1).describe('The name of the log'),
+    last: QaLog.shape.last.unwrap().describe('What the update wrote to the log\'s file'),
+    source: z.object({
+      dealRev: z.number().int().describe('The revision of the deal that the update was made from'),
+      questions: z.record(QuestionId, z.number().int())
+        .describe('The revision of each question that the update was made from'),
+    }).optional().describe('What the update was made from, refused if any of it changed since'),
   }),
   targets: (_s, i) => [i.dealId],
   plan(state, input, ctx) {
@@ -92,7 +111,9 @@ export const RecordQaLogExport = define({
 /** Undo for the two above that have one */
 export const RestoreQaLogs = define({
   name: 'RestoreQaLogs',
-  input: z.object({ dealId: DealId, logs: z.array(QaLog) }),
+  description: 'Put a deal\'s Q&A logs back as they were, which is how Undo takes back keeping or moving a log',
+  confirms: false,
+  input: z.object({ dealId: DealId, logs: z.array(QaLog).describe('The deal\'s logs as they were') }),
   targets: (_s, i) => [i.dealId],
   plan(state, input, ctx) {
     const d = state.deals[input.dealId]; if (!d) return fail(notFound('Deal not found', input.dealId));
@@ -114,7 +135,20 @@ export const RestoreQaLogs = define({
  */
 export const ChooseQaVersion = define({
   name: 'ChooseQaVersion',
-  input: z.object({ dealId: DealId, questionId: QuestionId, /** the update the choice answers: its `last.at` */ of: z.string(), set: z.record(z.string(), z.string()), sent: z.record(z.string(), z.string()), /** 'ai': the response is a merged draft used as the AI wrote it */ origin: z.enum(['ai', 'human']).default('human') }),
+  description: 'Choose between a question\'s version and the Q&A log\'s version of the cells where both changed',
+  confirms: false,
+  input: z.object({
+    dealId: DealId,
+    questionId: QuestionId,
+    /** the update the choice answers: its `last.at` */
+    of: z.string().describe('The update of the log that the choice answers'),
+    set: z.record(z.string(), z.string())
+      .describe('By field, the values the app takes; empty to keep the app\'s version'),
+    sent: z.record(z.string(), z.string()).describe('By field, the values to record as the app\'s in the next update'),
+    /** 'ai': the response is a merged draft used as the AI wrote it */
+    origin: z.enum(['ai', 'human']).default('human')
+      .describe('Whether the response is a merged draft used as written, or a person\'s'),
+  }),
   targets: (s, i) => { const q = s.questions[i.questionId]; return [i.questionId, ...(q?.linkedFinding ? [q.linkedFinding] : [])]; },
   plan(state, input, ctx) {
     const d = state.deals[input.dealId]; const log = d?.qaLogs[0]; if (!d || !log?.last) return fail(notFound('This deal has no Q&A log yet', input.dealId));
@@ -143,7 +177,18 @@ export const ChooseQaVersion = define({
 /** Undo of a choice between versions: the question (its choice with it) and its finding's mark as they were */
 export const RestoreQaVersion = define({
   name: 'RestoreQaVersion',
-  input: z.object({ dealId: DealId, questionId: QuestionId, /** the update the choice answered */ of: z.string(), snapshot: Question, finding: Finding.nullable(), /** the Deleted entries the choice made */ entries: z.array(z.string()).default([]) }),
+  description: 'Take back a choice between versions: the question and its finding go back as they were',
+  confirms: false,
+  input: z.object({
+    dealId: DealId,
+    questionId: QuestionId,
+    /** the update the choice answered */
+    of: z.string().describe('The update of the log that the choice answered'),
+    snapshot: Question.describe('The question as it was'),
+    finding: Finding.nullable().describe('The linked finding as it was, or null when it was left alone'),
+    /** the Deleted entries the choice made */
+    entries: z.array(z.string()).default([]).describe('The Deleted entries the choice made, which go again'),
+  }),
   targets: (s, i) => { const q = s.questions[i.questionId]; return [i.questionId, ...(q?.linkedFinding ? [q.linkedFinding] : []), ...i.entries]; },
   plan(state, input, ctx) {
     const q = state.questions[input.questionId]; if (!q || q.dealId !== input.dealId) return fail(notFound('Question not found', input.questionId));
@@ -226,11 +271,15 @@ function stillAsCompared(q: Question, set: Record<string, string>, expected: Rec
  */
 export const TakeFromQaLog = define({
   name: 'TakeFromQaLog',
+  description: 'Take in the cells that were changed only in the Q&A log\'s file, as an update finds them',
+  confirms: false,
   input: z.object({
     dealId: DealId,
-    set: z.record(z.string(), z.record(z.string(), z.string())),
+    set: z.record(z.string(), z.record(z.string(), z.string()))
+      .describe('By question id and field, the values the log holds'),
     /** the app's values by question and field as the update compared them */
-    expect: z.record(z.string(), z.record(z.string(), z.string())).optional(),
+    expect: z.record(z.string(), z.record(z.string(), z.string())).optional()
+      .describe('By question id and field, the app\'s values as the update compared them'),
   }),
   targets: (s, i) => [...Object.keys(i.set), ...Object.keys(i.set).map((id) => s.questions[id]?.linkedFinding).filter((x): x is string => !!x)],
   plan(state, input, ctx) {
@@ -272,7 +321,13 @@ export const TakeFromQaLog = define({
 /** Undo of TakeFromQaLog: each question (and its finding's mark) as it was */
 export const RestoreQuestionSnapshots = define({
   name: 'RestoreQuestionSnapshots',
-  input: z.object({ dealId: DealId, snapshots: z.array(Question), findings: z.array(Finding) }),
+  description: 'Put questions and their findings back as they were, which is Undo of taking in changes from the log',
+  confirms: false,
+  input: z.object({
+    dealId: DealId,
+    snapshots: z.array(Question).describe('The questions as they were'),
+    findings: z.array(Finding).describe('The linked findings as they were'),
+  }),
   targets: (_s, i) => [...i.snapshots.map((q) => q.id), ...i.findings.map((f) => f.id)],
   plan(state, input, ctx) {
     const upserts: any[] = [];
