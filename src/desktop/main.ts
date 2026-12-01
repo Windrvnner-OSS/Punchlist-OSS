@@ -220,8 +220,10 @@ function files() {
     },
     /** opens a file written with writePicked, in the PC's own app for its kind (Word, a PDF reader) */
     async openPicked(id: string) {
-      const file = written.get(id); if (!file) return fail({ kind: 'failed', message: 'Couldn’t open the file' });
-      const err = await shell.openPath(file); if (err) console.error('open failed', err);
+      const file = written.get(id);
+      if (!file) return fail({ kind: 'failed', message: 'Couldn’t open the file' });
+      const err = await shell.openPath(file);
+      if (err) console.error('open failed', err);
       return err ? fail({ kind: 'failed', message: 'Couldn’t open the file' }) : ok('opened' as const);
     },
   };

@@ -1,7 +1,9 @@
 // @vitest-environment node
 // A thrown file or folder error shows a fixed sentence, never its own words, which can name a provider (#1637).
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { nodeDocuments } from '../../src/backend/documents';
 import { LogRepository, type Folder } from '../../src/backend/logRepository';
 import { nodeFolder } from '../../src/backend/nodeFolder';
