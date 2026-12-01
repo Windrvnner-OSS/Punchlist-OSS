@@ -119,9 +119,11 @@ Value  text      the value, as the document states it, or as the person typed it
 - **`UpdateFactFromDocuments`.** Who: a person. What it does: takes `stale.proposed` as the new value, or reads the
   fact again when there is none.
 
-- Every command has an `inverse` that restores the snapshots it replaced (`RestoreFactSnapshot`, as
-  `RestoreFindingSnapshot`). Undo runs it on the PC that ran the command and is refused if the records have changed
-  since (architecture.md, "The Store and commands").
+- Every command has an `inverse`. A change of value is undone by `RestoreFactValue`, which makes the replaced value
+  current again and moves the value it displaces to the front of `earlier`; it does not put the whole record back as
+  `RestoreFindingSnapshot` does, so no value ever leaves the record, including one a person typed and then undid. Undo
+  runs it on the PC that ran the command and is refused if the record has changed since (architecture.md, "The Store
+  and commands"). The inverse of a delete is `RestoreFact`; of a new fact, `DeleteFact`.
 - **An automatic write offers no Undo.** No person acted, so no notice with **Undo** is shown, and notices appear only
   on the PC that acted (decisions.md). The inverse stays in the journal for recovering interrupted work. A person who
   disagrees with a superseded value uses it again with `CorrectFact`, which keeps every value in `earlier`.
@@ -139,7 +141,8 @@ Value  text      the value, as the document states it, or as the person typed it
 - **A fact whose current value is 'human'.** May: set `stale` with the proposed value and the reason.
   Never: replace the value.
 - **A fact in two versions, or deleted.** May: nothing; the reading is kept as in section 4. Never: write to it.
-- **A new fact.** May: make it, citing a document and place that code checked. Never: make one that names a document or page that does not exist (the reply is asked again).
+- **A new fact.** May: make it, citing a document and place that code checked.
+  Never: make one that names a document or page that does not exist (the reply is asked again).
 - **An open finding a changed fact touches.** May: re-read it with `Reassess` when the model calls
   the change material; `ApplyReassessment` keeps the earlier words as "Previous version" and clears Reviewed, as it
   does today. Never: change its status, or touch a closed finding (it keeps its dot and
@@ -267,6 +270,7 @@ Each needs a test that fails without it, at deal scale (2,000 documents, 100+ fa
 - A deal deleted elsewhere with changes here keeps its facts and its core record in the copy, and the copy finds them.
 - The unseen count survives a restart, clears on opening, and counts a second worse change again.
 - A reading that cites a document or page that does not exist is refused and asked again.
+- Undo of a correction (A to B, then Undo) leaves A current and both A and B in the fact's values.
 - No code ranks, scores or compares names or words to find a fact, the core set, a duplicate or a narrowing.
 
 ## 12. Calls this design makes
