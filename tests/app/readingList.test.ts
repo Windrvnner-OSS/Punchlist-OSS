@@ -7,7 +7,7 @@ import { mockAi, mockDocuments, mockSession, mockFirstPass, type MockOptions } f
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateQuestion } from '../../src/app/commands/questions';
 import { RequestDraft } from '../../src/app/commands/drafts';
-import { ask, conversationDocs, findCitingPage, findDoc, findDraftEntry, convKey } from '../../src/app/conversations';
+import { ask, conversationDocs, quoteForPage, findCitingPage, findDoc, findDraftEntry, convKey } from '../../src/app/conversations';
 import { dealFindings, dealQuestions } from '../../src/app/state';
 import { menuSections, readingNavigation } from '../../src/app/citations';
 
@@ -37,6 +37,13 @@ async function deal(m: ReturnType<typeof make>, name: string) {
 }
 
 describe('what the reading list covers', () => {
+  it('marks a quote only on the page the citation names', () => {
+    const ref = { loc: 'p. 3 · p. 9', quote: 'cash sweep' };
+    expect(quoteForPage(ref, 3)).toBe('cash sweep');
+    expect(quoteForPage(ref, 9)).toBeUndefined();
+    expect(quoteForPage({ loc: 'p. 3' }, 3)).toBeUndefined();
+  });
+
   it('carries a source’s quote to its entry, and drops it when two quotes cite one page', async () => {
     const m = make(); const dealId = await deal(m, 'Datum');
     const scope = { kind: 'deal' as const, dealId };

@@ -472,6 +472,10 @@ export const docIndex = (docs: DocRef[], src: Source) => Math.max(0, findDoc(doc
 /** The page a citation names in its first location. */
 export const citedPageOf = (loc: string): number | null => pageOf(loc.split(' · ')[0]);
 
+/** The quote to mark on the page shown: only the page the citation names (its first location) carries it. */
+export const quoteForPage = (ref: { loc: string; quote?: string }, shown: number | null): string | undefined =>
+  shown !== null && shown === citedPageOf(ref.loc) ? ref.quote : undefined;
+
 export function findCitingPage(docs: DocRef[], current: DocRef, page: number): number {
   return docs.findIndex((doc) => docKey(doc) === docKey(current) && citedPageOf(doc.loc) === page);
 }

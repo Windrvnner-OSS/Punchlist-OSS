@@ -3,6 +3,7 @@
 import type { RefObject } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { useStore } from './hooks';
+import { findQuoteInItems } from '../app/quoteMark';
 import workerSrc from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
 
 async function loadPdfJs() {
@@ -75,40 +76,83 @@ function copyIn(from: HTMLCanvasElement, to: HTMLCanvasElement) {
 /** One drawing of a page: `gone` once it is no longer wanted; `task` the render under way, to cancel. */
 type DrawJob = { gone: boolean; task: { cancel: () => void } | null };
 
+/** The name of the page's registered highlight: the cited quote (styled in styles.css). */
+const QUOTE_HIGHLIGHT = 'quote';
+
+/** Scales the text layer, laid out at the page's own size, to the width the canvas is shown at. */
+function fitLayer(box: HTMLElement, canvas: HTMLCanvasElement) {
+  if (box.offsetWidth > 0) box.style.transform = `scale(${canvas.clientWidth / box.offsetWidth})`;
+}
+
+/** Marks the range the app found for the quote in the layer's text, or clears the mark when there is none. */
+function markQuote(layer: { textDivs: HTMLElement[]; textContentItemsStr: string[] }, quote: string | undefined) {
+  CSS.highlights?.delete(QUOTE_HIGHLIGHT);
+  const found = quote ? findQuoteInItems(layer.textContentItemsStr, quote) : null;
+  const first = found && layer.textDivs[found.fromItem]?.firstChild;
+  const last = found && layer.textDivs[found.toItem]?.firstChild;
+  if (!found || !first || !last || !CSS.highlights) return;
+  const range = new Range();
+  range.setStart(first, found.fromAt);
+  range.setEnd(last, found.toAt);
+  CSS.highlights.set(QUOTE_HIGHLIGHT, new Highlight(range));
+}
+
+/**
+ * Lays the page's text over its picture, so that it can be selected, copied and found, and marks the quote. A page with
+ * no text, or a layer that fails, leaves the picture as it was.
+ */
+async function showText(pdfPage: any, box: HTMLElement, canvas: HTMLCanvasElement, quote: string | undefined,
+  job: DrawJob) {
+  const library = await loadPdfJs();
+  if (job.gone) return;
+  box.replaceChildren();
+  const layer = new library.TextLayer({
+    textContentSource: pdfPage.streamTextContent(), container: box, viewport: pdfPage.getViewport({ scale: 1 }),
+  });
+  job.task = layer;
+  await layer.render();
+  if (job.gone) return;
+  fitLayer(box, canvas);
+  markQuote(layer, quote);
+}
+
 /**
  * Draws page `page` of the file at `url` off screen and then copies it in, so a zoom swaps the page at once instead of
- * blanking it. False when the page was no longer wanted by the time it was drawn.
+ * blanking it. The PDF.js page, or null when the page was no longer wanted by the time it was drawn.
  */
 async function drawPdfPage(url: string, page: number, sheet: RefObject<HTMLElement | null>,
   canvas: RefObject<HTMLCanvasElement | null>, job: DrawJob, onPages: (url: string, n: number) => void) {
   const doc = await openPdf(url);
   if (!job.gone) onPages(url, doc.numPages);
   const pdfPage = await doc.getPage(Math.min(page, doc.numPages));
-  if (job.gone || !sheet.current || !canvas.current) return false;
+  if (job.gone || !sheet.current || !canvas.current) return null;
   const offScreen = await drawOffScreen(pdfPage, sheet.current, (task) => {
     job.task = task;
   });
-  if (job.gone || !canvas.current) return false;
+  if (job.gone || !canvas.current) return null;
   copyIn(offScreen, canvas.current);
-  return true;
+  return pdfPage;
 }
 
 /** One page of a PDF, drawn by PDF.js. `onPages` is told how many pages the file has. */
-export function PdfPage({ url, page, zoom, onPages }: {
-  url: string; page: number; zoom: number; onPages: (url: string, n: number) => void;
+export function PdfPage({ url, page, zoom, quote, onPages }: {
+  url: string; page: number; zoom: number; quote?: string; onPages: (url: string, n: number) => void;
 }) {
   const store = useStore();
   const sheet = useRef<HTMLElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
+  const textBox = useRef<HTMLDivElement>(null);
   const drawn = useRef(false);
   const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading');
   useEffect(() => {
     const job: DrawJob = { gone: false, task: null };
     const draw = async () => {
       try {
-        if (!(await drawPdfPage(url, page, sheet, canvas, job, onPages))) return;
+        const pdfPage = await drawPdfPage(url, page, sheet, canvas, job, onPages);
+        if (!pdfPage) return;
         drawn.current = true;
         setState('ready');
+        await showText(pdfPage, textBox.current!, canvas.current!, quote, job).catch(() => {});
       } catch {
         if (!job.gone) setState('failed');
       }
@@ -119,8 +163,18 @@ export function PdfPage({ url, page, zoom, onPages }: {
       job.gone = true;
       cancelDraw();
       job.task?.cancel();
+      CSS.highlights?.delete(QUOTE_HIGHLIGHT);
     };
-  }, [url, page, zoom]);
+  }, [url, page, zoom, quote]);
+  // the text layer follows the picture when the pane is resized
+  useEffect(() => {
+    const box = textBox.current;
+    const picture = canvas.current;
+    if (!box || !picture) return;
+    const watch = new ResizeObserver(() => fitLayer(box, picture));
+    watch.observe(picture);
+    return () => watch.disconnect();
+  }, []);
   if (state === 'failed') {
     return (
       <article class="page">
@@ -130,7 +184,7 @@ export function PdfPage({ url, page, zoom, onPages }: {
   }
   return (
     <article class={`page pdf ${state === 'ready' ? 'ready' : ''}`} ref={sheet}>
-      <canvas ref={canvas} /><div class="pg">Page {page}</div>
+      <canvas ref={canvas} /><div class="textLayer" ref={textBox} /><div class="pg">Page {page}</div>
     </article>
   );
 }
