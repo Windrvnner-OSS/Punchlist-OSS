@@ -97,7 +97,7 @@ class CheckLoop {
         if (!reply) return this.ended('failed');
         if (strings(reply.notes).length) this.run.notes = strings(reply.notes).join(' ');
         const tool = typeof reply.tool === 'string' ? reply.tool.trim().toLowerCase() : '';
-        if (!tool) return this.answered(reply);
+        if (!tool) return await this.answered(reply);
         if (turnNumber === this.limits.turns) return this.ended('capped');
         this.run.done.push(this.useTool(tool, reply));
       }
@@ -207,13 +207,13 @@ class CheckLoop {
   }
 
   /** the items as the model answered them: each in this batch once, its places kept only where a document stands */
-  private answered(reply: Record<string, unknown>): Checked {
+  private async answered(reply: Record<string, unknown>): Promise<Checked> {
     const seen = new Set<string>();
     const items: CheckedItem[] = [];
     for (const given of answersIn(reply)) {
       if (seen.has(given.id) || !this.question.items.includes(given.id) || !RESULTS.includes(given.result)) continue;
       seen.add(given.id);
-      const where = this.kit.fit('', given.where as Cited[], this.attached, false).sources;
+      const where = (await this.kit.fit('', given.where as Cited[], this.attached, false)).sources;
       items.push({ id: given.id, result: given.result as CheckResult, where, need: given.need });
     }
     return this.ended(items.length ? 'answered' : 'failed', items);

@@ -114,8 +114,8 @@ class ReportRead {
   ) {}
 
   /** the places in the report a row cites, kept only where they open */
-  placed(row: Record<string, unknown>) {
-    return this.k.fit('', row.sources as Cited[], this.s.sent).sources;
+  async placed(row: Record<string, unknown>) {
+    return (await this.k.fit('', row.sources as Cited[], this.s.sent)).sources;
   }
 
   /** add the report's pages to a finding's sources; one that cannot be added now is owed */
@@ -129,7 +129,7 @@ class ReportRead {
     // an issue the earlier draft raised and this one still does: the report's page is added to its finding
     const was = this.before?.issues[(tagNumber(row.still, 'E') ?? 0) - 1];
     const stillAt = was?.finding ?? was?.covered;
-    if (stillAt) { await this.cite(stillAt, this.placed(row)); return true; }
+    if (stillAt) { await this.cite(stillAt, await this.placed(row)); return true; }
     const covering = known.find((f) => f.id === row.covered);
     const title = titleOf(row);
     // one only a closed finding covers is raised again, so it must come written out: as covered only, it has no page
@@ -142,7 +142,7 @@ class ReportRead {
   /** an issue a finding already covers raises none, whatever else the reply gives with it */
   async covered(row: Record<string, unknown>, f: Known) {
     // the report is a source of the finding that covers its issue, whoever raised it; a deleted one is left as it is
-    if (!f.deleted) await this.cite(f.id, this.placed(row));
+    if (!f.deleted) await this.cite(f.id, await this.placed(row));
     // a finding this read's report raised itself, in a read that did not finish, is its own: a later draft that drops
     // it marks it
     const own = f.report === this.rec.docId;
@@ -152,7 +152,7 @@ class ReportRead {
   /** a new issue: a finding of its own */
   async raise(row: Record<string, unknown>, title: string, known: Known[], covering?: Known): Promise<boolean> {
     const k = this.k;
-    const fitted = k.fit(prose(row.body).join(PARAGRAPH_SEAM), row.sources as Cited[], this.s.sent);
+    const fitted = await k.fit(prose(row.body).join(PARAGRAPH_SEAM), row.sources as Cited[], this.s.sent);
     // an issue stands on a page of the report a person can open, as any finding does
     if (!fitted.text || !fitted.sources.length) { this.unplaced++; return true; }
     // every issue is its own finding, with a plain unique id: two of one title never meet
