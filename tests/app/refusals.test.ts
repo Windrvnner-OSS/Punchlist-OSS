@@ -19,7 +19,12 @@ import type { Failure } from '../../src/domain/result';
 import { largeDeal, make, QUESTIONS, refusal } from './dealKit';
 
 type Expected = { kind: Failure['kind']; reason?: string };
-type Row = { action: Action<any, any, any>; refusal: string; expected: Expected; run: () => Promise<Failure | null | undefined> };
+type Row = {
+  action: Action<any, any, any>;
+  refusal: string;
+  expected: Expected;
+  run: () => Promise<Failure | null | undefined>;
+};
 
 const MISSING = { kind: 'notFound' } as const;
 const NOT_OFFERED = { kind: 'rejected' } as const;
@@ -101,11 +106,22 @@ describe('the refusals of the actions', () => {
     60_000,
   );
 
-  it('has a row for every action but those that only pass on what their service returns', () => {
-    // OpenGaps, DealBrief and Ask return what the service says; DraftAll turns each refusal into a per-question outcome
+  it('has a row for every action', () => {
     const named = new Set(rows().map((row) => row.action.name));
     expect(ACTIONS.filter((action) => !named.has(action.name))).toEqual([]);
   });
+
+  it('refuses a retry of an interrupted change while nobody is signed in', async () => {
+    const { made, dealId, questionId } = await sharedDeal();
+    const state = made.store.get();
+    const op = {
+      id: 'op_retry', command: 'RequestDraft', dealId, state: 'interrupted', input: { dealId, questionId },
+    };
+    (made.store as any).set({
+      ...state, ops: { ...state.ops, [op.id]: op }, signin: { out: true, sso: true, apiKey: false },
+    });
+    expect(refusal((await made.store.retryOp(op.id)) as any)).toMatchObject({ kind: 'rejected', reason: 'signedOut' });
+  }, 60_000);
 
   it('is built on a deal of 2,000 questions', async () => {
     const { made, dealId } = await sharedDeal();
