@@ -105,6 +105,10 @@ const rows = (): Row[] => {
       await made.store.dispatch(SetDealMember, { dealId, on: false }, { quiet: true });
       return refusal(await SearchDeal.run(made.store, { dealId, query: 'x' }));
     }),
+    onDeal(SearchDeal, 'a checklist that could not be read', { kind: 'failed' }, async ({ made, dealId }) =>
+      refusal(await SearchDeal.run(made.store, { dealId, query: 'x' })), { checklist: async () => ({
+      ok: false, error: { kind: 'failed', message: 'the checklist service is down' },
+    }) }),
     onDeal(IndexDeal, 'a folder that is not on the deal', INVALID, async ({ made, dealId }) =>
       refusal(await IndexDeal.run(made.store, { dealId, folders: ['C:\\Deals\\Elsewhere'] }))),
     {

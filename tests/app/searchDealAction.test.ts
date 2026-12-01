@@ -110,6 +110,29 @@ describe('the search deal action', () => {
     expect(result.ok && result.value.total).toBe(FINDINGS);
   });
 
+  it('fails, not an empty page, when the deal\'s records cannot be read', async () => {
+    const made = await twoDeals();
+    const unreadable = Object.create(made.repo);
+    const away = { ok: false, error: { kind: 'unreachable', message: 'the folder is away' } };
+    unreadable.list = async (kind: string, dealId?: string) => (
+      kind === 'question' && dealId === made.first ? away : made.repo.list(kind as any, dealId)
+    );
+    const fresh = make({ repo: unreadable }).store;
+    await fresh.boot();
+    const result = await SearchDeal.run(fresh, { dealId: made.first, query: 'finding' });
+    expect(refusal(result)).toMatchObject({ kind: 'failed' });
+  });
+
+  it('fails with the service\'s own text when the checklist cannot be read', async () => {
+    const made = await twoDeals();
+    const message = 'the checklist service is down';
+    const checklist = async () => ({ ok: false as const, error: { kind: 'failed' as const, message } });
+    const fresh = make({ repo: made.repo, ai: { checklist } }).store;
+    await fresh.boot();
+    const result = await SearchDeal.run(fresh, { dealId: made.first, query: 'finding' });
+    expect(refusal(result)).toEqual({ kind: 'failed', message });
+  });
+
   it('refuses a deal the store lacks, and a deal that is not the person’s own', async () => {
     const made = await twoDeals();
     const unknown = await search(made, { query: 'finding' }, 'd_nothing');

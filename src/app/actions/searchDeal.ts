@@ -1,7 +1,8 @@
 /** A search of one deal's findings, checklist, Q&A and cited documents, a page of hits at a time, as data (#1629). */
 import { z } from 'zod';
-import { fail, notFound, ok, type Result } from '../../domain/result';
+import { fail, notFound, ok, type Failure, type Result } from '../../domain/result';
 import { dealMissing, defineAction } from '../action';
+import type { Store } from '../store';
 import { isMine } from '../commands/members';
 import { allHits, fold, GROUP_PAGE, loadDealForSearch, type Hit, type HitKind } from '../search';
 
@@ -31,6 +32,15 @@ const foundHit = (hit: Hit): FoundHit => ({
   ...(hit.doc && { doc: hit.doc }),
 });
 
+/** A read that failed is not an empty search: the records, or the checklist items, could not be read. */
+function unreadFailure(store: Store, dealId: string): Failure | undefined {
+  const state = store.get();
+  // the store keeps no error text for the records load, so the sentence is ours
+  if (state.dealLoad[dealId] !== 'loaded') return { kind: 'failed', message: 'The deal\'s records could not be read' };
+  const checklistFailure = state.checklistFailures[dealId];
+  return checklistFailure ? { kind: 'failed', message: checklistFailure } : undefined;
+}
+
 export const SearchDeal = defineAction({
   name: 'SearchDeal',
   description: 'Search a deal\'s findings, checklist, Q&A and the documents its findings cite',
@@ -46,6 +56,8 @@ export const SearchDeal = defineAction({
     // the window searches only the person's own deals (others are joined through Add deal)
     if (!isMine(store.get(), input.dealId)) return fail(notFound('This deal is not in your deals', input.dealId));
     await loadDealForSearch(store, input.dealId);
+    const unread = unreadFailure(store, input.dealId);
+    if (unread) return fail(unread);
     const page = input.page ?? 1;
     // an empty query matches every record in the window's search, which lists deals; here it matches nothing
     const hits = fold(input.query) ? allHits(store.get(), input.query, input.dealId) : [];
