@@ -2,7 +2,7 @@
 import { z } from 'zod';
 import { fail, notFound, ok, type Failure, type Result } from '../../domain/result';
 import { dealMissing, defineAction } from '../action';
-import type { Store } from '../store';
+import { DEAL_LOAD_FAILED, type Store } from '../store';
 import { isMine } from '../commands/members';
 import { allHits, fold, GROUP_PAGE, loadDealForSearch, type Hit, type HitKind } from '../search';
 
@@ -35,8 +35,7 @@ const foundHit = (hit: Hit): FoundHit => ({
 /** A read that failed is not an empty search: the records, or the checklist items, could not be read. */
 function unreadFailure(store: Store, dealId: string): Failure | undefined {
   const state = store.get();
-  // the store keeps no error text for the records load, so the sentence is ours
-  if (state.dealLoad[dealId] !== 'loaded') return { kind: 'failed', message: 'The deal\'s records could not be read' };
+  if (state.dealLoad[dealId] !== 'loaded') return { kind: 'unreachable', message: DEAL_LOAD_FAILED };
   const checklistFailure = state.checklistFailures[dealId];
   return checklistFailure ? { kind: 'failed', message: checklistFailure } : undefined;
 }

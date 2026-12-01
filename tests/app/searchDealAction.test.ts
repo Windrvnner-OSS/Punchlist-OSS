@@ -2,6 +2,7 @@
 // Searching one deal is an action: it returns the deal's hits, a page at a time, as data (#1629).
 import { describe, expect, it } from 'vitest';
 import { CATALOG } from '../../src/app/catalog';
+import { DEAL_LOAD_FAILED } from '../../src/app/store';
 import { SearchDeal } from '../../src/app/actions/searchDeal';
 import { ReadCitedPage } from '../../src/app/actions/readCitedPage';
 import { CreateFinding } from '../../src/app/commands/findings';
@@ -120,7 +121,7 @@ describe('the search deal action', () => {
     const fresh = make({ repo: unreadable }).store;
     await fresh.boot();
     const result = await SearchDeal.run(fresh, { dealId: made.first, query: 'finding' });
-    expect(refusal(result)).toMatchObject({ kind: 'failed' });
+    expect(refusal(result)).toEqual({ kind: 'unreachable', message: DEAL_LOAD_FAILED });
   });
 
   it('fails with the service\'s own text when the checklist cannot be read', async () => {

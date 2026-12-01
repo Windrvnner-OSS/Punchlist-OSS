@@ -147,6 +147,17 @@ const rows = (): Row[] => {
       await made.store.dispatch(SetDealMember, { dealId, on: false }, { quiet: true });
       return refusal(await SearchDeal.run(made.store, { dealId, query: 'x' }));
     }),
+    {
+      action: SearchDeal, refusal: 'a deal whose load failed', expected: { kind: 'unreachable' },
+      run: async () => {
+        const made = make();
+        await made.store.boot();
+        await made.store.dispatch(CreateDeal, { name: 'Proseware', folders: [] });
+        failDealLoads(made);
+        const dealId = Object.keys(made.store.get().deals)[0];
+        return refusal(await SearchDeal.run(made.store, { dealId, query: 'x' }));
+      },
+    },
     onDeal(SearchDeal, 'a checklist that could not be read', { kind: 'failed' }, async ({ made, dealId }) =>
       refusal(await SearchDeal.run(made.store, { dealId, query: 'x' })), { checklist: async () => ({
       ok: false, error: { kind: 'failed', message: 'the checklist service is down' },
