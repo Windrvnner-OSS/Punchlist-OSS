@@ -4,7 +4,6 @@ import { defineAction } from '../action';
 import { NOTHING_TO_IMPORT } from '../commands/importQuestions';
 import { ImportIssuesListInput, RevertIssuesList } from '../commands/issuesList';
 import { importIssuesList, readPastedIssuesList, reviewIssuesList } from '../issuesList';
-import { dealFindings } from '../state';
 import { fail, ok, rejected } from '../../domain/result';
 import type { Store } from '../store';
 import { hasWords, isPosition, NOT_IN_PREVIEW, recordedUndo } from './importParts';
@@ -43,16 +42,14 @@ const ApplyInput = z.object({
 });
 
 /**
- * Whether every choice names what the preview could return: points kept separate within the list, a repeat of an
- * earlier point, or of a finding on the deal (one deleted since is no longer there). The review would otherwise
- * drop it and write the point as a finding of its own.
+ * Whether every position names what the preview could return: points kept separate within the list, and a repeat of
+ * an earlier point. A repeated finding is not checked: as in the window, one gone since makes a finding of its own.
  */
-function inPreview(store: Store, input: z.infer<typeof ApplyInput>) {
+function inPreview(input: z.infer<typeof ApplyInput>) {
   const isPoint = (at: number) => isPosition(at, input.points.length);
-  const findings = new Set(dealFindings(store.get(), input.dealId).map(({ id }) => id));
-  const repeatsKnown = ({ same }: IssuePoint, at: number) => !same
-    || ('finding' in same ? findings.has(same.finding) : isPoint(same.point) && same.point < at);
-  return (input.separate ?? []).every(isPoint) && input.points.every(repeatsKnown);
+  const repeatsEarlier = ({ same }: IssuePoint, at: number) => !same || 'finding' in same
+    || (isPoint(same.point) && same.point < at);
+  return (input.separate ?? []).every(isPoint) && input.points.every(repeatsEarlier);
 }
 
 /**
@@ -94,7 +91,7 @@ export const ApplyIssuesList = defineAction({
     if (!loaded.ok) return loaded;
     // run() bypasses schema parsing, so the one-point minimum is checked here too
     if (!input.points.length) return fail(rejected(NOTHING_TO_IMPORT));
-    if (!inPreview(store, input)) return fail(rejected(NOT_IN_PREVIEW));
+    if (!inPreview(input)) return fail(rejected(NOT_IN_PREVIEW));
     const list = { doc: input.doc, points: input.points };
     const review = reviewIssuesList(store.get(), input.dealId, list, new Set(input.separate));
     const done = await importIssuesList(store, { dealId: input.dealId, list, points: review.input });

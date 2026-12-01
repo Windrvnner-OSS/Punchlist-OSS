@@ -6,6 +6,7 @@ import { NOT_IN_PREVIEW } from '../../src/app/actions/importParts';
 import { ApplyIssuesList, PreviewIssuesList } from '../../src/app/actions/issuesList';
 import { CATALOG } from '../../src/app/catalog';
 import { NOTHING_TO_IMPORT } from '../../src/app/commands/importQuestions';
+import { DeleteFinding } from '../../src/app/commands/findings';
 import { Undo } from '../../src/app/commands/undo';
 import type { Store } from '../../src/app/store';
 import { dealFindings } from '../../src/app/state';
@@ -107,6 +108,25 @@ describe('the issues list actions on a deal of 150 findings and a list of 120 po
     expect(dealFindings(store.get(), dealId).map(({ id, onLists }) => [id, onLists])).toEqual(before);
   });
 
+  it('makes a finding of a point whose repeated finding was deleted since, counting what it wrote', async () => {
+    const { store, dealId } = await listDeal();
+    const preview = await PreviewIssuesList.run(store, { dealId, text: 'the pasted list' });
+    if (!preview.ok) throw new Error(preview.error.message);
+    const { doc, points, raised, fresh } = preview.value;
+    const repeated = points[0].same as { finding: string };
+    expect(refusal(await store.dispatch(DeleteFinding, { dealId, findingId: repeated.finding }))).toBeNull();
+    const findingsBefore = new Set(dealFindings(store.get(), dealId).map(({ id }) => id));
+    const applied = await ApplyIssuesList.run(store, { dealId, doc, points });
+    if (!applied.ok) throw new Error(applied.error.message);
+    // the review's counts were made with the finding there; the apply's are what it wrote
+    expect(applied.value).toMatchObject({ created: fresh.length + 1, joined: raised.length - 1 });
+    const made = dealFindings(store.get(), dealId).filter(({ id }) => !findingsBefore.has(id));
+    expect(made).toHaveLength(applied.value.created);
+    expect(made.filter(({ onLists }) => onLists![0].n === points[0].n)).toHaveLength(1);
+    expect(listed(store, dealId).filter(({ id }) => findingsBefore.has(id))).toHaveLength(applied.value.joined
+      - REPEAT_EARLIER);
+  });
+
   it('keeps a separate point as its own finding, in both lists of the preview', async () => {
     const { store, dealId, points } = await listDeal();
     const findingsBefore = new Set(dealFindings(store.get(), dealId).map(({ id }) => id));
@@ -161,8 +181,6 @@ describe('the issues list actions on a deal of 150 findings and a list of 120 po
     ['a point to keep separate past the list\'s end', (points: IssuePoint[]) => ({ points, separate: [POINTS] })],
     ['a point that repeats a later point', (points: IssuePoint[]) => ({ points: points.map((point, at) =>
       (at === 0 ? { ...point, same: { point: 1 } } : point)) })],
-    ['a point that repeats a finding the deal lacks', (points: IssuePoint[]) => ({ points: points.map((point, at) =>
-      (at === 0 ? { ...point, same: { finding: 'f_no_such_finding' } } : point)) })],
   ])('refuses %s, writing nothing', async (_case, choose) => {
     const { store, dealId, points } = await listDeal();
     const before = operations(store);
