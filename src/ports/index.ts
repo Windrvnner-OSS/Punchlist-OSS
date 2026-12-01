@@ -282,8 +282,8 @@ export interface AiService {
    * Optional. Check everything on a deal again, because a person asked: every checklist item and every open finding
    * against the documents as they are now. The quick check uses the cheapest model throughout, has the standard model
    * confirm whatever it flags, and has it check a sample of what it passed. `deep` uses the standard model on everything.
-   * A finding is never rewritten: one that may no longer stand is marked (`updated`, with `updatedWhy`) for a person to
-   * reassess. New findings and marks reach the app through `watch`, as the first pass's do.
+   * This check does not rewrite a finding: one that may no longer stand is marked (`updated`, with `updatedWhy`) for a
+   * person to reassess. New findings and marks reach the app through `watch`, as the first pass's do.
    */
   checkAll?(input: { dealId: string; deep?: boolean; /** only what the latest check left out, while the documents are the ones it checked */ only?: 'left' }): Promise<Result<CheckSummary>>;
   /** Optional. When everything on the deal was last checked, and whether that check's sample suggests the deep one. Read-only and cheap: no model call. */
