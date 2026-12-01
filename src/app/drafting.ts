@@ -6,7 +6,7 @@
 import type { Store } from './store';
 import { AcceptDraft, canRequestDraft } from './commands/drafts';
 import { eligibleForDraft, runDraftAll, stopDraftAll, typingIn } from './actions/draftAll';
-import { requestQuestionDraft } from './actions/requestQuestionDraft';
+import { requestDraft, requestQuestionDraft } from './actions/requestQuestionDraft';
 import { SetResponse } from './commands/questions';
 import { isChangedElsewhere } from './changedElsewhere';
 import { qaKept, type State } from './state';
@@ -20,7 +20,7 @@ import type { Services } from '../ports';
 export { canRequestDraft };
 
 export { eligibleForDraft, stopDraftAll, typingIn };
-export { requestQuestionDraft };
+export { requestDraft, requestQuestionDraft };
 
 export function draftReplacesResponse(question: Pick<Question, 'response'>, typed: string): boolean {
   return !!typed.trim() || !!question.response.trim();

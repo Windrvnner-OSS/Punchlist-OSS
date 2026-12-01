@@ -52,3 +52,8 @@ export const RequestQuestionDraft = defineAction({
     return ok({ questionId: input.questionId, outcome: draftOutcome(store.get().questions[input.questionId]) });
   },
 });
+
+/** Ask for a draft of a question from the window: it shows as pending at once, and its end is not waited for. */
+export function requestDraft(store: Store, question: Pick<Question, 'dealId' | 'id'>): void {
+  void RequestQuestionDraft.run(store, { dealId: question.dealId, questionId: question.id });
+}

@@ -25,9 +25,8 @@ import {
 import { createdRecord } from '../app/createdRecord';
 import { EditDeal } from '../app/commands/deals';
 import { DiscardDraft } from '../app/commands/drafts';
-import { RequestQuestionDraft } from '../app/actions/requestQuestionDraft';
 import {
-  canRequestDraft, draftAll, draftReplacesResponse, stopDraftAll, typingIn, useQuestionDraft,
+  canRequestDraft, draftAll, draftReplacesResponse, requestDraft, stopDraftAll, typingIn, useQuestionDraft,
 } from '../app/drafting';
 import { canSetQuestionStatus, isDraftStale } from '../domain/transitions';
 import { Ref } from './ref';
@@ -43,12 +42,6 @@ import { showQaLogUpdate } from './qaLogNotice';
 import { showTip, hideTip } from './tip';
 import { openResolve } from './resolve';
 import { focusSearchResult } from './nav';
-import type { Store } from '../app/store';
-
-/** Ask for a draft of a question; the draft shows as pending at once and its end is not waited for here. */
-const requestDraft = (store: Store, q: Question) => {
-  void RequestQuestionDraft.run(store, { dealId: q.dealId, questionId: q.id });
-};
 
 export { WORKSTREAMS };
 const PRIORITIES = ['High', 'Medium', 'Low'];
