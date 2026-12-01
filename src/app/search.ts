@@ -196,7 +196,16 @@ function gather(s: State, query: string, itemsShown: number, dealId?: string): {
       const seen = new Set<string>();
       for (const src of f.sources) {
         const k = `${docKey(src)}|${src.loc ?? ''}`; if (seen.has(k) || !fold(src.doc).includes(l)) continue; seen.add(k);
-        out.push({ key: `${f.id}|${k}`, kind: 'document', title: src.doc, ...inDeal(src.loc ?? ''), hash, ui: { doc: docIndex(docs, src) }, doc: { doc: src.doc, docId: src.docId }, ...(src.loc && { loc: src.loc }) });
+        out.push({
+          key: `${f.id}|${k}`,
+          kind: 'document',
+          title: src.doc,
+          ...inDeal(src.loc ?? ''),
+          hash,
+          ui: { doc: docIndex(docs, src) },
+          doc: { doc: src.doc, docId: src.docId },
+          ...(src.loc && { loc: src.loc }),
+        });
       }
     }
     // a deal's checklist items (decisions: "Checklist items appear in search"), turned off ones too, as its Checklist lists
