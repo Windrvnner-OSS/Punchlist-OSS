@@ -89,6 +89,18 @@ describe('the index deal action', () => {
     expect(!result.ok && result.error.message).toContain('C:\\Deals\\Elsewhere');
   });
 
+  it('refuses a deal that is already ready, and starts nothing', async () => {
+    const made = await dealWithFolders();
+    await IndexDeal.run(made.store, { dealId: made.dealId });
+    await finishRun(made);
+    expect(made.store.get().deals[made.dealId].stage).toBe('ready');
+    const result = await IndexDeal.run(made.store, { dealId: made.dealId });
+    expect(result).toMatchObject({ ok: false, error: { kind: 'rejected' } });
+    expect(!result.ok && result.error.message).toContain('LookForNewDocuments');
+    expect(made.store.get().indexing[made.dealId]).toBeUndefined();
+    expect(made.store.get().ui.indexStalled ?? []).not.toContain(made.dealId);
+  });
+
   it('does not accept an empty list of folders', () => {
     expect(IndexDeal.input.safeParse({ dealId: 'd1', folders: [] }).success).toBe(false);
   });
@@ -97,8 +109,11 @@ describe('the index deal action', () => {
     const made = make();
     await made.store.boot();
     await made.store.dispatch(CreateDeal, { name: 'Proseware', folders: [] });
-    const dealId = Object.values(made.store.get().deals)[0].id;
-    const result = await IndexDeal.run(made.store, { dealId });
+    const deal = Object.values(made.store.get().deals)[0];
+    // a deal with no folders is ready when created; it is put back to indexing to reach the folders check
+    const state = made.store.get();
+    (made.store as any).set({ ...state, deals: { ...state.deals, [deal.id]: { ...deal, stage: 'indexing' } } });
+    const result = await IndexDeal.run(made.store, { dealId: deal.id });
     expect(result).toMatchObject({ ok: false, error: { kind: 'invalid' } });
   });
 

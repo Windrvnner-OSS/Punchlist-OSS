@@ -1,6 +1,6 @@
 /** Start indexing a deal's folders, handing back whether the start was taken. */
 import { z } from 'zod';
-import { fail, invalid, ok, type Result } from '../../domain/result';
+import { fail, invalid, ok, rejected, type Result } from '../../domain/result';
 import type { Deal, Folder } from '../../domain/model';
 import { windowsPath } from '../../domain/sheets';
 import { dealMissing, defineAction } from '../action';
@@ -19,6 +19,9 @@ function chosenFolders(deal: Deal, paths: string[]): Result<Folder[]> {
   }
   return ok(chosen);
 }
+
+/** Indexing starts only on a deal being indexed; a ready deal finds its new documents by a look. */
+const NOT_INDEXING = 'The deal is not being indexed; new documents in a ready deal are found with LookForNewDocuments';
 
 /** The start of the run: a start that throws is a failed result; `undefined` means the deal went while asked. */
 async function startRun(store: Store, dealId: string, folders: Folder[]): Promise<Result<unknown>> {
@@ -39,6 +42,7 @@ export const IndexDeal = defineAction({
     const missing = dealMissing(store, input.dealId);
     if (missing) return missing;
     const deal = store.get().deals[input.dealId];
+    if (deal.stage !== 'indexing') return fail(rejected(NOT_INDEXING));
     const chosen = input.folders ? chosenFolders(deal, input.folders) : ok(foldersToResume(store, deal));
     if (!chosen.ok) return chosen;
     if (!chosen.value.length) return fail(invalid('The deal has no folders to index', { folders: '' }));

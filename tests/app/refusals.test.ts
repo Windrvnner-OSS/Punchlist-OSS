@@ -162,16 +162,38 @@ const rows = (): Row[] => {
       refusal(await SearchDeal.run(made.store, { dealId, query: 'x' })), { checklist: async () => ({
       ok: false, error: { kind: 'failed', message: 'the checklist service is down' },
     }) }),
-    onDeal(IndexDeal, 'a folder that is not on the deal', INVALID, async ({ made, dealId }) =>
-      refusal(await IndexDeal.run(made.store, { dealId, folders: ['C:\\Deals\\Elsewhere'] }))),
+    {
+      action: IndexDeal, refusal: 'a deal that is already ready', expected: NOT_OFFERED,
+      run: async () => {
+        const made = make();
+        await made.store.boot();
+        // a deal with no folders is ready when created
+        await made.store.dispatch(CreateDeal, { name: 'Ready', folders: [] });
+        const dealId = Object.keys(made.store.get().deals)[0];
+        return refusal(await IndexDeal.run(made.store, { dealId }));
+      },
+    },
+    {
+      action: IndexDeal, refusal: 'a folder that is not on the deal', expected: INVALID,
+      run: async () => {
+        const made = make();
+        await made.store.boot();
+        const folders = [{ path: 'C:\\Deals\\Proseware\\Legal', label: 'Legal', files: 420, size: '0.9 GB' }];
+        await made.store.dispatch(CreateDeal, { name: 'Proseware', folders });
+        const dealId = Object.keys(made.store.get().deals)[0];
+        return refusal(await IndexDeal.run(made.store, { dealId, folders: ['C:\\Deals\\Elsewhere'] }));
+      },
+    },
     {
       action: IndexDeal, refusal: 'a deal with no folders', expected: INVALID,
       run: async () => {
         const made = make();
         await made.store.boot();
         await made.store.dispatch(CreateDeal, { name: 'Empty', folders: [] });
-        const dealId = Object.values(made.store.get().deals)[0].id;
-        return refusal(await IndexDeal.run(made.store, { dealId }));
+        const deal = Object.values(made.store.get().deals)[0];
+        const state = made.store.get();
+        (made.store as any).set({ ...state, deals: { ...state.deals, [deal.id]: { ...deal, stage: 'indexing' } } });
+        return refusal(await IndexDeal.run(made.store, { dealId: deal.id }));
       },
     },
     onDeal(LookForNewDocuments, 'nothing could be looked at', NOT_OFFERED, async ({ made, dealId }) => {
