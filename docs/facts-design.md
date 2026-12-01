@@ -28,6 +28,17 @@ the pull request that builds the first step that needs them. Until then the line
 - Added: a deal keeps a versioned list of facts, each with its source; facts apply at once with no confirmation; a
   superseded value goes to history and is never deleted; a person can correct a fact; a new document that states a fact
   differently supersedes the old value. #67's text, where a person confirms each proposed value, is replaced to match.
+- Added: `facts.rerun` in the control file (`auto` or `approve`, section 6); a red count on an item that a fact change
+  made worse, cleared when the item is opened (section 10); the core set as the model's survey and its record
+  (section 8).
+- The build pull request also amends "Only a person changes a record's state" in CLAUDE.md and AGENTS.md (the same text
+  in both) to name the exception, because the rule is written there and a decision line cannot override it.
+
+What #67 asked for and this design does not carry: a firm's list of fact names in Settings (facts are found by the
+model, with no fixed list), the memo's summary as the first source of values, and "as of [date]" shown beside a value
+(the value's `at` holds the date; showing it is screen work). #67 stays open for them. A fact whose source has a newer
+draft is covered by new-document screening (section 7). A reader of a fact (`brief`, a draft, the memo) is told when
+`stale` is set, when that reading is built.
 
 ## 2. Existing parts, and the path each rule follows
 
@@ -110,9 +121,10 @@ Value  text      the value, as the document states it, or as the person typed it
   two versions (architecture.md, "The Store and commands", step 3). `ApplyFactReading` joins `KEPT_REPLIES`
   (`src/app/store.ts`), as `ApplyDraft` is, so its plan is run again against the record as it then stands until it is
   written or no longer applies. A record in two versions is held (`holdReply`): the reading stays pending in this PC's
-  journal and is written at the next start (`resumeReplies`), or at once when the person has chosen a version
-  (`ResolveConflict` on a fact retries its held readings), or offered as an interrupted action with **Retry** and
-  **Discard**, never dropped. A reading that names a deleted fact is refused by its plan, and is not written.
+  journal, never dropped, and is written at the next start (`resumeReplies`). New work: `ResolveConflict` on a fact
+  also writes its held readings at once. A fact has no screen of its own for a held reading; the person's choice
+  between the two versions is what releases it. A reading that names a deleted fact is refused by its plan, and is not
+  written.
 - **Old builds.** There is no migration code (architecture.md, "Known limits"). `schemaOf` gives a fact schema 1.
 
 ## 5. Commands, Undo and who can change what
@@ -128,7 +140,8 @@ Value  text      the value, as the document states it, or as the person typed it
 
 - Every command has an `inverse`. A change of value is undone by `RestoreFactValue`, which makes the replaced value
   current again and moves the value it displaces to the front of `earlier`; it does not put the whole record back as
-  `RestoreFindingSnapshot` does, so no value ever leaves the record, including one a person typed and then undid. Undo
+  `RestoreFindingSnapshot` does (it also puts back `stale`), so no undone value leaves the record, including one a
+  person typed and then undid. Undo
   runs it on the PC that ran the command and is refused if the record has changed since (architecture.md, "The Store
   and commands"). The inverse of a delete is `RestoreFact`; of a new fact, `DeleteFact`.
 - **An automatic write offers no Undo.** No person acted, so no notice with **Undo** is shown, and notices appear only
@@ -149,11 +162,14 @@ Value  text      the value, as the document states it, or as the person typed it
   Never: replace the value.
 - **A fact in two versions, or deleted.** May: nothing; the reading is kept as in section 4. Never: write to it.
 - **A new fact.** May: make it, citing a document and place that code checked.
-  Never: make one that names a document or page that does not exist (the reply is asked again).
+  Never: make one that names a document or page that does not exist (the reading's own check, new, treats such a reply
+  as unusable and asks again by the retry policy).
 - **An open finding a changed fact touches.** May: re-read it with `Reassess` when the model calls
-  the change material; `ApplyReassessment` keeps the earlier words as "Previous version" and clears Reviewed, as it
-  does today. Never: change its status, or touch a closed finding (it keeps its dot and
-  **Reopen**), or one a person changed or reviewed while the re-read ran (the update is refused).
+  the change material; `ApplyReassessment` keeps the earlier words as "Previous version", as it does today.
+  A finding a person has marked Reviewed is not re-read: it gets "May be out of date", with the reason, and waits for
+  **Update from Documents**, because clearing Reviewed with no person acting would lose their review with no Undo.
+  Never: change its status, clear Reviewed, or touch a closed finding (it keeps its dot and **Reopen**), or one a
+  person changed while the re-read ran (the update is refused).
 - **A settled item with no finding.** May: look at it again as a piece of a round (`item:` piece,
   reason "a fact changed"), as new documents already do. Never: change an item a person's finding
   or decision holds.
@@ -214,8 +230,11 @@ Core   id        k_ derived from the deal (derivedId('k', ['core', dealId])), so
   `agentTree.ts`). It browses a folder at a time, with counts, and never reads a folder whole (the chat agent's folder
   tool, `agentFolder.ts`, does, and a large one only once the person has agreed). It opens a document through the
   existing per-document description (`describe` on the documents port, `describeSoon` in `src/backend/ai.ts`: the whole
-  file, once, a short description back), which the survey waits for, so a summary, never the whole text, returns to its
-  conversation. The agent's step limit is the only bound. A survey cut short keeps what it
+  file, once, a short description back), which the survey waits for (new: `describeSoon` is not waited for today), so
+  a summary, never the whole text, returns to its
+  conversation. A document whose description fails every try (`limits.describeTries`) is reported to the agent as not
+  read, never as empty, and the run is recorded `complete: false`, so the next run asks again. The agent's step limit
+  is the only bound. A survey cut short keeps what it
   found and is not recorded complete (`complete: false`); the next run continues it. A failed run is retried by the
   usual policy and records nothing.
 - **Re-run with new documents.** The one fast call for new documents also names which arrivals are key framing
@@ -226,9 +245,12 @@ Core   id        k_ derived from the deal (derivedId('k', ['core', dealId])), so
   document alone.
 - **What the old core set did is not passed on.** The code-computed core set and its jobs today (breaking ties in
   ranking, a round's `core`, the progress counts, the Overview Core documents row) are removed by #1585 before this
-  record is built. The new set is read only by the fact reading.
+  record is built, and the fact reading does not depend on the old set. The new set is read only by the fact
+  reading.
 - **The first run** is a piece of the first pass, after the room is indexed, and its facts reading follows it.
-- **Recovered copy.** The copy's core record takes the copy's own derived id (section 9), not a remapped one.
+- **Recovered copy.** A copy is indexed and gets a first pass, so its first reading lists the copied facts by id, as any
+  reading lists a deal's facts, and does not make them again. The copy's core record takes the copy's own derived id
+  (section 9), not a remapped one.
 - A deal with no core documents found has an empty set and no facts; the person adds documents.
 
 ## 9. Deleted, recovered copies and history
@@ -269,7 +291,8 @@ is opened. Nothing is written into the chat.
   convenience; it can be added later without changing anything above.
 - **Where the code lives.** The selector that finds the unseen worse changes, the counts for each place, and the
   function that clears one are in `src/app` (`state.ts` and a workflow function), so `src/ui` shows state and calls
-  them. The `NeedsAttention` action returns the same list to a CLI or MCP client, and `AcknowledgeChange` clears one
+  them. The new `NeedsAttention` action returns the same list to a CLI or MCP client, and the new `AcknowledgeChange`
+  clears one
   there, with the function the window calls on opening.
 - **Out of date stays.** A change that is not material keeps "May be out of date", unchanged.
 
