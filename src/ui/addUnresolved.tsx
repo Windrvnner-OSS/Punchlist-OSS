@@ -79,20 +79,20 @@ function RetryWhy({ why, children }: { why: string; children: preact.ComponentCh
   return <span id="au-why" title={why || undefined}>{children}</span>;
 }
 
-export function AddUnresolvedDialog({ dealId }: { dealId: string }) {
-  const store = useStore();
+/**
+ * The preview being prepared: the checklist is read and the points phrased again whenever the deal or a retry changes.
+ * `unread` is the failure's message when the app says the checklist read is the cause, else nothing (#1645).
+ */
+function usePreparedUnresolved(
+  store: ReturnType<typeof useStore>,
+  dealId: string,
+  onReady: (preview: UnresolvedPreview) => void,
+) {
   const [ready, setReady] = useState<UnresolvedPreview | null>(null);
   const [count, setCount] = useState<number | null>(null);
   const [error, setError] = useState('');
-  // the message of a failure the app says is the checklist read, else nothing
   const [unread, setUnread] = useState<string | undefined>();
-  const [busy, setBusy] = useState(false);
   const [tries, setTries] = useState(0);
-  const [choices, setChoices] = useState(() => unresolvedChoices(store, dealId));
-  const syncChoices = (preview: UnresolvedPreview) => {
-    const current = unresolvedChoices(store, dealId);
-    setChoices(keepUnresolvedChoices(store, dealId, pruneUnresolvedChoices(preview, current)));
-  };
   useEffect(() => {
     const wait = new AbortController();
     setError('');
@@ -103,7 +103,7 @@ export function AddUnresolvedDialog({ dealId }: { dealId: string }) {
       if (!result || wait.signal.aborted) return;
       if (result.ok) {
         setReady(result.value);
-        syncChoices(result.value);
+        onReady(result.value);
       } else {
         setError(result.error.message);
         if (isUnreadChecklist(result.error)) setUnread(result.error.message);
@@ -111,6 +111,20 @@ export function AddUnresolvedDialog({ dealId }: { dealId: string }) {
     });
     return () => wait.abort();
   }, [dealId, tries]);
+  return { ready, setReady, count, error, setError, unread, tries, setTries };
+}
+
+export function AddUnresolvedDialog({ dealId }: { dealId: string }) {
+  const store = useStore();
+  const [busy, setBusy] = useState(false);
+  const [choices, setChoices] = useState(() => unresolvedChoices(store, dealId));
+  const syncChoices = (preview: UnresolvedPreview) => {
+    const current = unresolvedChoices(store, dealId);
+    setChoices(keepUnresolvedChoices(store, dealId, pruneUnresolvedChoices(preview, current)));
+  };
+  const { ready, setReady, count, error, setError, unread, tries, setTries } = usePreparedUnresolved(
+    store, dealId, syncChoices,
+  );
   const shut = () => { if (!busy) store.ui({ dialog: null }); };
   const { redo, outWhy, retryOut } = useRetryOut(store, dealId, { ready, busy, setReady });
   const selected = selectUnresolved(ready, choices.off, choices.linked);
