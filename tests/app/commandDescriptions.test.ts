@@ -9,32 +9,29 @@ import { VENDOR } from './vendorNamesKit';
 
 const ALL = [...COMMANDS, Undo];
 
-/** Every schema node under `node` that stands for a value, with the path that leads to it. */
-function schemaNodes(node: any, path: string): { path: string; node: any }[] {
-  if (typeof node !== 'object' || node === null) return [];
-  const children: [string, unknown][] = [
-    ...Object.entries<unknown>(node.properties ?? {}).map(([key, child]): [string, unknown] => [`${path}.${key}`, child]),
-    ...[node.items, node.additionalProperties].map((child): [string, unknown] => [`${path}[]`, child]),
-    ...[...(node.prefixItems ?? []), ...(node.anyOf ?? []), ...(node.oneOf ?? []), ...(node.allOf ?? [])]
-      .map((child): [string, unknown] => [path, child]),
+type Entry = { path: string; node: any };
+const entry = (path: string, node: any): Entry => ({ path, node });
+
+/** The properties of an object schema, with the path that leads to each. */
+const propertyEntries = (node: any, path: string): Entry[] =>
+  Object.entries<any>(node.properties ?? {}).map(([key, child]) => entry(`${path}.${key}`, child));
+
+/** The schemas directly below `node`: its properties, its elements and record values, and its alternatives. */
+function childrenOf(node: any, path: string): Entry[] {
+  const elements = [node.items, node.additionalProperties].filter(Boolean);
+  const alternatives = [node.prefixItems, node.anyOf, node.oneOf, node.allOf].flatMap((list) => list ?? []);
+  return [
+    ...propertyEntries(node, path),
+    ...elements.map((child) => entry(`${path}[]`, child)),
+    ...alternatives.map((child) => entry(path, child)),
   ];
-  const below = children.flatMap(([childPath, child]) => schemaNodes(child, childPath));
-  return [{ path, node }, ...below];
 }
 
-/** The nodes that name a property of an object, or an element of an array or a record: where a description belongs. */
-function fieldsOf(command: { name: string }, schema: any) {
-  const named = new Set<unknown>();
-  const visit = (node: any) => {
-    if (typeof node !== 'object' || node === null) return;
-    for (const child of Object.values<any>(node.properties ?? {})) named.add(child);
-    for (const child of [node.items, node.additionalProperties, ...(node.prefixItems ?? [])]) named.add(child);
-    for (const child of [node.items, node.additionalProperties, ...Object.values<any>(node.properties ?? {}),
-      ...(node.prefixItems ?? []), ...(node.anyOf ?? []), ...(node.oneOf ?? []), ...(node.allOf ?? [])]) visit(child);
-  };
-  visit(schema);
-  return schemaNodes(schema, command.name).filter((entry) => named.has(entry.node));
-}
+/** Every property of an object anywhere in the schema (fields of array items, unions and records too). */
+const propertiesOf = (node: any, path: string): Entry[] => [
+  ...propertyEntries(node, path),
+  ...childrenOf(node, path).flatMap((child) => propertiesOf(child.node, child.path)),
+];
 
 describe('command descriptions', () => {
   it('gives every command a one-line description and a yes or no for whether the window asks first', () => {
@@ -52,10 +49,10 @@ describe('command descriptions', () => {
     for (const command of ALL) expect(() => inputSchemaOf(command), command.name).not.toThrow();
   });
 
-  it('describes every field of every input, nested fields and array items too, in no vendor name', () => {
+  it('describes every field of every input, nested fields and fields of array items too, with no vendor name', () => {
     const missing: string[] = [];
     for (const command of ALL) {
-      for (const { path, node } of fieldsOf(command, inputSchemaOf(command))) {
+      for (const { path, node } of propertiesOf(inputSchemaOf(command), command.name)) {
         const text = typeof node.description === 'string' ? node.description.trim() : '';
         if (!text || /\n/.test(text) || VENDOR.test(text)) missing.push(path);
       }
