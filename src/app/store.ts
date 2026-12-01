@@ -37,7 +37,7 @@ import { COMMANDS } from './commands/all';
 import { lastImport } from './commands/importQuestions';
 import { merged, localConversations } from './threads';
 import { seenSince } from './draftsSeen';
-import { freshen, FOLDER_CHECK } from './folderWatch';
+import { checkIsRunning, runCheck } from './actions/checkEverything';
 import { reassess } from './findings';
 import { indexCommittedFolders } from './indexing';
 import { keepUntilSignedIn } from './undoNotice';
@@ -1772,17 +1772,21 @@ export class Store {
    * longer stand come back marked, and new findings arrive as they do from the first pass. One check a deal at a time.
    */
   async checkEverything(dealId: string, deep = false, onlyLeft = false) {
-    const ai = this.services.ai; if (!ai.checkAll || this.state.checks[dealId]?.busy) return;
+    // the window starts nothing, and says nothing, when there is no check or one is running; the action says why
+    if (!this.services.ai.checkAll || checkIsRunning(this.state, dealId)) return;
     const was = this.state.checks[dealId] ?? { at: null, offerDeep: null };
-    this.set({ ...this.state, checks: { ...this.state.checks, [dealId]: { ...was, busy: deep ? 'deep' : 'quick' } } });
-    // the deal's folders are listed first, and anything added, changed or removed since they were read is indexed before the check
-    // it waits at most timings.checkFolderWait: a large upload goes on being read, and is checked by the first pass that follows its reading
-    let waited: ReturnType<typeof setTimeout> | undefined;
-    const by = Date.now() + FOLDER_CHECK.checkWait;          // a run that ends in time leaves its new documents to this check, which reads everything, rather than to a first pass too
-    await Promise.race([freshen(this, dealId, { forCheckBy: by }), new Promise<void>((r) => { waited = setTimeout(r, FOLDER_CHECK.checkWait); })]); clearTimeout(waited);
-    // `onlyLeft`: only what the latest check left out; offered only while the documents are the ones it checked
-    const r = await ai.checkAll({ dealId, deep, ...(onlyLeft ? { only: 'left' as const } : {}) });
+    // the running mark ends in the state change that shows the result (`checkEnded`), so no state shows neither
+    const r = await runCheck(this, { dealId, deep, onlyLeft });
     this.checkEnded(dealId, r, was);
+  }
+  /** The window shows the deal's check as running; the check says so before it starts. */
+  markCheckRunning(dealId: string, busy: 'quick' | 'deep') {
+    const was = this.state.checks[dealId] ?? { at: null, offerDeep: null };
+    this.set({ ...this.state, checks: { ...this.state.checks, [dealId]: { ...was, busy } } });
+  }
+  clearCheckRunning(dealId: string) {
+    const { busy, ...rest } = this.state.checks[dealId] ?? { at: null, offerDeep: null };
+    this.set({ ...this.state, checks: { ...this.state.checks, [dealId]: rest } });
   }
   /** what a check of everything came to: the date it moves (or not), what it could not reach, and the message */
   private checkEnded(dealId: string, r: Result<CheckSummary>, was: State['checks'][string]) {

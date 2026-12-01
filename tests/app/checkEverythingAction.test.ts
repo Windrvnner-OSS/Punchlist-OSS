@@ -1,0 +1,237 @@
+// @vitest-environment node
+// Check everything is an action: it runs through the one catalog and returns the check's summary as data (#1624).
+import { afterEach, describe, expect, it } from 'vitest';
+import { CATALOG } from '../../src/app/catalog';
+import { CheckEverything, CHECK_RUNNING } from '../../src/app/actions/checkEverything';
+import { CreateFinding } from '../../src/app/commands/findings';
+import { ImportQuestions } from '../../src/app/commands/importQuestions';
+import { CreateDeal } from '../../src/app/commands/deals';
+import { Store } from '../../src/app/store';
+import { MemoryLocal } from '../../src/adapters/local';
+import { csvCodec } from '../../src/adapters/spreadsheet';
+import { mockAi, mockDocuments, mockSession, mockFirstPass, type MockOptions } from '../../src/adapters/mocks';
+import { memRepo } from '../adapters/memRepo';
+import { dealFindings } from '../../src/app/state';
+import type { Failure, Result } from '../../src/domain/result';
+import type { CheckSummary } from '../../src/ports';
+
+let tick = 0;
+const clock = { now: () => new Date(Date.UTC(2026, 10, 9, 16, 0, 0, tick++)).toISOString() };
+let seq = 0;
+const ids = { next: (prefix: string) => `${prefix}_01HXXXXXXXXXXXXXXXXV${String(seq++).padStart(6, '0')}` };
+const FINDINGS = 150;
+const MARKED = 120;
+const QUESTIONS = 2000;
+
+function make(ai: Record<string, unknown> = {}) {
+  const opts: MockOptions = { latency: [0, 0] };
+  const repo = memRepo(clock.now);
+  const store = new Store({
+    repo,
+    ai: { ...mockAi(opts, repo), ...ai } as any,
+    docs: mockDocuments(opts),
+    fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) },
+    sheets: csvCodec,
+    session: mockSession(opts),
+    local: new MemoryLocal(),
+    clock,
+    ids,
+  });
+  return { store, repo, opts };
+}
+
+/** The rows of a Q&A log with `QUESTIONS` distinct questions. */
+const questionRows = () => Array.from({ length: QUESTIONS }, (_, index) => ({
+  n: index + 1,
+  text: `Question ${index + 1}: does clause ${index + 1} of the facility agreement bind the borrower?`,
+  askedBy: 'Counsel',
+  received: '2026-11-01',
+  workstream: 'Financing',
+  priority: 'High',
+  response: '',
+  respondedBy: '',
+  responded: '',
+  status: '',
+} as const));
+
+/**
+ * A deal that has had its first pass (which brings its checklist) and then carries `FINDINGS` more open findings and
+ * `QUESTIONS` imported questions, as a large data room does.
+ */
+async function largeDeal(made: ReturnType<typeof make>) {
+  await made.store.boot();
+  await made.store.dispatch(CreateDeal, { name: 'Proseware', folders: [] });
+  const dealId = Object.values(made.store.get().deals)[0].id;
+  await mockFirstPass(made.repo, dealId, 'Project Proseware', made.opts);
+  await made.store.loadDeal(dealId);
+  for (let i = 0; i < FINDINGS; i++) {
+    const input = { dealId, title: `Finding ${i}`, workstream: 'Legal' };
+    await made.store.dispatch(CreateFinding, input, { quiet: true });
+  }
+  const imported = await made.store.dispatch(ImportQuestions, { dealId, mode: 'append', rows: questionRows() });
+  expect(imported.ok).toBe(true);
+  return dealId;
+}
+
+const refusal = (result: { ok: boolean; error?: Failure }) => (result.ok ? null : result.error);
+const SUMMARY: CheckSummary = {
+  at: '2026-11-09T16:00:00.000Z', items: 4, findings: 3, toReassess: 1, newFindings: 2, sample: null, offerDeep: false,
+};
+
+/**
+ * A stand-in check that counts what the deal holds: the rows of its checklist and its open findings. It does not read
+ * the 2,000 questions (a check of everything works from the checklist and the findings); the deal holds them
+ * all the same.
+ */
+function countingCheck(made: { store: Store }, seen: unknown[] = []) {
+  return async (input: { dealId: string; deep?: boolean; only?: 'left' }): Promise<Result<CheckSummary>> => {
+    seen.push(input);
+    const checklist = await made.store.services.ai.checklist!(input.dealId);
+    const open = dealFindings(made.store.get(), input.dealId).filter((finding) => finding.status === 'open');
+    const items = checklist.ok ? checklist.value.length : -1;
+    return { ok: true, value: { ...SUMMARY, items, findings: open.length, toReassess: open.length, newFindings: 0 } };
+  };
+}
+
+afterEach(() => { delete (globalThis as any).__check; });
+
+describe('the check everything action', () => {
+  it('is in the catalog as an action that the window does not ask about', () => {
+    const found = CATALOG.find((entry) => entry.name === 'CheckEverything');
+    expect(found).toBe(CheckEverything);
+    expect(found).toMatchObject({ kind: 'action', confirms: false });
+  });
+
+  it('returns the summary as data for a deal with 2,000 questions, a checklist and 150 more findings', async () => {
+    const made = make();
+    const dealId = await largeDeal(made);
+    expect(Object.keys(made.store.get().questions).length).toBeGreaterThanOrEqual(QUESTIONS);
+    const rows = await made.store.services.ai.checklist!(dealId);
+    expect(rows.ok && rows.value.length).toBeGreaterThan(0);
+    const open = dealFindings(made.store.get(), dealId).filter((finding) => finding.status === 'open').length;
+    expect(open).toBeGreaterThanOrEqual(FINDINGS);
+    made.store.services.ai.checkAll = countingCheck(made);
+    const result = await CheckEverything.run(made.store, { dealId });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value).toMatchObject({ items: rows.ok ? rows.value.length : -1, findings: open, toReassess: open });
+    expect(result.value.newFindings).toBe(0);
+    expect(typeof result.value.at).toBe('string');
+    expect(made.store.get().checks[dealId].busy).toBeUndefined();
+  });
+
+  it('marks findings for reassessment on the mock backend and reports how many', async () => {
+    const made = make();
+    const dealId = await largeDeal(made);
+    const open = dealFindings(made.store.get(), dealId).filter((finding) => finding.status === 'open').length;
+    (globalThis as any).__check = { mark: MARKED };
+    const result = await CheckEverything.run(made.store, { dealId });
+    expect(result.ok && result.value).toMatchObject({ findings: open, toReassess: MARKED, newFindings: 0 });
+  });
+
+  it('marks the check deep when asked for the deep one', async () => {
+    const made = make();
+    const dealId = await largeDeal(made);
+    const running = CheckEverything.run(made.store, { dealId, deep: true });
+    expect(made.store.get().checks[dealId].busy).toBe('deep');
+    const result = await running;
+    expect(result.ok && result.value.sample).toBeNull();
+  });
+
+  it('refuses a second check on the deal while one is running, and starts nothing', async () => {
+    const seen: unknown[] = [];
+    const made = make();
+    made.store.services.ai.checkAll = async (input) => {
+      seen.push(input);
+      return { ok: true, value: SUMMARY };
+    };
+    const dealId = await largeDeal(made);
+    const first = CheckEverything.run(made.store, { dealId });
+    const second = await CheckEverything.run(made.store, { dealId });
+    expect(refusal(second)).toEqual({ kind: 'rejected', message: CHECK_RUNNING });
+    expect((await first).ok).toBe(true);
+    expect(seen).toHaveLength(1);
+  });
+
+  it('passes a lost connection through unchanged', async () => {
+    const lost = { kind: 'unreachable', message: 'The model service cannot be reached' } as const;
+    const made = make({ checkAll: async () => ({ ok: false, error: lost }) });
+    const dealId = await largeDeal(made);
+    expect(refusal(await CheckEverything.run(made.store, { dealId }))).toEqual(lost);
+  });
+
+  it('refuses when the backend has no check', async () => {
+    const made = make({ checkAll: undefined });
+    const dealId = await largeDeal(made);
+    expect(refusal(await CheckEverything.run(made.store, { dealId }))).toMatchObject({ kind: 'rejected' });
+    expect(made.store.get().checks[dealId]?.busy).toBeUndefined();
+  });
+
+  it('leaves no check running when the backend throws, and a later check can run', async () => {
+    let calls = 0;
+    const made = make();
+    made.store.services.ai.checkAll = async () => {
+      calls++;
+      if (calls === 1) throw new Error('boom');
+      return { ok: true, value: SUMMARY };
+    };
+    const dealId = await largeDeal(made);
+    await expect(CheckEverything.run(made.store, { dealId })).rejects.toThrow('boom');
+    expect(made.store.get().checks[dealId].busy).toBeUndefined();
+    expect((await CheckEverything.run(made.store, { dealId })).ok).toBe(true);
+  });
+
+  it('leaves no check running when the backend throws on the window path', async () => {
+    const made = make();
+    made.store.services.ai.checkAll = async () => {
+      throw new Error('boom');
+    };
+    const dealId = await largeDeal(made);
+    await expect(made.store.checkEverything(dealId)).rejects.toThrow('boom');
+    expect(made.store.get().checks[dealId]?.busy).toBeUndefined();
+  });
+
+  it('asks the backend for only what was left out when onlyLeft is set, and for everything otherwise', async () => {
+    const seen: any[] = [];
+    const made = make();
+    made.store.services.ai.checkAll = countingCheck(made, seen);
+    const dealId = await largeDeal(made);
+    await CheckEverything.run(made.store, { dealId, onlyLeft: true });
+    await CheckEverything.run(made.store, { dealId, onlyLeft: false });
+    await CheckEverything.run(made.store, { dealId });
+    expect(seen.map((input) => input.only)).toEqual(['left', undefined, undefined]);
+    expect(seen.map((input) => 'only' in input)).toEqual([true, false, false]);
+  });
+
+  it('rejects an input that is not a deal id', () => {
+    expect(CheckEverything.input.safeParse({}).success).toBe(false);
+    expect(CheckEverything.input.safeParse({ dealId: 'd1', deep: 'yes' }).success).toBe(false);
+  });
+});
+
+describe('the window running the check', () => {
+  it('goes from running straight to failed, with no state between, when the check does not finish', async () => {
+    const made = make({ checkAll: async () => ({ ok: false, error: { kind: 'failed', message: 'x' } }) });
+    const dealId = await largeDeal(made);
+    const seen: { busy?: string; failed: boolean }[] = [];
+    made.store.subscribe((state) => {
+      const check = state.checks[dealId];
+      const now = { busy: check?.busy, failed: !!check?.failedAt };
+      const last = seen.at(-1);
+      if (!last || last.busy !== now.busy || last.failed !== now.failed) seen.push(now);
+    });
+    await made.store.checkEverything(dealId);
+    expect(seen).toEqual([{ busy: 'quick', failed: false }, { busy: undefined, failed: true }]);
+  });
+
+  it('starts nothing on a second press while a check runs', async () => {
+    const seen: unknown[] = [];
+    const made = make();
+    made.store.services.ai.checkAll = countingCheck(made, seen);
+    const dealId = await largeDeal(made);
+    const first = made.store.checkEverything(dealId);
+    await made.store.checkEverything(dealId);
+    await first;
+    expect(seen).toHaveLength(1);
+  });
+});

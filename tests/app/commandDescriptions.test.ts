@@ -3,12 +3,13 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { COMMANDS } from '../../src/app/commands/all';
+import { ACTIONS } from '../../src/app/actions/all';
+import { CATALOG } from '../../src/app/catalog';
 import { Undo } from '../../src/app/commands/undo';
 import { inputSchemaOf } from '../../src/app/commandSchema';
 import { VENDOR } from './vendorNamesKit';
 
-const ALL = [...COMMANDS, Undo];
+const ALL = [...CATALOG, Undo];
 
 type Entry = { path: string; node: any };
 const entry = (path: string, node: any): Entry => ({ path, node });
@@ -69,6 +70,28 @@ describe('command descriptions', () => {
       }
     }
     expect(missing).toEqual([]);
+  });
+});
+
+describe('the catalog', () => {
+  it('names every entry once', () => {
+    const names = ALL.map((entry) => entry.name);
+    expect(names.filter((name, at) => names.indexOf(name) !== at)).toEqual([]);
+  });
+
+  it('marks each entry as a command or an action', () => {
+    for (const entry of ALL) expect(['command', 'action'], entry.name).toContain(entry.kind);
+    expect(ALL.some((entry) => entry.kind === 'action')).toBe(true);
+  });
+
+  it('lists every action exported from src/app/actions', () => {
+    const modules = import.meta.glob('../../src/app/actions/**/*.ts', { eager: true });
+    const exported = Object.entries(modules)
+      .filter(([file]) => !file.endsWith('/all.ts'))
+      .flatMap(([, found]) => Object.values(found as object).filter((value) => value?.kind === 'action'));
+    expect(exported.length).toBeGreaterThan(0);
+    expect(ACTIONS).toEqual(expect.arrayContaining(exported));
+    expect(ACTIONS.length).toBe(exported.length);
   });
 });
 
