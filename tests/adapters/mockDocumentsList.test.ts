@@ -27,4 +27,10 @@ describe('the stand-in documents list', () => {
       ],
     });
   });
+
+  it('leaves out a document placed nowhere', async () => {
+    places({ 'Gone.pdf': [], 'A.pdf': [{ folder: 'VDR/Legal', name: 'A.pdf' }] });
+    const listed = await docs.list!('d1');
+    expect(listed.ok && listed.value.map((row) => row.name)).toEqual(['A.pdf']);
+  });
 });
