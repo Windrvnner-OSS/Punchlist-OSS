@@ -2641,9 +2641,7 @@ export function nodeAi(o: AiOptions) {
     /** Checklist items with no document behind them, as the first pass left them. No model is asked. */
     async gaps(dealId) {
       try { const { latest, done } = await outcomes(dealId); return ok(gapsOf(latest, done)); }
-      catch (error) {
-        return failedWith('The checklist results could not be read', error);
-      }
+      catch (error) { return failedWith('The checklist results could not be read', error); }
     },
     /**
      * Whether an answer addresses a question: the standard model judges from the two texts, with no documents.
@@ -3363,9 +3361,7 @@ export function nodeAi(o: AiOptions) {
     const about = deal.value.envelope.data as { name?: string; product?: string; sector?: string } & Record<string, unknown>; const recs = o.docs.records(dealId);
     let list: ChecklistItem[];
     try { list = runList.get(dealId) ?? (await dealItems(dealId)) ?? (o.checklist ? merge(await o.checklist({ ...about, id: dealId, name: String(about.name ?? ''), product: String(about.product ?? ''), sector: String(about.sector ?? '') })) : []); }
-    catch (error) {
-      return failedWith('The checklist could not be read', error);
-    }
+    catch (error) { return failedWith('The checklist could not be read', error); }
     const [have, tombs] = [await o.repo.list('finding', dealId), await o.repo.list('tombstone', dealId)]; if (!have.ok) return have; if (!tombs.ok) return tombs;
     let m: Awaited<ReturnType<typeof models>>; let latest: Map<string, CheckLine>; let done: string[] | undefined; let known: string[] | undefined;
     let everChecked = false;
@@ -4172,9 +4168,7 @@ export function nodeAi(o: AiOptions) {
         const has = new Set(o.docs.records(dealId).map((r) => r.docId)); const items = (await shownItems(dealId, latest, done)).map(({ id }) => { const l = latest.get(id); return unmoored(l, (d) => has.has(d)) ? 'unsettled' : l?.result; }); const count = (r: Outcome) => items.filter((x) => x === r).length;
         const also = await alsoIn(dealId, o.docs.records(dealId));
         return ok({ folders: [...folders.values()], ...(also.length ? { alsoIn: also } : {}), checklist: { items: items.length, satisfied: count('ok'), findings: count('finding'), gaps: count('gap'), unsettled: items.length - count('ok') - count('finding') - count('gap') } });
-      } catch (error) {
-        return failedWith('The checklist results could not be read', error);
-      }
+      } catch (error) { return failedWith('The checklist results could not be read', error); }
     },
     /**
      * Every checklist item of a deal and how it stands, from what is recorded: no model is asked. The items are the ones
@@ -4200,9 +4194,7 @@ export function nodeAi(o: AiOptions) {
             ...(l?.result === 'ok' && l.where?.some((x) => name.has(x.docId)) ? { sources: l.where.filter((x) => name.has(x.docId)).map((x) => ({ doc: name.get(x.docId)!, docId: x.docId, loc: x.loc, ...(x.quote ? { quote: x.quote } : {}) })) } : {}),
             ...(l?.result === 'unsettled' && l.why ? { why: l.why } : {}), ...(l?.result && l.at ? { at: l.at } : {}), ...(gap && l?.trail?.length ? { searched: l.trail } : {}) };
         }));
-      } catch (error) {
-        return failedWith('The checklist results could not be read', error);
-      }
+      } catch (error) { return failedWith('The checklist results could not be read', error); }
     },
     /** When everything on the deal was last checked, and whether that check's sample suggests a deeper one. No model is asked. */
     async checked(dealId: string): Promise<Result<CheckState>> {
@@ -4211,9 +4203,7 @@ export function nodeAi(o: AiOptions) {
         const lo = leftOf(view(all), latest); const end = lo?.round.end?.kind === 'done' ? lo.round.end.at : '';
         const left = lo && (lo.items.length || lo.findings.length) ? { items: lo.items.length, findings: lo.findings.length, at: end, changed: lo.round.def.docs !== docsHash(o.docs.records(dealId).map((r) => r.docId)) } : null;
         return ok({ at: full?.at ?? null, offerDeep: deeper(full), left, ...(ended ? { ended } : {}), ...(checking ? { checking } : {}) }); }
-      catch (error) {
-        return failedWith('The checklist results could not be read', error);
-      }
+      catch (error) { return failedWith('The checklist results could not be read', error); }
     },
     /**
      * Follow through the responses received on questions that are linked to no finding. (A response on a question

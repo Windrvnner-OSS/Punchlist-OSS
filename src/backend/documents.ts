@@ -228,6 +228,60 @@ export const listingPrint = (files: { rel: string; size: number; mtimeMs: number
 export const hashBytes = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 export const docIdFor = (hash: string) => `doc_${hash.slice(0, 24)}`;
 
+/** A call that threw: the Punchlist folder is full or out of reach, with the text of what was thrown (#1646). */
+const folderFailure = (error: unknown) => ((error as { code?: string }).code === 'ENOSPC'
+  ? failedAs('storageFull', 'The Punchlist folder is full', error)
+  : failedAs('unreachable', 'The Punchlist folder could not be reached', error));
+
+/** A document's tracked changes as `list` gives them, kept by its id; a listing that throws keeps its text (#1646). */
+async function listChanges(
+  kept: Map<string, ChangeList>,
+  docId: string,
+  name: string,
+  list: () => Promise<ChangeList>,
+): Promise<Result<ChangeList>> {
+  const had = kept.get(docId);
+  if (had) return ok(had);
+  try {
+    const changes = await list();
+    kept.set(docId, changes);
+    if (kept.size > 50) kept.delete(kept.keys().next().value as string);
+    return ok(changes);
+  } catch (error) {
+    return failedWith(`The changes in ${name} could not be read`, error);
+  }
+}
+
+/** A spreadsheet's page as the file shows it now; one that cannot be opened keeps the thrown text (#1646). */
+async function sheetView(name: string, loc: string, read: () => Promise<Sheet[]>): Promise<Result<PageView>> {
+  try {
+    return ok({ kind: 'sheet', name, ...sheetPart(await read(), loc) });
+  } catch (error) {
+    return failedWith(`${name} could not be opened`, error);
+  }
+}
+
+/**
+ * A document's PDF, converted if need be. A different converter is a settled refusal whose thrown text only says the
+ * same, so it is kept as it is; any other failure keeps its text (#1646).
+ */
+async function pdfFor(name: string, differs: boolean, make: () => Promise<string>): Promise<Result<string>> {
+  try {
+    return ok(await make());
+  } catch (error) {
+    const here = `${name} was indexed with a different converter than this PC has, so it can’t be shown here`;
+    if (differs) return fail({ kind: 'notFound', message: here });
+    return failedAs('notFound', `${name} could not be converted to PDF on this PC, so it can’t be shown here`, error);
+  }
+}
+
+/** The refusal of a file that could not be opened or converted: its copy is removed, and the thrown text is kept. */
+function notAttached(copy: string, name: string, error: unknown) {
+  fs.rmSync(copy, { force: true });
+  const did = PDF.test(name) ? 'opened' : 'converted to PDF';
+  return failedAs('rejected', `${name} could not be ${did}, so it was not attached`, error);
+}
+
 export function nodeDocuments(o: DocumentsOptions) {
   const clock = o.clock ?? (() => new Date().toISOString());
   const urlFor = o.urlFor ?? ((token: string) => `punchlist-doc://${token}`);
@@ -1012,11 +1066,6 @@ export function nodeDocuments(o: DocumentsOptions) {
     job.done = true; if (!job.again || told.size) o.onIndexed?.(dealId, job.quietUntil !== undefined && Date.now() < job.quietUntil ? { forCheck: true } : undefined);
   }
 
-  /** A call that threw: the Punchlist folder is full or out of reach, with the text of what was thrown (#1646). */
-  const folderFailure = (error: unknown) => ((error as { code?: string }).code === 'ENOSPC'
-    ? failedAs('storageFull', 'The Punchlist folder is full', error)
-    : failedAs('unreachable', 'The Punchlist folder could not be reached', error));
-
   /** No method throws: whatever goes wrong underneath comes back as a failure the app has a reaction to. */
   const safe = <A extends unknown[], T>(run: (...a: A) => Promise<Result<T>>) => async (...a: A): Promise<Result<T>> => {
     try { return await run(...a); } catch (error) { return folderFailure(error); }
@@ -1029,18 +1078,10 @@ export function nodeDocuments(o: DocumentsOptions) {
    */
   const service_changes = safe(async (dealId: string, docId: string): Promise<Result<ChangeList>> => {
     const d = known(dealId, docId); if (!d) return fail({ kind: 'notFound', message: 'No such document in this deal' });
-    const had = changeLists.get(docId); if (had) return ok(had);
     if (!paged(d.name) || PDF.test(d.name) || !o.convert?.changes) return ok({ passages: [], tracked: 0, complete: true });
     const at = await locate(dealId, d); if (!at) return fail({ kind: 'notFound', message: `${d.name} could not be found in the deal’s folders` });
-    let list: ChangeList;
-    try {
-      const changes = o.convert.changes;
-      list = await oneConversion(() => changes(at));
-    } catch (error) {
-      return failedWith(`The changes in ${d.name} could not be read`, error);
-    }
-    changeLists.set(docId, list); if (changeLists.size > 50) changeLists.delete(changeLists.keys().next().value as string);
-    return ok(list);
+    const changes = o.convert.changes;
+    return listChanges(changeLists, docId, d.name, () => oneConversion(() => changes(at)));
   });
 
   // A folder's listing as the New deal form last counted it, kept for a few minutes so the duplicate check on Create (sameRoom)
@@ -1210,29 +1251,15 @@ export function nodeDocuments(o: DocumentsOptions) {
       const at = d ? await locate(dealId, d) : null;
       if (!d || !at) return fail({ kind: 'notFound', message: `${ref.doc} could not be found in the deal’s folders` });
       // a spreadsheet is read from the data room as it is now, values as the file shows them
-      if (!paged(d.name)) {
-        try {
-          return ok({ kind: 'sheet', name: ref.doc, ...sheetPart(await sheetsOf(at, true), loc) });
-        } catch (error) {
-          return failedWith(`${ref.doc} could not be opened`, error);
-        }
-      }
-      let file: string;
-      try {
-        file = await pdfOf(dealId, d, at);
-      } catch (error) {
-        // a different converter is a settled refusal whose thrown text only says the same: kept as it is (#1646)
-        const here = `${ref.doc} was indexed with a different converter than this PC has, so it can’t be shown here`;
-        const differs = d.via !== undefined && o.convert && o.convert.id !== d.via;
-        if (differs) return fail({ kind: 'notFound', message: here });
-        const lead = `${ref.doc} could not be converted to PDF on this PC, so it can’t be shown here`;
-        return failedAs('notFound', lead, error);
-      }
-      if (file !== at) {                                                    // a converted copy stays only while it is among the last few opened
+      if (!paged(d.name)) return sheetView(ref.doc, loc, () => sheetsOf(at, true));
+      const differs = d.via !== undefined && !!o.convert && o.convert.id !== d.via;
+      const shown = await pdfFor(ref.doc, differs, () => pdfOf(dealId, d, at));
+      if (!shown.ok) return shown;
+      if (shown.value !== at) { // a converted copy stays only while it is among the last few opened
         const i = open.indexOf(d.docId); if (i >= 0) open.splice(i, 1); open.push(d.docId);
         while (open.length > control.limits.openPdfsKept) { const old = open.shift() as string; discard(old); }
       }
-      return ok({ kind: 'pdf', url: urlFor(tokenFor(file)), page: pageOf(loc) ?? 1,
+      return ok({ kind: 'pdf', url: urlFor(tokenFor(shown.value)), page: pageOf(loc) ?? 1,
         ...(d.pages !== undefined ? { pages: d.pages } : {}) });
     }),
     attach: safe(async (dealId, file) => {
@@ -1252,11 +1279,7 @@ export function nodeDocuments(o: DocumentsOptions) {
             pages = read.pages;
             words = read.words;
           }
-          catch (error) {
-            fs.rmSync(at, { force: true });
-            const did = PDF.test(file.name) ? 'opened' : 'converted to PDF';
-            return failedAs('rejected', `${file.name} could not be ${did}, so it was not attached`, error);
-          }
+          catch (error) { return notAttached(at, file.name, error); }
         }
         else words = await sheetWords(at, dealId, docId);
         say(dealId, { docId, hash, name: file.name, folder: ATTACHED, rel, size: file.bytes.length, ...(pages !== undefined ? { pages } : {}), ...(via !== undefined ? { via } : {}), ...(tracked !== undefined ? { tracked } : {}), ...(words !== undefined ? { words } : {}) });

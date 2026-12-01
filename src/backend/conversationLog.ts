@@ -38,6 +38,16 @@ const later = (a: Line, b: Line) => (a.at !== b.at ? a.at > b.at : a.pc !== b.pc
 const canon = (v: unknown): string => JSON.stringify(v, (_k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : x));
 const same = (a: KeptMessage, b: KeptMessage) => canon(a) === canon(b);
 
+/** The shared folder refused a line: full, or out of reach with the text of what was thrown (#1646). */
+function notShared(error: unknown) {
+  if ((error as { code?: string } | null)?.code === 'ENOSPC') {
+    return fail({ kind: 'storageFull' as const, message: 'The disk is full' });
+  }
+  return failedAs('unreachable', 'The Punchlist folder could not be written', error);
+}
+
+const notRead = (error: unknown) => failedAs('unreachable', 'The Punchlist folder could not be read', error);
+
 /** this PC's copy could not be written: for want of room (`reason: 'diskFull'`, said as that) or for another cause */
 function copyNotWritten(error: unknown): Failure {
   if ((error as { code?: string } | null)?.code === 'ENOSPC') {
@@ -117,19 +127,11 @@ export function conversationLog(o: ConversationLogOptions): ConversationStore & 
     }
     return out;
   };
-  const why = (error: unknown) => ((error as { code?: string })?.code === 'ENOSPC'
-    ? fail({ kind: 'storageFull' as const, message: 'The disk is full' })
-    : failedAs('unreachable', 'The Punchlist folder could not be written', error));
 
   let timer: ReturnType<typeof setInterval> | null = null; const watchers = new Set<() => void>();
   return {
     async load() {
-      try {
-        refresh();
-        return ok(threads());
-      } catch (error) {
-        return failedAs('unreachable', 'The Punchlist folder could not be read', error);
-      }
+      try { refresh(); return ok(threads()); } catch (error) { return notRead(error); }
     },
     async save(key, messages) {
       const before = seq;
@@ -145,7 +147,7 @@ export function conversationLog(o: ConversationLogOptions): ConversationStore & 
         // kept on this PC even when the shared folder refuses it: the next look at the folder (`refresh`) shares it
         const refused = appendOwn(o.shared, o.local, own(file), text, true);
         for (const l of out) take(l);
-        if (refused) return why(refused);
+        if (refused) return notShared(refused);
         seen.set(own(file), o.shared.size(own(file)));
         return ok(undefined);
       } catch (e) {

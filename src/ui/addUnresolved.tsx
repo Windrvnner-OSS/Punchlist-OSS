@@ -114,14 +114,26 @@ function usePreparedUnresolved(
   return { ready, setReady, count, error, setError, unread, tries, setTries };
 }
 
-export function AddUnresolvedDialog({ dealId }: { dealId: string }) {
-  const store = useStore();
-  const [busy, setBusy] = useState(false);
+/** What is unchecked and what is linked, kept per deal so a stray click outside loses none of it. */
+function useUnresolvedChoices(store: ReturnType<typeof useStore>, dealId: string) {
   const [choices, setChoices] = useState(() => unresolvedChoices(store, dealId));
   const syncChoices = (preview: UnresolvedPreview) => {
     const current = unresolvedChoices(store, dealId);
     setChoices(keepUnresolvedChoices(store, dealId, pruneUnresolvedChoices(preview, current)));
   };
+  const checkLink = (link: UnresolvedPreview['links'][number], on: boolean) => {
+    setChoices(keepUnresolvedChoices(store, dealId, chooseUnresolvedLink(choices, link, on)));
+  };
+  const checkPoint = (key: string, on: boolean) => {
+    setChoices(keepUnresolvedChoices(store, dealId, chooseUnresolvedDraft(choices, key, on)));
+  };
+  return { choices, syncChoices, checkLink, checkPoint };
+}
+
+export function AddUnresolvedDialog({ dealId }: { dealId: string }) {
+  const store = useStore();
+  const [busy, setBusy] = useState(false);
+  const { choices, syncChoices, checkLink, checkPoint } = useUnresolvedChoices(store, dealId);
   const { ready, setReady, count, error, setError, unread, tries, setTries } = usePreparedUnresolved(
     store, dealId, syncChoices,
   );
@@ -129,12 +141,6 @@ export function AddUnresolvedDialog({ dealId }: { dealId: string }) {
   const { redo, outWhy, retryOut } = useRetryOut(store, dealId, { ready, busy, setReady });
   const selected = selectUnresolved(ready, choices.off, choices.linked);
   const { points: kept, links, draftPoints, linkedPoints } = selected;
-  const checkLink = (link: UnresolvedPreview['links'][number], on: boolean) => {
-    setChoices(keepUnresolvedChoices(store, dealId, chooseUnresolvedLink(choices, link, on)));
-  };
-  const checkPoint = (key: string, on: boolean) => {
-    setChoices(keepUnresolvedChoices(store, dealId, chooseUnresolvedDraft(choices, key, on)));
-  };
   const run = async () => {
     if (busy || !ready || (!kept.length && !links.length)) return;
     setBusy(true);
