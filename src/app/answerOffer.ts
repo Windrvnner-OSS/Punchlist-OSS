@@ -5,6 +5,7 @@
  */
 import type { Scope } from './conversations';
 import { DEAL_PAGES, pageHash, type Landing, type State, myDeals } from './state';
+import { dealsNamed } from './dealUi';
 import type { Store } from './store';
 import { openNewDeal } from './dealFolders';
 import { openAddUnresolved } from './addUnresolved';
@@ -18,7 +19,7 @@ export interface RawOffer { action?: unknown; deal?: unknown; page?: unknown; qu
  * "Harbor" and "Harbor's" are two names. Two deals of one name leave none, as the name alone can't say which (#1054).
  */
 function dealByName<T extends { name: string }>(deals: T[], named: string): T | undefined {
-  const matches = deals.filter((deal) => deal.name === named);
+  const matches = dealsNamed(deals, named);
   return matches.length === 1 ? matches[0] : undefined;
 }
 

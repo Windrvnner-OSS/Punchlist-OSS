@@ -1,6 +1,6 @@
 import type { AgentKit, DealDoc } from './agentKit';
 import type { DocRecord } from './documents';
-import type { Page } from './recordSearch';
+import type { Page } from '../domain/page';
 
 /** one document of the list at its place (from 1), with the records it is read with (its clean draft, if any) */
 export type Unit = { at: number; recs: DealDoc[] };

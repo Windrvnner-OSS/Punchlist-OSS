@@ -119,6 +119,8 @@ const UNWRITTEN = new Set<Failure['kind']>(['unreachable', 'failed', 'storageFul
 const SIGNED_OUT_OK = new Set(['RecordIndexingProgress', 'RecordQaLogExport', 'KeepQaLog', 'SetQaLogFolder']);
 /** commands a field on screen saves through: when one fails, the field itself is marked "Not saved" */
 const FIELD_SAVES = new Set(['EditQuestionField', 'SetResponse', 'EditDeal', 'EditFinding']);
+/** What a refusal says when a deal's records could not be loaded (the Store's retry and the read actions). */
+export const DEAL_LOAD_FAILED = 'The deal could not be loaded. Retry when it is available.';
 /**
  * Every window of this PC shares one journal. While a window has an operation in flight, or a save of its waits, it stamps
  * the shared `alive` key this often; a window not heard from for STALE_MS is gone, and only then is its pending work
@@ -1302,8 +1304,7 @@ export class Store {
       if (operation.dealId) {
         await this.loadDeal(operation.dealId, { gaps: false });
         if (this.state.dealLoad[operation.dealId] !== 'loaded') {
-          const message = 'The deal could not be loaded. Retry when it is available.';
-          return this.refuse({ kind: 'unreachable', message }, opts);
+          return this.refuse({ kind: 'unreachable', message: DEAL_LOAD_FAILED }, opts);
         }
       }
       const result = await this.dispatchAction(command, operation.input as any, {
