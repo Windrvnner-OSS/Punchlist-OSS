@@ -16,6 +16,7 @@ import { prepareChecklist, suggestChecklistColumns, type ChecklistMapping } from
 import { keptImport, keepImport } from './keptImports';
 import { readImportBytes, type ImportTable } from './transfer';
 import type { Store } from './store';
+import { settled } from './settled';
 import { ok, fail, type Result } from '../domain/result';
 
 /** The sheet picker is offered only for a workbook with more than one sheet (#1410). */
@@ -111,7 +112,7 @@ function mappedTable(table: ImportTable): MappedChecklistTable {
 export async function loadChecklistSource(
   store: Store, file: ChecklistFile,
 ): Promise<Result<ChecklistText>> {
-  const read = await readListFile(store, file);
+  const read = await settled(() => readListFile(store, file));
   return read.ok ? ok({ name: file.name, lines: read.value.lines }) : read;
 }
 
@@ -230,7 +231,8 @@ export function checklistReading(store: Store, requests: ReturnType<typeof check
     if (!current?.lines || current.byColumns || requests.tableReadPending()) return;
     const ticket = requests.newToken();
     events.started();
-    const reply = await readList(store.services.ai, current.lines, current.cellRows);
+    const { lines, cellRows } = current;
+    const reply = await settled(() => readList(store.services.ai, lines, cellRows));
     if (source !== current || !requests.isLatest(ticket)) return;
     events.finished(reply);
     return reply;

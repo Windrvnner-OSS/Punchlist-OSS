@@ -256,3 +256,195 @@ describe('the new-deal form', () => {
   });
 });
 
+describe('the Q&A import layout', () => {
+  const apps: RecoveryApp[] = [];
+  afterEach(async () => {
+    for (const app of apps.splice(0)) {
+      app.store.closing();
+      await app.repo.close();
+    }
+  });
+
+  async function layoutOn() {
+    const app = recoveryApp();
+    apps.push(app);
+    const sheets = workbook();
+    app.store.services.sheets.read = async (_bytes, _name, where) => ok(tableFrom(sheets, where)!);
+    const first = await readImportBytes(app.store, 'Requests.xlsx', new Uint8Array(4), { sheet: 'Initial review' });
+    if (!first.ok) throw new Error(first.error.message);
+    const layout = new QaImportLayout(app.store, first.value, first.value.mapping, () => {});
+    return { app, layout, table: first.value as ImportTable };
+  }
+
+  it('stops asking when the proposal rejects, and asks again', async () => {
+    const { app, layout, table } = await layoutOn();
+    const proposal = rejecting(app.store.services.ai, 'layout');
+    await layout.ask(table);
+    expect(layout.view.asking).toBe(false);
+    proposal.restore();
+    app.store.services.ai.layout = async () => ok(updatedProposal);
+    expect(await layout.ask(table)).toBe('');
+    expect(layout.view.table?.sheet).toBe('Updated review');
+  });
+
+  it('keeps a newer ask’s mark when an older proposal rejects', async () => {
+    const { app, layout, table } = await layoutOn();
+    let rejectOlder: (reason: Error) => void = () => {};
+    let answerNewer: (value: ReturnType<typeof ok>) => void = () => {};
+    const replies = [
+      new Promise((_, reject) => { rejectOlder = reject; }),
+      new Promise((resolve) => { answerNewer = resolve; }),
+    ];
+    app.store.services.ai.layout = () => replies.shift() as never;
+    const older = layout.ask(table);
+    const newer = layout.ask(table);
+    rejectOlder(new Error('older proposal rejected'));
+    await older;
+    expect(layout.view.asking).toBe(true);
+    answerNewer(ok(updatedProposal));
+    await newer;
+    expect(layout.view.asking).toBe(false);
+  });
+
+  it('stops reading with an error when a sheet read rejects, and reads again', async () => {
+    const { app, layout } = await layoutOn();
+    const sheets = app.store.services.sheets;
+    const read = rejecting(sheets, 'read');
+    await layout.reread({ sheet: 'Updated review' });
+    expect(layout.view.reading).toBe(false);
+    expect(layout.view.error).toContain('read rejected');
+    read.restore();
+    sheets.read = async (_bytes, _name, where) => ok(tableFrom(workbook(), where)!);
+    await layout.reread({ sheet: 'Updated review' });
+    expect(layout.view).toMatchObject({ reading: false, error: '' });
+    expect(layout.view.table?.sheet).toBe('Updated review');
+  });
+});
+
+describe('Locate and Use these folders', () => {
+  const place = { dealId: 'd_1', folder: 'D:/VDR', local: 'E:/VDR' };
+
+  async function locating() {
+    const made = make({ fs: { pickFolders: async () => ok(['E:/Moved']) } });
+    await made.store.boot();
+    openLocate(made.store);
+    return made;
+  }
+
+  it('Locate stops being busy with an error, and locates on the next press', async () => {
+    const made = await locating();
+    const docs = made.store.services.docs;
+    const top = rejecting(docs, 'locateTop');
+    await locate(made.store, 'D:/VDR');
+    expect(made.store.get().ui.locate).toMatchObject({ busy: false, error: expect.stringContaining('rejected') });
+    top.restore();
+    docs.locateTop = async () => ok([place]);
+    await locate(made.store, 'D:/VDR');
+    expect(made.store.get().ui.locate).toMatchObject({ busy: false, error: '' });
+    expect(made.store.get().ui.locate?.located).toHaveLength(1);
+  });
+
+  it('Use these folders stops being busy with an error, and uses them on the next press', async () => {
+    const made = await locating();
+    const docs = made.store.services.docs;
+    docs.locateTop = async () => ok([place]);
+    await locate(made.store, 'D:/VDR');
+    const placed = rejecting(docs, 'placeFolders');
+    await useLocated(made.store);
+    expect(made.store.get().ui.locate).toMatchObject({ busy: false, error: expect.stringContaining('rejected') });
+    placed.restore();
+    docs.placeFolders = async () => ok(1);
+    await useLocated(made.store);
+    expect(made.store.get().ui.locate).toBeNull();
+  });
+});
+
+describe('the sign-in and shared-folder forms', () => {
+  it('the key form stops being busy with an error, and takes the key on the next press', async () => {
+    const paste = vi.fn().mockRejectedValueOnce(new Error('paste rejected')).mockResolvedValue(ok(undefined));
+    const status = async () => ok({ signedIn: false } as never);
+    const form = new SignInConnection({ status, signIn: async () => ok(undefined), paste });
+    form.setKey('sk-test-key');
+    await form.useKey();
+    expect(form.get()).toMatchObject({ busy: false, error: { message: 'paste rejected', away: false } });
+    await form.useKey();
+    expect(paste).toHaveBeenCalledTimes(2);
+    expect(form.get()).toMatchObject({ busy: false, key: '', error: null });
+  });
+
+  it('the folder form stops being busy with an error, and tries again on the next press', async () => {
+    const use = vi.fn()
+      .mockRejectedValueOnce(new Error('use rejected'))
+      .mockResolvedValue(fail({ kind: 'failed', message: 'x' }));
+    const form = new SharedFolderConnection({ get: async () => ok({} as never), pick: async () => ok(null), use });
+    await form.useFolder('C:/OneDrive/Punchlist');
+    expect(form.get()).toMatchObject({ busy: false, error: 'use rejected' });
+    await form.useFolder('C:/OneDrive/Punchlist');
+    expect(use).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('the checklist import dialog', () => {
+  let app: RecoveryApp;
+  const sessions: ChecklistImportSession[] = [];
+  beforeEach(async () => {
+    initializeKeptImports(new MemoryKeptImports());
+    await keptImportsReady;
+    app = recoveryApp();
+    await app.store.boot();
+  });
+  afterEach(async () => {
+    for (const session of sessions.splice(0)) session.dispose();
+    app.store.closing();
+    await app.repo.close();
+  });
+  function open() {
+    app.store.ui({ firmChecklist: { step: 'import' } });
+    const session = new ChecklistImportSession(app.store, {});
+    sessions.push(session);
+    void session.start();
+    return session;
+  }
+
+  it('stops reading when reading the file rejects, and reads the next file', async () => {
+    const session = open();
+    const text = rejecting(app.store.services.sheets, 'text');
+    await session.load(new File(['x'], 'Requests.docx'));
+    expect(session.view.work.busy).toBe('');
+    expect(session.view.work.error).toContain('text rejected');
+    text.restore();
+    app.store.services.sheets.text = async () => ok('Tax returns\nTitle report');
+    await session.load(new File(['x'], 'Requests.docx'));
+    expect(session.view.work.error).toBe('');
+    expect(session.view.source.lines).toEqual(['Tax returns', 'Title report']);
+  });
+
+  it('stops asking when the model’s reading rejects, and reads again on Retry', async () => {
+    const session = open();
+    const read = rejecting(app.store.services.ai, 'readList');
+    session.setPaste('Tax returns\nTitle report');
+    await session.pasted();
+    expect(session.view.work.busy).toBe('');
+    expect(session.view.source.readFailed).toBe('failed');
+    read.restore();
+    app.store.services.ai.readList = async ({ lines }) => {
+      return ok({ lines: lines.map((_, at) => ({ n: at + 1, k: 'item' })) });
+    };
+    await session.readNow();
+    expect(session.view.work.busy).toBe('');
+    expect(session.view.source.readFailed).toBe('');
+  });
+
+  it('stops reading when a worksheet read rejects', async () => {
+    app.store.services.sheets = checklistSpreadsheet;
+    app.store.services.ai.readList = async () => fail({ kind: 'failed', message: 'Unavailable' });
+    await keepChecklistTable(app.store, new File(['Item,Section\nLegal opinion,Financing'], 'Lender list.ods'));
+    const session = open();
+    await vi.waitFor(() => expect(session.view.source.readFailed).toBe('failed'));
+    const read = rejecting(app.store.services.sheets, 'read');
+    await session.chooseColumns();
+    expect(session.view.work.busy).toBe('');
+    expect(session.view.work.error).toContain('read rejected');
+    expect(read.calls.count).toBe(1);
+  });
+});

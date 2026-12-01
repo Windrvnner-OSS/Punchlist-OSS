@@ -1,6 +1,7 @@
 import { type ImportField, type Mapping } from '../domain/importExport';
 import type { AcceptedMatch } from '../domain/qaMatch';
 import type { Store } from './store';
+import { settled } from './settled';
 import {
   applyImportColumnPicks, pickImportColumn, restoreImportColumnPicks, unappliedColumnsWarning, unappliedImportColumns,
   type QaImportTable,
@@ -54,7 +55,7 @@ export class QaImportLayout {
   async ask(asked: ImportTable): Promise<string | undefined> {
     const mine = ++this.request;
     this.show({ ...this.current, asking: true, reading: false, wantedSheet: undefined });
-    const proposal = await proposeLayout(this.store, asked);
+    const proposal = await settled(() => proposeLayout(this.store, asked));
     if (this.request !== mine) return undefined;
     if (proposal.ok) {
       this.propose(proposal.value);
@@ -98,7 +99,7 @@ export class QaImportLayout {
     if (!before) return;
     const mine = ++this.request;
     this.show({ ...this.current, reading: true, asking: false, wantedSheet: where.sheet, error: '' });
-    const read = await readImportBytes(this.store, before.name, before.bytes, where);
+    const read = await settled(() => readImportBytes(this.store, before.name, before.bytes, where));
     if (this.request !== mine) return;
     if (!read.ok) {
       const error = `Could not read ${before.name}: ${read.error.message}`;
