@@ -16,8 +16,8 @@ import {
   pruneUnresolvedChoices, unresolvedChoices,
 } from '../app/addUnresolvedChoices';
 import {
-  changedSinceShown, isUnreadChecklist, narrowUnresolved, prepareUnresolved, retryUnresolved, selectUnresolved, submitUnresolved,
-  type UnresolvedPreview,
+  changedSinceShown, isUnreadChecklist, narrowUnresolved, prepareUnresolved, retryUnresolved, selectUnresolved,
+  submitUnresolved, type UnresolvedPreview,
 } from '../app/addUnresolved';
 
 const plural = (n: number) => `${n.toLocaleString('en-US')} question${n === 1 ? '' : 's'}`;

@@ -56,8 +56,7 @@ export const ApplyQaImport = defineAction({
     if (!done.ok) return fail(done.error);
     // an import that writes nothing records no operation, so there is no opId to Undo
     if (done.value.unchanged) return ok({ opId: undefined as string | undefined, created: 0, updated: 0, restored: 0 });
-    const written = recordedUndo(store, done.value.opId, RevertImport);
-    const counts = { created: written.created.length, updated: written.restore.length, restored: written.buried.length };
-    return ok({ opId: done.value.opId, ...counts });
+    const { created, restore, buried } = recordedUndo(store, done.value.opId, RevertImport);
+    return ok({ opId: done.value.opId, created: created.length, updated: restore.length, restored: buried.length });
   },
 });
