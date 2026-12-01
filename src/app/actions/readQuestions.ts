@@ -9,9 +9,11 @@ import { dealField, pageField, paged, readDeal } from './reads';
 /** a question as a person tells two of one number apart: its number and its id */
 const questionLine = (question: Question) => `Q${question.n} [${question.id}]`;
 
-/** Only digits are a number ("7"); "Q7" is not, and an id is anything else. */
+/** Only digits that read back as written are a number ("7", not "007"); "Q7" is not, and an id is anything else. */
+const isNumber = (text: string) => /^\d+$/.test(text) && String(Number(text)) === text;
+
 function pickQuestion(questions: Question[], wanted: string): Result<Question> {
-  const matches = /^\d+$/.test(wanted)
+  const matches = isNumber(wanted)
     ? questions.filter((question) => question.n === Number(wanted))
     : questions.filter((question) => question.id === wanted);
   if (matches.length === 0) return fail(notFound('Question not found', wanted));

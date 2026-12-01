@@ -40,6 +40,13 @@ describe('GetQuestion', () => {
     expect(refusal(await get(made, dealId, 'Q7'))?.kind).toBe('notFound');
   });
 
+  it('does not take digits that are not a plain number as a number', async () => {
+    const { made, dealId } = await large();
+    for (const text of ['007', '0', '7 ']) {
+      expect(refusal(await get(made, dealId, text))?.kind).toBe('notFound');
+    }
+  });
+
   it('reads a question by its id', async () => {
     const { made, dealId } = await large();
     const target = dealQuestions(made.store.get(), dealId)[41];
