@@ -8,7 +8,7 @@
  * The time the app was last opened, and the name shown while nobody is signed in, are kept in a small local file.
  */
 import os from 'node:os';
-import { ok, fail } from '../domain/result';
+import { ok, fail, signedOut } from '../domain/result';
 import type { Session } from '../ports';
 import type { ModelService } from './service';
 import type { Folder } from './logRepository';
@@ -70,7 +70,8 @@ export function nodeSession(o: {
         // with no sign-in window (closed, or an API key not entered yet), waiting would wait for good: say what is missing instead.
         // That is not a lost connection, so it is not 'unreachable': the start screen shows it with Retry
         if (!o.signedOut?.()) return fail({ kind: 'unreachable', message: `${SERVICE} could not be reached.` });
-        return fail({ kind: 'rejected', message: o.signInAgain ? 'Nobody is signed in.' : 'Nobody is signed in. Enter an API key in Settings, then Retry.' });
+        const text = o.signInAgain ? 'Nobody is signed in.' : 'Nobody is signed in. Enter an API key in Settings, then Retry.';
+        return fail(signedOut(text));
       }
       if (!offered.models.length) return fail({ kind: 'failed', message: `${SERVICE} offers no models.` });
       let name = ''; try { name = (await capped(o.service.whoami())).name.trim(); } catch { /* the PC's own user, below */ }
