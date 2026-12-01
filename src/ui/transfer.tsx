@@ -110,8 +110,7 @@ function useExport(store: Store, write: () => Promise<Result<number | 'canceled'
     if (busy) return;
     setBusy(true);
     setError('');
-    const written = await write();
-    setBusy(false);
+    const written = await write().finally(() => setBusy(false));
     if (!written.ok) {
       setError('Couldn’t build the export');
       return;

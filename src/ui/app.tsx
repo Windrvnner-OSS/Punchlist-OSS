@@ -175,8 +175,7 @@ function BootFailed({ message }: { message: string }) {
             disabled={busy}
             onClick={async () => {
               setBusy(true);
-              await store.retryBoot();
-              setBusy(false);
+              await store.retryBoot().finally(() => setBusy(false));
             }}
           >
             Retry

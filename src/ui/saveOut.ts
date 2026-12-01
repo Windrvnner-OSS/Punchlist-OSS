@@ -14,7 +14,8 @@ export function useSaveOut<Outcome>(key: string, settle: (outcome: Outcome) => v
   };
   // Subscribe in the same task as the draw that found the save, before that pending save can land.
   useLayoutEffect(() => {
-    void pendingSave(key)?.then((outcome) => landed(outcome as Outcome));
+    // a save that rejects leaves nothing to show, but the form is not busy any more (#1633)
+    void pendingSave(key)?.then((outcome) => landed(outcome as Outcome), () => setBusy(false));
     const hide = showSaveForm(key);
     return () => {
       shown.current = false;
@@ -25,7 +26,10 @@ export function useSaveOut<Outcome>(key: string, settle: (outcome: Outcome) => v
     const pending = sendSave(key, save);
     if (!pending) return;
     setBusy(true);
-    landed(await pending);
+    landed(await pending.catch((error) => {
+      setBusy(false);
+      throw error;
+    }));
   };
   return { busy, send, cancel: () => cancelSave(key) };
 }
