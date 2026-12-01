@@ -11,7 +11,9 @@ import { ApplyIssuesList, PreviewIssuesList } from './issuesList';
 import { OpenGaps } from './openGaps';
 import { ApplyQaImport, PreviewQaImport } from './qaImport';
 import { RequestQuestionDraft } from './requestQuestionDraft';
+import { ApplyUnresolved, PreviewUnresolved } from './unresolved';
 
 export const ACTIONS = [CheckEverything, MakeDealMemo, DealBrief, OpenGaps, ChecklistStanding, Ask, CheckAnswer,
   RequestQuestionDraft, DraftAll, PreviewQaImport, ApplyQaImport,
-  PreviewIssuesList, ApplyIssuesList, PreviewChecklistImport, ApplyChecklistImport];
+  PreviewIssuesList, ApplyIssuesList, PreviewChecklistImport, ApplyChecklistImport,
+  PreviewUnresolved, ApplyUnresolved];
