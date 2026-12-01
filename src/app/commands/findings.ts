@@ -16,14 +16,17 @@ export const trimmedFindingTitle = z.string().trim();
 
 export const CreateFinding = define({
   name: 'CreateFinding',
+  description: 'Add a finding to a deal, from a chat answer or typed by a person',
+  confirms: false,
   input: z.object({
     dealId: DealId,
     title: trimmedFindingTitle.min(1, 'Give the finding a title')
-      .max(TITLE_MAX, `Keep the title under ${TITLE_MAX} characters`),
-    workstream: z.string().min(1, 'Choose a workstream'),
-    body: z.array(z.string()).default([]),
-    sources: z.array(Source).default([]),
-    origin: z.enum(['chat', 'human']).default('human'),
+      .max(TITLE_MAX, `Keep the title under ${TITLE_MAX} characters`)
+      .describe('The finding\'s title'),
+    workstream: z.string().min(1, 'Choose a workstream').describe('The workstream the finding belongs to'),
+    body: z.array(z.string()).default([]).describe('The paragraphs of the finding\'s detail'),
+    sources: z.array(Source).default([]).describe('The documents the finding cites'),
+    origin: z.enum(['chat', 'human']).default('human').describe('Whether it comes from a chat answer or a person'),
   }),
   targets: () => [],
   plan(state, input, ctx) {
@@ -65,14 +68,20 @@ export function typedParagraphs(typed: string[], held: string[]): string[] {
  */
 export const EditFinding = define({
   name: 'EditFinding',
+  description: 'Change a finding\'s title, workstream or detail',
+  confirms: false,
   input: Target.extend({
-    title: trimmedFindingTitle.min(1, 'Give the finding a title'),
+    title: trimmedFindingTitle.min(1, 'Give the finding a title').describe('The finding\'s title'),
     /** blank where the model left it blank (an issues-list point): the rest stays editable (#1062) */
-    workstream: z.string(),
-    body: z.array(z.string()),
+    workstream: z.string().describe('The workstream the finding belongs to; may be blank'),
+    body: z.array(z.string()).describe('The paragraphs of the finding\'s detail'),
     /** the finding as the edit began: only fields the person changed from it are written, so a change made elsewhere
      *  meanwhile stays */
-    base: z.object({ title: z.string(), workstream: z.string(), body: z.array(z.string()) }).optional(),
+    base: z.object({
+      title: z.string().describe('The title when the edit began'),
+      workstream: z.string().describe('The workstream when the edit began'),
+      body: z.array(z.string()).describe('The detail when the edit began'),
+    }).optional().describe('The finding as it was when the edit began, so that only changed fields are written'),
   }),
   targets: (_s, i) => [i.findingId],
   plan(state, input, ctx) {
@@ -121,7 +130,12 @@ export const EditFinding = define({
 
 export const SetFindingStatus = define({
   name: 'SetFindingStatus',
-  input: Target.extend({ status: z.enum(['open', 'closed']), note: z.string().optional() }),
+  description: 'Close a finding or reopen it, with an optional note',
+  confirms: false,
+  input: Target.extend({
+    status: z.enum(['open', 'closed']).describe('The status to set: open or closed'),
+    note: z.string().optional().describe('A note to keep with the change'),
+  }),
   targets: (_s, i) => [i.findingId],
   plan(state, input, ctx) {
     const f = live(state, input);
@@ -141,7 +155,9 @@ export const SetFindingStatus = define({
 
 export const ReviewFinding = define({
   name: 'ReviewFinding',
-  input: Target.extend({ reviewed: z.boolean() }),
+  description: 'Mark a finding as reviewed by the person, or take the mark back',
+  confirms: false,
+  input: Target.extend({ reviewed: z.boolean().describe('True to mark it reviewed, false to take the mark back') }),
   targets: (_s, i) => [i.findingId],
   plan(state, input, ctx) {
     const f = live(state, input);
@@ -161,6 +177,9 @@ export const ReviewFinding = define({
 
 export const DeleteFinding = define({
   name: 'DeleteFinding',
+  description: 'Delete a finding; it can be restored from Deleted',
+  // The window asks first: the Delete on a finding (src/ui/findings.tsx)
+  confirms: true,
   input: Target,
   targets: (_s, i) => [i.findingId],
   plan(state, input, ctx) {
@@ -181,8 +200,12 @@ export const DeleteFinding = define({
 
 export const RestoreFinding = define({
   name: 'RestoreFinding',
+  description: 'Put a deleted finding back',
+  confirms: false,
   // `copy`: as on RestoreQuestion
-  input: Target.extend({ copy: z.string().optional() }),
+  input: Target.extend({
+    copy: z.string().optional().describe('Which copy to bring back when two PCs deleted different words'),
+  }),
   targets: (_s, i) => [i.findingId],
   plan(state, input, ctx) {
     const t = state.tombstones[input.findingId] as ShownNote | undefined;
@@ -205,7 +228,9 @@ export const RestoreFinding = define({
 
 export const RestoreFindingSnapshot = define({
   name: 'RestoreFindingSnapshot',
-  input: Target.extend({ snapshot: Finding }),
+  description: 'Put a finding back as it was, which is how Undo takes back a change to it',
+  confirms: false,
+  input: Target.extend({ snapshot: Finding.describe('The finding as it was') }),
   targets: (_s, i) => [i.findingId],
   plan(state, input, ctx) {
     const f = live(state, input);
@@ -225,12 +250,14 @@ export const RestoreFindingSnapshot = define({
  * another PC does to it while the update runs is news the update has not read: it is compared against this when the reply lands.
  */
 const From = z.object({
-  body: z.array(z.string()), reviewed: z.any(),
+  body: z.array(z.string()).describe('The finding\'s detail when the update was asked for'),
+  reviewed: z.any().describe('Who had reviewed it then, or null'),
   /** the sources then: one that is there when the reply lands and was not here was added meanwhile */
-  sources: z.array(Source),
+  sources: z.array(Source).describe('The documents it cited then'),
   /** the "May be out of date" mark then, and the responses on the finding's questions then, each as one string to compare */
-  mark: z.string(), responses: z.string(),
-  markedRound: z.string().optional(),
+  mark: z.string().describe('Its "May be out of date" mark then, as one string to compare'),
+  responses: z.string().describe('The responses on its questions then, as one string to compare'),
+  markedRound: z.string().optional().describe('The check round that had marked it then'),
 });
 const markOf = (f: Finding) => JSON.stringify([f.updated, f.updatedWhy, f.updatedOn ?? null]);
 /** The responses on the questions linked to a finding (a question asked, with no response yet, is nothing to read). A reworded response leaves a mark that already names its question as it is, so the mark alone would not show it. */
@@ -260,6 +287,8 @@ function reassessedMark(finding: Finding, news: boolean, before: string | undefi
 /** Reassess: the model re-reads the finding against the documents and responses now in the deal. Two phases like drafts. */
 export const Reassess = define({
   name: 'Reassess',
+  description: 'Have the model re-read a finding against the deal\'s documents and responses, and propose new detail',
+  confirms: false,
   input: Target,
   targets: (_s, i) => [i.findingId],
   plan(state, input, ctx) {
@@ -284,7 +313,19 @@ export const Reassess = define({
  */
 export const ApplyReassessment = define({
   name: 'ApplyReassessment',
-  input: Target.extend({ requestOpId: z.string(), from: From.optional(), result: z.union([z.object({ body: z.array(z.string()), sources: z.array(Source) }), z.object({ error: z.string() })]) }),
+  description: 'Write the model\'s re-reading of a finding into it, unless a person changed it meanwhile',
+  confirms: false,
+  input: Target.extend({
+    requestOpId: z.string().describe('The operation that asked for the update'),
+    from: From.optional().describe('What the update started from, to tell what changed while it ran'),
+    result: z.union([
+      z.object({
+        body: z.array(z.string()).describe('The new paragraphs of the finding\'s detail'),
+        sources: z.array(Source).describe('The documents the new detail cites'),
+      }),
+      z.object({ error: z.string().describe('Why the update failed') }),
+    ]).describe('The model\'s reply: new detail and sources, or an error'),
+  }),
   targets: (_s, i) => [i.findingId],
   plan(state, input, ctx) {
     const f = live(state, input);
@@ -350,7 +391,12 @@ const attachedReason = (finding: Finding) =>
 /** A document a person attached to a finding: it joins the finding's sources and offers a reassessment. */
 export const AttachDocumentToFinding = define({
   name: 'AttachDocumentToFinding',
-  input: Target.extend({ doc: z.string().min(1), docId: z.string().min(1) }),
+  description: 'Attach a document to a finding as one of its sources',
+  confirms: false,
+  input: Target.extend({
+    doc: z.string().min(1).describe('The name of the document'),
+    docId: z.string().min(1).describe('The id of the document'),
+  }),
   targets: (_s, i) => [i.findingId],
   plan(state, input, ctx) {
     const f = live(state, input);
