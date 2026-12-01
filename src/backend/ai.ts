@@ -696,6 +696,17 @@ function memoSummaryPrompt(
     + 'Name no person. Never write an id.';
 }
 
+/** what a chat says when none of its deals has a document indexed */
+const noneIndexed = (inDeal: boolean) =>
+  inDeal ? 'No documents have been indexed for this deal yet.' : 'No documents have been indexed yet.';
+
+/**
+ * Adding pasted questions needs no documents, so a deal chat with none still goes to the model: it is told there are
+ * none and says so, in these words, if the question needs documents.
+ */
+const noteNoneIndexed = (about: string, none: string) =>
+  `${about}${about ? '\n' : ''}${none} If the question needs documents, answer that: "${none}"`;
+
 export function nodeAi(o: AiOptions) {
   const clock = o.clock ?? (() => new Date().toISOString());
   const L = control.limits;
@@ -2346,12 +2357,15 @@ export function nodeAi(o: AiOptions) {
         if (i.findingId) { const f = await record<{ title: string; body: string[]; sources: Source[] }>('finding', i.findingId); if (f) { about = `This is about the finding "${f.title}": ${f.body.join(' ')}`; must[i.dealId].push(...f.sources.map((s) => s.docId).filter((x): x is string => !!x)); } }
         if (i.questionId) { const q = await record<{ text: string }>('question', i.questionId); if (q) about = `This is about the question "${q.text}".`; }
       }
-      if (!deals.some((d) => o.docs.records(d).length)) return ok({ text: i.dealId ? 'No documents have been indexed for this deal yet.' : 'No documents have been indexed yet.', sources: [] });
+      const addsQuestions = !!i.dealId && !i.findingId && !i.questionId;
+      const empty = !deals.some((d) => o.docs.records(d).length);
+      const none = noneIndexed(!!i.dealId);
+      if (empty && !addsQuestions) return ok({ text: none, sources: [] });
+      if (empty) about = noteNoneIndexed(about, none);
       const said = (list: typeof i.history) => list.map((m) => `${m.role === 'me' ? 'Person' : 'You'}: ${m.text}`).join('\n');
       const history = said(i.history.slice(-control.limits.historyTurns));
       // the chat agent works it out in turns, with search and read (agent.ts); how much was read goes back with the answer, so that "none" is never taken to mean none in the whole data room
       // the person's pasted questions are added only in a deal's own conversation: not on Home, a finding or a question
-      const addsQuestions = !!i.dealId && !i.findingId && !i.questionId;
       return agent.answer({
         deals, withDeal: !i.dealId, model: i.model, message: i.message, about, history, must,
         ...(i.runId ? { runId: i.runId } : {}),

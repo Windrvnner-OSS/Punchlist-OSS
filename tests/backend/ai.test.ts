@@ -229,6 +229,17 @@ async function deal(repo: Repository, id = 'd1', name = 'Project Proseware') { v
 async function finding(repo: Repository, id: string, title: string, extra: object = {}) { val(await repo.transaction({ writes: [{ kind: 'finding', id, data: { id, dealId: 'd1', title, workstream: 'Legal', status: 'open', body: ['As written. [1]'], sources: [], ...extra }, expectedRev: null }], index: { dealId: 'd1', add: [{ kind: 'finding', id }] } })); }
 
 describe('answers', () => {
+  it('takes pasted questions in a deal with no documents indexed, and says so when a question needs documents', async () => {
+    const pasted = ['Is the lock-up ratio 1.2x?', 'Is the lender’s consent needed?'];
+    const turn = (c: Call): unknown => (c.prompt.includes('accepted 2') ? { text: 'Took 2.', sources: [] }
+      : { tool: 'add_questions', questions: pasted });
+    const bare = setup(() => ({ text: 'Took 2.', sources: [] }), { d1: [] }, { turn });
+    expect(val(await bare.ai.answer(ask(pasted.join('\n')))).questions).toEqual(pasted);
+    const needs = setup(() => ({ text: 'x', sources: [] }), { d1: [] }, { turn: () => ({ text: 'x', sources: [] }) });
+    val(await needs.ai.answer(ask('What does the credit agreement say?')));
+    expect(needs.turns[0].prompt).toContain('No documents have been indexed for this deal yet.');
+  });
+
   it('takes pasted questions from the person\'s own messages in a deal\'s chat, and in no other', async () => {
     const credit = doc(1, 'Credit Agreement.pdf', { summary: 'Senior credit agreement.' });
     const earlier = ['Is the lock-up ratio 1.2x?', 'Is the lender’s consent needed?'];
@@ -616,7 +627,7 @@ describe('answers', () => {
   });
 
   it('with nothing indexed, or nothing that matches, no model is asked; and a failure says which kind it is', async () => {
-    const empty = setup(() => ({}), {}); expect(val(await empty.ai.answer(ask('anything'))).text).toBe('No documents have been indexed for this deal yet.'); expect(empty.calls.length).toBe(0);
+    const empty = setup(() => ({}), {}); expect(val(await empty.ai.answer(ask('anything', { findingId: 'f_1' }))).text).toBe('No documents have been indexed for this deal yet.'); expect(empty.calls.length).toBe(0);
     const unmarked = setup(() => ({ text: 'Nothing found on tax.', sources: [] }), { d1: [SIDE, MINUTES] }); expect(val(await unmarked.ai.answer(ask('What is the tax position?'))).text).toBe('Nothing found on tax.'); expect([unmarked.calls.length, unmarked.turns.length]).toEqual([0, 1]);   // nothing matches: no document is read, and the main session says so
     const garbled = setup(() => 'I am sorry, I cannot');
     const g = await garbled.ai.answer(ask('lock-up'));
