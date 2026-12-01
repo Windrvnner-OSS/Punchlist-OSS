@@ -115,6 +115,9 @@ describe('the unresolved actions on a deal of 2,000 questions', { timeout: 120_0
     const before = operations(store);
     const moved = await ApplyUnresolved.run(store, { dealId, ...preview });
     expect(refusal(moved)).toEqual(changedSinceShown(1));
+    // the window's own sentence, word for word
+    expect(refusal(moved)?.message).toBe('1 question changed since, so nothing was added');
+    expect(changedSinceShown(2).message).toBe('2 questions changed since, so nothing was added');
     expect(operations(store)).toBe(before);
     const applied = await ApplyUnresolved.run(store, { dealId, points: preview.points, links: [] });
     expect(applied.ok && applied.value).toMatchObject({ added: preview.points.length });

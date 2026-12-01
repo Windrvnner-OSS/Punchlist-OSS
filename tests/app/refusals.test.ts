@@ -15,9 +15,11 @@ import { DealBrief } from '../../src/app/actions/dealBrief';
 import { DraftAll } from '../../src/app/actions/draftAll';
 import { OpenGaps } from '../../src/app/actions/openGaps';
 import { ApplyChecklistImport, PreviewChecklistImport } from '../../src/app/actions/checklistImport';
+import { NOT_IN_PREVIEW } from '../../src/app/actions/importParts';
 import { ApplyIssuesList, PreviewIssuesList } from '../../src/app/actions/issuesList';
 import { ApplyQaImport, PreviewQaImport } from '../../src/app/actions/qaImport';
 import { ApplyUnresolved, PreviewUnresolved } from '../../src/app/actions/unresolved';
+import { LIST_HAS_NO_ITEMS } from '../../src/app/commands/checklist';
 import { dealQuestions } from '../../src/app/state';
 import type { Failure } from '../../src/domain/result';
 import { largeDeal, make, QUESTIONS, refusal } from './dealKit';
@@ -81,10 +83,20 @@ const rows = (): Row[] => {
     onDeal(PreviewChecklistImport, 'reading a list is not offered', NOT_OFFERED, async ({ made }) =>
       refusal(await PreviewChecklistImport.run(made.store, { layer: 'broad', text: 'Audited accounts' })),
       { readList: undefined }),
-    onDeal(ApplyChecklistImport, 'a position the preview did not return', NOT_OFFERED, async ({ made }) =>
-      refusal(await ApplyChecklistImport.run(made.store, {
-        layer: 'broad', items: [], file: '', remove: [3], revisions: REVIEWED,
-      }))),
+    onDeal(ApplyChecklistImport, 'a position the preview did not return', NOT_OFFERED, async ({ made }) => {
+      const refused = refusal(await ApplyChecklistImport.run(made.store, {
+        layer: 'broad', items: [{ text: 'Audited accounts' }], file: '', remove: [3], revisions: REVIEWED,
+      }));
+      expect(refused?.message).toBe(NOT_IN_PREVIEW);
+      return refused;
+    }),
+    onDeal(ApplyChecklistImport, 'a list of no items', NOT_OFFERED, async ({ made }) => {
+      const refused = refusal(await ApplyChecklistImport.run(made.store, {
+        layer: 'broad', items: [], file: '', revisions: REVIEWED,
+      }));
+      expect(refused?.message).toBe(LIST_HAS_NO_ITEMS);
+      return refused;
+    }),
     {
       action: RequestQuestionDraft, refusal: 'a deal that is not there', expected: MISSING,
       run: async () => {
