@@ -9,8 +9,15 @@ import { MakeDealMemo } from './dealMemo';
 import { ExportFindings } from './exportFindings';
 import { ExportQuestions } from './exportQuestions';
 import { OpenGaps } from './openGaps';
+import { GetDeal, ListDeals } from './readDeals';
+import { GetDocument, ListDocuments } from './readDocuments';
+import { GetFinding, ListFindings } from './readFindings';
+import { GetChecklistItem, ListChecklistItems } from './readItems';
+import { GetQuestion, ListQuestions } from './readQuestions';
 import { RequestQuestionDraft } from './requestQuestionDraft';
 import { UpdateQaLog } from './updateQaLog';
 
 export const ACTIONS = [CheckEverything, MakeDealMemo, DealBrief, OpenGaps, ChecklistStanding, Ask, CheckAnswer,
-  RequestQuestionDraft, DraftAll, ExportQuestions, ExportFindings, UpdateQaLog];
+  RequestQuestionDraft, DraftAll, ListDeals, GetDeal, ListQuestions, GetQuestion,
+  ListFindings, GetFinding, ListChecklistItems, GetChecklistItem, ListDocuments, GetDocument,
+  ExportQuestions, ExportFindings, UpdateQaLog];

@@ -42,7 +42,11 @@ The design uses no event sourcing, no CQRS, and no message bus. A command is a f
 - Every record has a revision number, `rev`, that only increases. A write must name the `rev` it read, or it is refused as a conflict.
 - Text keeps its line breaks; a spreadsheet cell's line break is stored as one "\n". Dates are `YYYY-MM-DD` or empty, and timestamps are full ISO 8601.
 - Records keep any fields that the current build does not recognize. A record from a newer schema than `CURRENT_SCHEMA` is read-only. A record and the journal line that carries it are marked with the lowest schema that holds their content (`schemaOf`, `lineSchema`), so only records with a newer field, such as a draft's citation boundary, are read-only to an older build.
-- Status and response changes go only through `src/domain/transitions.ts`, which commands call and the UI never does. Only a command that a person triggered changes a record's state. The backend adds findings and may mark a finding "to reassess", and nothing more.
+- Status and response changes go only through `src/domain/transitions.ts`, which commands call and the UI never does.
+  A person's changes go through commands.
+  A person decides anything that resolves or closes a record, and anything that changes their own edits or reviews.
+  The backend adds findings and may mark a finding "to reassess".
+  Any automatic update to AI-written content keeps the earlier text.
 
 ## The Store and commands
 
@@ -79,7 +83,11 @@ There is no optimistic state: the screen never shows a change that the repositor
   same name, description, input schema and `confirms` as a command, and a `run(store, input)` that returns its result
   as data. `ACTIONS` (`src/app/actions/all.ts`) lists them, and `CATALOG` (`src/app/catalog.ts`) is the commands and
   actions together, each marked by `kind`. The window reacts to an action's result, for example with a toast; a caller
-  outside the window reads the data.
+  outside the window reads the data. The read actions (`ListDeals`/`GetDeal`, `ListQuestions`/`GetQuestion`,
+  `ListFindings`/`GetFinding`, `ListChecklistItems`/`GetChecklistItem`, `ListDocuments`/`GetDocument`) take a deal by
+  id or name and a question by id or number, refuse a name or number that matches more than one record and list the
+  matches, and page results by `control.limits.searchPage` (`pageOfList`, `src/domain/page.ts`). Documents are the
+  ones a deal's findings cite.
 - `FieldSave` (`src/app/fieldSave.ts`) remembers the value that a field's text was typed over, sends saves, and keeps
   the draft through refusals and changes from elsewhere. `EditField` shows **Keep Mine** and **Take Theirs** when
   the app needs the person to choose.
@@ -91,7 +99,7 @@ The control file, `src/control.ts`, holds every value a deployment may change: t
 ## Ports and adapters
 
 A port is an interface through which the app reaches something outside it, and an adapter is an implementation of a port. The ports in `src/ports/index.ts` are `Repository`, `AiService`, `DocumentService`, `FileSystem`, `SpreadsheetCodec`, `Session`, `LocalStore`, `Clock`, and `Ids`, plus the optional `ConversationStore`, `SharedPlace`, `AiSignIn`, and `QaLogFiles`. Together they form one `Services` object. Fallible operations generally return a `Result`, either `ok` or a typed failure such as `conflict`,
-`unreachable`, or `storageFull`. Optional ports can provide a feature or replace a local fallback.
+`unreachable`, or `storageFull`. A refusal that a caller must tell from another carries a `reason` (`signedOut`: nobody is signed in, so a model call is refused at once; also `diskFull`, `changedElsewhere`, `linkChanged`, `checklistUnread`), so no caller reads the words. Optional ports can provide a feature or replace a local fallback.
 
 The app owns the business rules: statuses, numbering, links, **Undo**, import, and export. Every change reaches the backend as one `Repository.transaction`. There is one `Repository`, the backend's `LogRepository`, which has no Node imports. The browser demo runs it on folders in the window's storage (each browser tab acts as a separate PC), and the tests run it on folders in memory, against the contract tests in `tests/adapters/contract.ts`.
 

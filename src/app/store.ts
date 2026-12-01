@@ -28,7 +28,7 @@ import { conflictLabel, findingName } from './recordLabel';
 import { z } from 'zod';
 import type { Services, ConversationStore } from '../ports';
 import type { Transaction, Loaded, Version, CheckSummary } from '../ports';
-import { ok, fail, rejected, versionsOpen, type Result, type Failure } from '../domain/result';
+import { ok, fail, rejected, versionsOpen, signedOut, type Result, type Failure } from '../domain/result';
 import { Operation, AuditEntry, Deal, Question, Finding, Tombstone, Member, CURRENT_SCHEMA, CLASH_KINDS, memberId, type RecordKind, type Folder } from '../domain/model';
 import { keepUnseen, movedRouteHash } from './recovered';
 import { scopeOfKey } from './conversations';
@@ -119,6 +119,8 @@ const UNWRITTEN = new Set<Failure['kind']>(['unreachable', 'failed', 'storageFul
 const SIGNED_OUT_OK = new Set(['RecordIndexingProgress', 'RecordQaLogExport', 'KeepQaLog', 'SetQaLogFolder']);
 /** commands a field on screen saves through: when one fails, the field itself is marked "Not saved" */
 const FIELD_SAVES = new Set(['EditQuestionField', 'SetResponse', 'EditDeal', 'EditFinding']);
+/** What a refusal says when a deal's records could not be loaded (the Store's retry and the read actions). */
+export const DEAL_LOAD_FAILED = 'The deal could not be loaded. Retry when it is available.';
 /**
  * Every window of this PC shares one journal. While a window has an operation in flight, or a save of its waits, it stamps
  * the shared `alive` key this often; a window not heard from for STALE_MS is gone, and only then is its pending work
@@ -229,7 +231,7 @@ export class Store {
   /**
    * The person's own saves in this window that could not be written (UNWRITTEN), by operation. In the window each reads as
    * failed, with Retry; its journal entry stays pending, so if the app is closed first the next start offers it as
-   * interrupted, with Retry and Discard. The app does not make them by itself: only a person changes a record. A
+   * interrupted, with Retry and Discard. The app does not make them by itself: they are a person's own edits. A
    * field sends its own text again once the app is connected (editField.tsx), and a field's save that goes through
    * settles every earlier one of that field still waiting (`settleField`). A save sent again from where its caller kept it
    * (the same idempotency key) settles the one it repeats. The value is that key, if any.
@@ -353,7 +355,7 @@ export class Store {
     // off; this is the one place that holds for all of them. The app's own record keeping goes on (SIGNED_OUT_OK).
     const ro = this.readOnly();
     if (ro && !opts.system && !SIGNED_OUT_OK.has(command.name)) {
-      return this.refuse({ kind: 'rejected', message: ro }, opts);
+      return this.refuse(signedOut(ro), opts);
     }
     const parsed = command.input.safeParse(rawInput);
     if (!parsed.success) {
@@ -1296,14 +1298,13 @@ export class Store {
     const command = this.commands.get(operation.command);
     if (!command) return;
     const readOnly = this.readOnly();
-    if (readOnly) return this.refuse({ kind: 'rejected', message: readOnly }, opts);
+    if (readOnly) return this.refuse(signedOut(readOnly), opts);
     this.rerun.add(opId);
     try {
       if (operation.dealId) {
         await this.loadDeal(operation.dealId, { gaps: false });
         if (this.state.dealLoad[operation.dealId] !== 'loaded') {
-          const message = 'The deal could not be loaded. Retry when it is available.';
-          return this.refuse({ kind: 'unreachable', message }, opts);
+          return this.refuse({ kind: 'unreachable', message: DEAL_LOAD_FAILED }, opts);
         }
       }
       const result = await this.dispatchAction(command, operation.input as any, {

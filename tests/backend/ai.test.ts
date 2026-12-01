@@ -3019,7 +3019,9 @@ describe('checking everything again', () => {
 
   it('a check held up because no one is signed in says so, not that the service is down', async () => {
     const out = await start({ timing: { lapse: 5000, retryFirst: 20, retryMax: 100, watch: 10, giveUp: 200, retryEvery: 60_000 }, now: () => Date.now() }); out.s.svc.script = () => { throw signedOut(); };
-    const r = await out.s.ai.checkAll({ dealId: 'd1' }); expect(!r.ok && r.error).toEqual({ kind: 'rejected', message: `Waiting for ${SERVICE} sign-in. The check resumes once someone signs in.` });
+    const r = await out.s.ai.checkAll({ dealId: 'd1' }); expect(!r.ok && r.error).toEqual({
+      kind: 'rejected', message: `Waiting for ${SERVICE} sign-in. The check resumes once someone signs in.`, reason: 'signedOut',
+    });
     (out.s.ai as any).close();
   }, 20000);
 
