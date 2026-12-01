@@ -284,8 +284,7 @@ class Answering {
   /**
    * The reason a reply that names in its words a document id the conversation has not opened, or cites a document it
    * has not opened, gives for asking again (#1162, #1665), or false. One it opened that is gone since counts as
-   * opened: `fit` drops its
-   * citation.
+   * opened: `fit` drops its citation.
    */
   private namesUnopenedDoc(text: string): string | false {
     const { kit, run } = this;

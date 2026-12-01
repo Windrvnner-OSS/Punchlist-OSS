@@ -114,11 +114,12 @@ export class KeptConversation {
       kind: 'answer',
       model: question.model,
       ...(fresh ? { system } : { conversation: this.id }),
-      prompt: `${message.prompt}${reason}`,
+      prompt: message.prompt,
       ...(message.files.length ? { files: message.files } : {}),
       ...(this.mode !== 'inline' ? { tools: turn.specs } : {}),
       ...(message.results ? { results: message.results } : {}),
       ...(tried ? { tried } : {}),
+      ...(reason ? { reason } : {}),
       unusable: turn.unusable,
     };
     try {
@@ -223,7 +224,7 @@ export class KeptConversation {
       // so it is asked again as a new conversation, in full, as when the service has lost one; that one is retried as
       // any call is, counting the tries made here, and only while the retry policy has retries (none when set to 0)
       this.forget();
-      return this.ask(turn, tried + 1, (error as { reason?: string }).reason);
+      return this.ask(turn, tried + 1, (error as { reason?: string } | null)?.reason);
     }
     if ((code !== 'gone' && code !== 'toolong') || fresh) throw error;
     // no longer kept, or grown past what one call may send: compacted into a new one

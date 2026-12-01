@@ -1134,7 +1134,7 @@ export function nodeAi(o: AiOptions) {
    * `code: 'gone'` when it no longer has the conversation.
    */
   /** `tried`: tries a turn already had in the conversation it failed in, before the chat asked it again as a new one (agent.ts) */
-  type Talk = Ask & ConverseInput & { tried?: number };
+  type Talk = Ask & ConverseInput & { tried?: number; reason?: string };
   /** a turn's reply as text: its text, or the tool calls it made */
   const conversedText = (r: Conversed) => r.text || JSON.stringify(r.calls ?? '');
   /**
@@ -1153,10 +1153,10 @@ export function nodeAi(o: AiOptions) {
   // may already be part of it (North keeps it), and asking there again would send the turn, and its documents, twice, or an
   // empty turn some services refuse. Not a turn that answers tool calls either: its failure is how a model says it does not
   // take tool results (talkJson steps down to sending them in the message).
-  const converse = async ({ kind, tried, unusable, ...input }: Talk) => {
+  const converse = async ({ kind, tried, unusable, reason, ...input }: Talk) => {
     // a turn inside a search budget still counts against it
     const b = budget.getStore();
-    const tries = reasonedTries();
+    const tries = reasonedTries(reason);
     const once = async () => {
       spend(b);
       const sent = tries.prompted(input);

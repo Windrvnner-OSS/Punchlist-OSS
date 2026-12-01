@@ -36,6 +36,8 @@ export type TalkAsk = Ask & {
   tools?: ToolSpec[];
   results?: { id: string; text: string }[];
   tried?: number;
+  /** why the last try of this turn failed, told to the first try of its new conversation (#1665) */
+  reason?: string;
 };
 /** what a turn of a kept conversation gives back */
 export type Talked = { reply: Record<string, unknown> | null; conversation: string; tokens?: number; calls?: string[] };

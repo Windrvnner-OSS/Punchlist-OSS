@@ -4,8 +4,9 @@ import type { Unusable } from './agentKit';
 import { overlongText, OVER_TARGET_REASON } from './overlongText';
 
 /** the reason a call's last reply failed, kept for its next try; `said` is what an `Unusable` answered */
-export function reasonedTries() {
-  let reason = '';
+/** `first`: a reason the call starts with, when an earlier try of the same question failed (agentTalk.ts) */
+export function reasonedTries(first = '') {
+  let reason = first;
   return {
     /** what the next try adds to its request: the reason the last reply failed, or nothing */
     get reason() {

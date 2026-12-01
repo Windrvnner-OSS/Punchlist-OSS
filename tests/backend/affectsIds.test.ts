@@ -56,11 +56,11 @@ describe('the fast model names what new documents affect by permanent ids (#1162
     ]);
   });
 
-  it('asks again, with the same prompt, when a reply names a label or an id it was not shown', async () => {
+  it('asks again, naming the ids, when a reply names a label or an id it was not shown', async () => {
     const replies = [['F1 N1'], [`f_1 ${NOTICE.docId}x`], [`f_1 ${NOTICE.docId}`]];
     const { s, pass } = await arrive((_c, n) => ({ affected: replies[n - 1] }));
     expect(s.affectCalls.length).toBe(3);
-    expectAskedAgainNaming(s.affectCalls[0].prompt, s.affectCalls[2].prompt);
+    expectAskedAgainNaming(s.affectCalls[0].prompt, s.affectCalls[2].prompt, `${NOTICE.docId}x`);
     expect(pass.marked).toEqual(['f_1']);
   });
 
@@ -181,11 +181,11 @@ describe('the fast model names the findings a response affects by their ids (#11
     expect(s.hearCalls.length).toBe(1);
   });
 
-  it('asks again, with the same prompt, when a reply names a label or an id it was not shown', async () => {
+  it('asks again, naming the ids, when a reply names a label or an id it was not shown', async () => {
     const replies = [['F1 q_12'], ['f_9 q_12'], ['f_1 q_12']];
     const { s, got } = await heard((_c, n) => ({ affected: replies[n - 1] }));
     expect(s.hearCalls.length).toBe(3);
-    expectAskedAgainNaming(s.hearCalls[0].prompt, s.hearCalls[2].prompt);
+    expectAskedAgainNaming(s.hearCalls[0].prompt, s.hearCalls[2].prompt, '"f_9"');
     expect(val(got).marked).toEqual(['f_1']);
   });
 });

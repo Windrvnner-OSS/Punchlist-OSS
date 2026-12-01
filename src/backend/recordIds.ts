@@ -126,9 +126,8 @@ export const docsUnusable = (sent: readonly ShownDoc[], spansDeals: boolean, key
   where: (rec: DocRecord) => string, shown?: readonly string[], gone: readonly GoneDoc[] = []) =>
   (text: string): string | false => {
     const docIds = [...sent.map((x) => x.rec.docId), ...gone.map((g) => g.docId)];
-    const said = shown
-      ? recordIdsIn(text).filter((id) => ![...shown, ...docIds].includes(id))
-      : unsentDocIds(text, docIds);
+    const allowed = shown ? [...shown, ...docIds] : docIds;
+    const said = shown ? recordIdsIn(text).filter((id) => !allowed.includes(id)) : unsentDocIds(text, docIds);
     const goneIds = gone.map((g) => (spansDeals ? `${g.dealId}/${g.docId}` : g.docId));
     return idsNotGiven([...said, ...unsentCitations(readJson(text, keys), sent, spansDeals, where, goneIds)]);
   };

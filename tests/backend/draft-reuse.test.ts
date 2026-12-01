@@ -185,7 +185,7 @@ describe('a draft reuses an answer already given to another party', () => {
     expect(r.text).toBe('The ratio is 1.20x. [1]');
     const asked = s.calls.filter(isDraft);
     expect(asked.length).toBe(2);
-    expectAskedAgainNaming(asked[0].prompt, asked[1].prompt);
+    expectAskedAgainNaming(asked[0].prompt, asked[1].prompt, qid(9));
   });
 
   it.each([['documents', [FA]], ['no document', []]])(
