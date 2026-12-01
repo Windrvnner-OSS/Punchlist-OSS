@@ -12,20 +12,22 @@ Not covered: the on-screen badge and the facts page (mocked first, in dark and l
 checked by script and by eye), and the CLI and MCP programs, which receive every action here through the one action list
 (`ACTIONS`, `CATALOG`; architecture.md, "The Store and commands").
 
-## 1. Rules this design relies on
+## 1. Decisions this design needs
 
-These lines of decisions.md are replaced, in place and by their quoted text, in the pull request that builds the step
-that needs them. This design does not change them.
+This design records no decision: a decision line states what was decided, and these are written into decisions.md in
+the pull request that builds the first step that needs them. Until then the lines below stand.
 
-- "Core documents are worked out on each PC without a model" and the core-family and core-series lines, and the core-set
-  clause of the line that splits the core set and a document's most-used words as the word index does (the word-index
-  part stays). The core set becomes the model's survey (section 8).
-- "The app never rewrites a finding by itself." An automatic re-run of an item, and of a finding it touches, is allowed
-  when a fact changes materially (section 7). It never changes a status a person set, and its update follows the line
-  "An update that replaces the finding's words clears Reviewed and keeps the earlier text under 'Previous version'".
-- A deal keeps a versioned list of facts, each with its source; facts apply at once with no confirmation; a superseded
-  value goes to history and is never deleted; a person can correct a fact; a new document that states a fact differently
-  supersedes the old value.
+- Replaced, in place and by their quoted text: "Core documents are worked out on each PC without a model", the
+  core-family and core-series lines, and the core-set clause of the line that splits the core set and a document's
+  most-used words as the word index does (the word-index part stays). The core set becomes the model's survey
+  (section 8).
+- Replaced: "The app never rewrites a finding by itself." An automatic re-run of an item, and of a finding it touches,
+  is allowed when a fact changes materially (section 7). It never changes a status a person set, and its update follows
+  the line "An update that replaces the finding's words clears Reviewed and keeps the earlier text under 'Previous
+  version'". This is an exception to "only a person changes a record's state", and is recorded as one.
+- Added: a deal keeps a versioned list of facts, each with its source; facts apply at once with no confirmation; a
+  superseded value goes to history and is never deleted; a person can correct a fact; a new document that states a fact
+  differently supersedes the old value. #67's text, where a person confirms each proposed value, is replaced to match.
 
 ## 2. Existing parts, and the path each rule follows
 
@@ -70,8 +72,8 @@ Value  text      the value, as the document states it, or as the person typed it
 ```
 
 - **A fact's id is drawn, not derived.** A derived id would have to be made from the name, and two names that mean the
-  same cannot be told apart without guessing. A fact's identity is therefore its id. Two PCs never write the same fact
-  twice, because every reading is done by one PC (section 4), so no id has to agree between PCs.
+  same cannot be told apart without guessing. A fact's identity is therefore its id. A reading is normally done by one
+  PC (section 4), so no id has to agree between PCs.
 - **The earlier values are inside the record.** They travel with it to a recovered copy and a restore, and the history
   shown for a fact is `earlier`. Audit entries are written as for any record (`created`, `edited` with the old and new
   value, `deleted`, `restored`), but nothing reads a fact's history from them.
@@ -87,7 +89,8 @@ Value  text      the value, as the document states it, or as the person typed it
 
 ## 4. Sync and two versions of a record
 
-- `fact` joins `RecordKind`, `schemaFor`, `KINDS` in `logRepository.ts` and `CLASH_KINDS`, so a fact changed on two PCs,
+- `fact` joins `RecordKind`, `schemaFor`, `KINDS` in `logRepository.ts` and `CLASH_KINDS` (`src/domain/model.ts`), so
+  a fact changed on two PCs,
   or deleted on one and changed on another, shows design B: the person picks a version, then confirms, and until then
   the record takes no edits (decisions.md, the line on a record changed on two PCs). The version not kept is listed
   under Deleted as "Superseded by", as for a question or a finding (`keepAside` and `RestoreVersion` gain `'fact'`).
@@ -97,15 +100,19 @@ Value  text      the value, as the document states it, or as the person typed it
   model's words (`why`) count, as a responder's name does.
 - **One PC does each reading.** Every automatic write comes from a piece of the deal's round (`fact:` pieces, beside
   `item:` and `finding:`), so rendezvous hashing, claiming and taking over by a quiet member already apply. Two PCs do
-  not read the same documents for the same facts. If two ever do write different values for one fact, they are two
-  versions of the record and a person chooses; the app never picks one.
+  not normally read the same documents for the same facts. A reading is written only while its PC still holds the
+  claim on its piece. A piece taken over from a quiet member can still be finished by the first PC when it returns; the
+  result is a second, separate fact, never a lost one, which a person deletes (section 9). If two PCs write different
+  values onto one fact, they are two versions of the record and a person chooses; the app never picks one.
 - **Two PCs deleting or restoring** a fact follow the finding rules unchanged (decisions.md, the lines on the same
   deletion put back on two PCs, #401).
 - **An automatic write to a fact in two versions, or deleted, is not made.** The Store refuses a write to a record in
-  two versions (architecture.md, "The Store and commands", step 3). The reading's result is a kept reply: it stays
-  pending in this PC's journal and is offered with **Retry** and **Discard** as an interrupted action, never dropped
-  (`Store.waitReply`). Once the person has chosen a version, **Retry** writes it against the version they chose. A
-  reading that names a deleted fact is refused by its plan, and is not written.
+  two versions (architecture.md, "The Store and commands", step 3). `ApplyFactReading` joins `KEPT_REPLIES`
+  (`src/app/store.ts`), as `ApplyDraft` is, so its plan is run again against the record as it then stands until it is
+  written or no longer applies. A record in two versions is held (`holdReply`): the reading stays pending in this PC's
+  journal and is written at the next start (`resumeReplies`), or at once when the person has chosen a version
+  (`ResolveConflict` on a fact retries its held readings), or offered as an interrupted action with **Retry** and
+  **Discard**, never dropped. A reading that names a deleted fact is refused by its plan, and is not written.
 - **Old builds.** There is no migration code (architecture.md, "Known limits"). `schemaOf` gives a fact schema 1.
 
 ## 5. Commands, Undo and who can change what
@@ -127,8 +134,8 @@ Value  text      the value, as the document states it, or as the person typed it
 - **An automatic write offers no Undo.** No person acted, so no notice with **Undo** is shown, and notices appear only
   on the PC that acted (decisions.md). The inverse stays in the journal for recovering interrupted work. A person who
   disagrees with a superseded value uses it again with `CorrectFact`, which keeps every value in `earlier`.
-- A correction typed on two PCs from the same value is one version (the bookkeeping above); one typed from different
-  values is two versions and a person chooses.
+- A correction that one person types on two PCs from the same value is one version (the bookkeeping above); one typed
+  from different values, or by two people, is two versions and a person chooses.
 - Each command is in `COMMANDS` or `ACTIONS` with a description, an input schema and `confirms`, so the window, the CLI
   and MCP receive it together. Reads (`ListFacts`, `GetFact` by id or name, paged as other lists are, with each fact's
   `earlier` and `stale`) are actions. A name matching more than one fact is refused with the matches listed, never
@@ -196,14 +203,19 @@ Core   id        k_ derived from the deal (derivedId('k', ['core', dealId])), so
 ```
 
 - **One record per deal, derived id.** It is made once, by the PC that runs the survey, as a piece of a round (as
-  above). It joins `CLASH_KINDS` and `KINDS`. It is never deleted, like a deal's items: a person adds and removes
+  above). Two PCs that each make it before seeing the other's make one record with two versions, and a person
+  chooses (design B). It joins `RecordKind`, `schemaFor`, `KINDS` and `CLASH_KINDS`. It is never deleted, like a
+  deal's items: a person adds and removes
   documents, which is `SetCoreDocuments` (one command, one Undo), never the record.
 - **A person's add and remove stand.** A run's result is the person's added entries, plus the agent's documents
   that are not in `removed`. A removal of an 'ai' entry is kept in `removed`, so the survey does not bring it back; a
   removal of a person's own entry drops it.
-- **The survey** is the check agent's loop (`src/backend/agentCheckLoop.ts`, `agentTree.ts`, `agentFolder.ts`). It
-  browses a folder at a time and opens documents through the per-document description call, so a summary, never the
-  whole text, returns to its conversation. The agent's step limit is the only bound. A survey cut short keeps what it
+- **The survey** is the check agent's loop (`src/backend/agentCheckLoop.ts`, with the folder listing of
+  `agentTree.ts`). It browses a folder at a time, with counts, and never reads a folder whole (the chat agent's folder
+  tool, `agentFolder.ts`, does, and a large one only once the person has agreed). It opens a document through the
+  existing per-document description (`describe` on the documents port, `describeSoon` in `src/backend/ai.ts`: the whole
+  file, once, a short description back), which the survey waits for, so a summary, never the whole text, returns to its
+  conversation. The agent's step limit is the only bound. A survey cut short keeps what it
   found and is not recorded complete (`complete: false`); the next run continues it. A failed run is retried by the
   usual policy and records nothing.
 - **Re-run with new documents.** The one fast call for new documents also names which arrivals are key framing
@@ -212,6 +224,9 @@ Core   id        k_ derived from the deal (derivedId('k', ['core', dealId])), so
   Code writes the new member and takes an 'ai' entry out of `docs` when a link replaces it; the replaced document stays
   searchable. A person's added entry is not taken out by a link. A new core document starts a fact reading of that
   document alone.
+- **What the old core set did is not passed on.** The code-computed core set and its jobs today (breaking ties in
+  ranking, a round's `core`, the progress counts, the Overview Core documents row) are removed by #1585 before this
+  record is built. The new set is read only by the fact reading.
 - **The first run** is a piece of the first pass, after the room is indexed, and its facts reading follows it.
 - **Recovered copy.** The copy's core record takes the copy's own derived id (section 9), not a remapped one.
 - A deal with no core documents found has an empty set and no facts; the person adds documents.
@@ -229,15 +244,17 @@ Core   id        k_ derived from the deal (derivedId('k', ['core', dealId])), so
   stays; the copy re-indexes its documents under the same ids. Facts and their tombstones are copied with their
   earlier values.
 - **History.** `earlier` is the history (section 3), so a fact's whole history is in its record, in the copy, and in
-  the snapshot a restore or an Undo holds.
+  the values a restore or an Undo puts back.
 
 ## 10. The badge and "opened"
 
 A change that makes an item worse shows as a red count on the item and on each place that leads to it, until the item
 is opened. Nothing is written into the chat.
 
-- **"Worse"** is a fixed order of an item's look result (`Outcome` in `src/backend/rounds.ts`): `ok` to `gap`, `ok` to
-  `finding`, and `gap` to `finding`. No other change counts, and there is no score. It is read from the round's look
+- **"Worse"** is a fixed order of an item's look result (`LookedItem.result` in `src/backend/rounds.ts`): `ok` to
+  `gap`, `ok` to
+  `finding`, and `gap` to `finding`. No other change counts (a `held`, `weak` or unsettled
+  look cannot tell, so it counts for nothing), and there is no score. It is read from the round's look
   line, which already holds the result and the previous one (`result` and `was` in `LookedItem`), for a piece whose
   reason is a fact change. No record is added. The item's standing in `itemStanding` (`src/app/state.ts`) follows the
   same results.
@@ -266,7 +283,7 @@ Each needs a test that fails without it, at deal scale (2,000 documents, 100+ fa
   against the version chosen.
 - A fact deleted by a person is not written to by a reading naming it.
 - Two simulated PCs: each reading is done by one PC; two differing values for one fact are two versions.
-- A correction typed on two PCs from the same value is one version.
+- A correction one person types on two PCs from the same value is one version.
 - A deal deleted elsewhere with changes here keeps its facts and its core record in the copy, and the copy finds them.
 - The unseen count survives a restart, clears on opening, and counts a second worse change again.
 - A reading that cites a document or page that does not exist is refused and asked again.
