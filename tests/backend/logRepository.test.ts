@@ -2156,7 +2156,8 @@ describe('a precondition on the set of records under a deal (#410)', () => {
 });
 
 describe('a write that throws keeps its text (#1646)', () => {
-  const question = { kind: 'question' as const, id: 'q1', data: { id: 'q1', dealId: 'd1', text: 'Q' }, expectedRev: null };
+  const data = { id: 'q1', dealId: 'd1', text: 'Q' };
+  const question = { kind: 'question' as const, id: 'q1', data, expectedRev: null };
 
   it('says this PC’s own copy could not be written, then what was thrown', async () => {
     const local = new Mem();

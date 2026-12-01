@@ -2299,10 +2299,10 @@ describe('a failure underneath a document call keeps its text (#1646)', () => {
     const vdr = path.join(root, 'vdr');
     put(vdr, 'Budget.xlsx', MODEL);
     const convert = standInConverter().convert;
-    const a = pc(root, 'office', undefined, { convert });
-    await indexAll(a, vdr);
+    const office = pc(root, 'office', undefined, { convert });
+    await indexAll(office, vdr);
     convert.sheets = async () => { throw new Error('boom'); };
-    const shown = await a.docs.page('d1', { doc: 'Budget.xlsx', docId: idOf(MODEL) }, 'Sheet1!A1');
+    const shown = await office.docs.page('d1', { doc: 'Budget.xlsx', docId: idOf(MODEL) }, 'Sheet1!A1');
     expect(!shown.ok && shown.error).toEqual({ kind: 'failed', message: 'Budget.xlsx could not be opened: boom' });
   });
 
@@ -2310,22 +2310,22 @@ describe('a failure underneath a document call keeps its text (#1646)', () => {
     const root = tmp();
     const vdr = path.join(root, 'vdr');
     put(vdr, 'Draft.docx', 'draft');
-    const a = pc(root, 'office', undefined, { convert: throwing('changes') });
-    await indexAll(a, vdr);
-    const { docId } = a.docs.records('d1').find((record) => record.name === 'Draft.docx')!;
-    const listed = await a.docs.changes('d1', docId);
+    const office = pc(root, 'office', undefined, { convert: throwing('changes') });
+    await indexAll(office, vdr);
+    const { docId } = office.docs.records('d1').find((record) => record.name === 'Draft.docx')!;
+    const listed = await office.docs.changes('d1', docId);
     const message = 'The changes in Draft.docx could not be read: boom';
     expect(!listed.ok && listed.error).toEqual({ kind: 'failed', message });
   });
 
   it('says why the Punchlist folder could not be reached, and what was thrown when it is full', async () => {
-    const a = pc(tmp(), 'office');
-    a.keeper.loaded = () => { throw new Error('boom'); };
-    const reached = await a.docs.cached!();
+    const office = pc(tmp(), 'office');
+    office.keeper.loaded = () => { throw new Error('boom'); };
+    const reached = await office.docs.cached!();
     const message = 'The Punchlist folder could not be reached: boom';
     expect(!reached.ok && reached.error).toEqual({ kind: 'unreachable', message });
-    a.keeper.loaded = () => { throw Object.assign(new Error('no room'), { code: 'ENOSPC' }); };
-    const full = await a.docs.cached!();
+    office.keeper.loaded = () => { throw Object.assign(new Error('no room'), { code: 'ENOSPC' }); };
+    const full = await office.docs.cached!();
     expect(!full.ok && full.error).toEqual({ kind: 'storageFull', message: 'The Punchlist folder is full: no room' });
   });
 });

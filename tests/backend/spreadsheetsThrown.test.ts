@@ -8,7 +8,8 @@ const boom = async () => { throw new Error('boom'); };
 const codec = () => libreOfficeSheets(Object.assign(boom, {
   id: 'stand-in', sheets: boom, workbook: boom, text: boom, document: boom,
 }) as unknown as Converter);
-const refusal = (result: { ok: boolean; error?: { kind: string; message: string } }) => (result.ok ? null : result.error);
+type Outcome = { ok: boolean; error?: { kind: string; message: string } };
+const refusal = (result: Outcome) => (result.ok ? null : result.error);
 
 describe('the spreadsheet service when its converter throws', () => {
   it('reads a workbook as a refusal that names the thrown text', async () => {

@@ -2472,8 +2472,8 @@ describe('the first pass', () => {
     expect(none.calls.length + empty.calls.length + bare.calls.length + none.coreCalls.length + bare.coreCalls.length).toBe(0);
     const lost = setup(usual, undefined, { checklist: () => { throw new Error('file missing'); } });
     await deal(lost.repo);
-    const l = await lost.ai.firstPass('d1');
-    expect(!l.ok && l.error.message).toBe('The checklist could not be read: file missing');
+    const first = await lost.ai.firstPass('d1');
+    expect(!first.ok && first.error.message).toBe('The checklist could not be read: file missing');
     const noDeal = await setup(usual, undefined, { checklist: () => LIST }).ai.firstPass('d1'); expect(!noDeal.ok && noDeal.error.kind).toBe('notFound');
     // only minor documents: the agent reads them and cites them for the items
     const minorReply = (c: Call) => ({
@@ -3274,9 +3274,9 @@ describe('text the model writes is kept as given, edge spaces and tabs included'
 describe('a read of the checks that throws', () => {
   it.each(['gaps', 'progress', 'checklist', 'checked'] as const)('%s fails with the thrown text', async (name) => {
     const shared = new Mem();
-    const s = setup(usual, undefined, { shared, repo: memRepo(clock) });
+    const made = setup(usual, undefined, { shared, repo: memRepo(clock) });
     shared.list = () => { throw new Error('boom'); };
-    const result = await s.ai[name]!('d1');
+    const result = await made.ai[name]!('d1');
     const message = 'The checklist results could not be read: boom';
     expect(!result.ok && result.error).toEqual({ kind: 'failed', message });
   });
