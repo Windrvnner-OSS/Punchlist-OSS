@@ -247,7 +247,8 @@ export async function keepResponseVersion(
   }
 }
 
+/** The name beside a clash is optional: a history that cannot be read leaves it blank (#1643). */
 export async function lastQuestionEditor(store: Store, questionId: string): Promise<string> {
-  const history = await store.services.repo.audit(questionId);
+  const history = await settled(() => store.services.repo.audit(questionId));
   return history.ok ? history.value.at(-1)?.actor ?? '' : '';
 }

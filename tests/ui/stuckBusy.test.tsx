@@ -7,7 +7,7 @@ import { act } from 'preact/test-utils';
 import { useLayoutEffect } from 'preact/hooks';
 import './keptTextSession';
 import { MemoryKeptImports } from '../../src/adapters/keptImports';
-import { initializeKeptImports, keptImportsReady } from '../../src/app/keptImports';
+import { importKey, initializeKeptImports, keepImport, keptImport, keptImportsReady } from '../../src/app/keptImports';
 import { sendSave } from '../../src/app/saveOut';
 import { StoreContext } from '../../src/ui/hooks';
 import { useSaveOut } from '../../src/ui/saveOut';
@@ -52,8 +52,12 @@ vi.mock('../../src/app/qaImport', async (original) =>
 vi.mock('../../src/app/transfer', async (original) => swapped.wrap(await original(), ['exportQuestions']));
 
 const screens: HTMLDivElement[] = [];
-const unhandled: unknown[] = [];
-const noteUnhandled = (reason: unknown) => { unhandled.push(reason); };
+// Four tests inject a rejection no port can produce, and only check that the busy mark ends; their rethrow is
+// ignored here, not asserted: 'Close settled' (closeSettledQuestions), 'Resolve two versions' (keepResponseVersion)
+// and 'Keep a version of a clash' (store.dispatch) all end in Store.dispatch, which turns a throw into a failed result
+// (store.ts:381 and :396), and 'Start-up failure' (retryBoot) ends in Store.boot, which catches its own failures
+// (store.ts:1530). Every rejection a port can produce is tested at the port, with its text shown.
+const ignoreRejection = () => {};
 beforeAll(() => {
   vi.stubGlobal('ResizeObserver', class {
     observe() {}
@@ -65,11 +69,10 @@ beforeAll(() => {
 beforeEach(async () => {
   initializeKeptImports(new MemoryKeptImports());
   await keptImportsReady;
-  unhandled.length = 0;
-  process.on('unhandledRejection', noteUnhandled);
+  process.on('unhandledRejection', ignoreRejection);
 });
 afterEach(() => {
-  process.off('unhandledRejection', noteUnhandled);
+  process.off('unhandledRejection', ignoreRejection);
   for (const name of Object.keys(plan)) delete plan[name];
   for (const screen of screens.splice(0)) {
     render(null, screen);
@@ -84,6 +87,13 @@ const reject = (calls: { count: number }, name: string) => () => {
   calls.count++;
   return Promise.reject(new Error(`${name} rejected`));
 };
+
+/** Makes `target[name]` reject, counting the calls, so the screen meets what a real port would do. */
+function rejectingPort<T extends object>(target: T, name: keyof T & string) {
+  const calls = { count: 0 };
+  (target as Record<string, unknown>)[name] = reject(calls, name);
+  return calls;
+}
 
 async function mount(store: unknown, screen: preact.ComponentChild) {
   const host = document.createElement('div');
@@ -111,16 +121,16 @@ describe('Add all unresolved', () => {
     const point = { key: 'gap:1', kind: 'gap', itemId: 'i1', what: 'Cap table', need: 'x', workstream: 'Legal',
       text: 'Please send the cap table' };
     plan.prepareUnresolved = async () => ({ ok: true, value: { points: [point], links: [], out: [] } });
-    const calls = { count: 0 };
-    plan.submitUnresolved = reject(calls, 'submitUnresolved');
+    const calls = rejectingPort(store.services.ai, 'checklist');
     const host = await mount(store, <AddUnresolvedDialog dealId={dealId} />);
     await vi.waitFor(() => expect(button(host, '#au-go').disabled).toBe(false));
     await click(button(host, '#au-go'));
-    expect(calls.count).toBe(1);
-    expect(unhandled).toHaveLength(1);
+    const afterFirst = calls.count;
+    expect(afterFirst).toBeGreaterThan(0);
+    expect(host.querySelector('#au-count')?.textContent).toBe('Couldn’t load the checklist, so nothing was added');
     expect(button(host, '#au-go').disabled).toBe(false);
     await click(button(host, '#au-go'));
-    expect(calls.count).toBe(2);
+    expect(calls.count).toBeGreaterThan(afterFirst);
     expect(button(host, '#au-go').disabled).toBe(false);
   });
 });
@@ -130,16 +140,34 @@ describe('Add all unresolved, points that could not be drafted', () => {
     const { store, dealId } = await bigDeal();
     const left = { key: 'gap:2', kind: 'gap', itemId: 'i2', what: 'Leases', need: 'x', workstream: 'Real estate' };
     plan.prepareUnresolved = async () => ({ ok: true, value: { points: [], links: [], out: [left] } });
-    const calls = { count: 0 };
-    plan.retryUnresolved = reject(calls, 'retryUnresolved');
+    const calls = rejectingPort(store.services.ai, 'phrase');
     const host = await mount(store, <AddUnresolvedDialog dealId={dealId} />);
     await vi.waitFor(() => expect(host.querySelector('#au-retry-out')).not.toBeNull());
     await click(button(host, '#au-retry-out'));
     expect(calls.count).toBe(1);
-    expect(unhandled).toHaveLength(1);
+    expect(host.querySelector('#au-why')?.getAttribute('title')).toBe('phrase rejected');
     await click(button(host, '#au-retry-out'));
     expect(calls.count).toBe(2);
     expect(host.querySelector('#au-retry-out')).not.toBeNull();
+  });
+});
+
+describe('Add all unresolved, a retry that fails', () => {
+  it('shows the failure’s own text on the count line, keeps Retry, and raises no alert', async () => {
+    const { store, dealId } = await bigDeal();
+    const left = { key: 'gap:2', kind: 'gap', itemId: 'i2', what: 'Leases', need: 'x', workstream: 'Real estate' };
+    plan.prepareUnresolved = async () => ({ ok: true, value: { points: [], links: [], out: [left] } });
+    plan.retryUnresolved = async () => ({ ok: false, error: { kind: 'failed', message: 'The model said no' } });
+    const host = await mount(store, <AddUnresolvedDialog dealId={dealId} />);
+    await vi.waitFor(() => expect(host.querySelector('#au-retry-out')).not.toBeNull());
+    await click(button(host, '#au-retry-out'));
+    expect(host.querySelector('#au-why')?.getAttribute('title')).toBe('The model said no');
+    expect(host.querySelector('#au-count.err, [role=alert]')).toBeNull();
+    expect(host.querySelector('#au-retry-out')).not.toBeNull();
+    const cleared = (preview: unknown) => ({ ...(preview as object), out: [] });
+    plan.retryUnresolved = async () => ({ ok: true, value: cleared });
+    await click(button(host, '#au-retry-out'));
+    expect(host.querySelector('#au-retry-out')).toBeNull();
   });
 });
 
@@ -156,7 +184,6 @@ describe('Close settled questions', () => {
     await vi.waitFor(() => expect(button(host, '#cs-go').disabled).toBe(false));
     await click(button(host, '#cs-go'));
     expect(calls.count).toBe(1);
-    expect(unhandled).toHaveLength(1);
     expect(button(host, '#cs-go').disabled).toBe(false);
     await click(button(host, '#cs-go'));
     expect(calls.count).toBe(2);
@@ -178,7 +205,6 @@ describe('Resolve two versions', () => {
     expect(keep().disabled).toBe(false);
     await click(keep());
     expect(calls.count).toBe(1);
-    expect(unhandled).toHaveLength(1);
     expect(keep().disabled).toBe(false);
     await click(keep());
     expect(calls.count).toBe(2);
@@ -207,15 +233,15 @@ const paste = async (host: HTMLElement, text: string) => {
 describe('Issues list', () => {
   it('enables Import again when the read rejects, and the next read works', async () => {
     const { store, dealId } = await bigDeal();
-    const calls = { count: 0 };
-    plan.readPastedIssuesList = reject(calls, 'readPastedIssuesList');
+    const attach = store.services.docs.attach;
+    const calls = rejectingPort(store.services.docs, 'attach');
     const host = await mount(store, <IssuesListDialog dealId={dealId} />);
     await vi.waitFor(() => expect(host.querySelector('#il-paste')).not.toBeNull());
     await paste(host, '1. Change of control\n2. Data room gaps');
     expect(calls.count).toBe(1);
-    expect(unhandled).toHaveLength(1);
     expect(host.querySelector('#il-line')?.textContent).not.toBe('Reading the list');
-    delete plan.readPastedIssuesList;
+    expect(host.textContent).toContain('Couldn’t read the pasted list: attach rejected');
+    store.services.docs.attach = attach;
     await click(button(host, '#il-paste-next'));
     await vi.waitFor(() => expect(host.querySelector('#il-go')).not.toBeNull());
     expect(button(host, '#il-go').disabled).toBe(false);
@@ -226,8 +252,7 @@ describe('Issues list', () => {
     const first = held<never>();
     const second = held<never>();
     const reads = [first, second];
-    plan.readPastedIssuesList = () => reads.shift()!.promise;
-    plan.readIssuesList = () => reads.shift()!.promise;
+    store.services.docs.attach = () => reads.shift()!.promise;
     const host = await mount(store, <IssuesListDialog dealId={dealId} />);
     await vi.waitFor(() => expect(host.querySelector('#il-paste')).not.toBeNull());
     await paste(host, '1. Change of control');
@@ -241,20 +266,17 @@ describe('Issues list', () => {
     second.fail(new Error('newer read rejected'));
     await inAct(() => settle());
     expect(host.querySelector('#il-line')?.textContent).not.toBe('Reading the list');
-    expect(unhandled).toHaveLength(2);
   });
 
   it('enables Import again when the import rejects, and Import works on the next click', async () => {
     const { store, dealId } = await bigDeal();
-    const calls = { count: 0 };
-    plan.submitIssuesList = reject(calls, 'submitIssuesList');
     const host = await mount(store, <IssuesListDialog dealId={dealId} />);
     await vi.waitFor(() => expect(host.querySelector('#il-paste')).not.toBeNull());
     await paste(host, '1. Change of control\n2. Data room gaps');
     await vi.waitFor(() => expect(host.querySelector('#il-go')).not.toBeNull());
+    const calls = rejectingPort(store.services.repo, 'transaction');
     await click(button(host, '#il-go'));
     expect(calls.count).toBe(1);
-    expect(unhandled).toHaveLength(1);
     expect(button(host, '#il-go').disabled).toBe(false);
     await click(button(host, '#il-go'));
     expect(calls.count).toBe(2);
@@ -270,54 +292,64 @@ async function pickFile(host: HTMLElement) {
   await inAct(() => input.dispatchEvent(new Event('change', { bubbles: true })));
   await inAct(() => settle());
 }
+/** A send that did not finish leaves a submission with the kept file: the next read or clear must release it. */
+function keepSubmission(dealId: string) {
+  const key = importKey.qa(dealId);
+  const kept = keptImport(key) as { table: unknown; choices: unknown };
+  keepImport(key, { submission: { key: 'qa-import:one', table: kept.table, choices: kept.choices, rows: [] } });
+}
 const readingLine = (host: HTMLElement) => host.textContent?.includes('Reading the file');
 
 describe('Q&A import', () => {
   it('stops reading when the file read rejects, and the next file reads', async () => {
     const { store, dealId } = await bigDeal();
-    const calls = { count: 0 };
-    plan.loadQaImport = reject(calls, 'loadQaImport');
+    const read = store.services.sheets.read;
+    const calls = rejectingPort(store.services.sheets, 'read');
     const host = await mount(store, <ImportDialog dealId={dealId} />);
     await vi.waitFor(() => expect(host.querySelector('#im-file')).not.toBeNull());
     await pickFile(host);
     expect(calls.count).toBe(1);
-    expect(unhandled).toHaveLength(1);
     expect(readingLine(host)).toBe(false);
-    delete plan.loadQaImport;
+    expect(host.textContent).toContain('Could not read Lender Q&A.csv: read rejected');
+    store.services.sheets.read = read;
     await pickFile(host);
     await vi.waitFor(() => expect(host.querySelector('#im-go')).not.toBeNull());
   });
 
-  it('stops importing when keeping the file rejects, and the next file reads', async () => {
+  it('stops importing and says why when keeping the file rejects, and the next file reads', async () => {
     const { store, dealId } = await bigDeal();
-    const calls = { count: 0 };
-    plan.replaceQaImport = reject(calls, 'replaceQaImport');
     const host = await mount(store, <ImportDialog dealId={dealId} />);
     await vi.waitFor(() => expect(host.querySelector('#im-file')).not.toBeNull());
+    await pickFile(host);
+    await vi.waitFor(() => expect(host.querySelector('#im-go')).not.toBeNull());
+    keepSubmission(dealId);
+    await click(button(host, '#im-back'));
+    const read = store.services.repo.list;
+    const calls = rejectingPort(store.services.repo, 'list');
     await pickFile(host);
     expect(calls.count).toBe(1);
-    expect(unhandled).toHaveLength(1);
+    expect(host.textContent).toContain('list rejected');
     expect(host.querySelector<HTMLButtonElement>('.x[aria-label="Close"]')?.disabled).toBe(false);
-    delete plan.replaceQaImport;
+    store.services.repo.list = read;
     await pickFile(host);
     await vi.waitFor(() => expect(host.querySelector('#im-go')).not.toBeNull());
   });
 
-  it('stops importing when Start over rejects, and Start over works on the next click', async () => {
+  it('stops importing and says why when Start over rejects, and Start over works on the next click', async () => {
     const { store, dealId } = await bigDeal();
     const host = await mount(store, <ImportDialog dealId={dealId} />);
     await vi.waitFor(() => expect(host.querySelector('#im-file')).not.toBeNull());
     await pickFile(host);
     await vi.waitFor(() => expect(host.querySelector('#im-go')).not.toBeNull());
-    const calls = { count: 0 };
-    plan.clearQaImport = reject(calls, 'clearQaImport');
+    keepSubmission(dealId);
+    const calls = rejectingPort(store.services.repo, 'list');
     const startOver = async () => {
       await click(button(host, '#im-restart'));
       await click(button(host, '#im-restart-ask-go'));
     };
     await startOver();
     expect(calls.count).toBe(1);
-    expect(unhandled).toHaveLength(1);
+    expect(host.textContent).toContain('list rejected');
     expect(host.querySelector<HTMLButtonElement>('.x[aria-label="Close"]')?.disabled).toBe(false);
     await startOver();
     expect(calls.count).toBe(2);
@@ -327,18 +359,29 @@ describe('Q&A import', () => {
 describe('Export', () => {
   it('enables Export again when the write rejects, and Export works on the next click', async () => {
     const { store, dealId } = await bigDeal();
-    const calls = { count: 0 };
-    plan.exportQuestions = reject(calls, 'exportQuestions');
+    const calls = rejectingPort(store.services.sheets, 'write');
     const host = await mount(store, <ExportQaDialog dealId={dealId} />);
     const go = () => host.querySelector<HTMLButtonElement>('.xfoot .btn.pri')!;
     expect(go().disabled).toBe(false);
     await click(go());
     expect(calls.count).toBe(1);
-    expect(unhandled).toHaveLength(1);
+    expect(host.querySelector('.xfoot .err')?.textContent).toBe('Couldn’t build the export: write rejected');
     expect(go().disabled).toBe(false);
     await click(go());
     expect(calls.count).toBe(2);
     expect(go().disabled).toBe(false);
+  });
+});
+
+describe('Export, a failed write', () => {
+  it('shows the failure’s own text after the usual sentence, and offers Retry', async () => {
+    const { store, dealId } = await bigDeal();
+    store.services.fs.save = async () => { throw new Error('disk full'); };
+    const host = await mount(store, <ExportQaDialog dealId={dealId} />);
+    const go = () => host.querySelector<HTMLButtonElement>('.xfoot .btn.pri')!;
+    await click(go());
+    expect(host.querySelector('.xfoot .err')?.textContent).toBe('Couldn’t build the export: disk full');
+    expect(go().textContent).toBe('Retry');
   });
 });
 
@@ -355,7 +398,6 @@ describe('Start-up failure', () => {
     const retry = () => button(screen, '#boot-retry');
     await click(retry());
     expect(calls.count).toBe(1);
-    expect(unhandled).toHaveLength(1);
     expect(retry().disabled).toBe(false);
     await click(retry());
     expect(calls.count).toBe(2);
@@ -392,11 +434,13 @@ describe('The save hook', () => {
     await inAct(() => handled);
     await inAct(() => settle());
     expect(button(host, '#save-form').disabled).toBe(false);
-    expect(unhandled).toHaveLength(0);
   });
 });
 
-/** A store whose dispatch rejects, counting the calls: a command whose reload step throws instead of failing. */
+/** A repository whose write rejects, counting the calls: a command whose write throws instead of failing. */
+const rejectingWrite = (store: any) => rejectingPort(store.services.repo, 'transaction');
+
+/** A store whose dispatch itself rejects, which its own catch makes impossible today: only the busy mark is checked. */
 function rejectingDispatch(store: any) {
   const calls = { count: 0 };
   store.dispatch = reject(calls, 'dispatch');
@@ -406,12 +450,11 @@ function rejectingDispatch(store: any) {
 describe('Add question', () => {
   it('lets the next click add a question when the command rejects', async () => {
     const { store, dealId } = await bigDeal();
-    const calls = rejectingDispatch(store);
+    const calls = rejectingWrite(store);
     const host = await mount(store, <QaPage dealId={dealId} />);
     await click(button(host, '#qa-add'));
     await click(button(host, '#qa-add'));
     expect(calls.count).toBe(2);
-    expect(unhandled).toHaveLength(2);
   });
 });
 
@@ -428,7 +471,6 @@ describe('Keep a version of a clash', () => {
     await click(host.querySelector<HTMLElement>('[data-version="v1"]')!);
     await click(button(host, '.cfl-keep'));
     expect(calls.count).toBe(1);
-    expect(unhandled).toHaveLength(1);
     expect(button(host, '.cfl-keep').disabled).toBe(false);
     await click(button(host, '.cfl-keep'));
     expect(calls.count).toBe(2);

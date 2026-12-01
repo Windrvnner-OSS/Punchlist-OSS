@@ -146,8 +146,8 @@ function layoutView(
 /** Recover the old layout's source positions from the same saved bytes, without altering its accepted preview. */
 async function restorePositions(store: Store, table: ImportTable) {
   const { name, bytes, sheet, headerRow, columns } = table;
-  const read = await readImportBytes(store, name, bytes, { sheet, headerRow }).catch(() => null);
-  if (!read?.ok || read.value.sheet !== sheet || read.value.headerRow !== headerRow) return table;
+  const read = await readImportBytes(store, name, bytes, { sheet, headerRow });
+  if (!read.ok || read.value.sheet !== sheet || read.value.headerRow !== headerRow) return table;
   if (columns.length !== read.value.columns.length) return table;
   if (!columns.every((heading, index) => heading === read.value.columns[index])) return table;
   return { ...table, cols: read.value.cols };

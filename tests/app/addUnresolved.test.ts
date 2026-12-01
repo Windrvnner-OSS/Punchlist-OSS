@@ -79,11 +79,12 @@ it('retries only the missing question and keeps the selected link, unchecked poi
   const selection = preview.links[0];
   const linked = new Map([[selection.point.key, linkApproval(selection)]]);
   const old = selectUnresolved(preview, off, linked);
-  expect(await retryUnresolved(store, dealId, preview.out)).toBeUndefined();
+  const refused = await retryUnresolved(store, dealId, preview.out);
+  expect(refused.ok === false && refused.error.message).toContain('left a point without a question');
   expect(selectUnresolved(preview, off, linked)).toEqual(old);
   available = true;
   const update = await retryUnresolved(store, dealId, preview.out);
-  const ready = update?.(preview);
+  const ready = update.ok ? update.value(preview) : undefined;
   expect(requested.at(-1)).toEqual([missing]);
   expect(ready?.out).toEqual([]);
   expect(ready?.points[4].text).toBe(missing);
@@ -110,4 +111,14 @@ it('writes nothing if a selected gap settles after the preview and narrows the s
   if (result.kind !== 'changed') throw new Error('Expected the stale preview to be refused');
   expect(Object.values(store.get().questions)).toEqual([]);
   expect(narrowUnresolved(preview, result)?.points).toEqual(preview.points.slice(1));
+});
+
+it('says why a rejected phrase call failed, with its own text', async () => {
+  const env = await fixture((call) => ({ items: reply(call) }));
+  const { store, dealId } = env;
+  const { preview } = await previewOf(env);
+  store.services.ai.phrase = async () => { throw new Error('model gone'); };
+  const unphrased = preview.points.slice(0, 1).map((point) => ({ ...point, what: 'A point never phrased' }));
+  const retried = await retryUnresolved(store, dealId, unphrased as never);
+  expect(retried.ok ? '' : retried.error.message).toBe('model gone');
 });

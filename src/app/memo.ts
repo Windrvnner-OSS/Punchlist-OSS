@@ -15,6 +15,7 @@ import { safeFileName } from '../domain/importExport';
 import { localYmd } from '../domain/model';
 import { AI_LABEL, SERVICE, control } from '../control';
 import { ok, fail, rejected, type Failure, type Result } from '../domain/result';
+import { errorText, failedWith } from './settled';
 
 /**
  * The checklist as the memo counts it: each row under the list it comes from (the first of its lists, general first, as
@@ -42,8 +43,8 @@ type MemoWrite = { id: string; bytes: Uint8Array; name: string; kind: typeof WOR
 async function writeMemo(store: Store, memo: MemoWrite): Promise<Result<'saved'>> {
   try {
     return await store.services.fs.writePicked!(memo.id, memo.bytes);
-  } catch {
-    return fail({ kind: 'failed', message: 'Couldn’t save the file' });
+  } catch (error) {
+    return failedWith('Couldn’t save the file', error);
   }
 }
 
@@ -107,8 +108,8 @@ async function chooseMemoDestination(store: Store, memo: MemoWrite): Promise<Res
     const picked = await store.services.fs.pickSave!(memo.name, [memo.kind]);
     if (!picked.ok) return picked;
     return ok(picked.value ? { ...memo, id: picked.value.id } : null);
-  } catch {
-    return fail({ kind: 'failed', message: 'Couldn’t choose where to save the memo' });
+  } catch (error) {
+    return failedWith('Couldn’t choose where to save the memo', error);
   }
 }
 
@@ -182,8 +183,8 @@ export async function memoOnce(
   pressed.add(dealId);
   try {
     return await makeMemo(store, dealId, working, writing);
-  } catch {
-    return fail({ kind: 'failed', message: 'Couldn’t make the deal memo' });
+  } catch (error) {
+    return fail({ kind: 'failed', message: errorText(error) });
   } finally {
     pressed.delete(dealId);
   }
@@ -205,7 +206,6 @@ export async function runMemo(store: Store, dealId: string): Promise<void> {
     return;
   }
   const retry = { label: 'Retry', run: () => void runMemo(store, dealId) };
-  const message = result.error.kind === 'unreachable' ? `Couldn’t make the deal memo: ${SERVICE} could not be reached`
-    : 'Couldn’t make the deal memo';
-  store.toast(message, 'warn', retry);
+  const why = result.error.kind === 'unreachable' ? `${SERVICE} could not be reached` : result.error.message;
+  store.toast(`Couldn’t make the deal memo: ${why}`, 'warn', retry);
 }

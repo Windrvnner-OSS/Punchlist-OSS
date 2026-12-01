@@ -194,11 +194,7 @@ function fileReading(store: Store, dealId: string, qa: QaImportState) {
     const mine = ++token.current;
     setBusy('reading');
     setError('');
-    const read = await loadQaImport(store, dealId, file).catch((error) => {
-      // a newer call or the dialog closing owns the mark now (#1633)
-      if (token.current === mine) setBusy('');
-      throw error;
-    });
+    const read = await loadQaImport(store, dealId, file);
     if (token.current !== mine) return;   // the dialog moved on while the file was read
     if (!read.ok) {
       setBusy('');

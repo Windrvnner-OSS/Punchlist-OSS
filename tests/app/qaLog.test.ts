@@ -12,7 +12,7 @@ import { Undo } from '../../src/app/commands/undo';
 import { dealQuestions, qaKept, qaVersions, qaChanged } from '../../src/app/state';
 import { RestoreVersion, entriesOf } from '../../src/app/commands/keptVersions';
 import {
-  keepImportedLog, chooseVersion, exportQaLog, logName, logOf, logChoice, logTakenBy,
+  keepImportedLog, chooseLogFolder, chooseVersion, exportQaLog, updateQaLog, logName, logOf, logChoice, logTakenBy,
 } from '../../src/app/qaLog';
 import { suggestMapping } from '../../src/domain/importExport';
 import { ok, fail } from '../../src/domain/result';
@@ -500,5 +500,32 @@ describe('a deal\'s Q&A log', () => {
     const { f, made } = files(); const { store, dealId } = await make(f, [], null);
     expect(await exportQaLog(store, dealId)).toEqual({ ok: true, value: { status: 'canceled' } });
     expect(made).toEqual([]);
+  });
+  it('is not made, and says why, when the workbook cannot be written', async () => {
+    const { f: qaLogs, made } = files();
+    const { store, dealId } = await make(qaLogs, ['X:\\Deals\\Proseware\\Q&A v2'], null);
+    store.services.sheets = { ...store.services.sheets, write: async () => { throw new Error('boom'); } };
+    const result = await exportQaLog(store, dealId);
+    expect(result.ok ? '' : result.error.message).toBe('boom');
+    expect(made).toEqual([]);
+  });
+  it('says why the folder picker failed, with its own text', async () => {
+    const { store, dealId } = await make(files().f);
+    store.services.fs = { ...store.services.fs, pickFolders: async () => { throw new Error('picker gone'); } };
+    const chosen = await chooseLogFolder(store, dealId);
+    expect(chosen.ok ? '' : chosen.error.message).toBe('picker gone');
+  });
+  it('announces a failed update with the text when a log file call rejects', async () => {
+    const { f } = files();
+    const created = { ...f, create: async (): Promise<never> => { throw new Error('create gone'); } };
+    const { store, dealId } = await make(created, ['X:\\Deals\\Proseware\\Q&A v2'], null);
+    const announced: unknown[] = [];
+    const announce = (heard: unknown) => {
+      announced.push(heard);
+      return undefined;
+    };
+    const outcome = await updateQaLog(store, dealId, { announce });
+    expect(outcome).toMatchObject({ kind: 'failed', error: { message: 'create gone' } });
+    expect(announced).toEqual([outcome]);
   });
 });

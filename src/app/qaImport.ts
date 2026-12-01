@@ -1,5 +1,6 @@
 import type { Operation } from '../domain/model';
 import { fail, ok, type Result } from '../domain/result';
+import { settled } from './settled';
 import {
   IMPORT_FIELDS, parseDate, prepareImport, type ImportRow, type Mapping, type Prepared,
 } from '../domain/importExport';
@@ -109,15 +110,26 @@ export async function clearQaImport(store: Store, key: string) {
   return ok(undefined);
 }
 
-async function releaseQaAttempt(store: Store, key: string) {
+/**
+ * The correlation is retired once the kept file is gone. A failure here is logged, not shown: the file is already
+ * cleared, and the operation keeps its correlation until a later `releaseImport` of the same key (#1643).
+ */
+function retireLater(store: Store, correlation: string) {
+  store.releaseImport(correlation).catch((error) => console.warn('retiring an import failed', error));
+}
+
+async function releaseQaAttempt(store: Store, key: string): Promise<Result<undefined>> {
   const submitted = savedSubmission(key);
   if (!submitted) return ok(undefined);
-  const journalReady = await store.releaseImport(submitted.key, { abandon: true });
-  if (!journalReady || !await dropSavedImport(key)) {
-    return fail({ kind: 'failed', message: 'Couldn’t clear the previous import. Try again.' });
-  }
-  void store.releaseImport(submitted.key);
-  return ok(undefined);
+  // a repository or kept-file call that rejects is a failed result with its own text (#1643)
+  return settled(async () => {
+    const journalReady = await store.releaseImport(submitted.key, { abandon: true });
+    if (!journalReady || !await dropSavedImport(key)) {
+      return fail({ kind: 'failed', message: 'Couldn’t clear the previous import. Try again.' });
+    }
+    retireLater(store, submitted.key);
+    return ok(undefined);
+  });
 }
 
 /** Another deal's Q&A log is refused before its file is read (#38). */
@@ -193,12 +205,13 @@ export async function submitQaImport(
       const message = 'This import already started. Its original choices have been restored.';
       return { ok: false, error: { kind: 'rejected', message }, restore: chosen.value.restore };
     }
-    const retained = chosen.value === saved ? {} : { ...current };
-    return await finishKeptSubmission(key, chosen.value, {
+    const submission = chosen.value;
+    const retained = submission === saved ? {} : { ...current };
+    return await settled(() => finishKeptSubmission(key, submission, {
       importRows: (submission) => resumeSubmission(store, dealId, submission),
       keepLog: (submission) => makeTheLog(store, dealId, submission),
       release: (correlation) => store.releaseImport(correlation),
-    }, retained);
+    }, retained));
   } finally {
     submitting.delete(key);
   }

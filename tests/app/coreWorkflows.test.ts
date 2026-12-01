@@ -131,7 +131,7 @@ it('scans a folder, matches its deal, imports lender issues, and adds the result
   expect(preview.out).toHaveLength(1);
   const retry = await retryUnresolved(store, dealId, preview.out);
   expect(phrase.mock.calls[1][0].items).toEqual(phrase.mock.calls[0][0].items.slice(0, 1));
-  const ready = retry?.(preview);
+  const ready = val(retry)(preview);
   expect(ready?.out).toEqual([]);
   expect(await submitUnresolved(store, dealId, ready!)).toEqual({ kind: 'added' });
   const questions = dealQuestions(store.get(), dealId);

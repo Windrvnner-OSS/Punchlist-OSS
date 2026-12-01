@@ -9,6 +9,7 @@
  */
 import { control } from '../control';
 import { dialogReportsFailure, resumeQaImportStep } from './qaImportJournal';
+import { errorText, settled } from './settled';
 import type { Store } from './store';
 import { localYmd, type QaLog, type Question } from '../domain/model';
 import { dealQuestions, dealTwin, qaChanged, qaKept } from './state';
@@ -164,7 +165,9 @@ export async function chooseVersion(store: Store, dealId: string, questionId: st
 /** a folder, from the folder picker; null when the person cancels */
 async function pickFolder(store: Store): Promise<Result<string | null>> {
   const pick = store.services.fs.pickFolders; if (!pick) return fail({ kind: 'rejected', message: 'Folders can only be chosen in the desktop app' });
-  const r = await pick(); if (!r.ok) return r; return ok(r.value[0] || null);
+  const picked = await settled(() => pick());
+  if (!picked.ok) return picked;
+  return ok(picked.value[0] || null);
 }
 
 /** where the log is now, when it has moved: the folder picker, for a person to choose; null when they cancel */
@@ -178,9 +181,14 @@ export async function chooseLogFolder(store: Store, dealId: string): Promise<Res
 async function startLog(store: Store, dealId: string): Promise<Result<QaLog | null>> {
   const files = store.services.qaLogs!; const d = store.get().deals[dealId]; if (!d) return fail({ kind: 'notFound', message: 'Deal not found' });
   const folder = await pickFolder(store); if (!folder.ok || !folder.value) return folder.ok ? ok(null) : folder;
-  const grid = questionsSheet(dealQuestions(store.get(), dealId)); const w = await store.services.sheets.write('Q&A log', grid); if (!w.ok) return w;
+  const grid = questionsSheet(dealQuestions(store.get(), dealId));
+  const workbook = await settled(() => store.services.sheets.write('Q&A log', grid));
+  if (!workbook.ok) return workbook;
   const twin = dealTwin(store.get(), d, true).replace(/[\\/:*?"<>|]/g, ' ');   // a deal that shares its name says which it is, so the two logs' files differ
-  const name = `${d.name}${twin ? ` (${twin})` : ''} Q&A log`; const made = await files.create({ folder: folder.value, file: `${name}.${w.value.ext}`, bytes: w.value.bytes }); if (!made.ok) return made;
+  const name = `${d.name}${twin ? ` (${twin})` : ''} Q&A log`;
+  const { ext, bytes } = workbook.value;
+  const made = await files.create({ folder: folder.value, file: `${name}.${ext}`, bytes });
+  if (!made.ok) return made;
   const columns = grid[0].map(String);
   const log = {
     name, file: made.value.file, folder: folder.value, sheet: 'Q&A log', headerRow: 1,
@@ -270,7 +278,16 @@ type ExportResult = Result<ExportOutcome> & { unmerged?: number };
 
 export function exportQaLog(store: Store, dealId: string, place?: PlaceKept): Promise<ExportResult> {
   return runLogUpdate(store, dealId, fail(rejected('Q&A log is being updated')),
-    () => writeQaLog(store, dealId, place));
+    () => writeQaLogSettled(store, dealId, place));
+}
+
+/** A log file, folder or workbook call that rejects is a failed result with its own text (#1643). */
+async function writeQaLogSettled(store: Store, dealId: string, place?: PlaceKept): Promise<ExportResult> {
+  try {
+    return await writeQaLog(store, dealId, place);
+  } catch (error) {
+    return fail({ kind: 'failed', message: errorText(error) });
+  }
 }
 
 async function writeQaLog(store: Store, dealId: string, place?: PlaceKept): Promise<ExportResult> {
@@ -445,7 +462,7 @@ async function attemptQaLog(store: Store, dealId: string, options: UpdateOptions
     }
     // A background retry never starts a replacement log if the deal or its log has since gone.
     if (automatic && !logOf(store, dealId)) return { kind: 'canceled' };
-    const result = await writeQaLog(store, dealId, options.place);
+    const result = await writeQaLogSettled(store, dealId, options.place);
     let outcome: QaLogUpdateOutcome;
     if (!result.ok) outcome = { kind: 'failed', error: result.error, unmerged: result.unmerged ?? 0 };
     else if (result.value.status === 'written') outcome = writtenOutcome(store, dealId, result.value);
