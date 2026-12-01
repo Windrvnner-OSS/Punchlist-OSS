@@ -18,12 +18,17 @@ const ids = { next: (prefix: string) => `${prefix}_01HXXXXXXXXXXXXXXXXV${String(
 export const FINDINGS = 150;
 export const QUESTIONS = 2000;
 
-type Overrides = { ai?: Record<string, unknown>; fs?: Partial<FileSystem>; document?: SpreadsheetCodec['document'] };
+type Overrides = {
+  repo?: ReturnType<typeof memRepo>;
+  ai?: Record<string, unknown>;
+  fs?: Partial<FileSystem>;
+  document?: SpreadsheetCodec['document'];
+};
 
-/** A Store over the mock services, with `overrides` laid over the model service, the files and the Word maker. */
+/** A Store over the mock services, with `overrides` laid over the repository, the model service, the files and Word. */
 export function make(overrides: Overrides = {}) {
   const opts: MockOptions = { latency: [0, 0] };
-  const repo = memRepo(clock.now);
+  const repo = overrides.repo ?? memRepo(clock.now);
   const fs: FileSystem = {
     pickFolders: null,
     pathFor: null,

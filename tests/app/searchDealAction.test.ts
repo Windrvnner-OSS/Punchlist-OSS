@@ -5,11 +5,9 @@ import { CATALOG } from '../../src/app/catalog';
 import { SearchDeal } from '../../src/app/actions/searchDeal';
 import { ReadCitedPage } from '../../src/app/actions/readCitedPage';
 import { CreateFinding } from '../../src/app/commands/findings';
+import { SetDealMember } from '../../src/app/commands/members';
 import { allHits, GROUP_PAGE } from '../../src/app/search';
-import { Store } from '../../src/app/store';
-import { MemoryLocal } from '../../src/adapters/local';
-import { csvCodec } from '../../src/adapters/spreadsheet';
-import { mockAi, mockDocId, mockDocuments, mockSession } from '../../src/adapters/mocks';
+import { mockDocId } from '../../src/adapters/mocks';
 import { FINDINGS, largeDeal, make, refusal } from './dealKit';
 
 /** Two large deals that repeat each other's words: the second must never answer a search of the first. */
@@ -106,18 +104,7 @@ describe('the search deal action', () => {
 
   it('loads the deal itself when the store has not loaded it', async () => {
     const made = await twoDeals();
-    const opts = { latency: [0, 0] as [number, number] };
-    const fresh = new Store({
-      repo: made.repo,
-      ai: mockAi(opts, made.repo) as any,
-      docs: mockDocuments(opts),
-      fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) },
-      sheets: csvCodec,
-      session: mockSession(opts),
-      local: new MemoryLocal(),
-      clock: { now: () => new Date().toISOString() },
-      ids: { next: (prefix: string) => `${prefix}_01HXXXXXXXXXXXXXXXXW${Math.random().toString(36).slice(2, 8)}` },
-    });
+    const fresh = make({ repo: made.repo }).store;
     await fresh.boot();
     const result = await SearchDeal.run(fresh, { dealId: made.first, query: 'finding' });
     expect(result.ok && result.value.total).toBe(FINDINGS);
@@ -127,8 +114,7 @@ describe('the search deal action', () => {
     const made = await twoDeals();
     const unknown = await search(made, { query: 'finding' }, 'd_nothing');
     expect(refusal(unknown)).toMatchObject({ kind: 'notFound', message: 'Deal not found' });
-    const member = Object.values(made.store.get().members).find((entry) => entry.dealId === made.second)!;
-    made.store.get().members[member.id] = { ...member, on: false };
+    await made.store.dispatch(SetDealMember, { dealId: made.second, on: false }, { quiet: true });
     const notMine = await search(made, { query: 'finding' }, made.second);
     expect(refusal(notMine)).toMatchObject({ kind: 'notFound', message: 'This deal is not in your deals' });
   });
