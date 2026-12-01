@@ -12,14 +12,11 @@ import { csvCodec } from '../../src/adapters/spreadsheet';
 import { readCsv } from '../../src/domain/sheets';
 import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
 import { CreateDeal, EditDeal } from '../../src/app/commands/deals';
-import { CreateQuestion, EditQuestionField, SetResponse } from '../../src/app/commands/questions';
+import { SetResponse } from '../../src/app/commands/questions';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
-import { registry } from '../../src/app/commands/undo';
 import { dealQuestions } from '../../src/app/state';
 import { prepareImport, suggestMapping } from '../../src/domain/importExport';
 
-const COMMANDS = [CreateDeal, EditDeal, CreateQuestion, EditQuestionField, SetResponse, ImportQuestions];
-for (const c of COMMANDS) registry.set(c.name, c);
 let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 17, 14, 0, 0, t++)).toISOString() };
 let seq = 0; const ids = { next: (p: string) => `${p}_01HRRRRRRRRRRRRRRRR${String(seq++).padStart(7, '0')}` };
 // two other PCs, one clock three hours ahead of this PC's and one two hours behind
@@ -30,7 +27,7 @@ const tick = (ms = 30) => act(() => new Promise<void>((r) => setTimeout(r, ms)))
 
 function start(kv: Disk = disk()) {
   const opts = { latency: [0, 0] as [number, number] }; const repo = memRepo(clock.now, kv);
-  const store = new Store({ repo, ai: mockAi(opts, repo), docs: mockDocuments(opts), fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec, session: mockSession(opts), local: new MemoryLocal(), clock, ids }, COMMANDS);
+  const store = new Store({ repo, ai: mockAi(opts, repo), docs: mockDocuments(opts), fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec, session: mockSession(opts), local: new MemoryLocal(), clock, ids });
   return { store, repo, kv };
 }
 const rows = (n: number) => { const csv = ['No.,Question,Response', ...Array.from({ length: n }, (_, k) => `${k + 1},"Question ${k + 1}.",`)].join('\n'); const tbl = readCsv(new TextEncoder().encode(csv)); if (!tbl.ok) throw new Error('csv'); return prepareImport(tbl.value.rows, suggestMapping(tbl.value.columns)).rows; };
