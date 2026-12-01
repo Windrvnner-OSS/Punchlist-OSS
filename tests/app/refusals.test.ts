@@ -25,6 +25,7 @@ import { UpdateQaLog } from '../../src/app/actions/updateQaLog';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { dealQuestions } from '../../src/app/state';
 import type { Failure } from '../../src/domain/result';
+import type { DocumentService } from '../../src/ports';
 import { failDealLoads, largeDeal, make, QUESTIONS, refusal, twoDealsOfOneName, withTwinQuestion } from './dealKit';
 
 type Expected = { kind: Failure['kind']; reason?: string };
@@ -40,11 +41,13 @@ const CANNOT_REFUSE = ['ListDeals'];
 
 const MISSING = { kind: 'notFound' } as const;
 const NOT_OFFERED = { kind: 'rejected' } as const;
+/** a document service that cannot list the data room */
+const NO_LIST = { list: undefined };
 const SIGNED_OUT = { kind: 'rejected', reason: 'signedOut' } as const;
 
 /** The deal the rows share: 2,000 questions and 150 findings, built once. */
-async function sharedDeal(ai: Record<string, unknown> = {}) {
-  const made = make({ ai });
+async function sharedDeal(ai: Record<string, unknown> = {}, docs: Partial<DocumentService> = {}) {
+  const made = make({ ai, docs });
   const dealId = await largeDeal(made);
   const questionId = dealQuestions(made.store.get(), dealId)[0].id;
   return { made, dealId, questionId };
@@ -53,8 +56,9 @@ async function sharedDeal(ai: Record<string, unknown> = {}) {
 const rows = (): Row[] => {
   const gone = { dealId: 'nope' };
   const onDeal = (action: Action<any, any, any>, refusalName: string, expected: Expected,
-    run: (shared: Awaited<ReturnType<typeof sharedDeal>>) => Promise<Failure | null | undefined>, ai = {}): Row => ({
-    action, refusal: refusalName, expected, run: async () => run(await sharedDeal(ai)),
+    run: (shared: Awaited<ReturnType<typeof sharedDeal>>) => Promise<Failure | null | undefined>, ai = {},
+    docs: Partial<DocumentService> = {}): Row => ({
+    action, refusal: refusalName, expected, run: async () => run(await sharedDeal(ai, docs)),
   });
   const noDeal = (action: Action<any, any, any>, input: object): Row => ({
     action, refusal: 'a deal that is not there', expected: MISSING,
@@ -75,6 +79,10 @@ const rows = (): Row[] => {
     noReadDeal(GetChecklistItem, { item: 'i' }),
     noReadDeal(ListDocuments),
     noReadDeal(GetDocument, { document: 'd' }),
+    onDeal(ListDocuments, 'a backend that does not list documents', NOT_OFFERED, async ({ made, dealId }) =>
+      refusal(await ListDocuments.run(made.store, { deal: dealId })), {}, NO_LIST),
+    onDeal(GetDocument, 'a backend that does not list documents', NOT_OFFERED, async ({ made, dealId }) =>
+      refusal(await GetDocument.run(made.store, { deal: dealId, document: 'd' })), {}, NO_LIST),
     onDeal(GetQuestion, 'a question number that is not there', MISSING, async ({ made, dealId }) =>
       refusal(await GetQuestion.run(made.store, { deal: dealId, question: String(QUESTIONS + 1) }))),
     onDeal(GetQuestion, 'two questions with one number', NOT_OFFERED, async ({ made, dealId }) => {
