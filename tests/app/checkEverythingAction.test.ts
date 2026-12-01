@@ -181,6 +181,16 @@ describe('the check everything action', () => {
     expect((await CheckEverything.run(made.store, { dealId })).ok).toBe(true);
   });
 
+  it('leaves no check running when the backend throws on the window path', async () => {
+    const made = make();
+    made.store.services.ai.checkAll = async () => {
+      throw new Error('boom');
+    };
+    const dealId = await largeDeal(made);
+    await expect(made.store.checkEverything(dealId)).rejects.toThrow('boom');
+    expect(made.store.get().checks[dealId]?.busy).toBeUndefined();
+  });
+
   it('asks the backend for only what was left out when onlyLeft is set, and for everything otherwise', async () => {
     const seen: any[] = [];
     const made = make();
