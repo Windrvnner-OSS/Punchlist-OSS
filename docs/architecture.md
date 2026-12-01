@@ -78,8 +78,8 @@ There is no optimistic state: the screen never shows a change that the repositor
   `PreviewChecklistImport`/`ApplyChecklistImport` and `PreviewUnresolved`/`ApplyUnresolved`. A preview writes no
   operation and returns what would change. `ApplyQaImport` takes the same rows as its preview; each other apply takes
   back what its preview returned. An apply returns what it wrote with the id of its operation for **Undo**, or, for
-  `ApplyChecklistImport`, the ids of its operations, which `undoBringIn` takes back together. None of the eight is
-  marked as confirming. An action has the same name, description, input schema and `confirms` as a command, and a
+  `ApplyChecklistImport`, the ids of its operations, which `UndoChecklistImport` takes back together through the
+  window's own `undoBringIn`. None of the nine is marked as confirming. An action has the same name, description, input schema and `confirms` as a command, and a
   `run(store, input)` that returns its result as data. `ACTIONS` (`src/app/actions/all.ts`) lists them, and `CATALOG`
   (`src/app/catalog.ts`) is the commands and actions together, each marked by `kind`. The window reacts to an
   action's result, for example with a toast; a caller outside the window reads the data. The read actions

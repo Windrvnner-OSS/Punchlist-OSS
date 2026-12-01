@@ -14,7 +14,9 @@ import { ChecklistStanding } from '../../src/app/actions/checklistStanding';
 import { DealBrief } from '../../src/app/actions/dealBrief';
 import { DraftAll } from '../../src/app/actions/draftAll';
 import { OpenGaps } from '../../src/app/actions/openGaps';
-import { ApplyChecklistImport, PreviewChecklistImport } from '../../src/app/actions/checklistImport';
+import {
+  ApplyChecklistImport, PreviewChecklistImport, UndoChecklistImport,
+} from '../../src/app/actions/checklistImport';
 import { NOT_IN_PREVIEW } from '../../src/app/actions/importParts';
 import { ApplyIssuesList, PreviewIssuesList } from '../../src/app/actions/issuesList';
 import { ApplyQaImport, PreviewQaImport } from '../../src/app/actions/qaImport';
@@ -133,6 +135,8 @@ const rows = (): Row[] => {
       expect(refused?.message).toBe(NOT_IN_PREVIEW);
       return refused;
     }),
+    onDeal(UndoChecklistImport, 'an operation that is not there', NOT_OFFERED, async ({ made }) =>
+      refusal(await UndoChecklistImport.run(made.store, { opIds: ['op_none'] }))),
     onDeal(ApplyChecklistImport, 'a list of no items', NOT_OFFERED, async ({ made }) => {
       const refused = refusal(await ApplyChecklistImport.run(made.store, {
         layer: 'broad', items: [], file: '', revisions: REVIEWED,

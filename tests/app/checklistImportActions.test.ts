@@ -2,17 +2,19 @@
 // Previewing and applying a checklist list import are actions: the preview writes nothing, the apply brings the list
 // in and reports what it wrote (#1627).
 import { describe, expect, it, vi } from 'vitest';
-import { ApplyChecklistImport, PreviewChecklistImport } from '../../src/app/actions/checklistImport';
+import {
+  ApplyChecklistImport, PreviewChecklistImport, UndoChecklistImport,
+} from '../../src/app/actions/checklistImport';
 import { NOT_IN_PREVIEW } from '../../src/app/actions/importParts';
 import { CATALOG } from '../../src/app/catalog';
 import { bringIn, undoBringIn } from '../../src/app/checklistImport';
 import { CreateDeal } from '../../src/app/commands/deals';
-import { LIST_CHANGED_SINCE_REVIEW, LIST_HAS_NO_ITEMS } from '../../src/app/commands/checklist';
+import { LIST_CHANGED_SINCE_REVIEW, LIST_HAS_NO_ITEMS, SetItemsOff } from '../../src/app/commands/checklist';
 import { firmOf, listId } from '../../src/domain/checklist';
 import type { LineRead } from '../../src/domain/listRead';
-import { fail, ok } from '../../src/domain/result';
+import { fail, ok, rejected } from '../../src/domain/result';
 import type { AiService } from '../../src/ports';
-import { operations } from './dealKit';
+import { operations, refusal } from './dealKit';
 import { recoveryApp } from './recoveryKit';
 
 const ITEMS = 300;
@@ -265,5 +267,66 @@ describe('the checklist import apply refuses positions the preview did not retur
     const applied = await ApplyChecklistImport.run(app.store, { ...preview, ...choices });
     expect(applied.ok ? null : applied.error).toEqual({ kind: 'rejected', message: NOT_IN_PREVIEW });
     expect(operations(app.store)).toBe(before);
+  });
+});
+
+describe('the checklist import undo on a general list of 300 items and 3 deals', { timeout: 120_000 }, () => {
+  /** The preview less the repeated rows, applied to the general list and every deal. */
+  async function applied(app: Awaited<ReturnType<typeof firmApp>>) {
+    const input = ApplyChecklistImport.input.parse({ ...(await previewed(app)), remove: repeated });
+    const result = await ApplyChecklistImport.run(app.store, input);
+    if (!result.ok) throw new Error(result.error.message);
+    return result.value;
+  }
+
+  it('is in the catalog and does not ask first', () => {
+    expect(CATALOG.find((entry) => entry.name === 'UndoChecklistImport')).toBe(UndoChecklistImport);
+    expect(UndoChecklistImport).toMatchObject({ kind: 'action', confirms: false });
+  });
+
+  it('takes the list and every deal\'s items back, from the ids the apply returned', async () => {
+    const app = await firmApp();
+    const { opIds } = await applied(app);
+    expect(dealItems(app.store)).toHaveLength((ITEMS - REPEATS) * DEALS.length);
+    expect(UndoChecklistImport.input.parse({ opIds })).toEqual({ opIds });
+    expect(await UndoChecklistImport.run(app.store, { opIds })).toEqual(ok(undefined));
+    expect(firmOf(app.store.get().firmList).lists).toEqual([]);
+    expect(dealItems(app.store)).toEqual([]);
+  });
+
+  it('undoes nothing, and says so, when the list changed since', async () => {
+    const app = await firmApp();
+    const { opIds } = await applied(app);
+    const other = [{ text: 'Insurance is in place' }];
+    expect((await bringIn(app.store, { layer: 'broad', name: '', items: other, file: '', fileDate: '' })).ok).toBe(true);
+    const before = operations(app.store);
+    const undone = await UndoChecklistImport.run(app.store, { opIds });
+    expect(refusal(undone)).toEqual(rejected('The list has changed since, so nothing was undone'));
+    expect(operations(app.store)).toBe(before);
+  });
+
+  it('names the deal whose items changed since, and takes the others back', async () => {
+    const app = await firmApp();
+    const { opIds } = await applied(app);
+    const changed = Object.values(app.store.get().deals)[0];
+    const item = Object.values(app.store.get().items).find((held) => held.dealId === changed.id)!;
+    expect((await app.store.dispatch(SetItemsOff, { dealId: changed.id, off: [item.id] })).ok).toBe(true);
+    const undone = await UndoChecklistImport.run(app.store, { opIds });
+    expect(refusal(undone)).toEqual(rejected(`Changed since, so not undone: ${changed.name}`));
+    expect(dealItems(app.store).every((held) => held.dealId === changed.id)).toBe(true);
+  });
+
+  it('undoes nothing for no ids, as an apply that wrote nothing returns none', async () => {
+    const app = await firmApp();
+    await applied(app);
+    const before = operations(app.store);
+    expect(await UndoChecklistImport.run(app.store, { opIds: [] })).toEqual(ok(undefined));
+    expect(operations(app.store)).toBe(before);
+  });
+
+  it('refuses an id that names no operation, as the firm\'s checklist not undone', async () => {
+    const app = await firmApp();
+    const undone = await UndoChecklistImport.run(app.store, { opIds: ['op_none'] });
+    expect(refusal(undone)).toEqual(rejected('Changed since, so not undone: the firm’s checklist'));
   });
 });

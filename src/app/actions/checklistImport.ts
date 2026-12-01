@@ -7,6 +7,7 @@ import { defineAction } from '../action';
 import { LIST_HAS_NO_ITEMS, ListReviewRevisions } from '../commands/checklist';
 import {
   bringInReviewed, checklistReviewPlan, checklistSelection, listTarget, makeReview, requestChecklistReview,
+  undoBringIn,
 } from '../checklistImport';
 import { initialChoices, whyNoNext } from '../checklistImportSession';
 import { reviewedListRevisions } from '../checklistReview';
@@ -125,4 +126,15 @@ export const ApplyChecklistImport = defineAction({
     const target = { layer: input.layer, name: input.name ?? '' };
     return bringInReviewed(store, target, items, input.file, input.revisions);
   },
+});
+
+/** The window's Undo all of a bring-in: the list first, then each deal's operations; what changed since is named. */
+export const UndoChecklistImport = defineAction({
+  name: 'UndoChecklistImport',
+  description: 'Take back a checklist import: the list and each deal\'s items, as the apply returned their operations',
+  confirms: false,
+  input: z.object({
+    opIds: z.array(z.string()).describe('The ids of the operations the checklist import apply returned'),
+  }),
+  run: (store, input) => undoBringIn(store, input.opIds),
 });
