@@ -42,7 +42,7 @@ entry is removed with `node scripts/check-pane-of-glass.mjs --lower`.
 test `tests/app/storeHeadless.test.ts`.
 
 **Interfaces:**
-- Produces: `COMMANDS` exported from `src/app/commands/all.ts` (the list now in `src/shell/common.tsx:31`).
+- Produces: `COMMANDS` exported from `src/app/commands/all.ts`, the one list; the Store defaults to it.
 - Produces: `Store.onNavigate(listener: (hash: string) => void): () => void` and
   `Store.onConnected(listener: () => void): () => void`; `Store` takes an injected `schedule(fn: () => void): () => void`
   (default `setTimeout(fn, 16)`) in place of `requestAnimationFrame`; the shell passes `requestAnimationFrame`.

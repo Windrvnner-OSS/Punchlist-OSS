@@ -23,7 +23,7 @@ src/
   adapters/  browser implementations: the demo's record store and folders, local storage, mock services
   backend/   the real backend on Node, assembled by composeBackend (compose.ts)
   ui/        Preact components
-  shell/     main.tsx (browser demo) and desktop.tsx (desktop window), which wire in the adapters; common.tsx registers the commands and connects the Store to the window (address, connected event, frame); bridge.ts is the desktop bridge
+  shell/     main.tsx (browser demo) and desktop.tsx (desktop window), which wire in the adapters; common.tsx connects the Store to the window (address, connected event, frame); bridge.ts is the desktop bridge
   desktop/   the Electron main process and preload script
   control.ts the control file: every value a deployment may change, importing nothing
 ```
@@ -46,7 +46,7 @@ The design uses no event sourcing, no CQRS, and no message bus. A command is a f
 
 ## The Store and commands
 
-Everything that changes a record is a command (`src/app/command.ts`, `src/app/commands/`). Every command must be registered in `COMMANDS` (`src/app/commands/all.ts`), because the Store looks up follow-up commands and retries by name. A command has:
+Everything that changes a record is a command (`src/app/command.ts`, `src/app/commands/`). `COMMANDS` (`src/app/commands/all.ts`) is the one list of commands. Every command must be in it. The Store fills its own lookup from it (and adds **Undo**), because it finds follow-up commands and retries by name, and passes the lookup to each plan as `PlanCtx.commands`, which is how **Undo** finds the inverse command. A test builds a Store from the list by default. A command has:
 
 - An input schema
 - A `targets` function that names the records it writes
