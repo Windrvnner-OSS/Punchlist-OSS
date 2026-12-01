@@ -203,6 +203,8 @@ export interface State {
   progress: Record<string, import('../ports').DealProgress>;
   /** every checklist item of each deal and how it stands, as the backend reports it. Read-only; absent until asked for. */
   checklists: Record<string, import('../ports').ChecklistRow[] | 'failed'>;
+  /** The message of a checklist read that failed, by deal; gone once a later read works (#1645) */
+  checklistFailures: Record<string, string>;
   /** local, per user: conversation threads by scope key, and preferences */
   threads: Record<string, Message[]>;
   prefs: Prefs;
@@ -245,6 +247,7 @@ export const initialState = (can = capabilities()): State => ({
   checks: {},
   progress: {},
   checklists: {},
+  checklistFailures: {},
   threads: {},
   prefs: DEFAULT_PREFS,
   pages: {},

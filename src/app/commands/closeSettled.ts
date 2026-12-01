@@ -2,17 +2,19 @@ import { z } from 'zod';
 import { DealId, QuestionId } from '../../domain/model';
 import { fail, type Failure } from '../../domain/result';
 import { define } from '../command';
-import { settledChecklistAvailable, settledQuestionIds } from '../settledView';
+import { settledChecklistAvailable, settledQuestionIds, unreadChecklist } from '../settledView';
 import type { State } from '../state';
 import type { Store } from '../store';
 import { SetQuestionsStatus } from './questions';
 
-type CloseBlocked = { kind: 'checklist-unavailable' } | { kind: 'changed'; count: number };
+type CloseBlocked = { kind: 'checklist-unavailable'; message: string } | { kind: 'changed'; count: number };
 type CloseOutcome = CloseBlocked | { kind: 'closed' } | { kind: 'failed'; message: string };
 type CloseRefusal = Extract<Failure, { kind: 'rejected' }> & { closeBlocked: CloseBlocked };
 
 function closeBlocked(state: State, dealId: string, questionIds: readonly string[]): CloseBlocked | null {
-  if (!settledChecklistAvailable(state, dealId)) return { kind: 'checklist-unavailable' };
+  if (!settledChecklistAvailable(state, dealId)) {
+    return { kind: 'checklist-unavailable', message: unreadChecklist(state, dealId) };
+  }
   const settled = settledQuestionIds(state, dealId);
   const count = questionIds.filter((id) => !settled.has(id)).length;
   return count ? { kind: 'changed', count } : null;
@@ -21,8 +23,9 @@ function closeBlocked(state: State, dealId: string, questionIds: readonly string
 function refusal(closeBlocked: CloseBlocked) {
   const count = closeBlocked.kind === 'changed' ? closeBlocked.count : 0;
   const label = count === 1 ? 'question' : 'questions';
-  const message = count ? `${count.toLocaleString('en-US')} ${label} changed since, so nothing was closed`
-    : 'Couldn’t load the checklist';
+  const message = closeBlocked.kind === 'changed'
+    ? `${count.toLocaleString('en-US')} ${label} changed since, so nothing was closed`
+    : closeBlocked.message;
   const error: CloseRefusal = { kind: 'rejected', message, closeBlocked };
   return fail(error);
 }

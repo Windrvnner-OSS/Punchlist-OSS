@@ -4,6 +4,7 @@ import type { AiService } from '../ports';
 import { AddUnresolved, isLinkChanged } from './commands/addUnresolved';
 import { unresolvedPoints, unresolvedTargets, type State, type Unresolved } from './state';
 import { settled } from './settled';
+import { unreadChecklist } from './settledView';
 import type { Store } from './store';
 import {
   canLinkUnresolved, confirmedLinks, isApprovedLink, linkApproval, unresolvedPointFingerprint,
@@ -14,7 +15,6 @@ type DraftedPoint = Unresolved & { text: string };
 type SelectedUnresolved = { points: DraftedPoint[]; links: UnresolvedLink[] };
 export type UnresolvedPreview = SelectedUnresolved & { out: Unresolved[] };
 type Changed = { kind: 'changed'; count: number; keys: ReadonlySet<string>; invalidLinks: ReadonlySet<string> };
-export const UNREAD_CHECKLIST = 'Couldn’t load the checklist';
 
 /** The preview, for a deal: from the Checklist menu, the slash command, or the model's offer (#2, #1054). */
 export function openAddUnresolved(store: Store, dealId: string) {
@@ -88,7 +88,9 @@ export async function prepareUnresolved(
   await store.refreshChecklist(dealId);
   if (progress?.signal.aborted) return;
   const state = store.get();
-  if (!Array.isArray(state.checklists[dealId])) return fail({ kind: 'failed', message: UNREAD_CHECKLIST });
+  if (!Array.isArray(state.checklists[dealId])) {
+    return fail({ kind: 'failed', message: unreadChecklist(state, dealId) });
+  }
   const { points, links: kept, candidates } = unresolvedPoints(state, dealId, approved);
   progress?.count(points.length);
   if (!points.length) return ok({ points: [], links: [], out: [] });
@@ -166,7 +168,7 @@ export async function submitUnresolved(store: Store, dealId: string, selected: S
   await store.refreshChecklist(dealId);
   const state = store.get();
   if (!Array.isArray(state.checklists[dealId])) {
-    return { kind: 'failed', message: `${UNREAD_CHECKLIST}, so nothing was added` };
+    return { kind: 'failed', message: unreadChecklist(state, dealId) };
   }
   const changed = changedUnresolved(state, dealId, selected);
   if (changed.count) return changed;
