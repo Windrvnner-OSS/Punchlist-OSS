@@ -38,6 +38,8 @@ import { lastImport } from './commands/importQuestions';
 import { merged, localConversations } from './threads';
 import { seenSince } from './draftsSeen';
 import { checkIsRunning, runCheck } from './actions/checkEverything';
+import { ChecklistStanding } from './actions/checklistStanding';
+import { OpenGaps } from './actions/openGaps';
 import { reassess } from './findings';
 import { indexCommittedFolders } from './indexing';
 import { keepUntilSignedIn } from './undoNotice';
@@ -1740,7 +1742,7 @@ export class Store {
    * request supersedes an older one. No summary is asked for: Overview has none. */
   async refreshGaps(dealId: string) {
     const n = (this.gapsSeq.get(dealId) ?? 0) + 1; this.gapsSeq.set(dealId, n);
-    const g = await this.services.ai.gaps(dealId);
+    const g = await OpenGaps.run(this, { dealId });
     if (this.gapsSeq.get(dealId) !== n) return;
     if (!g.ok && g.error.kind === 'unreachable') this.netDown();
     if (g.ok) this.set({ ...this.state, gaps: { ...this.state.gaps, [dealId]: g.value } });
@@ -1749,7 +1751,8 @@ export class Store {
   }
   /** Every checklist item of the deal and how it stands. Read-only; a backend that does not say leaves the page to say so. */
   async refreshChecklist(dealId: string) {
-    const c = await this.services.ai.checklist?.(dealId); if (!c) return;
+    if (!this.services.ai.checklist) return;
+    const c = await ChecklistStanding.run(this, { dealId });
     this.set({ ...this.state, checklists: { ...this.state.checklists, [dealId]: c.ok ? c.value : 'failed' } });
   }
   /** How far the review of the deal has got: documents read, core documents read. Read-only; nothing is shown for a backend that does not say. */

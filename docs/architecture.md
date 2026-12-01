@@ -72,7 +72,8 @@ There is no optimistic state: the screen never shows a change that the repositor
 - Startup moves through stages (`session`, `deals`, `journal`, `ready`), and recovery re-enters at the stage that failed. Operations that a crash left pending are offered with **Retry** and **Discard**. **Retry** waits for other saves, loads its target records, and checks their original revisions. It then reuses the interrupted entry with its current journal revision until the result is durable.
 - A save that couldn't be written stays pending in the journal and is offered again, including after a restart. The app never re-runs a person's action by itself, with one exception: once the app is connected again, it saves a field's own typed text.
 - Work that is not a change to a record is an action (`src/app/action.ts`, `src/app/actions/`), for example
-  `CheckEverything`. It has the same name, description, input schema and `confirms` as a command, and a
+  `CheckEverything`, `MakeDealMemo` (saved or canceled), `DealBrief`, `OpenGaps`, `ChecklistStanding`, `Ask` and
+  `CheckAnswer`. It has the same name, description, input schema and `confirms` as a command, and a
   `run(store, input)` that returns its result as data. `ACTIONS` (`src/app/actions/all.ts`) lists them, and `CATALOG`
   (`src/app/catalog.ts`) is the commands and actions together, each marked by `kind`. The window reacts to an
   action's result, for example with a toast; a caller outside the window reads the data.
