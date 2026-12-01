@@ -2342,7 +2342,9 @@ describe('a failure underneath a document call keeps its text (#1646)', () => {
 describe('the text of a cited page or cell, for confirming a quote', () => {
   const room = async () => {
     const root = tmp(); const vdr = path.join(root, 'vdr');
-    put(vdr, '01 Legal/Credit Agreement.pdf', FA); put(vdr, '03 Financial/Model v12.xlsx', MODEL); put(vdr, '03 Financial/Notes.docx', NOTES);
+    put(vdr, '01 Legal/Credit Agreement.pdf', FA);
+    put(vdr, '03 Financial/Model v12.xlsx', MODEL);
+    put(vdr, '03 Financial/Notes.docx', NOTES);
     const a = pc(root, 'office', undefined, { index: true });
     await indexAll(a, vdr);
     return a;
@@ -2353,7 +2355,7 @@ describe('the text of a cited page or cell, for confirming a quote', () => {
   });
   it('gives a page of a Word file as converted to PDF', async () => {
     const a = await room();
-    expect(typeof await a.docs.pageText('d1', idOf(NOTES), 'p. 3')).toBe('string');
+    expect(await a.docs.pageText('d1', idOf(NOTES), 'p. 3')).toContain('converted from Notes.docx, page 3');
   });
   it('gives a spreadsheet cell as the file shows it, whatever the case or dollar signs of the place', async () => {
     const a = await room();

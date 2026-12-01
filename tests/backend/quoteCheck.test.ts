@@ -30,7 +30,10 @@ describe('confirmQuotes', () => {
   it('leaves a source with no quote, a blank quote, a blackline reading or an unreadable page unflagged', async () => {
     const { pageText } = reads();
     const none = await confirmQuotes([
-      source(1, 2, { quote: undefined }), source(1, 2, { quote: '  ' }), source(1, 2, { reading: true }), source(0, 2, { docId: 'doc_unreadable' }),
+      source(1, 2, { quote: undefined }),
+      source(1, 2, { quote: '  ' }),
+      source(1, 2, { reading: true }),
+      source(0, 2, { docId: 'doc_unreadable' }),
     ], 'd1', pageText);
     expect(none.map((s) => s.quoteConfirmed)).toEqual([undefined, undefined, undefined, undefined]);
   });
@@ -44,7 +47,10 @@ describe('confirmQuotes', () => {
   });
   it('flags exactly the real quotes among 2,000 citations over 200 documents, reading each page once', async () => {
     const { asked, pageText } = reads();
-    const sources = Array.from({ length: 2000 }, (_, i) => source(1 + (i % 200), 1 + (i % 10), i % 10 === 0 ? { quote: 'invented words' } : {}));
+    const invented = { quote: 'invented words' };
+    const sources = Array.from({ length: 2000 }, (_, i) => {
+      return source(1 + (i % 200), 1 + (i % 10), i % 10 === 0 ? invented : {});
+    });
     const checked = await confirmQuotes(sources, 'd1', pageText);
     expect(checked.map((s) => s.quoteConfirmed === true)).toEqual(sources.map((_, i) => i % 10 !== 0));
     expect(asked.length).toBe(new Set(asked).size);

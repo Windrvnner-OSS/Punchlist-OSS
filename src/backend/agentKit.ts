@@ -81,7 +81,12 @@ export interface AgentKit {
   send(sent: Sent[], spansDeals: boolean, share: ChangeShare):
     Promise<{ files: string[]; listing: string; got: Sent[] }>;
   /** keep the citations that can be stood behind, renumbering the markers in the text */
-  fit(text: string, cited: Cited[] | undefined, sent: Sent[], withDeal: boolean): Promise<{ text: string; sources: Source[] }>;
+  fit(
+    text: string,
+    cited: Cited[] | undefined,
+    sent: Sent[],
+    withDeal: boolean,
+  ): Promise<{ text: string; sources: Source[] }>;
   /** a document's path from its deal's folder, as prompts show it */
   where(rec: DocRecord): string;
   /** each blackline of a deal, by id, with its clean draft: a blackline is read with its clean draft */

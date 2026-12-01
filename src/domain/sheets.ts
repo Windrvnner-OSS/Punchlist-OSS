@@ -99,7 +99,7 @@ export const colName = (i: number): string => (i < 26 ? String.fromCharCode(65 +
 /** A place such as "Model!B12", "B12" or "'Debt'!$C$3": the sheet (if any), the column letters and the row. */
 const CELL_PLACE = /^(?:(.*)!)?\$?([A-Za-z]{1,3})\$?(\d+)\s*$/;
 
-/** The text of the one cell a citation names ("Model!B12", the sheet's name in any case), or null when there is no such cell. */
+/** The text of the one cell a citation names ("Model!B12", the sheet's name in any case); null when there is none. */
 export function cellText(all: Sheet[], loc: string): string | null {
   const m = CELL_PLACE.exec(loc.trim());
   if (!m?.[1]) return null;

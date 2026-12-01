@@ -195,10 +195,11 @@ function setup(
   });
   if (!talks) (svc as { converse?: unknown }).converse = undefined;      // a service that keeps no conversations, as most tests have it; `talks` for one that does
   const keeper = new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock });
-  const docs: AiDocs = { ...(wordIndex ? { wordIndex } : {}), ...(changes ? { changes } : {}), ...(pageText ? { pageText } : {}), records: (d) => recs[d] ?? [], wanted: async (d, ids) => (recs[d] ?? []).filter((r) => ids.includes(r.docId)).map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) })),
+  const docs: AiDocs = { ...(wordIndex ? { wordIndex } : {}), ...(changes ? { changes } : {}), records: (d) => recs[d] ?? [], wanted: async (d, ids) => (recs[d] ?? []).filter((r) => ids.includes(r.docId)).map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) })),
     ...(describes ? { describe: (d: string, id: string, r: { summary: string; keywords: string[] }) => { recs[d] = recs[d].map((x) => { if (x.docId !== id || x.summary !== undefined) return x; const { undescribed: _u, ...rest } = x; return { ...rest, ...r }; }); } } : {}),
     // failed tries are counted on the record, as the document service counts them for every PC; with 'here' there is nowhere shared to count them
     ...(describes === true ? { undescribed: (d: string, id: string) => { recs[d] = recs[d].map((x) => (x.docId === id && x.summary === undefined ? { ...x, undescribed: { tries: (x.undescribed?.tries ?? 0) + 1, at: (more.clock ?? clock)() } } : x)); } } : {}) };
+  if (pageText) docs.pageText = pageText;
   const repo = (options.repo as MemRepo | undefined) ?? memRepo(clock); const trace: { dealId: string; reason: string; docs: string[] }[] = []; const announced: string[] = []; let n = 0;
   const ai = nodeAi({ service: svc, docs, keeper, trace: (e) => trace.push(e), announce: (_k, id) => announced.push(id), usage: (e) => usage.push(e), clock, newId: () => `01HZZZZZZZZZZZZZZZZ${String(n++).padStart(7, '0')}`, retry: { sleep: async () => {} }, library: TEST_LIBRARY, ...options, repo });
   return {
@@ -427,10 +428,13 @@ describe('answers', () => {
     // are read, in that order
     expect(readOrder(s.calls[0])).toEqual(['vdr/Curtailment letter.pdf', 'vdr/Annex 4.pdf']);
   });
-  it('flags an answer\'s source whose quote is on the cited page, and no other, as the answer is otherwise', async () => {
+  it('flags an answer\'s source whose quote is on the cited page, and no other', async () => {
     const s = searching((c) => ({
       text: 'The draft sets the lock-up at 1.25x. [1] The term sheet agrees. [2]',
-      sources: [{ doc: tag(c, FA), page: 14, quote: 'Lock-up Ratio means 1.25:1' }, { doc: tag(c, FA), page: 14, quote: 'not on that page' }],
+      sources: [
+        { doc: tag(c, FA), page: 14, quote: 'Lock-up Ratio means 1.25:1' },
+        { doc: tag(c, FA), page: 14, quote: 'not on that page' },
+      ],
     }), 'lock-up ratio', undefined, { pageText: async () => 'Lock-up Ratio means 1.25:1, tested quarterly.' });
     const r = val(await s.ai.answer(ask('What is the lock-up ratio?')));
     expect(r.sources.map((x) => x.quoteConfirmed)).toEqual([true, undefined]);

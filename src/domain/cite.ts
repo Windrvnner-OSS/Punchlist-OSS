@@ -88,6 +88,6 @@ export function restsOnAllSources(texts: string[], sourceCount: number, ownWords
 
 /**
  * Whether a cited quote appears in a page's (or cell's) text exactly as written: no case, spacing or line-break
- * folding. A blank quote confirms nothing. Shared by the source check and the page's quote marking.
+ * folding. A blank quote confirms nothing.
  */
 export const findQuote = (pageText: string, quote: string): boolean => quote.trim() !== '' && pageText.includes(quote);
