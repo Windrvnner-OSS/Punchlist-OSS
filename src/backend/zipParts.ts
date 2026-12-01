@@ -4,9 +4,30 @@
  * parts given new contents are compressed afresh. No ZIP64 and no encryption: a Q&A log is neither.
  */
 import zlib from 'node:zlib';
+import { control } from '../control';
 
 interface Entry { name: string; method: number; flags: number; time: number; date: number; crc: number; size: number; usize: number; data: Uint8Array; extra: Uint8Array; comment: Uint8Array; attrs: number; made: number; version: number }
 export interface ZipPackage { entries: Entry[] }
+
+/** A part unpacked to more than the limit (`limits.unzippedMB`): the file is named as unread and read again, never saved as no text. */
+export class UnzipTooLarge extends Error {
+  constructor(readonly limit: number) {
+    super(`the file unpacks to more than ${limit / 1024 / 1024} MB, the most the app unpacks (limits.unzippedMB)`);
+  }
+}
+
+/** the most bytes the parts read from one zip package may unpack to */
+export const unzipLimitBytes = () => control.limits.unzippedMB * 1024 * 1024;
+
+/** A deflated part's contents, stopping at `maxBytes` of output (a zip a few kilobytes long can unpack to gigabytes). */
+export function inflateWithin(raw: Uint8Array, maxBytes: number): Buffer {
+  try {
+    return zlib.inflateRawSync(raw, { maxOutputLength: maxBytes });
+  } catch (error) {
+    if ((error as { code?: string }).code === 'ERR_BUFFER_TOO_LARGE') throw new UnzipTooLarge(maxBytes);
+    throw error;
+  }
+}
 
 /** the parts of a zip, in their order; throws on anything this reader cannot take apart safely */
 export function readZip(bytes: Uint8Array): ZipPackage {
@@ -34,9 +55,9 @@ export function readZip(bytes: Uint8Array): ZipPackage {
 }
 
 /** a part's contents as text */
-export function partText(z: ZipPackage, name: string): string | null {
+export function partText(z: ZipPackage, name: string, maxBytes = unzipLimitBytes()): string | null {
   const e = z.entries.find((x) => x.name === name); if (!e) return null;
-  return Buffer.from(e.method === 8 ? zlib.inflateRawSync(e.data) : e.data).toString('utf8');
+  return Buffer.from(e.method === 8 ? inflateWithin(e.data, maxBytes) : e.data).toString('utf8');
 }
 
 /** gives a part new contents, compressed afresh; the other parts are left as they are */

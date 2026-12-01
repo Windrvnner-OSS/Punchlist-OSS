@@ -1,0 +1,38 @@
+// @vitest-environment node
+// An .xlsx whose sheet unpacks past limits.unzippedMB is refused when a Q&A log is updated, and written when it fits.
+import { describe, it, expect, vi } from 'vitest';
+import { editXlsx } from '../../src/backend/xlsxEdit';
+import { UnzipTooLarge } from '../../src/backend/zipParts';
+import { deflatedZip } from './zipFixture';
+
+const setting = vi.hoisted(() => ({ megabytes: 1 }));
+vi.mock('../../src/control', async (original) => {
+  const actual = await original<typeof import('../../src/control')>();
+  const limits = { ...actual.control.limits, get unzippedMB() { return setting.megabytes; } };
+  return { ...actual, control: { ...actual.control, limits } };
+});
+
+const main = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+const rel = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+const cell = (ref: string, text: string) => `<c r="${ref}" t="inlineStr"><is><t>${text}</t></is></c>`;
+const rows = Array.from({ length: 30_000 }, (_, i) => `<row r="${i + 1}">${cell(`A${i + 1}`, 'a question asked')}</row>`);
+
+/** a one-sheet workbook whose sheet part unpacks to about 1.5 MB */
+const workbook = () => deflatedZip({
+  'xl/workbook.xml': Buffer.from(
+    `<workbook xmlns="${main}" xmlns:r="${rel}"><sheets><sheet name="Log" sheetId="1" r:id="rId1"/></sheets></workbook>`),
+  'xl/_rels/workbook.xml.rels': Buffer.from(
+    `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">`
+    + `<Relationship Id="rId1" Type="${rel}/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`),
+  'xl/worksheets/sheet1.xml': Buffer.from(`<worksheet xmlns="${main}"><sheetData>${rows.join('')}</sheetData></worksheet>`),
+});
+const add = [{ kind: 'cell' as const, row: 30_001, col: 0, value: 'one more' }];
+
+describe('editing a log whose sheet is huge once unpacked', () => {
+  it('refuses it over the limit, and writes it once the limit allows', () => {
+    setting.megabytes = 1;
+    expect(() => editXlsx(workbook(), 'Log', add)).toThrow(UnzipTooLarge);
+    setting.megabytes = 100;
+    expect(editXlsx(workbook(), 'Log', add).length).toBeGreaterThan(0);
+  });
+});

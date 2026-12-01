@@ -8,25 +8,33 @@
  * Word's tracked changes are read as accepted: inserted text counts, deleted text does not. Its pages show them as
  * markup, deleted words included, so a word found only in deleted text is shown on a page but is not in this index.
  */
-import { inflateRawSync } from 'node:zlib';
+import { UnzipTooLarge, inflateWithin, unzipLimitBytes } from './zipParts';
 
 /** the files whose text is read this way; older formats (.doc, .ppt, .rtf) are still converted at indexing */
 export const DIRECT = /\.(docx|docm|pptx|pptm)$/i;
 
-/** The parts of a zip file whose names pass `want`, by name. Throws on a file that is not a zip it can read. */
-export function unzip(bytes: Uint8Array, want: (name: string) => boolean): Map<string, Buffer> {
+/**
+ * The parts of a zip file whose names pass `want`, by name. Throws on a file that is not a zip it can read, and
+ * `UnzipTooLarge` when the parts together unpack to more than `maxBytes`.
+ */
+export function unzip(bytes: Uint8Array, want: (name: string) => boolean, maxBytes = unzipLimitBytes()): Map<string, Buffer> {
   const b = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   // the end of the central directory is in the last 64 KB (its comment can be up to 65,535 bytes)
   let end = -1; for (let i = b.length - 22; i >= Math.max(0, b.length - 22 - 65535); i--) if (b.readUInt32LE(i) === 0x06054b50) { end = i; break; }
   if (end < 0) throw new Error('not a zip file');
   const count = b.readUInt16LE(end + 10); let at = b.readUInt32LE(end + 16); const out = new Map<string, Buffer>();
+  let room = maxBytes;
   for (let n = 0; n < count; n++) {
     if (b.readUInt32LE(at) !== 0x02014b50) throw new Error('a damaged zip file');
     const method = b.readUInt16LE(at + 10), size = b.readUInt32LE(at + 20), nameLen = b.readUInt16LE(at + 28), extra = b.readUInt16LE(at + 30), comment = b.readUInt16LE(at + 32), local = b.readUInt32LE(at + 42);
     const name = b.toString('utf8', at + 46, at + 46 + nameLen); at += 46 + nameLen + extra + comment;
     if (!want(name)) continue;
     const start = local + 30 + b.readUInt16LE(local + 26) + b.readUInt16LE(local + 28); const raw = b.subarray(start, start + size);
-    if (method === 0) out.set(name, Buffer.from(raw)); else if (method === 8) out.set(name, inflateRawSync(raw)); else throw new Error('a zip method this reader does not know');
+    if (method !== 0 && method !== 8) throw new Error('a zip method this reader does not know');
+    const part = method === 0 ? Buffer.from(raw) : inflateWithin(raw, room);
+    room -= part.length;
+    if (room < 0) throw new UnzipTooLarge(maxBytes);
+    out.set(name, part);
   }
   return out;
 }
