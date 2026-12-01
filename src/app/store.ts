@@ -1281,8 +1281,8 @@ export class Store {
   /** History for one record, loaded on demand and kept current by appendAudit. */
   async loadAudit(recordId: string) {
     if (this.state.audit[recordId]) return;
-    const r = await this.services.repo.audit(recordId);
-    if (r.ok) this.set({ ...this.state, audit: { ...this.state.audit, [recordId]: r.value } });
+    const history = await settled(() => this.services.repo.audit(recordId));
+    if (history.ok) this.set({ ...this.state, audit: { ...this.state.audit, [recordId]: history.value } });
   }
 
   /** Undo the operation named, as its own operation. */

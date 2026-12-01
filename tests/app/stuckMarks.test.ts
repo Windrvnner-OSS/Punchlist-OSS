@@ -480,6 +480,18 @@ describe('a checklist or review read that rejects', () => {
   });
 });
 
+describe('a record history read that rejects', () => {
+  it('resolves, keeps the audit as it was, and raises no unhandled rejection', async () => {
+    const made = make();
+    const dealId = await largeDeal(made);
+    rejecting(made.store.services.repo, 'audit');
+    await made.store.loadAudit(dealId);
+    await settle();
+    expect(made.store.get().audit[dealId]).toBeUndefined();
+    expect(unhandled).toEqual([]);
+  });
+});
+
 describe('releasing a kept Q&A import', () => {
   beforeEach(async () => {
     initializeKeptImports(new MemoryKeptImports());
