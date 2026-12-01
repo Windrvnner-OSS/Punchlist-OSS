@@ -153,7 +153,7 @@ describe('the deal memo, made from the app', () => {
 
     await runMemo(store, dealId);
     const notice = () => store.get().ui.toasts.at(-1);
-    expect(notice()?.text).toBe('Couldn’t make the deal memo');
+    expect(notice()?.text).toBe('Couldn’t make the deal memo: Couldn’t convert the document');
     expect(log).toEqual(['dialog', 'model']);
     expect(notice()?.action?.label).toBe('Retry');
     notice()?.action?.run?.();
@@ -251,5 +251,25 @@ describe('the deal memo, made from the app', () => {
     const off = store.subscribe(() => spun.push(store.get().ui.memoBusy));
     await runMemo(store, dealId); off();
     expect(log).toEqual(['dialog']); expect(saved).toEqual([]); expect(spun.flat()).toEqual([]); expect(store.get().ui.toasts.length).toBe(before);
+  });
+
+  it.each([
+    ['writePicked', 'Couldn’t save the file: disk gone'],
+    ['pickSave', 'Couldn’t make the deal memo: dialog gone'],
+  ] as const)('shows the rejected %s’s own text', async (which, shown) => {
+    const thrown = (what: string) => async (): Promise<never> => { throw new Error(what); };
+    const reject = which === 'writePicked' ? { writePicked: thrown('disk gone') } : { pickSave: thrown('dialog gone') };
+    const { store } = make({ pick: 'docx', document: twoKinds, ...reject });
+    const dealId = await dealWith(store);
+    await runMemo(store, dealId);
+    expect(store.get().ui.toasts.at(-1)?.text).toBe(shown);
+  });
+
+  it('shows the own text of a memo that rejects before it is saved', async () => {
+    const ai = { memo: async (): Promise<never> => { throw new Error('model gone'); } };
+    const { store } = make({ pick: 'docx', document: twoKinds, ai });
+    const dealId = await dealWith(store);
+    await runMemo(store, dealId);
+    expect(store.get().ui.toasts.at(-1)?.text).toBe('Couldn’t make the deal memo: model gone');
   });
 });

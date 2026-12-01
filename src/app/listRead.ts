@@ -16,7 +16,7 @@ import { prepareChecklist, suggestChecklistColumns, type ChecklistMapping } from
 import { keptImport, keepImport } from './keptImports';
 import { readImportBytes, type ImportTable } from './transfer';
 import type { Store } from './store';
-import { settled } from './settled';
+import { failedWith, settled } from './settled';
 import { ok, fail, type Result } from '../domain/result';
 
 /** The sheet picker is offered only for a workbook with more than one sheet (#1410). */
@@ -76,7 +76,11 @@ export async function readListFile(
     return fail({ kind: 'invalid', message });
   }
   let bytes: Uint8Array;
-  try { bytes = new Uint8Array(await file.arrayBuffer()); } catch { return fail({ kind: 'failed', message: 'The file could not be opened' }); }
+  try {
+    bytes = new Uint8Array(await file.arrayBuffer());
+  } catch (error) {
+    return failedWith('The file could not be opened', error);
+  }
   let text: string;
   // by byte-order mark, else UTF-8, else Windows-1252, as a CSV is read (#382)
   if (PLAIN.test(name)) {

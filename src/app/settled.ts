@@ -10,9 +10,15 @@ export async function settled<T>(call: () => Promise<Result<T>>): Promise<Result
   try {
     return await call();
   } catch (error) {
-    return fail({ kind: 'failed', message: error instanceof Error ? error.message : String(error) });
+    return fail({ kind: 'failed', message: errorText(error) });
   }
 }
+
+export const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/** A thrown error as a failed result that says what was being done, then the error's own text (#1643). */
+export const failedWith = (what: string, error: unknown) =>
+  fail({ kind: 'failed', message: `${what}: ${errorText(error)}` });
 
 /** A deal's four record lists, as the load needs them; a list that rejects is a failed one (#1632). */
 export const listDealRecords = (repo: Repository, dealId: string) => {

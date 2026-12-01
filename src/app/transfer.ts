@@ -5,6 +5,7 @@
  * Exports change nothing. Imports change records only through ImportQuestions.
  */
 import type { Store } from './store';
+import { failedWith } from './settled';
 import type { SheetPreview } from '../ports';
 import { IMPORT_FIELDS } from '../domain/importExport';
 import {
@@ -161,8 +162,7 @@ export async function readImportFile(
   try {
     bytes = new Uint8Array(await file.arrayBuffer());
   } catch (error) {
-    const why = error instanceof Error ? error.message : String(error);
-    return fail({ kind: 'failed', message: `The file could not be opened: ${why}` });
+    return failedWith('The file could not be opened', error);
   }
   const t = await readImportBytes(store, file.name, bytes);
   if (t.ok && !t.value.rows.length) return fail({ kind: 'invalid', message: 'The file has no rows' });
