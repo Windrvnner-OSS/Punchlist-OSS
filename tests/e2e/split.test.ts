@@ -765,7 +765,13 @@ describe('two PCs share a deal\'s checks', () => {
       const line = val(await q.A.backend.ai.checked!(q.dealId)).checking;
       expect(line).toMatchObject({ signIn: true }); expect(line?.retryUntil).toBeUndefined();          // the sign-in wait already took the two minutes: none added on top
       // the request ends saying it waits for sign-in, never that the service cannot be reached
-      expect(await asked).toEqual({ ok: false, error: { kind: 'rejected', message: `Waiting for ${SERVICE} sign-in. The check resumes once someone signs in.` } });
+      expect(await asked).toEqual({
+        ok: false,
+        error: {
+          kind: 'rejected', reason: 'signedOut',
+          message: `Waiting for ${SERVICE} sign-in. The check resumes once someone signs in.`,
+        },
+      });
       out = false;                                                                                           // signed in again
       await until('the check to finish', () => [...roundsOf(q.sync.A, q.dealId).values()].filter((r) => r.def.kind === 'deep').some((r) => r.end?.kind === 'done'), 30000);
       expect(val(await q.A.backend.ai.checked!(q.dealId)).checking?.signIn).toBeFalsy();

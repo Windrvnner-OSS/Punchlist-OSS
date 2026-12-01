@@ -93,7 +93,7 @@ The control file, `src/control.ts`, holds every value a deployment may change: t
 ## Ports and adapters
 
 A port is an interface through which the app reaches something outside it, and an adapter is an implementation of a port. The ports in `src/ports/index.ts` are `Repository`, `AiService`, `DocumentService`, `FileSystem`, `SpreadsheetCodec`, `Session`, `LocalStore`, `Clock`, and `Ids`, plus the optional `ConversationStore`, `SharedPlace`, `AiSignIn`, and `QaLogFiles`. Together they form one `Services` object. Fallible operations generally return a `Result`, either `ok` or a typed failure such as `conflict`,
-`unreachable`, or `storageFull`. Optional ports can provide a feature or replace a local fallback.
+`unreachable`, or `storageFull`. A refusal that a caller must tell from another carries a `reason` (`signedOut`: nobody is signed in, so a model call is refused at once; also `diskFull`, `changedElsewhere`, `linkChanged`, `checklistUnread`), so no caller reads the words. Optional ports can provide a feature or replace a local fallback.
 
 The app owns the business rules: statuses, numbering, links, **Undo**, import, and export. Every change reaches the backend as one `Repository.transaction`. There is one `Repository`, the backend's `LogRepository`, which has no Node imports. The browser demo runs it on folders in the window's storage (each browser tab acts as a separate PC), and the tests run it on folders in memory, against the contract tests in `tests/adapters/contract.ts`.
 
