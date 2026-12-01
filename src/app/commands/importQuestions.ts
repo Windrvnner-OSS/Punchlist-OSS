@@ -25,7 +25,20 @@ import type { Operation } from '../../domain/model';
 import type { State } from '../state';
 
 const Ymd = z.string().refine((v) => v === '' || isRealDate(v));
-export const ImportRowSchema = z.object({ line: z.number().int().positive().optional(), n: z.number().int().positive().nullable(), text: z.string().min(1), askedBy: z.string(), received: Ymd, workstream: z.string(), priority: z.enum(['', 'High', 'Medium', 'Low']), response: z.string(), respondedBy: z.string(), responded: Ymd, status: z.union([QuestionStatus, z.literal('')]) });
+export const ImportRowSchema = z.object({
+  line: z.number().int().positive().optional().describe('The row\'s line in the file'),
+  n: z.number().int().positive().nullable().describe('The question number the row carries, or null when it has none'),
+  text: z.string().min(1).describe('The question as written in the row'),
+  askedBy: z.string().describe('Who asked it'),
+  received: Ymd.describe('The date it was received, as YYYY-MM-DD, or blank'),
+  workstream: z.string().describe('The workstream it belongs to'),
+  priority: z.enum(['', 'High', 'Medium', 'Low']).describe('Its priority: High, Medium, Low, or blank'),
+  response: z.string().describe('The response written in the row'),
+  respondedBy: z.string().describe('Who responded'),
+  responded: Ymd.describe('The date of the response, as YYYY-MM-DD, or blank'),
+  status: z.union([QuestionStatus, z.literal('')])
+    .describe('The status the row carries: open, answered, closed, or blank'),
+});
 
 /** a deal's deleted questions, newest deletion first: their tombstones, and each question as it was, by id */
 function deletedQuestions(state: State, dealId: string) {
@@ -52,14 +65,18 @@ export function importMatches(
 
 export const ImportQuestions = define({
   name: 'ImportQuestions',
+  description: 'Bring in the rows of a Q&A log as questions, merging them with existing ones or adding them all',
+  confirms: false,
   input: z.object({
     dealId: DealId,
-    mode: z.enum(['merge', 'append']),
-    rows: z.array(ImportRowSchema).min(1, 'Nothing to import'),
+    mode: z.enum(['merge', 'append'])
+      .describe('Merge matches rows to existing questions; append adds every row as new'),
+    rows: z.array(ImportRowSchema).min(1, 'Nothing to import').describe('The rows of the log'),
     /** the person checked "Mark questions that have a response as Answered" */
-    answerResponded: z.boolean().default(false),
+    answerResponded: z.boolean().default(false).describe('True to mark the questions that have a response as answered'),
     /** suggestions the person accepted, for rows that matched nothing */
-    accepted: z.array(AcceptedMatch).default([]),
+    accepted: z.array(AcceptedMatch).default([])
+      .describe('Rows that matched no question, which the person chose to match'),
   }),
   targets: (s, i) => [...dealQuestions(s, i.dealId).map((q) => q.id), ...Object.values(s.tombstones).filter((t) => t.kind === 'question' && t.dealId === i.dealId).map((t) => t.id), numbering(i.dealId)],
   plan(state, input, ctx) {
@@ -198,8 +215,19 @@ export const ImportQuestions = define({
 
 export const RevertImport = define({
   name: 'RevertImport',
+  description: 'Take back an import: delete the questions it added and put back the ones it changed',
+  confirms: false,
   /** buried: the deleted questions the import brought back, as they were deleted, so Undo deletes them again */
-  input: z.object({ dealId: DealId, created: z.array(QuestionId), restore: z.array(Question), findings: z.array(Finding), buried: z.array(Tombstone).default([]), /** what the change it takes back was, for the notice and the history; an import when not given */ said: z.string().optional() }),
+  input: z.object({
+    dealId: DealId,
+    created: z.array(QuestionId).describe('The questions the import added'),
+    restore: z.array(Question).describe('The questions the import changed, as they were'),
+    findings: z.array(Finding).describe('The findings the import marked, as they were'),
+    buried: z.array(Tombstone).default([])
+      .describe('The deleted questions the import brought back, as they were deleted'),
+    /** what the change it takes back was, for the notice and the history; an import when not given */
+    said: z.string().optional().describe('What the change being taken back was, for the notice; an import when blank'),
+  }),
   targets: (_s, i) => [...i.created, ...i.buried.map((t) => t.id), ...i.restore.map((q) => q.id), ...i.findings.map((f) => f.id)],
   plan(state, input, ctx) {
     const upserts: Upsert[] = []; const removes = []; const reburied: string[] = []; const said = input.said ?? 'Import reverted';
@@ -282,6 +310,9 @@ export function undoLastImportPlan(state: State, dealId: string) {
  */
 export const UndoLastImport = define({
   name: 'UndoLastImport',
+  description: 'Take back a deal\'s last import, leaving alone any question changed since',
+  // The window asks first: the Undo the last import dialog (src/ui/qa.tsx)
+  confirms: true,
   input: z.object({ dealId: DealId }),
   targets: (s, i) => lastImport(s, i.dealId)?.targets ?? [],
   plan(state, input, ctx) {
