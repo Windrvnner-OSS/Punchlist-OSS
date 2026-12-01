@@ -366,9 +366,8 @@ Each needs a test that fails without it, at deal scale (2,000 documents, 100+ fa
   dropped and writes nothing.
 - A finding a person raised, saved from chat, rewrote or marked Reviewed is not re-read and gets "May be out of
   date"; one the model raised is re-read with its earlier words under "Previous version" (the `reassessed` audit
-  entry is written);
-  a finding in two versions is not re-read and ends as "May be out of date"; a source a person attached survives a re-read; an immaterial change marks
-  nothing.
+  entry is written); a finding in two versions is not re-read and ends as "May be out of date"; a source a person
+  attached survives a re-read; an immaterial change marks nothing.
 - A confirmed 'ai' value, a value kept by a person's choice between versions, and one taken with **Update from
   Documents** are not replaced by a reading; each gets `stale`. Undo of `ConfirmFact` leaves the value as it was.
 - A fact deleted by a person is not written to by a reading naming it.
