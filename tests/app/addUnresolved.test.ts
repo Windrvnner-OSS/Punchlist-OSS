@@ -79,11 +79,12 @@ it('retries only the missing question and keeps the selected link, unchecked poi
   const selection = preview.links[0];
   const linked = new Map([[selection.point.key, linkApproval(selection)]]);
   const old = selectUnresolved(preview, off, linked);
-  expect(await retryUnresolved(store, dealId, preview.out)).toBeUndefined();
+  const refused = await retryUnresolved(store, dealId, preview.out);
+  expect(refused.ok === false && refused.error.message).toContain('left a point without a question');
   expect(selectUnresolved(preview, off, linked)).toEqual(old);
   available = true;
   const update = await retryUnresolved(store, dealId, preview.out);
-  const ready = update?.(preview);
+  const ready = update.ok ? update.value(preview) : undefined;
   expect(requested.at(-1)).toEqual([missing]);
   expect(ready?.out).toEqual([]);
   expect(ready?.points[4].text).toBe(missing);

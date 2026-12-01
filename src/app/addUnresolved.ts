@@ -104,19 +104,19 @@ export async function prepareUnresolved(
   return ok({ ...drafts(points, result.value), links: suggested });
 }
 
-/** Retry only the failed points, applying the replies to the preview as it stands when they return. */
+/** Retry only the failed points, applying the replies to the preview as it stands when they return (#1643). */
 export async function retryUnresolved(store: Store, dealId: string, out: Unresolved[]) {
   const result = await phrasePoints(store, dealId, out);
-  if (!result.ok) return;
+  if (!result.ok) return result;
   const text = new Map(out.map((point, index) => [point.key, result.value[index]]));
   const order = new Map(unresolvedTargets(store.get(), dealId).map((point, index) => [point.key, index]));
-  return (preview: UnresolvedPreview | null): UnresolvedPreview | null => {
+  return ok((preview: UnresolvedPreview | null): UnresolvedPreview | null => {
     if (!preview) return preview;
     const retried = drafts(preview.out, preview.out.map((point) => text.get(point.key) ?? null));
     const points = [...preview.points, ...retried.points];
     points.sort((a, b) => (order.get(a.key) ?? 0) - (order.get(b.key) ?? 0));
     return { ...preview, points, out: retried.out };
-  };
+  });
 }
 
 export function selectUnresolved(

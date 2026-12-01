@@ -143,6 +143,19 @@ describe('Add all unresolved, points that could not be drafted', () => {
   });
 });
 
+describe('Add all unresolved, a retry that fails', () => {
+  it('shows the failure’s own text in the dialog’s error line', async () => {
+    const { store, dealId } = await bigDeal();
+    const left = { key: 'gap:2', kind: 'gap', itemId: 'i2', what: 'Leases', need: 'x', workstream: 'Real estate' };
+    plan.prepareUnresolved = async () => ({ ok: true, value: { points: [], links: [], out: [left] } });
+    plan.retryUnresolved = async () => ({ ok: false, error: { kind: 'failed', message: 'The model said no' } });
+    const host = await mount(store, <AddUnresolvedDialog dealId={dealId} />);
+    await vi.waitFor(() => expect(host.querySelector('#au-retry-out')).not.toBeNull());
+    await click(button(host, '#au-retry-out'));
+    expect(host.querySelector('#au-count')?.textContent).toBe('The model said no');
+  });
+});
+
 describe('Close settled questions', () => {
   it('enables Close again when the service rejects, and Close works on the next click', async () => {
     const { store, dealId } = await bigDeal();

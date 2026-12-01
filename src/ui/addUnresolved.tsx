@@ -82,7 +82,8 @@ export function AddUnresolvedDialog({ dealId }: { dealId: string }) {
     if (!ready || redo || busy || !store.get().can.phrase) return;
     setRedo(true);
     const update = await retryUnresolved(store, dealId, ready.out).finally(() => setRedo(false));
-    if (update) setReady(update);
+    if (update.ok) setReady(update.value);
+    else setError(update.error.message);
   };
   const selected = selectUnresolved(ready, choices.off, choices.linked);
   const { points: kept, links, draftPoints, linkedPoints } = selected;
