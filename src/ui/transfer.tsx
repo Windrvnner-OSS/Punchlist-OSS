@@ -10,7 +10,7 @@ import { checkedOf, chosenOf } from './fieldValue';
 import {
   exportQuestions, exportFindings, toggledFirm, qaExportView, qaFilterFromPage, findingExportView,
   findingFilterFromPage,
-  type QaExportFilter, type FindingExportFilter,
+  type QaExportFilter, type FindingExportFilter, type SheetExport,
 } from '../app/transfer';
 import type { Store } from '../app/store';
 import type { Result } from '../domain/result';
@@ -100,7 +100,7 @@ export function ExportFindingsDialog({ dealId }: { dealId: string }) {
  * save, and shows the failure in its footer (with Retry) when the file could not be built. It can't close while it
  * runs.
  */
-function useExport(store: Store, write: () => Promise<Result<number | 'canceled'>>, word: string) {
+function useExport(store: Store, write: () => Promise<Result<SheetExport>>, word: string) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const close = () => {
@@ -115,9 +115,9 @@ function useExport(store: Store, write: () => Promise<Result<number | 'canceled'
       setError(`Couldn’t build the export: ${written.error.message}`);
       return;
     }
-    if (written.value === 'canceled') return;
+    if (written.value.status === 'canceled') return;
     store.ui({ dialog: null });
-    store.toast(`Exported ${plural(written.value, word)} to Excel`, 'done');
+    store.toast(`Exported ${plural(written.value.rows, word)} to Excel`, 'done');
   };
   return { busy, error, close, run };
 }
