@@ -46,7 +46,8 @@ const Record = z.object({
  * A citation. `loc` is as precise as the backend can honestly be: for PDF and Word documents that is a
  * page ("p. 41") of the PDF rendering the app displays, never a clause or passage; for a spreadsheet it
  * is a sheet and cell ("Revenue!D14"). `quote` is the short passage the backend used to confirm the page;
- * the app stores it untouched and does not display or highlight it. `dealId` is needed only on answers that
+ * the app stores it untouched and does not display or highlight it. `quoteConfirmed` says it was found, exactly as
+ * written, on that page or cell; without it the quote could not be confirmed (it may still be right). `dealId` is needed only on answers that
  * range across deals, so the page can be fetched from the right one. `reading` marks a page of a blackline: what it
  * shows of a change is the model's reading, to be checked on the page.
  * `draftCitationPrefixLength` counts the non-whitespace characters of a Q&A draft's quoted responses.
@@ -58,6 +59,7 @@ export const Source = z.object({
   docId: z.string().min(1).describe('The id of the cited document'),
   version: z.string().optional().describe('Which version of the document was cited'),
   quote: z.string().max(32_767).optional().describe('The short passage that confirmed the page'),
+  quoteConfirmed: z.literal(true).optional().describe('True when the quote was found, exactly as written, on the cited page or cell'),
   dealId: z.string().optional().describe('The deal the document is in, when the answer ranges across deals'),
   reading: z.literal(true).optional().describe('True when the page is a blackline and the text is a reading of it'),
   draftCitationPrefixLength: z.number().int().nonnegative().optional()
