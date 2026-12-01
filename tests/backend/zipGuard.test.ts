@@ -37,6 +37,15 @@ describe('partText', () => {
   });
 });
 
+describe('partText on a stored (uncompressed) part', () => {
+  it('stops at the limit as it does for a deflated one', () => {
+    const zip = readZip(deflatedZip({ 'a.xml': Buffer.alloc(1, 'a') }));
+    Object.assign(zip.entries[0], { method: 0, data: new Uint8Array(501) });
+    expect(partText(zip, 'a.xml', 501)?.length).toBe(501);
+    expect(() => partText(zip, 'a.xml', 500)).toThrow(UnzipTooLarge);
+  });
+});
+
 describe('unzip', () => {
   const two = deflatedZip({ 'a.xml': Buffer.alloc(60, 'a'), 'b.xml': Buffer.alloc(60, 'a') });
   const every = () => true;

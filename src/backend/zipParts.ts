@@ -108,6 +108,7 @@ export function readZip(bytes: Uint8Array): ZipPackage {
 /** a part's contents as text */
 export function partText(z: ZipPackage, name: string, maxBytes = unzipLimitBytes()): string | null {
   const e = z.entries.find((x) => x.name === name); if (!e) return null;
+  if (e.method !== 8 && e.data.length > maxBytes) throw new UnzipTooLarge(maxBytes);
   return Buffer.from(e.method === 8 ? inflateWithin(e.data, maxBytes) : e.data).toString('utf8');
 }
 
