@@ -93,3 +93,10 @@ it('takes 250 pasted questions in three batches against a log of 2,150', () => {
   }
   expect(adder.taken).toEqual(pasted);
 });
+
+it('counts what the log already holds across batches, as the one import will match them together', () => {
+  const same = existing[3];
+  const adder = new PastedQuestions([`${same}\n${same}`], log);
+  expect(adder.add({ questions: [same] })).toMatch(/1 of them is already in the log/);
+  expect(adder.add({ questions: [same] })).not.toContain('already in the log');   // the log has the one; this makes a new question
+});

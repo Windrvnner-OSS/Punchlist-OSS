@@ -75,6 +75,8 @@ export class PastedQuestions {
   /** the texts taken, in order */
   readonly taken: string[] = [];
   private readonly claims: Claims;
+  /** how many taken texts match a question of the log, as far as earlier batches have told the model */
+  private counted = 0;
 
   /** `said`: what the person wrote in this conversation, this message last; `log`: the deal's questions as they stand */
   constructor(said: string[], private readonly log: MatchQuestion[]) {
@@ -94,7 +96,7 @@ export class PastedQuestions {
     this.taken.push(...batch);
     return `This batch: accepted ${batch.length}, refused ${refused.length}${this.where(refused)}. `
       + 'A question is taken only exactly as the person wrote it, once for each time they wrote it. '
-      + `${this.alreadyIn(batch)}${this.taken.length} are held in all, to be added when you answer. `
+      + `${this.alreadyIn()}${this.taken.length} are held in all, to be added when you answer. `
       + `${this.claims.left()} characters of the paste are not yet in any question.`;
   }
 
@@ -103,11 +105,17 @@ export class PastedQuestions {
     return refused.length ? ` (entries ${refused.join(', ')})` : '';
   }
 
-  /** how many of a batch match a question the log already holds, which the import will not add again */
-  private alreadyIn(batch: string[]): string {
-    const matched = matchQuestions(batch.map(questionRow), [this.log]).size;
-    if (!matched) return '';
-    return `${matched} of them ${matched === 1 ? 'is' : 'are'} already in the log and will not be added again. `;
+  /**
+   * How many more questions of the batch match one the log already holds, which the import will not add again. The
+   * import matches every taken text together and uses each question of the log once, so the count is of all taken
+   * texts, less what the earlier batches already counted.
+   */
+  private alreadyIn(): string {
+    const matched = matchQuestions(this.taken.map(questionRow), [this.log]).size;
+    const more = matched - this.counted;
+    this.counted = matched;
+    if (!more) return '';
+    return `${more} of them ${more === 1 ? 'is' : 'are'} already in the log and will not be added again. `;
   }
 }
 
