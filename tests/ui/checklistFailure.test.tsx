@@ -10,6 +10,13 @@ import { AddUnresolvedDialog } from '../../src/ui/addUnresolved';
 import { ChecklistPage } from '../../src/ui/checklist';
 import { CloseSettledDialog } from '../../src/ui/closeSettled';
 import { fail } from '../../src/domain/result';
+
+const swapped = vi.hoisted(() => ({ prepare: undefined as undefined | (() => Promise<unknown>) }));
+vi.mock('../../src/app/addUnresolved', async (original) => {
+  const actual = await original<Record<string, unknown>>();
+  const real = actual.prepareUnresolved as (...args: unknown[]) => Promise<unknown>;
+  return { ...actual, prepareUnresolved: (...args: unknown[]) => (swapped.prepare ?? real)(...args) };
+});
 import { largeDeal, make } from '../app/dealKit';
 
 const GONE = 'The checklist could not be read: sheet gone';
@@ -24,6 +31,7 @@ beforeAll(() => {
   Element.prototype.scrollIntoView = () => {};
 });
 afterEach(() => {
+  swapped.prepare = undefined;
   for (const screen of screens.splice(0)) {
     render(null, screen);
     screen.remove();
@@ -31,9 +39,11 @@ afterEach(() => {
 });
 
 /** A deal with 2,000 questions whose checklist cannot be read, and the screen mounted over it. */
-async function unreadableDeal(screen: (dealId: string) => preact.ComponentChild) {
-  const made = make({ ai: { checklist: async () => fail({ kind: 'failed', message: GONE }) } });
+async function unreadableDeal(screen: (dealId: string) => preact.ComponentChild, read?: { checklist: 'works' }) {
+  const checklist = async () => fail({ kind: 'failed', message: GONE });
+  const made = make(read ? {} : { ai: { checklist } });
   const dealId = await largeDeal(made);
+  if (read) await made.store.refreshChecklist(dealId);
   const host = document.createElement('div');
   document.body.append(host);
   screens.push(host);
@@ -61,5 +71,11 @@ describe('a checklist that could not be read', () => {
     expect(host.querySelector('#au-failed')?.textContent).toBe(`${GONE} Retry`);
     expect(host.querySelector('#au-retry')).not.toBeNull();
     expect(host.querySelector('#au-go')).toBeNull();
+  });
+
+  it('is told to Add all unresolved by the failure’s reason, not by its words or the checklist alone', async () => {
+    swapped.prepare = async () => fail({ kind: 'failed', message: 'It stopped', reason: 'checklistUnread' });
+    const host = await unreadableDeal((dealId) => <AddUnresolvedDialog dealId={dealId} />, { checklist: 'works' });
+    expect(host.querySelector('#au-failed')?.textContent).toBe('It stopped Retry');
   });
 });

@@ -7,7 +7,7 @@
  * could not be drafted", with Retry for just those; when no point got one, nothing is offered and the footer says why.
  */
 import { useEffect, useState } from 'preact/hooks';
-import { useAppState, useStore } from './hooks';
+import { useStore } from './hooks';
 import { Icon } from './icons';
 import { Modal } from './dialogs';
 import type { Unresolved } from '../app/state';
@@ -16,10 +16,9 @@ import {
   pruneUnresolvedChoices, unresolvedChoices,
 } from '../app/addUnresolvedChoices';
 import {
-  narrowUnresolved, prepareUnresolved, retryUnresolved, selectUnresolved, submitUnresolved,
+  isUnreadChecklist, narrowUnresolved, prepareUnresolved, retryUnresolved, selectUnresolved, submitUnresolved,
   type UnresolvedPreview,
 } from '../app/addUnresolved';
-import { settledChecklistAvailable } from '../app/settledView';
 
 const plural = (n: number) => `${n.toLocaleString('en-US')} question${n === 1 ? '' : 's'}`;
 
@@ -82,10 +81,11 @@ function RetryWhy({ why, children }: { why: string; children: preact.ComponentCh
 
 export function AddUnresolvedDialog({ dealId }: { dealId: string }) {
   const store = useStore();
-  const state = useAppState();
   const [ready, setReady] = useState<UnresolvedPreview | null>(null);
   const [count, setCount] = useState<number | null>(null);
   const [error, setError] = useState('');
+  // the message of a failure the app says is the checklist read, else nothing
+  const [unread, setUnread] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
   const [tries, setTries] = useState(0);
   const [choices, setChoices] = useState(() => unresolvedChoices(store, dealId));
@@ -96,6 +96,7 @@ export function AddUnresolvedDialog({ dealId }: { dealId: string }) {
   useEffect(() => {
     const wait = new AbortController();
     setError('');
+    setUnread(undefined);
     setReady(null);
     const { linked } = unresolvedChoices(store, dealId);
     void prepareUnresolved(store, dealId, { count: setCount, signal: wait.signal }, linked).then((result) => {
@@ -103,7 +104,10 @@ export function AddUnresolvedDialog({ dealId }: { dealId: string }) {
       if (result.ok) {
         setReady(result.value);
         syncChoices(result.value);
-      } else setError(result.error.message);
+      } else {
+        setError(result.error.message);
+        if (isUnreadChecklist(result.error)) setUnread(result.error.message);
+      }
     });
     return () => wait.abort();
   }, [dealId, tries]);
@@ -132,8 +136,6 @@ export function AddUnresolvedDialog({ dealId }: { dealId: string }) {
       setError(`${plural(result.count)} changed since, so nothing was added`);
     } else setError(result.message);
   };
-  // the failed read's message while a failed prepare is down to the checklist read, else nothing
-  const unread = settledChecklistAvailable(state, dealId) ? undefined : error || undefined;
   const go = kept.length ? `Add ${plural(kept.length)}` : links.length ? `Link ${plural(links.length)}` : 'Add questions';
   return (
     <Modal onClose={shut} label="Add all unresolved to Q&A" blur className={`sdlg xdlg lnkdlg ${(!ready && !error) || (ready && ready.points.length + ready.links.length > 8) ? 'tall' : ''}`}>

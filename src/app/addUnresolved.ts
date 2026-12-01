@@ -1,5 +1,5 @@
 import { SERVICE } from '../control';
-import { fail, ok, type Result } from '../domain/result';
+import { fail, ok, type Failure, type Result } from '../domain/result';
 import type { AiService } from '../ports';
 import { AddUnresolved, isLinkChanged } from './commands/addUnresolved';
 import { unresolvedPoints, unresolvedTargets, type State, type Unresolved } from './state';
@@ -79,6 +79,9 @@ function drafts(points: Unresolved[], text: (string | null)[]) {
   return { points: drafted, out };
 }
 
+/** Whether a failed preparation is down to the checklist read, which only a retry of the read can mend (#1645). */
+export const isUnreadChecklist = (error: Failure) => error.kind === 'failed' && error.reason === 'checklistUnread';
+
 export async function prepareUnresolved(
   store: Store,
   dealId: string,
@@ -89,7 +92,7 @@ export async function prepareUnresolved(
   if (progress?.signal.aborted) return;
   const state = store.get();
   if (!Array.isArray(state.checklists[dealId])) {
-    return fail({ kind: 'failed', message: unreadChecklist(state, dealId) });
+    return fail({ kind: 'failed', message: unreadChecklist(state, dealId), reason: 'checklistUnread' });
   }
   const { points, links: kept, candidates } = unresolvedPoints(state, dealId, approved);
   progress?.count(points.length);

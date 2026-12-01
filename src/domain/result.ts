@@ -1,9 +1,9 @@
 /**
  * The cause of a failure where the kind alone does not tell it and the words must not be read for it:
  * `diskFull` (no room to write), `changedElsewhere` (a field no longer holds the value its text was typed over),
- * `linkChanged` (a chosen link changed).
+ * `linkChanged` (a chosen link changed), `checklistUnread` (the checklist could not be read).
  */
-export type Reason = 'diskFull' | 'changedElsewhere' | 'linkChanged';
+export type Reason = 'diskFull' | 'changedElsewhere' | 'linkChanged' | 'checklistUnread';
 
 /** A typed outcome. Ports and commands return these instead of throwing. */
 export type Failure =
