@@ -31,7 +31,7 @@ function toggled(set: Set<number>, at: number): Set<number> {
   return next;
 }
 
-function initialChoices(initial: Initial, reword: boolean): ChecklistChoices {
+export function initialChoices(initial: Initial, reword: boolean): ChecklistChoices {
   return {
     layer: initial.layer ?? 'broad', name: initial.name ?? '', mapping: { item: null, section: null, subsection: null },
     askReword: reword, askSame: true, shown: false, askedFor: '', byColumns: false, readFailed: '',
@@ -39,7 +39,7 @@ function initialChoices(initial: Initial, reword: boolean): ChecklistChoices {
   };
 }
 
-function whyNoNext(target: ListTarget, choices: ChecklistChoices) {
+export function whyNoNext(target: ListTarget, choices: ChecklistChoices) {
   if (choices.readFailed && !choices.byColumns) return 'The list was not read';
   if (!target.named) return `Name the ${LAYER_NAMES[target.layer].one.toLowerCase()}, as deals will pick it`;
   if (target.split) return `${target.splitSays}. Choose one first`;
