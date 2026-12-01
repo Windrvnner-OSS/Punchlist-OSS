@@ -23,9 +23,10 @@ export interface Cited {
 }
 /**
  * Whether a reply, as its text, is one its caller cannot use however it reads, such as one naming a question id it was
- * not shown: a failed reply, asked again as an empty one is (retry.ts; #1105)
+ * not shown: a failed reply, asked again as an empty one is (retry.ts; #1105). A text is the reason it cannot be used
+ * (the ids it named without being given them), which the next try's prompt carries (#1665); true says none.
  */
-export type Unusable = (text: string) => boolean | Promise<boolean>;
+export type Unusable = (text: string) => boolean | string | Promise<boolean | string>;
 export type Ask = {
   kind: string; model: string; system?: string; prompt: string; files?: string[]; unusable?: Unusable;
 };

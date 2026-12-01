@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   citedDocs, citesUnsent, docHandle, docsUnusable, namesOnlyShown, recordIdsIn, sentAs, unknownIds, unknownInPairs,
+  unsentCitations, unshownIdsReason, unshownPairsReason,
 } from '../../src/backend/recordIds';
 import { escapeRegExp } from './reviewKit';
 
@@ -101,6 +102,45 @@ describe('documents by their permanent id (#1162)', () => {
   });
 });
 
+describe('the reason a retry gives for ids it was not given (#1665)', () => {
+  const other = `q_${ULID.slice(0, 25)}Z`;
+  it('names each id the reply used that it was not shown, once, as written', () => {
+    const reason = unshownIdsReason(`${other} and ${other} and ${finding}`, [question]);
+    expect(reason).toContain(other);
+    expect(reason).toContain(finding);
+    expect((String(reason).match(new RegExp(other, 'g')) ?? []).length).toBe(1);
+  });
+  it('names a value that is not an id, as JSON when it is not text', () => {
+    const reason = unshownIdsReason('{}', [question], ['Q3', 7, null, question]);
+    expect(reason).toContain('"Q3"');
+    expect(reason).toContain('7');
+    expect(reason).toContain('null');
+    expect(reason).not.toContain(question);
+  });
+  it('is false when every id was shown', () => {
+    expect(unshownIdsReason(`See ${question}`, [question], [question])).toBe(false);
+  });
+  it('at deal scale names only the few bad ids among two thousand shown', () => {
+    const ids = Array.from({ length: 2000 }, (_, i) => `q_${String(i).padStart(26, '0')}`);
+    const bad = ['q_X', 'q_Y', 'q_Z'];
+    const reason = unshownIdsReason('{}', ids, [...ids.slice(0, 100), ...bad]);
+    expect(reason).toContain('"q_X"');
+    expect(reason).toContain('"q_Z"');
+    expect(String(reason).length).toBeLessThan(400);
+  });
+  it('names the side of an id pair that was not shown', () => {
+    const pair = `${finding} ${doc}`;
+    expect(unshownPairsReason('{}', [finding], [`${finding} ${item}`, pair], [finding], [doc])).toContain(item);
+    expect(unshownPairsReason('{}', [finding], [pair], [finding], [doc])).toBe(false);
+  });
+  it('lists the citations a reply gave that it was not given', () => {
+    const rec = { docId: doc, hash: 'h', name: 'FA.pdf', folder: 'vdr', rel: 'FA.pdf', size: 1 };
+    const sent = [{ dealId: 'd_1', rec }];
+    const reply = { sources: [{ doc }, { doc: 'D1' }, { doc: 4 }] };
+    expect(unsentCitations(reply, sent, false, (r) => r.rel)).toEqual(['D1', 4]);
+  });
+});
+
 describe('docsUnusable (#1162)', () => {
   const fa = { dealId: 'd_1', rec: { docId: doc, hash: 'h', name: 'FA.pdf', folder: 'vdr', rel: 'FA.pdf', size: 1 } };
   const check = docsUnusable([fa], false, ['text'], (r) => r.rel, [question]);
@@ -110,11 +150,12 @@ describe('docsUnusable (#1162)', () => {
   it('without `shown`, looks in its words only for document ids', () => {
     const docsOnly = docsUnusable([fa], false, ['text'], (r) => r.rel);
     expect(docsOnly(JSON.stringify({ text: `Per ${finding}.`, sources: [] }))).toBe(false);
-    expect(docsOnly(JSON.stringify({ text: `Per doc_${HEX.replace(/a/g, 'b')}.`, sources: [] }))).toBe(true);
+    const other = `doc_${HEX.replace(/a/g, 'b')}`;
+    expect(docsOnly(JSON.stringify({ text: `Per ${other}.`, sources: [] }))).toContain(other);
   });
   it('refuses one naming an id it was not shown in its words, or citing a document it was not given', () => {
-    expect(check(JSON.stringify({ text: `Per ${finding}.`, sources: [] }))).toBe(true);
-    expect(check(JSON.stringify({ text: 'So. [1]', sources: [{ doc: 'D1', page: 1 }] }))).toBe(true);
+    expect(check(JSON.stringify({ text: `Per ${finding}.`, sources: [] }))).toContain(finding);
+    expect(check(JSON.stringify({ text: 'So. [1]', sources: [{ doc: 'D1', page: 1 }] }))).toContain('"D1"');
   });
 });
 
