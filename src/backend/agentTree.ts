@@ -5,7 +5,7 @@
  * family is whatever `families()` (families.ts) found.
  */
 import type { Family } from './families';
-import { pageOf, type Page } from './recordSearch';
+import { pageOfList, type Page } from '../domain/page';
 
 /** a document as the tree shows it: its path from the data room's own folder (name last), and what is known of it */
 export interface TreeDoc {
@@ -74,8 +74,8 @@ function listFolder(
   const sortedFolders = [...folders.values()].sort((a, b) => byName(a.name, b.name));
   return {
     path,
-    folders: pageOf(sortedFolders, page, size, chars, (f) => `${f.path} ${f.docs}`),
-    files: pageOf(files, page, size, chars, lineSize),
+    folders: pageOfList(sortedFolders, page, size, chars, (f) => `${f.path} ${f.docs}`),
+    files: pageOfList(files, page, size, chars, lineSize),
   };
 }
 

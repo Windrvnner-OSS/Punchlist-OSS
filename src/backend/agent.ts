@@ -168,7 +168,7 @@ class Answering {
   ) {
     const { width, searchPage } = limits;
     const limit = limits.compactAt(question.model) * control.limits.charsPerToken;
-    // a page of findings or questions is half of it, the same each time it is asked for (recordSearch.ts `pageOf`)
+    // a page of findings or questions is half of it, the same each time it is asked for (domain/page.ts `pageOfList`)
     this.run = new AgentRun(kit, question, progress, { width, searchPage, chars: limit / 2, limit });
     // what a tool result may add depends on what the model holds: a kept conversation's tokens count too (#480)
     this.run.held = () => this.held();

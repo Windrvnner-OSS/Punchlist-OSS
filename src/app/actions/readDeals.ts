@@ -1,0 +1,27 @@
+/** The deals a person has, and one deal by id or name, handed back as data (#1616). */
+import { z } from 'zod';
+import { byName } from '../../domain/order';
+import { defineAction } from '../action';
+import { myDeals } from '../dealUi';
+import { dealField, pageField, paged, resolveDeal } from './reads';
+
+export const ListDeals = defineAction({
+  name: 'ListDeals',
+  description: 'List the deals the person has, by name, a page at a time',
+  confirms: false,
+  input: z.object({ page: pageField }),
+  async run(store, input) {
+    const rows = myDeals(store.get()).sort((a, b) => byName(a.name, b.name) || a.id.localeCompare(b.id));
+    return { ok: true, value: paged(rows, input.page) };
+  },
+});
+
+export const GetDeal = defineAction({
+  name: 'GetDeal',
+  description: 'Read one deal by its id or its name',
+  confirms: false,
+  input: z.object({ deal: dealField }),
+  async run(store, input) {
+    return resolveDeal(store, input.deal);
+  },
+});

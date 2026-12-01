@@ -10,10 +10,16 @@ import { IndexDeal } from './indexDeal';
 import { IndexingProgress } from './indexingProgress';
 import { LookForNewDocuments } from './lookForNewDocuments';
 import { OpenGaps } from './openGaps';
+import { GetDeal, ListDeals } from './readDeals';
+import { GetDocument, ListDocuments } from './readDocuments';
+import { GetFinding, ListFindings } from './readFindings';
+import { GetChecklistItem, ListChecklistItems } from './readItems';
+import { GetQuestion, ListQuestions } from './readQuestions';
 import { ReadCitedPage } from './readCitedPage';
 import { RequestQuestionDraft } from './requestQuestionDraft';
 import { SearchDeal } from './searchDeal';
 
 export const ACTIONS = [CheckEverything, MakeDealMemo, DealBrief, OpenGaps, ChecklistStanding, Ask, CheckAnswer,
-  RequestQuestionDraft, DraftAll, ReadCitedPage, IndexingProgress, IndexDeal,
-  LookForNewDocuments, SearchDeal];
+  RequestQuestionDraft, DraftAll, ListDeals, GetDeal, ListQuestions, GetQuestion,
+  ListFindings, GetFinding, ListChecklistItems, GetChecklistItem, ListDocuments, GetDocument,
+  ReadCitedPage, IndexingProgress, IndexDeal, LookForNewDocuments, SearchDeal];

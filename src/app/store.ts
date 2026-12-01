@@ -119,6 +119,8 @@ const UNWRITTEN = new Set<Failure['kind']>(['unreachable', 'failed', 'storageFul
 const SIGNED_OUT_OK = new Set(['RecordIndexingProgress', 'RecordQaLogExport', 'KeepQaLog', 'SetQaLogFolder']);
 /** commands a field on screen saves through: when one fails, the field itself is marked "Not saved" */
 const FIELD_SAVES = new Set(['EditQuestionField', 'SetResponse', 'EditDeal', 'EditFinding']);
+/** What a refusal says when a deal's records could not be loaded (the Store's retry and the read actions). */
+export const DEAL_LOAD_FAILED = 'The deal could not be loaded. Retry when it is available.';
 /**
  * Every window of this PC shares one journal. While a window has an operation in flight, or a save of its waits, it stamps
  * the shared `alive` key this often; a window not heard from for STALE_MS is gone, and only then is its pending work
@@ -229,7 +231,7 @@ export class Store {
   /**
    * The person's own saves in this window that could not be written (UNWRITTEN), by operation. In the window each reads as
    * failed, with Retry; its journal entry stays pending, so if the app is closed first the next start offers it as
-   * interrupted, with Retry and Discard. The app does not make them by itself: only a person changes a record. A
+   * interrupted, with Retry and Discard. The app does not make them by itself: they are a person's own edits. A
    * field sends its own text again once the app is connected (editField.tsx), and a field's save that goes through
    * settles every earlier one of that field still waiting (`settleField`). A save sent again from where its caller kept it
    * (the same idempotency key) settles the one it repeats. The value is that key, if any.
@@ -1302,8 +1304,7 @@ export class Store {
       if (operation.dealId) {
         await this.loadDeal(operation.dealId, { gaps: false });
         if (this.state.dealLoad[operation.dealId] !== 'loaded') {
-          const message = 'The deal could not be loaded. Retry when it is available.';
-          return this.refuse({ kind: 'unreachable', message }, opts);
+          return this.refuse({ kind: 'unreachable', message: DEAL_LOAD_FAILED }, opts);
         }
       }
       const result = await this.dispatchAction(command, operation.input as any, {
