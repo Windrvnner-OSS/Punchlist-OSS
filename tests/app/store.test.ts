@@ -24,7 +24,17 @@ const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(seq++).padS
 function makeStore(kv = disk(), repo?: Repository, local = new MemoryLocal()) {
   const r = repo ?? memRepo(clock.now, kv);
   const opts = { latency: [0, 0] as [number, number] };
-  const store = new Store({ repo: r, ai: mockAi(opts), docs: mockDocuments(opts), fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec, session: mockSession(opts), local, clock, ids });
+  const store = new Store({
+    repo: r,
+    ai: mockAi(opts),
+    docs: mockDocuments(opts),
+    fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) },
+    sheets: csvCodec,
+    session: mockSession(opts),
+    local,
+    clock,
+    ids,
+  });
   return { store, kv, repo: r };
 }
 

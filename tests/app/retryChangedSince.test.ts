@@ -18,7 +18,17 @@ let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 17, 11, 0, 0, 
 let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(seq++).padStart(7, '0')}` };
 function start(kv: Disk = disk()) {
   const opts = { latency: [0, 0] as [number, number] }; const repo = memRepo(clock.now, kv);
-  const store = new Store({ repo, ai: mockAi(opts, repo), docs: mockDocuments(opts), fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec, session: mockSession(opts), local: new MemoryLocal(), clock, ids });
+  const store = new Store({
+    repo,
+    ai: mockAi(opts, repo),
+    docs: mockDocuments(opts),
+    fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) },
+    sheets: csvCodec,
+    session: mockSession(opts),
+    local: new MemoryLocal(),
+    clock,
+    ids,
+  });
   return { store, kv, repo };
 }
 /** a deal of 2,000 questions (deals run to that) */

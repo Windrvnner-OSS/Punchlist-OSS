@@ -18,7 +18,17 @@ let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 17, 10, 0, 0, 
 let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(seq++).padStart(7, '0')}` };
 function start(kv: Disk = disk(), local = new MemoryLocal(), shared?: ReturnType<typeof memRepo>) {
   const opts = { latency: [0, 0] as [number, number] }; const repo = shared ?? memRepo(clock.now, kv);
-  const store = new Store({ repo, ai: mockAi(opts, repo), docs: mockDocuments(opts), fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec, session: mockSession(opts), local, clock, ids });
+  const store = new Store({
+    repo,
+    ai: mockAi(opts, repo),
+    docs: mockDocuments(opts),
+    fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) },
+    sheets: csvCodec,
+    session: mockSession(opts),
+    local,
+    clock,
+    ids,
+  });
   return { store, kv, repo, local };
 }
 const rows = (from: number, n: number) => { const csv = ['No.,Question,Response', ...Array.from({ length: n }, (_, k) => `${from + k},"Question ${from + k}.",`)].join('\n'); const tbl = readCsv(new TextEncoder().encode(csv)); if (!tbl.ok) throw new Error('csv'); return prepareImport(tbl.value.rows, suggestMapping(tbl.value.columns)).rows; };

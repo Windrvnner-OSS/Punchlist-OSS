@@ -39,7 +39,17 @@ let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 10, 16, 0, 0, 
 let seq = 0; const ids = { next: (p: string) => `${p}_01HXXXXXXXXXXXXXXXV${String(seq++).padStart(7, '0')}` };
 function make(kv = disk(), docs?: DocumentService, wrap?: (r: MemRepo) => Repository) {
   const opts: MockOptions = { latency: [0, 0] }; const repo = memRepo(clock.now, { ...kv, label: 'PC A' });
-  const store = new Store({ repo: wrap ? wrap(repo) : repo, ai: mockAi(opts, repo), docs: docs ?? mockDocuments(opts), fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec, session: mockSession(opts), local: new MemoryLocal(), clock, ids });
+  const store = new Store({
+    repo: wrap ? wrap(repo) : repo,
+    ai: mockAi(opts, repo),
+    docs: docs ?? mockDocuments(opts),
+    fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) },
+    sheets: csvCodec,
+    session: mockSession(opts),
+    local: new MemoryLocal(),
+    clock,
+    ids,
+  });
   return { store, repo, kv };
 }
 async function deal(m: ReturnType<typeof make>, name: string, folders: { path: string; label: string; files: number; size: string }[] = []) {
@@ -388,7 +398,17 @@ describe('indexing progress is shown, not saved, until it finishes', () => {
       index: async () => { asked++; return { ok: true as const, value: undefined }; },
       poll: async () => ({ ok: true as const, value: asked ? { folders: [f(40)], log: ['Indexed 40 files'], done: true } : { folders: [f(17)], log: [], done: false, stopped: true } }) };
     const repo = memRepo(clock.now, { ...kv, label: 'PC A' });
-    const store = new Store({ repo, ai: mockAi(opts, repo), docs, fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec, session: mockSession(opts), local: new MemoryLocal(), clock, ids });
+    const store = new Store({
+      repo,
+      ai: mockAi(opts, repo),
+      docs,
+      fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) },
+      sheets: csvCodec,
+      session: mockSession(opts),
+      local: new MemoryLocal(),
+      clock,
+      ids,
+    });
     const stop = pickUpIndexing(store);
     try {
       await store.boot();
@@ -407,7 +427,17 @@ describe('indexing progress is shown, not saved, until it finishes', () => {
     const real = mockSession({ latency: [0, 0] });
     const session: Session = { load: async (o) => { asked.push(o); return answer === 'in' ? real.load() : fail({ kind: answer === 'down' ? 'unreachable' : 'rejected', message: answer === 'down' ? 'The model service could not be reached.' : 'Nobody is signed in.' }); } };
     const repo = memRepo(clock.now, { ...disk(), label: 'PC A' });
-    const store = new Store({ repo, ai: mockAi({ latency: [0, 0] }, repo), docs: mockDocuments({ latency: [0, 0] }), fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec, session, local: new MemoryLocal(), clock, ids });
+    const store = new Store({
+      repo,
+      ai: mockAi({ latency: [0, 0] }, repo),
+      docs: mockDocuments({ latency: [0, 0] }),
+      fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) },
+      sheets: csvCodec,
+      session,
+      local: new MemoryLocal(),
+      clock,
+      ids,
+    });
     await store.boot();
     expect(store.get().boot.error).toBe('Nobody is signed in.'); expect(store.get().net.down).toBe(false);
     expect(asked).toEqual([undefined]);                                      // the first start does not reopen anything
@@ -425,7 +455,17 @@ describe('indexing progress is shown, not saved, until it finishes', () => {
     const session: Session = { load: async () => { const n = ++loads; if (hold) await new Promise<void>((r) => held.push(r)); return n === 1 ? fail({ kind: 'unreachable', message: 'away' }) : real.load(); } };
     let watches = 0; const local = Object.assign(new MemoryLocal(), { watch: (_f: (key: string) => void) => { watches++; return () => {}; } });
     const repo = memRepo(clock.now, { ...disk(), label: 'PC A' }); const stages: string[] = [];
-    const store = new Store({ repo, ai: mockAi({ latency: [0, 0] }, repo), docs: mockDocuments({ latency: [0, 0] }), fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec, session, local, clock, ids });
+    const store = new Store({
+      repo,
+      ai: mockAi({ latency: [0, 0] }, repo),
+      docs: mockDocuments({ latency: [0, 0] }),
+      fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) },
+      sheets: csvCodec,
+      session,
+      local,
+      clock,
+      ids,
+    });
     await store.boot(); expect(store.get().net.down).toBe(true);
     hold = true; const off = store.subscribe((s) => { if (stages[stages.length - 1] !== s.boot.stage) stages.push(s.boot.stage); });
     const probe = store.probeOnce(); const retry = store.retryBoot(); await new Promise((r) => setTimeout(r, 10));
@@ -439,7 +479,17 @@ describe('indexing progress is shown, not saved, until it finishes', () => {
     let loads = 0; const session: Session = { load: async () => { loads++; return answer === 'in' ? real.load() : fail({ kind: 'rejected', message: 'Nobody is signed in.' }); } };
     const base = memRepo(clock.now, { ...disk(), label: 'PC A' });
     const repo: Repository = { get: (k, id) => base.get(k, id), audit: (r) => base.audit(r), watch: (f) => base.watch(f), sync: () => base.sync(), transaction: (tx) => base.transaction(tx), list: (k, d) => down ? Promise.resolve(fail({ kind: 'unreachable', message: 'away' })) : base.list(k, d) };
-    const store = new Store({ repo, ai: mockAi({ latency: [0, 0] }, repo), docs: mockDocuments({ latency: [0, 0] }), fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec, session, local: new MemoryLocal(), clock, ids });
+    const store = new Store({
+      repo,
+      ai: mockAi({ latency: [0, 0] }, repo),
+      docs: mockDocuments({ latency: [0, 0] }),
+      fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) },
+      sheets: csvCodec,
+      session,
+      local: new MemoryLocal(),
+      clock,
+      ids,
+    });
     down = true; await store.boot();
     expect(store.get().boot.stage).toBe('deals'); expect(store.get().net.down).toBe(true);
     answer = 'signedOut'; await store.probeOnce();

@@ -39,7 +39,17 @@ async function world(reply: { body: string[]; sources: Source[] }) {
   // the update's call is held open until the test lets it answer, as the backend does: new words and the sources they cite
   let answer!: () => void; let asked!: () => void; const calling = new Promise<void>((r) => { asked = r; }); const held = new Promise<void>((r) => { answer = r; });
   const ai = { ...mockAi(opts, repo), reassess: async () => { asked(); await held; return ok(reply); } };
-  const store = new Store({ repo, ai, docs: mockDocuments(opts), fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec, session: mockSession(opts), local: new MemoryLocal(), clock, ids });
+  const store = new Store({
+    repo,
+    ai,
+    docs: mockDocuments(opts),
+    fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) },
+    sheets: csvCodec,
+    session: mockSession(opts),
+    local: new MemoryLocal(),
+    clock,
+    ids,
+  });
   await store.boot(); await store.dispatch(CreateDeal, { name: 'Proseware', folders: [] });
   const dealId = Object.values(store.get().deals)[0].id; await store.loadDeal(dealId);
   for (let i = 0; i < FINDINGS; i++) await store.dispatch(CreateFinding, { dealId, title: `Finding ${i}`, workstream: 'Legal', body: [`Detail of finding ${i}. [1]`], sources: [EPC], origin: 'chat' }, { quiet: true });
