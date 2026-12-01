@@ -45,7 +45,8 @@ describe('the read cited page action', () => {
     const { store, input, opts } = await dealWithCitation();
     opts.failures = new Set(['pageMissing']);
     const result = await ReadCitedPage.run(store, input);
-    expect(result).toEqual({ ok: false, error: { kind: 'notFound', message: `${DOC} could not be found in the deal’s folders` } });
+    const message = `${DOC} could not be found in the deal’s folders`;
+    expect(result).toEqual({ ok: false, error: { kind: 'notFound', message } });
   });
 
   it('fails with the thrown text when the service throws', async () => {

@@ -7,7 +7,8 @@ import { DealBrief } from './dealBrief';
 import { DraftAll } from './draftAll';
 import { MakeDealMemo } from './dealMemo';
 import { OpenGaps } from './openGaps';
+import { ReadCitedPage } from './readCitedPage';
 import { RequestQuestionDraft } from './requestQuestionDraft';
 
 export const ACTIONS = [CheckEverything, MakeDealMemo, DealBrief, OpenGaps, ChecklistStanding, Ask, CheckAnswer,
-  RequestQuestionDraft, DraftAll];
+  RequestQuestionDraft, DraftAll, ReadCitedPage];
