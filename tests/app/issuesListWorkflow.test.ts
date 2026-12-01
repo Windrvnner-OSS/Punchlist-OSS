@@ -194,3 +194,13 @@ it('counts no lines in a paste that is empty or only spaces, so Next stays off',
   expect(pastedLineCount(' \n\t \n ')).toBe(0);
   expect(pastedLineCount('1. Change of control\n2. Fees letter')).toBe(2);
 });
+
+it('reads a file that cannot be read as a failed result with its own text, and attaches nothing', async () => {
+  const { store, dealId } = await seedDeal();
+  const attach = vi.fn<DocumentService['attach']>(async () => ok(DOC));
+  store.services.docs.attach = attach;
+  const unreadable = { name: DOC.doc, arrayBuffer: async () => { throw new Error('file moved'); } };
+  const read = await readIssuesList(store, dealId, unreadable);
+  expect(read?.ok === false && read.error.message).toBe('file moved');
+  expect(attach).not.toHaveBeenCalled();
+});

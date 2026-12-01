@@ -4,6 +4,7 @@ import type { DocumentRef, IssuePoint } from '../ports';
 import { ImportIssuesList } from './commands/issuesList';
 import { issuesListReviewPlan } from './issuesListJoins';
 import { dropImport, keepImport, keptImport } from './keptImports';
+import { settled } from './settled';
 import { dealFindings, type State } from './state';
 import type { Store } from './store';
 
@@ -20,7 +21,9 @@ type IssuesListFile = { name: string; arrayBuffer(): Promise<ArrayBuffer> };
 export async function readIssuesList(
   store: Store, dealId: string, file: IssuesListFile, stillCurrent = () => true,
 ): Promise<Result<ReadIssuesList> | undefined> {
-  const bytes = new Uint8Array(await file.arrayBuffer());
+  const opened = await settled(async () => ok(new Uint8Array(await file.arrayBuffer())));
+  if (!opened.ok) return opened;
+  const bytes = opened.value;
   const attached = await store.services.docs.attach(dealId, { name: file.name, bytes });
   if (!stillCurrent()) return;
   if (!attached.ok) return attached;
