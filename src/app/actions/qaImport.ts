@@ -37,6 +37,10 @@ export const PreviewQaImport = defineAction({
   run: previewOf,
 });
 
+/**
+ * Applied again, a merge finds every row on its question: it writes nothing and reports no operation. An append adds
+ * every row as a new question each time, as the command's append does.
+ */
 export const ApplyQaImport = defineAction({
   name: 'ApplyQaImport',
   description: 'Import the rows of a Q&A log into a deal; say how many questions it added, updated and restored',

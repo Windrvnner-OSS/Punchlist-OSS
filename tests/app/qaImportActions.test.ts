@@ -110,6 +110,16 @@ describe('the Q&A import actions on a deal of 2,000 questions', { timeout: 120_0
     expect(again.ok && again.value.opId).toBeUndefined();
   });
 
+  it('adds the rows again when the same append is applied again', async () => {
+    const { store, dealId } = await dealWithDeleted();
+    const rows = [rowFor(QUESTIONS + 1)];
+    const append = { dealId, mode: 'append' as const, rows };
+    expect((await ApplyQaImport.run(store, append)).ok).toBe(true);
+    const again = await ApplyQaImport.run(store, append);
+    expect(again.ok && again.value).toMatchObject({ created: 1, updated: 0, restored: 0 });
+    expect(dealQuestions(store.get(), dealId)).toHaveLength(QUESTIONS - DELETED + 2);
+  });
+
   it('refuses no rows with the command\'s text, and writes nothing', async () => {
     const { store, dealId } = await dealWithDeleted();
     const before = Object.keys(store.get().ops).length;

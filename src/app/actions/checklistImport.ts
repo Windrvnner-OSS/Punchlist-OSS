@@ -109,6 +109,10 @@ export const PreviewChecklistImport = defineAction({
   },
 });
 
+/**
+ * Applied again, the list's revision has moved since the preview, so the repeat is refused; a fresh preview of the
+ * same list applied writes nothing.
+ */
 export const ApplyChecklistImport = defineAction({
   name: 'ApplyChecklistImport',
   description: 'Bring in the items of a previewed checklist, to the firm\'s list and each deal that uses it',

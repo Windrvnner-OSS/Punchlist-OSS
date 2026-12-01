@@ -82,6 +82,7 @@ export const PreviewIssuesList = defineAction({
   },
 });
 
+/** Applied again, every point is already on its finding: it writes nothing and reports no operation. */
 export const ApplyIssuesList = defineAction({
   name: 'ApplyIssuesList',
   description: 'Import the points of a previewed issues list into a deal; say how many findings it made and joined',
