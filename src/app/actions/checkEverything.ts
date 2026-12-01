@@ -1,7 +1,7 @@
 /** Check everything on a deal again, and hand back what the check came to (#1624). */
 import { z } from 'zod';
 import { defineAction } from '../action';
-import { fail, ok, rejected } from '../../domain/result';
+import { fail, rejected, type Result } from '../../domain/result';
 import type { CheckSummary } from '../../ports';
 import { freshen, FOLDER_CHECK } from '../folderWatch';
 import type { State } from '../state';
@@ -25,6 +25,28 @@ async function waitForFolders(store: Store, dealId: string): Promise<void> {
   clearTimeout(waited);
 }
 
+type Input = { dealId: string; deep?: boolean; onlyLeft?: boolean };
+
+/**
+ * The check itself; its caller has seen that none is running. It marks the deal's check as running and leaves
+ * that mark to its caller once it has a result, so that a window can end it in the same state change that shows
+ * the result. A check that throws ends it here.
+ */
+export async function runCheck(store: Store, input: Input): Promise<Result<CheckSummary>> {
+  const check = store.services.ai.checkAll;
+  if (!check) return fail(rejected('Checking is not available'));
+  store.markCheckRunning(input.dealId, input.deep ? 'deep' : 'quick');
+  try {
+    await waitForFolders(store, input.dealId);
+    // `onlyLeft`: only what the latest check left out; offered only while the documents are the ones it checked
+    const only = input.onlyLeft ? { only: 'left' as const } : {};
+    return await check({ dealId: input.dealId, deep: input.deep ?? false, ...only });
+  } catch (thrown) {
+    store.clearCheckRunning(input.dealId);
+    throw thrown;
+  }
+}
+
 export const CheckEverything = defineAction({
   name: 'CheckEverything',
   description: 'Check everything on a deal again: findings that may no longer stand come back marked',
@@ -34,18 +56,11 @@ export const CheckEverything = defineAction({
     deep: z.boolean().optional().describe('Check every finding in full, in place of a quick sample'),
     onlyLeft: z.boolean().optional().describe('Check only what the latest check left out'),
   }),
+  /** A caller outside the window: the deal's check is no longer marked as running once the result is back. */
   async run(store, input) {
-    const check = store.services.ai.checkAll;
-    if (!check) return fail<CheckSummary>(rejected('Checking is not available'));
-    if (checkIsRunning(store.get(), input.dealId)) return fail<CheckSummary>(rejected(CHECK_RUNNING));
-    store.markCheckRunning(input.dealId, input.deep ? 'deep' : 'quick');
-    try {
-      await waitForFolders(store, input.dealId);
-      // `onlyLeft`: only what the latest check left out; offered only while the documents are the ones it checked
-      const only = input.onlyLeft ? { only: 'left' as const } : {};
-      return await check({ dealId: input.dealId, deep: input.deep ?? false, ...only });
-    } finally {
-      store.clearCheckRunning(input.dealId);
-    }
+    if (checkIsRunning(store.get(), input.dealId)) return fail(rejected(CHECK_RUNNING));
+    const result = await runCheck(store, input);
+    store.clearCheckRunning(input.dealId);
+    return result;
   },
 });

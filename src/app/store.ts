@@ -37,7 +37,7 @@ import { COMMANDS } from './commands/all';
 import { lastImport } from './commands/importQuestions';
 import { merged, localConversations } from './threads';
 import { seenSince } from './draftsSeen';
-import { CheckEverything, checkIsRunning } from './actions/checkEverything';
+import { checkIsRunning, runCheck } from './actions/checkEverything';
 import { reassess } from './findings';
 import { indexCommittedFolders } from './indexing';
 import { keepUntilSignedIn } from './undoNotice';
@@ -1772,12 +1772,14 @@ export class Store {
    * longer stand come back marked, and new findings arrive as they do from the first pass. One check a deal at a time.
    */
   async checkEverything(dealId: string, deep = false, onlyLeft = false) {
+    // the window starts nothing, and says nothing, when there is no check or one is running; the action says why
     if (!this.services.ai.checkAll || checkIsRunning(this.state, dealId)) return;
     const was = this.state.checks[dealId] ?? { at: null, offerDeep: null };
-    const r = await CheckEverything.run(this, { dealId, deep, onlyLeft });
+    // the running mark ends in the state change that shows the result (`checkEnded`), so no state shows neither
+    const r = await runCheck(this, { dealId, deep, onlyLeft });
     this.checkEnded(dealId, r, was);
   }
-  /** The window shows the deal's check as running; the check action says so before it starts and again when it ends. */
+  /** The window shows the deal's check as running; the check says so before it starts. */
   markCheckRunning(dealId: string, busy: 'quick' | 'deep') {
     const was = this.state.checks[dealId] ?? { at: null, offerDeep: null };
     this.set({ ...this.state, checks: { ...this.state.checks, [dealId]: { ...was, busy } } });

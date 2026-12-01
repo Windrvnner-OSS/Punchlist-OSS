@@ -1,16 +1,14 @@
 /**
  * An action is work that is not a change to a record (check everything, an import, an export, a question to the
- * model): a named function with a described, schema-validated input that returns its result as data. Commands and
- * actions share one catalog (catalog.ts). A window reacts to the result; a caller outside the window reads it.
+ * model): a named function with a described input schema (a caller parses its input with it) that returns its result
+ * as data. Commands and actions share one catalog (catalog.ts). A window reacts to the result; a caller outside the
+ * window reads it.
  */
 import type { z } from 'zod';
 import type { Result } from '../domain/result';
 import type { Store } from './store';
 
-/** What an action hands back: plain data, a record or a list of records, never a view. */
-export type Data = unknown;
-
-export interface Action<I = unknown, In = I, D extends Data = Data> {
+export interface Action<I = unknown, In = I, D = unknown> {
   kind: 'action';
   name: string;
   /** one line, for a person: what the action does */
@@ -22,5 +20,5 @@ export interface Action<I = unknown, In = I, D extends Data = Data> {
   run(store: Store, input: I): Promise<Result<D>>;
 }
 
-export const defineAction = <I, In, D extends Data>(action: Omit<Action<I, In, D>, 'kind'>): Action<I, In, D> =>
+export const defineAction = <I, In, D>(action: Omit<Action<I, In, D>, 'kind'>): Action<I, In, D> =>
   ({ ...action, kind: 'action' });
