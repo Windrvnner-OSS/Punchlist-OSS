@@ -17,14 +17,15 @@ checked by script and by eye), and the CLI and MCP programs, which receive every
 This design records no decision: a decision line states what was decided, and these are written into decisions.md in
 the pull request that builds the first step that needs them. Until then the lines below stand. A call that departs
 from a recorded decision or rule, or that no recorded decision asks for, is labelled **Proposal**: it goes to a person
-first and is built only if they agree.
+first and is built only if they agree. The rule on what the app may change is the one below.
 
 - Replaced, in place and by their quoted text: "Core documents are worked out on each PC without a model", the
   core-family and core-series lines, and the core-set clause of the line that splits the core set and a document's
   most-used words as the word index does (the word-index part stays). The core set becomes the model's survey
   (section 8).
-- Replaced, only if the first Proposal below is agreed: "The app never rewrites a finding by itself." Without it the
-  line stands and a material change only marks the finding.
+- Replaced: "The app never rewrites a finding by itself." The rule is that the app may update content the app or the
+  model wrote when documents change, keeping the earlier version, and that a person decides whatever resolves or closes
+  a record and anything that touches a person's own edits or reviews. The design follows it (section 6).
 - Added: a deal keeps a versioned list of facts, each with its source; facts apply at once with no confirmation; a
   superseded value goes to history and is never deleted; a person can correct a fact; a new document that states a fact
   differently supersedes the old value. #67's text, where a person confirms each proposed value, is replaced to match.
@@ -32,22 +33,16 @@ first and is built only if they agree.
   remove); a red count on an item that a fact change
   made worse, cleared when the item is opened (section 10); the core set as the model's survey and its record
   (section 8).
-- The build pull request also amends every place that says only a person changes a record's state, to name the
-  exception: the product rule in CLAUDE.md and AGENTS.md (the same text in both), the line in architecture.md ("Only a
-  command that a person triggered changes a record's state. The backend adds findings and may mark a finding 'to
-  reassess', and nothing more"), rule 1 of linking-design.md, and, if the re-read Proposal below is agreed, the
-  comments that say a
-  finding is never rewritten (the `checkAll` comment in `src/ports/index.ts`, the `mark` comment in
-  `src/backend/ai.ts`). The core record (section 8) is a record the app writes with no person acting, so it is named in
-  the amendment too. A decision line cannot override a rule written in those files.
-- **Proposal: an automatic re-read of a finding, with `facts.rerun`.** Nothing recorded asks for it, and it departs
-  from "The app never rewrites a finding by itself" (decisions.md), from "Nothing is overwritten until a person picks"
-  (#67), and from the architecture line above. The control file option `facts.rerun` (`auto` or `approve`, section 6)
-  belongs to it. Section 6 says what it would change. Without it, a material change marks the finding "May be out of
-  date" and a person presses **Update from Documents**, which is today's way.
-- **Proposal, part of the one above and agreed only with it: a finding marked Reviewed is not re-read.** It would
-  change the line "An update that replaces the finding's words clears Reviewed and keeps the earlier text under
-  'Previous version'" (decisions.md) for an automatic update, so a person's review is never cleared with no Undo.
+- The build pull request makes every place that says only a person changes a record's state say that rule: the product
+  rule in CLAUDE.md and AGENTS.md (the same text in both), the line in architecture.md ("Only a command that a person
+  triggered changes a record's state. The backend adds findings and may mark a finding 'to reassess', and nothing
+  more"), rule 1 of linking-design.md, and the comments that say a finding is never rewritten (the `checkAll`
+  comment in `src/ports/index.ts`, the `mark` comment in `src/backend/ai.ts`). Where those files have already been
+  changed to say it, the build only checks them. A decision line cannot override a rule written in those files.
+- The one place the update from a changed document departs from a recorded line is "An update that replaces the
+  finding's words clears Reviewed and keeps the earlier text under 'Previous version'" (decisions.md): an automatic
+  update never reaches a finding a person marked Reviewed (section 6), so that line keeps its meaning for a person's
+  update.
 - **Proposal: `ConfirmFact`.** A person confirms an AI value as it stands (section 5), so a confirmed value is never
   replaced by a reading. No recorded decision asks for it; without it a person's only way to keep an 'ai' value is
   `CorrectFact` with the same words, which would call it the person's own.
@@ -208,19 +203,16 @@ Value  text      the value, as the document states it, or as the person typed it
 - **A new fact.** May: make it, citing a document and place that code checked.
   Never: make one that names a document or page that does not exist (the reading's own check, new, treats such a reply
   as unusable and asks again by the retry policy).
-- **An open finding a changed fact touches.** May, by default: set "May be out of date" with the reason (the existing
-  mark, `updated` and `updatedWhy`, set by `tryMark`), and wait for **Update from Documents**. Proposal: when the model
-  calls the change material and `facts.rerun` is `auto`, re-read it. A round cannot start `Reassess` today, so this is
-  new work: the backend would write the result with the checks `ApplyReassessment` makes, and its transaction would
-  carry the finding's `rev` so that a change made meanwhile refuses it. Only a finding whose words the app wrote is
-  re-read; one a person rewrote (`ownWords`, `src/domain/model.ts`) is never re-read, because `ApplyReassessment`
-  replaces `body` without looking at who wrote it. The result also keeps every source the finding has, after the reply's
-  own, because `ApplyReassessment` keeps only the sources added while it ran, and an earlier attachment is a person's
-  choice. Proposal: a finding a person has marked Reviewed is not re-read
-  either; it gets "May be out of date" and waits, because clearing Reviewed with no person acting would lose the review
-  with no Undo.
-  Never: change its status, clear Reviewed, or touch a closed finding (it keeps its dot and **Reopen**), or one a
-  person changed while the re-read ran (the update is refused).
+- **An open finding a changed fact touches.** May: when the model calls the change material, re-read it and replace its
+  words, keeping the earlier words as "Previous version" (history is kept). A round cannot start `Reassess` today, so
+  this is new work: the backend writes the result with the checks `ApplyReassessment` makes, and its transaction
+  carries the finding's `rev`, so a change made meanwhile refuses it. The result keeps every source the finding has,
+  after the reply's own, because `ApplyReassessment` keeps only the sources added while it ran, and an earlier
+  attachment is a person's choice. A finding in two versions waits as a fact reading does (section 4).
+  Never: re-read a finding a person rewrote (`ownWords`, `src/domain/model.ts`; `ApplyReassessment` replaces `body`
+  without looking at who wrote it) or marked Reviewed; each gets "May be out of date" with the reason and waits for
+  **Update from Documents**, because the words and the review are the person's. Never: change its status, or touch a
+  closed finding (it keeps its dot and **Reopen**), or one a person changed while the re-read ran (refused).
 - **A settled item with no finding.** May: look at it again as a piece of a round (`item:` piece,
   reason "a fact changed"), as new documents already do. Never: change an item a person's finding
   or decision holds.
@@ -229,20 +221,15 @@ Value  text      the value, as the document states it, or as the person typed it
 
 - A person's value is never replaced by the app. This follows "Only a person changes a record's state", the rule that a
   typed response stays as typed, and "An edit made in the log wins over the app's value".
-- **The exceptions.** Without the Proposals, the app's only writes are: new facts, superseding an 'ai' value that no
-  person confirmed, `stale` on a fact, the core record and its 'ai' entries (section 8), and the existing mark on a
-  finding. All but the last are new and need the amendments in section 1. With the re-read Proposal, a re-read of a
-  finding is one more.
+- **What the app writes by itself.** New facts, superseding an 'ai' value that no person confirmed, `stale` on a fact,
+  the core record and its 'ai' entries (section 8), a re-read of an open finding the app wrote, and the existing mark
+  on a finding. Each keeps the earlier version, and none resolves or closes anything or touches a person's edit or
+  review. All but the last need the rule files in section 1 to say so.
 - **A source that leaves the data room** does not change a fact. The fact keeps its value and source (decisions.md,
   "nothing linked to it is deleted"), and gets `stale` with the reason a finding gets ("A document it cites is no
   longer in the data room"), set by code, with no model call.
-- **`facts.rerun`** in the control file chooses between `auto` (the default) and
-  `approve`. It is an option no recorded decision asks for (Proposal). It matters only if the re-read Proposal is
-  agreed: `approve` then gives today's behavior, a material change marking each touched finding "May be out of date",
-  with nothing re-read until a person presses **Update from Documents**. The control file is read when the app is
-  built.
 - **Items.** The mark exists on findings only. A settled item with no finding has no mark to set, and new documents
-  already send it for a fresh look with no approval; a fact change does the same, under `auto` and `approve` alike.
+  already send it for a fresh look with no approval; a fact change does the same.
 
 ## 7. How a change reaches the checklist
 
@@ -259,9 +246,9 @@ Value  text      the value, as the document states it, or as the person typed it
    the others are. The reason is stored on the round's line and read through the action. "Material" is the model's
    judgement; nothing in code decides it. As for new documents, the standard model confirms any doubts before a
    finding is marked (architecture.md).
-4. **Then.** A material change on a finding sets "May be out of date" (or, if the re-read Proposal is agreed and
-   `facts.rerun` is `auto`, re-reads it); one on an item adds an `item:` piece to the round. An immaterial change
-   sets no mark. (New: no code marks anything from a fact change today.)
+4. **Then.** A material change on a finding re-reads it, or marks it "May be out of date" if a person wrote or
+   reviewed it (section 6); one on an item adds an `item:` piece to the round. An immaterial change sets no mark.
+   (New: no code marks anything from a fact change today.)
 
 ## 8. The core set
 
@@ -373,9 +360,9 @@ Each needs a test that fails without it, at deal scale (2,000 documents, 100+ fa
 - A reading that finds its fact in two versions is kept as an `owed` line, is written by `payOwed` on another PC after
   the person chooses, and then sets `stale` and never replaces the chosen value; one that finds its fact deleted is
   dropped and writes nothing.
-- A finding a person rewrote or marked Reviewed is not re-read, and a source a person attached survives a re-read (if
-  the re-read Proposal is agreed).
-- A material change marks a finding "May be out of date" and an immaterial one marks nothing.
+- A finding a person rewrote or marked Reviewed is not re-read and gets "May be out of date"; one the app wrote is
+  re-read with its earlier words kept; a source a person attached survives a re-read; an immaterial change marks
+  nothing.
 - A confirmed 'ai' value, a value kept by a person's choice between versions, and one taken with **Update from
   Documents** are not replaced by a reading; each gets `stale`. Undo of `ConfirmFact` leaves the value as it was.
 - A fact deleted by a person is not written to by a reading naming it.
@@ -400,8 +387,9 @@ Each follows an existing rule where one exists, named above:
 - A reading blocked by two versions is kept as an `owed` line and written after the choice as `stale`; one for a
   deleted fact is dropped (section 4).
 - Narrowing is by the documents an item or finding cites, with no new link (section 7).
-- Proposals (section 1): the automatic re-read of a finding with `facts.rerun` (and its Reviewed skip), and
-  `ConfirmFact`.
+- The app updates its own content by itself, keeping the earlier version; a person's edits and reviews and every
+  resolve or close are left to the person (section 6).
+- Proposal (section 1): `ConfirmFact`.
 - "Worse" is the three-step table in section 10, for fact-driven changes only.
 - "Opened" is per PC (section 10).
 - The core set is one derived-id record with the person's adds and removes kept (section 8).
