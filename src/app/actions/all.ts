@@ -9,8 +9,10 @@ import { MakeDealMemo } from './dealMemo';
 import { OpenGaps } from './openGaps';
 import { GetDeal, ListDeals } from './readDeals';
 import { GetFinding, ListFindings } from './readFindings';
+import { GetChecklistItem, ListChecklistItems } from './readItems';
 import { GetQuestion, ListQuestions } from './readQuestions';
 import { RequestQuestionDraft } from './requestQuestionDraft';
 
 export const ACTIONS = [CheckEverything, MakeDealMemo, DealBrief, OpenGaps, ChecklistStanding, Ask, CheckAnswer,
-  RequestQuestionDraft, DraftAll, ListDeals, GetDeal, ListQuestions, GetQuestion, ListFindings, GetFinding];
+  RequestQuestionDraft, DraftAll, ListDeals, GetDeal, ListQuestions, GetQuestion,
+  ListFindings, GetFinding, ListChecklistItems, GetChecklistItem];
