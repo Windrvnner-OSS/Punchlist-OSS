@@ -12,7 +12,7 @@ import { Undo } from '../../src/app/commands/undo';
 import { dealQuestions, qaKept, qaVersions, qaChanged } from '../../src/app/state';
 import { RestoreVersion, entriesOf } from '../../src/app/commands/keptVersions';
 import {
-  keepImportedLog, chooseVersion, exportQaLog, logName, logOf, logChoice, logTakenBy,
+  keepImportedLog, chooseLogFolder, chooseVersion, exportQaLog, logName, logOf, logChoice, logTakenBy,
 } from '../../src/app/qaLog';
 import { suggestMapping } from '../../src/domain/importExport';
 import { ok, fail } from '../../src/domain/result';
@@ -508,5 +508,11 @@ describe('a deal\'s Q&A log', () => {
     const result = await exportQaLog(store, dealId);
     expect(result.ok ? '' : result.error.message).toBe('boom');
     expect(made).toEqual([]);
+  });
+  it('says why the folder picker failed, with its own text', async () => {
+    const { store, dealId } = await make(files().f);
+    store.services.fs = { ...store.services.fs, pickFolders: async () => { throw new Error('picker gone'); } };
+    const chosen = await chooseLogFolder(store, dealId);
+    expect(chosen.ok ? '' : chosen.error.message).toBe('picker gone');
   });
 });

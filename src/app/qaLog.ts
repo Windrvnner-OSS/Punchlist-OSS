@@ -165,7 +165,9 @@ export async function chooseVersion(store: Store, dealId: string, questionId: st
 /** a folder, from the folder picker; null when the person cancels */
 async function pickFolder(store: Store): Promise<Result<string | null>> {
   const pick = store.services.fs.pickFolders; if (!pick) return fail({ kind: 'rejected', message: 'Folders can only be chosen in the desktop app' });
-  const r = await pick(); if (!r.ok) return r; return ok(r.value[0] || null);
+  const picked = await settled(() => pick());
+  if (!picked.ok) return picked;
+  return ok(picked.value[0] || null);
 }
 
 /** where the log is now, when it has moved: the folder picker, for a person to choose; null when they cancel */
