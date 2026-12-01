@@ -85,14 +85,14 @@ async function saveSheet(
   const file = await settled(() => store.services.sheets.write(sheetName, fit.table));
   if (!file.ok) return file;
   const { ext, bytes } = file.value;
-  const r = await settled(() => store.services.fs.save(`${safeFileName(fileName)}.${ext}`, bytes, MIME[ext]));
-  if (r.ok && r.value === 'saved' && fit.cut) {
+  const saved = await settled(() => store.services.fs.save(`${safeFileName(fileName)}.${ext}`, bytes, MIME[ext]));
+  if (saved.ok && saved.value === 'saved' && fit.cut) {
     const [cells, was] = fit.cut === 1 ? ['cell', 'was'] : ['cells', 'were'];
     const text = `${fit.cut} ${cells} ${was} longer than Excel allows and ${was} cut at 32,767 characters in the file. `
       + 'Nothing in the app changed.';
     store.toast(text, 'warn', undefined, true);
   }
-  return r;
+  return saved;
 }
 
 /** Returns how many rows were written, or 'canceled' if the person dismissed the save dialog. */
@@ -142,11 +142,11 @@ export type ImportLocation = { sheet?: string; headerRow?: number };
 export async function readImportBytes(
   store: Store, name: string, bytes: Uint8Array, opts?: ImportLocation,
 ): Promise<Result<ImportTable>> {
-  const t = await settled(() => store.services.sheets.read(bytes, name, opts));
-  if (!t.ok) return t;
-  if (!t.value.columns.length) return fail({ kind: 'invalid', message: 'The file has no rows' });
-  const { columns, cols, rows, lines, sheets = [], sheet = '', headerRow = 1, previews = [] } = t.value;
-  const lastRow = t.value.lastRow ?? rows.length + 1;
+  const table = await settled(() => store.services.sheets.read(bytes, name, opts));
+  if (!table.ok) return table;
+  if (!table.value.columns.length) return fail({ kind: 'invalid', message: 'The file has no rows' });
+  const { columns, cols, rows, lines, sheets = [], sheet = '', headerRow = 1, previews = [] } = table.value;
+  const lastRow = table.value.lastRow ?? rows.length + 1;
   return ok({
     name, columns, cols, rows, lines, mapping: suggestMapping(columns), bytes, sheets, sheet, headerRow, lastRow,
     previews,

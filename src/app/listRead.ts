@@ -88,9 +88,9 @@ export async function readListFile(
   } else {
     const sheets = store.services.sheets;
     if (!sheets.text) return fail({ kind: 'invalid', message: 'Only text files can be read here' });
-    const r = await settled(() => sheets.text!(bytes, file.name));
-    if (!r.ok) return r;
-    text = r.value;
+    const read = await settled(() => sheets.text!(bytes, file.name));
+    if (!read.ok) return read;
+    text = read.value;
   }
   const lines = textLines(text.replace(/^\uFEFF/, ''));
   return lines.some((l) => l.trim()) ? ok({ lines }) : fail({ kind: 'invalid', message: 'The file has no text' });

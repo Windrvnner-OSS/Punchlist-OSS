@@ -291,7 +291,7 @@ describe('search across deals', () => {
 
 describe('a port that rejects gives a failed result with its own text', () => {
   const boom = async (): Promise<never> => { throw new Error('boom'); };
-  const text = (r: { ok: boolean; error?: { message: string } }) => (r.ok ? '' : r.error?.message);
+  const text = (result: { ok: boolean; error?: { message: string } }) => (result.ok ? '' : result.error?.message);
   async function dealWithQuestion() {
     const made = make();
     await made.store.boot();
