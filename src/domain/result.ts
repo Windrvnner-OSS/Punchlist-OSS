@@ -1,9 +1,10 @@
 /**
  * The cause of a failure where the kind alone does not tell it and the words must not be read for it:
  * `diskFull` (no room to write), `changedElsewhere` (a field no longer holds the value its text was typed over),
- * `linkChanged` (a chosen link changed), `checklistUnread` (the checklist could not be read).
+ * `linkChanged` (a chosen link changed), `checklistUnread` (the checklist could not be read),
+ * `signedOut` (nobody is signed in to the model service, so nothing that needs it can run).
  */
-export type Reason = 'diskFull' | 'changedElsewhere' | 'linkChanged' | 'checklistUnread';
+export type Reason = 'diskFull' | 'changedElsewhere' | 'linkChanged' | 'checklistUnread' | 'signedOut';
 
 /** A typed outcome. Ports and commands return these instead of throwing. */
 export type Failure =
@@ -24,6 +25,8 @@ export const invalid = (message: string, fields?: Record<string, string>): Failu
 export const rejected = (message: string): Failure => ({ kind: 'rejected', message });
 /** a write refused for versions nobody has chosen between: typed, so a caller never reads the words */
 export const versionsOpen = (message: string): Failure => ({ kind: 'rejected', message, versions: true });
+/** a refusal because nobody is signed in: typed, so a caller signs in and repeats without reading the words */
+export const signedOut = (message: string): Failure => ({ kind: 'rejected', message, reason: 'signedOut' });
 export const notFound = (message: string, recordId?: string): Failure => ({ kind: 'notFound', message, recordId });
 
 export const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));

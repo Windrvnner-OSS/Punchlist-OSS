@@ -28,7 +28,7 @@ import { conflictLabel, findingName } from './recordLabel';
 import { z } from 'zod';
 import type { Services, ConversationStore } from '../ports';
 import type { Transaction, Loaded, Version, CheckSummary } from '../ports';
-import { ok, fail, rejected, versionsOpen, type Result, type Failure } from '../domain/result';
+import { ok, fail, rejected, versionsOpen, signedOut, type Result, type Failure } from '../domain/result';
 import { Operation, AuditEntry, Deal, Question, Finding, Tombstone, Member, CURRENT_SCHEMA, CLASH_KINDS, memberId, type RecordKind, type Folder } from '../domain/model';
 import { keepUnseen, movedRouteHash } from './recovered';
 import { scopeOfKey } from './conversations';
@@ -354,7 +354,7 @@ export class Store {
     // off; this is the one place that holds for all of them. The app's own record keeping goes on (SIGNED_OUT_OK).
     const ro = this.readOnly();
     if (ro && !opts.system && !SIGNED_OUT_OK.has(command.name)) {
-      return this.refuse({ kind: 'rejected', message: ro }, opts);
+      return this.refuse(signedOut(ro), opts);
     }
     const parsed = command.input.safeParse(rawInput);
     if (!parsed.success) {
@@ -1297,7 +1297,7 @@ export class Store {
     const command = this.commands.get(operation.command);
     if (!command) return;
     const readOnly = this.readOnly();
-    if (readOnly) return this.refuse({ kind: 'rejected', message: readOnly }, opts);
+    if (readOnly) return this.refuse(signedOut(readOnly), opts);
     this.rerun.add(opId);
     try {
       if (operation.dealId) {
