@@ -7,6 +7,10 @@ import { overlongText, OVER_TARGET_REASON } from './overlongText';
 export function reasonedTries() {
   let reason = '';
   return {
+    /** what the next try adds to its request: the reason the last reply failed, or nothing */
+    get reason() {
+      return reason;
+    },
     /** the prompt of the next try: the input, with the reason the last reply failed when it gave one */
     prompted<T extends { prompt: string }>(input: T): T {
       return reason ? { ...input, prompt: `${input.prompt}${reason}` } : input;

@@ -963,6 +963,9 @@ describe('a kept conversation', () => {
     expect(two.text).toBe('The response to Q3 says it fell.');
     expect(s.turns.length).toBe(3);
     expect(s.svc.conversations.size).toBe(2);
+    // the new conversation's turn says which id was wrong, and the turn after it, in the same one, does not (#1665)
+    expect(s.turns[2].prompt).toContain(NAMED_UNGIVEN(qid(99)));
+    expect(s.turns[1].prompt).not.toContain('which you were not given');
   });
 
   it('a question is shown by its id on every turn, and named by its number when answered (#1105)', async () => {

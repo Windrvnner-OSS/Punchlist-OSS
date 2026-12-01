@@ -160,7 +160,7 @@ describe('a draft reuses an answer already given to another party', () => {
     await deal(plain.repo); await questions(plain.repo, [Q12]); expect(val(await plain.ai.draft({ dealId: 'd1', questionId: 'q_new', questionText: NEW })).text).toBe('The ratio is 1.20x. [1]');
   });
 
-  it('a draft whose "reused" names a value that is not an earlier response is sent back naming it (#1665)', async () => {
+  it('a draft whose "reused" names a value that is no earlier response is sent back naming it (#1665)', async () => {
     let drafts = 0;
     const reused = () => (++drafts > 1 ? [ID12] : ['Q3']);
     const s = setup((c) => (isDraft(c)

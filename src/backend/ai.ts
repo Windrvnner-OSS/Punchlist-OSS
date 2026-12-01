@@ -88,7 +88,8 @@ import type { ChangeList } from './convert';
 import { chatAgent, type AgentKit, type Sent, type Cited } from './agent';
 import { AI_DRAFTED, questionIdsIn, questionsForIds, responseHeader } from './qaRow';
 import {
-  citesUnsent, docHandle, docsUnusable, namesOnlyShown, sentAs, unknownIds, unknownInPairs, notGivenNote, unknownValuesReason,
+  citesUnsent, docHandle, docsUnusable, idsNotGiven, namesOnlyShown, notGivenNote, sentAs, unknownIds, unknownInPairs,
+  unknownValuesReason,
   unshownIdsReason, unshownPairsReason,
 } from './recordIds';
 import type { DealDoc, Looked, QuestionRecord, Unusable } from './agentKit';
@@ -1143,7 +1144,10 @@ export function nodeAi(o: AiOptions) {
   const checkedText = (r: Conversed) => (r.calls?.length ? JSON.stringify(r.calls) : r.text);
   /** a turn its caller still cannot use fails as an empty one in a conversation does, to be asked again (#1105) */
   async function refuseUnusable(r: Conversed, unusable?: Unusable): Promise<void> {
-    if (unusable && await unusable(checkedText(r))) throw new Error('The reply could not be used.');
+    const said = unusable ? await unusable(checkedText(r)) : false;
+    if (!said) return;
+    // a reason that names ids goes on to the new conversation the turn is asked again in (agentTalk.ts; #1665)
+    throw Object.assign(new Error('The reply could not be used.'), typeof said === 'string' ? { reason: said } : {});
   }
   // Only a turn that begins a conversation is asked again, and as a new one: in a kept conversation the failed or empty turn
   // may already be part of it (North keeps it), and asking there again would send the turn, and its documents, twice, or an
@@ -2347,6 +2351,9 @@ export function nodeAi(o: AiOptions) {
     a.research.steps.some((step) => step.kind === 'search' && step.done)
     && a.named.every((id) => pool.some((q) => q.id === id))
     && a.text.split('\n').filter((line) => line.trim() && line.trim() !== 'None.').length === a.named.length;
+  /** what makes an earlier-responses answer unusable: the reason when it names a question outside `pool` (#1665) */
+  const unusableEarlier = (a: EarlierAnswer, pool: Reusable[]) =>
+    idsNotGiven(a.named.filter((id) => !pool.some((q) => q.id === id))) || !usableEarlier(a, pool);
   /**
    * The responses on a deal to questions that ask what this one asks, in the order the model named them (#1571): the
    * chat agent's loop (agent.ts) searches the Q&A log with its own queries, among only the questions in `pool`. No
@@ -2358,8 +2365,11 @@ export function nodeAi(o: AiOptions) {
     const question = { deals: [dealId], withDeal: false, model, about: '', history: '', must: {},
       message: `The question: ${text}` };
     // an answer given in another form, or before any search, is asked again like an empty reply (retry.ts)
-    const found = await retried(() => chatAgent(earlierKit(pool), agentOpts).answer(question),
-      (r) => r.ok && !usableEarlier(r.value, pool));
+    const tries = reasonedTries();
+    const found = await retried(
+      () => chatAgent(earlierKit(pool), agentOpts).answer({ ...question, message: question.message + tries.reason }),
+      (r) => tries.failed(r.ok && unusableEarlier(r.value, pool)),
+    );
     if (!found.ok || !usableEarlier(found.value, pool)) {
       const unreachable = !found.ok && found.error.kind === 'unreachable';
       return fail(unreachable ? found.error : { kind: 'failed', message: 'Earlier responses could not be searched' });
