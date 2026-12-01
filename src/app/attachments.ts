@@ -7,6 +7,7 @@
  * only when the person says so (addToSources).
  */
 import type { Store } from './store';
+import { settled } from './settled';
 import type { Attachment } from './state';
 import { AttachmentRecovery, recoveredAttachmentSource, type RecoveredSource } from './attachmentRecovery';
 import { AttachDocumentToFinding } from './commands/findings';
@@ -29,6 +30,12 @@ function offerAttachmentRetry(store: Store, target: AttachmentTarget, file: File
   store.toast(`Couldn’t attach ${file.name}${destination} ·`, 'warn', { label: 'Retry', run });
 }
 
+/** The file uploaded to the deal; a file or service that rejects is a failed upload, which takes its Retry. */
+const uploaded = (store: Store, dealId: string, file: File) => settled(async () => {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  return store.services.docs.attach(dealId, { name: file.name, bytes });
+});
+
 let seq = 0;
 export async function attachFiles(store: Store, ctx: AttachmentTarget, files: File[]) {
   // past the most one message can take, a file is not attached, and the person is told, rather than it being dropped when sent
@@ -40,8 +47,7 @@ export async function attachFiles(store: Store, ctx: AttachmentTarget, files: Fi
     const id = `a${Date.now().toString(36)}${seq++}`;
     store.ui((ui) => ({ attachments: [...ui.attachments, { id, name: file.name, dealId: ctx.dealId, findingId: ctx.findingId, conv: ctx.conv, state: 'pending' }] }));
     void (async () => {
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      const r = await store.services.docs.attach(ctx.dealId, { name: file.name, bytes });
+      const r = await uploaded(store, ctx.dealId, file);
       const chip = store.get().ui.attachments.find((attachment) => attachment.id === id);
       if (!chip) return; // removed while uploading
       if (!r.ok) {

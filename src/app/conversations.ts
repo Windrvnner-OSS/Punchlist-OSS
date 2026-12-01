@@ -9,6 +9,7 @@ import { Ask } from './actions/ask';
 import { CheckAnswer } from './actions/checkAnswer';
 import { checkedOffer } from './answerOffer';
 import type { Store } from './store';
+import { settled } from './settled';
 import { addPasted } from './pastedQuestions';
 import { dealQuestions, type State, type Message, myDeals } from './state';
 import { docKey, ownFilesId, type Question, type Source } from '../domain/model';
@@ -291,9 +292,17 @@ async function answer(store: Store, scope: Scope, messageId: string, text: strin
   // While the chat agent works, its steps so far are asked for and kept for the "Researching" view (option D), by the pending message.
   const setSteps = (r: Research | null) => store.ui((ui) => { const { [messageId]: _was, ...rest } = ui.researching; return { researching: r ? { ...rest, [messageId]: r } : rest }; });
   let following = !!ai.research;
-  const follow = async () => { while (following) { await new Promise((ok) => setTimeout(ok, FOLLOW_MS)); if (!following) break; const p = await ai.research!(messageId); if (following && p.ok && p.value) setSteps(p.value); } };
+  const follow = async () => {
+    while (following) {
+      await new Promise((ok) => setTimeout(ok, FOLLOW_MS));
+      if (!following) break;
+      // a poll that rejects is a poll that found nothing: the next one asks again
+      const p = await settled(() => ai.research!(messageId));
+      if (following && p.ok && p.value) setSteps(p.value);
+    }
+  };
   if (following) void follow();
-  const r = await Ask.run(store, {
+  const r = await settled(() => Ask.run(store, {
     dealId: dealIdOf(scope),
     findingId: scope.kind === 'finding' ? scope.findingId : undefined,
     questionId: scope.kind === 'question' ? scope.questionId : undefined,
@@ -301,7 +310,10 @@ async function answer(store: Store, scope: Scope, messageId: string, text: strin
     attachments, runId: messageId, conversation: key,
     // the model service's conversation, as the last answer left it, is carried on
     ...((t) => (t ? { thread: t } : {}))(carriedThread(prior)),
-  }).finally(() => { following = false; setSteps(null); });
+  })).finally(() => {
+    following = false;
+    setSteps(null);
+  });
   // apply only to the message this request was made for, if it is still pending
   const stillPending = () => (store.get().threads[key] ?? []).some((m) => m.id === messageId && m.state === 'pending');
   if (!stillPending()) return;
@@ -429,7 +441,8 @@ export async function askVerdict(store: Store, dealId: string, questionId: strin
   if (!ai.addresses || !q || store.get().ui.verdicts[key] === 'asking') return;
   const set = (v: State['ui']['verdicts'][string]) => store.ui((ui) => ({ verdicts: { ...ui.verdicts, [key]: v } }));
   set('asking');
-  const r = await CheckAnswer.run(store, { dealId, question: q.text, answer: answerText(m) });
+  const asked = { dealId, question: q.text, answer: answerText(m) };
+  const r = await settled(() => CheckAnswer.run(store, asked));
   set(r.ok ? r.value : 'failed');
 }
 
@@ -485,7 +498,8 @@ export async function loadPage(store: Store, dealId: string, ref: { doc: string;
   const cur = store.get().pages[key];
   if (cur && cur !== 'failed') return;
   store.setPage(key, 'loading');
-  const r = await store.services.docs.page(dealId, { doc: ref.doc, docId: ref.docId }, ref.loc.split(' · ')[0]);
+  const cited = { doc: ref.doc, docId: ref.docId };
+  const r = await settled(() => store.services.docs.page(dealId, cited, ref.loc.split(' · ')[0]));
   store.setPage(key, r.ok ? r.value : r.error.kind === 'notFound' ? { kind: 'missing', message: r.error.message } : 'failed');
   store.touchCached();                                   // opening a document loads it into the store
 }

@@ -7,6 +7,7 @@ import { liveFolders } from './indexing';
 import type { NewDealDraftSession } from './newDealDraft';
 import type { State, UiState } from './state';
 import type { Store } from './store';
+import { settled } from './settled';
 
 export type DealForm = NonNullable<UiState['newDeal']>;
 export function removeWaitingFolder(folders: DealForm['folders'], index: number) {
@@ -96,7 +97,7 @@ export async function readDealFolder(
   if (existing && removed) return restoreDealFolder(store, existing.id, removed);
 
   draft.started(path);
-  const result = await store.services.docs.scanFolder(path);
+  const result = await settled(() => store.services.docs.scanFolder(path));
   const folder = result.ok ? { path, label: guessLabel(path), ...result.value } : null;
   if (!draft.finished(path, folder)) return false;
   if (!folder) {
