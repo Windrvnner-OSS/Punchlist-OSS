@@ -53,6 +53,12 @@ export function IssuesListDialog({ dealId }: { dealId: string }) {
   return !ready || fresh === 'gone' ? null : <IssuesListImport key={String(fresh)} dealId={dealId} fresh={fresh} />;
 }
 
+/** The import ended, finished or rejected: the busy mark and the hold on the kept list end (#1633). */
+function endImport(holding: { current: boolean }, setBusy: (busy: '') => void) {
+  setBusy('');
+  holding.current = false;
+}
+
 function IssuesListImport({ dealId, fresh: afresh }: { dealId: string; fresh: boolean }) {
   const store = useStore(); const s = useAppState();
   const KEY = importKey.issues(dealId);
@@ -89,13 +95,8 @@ function IssuesListImport({ dealId, fresh: afresh }: { dealId: string; fresh: bo
     const mine = ++token.current;
     setBusy('reading');
     setError('');
-    let read: Awaited<ReturnType<Reader>>;
-    try {
-      read = await reader(() => token.current === mine);
-    } finally {
-      // a newer read or the dialog closing owns the mark now (#1633)
-      if (token.current === mine) setBusy('');
-    }
+    // a newer read or the dialog closing owns the mark now (#1633)
+    const read = await reader(() => token.current === mine).finally(() => { if (token.current === mine) setBusy(''); });
     if (!read || token.current !== mine) return;
     if (!read.ok) {
       setError(`Couldn’t read ${name}: ${read.error.message}`);
@@ -120,13 +121,8 @@ function IssuesListImport({ dealId, fresh: afresh }: { dealId: string; fresh: bo
     if (busy) return;
     setBusy('importing'); setError(''); setRestart(false); setSwapping(false);
     holding.current = true;
-    let result: Awaited<ReturnType<typeof submitIssuesList>>;
-    try {
-      result = await submitIssuesList(store, KEY, { dealId, list, points: input }, () => nowKept.current);
-    } finally {
-      setBusy('');
-      holding.current = false;
-    }
+    const result = await submitIssuesList(store, KEY, { dealId, list, points: input }, () => nowKept.current)
+      .finally(() => endImport(holding, setBusy));
     if (!result.ok) {
       setError(`Couldn’t import: ${result.error.message}`);
       return;
