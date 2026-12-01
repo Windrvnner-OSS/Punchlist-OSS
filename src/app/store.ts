@@ -1102,7 +1102,7 @@ export class Store {
     console.error(`command ${name} threw`, e);
     const op = opId ? this.state.ops[opId] : undefined;
     if (!op) return this.refuse({ kind: 'failed', message: 'That didn’t work. Nothing was changed.' }, opts);
-    if (op.state === 'pending') await this.recordCrashedWrite(op, e, opts.keep);
+    if (op.state === 'pending') await this.recordCrashedWrite(op, opts.keep);
     const ids = [...new Set([...targets, ...op.targets])];
     const error = { kind: 'failed' as const, message: 'That didn’t finish. Reload to see what was saved.' };
     if (!opts.quiet && !opts.quietRefusal?.(error)) {
@@ -1112,7 +1112,7 @@ export class Store {
   }
 
   /** A thrown write may have committed before the adapter could return its receipt. */
-  private async recordCrashedWrite(operation: Operation, error: unknown, kept?: boolean) {
+  private async recordCrashedWrite(operation: Operation, kept?: boolean) {
     const failed: Operation = {
       ...operation, state: 'failed', settledAt: this.services.clock.now(),
       error: UNEXPECTED,

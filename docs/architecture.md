@@ -131,7 +131,8 @@ unusable one fails and the chat asks it again in a new conversation, as it does 
 - `src/shell/bridge.ts` lists every method the window may call, and the main process refuses anything else. The window has no access to Node or to file paths (context isolation and the sandbox are on). PDF pages are served by token, never by path.
 - Bridged service calls resolve to a `Result`. An unreachable main process produces `unreachable`. A thrown method
   produces `failed` with one fixed sentence (`thrown` in `src/domain/result.ts`), never the exception's own text, which
-  can carry a provider's name or reply. Every place that turns a thrown or rejected error into screen text does the same.
+  can carry a provider's name or reply. Every place that turns a thrown or rejected error into screen text does the
+  same.
 - After saving a snapshot of kept drafts, the window asks the main process to flush local storage to disk (#825).
 - Everything the PC keeps is stored in `%LOCALAPPDATA%\Punchlist`. The shared folder is the one connected on this PC, recorded in `settings.json`. A PC that has never signed in shows the sign-in page first. Then, until a folder is connected, it shows only the connect page (`src/ui/connect.tsx`), which finds the team's Punchlist folders in OneDrive by itself (`teamFolders` in `src/desktop/host.ts`).
 - Each install has an ID for each shared folder (`install.json`, written twice so that one copy is always complete) and its own undo journal (`ops-<id>.json`).
