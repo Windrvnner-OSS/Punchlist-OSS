@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { BRIDGED, type Available, type ServiceName } from '../shell/bridge';
 import { control } from '../control';
-import { ok, fail, type Result } from '../domain/result';
+import { ok, fail, thrown, type Result } from '../domain/result';
 
 /** the folder inside the person's OneDrive that holds the team's shared records (the control file's desktop.sharedFolder) */
 export const SHARED_FOLDER = control.desktop.sharedFolder;
@@ -55,7 +55,7 @@ export function serve(services: Services) {
     async call(service: string, name: string, args: unknown): Promise<unknown> {
       const run = method(service, name);
       if (!run || !Array.isArray(args)) return { ok: false, error: { kind: 'failed', message: `The window asked for ${service}.${name}, which the app does not offer.` } };
-      try { return await run(...args); } catch (e) { return { ok: false, error: { kind: 'failed', message: e instanceof Error ? e.message : String(e) } }; }
+      try { return await run(...args); } catch (e) { return thrown(e); }
     },
   };
 }

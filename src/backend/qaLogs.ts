@@ -10,7 +10,7 @@ import path from 'node:path';
 import type { Converter } from './convert';
 import type { QaLogFiles, SpreadsheetCodec } from '../ports';
 import type { Mapping } from '../domain/importExport';
-import { ok, fail, type Result } from '../domain/result';
+import { ok, fail, thrown, type Result } from '../domain/result';
 import {
   parseCsv, writtenAsMeant, withSteps, tableFrom, type Sheet, type SheetEdit, type SheetReadOptions,
 } from '../domain/sheets';
@@ -147,6 +147,14 @@ function csvText(file: string): string {
   }
 }
 
+/**
+ * Why a log edit failed. A refusal's words are ours (what in the log refuses the steps); any other failure shows a
+ * fixed sentence, never the exception's own text (#1637).
+ */
+const editFailure = (e: unknown) => isRefusal(e)
+  ? fail({ kind: 'rejected', message: `The log was not saved: ${(e as Error).message}` })
+  : thrown(e, 'The log was not saved.');
+
 export function nodeQaLogs(o: { convert?: Converter; now?: () => Date }): QaLogFiles {
   const conv: Converter = o.convert ?? Object.assign(() => Promise.reject(new Error('no converter')), { id: 'none' });   // a CSV log needs none
   /** every sheet of a file, as text */
@@ -238,7 +246,13 @@ export function nodeQaLogs(o: { convert?: Converter; now?: () => Date }): QaLogF
       const after = mappingAfterKept(mapping, read.cols, merged.cols);
       return after.ok ? ok({ ...read, ...merged, mapping: after.value }) : after;
     },
-    async settle(req) { try { return ok({ gone: settleKept(req.folder, req.file, req.kept) }); } catch (e) { return fail({ kind: 'failed', message: `The kept edits were not filed: ${(e as Error).message}` }); } },
+    async settle(req) {
+      try {
+        return ok({ gone: settleKept(req.folder, req.file, req.kept) });
+      } catch (e) {
+        return thrown(e, 'The kept edits were not filed.');
+      }
+    },
     async save(req) {
       const w = where(req.folder, req.file); if (!w.ok) return w;
       const work = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-qalog-'));
@@ -249,21 +263,22 @@ export function nodeQaLogs(o: { convert?: Converter; now?: () => Date }): QaLogF
         // a log whose own content refuses the steps (a formula, a totals row, a read-back that differs) is "rejected": it would
         // refuse them again at every update; a LibreOffice edit that fails may be a moment's trouble, so it is "failed"
         let bytes: Uint8Array;
-        try { bytes = await editLog(conv, base, req.sheet, steps); } catch (e) {
-          const kind = isRefusal(e) ? 'rejected' : 'failed';
-          return fail({ kind, message: `The log was not saved: ${(e as Error).message}` });
-        }
+        try { bytes = await editLog(conv, base, req.sheet, steps); } catch (e) { return editFailure(e); }
         const out = path.join(work, `out${ext}`); fs.writeFileSync(out, bytes);
         const wrong = writtenAsMeant(await sheets(base), await sheets(out), req.sheet, steps);   // nothing is saved unless the new file reads as meant
         if (wrong) return fail({ kind: 'rejected', message: `The log was not saved: in the new version ${wrong}` });
         return ok(saveLog({ folder: req.folder, file: req.file, bytes, was: req.stamp, at: o.now?.() ?? new Date() }));
-      } catch (e) { return fail({ kind: 'failed', message: `The log was not saved: ${(e as Error).message}` }); }
+      } catch (e) { return thrown(e, 'The log was not saved.'); }
       // this PC's own scratch folder: one another program still holds (antivirus) is left, and never fails a save made
       finally { try { fs.rmSync(work, { recursive: true, force: true }); } catch { /* left in the temp folder */ } }
     },
     async create(req) {
       if (!fs.existsSync(req.folder)) return fail({ kind: 'notFound', message: `The folder can’t be reached: ${req.folder}` });
-      try { return ok({ file: createLog(req.folder, req.file, req.bytes) }); } catch (e) { return fail({ kind: 'failed', message: `The log could not be made: ${(e as Error).message}` }); }
+      try {
+        return ok({ file: createLog(req.folder, req.file, req.bytes) });
+      } catch (e) {
+        return thrown(e, 'The log could not be made.');
+      }
     },
   };
 }
