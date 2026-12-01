@@ -233,17 +233,17 @@ const folderFailure = (error: unknown) => ((error as { code?: string }).code ===
   ? failedAs('storageFull', 'The Punchlist folder is full', error)
   : failedAs('unreachable', 'The Punchlist folder could not be reached', error));
 
-/** A document's tracked changes as `list` gives them, kept by its id; a listing that throws keeps its text (#1646). */
+type Serially = <T>(run: () => Promise<T>) => Promise<T>;
+
+/** A document's tracked changes as `read` lists them, kept by its id; a listing that throws keeps its text (#1646). */
 async function listChanges(
   kept: Map<string, ChangeList>,
   docId: string,
   name: string,
-  list: () => Promise<ChangeList>,
+  read: { list: (file: string) => Promise<ChangeList>; file: string; serially: Serially },
 ): Promise<Result<ChangeList>> {
-  const had = kept.get(docId);
-  if (had) return ok(had);
   try {
-    const changes = await list();
+    const changes = await read.serially(() => read.list(read.file));
     kept.set(docId, changes);
     if (kept.size > 50) kept.delete(kept.keys().next().value as string);
     return ok(changes);
@@ -1078,10 +1078,10 @@ export function nodeDocuments(o: DocumentsOptions) {
    */
   const service_changes = safe(async (dealId: string, docId: string): Promise<Result<ChangeList>> => {
     const d = known(dealId, docId); if (!d) return fail({ kind: 'notFound', message: 'No such document in this deal' });
+    const had = changeLists.get(docId); if (had) return ok(had);
     if (!paged(d.name) || PDF.test(d.name) || !o.convert?.changes) return ok({ passages: [], tracked: 0, complete: true });
     const at = await locate(dealId, d); if (!at) return fail({ kind: 'notFound', message: `${d.name} could not be found in the deal’s folders` });
-    const changes = o.convert.changes;
-    return listChanges(changeLists, docId, d.name, () => oneConversion(() => changes(at)));
+    return listChanges(changeLists, docId, d.name, { list: o.convert.changes, file: at, serially: oneConversion });
   });
 
   // A folder's listing as the New deal form last counted it, kept for a few minutes so the duplicate check on Create (sameRoom)

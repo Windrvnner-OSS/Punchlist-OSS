@@ -226,6 +226,9 @@ export interface State {
 
 export { dealUiOnRouteChange, myDeals } from './dealUi';
 
+/** No checklist read yet, and no failed read to say why (#1645). */
+const NO_CHECKLIST_READS = { checklists: {}, checklistFailures: {} };
+
 export const initialState = (can = capabilities()): State => ({
   can,
   boot: { stage: 'session' },
@@ -246,7 +249,7 @@ export const initialState = (can = capabilities()): State => ({
   gaps: {},
   checks: {},
   progress: {},
-  checklists: {}, checklistFailures: {},
+  ...NO_CHECKLIST_READS,
   threads: {},
   prefs: DEFAULT_PREFS,
   pages: {},

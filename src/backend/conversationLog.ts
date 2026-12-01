@@ -15,7 +15,7 @@
  */
 import type { Folder } from './logRepository';
 import type { ConversationStore, KeptMessage } from '../ports';
-import { errorText, failedAs, ok, fail, type Failure } from '../domain/result';
+import { errorText, failedAs, ok, fail, type Failure, type Result } from '../domain/result';
 import { appendOwn, healOwn, holdsFailedAppend, readOwn, wholeLines } from './ownFile';
 
 export interface ConversationLogOptions {
@@ -46,7 +46,15 @@ function notShared(error: unknown) {
   return failedAs('unreachable', 'The Punchlist folder could not be written', error);
 }
 
-const notRead = (error: unknown) => failedAs('unreachable', 'The Punchlist folder could not be read', error);
+/** Brings the log up to date and reads from it; a throw is the folder not being read, with its thrown text kept. */
+function loaded<Value>(refresh: () => void, read: () => Value): Result<Value> {
+  try {
+    refresh();
+    return ok(read());
+  } catch (error) {
+    return failedAs('unreachable', 'The Punchlist folder could not be read', error);
+  }
+}
 
 /** this PC's copy could not be written: for want of room (`reason: 'diskFull'`, said as that) or for another cause */
 function copyNotWritten(error: unknown): Failure {
@@ -131,7 +139,7 @@ export function conversationLog(o: ConversationLogOptions): ConversationStore & 
   let timer: ReturnType<typeof setInterval> | null = null; const watchers = new Set<() => void>();
   return {
     async load() {
-      try { refresh(); return ok(threads()); } catch (error) { return notRead(error); }
+      return loaded(refresh, threads);
     },
     async save(key, messages) {
       const before = seq;

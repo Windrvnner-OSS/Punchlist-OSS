@@ -2328,4 +2328,18 @@ describe('a failure underneath a document call keeps its text (#1646)', () => {
     const full = await office.docs.cached!();
     expect(!full.ok && full.error).toEqual({ kind: 'storageFull', message: 'The Punchlist folder is full: no room' });
   });
+
+  it('gives the changes of a document again from memory once its file is gone', async () => {
+    const root = tmp();
+    const vdr = path.join(root, 'vdr');
+    const file = put(vdr, 'Draft.docx', 'draft');
+    const listed = { passages: [], tracked: 2, complete: true };
+    const convert = Object.assign(standInConverter().convert, { changes: async () => listed });
+    const office = pc(root, 'office', undefined, { convert });
+    await indexAll(office, vdr);
+    const { docId } = office.docs.records('d1').find((record) => record.name === 'Draft.docx')!;
+    expect(val(await office.docs.changes('d1', docId))).toBe(listed);
+    fs.rmSync(file);
+    expect(val(await office.docs.changes('d1', docId))).toBe(listed);
+  });
 });
