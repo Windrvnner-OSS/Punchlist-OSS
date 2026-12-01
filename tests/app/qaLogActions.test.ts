@@ -83,6 +83,20 @@ describe('KeepImportedQaLog', () => {
     expect(await KeepImportedQaLog.run(app.store, keepInput(dealId, [], false))).toEqual(ok({ log: null }));
     expect(logOf(app.store, dealId)).toBeUndefined();
   });
+
+  it.each([
+    { what: 'another file made the log', input: { path: 'X:\\Deals\\Other\\Bidder C.xlsx', make: true } },
+    { what: 'another file not made the log', input: { path: 'X:\\Deals\\Other\\Bidder C.xlsx', make: false } },
+    { what: 'no path', input: { path: '', make: true } },
+  ])('returns no log when $what, and the deal\'s log stays as it was', async ({ input }) => {
+    const app = logApp();
+    const dealId = await emptyDeal(app);
+    await KeepImportedQaLog.run(app.store, keepInput(dealId, []));
+    const before = logOf(app.store, dealId);
+    const result = await KeepImportedQaLog.run(app.store, { ...keepInput(dealId, []), ...input });
+    expect(result).toEqual(ok({ log: null }));
+    expect(logOf(app.store, dealId)).toEqual(before);
+  });
 });
 
 describe('UpdateQaLog', () => {
@@ -117,6 +131,7 @@ describe('UpdateQaLog', () => {
     expect(save).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(30_000);
     expect(save).toHaveBeenCalledTimes(2);
+    expect(vi.getTimerCount()).toBe(0);
     vi.clearAllTimers();
   });
 

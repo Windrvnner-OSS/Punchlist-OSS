@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { dealMissing, defineAction } from '../action';
 import { IMPORT_FIELDS } from '../../domain/importExport';
 import { ok } from '../../domain/result';
-import { keepImportedLog, logOf } from '../qaLog';
+import { keepImportedLog, logChoice, logOf } from '../qaLog';
 
 const importFields = IMPORT_FIELDS.map(([field]) => field);
 
@@ -29,7 +29,8 @@ export const KeepImportedQaLog = defineAction({
     const { dealId, ...imported } = input;
     const kept = await keepImportedLog(store, dealId, imported);
     if (!kept.ok) return kept;
-    const log = logOf(store, dealId);
+    // Nothing was kept when the file is not the deal's log, whatever log the deal already has.
+    const log = logChoice(store, dealId, input.path) === 'same' ? logOf(store, dealId) : undefined;
     return ok({ log: log ? { name: log.name, file: log.file, folder: log.folder } : null });
   },
 });
