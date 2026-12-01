@@ -12,7 +12,7 @@
  * - `repo.watch` and `conversations.watch` arrive over a channel from the main process to the window.
  * - `fs.pathFor` answers synchronously (Electron's webUtils, in the preload).
  */
-import { fail } from '../domain/result';
+import { failedAs, fail } from '../domain/result';
 import type { Repository, AiService, DocumentService, SpreadsheetCodec, Session, ConversationStore, FileSystem, SharedPlace, AiSignIn, QaLogFiles } from '../ports';
 
 /** every service and method the window may call in the main process */
@@ -61,9 +61,12 @@ export interface BridgedServices {
   sheets?: SpreadsheetCodec; qaLogs?: QaLogFiles; conversations?: ConversationStore; place?: SharedPlace; signin?: AiSignIn;
 }
 
-const unreachable = () => fail({ kind: 'unreachable', message: 'The app’s backend could not be reached.' });
+const unreachable = (error: unknown) => failedAs('unreachable', 'The app’s backend could not be reached', error);
 
-/** One service's methods, as far as the backend has them, each turning a rejected call into `unreachable`. */
+/**
+ * One service's methods, as far as the backend has them, each turning a rejected call into `unreachable` that keeps
+ * the text of what was thrown (#1646).
+ */
 function side(api: BridgeApi, service: ServiceName, have: string[]): Record<string, (...args: unknown[]) => Promise<unknown>> {
   const out: Record<string, (...args: unknown[]) => Promise<unknown>> = {};
   for (const m of BRIDGED[service] as readonly string[]) {
@@ -73,7 +76,9 @@ function side(api: BridgeApi, service: ServiceName, have: string[]): Record<stri
         const r = await api.call(service, m, args);
         // a Result has a boolean `ok`; anything else means the other side broke its contract, which the app reads as a failure
         return r && typeof r === 'object' && typeof (r as { ok?: unknown }).ok === 'boolean' ? r : fail({ kind: 'failed', message: 'The app’s backend gave an answer this window cannot read.' });
-      } catch { return unreachable(); }
+      } catch (error) {
+        return unreachable(error);
+      }
     };
   }
   return out;
