@@ -31,7 +31,9 @@ export function changedSince(state: Parameters<typeof bucketOf>[0], results: Non
  */
 export const Undo = define({
   name: 'Undo',
-  input: z.object({ opId: OpId }),
+  description: 'Take back an action by running the inverse it recorded, refused if its records changed since',
+  confirms: false,
+  input: z.object({ opId: OpId.describe('The id of the action to take back') }),
   targets: (s, i) => s.ops[i.opId]?.targets ?? [],
   plan(state, input, ctx): Result<Plan> {
     const op = state.ops[input.opId];
