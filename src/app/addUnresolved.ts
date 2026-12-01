@@ -1,5 +1,6 @@
 import { SERVICE } from '../control';
 import { fail, ok, type Result } from '../domain/result';
+import type { Question } from '../domain/model';
 import type { AiService } from '../ports';
 import { AddUnresolved, isLinkChanged } from './commands/addUnresolved';
 import { unresolvedPoints, unresolvedTargets, type State, type Unresolved } from './state';
@@ -11,10 +12,10 @@ import {
 } from './unresolvedLinks';
 
 type DraftedPoint = Unresolved & { text: string };
-/** A link, with the approval it was sent with when it comes from an action's input rather than the window (#1627). */
-type SelectedLink = UnresolvedLink & { approval?: LinkApproval };
-type SelectedUnresolved = { points: DraftedPoint[]; links: SelectedLink[] };
-export type UnresolvedPreview = SelectedUnresolved & { out: Unresolved[] };
+/** A link an action's input sends back: its question by id, and the approval the preview gave it (#1627). */
+export type SentLink = { point: Unresolved; q: Pick<Question, 'id'>; approval: LinkApproval };
+type SelectedUnresolved = { points: DraftedPoint[]; links: (UnresolvedLink | SentLink)[] };
+export type UnresolvedPreview = { points: DraftedPoint[]; links: UnresolvedLink[]; out: Unresolved[] };
 type Changed = { kind: 'changed'; count: number; keys: ReadonlySet<string>; invalidLinks: ReadonlySet<string> };
 export const UNREAD_CHECKLIST = 'Couldn’t load the checklist';
 
@@ -148,7 +149,8 @@ const target = (p: Unresolved) => (p.kind === 'finding' ? { linkedFinding: p.fin
 
 type Submitted = { kind: 'added'; opId: string } | { kind: 'failed'; message: string } | Changed;
 
-const approvalOf = (link: SelectedLink) => link.approval ?? linkApproval(link);
+/** The approval a link is checked by: the one it was sent with, or for the window's own link, its own. */
+const approvalOf = (link: UnresolvedLink | SentLink) => ('approval' in link ? link.approval : linkApproval(link));
 
 function changedUnresolved(state: State, dealId: string, selected: SelectedUnresolved): Changed {
   const targets = new Map(unresolvedTargets(state, dealId).map((point) => [point.key, point]));

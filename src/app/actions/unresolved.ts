@@ -5,12 +5,14 @@
  */
 import { z } from 'zod';
 import { defineAction } from '../action';
-import { prepareUnresolved, selectUnresolved, submitUnresolved, type UnresolvedPreview } from '../addUnresolved';
+import {
+  prepareUnresolved, selectUnresolved, submitUnresolved, type SentLink, type UnresolvedPreview,
+} from '../addUnresolved';
 import { ChosenQuestion, NewQuestion } from '../commands/addUnresolved';
 import { unresolvedTargets, type Unresolved } from '../state';
 import type { Store } from '../store';
 import { linkApproval } from '../unresolvedLinks';
-import { DealId, type Question } from '../../domain/model';
+import { DealId } from '../../domain/model';
 import { fail, ok, type Result } from '../../domain/result';
 import { loadedDeal } from './loadedDeal';
 
@@ -42,29 +44,22 @@ function plainPreview(preview: UnresolvedPreview) {
  */
 const gonePoint = (key: string): Unresolved => ({ key, kind: 'gap', itemId: key, what: '', need: '', workstream: '' });
 
-/** A question sent back that is no longer on the deal: only its id, which `submitUnresolved` refuses as changed. */
-const goneQuestion = (id: string) => ({ id, text: '' }) as Question;
-
-/** The sent points and links, rebuilt from the deal's points as they are now; each link keeps its sent approval. */
-function sentPreview(store: Store, input: z.infer<typeof ApplyInput>): UnresolvedPreview {
-  const state = store.get();
-  const targets = new Map(unresolvedTargets(state, input.dealId).map((point) => [point.key, point]));
+/**
+ * The sent points and links, rebuilt from the deal's points as they are now. Each link keeps its question by id and
+ * the approval it was sent with, so `submitUnresolved` checks that approval; a sent link's point is not asked again.
+ */
+function sentSelection(store: Store, input: z.infer<typeof ApplyInput>) {
+  const targets = new Map(unresolvedTargets(store.get(), input.dealId).map((point) => [point.key, point]));
   const pointOf = (key: string) => targets.get(key) ?? gonePoint(key);
-  return {
-    points: input.points.map((point) => ({ ...pointOf(point.key), text: point.text })),
-    links: input.links.map((link) => ({
-      point: pointOf(link.point),
-      q: state.questions[link.questionId] ?? goneQuestion(link.questionId),
-      approval: { questionId: link.questionId, fingerprint: link.fingerprint },
-    })),
-    out: [],
-  };
-}
-
-/** What the change wrote, from the operation it recorded: the questions its Undo removes, and those it unlinks. */
-function writtenCounts(store: Store, opId: string) {
-  const inverse = store.get().ops[opId]?.inverse?.input as { created: string[]; restore: Question[] };
-  return { added: inverse.created.length, linked: inverse.restore.length };
+  const links = input.links.map((link): SentLink => ({
+    point: pointOf(link.point),
+    q: { id: link.questionId },
+    approval: { questionId: link.questionId, fingerprint: link.fingerprint },
+  }));
+  const points = input.points.map((point) => ({ ...pointOf(point.key), text: point.text }));
+  const linked = new Set(input.links.map((link) => link.point));
+  const sent: UnresolvedPreview = { points, links: [], out: [] };
+  return { points: selectUnresolved(sent, linked, new Map()).points, links };
 }
 
 /**
@@ -75,13 +70,16 @@ type Applied =
   | { kind: 'added'; opId: string; added: number; linked: number }
   | { kind: 'changed'; count: number; keys: string[]; invalidLinks: string[] };
 
-function appliedOutcome(store: Store, submitted: Awaited<ReturnType<typeof submitUnresolved>>): Result<Applied> {
+/** The outcome as data; the command adds every point and links every link it is given, or refuses them all. */
+function appliedOutcome(
+  submitted: Awaited<ReturnType<typeof submitUnresolved>>, sent: { points: unknown[]; links: unknown[] },
+): Result<Applied> {
   if (submitted.kind === 'failed') return fail({ kind: 'failed', message: submitted.message });
   if (submitted.kind === 'changed') {
     const { count, keys, invalidLinks } = submitted;
     return ok({ kind: 'changed', count, keys: [...keys], invalidLinks: [...invalidLinks] });
   }
-  return ok({ kind: 'added', opId: submitted.opId, ...writtenCounts(store, submitted.opId) });
+  return ok({ kind: 'added', opId: submitted.opId, added: sent.points.length, linked: sent.links.length });
 }
 
 export const PreviewUnresolved = defineAction({
@@ -108,10 +106,7 @@ export const ApplyUnresolved = defineAction({
     const loaded = await loadedDeal(store, input.dealId);
     if (!loaded.ok) return loaded;
     await store.refreshChecklist(input.dealId);
-    const preview = sentPreview(store, input);
-    // every link sent is one the caller kept, so each is approved as it was sent; its point is then not asked again
-    const approved = new Map(preview.links.map((link) => [link.point.key, linkApproval(link)]));
-    const { points, links } = selectUnresolved(preview, new Set(), approved);
-    return appliedOutcome(store, await submitUnresolved(store, input.dealId, { points, links }));
+    const selected = sentSelection(store, input);
+    return appliedOutcome(await submitUnresolved(store, input.dealId, selected), selected);
   },
 });
