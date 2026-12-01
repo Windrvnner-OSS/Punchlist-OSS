@@ -533,7 +533,9 @@ describe('releasing a kept Q&A import', () => {
     const loaded = await loadQaImport(made.store, dealId, file);
     if (!loaded.ok) throw new Error(loaded.error.message);
     const { table, path } = loaded.value;
-    const choices = { mapping: table.mapping, path, mode: 'merge' as const, answered: false, makeLog: false, touched: false };
+    const choices = {
+      mapping: table.mapping, path, mode: 'merge' as const, answered: false, makeLog: false, touched: false,
+    };
     const repo = made.store.services.repo;
     const list = repo.list.bind(repo);
     repo.list = async (...args) => {

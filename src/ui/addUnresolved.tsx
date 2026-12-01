@@ -53,13 +53,39 @@ function UnresolvedRows({ preview, draftPoints, linkedPoints, checkPoint, checkL
   </>;
 }
 
+type RetryOut = {
+  ready: UnresolvedPreview | null;
+  busy: boolean;
+  setReady: (update: (preview: UnresolvedPreview | null) => UnresolvedPreview | null) => void;
+};
+
+/** Retry for the points that got no question: whether it runs, and why the last try failed (#1643). */
+function useRetryOut(store: ReturnType<typeof useStore>, dealId: string, retry: RetryOut) {
+  const { ready, busy, setReady } = retry;
+  const [redo, setRedo] = useState(false);
+  const [outWhy, setOutWhy] = useState('');
+  const retryOut = async () => {
+    if (!ready || redo || busy || !store.get().can.phrase) return;
+    setRedo(true);
+    const update = await retryUnresolved(store, dealId, ready.out).finally(() => setRedo(false));
+    setOutWhy(update.ok ? '' : update.error.message);
+    if (update.ok) setReady(update.value);
+  };
+  return { redo, outWhy, retryOut };
+}
+
+/** The failed Retry's text as a tooltip, never an alert, on a wrapper with no box of its own (ui.css #au-why). */
+function RetryWhy({ why, children }: { why: string; children: preact.ComponentChildren }) {
+  return <span id="au-why" title={why || undefined}>{children}</span>;
+}
+
 export function AddUnresolvedDialog({ dealId }: { dealId: string }) {
   const store = useStore();
   const [ready, setReady] = useState<UnresolvedPreview | null>(null);
   const [count, setCount] = useState<number | null>(null);
-  const [error, setError] = useState(''); const [busy, setBusy] = useState(false); const [tries, setTries] = useState(0); const [redo, setRedo] = useState(false);
-  // why the last Retry of the undrafted points failed: a tooltip, never an alert
-  const [outWhy, setOutWhy] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [tries, setTries] = useState(0);
   const [choices, setChoices] = useState(() => unresolvedChoices(store, dealId));
   const syncChoices = (preview: UnresolvedPreview) => {
     const current = unresolvedChoices(store, dealId);
@@ -80,13 +106,7 @@ export function AddUnresolvedDialog({ dealId }: { dealId: string }) {
     return () => wait.abort();
   }, [dealId, tries]);
   const shut = () => { if (!busy) store.ui({ dialog: null }); };
-  const retryOut = async () => {
-    if (!ready || redo || busy || !store.get().can.phrase) return;
-    setRedo(true);
-    const update = await retryUnresolved(store, dealId, ready.out).finally(() => setRedo(false));
-    setOutWhy(update.ok ? '' : update.error.message);
-    if (update.ok) setReady(update.value);
-  };
+  const { redo, outWhy, retryOut } = useRetryOut(store, dealId, { ready, busy, setReady });
   const selected = selectUnresolved(ready, choices.off, choices.linked);
   const { points: kept, links, draftPoints, linkedPoints } = selected;
   const checkLink = (link: UnresolvedPreview['links'][number], on: boolean) => {
@@ -128,9 +148,9 @@ export function AddUnresolvedDialog({ dealId }: { dealId: string }) {
       {/* an unreadable checklist leaves only Retry, in the line above: no footer with a button that can do nothing */}
       {!(!ready && error === unread) && <div class="xfoot"><span id="au-count" class={error ? 'err' : ''} role={error ? 'alert' : undefined}>{(!ready && error === unread ? '' : error) || (!ready ? (count ? `Phrasing ${plural(count)}` : '') : [kept.length && plural(kept.length), links.length && `${links.length.toLocaleString('en-US')} linked`].filter(Boolean).join(' · '))}</span>
         {/* points with no question, beside the count, where it stays in view however long the list */}
-        <span id="au-why" title={outWhy || undefined}>
+        <RetryWhy why={outWhy}>
         {ready && !error && ready.out.length > 0 && <span id="au-out">{kept.length || links.length ? '· ' : ''}{redo ? `Drafting ${ready.out.length.toLocaleString('en-US')} more…` : <>{ready.out.length.toLocaleString('en-US')} point{ready.out.length === 1 ? '' : 's'} could not be drafted. <button type="button" class="tundo" id="au-retry-out" disabled={busy} onClick={() => void retryOut()}>Retry</button></>}</span>}<span class="grow" />
-        </span>
+        </RetryWhy>
         {error && !ready && error !== unread ? <button class="btn sm pri" type="button" id="au-retry" onClick={() => setTries(tries + 1)}>Retry</button>
           : <button class="btn sm pri" type="button" id="au-go" disabled={!ready || busy || (!kept.length && !links.length)} onClick={() => void run()}>{go}</button>}</div>}
     </Modal>
