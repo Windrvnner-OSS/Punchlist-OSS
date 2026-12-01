@@ -50,8 +50,11 @@ export function declaredUnzippedBytes(file: string): number | null {
     fs.readSync(fd, tail, 0, tail.length, length - tail.length);
     const end = tail.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
     if (end < 0 || tail.readUInt32LE(end) !== END_OF_DIRECTORY) return null;
-    const directory = Buffer.alloc(tail.readUInt32LE(end + 12));
-    fs.readSync(fd, directory, 0, directory.length, tail.readUInt32LE(end + 16));
+    const size = tail.readUInt32LE(end + 12);
+    const offset = tail.readUInt32LE(end + 16);
+    if (offset + size > length - tail.length + end) return null;   // a directory the file is too short to hold
+    const directory = Buffer.alloc(size);
+    fs.readSync(fd, directory, 0, size, offset);
     return sizesDeclared(directory);
   } catch {
     return null;

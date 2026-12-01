@@ -87,6 +87,12 @@ describe('assertUnzipsWithin', () => {
     expect(() => assertUnzipsWithin(written('Tenor,Margin\n'), 1)).not.toThrow();
   });
 
+  it('does not allocate a directory the file is too short to hold', () => {
+    const lying = Buffer.from(two);
+    lying.writeUInt32LE(0xffffffff, lying.length - 22 + 12);
+    expect(declaredUnzippedBytes(written(lying))).toBeNull();
+  });
+
   it('counts a part that declares 4 GB or more (ZIP64) as over any limit', () => {
     const big = Buffer.from(two);
     const directory = big.readUInt32LE(big.length - 22 + 16);
