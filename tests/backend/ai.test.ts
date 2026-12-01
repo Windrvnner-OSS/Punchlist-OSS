@@ -2470,7 +2470,10 @@ describe('the first pass', () => {
     const empty = setup(usual, undefined, { checklist: () => ({ broad: [], product: [], sector: [] }) }); await deal(empty.repo); expect(val(await empty.ai.firstPass('d1')).gaps).toEqual([]);
     const bare = setup(usual, { d1: [] }, { checklist: () => LIST }); await deal(bare.repo); expect(val(await bare.ai.firstPass('d1')).gaps).toEqual([]);     // nothing indexed is not forty gaps
     expect(none.calls.length + empty.calls.length + bare.calls.length + none.coreCalls.length + bare.coreCalls.length).toBe(0);
-    const lost = setup(usual, undefined, { checklist: () => { throw new Error('file missing'); } }); await deal(lost.repo); const l = await lost.ai.firstPass('d1'); expect(!l.ok && l.error.message).toBe('The checklist could not be read');
+    const lost = setup(usual, undefined, { checklist: () => { throw new Error('file missing'); } });
+    await deal(lost.repo);
+    const l = await lost.ai.firstPass('d1');
+    expect(!l.ok && l.error.message).toBe('The checklist could not be read: file missing');
     const noDeal = await setup(usual, undefined, { checklist: () => LIST }).ai.firstPass('d1'); expect(!noDeal.ok && noDeal.error.kind).toBe('notFound');
     // only minor documents: the agent reads them and cites them for the items
     const minorReply = (c: Call) => ({
@@ -3265,5 +3268,16 @@ describe('text the model writes is kept as given, edge spaces and tabs included'
     await deal(s.repo);
     const r = val(await s.ai.firstPass('d1'));
     expect((await findingData(s.repo, r.written[0])).title).toBe(' Lock-up ratio differs\t');
+  });
+});
+
+describe('a read of the checks that throws', () => {
+  it.each(['gaps', 'progress', 'checklist', 'checked'] as const)('%s fails with the thrown text', async (name) => {
+    const shared = new Mem();
+    const s = setup(usual, undefined, { shared, repo: memRepo(clock) });
+    shared.list = () => { throw new Error('boom'); };
+    const result = await s.ai[name]!('d1');
+    const message = 'The checklist results could not be read: boom';
+    expect(!result.ok && result.error).toEqual({ kind: 'failed', message });
   });
 });
