@@ -201,7 +201,7 @@ function sameAsked({ askSame, can, sameReply }: ReviewInput): Asked {
  * Step 2's review: what the model proposes, and the items worded the same, which need no model. A model that could not
  * be asked leaves its part out and says so. `checked` holds the rewordings taken last time, which start checked.
  */
-function makeReview(input: ReviewInput): { review: Review; checked: Set<number> } {
+export function makeReview(input: ReviewInput): { review: Review; checked: Set<number> } {
   const { items, rewordReply, sameReply, target } = input;
   const worded = input.askSame
     ? pairsWordedTheSame(items, target.generalTexts)
@@ -255,7 +255,7 @@ function withRewordings(was: Review, suggested: Rewording[]): Review {
  * same file in again offers the rewording checked.
  */
 function itemsToBringIn(
-  review: Review, remove: Set<number>, useReword: Set<number>, rewordAt: Map<number, string>,
+  review: Pick<Review, 'items'>, remove: Set<number>, useReword: Set<number>, rewordAt: Map<number, string>,
 ): ListItem[] {
   return review.items.flatMap((item, at) => {
     if (remove.has(at)) return [];
@@ -266,7 +266,7 @@ function itemsToBringIn(
 
 type ReviewOptions = Pick<ReviewInput, 'askReword' | 'askSame'>;
 
-function checklistReviewPlan(
+export function checklistReviewPlan(
   can: Pick<Capabilities, 'reword' | 'sameMeaning'>, items: ListItem[], target: ListTarget, choices: ReviewOptions,
   review: Review | null, askedFor: string,
 ) {
@@ -287,7 +287,9 @@ function hasMissedDuplicates(review: Review) {
 }
 
 /** The wording and duplicate requests run concurrently, and only for choices the model offers. */
-async function requestChecklistReview(store: Store, texts: string[], options: ReviewOptions, generalTexts: string[]) {
+export async function requestChecklistReview(
+  store: Store, texts: string[], options: ReviewOptions, generalTexts: string[],
+) {
   const { can } = store.get();
   const { ai } = store.services;
   const reword = async () => options.askReword && can.reword ? ai.reword!({ items: texts }) : null;
@@ -424,7 +426,10 @@ export function checklistReviewCounts(review: Review) {
   };
 }
 
-export function checklistSelection(review: Review | null, remove: Set<number>, useReword: Set<number>) {
+/** The items a review brings in, less the rows removed and with the rewordings taken. */
+export function checklistSelection(
+  review: Pick<Review, 'items' | 'rewords'> | null, remove: Set<number>, useReword: Set<number>,
+) {
   const rewordAt = new Map((review?.rewords ?? []).map(({ at, text }) => [at, text]));
   const items = review ? itemsToBringIn(review, remove, useReword, rewordAt) : [];
   const taken = [...useReword].filter((at) => !remove.has(at));
@@ -463,12 +468,20 @@ export async function submitChecklist(
   reviewed?: ListReviewRevisions,
 ) {
   const kept = keptImport(importKey);
-  const name = target.layer === 'broad' ? '' : target.name;
   // The draft stays kept until the list is written, so a reload or a failure mid-write loses nothing (#931).
   // Kept after a write, it is offered again; bringing in the same list again writes nothing.
-  const result = await bringIn(store, { layer: target.layer, name, items, file, fileDate: '' }, reviewed);
+  const result = await bringInReviewed(store, target, items, file, reviewed);
   if (result.ok && kept && keptUnchanged(kept, keptImport(importKey))) dropImport(importKey);
   return result;
+}
+
+/** A reviewed list brought in as its target names it: the general list has no name. */
+export function bringInReviewed(
+  store: Store, target: Pick<ListTarget, 'layer' | 'name'>, items: ListItem[], file: string,
+  reviewed?: ListReviewRevisions,
+) {
+  const name = target.layer === 'broad' ? '' : target.name;
+  return bringIn(store, { layer: target.layer, name, items, file, fileDate: '' }, reviewed);
 }
 
 /** Whether the kept draft is as it was: one written while the list was brought in is newer, and stays (#931). */
