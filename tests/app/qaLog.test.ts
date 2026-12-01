@@ -12,7 +12,7 @@ import { Undo } from '../../src/app/commands/undo';
 import { dealQuestions, qaKept, qaVersions, qaChanged } from '../../src/app/state';
 import { RestoreVersion, entriesOf } from '../../src/app/commands/keptVersions';
 import {
-  keepImportedLog, chooseLogFolder, chooseVersion, exportQaLog, logName, logOf, logChoice, logTakenBy,
+  keepImportedLog, chooseLogFolder, chooseVersion, exportQaLog, updateQaLog, logName, logOf, logChoice, logTakenBy,
 } from '../../src/app/qaLog';
 import { suggestMapping } from '../../src/domain/importExport';
 import { ok, fail } from '../../src/domain/result';
@@ -514,5 +514,14 @@ describe('a deal\'s Q&A log', () => {
     store.services.fs = { ...store.services.fs, pickFolders: async () => { throw new Error('picker gone'); } };
     const chosen = await chooseLogFolder(store, dealId);
     expect(chosen.ok ? '' : chosen.error.message).toBe('picker gone');
+  });
+  it('announces a failed update with the text when a log file call rejects', async () => {
+    const { f } = files();
+    const created = { ...f, create: async (): Promise<never> => { throw new Error('create gone'); } };
+    const { store, dealId } = await make(created, ['X:\\Deals\\Proseware\\Q&A v2'], null);
+    const announced: unknown[] = [];
+    const outcome = await updateQaLog(store, dealId, { announce: (heard) => { announced.push(heard); return undefined; } });
+    expect(outcome).toMatchObject({ kind: 'failed', error: { message: 'create gone' } });
+    expect(announced).toEqual([outcome]);
   });
 });

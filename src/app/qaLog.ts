@@ -9,7 +9,7 @@
  */
 import { control } from '../control';
 import { dialogReportsFailure, resumeQaImportStep } from './qaImportJournal';
-import { settled } from './settled';
+import { errorText, settled } from './settled';
 import type { Store } from './store';
 import { localYmd, type QaLog, type Question } from '../domain/model';
 import { dealQuestions, dealTwin, qaChanged, qaKept } from './state';
@@ -281,7 +281,16 @@ export function exportQaLog(store: Store, dealId: string, place?: PlaceKept): Pr
     () => writeQaLog(store, dealId, place));
 }
 
+/** A log file, folder or workbook call that rejects is a failed result with its own text (#1643). */
 async function writeQaLog(store: Store, dealId: string, place?: PlaceKept): Promise<ExportResult> {
+  try {
+    return await writeLogFile(store, dealId, place);
+  } catch (error) {
+    return fail({ kind: 'failed', message: errorText(error) });
+  }
+}
+
+async function writeLogFile(store: Store, dealId: string, place?: PlaceKept): Promise<ExportResult> {
   const files = store.services.qaLogs; if (!files) return fail({ kind: 'rejected', message: 'Q&A logs are updated from the desktop app' });
   let log = logOf(store, dealId); let created = false;
   if (!log) {
