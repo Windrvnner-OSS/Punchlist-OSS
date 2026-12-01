@@ -88,7 +88,7 @@ export async function readListFile(
   } else {
     const sheets = store.services.sheets;
     if (!sheets.text) return fail({ kind: 'invalid', message: 'Only text files can be read here' });
-    const r = await sheets.text(bytes, file.name);
+    const r = await settled(() => sheets.text!(bytes, file.name));
     if (!r.ok) return r;
     text = r.value;
   }

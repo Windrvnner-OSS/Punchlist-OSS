@@ -12,7 +12,7 @@ import { RequestDraft, AcceptDraft } from '../../src/app/commands/drafts';
 import { ok } from '../../src/domain/result';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { dealQuestions, dealFindings } from '../../src/app/state';
-import { exportQuestions, exportFindings, readImportFile, previewImport } from '../../src/app/transfer';
+import { qaFilterFromPage, exportQuestions, exportFindings, readImportFile, previewImport } from '../../src/app/transfer';
 import { readListFile } from '../../src/app/listRead';
 import { search, loadAllForSearch } from '../../src/app/search';
 import { prepareImport, suggestMapping, TEXT_MAX } from '../../src/domain/importExport';
@@ -284,5 +284,37 @@ describe('search across deals', () => {
     const lam = Object.values(store.get().deals).find((d) => d.name === 'Project Margie')!;
     await store.loadDeal(lam.id);   // opening the deal page fetches its gaps, never a summary
     expect(calls.brief).toBe(0);
+  });
+});
+
+describe('a port that rejects gives a failed result with its own text', () => {
+  const boom = async (): Promise<never> => { throw new Error('boom'); };
+  const text = (r: { ok: boolean; error?: { message: string } }) => (r.ok ? '' : r.error?.message);
+  async function dealWithQuestion() {
+    const made = make(); await made.store.boot();
+    await made.store.dispatch(CreateDeal, { name: 'Datum', folders: [] });
+    const dealId = Object.keys(made.store.get().deals)[0]; await made.store.loadDeal(dealId);
+    await made.store.dispatch(CreateQuestion, { dealId, text: 'What is the DSCR covenant?' });
+    return { ...made, dealId };
+  }
+
+  it.each(['sheets.write', 'fs.save'] as const)('exports when %s rejects', async (port) => {
+    const { store, dealId } = await dealWithQuestion();
+    if (port === 'sheets.write') store.services.sheets = { ...store.services.sheets, write: boom };
+    else store.services.fs = { ...store.services.fs, save: boom };
+    const filter = qaFilterFromPage(store.get(), dealId);
+    expect(text(await exportQuestions(store, dealId, { ...filter, status: 'all' }))).toBe('boom');
+  });
+
+  it('reads an import file when sheets.read rejects', async () => {
+    const { store } = make();
+    store.services.sheets = { ...store.services.sheets, read: boom };
+    expect(text(await readImportFile(store, fileOf('log.csv', new Uint8Array([1]))))).toBe('boom');
+  });
+
+  it('reads a checklist document when sheets.text rejects', async () => {
+    const { store } = make();
+    store.services.sheets = { ...store.services.sheets, text: boom };
+    expect(text(await readListFile(store, fileOf('list.docx', new Uint8Array([1]))))).toBe('boom');
   });
 });

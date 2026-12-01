@@ -5,7 +5,7 @@
  * Exports change nothing. Imports change records only through ImportQuestions.
  */
 import type { Store } from './store';
-import { failedWith } from './settled';
+import { failedWith, settled } from './settled';
 import type { SheetPreview } from '../ports';
 import { IMPORT_FIELDS } from '../domain/importExport';
 import {
@@ -82,9 +82,10 @@ async function saveSheet(
   table: (string | number)[][],
 ): Promise<Result<'saved' | 'canceled'>> {
   const fit = fitCells(table);
-  const file = await store.services.sheets.write(sheetName, fit.table);
+  const file = await settled(() => store.services.sheets.write(sheetName, fit.table));
   if (!file.ok) return file;
-  const r = await store.services.fs.save(`${safeFileName(fileName)}.${file.value.ext}`, file.value.bytes, MIME[file.value.ext]);
+  const { ext, bytes } = file.value;
+  const r = await settled(() => store.services.fs.save(`${safeFileName(fileName)}.${ext}`, bytes, MIME[ext]));
   if (r.ok && r.value === 'saved' && fit.cut) {
     const [cells, was] = fit.cut === 1 ? ['cell', 'was'] : ['cells', 'were'];
     const text = `${fit.cut} ${cells} ${was} longer than Excel allows and ${was} cut at 32,767 characters in the file. `
@@ -141,7 +142,7 @@ export type ImportLocation = { sheet?: string; headerRow?: number };
 export async function readImportBytes(
   store: Store, name: string, bytes: Uint8Array, opts?: ImportLocation,
 ): Promise<Result<ImportTable>> {
-  const t = await store.services.sheets.read(bytes, name, opts);
+  const t = await settled(() => store.services.sheets.read(bytes, name, opts));
   if (!t.ok) return t;
   if (!t.value.columns.length) return fail({ kind: 'invalid', message: 'The file has no rows' });
   const { columns, cols, rows, lines, sheets = [], sheet = '', headerRow = 1, previews = [] } = t.value;

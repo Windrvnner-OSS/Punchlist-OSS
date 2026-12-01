@@ -501,4 +501,11 @@ describe('a deal\'s Q&A log', () => {
     expect(await exportQaLog(store, dealId)).toEqual({ ok: true, value: { status: 'canceled' } });
     expect(made).toEqual([]);
   });
+  it('is not made, and says why, when the workbook cannot be written', async () => {
+    const { f, made } = files(); const { store, dealId } = await make(f, ['X:\\Deals\\Proseware\\Q&A v2'], null);
+    store.services.sheets = { ...store.services.sheets, write: async () => { throw new Error('boom'); } };
+    const result = await exportQaLog(store, dealId);
+    expect(result.ok ? '' : result.error.message).toBe('boom');
+    expect(made).toEqual([]);
+  });
 });
