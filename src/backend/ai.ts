@@ -46,7 +46,7 @@ import { MODEL_TEXT_MAX, overTarget } from '../domain/importExport';
 import { overlongText, OVER_TARGET_REASON } from './overlongText';
 import { rewordPrompt } from './rewordPrompt';
 import { withoutMarkers } from '../domain/cite';
-import { failedWith, ok, fail, type Failure, type Result } from '../domain/result';
+import { failedWith, ok, fail, rejected, signedOut, type Failure, type Result } from '../domain/result';
 import type { AiService, Repository, CheckSummary, CheckState, DealProgress, ChecklistRow, PhraseItem } from '../ports';
 import { WORKSTREAMS, CHECK_REASON, type Provenance, type Question, type Source } from '../domain/model';
 import type { ConverseInput, Conversed, ModelService } from './service';
@@ -4935,7 +4935,7 @@ export function nodeAi(o: AiOptions) {
         if (R) {
           await join(dealId, R);
           const mineNow = o.docs.records(dealId).map((r) => r.docId); if (mineNow.some((id) => !R.def.docList.includes(id))) await say(dealId, { due: { round: R.def.id, by: me, docs: docsHash(mineNow) } });
-          const st = mine.get(dealId)!; try { await inLane(dealId, () => share(dealId, R.def.id)); } catch (e) { await failedShare(dealId, st, e); if (signedOutErr(e)) return fail({ kind: 'rejected', message: SIGNED_OUT }); if (unreachable(e)) return failure(e, ''); }
+          const st = mine.get(dealId)!; try { await inLane(dealId, () => share(dealId, R.def.id)); } catch (e) { await failedShare(dealId, st, e); if (signedOutErr(e)) return fail(signedOut(SIGNED_OUT)); if (unreachable(e)) return failure(e, ''); }
           const elsewhere = R.def.by !== me ? R.def.label ?? 'another PC' : undefined;
           if (await doneShort(dealId, R)) {
             keepEarlier(before, await passResult(dealId, R, elsewhere, since), elsewhere);
@@ -4949,7 +4949,7 @@ export function nodeAi(o: AiOptions) {
         if (b.empty) return result(undefined);
         if (b.yielded || b.busy) continue;
         const R2 = (await look(dealId)).v.rounds.get(b.round!)!;
-        const st = mine.get(dealId)!; try { await inLane(dealId, () => share(dealId, R2.def.id)); } catch (e) { await failedShare(dealId, st, e); if (signedOutErr(e)) return fail({ kind: 'rejected', message: SIGNED_OUT }); if (unreachable(e)) return failure(e, ''); }
+        const st = mine.get(dealId)!; try { await inLane(dealId, () => share(dealId, R2.def.id)); } catch (e) { await failedShare(dealId, st, e); if (signedOutErr(e)) return fail(signedOut(SIGNED_OUT)); if (unreachable(e)) return failure(e, ''); }
         return result(R2);
       } });
     });
@@ -5052,7 +5052,7 @@ export function nodeAi(o: AiOptions) {
       const st = mine.get(dealId);
       if (st?.left && st.round === id) { if (!othersIn(dealId, R, ob)) await say(dealId, { abandoned: { round: id } }); return fail({ kind: 'failed', message: COULD_NOT }); }
       // the model service has been out of reach for two minutes: the person is not kept waiting; the check carries on by itself, and how it ended is told then
-      if (st && st.round === id && awayLong(st)) { keepNote(dealId, { round: id, kind }); return fail({ kind: 'rejected', message: st.signedOut ? SIGNED_OUT : SERVICE_AWAY }); }
+      if (st && st.round === id && awayLong(st)) { keepNote(dealId, { round: id, kind }); return fail(st.signedOut ? signedOut(SIGNED_OUT) : rejected(SERVICE_AWAY)); }
       if (outTooLong() && othersIn(dealId, R, ob)) { keepNote(dealId, { round: id, kind }); return fail({ kind: 'rejected', message: NOT_SYNCING }); }
       if (!st || st.round !== id) await join(dealId, R);
       await sleep(poll);

@@ -8,7 +8,7 @@ import { candidates, ruleFrom, rewrite, topsOf, under, key as pathKey, type Rule
 import { ulid } from 'ulid';
 import type { AiService, DocumentService, FileSystem, Session, Clock, Ids, Repository, ChecklistRow, Research, ResearchStep, CheckState, IssuePoint } from '../ports';
 import { CHECK_REASON, type Deal, type Folder, type RecordKind } from '../domain/model';
-import { failedWith, ok, fail, type Result } from '../domain/result';
+import { failedWith, ok, fail, signedOut, type Result } from '../domain/result';
 import { fold, indexWords } from '../backend/words';
 import { key } from '../domain/checklist';
 import { mockTableReading, mockTextReads } from './mockListRead';
@@ -106,7 +106,7 @@ export const systemClock: Clock = { now: () => new Date().toISOString() };
 export const ulidIds: Ids = { next: (p) => `${p}_${ulid()}` };
 
 export const mockSession = (opts: MockOptions = {}): Session => ({
-  load: () => opts.failures?.has('signedOut') ? mockLatency(opts)().then(() => fail({ kind: 'rejected' as const, message: 'Nobody is signed in.' }))   // signedOut: the sign-in window was closed at start-up
+  load: () => opts.failures?.has('signedOut') ? mockLatency(opts)().then(() => fail(signedOut('Nobody is signed in.')))   // signedOut: the sign-in window was closed at start-up
     : opts.failures?.has('startFails') ? mockLatency(opts)().then(() => fail({ kind: 'failed' as const, message: 'The settings on this PC could not be read.' })) : gate(opts, 'session', () => ({   // startFails: a start-up that fails for a reason other than the network
     // a sign-in name, as whoami gives it; the firm's name comes from the control file
     user: { name: 'jdoe', initials: 'J' },
