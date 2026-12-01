@@ -6,6 +6,7 @@ import './keptTextSession';
 import { StoreContext } from '../../src/ui/hooks';
 import { ImportDialog } from '../../src/ui/qaImport';
 import { App } from '../../src/ui/app';
+import { DEAL_LOAD_FAILED } from '../../src/app/dealLoadFailed';
 import { importKey, initializeKeptImports, keptImport, keepImport, keptImportsReady } from '../../src/app/keptImports';
 import { MemoryKeptImports } from '../../src/adapters/keptImports';
 import { ImportQuestions, undoLastImportPlan } from '../../src/app/commands/importQuestions';
@@ -209,6 +210,7 @@ it('keeps the recovery notice and choices when the deal is missing after restart
   expect(screen.querySelector('.intop')?.textContent).toContain('Discard');
   expect(app.store.interruptedOps()).toHaveLength(1);
   expect(keptImport(key)).toEqual(retained);
+  expect(app.store.get().ui.toasts.map((toast) => toast.text)).toContain(DEAL_LOAD_FAILED);
   await app.repo.close();
 });
 

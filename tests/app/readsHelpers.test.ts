@@ -7,6 +7,7 @@ import { ListQuestions } from '../../src/app/actions/readQuestions';
 import { paged, readDeal, resolveDeal } from '../../src/app/actions/reads';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { SetDealMember } from '../../src/app/commands/members';
+import { DEAL_LOAD_FAILED } from '../../src/app/dealLoadFailed';
 import { failDealLoads, make, refusal, twoDealsOfOneName } from './dealKit';
 
 async function twoProsewares() {
@@ -86,7 +87,7 @@ describe('readDeal', () => {
     const result = await readDeal(made.store, name);
     expect(refusal(result)).toEqual({
       kind: 'unreachable',
-      message: 'The deal could not be loaded. Retry when it is available.',
+      message: DEAL_LOAD_FAILED,
     });
   });
 
