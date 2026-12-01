@@ -153,9 +153,29 @@ describe('the unresolved actions on a deal of 2,000 questions', { timeout: 120_0
     await store.dispatch(CreateQuestion, { dealId, text: 'Asked by hand', linkedFinding: findingId });
     const before = operations(store);
     const applied = await ApplyUnresolved.run(store, { dealId, ...preview });
-    expect(applied.ok && applied.value).toMatchObject({ kind: 'changed', count: 1 });
-    expect(applied.ok && applied.value.kind === 'changed' && Array.isArray(applied.value.keys)).toBe(true);
+    // the points still unresolved, as plain keys, and no link refused: the offered link still holds
+    const keys = unresolvedTargets(store.get(), dealId).map((target) => target.key);
+    expect(keys).not.toContain(point.key);
+    expect(applied.ok && applied.value).toEqual({ kind: 'changed', count: 1, keys, invalidLinks: [] });
     expect(operations(store)).toBe(before);
+  });
+
+  it('refuses a link sent with a fingerprint the preview did not give, though nothing changed', async () => {
+    const { store, dealId } = await unresolvedDeal();
+    const preview = await previewOf(store, dealId);
+    const made = { ...preview.links[0], fingerprint: JSON.stringify(['a fingerprint of nothing previewed']) };
+    const before = operations(store);
+    const applied = await ApplyUnresolved.run(store, { dealId, points: [], links: [made] });
+    expect(applied.ok && applied.value).toMatchObject({ kind: 'changed', count: 1, invalidLinks: [made.point] });
+    expect(operations(store)).toBe(before);
+    expect(store.get().questions[made.questionId].linkedFinding).toBeUndefined();
+  });
+
+  it('previews on a store that has not loaded the deal as on one that has', async () => {
+    const { store, dealId } = await unresolvedDeal();
+    const fresh = await freshStore(store, dealId);
+    const preview = await PreviewUnresolved.run(fresh, { dealId });
+    expect(preview).toEqual(ok(await previewOf(store, dealId)));
   });
 
   it('refuses a linked question deleted since, and a point the preview never returned', async () => {
