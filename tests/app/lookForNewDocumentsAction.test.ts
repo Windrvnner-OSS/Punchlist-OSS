@@ -1,0 +1,128 @@
+// @vitest-environment node
+// Looking for new documents is an action: it waits for the run it starts and records its counts.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { CATALOG } from '../../src/app/catalog';
+import { LookForNewDocuments } from '../../src/app/actions/lookForNewDocuments';
+import { CreateDeal, RecordIndexingProgress } from '../../src/app/commands/deals';
+import { FOLDER_CHECK } from '../../src/app/folderWatch';
+import { ok, type Result } from '../../src/domain/result';
+import type { DocumentService } from '../../src/ports';
+import { make } from './dealKit';
+
+type Freshen = NonNullable<DocumentService['freshen']>;
+const FOLDERS = [
+  { path: 'C:\\Deals\\Proseware\\VDR export', label: 'Data room', files: 900, size: '2.0 GB' },
+  { path: 'C:\\Deals\\Proseware\\Legal', label: 'Legal', files: 420, size: '0.9 GB' },
+];
+const POLL_WAIT = FOLDER_CHECK.poll;
+
+beforeEach(() => { FOLDER_CHECK.poll = 5; });
+afterEach(() => { FOLDER_CHECK.poll = POLL_WAIT; });
+
+/** A deal whose indexing has ended, with the service's `freshen` replaced by `freshen` (the stand-in). */
+async function readyDeal(freshen?: (made: Awaited<ReturnType<typeof make>>, dealId: string) => Freshen) {
+  const made = make();
+  await made.store.boot();
+  await made.store.dispatch(CreateDeal, { name: 'Proseware', folders: FOLDERS });
+  const dealId = Object.values(made.store.get().deals)[0].id;
+  const { store } = made;
+  await vi.waitFor(async () => {
+    await store.services.docs.poll(dealId);
+    expect(store.get().deals[dealId].stage).toBe('ready');
+    expect(store.get().indexing[dealId]).toBeUndefined();
+  }, { timeout: 5000, interval: 20 });
+  if (freshen) store.services.docs = { ...store.services.docs, freshen: freshen(made, dealId) };
+  return { ...made, dealId };
+}
+
+const running: Freshen = async () => ok('running' as const);
+
+describe('the look for new documents action', () => {
+  it('is in the catalog as an action that the window does not ask about', () => {
+    const found = CATALOG.find((entry) => entry.name === 'LookForNewDocuments');
+    expect(found).toBe(LookForNewDocuments);
+    expect(found).toMatchObject({ kind: 'action', confirms: false });
+  });
+
+  it('gives same when the service says nothing changed', async () => {
+    const { store, dealId } = await readyDeal(() => async () => ok('same' as const));
+    expect(await LookForNewDocuments.run(store, { dealId })).toEqual({ ok: true, value: { outcome: 'same' } });
+  });
+
+  it('follows the run it starts, records its counts and gives finished', async () => {
+    const { store, dealId } = await readyDeal(() => running);
+    // the deal's recorded counts fall behind what the data room has indexed
+    const behind = store.get().deals[dealId].folders.map((folder) => ({ ...folder, indexed: 0 }));
+    await store.dispatch(RecordIndexingProgress, { dealId, folders: behind, log: [], done: true }, { quiet: true });
+    expect(store.get().deals[dealId].folders[0].indexed).toBe(0);
+    const result = await LookForNewDocuments.run(store, { dealId });
+    expect(result).toEqual({ ok: true, value: { outcome: 'finished' } });
+    expect(store.get().deals[dealId].folders.map((folder) => folder.indexed)).toEqual([900, 420]);
+  });
+
+  it('gives stopped when a poll says the data room stopped answering', async () => {
+    const { store, dealId } = await readyDeal(() => running);
+    store.services.docs.poll = async () => ok({ folders: [], log: [], done: false, stopped: true });
+    expect(await LookForNewDocuments.run(store, { dealId })).toEqual({ ok: true, value: { outcome: 'stopped' } });
+  });
+
+  it('gives gaveUp after thirty failed polls', async () => {
+    const { store, dealId } = await readyDeal(() => running);
+    store.services.docs.poll = async () => ({ ok: false, error: { kind: 'failed', message: 'no answer' } });
+    expect(await LookForNewDocuments.run(store, { dealId })).toEqual({ ok: true, value: { outcome: 'gaveUp' } });
+  });
+
+  it('is rejected when the folders are unknown on this PC', async () => {
+    const { store, dealId } = await readyDeal(() => async () => ok('unknown' as const));
+    const result = await LookForNewDocuments.run(store, { dealId });
+    expect(result).toMatchObject({ ok: false, error: { kind: 'rejected' } });
+  });
+
+  it('is rejected while the deal is still being indexed', async () => {
+    const made = make();
+    await made.store.boot();
+    await made.store.dispatch(CreateDeal, { name: 'Proseware', folders: FOLDERS });
+    const dealId = Object.values(made.store.get().deals)[0].id;
+    expect(made.store.get().deals[dealId].stage).toBe('indexing');
+    made.store.services.docs = { ...made.store.services.docs, freshen: running };
+    const result = await LookForNewDocuments.run(made.store, { dealId });
+    expect(result).toMatchObject({ ok: false, error: { kind: 'rejected' } });
+  });
+
+  it('returns the service\'s own text when freshen fails', async () => {
+    const error = { kind: 'unreachable' as const, message: 'room is shut' };
+    const failing: Freshen = async (): Promise<Result<'same'>> => ({ ok: false, error });
+    const { store, dealId } = await readyDeal(() => failing);
+    expect(await LookForNewDocuments.run(store, { dealId }))
+      .toEqual({ ok: false, error });
+  });
+
+  it('fails with the thrown text when freshen throws', async () => {
+    const { store, dealId } = await readyDeal(() => async () => { throw new Error('freshen gone'); });
+    expect(await LookForNewDocuments.run(store, { dealId }))
+      .toEqual({ ok: false, error: { kind: 'failed', message: 'freshen gone' } });
+  });
+
+  it('lets a second call join the first and get the same outcome', async () => {
+    let calls = 0;
+    const slowSame: Freshen = async () => {
+      calls++;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      return ok('same' as const);
+    };
+    const { store, dealId } = await readyDeal(() => slowSame);
+    const [first, second] = await Promise.all([
+      LookForNewDocuments.run(store, { dealId }),
+      LookForNewDocuments.run(store, { dealId }),
+    ]);
+    expect(first).toEqual({ ok: true, value: { outcome: 'same' } });
+    expect(second).toEqual(first);
+    expect(calls).toBe(1);
+  });
+
+  it('is not found for an unknown deal', async () => {
+    const { store } = await readyDeal();
+    expect(await LookForNewDocuments.run(store, { dealId: 'missing' }))
+      .toEqual({ ok: false, error: { kind: 'notFound', message: 'Deal not found', recordId: 'missing' } });
+  });
+});
