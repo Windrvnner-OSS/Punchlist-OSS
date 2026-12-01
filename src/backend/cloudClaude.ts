@@ -4,6 +4,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import type Anthropic from '@anthropic-ai/sdk';
 import { SERVICE, control } from '../control';
 import { claudeService } from './claude';
+import { asData } from './documentData';
 import type { Converter } from './convert';
 import { inlineDocuments } from './inlineDocuments';
 import { saysTooLong, tooLong } from './limits';
@@ -47,7 +48,7 @@ export function cloudClaudeService(o: CloudClaudeOptions) {
 
 function documentPart(file: { name: string; type: string; data: string }):
   Anthropic.DocumentBlockParam | Anthropic.TextBlockParam {
-  if (file.type !== 'application/pdf') return { type: 'text', text: `Document "${file.name}":\n${file.data}` };
+  if (file.type !== 'application/pdf') return { type: 'text', text: asData(file.data, `Document "${file.name}"`) };
   return {
     type: 'document', title: file.name,
     source: { type: 'base64', media_type: 'application/pdf', data: file.data },

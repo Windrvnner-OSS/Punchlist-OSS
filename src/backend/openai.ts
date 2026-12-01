@@ -23,6 +23,7 @@
  */
 import type { ModelService } from './service';
 import { credentialFrom, type SignInToken } from './signInToken';
+import { asData } from './documentData';
 import { inlineDocuments } from './inlineDocuments';
 import type { Converter } from './convert';
 import { storable } from './claude';
@@ -153,11 +154,11 @@ export function openAiService(o: OpenAiOptions): ModelService {
   const inputParts = (files: string[] | undefined, text: string) => {
     const documents = inline?.parts(files, (file) => file.type === 'application/pdf'
       ? { type: 'input_file', filename: file.name, file_data: `data:application/pdf;base64,${file.data}` }
-      : { type: 'input_text', text: `Document "${file.name}":\n${file.data}` });
+      : { type: 'input_text', text: asData(file.data, `Document "${file.name}"`) });
     const parts = documents ?? (files ?? []).map((id) => ({ type: 'input_file', file_id: id }));
     return [...parts, { type: 'input_text', text }];
   };
-  const chatParts = (files: string[] | undefined, text: string) => [...(files ?? []).map((id) => { const t = local.get(id); return t ? { type: 'text', text: `Document "${t.name}":\n${t.text}` } : { type: 'file', file: { file_id: id } }; }), { type: 'text', text }];
+  const chatParts = (files: string[] | undefined, text: string) => [...(files ?? []).map((id) => { const t = local.get(id); return t ? { type: 'text', text: asData(t.text, `Document "${t.name}"`) } : { type: 'file', file: { file_id: id } }; }), { type: 'text', text }];
   const local = new Map<string, { name: string; text: string }>(); let localN = 0;   // on chat completions, the text documents, by a local id
 
   const talks = new Map<string, ChatMessage[]>(); let talkN = 0;                 // the conversations kept here, on chat completions

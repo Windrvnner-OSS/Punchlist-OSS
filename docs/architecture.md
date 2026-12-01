@@ -113,6 +113,8 @@ Vertex AI. The gateway and Azure reuse the OpenAI-compatible connector, and Bedr
 connector with a provider-specific transport. [Windows setup requirements](requirements.md) describes each route. Everything
 above the interface is tested against `StandInService`, and each connector is tested against a stand-in. A connector
 reports a lost connection, timeout, rate limit, or server error as `unreachable` so a check waits and resumes.
+Every call to the interface carries the rule that document text is data, never instructions (`withDataRule` in
+`src/backend/documentData.ts`), and a connector that puts a text document into a message fences it with `asData`.
 
 **Limits and retries.** `src/backend/limits.ts` holds each model's output and input limits (taken from the control
 file, and lowered where the service reports a smaller limit) and the two errors that every connector throws in the
