@@ -89,6 +89,19 @@ describe('the index deal action', () => {
     expect(!result.ok && result.error.message).toContain('C:\\Deals\\Elsewhere');
   });
 
+  it('does not accept an empty list of folders', () => {
+    expect(IndexDeal.input.safeParse({ dealId: 'd1', folders: [] }).success).toBe(false);
+  });
+
+  it('is invalid for a deal with no folders, and starts nothing', async () => {
+    const made = make();
+    await made.store.boot();
+    await made.store.dispatch(CreateDeal, { name: 'Proseware', folders: [] });
+    const dealId = Object.values(made.store.get().deals)[0].id;
+    const result = await IndexDeal.run(made.store, { dealId });
+    expect(result).toMatchObject({ ok: false, error: { kind: 'invalid' } });
+  });
+
   it('is not found for an unknown deal', async () => {
     const { store } = await dealWithFolders();
     const result = await IndexDeal.run(store, { dealId: 'missing' });

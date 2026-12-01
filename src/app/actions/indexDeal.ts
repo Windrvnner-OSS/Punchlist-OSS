@@ -20,6 +20,11 @@ function chosenFolders(deal: Deal, paths: string[]): Result<Folder[]> {
   return ok(chosen);
 }
 
+/** The start of the run: a start that throws is a failed result; `undefined` means the deal went while the service was asked. */
+async function startRun(store: Store, dealId: string, folders: Folder[]): Promise<Result<unknown>> {
+  return settled(async () => (await beginIndexing(store, dealId, folders)) ?? ok(undefined));
+}
+
 export const IndexDeal = defineAction({
   name: 'IndexDeal',
   description: 'Start indexing the folders of a deal. When the start is refused, the app tries again by itself, '
@@ -27,7 +32,7 @@ export const IndexDeal = defineAction({
   confirms: false,
   input: z.object({
     dealId: z.string().min(1).describe('The deal whose folders to index'),
-    folders: z.array(z.string().min(1)).optional()
+    folders: z.array(z.string().min(1)).min(1).optional()
       .describe('Paths of the deal\'s folders to index; the folders not finished, or all of them, when left out'),
   }),
   run: async (store: Store, input): Promise<Result<{ started: true }>> => {
@@ -36,8 +41,8 @@ export const IndexDeal = defineAction({
     const deal = store.get().deals[input.dealId];
     const chosen = input.folders ? chosenFolders(deal, input.folders) : ok(foldersToResume(store, deal));
     if (!chosen.ok) return chosen;
-    // a start that throws is a failed result; `undefined` means the deal went while the service was asked
-    const begun = await settled(async () => (await beginIndexing(store, input.dealId, chosen.value)) ?? ok(undefined));
+    if (!chosen.value.length) return fail(invalid('The deal has no folders to index', { folders: '' }));
+    const begun = await startRun(store, input.dealId, chosen.value);
     if (!begun.ok) return begun;
     return dealMissing(store, input.dealId) ?? ok({ started: true as const });
   },

@@ -57,9 +57,12 @@ describe('the indexing progress action', () => {
     const { store, repo, opts, dealId } = await dealWithFolders();
     await mockFirstPass(repo, dealId, 'Project Proseware', opts);
     const result = await IndexingProgress.run(store, { dealId });
-    const expected = await store.services.ai.progress!(dealId);
-    expect(result.ok && expected.ok && result.value.review?.checklist).toEqual(expected.ok && expected.value.checklist);
-    expect(result.ok && result.value.review?.checklist.items).toBeGreaterThan(0);
+    const progress = store.services.ai.progress;
+    if (!progress) throw new Error('the mock model service has no progress');
+    const expected = await progress(dealId);
+    if (!result.ok || !expected.ok) throw new Error('the progress could not be read');
+    expect(result.value.review?.checklist).toEqual(expected.value.checklist);
+    expect(result.value.review?.checklist.items).toBeGreaterThan(0);
   });
 
   it('leaves the review out when the model service has no progress', async () => {
