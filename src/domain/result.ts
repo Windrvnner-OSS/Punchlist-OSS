@@ -30,7 +30,7 @@ export const errorText = (error: unknown) => (error instanceof Error ? error.mes
 
 /** A thrown error as a failure of the kind the caller reports: what was being done, then the error's text (#1643). */
 export const failedAs = (
-  kind: 'failed' | 'invalid' | 'notFound' | 'rejected' | 'unreachable',
+  kind: 'failed' | 'invalid' | 'notFound' | 'rejected' | 'unreachable' | 'storageFull',
   what: string,
   error: unknown,
 ) =>

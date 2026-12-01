@@ -24,7 +24,7 @@ import { createHash } from 'node:crypto';
 import { control } from '../control';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { ok, fail, type Result } from '../domain/result';
+import { failedAs, failedWith, ok, fail, type Result } from '../domain/result';
 import type { DocumentService, DocumentRef, PageView, IndexTiming, FolderPlace } from '../ports';
 import { candidates, profileCandidate, ruleFrom, rewrite, topsOf, key, deeper, type Rule, type DealFolder as MissingFolder } from '../domain/relink';
 import type { Folder as DealFolder } from '../domain/model';
@@ -1012,9 +1012,14 @@ export function nodeDocuments(o: DocumentsOptions) {
     job.done = true; if (!job.again || told.size) o.onIndexed?.(dealId, job.quietUntil !== undefined && Date.now() < job.quietUntil ? { forCheck: true } : undefined);
   }
 
+  /** A call that threw: the Punchlist folder is full or out of reach, with the text of what was thrown (#1646). */
+  const folderFailure = (error: unknown) => ((error as { code?: string }).code === 'ENOSPC'
+    ? failedAs('storageFull', 'The Punchlist folder is full', error)
+    : failedAs('unreachable', 'The Punchlist folder could not be reached', error));
+
   /** No method throws: whatever goes wrong underneath comes back as a failure the app has a reaction to. */
   const safe = <A extends unknown[], T>(run: (...a: A) => Promise<Result<T>>) => async (...a: A): Promise<Result<T>> => {
-    try { return await run(...a); } catch (e) { return fail((e as { code?: string }).code === 'ENOSPC' ? { kind: 'storageFull', message: 'The Punchlist folder is full.' } : { kind: 'unreachable', message: 'The Punchlist folder could not be reached.' }); }
+    try { return await run(...a); } catch (error) { return folderFailure(error); }
   };
 
   /**
@@ -1027,7 +1032,13 @@ export function nodeDocuments(o: DocumentsOptions) {
     const had = changeLists.get(docId); if (had) return ok(had);
     if (!paged(d.name) || PDF.test(d.name) || !o.convert?.changes) return ok({ passages: [], tracked: 0, complete: true });
     const at = await locate(dealId, d); if (!at) return fail({ kind: 'notFound', message: `${d.name} could not be found in the deal’s folders` });
-    let list: ChangeList; try { const changes = o.convert.changes; list = await oneConversion(() => changes(at)); } catch { return fail({ kind: 'failed', message: `The changes in ${d.name} could not be read` }); }
+    let list: ChangeList;
+    try {
+      const changes = o.convert.changes;
+      list = await oneConversion(() => changes(at));
+    } catch (error) {
+      return failedWith(`The changes in ${d.name} could not be read`, error);
+    }
     changeLists.set(docId, list); if (changeLists.size > 50) changeLists.delete(changeLists.keys().next().value as string);
     return ok(list);
   });
@@ -1199,8 +1210,24 @@ export function nodeDocuments(o: DocumentsOptions) {
       const at = d ? await locate(dealId, d) : null;
       if (!d || !at) return fail({ kind: 'notFound', message: `${ref.doc} could not be found in the deal’s folders` });
       // a spreadsheet is read from the data room as it is now, values as the file shows them
-      if (!paged(d.name)) { try { return ok({ kind: 'sheet', name: ref.doc, ...sheetPart(await sheetsOf(at, true), loc) }); } catch { return fail({ kind: 'failed', message: `${ref.doc} could not be opened` }); } }
-      let file: string; try { file = await pdfOf(dealId, d, at); } catch { return fail({ kind: 'notFound', message: d.via !== undefined && o.convert && o.convert.id !== d.via ? `${ref.doc} was indexed with a different converter than this PC has, so it can’t be shown here` : `${ref.doc} could not be converted to PDF on this PC, so it can’t be shown here` }); }
+      if (!paged(d.name)) {
+        try {
+          return ok({ kind: 'sheet', name: ref.doc, ...sheetPart(await sheetsOf(at, true), loc) });
+        } catch (error) {
+          return failedWith(`${ref.doc} could not be opened`, error);
+        }
+      }
+      let file: string;
+      try {
+        file = await pdfOf(dealId, d, at);
+      } catch (error) {
+        // a different converter is a settled refusal whose thrown text only says the same: kept as it is (#1646)
+        const here = `${ref.doc} was indexed with a different converter than this PC has, so it can’t be shown here`;
+        const differs = d.via !== undefined && o.convert && o.convert.id !== d.via;
+        if (differs) return fail({ kind: 'notFound', message: here });
+        const lead = `${ref.doc} could not be converted to PDF on this PC, so it can’t be shown here`;
+        return failedAs('notFound', lead, error);
+      }
       if (file !== at) {                                                    // a converted copy stays only while it is among the last few opened
         const i = open.indexOf(d.docId); if (i >= 0) open.splice(i, 1); open.push(d.docId);
         while (open.length > control.limits.openPdfsKept) { const old = open.shift() as string; discard(old); }
@@ -1225,7 +1252,11 @@ export function nodeDocuments(o: DocumentsOptions) {
             pages = read.pages;
             words = read.words;
           }
-          catch { fs.rmSync(at, { force: true }); return fail({ kind: 'rejected', message: `${file.name} could not be ${PDF.test(file.name) ? 'opened' : 'converted to PDF'}, so it was not attached` }); }
+          catch (error) {
+            fs.rmSync(at, { force: true });
+            const did = PDF.test(file.name) ? 'opened' : 'converted to PDF';
+            return failedAs('rejected', `${file.name} could not be ${did}, so it was not attached`, error);
+          }
         }
         else words = await sheetWords(at, dealId, docId);
         say(dealId, { docId, hash, name: file.name, folder: ATTACHED, rel, size: file.bytes.length, ...(pages !== undefined ? { pages } : {}), ...(via !== undefined ? { via } : {}), ...(tracked !== undefined ? { tracked } : {}), ...(words !== undefined ? { words } : {}) });
