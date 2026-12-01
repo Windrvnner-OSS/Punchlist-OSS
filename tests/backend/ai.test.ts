@@ -238,6 +238,12 @@ describe('answers', () => {
     const history = [{ role: 'me' as const, text: earlier.join('\n') }, { role: 'ai' as const, text: 'Ok.' }];
     const answered = val(await s.ai.answer(ask('Add those.', { history })));
     expect(answered.questions).toEqual(earlier);
+    // a paste from long ago in the conversation is still the person's own: only the prompt's history is cut to the last turns
+    const long = [{ role: 'me' as const, text: earlier.join('\n') }, ...Array.from({ length: 12 }, (_, k) => ({
+      role: k % 2 ? 'me' as const : 'ai' as const, text: `Turn ${k}.`,
+    }))];
+    const later = setup(() => ({ text: 'Took 2.', sources: [] }), { d1: [credit] }, { turn });
+    expect(val(await later.ai.answer(ask('Add those.', { history: long }))).questions).toEqual(earlier);
     const finding = setup(() => ({ text: 'Fine.', sources: [] }), { d1: [credit] }, { turn: () => ({ text: 'Fine.', sources: [] }) });
     val(await finding.ai.answer(ask('Add those.', { history, findingId: 'f_1' })));
     expect(finding.turns[0].system).not.toContain('add_questions');
