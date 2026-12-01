@@ -14,10 +14,10 @@ checked by script and by eye), and the CLI and MCP programs, which receive every
 
 ## 1. Decisions this design needs
 
-This design records no decision: a decision line states what was decided, and these are written into decisions.md in
-the pull request that builds the first step that needs them. Until then the lines below stand. A call that departs
-from a recorded decision or rule, or that no recorded decision asks for, is labelled **Proposal**: it goes to a person
-first and is built only if they agree. The rule on what the app may change is the one below.
+Two decisions are recorded already, in decisions.md under "Deal facts". The others below are written into decisions.md
+by the pull request that builds the first step that needs them, and until then the lines below stand.
+A call that departs from a recorded decision or rule, or that no recorded decision asks for, is labelled **Proposal**:
+it goes to a person first and is built only if they agree. The rule on what the app may change is the one below.
 
 - Replaced, in place and by their quoted text: "Core documents are worked out on each PC without a model", the
   core-family and core-series lines, and the core-set clause of the line that splits the core set and a document's
@@ -34,11 +34,10 @@ first and is built only if they agree. The rule on what the app may change is th
   remove); a red count on an item that a fact change
   made worse, cleared when the item is opened (section 10); the core set as the model's survey and its record
   (section 8).
+- Recorded already in decisions.md (section "Deal facts"): a fact is reviewed with the same Reviewed mark as a
+  finding, and a deleted fact that a later document states again comes back as a new fact.
 - "An update that replaces the finding's words clears Reviewed and keeps the earlier text under 'Previous version'"
   (decisions.md) stays as it is: an automatic update never reaches a finding a person marked Reviewed (section 6).
-- **Proposal: `ConfirmFact`.** A person confirms an AI value as it stands (section 5), so a confirmed value is never
-  replaced by a reading. No recorded decision asks for it; without it a person's only way to keep an 'ai' value is
-  `CorrectFact` with the same words, which would call it the person's own.
 - Rules the build also checks and amends where they name what the design changes: "Only documents that are read get a
   description" (decisions.md; the survey reads documents so that it can describe them); "the standard model confirming
   any doubts, before a finding is marked to reassess" (architecture.md; a fact change follows it, section 7);
@@ -90,6 +89,7 @@ Fact   id        x_ and a ULID, drawn when the fact is made
        value     the current Value
        earlier   Value[], newest first, append-only: every value this fact has had
        stale     optional { why, proposed? }: the fact's "May be out of date" mark
+       reviewed  { by, at } or null: the Reviewed mark a finding has, set by a person (`ReviewFact`, section 5)
 
 Value  text      the value, as the document states it, or as the person typed it
        source    optional Source (doc, loc, docId, quote): a value from a document cites it; a typed one cites none
@@ -97,7 +97,6 @@ Value  text      the value, as the document states it, or as the person typed it
        by        the person, for 'human'
        at        when the value was written (bookkeeping between PCs; section 4)
        why       for an 'ai' value that replaced another: what changed, in a few words
-       confirmedBy, confirmedAt   optional: a person confirmed this value as it stands (`ConfirmFact`, section 5)
 ```
 
 - **A fact's id is drawn, not derived.** A derived id would have to be made from the name, and two names that mean the
@@ -147,31 +146,32 @@ Value  text      the value, as the document states it, or as the person typed it
   mark) and `payOwed` writes it on the next run on any PC once the person has chosen. A person who chooses on another PC
   releases it the same way, with no restart of the PC that read. A reading released after a choice never replaces the
   chosen value: it sets `stale` with the value it proposes (section 6), so the app never picks over a person's choice.
-  A reading that names a deleted fact is refused by code and dropped; Restore brings the fact back as it was.
+  The choice between replacing and setting `stale` is made on the record read inside the write's transaction (with its
+  `rev`), so a `ReviewFact` made on this PC while the model ran is seen. A reading that names a deleted fact is
+  refused by code and dropped; Restore brings the fact back as it was.
 - **Old builds.** There is no migration code (architecture.md, "Known limits"). `schemaOf` gives a fact schema 1.
 
 ## 5. Commands, Undo and who can change what
 
 - **`CorrectFact`.** Who: a person. What it does: writes a new 'human' value; the old value goes to the front of
-  `earlier`; clears `stale`.
+  `earlier`; clears `stale` and Reviewed (the value is a new one).
 - **`DeleteFact`, `RestoreFact`.** Who: a person. What it does: as `DeleteFinding` and `RestoreFinding`; the delete
   confirms first and has Undo.
 - **A fact reading** is a backend write of a round, not a command (section 4): it makes new facts, supersedes 'ai'
   values and sets `stale` (section 6), and it has no inverse.
 - **`UpdateFactFromDocuments`.** Who: a person. What it does: takes `stale.proposed` as the new value, or reads the
-  fact again when there is none. The value it takes keeps its origin ('ai' stays 'ai'), and a person who took it has
-  confirmed it (as `ConfirmFact`, below), so the next reading does not replace it.
-- **`ConfirmFact`** (new; Proposal, section 1). Who: a person. What it does: marks the current value as confirmed as
-  it stands, keeping its
-  origin and source and adding who confirmed it (`confirmedBy`, `confirmedAt` on the value, bookkeeping as `at` is), so
-  the app never overstates (linking-design.md rule 2). A confirmed 'ai' value is not replaced by a later reading: it
-  gets `stale` like a 'human' one. Undo is `RestoreFactValue`, which puts back the value as it was before, including
-  its confirmation. A person's choice between two versions of a fact confirms the version kept in the same way.
+  fact again when there is none. Like `CorrectFact`, it clears Reviewed, because the value is a new one.
+- **`ReviewFact`** (new). Who: a person. What it does: sets or clears the fact's Reviewed mark, as `ReviewFinding`
+  does for a finding (`reviewed` is `{ by, at }` or null; `confirms: false`), so an AI value a person has checked is
+  kept as it stands, with its origin and source, and the app never overstates (linking-design.md rule 2). A Reviewed
+  fact is not replaced by a reading: it gets `stale`, as a Reviewed finding gets "May be out of date". Undo restores
+  the mark as it was. A person's choice between two versions of a fact keeps the kept version's own mark.
 
 - Every command has an `inverse`. A change of value is undone by `RestoreFactValue`, which makes the replaced value
   current again and moves the value it displaces to the front of `earlier`; it does not put the whole record back as
-  `RestoreFindingSnapshot` does (it also puts back `stale`), so no undone value leaves the record, including one a
-  person typed and then undid. Undo
+  `RestoreFindingSnapshot` does (it also puts back `stale` and `reviewed`), so no undone value leaves the record,
+  including one a person typed and then undid. `RestoreFactValue` is also the inverse of `ReviewFact`, which puts back
+  the mark with its `by` and `at`. Undo
   runs it on the PC that ran the command and is refused if the record has changed since (architecture.md, "The Store
   and commands"). The inverse of a delete is `RestoreFact`; of a new fact, `DeleteFact`.
 - **An automatic write offers no Undo.** No person acted, so no notice with **Undo** is shown, and notices appear only
@@ -186,9 +186,9 @@ Value  text      the value, as the document states it, or as the person typed it
 
 ## 6. What an automatic run may change
 
-- **A fact with an 'ai' value no person confirmed.** May: replace the value when a document states it differently; the
+- **A fact with an 'ai' value no person reviewed.** May: replace the value when a document states it differently; the
   old value goes to `earlier`. Never: edit or drop an earlier value.
-- **A fact whose current value is 'human' or confirmed.** May: set `stale` with the proposed value and the reason.
+- **A fact whose current value is 'human' or Reviewed.** May: set `stale` with the proposed value and the reason.
   Never: replace the value.
 - **A fact in two versions, or deleted.** May: nothing; in two versions, the reading is kept and written after the
   choice (section 4);
@@ -219,7 +219,7 @@ Value  text      the value, as the document states it, or as the person typed it
 
 - A person's value is never replaced by the app. This follows the rule on what the app may change (section 1), the
   rule that a typed response stays as typed, and "An edit made in the log wins over the app's value".
-- **What the app writes by itself.** New facts, superseding an 'ai' value that no person confirmed, `stale` on a fact,
+- **What the app writes by itself.** New facts, superseding an 'ai' value that no person reviewed, `stale` on a fact,
   the core record and its 'ai' entries (section 8), a re-read of an open finding the model raised, and the existing mark
   on a finding. A fact's value and a finding's words keep the earlier version; `stale`, the mark and the core set's
   'ai' entries are the app's own bookkeeping and keep none. None resolves or closes anything or touches a person's
@@ -307,11 +307,12 @@ Core   id        k_ derived from the deal (derivedId('k', ['core', dealId])), so
 
 - **Deleted.** `DeleteFact` writes a `Tombstone` of kind `fact` with the record as its snapshot. The Deleted list shows
   facts beside findings and questions (it lists those kinds today), with who deleted each and when, and **Restore**.
-  A re-run lists a deleted fact to the model, by id, as removed by a person, and code refuses any reading that names
-  it. A reading that proposes the same thing as a new fact, without its id, makes a new fact: a later document can
-  state a deleted fact again, and the new fact cites that document. Stopping it would mean comparing names, which is a
-  guess (CLAUDE.md, "Do the simplest thing that meets the ask"). This is a known limit of the design, and the person
-  deletes the new fact again. The model is told not to propose a deleted fact; code does not rely on it.
+  A re-run shows the model only the deal's live facts. A reading that names a deleted fact's id is refused. Any
+  other reading is a new fact, so a deleted fact that a document states again comes back as a new fact, whichever
+  reading reads that document (a new document, a document added to the core set, a recovered copy's first pass, or
+  **Update from Documents**). Stopping it would mean comparing names, which is a guess (CLAUDE.md, "Do the simplest
+  thing that meets the ask"). It differs from a Q&A row, which has an exact key and brings the same question back; a
+  fact has none. The person can delete the new fact again.
 - **Recovered copy.** `COPIED` gains `fact` and `core`. `recoveredIds` gives a fact its new id as it does a question
   (`derivedId('x', ['recovered', copyId, oldId])`), and a core record the id `derivedId('k', ['core', copyId])`, as
   an item takes `itemId(copyId, text)` (new: `recoveredIds` gives every other kind the `['recovered', ...]` form today),
@@ -363,8 +364,12 @@ Each needs a test that fails without it, at deal scale (2,000 documents, 100+ fa
   date"; one the model raised is re-read with its earlier words under "Previous version" (the `reassessed` audit
   entry is written); a finding in two versions is not re-read and ends as "May be out of date"; a source a person
   attached survives a re-read; an immaterial change marks nothing.
-- A confirmed 'ai' value, a value kept by a person's choice between versions, and one taken with **Update from
-  Documents** are not replaced by a reading; each gets `stale`. Undo of `ConfirmFact` leaves the value as it was.
+- A Reviewed fact is not replaced by a reading and gets `stale`; a reading released after a person's choice between
+  versions sets `stale` and replaces nothing. Correcting a fact or taking a value with **Update from Documents**
+  clears Reviewed, and Undo puts the mark back; Undo of `ReviewFact` puts back the earlier mark and its `by` and `at`.
+- A fact reviewed on this PC while a reading runs is not replaced by that reading.
+- An unreviewed 'ai' value, including one a person took with **Update from Documents** or kept in a choice between
+  versions, can be replaced by a later reading, and its value stays in `earlier`.
 - A fact deleted by a person is not written to by a reading naming it.
 - Two simulated PCs: each reading is done by one PC; two differing values for one fact are two versions.
 - A correction one person types on two PCs from the same value is one version, and so are two readings that differ only
@@ -389,7 +394,8 @@ Each follows an existing rule where one exists, named above:
 - Narrowing is by the documents an item or finding cites, with no new link (section 7).
 - The app updates its own content by itself, keeping the earlier version; a person's edits and reviews and every
   resolve or close are left to the person (section 6).
-- Proposal (section 1): `ConfirmFact`.
+- A fact is Reviewed with the mark a finding has, and a deleted fact a later document states again comes back as a new
+  fact (sections 5 and 9).
 - "Worse" is the three-step table in section 10, for fact-driven changes only.
 - "Opened" is per PC (section 10).
 - The core set is one derived-id record with the person's adds and removes kept (section 8).
