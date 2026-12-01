@@ -71,13 +71,15 @@ type Fields = Record<string, unknown>;
 const questionId = (i: number, dealId = 'd1') => qid(`${dealId.slice(1)}${String(i).padStart(5, '0')}`);
 
 /** 2,500 questions, `matching` of them on the lock-up, each with a long response; `extra` sets fields on question 1 */
-async function questions(repo: Repo, matching: number, dealId = 'd1', extra: Fields = {}): Promise<void> {
+async function questions(
+  repo: Repo, matching: number, dealId = 'd1', extra: Fields = {}, every: Fields = {},
+): Promise<void> {
   const id = (i: number) => questionId(i, dealId);
   const data = (i: number) => {
     const on = i < matching;
     const text = on ? `Confirm the lock-up ratio (${i})` : `Provide permit ${i}`;
     const base = { id: id(i), dealId, n: i + 1, text, status: 'answered' };
-    return { ...base, response: on ? longText(i) : 'Provided.', ...(i === 0 ? extra : {}) };
+    return { ...base, response: on ? longText(i) : 'Provided.', ...(on ? every : {}), ...(i === 0 ? extra : {}) };
   };
   const ids = Array.from({ length: 2_500 }, (_v, i) => i);
   const writes = ids.map((i) => ({ kind: 'question' as const, id: id(i), data: data(i), expectedRev: null }));
@@ -361,6 +363,24 @@ describe('the chat stops using tools once the same call has been refused twice',
     const s = setup(insists({ tool: 'browse' }));
     expect((await s.ai.answer(ask('What is outstanding?'))).ok).toBe(true);
     expect(s.turns).toHaveLength(3);
+  }, 60_000);
+
+  it('a model that sends text with its tool on the last turn is answered with that text, and its tool is not run', async () => {
+    const noQuery = { tool: 'search', what: 'qa' };
+    const s = setup((_c, n) => (n < 3 ? noQuery : { ...qa(), text: 'So far.', sources: [] }));
+    await questions(s.repo, 40);
+    const answered = await s.ai.answer(ask('What is outstanding?'));
+    expect(answered.ok && answered.value.text).toBe('So far.');
+    expect(s.turns).toHaveLength(3);
+  }, 60_000);
+
+  it('a page 2 whose rows say "no page" in their own words is not a refusal', async () => {
+    const response = 'Schedule i: no page numbers are given in the lock-up ratio table.';
+    const s = setup(calls(qa(2), qa(2)));
+    await questions(s.repo, 40, 'd1', {}, { response });
+    expect((await s.ai.answer(ask('What is outstanding?'))).ok).toBe(true);
+    expect(s.turns).toHaveLength(3);
+    expect(s.turns[2].prompt).not.toContain('with no tool');
   }, 60_000);
 
   it('a search that found something is not a refusal: two different ones leave the tools open', async () => {

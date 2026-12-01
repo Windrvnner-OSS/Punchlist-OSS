@@ -12,10 +12,10 @@ it('trips on the second refusal of the same call, not the first', () => {
   expect(failures.tripped).toBe(true);
 });
 
-it('counts calls with other notes, key order, case, spacing and number or text pages as the same call', () => {
+it('counts calls with other notes, text or key order as the same call', () => {
   const failures = new ToolFailures();
-  failures.refused('search', { tool: 'search', what: 'QA', query: 'Lock-up ', page: 2, notes: 'first try' });
-  expect(failures.refused('search', { page: '2', query: 'lock-up', what: 'qa', notes: 'again' })).toBe(true);
+  failures.refused('search', { tool: 'search', what: 'qa', query: 'lock-up', page: 2, notes: 'first try' });
+  expect(failures.refused('search', { page: 2, query: 'lock-up', what: 'qa', text: 'so far', notes: 'again' })).toBe(true);
 });
 
 it('keeps different tools and different arguments apart across 120 distinct refused calls', () => {

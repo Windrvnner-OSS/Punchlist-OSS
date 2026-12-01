@@ -230,7 +230,7 @@ class Answering {
     }
     const tool = typeof reply.tool === 'string' ? reply.tool.trim().toLowerCase() : '';
     if (strings(reply.notes).length) run.notes = strings(reply.notes).join(' ');
-    if (!tool || (last && !strings(reply.text).length)) return this.answered(reply, last);
+    if (!tool || last) return this.answered(reply, last);
     run.done.push(await this.usedTool(tool, reply));
     return null;
   }

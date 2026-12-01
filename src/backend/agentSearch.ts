@@ -23,7 +23,8 @@ const LABEL = {
 export type What = keyof typeof LABEL;
 
 /** what a search asks for: of what, which page of it, and the query's words as they are compared */
-interface Asked { what: What; page: number; words: Set<string> }
+/** `pastTheEnd`: how many of the kinds searched had no such page, counted as their result is put together */
+interface Asked { what: What; page: number; words: Set<string>; pastTheEnd: number }
 /** what one search found, as it is put together: for the main session, for the step's result, and for the step */
 interface Report { out: string[]; said: string[]; found: { where: string; quote: string }[] }
 /** the records of each deal, with the deal's name when there are several; `missed` the deals that could not be read */
@@ -47,14 +48,15 @@ export async function search(run: AgentRun, what: What, query: string, page = 1)
   const onPage = page > 1 ? ` · page ${page}` : '';
   const step = run.step({ kind: 'search', text: `Searched ${LABEL[what]} for ${quoted(query)}${onPage}` });
   const report: Report = { out: [], said: [], found: [] };
-  const asked: Asked = { what, page, words: queryWords(run, query) };
+  const asked: Asked = { what, page, words: queryWords(run, query), pastTheEnd: 0 };
   if (what === 'documents' || what === 'all') await searchDocuments(run, asked, query, report);
   if (what === 'findings' || what === 'all') await searchFindings(run, asked, report);
   if (what === 'qa' || what === 'all') await searchQuestions(run, asked, report);
   const found = report.found.length ? { found: report.found } : {};
   Object.assign(step, { result: report.said.join(' · '), done: true }, found);
   const result = `You searched ${LABEL[what]} for ${quoted(query)}.\n${report.out.join('\n')}`;
-  return page > 1 && report.out.every((part) => part.includes(PAST_THE_END)) ? run.refuse(result) : result;
+  const onlyPastTheEnd = page > 1 && asked.pastTheEnd > 0 && asked.pastTheEnd === report.out.length;
+  return onlyPastTheEnd ? run.refuse(result) : result;
 }
 
 /** the query's words as each deal's documents are searched by them: its short names given their long form too */
@@ -187,12 +189,10 @@ function pageLine<T>(kind: What, asked: Asked, shown: Page<T>): string {
   return `Page ${shown.page} of ${shown.pages}.${next}`;
 }
 
-/** what a result says of a page past the last: a search that is only that has been declined */
-const PAST_THE_END = ': no page ';
-
 /** a page past the last: how many pages there are */
 function noPage<T>(heading: string, kind: What, asked: Asked, shown: Page<T>): string {
-  return `${heading}${PAST_THE_END}${shown.page}${kindOf(kind, asked)}: ${pagesThere(shown.pages)}.`;
+  asked.pastTheEnd++;
+  return `${heading}: no page ${shown.page}${kindOf(kind, asked)}: ${pagesThere(shown.pages)}.`;
 }
 
 /**

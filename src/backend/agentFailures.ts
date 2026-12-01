@@ -10,9 +10,6 @@ export const FAILED_TWICE = 'The same call failed twice: no more tools will be u
 /** the words the model wrote beside a call, and the call's own name: not part of what was asked */
 const BESIDE_THE_CALL = new Set(['notes', 'text', 'tool']);
 
-/** an argument as the tools read it: lists joined, case and spacing ignored, so that 2 and "2" are the same page */
-const argument = (value: unknown) => (Array.isArray(value) ? value : [value]).map((x) => String(x).trim().toLowerCase());
-
 export class ToolFailures {
   private readonly refusedCalls = new Set<string>();
   private second = false;
@@ -25,8 +22,8 @@ export class ToolFailures {
   /** records a refused call; true when this same call was refused before */
   refused(tool: string, reply: Record<string, unknown>): boolean {
     const asked = Object.keys(reply).filter((key) => !BESIDE_THE_CALL.has(key)).sort()
-      .map((key) => [key, argument(reply[key])]);
-    const call = JSON.stringify([tool.trim().toLowerCase(), asked]);
+      .map((key) => [key, reply[key]]);
+    const call = JSON.stringify([tool, asked]);
     const again = this.refusedCalls.has(call);
     this.refusedCalls.add(call);
     if (again) this.second = true;
