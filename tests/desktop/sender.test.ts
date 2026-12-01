@@ -53,14 +53,19 @@ describe('guarded and guardedListener', () => {
   });
   it('guarded throws without calling the handler for a refused sender', () => {
     let called = 0;
-    const call = guarded(() => appWindow().window, () => { called++; return 1; });
+    const call = guarded(() => appWindow().window, () => {
+      called++;
+      return 1;
+    });
     expect(() => call({ senderFrame: frame('app://punchlist/') })).toThrow('Refused');
     expect(called).toBe(0);
   });
   it('guardedListener runs the handler for the app window and ignores any other sender', () => {
     const { mainFrame, window } = appWindow();
     const seen: unknown[] = [];
-    const listen = guardedListener(() => window, (e: { senderFrame: typeof mainFrame }) => { seen.push(e); });
+    const listen = guardedListener(() => window, (e: { senderFrame: typeof mainFrame }) => {
+      seen.push(e);
+    });
     listen({ senderFrame: frame('app://punchlist/') });
     listen({ senderFrame: mainFrame });
     expect(seen).toHaveLength(1);
