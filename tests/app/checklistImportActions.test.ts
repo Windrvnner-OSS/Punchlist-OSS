@@ -1,0 +1,196 @@
+// @vitest-environment node
+// Previewing and applying a checklist list import are actions: the preview writes nothing, the apply brings the list
+// in and reports what it wrote (#1627).
+import { describe, expect, it, vi } from 'vitest';
+import { ApplyChecklistImport, PreviewChecklistImport } from '../../src/app/actions/checklistImport';
+import { CATALOG } from '../../src/app/catalog';
+import { bringIn, undoBringIn } from '../../src/app/checklistImport';
+import { CreateDeal } from '../../src/app/commands/deals';
+import { LIST_CHANGED_SINCE_REVIEW } from '../../src/app/commands/checklist';
+import { firmOf, listId } from '../../src/domain/checklist';
+import type { LineRead } from '../../src/domain/listRead';
+import { fail, ok } from '../../src/domain/result';
+import type { AiService } from '../../src/ports';
+import { recoveryApp } from './recoveryKit';
+
+const ITEMS = 300;
+const REPEATS = 20;
+const DEALS = ['Proseware', 'Wingtip', 'Fabrikam'];
+const HEADING = 'Project diligence';
+const NOTE = 'Cover note for counsel';
+const UNPLACED = 'A line the model never names';
+const REWORDS = [{ at: 1, text: 'Confirm the executed agreement for item 1' }];
+
+/** 300 items, the last 20 worded as the first 20, under a heading, then a note and a line the model never names. */
+function pastedList() {
+  const fresh = Array.from(
+    { length: ITEMS - REPEATS }, (_, index) => `Provide the executed agreement for item ${index}`);
+  const lines = [HEADING, ...fresh, ...fresh.slice(0, REPEATS), NOTE, UNPLACED];
+  return { text: lines.join('\n'), lines };
+}
+
+/** The model's reading: the heading, every item, the note left out, and the last line never named. */
+function modelReading(lines: string[]): LineRead[] {
+  return lines.flatMap((line, index): LineRead[] => {
+    const n = index + 1;
+    if (line === HEADING) return [{ n, k: 'section' }];
+    if (line === NOTE) return [{ n, k: 'left' }];
+    if (line === UNPLACED) return [];
+    return [{ n, k: 'item' }];
+  });
+}
+
+/** A firm of three open deals whose model service reads, rewords and compares as the stand-ins say. */
+async function firmApp(overrides: { readList?: AiService['readList'] } = {}) {
+  const app = recoveryApp();
+  const { store } = app;
+  await store.boot();
+  for (const name of DEALS) await store.dispatch(CreateDeal, { name, folders: [] });
+  const { text, lines } = pastedList();
+  const readList = vi.fn<NonNullable<AiService['readList']>>(
+    overrides.readList ?? (async () => ok({ lines: modelReading(lines) })));
+  store.services.ai.readList = readList;
+  store.services.ai.reword = async () => ok(REWORDS);
+  store.services.ai.sameMeaning = async () => ok({ pairs: [] });
+  return { ...app, text, readList };
+}
+
+const operations = (store: ReturnType<typeof recoveryApp>['store']) => Object.keys(store.get().ops).length;
+const generalItems = (store: ReturnType<typeof recoveryApp>['store']) =>
+  store.get().firmList[listId('broad', '')]?.items ?? [];
+const dealItems = (store: ReturnType<typeof recoveryApp>['store']) =>
+  Object.values(store.get().items).filter((item) => !item.off);
+const repeated = Array.from({ length: REPEATS }, (_, index) => ITEMS - REPEATS + index);
+
+async function previewed(app: Awaited<ReturnType<typeof firmApp>>) {
+  const preview = await PreviewChecklistImport.run(app.store, { layer: 'broad', text: app.text });
+  if (!preview.ok) throw new Error(preview.error.message);
+  return preview.value;
+}
+
+describe('the checklist import actions in the catalog', () => {
+  it('are both in the catalog and neither asks first', () => {
+    expect(CATALOG.find((entry) => entry.name === 'PreviewChecklistImport')).toBe(PreviewChecklistImport);
+    expect(CATALOG.find((entry) => entry.name === 'ApplyChecklistImport')).toBe(ApplyChecklistImport);
+    expect(PreviewChecklistImport).toMatchObject({ kind: 'action', confirms: false });
+    expect(ApplyChecklistImport).toMatchObject({ kind: 'action', confirms: false });
+  });
+});
+
+describe('the checklist import actions on a general list of 300 items and 3 deals', { timeout: 120_000 }, () => {
+  it('previews the items, the repeated ones and the lines left out, and writes nothing', async () => {
+    const app = await firmApp();
+    const before = operations(app.store);
+    const preview = await previewed(app);
+    expect(preview.items).toHaveLength(ITEMS);
+    expect(preview.items[0]).toEqual({ text: 'Provide the executed agreement for item 0', section: HEADING });
+    expect(preview.duplicates.map(({ b }) => b).sort((a, b) => a - b)).toEqual(repeated);
+    expect(preview.left).toEqual([{ line: ITEMS + 2, text: NOTE }, { line: ITEMS + 3, text: UNPLACED }]);
+    expect(preview.rewords).toEqual(REWORDS);
+    expect(preview).toMatchObject({ layer: 'broad', name: '', file: '', useReword: [] });
+    expect(preview.target).toEqual({ id: listId('broad', ''), replaces: null });
+    expect(operations(app.store)).toBe(before);
+    expect(generalItems(app.store)).toEqual([]);
+  });
+
+  it('applies the preview less the rows removed, to the list and every deal, and Undo takes it back', async () => {
+    const app = await firmApp();
+    const preview = await previewed(app);
+    const input = ApplyChecklistImport.input.parse({ ...preview, remove: repeated });
+    const applied = await ApplyChecklistImport.run(app.store, input);
+    if (!applied.ok) throw new Error(applied.error.message);
+    const kept = ITEMS - REPEATS;
+    expect(applied.value).toMatchObject({ items: kept * DEALS.length, deals: DEALS.length, missed: [] });
+    expect(generalItems(app.store)).toHaveLength(kept);
+    expect(dealItems(app.store)).toHaveLength(kept * DEALS.length);
+    expect((await undoBringIn(app.store, applied.value.opIds)).ok).toBe(true);
+    expect(firmOf(app.store.get().firmList).lists).toEqual([]);
+    expect(dealItems(app.store)).toEqual([]);
+  });
+
+  it('writes the rewordings taken, keeping the file\'s own wording', async () => {
+    const app = await firmApp();
+    const preview = await previewed(app);
+    const input = ApplyChecklistImport.input.parse({ ...preview, remove: repeated, useReword: [REWORDS[0].at] });
+    expect((await ApplyChecklistImport.run(app.store, input)).ok).toBe(true);
+    expect(generalItems(app.store)[1]).toMatchObject({
+      text: REWORDS[0].text, was: 'Provide the executed agreement for item 1',
+    });
+  });
+
+  it('writes nothing for the same list brought in again, and refuses a preview already applied', async () => {
+    const app = await firmApp();
+    const first = await previewed(app);
+    const input = ApplyChecklistImport.input.parse({ ...first, remove: repeated });
+    expect((await ApplyChecklistImport.run(app.store, input)).ok).toBe(true);
+    const before = operations(app.store);
+    const repeat = await ApplyChecklistImport.run(app.store, input);
+    expect(repeat.ok ? null : repeat.error.message).toBe(LIST_CHANGED_SINCE_REVIEW);
+    const again = ApplyChecklistImport.input.parse({ ...(await previewed(app)), remove: repeated });
+    const applied = await ApplyChecklistImport.run(app.store, again);
+    expect(applied.ok && applied.value).toEqual({ opIds: [], items: 0, deals: 0, missed: [] });
+    expect(operations(app.store)).toBe(before);
+  });
+
+  it('refuses a list changed between the preview and the apply', async () => {
+    const app = await firmApp();
+    const preview = await previewed(app);
+    const items = [{ text: 'Insurance is in place' }];
+    const other = { layer: 'broad' as const, name: '', items, file: '', fileDate: '' };
+    expect((await bringIn(app.store, other)).ok).toBe(true);
+    const before = operations(app.store);
+    const applied = await ApplyChecklistImport.run(app.store, ApplyChecklistImport.input.parse(preview));
+    expect(applied.ok ? null : applied.error.message).toBe(LIST_CHANGED_SINCE_REVIEW);
+    expect(operations(app.store)).toBe(before);
+  });
+
+  it('flags a sector list\'s items the general list holds, and refuses once the general list changed', async () => {
+    const app = await firmApp();
+    const general = { layer: 'broad' as const, name: '', file: '', fileDate: '' };
+    const held = [{ text: 'Provide the executed agreement for item 3' }];
+    expect((await bringIn(app.store, { ...general, items: held })).ok).toBe(true);
+    const run = await PreviewChecklistImport.run(app.store, { layer: 'sector', name: 'Solar', text: app.text });
+    if (!run.ok) throw new Error(run.error.message);
+    const preview = run.value;
+    expect(preview.duplicates.filter((pair) => pair.inAgainst).map(({ a }) => a)).toEqual([3, ITEMS - REPEATS + 3]);
+    expect(preview.generalTexts).toEqual([held[0].text]);
+    expect(preview.revisions.general).toBe(app.store.get().firmList[listId('broad', '')]!.rev);
+    expect((await bringIn(app.store, { ...general, items: [{ text: 'Insurance is in place' }] })).ok).toBe(true);
+    const applied = await ApplyChecklistImport.run(app.store, ApplyChecklistImport.input.parse(preview));
+    expect(applied.ok ? null : applied.error.message).toBe(LIST_CHANGED_SINCE_REVIEW);
+  });
+
+  it('returns the model service\'s own error when the list cannot be read, and writes nothing', async () => {
+    const app = await firmApp({ readList: async () => fail({ kind: 'failed', message: 'Unavailable' }) });
+    const before = operations(app.store);
+    const preview = await PreviewChecklistImport.run(app.store, { layer: 'broad', text: app.text });
+    expect(preview.ok ? null : preview.error).toEqual({ kind: 'failed', message: 'Unavailable' });
+    expect(operations(app.store)).toBe(before);
+  });
+
+  it('reads a pasted table by its cells and lists a row left out as pasted (#1061, #1227)', async () => {
+    const lines: LineRead[] = [{ n: 1, k: 'columns' }, { n: 2, k: 'item' }, { n: 3, k: 'left' }];
+    const app = await firmApp({ readList: async () => ok({ lines, cells: { item: 2 } }) });
+    const text = 'Workstream\tRequest\nLegal\tProvide the lease\nNote\tFor counsel';
+    const preview = await PreviewChecklistImport.run(app.store, { layer: 'broad', text });
+    expect(preview.ok && preview.value.items).toEqual([{ text: 'Provide the lease' }]);
+    expect(preview.ok && preview.value.left).toEqual([{ line: 3, text: 'Note\tFor counsel' }]);
+  });
+
+  it('refuses an unnamed list before asking the model', async () => {
+    const app = await firmApp();
+    const preview = await PreviewChecklistImport.run(app.store, { layer: 'sector', text: app.text });
+    expect(preview.ok ? null : preview.error.message).toBe('Name the sector, as deals will pick it');
+    expect(app.readList).not.toHaveBeenCalled();
+  });
+
+  it('takes its own output back as input', async () => {
+    const app = await firmApp();
+    const input = { layer: 'broad' as const, text: app.text };
+    expect(PreviewChecklistImport.input.parse(input)).toEqual(input);
+    const preview = await previewed(app);
+    expect(ApplyChecklistImport.input.parse(preview)).toMatchObject({
+      layer: 'broad', items: preview.items, rewords: preview.rewords, revisions: preview.revisions,
+    });
+  });
+});
