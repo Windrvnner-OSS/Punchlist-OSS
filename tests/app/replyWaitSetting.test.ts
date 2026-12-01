@@ -20,6 +20,6 @@ it('starts a kept reply waiting at timings.replyRetryFirst and doubling to timin
   const fs = { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) };
   const services = { repo, ai: mockAi(opts, repo), docs: mockDocuments(opts), fs, sheets: csvCodec,
     session: mockSession(opts), local: new MemoryLocal(), clock, ids: { next: (p: string) => `${p}_1` } };
-  const store = new Store(services, []);
+  const store = new Store(services);
   expect(store.replyWait).toEqual({ first: 7_000, max: 90_000 });
 });

@@ -21,12 +21,12 @@ const looksLikeCommand = (value: any) =>
   !!value && typeof value.name === 'string' && !!value.input && typeof value.plan === 'function';
 
 async function exportedCommands() {
-  const files = fs.readdirSync(commandsDir).filter((f) => f.endsWith('.ts') && f !== 'all.ts');
+  const files = sourceFiles(commandsDir).filter((f) => f !== listFile);
   const found: { file: string; name: string }[] = [];
   for (const file of files) {
-    const module = await import(path.join(commandsDir, file));
+    const module = await import(file);
     for (const value of Object.values(module)) {
-      if (looksLikeCommand(value)) found.push({ file, name: (value as { name: string }).name });
+      if (looksLikeCommand(value)) found.push({ file: path.relative(commandsDir, file), name: (value as { name: string }).name });
     }
   }
   return found;
@@ -41,6 +41,18 @@ function sourceFiles(dir: string): string[] {
     else if (/\.(ts|tsx)$/.test(entry.name)) files.push(full);
   }
   return files;
+}
+
+/** What a file does that only the one list may: a registry write, or a hand-written list of five or more commands. */
+function offencesIn(file: string): string[] {
+  const registrySet = 'registry' + '.set(';
+  const text = fs.readFileSync(file, 'utf8');
+  const offences = text.includes(registrySet) ? [`${file}: ${registrySet}`] : [];
+  for (const match of text.matchAll(/\[(\s*[A-Z][A-Za-z]+,){5,}/g)) {
+    const names = match[0].match(/[A-Z][A-Za-z]+/g) ?? [];
+    if (names.length >= 5 && names.every((name) => commandNames.has(name))) offences.push(`${file}: a list`);
+  }
+  return offences;
 }
 
 function newStore() {
@@ -76,17 +88,8 @@ describe('the one list of commands', () => {
   });
 
   it('is the only place a command list or a registry is written', () => {
-    const registrySet = 'registry' + '.set(';
-    const offenders: string[] = [];
-    for (const file of [...sourceFiles(path.join(root, 'src')), ...sourceFiles(path.join(root, 'tests'))]) {
-      if (file === listFile || file === thisFile) continue;
-      const text = fs.readFileSync(file, 'utf8');
-      if (text.includes(registrySet)) offenders.push(`${file}: ${registrySet}`);
-      for (const match of text.matchAll(/\[(\s*[A-Z][A-Za-z]+,){5,}/g)) {
-        const names = match[0].match(/[A-Z][A-Za-z]+/g) ?? [];
-        if (names.length >= 5 && names.every((name) => commandNames.has(name))) offenders.push(`${file}: a list`);
-      }
-    }
+    const files = [...sourceFiles(path.join(root, 'src')), ...sourceFiles(path.join(root, 'tests'))];
+    const offenders = files.filter((file) => file !== listFile && file !== thisFile).flatMap(offencesIn);
     expect(offenders).toEqual([]);
   });
 });

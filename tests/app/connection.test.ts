@@ -65,7 +65,7 @@ describe('the Intelligence row’s source', () => {
     let release: (v: unknown) => void = () => {}; const slow = new Promise((r) => { release = r; });
     const down = { ok: false as const, error: { kind: 'unreachable' as const, message: 'Intelligence could not be reached.' } };
     const ai = { ...mockAi(opts, repo), dealBrief: async () => down, gaps: () => slow as any, progress: async () => ({ ok: true as const, value: {} as any }) };
-    const store = new Store({ repo, ai, docs: mockDocuments(opts), fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec, session: mockSession(opts), local: new MemoryLocal(), clock: { now: () => new Date().toISOString() }, ids: { next: (p: string) => `${p}_x` } }, []);
+    const store = new Store({ repo, ai, docs: mockDocuments(opts), fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec, session: mockSession(opts), local: new MemoryLocal(), clock: { now: () => new Date().toISOString() }, ids: { next: (p: string) => `${p}_x` } });
     const gaps = store.services.ai.gaps('d1');                                                       // asked first, answered last
     await store.services.ai.dealBrief('d1'); expect(store.get().net.model).toBe(true);
     await store.services.ai.progress!('d1'); expect(store.get().net.model).toBe(true);               // read-only: says nothing
@@ -92,7 +92,7 @@ describe('the Intelligence row’s source', () => {
       repo, ai, docs: mockDocuments(opts), fs, sheets: csvCodec, session: mockSession(opts), local: new MemoryLocal(),
       clock: { now: () => new Date().toISOString() }, ids: { next: (p: string) => `${p}_x` },
     };
-    const store = new Store(services, []);
+    const store = new Store(services);
     await store.services.ai.readList!({ lines: ['Item'] }); expect(store.get().net.model).toBe(true);
     await store.services.ai.dealBrief('d1'); expect(store.get().net.model).toBe(false);
     await store.services.ai.memo!('d1'); expect(store.get().net.model).toBe(true);

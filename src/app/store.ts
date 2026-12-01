@@ -219,7 +219,9 @@ export class Store {
   private state: State;
   private listeners = new Map<Listener, boolean>();
   private readonly peerRender: PeerRender;
-  readonly commands = new Map<string, Command<any>>();
+  private readonly byName = new Map<string, Command<any>>();
+  /** every command by name; only the Store adds to it */
+  get commands(): ReadonlyMap<string, Command<any>> { return this.byName; }
   private queues = new Map<string, Promise<unknown>>();
   /**
    * The person's own saves in this window that could not be written (UNWRITTEN), by operation. In the window each reads as
@@ -249,7 +251,7 @@ export class Store {
     this.state = initialState(capabilities(services));
     settleChecklistFilter(this);
     this.conversations = services.conversations ?? localConversations(services.local);
-    for (const c of [...commands, Undo]) this.commands.set(c.name, c);
+    for (const c of [...commands, Undo]) this.byName.set(c.name, c);
     services.ai = this.watchModel(services.ai);
     services.repo.watch((ch) => void (ch.kind === 'sync'
       ? this.refreshSync() : this.reloadRecord(ch.kind, ch.id, true)));
@@ -422,7 +424,8 @@ export class Store {
     const at = this.services.clock.now();
     const actor = this.state.user?.name ?? 'Unknown';
     const firm = FIRM;
-    const planned = command.plan(this.state, input, { at, actor, firm, opId, ids: this.services.ids, commands: this.commands });
+    const context = { at, actor, firm, opId, ids: this.services.ids, commands: this.commands };
+    const planned = command.plan(this.state, input, context);
     if (!planned.ok) return this.refusePlanned(planned.error, input, opts);
     const plan = planned.value;
     // nothing longer than an export cell holds is saved: the one place the limit is checked (domain/importExport.ts)

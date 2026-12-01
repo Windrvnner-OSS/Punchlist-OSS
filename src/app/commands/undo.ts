@@ -6,12 +6,6 @@ import { fingerprint } from '../../domain/versions';
 import { ok, fail, notFound, rejected, type Result } from '../../domain/result';
 import { bucketOf } from '../state';
 
-/**
- * Undo is an ordinary operation that runs the inverse recorded by the
- * original one. It refuses when any target has moved on since (someone else
- * changed it), so an undo never clobbers newer work. The Store passes its
- * commands in the plan context.
- */
 
 /**
  * The records an action wrote that are no longer as it left them, by `kind/id`: changed, gone, or back (a tombstone shares
@@ -30,6 +24,12 @@ export function changedSince(state: Parameters<typeof bucketOf>[0], results: Non
   return moved;
 }
 
+/**
+ * Undo is an ordinary operation that runs the inverse recorded by the
+ * original one. It refuses when any target has moved on since (someone else
+ * changed it), so an undo never clobbers newer work. The Store passes its
+ * commands in the plan context.
+ */
 export const Undo = define({
   name: 'Undo',
   input: z.object({ opId: OpId }),

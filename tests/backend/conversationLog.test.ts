@@ -282,7 +282,7 @@ describe('conversations in the synced folder', () => {
   it('an answer retried here wins over the failed copy kept earlier, and is kept once the folder is back', async () => {
     const shared = new Refusing();
     const kept = conversationLog({ shared, local: new Mem(), installId: 'pc', user: () => 'adoe', clock });
-    const store = new Store({ repo: memRepo(clock), ai: mockAi({ latency: [0, 0] }), docs: mockDocuments({}), fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec, session: mockSession({ latency: [0, 0] }), local: new MemoryLocal(), conversations: kept, clock: { now: clock }, ids: { next: (p: string) => `${p}_${t++}` } } as any, []);
+    const store = new Store({ repo: memRepo(clock), ai: mockAi({ latency: [0, 0] }), docs: mockDocuments({}), fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec, session: mockSession({ latency: [0, 0] }), local: new MemoryLocal(), conversations: kept, clock: { now: clock }, ids: { next: (p: string) => `${p}_${t++}` } } as any);
     await store.boot();
     const at = clock(); const q = { id: 'q1', role: 'me' as const, text: 'Q', state: 'done' as const, at };
     store.setThread('all:c1', [q, { id: 'a1', role: 'ai', text: '', state: 'failed', at }]); await new Promise((r) => setTimeout(r, 5));
