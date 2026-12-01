@@ -18,20 +18,16 @@ import { readCsv } from '../../src/domain/sheets';
 import { decodeText } from '../../src/domain/textEncoding';
 import { mockAi, mockDocuments, mockSession, mockFirstPass, type MockOptions } from '../../src/adapters/mocks';
 import { CreateDeal, DeleteDeal } from '../../src/app/commands/deals';
-import { CreateQuestion, EditQuestionField, DeleteQuestion, RestoreQuestion } from '../../src/app/commands/questions';
-import { RecoverDrafts } from '../../src/app/commands/drafts';
-import { registry } from '../../src/app/commands/undo';
+import { CreateQuestion, EditQuestionField, DeleteQuestion } from '../../src/app/commands/questions';
 import { ask } from '../../src/app/conversations';
 import { dealFindings, dealQuestions } from '../../src/app/state';
 import { findingsSheet } from '../../src/domain/importExport';
 
-const COMMANDS = [CreateDeal, DeleteDeal, CreateQuestion, EditQuestionField, DeleteQuestion, RestoreQuestion, RecoverDrafts];
-for (const c of COMMANDS) registry.set(c.name, c);
 let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 9, 16, 0, 0, t++)).toISOString() };
 let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZV${String(seq++).padStart(7, '0')}` };
 function make(kv = disk()) {
   const opts: MockOptions = { latency: [0, 0] }; const repo = memRepo(clock.now, kv);
-  const store = new Store({ repo, ai: mockAi(opts, repo), docs: mockDocuments(opts), fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec, session: mockSession(opts), local: new MemoryLocal(), clock, ids }, COMMANDS);
+  const store = new Store({ repo, ai: mockAi(opts, repo), docs: mockDocuments(opts), fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec, session: mockSession(opts), local: new MemoryLocal(), clock, ids });
   return { store, repo, kv, opts };
 }
 async function deal(m: ReturnType<typeof make>, name: string) {
@@ -182,7 +178,6 @@ describe('the demo draft never invents an answer', () => {
 describe('data integrity follow-ups', () => {
   it('a response of only spaces is no response: nothing is stored and the earlier response keeps its origin', async () => {
     const { SetResponse } = await import('../../src/app/commands/questions');
-    registry.set(SetResponse.name, SetResponse);
     const m = make(); const a = await deal(m, 'Proseware');
     await m.store.dispatch(CreateQuestion, { dealId: a, text: 'x' }); const q = dealQuestions(m.store.get(), a)[0];
     await m.store.dispatch(SetResponse, { dealId: a, questionId: q.id, response: 'A real answer' });

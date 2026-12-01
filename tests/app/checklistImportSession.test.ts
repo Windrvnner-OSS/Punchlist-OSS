@@ -4,8 +4,7 @@ import { MemoryKeptImports } from '../../src/adapters/keptImports';
 import { ChecklistImportSession } from '../../src/app/checklistImportSession';
 import { importKey, initializeKeptImports, keptImport, keptImportsReady, saveImport } from '../../src/app/keptImports';
 import { readImportBytes } from '../../src/app/transfer';
-import { registry } from '../../src/app/commands/undo';
-import { BringInList, RestoreList } from '../../src/app/commands/checklist';
+import { BringInList } from '../../src/app/commands/checklist';
 import { listId } from '../../src/domain/checklist';
 import { fail, ok } from '../../src/domain/result';
 import { checklistSpreadsheet, keepChecklistTable } from '../fixtures/checklistSpreadsheet';
@@ -19,7 +18,6 @@ const sessions: ChecklistImportSession[] = [];
 beforeEach(async () => {
   initializeKeptImports(new MemoryKeptImports());
   await keptImportsReady;
-  registry.set(RestoreList.name, RestoreList);
   app = recoveryApp();
   await app.store.boot();
 });

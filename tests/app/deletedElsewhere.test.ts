@@ -12,10 +12,14 @@ import { csvCodec } from '../../src/adapters/spreadsheet';
 import { CreateDeal, DeleteDeal } from '../../src/app/commands/deals';
 import { AddDealItems } from '../../src/app/commands/checklist';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
-import { CreateQuestion, EditQuestionField, SetResponse, DeleteQuestion, RestoreQuestion } from '../../src/app/commands/questions';
+import {
+  CreateQuestion,
+  EditQuestionField,
+  SetResponse,
+  DeleteQuestion,
+  RestoreQuestion,
+} from '../../src/app/commands/questions';
 import { CreateFinding, EditFinding } from '../../src/app/commands/findings';
-import { ResolveConflict } from '../../src/app/commands/conflicts';
-import { registry, Undo } from '../../src/app/commands/undo';
 import { dealQuestions, dealFindings } from '../../src/app/state';
 import { recoveredName, recoveredNotice } from '../../src/app/recovered';
 import { remap, recoveredId } from '../../src/domain/recovered';
@@ -32,8 +36,6 @@ class Mem implements Folder {
 }
 /** OneDrive between the PCs given: each file goes to the others, the longer copy winning (files only grow) */
 function carry(...fs: Mem[]) { for (const a of fs) for (const b of fs) if (a !== b) for (const [n, t] of a.files) { const have = b.files.get(n) ?? ''; if (t.length > have.length) b.files.set(n, t); } }
-const COMMANDS: any[] = [CreateDeal, DeleteDeal, AddDealItems, ImportQuestions, CreateQuestion, EditQuestionField, SetResponse, DeleteQuestion, RestoreQuestion, CreateFinding, EditFinding, ResolveConflict, Undo, EditDeal];
-for (const c of COMMANDS) registry.set(c.name, c);
 let idn = 0;
 function pc(label: string, user: string, startMin = 0, disk?: { shared: Mem; local: Mem; id: string; win?: MemoryLocal }) {
   const shared = disk?.shared ?? new Mem(), local = disk?.local ?? new Mem(), win = disk?.win ?? new MemoryLocal(); let tick = 0;
@@ -48,7 +50,7 @@ function pc(label: string, user: string, startMin = 0, disk?: { shared: Mem; loc
       } }),
     },
     local: win,
-    clock: { now }, ids: { next: (p: string) => `${p}_01HPRBFXXXXXXXXXXXT${String(idn++).padStart(7, '0')}` } } as any, COMMANDS);
+    clock: { now }, ids: { next: (p: string) => `${p}_01HPRBFXXXXXXXXXXXT${String(idn++).padStart(7, '0')}` } } as any);
   return { repo, shared, local, win, store, label, id, user };
 }
 type PC = ReturnType<typeof pc>;

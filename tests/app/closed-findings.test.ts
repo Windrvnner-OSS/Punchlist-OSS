@@ -4,21 +4,18 @@ import { memRepo, disk } from '../adapters/memRepo';
 import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateFinding, SetFindingStatus, RestoreFindingSnapshot } from '../../src/app/commands/findings';
-import { registry } from '../../src/app/commands/undo';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { MemoryLocal } from '../../src/adapters/local';
 import { dealFindings } from '../../src/app/state';
 
 // closed findings the documents bring into question are marked; a person reopens one, or leaves it closed
-const COMMANDS = [CreateDeal, CreateFinding, SetFindingStatus, RestoreFindingSnapshot];
-for (const c of COMMANDS) registry.set(c.name, c);
 let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 14, 10, 0, 0, t++)).toISOString() };
 let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(seq++).padStart(7, '0')}` };
 
 async function setup(n: number) {
   const opts = { latency: [0, 0] as [number, number] };
   const repo = memRepo(clock.now, disk());
-  const store = new Store({ repo, ai: mockAi(opts, repo), docs: mockDocuments(opts), fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec, session: mockSession(opts), local: new MemoryLocal(), clock, ids }, COMMANDS);
+  const store = new Store({ repo, ai: mockAi(opts, repo), docs: mockDocuments(opts), fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec, session: mockSession(opts), local: new MemoryLocal(), clock, ids });
   await store.boot(); await store.dispatch(CreateDeal, { name: 'Datum', folders: [] });
   const dealId = Object.values(store.get().deals)[0].id; await store.loadDeal(dealId);
   for (let i = 0; i < n; i++) await store.dispatch(CreateFinding, { dealId, title: `Finding ${i + 1}`, workstream: 'Legal' });

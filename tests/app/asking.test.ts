@@ -5,8 +5,7 @@ import { AddDealItems } from '../../src/app/commands/checklist';
 import { CloseSettledQuestions, closeSettledQuestions } from '../../src/app/commands/closeSettled';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateFinding, SetFindingStatus } from '../../src/app/commands/findings';
-import { CreateQuestion, EditQuestionField, SetQuestionsStatus } from '../../src/app/commands/questions';
-import { registry } from '../../src/app/commands/undo';
+import { CreateQuestion, EditQuestionField } from '../../src/app/commands/questions';
 import { logQuestionDraft, questionDraftAt } from '../../src/app/logQuestionDraft';
 import { settledPreview, settledQuestionIds } from '../../src/app/settledView';
 import { findingItem, initialState, itemStanding, unresolvedPoints } from '../../src/app/state';
@@ -95,8 +94,7 @@ it('lists questions about an item and its finding once, by number and on the sam
 
 async function closeFixture() {
   const { store: base, repo, kv } = make();
-  const store = new Store({ ...base.services }, [CreateDeal, CloseSettledQuestions, SetQuestionsStatus]);
-  registry.set(SetQuestionsStatus.name, SetQuestionsStatus);
+  const store = new Store({ ...base.services });
   await store.boot();
   expect((await store.dispatch(CreateDeal, { name: 'Wind and Solar Portfolio', folders: [] })).ok).toBe(true);
   const dealId = Object.keys(store.get().deals)[0];
@@ -158,7 +156,7 @@ it('refreshes a retry with unchanged question revisions', async () => {
   const close = Object.values(store.get().ops).find((op) => op.idempotencyKey === idempotencyKey)!;
   rows([asGap(agreement), insurance]);
   store.closing();
-  const restarted = new Store({ ...store.services }, [SetQuestionsStatus, CloseSettledQuestions]);
+  const restarted = new Store({ ...store.services });
   await restarted.boot();
   expect(await restarted.retryOp(close.id)).toMatchObject({
     ok: false, error: { message: '1 question changed since, so nothing was closed' },

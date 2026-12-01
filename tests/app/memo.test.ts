@@ -8,13 +8,10 @@ import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateFinding } from '../../src/app/commands/findings';
 import { CreateQuestion } from '../../src/app/commands/questions';
-import { registry } from '../../src/app/commands/undo';
 import { makeMemo, runMemo } from '../../src/app/memo';
 import { ok, fail } from '../../src/domain/result';
 import type { FileSystem, SpreadsheetCodec, AiService } from '../../src/ports';
 
-const COMMANDS = [CreateDeal, CreateFinding, CreateQuestion];
-for (const c of COMMANDS) registry.set(c.name, c);
 let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 15, 15, 0, 0, t++)).toISOString() };
 let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(seq++).padStart(7, '0')}` };
 type Saved = { name: string; bytes: Uint8Array; kinds?: { label: string; ext: string }[] };
@@ -48,7 +45,7 @@ function make(o: {
       openPicked: async (id: string) => { log.push(`open ${id}`); return ok('opened' as const); },
     } : {}) };
   const ai = { ...mockAi(opts, repo), ...o.ai }; const memo = ai.memo!; ai.memo = (dealId) => { log.push('model'); return memo(dealId); };
-  const store = new Store({ repo, ai, docs: mockDocuments(opts), fs, sheets: { ...csvCodec, ...(o.document ? { document: o.document } : {}) }, session: mockSession(opts), local: new MemoryLocal(), clock, ids }, COMMANDS);
+  const store = new Store({ repo, ai, docs: mockDocuments(opts), fs, sheets: { ...csvCodec, ...(o.document ? { document: o.document } : {}) }, session: mockSession(opts), local: new MemoryLocal(), clock, ids });
   return { store, saved, log };
 }
 const twoKinds = async () => ok({ docx: new Uint8Array([1]), pdf: new Uint8Array([2]) });

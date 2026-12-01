@@ -6,15 +6,12 @@ import { MemoryLocal } from '../../src/adapters/local';
 import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { CreateDeal } from '../../src/app/commands/deals';
-import { COMMANDS } from '../../src/app/commands/all';
-import { registry } from '../../src/app/commands/undo';
 import { ask, convKey, type Scope } from '../../src/app/conversations';
 import { dealQuestions } from '../../src/app/state';
 import { Store } from '../../src/app/store';
 import { fail, ok } from '../../src/domain/result';
 import { disk, memRepo } from '../adapters/memRepo';
 
-for (const command of COMMANDS) registry.set(command.name, command);
 const at = new Date(2026, 10, 25, 0, 10).toISOString();
 const clock = { now: () => at };
 let seq = 0;
@@ -30,7 +27,7 @@ async function start(answer: (input: Answer) => Promise<ReturnType<typeof ok> | 
     repo, ai: { ...mockAi(opts, repo), answer: asked as never }, docs: mockDocuments(opts),
     fs: { pickFolders: null, pathFor: null, save: async () => ok('saved' as const) },
     sheets: csvCodec, session: mockSession(opts), local: new MemoryLocal(), clock, ids,
-  }, COMMANDS);
+  });
   await store.boot();
   await store.dispatch(CreateDeal, { name: 'Southridge', folders: [] });
   const dealId = Object.keys(store.get().deals)[0];

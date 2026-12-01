@@ -6,12 +6,11 @@ import { describe, it, expect } from 'vitest';
 import { Store } from '../../src/app/store';
 import { memRepo, disk, refuse, quota, toAQuestion, type Disk } from '../adapters/memRepo';
 import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
-import { CreateDeal, AddFolders, DeleteDeal, RecordIndexingProgress } from '../../src/app/commands/deals';
-import { CreateQuestion, EditQuestionField, SetQuestionStatus, SetResponse, DeleteQuestion, RestoreQuestion } from '../../src/app/commands/questions';
-import { RequestDraft, ApplyDraft, RecoverDrafts, DiscardDraft, AcceptDraft, RestoreQuestionSnapshot } from '../../src/app/commands/drafts';
-import { CreateFinding, SetFindingStatus, ReviewFinding, DeleteFinding, RestoreFinding, RestoreFindingSnapshot, Reassess, ApplyReassessment } from '../../src/app/commands/findings';
-import { ImportQuestions, RevertImport } from '../../src/app/commands/importQuestions';
-import { registry } from '../../src/app/commands/undo';
+import { CreateDeal } from '../../src/app/commands/deals';
+import { CreateQuestion, EditQuestionField } from '../../src/app/commands/questions';
+import { RequestDraft, AcceptDraft } from '../../src/app/commands/drafts';
+import { CreateFinding, SetFindingStatus, DeleteFinding, Reassess } from '../../src/app/commands/findings';
+import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { readCsv } from '../../src/domain/sheets';
 import { MemoryLocal } from '../../src/adapters/local';
@@ -20,8 +19,6 @@ import { dealQuestions, dealFindings } from '../../src/app/state';
 import type { AiService, Repository } from '../../src/ports';
 import { ok } from '../../src/domain/result';
 
-const COMMANDS = [CreateDeal, AddFolders, DeleteDeal, RecordIndexingProgress, CreateQuestion, EditQuestionField, SetQuestionStatus, SetResponse, DeleteQuestion, RestoreQuestion, RequestDraft, ApplyDraft, RecoverDrafts, DiscardDraft, AcceptDraft, RestoreQuestionSnapshot, CreateFinding, SetFindingStatus, ReviewFinding, DeleteFinding, RestoreFinding, RestoreFindingSnapshot, Reassess, ApplyReassessment, ImportQuestions, RevertImport];
-for (const c of COMMANDS) registry.set(c.name, c);
 let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 10, 10, 0, 0, t++)).toISOString() };
 let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(seq++).padStart(7, '0')}` };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -33,7 +30,7 @@ const foundDraft: AiService['draft'] = async (i) => ok({ status: 'found', text: 
  */
 function windowOn(kv = disk(), wrap: (r: Repository) => Repository = (r) => r, tab = false) {
   const opts = { latency: [0, 0] as [number, number] };
-  const store = new Store({ repo: wrap(memRepo(clock.now, tab ? { shared: kv.shared } : kv)), ai: { ...mockAi(opts), draft: foundDraft }, docs: mockDocuments(opts), fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec, session: mockSession(opts), local: new MemoryLocal(), clock, ids }, COMMANDS);
+  const store = new Store({ repo: wrap(memRepo(clock.now, tab ? { shared: kv.shared } : kv)), ai: { ...mockAi(opts), draft: foundDraft }, docs: mockDocuments(opts), fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec, session: mockSession(opts), local: new MemoryLocal(), clock, ids });
   return { store, kv };
 }
 /** The app started again on the same storage, with a deal's records loaded. */

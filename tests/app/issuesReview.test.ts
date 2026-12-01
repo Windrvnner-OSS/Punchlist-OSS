@@ -8,9 +8,8 @@ import { Store } from '../../src/app/store';
 import { memRepo, disk } from '../adapters/memRepo';
 import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
 import { CreateDeal } from '../../src/app/commands/deals';
-import { CreateFinding, DeleteFinding, SetFindingStatus } from '../../src/app/commands/findings';
-import { ImportIssuesList, RevertIssuesList } from '../../src/app/commands/issuesList';
-import { registry, Undo } from '../../src/app/commands/undo';
+import { DeleteFinding, SetFindingStatus } from '../../src/app/commands/findings';
+import { ImportIssuesList } from '../../src/app/commands/issuesList';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { MemoryLocal } from '../../src/adapters/local';
 import { dealFindings } from '../../src/app/state';
@@ -19,8 +18,6 @@ import type { IssuePoint } from '../../src/ports';
 import { reviewIssuesList } from '../../src/app/issuesList';
 import { issuesListClock, planIssuesListSeed } from './issuesListKit';
 
-const COMMANDS = [CreateDeal, CreateFinding, DeleteFinding, SetFindingStatus, ImportIssuesList, RevertIssuesList];
-for (const c of COMMANDS) registry.set(c.name, c);
 const clock = issuesListClock();
 let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(seq++).padStart(7, '0')}` };
 const LIST = 'List.pdf'; const DOC = 'doc_0123456789abcdef01234567';
@@ -67,7 +64,7 @@ it(caseName, async () => {
   let deleted = 0;
   for (let round = 0; round < 150; round++) {
     const opts = { latency: [0, 0] as [number, number] }; const repo = memRepo(clock.now, disk());
-    const store = new Store({ repo, ai: mockAi(opts, repo), docs: mockDocuments(opts), fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec, session: mockSession(opts), local: new MemoryLocal(), clock, ids }, [...COMMANDS, Undo]);
+    const store = new Store({ repo, ai: mockAi(opts, repo), docs: mockDocuments(opts), fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec, session: mockSession(opts), local: new MemoryLocal(), clock, ids }, );
     await store.boot();
     await store.dispatch(CreateDeal, { name: 'K', folders: [] });
     const dealId = Object.values(store.get().deals)[0].id;

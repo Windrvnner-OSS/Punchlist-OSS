@@ -8,13 +8,18 @@ import { mockAi, mockDocuments } from '../../src/adapters/mocks';
 import { MemoryLocal } from '../../src/adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { CreateDeal } from '../../src/app/commands/deals';
-import { CreateFinding, EditFinding, SetFindingStatus, DeleteFinding, RestoreFinding } from '../../src/app/commands/findings';
-import { ImportIssuesList, RevertIssuesList, RemoveIssuesList, RestoreIssuesList } from '../../src/app/commands/issuesList';
+import {
+  CreateFinding,
+  EditFinding,
+  SetFindingStatus,
+  DeleteFinding,
+  RestoreFinding,
+} from '../../src/app/commands/findings';
+import { ImportIssuesList, RemoveIssuesList } from '../../src/app/commands/issuesList';
 import '../ui/keptTextSession';
 import { deletedIssuesLists as listsOf } from '../../src/app/deletedView';
 import type { Finding } from '../../src/domain/model';
-import { ResolveConflict } from '../../src/app/commands/conflicts';
-import { registry, Undo } from '../../src/app/commands/undo';
+import { Undo } from '../../src/app/commands/undo';
 
 class Mem implements Folder {
   files = new Map<string, string>();
@@ -25,8 +30,6 @@ class Mem implements Folder {
   write(n: string, t: string) { this.files.set(n, t); }
 }
 function carry(...fs: Mem[]) { for (const a of fs) for (const b of fs) if (a !== b) for (const [n, t] of a.files) { const have = b.files.get(n) ?? ''; if (t.length > have.length) b.files.set(n, t); } }
-const COMMANDS: any[] = [CreateDeal, CreateFinding, EditFinding, SetFindingStatus, DeleteFinding, RestoreFinding, ImportIssuesList, RevertIssuesList, RemoveIssuesList, RestoreIssuesList, ResolveConflict, Undo];
-for (const c of COMMANDS) registry.set(c.name, c);
 let idn = 0;
 function pc(label: string, user: string) {
   const shared = new Mem(), local = new Mem(); let tick = 0;
@@ -40,7 +43,7 @@ function pc(label: string, user: string) {
       } }),
     },
     local: new MemoryLocal(),
-    clock: { now }, ids: { next: (p: string) => `${p}_01HPRBFXXXXXXXXXXXT${String(idn++).padStart(7, '0')}` } } as any, COMMANDS);
+    clock: { now }, ids: { next: (p: string) => `${p}_01HPRBFXXXXXXXXXXXT${String(idn++).padStart(7, '0')}` } } as any);
   return { repo, shared, local, store, label };
 }
 type PC = ReturnType<typeof pc>;
