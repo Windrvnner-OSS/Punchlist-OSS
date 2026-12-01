@@ -11,8 +11,7 @@ import {
 import { initialChoices, whyNoNext } from '../checklistImportSession';
 import { reviewedListRevisions } from '../checklistReview';
 import {
-  checklistCellRows, checklistItemsAsRead, checklistPaste, checklistWrittenLines, readList, tieChecklistLines,
-  type ChecklistText,
+  checklistAsWritten, checklistCellRows, checklistPaste, readList, type ChecklistText,
 } from '../listRead';
 import { settled } from '../settled';
 import type { Store } from '../store';
@@ -68,12 +67,12 @@ function destination(store: Store, input: { layer: Layer; name?: string }) {
 async function readPaste(store: Store, source: ChecklistText) {
   const read = await settled(() => readList(store.services.ai, source.lines, checklistCellRows(source, null)));
   if (!read.ok) return read;
-  const written = checklistWrittenLines(source, null);
-  // a reading of the lines always ties out, so neither step below gives null
-  const tied = tieChecklistLines(source.lines, read.value, new Set(), written)!;
-  const items = checklistItemsAsRead(false, null, { item: null, section: null }, tied)!.items;
-  const left = tied.left.map((line, at) => ({ line, text: tied.leftText[at] }));
-  return ok({ items, left });
+  const mapping = { item: null, section: null };
+  const asWritten = { text: source, table: null, lines: source.lines, reads: read.value, bringIn: new Set<number>() };
+  // a reading of the lines always ties out, so neither part gives null
+  const { tied, prepared } = checklistAsWritten({ ...asWritten, mapping, byColumns: false });
+  const left = tied!.left.map((line, at) => ({ line, text: tied!.leftText[at] }));
+  return ok({ items: prepared!.items, left });
 }
 
 export const PreviewChecklistImport = defineAction({

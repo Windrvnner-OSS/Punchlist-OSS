@@ -12,8 +12,8 @@ import { keepChecklistReviewChoices, reviewedListRevisions } from './checklistRe
 import { LIST_CHANGED_SINCE_REVIEW } from './commands/checklist';
 import { dropImport, importKey } from './keptImports';
 import {
-  checklistCellRows, checklistItemsAsRead, checklistPaste, checklistReadCounts, checklistReading, checklistRequests,
-  checklistSourceLines, checklistWrittenLines, clearChecklistHeading, loadChecklistSource, rereadChecklistTable,
+  checklistAsWritten, checklistCellRows, checklistPaste, checklistReadCounts, checklistReading, checklistRequests,
+  checklistSourceLines, clearChecklistHeading, loadChecklistSource, rereadChecklistTable,
   tieChecklistLines, type ChecklistText,
 } from './listRead';
 import type { Store } from './store';
@@ -62,10 +62,8 @@ function readPreview(
   text: ChecklistText | null, table: ImportTable | null, lines: string[] | null, reads: ListReading | null,
   bringIn: Set<number>, mapping: ChecklistMapping, byColumns: boolean,
 ) {
-  const written = checklistWrittenLines(text, table);
   const tiedBase = tieChecklistLines(lines, reads);
-  const tied = tieChecklistLines(lines, reads, bringIn, written);
-  const prepared = checklistItemsAsRead(byColumns, table, mapping, tied);
+  const { tied, prepared } = checklistAsWritten({ text, table, lines, reads, bringIn, mapping, byColumns });
   const preview = byColumns ? prepared?.items.slice(0, 5) ?? [] : tied?.items.slice(0, 5) ?? [];
   return { tiedBase, tied, prepared, preview,
     withSection: preview.some((row) => row.section), withSub: preview.some((row) => row.subsection) };
