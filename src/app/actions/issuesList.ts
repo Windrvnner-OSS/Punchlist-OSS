@@ -53,12 +53,17 @@ function inPreview(input: z.infer<typeof ApplyInput>) {
 }
 
 /**
- * What the import wrote, from the operation it recorded: the findings it made are those its Undo removes, and every
- * other point went on a finding already there, so the counts hold even when the records moved since the review.
+ * What the import wrote, from the operation it recorded: the findings it made are those its Undo removes; a point
+ * joined a finding when the import wrote its mark there, on a finding already raised (the marks its Undo takes off)
+ * or on one it made for an earlier point (that finding's marks of this list past its own). A point already on its
+ * finding wrote nothing and is not counted.
  */
-function writtenCounts(store: Store, opId: string, points: number) {
-  const inverse = recordedUndo(store, opId, RevertIssuesList);
-  return { created: inverse.created.length, joined: points - inverse.created.length };
+function writtenCounts(store: Store, opId: string, docId: string) {
+  const { created, marked } = recordedUndo(store, opId, RevertIssuesList);
+  const onRaised = marked.reduce((sum, finding) => sum + finding.marks.length, 0);
+  const marksOf = (findingId: string) => store.get().findings[findingId].onLists!.filter(({ doc }) => doc === docId);
+  const onMade = created.reduce((sum, findingId) => sum + marksOf(findingId).length - 1, 0);
+  return { created: created.length, joined: onRaised + onMade };
 }
 
 export const PreviewIssuesList = defineAction({
@@ -98,6 +103,6 @@ export const ApplyIssuesList = defineAction({
     if (!done.ok) return fail(done.error);
     // an import that finds everything on its finding writes nothing: no counts and no operation, as the window has it
     if (done.value.unchanged) return ok({ opId: undefined as string | undefined, created: 0, joined: 0 });
-    return ok({ opId: done.value.opId, ...writtenCounts(store, done.value.opId, input.points.length) });
+    return ok({ opId: done.value.opId, ...writtenCounts(store, done.value.opId, input.doc.docId) });
   },
 });

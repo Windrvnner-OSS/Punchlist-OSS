@@ -140,6 +140,18 @@ describe('the issues list actions on a deal of 150 findings and a list of 120 po
     expect(own).toHaveLength(2);
   });
 
+  it('counts as joined only the marks it wrote, when the list comes again with two new points', async () => {
+    const { store, dealId, points } = await listDeal();
+    expect((await ApplyIssuesList.run(store, { dealId, doc: DOC, points })).ok).toBe(true);
+    const marksBefore = listed(store, dealId).flatMap(({ onLists }) => onLists!).length;
+    const added = { n: String(POINTS + 1), title: 'Sponsor point new', workstream: 'Legal', text: 'A new point.' };
+    const repeat = { ...added, n: String(POINTS + 2), text: 'The new point again.', same: { point: POINTS } };
+    const applied = await ApplyIssuesList.run(store, { dealId, doc: DOC, points: [...points, added, repeat] });
+    // the 120 points already on their findings write nothing; the new point makes a finding and its repeat joins it
+    expect(applied.ok && applied.value).toMatchObject({ created: 1, joined: 1 });
+    expect(listed(store, dealId).flatMap(({ onLists }) => onLists!)).toHaveLength(marksBefore + 2);
+  });
+
   it('reports nothing written, and no operation, when the same list is applied again', async () => {
     const { store, dealId, points } = await listDeal();
     const first = await ApplyIssuesList.run(store, { dealId, doc: DOC, points });
