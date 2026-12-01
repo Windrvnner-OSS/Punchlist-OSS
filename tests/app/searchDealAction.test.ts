@@ -104,6 +104,18 @@ describe('the search deal action', () => {
     expect(page.ok && page.value).toMatchObject({ kind: 'pdf', page: 7 });
   });
 
+  it('gives a document hit its place as cited, with the spaces in a sheet name kept', async () => {
+    const made = await twoDeals();
+    const doc = 'Debt model.xlsx';
+    const loc = 'Debt  Model!A1';
+    const sources = [{ doc, docId: mockDocId(made.first, doc), loc }];
+    const input = { dealId: made.first, title: 'Leverage', workstream: 'Finance', sources };
+    await made.store.dispatch(CreateFinding, input, { quiet: true });
+    const result = await search(made, { query: 'debt model' });
+    const hit = result.ok ? result.value.hits.find((found) => found.kind === 'document') : undefined;
+    expect(hit?.at).toBe(loc);
+  });
+
   it('loads the deal itself when the store has not loaded it', async () => {
     const made = await twoDeals();
     const fresh = make({ repo: made.repo }).store;

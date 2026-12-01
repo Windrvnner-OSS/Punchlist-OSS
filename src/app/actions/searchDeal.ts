@@ -29,7 +29,7 @@ const foundHit = (hit: Hit): FoundHit => ({
   key: hit.key,
   title: hit.title,
   where: hit.where,
-  ...(hit.place?.at && { at: hit.place.at }),
+  ...((hit.loc ?? hit.place?.at) && { at: hit.loc ?? hit.place?.at }),
   ...(hit.doc && { doc: hit.doc }),
 });
 

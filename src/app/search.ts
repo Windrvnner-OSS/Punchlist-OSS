@@ -37,6 +37,8 @@ export interface Hit {
   twinFocus?: TwinFocus;
   ui?: Partial<UiState>;
   doc?: { doc: string; docId: string };
+  /** a document hit's location exactly as the finding cites it: `place.at` is spaced for display (#1629) */
+  loc?: string;
 }
 export const MAX_HITS = 12;
 /** How many of each type show before "+N more". */
@@ -194,7 +196,7 @@ function gather(s: State, query: string, itemsShown: number, dealId?: string): {
       const seen = new Set<string>();
       for (const src of f.sources) {
         const k = `${docKey(src)}|${src.loc ?? ''}`; if (seen.has(k) || !fold(src.doc).includes(l)) continue; seen.add(k);
-        out.push({ key: `${f.id}|${k}`, kind: 'document', title: src.doc, ...inDeal(src.loc ?? ''), hash, ui: { doc: docIndex(docs, src) }, doc: { doc: src.doc, docId: src.docId } });
+        out.push({ key: `${f.id}|${k}`, kind: 'document', title: src.doc, ...inDeal(src.loc ?? ''), hash, ui: { doc: docIndex(docs, src) }, doc: { doc: src.doc, docId: src.docId }, ...(src.loc && { loc: src.loc }) });
       }
     }
     // a deal's checklist items (decisions: "Checklist items appear in search"), turned off ones too, as its Checklist lists
