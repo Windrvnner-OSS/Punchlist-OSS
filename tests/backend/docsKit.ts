@@ -1,5 +1,7 @@
 /** Helpers shared by the documents backend tests: a temp folder, small real PDFs, a stand-in converter, a PC. */
-import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { afterAll, expect } from 'vitest';
 import type { Sheet } from '../../src/domain/sheets';
 import { nodeDocuments, docIdFor, hashBytes } from '../../src/backend/documents';
@@ -10,46 +12,117 @@ import { wordIndex } from '../../src/backend/wordIndex';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
 import { StandInService } from '../../src/backend/service';
 
-export const made: string[] = []; afterAll(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
-export const tmp = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'dil-docs-')); made.push(d); return d; };
-export const put = (root: string, rel: string, data: string | Uint8Array) => { const p = path.join(root, rel); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, data); return p; };
+export const made: string[] = [];
+afterAll(() => {
+  for (const dir of made) fs.rmSync(dir, { recursive: true, force: true });
+});
+export const tmp = () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dil-docs-'));
+  made.push(dir);
+  return dir;
+};
+export const put = (root: string, rel: string, data: string | Uint8Array) => {
+  const file = path.join(root, rel);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, data);
+  return file;
+};
 export const bytesOf = (x: string | Uint8Array) => (typeof x === 'string' ? new TextEncoder().encode(x) : x);
 export const idOf = (x: string | Uint8Array) => docIdFor(hashBytes(bytesOf(x)));
-let t = 0; export const clock = () => new Date(Date.UTC(2026, 10, 10, 9, 0, 0, t++)).toISOString();
+let ticks = 0;
+export const clock = () => new Date(Date.UTC(2026, 10, 10, 9, 0, 0, ticks++)).toISOString();
 /** the clock moves on this many days, as if no PC had run meanwhile */
-export const later = (days: number) => { t += days * 24 * 60 * 60 * 1000; };
+export const later = (days: number) => {
+  ticks += days * 24 * 60 * 60 * 1000;
+};
 
 /** a real, small PDF with this many pages */
 export function pdf(text: string, pages = 1): Uint8Array {
-  const objs = ['<< /Type /Catalog /Pages 2 0 R >>', `<< /Type /Pages /Kids [${Array.from({ length: pages }, (_, i) => `${3 + i * 2} 0 R`).join(' ')}] /Count ${pages} >>`];
-  for (let i = 0; i < pages; i++) { const stream = `BT /F1 12 Tf 72 720 Td (${text}, page ${i + 1}) Tj ET`; objs.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents ${4 + i * 2} 0 R >>`, `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`); }
-  let out = '%PDF-1.4\n'; const at: number[] = []; objs.forEach((o, i) => { at.push(out.length); out += `${i + 1} 0 obj\n${o}\nendobj\n`; });
-  const xref = out.length; out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${at.map((n) => `${String(n).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  const kids = Array.from({ length: pages }, (_, i) => `${3 + i * 2} 0 R`).join(' ');
+  const objs = ['<< /Type /Catalog /Pages 2 0 R >>', `<< /Type /Pages /Kids [${kids}] /Count ${pages} >>`];
+  for (let i = 0; i < pages; i++) {
+    const stream = `BT /F1 12 Tf 72 720 Td (${text}, page ${i + 1}) Tj ET`;
+    objs.push(
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents ${4 + i * 2} 0 R >>`,
+      `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
+    );
+  }
+  let out = '%PDF-1.4\n';
+  const at: number[] = [];
+  objs.forEach((obj, i) => {
+    at.push(out.length);
+    out += `${i + 1} 0 obj\n${obj}\nendobj\n`;
+  });
+  const xref = out.length;
+  const entries = at.map((n) => `${String(n).padStart(10, '0')} 00000 n \n`).join('');
+  out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${entries}`;
+  out += `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
   return new TextEncoder().encode(out);
 }
 export const FA = pdf('credit agreement', 3);
 export const SHA = pdf('shareholders agreement');
 export const EYR = pdf('energy yield', 2);
-export const NOTES = new Uint8Array(fs.readFileSync(path.join(__dirname, 'fixtures', 'Notes.docx')));           // a real Word file of three pages
+/** a real Word file of three pages */
+export const NOTES = new Uint8Array(fs.readFileSync(path.join(__dirname, 'fixtures', 'Notes.docx')));
 /** a financial model: what the converter gives for it (a cover and a debt sheet), and stand-in bytes for the file */
-export const MODEL_SHEETS: Sheet[] = [{ name: 'Cover', grid: [['Cover']] }, { name: 'Debt', grid: Array.from({ length: 40 }, (_, r) => ['Line ' + (r + 1), String(r + 1), String((r + 1) * 1.5)]) }];
+export const MODEL_SHEETS: Sheet[] = [
+  { name: 'Cover', grid: [['Cover']] },
+  { name: 'Debt', grid: Array.from({ length: 40 }, (_, r) => [`Line ${r + 1}`, String(r + 1), String((r + 1) * 1.5)]) },
+];
 export const MODEL = new TextEncoder().encode('PK\u0003\u0004 stands in for Model v12.xlsx');
 
 /** a data room with five documents and two housekeeping files that are not documents */
 export function room() {
-  const root = tmp(); const vdr = path.join(root, 'vdr');
-  put(vdr, '01 Legal/Credit Agreement.pdf', FA); put(vdr, '01 Legal/Shareholders Agreement.pdf', SHA);
-  put(vdr, '02 Technical/Energy Yield Report.pdf', EYR); put(vdr, '03 Financial/Model v12.xlsx', MODEL); put(vdr, '03 Financial/Notes.docx', NOTES);
-  put(vdr, '03 Financial/~$Notes.docx', 'lock'); put(vdr, 'Thumbs.db', 'x');
+  const root = tmp();
+  const vdr = path.join(root, 'vdr');
+  put(vdr, '01 Legal/Credit Agreement.pdf', FA);
+  put(vdr, '01 Legal/Shareholders Agreement.pdf', SHA);
+  put(vdr, '02 Technical/Energy Yield Report.pdf', EYR);
+  put(vdr, '03 Financial/Model v12.xlsx', MODEL);
+  put(vdr, '03 Financial/Notes.docx', NOTES);
+  put(vdr, '03 Financial/~$Notes.docx', 'lock');
+  put(vdr, 'Thumbs.db', 'x');
   return { root, vdr };
 }
-/** a converter for tests: quick, and refuses a file called Locked, or one that holds only "locked" (an attached file is kept under its id, not its name) */
-export function standInConverter(id = 'stand-in') { const calls: string[] = []; const convert: Converter = Object.assign(async (file: string, outDir: string, outName: string, info?: { tracked?: number }) => { calls.push(path.basename(file)); if (/Locked/.test(file) || fs.readFileSync(file, 'utf8') === 'locked') throw new Error('password'); if (info && /Redline/.test(file)) info.tracked = 4; const out = path.join(outDir, outName); fs.writeFileSync(out, pdf(`converted from ${path.basename(file).replace(/[()]/g, '')}`, 3)); return out; }, { id,
+/**
+ * a converter for tests: quick, and refuses a file called Locked, or one that holds only "locked"
+ * (an attached file is kept under its id, not its name)
+ */
+export function standInConverter(id = 'stand-in') {
+  const calls: string[] = [];
+  const convertFile = async (file: string, outDir: string, outName: string, info?: { tracked?: number }) => {
+    calls.push(path.basename(file));
+    if (/Locked/.test(file) || fs.readFileSync(file, 'utf8') === 'locked') throw new Error('password');
+    if (info && /Redline/.test(file)) info.tracked = 4;
+    const out = path.join(outDir, outName);
+    fs.writeFileSync(out, pdf(`converted from ${path.basename(file).replace(/[()]/g, '')}`, 3));
+    return out;
+  };
   // the model's sheets, as LibreOffice would read them; any other spreadsheet can't be read
-  sheets: async (file: string) => { if (Buffer.from(fs.readFileSync(file)).equals(Buffer.from(MODEL))) return MODEL_SHEETS; throw new Error('not a spreadsheet'); } }); return { calls, convert }; }
-export function pc(root: string, name: string, svc = new StandInService(), o: { limit?: number; folders?: string[]; foldersNow?: () => string[] | null; convert?: Converter | null; shared?: Folder; atOnce?: number; index?: boolean } = {}) {
-  const sharedPath = path.join(root, 'shared'); const shared = o.shared ?? nodeFolder(sharedPath), local = nodeFolder(path.join(root, `local-${name}`)); const workPath = path.join(root, `work-${name}`);
-  const keeper = new StoreKeeper(svc, local, { limit: o.limit ?? 500, clock, recheckMs: 0 }); const done: string[] = []; const conv = standInConverter();
+  const sheets = async (file: string) => {
+    if (Buffer.from(fs.readFileSync(file)).equals(Buffer.from(MODEL))) return MODEL_SHEETS;
+    throw new Error('not a spreadsheet');
+  };
+  const convert: Converter = Object.assign(convertFile, { id, sheets });
+  return { calls, convert };
+}
+interface PcOptions {
+  limit?: number;
+  folders?: string[];
+  foldersNow?: () => string[] | null;
+  convert?: Converter | null;
+  shared?: Folder;
+  atOnce?: number;
+  index?: boolean;
+}
+export function pc(root: string, name: string, svc = new StandInService(), o: PcOptions = {}) {
+  const sharedPath = path.join(root, 'shared');
+  const shared = o.shared ?? nodeFolder(sharedPath);
+  const local = nodeFolder(path.join(root, `local-${name}`));
+  const workPath = path.join(root, `work-${name}`);
+  const keeper = new StoreKeeper(svc, local, { limit: o.limit ?? 500, clock, recheckMs: 0 });
+  const done: string[] = [];
+  const conv = standInConverter();
   // a short settle wait: the default 2 s is slept for real by every look that finds a change (#1441)
   const docs = nodeDocuments({
     settleMs: 50,
@@ -65,7 +138,10 @@ export function pc(root: string, name: string, svc = new StandInService(), o: { 
   return { docs, svc, keeper, done, shared, local, converted: conv.calls, work };
 }
 export const folder = (p: string) => ({ path: p, label: 'Data room', files: 0, size: '', indexed: 0, reviewed: 0 });
-export const val = <T,>(r: { ok: boolean; value?: T }) => { expect(r.ok).toBe(true); return r.value as T; };
+export const val = <T,>(r: { ok: boolean; value?: T }) => {
+  expect(r.ok).toBe(true);
+  return r.value as T;
+};
 /** the shared log of the PC called office, holding only these lines */
 export const keepLines = (root: string, lines: object[]) => {
   fs.mkdirSync(path.join(root, 'shared'), { recursive: true });
