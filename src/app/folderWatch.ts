@@ -105,8 +105,7 @@ async function look(
  */
 async function followRun(store: Store, dealId: string): Promise<Outcome> {
   const docs = store.services.docs;
-  let last = -1;
-  let since = Date.now();
+  const progress = { last: -1, since: Date.now() };
   let failures = 0;
   for (;;) {
     const d = store.get().deals[dealId];
@@ -121,31 +120,59 @@ async function followRun(store: Store, dealId: string): Promise<Outcome> {
     // the data room stopped answering: the next look reads it again
     if (p.value.stopped) return 'stopped';
     if (p.value.done) {
-      await record(store, dealId, p.value);
-      return 'finished';
+      const refusal = await record(store, dealId, p.value);
+      return refusal ? { failed: refusal } : 'finished';
     }
-    const got = p.value.folders.reduce((a, f) => a + f.indexed, 0);
-    if (got !== last) {
-      last = got;
-      since = Date.now();
-    } else if (Date.now() - since > FOLDER_CHECK.stuck) {
-      return 'gaveUp';
-    }
+    if (isStuck(progress, p.value.folders)) return 'gaveUp';
     await wait(FOLDER_CHECK.poll);
   }
 }
 
-/** the counts of a finished run, written to the deal only when they differ, so a look that changed nothing adds no change of its own */
-async function record(store: Store, dealId: string, p: { folders: Folder[]; log: string[] }) {
+/** whether the number of indexed files has stayed the same for longer than `FOLDER_CHECK.stuck` */
+function isStuck(progress: { last: number; since: number }, folders: Folder[]): boolean {
+  const got = folders.reduce((a, f) => a + f.indexed, 0);
+  if (got !== progress.last) {
+    progress.last = got;
+    progress.since = Date.now();
+    return false;
+  }
+  return Date.now() - progress.since > FOLDER_CHECK.stuck;
+}
+
+/**
+ * the counts of a finished run, written to the deal only when they differ, so a look that changed nothing adds no
+ * change of its own; gives the last refusal when every try was refused, and nothing when the counts were written or
+ * needed no writing
+ */
+async function record(
+  store: Store,
+  dealId: string,
+  p: { folders: Folder[]; log: string[] },
+): Promise<Failure | undefined> {
+  let refusal: Failure | undefined;
   for (let tries = 0; tries < control.limits.recordTries; tries++) {
-    const d = store.get().deals[dealId]; if (!d || d.stage !== 'ready') return;   // a folder added meanwhile is being indexed: watchIndexing writes the deal
+    const d = store.get().deals[dealId];
+    // a folder added meanwhile is being indexed: watchIndexing writes the deal
+    if (!d || d.stage !== 'ready') return undefined;
     const folders = withProgress(d.folders, p.folders);
-    if (folders.every((f, i) => f.files === d.folders[i].files && f.size === d.folders[i].size && f.indexed === d.folders[i].indexed)) break;
-    const w = await store.dispatch(RecordIndexingProgress, { dealId, folders, log: p.log.length ? p.log : d.log, done: true }, { quiet: true });
-    if (w.ok) break;
+    const same = folders.every((f, i) => f.files === d.folders[i].files && f.size === d.folders[i].size
+      && f.indexed === d.folders[i].indexed);
+    if (same) {
+      refusal = undefined;
+      break;
+    }
+    const log = p.log.length ? p.log : d.log;
+    const w = await store.dispatch(RecordIndexingProgress, { dealId, folders, log, done: true }, { quiet: true });
+    if (w.ok) {
+      refusal = undefined;
+      break;
+    }
+    refusal = w.error;
     await wait(control.timings.recordWait);
   }
-  store.forgetDrafts(dealId); void store.refreshProgress(dealId);
+  store.forgetDrafts(dealId);
+  void store.refreshProgress(dealId);
+  return refusal;
 }
 
 /**

@@ -6,7 +6,8 @@ import { freshenOutcome } from '../folderWatch';
 
 type Looked = 'same' | 'finished' | 'stopped' | 'gaveUp';
 
-const NOT_LOOKED = 'The deal is not ready, or its folders are not known on this PC';
+const NOT_LOOKED = 'The deal could not be looked at: it is not ready, its folders are not known on this PC, '
+  + 'the service cannot look for new documents, or the deal went away meanwhile';
 
 export const LookForNewDocuments = defineAction({
   name: 'LookForNewDocuments',

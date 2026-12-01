@@ -62,6 +62,18 @@ describe('the look for new documents action', () => {
     expect(store.get().deals[dealId].folders.map((folder) => folder.indexed)).toEqual([900, 420]);
   });
 
+  it('passes on the refusal when the counts cannot be written, not finished', async () => {
+    const { store, dealId } = await readyDeal(() => running);
+    const behind = store.get().deals[dealId].folders.map((folder) => ({ ...folder, indexed: 0 }));
+    await store.dispatch(RecordIndexingProgress, { dealId, folders: behind, log: [], done: true }, { quiet: true });
+    const refusal = { kind: 'rejected' as const, message: 'another PC wrote first' };
+    const realDispatch = store.dispatch.bind(store);
+    store.dispatch = (async (command: unknown, ...rest: unknown[]) => (
+      command === RecordIndexingProgress ? { ok: false, error: refusal } : (realDispatch as Function)(command, ...rest)
+    )) as typeof store.dispatch;
+    expect(await LookForNewDocuments.run(store, { dealId })).toEqual({ ok: false, error: refusal });
+  }, 20000);
+
   it('still sets the deal\'s counts to what was indexed when the service says same', async () => {
     const sameFreshen = () => async () => ok('same' as const);
     const { store, dealId } = await readyDeal(sameFreshen);
@@ -95,6 +107,7 @@ describe('the look for new documents action', () => {
     const { store, dealId } = await readyDeal(() => async () => ok('unknown' as const));
     const result = await LookForNewDocuments.run(store, { dealId });
     expect(result).toMatchObject({ ok: false, error: { kind: 'rejected' } });
+    expect(result.ok === false && result.error.message).toContain('the service cannot look for new documents');
   });
 
   it('is rejected while the deal is still being indexed', async () => {
