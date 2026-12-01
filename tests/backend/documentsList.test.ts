@@ -34,6 +34,8 @@ describe('list: every document of a deal still on it', () => {
     const mine = val(await a.docs.list!('d1')).find((d) => d.docId === attached.docId)!;
     expect(mine.name).toBe('Budget.pdf');
     expect(mine.folder).not.toBe(ATTACHED);
+    // the marker leads the folder, then the deal and the install that attached it, as `places` gives it
+    expect(mine.folder).toBe(`${ATTACHED}/d1/office`);
     expect(path.isAbsolute(mine.folder)).toBe(false);
     expect(mine.folder).toBe(val(await a.docs.places('d1', mine.docId))[0].folder);
   });
@@ -44,8 +46,12 @@ describe('list: every document of a deal still on it', () => {
     const a = await indexed(root, vdr);
     const listed = val(await a.docs.list!('d1'));
     expect(listed.length).toBe(5);
-    const first = val(await a.docs.places('d1', listed.find((d) => d.name.startsWith('Credit'))!.docId))[0];
-    expect(listed.filter((d) => d.name === first.name).map((d) => d.folder)).toEqual([first.folder]);
+    const docId = listed.find((d) => d.name.startsWith('Credit'))!.docId;
+    const [first, copy] = val(await a.docs.places('d1', docId));
+    expect(copy.folder).not.toBe(first.folder);
+    const mine = listed.filter((d) => d.docId === docId);
+    expect(mine.length).toBe(1);
+    expect(mine[0].folder).toBe(first.folder);
   });
 
   it('leaves out a document whose only folder was taken off the deal', async () => {
