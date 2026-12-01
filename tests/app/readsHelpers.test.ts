@@ -24,6 +24,13 @@ describe('resolveDeal', () => {
     for (const id of ids) expect(error?.message).toContain(id);
   });
 
+  it('trims and ignores case when it looks a name up', async () => {
+    const { made, ids, name } = await twoProsewares();
+    const error = refusal(resolveDeal(made.store, ` ${name.toUpperCase()} `));
+    expect(error?.kind).toBe('rejected');
+    for (const id of ids) expect(error?.message).toContain(id);
+  });
+
   it('takes the id of either deal', async () => {
     const { made, ids } = await twoProsewares();
     for (const id of ids) {
