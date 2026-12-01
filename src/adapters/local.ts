@@ -1,9 +1,14 @@
 import { KEPT_TEXT_KEY, type LocalStore } from '../ports';
-import { ok, fail } from '../domain/result';
+import { failedWith, fail, ok } from '../domain/result';
 
 const NS = 'dil/1/local/';
 /** Kept drafts retain the raw storage key and JSON used before they went through the port. */
 const KEPT_TEXT_STORAGE = 'dil/1/kept-drafts';
+
+/** A refused write: full when the browser says its quota is used up, otherwise what it threw (#1646). */
+const notWritten = (error: unknown) => ((error as { name?: string } | null)?.name === 'QuotaExceededError'
+  ? fail({ kind: 'storageFull', message: 'Browser storage is full' })
+  : failedWith('Browser storage could not be written to', error));
 
 /** JSON in localStorage. A value that fails to parse reads as null rather than throwing. */
 export class BrowserLocal implements LocalStore {
@@ -27,7 +32,9 @@ export class BrowserLocal implements LocalStore {
         this.ls.setItem(NS + key, JSON.stringify({ schema: 1, data: value }));
       }
       return ok(undefined);
-    } catch { return fail({ kind: 'storageFull', message: 'Browser storage is full' }); }
+    } catch (error) {
+      return notWritten(error);
+    }
   }
   watch(onChange: (key: string) => void) {
     const on = (e: StorageEvent) => { if (e.storageArea === this.ls && e.key?.startsWith(NS)) onChange(e.key.slice(NS.length)); };
