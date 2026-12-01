@@ -119,7 +119,10 @@ describe('the request a draft action', () => {
 
   it('refuses a question that is on another deal and drafts nothing for either deal', async () => {
     let calls = 0;
-    const store = make(async (input) => { calls++; return standIn(input); });
+    const store = make(async (input) => {
+      calls++;
+      return standIn(input);
+    });
     const dealA = await largeDeal(store, 50);
     const dealB = await largeDeal(store, 50, 'Contoso');
     const other = questionAt(store, dealB, 4);
@@ -131,7 +134,10 @@ describe('the request a draft action', () => {
 
   it('passes a refused request through unchanged and starts no model call', async () => {
     let calls = 0;
-    const store = make(async (input) => { calls++; return standIn(input); });
+    const store = make(async (input) => {
+      calls++;
+      return standIn(input);
+    });
     const dealId = await largeDeal(store, 50);
     const closed = questionAt(store, dealId, 5);
     await store.dispatch(SetQuestionStatus, { dealId, questionId: closed.id, status: 'closed' }, { quiet: true });
@@ -233,7 +239,10 @@ describe('the draft all action', { timeout: 60_000 }, () => {
 
   it('skips a question whose response is being typed, and asks the model nothing for it', async () => {
     const asked: string[] = [];
-    const store = make(async (input) => { asked.push(input.questionId); return standIn(input); });
+    const store = make(async (input) => {
+      asked.push(input.questionId);
+      return standIn(input);
+    });
     const dealId = await largeDeal(store, 60);
     const typing = questionAt(store, dealId, 10);
     typingIn.add(typing.id);
