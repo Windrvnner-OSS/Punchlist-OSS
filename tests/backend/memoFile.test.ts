@@ -50,6 +50,7 @@ describe.skipIf(!has)('the deal memo through LibreOffice', () => {
   it('says so when LibreOffice cannot make it', async () => {
     const broken = libreOfficeConverter({ soffice: '/nonexistent/soffice', timeoutMs: 5000 });
     const r = await libreOfficeSheets(broken).document!('<x/>');
-    expect(r.ok).toBe(false); if (!r.ok) expect(r.error.message).toBe('Couldn’t make the deal memo');
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error.message).toMatch(/^Couldn’t make the deal memo: .+/);
   });
 });
