@@ -15,7 +15,17 @@ let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${Strin
 async function setup(n: number) {
   const opts = { latency: [0, 0] as [number, number] };
   const repo = memRepo(clock.now, disk());
-  const store = new Store({ repo, ai: mockAi(opts, repo), docs: mockDocuments(opts), fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec, session: mockSession(opts), local: new MemoryLocal(), clock, ids });
+  const store = new Store({
+    repo,
+    ai: mockAi(opts, repo),
+    docs: mockDocuments(opts),
+    fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) },
+    sheets: csvCodec,
+    session: mockSession(opts),
+    local: new MemoryLocal(),
+    clock,
+    ids,
+  });
   await store.boot(); await store.dispatch(CreateDeal, { name: 'Datum', folders: [] });
   const dealId = Object.values(store.get().deals)[0].id; await store.loadDeal(dealId);
   for (let i = 0; i < n; i++) await store.dispatch(CreateFinding, { dealId, title: `Finding ${i + 1}`, workstream: 'Legal' });

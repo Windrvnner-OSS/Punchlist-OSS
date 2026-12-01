@@ -31,7 +31,17 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 function make(over: { ai?: Partial<AiService>; docs?: Partial<DocumentService>; kv?: Disk; local?: LocalStore; repo?: MemRepo } = {}) {
   const opts = { latency: [0, 0] as [number, number] }; const kv = over.kv ?? disk(); const local = over.local ?? new MemoryLocal();
   const repo = over.repo ?? memRepo(clock.now, kv);                     // a second window of the same PC shares its store
-  const store = new Store({ repo, ai: { ...mockAi(opts, repo), ...over.ai }, docs: { ...mockDocuments(opts), ...over.docs }, fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec, session: mockSession(opts), local, clock, ids });
+  const store = new Store({
+    repo,
+    ai: { ...mockAi(opts, repo), ...over.ai },
+    docs: { ...mockDocuments(opts), ...over.docs },
+    fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) },
+    sheets: csvCodec,
+    session: mockSession(opts),
+    local,
+    clock,
+    ids,
+  });
   return { store, kv, repo, local };
 }
 async function deal(store: Store, name = 'Datum') { await store.boot(); await store.dispatch(CreateDeal, { name, folders: [] }); const id = Object.values(store.get().deals).find((d) => d.name === `Project ${name}`)!.id; await store.loadDeal(id); return id; }

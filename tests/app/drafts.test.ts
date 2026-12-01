@@ -20,7 +20,17 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const foundDraft: AiService['draft'] = async (i) => ok({ status: 'found', text: `The documents bear on this: ${i.questionText}`, sources: [{ doc: 'Information memorandum.pdf', loc: 'p. 22', docId: 'doc_im' }, { doc: 'Credit agreement (draft 1).pdf', loc: 'p. 142', docId: 'doc_fa' }] });
 function make(ai?: Partial<AiService>, kv = disk()) {
   const opts = { latency: [0, 0] as [number, number] };
-  const store = new Store({ repo: memRepo(clock.now, kv), ai: { ...mockAi(opts), draft: foundDraft, ...ai }, docs: mockDocuments(opts), fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec, session: mockSession(opts), local: new MemoryLocal(), clock, ids });
+  const store = new Store({
+    repo: memRepo(clock.now, kv),
+    ai: { ...mockAi(opts), draft: foundDraft, ...ai },
+    docs: mockDocuments(opts),
+    fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) },
+    sheets: csvCodec,
+    session: mockSession(opts),
+    local: new MemoryLocal(),
+    clock,
+    ids,
+  });
   return { store, kv };
 }
 async function dealWithQuestion(store: Store, text = 'Please confirm the lock-up test.') {
@@ -261,7 +271,17 @@ describe('the firm name', () => {
   });
   it('preferences saved with a firm name from before load without it', async () => {
     const local = new MemoryLocal(); local.write('prefs', { theme: 'dark', model: null, firm: 'Old Name' });
-    const store = new Store({ repo: memRepo(clock.now), ai: mockAi({ latency: [0, 0] }), docs: mockDocuments({ latency: [0, 0] }), fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec, session: mockSession({ latency: [0, 0] }), local, clock, ids });
+    const store = new Store({
+      repo: memRepo(clock.now),
+      ai: mockAi({ latency: [0, 0] }),
+      docs: mockDocuments({ latency: [0, 0] }),
+      fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) },
+      sheets: csvCodec,
+      session: mockSession({ latency: [0, 0] }),
+      local,
+      clock,
+      ids,
+    });
     await store.boot(); expect(store.get().prefs.theme).toBe('dark'); expect('firm' in store.get().prefs).toBe(false);
   });
 

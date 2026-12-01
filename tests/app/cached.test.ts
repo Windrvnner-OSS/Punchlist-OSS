@@ -24,7 +24,17 @@ let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZY${Strin
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 function make(over: { opts?: Partial<MockOptions>; ai?: Partial<AiService>; docs?: Partial<DocumentService> } = {}) {
   const opts: MockOptions = { latency: [0, 0], ...over.opts }; const repo = memRepo(clock.now);
-  const store = new Store({ repo, ai: { ...mockAi(opts, repo), ...over.ai }, docs: { ...mockDocuments(opts), ...over.docs }, fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec, session: mockSession(opts), local: new MemoryLocal(), clock, ids });
+  const store = new Store({
+    repo,
+    ai: { ...mockAi(opts, repo), ...over.ai },
+    docs: { ...mockDocuments(opts), ...over.docs },
+    fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) },
+    sheets: csvCodec,
+    session: mockSession(opts),
+    local: new MemoryLocal(),
+    clock,
+    ids,
+  });
   return { store, repo, opts };
 }
 async function dealWithFindings(m: ReturnType<typeof make>, name = 'Datum') {

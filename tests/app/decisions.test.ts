@@ -43,7 +43,17 @@ const ODD: Sheet[] = [{ name: 'Cover', grid: [['Project Proseware'], ['Confident
 const codec: SpreadsheetCodec = { ...csvCodec, async read(bytes, name, opts) { if (name !== 'odd.xlsx') return csvCodec.read(bytes, name, opts); const t = tableFrom(ODD, opts); return t ? { ok: true, value: t } : { ok: false, error: { kind: 'invalid', message: 'The file has no rows' } }; } };
 function make(local = new MemoryLocal(), ai: Record<string, unknown> = {}) {
   const opts: MockOptions = { latency: [0, 0] }; const repo = memRepo(clock.now);
-  const store = new Store({ repo, ai: { ...mockAi(opts, repo), ...ai } as any, docs: mockDocuments(opts), fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: codec, session: mockSession(opts), local, clock, ids });
+  const store = new Store({
+    repo,
+    ai: { ...mockAi(opts, repo), ...ai } as any,
+    docs: mockDocuments(opts),
+    fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) },
+    sheets: codec,
+    session: mockSession(opts),
+    local,
+    clock,
+    ids,
+  });
   return { store, repo, opts, local };
 }
 async function deal(m: ReturnType<typeof make>, name: string, firstPass = false) {
