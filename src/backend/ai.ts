@@ -2349,7 +2349,14 @@ export function nodeAi(o: AiOptions) {
       const said = (list: typeof i.history) => list.map((m) => `${m.role === 'me' ? 'Person' : 'You'}: ${m.text}`).join('\n');
       const history = said(i.history.slice(-control.limits.historyTurns));
       // the chat agent works it out in turns, with search and read (agent.ts); how much was read goes back with the answer, so that "none" is never taken to mean none in the whole data room
-      return agent.answer({ deals, withDeal: !i.dealId, model: i.model, message: i.message, about, history, must, ...(i.runId ? { runId: i.runId } : {}), ...(i.conversation ? { conversation: i.conversation } : {}), ...(i.thread ? { thread: i.thread } : {}), ...(o.service.converse && i.history.length ? { transcript: said(i.history) } : {}) });
+      return agent.answer({
+        deals, withDeal: !i.dealId, model: i.model, message: i.message, about, history, must,
+        ...(i.runId ? { runId: i.runId } : {}),
+        ...(i.conversation ? { conversation: i.conversation } : {}),
+        ...(i.thread ? { thread: i.thread } : {}),
+        ...(i.addQuestions ? { addQuestions: i.addQuestions } : {}),
+        ...(o.service.converse && i.history.length ? { transcript: said(i.history) } : {}),
+      });
     },
     async research(runId) { return ok(agent.progress(runId)); },
     async stop(runId) { return ok(agent.stop(runId)); },

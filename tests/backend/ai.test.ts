@@ -229,6 +229,19 @@ async function deal(repo: Repository, id = 'd1', name = 'Project Proseware') { v
 async function finding(repo: Repository, id: string, title: string, extra: object = {}) { val(await repo.transaction({ writes: [{ kind: 'finding', id, data: { id, dealId: 'd1', title, workstream: 'Legal', status: 'open', body: ['As written. [1]'], sources: [], ...extra }, expectedRev: null }], index: { dealId: 'd1', add: [{ kind: 'finding', id }] } })); }
 
 describe('answers', () => {
+  it('passes the app\'s check for pasted questions to the chat agent, the list as the model gave it', async () => {
+    const credit = doc(1, 'Credit Agreement.pdf', { summary: 'Senior credit agreement.' });
+    const given = ['Is the lock-up ratio 1.2x?', 'Is the lender’s consent needed?'];
+    const add = vi.fn(() => 'This batch: accepted 2, refused 0.');
+    const s = setup(() => ({ text: 'Took 2.', sources: [] }), { d1: [credit] }, {
+      turn: (c): unknown => (c.prompt.includes('accepted 2') ? { text: 'Took 2.', sources: [] }
+        : { tool: 'add_questions', questions: given }),
+    });
+    const answered = val(await s.ai.answer(ask(given.join('\n'), { addQuestions: add })));
+    expect(add).toHaveBeenCalledWith(expect.objectContaining({ questions: given }));
+    expect(answered.text).toContain('Took 2');
+  });
+
   it("sends a Word draft's tracked changes, read from the file, with the draft", async () => {
     const D = doc(51, 'SPA draft.docx', { tracked: 2 }); const asked: string[] = [];
     const changes: AiDocs['changes'] = async (_d, id) => { asked.push(id); return { ok: true, value: { tracked: 2, complete: false, passages: [{ before: 'The ratio is 1.15x.', after: 'The ratio is 1.20x.', changes: [{ kind: 'delete', by: 'sroe', at: '2026-10-01T10:00:00', text: '1.15x' }, { kind: 'insert', by: 'sroe', at: '2026-10-01T10:00:00', text: '1.20x' }] }] } }; };

@@ -68,7 +68,7 @@ import { AgentRun } from './agentRun';
 import { catchUp, pageNumber, search, type What } from './agentSearch';
 import { FolderMemory, FolderReader } from './agentFolder';
 import { askTurn, KeptConversation, type Turn } from './agentTalk';
-import { inlineTools, NATIVE_TOOLS, toolSpecs } from './agentPrompts';
+import { inlineTools, nativeTools, toolSpecs } from './agentPrompts';
 import { questionIdsIn, questionsForIds } from './qaRow';
 import { docsUnusable } from './recordIds';
 
@@ -243,6 +243,7 @@ class Answering {
   /** the pieces of this turn's prompt */
   private turnOf(turnNumber: number, last: boolean, files: string[], listing: string): Turn {
     const { kit } = this;
+    const adding = !!this.question.addQuestions;
     const docLine = (s: Sent) => this.run.docLine(s);
     const ending = this.stopped
       ? ' The person stopped the research: answer now from what you have, with no tool, and say what was not looked at.'
@@ -254,9 +255,9 @@ class Answering {
       listing,
       turnLine,
       docLine,
-      system: `${inlineTools(this.limits.width)}\n\n${kit.rules}`,
-      native: NATIVE_TOOLS,
-      specs: toolSpecs(this.limits.width),
+      system: `${inlineTools(this.limits.width, adding)}\n\n${kit.rules}`,
+      native: nativeTools(adding),
+      specs: toolSpecs(this.limits.width, adding),
       keys: REPLY_KEYS,
       shape: REPLY_SHAPE,
       unusable: async (text) => (await this.namesUnknownQuestion(text)) || this.namesUnopenedDoc(text),
@@ -307,6 +308,17 @@ class Answering {
     ].join('');
   }
 
+  /**
+   * the add_questions tool: the model's list goes to the app's check as given, since a text the model changed is a
+   * text the person did not write; what the check says goes back to the model
+   */
+  private addQuestions(reply: Record<string, unknown>): string {
+    const step = this.run.step({ kind: 'search', text: 'Took pasted questions for the Q&A log' });
+    const told = this.question.addQuestions!(reply);
+    Object.assign(step, { result: 'to be added when the answer is done', done: true });
+    return `The questions you sent: ${told}`;
+  }
+
   /** the tool the main session asked for, used; what it found, for the next turn */
   private async useTool(tool: string, reply: Record<string, unknown>): Promise<string> {
     if (this.stopped) return 'The person stopped the research before this tool was used.';
@@ -330,6 +342,7 @@ class Answering {
       return this.folders.read(said, lookFor, agreed);
     }
     if (tool === 'brief') return catchUp(this.run);
+    if (tool === 'add_questions' && this.question.addQuestions) return this.addQuestions(reply);
     return `There is no tool "${tool}": use "search", "read", "folder" or "brief", or answer.`;
   }
 

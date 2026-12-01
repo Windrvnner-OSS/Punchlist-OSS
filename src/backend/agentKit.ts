@@ -157,6 +157,12 @@ export interface AgentQuestion {
   transcript?: string;
   /** the conversation this question is in, as the window names it: what a folder read carries on in */
   conversation?: string;
+  /**
+   * Given only in a deal's own conversation: the app's check of the question texts the model proposes from what the
+   * person pasted. It is passed the tool's input as the model gave it and tells the model what it took
+   * (app/pastedQuestions.ts).
+   */
+  addQuestions?: (input: unknown) => string;
 }
 /** an answer being worked on: its steps so far, when it started, and whether the person has stopped it */
 export type Run = { steps: ResearchStep[]; t0: number; stopped: boolean };

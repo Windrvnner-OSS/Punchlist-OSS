@@ -32,6 +32,11 @@ const FOLDER_WHEN = 'Have every document in a folder read, the most important fi
 const FOLDER_NAMED = 'Name the folder as it is named in the data room, or as the question names it.';
 const BRIEF_HELP = 'Have the deal\'s open findings summed up in two short paragraphs: what matters most and why. '
   + 'Use it when you are asked to catch up on a deal or for an overview of where it stands.';
+const ADD_HELP = 'Add the questions the person pasted into this conversation to this deal\'s Q&A log. Pass them as '
+  + '"questions", a list of texts, each copied exactly as the person wrote it, with the same spelling, spacing, '
+  + 'punctuation and numbering: a text you changed is refused. Send about a hundred at a time until every question of '
+  + 'the paste has been sent. The result says what was taken and how much of the paste is not yet in any question. '
+  + 'The questions are added when you answer: say how many you took.';
 const OFFER_HELP = 'When the person asks to start a new deal, to open a page of a deal, to add all unresolved items to '
   + 'the Q&A log, or to log a question, answer briefly and offer that action: the app shows it as a button under your '
   + 'answer, and nothing happens until the person presses it. For "log question", draft the question in "question". '
@@ -40,7 +45,7 @@ const FOLDER_RESULT = 'You get what each batch of its documents says, with docum
   + 'only once the person has agreed: you are told when to ask them, and then';
 
 /** the tools as JSON blocks in the reply (`inline`): the system prompt of every turn */
-export const inlineTools = (width: number) => [
+export const inlineTools = (width: number, adding = false) => [
   `${ROLE} Each turn, reply with one JSON object and nothing else, one of these:`,
   '{"tool": "search", "what": "documents" | "findings" | "qa" | "all", "query": "a few words to search for", '
     + '"page": 1, "notes": "what you have learned so far, with document and page"}',
@@ -51,6 +56,10 @@ export const inlineTools = (width: number) => [
   `  ${FOLDER_WHEN} ${FOLDER_NAMED} ${FOLDER_RESULT} add "all": true once they have.`,
   '{"tool": "brief", "notes": "…"}',
   `  ${BRIEF_HELP}`,
+  ...(adding ? [
+    '{"tool": "add_questions", "questions": ["a question, exactly as the person wrote it"], "notes": "…"}',
+    `  ${ADD_HELP}`,
+  ] : []),
   '{"text": "the answer, with [n] markers", "sources": [{"doc": "its id", "page": 12, "quote": "a few words from that '
     + 'page"}], "offer": {"action": "new deal" | "open page" | "add unresolved" | "log question", "deal": "…", '
     + '"page": "overview" | "findings" | "checklist" | "qa", "question": "…"}}',
@@ -60,8 +69,8 @@ export const inlineTools = (width: number) => [
 ].join('\n');
 
 /** the same tools, called natively (`native` and `hybrid`): the model calls one each turn */
-export const NATIVE_TOOLS = [
-  `${ROLE} Each turn, call one tool: search, read, folder, brief or answer.`,
+export const nativeTools = (adding = false) => [
+  `${ROLE} Each turn, call one tool: search, read, folder, brief${adding ? ', add_questions' : ''} or answer.`,
   CITE_RULE,
   '"notes" carry what you have learned from one turn to the next.',
 ].join('\n');
@@ -95,8 +104,22 @@ const answerOffer = {
   required: ['action'],
 };
 
+/** the tool that adds the questions a person pasted (app/pastedQuestions.ts), offered where the app can check them */
+const ADD_QUESTIONS_SPEC: ToolSpec = {
+  name: 'add_questions',
+  description: ADD_HELP,
+  parameters: {
+    type: 'object',
+    properties: {
+      questions: { type: 'array', items: { type: 'string' }, description: 'Exactly as written.' },
+      notes,
+    },
+    required: ['questions'],
+  },
+};
+
 /** the tools as the service's own function tools */
-export const toolSpecs = (width: number): ToolSpec[] => [
+export const toolSpecs = (width: number, adding = false): ToolSpec[] => [
   {
     name: 'search',
     description: SEARCH_HELP,
@@ -139,6 +162,7 @@ export const toolSpecs = (width: number): ToolSpec[] => [
     description: BRIEF_HELP,
     parameters: { type: 'object', properties: { notes } },
   },
+  ...(adding ? [ADD_QUESTIONS_SPEC] : []),
   {
     name: 'answer',
     description: 'Your answer, once you have what you need, with [n] markers for its sources.',
