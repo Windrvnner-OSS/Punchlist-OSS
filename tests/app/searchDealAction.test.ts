@@ -141,7 +141,7 @@ describe('the search deal action', () => {
     const fresh = make({ repo: made.repo, ai: { checklist } }).store;
     await fresh.boot();
     // the checklist view's failed read stays cached for the deal
-    expect(refusal(await SearchDeal.run(fresh, { dealId: made.first, query: 'escrow' })).message).toBe('down');
+    expect(refusal(await SearchDeal.run(fresh, { dealId: made.first, query: 'escrow' }))?.message).toBe('down');
     const items = [{ text: 'Escrow agreement', from: [{ layer: 'deal' as const, value: '' }] }];
     expect((await fresh.dispatch(AddDealItems, { dealId: made.first, items })).ok).toBe(true);
     const result = await SearchDeal.run(fresh, { dealId: made.first, query: 'escrow agreement' });
