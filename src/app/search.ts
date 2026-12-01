@@ -163,8 +163,7 @@ function gather(s: State, query: string, itemsShown: number, dealId?: string): {
   const has = (...parts: (string | number)[]) => { const t = fold(parts.join(' ')); return t.includes(l) || (lq.length >= 3 && squash(t).includes(lq)); };
   const twinOf = dealTwinLabels(Object.values(s.deals));
   const itemsOf = itemsByDeal(s.items);
-  // the person's own deals: others are joined through Add deal
-  for (const d of dealsToWalk(s, dealId)) {
+  for (const d of dealsToWalk(s, dealId)) {   // the person's own deals: others are joined through Add deal
     // a deal that shares its name says on its second line only what differs, as the sidebar does; the hover gives both
     if (!l || has(d.name, d.target, d.counterparty, d.product, d.sector, d.technology)) {
       const focus = twinOf(d, 'focus');

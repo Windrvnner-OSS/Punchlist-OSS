@@ -20,7 +20,7 @@ function chosenFolders(deal: Deal, paths: string[]): Result<Folder[]> {
   return ok(chosen);
 }
 
-/** The start of the run: a start that throws is a failed result; `undefined` means the deal went while the service was asked. */
+/** The start of the run: a start that throws is a failed result; `undefined` means the deal went while asked. */
 async function startRun(store: Store, dealId: string, folders: Folder[]): Promise<Result<unknown>> {
   return settled(async () => (await beginIndexing(store, dealId, folders)) ?? ok(undefined));
 }

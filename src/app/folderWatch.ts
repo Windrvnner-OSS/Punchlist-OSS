@@ -119,13 +119,16 @@ async function followRun(store: Store, dealId: string): Promise<Outcome> {
     failures = 0;
     // the data room stopped answering: the next look reads it again
     if (p.value.stopped) return 'stopped';
-    if (p.value.done) {
-      const refusal = await record(store, dealId, p.value);
-      return refusal ? { failed: refusal } : 'finished';
-    }
+    if (p.value.done) return finished(store, dealId, p.value);
     if (isStuck(progress, p.value.folders)) return 'gaveUp';
     await wait(FOLDER_CHECK.poll);
   }
+}
+
+/** the end of a run: finished once its counts are on the deal, else the refusal of their write */
+async function finished(store: Store, dealId: string, p: { folders: Folder[]; log: string[] }): Promise<Outcome> {
+  const refusal = await record(store, dealId, p);
+  return refusal ? { failed: refusal } : 'finished';
 }
 
 /** whether the number of indexed files has stayed the same for longer than `FOLDER_CHECK.stuck` */
