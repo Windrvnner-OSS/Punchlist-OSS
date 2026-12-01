@@ -52,9 +52,11 @@ vi.mock('../../src/app/qaImport', async (original) =>
 vi.mock('../../src/app/transfer', async (original) => swapped.wrap(await original(), ['exportQuestions']));
 
 const screens: HTMLDivElement[] = [];
-// A few tests inject a rejection from a store-level call that catches its own failures today (dispatch, retryBoot,
-// the import release, a save callback), only to see the busy mark end. Their rethrow is ignored here, not asserted.
-// Every rejection a port can produce is tested at the port, with the text shown.
+// Four tests inject a rejection no port can produce, and only check that the busy mark ends; their rethrow is
+// ignored here, not asserted: 'Close settled' (closeSettledQuestions), 'Resolve two versions' (keepResponseVersion)
+// and 'Keep a version of a clash' (store.dispatch) all end in Store.dispatch, which turns a throw into a failed result
+// (store.ts:381 and :396), and 'Start-up failure' (retryBoot) ends in Store.boot, which catches its own failures
+// (store.ts:1530). Every rejection a port can produce is tested at the port, with its text shown.
 const ignoreRejection = () => {};
 beforeAll(() => {
   vi.stubGlobal('ResizeObserver', class {
@@ -290,6 +292,12 @@ async function pickFile(host: HTMLElement) {
   await inAct(() => input.dispatchEvent(new Event('change', { bubbles: true })));
   await inAct(() => settle());
 }
+/** A send that did not finish leaves a submission with the kept file: the next read or clear must release it. */
+function keepSubmission(dealId: string) {
+  const key = importKey.qa(dealId);
+  const kept = keptImport(key) as { table: unknown; choices: unknown };
+  keepImport(key, { submission: { key: 'qa-import:one', table: kept.table, choices: kept.choices, rows: [] } });
+}
 const readingLine = (host: HTMLElement) => host.textContent?.includes('Reading the file');
 
 describe('Q&A import', () => {
@@ -308,16 +316,21 @@ describe('Q&A import', () => {
     await vi.waitFor(() => expect(host.querySelector('#im-go')).not.toBeNull());
   });
 
-  it('stops importing when keeping the file rejects, and the next file reads', async () => {
+  it('stops importing and says why when keeping the file rejects, and the next file reads', async () => {
     const { store, dealId } = await bigDeal();
-    const calls = { count: 0 };
-    plan.replaceQaImport = reject(calls, 'replaceQaImport');
     const host = await mount(store, <ImportDialog dealId={dealId} />);
     await vi.waitFor(() => expect(host.querySelector('#im-file')).not.toBeNull());
     await pickFile(host);
+    await vi.waitFor(() => expect(host.querySelector('#im-go')).not.toBeNull());
+    keepSubmission(dealId);
+    await click(button(host, '#im-back'));
+    const read = store.services.repo.list;
+    const calls = rejectingPort(store.services.repo, 'list');
+    await pickFile(host);
     expect(calls.count).toBe(1);
+    expect(host.textContent).toContain('list rejected');
     expect(host.querySelector<HTMLButtonElement>('.x[aria-label="Close"]')?.disabled).toBe(false);
-    delete plan.replaceQaImport;
+    store.services.repo.list = read;
     await pickFile(host);
     await vi.waitFor(() => expect(host.querySelector('#im-go')).not.toBeNull());
   });
@@ -328,9 +341,7 @@ describe('Q&A import', () => {
     await vi.waitFor(() => expect(host.querySelector('#im-file')).not.toBeNull());
     await pickFile(host);
     await vi.waitFor(() => expect(host.querySelector('#im-go')).not.toBeNull());
-    const key = importKey.qa(dealId);
-    const kept = keptImport(key) as { table: unknown; choices: unknown };
-    keepImport(key, { submission: { key: 'qa-import:one', table: kept.table, choices: kept.choices, rows: [] } });
+    keepSubmission(dealId);
     const calls = rejectingPort(store.services.repo, 'list');
     const startOver = async () => {
       await click(button(host, '#im-restart'));
