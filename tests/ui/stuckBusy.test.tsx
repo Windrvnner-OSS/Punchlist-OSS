@@ -7,7 +7,7 @@ import { act } from 'preact/test-utils';
 import { useLayoutEffect } from 'preact/hooks';
 import './keptTextSession';
 import { MemoryKeptImports } from '../../src/adapters/keptImports';
-import { initializeKeptImports, keptImportsReady } from '../../src/app/keptImports';
+import { importKey, initializeKeptImports, keepImport, keptImport, keptImportsReady } from '../../src/app/keptImports';
 import { sendSave } from '../../src/app/saveOut';
 import { StoreContext } from '../../src/ui/hooks';
 import { useSaveOut } from '../../src/ui/saveOut';
@@ -322,20 +322,23 @@ describe('Q&A import', () => {
     await vi.waitFor(() => expect(host.querySelector('#im-go')).not.toBeNull());
   });
 
-  it('stops importing when Start over rejects, and Start over works on the next click', async () => {
+  it('stops importing and says why when Start over rejects, and Start over works on the next click', async () => {
     const { store, dealId } = await bigDeal();
     const host = await mount(store, <ImportDialog dealId={dealId} />);
     await vi.waitFor(() => expect(host.querySelector('#im-file')).not.toBeNull());
     await pickFile(host);
     await vi.waitFor(() => expect(host.querySelector('#im-go')).not.toBeNull());
-    const calls = { count: 0 };
-    plan.clearQaImport = reject(calls, 'clearQaImport');
+    const key = importKey.qa(dealId);
+    const kept = keptImport(key) as { table: unknown; choices: unknown };
+    keepImport(key, { submission: { key: 'qa-import:one', table: kept.table, choices: kept.choices, rows: [] } });
+    const calls = rejectingPort(store.services.repo, 'list');
     const startOver = async () => {
       await click(button(host, '#im-restart'));
       await click(button(host, '#im-restart-ask-go'));
     };
     await startOver();
     expect(calls.count).toBe(1);
+    expect(host.textContent).toContain('list rejected');
     expect(host.querySelector<HTMLButtonElement>('.x[aria-label="Close"]')?.disabled).toBe(false);
     await startOver();
     expect(calls.count).toBe(2);

@@ -12,13 +12,14 @@ import { attachFiles, chipsSendable } from '../../src/app/attachments';
 import { openNewDeal, readDealFolder } from '../../src/app/dealFolders';
 import { submitDealForm } from '../../src/app/dealSetup';
 import { responseMergeView, selectResponseMerge, watchResponseMerges } from '../../src/app/drafting';
-import { initializeKeptImports, keptImportsReady } from '../../src/app/keptImports';
+import { importKey, initializeKeptImports, keepImport, keptImportsReady } from '../../src/app/keptImports';
 import { initializeKeptText } from '../../src/app/keptText';
 import { QaImportLayout } from '../../src/app/qaImportLayout';
 import { locate, openLocate, useLocated } from '../../src/app/relink';
 import { submitUnresolved } from '../../src/app/addUnresolved';
 import { ChecklistStanding } from '../../src/app/actions/checklistStanding';
-import { readImportBytes, type ImportTable } from '../../src/app/transfer';
+import { clearQaImport } from '../../src/app/qaImport';
+import { readImportBytes, readImportFile, type ImportTable } from '../../src/app/transfer';
 import { fail, ok } from '../../src/domain/result';
 import { tableFrom } from '../../src/domain/sheets';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
@@ -475,5 +476,34 @@ describe('a checklist or review read that rejects', () => {
     await settle();
     expect(slice()).toBe(before);
     expect(unhandled).toEqual([]);
+  });
+});
+
+describe('releasing a kept Q&A import', () => {
+  beforeEach(async () => {
+    initializeKeptImports(new MemoryKeptImports());
+    await keptImportsReady;
+  });
+
+  /** A kept import with a submission, as one left after a send that did not finish. */
+  async function keptWithSubmission(made: ReturnType<typeof make>, dealId: string) {
+    const file = { name: 'log.csv', arrayBuffer: async () => new TextEncoder().encode('Question\nA?\n').buffer };
+    const table = await readImportFile(made.store, file as never);
+    if (!table.ok) throw new Error(table.error.message);
+    const key = importKey.qa(dealId);
+    const choices = { mapping: table.value.mapping, path: null, mode: 'merge', answered: false, makeLog: false,
+      touched: false };
+    const submission = { key: 'qa-import:one', table: table.value, choices, rows: [] };
+    keepImport(key, { table: table.value, choices, submission });
+    return key;
+  }
+
+  it('is a failed result with its own text when the repository rejects', async () => {
+    const made = make();
+    const dealId = await largeDeal(made);
+    const key = await keptWithSubmission(made, dealId);
+    rejecting(made.store.services.repo, 'list');
+    const cleared = await clearQaImport(made.store, key);
+    expect(cleared.ok === false && cleared.error.message).toBe('list rejected');
   });
 });
