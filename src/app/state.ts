@@ -112,6 +112,8 @@ export interface UiState {
     | { name: 'chat'; dealId?: DealId; /** which conversation; none for the first one */ conv?: string } | { name: 'question'; dealId: DealId; questionId: QuestionId };
   /** index into the open conversation's document list; null = reading mode closed */
   doc: number | null;
+  /** how many times a document has been opened, so the panel can return a document opened again to its cited page */
+  docOpens: number;
   /** a document opened from a follow-up answer: shown on its own, outside the list and the stepping order */
   /** `back` is the page to return to when the document is closed, for one opened from a page that has no reader of its own;
    *  `backFocus` lists what to focus there, in order of preference (CSS selectors) */
@@ -263,6 +265,7 @@ export const initialState = (can = capabilities()): State => ({
     route: { name: 'home' },
     doc: null,
     docAside: null,
+    docOpens: 0,
     side: null,
     notThese: [],
     verdicts: {},

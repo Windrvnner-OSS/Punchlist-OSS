@@ -232,6 +232,55 @@ async function workbookSwitch() {
   say('a-page-without-an-image-steps-too', off.cnt === 'Not cited' && /^p\. \d+ of \d+$/.test(off.loc), JSON.stringify(off));
   await ctx.close(); }
 
+// 9b a citation clicked again opens its cited page again, wherever the reader went since
+{ const { ctx, page } = await reading();
+  const cited = await bar(page);
+  const n = +/p\. (\d+)/.exec(cited.loc)[1];
+  await page.keyboard.press('PageDown');
+  await ready(page, n + 1);
+  await page.click('.opening .ref .rb');
+  await ready(page, n).catch(() => {});
+  const again = await bar(page);
+  say('a-citation-clicked-again-returns-to-its-cited-page',
+    again.loc === cited.loc && again.cnt === cited.cnt, JSON.stringify({ cited, again }));
+  await page.evaluate(() => { document.querySelector('.docbody').scrollTop = 300; });
+  await page.click('.opening .ref .rb');
+  await page.waitForFunction(() => document.querySelector('.docbody').scrollTop === 0, null, { timeout: 5000 })
+    .catch(() => {});
+  const top = await page.evaluate(() => document.querySelector('.docbody').scrollTop);
+  say('a-citation-clicked-again-returns-to-the-top-of-its-page', top === 0, String(top));
+  await ctx.close(); }
+
+// 9c the same for a document opened on its own, and a spreadsheet keeps its highlighted cell in view
+{ const { ctx, page, id } = await reading();
+  const openOwn = () => page.evaluate(() => {
+    const pdf = Object.values(store.get().findings).flatMap((f) => f.sources).find((x) => /\.pdf$/i.test(x.doc));
+    store.ui({ docAside: { doc: pdf.doc, docId: pdf.docId, loc: 'p. 41', from: 'test' } });
+  });
+  await openOwn();
+  await ready(page, 41);
+  await page.keyboard.press('PageDown');
+  await ready(page, 42);
+  await openOwn();
+  await ready(page, 41).catch(() => {});
+  const again = await bar(page);
+  say('a-document-opened-on-its-own-is-back-at-its-cited-page-when-opened-again',
+    again.loc === 'p. 41' && again.cnt !== 'Not cited', JSON.stringify(again));
+  await page.evaluate((dealId) => {
+    const sheet = Object.values(store.get().findings).filter((finding) => finding.dealId === dealId)
+      .flatMap((finding) => finding.sources).find((ref) => ref.doc === 'Financial model.xlsx');
+    window.__openSheet = () => store.ui({ docAside: { ...sheet, from: 'test' } });
+    window.__openSheet();
+  }, id);
+  await page.waitForSelector('.docbody .sheet', { timeout: 8000 });
+  const first = await sheetPosition(page);
+  await page.evaluate(() => window.__openSheet());
+  await page.waitForTimeout(300);
+  const second = await sheetPosition(page);
+  say('a-spreadsheet-opened-again-keeps-its-cell-in-view',
+    first.visible && second.visible && second.top === first.top, JSON.stringify({ first, second }));
+  await ctx.close(); }
+
 // 10 a spreadsheet has no pages to step through: no page arrows
 { const { ctx, page, id } = await reading({ pdf: false });
   await page.evaluate((dealId) => {

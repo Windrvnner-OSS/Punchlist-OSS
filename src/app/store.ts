@@ -220,6 +220,9 @@ const isKeptNotice = (x: unknown): x is KeptNotice => {
   return typeof notice?.text === 'string' && (notice.glyph === 'done' || notice.glyph === 'warn');
 };
 
+/** A patch that sets a document to read, listed (`doc`, index 0 included) or on its own (`docAside`), opens one. */
+const opensDocument = (patch: Partial<State['ui']>) => patch.doc != null || patch.docAside != null;
+
 export class Store {
   private state: State;
   private listeners = new Map<Listener, boolean>();
@@ -295,7 +298,8 @@ export class Store {
   /** UI-only state (route, selection, filters, toasts). Never touches records. */
   ui(patch: Partial<State['ui']> | ((ui: State['ui']) => Partial<State['ui']>)) {
     const p = typeof patch === 'function' ? patch(this.state.ui) : patch;
-    this.set({ ...this.state, ui: { ...this.state.ui, ...p } });
+    const docOpens = this.state.ui.docOpens + (opensDocument(p) ? 1 : 0);
+    this.set({ ...this.state, ui: { ...this.state.ui, ...p, docOpens } });
   }
   /** How long a toast stays. Long enough to read it and reach Undo; the count stops while the pointer or focus is on it. */
   static readonly TOAST_MS = 8000;
