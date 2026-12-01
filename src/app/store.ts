@@ -230,7 +230,7 @@ export class Store {
   /**
    * The person's own saves in this window that could not be written (UNWRITTEN), by operation. In the window each reads as
    * failed, with Retry; its journal entry stays pending, so if the app is closed first the next start offers it as
-   * interrupted, with Retry and Discard. The app does not make them by itself: only a person changes a record. A
+   * interrupted, with Retry and Discard. The app does not make them by itself: they are a person's own edits. A
    * field sends its own text again once the app is connected (editField.tsx), and a field's save that goes through
    * settles every earlier one of that field still waiting (`settleField`). A save sent again from where its caller kept it
    * (the same idempotency key) settles the one it repeats. The value is that key, if any.
