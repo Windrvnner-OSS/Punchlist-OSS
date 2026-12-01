@@ -55,6 +55,8 @@ export const SearchDeal = defineAction({
     // the window searches only the person's own deals (others are joined through Add deal)
     if (!isMine(store.get(), input.dealId)) return fail(notFound('This deal is not in your deals', input.dealId));
     await loadDealForSearch(store, input.dealId);
+    // the window's load reads the checklist once; a failed read is read again here, so a recovered service is searched
+    if (store.get().checklists[input.dealId] === 'failed') await store.refreshChecklist(input.dealId);
     const unread = unreadFailure(store, input.dealId);
     if (unread) return fail(unread);
     const page = input.page ?? 1;

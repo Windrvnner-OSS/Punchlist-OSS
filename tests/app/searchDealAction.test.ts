@@ -134,6 +134,25 @@ describe('the search deal action', () => {
     expect(refusal(result)).toEqual({ kind: 'failed', message });
   });
 
+  // the first search fails on the load's read and on the one retry; the second search's retry finds the service back
+  it('reads the checklist again after a failed read, so a recovered service is searched', async () => {
+    const made = await twoDeals();
+    const real = make({ repo: made.repo }).store.services.ai.checklist;
+    if (!real) throw new Error('the mock model service has no checklist');
+    let calls = 0;
+    const checklist = async (dealId: string) => {
+      calls++;
+      return calls <= 2 ? { ok: false as const, error: { kind: 'failed' as const, message: 'blip' } } : real(dealId);
+    };
+    const fresh = make({ repo: made.repo, ai: { checklist } }).store;
+    await fresh.boot();
+    const first = await SearchDeal.run(fresh, { dealId: made.first, query: 'finding' });
+    expect(refusal(first)).toEqual({ kind: 'failed', message: 'blip' });
+    const second = await SearchDeal.run(fresh, { dealId: made.first, query: 'finding' });
+    expect(second.ok && second.value.total).toBe(FINDINGS);
+    expect(calls).toBe(3);
+  });
+
   it('refuses a deal the store lacks, and a deal that is not the person’s own', async () => {
     const made = await twoDeals();
     const unknown = await search(made, { query: 'finding' }, 'd_nothing');
