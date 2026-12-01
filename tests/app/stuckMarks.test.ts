@@ -461,7 +461,7 @@ describe('a checklist or review read that rejects', () => {
     const dealId = await largeDeal(made);
     rejecting(made.store.services.ai, 'checklist');
     const outcome = await submitUnresolved(made.store, dealId, { points: [], links: [] });
-    expect(outcome.kind).toBe('failed');
+    expect(outcome).toEqual({ kind: 'failed', message: 'Couldn’t load the checklist, so nothing was added' });
   });
 
   it.each(['progress', 'checked'] as const)('leaves the deal as it was when %s rejects', async (name) => {
