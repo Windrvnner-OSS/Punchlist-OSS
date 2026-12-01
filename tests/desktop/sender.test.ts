@@ -1,5 +1,6 @@
 // @vitest-environment node
-// The sender check on the main process's IPC handlers (src/desktop/sender.ts): only the app window's own top frame is answered.
+// The sender check on the main process's IPC handlers (src/desktop/sender.ts):
+// only the app window's own top frame is answered.
 import { describe, it, expect } from 'vitest';
 import { APP_ORIGIN, fromAppWindow, guarded, guardedListener } from '../../src/desktop/sender';
 
