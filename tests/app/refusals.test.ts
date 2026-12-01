@@ -13,6 +13,8 @@ import { CheckAnswer } from '../../src/app/actions/checkAnswer';
 import { ChecklistStanding } from '../../src/app/actions/checklistStanding';
 import { DealBrief } from '../../src/app/actions/dealBrief';
 import { DraftAll } from '../../src/app/actions/draftAll';
+import { ExportFindings } from '../../src/app/actions/exportFindings';
+import { ExportQuestions } from '../../src/app/actions/exportQuestions';
 import { OpenGaps } from '../../src/app/actions/openGaps';
 import { IndexDeal } from '../../src/app/actions/indexDeal';
 import { IndexingProgress } from '../../src/app/actions/indexingProgress';
@@ -27,6 +29,7 @@ import { GetDeal } from '../../src/app/actions/readDeals';
 import { GetDocument, ListDocuments } from '../../src/app/actions/readDocuments';
 import { GetFinding, ListFindings } from '../../src/app/actions/readFindings';
 import { GetQuestion, ListQuestions } from '../../src/app/actions/readQuestions';
+import { UpdateQaLog } from '../../src/app/actions/updateQaLog';
 import { dealQuestions } from '../../src/app/state';
 import type { Failure } from '../../src/domain/result';
 import { failDealLoads, largeDeal, make, QUESTIONS, refusal, twoDealsOfOneName, withTwinQuestion } from './dealKit';
@@ -116,6 +119,15 @@ const rows = (): Row[] => {
     noDeal(IndexDeal, gone),
     noDeal(LookForNewDocuments, gone),
     noDeal(SearchDeal, { ...gone, query: 'x' }),
+    noDeal(ExportFindings, { ...gone, status: 'all', workstream: '', reviewedOnly: false }),
+    noDeal(ExportQuestions, { ...gone, status: 'all', workstream: '', askedBy: ['Counsel'] }),
+    noDeal(UpdateQaLog, gone),
+    onDeal(ExportFindings, 'no finding matches the filter', NOT_OFFERED, async ({ made, dealId }) =>
+      refusal(await ExportFindings.run(made.store, {
+        dealId, status: 'all', workstream: 'No such workstream', reviewedOnly: false,
+      }))),
+    onDeal(ExportQuestions, 'no question matches the filter', NOT_OFFERED, async ({ made, dealId }) =>
+      refusal(await ExportQuestions.run(made.store, { dealId, status: 'all', workstream: '', askedBy: [] }))),
     {
       action: RequestQuestionDraft, refusal: 'a deal that is not there', expected: MISSING,
       run: async () => {

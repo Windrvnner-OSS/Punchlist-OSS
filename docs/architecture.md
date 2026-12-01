@@ -79,8 +79,9 @@ There is no optimistic state: the screen never shows a change that the repositor
   `CheckEverything`, `MakeDealMemo` (saved or canceled), `DealBrief`, `OpenGaps`, `ChecklistStanding`, `Ask`,
   `CheckAnswer`, `RequestQuestionDraft` (how the draft ended), `DraftAll` (how each question ended), `ReadCitedPage`
   (the page a citation points at), `IndexingProgress` (how far a deal's indexing and review have got), `IndexDeal`
-  (whether the start of indexing was taken), `LookForNewDocuments` (how the run that a look starts ended) and
-  `SearchDeal` (a page of one deal's hits). It has the
+  (whether the start of indexing was taken), `LookForNewDocuments` (how the run that a look starts ended),
+  `SearchDeal` (a page of one deal's hits), `ExportFindings` and `ExportQuestions` (saved or canceled, with the rows,
+  file name and cells cut), and `UpdateQaLog` (how the update ended). It has the
   same name, description, input schema and `confirms` as a command, and a `run(store, input)` that returns its result
   as data. `ACTIONS` (`src/app/actions/all.ts`) lists them, and `CATALOG` (`src/app/catalog.ts`) is the commands and
   actions together, each marked by `kind`. The window reacts to an action's result, for example with a toast; a caller

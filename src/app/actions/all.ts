@@ -9,6 +9,8 @@ import { MakeDealMemo } from './dealMemo';
 import { IndexDeal } from './indexDeal';
 import { IndexingProgress } from './indexingProgress';
 import { LookForNewDocuments } from './lookForNewDocuments';
+import { ExportFindings } from './exportFindings';
+import { ExportQuestions } from './exportQuestions';
 import { OpenGaps } from './openGaps';
 import { GetDeal, ListDeals } from './readDeals';
 import { GetDocument, ListDocuments } from './readDocuments';
@@ -18,8 +20,10 @@ import { GetQuestion, ListQuestions } from './readQuestions';
 import { ReadCitedPage } from './readCitedPage';
 import { RequestQuestionDraft } from './requestQuestionDraft';
 import { SearchDeal } from './searchDeal';
+import { UpdateQaLog } from './updateQaLog';
 
 export const ACTIONS = [CheckEverything, MakeDealMemo, DealBrief, OpenGaps, ChecklistStanding, Ask, CheckAnswer,
   RequestQuestionDraft, DraftAll, ListDeals, GetDeal, ListQuestions, GetQuestion,
   ListFindings, GetFinding, ListChecklistItems, GetChecklistItem, ListDocuments, GetDocument,
-  ReadCitedPage, IndexingProgress, IndexDeal, LookForNewDocuments, SearchDeal];
+  ReadCitedPage, IndexingProgress, IndexDeal, LookForNewDocuments, SearchDeal,
+  ExportQuestions, ExportFindings, UpdateQaLog];
