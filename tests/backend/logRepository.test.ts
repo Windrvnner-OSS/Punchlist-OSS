@@ -1169,7 +1169,7 @@ describe('one file that will not open holds up only what depends on it', () => {
     const there = new Mem(); carry(shared, there); const { repo, on } = lockedPc(there, /-d2-\d{4}\.jsonl$/);
     const { Store } = await import('../../src/app/store'); const { mockAi, mockDocuments, mockSession } = await import('../../src/adapters/mocks');
     const opts = { latency: [0, 0] as [number, number] };
-    const b = new Store({ repo, ai: mockAi(opts), docs: mockDocuments(opts), fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec, session: mockSession(opts), local: new MemoryLocal(), clock: { now: () => new Date().toISOString() }, ids: { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZZZZZZZZ`.slice(0, 28) } }, []);
+    const b = new Store({ repo, ai: mockAi(opts), docs: mockDocuments(opts), fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec, session: mockSession(opts), local: new MemoryLocal(), clock: { now: () => new Date().toISOString() }, ids: { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZZZZZZZZ`.slice(0, 28) } });
     await b.boot(); await b.loadDeal('d2', { gaps: false }); await b.loadDeal('d1', { gaps: false });
     expect(b.get().dealLoad.d2).toBe('failed'); expect(b.get().net.down).toBe(false); expect(b.get().dealLoad.d1).toBe('loaded');
     on.stuck = false; await b.retryDeal('d2'); expect(b.get().dealLoad.d2).toBe('loaded');

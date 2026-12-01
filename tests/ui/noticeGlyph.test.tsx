@@ -24,7 +24,7 @@ async function start(local = new MemoryLocal()) {
     repo, ai: mockAi(opts, repo), docs: mockDocuments(opts), sheets: csvCodec,
     fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) },
     session: mockSession(opts), local, clock, ids,
-  }, []);
+  });
   await store.boot();
   const host = document.createElement('div');
   document.body.append(host);

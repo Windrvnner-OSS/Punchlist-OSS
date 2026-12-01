@@ -17,7 +17,7 @@ function headlessStore(): Store {
   return new Store({
     repo, ai: mockAi(options, repo), docs: mockDocuments(options), fs: fsStub, sheets: csvCodec,
     session: mockSession(options), local: new MemoryLocal(), clock, ids,
-  }, []);
+  });
 }
 
 describe('the Store clock and timers', () => {

@@ -55,7 +55,7 @@ describe('the page before a finding', () => {
     const store = new Store({
       repo, ai: mockAi(options, repo), docs: mockDocuments(options), fs: fsStub, sheets: csvCodec,
       session: mockSession(options), local: new MemoryLocal(), clock, ids,
-    }, []);
+    });
     expect(store.afterDeletingFinding(dealId)).toBe(pageHash('findings', dealId));
     store.leftAddress(at(pageHash('checklist', dealId)));
     expect(store.afterDeletingFinding(dealId)).toBe(pageHash('checklist', dealId));

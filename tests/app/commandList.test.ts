@@ -14,6 +14,7 @@ import { MemoryLocal } from '../../src/adapters/local';
 const root = path.resolve(__dirname, '../..');
 const commandsDir = path.join(root, 'src/app/commands');
 const listFile = path.join(commandsDir, 'all.ts');
+const storeFile = path.join(root, 'src/app/store.ts');
 const thisFile = path.join(root, 'tests/app/commandList.test.ts');
 const commandNames = new Set(COMMANDS.map((command) => command.name));
 
@@ -43,14 +44,20 @@ function sourceFiles(dir: string): string[] {
   return files;
 }
 
-/** What a file does that only the one list may: a registry write, or a hand-written list of five or more commands. */
-function offencesIn(file: string): string[] {
-  const registrySet = 'registry' + '.set(';
-  const text = fs.readFileSync(file, 'utf8');
-  const offences = text.includes(registrySet) ? [`${file}: ${registrySet}`] : [];
-  for (const match of text.matchAll(/\[(\s*[A-Z][A-Za-z]+,){5,}/g)) {
-    const names = match[0].match(/[A-Z][A-Za-z]+/g) ?? [];
-    if (names.length >= 5 && names.every((name) => commandNames.has(name))) offences.push(`${file}: a list`);
+const knownNames = new Set([...commandNames, Undo.name]);
+
+/** A bracketed list whose every element is the name of a command, from one element up. */
+const isCommandList = (inside: string) => {
+  const elements = inside.split(',').map((element) => element.trim()).filter(Boolean);
+  return elements.length > 0 && elements.every((element) => knownNames.has(element));
+};
+
+/** What source text does that only the one list may: write a registry, or spell out a list of commands. */
+function offencesIn(text: string, file: string): string[] {
+  const offences: string[] = [];
+  if (/\.set\(\s*\w+\.name\s*,/.test(text)) offences.push(`${file}: fills a lookup by command name`);
+  for (const match of text.matchAll(/\[([^[\]]*)\]/g)) {
+    if (isCommandList(match[1])) offences.push(`${file}: a list of commands, ${match[0].slice(0, 60)}`);
   }
   return offences;
 }
@@ -88,8 +95,34 @@ describe('the one list of commands', () => {
   });
 
   it('is the only place a command list or a registry is written', () => {
-    const files = [...sourceFiles(path.join(root, 'src')), ...sourceFiles(path.join(root, 'tests'))];
-    const offenders = files.filter((file) => file !== listFile && file !== thisFile).flatMap(offencesIn);
+    const where = ['src/app', 'src/shell', 'src/ui', 'tests'];
+    const files = where.flatMap((dir) => sourceFiles(path.join(root, dir)));
+    const allowed = [listFile, thisFile, storeFile];
+    const offenders = files
+      .filter((file) => !allowed.includes(file))
+      .flatMap((file) => offencesIn(fs.readFileSync(file, 'utf8'), file));
     expect(offenders).toEqual([]);
+  });
+});
+
+describe('the check for a second command list', () => {
+  const flagged = (source: string) => offencesIn(source, 'sample.ts').length > 0;
+
+  it.each([
+    ['five commands in a list', '[CreateDeal, EditDeal, DeleteDeal, CreateQuestion, SetResponse]'],
+    ['a short list with Undo', '[CreateDeal, CreateQuestion, Undo]'],
+    ['a single command passed on', 'recoveryApp(x, [EditDeal])'],
+    ['a lookup filled by name', 'lookup.set(c.name, c)'],
+    ['seven commands given to a Store', 'new Store(services, [CreateDeal, EditDeal, DeleteDeal, CreateQuestion, SetResponse, Undo, ImportQuestions])'],
+  ])('flags %s', (_what, source) => {
+    expect(flagged(source)).toBe(true);
+  });
+
+  it.each([
+    ['a Store on the default list', 'new Store(services)'],
+    ['the list spread into another', 'new Store(services, [...COMMANDS, Extra])'],
+    ['an empty list', 'new Store(services, [])'],
+  ])('lets through %s', (_what, source) => {
+    expect(flagged(source)).toBe(false);
   });
 });

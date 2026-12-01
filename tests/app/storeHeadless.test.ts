@@ -40,7 +40,7 @@ describe('a Store with no browser globals', () => {
     const store = new Store({
       repo, ai: mockAi(options, repo), docs: mockDocuments(options), fs: fsStub, sheets: csvCodec,
       session: mockSession(options), local: new MemoryLocal(), clock, ids,
-    }, []);
+    });
     await store.boot();
     expect(store.get().net.down).toBe(true);
     let connected = 0;
