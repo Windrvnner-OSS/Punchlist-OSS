@@ -153,6 +153,29 @@ export const allHits = (s: State, query: string, dealId?: string): Hit[] =>
 const dealsToWalk = (s: State, dealId?: string) => myDeals(s).filter((deal) => !dealId || deal.id === dealId);
 
 /**
+ * A document a finding cites, as a hit. `loc` keeps the citation's own wording: `place.at` has its spaces collapsed for
+ * display, which would point a sheet name with two spaces at another sheet (#1629).
+ */
+function documentHit(
+  key: string,
+  src: { doc: string; docId: string; loc?: string },
+  shown: Pick<Hit, 'where' | 'place'>,
+  hash: string,
+  ui: Partial<UiState>,
+): Hit {
+  return {
+    key,
+    kind: 'document',
+    title: src.doc,
+    ...shown,
+    hash,
+    ui,
+    doc: { doc: src.doc, docId: src.docId },
+    ...(src.loc && { loc: src.loc }),
+  };
+}
+
+/**
  * The matches, best first within each type, with only the first `itemsShown` checklist items made into results and the rest
  * counted. A broad word can match most of 20,000 items across a person's deals: making and sorting a result for each of them,
  * to show five, was most of each keystroke's time (#2), so the items' matches are kept by rank as they are found.
@@ -196,16 +219,7 @@ function gather(s: State, query: string, itemsShown: number, dealId?: string): {
       const seen = new Set<string>();
       for (const src of f.sources) {
         const k = `${docKey(src)}|${src.loc ?? ''}`; if (seen.has(k) || !fold(src.doc).includes(l)) continue; seen.add(k);
-        out.push({
-          key: `${f.id}|${k}`,
-          kind: 'document',
-          title: src.doc,
-          ...inDeal(src.loc ?? ''),
-          hash,
-          ui: { doc: docIndex(docs, src) },
-          doc: { doc: src.doc, docId: src.docId },
-          ...(src.loc && { loc: src.loc }),
-        });
+        out.push(documentHit(`${f.id}|${k}`, src, inDeal(src.loc ?? ''), hash, { doc: docIndex(docs, src) }));
       }
     }
     // a deal's checklist items (decisions: "Checklist items appear in search"), turned off ones too, as its Checklist lists
