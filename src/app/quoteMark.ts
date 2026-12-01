@@ -1,0 +1,32 @@
+// Marking a cited quote on a source page: the quote is marked only when it occurs exactly once in the page's text.
+// Matching is exact (no case folding, no spacing changes); anything else leaves the page unmarked.
+
+/** Where a quote sits in a page's text items: the first and last item it touches, and offsets inside them. */
+export interface QuoteRange { fromItem: number; fromAt: number; toItem: number; toAt: number }
+
+/** The item holding character `at` of the joined text; an end offset belongs to the item its last character is in. */
+function locate(starts: number[], at: number): { item: number; offset: number } {
+  let item = starts.length - 1;
+  while (starts[item] > at) item -= 1;
+  return { item, offset: at - starts[item] };
+}
+
+/**
+ * The range of `quote` in the page's text items (joined as they are), or null when the quote is blank or does not
+ * occur exactly once. Occurrences may overlap each other: "aa" occurs twice in "aaa".
+ */
+export function findQuoteInItems(items: string[], quote: string): QuoteRange | null {
+  if (!quote.trim()) return null;
+  const text = items.join('');
+  const first = text.indexOf(quote);
+  if (first < 0 || text.indexOf(quote, first + 1) >= 0) return null;
+  const starts: number[] = [];
+  let sum = 0;
+  for (const item of items) {
+    starts.push(sum);
+    sum += item.length;
+  }
+  const from = locate(starts, first);
+  const to = locate(starts, first + quote.length - 1);
+  return { fromItem: from.item, fromAt: from.offset, toItem: to.item, toAt: to.offset + 1 };
+}
