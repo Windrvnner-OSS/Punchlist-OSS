@@ -5,6 +5,8 @@
  * cannot misplace it.
  */
 import { carriedThread } from './threads';
+import { Ask } from './actions/ask';
+import { CheckAnswer } from './actions/checkAnswer';
 import { checkedOffer } from './answerOffer';
 import type { Store } from './store';
 import { addPasted } from './pastedQuestions';
@@ -291,20 +293,15 @@ async function answer(store: Store, scope: Scope, messageId: string, text: strin
   let following = !!ai.research;
   const follow = async () => { while (following) { await new Promise((ok) => setTimeout(ok, FOLLOW_MS)); if (!following) break; const p = await ai.research!(messageId); if (following && p.ok && p.value) setSteps(p.value); } };
   if (following) void follow();
-  const r = await ai.answer({
-    dealId: scope.kind === 'all' ? undefined : scope.dealId,
-    // asked across deals, only the person's own deals are searched
-    ...(scope.kind === 'all' ? { dealIds: myDeals(store.get()).map((deal) => deal.id) } : {}),
-    // and the files the person attached on Home, kept with their own conversations
-    ...(scope.kind === 'all' && store.get().user ? { files: ownFilesId(store.get().user!.name) } : {}),
+  const r = await Ask.run(store, {
+    dealId: dealIdOf(scope),
     findingId: scope.kind === 'finding' ? scope.findingId : undefined,
     questionId: scope.kind === 'question' ? scope.questionId : undefined,
-    message: text, history: prior.filter((m) => m.state === 'done').map((m) => ({ role: m.role, text: m.text })), model: store.get().model || store.get().prefs.model || 'standard',   // before the models have loaded (just after a sign-in): the person's own default, else the standard tier
+    message: text, history: prior.filter((m) => m.state === 'done').map((m) => ({ role: m.role, text: m.text })),
     attachments, runId: messageId, conversation: key,
     // the model service's conversation, as the last answer left it, is carried on
     ...((t) => (t ? { thread: t } : {}))(carriedThread(prior)),
   }).finally(() => { following = false; setSteps(null); });
-  store.touchCached();                                   // answering may have loaded documents into the store
   // apply only to the message this request was made for, if it is still pending
   const stillPending = () => (store.get().threads[key] ?? []).some((m) => m.id === messageId && m.state === 'pending');
   if (!stillPending()) return;
@@ -432,7 +429,7 @@ export async function askVerdict(store: Store, dealId: string, questionId: strin
   if (!ai.addresses || !q || store.get().ui.verdicts[key] === 'asking') return;
   const set = (v: State['ui']['verdicts'][string]) => store.ui((ui) => ({ verdicts: { ...ui.verdicts, [key]: v } }));
   set('asking');
-  const r = await ai.addresses({ dealId, question: q.text, answer: answerText(m) });
+  const r = await CheckAnswer.run(store, { dealId, question: q.text, answer: answerText(m) });
   set(r.ok ? r.value : 'failed');
 }
 

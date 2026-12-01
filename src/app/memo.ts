@@ -14,7 +14,7 @@ import { memoDocument } from '../domain/memoDoc';
 import { safeFileName } from '../domain/importExport';
 import { localYmd } from '../domain/model';
 import { AI_LABEL, SERVICE, control } from '../control';
-import { ok, fail, type Failure, type Result } from '../domain/result';
+import { ok, fail, rejected, type Failure, type Result } from '../domain/result';
 
 /**
  * The checklist as the memo counts it: each row under the list it comes from (the first of its lists, general first, as
@@ -168,22 +168,34 @@ function memoNotSaved(store: Store, memo: MemoWrite, error: Failure) {
   showPendingMemo(store, first);
 }
 
+export const MEMO_RUNNING = 'A deal memo is already being made for this deal';
 const pressed = new Set<string>();   // deals whose memo is under way, from the press (the dialog included) to the notice
+
+/** One memo at a time per deal; a memo that throws comes back as a failure, and its deal is free again. */
+export async function memoOnce(
+  store: Store,
+  dealId: string,
+  working?: () => void,
+  writing?: (memo: MemoWrite) => void,
+): Promise<Result<'saved' | 'canceled'>> {
+  if (pressed.has(dealId)) return fail(rejected(MEMO_RUNNING));
+  pressed.add(dealId);
+  try {
+    return await makeMemo(store, dealId, working, writing);
+  } catch {
+    return fail({ kind: 'failed', message: 'Couldn’t make the deal memo' });
+  } finally {
+    pressed.delete(dealId);
+  }
+}
+
 /** Show progress from the save dialog through the first write, one memo at a time per deal. */
 export async function runMemo(store: Store, dealId: string): Promise<void> {
   if (pressed.has(dealId)) return;
-  pressed.add(dealId);
   const attempt: { memo?: MemoWrite } = {};
-  let result: Result<'saved' | 'canceled'>;
-  try {
-    const working = () => store.ui((ui) => ({ memoBusy: [...ui.memoBusy, dealId] }));
-    result = await makeMemo(store, dealId, working, (memo) => { attempt.memo = memo; });
-  } catch {
-    result = fail({ kind: 'failed', message: 'Couldn’t make the deal memo' });
-  } finally {
-    pressed.delete(dealId);
-    store.ui((ui) => ({ memoBusy: ui.memoBusy.filter((id) => id !== dealId) }));
-  }
+  const working = () => store.ui((ui) => ({ memoBusy: [...ui.memoBusy, dealId] }));
+  const result = await memoOnce(store, dealId, working, (memo) => { attempt.memo = memo; });
+  store.ui((ui) => ({ memoBusy: ui.memoBusy.filter((id) => id !== dealId) }));
   if (result.ok) {
     if (result.value === 'saved') memoSaved(store, attempt.memo?.id);
     return;
