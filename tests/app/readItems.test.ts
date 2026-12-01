@@ -4,16 +4,14 @@ import { GetChecklistItem, ListChecklistItems } from '../../src/app/actions/read
 import { CATALOG } from '../../src/app/catalog';
 import { AddDealItems } from '../../src/app/commands/checklist';
 import { CreateDeal } from '../../src/app/commands/deals';
-import { firmOf, orderItems } from '../../src/domain/checklist';
-import { largeDeal, make, refusal } from './dealKit';
+import { emptyDeal, largeDeal, make, refusal } from './dealKit';
 
 const get = (made: ReturnType<typeof make>, deal: string, item: string) =>
   GetChecklistItem.run(made.store, GetChecklistItem.input.parse({ deal, item }));
 
-/** `count` items under two sections, written in an order other than the checklist's */
+/** `count` items that came from no firm list */
 const wanted = (count: number, prefix: string) => Array.from({ length: count }, (_, index) => ({
   text: `${prefix} item ${index}`,
-  section: index % 2 === 0 ? 'Zeta' : 'Alpha',
   from: [{ layer: 'deal' as const, value: '' }],
 }));
 
@@ -41,21 +39,32 @@ describe('the checklist item read actions', () => {
 });
 
 describe('ListChecklistItems', () => {
-  it("lists only the deal's items, in the order the checklist shows", async () => {
+  it("lists only the deal's 30 items across two pages", async () => {
     const { made, dealId, other } = await twoDeals();
-    const state = made.store.get();
-    const items = Object.values(state.items);
-    const own = items.filter((item) => item.dealId === dealId);
-    expect(own.length).toBeGreaterThan(0);
+    const items = Object.values(made.store.get().items);
     expect(items.some((item) => item.dealId === other)).toBe(true);
-    const expected = orderItems(own, firmOf(state.firmList)).map((item) => item.id);
     const read = (page: number) =>
       ListChecklistItems.run(made.store, ListChecklistItems.input.parse({ deal: dealId, page }));
     const first = await read(1);
     const second = await read(2);
-    const ids = [first, second].flatMap((result) => (result.ok ? result.value.items.map((item) => item.id) : []));
-    expect(expected).toHaveLength(30);
-    expect(ids).toEqual(expected);
+    const listed = [first, second].flatMap((result) => (result.ok ? result.value.items : []));
+    expect(first.ok && first.value.items).toHaveLength(25);
+    expect(listed).toHaveLength(30);
+    expect(listed.every((item) => item.dealId === dealId)).toBe(true);
+  });
+
+  it('puts items of an earlier firm layer first, whatever order they were added in', async () => {
+    const made = make();
+    const dealId = await emptyDeal(made);
+    await made.store.loadDeal(dealId);
+    const layers = [['Plain', 'deal'], ['Sector', 'sector'], ['Broad', 'broad']] as const;
+    for (const [text, layer] of layers) {
+      const items = [{ text, from: [{ layer, value: '' }] }];
+      expect((await made.store.dispatch(AddDealItems, { dealId, items })).ok).toBe(true);
+    }
+    const result = await ListChecklistItems.run(made.store, ListChecklistItems.input.parse({ deal: dealId }));
+    const texts = result.ok ? result.value.items.map((item) => item.text) : [];
+    expect(texts).toEqual(['Broad', 'Sector', 'Plain']);
   });
 });
 
