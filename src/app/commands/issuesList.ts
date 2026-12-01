@@ -55,19 +55,21 @@ function pointId(state: { findings: Record<string, unknown>; tombstones: Record<
 }
 
 /** What an import of no points is refused with. */
-const NOTHING_TO_IMPORT = 'Nothing to import';
+export const NOTHING_TO_IMPORT = 'Nothing to import';
+
+// the list: `doc`, its file's id (as the documents service gives it, from the file's bytes), and `list`, its file's name
+export const ImportIssuesListInput = z.object({
+  dealId: DealId,
+  doc: z.string().min(1).describe('The id of the list\'s file'),
+  list: Given.describe('The list\'s file name'),
+  points: z.array(Point).min(1, NOTHING_TO_IMPORT).describe('The list\'s points, in order'),
+});
 
 export const ImportIssuesList = define({
   name: 'ImportIssuesList',
   description: 'Bring in an advisor\'s issues list: each point becomes a finding or goes on one that is already there',
   confirms: false,
-  // the list: `doc`, its file's id (as the documents service gives it, from the file's bytes), and `list`, its file's name
-  input: z.object({
-    dealId: DealId,
-    doc: z.string().min(1).describe('The id of the list\'s file'),
-    list: Given.describe('The list\'s file name'),
-    points: z.array(Point).min(1, NOTHING_TO_IMPORT).describe('The list\'s points, in order'),
-  }),
+  input: ImportIssuesListInput,
   targets: (_s, i) => [...new Set(i.points.flatMap((p) => (p.join ? [p.join] : [])))],
   plan(state, input, ctx) {
     const d = state.deals[input.dealId];
