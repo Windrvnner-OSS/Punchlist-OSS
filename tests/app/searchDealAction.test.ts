@@ -5,6 +5,7 @@ import { CATALOG } from '../../src/app/catalog';
 import { DEAL_LOAD_FAILED } from '../../src/app/store';
 import { SearchDeal } from '../../src/app/actions/searchDeal';
 import { ReadCitedPage } from '../../src/app/actions/readCitedPage';
+import { AddDealItems } from '../../src/app/commands/checklist';
 import { CreateFinding } from '../../src/app/commands/findings';
 import { SetDealMember } from '../../src/app/commands/members';
 import { allHits, GROUP_PAGE } from '../../src/app/search';
@@ -132,6 +133,19 @@ describe('the search deal action', () => {
     await fresh.boot();
     const result = await SearchDeal.run(fresh, { dealId: made.first, query: 'finding' });
     expect(refusal(result)).toEqual({ kind: 'failed', message });
+  });
+
+  it('searches a deal with items of its own although the checklist service is down', async () => {
+    const made = await twoDeals();
+    const checklist = async () => ({ ok: false as const, error: { kind: 'failed' as const, message: 'down' } });
+    const fresh = make({ repo: made.repo, ai: { checklist } }).store;
+    await fresh.boot();
+    // the checklist view's failed read stays cached for the deal
+    expect(refusal(await SearchDeal.run(fresh, { dealId: made.first, query: 'escrow' })).message).toBe('down');
+    const items = [{ text: 'Escrow agreement', from: [{ layer: 'deal' as const, value: '' }] }];
+    expect((await fresh.dispatch(AddDealItems, { dealId: made.first, items })).ok).toBe(true);
+    const result = await SearchDeal.run(fresh, { dealId: made.first, query: 'escrow agreement' });
+    expect(result.ok && result.value.hits.some((hit) => hit.kind === 'item')).toBe(true);
   });
 
   // the first search fails on the load's read and on the one retry; the second search's retry finds the service back

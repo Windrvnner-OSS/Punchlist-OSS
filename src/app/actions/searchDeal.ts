@@ -2,6 +2,7 @@
 import { z } from 'zod';
 import { fail, notFound, ok, type Failure, type Result } from '../../domain/result';
 import { dealMissing, defineAction } from '../action';
+import type { State } from '../state';
 import { DEAL_LOAD_FAILED, type Store } from '../store';
 import { isMine } from '../commands/members';
 import { allHits, fold, GROUP_PAGE, loadDealForSearch, type Hit, type HitKind } from '../search';
@@ -32,10 +33,14 @@ const foundHit = (hit: Hit): FoundHit => ({
   ...(hit.doc && { doc: hit.doc }),
 });
 
+/** A deal with items of its own is searched without the service's checklist rows (as `gather` lists them). */
+const hasOwnItems = (state: State, dealId: string) => Object.values(state.items).some((item) => item.dealId === dealId);
+
 /** A read that failed is not an empty search: the records, or the checklist items, could not be read. */
 function unreadFailure(store: Store, dealId: string): Failure | undefined {
   const state = store.get();
   if (state.dealLoad[dealId] !== 'loaded') return { kind: 'unreachable', message: DEAL_LOAD_FAILED };
+  if (hasOwnItems(state, dealId)) return undefined;
   const checklistFailure = state.checklistFailures[dealId];
   return checklistFailure ? { kind: 'failed', message: checklistFailure } : undefined;
 }
@@ -56,7 +61,8 @@ export const SearchDeal = defineAction({
     if (!isMine(store.get(), input.dealId)) return fail(notFound('This deal is not in your deals', input.dealId));
     await loadDealForSearch(store, input.dealId);
     // the window's load reads the checklist once; a failed read is read again here, so a recovered service is searched
-    if (store.get().checklists[input.dealId] === 'failed') await store.refreshChecklist(input.dealId);
+    const needsRows = !hasOwnItems(store.get(), input.dealId);
+    if (needsRows && store.get().checklists[input.dealId] === 'failed') await store.refreshChecklist(input.dealId);
     const unread = unreadFailure(store, input.dealId);
     if (unread) return fail(unread);
     const page = input.page ?? 1;
