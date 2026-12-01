@@ -1,6 +1,6 @@
 // @vitest-environment node
 // Unpacking a zip package stops at a size, so one that unpacks to far more than it weighs cannot fill memory.
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -90,7 +90,14 @@ describe('assertUnzipsWithin', () => {
   it('does not allocate a directory the file is too short to hold', () => {
     const lying = Buffer.from(two);
     lying.writeUInt32LE(0xffffffff, lying.length - 22 + 12);
-    expect(declaredUnzippedBytes(written(lying))).toBeNull();
+    const file = written(lying);
+    const alloc = vi.spyOn(Buffer, 'alloc');
+    try {
+      expect(declaredUnzippedBytes(file)).toBeNull();
+      expect(Math.max(0, ...alloc.mock.calls.map(([size]) => size))).toBeLessThan(1_000_000);
+    } finally {
+      alloc.mockRestore();
+    }
   });
 
   it('counts a part that declares 4 GB or more (ZIP64) as over any limit', () => {
