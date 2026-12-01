@@ -20,14 +20,22 @@ const plural = (n: number, w: string) => `${n.toLocaleString('en-US')} ${w}${n =
 /** text kept as given, its edge spaces included; one that is all white space says nothing and is refused (#1059) */
 const Given = z.string().refine((value) => value.trim() !== '', 'Nothing written');
 const Point = z.object({
-  n: z.string().min(1),
-  text: Given,
-  title: Given,
-  workstream: z.string(),
-  join: FindingId.optional(),
-  after: z.number().int().nonnegative().optional(),
+  n: z.string().min(1).describe('The point\'s number in the list, as the list writes it'),
+  text: Given.describe('The point\'s words'),
+  title: Given.describe('The title for the finding the point makes'),
+  workstream: z.string().describe('The workstream for the finding the point makes'),
+  join: FindingId.optional().describe('An existing finding that the point goes on, instead of making a new one'),
+  after: z.number().int().nonnegative().optional()
+    .describe('The position of an earlier point of this list whose finding this point goes on'),
   /** the person checked it: its own finding, whatever it repeats */
-  own: z.boolean().optional(),
+  own: z.boolean().optional().describe('True when the person chose to make it a finding of its own'),
+});
+const ListMark = z.object({
+  doc: z.string().describe('The id of the issues list\'s file'),
+  list: z.string().describe('The issues list\'s file name'),
+  n: z.string().describe('The point\'s number in the list'),
+  text: z.string().optional().describe('The point\'s words'),
+  at: z.string().optional().describe('When the list was brought in'),
 });
 /**
  * a mark is the same mark when it names the same point of the same list in the same words: a list may number two points
@@ -48,9 +56,14 @@ function pointId(state: { findings: Record<string, unknown>; tombstones: Record<
 
 export const ImportIssuesList = define({
   name: 'ImportIssuesList',
+  description: 'Bring in an advisor\'s issues list: each point becomes a finding or goes on one that is already there',
+  confirms: false,
   // the list: `doc`, its file's id (as the documents service gives it, from the file's bytes), and `list`, its file's name
   input: z.object({
-    dealId: DealId, doc: z.string().min(1), list: Given, points: z.array(Point).min(1, 'Nothing to import'),
+    dealId: DealId,
+    doc: z.string().min(1).describe('The id of the list\'s file'),
+    list: Given.describe('The list\'s file name'),
+    points: z.array(Point).min(1, 'Nothing to import').describe('The list\'s points, in order'),
   }),
   targets: (_s, i) => [...new Set(i.points.flatMap((p) => (p.join ? [p.join] : [])))],
   plan(state, input, ctx) {
@@ -97,7 +110,16 @@ export const ImportIssuesList = define({
 /** Undo of an import: its findings go (not to Recently deleted: they were never anyone's work but the import's), and its marks come off. */
 export const RevertIssuesList = define({
   name: 'RevertIssuesList',
-  input: z.object({ dealId: DealId, created: z.array(FindingId), marked: z.array(z.object({ findingId: FindingId, marks: z.array(z.object({ doc: z.string(), list: z.string(), n: z.string(), text: z.string().optional(), at: z.string().optional() })) })) }),
+  description: 'Take back an issues list import: its findings go and its marks come off',
+  confirms: false,
+  input: z.object({
+    dealId: DealId,
+    created: z.array(FindingId).describe('The findings the import made'),
+    marked: z.array(z.object({
+      findingId: FindingId,
+      marks: z.array(ListMark).describe('The marks the import put on the finding'),
+    })).describe('The findings the import put marks on'),
+  }),
   targets: (_s, i) => [...i.created, ...i.marked.map((m) => m.findingId)],
   plan(state, input, ctx) {
     const upserts: Upsert[] = []; const removes = [];
@@ -128,8 +150,15 @@ export const RevertIssuesList = define({
  */
 export const RemoveIssuesList = define({
   name: 'RemoveIssuesList',
+  description: 'Remove an issues list from a deal: the findings it made go to Deleted and its marks come off',
+  // The window asks first: Remove on an issues list under Deleted (src/ui/deleted.tsx)
+  confirms: true,
   // Older journal entries still parse, but a retry needs the original approval.
-  input: z.object({ dealId: DealId, doc: z.string().min(1), approvedImpact: z.string().optional() }),
+  input: z.object({
+    dealId: DealId,
+    doc: z.string().min(1).describe('The id of the list\'s file'),
+    approvedImpact: z.string().optional().describe('A fingerprint of what the person was shown would be removed'),
+  }),
   targets: (s, i) => Object.values(s.findings).filter((f) => f.dealId === i.dealId && (f.onLists ?? []).some((m) => m.doc === i.doc)).map((f) => f.id),
   plan(state, input, ctx) {
     const d = state.deals[input.dealId];
@@ -206,7 +235,18 @@ export function removalImpact(
  */
 export const RestoreIssuesList = define({
   name: 'RestoreIssuesList',
-  input: z.object({ dealId: DealId, made: z.array(FindingId), marked: z.array(z.object({ findingId: FindingId, marks: z.array(ListPoint) })), /** the list removed, by its file's id: a finding deleted any other way since is a person's own delete */ doc: z.string().optional() }),
+  description: 'Take back an issues list removal: its findings come back from Deleted and its marks go back on',
+  confirms: false,
+  input: z.object({
+    dealId: DealId,
+    made: z.array(FindingId).describe('The findings the removal deleted'),
+    marked: z.array(z.object({
+      findingId: FindingId,
+      marks: z.array(ListPoint).describe('The marks the removal took off the finding'),
+    })).describe('The findings the removal took marks off'),
+    /** the list removed, by its file's id: a finding deleted any other way since is a person's own delete */
+    doc: z.string().optional().describe('The id of the removed list\'s file'),
+  }),
   targets: (_s, i) => [...i.made, ...i.marked.map((m) => m.findingId)],
   plan(state, input, ctx) {
     const upserts: Upsert[] = []; const removes = []; const back: string[] = []; const remarked: string[] = [];
