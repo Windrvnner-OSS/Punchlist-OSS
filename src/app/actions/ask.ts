@@ -4,7 +4,7 @@
  * them out.
  */
 import { z } from 'zod';
-import { defineAction } from '../action';
+import { dealMissing, defineAction } from '../action';
 import { ownFilesId } from '../../domain/model';
 import { myDeals, type State } from '../state';
 
@@ -54,6 +54,8 @@ export const Ask = defineAction({
     thread: threadSchema.optional().describe('The model service’s conversation, as the last answer left it'),
   }),
   async run(store, input) {
+    const missing = input.dealId ? dealMissing(store, input.dealId) : undefined;
+    if (missing) return missing;
     const state = store.get();
     const { dealId, history, model, ...rest } = input;
     const where = dealId ? { dealId } : acrossDeals(state);

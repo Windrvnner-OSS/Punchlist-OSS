@@ -5,7 +5,7 @@
  * window reads it.
  */
 import type { z } from 'zod';
-import type { Result } from '../domain/result';
+import { fail, notFound, type Result } from '../domain/result';
 import type { Store } from './store';
 
 export interface Action<I = unknown, In = I, D = unknown> {
@@ -22,3 +22,7 @@ export interface Action<I = unknown, In = I, D = unknown> {
 
 export const defineAction = <I, In, D>(action: Omit<Action<I, In, D>, 'kind'>): Action<I, In, D> =>
   ({ ...action, kind: 'action' });
+
+/** The refusal for a deal that is not in the store, or nothing when it is: no action starts work on it (#1642). */
+export const dealMissing = (store: Store, dealId: string): Result<never> | undefined =>
+  (store.get().deals[dealId] ? undefined : fail(notFound('Deal not found', dealId)));
