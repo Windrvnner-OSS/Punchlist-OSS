@@ -1,5 +1,9 @@
 // The shared helpers of the read actions: a deal by id or name, its records loaded, a page of rows (#1616).
 import { describe, expect, it } from 'vitest';
+import { DealBrief } from '../../src/app/actions/dealBrief';
+import { RequestQuestionDraft } from '../../src/app/actions/requestQuestionDraft';
+import { GetDeal } from '../../src/app/actions/readDeals';
+import { ListQuestions } from '../../src/app/actions/readQuestions';
 import { paged, readDeal, resolveDeal } from '../../src/app/actions/reads';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { SetDealMember } from '../../src/app/commands/members';
@@ -43,6 +47,27 @@ describe('resolveDeal', () => {
     const error = refusal(resolveDeal(made.store, name));
     expect(error?.message).not.toContain(other);
     for (const id of ids) expect(error?.message).toContain(id);
+  });
+
+  it('takes only an own record as an id, not a name every object has', async () => {
+    const { made } = await twoProsewares();
+    for (const inherited of ['toString', 'constructor', '__proto__', 'hasOwnProperty']) {
+      expect(refusal(resolveDeal(made.store, inherited))?.kind).toBe('notFound');
+      const input = { deal: inherited };
+      expect(refusal(await GetDeal.run(made.store, input))?.kind).toBe('notFound');
+      expect(refusal(await ListQuestions.run(made.store, input))?.kind).toBe('notFound');
+      expect(refusal(await DealBrief.run(made.store, { dealId: inherited }))?.kind).toBe('notFound');
+    }
+  });
+
+  it('treats a question id that every object has like any unknown id', async () => {
+    const { made, ids } = await twoProsewares();
+    const draftFor = async (questionId: string) =>
+      refusal(await RequestQuestionDraft.run(made.store, { dealId: ids[0], questionId }));
+    const unknown = await draftFor('nope');
+    for (const questionId of ['toString', '__proto__']) expect(await draftFor(questionId)).toEqual({
+      ...unknown, message: expect.any(String),
+    });
   });
 
   it('says a name no deal has is not found', async () => {

@@ -20,8 +20,8 @@ const dealLine = (deal: Deal) => `${deal.name} (${deal.counterparty}) [${deal.id
  */
 export function resolveDeal(store: Store, deal: string): Result<Deal> {
   const state = store.get();
-  const byId = state.deals[deal];
-  if (byId) return { ok: true, value: byId };
+  // an id is an own key: "toString" and "constructor" are names every object has, not deals
+  if (Object.hasOwn(state.deals, deal)) return { ok: true, value: state.deals[deal] };
   const matches = dealsNamed(myDeals(state), deal);
   if (matches.length === 0) return fail(notFound('Deal not found', deal));
   if (matches.length > 1) {

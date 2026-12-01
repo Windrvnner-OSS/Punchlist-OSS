@@ -32,6 +32,9 @@ type Row = {
   run: () => Promise<Failure | null | undefined>;
 };
 
+/** ListDeals takes only a page, which its schema checks, so it has nothing to refuse. */
+const CANNOT_REFUSE = ['ListDeals'];
+
 const MISSING = { kind: 'notFound' } as const;
 const NOT_OFFERED = { kind: 'rejected' } as const;
 const SIGNED_OUT = { kind: 'rejected', reason: 'signedOut' } as const;
@@ -148,7 +151,7 @@ describe('the refusals of the actions', () => {
 
   it('has a row for every action', () => {
     const named = new Set(rows().map((row) => row.action.name));
-    expect(ACTIONS.filter((action) => !named.has(action.name))).toEqual([]);
+    expect(ACTIONS.filter((action) => !named.has(action.name) && !CANNOT_REFUSE.includes(action.name))).toEqual([]);
   });
 
   it('refuses a retry of an interrupted change while nobody is signed in', async () => {
