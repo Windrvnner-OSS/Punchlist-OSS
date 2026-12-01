@@ -2,6 +2,7 @@
 // Previewing and applying an issues list are actions: the preview writes no operation, the apply reports what it did
 // (#1627).
 import { describe, expect, it, vi } from 'vitest';
+import { NOT_IN_PREVIEW } from '../../src/app/actions/importParts';
 import { ApplyIssuesList, PreviewIssuesList } from '../../src/app/actions/issuesList';
 import { CATALOG } from '../../src/app/catalog';
 import { Undo } from '../../src/app/commands/undo';
@@ -146,6 +147,21 @@ describe('the issues list actions on a deal of 150 findings and a list of 120 po
     expect(refusal(await PreviewIssuesList.run(store, { dealId, text: ' ' }))).toMatchObject({
       message: 'Nothing to import',
     });
+  });
+
+  it.each([
+    ['a point to keep separate past the list\'s end', (points: IssuePoint[]) => ({ points, separate: [POINTS] })],
+    ['a point that repeats a later point', (points: IssuePoint[]) => ({ points: points.map((point, at) =>
+      (at === 0 ? { ...point, same: { point: 1 } } : point)) })],
+    ['a point that repeats a finding the deal lacks', (points: IssuePoint[]) => ({ points: points.map((point, at) =>
+      (at === 0 ? { ...point, same: { finding: 'f_no_such_finding' } } : point)) })],
+  ])('refuses %s, writing nothing', async (_case, choose) => {
+    const { store, dealId, points } = await listDeal();
+    const before = operations(store);
+    const applied = await ApplyIssuesList.run(store, { dealId, doc: DOC, ...choose(points) });
+    expect(refusal(applied)).toEqual(rejected(NOT_IN_PREVIEW));
+    expect(operations(store)).toBe(before);
+    expect(listed(store, dealId)).toEqual([]);
   });
 
   it('refuses with the service\'s own error and writes nothing when reading the list fails', async () => {

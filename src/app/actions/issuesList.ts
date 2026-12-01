@@ -3,9 +3,10 @@ import { z } from 'zod';
 import { defineAction } from '../action';
 import { ImportIssuesListInput, NOTHING_TO_IMPORT, RevertIssuesList } from '../commands/issuesList';
 import { importIssuesList, readPastedIssuesList, reviewIssuesList } from '../issuesList';
+import { dealFindings } from '../state';
 import { fail, ok, rejected } from '../../domain/result';
 import type { Store } from '../store';
-import { recordedUndo } from './importParts';
+import { hasWords, isPosition, NOT_IN_PREVIEW, recordedUndo } from './importParts';
 import { loadedDeal } from './loadedDeal';
 
 const { dealId, points } = ImportIssuesListInput.shape;
@@ -18,14 +19,13 @@ const IssuePointInput = points.element.pick({ n: true, text: true, title: true, 
   ]).optional().describe('The finding or the earlier point this point repeats'),
 });
 
+type IssuePoint = z.infer<typeof IssuePointInput>;
+
 /** The list's file, as the documents service names it. */
 const DocumentRefInput = z.object({
   doc: z.string().describe('The name the documents service gave the attached file'),
   docId: z.string().describe('The id the documents service gave the attached file'),
 });
-
-/** A paste of no words says nothing, as an import of no points is refused. */
-const hasWords = (text: string) => text.trim() !== '';
 
 const PreviewInput = z.object({
   dealId,
@@ -40,6 +40,19 @@ const ApplyInput = z.object({
   separate: z.array(z.number().int().nonnegative()).optional()
     .describe('The positions of points to keep as findings of their own, whatever they repeat'),
 });
+
+/**
+ * Whether every choice names what the preview could return: points kept separate within the list, a repeat of an
+ * earlier point, or of a finding on the deal (one deleted since is no longer there). The review would otherwise
+ * drop it and write the point as a finding of its own.
+ */
+function inPreview(store: Store, input: z.infer<typeof ApplyInput>) {
+  const isPoint = (at: number) => isPosition(at, input.points.length);
+  const findings = new Set(dealFindings(store.get(), input.dealId).map(({ id }) => id));
+  const repeatsKnown = ({ same }: IssuePoint, at: number) => !same
+    || ('finding' in same ? findings.has(same.finding) : isPoint(same.point) && same.point < at);
+  return (input.separate ?? []).every(isPoint) && input.points.every(repeatsKnown);
+}
 
 /**
  * What the import wrote, from the operation it recorded: the findings it made are those its Undo removes, and every
@@ -61,8 +74,8 @@ export const PreviewIssuesList = defineAction({
     const loaded = await loadedDeal(store, input.dealId);
     if (!loaded.ok) return loaded;
     // like the window, reading the list attaches it to the deal as a file of its own
-    const read = await readPastedIssuesList(store, input.dealId, input.text);
-    if (!read) return fail(rejected('The issues list was not read'));
+    // without a check that the read is still wanted it is never abandoned, so it always gives a result
+    const read = (await readPastedIssuesList(store, input.dealId, input.text))!;
     if (!read.ok) return read;
     const { raised, fresh } = reviewIssuesList(store.get(), input.dealId, read.value, new Set());
     return ok({ ...read.value, raised, fresh });
@@ -77,6 +90,7 @@ export const ApplyIssuesList = defineAction({
   async run(store, input) {
     const loaded = await loadedDeal(store, input.dealId);
     if (!loaded.ok) return loaded;
+    if (!inPreview(store, input)) return fail(rejected(NOT_IN_PREVIEW));
     const list = { doc: input.doc, points: input.points };
     const review = reviewIssuesList(store.get(), input.dealId, list, new Set(input.separate));
     const done = await importIssuesList(store, { dealId: input.dealId, list, points: review.input });

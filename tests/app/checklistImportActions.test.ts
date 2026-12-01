@@ -2,7 +2,8 @@
 // Previewing and applying a checklist list import are actions: the preview writes nothing, the apply brings the list
 // in and reports what it wrote (#1627).
 import { describe, expect, it, vi } from 'vitest';
-import { ApplyChecklistImport, NOT_IN_PREVIEW, PreviewChecklistImport } from '../../src/app/actions/checklistImport';
+import { ApplyChecklistImport, PreviewChecklistImport } from '../../src/app/actions/checklistImport';
+import { NOT_IN_PREVIEW } from '../../src/app/actions/importParts';
 import { CATALOG } from '../../src/app/catalog';
 import { bringIn, undoBringIn } from '../../src/app/checklistImport';
 import { CreateDeal } from '../../src/app/commands/deals';

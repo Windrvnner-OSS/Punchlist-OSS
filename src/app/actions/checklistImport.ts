@@ -18,11 +18,9 @@ import { settled } from '../settled';
 import type { Store } from '../store';
 import { firmOf, FirmLayerList, ListItem, type Layer } from '../../domain/checklist';
 import { fail, ok, rejected } from '../../domain/result';
+import { hasWords, isPosition, NOT_IN_PREVIEW } from './importParts';
 
 const { layer, name, file } = FirmLayerList.shape;
-
-/** A paste of no words holds no list, as the window's paste step has it, and so no items. */
-const hasWords = (text: string) => !!checklistPaste(text);
 
 const PreviewInput = z.object({
   layer,
@@ -50,12 +48,9 @@ const ApplyInput = z.object({
     .describe('The revisions the preview was made against, as it returned them; refused if they changed since'),
 });
 
-/** The refusal of a `remove` or `useReword` position that names no item, or no rewording, the preview returned. */
-export const NOT_IN_PREVIEW = 'A position names no item or rewording that the preview returned';
-
 /** Whether every chosen position is one the preview returned: an item to remove, an item reworded to take. */
 function inPreview(input: z.infer<typeof ApplyInput>) {
-  const isItem = (at: number) => Number.isInteger(at) && at >= 0 && at < input.items.length;
+  const isItem = (at: number) => isPosition(at, input.items.length);
   const reworded = new Set((input.rewords ?? []).map((rewording) => rewording.at));
   const isReworded = (at: number) => isItem(at) && reworded.has(at);
   return (input.remove ?? []).every(isItem) && (input.useReword ?? []).every(isReworded);
