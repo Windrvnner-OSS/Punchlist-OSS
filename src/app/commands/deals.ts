@@ -64,7 +64,8 @@ export const dealNameRoom = (typed: string) => {
 export const CreateDeal = define({
   name: 'CreateDeal',
   description: 'Create a deal with its data room folders, and add it to the person\'s deals',
-  // The window asks first only when a deal of the same name or data room exists: the twin check (src/ui/twin.tsx)
+  // The window asks first only when a deal of the same name or data room exists: the twin check
+  // (src/ui/twin.tsx, mounted in src/ui/dialogs.tsx)
   confirms: true,
   input: z.object({
     name: z.string().trim().min(1, 'Give the deal a name')
@@ -395,7 +396,7 @@ export const matchesDealName = (typed: string, name: string) => sameName(typed) 
 export const DeleteDeal = define({
   name: 'DeleteDeal',
   description: 'Delete a deal and everything filed under it, once its name has been typed to confirm',
-  // The window asks twice: the delete-deal dialog (src/ui/dialogs.tsx)
+  // The window asks twice: the delete-deal dialog (src/ui/dialogs.tsx, mounted in src/ui/app.tsx)
   confirms: true,
   // `seen`: what this PC had taken in when the person began deleting (Repository.seen): work from another PC that arrives
   // while they confirm was never in front of them, so that PC keeps it

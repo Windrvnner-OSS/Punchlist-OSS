@@ -124,7 +124,7 @@ const ASKS_NOT_OF_COMMANDS: Ask[] = [
 const ACCOUNTED: Ask[] = [...ASKS_OF_COMMANDS.map(([, found]) => found), ...ASKS_NOT_OF_COMMANDS];
 
 /** The confirm shapes in each source, as "file shape: count" lines, in order. */
-export function confirmsIn(sources: Record<string, string>): string[] {
+function confirmsIn(sources: Record<string, string>): string[] {
   const lines = Object.entries(sources).flatMap(([file, source]) => {
     const counts = new Map<string, number>();
     for (const found of source.match(CONFIRM_SHAPES) ?? []) counts.set(found, (counts.get(found) ?? 0) + 1);

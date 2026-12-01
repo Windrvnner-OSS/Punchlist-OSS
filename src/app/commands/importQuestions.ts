@@ -312,7 +312,7 @@ export function undoLastImportPlan(state: State, dealId: string) {
 export const UndoLastImport = define({
   name: 'UndoLastImport',
   description: 'Take back a deal\'s last import, leaving alone any question changed since',
-  // The window asks first: the Undo the last import dialog (src/ui/qa.tsx)
+  // The window asks first: the Undo the last import dialog (src/ui/qa.tsx, mounted in src/ui/app.tsx)
   confirms: true,
   input: z.object({ dealId: DealId }),
   targets: (s, i) => lastImport(s, i.dealId)?.targets ?? [],
