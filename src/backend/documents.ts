@@ -24,7 +24,7 @@ import { createHash } from 'node:crypto';
 import { control } from '../control';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { ok, fail, type Result } from '../domain/result';
+import { ok, fail, thrown, type Result } from '../domain/result';
 import type { DocumentService, DocumentRef, PageView, IndexTiming, FolderPlace } from '../ports';
 import { candidates, profileCandidate, ruleFrom, rewrite, topsOf, key, deeper, type Rule, type DealFolder as MissingFolder } from '../domain/relink';
 import type { Folder as DealFolder } from '../domain/model';
@@ -1235,7 +1235,7 @@ export function nodeDocuments(o: DocumentsOptions) {
         if (!sent.length) sent = await wanted(dealId, [docId]);
         if (!sent.length) return fail({ kind: 'failed', message: unloaded });             // nothing to send (#34)
         await o.keeper.ensure(sent);
-      } catch (e) { return fail({ kind: 'failed', message: (e as Error).message || unloaded }); }
+      } catch (e) { return thrown(e, unloaded); }
       return ok({ doc: known(dealId, docId)?.name ?? file.name, docId });
     }),
     carryAttached: safe(async (fromDealId, toDealId) => ok(await carryAttached(fromDealId, toDealId))),

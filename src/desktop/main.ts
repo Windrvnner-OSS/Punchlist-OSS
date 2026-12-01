@@ -21,7 +21,7 @@ import path from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { composeBackend, type Backend } from '../backend/compose';
 import { libreOfficeConverter } from '../backend/convert';
-import { ok, fail } from '../domain/result';
+import { ok, fail, thrown, UNEXPECTED } from '../domain/result';
 import { serve, placesFor, machineIdentity, inTouchWith, findSoffice, inOneDrive, folderKeeper, teamFolders, syncedFolders, TRIM_EVERY_MS, type Places } from './host';
 import { envKey, modelService } from './model';
 import { aiSignIn } from './signin';
@@ -53,7 +53,8 @@ else {
 }
 
 function stop(e: unknown) {
-  dialog.showErrorBox('Punchlist could not start', e instanceof Error ? e.message : String(e));
+  console.error('start failed', e);
+  dialog.showErrorBox('Punchlist could not start', UNEXPECTED);
   app.exit(1);
 }
 
@@ -196,7 +197,12 @@ function files() {
       if (!win) return fail({ kind: 'failed', message: 'Couldn’t save the file' });
       const r = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('documents'), name) });
       if (r.canceled || !r.filePath) return ok('canceled' as const);
-      try { fs.writeFileSync(r.filePath, bytes); return ok('saved' as const); } catch (e) { return fail({ kind: 'failed', message: `Couldn’t save the file: ${(e as Error).message}` }); }
+      try {
+        fs.writeFileSync(r.filePath, bytes);
+        return ok('saved' as const);
+      } catch (e) {
+        return thrown(e, 'Couldn’t save the file');
+      }
     },
     /** one file in more than one kind (the deal memo: Word or PDF), picked before it is made: the kind is the one the chosen name ends in, else the first, whose extension is then added */
     async pickSave(name: string, kinds: { label: string; ext: string }[]) {
@@ -214,8 +220,11 @@ function files() {
     },
     /** opens a file written with writePicked, in the PC's own app for its kind (Word, a PDF reader) */
     async openPicked(id: string) {
-      const file = written.get(id); if (!file) return fail({ kind: 'failed', message: 'Couldn’t open the file' });
-      const err = await shell.openPath(file); return err ? fail({ kind: 'failed', message: `Couldn’t open the file: ${err}` }) : ok('opened' as const);
+      const file = written.get(id);
+      if (!file) return fail({ kind: 'failed', message: 'Couldn’t open the file' });
+      const err = await shell.openPath(file);
+      if (err) console.error('open failed', err);
+      return err ? fail({ kind: 'failed', message: 'Couldn’t open the file' }) : ok('opened' as const);
     },
   };
 }

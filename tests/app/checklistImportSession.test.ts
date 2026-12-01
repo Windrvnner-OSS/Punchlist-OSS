@@ -6,7 +6,7 @@ import { importKey, initializeKeptImports, keptImport, keptImportsReady, saveImp
 import { readImportBytes } from '../../src/app/transfer';
 import { BringInList } from '../../src/app/commands/checklist';
 import { listId } from '../../src/domain/checklist';
-import { fail, ok } from '../../src/domain/result';
+import { UNEXPECTED, fail, ok } from '../../src/domain/result';
 import { checklistSpreadsheet, keepChecklistTable } from '../fixtures/checklistSpreadsheet';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { ELSEWHERE } from '../adapters/memRepo';
@@ -212,9 +212,9 @@ it('signed out, Bring In is refused quietly and the dialog says why', async () =
 it('a Bring In that throws clears busy, says why and keeps the draft', async () => {
   const session = await reviewPortfolio();
   const before = keptImport(key);
-  vi.spyOn(app.store, 'dispatch').mockRejectedValue(new Error('The disk is full'));
+  vi.spyOn(app.store, 'dispatch').mockRejectedValue(new Error('The Anthropic API said 529: overloaded'));
   await session.bringIn();
-  expect(session.view.work).toEqual({ busy: '', error: 'Couldn’t import: The disk is full' });
+  expect(session.view.work).toEqual({ busy: '', error: `Couldn’t import: ${UNEXPECTED}` });
   expect(keptImport(key)).toEqual(before);
 });
 
