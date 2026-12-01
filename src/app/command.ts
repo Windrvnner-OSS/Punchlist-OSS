@@ -74,6 +74,7 @@ export interface Plan {
 }
 
 export interface Command<I = unknown, In = I> {
+  kind: 'command';
   name: string;
   /** one line, for a person: what the command does */
   description: string;
@@ -91,4 +92,4 @@ export interface Command<I = unknown, In = I> {
   plan(state: State, input: I, ctx: PlanCtx): Result<Plan>;
 }
 
-export const define = <I, In>(c: Command<I, In>): Command<I, In> => c;
+export const define = <I, In>(c: Omit<Command<I, In>, 'kind'>): Command<I, In> => ({ ...c, kind: 'command' });

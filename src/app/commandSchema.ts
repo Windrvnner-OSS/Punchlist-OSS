@@ -1,5 +1,5 @@
-/** The JSON Schema of a command's input, generated from its zod schema, so a caller outside the window can read it. */
+/** The JSON Schema of a command's or action's input, generated from its zod schema, for a caller outside the window. */
 import { z } from 'zod';
-import type { Command } from './command';
+import type { CatalogEntry } from './catalog';
 
-export const inputSchemaOf = (command: Command<any, any>): object => z.toJSONSchema(command.input, { io: 'input' });
+export const inputSchemaOf = (entry: CatalogEntry): object => z.toJSONSchema(entry.input, { io: 'input' });
