@@ -13,7 +13,8 @@ import {
 import { unappliedColumnsWarning, unappliedImportColumns } from './qaImportColumns';
 import { dialogReportsFailure, findQaImportStep, resumeQaImportStep, stillRunningImport } from './qaImportJournal';
 import { keepImportedLog, logTakenBy } from './qaLog';
-import { DEAL_NOT_LOADED, type Store } from './store';
+import { DEAL_NOT_LOADED } from './dealLoad';
+import type { Store } from './store';
 import { readImportFile, type ImportPreview, type ImportTable } from './transfer';
 
 export type ImportMode = 'merge' | 'append';

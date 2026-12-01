@@ -2,7 +2,8 @@
 // loadedDeal loads a deal's records and refuses with the store's own text when they cannot be read (#1627).
 import { describe, expect, it } from 'vitest';
 import { loadedDeal } from '../../src/app/actions/loadedDeal';
-import { DEAL_NOT_LOADED, Store } from '../../src/app/store';
+import { DEAL_NOT_LOADED } from '../../src/app/dealLoad';
+import { Store } from '../../src/app/store';
 import { fail } from '../../src/domain/result';
 import { largeDeal, make, refusal } from './dealKit';
 

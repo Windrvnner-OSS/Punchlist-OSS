@@ -43,6 +43,7 @@ import { ChecklistStanding } from './actions/checklistStanding';
 import { OpenGaps } from './actions/openGaps';
 import { reassess } from './findings';
 import { indexCommittedFolders } from './indexing';
+import { DEAL_NOT_LOADED } from './dealLoad';
 import { keepUntilSignedIn } from './undoNotice';
 
 type Listener = (s: State) => void;
@@ -217,9 +218,6 @@ const isKeptNotice = (x: unknown): x is KeptNotice => {
   const notice = x as Partial<KeptNotice> | null;
   return typeof notice?.text === 'string' && (notice.glyph === 'done' || notice.glyph === 'warn');
 };
-
-/** What a deal's records that cannot be loaded are refused with. */
-export const DEAL_NOT_LOADED = 'The deal could not be loaded. Retry when it is available.';
 
 export class Store {
   private state: State;
