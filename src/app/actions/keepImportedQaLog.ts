@@ -9,7 +9,7 @@ const importFields = IMPORT_FIELDS.map(([field]) => field);
 
 export const KeepImportedQaLog = defineAction({
   name: 'KeepImportedQaLog',
-  description: 'Keep an imported Excel file as the deal\'s Q&A log, or update where it is kept; returns the deal\'s log',
+  description: 'Keep an imported Excel file as the deal\'s Q&A log, or update where it is kept; returns the log',
   confirms: false,
   input: z.object({
     dealId: z.string().min(1).describe('The deal the file was imported into'),

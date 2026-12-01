@@ -4,7 +4,7 @@ import { dealMissing, defineAction } from '../action';
 import { ok } from '../../domain/result';
 import { updateQaLog, type QaLogUpdateOutcome } from '../qaLog';
 
-/** The outcome without `retry`, a function: a caller outside the window reads data and starts the next update itself. */
+/** The outcome without `retry`, a function: a caller outside the window starts the next update itself. */
 export type UpdateQaLogData = QaLogUpdateOutcome extends infer Outcome
   ? Outcome extends unknown ? Omit<Outcome, 'retry'> : never : never;
 
