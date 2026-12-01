@@ -8,7 +8,7 @@
  * Word's tracked changes are read as accepted: inserted text counts, deleted text does not. Its pages show them as
  * markup, deleted words included, so a word found only in deleted text is shown on a page but is not in this index.
  */
-import { UnzipTooLarge, inflateWithin, unzipLimitBytes } from './zipParts';
+import { UnzipTooLarge, endOfDirectory, inflateWithin, unzipLimitBytes } from './zipParts';
 
 /** the files whose text is read this way; older formats (.doc, .ppt, .rtf) are still converted at indexing */
 export const DIRECT = /\.(docx|docm|pptx|pptm)$/i;
@@ -21,8 +21,7 @@ export function unzip(
   bytes: Uint8Array, want: (name: string) => boolean, maxBytes = unzipLimitBytes(),
 ): Map<string, Buffer> {
   const b = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  // the end of the central directory is in the last 64 KB (its comment can be up to 65,535 bytes)
-  let end = -1; for (let i = b.length - 22; i >= Math.max(0, b.length - 22 - 65535); i--) if (b.readUInt32LE(i) === 0x06054b50) { end = i; break; }
+  const end = endOfDirectory(b);
   if (end < 0) throw new Error('not a zip file');
   const count = b.readUInt16LE(end + 10); let at = b.readUInt32LE(end + 16); const out = new Map<string, Buffer>();
   let room = maxBytes;

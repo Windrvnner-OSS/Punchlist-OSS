@@ -48,10 +48,11 @@ export function declaredUnzippedBytes(file: string): number | null {
     const length = fs.fstatSync(fd).size;
     const tail = Buffer.alloc(Math.min(length, 22 + 65535));
     fs.readSync(fd, tail, 0, tail.length, length - tail.length);
-    const end = tail.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
-    if (end < 0 || tail.readUInt32LE(end) !== END_OF_DIRECTORY) return null;
+    const end = endOfDirectory(tail);
+    if (end < 0) return null;
     const size = tail.readUInt32LE(end + 12);
     const offset = tail.readUInt32LE(end + 16);
+    if (size === ZIP64_SIZE || offset === ZIP64_SIZE) return Infinity;   // 4 GB or more: over any limit
     if (offset + size > length - tail.length + end) return null;   // a directory the file is too short to hold
     const directory = Buffer.alloc(size);
     fs.readSync(fd, directory, 0, size, offset);
@@ -83,10 +84,21 @@ export function assertUnzipsWithin(file: string, maxBytes = unzipLimitBytes()): 
   if (declared !== null && declared > maxBytes) throw new UnzipTooLarge(maxBytes);
 }
 
+/**
+ * Where the end-of-directory record starts in a zip's bytes, or -1. Scanning back from the end, the record is the one
+ * whose comment length reaches exactly to the end of the file, so a marker inside a zip comment is not taken for it.
+ */
+export function endOfDirectory(b: Buffer): number {
+  for (let i = b.length - 22; i >= Math.max(0, b.length - 22 - 65535); i--) {
+    if (b.readUInt32LE(i) === END_OF_DIRECTORY && i + 22 + b.readUInt16LE(i + 20) === b.length) return i;
+  }
+  return -1;
+}
+
 /** the parts of a zip, in their order; throws on anything this reader cannot take apart safely */
 export function readZip(bytes: Uint8Array): ZipPackage {
   const b = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  let end = -1; for (let i = b.length - 22; i >= Math.max(0, b.length - 22 - 65535); i--) if (b.readUInt32LE(i) === 0x06054b50) { end = i; break; }
+  const end = endOfDirectory(b);
   if (end < 0) throw new Error('not a zip file');
   const count = b.readUInt16LE(end + 10); let at = b.readUInt32LE(end + 16);
   if (count === 0xffff || at === 0xffffffff) throw new Error('ZIP64 is not supported');

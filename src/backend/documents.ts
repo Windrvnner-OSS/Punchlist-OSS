@@ -780,6 +780,15 @@ export function nodeDocuments(o: DocumentsOptions) {
       return false;   // to the converter
     }
   }
+  /** a file that would not turn into pages: unread when it was over the unzip limit, else stuck for the session */
+  function failedPages(error: unknown, r: FileRead) {
+    if (error instanceof UnzipTooLarge) {
+      leaveUnread(r);
+      return;
+    }
+    r.stuck = true;
+    r.unpageable = true;
+  }
   /** a file whose words could not be read this time: named, never saved as having no text (limits.unzippedMB) */
   function leaveUnread(r: FileRead): true {
     r.textUnread = true;
@@ -819,7 +828,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     if (paged(name) && (direct ? unread && !readDirectly : r.pages === undefined || unread)) {
       r.stuck = failed;   // known not to turn into pages: it was not brought across, and is counted and named as before
       if (!r.stuck) {
-        try { await readPages(dealId, docId, name, src, had?.via, r); } catch { r.stuck = true; r.unpageable = true; }
+        try { await readPages(dealId, docId, name, src, had?.via, r); } catch (error) { failedPages(error, r); }
       }
     } else if (!paged(name) && unread) {
       // a failed read leaves no words, whatever the record held: it is named, not counted as no text (#1023)

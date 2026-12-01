@@ -87,9 +87,23 @@ describe('assertUnzipsWithin', () => {
     expect(() => assertUnzipsWithin(written('Tenor,Margin\n'), 1)).not.toThrow();
   });
 
+  it('finds the real end of the directory when the zip comment holds a fake marker', () => {
+    const marker = Buffer.from([0x50, 0x4b, 0x05, 0x06]);
+    const comment = Buffer.concat([Buffer.alloc(30, 'x'), marker, Buffer.alloc(30, 'y')]);
+    const tricked = Buffer.concat([Buffer.from(two), comment]);
+    tricked.writeUInt16LE(comment.length, two.length - 2);
+    expect(declaredUnzippedBytes(written(tricked))).toBe(100);
+  });
+
+  it('counts a directory that starts past 4 GB (ZIP64) as over any limit', () => {
+    const big = Buffer.from(two);
+    big.writeUInt32LE(0xffffffff, big.length - 22 + 16);
+    expect(() => assertUnzipsWithin(written(big), 1024 * 1024 * 1000)).toThrow(UnzipTooLarge);
+  });
+
   it('does not allocate a directory the file is too short to hold', () => {
     const lying = Buffer.from(two);
-    lying.writeUInt32LE(0xffffffff, lying.length - 22 + 12);
+    lying.writeUInt32LE(0xfffffff0, lying.length - 22 + 12);
     const file = written(lying);
     const alloc = vi.spyOn(Buffer, 'alloc');
     try {

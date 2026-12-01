@@ -744,6 +744,22 @@ describe('documents on real folders', () => {
     expect(a.docs.records('d1').find((r) => r.name === 'Huge.docx')?.words).toEqual(['margin', 'ratio']);
   });
 
+  it('an OpenDocument file past limits.unzippedMB is named unread, not unpageable, and tried again', async () => {
+    const root = tmp(); const vdr = path.join(root, 'vdr');
+    put(vdr, 'Huge.odt', deflatedZip({ 'content.xml': Buffer.alloc(2 * 1024 * 1024, 'a') }));
+    const soffice = path.join(root, 'no-such-soffice');
+    const noOffice = libreOfficeConverter({ soffice, profile: path.join(root, 'lo') });
+    const a = pc(root, 'office', undefined, { convert: noOffice });
+    opened.unzippedMB = 1;
+    try {
+      for (let run = 0; run < 2; run++) {
+        const log = (await indexAll(a, vdr)).log.join(' ');
+        expect(log).toContain('could not be read');
+        expect(log).not.toContain('could not be turned into pages');
+      }
+    } finally { opened.unzippedMB = 100; }
+  });
+
   it('a file that cannot be turned into pages is reported and is not indexed; the rest are', async () => {
     const { root, vdr } = room(); put(vdr, '01 Legal/Locked.docx', 'protected'); put(vdr, '01 Legal/Broken.pdf', 'not a pdf at all');
     const a = pc(root, 'office'); const p = await indexAll(a, vdr);
