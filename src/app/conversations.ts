@@ -437,7 +437,8 @@ export async function askVerdict(store: Store, dealId: string, questionId: strin
 }
 
 /** `from` says what cited it; `ask` is the question that led to the answer, when an answer cited it; `dealId` only on answers across deals. */
-export interface DocRef { doc: string; docId: string; loc: string; from: string; ask?: string; dealId?: string }
+/** `quote`: the passage the citation names, marked on its page when it occurs there once; absent when two citations of one page name different passages. */
+export interface DocRef { doc: string; docId: string; loc: string; from: string; ask?: string; dealId?: string; quote?: string }
 const pageKey = (loc: string) => { const m = /p\.\s*(\d+)/.exec(loc); if (m) return 'p. ' + m[1]; const sh = /^([^!]+)!/.exec(loc); return sh ? sh[1] : loc; };
 
 /**
@@ -452,8 +453,12 @@ export function conversationDocs(s: State, scope: Scope): DocRef[] {
   const out: (DocRef & { page: string; locs: string[] })[] = [];
   const add = (src: Source, from: string, ask?: string) => {
     const page = pageKey(src.loc || ''); const ex = out.find((x) => docKey(x) === docKey(src) && x.page === page);
-    if (ex) { if (src.loc && !ex.locs.includes(src.loc)) { ex.locs.push(src.loc); ex.loc = ex.locs.join(' · '); } return; }
-    out.push({ doc: src.doc, docId: src.docId, dealId: src.dealId, loc: src.loc || '', from, ask, page, locs: src.loc ? [src.loc] : [] });
+    if (ex) {
+      if (src.loc && !ex.locs.includes(src.loc)) { ex.locs.push(src.loc); ex.loc = ex.locs.join(' · '); }
+      if (ex.quote !== src.quote) delete ex.quote;      // two passages on one page: neither is marked
+      return;
+    }
+    out.push({ doc: src.doc, docId: src.docId, dealId: src.dealId, loc: src.loc || '', from, ask, page, locs: src.loc ? [src.loc] : [], ...(src.quote ? { quote: src.quote } : {}) });
   };
   if (scope.kind === 'finding') { for (const x of s.findings[scope.findingId]?.sources ?? []) add(x, 'From the finding'); return out; }
   if (scope.kind === 'question') { const q = s.questions[scope.questionId]; for (const x of (q?.response ? q.provenance?.sources : q?.draft?.sources) ?? []) add(x, q?.response ? 'From the response' : 'From the draft'); return out; }

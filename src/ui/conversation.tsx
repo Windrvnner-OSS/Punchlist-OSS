@@ -70,7 +70,7 @@ function useDocOpener(store: Store, scope: Scope) {
       return;
     }
     const from = 'From the conversation';
-    const aside = { doc: src.doc, docId: src.docId, dealId: src.dealId, loc: src.loc || '', from, ask };
+    const aside = { doc: src.doc, docId: src.docId, dealId: src.dealId, loc: src.loc || '', from, ask, quote: src.quote };
     store.ui({ doc: null, side: null, docAside: aside });
   };
   return { opener, openDoc };
