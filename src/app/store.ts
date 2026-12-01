@@ -28,7 +28,7 @@ import { conflictLabel, findingName } from './recordLabel';
 import { z } from 'zod';
 import type { Services, ConversationStore } from '../ports';
 import type { Transaction, Loaded, Version, CheckSummary } from '../ports';
-import { ok, fail, rejected, thrown, UNEXPECTED, versionsOpen, type Result, type Failure } from '../domain/result';
+import { ok, fail, rejected, versionsOpen, type Result, type Failure } from '../domain/result';
 import { Operation, AuditEntry, Deal, Question, Finding, Tombstone, Member, CURRENT_SCHEMA, CLASH_KINDS, memberId, type RecordKind, type Folder } from '../domain/model';
 import { keepUnseen, movedRouteHash } from './recovered';
 import { scopeOfKey } from './conversations';
@@ -1102,7 +1102,7 @@ export class Store {
     console.error(`command ${name} threw`, e);
     const op = opId ? this.state.ops[opId] : undefined;
     if (!op) return this.refuse({ kind: 'failed', message: 'That didn’t work. Nothing was changed.' }, opts);
-    if (op.state === 'pending') await this.recordCrashedWrite(op, opts.keep);
+    if (op.state === 'pending') await this.recordCrashedWrite(op, e, opts.keep);
     const ids = [...new Set([...targets, ...op.targets])];
     const error = { kind: 'failed' as const, message: 'That didn’t finish. Reload to see what was saved.' };
     if (!opts.quiet && !opts.quietRefusal?.(error)) {
@@ -1112,10 +1112,10 @@ export class Store {
   }
 
   /** A thrown write may have committed before the adapter could return its receipt. */
-  private async recordCrashedWrite(operation: Operation, kept?: boolean) {
+  private async recordCrashedWrite(operation: Operation, error: unknown, kept?: boolean) {
     const failed: Operation = {
       ...operation, state: 'failed', settledAt: this.services.clock.now(),
-      error: UNEXPECTED,
+      error: error instanceof Error ? error.message : String(error),
     };
     let current = failed;
     if (kept) await this.replaceUnwrittenReply(failed);
@@ -1462,7 +1462,8 @@ export class Store {
       const discarded = await this.discardRetained(opId);
       if (discarded && !discarded.ok) this.toast(`Couldn’t discard · ${discarded.error.message}`, 'warn');
     } catch (error) {
-      this.toast(`Couldn’t discard · ${thrown(error).error.message}`, 'warn');
+      const message = error instanceof Error ? error.message : String(error);
+      this.toast(`Couldn’t discard · ${message}`, 'warn');
     } finally {
       this.rerun.delete(opId);
     }
@@ -1527,7 +1528,7 @@ export class Store {
   /** Start the app. Anything that goes wrong is shown on the start screen with Retry; nothing is left loading for ever. */
   async boot(o: { retry?: boolean } = {}): Promise<void> {
     try { await this.bootSteps(o); }
-    catch (e) { this.bootFailed(thrown(e, 'Something went wrong while starting').error); }
+    catch (e) { this.bootFailed({ kind: 'failed', message: e instanceof Error && e.message ? e.message : 'Something went wrong while starting' }); }
   }
   /** Try starting again after a failure, from the step that failed. A closed sign-in window opens again only here. */
   async retryBoot(): Promise<void> { this.set({ ...this.state, boot: { stage: this.state.boot.stage } }); await this.boot({ retry: true }); }

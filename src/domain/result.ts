@@ -18,18 +18,6 @@ export type Failure =
 
 export type Result<T> = { ok: true; value: T } | { ok: false; error: Failure };
 
-/** What a thrown or rejected error shows: its own text can name a model provider or carry its reply (#1637). */
-export const UNEXPECTED = 'Something went wrong. Try again.';
-/**
- * A failed result for something thrown where a Result was expected: the fixed sentence `say`, never the exception's
- * words. What is thrown is logged. An error that carries its own `kind` is a failure of ours thrown on (a repository
- * refusal), so its words are kept.
- */
-export function thrown(error: unknown, say = UNEXPECTED): { ok: false; error: Failure } {
-  console.error('thrown', error);
-  const ours = error instanceof Error && typeof (error as { kind?: unknown }).kind === 'string' && error.message;
-  return { ok: false, error: { kind: 'failed', message: ours || say } };
-}
 export const ok = <T>(value: T): Result<T> => ({ ok: true, value });
 export const fail = <T = never>(error: Failure): Result<T> => ({ ok: false, error });
 export const invalid = (message: string, fields?: Record<string, string>): Failure => ({ kind: 'invalid', message, fields });

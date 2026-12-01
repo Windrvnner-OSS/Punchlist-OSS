@@ -1,4 +1,4 @@
-import { thrown, type Result } from '../domain/result';
+import { fail, type Result } from '../domain/result';
 import type { Repository } from '../ports';
 import type { RecordKind } from '../domain/model';
 
@@ -10,7 +10,7 @@ export async function settled<T>(call: () => Promise<Result<T>>): Promise<Result
   try {
     return await call();
   } catch (error) {
-    return thrown(error);
+    return fail({ kind: 'failed', message: error instanceof Error ? error.message : String(error) });
   }
 }
 

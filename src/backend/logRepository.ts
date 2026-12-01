@@ -19,7 +19,7 @@ import type { Repository, Transaction, Loaded, Version, SyncState, Recovered, Wr
 import {
   CURRENT_SCHEMA, CLASH_KINDS, Envelope, schemaOf, type AuditEntry, type ClashKind, type Operation, type RecordKind,
 } from '../domain/model';
-import { ok, fail, thrown, versionsOpen, type Result, type Failure } from '../domain/result';
+import { ok, fail, versionsOpen, type Result, type Failure } from '../domain/result';
 import { Combined, isLine, recKey, type Line, type RecChange, type RecState } from './changeLog';
 import { lineSchema, type Ver } from './changeLines';
 import { shareOwn, wholeLines } from './ownFile';
@@ -266,7 +266,7 @@ class Journal {
       this.folder.write(this.file, text);
     } catch (error) {
       return fail(full(error) ? { kind: 'storageFull', message: 'The disk is full' }
-        : thrown(error, 'The log could not be written').error);
+        : { kind: 'failed', message: error instanceof Error ? error.message : String(error) });
     }
     this.last = { text, map };
     return ok(undefined);

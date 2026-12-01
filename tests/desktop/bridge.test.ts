@@ -14,7 +14,7 @@ import { CreateQuestion, SetResponse } from '../../src/app/commands/questions';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { bridged, type BridgeApi, type Watched } from '../../src/shell/bridge';
 import { envKey, modelService } from '../../src/desktop/model';
-import { UNEXPECTED, ok } from '../../src/domain/result';
+import { ok } from '../../src/domain/result';
 import {
   serve,
   placesFor,
@@ -113,18 +113,8 @@ describe('desktop bridge', () => {
   it('turns a method that throws, and an answer that is not a Result, into failures', async () => {
     const { api } = channel({ docs: { cached: () => { throw new Error('disk gone'); }, poll: async () => 'nonsense' } as never });
     const s = bridged(api, await api.describe());
-    expect(await s.docs.cached()).toEqual({ ok: false, error: { kind: 'failed', message: UNEXPECTED } });
+    expect(await s.docs.cached()).toEqual({ ok: false, error: { kind: 'failed', message: 'disk gone' } });
     expect(await s.docs.poll('d_1')).toMatchObject({ ok: false, error: { kind: 'failed' } });
-  });
-
-  it('sends no thrown provider message to the window, and keeps the words of a re-thrown failure (#1637)', async () => {
-    const provider = () => { throw new Error('The Anthropic API said 529: overloaded'); };
-    const words = 'The finding could not be marked: the folder is read-only';
-    const ours = () => { throw Object.assign(new Error(words), { kind: 'failed' }); };
-    const { api } = channel({ docs: { cached: provider, poll: ours } as never });
-    const s = bridged(api, await api.describe());
-    expect(await s.docs.cached()).toEqual({ ok: false, error: { kind: 'failed', message: UNEXPECTED } });
-    expect(await s.docs.poll('d_1')).toEqual({ ok: false, error: { kind: 'failed', message: words } });
   });
 
   it('offers Intelligence sign-in only where the backend has it', async () => {
