@@ -7,11 +7,23 @@ import { Store } from '../../src/app/store';
 import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
 import { MemoryLocal } from '../../src/adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
-import { CreateDeal, AddFolders, DeleteDeal, RecordIndexingProgress, EditDeal } from '../../src/app/commands/deals';
-import { CreateQuestion, EditQuestionField, SetQuestionStatus, SetResponse, DeleteQuestion, RestoreQuestion } from '../../src/app/commands/questions';
-import { CreateFinding, SetFindingStatus, ReviewFinding, DeleteFinding, RestoreFinding, RestoreFindingSnapshot } from '../../src/app/commands/findings';
-import { ResolveConflict, ReopenConflict } from '../../src/app/commands/conflicts';
-import { registry } from '../../src/app/commands/undo';
+import { CreateDeal, DeleteDeal, EditDeal } from '../../src/app/commands/deals';
+import {
+  CreateQuestion,
+  EditQuestionField,
+  SetQuestionStatus,
+  SetResponse,
+  DeleteQuestion,
+  RestoreQuestion,
+} from '../../src/app/commands/questions';
+import {
+  CreateFinding,
+  SetFindingStatus,
+  ReviewFinding,
+  DeleteFinding,
+  RestoreFinding,
+} from '../../src/app/commands/findings';
+import { ResolveConflict } from '../../src/app/commands/conflicts';
 import { dealQuestions, dealFindings } from '../../src/app/state';
 import type { Repository } from '../../src/ports';
 
@@ -695,7 +707,7 @@ describe('change files on one PC', () => {
 
   it('a journal that will not open for a moment at start: an action saved before is settled once it opens, not offered for a Retry that makes it twice', async () => {
     const opts = { latency: [0, 0] as [number, number] }; let n = 0;
-    const store = (repo: Repository) => new Store({ repo, ai: mockAi(opts), docs: mockDocuments(opts), fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec, session: mockSession(opts), local: new MemoryLocal(), clock: { now: () => new Date().toISOString() }, ids: { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(n++).padStart(7, '0')}` } }, [CreateDeal]);
+    const store = (repo: Repository) => new Store({ repo, ai: mockAi(opts), docs: mockDocuments(opts), fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec, session: mockSession(opts), local: new MemoryLocal(), clock: { now: () => new Date().toISOString() }, ids: { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(n++).padStart(7, '0')}` } });
     const shared = new Mem(), local = new Mem(); const place = '/onedrive/team'; const busy = { write: false, reads: 0 };
     const write = local.write.bind(local), read = local.read.bind(local);
     local.write = (name, t) => { if (busy.write && name.startsWith('ops-')) throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' }); write(name, t); };
@@ -729,7 +741,7 @@ describe('change files on one PC', () => {
 
   it('a copy taken mid-save on a PC still in use, which then finishes the save: the copy does not offer it for a Retry that would make it twice', async () => {
     const opts = { latency: [0, 0] as [number, number] }; let n = 0;
-    const store = (repo: Repository) => new Store({ repo, ai: mockAi(opts), docs: mockDocuments(opts), fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec, session: mockSession(opts), local: new MemoryLocal(), clock: { now: () => new Date().toISOString() }, ids: { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(n++).padStart(7, '0')}` } }, [CreateDeal]);
+    const store = (repo: Repository) => new Store({ repo, ai: mockAi(opts), docs: mockDocuments(opts), fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec, session: mockSession(opts), local: new MemoryLocal(), clock: { now: () => new Date().toISOString() }, ids: { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(n++).padStart(7, '0')}` } });
     const place = '/onedrive/team'; const sharedLroe = new Mem(), localLroe = new Mem();
     // ldoe's local folder is copied to kroe's laptop as a deal is being made: its journal entry is pending, its line
     // not yet written
@@ -1165,7 +1177,7 @@ describe('one file that will not open holds up only what depends on it', () => {
 
   it('start-up with a file of the deals locked is refused, never shown with part of the list, and tried again every 10 seconds until it opens', async () => {
     const opts = { latency: [0, 0] as [number, number] };
-    const store = (repo: Repository) => new Store({ repo, ai: mockAi(opts), docs: mockDocuments(opts), fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec, session: mockSession(opts), local: new MemoryLocal(), clock: { now: () => new Date().toISOString() }, ids: { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(n++).padStart(7, '0')}` } }, [CreateDeal]); let n = 0;
+    const store = (repo: Repository) => new Store({ repo, ai: mockAi(opts), docs: mockDocuments(opts), fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec, session: mockSession(opts), local: new MemoryLocal(), clock: { now: () => new Date().toISOString() }, ids: { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(n++).padStart(7, '0')}` } }); let n = 0;
     const A = pc('Office', 'adoe'); const a = store(A.repo); await a.boot(); expect((await a.dispatch(CreateDeal, { name: 'Proseware', folders: [] })).ok).toBe(true);
     const there = new Mem(); carry(A.shared, there);
     vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -1235,12 +1247,10 @@ describe('start-up at deal scale', () => {
 });
 
 describe('the app on change files', () => {
-  const COMMANDS = [CreateDeal, AddFolders, DeleteDeal, RecordIndexingProgress, EditDeal, CreateQuestion, EditQuestionField, SetQuestionStatus, SetResponse, DeleteQuestion, RestoreQuestion, CreateFinding, SetFindingStatus, ReviewFinding, DeleteFinding, RestoreFinding, RestoreFindingSnapshot, ResolveConflict, ReopenConflict];
-  for (const c of COMMANDS) registry.set(c.name, c);
   function app(repo: Repository) {
     let t = 0, n = 0; const opts = { latency: [0, 0] as [number, number] };
     return new Store({ repo, ai: mockAi(opts), docs: mockDocuments(opts), fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec, session: mockSession(opts), local: new MemoryLocal(),
-      clock: { now: () => new Date(Date.UTC(2026, 10, 10, 12, 0, 0, t++)).toISOString() }, ids: { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(n++).padStart(7, '0')}` } }, COMMANDS);
+      clock: { now: () => new Date(Date.UTC(2026, 10, 10, 12, 0, 0, t++)).toISOString() }, ids: { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(n++).padStart(7, '0')}` } });
   }
   /** an ordinary session: a deal, questions, a finding, edits, a response, deletes, undos */
   async function session(store: Store) {
@@ -1261,7 +1271,7 @@ describe('the app on change files', () => {
     return dealId;
   }
   /** where `session` ended on the key-value store the app was built on (since removed): the change files must end in the same state. One rule differs on purpose: Q3 was deleted and restored, and a delete now counts as a revision, so it stands at 3, not 1 */
-  const BUILT_ON = { dealId: 'd_01HZZZZZZZZZZZZZZZZ0000001', picture: { deal: { name: 'Project Proseware', group: 'live' }, questions: [{ id: 'q_01HZZZZZZZZZZZZZZZZ0000005', n: 2, text: 'Provide the revenue contract.', status: 'answered', response: 'Attached as 14.3.', rev: 3 }, { id: 'q_01HZZZZZZZZZZZZZZZZ0000007', n: 3, text: 'Who holds the land rights?', status: 'open', response: '', rev: 3 }], findings: [{ id: 'f_01HZZZZZZZZZZZZZZZZ0000009', status: 'open', reviewed: true, rev: 4 }], deleted: ['q_01HZZZZZZZZZZZZZZZZ0000003'] } };
+  const BUILT_ON = { dealId: 'd_01HZZZZZZZZZZZZZZZZ0000001', picture: { deal: { name: 'Project Proseware', group: 'live' }, questions: [{ id: 'q_01HZZZZZZZZZZZZZZZZ0000006', n: 2, text: 'Provide the revenue contract.', status: 'answered', response: 'Attached as 14.3.', rev: 3 }, { id: 'q_01HZZZZZZZZZZZZZZZZ0000008', n: 3, text: 'Who holds the land rights?', status: 'open', response: '', rev: 3 }], findings: [{ id: 'f_01HZZZZZZZZZZZZZZZZ0000010', status: 'open', reviewed: true, rev: 4 }], deleted: ['q_01HZZZZZZZZZZZZZZZZ0000004'] } };
   const picture = (store: Store, dealId: string) => JSON.parse(JSON.stringify({
     deal: (({ name, group, mode }) => ({ name, group, mode }))(store.get().deals[dealId]),
     questions: dealQuestions(store.get(), dealId).map((x) => ({ id: x.id, n: x.n, text: x.text, status: x.status, response: x.response, rev: x.rev })),
@@ -1314,7 +1324,7 @@ describe('the app on change files', () => {
     const open = () => {
       const repo = new LogRepository({ shared, local, label, user: () => user, clock: now, newId: () => label.toLowerCase() });
       const store = new Store({ repo, ai: mockAi(opts), docs: mockDocuments(opts), fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec, session: mockSession(opts), local: new MemoryLocal(),
-        clock: { now }, ids: { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZ${me}${String(n++).padStart(7, '0')}` } }, COMMANDS);
+        clock: { now }, ids: { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZ${me}${String(n++).padStart(7, '0')}` } });
       return { repo, store };
     };
     return { shared, open, tick: (ms: number) => { t += ms; } };

@@ -9,14 +9,24 @@ import { Store } from '../../src/app/store';
 import { MemoryLocal } from '../../src/adapters/local';
 import { ulidIds, mockAi } from '../../src/adapters/mocks';
 import { csvCodec } from '../../src/adapters/spreadsheet';
-import { COMMANDS } from '../e2e/kit';
 import { CreateDeal, DeleteDeal } from '../../src/app/commands/deals';
 import { CreateQuestion, SetResponse } from '../../src/app/commands/questions';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { bridged, type BridgeApi, type Watched } from '../../src/shell/bridge';
 import { envKey, modelService } from '../../src/desktop/model';
 import { ok } from '../../src/domain/result';
-import { serve, placesFor, machineIdentity, inTouchWith, findSoffice, inOneDrive, saveSharedFolder, closeWithin, syncedFolders, teamFolders } from '../../src/desktop/host';
+import {
+  serve,
+  placesFor,
+  machineIdentity,
+  inTouchWith,
+  findSoffice,
+  inOneDrive,
+  saveSharedFolder,
+  closeWithin,
+  syncedFolders,
+  teamFolders,
+} from '../../src/desktop/host';
 
 const made: Backend[] = []; const dirs: string[] = [];
 afterEach(() => { for (const b of made.splice(0)) b.close(); for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true }); });
@@ -39,7 +49,7 @@ function channel(services: Parameters<typeof serve>[0], o: { down?: () => boolea
   return { api, emit: (s: Watched, c: unknown) => { for (const l of listeners[s]) l(structuredClone(c)); } };
 }
 const val = <T,>(r: { ok: boolean; value?: T }) => { expect(r.ok).toBe(true); return r.value as T; };
-const storeOn = (services: ReturnType<typeof bridged>) => new Store({ ...services, sheets: services.sheets ?? csvCodec, local: new MemoryLocal(), clock: { now: () => new Date().toISOString() }, ids: ulidIds }, COMMANDS);
+const storeOn = (services: ReturnType<typeof bridged>) => new Store({ ...services, sheets: services.sheets ?? csvCodec, local: new MemoryLocal(), clock: { now: () => new Date().toISOString() }, ids: ulidIds });
 
 describe('desktop bridge', () => {
   it('runs the Store on the real backend: what is saved through the bridge is on disk for the next start', async () => {

@@ -10,7 +10,6 @@ import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { ask, convKey, type Scope } from '../../src/app/conversations';
 import { CreateDeal } from '../../src/app/commands/deals';
-import { registry } from '../../src/app/commands/undo';
 import type { KeptMessage } from '../../src/ports';
 import { Mem, Tearing } from './reviewKit';
 import { wholeLines } from '../../src/backend/ownFile';
@@ -144,7 +143,6 @@ describe('conversations in the synced folder', () => {
   });
 
   it('the app: asked at the office, the conversation is on the home PC when it starts, and carries on there', async () => {
-    registry.set(CreateDeal.name, CreateDeal);
     // each PC is an install of its own, on one shared folder for the records and one for the conversations
     const shared = new Mem(); const records = new Mem(); const opts = { latency: [0, 0] as [number, number] }; let n = 0;
     const app = (pc: string) => {
@@ -161,8 +159,7 @@ describe('conversations in the synced folder', () => {
           conversations: conversationLog({ shared, local: new Mem(), installId: pc, user: () => 'adoe', clock }),
           clock: { now: clock },
           ids: { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(n++).padStart(7, '0')}` },
-        },
-        [CreateDeal],
+        }
       );
     };
     const office = app('office'); await office.boot(); await office.dispatch(CreateDeal, { name: 'Proseware', folders: [] });

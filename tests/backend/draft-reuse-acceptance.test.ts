@@ -7,10 +7,11 @@ import { MemoryLocal } from '../../src/adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { mockDocuments, mockSession, ulidIds } from '../../src/adapters/mocks';
 import { CreateDeal } from '../../src/app/commands/deals';
-import { CreateQuestion, DeleteQuestion, RestoreQuestion, SetResponse, SetQuestionStatus }
-  from '../../src/app/commands/questions';
+import {
+  CreateQuestion, DeleteQuestion, RestoreQuestion, SetResponse, SetQuestionStatus,
+} from '../../src/app/commands/questions';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
-import { AcceptDraft, ApplyDraft, RequestDraft } from '../../src/app/commands/drafts';
+import { AcceptDraft, RequestDraft } from '../../src/app/commands/drafts';
 import type { AiService, Repository } from '../../src/ports';
 
 /** the stand-in model looks for the lock-up ratio among earlier questions, as a person would search for it */
@@ -25,10 +26,6 @@ const savedResponse = [
 const documentText = 'The credit agreement prescribes a 1.35x ratio.';
 const agreement = doc(1, 'Credit Agreement.pdf', { summary: 'Senior credit agreement.', keywords: ['lock-up'] });
 const dealId = 'd_00000000000000000000000001';
-const commands = [
-  CreateDeal, CreateQuestion, SetResponse, SetQuestionStatus, RequestDraft, ApplyDraft, AcceptDraft,
-  ImportQuestions, DeleteQuestion, RestoreQuestion,
-];
 
 function draftStore(repo: Repository, ai: AiService) {
   const latency: [number, number] = [0, 0];
@@ -42,7 +39,7 @@ function draftStore(repo: Repository, ai: AiService) {
     local: new MemoryLocal(),
     clock: { now: () => new Date().toISOString() },
     ids: { next: (prefix) => prefix === 'd' ? dealId : ulidIds.next(prefix) },
-  }, commands);
+  });
 }
 
 async function mixedDraft(earlierResponse = savedResponse) {
