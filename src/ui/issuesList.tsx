@@ -96,7 +96,10 @@ function IssuesListImport({ dealId, fresh: afresh }: { dealId: string; fresh: bo
     setBusy('reading');
     setError('');
     // a newer read or the dialog closing owns the mark now (#1633)
-    const read = await reader(() => token.current === mine).finally(() => { if (token.current === mine) setBusy(''); });
+    const endRead = () => {
+      if (token.current === mine) setBusy('');
+    };
+    const read = await reader(() => token.current === mine).finally(endRead);
     if (!read || token.current !== mine) return;
     if (!read.ok) {
       setError(`Couldn’t read ${name}: ${read.error.message}`);
