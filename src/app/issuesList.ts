@@ -24,7 +24,7 @@ export async function readIssuesList(
   const opened = await settled(async () => ok(new Uint8Array(await file.arrayBuffer())));
   if (!opened.ok) return opened;
   const bytes = opened.value;
-  const attached = await store.services.docs.attach(dealId, { name: file.name, bytes });
+  const attached = await settled(() => store.services.docs.attach(dealId, { name: file.name, bytes }));
   if (!stillCurrent()) return;
   if (!attached.ok) return attached;
   const ai = store.services.ai;
@@ -33,7 +33,7 @@ export async function readIssuesList(
     id, title, text: body.join('\n\n'),
   }));
   const doc = attached.value;
-  const read = await ai.issuesList({ dealId, doc, findings, workstreams: WORKSTREAMS });
+  const read = await settled(() => ai.issuesList!({ dealId, doc, findings, workstreams: WORKSTREAMS }));
   return read.ok ? ok({ doc, points: read.value.points }) : read;
 }
 

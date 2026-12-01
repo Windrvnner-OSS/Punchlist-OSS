@@ -3,6 +3,7 @@ import { fail, ok, type Result } from '../domain/result';
 import type { AiService } from '../ports';
 import { AddUnresolved, isLinkChanged } from './commands/addUnresolved';
 import { unresolvedPoints, unresolvedTargets, type State, type Unresolved } from './state';
+import { settled } from './settled';
 import type { Store } from './store';
 import {
   canLinkUnresolved, confirmedLinks, isApprovedLink, linkApproval, unresolvedPointFingerprint,
@@ -48,7 +49,7 @@ async function phrasePoints(store: Store, dealId: string, points: Unresolved[]):
   if (missing.length) {
     const items = missing.map((p) => ({ kind: p.kind, id: recordOf(p), what: p.what, need: p.need }));
     // The port retries model calls quietly and reports exhausted points as null.
-    const run = ai.phrase({ dealId, items });
+    const run = settled(() => ai.phrase!({ dealId, items }));
     phrasing.run = run;
     try {
       const result = await run;

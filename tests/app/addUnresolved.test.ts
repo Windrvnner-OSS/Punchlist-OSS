@@ -112,3 +112,12 @@ it('writes nothing if a selected gap settles after the preview and narrows the s
   expect(Object.values(store.get().questions)).toEqual([]);
   expect(narrowUnresolved(preview, result)?.points).toEqual(preview.points.slice(1));
 });
+
+it('says why a rejected phrase call failed, with its own text', async () => {
+  const env = await fixture((call) => ({ items: reply(call) }));
+  const { store, dealId } = env;
+  const { preview } = await previewOf(env);
+  store.services.ai.phrase = async () => { throw new Error('model gone'); };
+  const retried = await retryUnresolved(store, dealId, preview.points.slice(0, 1).map((p) => ({ ...p, what: 'A point never phrased' })) as never);
+  expect(retried.ok ? '' : retried.error.message).toBe('model gone');
+});
