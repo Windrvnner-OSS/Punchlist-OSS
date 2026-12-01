@@ -11,6 +11,7 @@ import { checkedOffer } from './answerOffer';
 import type { Store } from './store';
 import { followResearch } from './chatResearch';
 import { settled } from './settled';
+import { readPage } from './actions/readCitedPage';
 import { addPasted } from './pastedQuestions';
 import { dealQuestions, type State, type Message, myDeals } from './state';
 import { docKey, ownFilesId, type Question, type Source } from '../domain/model';
@@ -488,8 +489,6 @@ export async function loadPage(store: Store, dealId: string, ref: { doc: string;
   const cur = store.get().pages[key];
   if (cur && cur !== 'failed') return;
   store.setPage(key, 'loading');
-  const cited = { doc: ref.doc, docId: ref.docId };
-  const r = await settled(() => store.services.docs.page(dealId, cited, ref.loc.split(' · ')[0]));
+  const r = await readPage(store, dealId, ref);
   store.setPage(key, r.ok ? r.value : r.error.kind === 'notFound' ? { kind: 'missing', message: r.error.message } : 'failed');
-  store.touchCached();                                   // opening a document loads it into the store
 }
