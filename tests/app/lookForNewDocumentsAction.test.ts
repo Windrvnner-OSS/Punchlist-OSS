@@ -5,7 +5,7 @@ import { CATALOG } from '../../src/app/catalog';
 import { IndexDeal } from '../../src/app/actions/indexDeal';
 import { LookForNewDocuments } from '../../src/app/actions/lookForNewDocuments';
 import { CreateDeal, RecordIndexingProgress } from '../../src/app/commands/deals';
-import { FOLDER_CHECK } from '../../src/app/folderWatch';
+import { freshen, FOLDER_CHECK } from '../../src/app/folderWatch';
 import { ok, type Result } from '../../src/domain/result';
 import type { DocumentService } from '../../src/ports';
 import { make } from './dealKit';
@@ -59,6 +59,23 @@ describe('the look for new documents action', () => {
     expect(store.get().deals[dealId].folders[0].indexed).toBe(0);
     const result = await LookForNewDocuments.run(store, { dealId });
     expect(result).toEqual({ ok: true, value: { outcome: 'finished' } });
+    expect(store.get().deals[dealId].folders.map((folder) => folder.indexed)).toEqual([900, 420]);
+  });
+
+  it('still sets the deal\'s counts to what was indexed when the service says same', async () => {
+    const sameFreshen = () => async () => ok('same' as const);
+    const { store, dealId } = await readyDeal(sameFreshen);
+    const fallBehind = async () => {
+      const behind = store.get().deals[dealId].folders.map((folder) => ({ ...folder, indexed: 0 }));
+      await store.dispatch(RecordIndexingProgress, { dealId, folders: behind, log: [], done: true }, { quiet: true });
+      expect(store.get().deals[dealId].folders.map((folder) => folder.indexed)).toEqual([0, 0]);
+    };
+    await fallBehind();
+    await freshen(store, dealId);
+    expect(store.get().deals[dealId].folders.map((folder) => folder.indexed)).toEqual([900, 420]);
+    await fallBehind();
+    const result = await LookForNewDocuments.run(store, { dealId });
+    expect(result).toEqual({ ok: true, value: { outcome: 'same' } });
     expect(store.get().deals[dealId].folders.map((folder) => folder.indexed)).toEqual([900, 420]);
   });
 
