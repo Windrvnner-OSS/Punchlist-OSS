@@ -25,11 +25,11 @@ export function isRealDate(s: string): boolean {
 /** a ULID as an id carries it after its kind prefix: 26 characters of Crockford base32 */
 export const ULID = '[0-9A-HJKMNP-TV-Z]{26}';
 export const id = (prefix: string) => z.string().regex(new RegExp(`^${prefix}_${ULID}$`));
-export const DealId = id('d');
-export const QuestionId = id('q');
-export const FindingId = id('f');
-export const DocumentId = id('doc');
-export const OpId = id('op');
+export const DealId = id('d').describe('The id of a deal');
+export const QuestionId = id('q').describe('The id of a question');
+export const FindingId = id('f').describe('The id of a finding');
+export const DocumentId = id('doc').describe('The id of a document');
+export const OpId = id('op').describe('The id of an operation in the history');
 export type DealId = z.infer<typeof DealId>;
 export type QuestionId = z.infer<typeof QuestionId>;
 export type FindingId = z.infer<typeof FindingId>;
@@ -37,9 +37,9 @@ export type OpId = z.infer<typeof OpId>;
 
 /** Common envelope fields carried by every stored record. */
 const Record = z.object({
-  rev: z.number().int().nonnegative(),
-  createdAt: ISO,
-  updatedAt: ISO,
+  rev: z.number().int().nonnegative().describe('How many times the record has been written'),
+  createdAt: ISO.describe('When the record was made, as an ISO 8601 time'),
+  updatedAt: ISO.describe('When the record was last written, as an ISO 8601 time'),
 });
 
 /**
@@ -53,26 +53,27 @@ const Record = z.object({
  * The draft's own source markers follow that prefix.
  */
 export const Source = z.object({
-  doc: z.string().min(1),
-  loc: z.string(),
-  docId: z.string().min(1),
-  version: z.string().optional(),
-  quote: z.string().max(32_767).optional(),
-  dealId: z.string().optional(),
-  reading: z.literal(true).optional(),
-  draftCitationPrefixLength: z.number().int().nonnegative().optional(),
+  doc: z.string().min(1).describe('The name of the cited document'),
+  loc: z.string().describe('Where in the document: a page such as "p. 41", or a sheet and cell such as "Revenue!D14"'),
+  docId: z.string().min(1).describe('The id of the cited document'),
+  version: z.string().optional().describe('Which version of the document was cited'),
+  quote: z.string().max(32_767).optional().describe('The short passage that confirmed the page'),
+  dealId: z.string().optional().describe('The deal the document is in, when the answer ranges across deals'),
+  reading: z.literal(true).optional().describe('True when the page is a blackline and the text is a reading of it'),
+  draftCitationPrefixLength: z.number().int().nonnegative().optional()
+    .describe('For a Q&A draft: how many non-space characters of quoted responses come before its own source markers'),
 }); // A source's other keys are dropped, including on a record from a newer build.
 export type Source = z.infer<typeof Source>;
 /** What identifies a cited document: its id. */
 export const docKey = (s: { docId: string }): string => s.docId;
 
 export const Folder = z.object({
-  path: z.string().min(1),
-  label: z.string(),
-  files: z.number().int().nonnegative(),
-  size: z.string(),
-  indexed: z.number().int().nonnegative().default(0),
-  reviewed: z.number().int().nonnegative().default(0),
+  path: z.string().min(1).describe('The folder\'s path on the PC'),
+  label: z.string().describe('The name shown for the folder'),
+  files: z.number().int().nonnegative().describe('How many files the folder holds'),
+  size: z.string().describe('The folder\'s size as shown, such as "1.2 GB"'),
+  indexed: z.number().int().nonnegative().default(0).describe('How many of its files are indexed'),
+  reviewed: z.number().int().nonnegative().default(0).describe('How many of its files have been reviewed'),
 });
 export type Folder = z.infer<typeof Folder>;
 
@@ -83,20 +84,30 @@ export type Folder = z.infer<typeof Folder>;
  * field's value as the app wrote it (`sent`), the cells left in two versions (`kept`) and the cells taken in from the log (`changed`).
  */
 export const QaLog = z.object({
-  name: z.string().min(1),
-  file: z.string().min(1),
-  folder: z.string().min(1),
-  sheet: z.string(),
-  headerRow: z.number().int().positive(),
-  headers: z.array(z.object({ label: z.string(), column: z.number().int().nonnegative() })),
-  mapping: z.record(z.string(), z.number().int().nonnegative().nullable()),
+  name: z.string().min(1).describe('The name of the log, as the deal knows it'),
+  file: z.string().min(1).describe('The log\'s file name'),
+  folder: z.string().min(1).describe('The folder the log\'s file is in'),
+  sheet: z.string().describe('The sheet that holds the table'),
+  headerRow: z.number().int().positive().describe('The row of the sheet that holds the column headings'),
+  headers: z.array(z.object({
+    label: z.string().describe('The heading as written in the sheet'),
+    column: z.number().int().nonnegative().describe('The column the heading is in, counted from zero'),
+  })).describe('The column headings of the table'),
+  mapping: z.record(z.string(), z.number().int().nonnegative().nullable())
+    .describe('For each field of a question, the column that holds it, or null when no column does'),
   last: z.object({
-    archive: z.string(), at: z.string(), by: z.string(), sent: z.record(z.string(), z.record(z.string(), z.string())),
+    archive: z.string().describe('The archive copy of the version of the file that the last update replaced'),
+    at: z.string().describe('When the last update was written'),
+    by: z.string().describe('Who wrote the last update'),
+    sent: z.record(z.string(), z.record(z.string(), z.string()))
+      .describe('By question id and field, the value as the app wrote it'),
     /** cells in two versions, by question id and field: what the log says where both it and the app changed the cell since the app last wrote it; a person chooses */
-    kept: z.record(z.string(), z.record(z.string(), z.string())).default({}),
+    kept: z.record(z.string(), z.record(z.string(), z.string())).default({})
+      .describe('By question id and field, the cells left in two versions'),
     /** cells changed in the log that the app took in, by question id and field: what the app held before (the "was" a person is shown) */
-    changed: z.record(z.string(), z.record(z.string(), z.string())).default({}),
-  }).optional(),
+    changed: z.record(z.string(), z.record(z.string(), z.string())).default({})
+      .describe('By question id and field, what the app held before a cell it took in from the log'),
+  }).optional().describe('What the last update to the log\'s file wrote'),
 });
 export type QaLog = z.infer<typeof QaLog>;
 
@@ -173,50 +184,54 @@ export const Priority = z.enum(['', 'High', 'Medium', 'Low']);
 
 export const DraftStatus = z.enum(['pending', 'found', 'none', 'failed']);
 export const Draft = z.object({
-  status: DraftStatus,
-  text: z.string().default(''),
-  sources: z.array(Source).default([]),
+  status: DraftStatus.describe('Whether the draft is being written, found, found nothing, or failed'),
+  text: z.string().default('').describe('The drafted response'),
+  sources: z.array(Source).default([]).describe('The documents the draft cites'),
   /** hash of the question text the draft was produced for; a mismatch makes it stale */
-  forWording: z.string(),
-  opId: OpId.optional(),
+  forWording: z.string().describe('A hash of the question\'s text when the draft was made, to tell a stale draft'),
+  opId: OpId.optional().describe('The operation that asked for the draft'),
   /** when the draft was asked for: a pending draft from another PC is given up only once it is long past */
-  at: ISO.optional(),
+  at: ISO.optional().describe('When the draft was asked for'),
 }).loose();
 export type Draft = z.infer<typeof Draft>;
 
 export const Provenance = z.object({
-  origin: z.enum(['ai', 'chat', 'human']),
-  sources: z.array(Source).default([]),
-  actor: z.string(),
-  at: ISO,
+  origin: z.enum(['ai', 'chat', 'human']).describe('Who wrote the response: a draft, a chat answer, or a person'),
+  sources: z.array(Source).default([]).describe('The documents the response cites'),
+  actor: z.string().describe('The person who put the response in'),
+  at: ISO.describe('When the response was put in'),
 }).loose();
 export type Provenance = z.infer<typeof Provenance>;
 
 export const Question = Record.extend({
   id: QuestionId,
   dealId: DealId,
-  n: z.number().int().positive(),
-  text: z.string(),
-  askedBy: z.string().default(''),
-  received: YMDorBlank.default(''),
-  workstream: z.string().default(''),
-  priority: Priority.default(''),
-  status: QuestionStatus.default('open'),
-  response: z.string().default(''),
-  respondedBy: z.string().default(''),
-  responded: YMDorBlank.default(''),
-  provenance: Provenance.optional(),
-  linkedFinding: FindingId.optional(),
+  n: z.number().int().positive().describe('The question\'s number in the deal\'s list'),
+  text: z.string().describe('The question as asked'),
+  askedBy: z.string().default('').describe('Who asked it'),
+  received: YMDorBlank.default('').describe('The date it was received, as YYYY-MM-DD, or blank'),
+  workstream: z.string().default('').describe('The workstream it belongs to'),
+  priority: Priority.default('').describe('Its priority: High, Medium, Low, or blank'),
+  status: QuestionStatus.default('open').describe('Whether it is open, answered or closed'),
+  response: z.string().default('').describe('The response to it'),
+  respondedBy: z.string().default('').describe('Who responded'),
+  responded: YMDorBlank.default('').describe('The date of the response, as YYYY-MM-DD, or blank'),
+  provenance: Provenance.optional().describe('Where the response came from'),
+  linkedFinding: FindingId.optional().describe('The finding the question was asked about'),
   /** the checklist item it was asked for (Ask the counterparty on a gap or a flagged item, Add all unresolved); linking design, section 6 */
-  linkedItem: z.object({ id: z.string().min(1) }).loose().optional(),
-  draft: Draft.optional(),
+  linkedItem: z.object({ id: z.string().min(1).describe('The id of the checklist item') }).loose().optional()
+    .describe('The checklist item the question was asked for'),
+  draft: Draft.optional().describe('The draft response that is waiting for a person to use or discard it'),
   /**
    * A person's choice between this question's two versions with the Q&A log (Resolve), until the next update writes it into
    * the file: the update it answers (`of`, that update's `last.at`) and the cells to record as holding the app's. Kept on the
    * question, not the deal's log record, so each choice is a small write of its own and two PCs resolving different
    * questions never touch one record.
    */
-  logPick: z.object({ of: z.string(), sent: z.record(z.string(), z.string()) }).optional(),
+  logPick: z.object({
+    of: z.string().describe('The update of the log that the choice answers'),
+    sent: z.record(z.string(), z.string()).describe('By field, the cells to record as holding the app\'s value'),
+  }).optional().describe('A person\'s choice between the question\'s two versions with the Q&A log'),
 }).loose();
 export type Question = z.infer<typeof Question>;
 
@@ -229,52 +244,62 @@ export type FindingStatus = z.infer<typeof FindingStatus>;
  * as shown (`list`), the point's number there as the list writes it, its words, and when the list was brought in (`at`,
  * bookkeeping between PCs: two PCs that import the same list mark a finding alike, whenever they did it)
  */
-export const ListPoint = z.object({ doc: z.string().min(1), list: z.string(), n: z.string(), text: z.string(), at: ISO.optional() }).loose();
+export const ListPoint = z.object({
+  doc: z.string().min(1).describe('The id of the issues list\'s file'),
+  list: z.string().describe('The issues list\'s file name'),
+  n: z.string().describe('The point\'s number in the list, as the list writes it'),
+  text: z.string().describe('The point\'s words'),
+  at: ISO.optional().describe('When the list was brought in'),
+}).loose();
 export type ListPoint = z.infer<typeof ListPoint>;
 
 export const Finding = Record.extend({
   id: FindingId,
   dealId: DealId,
-  title: z.string().min(1),
-  workstream: z.string(),
-  status: FindingStatus.default('open'),
-  raisedAt: ISO,
+  title: z.string().min(1).describe('The finding\'s title'),
+  workstream: z.string().describe('The workstream it belongs to'),
+  status: FindingStatus.default('open').describe('Whether it is open or closed'),
+  raisedAt: ISO.describe('When it was raised'),
   /** when a person last closed it; absent while open, and on a record closed before the date was kept */
-  closedAt: ISO.optional(),
-  body: z.array(z.string()).default([]),
-  sources: z.array(Source).default([]),
-  origin: z.enum(['ai', 'chat', 'human']),
-  raisedBy: z.string().optional(),
-  note: z.string().default(''),
-  reviewed: z.object({ by: z.string(), at: ISO }).loose().nullable().default(null),
+  closedAt: ISO.optional().describe('When a person last closed it'),
+  body: z.array(z.string()).default([]).describe('The paragraphs of its detail'),
+  sources: z.array(Source).default([]).describe('The documents it cites'),
+  origin: z.enum(['ai', 'chat', 'human']).describe('Who raised it: an AI check, a chat answer, or a person'),
+  raisedBy: z.string().optional().describe('The person who raised it'),
+  note: z.string().default('').describe('Notes a person added with a change of status'),
+  reviewed: z.object({
+    by: z.string().describe('The person who reviewed it'),
+    at: ISO.describe('When it was reviewed'),
+  }).loose().nullable().default(null).describe('Who reviewed it and when, or null when it has not been reviewed'),
   /** something has happened since the last assessment that a person should look at: the finding is one to reassess */
-  updated: z.boolean().default(false),
+  updated: z.boolean().default(false).describe('True when something has changed that a person should look at'),
   /** what that was, in a few plain words; empty when not marked, or on a record marked before the reason was kept */
-  updatedWhy: z.string().default(''),
+  updatedWhy: z.string().default('').describe('What changed, in a few plain words'),
   /**
    * When the mark came from responses to questions: which questions, by id. The reason is then worded from their numbers as
    * they are now, so that a question that is renumbered is still the one named. `updatedWhy` keeps the words as first written.
    */
-  updatedOn: z.object({ questions: z.array(z.string()) }).loose().optional(),
+  updatedOn: z.object({ questions: z.array(z.string()).describe('The ids of the questions') }).loose().optional()
+    .describe('The questions whose responses marked the finding'),
   /** The last check round that marked this finding, including after its warning has been read. */
-  markedRound: z.string().optional(),
+  markedRound: z.string().optional().describe('The last check round that marked the finding'),
   /** the checklist item whose check raised it, when one did */
-  itemId: z.string().optional(),
+  itemId: z.string().optional().describe('The checklist item whose check raised it'),
   /**
    * A person has rewritten the detail: words with no marker after them are theirs and cite nothing. Without it, a detail
    * with no markers at all (an answer saved as a finding) is shown as supported by all its sources.
    */
-  ownWords: z.boolean().optional(),
+  ownWords: z.boolean().optional().describe('True when a person has rewritten the detail in their own words'),
   /** the title is the point's own words (a finding made from an issues list's point), until a person rewrites it */
-  aiTitle: z.boolean().optional(),
+  aiTitle: z.boolean().optional().describe('True while the title is the issues list point\'s own words'),
   /** the model chose the workstream (the same import): bookkeeping between two PCs' imports until a person changes it */
-  aiWorkstream: z.boolean().optional(),
+  aiWorkstream: z.boolean().optional().describe('True while the workstream was chosen by the model'),
   /** the document id of the advisor report whose read raised it (an issue of that report) */
-  report: z.string().optional(),
+  report: z.string().optional().describe('The id of the advisor report whose read raised it'),
   /** a closed finding of the same title that this one was raised after: a person settled that one, and this is a new problem */
-  earlier: z.string().optional(),
+  earlier: z.string().optional().describe('The id of an earlier closed finding of the same title'),
   /** the points of issues lists it is on: the list (its file's id and name), the point's number there, and its words */
-  onLists: z.array(ListPoint).optional(),
+  onLists: z.array(ListPoint).optional().describe('The points of issues lists that it is on'),
 }).loose();
 export type Finding = z.infer<typeof Finding>;
 /** The reason written on a finding that a check on request marked. The backend writes exactly this; the app says it with the date. */
@@ -282,16 +307,16 @@ export const CHECK_REASON = 'Check of everything';
 
 export const Tombstone = z.object({
   /** question, finding or deal today; a newer build may note others, which this build keeps and does not list */
-  kind: z.string(),
+  kind: z.string().describe('What was deleted: a question, a finding or a deal'),
   dealId: DealId,
-  id: z.string(),
-  title: z.string().default(''),
-  at: ISO,
-  actor: z.string(),
+  id: z.string().describe('The id of the deleted record'),
+  title: z.string().default('').describe('The title the deleted record had'),
+  at: ISO.describe('When it was deleted'),
+  actor: z.string().describe('The person who deleted it'),
   /** the record as it was, so Undo can put it back */
-  snapshot: z.unknown(),
+  snapshot: z.unknown().describe('The record as it was when it was deleted'),
   /** the issues list (its file's id) whose removal deleted it: that removal's Undo puts it back, whichever PC's removal stands */
-  removedWith: z.string().optional(),
+  removedWith: z.string().optional().describe('The id of the issues list whose removal deleted it'),
 }).loose();
 export type Tombstone = z.infer<typeof Tombstone>;
 
