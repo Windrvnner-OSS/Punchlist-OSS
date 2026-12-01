@@ -3,17 +3,12 @@ import { describe, expect, it } from 'vitest';
 import { paged, readDeal, resolveDeal } from '../../src/app/actions/reads';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { SetDealMember } from '../../src/app/commands/members';
-import { make, refusal } from './dealKit';
+import { failDealLoads, make, refusal, twoDealsOfOneName } from './dealKit';
 
 async function twoProsewares() {
   const made = make();
-  await made.store.boot();
-  await made.store.dispatch(CreateDeal, { name: 'Proseware', folders: [] });
-  await made.store.dispatch(CreateDeal, { name: 'Proseware', folders: [] });
-  const ids = Object.keys(made.store.get().deals);
-  // the mock first pass renames a deal, so a test asks by the name the store holds
-  const name = made.store.get().deals[ids[0]].name;
-  return { made, ids, name };
+  const { dealIds, name } = await twoDealsOfOneName(made);
+  return { made, ids: dealIds, name };
 }
 
 describe('resolveDeal', () => {
@@ -62,9 +57,7 @@ describe('readDeal', () => {
     await made.store.boot();
     await made.store.dispatch(CreateDeal, { name: 'Proseware', folders: [] });
     const name = Object.values(made.store.get().deals)[0].name;
-    const list = made.repo.list.bind(made.repo);
-    made.repo.list = (async (kind: any, dealId?: string) =>
-      dealId ? { ok: false, error: { kind: 'failed', message: 'disk on fire' } } : list(kind, dealId)) as any;
+    failDealLoads(made);
     const result = await readDeal(made.store, name);
     expect(refusal(result)).toEqual({
       kind: 'unreachable',

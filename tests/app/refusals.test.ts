@@ -14,9 +14,15 @@ import { ChecklistStanding } from '../../src/app/actions/checklistStanding';
 import { DealBrief } from '../../src/app/actions/dealBrief';
 import { DraftAll } from '../../src/app/actions/draftAll';
 import { OpenGaps } from '../../src/app/actions/openGaps';
+import { GetChecklistItem, ListChecklistItems } from '../../src/app/actions/readItems';
+import { GetDeal } from '../../src/app/actions/readDeals';
+import { GetDocument, ListDocuments } from '../../src/app/actions/readDocuments';
+import { GetFinding, ListFindings } from '../../src/app/actions/readFindings';
+import { GetQuestion, ListQuestions } from '../../src/app/actions/readQuestions';
+import { CreateDeal } from '../../src/app/commands/deals';
 import { dealQuestions } from '../../src/app/state';
 import type { Failure } from '../../src/domain/result';
-import { largeDeal, make, QUESTIONS, refusal } from './dealKit';
+import { failDealLoads, largeDeal, make, QUESTIONS, refusal, twoDealsOfOneName, withTwinQuestion } from './dealKit';
 
 type Expected = { kind: Failure['kind']; reason?: string };
 type Row = {
@@ -52,7 +58,41 @@ const rows = (): Row[] => {
       return refusal(await action.run(made.store, input));
     },
   });
+  const noReadDeal = (action: Action<any, any, any>, input: object = {}) => noDeal(action, { deal: 'nope', ...input });
   return [
+    noReadDeal(GetDeal),
+    noReadDeal(ListQuestions),
+    noReadDeal(GetQuestion, { question: '1' }),
+    noReadDeal(ListFindings),
+    noReadDeal(GetFinding, { finding: 'f' }),
+    noReadDeal(ListChecklistItems),
+    noReadDeal(GetChecklistItem, { item: 'i' }),
+    noReadDeal(ListDocuments),
+    noReadDeal(GetDocument, { document: 'd' }),
+    onDeal(GetQuestion, 'a question number that is not there', MISSING, async ({ made, dealId }) =>
+      refusal(await GetQuestion.run(made.store, { deal: dealId, question: String(QUESTIONS + 1) }))),
+    onDeal(GetQuestion, 'two questions with one number', NOT_OFFERED, async ({ made, dealId }) => {
+      const { again } = await withTwinQuestion(made, dealId, 6);
+      return refusal(await GetQuestion.run(again.store, { deal: dealId, question: '7' }));
+    }),
+    {
+      action: GetDeal, refusal: 'two deals of one name', expected: NOT_OFFERED,
+      run: async () => {
+        const made = make();
+        const { name } = await twoDealsOfOneName(made);
+        return refusal(await GetDeal.run(made.store, { deal: name }));
+      },
+    },
+    {
+      action: ListQuestions, refusal: 'a deal whose load failed', expected: { kind: 'unreachable' },
+      run: async () => {
+        const made = make();
+        await made.store.boot();
+        await made.store.dispatch(CreateDeal, { name: 'Proseware', folders: [] });
+        failDealLoads(made);
+        return refusal(await ListQuestions.run(made.store, { deal: Object.keys(made.store.get().deals)[0] }));
+      },
+    },
     noDeal(CheckEverything, gone),
     noDeal(MakeDealMemo, gone),
     noDeal(DealBrief, gone),

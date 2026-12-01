@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { GetQuestion, ListQuestions } from '../../src/app/actions/readQuestions';
 import { CATALOG } from '../../src/app/catalog';
 import { dealQuestions } from '../../src/app/state';
-import { ids, largeDeal, make, QUESTIONS, refusal } from './dealKit';
+import { largeDeal, make, QUESTIONS, refusal, withTwinQuestion } from './dealKit';
 
 async function large() {
   const made = make();
@@ -56,14 +56,7 @@ describe('GetQuestion', () => {
 
   it('refuses two questions of one number and lists both', async () => {
     const { made, dealId } = await large();
-    const first = dealQuestions(made.store.get(), dealId)[6];
-    const twin = { ...first, id: ids.next('q'), text: 'A twin' };
-    const write = { kind: 'question' as const, id: twin.id, data: twin, expectedRev: null };
-    const index = { dealId, add: [{ kind: 'question' as const, id: twin.id }] };
-    const written = await made.repo.transaction({ writes: [write], index });
-    expect(written.ok).toBe(true);
-    const again = make({ repo: made.repo });
-    await again.store.boot();
+    const { again, first, twin } = await withTwinQuestion(made, dealId, 6);
     const error = refusal(await get(again, dealId, '7'));
     expect(error?.kind).toBe('rejected');
     expect(error?.message).toContain(first.id);
