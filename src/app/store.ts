@@ -33,6 +33,7 @@ import { keepUnseen, movedRouteHash } from './recovered';
 import { scopeOfKey } from './conversations';
 import { Item, ListRecord } from '../domain/checklist';
 import { Undo, changedSince } from './commands/undo';
+import { COMMANDS } from './commands/all';
 import { lastImport } from './commands/importQuestions';
 import { merged, localConversations } from './threads';
 import { seenSince } from './draftsSeen';
@@ -218,7 +219,7 @@ export class Store {
   private state: State;
   private listeners = new Map<Listener, boolean>();
   private readonly peerRender: PeerRender;
-  private commands = new Map<string, Command<any>>();
+  readonly commands = new Map<string, Command<any>>();
   private queues = new Map<string, Promise<unknown>>();
   /**
    * The person's own saves in this window that could not be written (UNWRITTEN), by operation. In the window each reads as
@@ -241,7 +242,7 @@ export class Store {
   readonly repeat: Time['repeat'] = (ms, fn) => this.time.repeat(ms, fn);
   readonly now = () => this.time.now();
 
-  constructor(public readonly services: Services, commands: Command<any>[],
+  constructor(public readonly services: Services, commands: Command<any>[] = COMMANDS,
     options: { schedule?: Schedule; time?: Time } = {}) {
     this.time = options.time ?? realTime;
     this.peerRender = new PeerRender(options.schedule ?? timerSchedule);
@@ -421,7 +422,7 @@ export class Store {
     const at = this.services.clock.now();
     const actor = this.state.user?.name ?? 'Unknown';
     const firm = FIRM;
-    const planned = command.plan(this.state, input, { at, actor, firm, opId, ids: this.services.ids });
+    const planned = command.plan(this.state, input, { at, actor, firm, opId, ids: this.services.ids, commands: this.commands });
     if (!planned.ok) return this.refusePlanned(planned.error, input, opts);
     const plan = planned.value;
     // nothing longer than an export cell holds is saved: the one place the limit is checked (domain/importExport.ts)

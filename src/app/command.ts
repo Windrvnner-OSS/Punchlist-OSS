@@ -10,7 +10,15 @@ import type { RecordKind, AuditKind } from '../domain/model';
 import type { Seen, Services } from '../ports';
 import type { Store } from './store';
 
-export interface PlanCtx { at: string; actor: string; firm: string; opId: string; ids: { next(prefix: 'd' | 'q' | 'f' | 'doc' | 'op'): string } }
+export interface PlanCtx {
+  at: string;
+  actor: string;
+  firm: string;
+  opId: string;
+  ids: { next(prefix: 'd' | 'q' | 'f' | 'doc' | 'op'): string };
+  /** every command by name, so that Undo can find the inverse an operation recorded */
+  commands: ReadonlyMap<string, Command<any>>;
+}
 
 /** Work that needs a service after the plan committed (an AI call, say). It returns the follow-up command to dispatch, or null. Never touches state itself. */
 export type Effect = (services: Services, ctx: { opId: string }) => Promise<{ command: string; input: unknown } | null>;

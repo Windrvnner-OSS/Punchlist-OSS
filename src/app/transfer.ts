@@ -199,7 +199,7 @@ export function previewImport(
   const input = { dealId, mode, rows, answerResponded, accepted };
   const context = {
     at: store.services.clock.now(), actor: s.user?.name ?? 'Unknown', firm: FIRM, opId: 'preview',
-    ids: store.services.ids,
+    ids: store.services.ids, commands: store.commands,
   };
   const planned = ImportQuestions.plan(s, input, context);
   if (!planned.ok) return planned;

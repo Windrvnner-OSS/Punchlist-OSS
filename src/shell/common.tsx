@@ -7,8 +7,6 @@ import { render } from 'preact';
 import type { Store } from '../app/store';
 import type { Schedule } from '../app/storeSeams';
 import { CONNECTED } from '../app/connection';
-import { registry } from '../app/commands/undo';
-import { COMMANDS } from '../app/commands/all';
 import { pickUpIndexing } from '../app/indexing';
 import { lookForFolders } from '../app/relink';
 import { watchFolders } from '../app/folderWatch';
@@ -17,8 +15,6 @@ import { initializeKeptImports } from '../app/keptImports';
 import { IndexedKeptImports } from '../adapters/keptImports';
 import '../styles.css';
 import '../ui/ui.css';
-
-for (const c of COMMANDS) registry.set(c.name, c);
 
 /** The window's frame, which the Store renders its peer changes on (#1240). */
 export const frameSchedule: Schedule = (fn) => {

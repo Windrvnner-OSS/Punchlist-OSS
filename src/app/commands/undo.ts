@@ -9,10 +9,9 @@ import { bucketOf } from '../state';
 /**
  * Undo is an ordinary operation that runs the inverse recorded by the
  * original one. It refuses when any target has moved on since (someone else
- * changed it), so an undo never clobbers newer work. The registry of
- * commands is injected at wiring time to avoid an import cycle.
+ * changed it), so an undo never clobbers newer work. The Store passes its
+ * commands in the plan context.
  */
-export const registry = new Map<string, Command<any>>();
 
 /**
  * The records an action wrote that are no longer as it left them, by `kind/id`: changed, gone, or back (a tombstone shares
@@ -50,7 +49,7 @@ export const Undo = define({
       const cur: any = state.questions[id] ?? state.findings[id] ?? state.deals[id];
       if (cur && (cur.rev !== rev || (op.resultAt?.[id] !== undefined && cur.updatedAt !== op.resultAt[id]))) return fail(rejected('Changed since — undo refused'));
     }
-    const inv = registry.get(op.inverse.command);
+    const inv = ctx.commands.get(op.inverse.command);
     if (!inv) return fail(rejected(`Unknown inverse ${op.inverse.command}`));
     const parsed = inv.input.safeParse(op.inverse.input);
     if (!parsed.success) return fail(rejected('Inverse input invalid'));
