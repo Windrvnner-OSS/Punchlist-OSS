@@ -8,8 +8,9 @@ import { CreateFinding, ReviewFinding } from '../../src/app/commands/findings';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { dealFindings } from '../../src/app/state';
 import { csvCodec } from '../../src/adapters/spreadsheet';
-import { largeDeal, make, QUESTIONS, refusal } from './dealKit';
+import { FINDINGS, largeDeal, make, QUESTIONS, refusal } from './dealKit';
 
+const SOURCES = 900;
 const LENDER_QUESTIONS = 7;
 const TAX_FINDINGS = 3;
 const REVIEWED_TAX_FINDINGS = 2;
@@ -70,6 +71,7 @@ describe('the export actions', () => {
       status: 'saved',
       rows: QUESTIONS + LENDER_QUESTIONS,
       fileName: saved[0]?.name,
+      cellsCut: 0,
     });
     expect(saved).toHaveLength(1);
   });
@@ -81,6 +83,7 @@ describe('the export actions', () => {
       status: 'saved',
       rows: LENDER_QUESTIONS,
       fileName: 'Project Proseware Q&A log - Lender.csv',
+      cellsCut: 0,
     });
     expect(saved.map((file) => file.name)).toEqual(['Project Proseware Q&A log - Lender.csv']);
   });
@@ -92,6 +95,7 @@ describe('the export actions', () => {
       status: 'canceled',
       rows: LENDER_QUESTIONS,
       fileName: 'Project Proseware Q&A log - Lender.csv',
+      cellsCut: 0,
     });
   });
 
@@ -113,6 +117,7 @@ describe('the export actions', () => {
       status: 'saved',
       rows: REVIEWED_TAX_FINDINGS,
       fileName: 'Project Proseware findings.csv',
+      cellsCut: 0,
     });
   });
 
@@ -122,6 +127,33 @@ describe('the export actions', () => {
     expect(refusal(none)).toMatchObject({ message: 'Nothing to export' });
     const gone = await ExportFindings.run(store, { dealId: 'missing', ...ALL_FINDINGS });
     expect(refusal(gone)).toMatchObject({ message: 'Deal not found' });
+  });
+
+  it('save all the findings of a large deal and say how many rows', async () => {
+    const { store, dealId } = await exportDeal();
+    const held = dealFindings(store.get(), dealId).length;
+    expect(held).toBeGreaterThanOrEqual(FINDINGS);
+    const result = await ExportFindings.run(store, { dealId, ...ALL_FINDINGS });
+    expect(result.ok && result.value).toMatchObject({ status: 'saved', rows: held, cellsCut: 0 });
+  });
+
+  it('say how many cells were cut when a finding\'s sources do not fit one cell', async () => {
+    const { store, dealId } = await exportDeal();
+    const sources = Array.from({ length: SOURCES }, (_, index) => ({
+      doc: `Lease agreement for site ${index} - executed copy.pdf`, loc: '', docId: `doc_${index}`,
+    }));
+    const held = dealFindings(store.get(), dealId).length;
+    const created = await store.dispatch(CreateFinding, { dealId, title: 'Many leases', workstream: 'Legal', sources });
+    expect(created.ok).toBe(true);
+    const result = await ExportFindings.run(store, { dealId, ...ALL_FINDINGS });
+    expect(result.ok && result.value).toMatchObject({ status: 'saved', rows: held + 1, cellsCut: 1 });
+  });
+
+  it('refuse an empty list of firms: every firm wanted must be listed', async () => {
+    const { store, dealId, saved } = await exportDeal();
+    const none = await ExportQuestions.run(store, { dealId, ...ALL_QUESTIONS, askedBy: [] });
+    expect(refusal(none)).toMatchObject({ message: 'Nothing to export' });
+    expect(saved).toHaveLength(0);
   });
 
   it('return the text of a sheet writer that rejects', async () => {

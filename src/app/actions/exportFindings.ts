@@ -5,7 +5,9 @@ import { exportFindings } from '../transfer';
 
 export const ExportFindings = defineAction({
   name: 'ExportFindings',
-  description: 'Export a deal\'s findings to an Excel file: saved or canceled, with the rows and the file name',
+  description:
+    'Export a deal\'s findings to an Excel file: saved or canceled, with the rows, the file name and '
+    + 'the number of cells cut at Excel\'s cell limit',
   confirms: false,
   input: z.object({
     dealId: z.string().min(1).describe('The deal whose findings are exported'),

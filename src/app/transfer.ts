@@ -75,15 +75,18 @@ export function findingExportView(state: State, dealId: string, filter: FindingE
   return { workstreams, total: findingRowsFor(state, dealId, filter).length };
 }
 
-/** How an export ended: the file was written or the person canceled the save, with its rows and file name (#1628). */
-export type SheetExport = { status: 'saved' | 'canceled'; rows: number; fileName: string };
+/**
+ * How an export ended: the file was written or the person canceled the save, with its rows, its file name and the
+ * number of cells cut at Excel's cell limit (#1628).
+ */
+export type SheetExport = { status: 'saved' | 'canceled'; rows: number; fileName: string; cellsCut: number };
 
 async function saveSheet(
   store: Store,
   fileName: string,
   sheetName: string,
   table: (string | number)[][],
-): Promise<Result<Pick<SheetExport, 'status' | 'fileName'>>> {
+): Promise<Result<Pick<SheetExport, 'status' | 'fileName' | 'cellsCut'>>> {
   const fit = fitCells(table);
   const file = await settled(() => store.services.sheets.write(sheetName, fit.table));
   if (!file.ok) return file;
@@ -97,7 +100,7 @@ async function saveSheet(
       + 'Nothing in the app changed.';
     store.toast(text, 'warn', undefined, true);
   }
-  return ok({ status: saved.value, fileName: savedName });
+  return ok({ status: saved.value, fileName: savedName, cellsCut: fit.cut });
 }
 
 /** The file name of a Q&A log: the deal's name, and the firm when the export is of one firm's questions. */
