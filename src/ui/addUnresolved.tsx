@@ -7,7 +7,7 @@
  * could not be drafted", with Retry for just those; when no point got one, nothing is offered and the footer says why.
  */
 import { useEffect, useState } from 'preact/hooks';
-import { useStore } from './hooks';
+import { useAppState, useStore } from './hooks';
 import { Icon } from './icons';
 import { Modal } from './dialogs';
 import type { Unresolved } from '../app/state';
@@ -17,8 +17,9 @@ import {
 } from '../app/addUnresolvedChoices';
 import {
   narrowUnresolved, prepareUnresolved, retryUnresolved, selectUnresolved, submitUnresolved,
-  UNREAD_CHECKLIST as unread, type UnresolvedPreview,
+  type UnresolvedPreview,
 } from '../app/addUnresolved';
+import { settledChecklistAvailable } from '../app/settledView';
 
 const plural = (n: number) => `${n.toLocaleString('en-US')} question${n === 1 ? '' : 's'}`;
 
@@ -81,6 +82,7 @@ function RetryWhy({ why, children }: { why: string; children: preact.ComponentCh
 
 export function AddUnresolvedDialog({ dealId }: { dealId: string }) {
   const store = useStore();
+  const state = useAppState();
   const [ready, setReady] = useState<UnresolvedPreview | null>(null);
   const [count, setCount] = useState<number | null>(null);
   const [error, setError] = useState('');
@@ -130,13 +132,16 @@ export function AddUnresolvedDialog({ dealId }: { dealId: string }) {
       setError(`${plural(result.count)} changed since, so nothing was added`);
     } else setError(result.message);
   };
+  // the failed read's message while a failed prepare is down to the checklist read, else nothing
+  const unread = settledChecklistAvailable(state, dealId) ? undefined : error || undefined;
   const go = kept.length ? `Add ${plural(kept.length)}` : links.length ? `Link ${plural(links.length)}` : 'Add questions';
   return (
     <Modal onClose={shut} label="Add all unresolved to Q&A" blur className={`sdlg xdlg lnkdlg ${(!ready && !error) || (ready && ready.points.length + ready.links.length > 8) ? 'tall' : ''}`}>
       <div class="shead"><h2>Add All Unresolved to Q&amp;A</h2><button type="button" class="x" aria-label="Close"
         disabled={busy} onClick={shut}><Icon name="close" size={15} /></button></div>
       <div class="llist" id="au-list">
-        {!ready && error === unread ? <p class="loadfail" id="au-failed">{unread}. <button type="button" class="tundo" id="au-retry" onClick={() => setTries(tries + 1)}>Retry</button></p>
+        {!ready && error === unread ? <p class="loadfail" id="au-failed">{unread}{' '}
+          <button type="button" class="tundo" id="au-retry" onClick={() => setTries(tries + 1)}>Retry</button></p>
           : !ready ? <>{!error && <div class="lgrp">New Questions{count !== null &&
             <span>{count.toLocaleString('en-US')}</span>}</div>}{!error
             && Array.from({ length: 9 }, (_, i) => <div class="phrow" key={i}><span

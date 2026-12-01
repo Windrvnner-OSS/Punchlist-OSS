@@ -28,6 +28,7 @@ import { useChecklistDraft } from './checklistDraft';
 import { checklistQuestionTarget } from '../app/checklistQuestion';
 import { AddDealItems, SetItemsOff, offeredItems, unlistedItems } from '../app/commands/checklist';
 import { openAddUnresolved } from '../app/addUnresolved';
+import { unreadChecklist } from '../app/settledView';
 
 type Kind = ItemKind;
 const CHECKLIST_INDEXING_TIP = 'The first pass starts when every folder has been indexed; items appear here as they are checked.';
@@ -197,7 +198,10 @@ export function ChecklistPage({ dealId }: { dealId: string }) {
         {!inherited && Array.isArray(rows) && <AddThemLine dealId={d.id} />}
         <CkHead filters={filters} on={on} offOpen={offOpen} seg={Array.isArray(rows) && counts.all > 0}
           acts={counts.all > 0} more={counts.all > counts.off ? <CkMore dealId={d.id} /> : null} />
-        {rows === 'failed' ? <p class="loadfail">Couldn’t load the checklist. <button type="button" class="tundo" id="ck-retry" onClick={() => void store.refreshChecklist(d.id)}>Retry</button></p>
+        {rows === 'failed' ? <p class="loadfail">{unreadChecklist(s, d.id)}{' '}
+          <button type="button" class="tundo" id="ck-retry" onClick={() => void store.refreshChecklist(d.id)}>
+            Retry
+          </button></p>
           : rows === undefined && s.can.checklist ? <div class="ph"><i /><i /><i /><i /></div>
           // with nothing checked yet, the same lines as Overview and Findings: add folders, or how indexing stands
           : !counts.all ? (!d.folders.length ? <NoRoom deal={d} />
