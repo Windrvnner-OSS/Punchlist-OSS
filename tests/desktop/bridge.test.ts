@@ -49,7 +49,13 @@ function channel(services: Parameters<typeof serve>[0], o: { down?: () => boolea
   return { api, emit: (s: Watched, c: unknown) => { for (const l of listeners[s]) l(structuredClone(c)); } };
 }
 const val = <T,>(r: { ok: boolean; value?: T }) => { expect(r.ok).toBe(true); return r.value as T; };
-const storeOn = (services: ReturnType<typeof bridged>) => new Store({ ...services, sheets: services.sheets ?? csvCodec, local: new MemoryLocal(), clock: { now: () => new Date().toISOString() }, ids: ulidIds });
+const storeOn = (services: ReturnType<typeof bridged>) => new Store({
+  ...services,
+  sheets: services.sheets ?? csvCodec,
+  local: new MemoryLocal(),
+  clock: { now: () => new Date().toISOString() },
+  ids: ulidIds,
+});
 
 describe('desktop bridge', () => {
   it('runs the Store on the real backend: what is saved through the bridge is on disk for the next start', async () => {

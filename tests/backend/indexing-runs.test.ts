@@ -37,7 +37,17 @@ const folder = (p: string, files = 0) => ({ path: p, label: path.basename(p), fi
 let ct = 0; const sclock = { now: () => new Date(Date.UTC(2026, 10, 10, 16, 0, 0, ct++)).toISOString() };
 let seq = 0; const ids = { next: (p: string) => `${p}_01HXXXXXXXXXXXXXXXV${String(seq++).padStart(7, '0')}` };
 function make(docs: any) { const opts = { latency: [0, 0] as [number, number] }; const repo = memRepo(sclock.now);
-  const store = new Store({ repo, ai: mockAi(opts, repo), docs, fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec, session: mockSession(opts), local: new MemoryLocal(), clock: sclock, ids }); return { store, repo }; }
+  const store = new Store({
+    repo,
+    ai: mockAi(opts, repo),
+    docs,
+    fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) },
+    sheets: csvCodec,
+    session: mockSession(opts),
+    local: new MemoryLocal(),
+    clock: sclock,
+    ids,
+  }); return { store, repo }; }
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 
