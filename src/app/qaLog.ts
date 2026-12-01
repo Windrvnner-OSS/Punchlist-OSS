@@ -278,19 +278,19 @@ type ExportResult = Result<ExportOutcome> & { unmerged?: number };
 
 export function exportQaLog(store: Store, dealId: string, place?: PlaceKept): Promise<ExportResult> {
   return runLogUpdate(store, dealId, fail(rejected('Q&A log is being updated')),
-    () => writeQaLog(store, dealId, place));
+    () => writeQaLogSettled(store, dealId, place));
 }
 
 /** A log file, folder or workbook call that rejects is a failed result with its own text (#1643). */
-async function writeQaLog(store: Store, dealId: string, place?: PlaceKept): Promise<ExportResult> {
+async function writeQaLogSettled(store: Store, dealId: string, place?: PlaceKept): Promise<ExportResult> {
   try {
-    return await writeLogFile(store, dealId, place);
+    return await writeQaLog(store, dealId, place);
   } catch (error) {
     return fail({ kind: 'failed', message: errorText(error) });
   }
 }
 
-async function writeLogFile(store: Store, dealId: string, place?: PlaceKept): Promise<ExportResult> {
+async function writeQaLog(store: Store, dealId: string, place?: PlaceKept): Promise<ExportResult> {
   const files = store.services.qaLogs; if (!files) return fail({ kind: 'rejected', message: 'Q&A logs are updated from the desktop app' });
   let log = logOf(store, dealId); let created = false;
   if (!log) {
@@ -462,7 +462,7 @@ async function attemptQaLog(store: Store, dealId: string, options: UpdateOptions
     }
     // A background retry never starts a replacement log if the deal or its log has since gone.
     if (automatic && !logOf(store, dealId)) return { kind: 'canceled' };
-    const result = await writeQaLog(store, dealId, options.place);
+    const result = await writeQaLogSettled(store, dealId, options.place);
     let outcome: QaLogUpdateOutcome;
     if (!result.ok) outcome = { kind: 'failed', error: result.error, unmerged: result.unmerged ?? 0 };
     else if (result.value.status === 'written') outcome = writtenOutcome(store, dealId, result.value);

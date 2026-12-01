@@ -520,7 +520,11 @@ describe('a deal\'s Q&A log', () => {
     const created = { ...f, create: async (): Promise<never> => { throw new Error('create gone'); } };
     const { store, dealId } = await make(created, ['X:\\Deals\\Proseware\\Q&A v2'], null);
     const announced: unknown[] = [];
-    const outcome = await updateQaLog(store, dealId, { announce: (heard) => { announced.push(heard); return undefined; } });
+    const announce = (heard: unknown) => {
+      announced.push(heard);
+      return undefined;
+    };
+    const outcome = await updateQaLog(store, dealId, { announce });
     expect(outcome).toMatchObject({ kind: 'failed', error: { message: 'create gone' } });
     expect(announced).toEqual([outcome]);
   });
