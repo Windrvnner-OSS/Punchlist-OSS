@@ -57,7 +57,7 @@ describe('which documents are loaded', () => {
     const dealId = await dealWithFindings(m);
     expect(m.store.get().cached['doc_rotated_out']).toBeUndefined();
     await ask(m.store, { kind: 'deal', dealId }, 'What is the lock-up ratio?');
-    expect(Object.keys(seen[0]).sort()).toEqual(['attachments', 'conversation', 'dealId', 'findingId', 'history', 'message', 'model', 'questionId', 'runId']);
+    expect(Object.keys(seen[0]).sort()).toEqual(['addQuestions', 'attachments', 'conversation', 'dealId', 'findingId', 'history', 'message', 'model', 'questionId', 'runId']);
     const last = m.store.get().threads[convKey({ kind: 'deal', dealId })].at(-1)!;
     expect(last).toMatchObject({ state: 'done', sources: [{ docId: 'doc_rotated_out', loc: 'p. 142' }] });
   });
