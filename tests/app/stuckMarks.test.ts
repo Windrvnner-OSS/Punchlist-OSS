@@ -506,4 +506,22 @@ describe('releasing a kept Q&A import', () => {
     const cleared = await clearQaImport(made.store, key);
     expect(cleared.ok === false && cleared.error.message).toBe('list rejected');
   });
+
+  it('clears the file and raises no unhandled rejection when the later retire of its correlation rejects', async () => {
+    const made = make();
+    const dealId = await largeDeal(made);
+    const key = await keptWithSubmission(made, dealId);
+    const repo = made.store.services.repo;
+    const list = repo.list.bind(repo);
+    let opReads = 0;
+    repo.list = async (...args) => {
+      if (args[0] === 'op' && ++opReads > 1) throw new Error('retire rejected');
+      return list(...args);
+    };
+    const cleared = await clearQaImport(made.store, key);
+    await settle();
+    expect(cleared.ok).toBe(true);
+    expect(opReads).toBe(2);
+    expect(unhandled).toEqual([]);
+  });
 });

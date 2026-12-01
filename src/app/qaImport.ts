@@ -110,6 +110,14 @@ export async function clearQaImport(store: Store, key: string) {
   return ok(undefined);
 }
 
+/**
+ * The correlation is retired once the kept file is gone. A failure here is logged, not shown: the file is already
+ * cleared, and the operation keeps its correlation until a later `releaseImport` of the same key (#1643).
+ */
+function retireLater(store: Store, correlation: string) {
+  store.releaseImport(correlation).catch((error) => console.warn('retiring an import failed', error));
+}
+
 async function releaseQaAttempt(store: Store, key: string): Promise<Result<undefined>> {
   const submitted = savedSubmission(key);
   if (!submitted) return ok(undefined);
@@ -119,7 +127,7 @@ async function releaseQaAttempt(store: Store, key: string): Promise<Result<undef
     if (!journalReady || !await dropSavedImport(key)) {
       return fail({ kind: 'failed', message: 'Couldn’t clear the previous import. Try again.' });
     }
-    void store.releaseImport(submitted.key);
+    retireLater(store, submitted.key);
     return ok(undefined);
   });
 }
