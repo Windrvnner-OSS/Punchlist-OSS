@@ -136,13 +136,14 @@ export function AddUnresolvedDialog({ dealId }: { dealId: string }) {
       setError(`${plural(result.count)} changed since, so nothing was added`);
     } else setError(result.message);
   };
+  const unreadList = !ready && unread !== undefined;
   const go = kept.length ? `Add ${plural(kept.length)}` : links.length ? `Link ${plural(links.length)}` : 'Add questions';
   return (
     <Modal onClose={shut} label="Add all unresolved to Q&A" blur className={`sdlg xdlg lnkdlg ${(!ready && !error) || (ready && ready.points.length + ready.links.length > 8) ? 'tall' : ''}`}>
       <div class="shead"><h2>Add All Unresolved to Q&amp;A</h2><button type="button" class="x" aria-label="Close"
         disabled={busy} onClick={shut}><Icon name="close" size={15} /></button></div>
       <div class="llist" id="au-list">
-        {!ready && error === unread ? <p class="loadfail" id="au-failed">{unread}{' '}
+        {unreadList ? <p class="loadfail" id="au-failed">{unread}{' '}
           <button type="button" class="tundo" id="au-retry" onClick={() => setTries(tries + 1)}>Retry</button></p>
           : !ready ? <>{!error && <div class="lgrp">New Questions{count !== null &&
             <span>{count.toLocaleString('en-US')}</span>}</div>}{!error
@@ -158,7 +159,8 @@ export function AddUnresolvedDialog({ dealId }: { dealId: string }) {
         <RetryWhy why={outWhy}>
         {ready && !error && ready.out.length > 0 && <span id="au-out">{kept.length || links.length ? '· ' : ''}{redo ? `Drafting ${ready.out.length.toLocaleString('en-US')} more…` : <>{ready.out.length.toLocaleString('en-US')} point{ready.out.length === 1 ? '' : 's'} could not be drafted. <button type="button" class="tundo" id="au-retry-out" disabled={busy} onClick={() => void retryOut()}>Retry</button></>}</span>}<span class="grow" />
         </RetryWhy>
-        {error && !ready && error !== unread ? <button class="btn sm pri" type="button" id="au-retry" onClick={() => setTries(tries + 1)}>Retry</button>
+        {error && !ready && !unreadList
+          ? <button class="btn sm pri" type="button" id="au-retry" onClick={() => setTries(tries + 1)}>Retry</button>
           : <button class="btn sm pri" type="button" id="au-go" disabled={!ready || busy || (!kept.length && !links.length)} onClick={() => void run()}>{go}</button>}</div>}
     </Modal>
   );
