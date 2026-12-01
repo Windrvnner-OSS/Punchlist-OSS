@@ -8,8 +8,10 @@ import { DraftAll } from './draftAll';
 import { MakeDealMemo } from './dealMemo';
 import { ExportFindings } from './exportFindings';
 import { ExportQuestions } from './exportQuestions';
+import { KeepImportedQaLog } from './keepImportedQaLog';
 import { OpenGaps } from './openGaps';
 import { RequestQuestionDraft } from './requestQuestionDraft';
+import { UpdateQaLog } from './updateQaLog';
 
 export const ACTIONS = [CheckEverything, MakeDealMemo, DealBrief, OpenGaps, ChecklistStanding, Ask, CheckAnswer,
-  RequestQuestionDraft, DraftAll, ExportQuestions, ExportFindings];
+  RequestQuestionDraft, DraftAll, ExportQuestions, ExportFindings, KeepImportedQaLog, UpdateQaLog];
