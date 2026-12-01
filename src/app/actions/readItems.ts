@@ -4,9 +4,7 @@ import { firmOf, orderItems } from '../../domain/checklist';
 import { fail, notFound } from '../../domain/result';
 import { defineAction } from '../action';
 import type { State } from '../state';
-import { pageField, paged, readDeal } from './reads';
-
-const dealField = z.string().min(1).describe("A deal's id or its name");
+import { dealField, pageField, paged, readDeal } from './reads';
 
 /** a deal's items in the order its checklist shows them */
 const dealItems = (state: State, dealId: string) =>

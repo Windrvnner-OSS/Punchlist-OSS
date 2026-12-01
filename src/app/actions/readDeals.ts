@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { defineAction } from '../action';
 import { myDeals } from '../dealUi';
 import { dealNameKey } from '../state';
-import { pageField, paged, resolveDeal } from './reads';
+import { dealField, pageField, paged, resolveDeal } from './reads';
 
 export const ListDeals = defineAction({
   name: 'ListDeals',
@@ -22,7 +22,7 @@ export const GetDeal = defineAction({
   name: 'GetDeal',
   description: 'Read one deal by its id or its name',
   confirms: false,
-  input: z.object({ deal: z.string().min(1).describe("A deal's id or its name") }),
+  input: z.object({ deal: dealField }),
   async run(store, input) {
     return resolveDeal(store, input.deal);
   },

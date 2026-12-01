@@ -8,6 +8,8 @@ import { myDeals } from '../dealUi';
 import { dealNameKey } from '../state';
 import type { Store } from '../store';
 
+export const dealField = z.string().min(1).describe("A deal's id or its name");
+
 export const pageField = z.number().int().min(1).optional().describe('The page to read, from 1');
 
 /** a deal as a person tells two of one name apart: its name, its counterparty and its id */

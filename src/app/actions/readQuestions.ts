@@ -4,9 +4,7 @@ import type { Question } from '../../domain/model';
 import { fail, notFound, rejected, type Result } from '../../domain/result';
 import { defineAction } from '../action';
 import { dealQuestions } from '../state';
-import { pageField, paged, readDeal } from './reads';
-
-const dealField = z.string().min(1).describe("A deal's id or its name");
+import { dealField, pageField, paged, readDeal } from './reads';
 
 /** a question as a person tells two of one number apart: its number and its id */
 const questionLine = (question: Question) => `Q${question.n} [${question.id}]`;
