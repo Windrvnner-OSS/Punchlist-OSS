@@ -5,7 +5,8 @@ import type { Deal } from '../../domain/model';
 import { type Page, pageOfList } from '../../domain/page';
 import { fail, notFound, rejected, type Result } from '../../domain/result';
 import { dealsNamed, myDeals } from '../dealUi';
-import { DEAL_LOAD_FAILED, type Store } from '../store';
+import { DEAL_LOAD_FAILED } from '../dealLoadFailed';
+import type { Store } from '../store';
 
 export const dealField = z.string().min(1).describe("A deal's id or its name");
 
