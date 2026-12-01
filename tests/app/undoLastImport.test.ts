@@ -7,25 +7,25 @@ import { MemoryLocal } from '../../src/adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
 import { CreateDeal, DeleteDeal } from '../../src/app/commands/deals';
-import { CreateQuestion, SetResponse, DeleteQuestion, RestoreQuestion, EditQuestionField, SetQuestionStatus } from '../../src/app/commands/questions';
+import {
+  CreateQuestion,
+  SetResponse,
+  DeleteQuestion,
+  EditQuestionField,
+  SetQuestionStatus,
+} from '../../src/app/commands/questions';
 import { CreateFinding, EditFinding, AttachDocumentToFinding } from '../../src/app/commands/findings';
-import { ImportQuestions, RevertImport, UndoLastImport, lastImport } from '../../src/app/commands/importQuestions';
-import { registry, Undo } from '../../src/app/commands/undo';
+import { ImportQuestions, UndoLastImport, lastImport } from '../../src/app/commands/importQuestions';
+import { Undo } from '../../src/app/commands/undo';
 import { dealQuestions, dealFindings } from '../../src/app/state';
 import '../ui/keptTextSession';
 import { visibleDeletedNotes as deletedOf } from '../../src/app/deletedView';
 
-const COMMANDS = [
-  CreateDeal, DeleteDeal, CreateQuestion, SetResponse, DeleteQuestion, RestoreQuestion, EditQuestionField,
-  SetQuestionStatus, CreateFinding, EditFinding, AttachDocumentToFinding, ImportQuestions, RevertImport,
-  UndoLastImport, Undo,
-];
-for (const c of COMMANDS) registry.set(c.name, c);
 let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 9, 10, 0, 0) + (t++) * 1000).toISOString() };
 let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZY${String(seq++).padStart(7, '0')}` };
 function make(d: Disk = disk()) {
   const opts = { latency: [0, 0] as [number, number] }; const repo = memRepo(clock.now, d);
-  const store = new Store({ repo, ai: mockAi(opts, repo), docs: mockDocuments(opts), fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec, session: mockSession(opts), local: new MemoryLocal(), clock, ids }, COMMANDS);
+  const store = new Store({ repo, ai: mockAi(opts, repo), docs: mockDocuments(opts), fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec, session: mockSession(opts), local: new MemoryLocal(), clock, ids });
   return { store, d };
 }
 const PARTIES = ['Lender counsel', 'Bidder 1', 'Bidder 2', 'Sponsor'];

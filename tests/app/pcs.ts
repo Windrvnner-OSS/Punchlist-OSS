@@ -4,14 +4,9 @@ import { Store } from '../../src/app/store';
 import { mockAi, mockDocuments } from '../../src/adapters/mocks';
 import { MemoryLocal } from '../../src/adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
-import { CreateDeal, DeleteDeal } from '../../src/app/commands/deals';
-import { SetDealMember } from '../../src/app/commands/members';
-import { CreateQuestion, EditQuestionField, SetResponse, DeleteQuestion, RestoreQuestion } from '../../src/app/commands/questions';
-import { CreateFinding, EditFinding, DeleteFinding, RestoreFinding } from '../../src/app/commands/findings';
-import { ImportQuestions, RevertImport } from '../../src/app/commands/importQuestions';
-import { ResolveConflict, ReopenConflict } from '../../src/app/commands/conflicts';
-import { RestoreVersion } from '../../src/app/commands/keptVersions';
-import { registry, Undo } from '../../src/app/commands/undo';
+import { CreateDeal } from '../../src/app/commands/deals';
+import { CreateQuestion } from '../../src/app/commands/questions';
+import { CreateFinding } from '../../src/app/commands/findings';
 import { dealQuestions, dealFindings } from '../../src/app/state';
 import type { ImportRow } from '../../src/domain/importExport';
 
@@ -25,8 +20,6 @@ export class Mem implements Folder {
 }
 /** the sync client: every PC's copy of the shared folder ends up with every file at its longest */
 export function carry(...fs: Mem[]) { for (const a of fs) for (const b of fs) if (a !== b) for (const [n, t] of a.files) { const have = b.files.get(n) ?? ''; if (t.length > have.length) b.files.set(n, t); } }
-const COMMANDS: any[] = [CreateDeal, DeleteDeal, SetDealMember, CreateQuestion, EditQuestionField, SetResponse, DeleteQuestion, RestoreQuestion, CreateFinding, EditFinding, DeleteFinding, RestoreFinding, ImportQuestions, RevertImport, ResolveConflict, ReopenConflict, RestoreVersion, Undo];
-for (const c of COMMANDS) registry.set(c.name, c);
 let idn = 0;
 /** One PC: its own copy of the shared folder, its own local folder, its own clock (`skewMs` ahead of or behind the others). */
 export function pc(label: string, user: string, skewMs = 0) {
@@ -41,7 +34,7 @@ export function pc(label: string, user: string, skewMs = 0) {
       } }),
     },
     local: new MemoryLocal(),
-    clock: { now }, ids: { next: (p: string) => `${p}_01HPRBFXXXXXXXXXXXT${String(idn++).padStart(7, '0')}` } } as any, COMMANDS);
+    clock: { now }, ids: { next: (p: string) => `${p}_01HPRBFXXXXXXXXXXXT${String(idn++).padStart(7, '0')}` } } as any);
   return { repo, shared, local, store, label };
 }
 export type PC = ReturnType<typeof pc>;

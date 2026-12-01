@@ -6,8 +6,15 @@ import { Store } from '../../src/app/store';
 import { mockAi, mockDocuments } from '../../src/adapters/mocks';
 import { MemoryLocal } from '../../src/adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
-import { CreateDeal, AddFolders, RemoveFolder, RestoreFolder, RecordIndexingProgress, foldersWithRemoved } from '../../src/app/commands/deals';
-import { registry, Undo } from '../../src/app/commands/undo';
+import {
+  CreateDeal,
+  AddFolders,
+  RemoveFolder,
+  RestoreFolder,
+  RecordIndexingProgress,
+  foldersWithRemoved,
+} from '../../src/app/commands/deals';
+import { Undo } from '../../src/app/commands/undo';
 
 class Mem implements Folder {
   files = new Map<string, string>();
@@ -17,8 +24,6 @@ class Mem implements Folder {
   append(n: string, t: string) { this.files.set(n, (this.files.get(n) ?? '') + t); }
   write(n: string, t: string) { this.files.set(n, t); }
 }
-const COMMANDS: any[] = [CreateDeal, AddFolders, RemoveFolder, RestoreFolder, RecordIndexingProgress, Undo];
-for (const c of COMMANDS) registry.set(c.name, c);
 let idn = 0;
 async function setup() {
   let tick = 0; const now = () => new Date(Date.UTC(2026, 10, 15, 9, 0, 0, 0) + (tick++) * 1000).toISOString();
@@ -31,7 +36,7 @@ async function setup() {
       } }),
     },
     local: new MemoryLocal(),
-    clock: { now }, ids: { next: (p: string) => `${p}_01HPRBFXXXXXXXXXXXR${String(idn++).padStart(7, '0')}` } } as any, COMMANDS);
+    clock: { now }, ids: { next: (p: string) => `${p}_01HPRBFXXXXXXXXXXXR${String(idn++).padStart(7, '0')}` } } as any);
   await store.boot();
   const folder = (path: string, label: string) => ({ path, label, files: 10, size: '1 MB' });
   const r = await store.dispatch(CreateDeal, { name: 'Liberty', folders: [folder('C:\\VDR\\Legal', 'Legal'), folder('C:\\VDR\\Tech', 'Tech'), folder('C:\\VDR\\Old', '')] });

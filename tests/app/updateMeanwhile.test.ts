@@ -6,13 +6,17 @@ import { describe, it, expect } from 'vitest';
 import { Store } from '../../src/app/store';
 import { memRepo, disk, ELSEWHERE } from '../adapters/memRepo';
 import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
-import { CreateDeal, AddFolders, DeleteDeal, RecordIndexingProgress } from '../../src/app/commands/deals';
-import { CreateQuestion, EditQuestionField, SetQuestionStatus, SetResponse, DeleteQuestion, RestoreQuestion } from '../../src/app/commands/questions';
-import { RequestDraft, ApplyDraft, RecoverDrafts, DiscardDraft, AcceptDraft, RestoreQuestionSnapshot } from '../../src/app/commands/drafts';
-import { CreateFinding, EditFinding, SetFindingStatus, ReviewFinding, DeleteFinding, RestoreFinding, RestoreFindingSnapshot, Reassess, ApplyReassessment, AttachDocumentToFinding } from '../../src/app/commands/findings';
+import { CreateDeal } from '../../src/app/commands/deals';
+import { CreateQuestion, SetResponse } from '../../src/app/commands/questions';
+import {
+  CreateFinding,
+  EditFinding,
+  SetFindingStatus,
+  ApplyReassessment,
+  AttachDocumentToFinding,
+} from '../../src/app/commands/findings';
 import { reassess } from '../../src/app/findings';
-import { ImportQuestions, RevertImport } from '../../src/app/commands/importQuestions';
-import { registry } from '../../src/app/commands/undo';
+import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { readCsv } from '../../src/domain/sheets';
 import { prepareImport, suggestMapping } from '../../src/domain/importExport';
@@ -21,8 +25,6 @@ import { ok } from '../../src/domain/result';
 import type { Source } from '../../src/domain/model';
 import { dealList } from '../backend/dealList';
 
-const COMMANDS = [CreateDeal, AddFolders, DeleteDeal, RecordIndexingProgress, CreateQuestion, EditQuestionField, SetQuestionStatus, SetResponse, DeleteQuestion, RestoreQuestion, RequestDraft, ApplyDraft, RecoverDrafts, DiscardDraft, AcceptDraft, RestoreQuestionSnapshot, CreateFinding, EditFinding, SetFindingStatus, ReviewFinding, DeleteFinding, RestoreFinding, RestoreFindingSnapshot, Reassess, ApplyReassessment, AttachDocumentToFinding, ImportQuestions, RevertImport];
-for (const c of COMMANDS) registry.set(c.name, c);
 let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 16, 10, 0, 0, t++)).toISOString() };
 let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(seq++).padStart(7, '0')}` };
 
@@ -37,7 +39,7 @@ async function world(reply: { body: string[]; sources: Source[] }) {
   // the update's call is held open until the test lets it answer, as the backend does: new words and the sources they cite
   let answer!: () => void; let asked!: () => void; const calling = new Promise<void>((r) => { asked = r; }); const held = new Promise<void>((r) => { answer = r; });
   const ai = { ...mockAi(opts, repo), reassess: async () => { asked(); await held; return ok(reply); } };
-  const store = new Store({ repo, ai, docs: mockDocuments(opts), fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec, session: mockSession(opts), local: new MemoryLocal(), clock, ids }, COMMANDS);
+  const store = new Store({ repo, ai, docs: mockDocuments(opts), fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec, session: mockSession(opts), local: new MemoryLocal(), clock, ids });
   await store.boot(); await store.dispatch(CreateDeal, { name: 'Proseware', folders: [] });
   const dealId = Object.values(store.get().deals)[0].id; await store.loadDeal(dealId);
   for (let i = 0; i < FINDINGS; i++) await store.dispatch(CreateFinding, { dealId, title: `Finding ${i}`, workstream: 'Legal', body: [`Detail of finding ${i}. [1]`], sources: [EPC], origin: 'chat' }, { quiet: true });
@@ -181,7 +183,7 @@ describe('Update from documents while a person works on the finding', () => {
     await w.store.dispatch(SetResponse, { dealId: w.dealId, questionId: first.id, response: '' });
     expect(w.f().updatedOn?.questions).toEqual([second.id]);
     const peerRepo = memRepo(clock.now, { shared: w.repo.shared });
-    const peer = new Store({ ...w.store.services, repo: peerRepo, local: new MemoryLocal() }, COMMANDS);
+    const peer = new Store({ ...w.store.services, repo: peerRepo, local: new MemoryLocal() });
     await peer.boot();
     await peer.loadDeal(w.dealId);
     const removed = await peer.dispatch(SetResponse, { dealId: w.dealId, questionId: second.id, response: '' });

@@ -8,10 +8,8 @@ import { mockAi, mockDocuments } from '../../src/adapters/mocks';
 import { MemoryLocal } from '../../src/adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { CreateDeal } from '../../src/app/commands/deals';
-import { CreateQuestion, EditQuestionField, SetQuestionStatus, SetResponse, DeleteQuestion, RestoreQuestion, UseAsResponse } from '../../src/app/commands/questions';
-import { RestoreQuestionSnapshot } from '../../src/app/commands/drafts';
-import { ResolveConflict, ReopenConflict } from '../../src/app/commands/conflicts';
-import { registry, Undo } from '../../src/app/commands/undo';
+import { CreateQuestion, SetResponse, DeleteQuestion, RestoreQuestion } from '../../src/app/commands/questions';
+import { Undo } from '../../src/app/commands/undo';
 import { dealQuestions } from '../../src/app/state';
 
 class Mem implements Folder {
@@ -23,8 +21,6 @@ class Mem implements Folder {
   write(n: string, t: string) { this.files.set(n, t); }
 }
 function carry(...fs: Mem[]) { for (const a of fs) for (const b of fs) if (a !== b) for (const [n, t] of a.files) { const have = b.files.get(n) ?? ''; if (t.length > have.length) b.files.set(n, t); } }
-const COMMANDS: any[] = [CreateDeal, CreateQuestion, EditQuestionField, SetQuestionStatus, SetResponse, DeleteQuestion, RestoreQuestion, RestoreQuestionSnapshot, UseAsResponse, ResolveConflict, ReopenConflict, Undo];
-for (const c of COMMANDS) registry.set(c.name, c);
 let idn = 0;
 function pc(label: string, user: string, skewMs = 0) {
   const shared = new Mem(), local = new Mem(); let tick = 0;
@@ -38,7 +34,7 @@ function pc(label: string, user: string, skewMs = 0) {
       } }),
     },
     local: new MemoryLocal(),
-    clock: { now }, ids: { next: (p: string) => `${p}_01HPRBFXXXXXXXXXXXT${String(idn++).padStart(7, '0')}` } } as any, COMMANDS);
+    clock: { now }, ids: { next: (p: string) => `${p}_01HPRBFXXXXXXXXXXXT${String(idn++).padStart(7, '0')}` } } as any);
   return { repo, shared, local, store, label };
 }
 type PC = ReturnType<typeof pc>;

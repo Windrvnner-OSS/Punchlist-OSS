@@ -5,20 +5,17 @@ import { MemoryLocal } from '../../src/adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { mockAi, mockDocuments, mockSession, mockFirstPass, type MockOptions } from '../../src/adapters/mocks';
 import { CreateDeal } from '../../src/app/commands/deals';
-import { CreateQuestion, SetResponse } from '../../src/app/commands/questions';
-import { RequestDraft, ApplyDraft, RecoverDrafts } from '../../src/app/commands/drafts';
-import { registry } from '../../src/app/commands/undo';
+import { CreateQuestion } from '../../src/app/commands/questions';
+import { RequestDraft } from '../../src/app/commands/drafts';
 import { ask, conversationDocs, findCitingPage, findDoc, findDraftEntry, convKey } from '../../src/app/conversations';
 import { dealFindings, dealQuestions } from '../../src/app/state';
 import { menuSections, readingNavigation } from '../../src/app/citations';
 
-const COMMANDS = [CreateDeal, CreateQuestion, SetResponse, RequestDraft, ApplyDraft, RecoverDrafts];
-for (const c of COMMANDS) registry.set(c.name, c);
 let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 9, 14, 0, 0, t++)).toISOString() };
 let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZX${String(seq++).padStart(7, '0')}` };
 function make() {
   const opts: MockOptions = { latency: [0, 0] }; const repo = memRepo(clock.now);
-  const store = new Store({ repo, ai: mockAi(opts, repo), docs: mockDocuments(opts), fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec, session: mockSession(opts), local: new MemoryLocal(), clock, ids }, COMMANDS);
+  const store = new Store({ repo, ai: mockAi(opts, repo), docs: mockDocuments(opts), fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec, session: mockSession(opts), local: new MemoryLocal(), clock, ids });
   return { store, repo, opts };
 }
 async function deal(m: ReturnType<typeof make>, name: string) {

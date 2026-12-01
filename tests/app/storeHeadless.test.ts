@@ -59,7 +59,7 @@ describe('a Store with no browser globals', () => {
     const store = new Store({
       repo, ai: mockAi(options, repo), docs: mockDocuments(options), fs: fsStub, sheets: csvCodec,
       session: mockSession(options), local: new MemoryLocal(), clock, ids,
-    }, [CreateDeal, CreateFinding], {
+    }, undefined, {
       schedule: (fn) => {
         frames.push(fn);
         return () => {};

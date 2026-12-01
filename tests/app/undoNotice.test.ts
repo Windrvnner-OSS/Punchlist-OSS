@@ -10,10 +10,7 @@ import { fail, ok, rejected, type Failure } from '../../src/domain/result';
 import { keepUntilSignedIn, latestUndoNotice, shownNotices, undoFromNotice } from '../../src/app/undoNotice';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateQuestion, DeleteQuestion } from '../../src/app/commands/questions';
-import { registry } from '../../src/app/commands/undo';
 
-const COMMANDS = [CreateDeal, CreateQuestion, DeleteQuestion];
-for (const command of COMMANDS) registry.set(command.name, command);
 
 const clock = { now: () => new Date(Date.UTC(2026, 10, 17, 10)).toISOString() };
 let seq = 0;
@@ -27,7 +24,7 @@ function makeStore(kv = disk()) {
     repo: memRepo(clock.now, kv), ai: mockAi(opts), docs: mockDocuments(opts),
     fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) },
     sheets: csvCodec, session: mockSession(opts), local: new MemoryLocal(), clock, ids,
-  }, COMMANDS);
+  });
 }
 
 /** A store whose Undo gives back `outcome` and whose sign-in reads `signedOut`, with one Undo notice showing. */
