@@ -2,7 +2,7 @@
 // Previewing and applying a checklist list import are actions: the preview writes nothing, the apply brings the list
 // in and reports what it wrote (#1627).
 import { describe, expect, it, vi } from 'vitest';
-import { ApplyChecklistImport, PreviewChecklistImport } from '../../src/app/actions/checklistImport';
+import { ApplyChecklistImport, NOT_IN_PREVIEW, PreviewChecklistImport } from '../../src/app/actions/checklistImport';
 import { CATALOG } from '../../src/app/catalog';
 import { bringIn, undoBringIn } from '../../src/app/checklistImport';
 import { CreateDeal } from '../../src/app/commands/deals';
@@ -250,5 +250,19 @@ describe('the checklist import preview against what the firm holds and what the 
     const preview = await PreviewChecklistImport.run(app.store, { layer: 'broad', text: ' \n\t\n' });
     expect(preview.ok ? null : preview.error).toEqual({ kind: 'rejected', message: LIST_HAS_NO_ITEMS });
     expect(app.readList).not.toHaveBeenCalled();
+  });
+});
+
+describe('the checklist import apply refuses positions the preview did not return', () => {
+  const positions = [
+    { remove: [ITEMS] }, { useReword: [ITEMS] }, { useReword: [REWORDS[0].at + 1] }, { remove: [-1] },
+  ];
+  it.each(positions)('refuses %o and writes nothing', async (choices) => {
+    const app = await firmApp();
+    const preview = await previewed(app);
+    const before = operations(app.store);
+    const applied = await ApplyChecklistImport.run(app.store, { ...preview, ...choices });
+    expect(applied.ok ? null : applied.error).toEqual({ kind: 'rejected', message: NOT_IN_PREVIEW });
+    expect(operations(app.store)).toBe(before);
   });
 });
