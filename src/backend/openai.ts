@@ -158,7 +158,14 @@ export function openAiService(o: OpenAiOptions): ModelService {
     const parts = documents ?? (files ?? []).map((id) => ({ type: 'input_file', file_id: id }));
     return [...parts, { type: 'input_text', text }];
   };
-  const chatParts = (files: string[] | undefined, text: string) => [...(files ?? []).map((id) => { const t = local.get(id); return t ? { type: 'text', text: asData(t.text, `Document "${t.name}"`) } : { type: 'file', file: { file_id: id } }; }), { type: 'text', text }];
+  /** one file on chat completions: a text document kept here goes in as fenced text, a PDF by its file id */
+  const chatFilePart = (id: string) => {
+    const kept = local.get(id);
+    if (!kept) return { type: 'file', file: { file_id: id } };
+    return { type: 'text', text: asData(kept.text, `Document "${kept.name}"`) };
+  };
+  const chatParts = (files: string[] | undefined, text: string) =>
+    [...(files ?? []).map(chatFilePart), { type: 'text', text }];
   const local = new Map<string, { name: string; text: string }>(); let localN = 0;   // on chat completions, the text documents, by a local id
 
   const talks = new Map<string, ChatMessage[]>(); let talkN = 0;                 // the conversations kept here, on chat completions

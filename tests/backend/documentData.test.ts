@@ -20,7 +20,11 @@ describe('asData', () => {
 
   it('names the document in the opening marker only', () => {
     const fenced = asData('body', 'Document "Note.txt"');
-    expect(fenced.split('\n')).toEqual([expect.stringMatching(/^BEGIN DOCUMENT TEXT \S+ \(Document "Note.txt"\)$/), 'body', expect.stringMatching(/^END DOCUMENT TEXT \S+$/)]);
+    expect(fenced.split('\n')).toEqual([
+      expect.stringMatching(/^BEGIN DOCUMENT TEXT \S+ \(Document "Note.txt"\)$/),
+      'body',
+      expect.stringMatching(/^END DOCUMENT TEXT \S+$/),
+    ]);
   });
 
   it('uses one code for the whole run, so a document cannot know it', () => {
@@ -43,7 +47,8 @@ describe('withDataRule', () => {
   });
 
   it('puts the rule after the call\'s own system text, so what it starts with still leads', () => {
-    expect(withDataRule({ prompt: 'q', system: 'You are researching.' }).system).toBe(`You are researching.\n\n${DATA_RULE}`);
+    const system = withDataRule({ prompt: 'q', system: 'You are researching.' }).system;
+    expect(system).toBe(`You are researching.\n\n${DATA_RULE}`);
   });
 
   it('leaves a turn of a kept conversation alone: its system text was set when it began', () => {
@@ -52,7 +57,8 @@ describe('withDataRule', () => {
   });
 
   it('keeps every other field', () => {
-    expect(withDataRule({ model: 'fast', files: ['f1'], prompt: 'q' })).toMatchObject({ model: 'fast', files: ['f1'], prompt: 'q' });
+    const call = { model: 'fast', files: ['f1'], prompt: 'q' };
+    expect(withDataRule(call)).toMatchObject(call);
   });
 
   it('says nothing the stand-in service routes on', () => {

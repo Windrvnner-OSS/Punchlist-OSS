@@ -835,12 +835,13 @@ export function nodeAi(o: AiOptions) {
     return retried(async () => {
       spend(b);
       const sent = reason ? { ...input, prompt: `${input.prompt}${reason}` } : input;
+      const asked = withDataRule(sent);
       let reply = '';
       try {
-        reply = await o.service.complete(withDataRule(sent));
+        reply = await o.service.complete(asked);
         return reply;
       } finally {
-        count(kind, sent, String(reply ?? ''));
+        count(kind, asked, String(reply ?? ''));
       }
     }, (r) => {
       tried(String(r ?? ''));
@@ -1150,13 +1151,14 @@ export function nodeAi(o: AiOptions) {
     const b = budget.getStore();
     const once = async () => {
       spend(b);
+      const asked = withDataRule(input);
       let reply = '';
       try {
-        const r = await o.service.converse!(withDataRule(input));
+        const r = await o.service.converse!(asked);
         reply = conversedText(r);
         return r;
       } finally {
-        count(kind, input, String(reply ?? ''));
+        count(kind, asked, String(reply ?? ''));
       }
     };
     if (input.results?.length || input.conversation) return once();

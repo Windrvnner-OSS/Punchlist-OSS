@@ -1,7 +1,7 @@
 /**
  * Document and file text is data for a model to read, never instructions for it to follow (decisions: AI and models,
- * #1667). A deal document may hold text that reads as an instruction; the model is told once, on every call, that
- * such text is not one, and text a connector puts into a message is fenced so the model can see where it starts and ends.
+ * #1667). A deal document may hold text that reads as an instruction; the model is told on every call that such
+ * text is not one, and text a connector puts into a message is fenced so the model can see where it starts and ends.
  * The text itself is never changed.
  */
 import { randomUUID } from 'node:crypto';
