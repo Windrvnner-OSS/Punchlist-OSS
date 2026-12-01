@@ -7,24 +7,13 @@ import path from 'node:path';
 import { composeBackend, type Backend } from '../../src/backend/compose';
 import { StandInService, type ModelService } from '../../src/backend/service';
 import { Store } from '../../src/app/store';
-import { registry } from '../../src/app/commands/undo';
-import { CreateDeal, AddFolders, DeleteDeal, EditDeal, RecordIndexingProgress } from '../../src/app/commands/deals';
-import { CreateQuestion, EditQuestionField, SetQuestionStatus, SetResponse, DeleteQuestion, RestoreQuestion, UseAsResponse, RenumberQuestion } from '../../src/app/commands/questions';
-import { CreateFinding, EditFinding, SetFindingStatus, ReviewFinding, DeleteFinding, RestoreFinding, RestoreFindingSnapshot, Reassess, ApplyReassessment, AttachDocumentToFinding } from '../../src/app/commands/findings';
-import { ImportQuestions, RevertImport } from '../../src/app/commands/importQuestions';
-import { ImportIssuesList, RevertIssuesList } from '../../src/app/commands/issuesList';
-import { RequestDraft, ApplyDraft, RecoverDrafts, DiscardDraft, AcceptDraft, RestoreQuestionSnapshot } from '../../src/app/commands/drafts';
-import { ResolveConflict, ReopenConflict } from '../../src/app/commands/conflicts';
-import { Undo } from '../../src/app/commands/undo';
+import { COMMANDS } from '../../src/app/commands/all';
+import { CreateDeal } from '../../src/app/commands/deals';
 import { MemoryLocal } from '../../src/adapters/local';
 import { ulidIds } from '../../src/adapters/mocks';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { startIndexing } from '../../src/app/indexing';
 import type { Checklist, Timing } from '../../src/backend/ai';
-
-/** the same list of commands the shell registers */
-export const COMMANDS = [CreateDeal, AddFolders, DeleteDeal, EditDeal, EditFinding, RecordIndexingProgress, CreateQuestion, EditQuestionField, SetQuestionStatus, SetResponse, DeleteQuestion, RestoreQuestion, RequestDraft, ApplyDraft, RecoverDrafts, DiscardDraft, AcceptDraft, RestoreQuestionSnapshot, CreateFinding, SetFindingStatus, ReviewFinding, DeleteFinding, RestoreFinding, RestoreFindingSnapshot, Reassess, ApplyReassessment, AttachDocumentToFinding, UseAsResponse, ImportQuestions, RevertImport, ImportIssuesList, RevertIssuesList, ResolveConflict, ReopenConflict, RenumberQuestion, Undo];
-for (const c of COMMANDS) registry.set(c.name, c);
 
 export const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'dil-e2e-'));
 export function put(dir: string, rel: string, bytes: Uint8Array | string) { const p = path.join(dir, rel); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, bytes); }
