@@ -106,7 +106,9 @@ export const systemClock: Clock = { now: () => new Date().toISOString() };
 export const ulidIds: Ids = { next: (p) => `${p}_${ulid()}` };
 
 export const mockSession = (opts: MockOptions = {}): Session => ({
-  load: () => opts.failures?.has('signedOut') ? mockLatency(opts)().then(() => fail(signedOut('Nobody is signed in.')))   // signedOut: the sign-in window was closed at start-up
+  // signedOut: the sign-in window was closed at start-up
+  load: () => opts.failures?.has('signedOut')
+    ? mockLatency(opts)().then(() => fail(signedOut('Nobody is signed in.')))
     : opts.failures?.has('startFails') ? mockLatency(opts)().then(() => fail({ kind: 'failed' as const, message: 'The settings on this PC could not be read.' })) : gate(opts, 'session', () => ({   // startFails: a start-up that fails for a reason other than the network
     // a sign-in name, as whoami gives it; the firm's name comes from the control file
     user: { name: 'jdoe', initials: 'J' },
