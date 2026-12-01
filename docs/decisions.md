@@ -512,6 +512,11 @@ menu (Deal memo); and Check again's place and **Check the N Left Out** (Findings
   opened (#888).
 - Task steps, task notices, and status text are written in a neutral voice, with no first person (#888).
 
+## Deal facts
+
+- A fact is reviewed with the same Reviewed mark as a finding (#67).
+- A deleted fact that a later document states again comes back as a new fact (#67).
+
 ## Built, awaiting confirmation
 
 These decisions are built and wait to be confirmed:
