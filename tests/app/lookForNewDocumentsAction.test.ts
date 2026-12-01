@@ -2,6 +2,7 @@
 // Looking for new documents is an action: it waits for the run it starts and records its counts.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CATALOG } from '../../src/app/catalog';
+import { IndexDeal } from '../../src/app/actions/indexDeal';
 import { LookForNewDocuments } from '../../src/app/actions/lookForNewDocuments';
 import { CreateDeal, RecordIndexingProgress } from '../../src/app/commands/deals';
 import { FOLDER_CHECK } from '../../src/app/folderWatch';
@@ -26,6 +27,7 @@ async function readyDeal(freshen?: (made: Awaited<ReturnType<typeof make>>, deal
   await made.store.dispatch(CreateDeal, { name: 'Proseware', folders: FOLDERS });
   const dealId = Object.values(made.store.get().deals)[0].id;
   const { store } = made;
+  await IndexDeal.run(store, { dealId });
   await vi.waitFor(async () => {
     await store.services.docs.poll(dealId);
     expect(store.get().deals[dealId].stage).toBe('ready');
