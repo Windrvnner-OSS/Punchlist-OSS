@@ -158,7 +158,12 @@ export async function readImportFile(
 ): Promise<Result<ImportTable>> {
   if (!/\.(xlsx|xlsm|xls|xlsb|ods|csv)$/i.test(file.name)) return fail({ kind: 'invalid', message: 'Choose a spreadsheet: .xlsx, .xls, .ods or .csv' });
   let bytes: Uint8Array;
-  try { bytes = new Uint8Array(await file.arrayBuffer()); } catch { return fail({ kind: 'failed', message: 'The file could not be opened' }); }
+  try {
+    bytes = new Uint8Array(await file.arrayBuffer());
+  } catch (error) {
+    const why = error instanceof Error ? error.message : String(error);
+    return fail({ kind: 'failed', message: `The file could not be opened: ${why}` });
+  }
   const t = await readImportBytes(store, file.name, bytes);
   if (t.ok && !t.value.rows.length) return fail({ kind: 'invalid', message: 'The file has no rows' });
   return t;

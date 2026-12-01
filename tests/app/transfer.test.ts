@@ -256,9 +256,8 @@ describe('files of any size are read (#1060)', () => {
     const arrayBuffer = async (): Promise<ArrayBuffer> => { throw new Error('gone'); };
     const qa = await readImportFile(store, { name: 'log.csv', arrayBuffer });
     const checklist = await readListFile(store, { name: 'list.txt', arrayBuffer });
-    for (const back of [qa, checklist]) {
-      expect(back.ok ? '' : back.error.message).toBe('The file could not be opened');
-    }
+    expect(qa.ok ? '' : qa.error.message).toBe('The file could not be opened: gone');
+    expect(checklist.ok ? '' : checklist.error.message).toBe('The file could not be opened');
   });
 });
 
