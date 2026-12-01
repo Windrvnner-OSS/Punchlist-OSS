@@ -20,7 +20,9 @@ This file covers only the parts that are not built yet. The built parts are desc
 
 ## 2. Rules
 
-1. Only a person changes a record's state. The app and the model only mark and propose: for example, the backend puts an `updated` mark, with a reason, on an open finding.
+1. The app may update its own AI-written content when documents change, and keeps the earlier text. A person decides
+   anything that resolves or closes a record, and anything that changes a person's own edits or reviews. For example,
+   the backend puts an `updated` mark, with a reason, on an open finding.
 2. The app never overstates what has been read, checked, reviewed, or resolved.
 3. Identities are never guessed. Wording is compared only for an exact match, after the normalization in section 5.
 4. Each thing has one name. A finding is named by its title; its id is never cited.
