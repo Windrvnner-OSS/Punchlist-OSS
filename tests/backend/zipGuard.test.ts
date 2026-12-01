@@ -60,6 +60,18 @@ describe('unzip', () => {
     expect(() => unzip(full, every, 100)).toThrow(UnzipTooLarge);
   });
 
+  it('refuses a stored part over the limit before copying it', () => {
+    const stored = deflatedZip({ 'a.xml': Buffer.alloc(501, 'a') }, true);
+    const copy = vi.spyOn(Buffer, 'from');
+    try {
+      expect(() => unzip(stored, every, 500)).toThrow(UnzipTooLarge);
+      const copied = copy.mock.calls.map(([source]) => (source as { length?: number }).length ?? 0);
+      expect(Math.max(0, ...copied.filter((length) => length < stored.length))).toBeLessThan(501);
+    } finally {
+      copy.mockRestore();
+    }
+  });
+
   it('does not unpack a part it was not asked for', () => {
     expect(unzip(two, (name) => name === 'a.xml', 100).size).toBe(1);
   });

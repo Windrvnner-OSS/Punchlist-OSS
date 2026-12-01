@@ -32,6 +32,7 @@ export function unzip(
     if (!want(name)) continue;
     const start = local + 30 + b.readUInt16LE(local + 26) + b.readUInt16LE(local + 28); const raw = b.subarray(start, start + size);
     if (method !== 0 && method !== 8) throw new Error('a zip method this reader does not know');
+    if (method === 0 && raw.length > room) throw new UnzipTooLarge(maxBytes);   // before it is copied
     const part = method === 0 ? Buffer.from(raw) : unpackWithin(raw, room, maxBytes);
     room -= part.length;
     if (room < 0) throw new UnzipTooLarge(maxBytes);
