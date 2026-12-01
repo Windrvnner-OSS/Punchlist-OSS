@@ -1,7 +1,7 @@
 /**
- * The tool calls of one agent run that the tool refused (unreadable arguments, a missing query, an unknown tool, a
- * repeat of a call already answered). A call refused a second time ends the run's tool use: the next turn is its last
- * (decisions: the tool loop stops after the same tool call fails twice).
+ * The tool calls of one agent run that a tool declined (arguments that could not be read, a missing query, an unknown
+ * tool, a folder or page that is not there). A call declined a second time ends the run's tool use: the next turn is
+ * its last.
  */
 
 /** what the model is told when a call is refused for the second time, and what the last turn says */

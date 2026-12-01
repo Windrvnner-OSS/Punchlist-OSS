@@ -345,11 +345,12 @@ describe('the chat stops using tools once the same call has been refused twice',
     expect(s.turns.length).toBeGreaterThan(4);
   }, 60_000);
 
-  it('a call that came back as already made counts, so a loop on one search ends too', async () => {
-    const s = setup(insists(qa()));
+  it('a call that came back as already made is not a refusal: five of them leave the tools open', async () => {
+    const s = setup(calls(qa(), qa(), qa(), qa(), qa()));
     await questions(s.repo, 40);
     expect((await s.ai.answer(ask('What is outstanding?'))).ok).toBe(true);
-    expect(s.turns).toHaveLength(4);
+    expect(s.turns).toHaveLength(6);
+    expect(s.turns.some((turn) => turn.prompt.includes('with no tool'))).toBe(false);
   }, 60_000);
 
   it('a page past the last, asked again, ends the tools', async () => {

@@ -41,8 +41,8 @@ export async function search(run: AgentRun, what: What, query: string, page = 1)
   const key = `${what}|${oneLine(query).toLowerCase()}|${page}`;
   const which = page > 1 ? `page ${page} of ` : '';
   if (run.searched.has(key)) {
-    return run.refuse(`You searched ${LABEL[what]} for ${which}${quoted(query)} already: the results are above. `
-      + 'Ask for another page, search in other words, read a document, or answer.');
+    return `You searched ${LABEL[what]} for ${which}${quoted(query)} already: the results are above. `
+      + 'Ask for another page, search in other words, read a document, or answer.';
   }
   run.searched.add(key);
   const onPage = page > 1 ? ` · page ${page}` : '';
@@ -56,7 +56,9 @@ export async function search(run: AgentRun, what: What, query: string, page = 1)
   Object.assign(step, { result: report.said.join(' · '), done: true }, found);
   const result = `You searched ${LABEL[what]} for ${quoted(query)}.\n${report.out.join('\n')}`;
   const onlyPastTheEnd = page > 1 && asked.pastTheEnd > 0 && asked.pastTheEnd === report.out.length;
-  return onlyPastTheEnd ? run.refuse(result) : result;
+  if (!onlyPastTheEnd) return result;
+  run.searched.delete(key);   // a declined call is not "made already": asked again, it is declined again
+  return run.refuse(result);
 }
 
 /** the query's words as each deal's documents are searched by them: its short names given their long form too */

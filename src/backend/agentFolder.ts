@@ -102,8 +102,8 @@ export class FolderReader {
     const toRead = todo.length;
     const readBefore = total - toRead;
     if (!toRead) {
-      return this.run.refuse(`You have had all ${total} documents in ${folder.label} read for ${quoted(lookFor)} `
-        + 'in this conversation already: what they say is above or in an earlier answer.');
+      return `You have had all ${total} documents in ${folder.label} read for ${quoted(lookFor)} in this conversation `
+        + 'already: what they say is above or in an earlier answer.';
     }
     const earlier = readBefore
       ? ` ${readBefore} of its documents were read for this earlier in this conversation; these are the other `
