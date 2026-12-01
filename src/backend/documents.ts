@@ -506,22 +506,36 @@ export function nodeDocuments(o: DocumentsOptions) {
     return out;
   }
   /**
-   * Whether a document is in a folder the deal still has, at any of its places, or was attached. A folder a person took off
-   * the deal stops feeding checks and questions; its documents stay known, so findings already made still open them.
+   * The first place of a document that is in a folder the deal still has, or was attached; none when it has no
+   * such place. A folder a person took off the deal stops feeding checks and questions; its documents stay known,
+   * so findings already made still open them.
    */
-  const onDeal = (dealId: string) => {
+  const keptPlaceOf = (dealId: string) => {
     const now = o.foldersNow?.(dealId);
-    if (!now) return () => true;
+    if (!now) return (d: DocRecord): DocPlace => d;
     const have = new Set(now.map(windowsPath));
-    const kept = (p: { folder: string }) => p.folder === ATTACHED || have.has(windowsPath(p.folder));
-    return (d: DocRecord) => [d, ...(d.copies ?? [])].some(kept);
+    const kept = (p: DocPlace) => p.folder === ATTACHED || have.has(windowsPath(p.folder));
+    return (d: DocRecord): DocPlace | undefined => [d, ...(d.copies ?? [])].find(kept);
+  };
+  /** Whether a document is in a folder the deal still has, at any of its places, or was attached. */
+  const onDeal = (dealId: string) => {
+    const keptPlace = keptPlaceOf(dealId);
+    return (d: DocRecord) => !!keptPlace(d);
   };
   /** a place's folder inside the data room, as the data room shows it */
   const roomFolder = (p: DocPlace) => path.posix.dirname(roomPath(p).replace(/\\/g, '/'));
-  /** a record as the document listing gives it: where its first place is, and its pages when it has them */
-  const asListing = (r: DocRecord): DocListing => ({
-    docId: r.docId, name: r.name, folder: roomFolder(r), ...(r.pages !== undefined ? { pages: r.pages } : {}),
+  /** a record as the document listing gives it: where its first place on the deal is, and its pages when it has them */
+  const asListing = (r: DocRecord, place: DocPlace): DocListing => ({
+    docId: r.docId, name: place.name, folder: roomFolder(place), ...(r.pages !== undefined ? { pages: r.pages } : {}),
   });
+  /** the listing of a deal's documents that are still on it (#1616) */
+  const listOnDeal = (dealId: string): DocListing[] => {
+    const keptPlace = keptPlaceOf(dealId);
+    return [...records(dealId).values()].flatMap((r) => {
+      const place = keptPlace(r);
+      return place ? [asListing(r, place)] : [];
+    });
+  };
   const known = (dealId: string, docId: string): DocRecord | undefined => { const d = all(dealId).get(docId); return d?.name ? d : undefined; };
   function say(dealId: string, line: Omit<DocLine, 'v' | 'pc' | 'at'>) {
     const before = both(dealId); const full: DocLine = { v: 1, pc: o.installId, at: clock(), ...line };
@@ -1301,7 +1315,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     carryAttached: safe(async (fromDealId, toDealId) => ok(await carryAttached(fromDealId, toDealId))),
     unsendable: safe(async (dealId, docIds) => ok(await unsendable(dealId, docIds))),
     cached: safe(async () => ok(o.keeper.loaded())),
-    list: safe(async (dealId) => ok([...records(dealId).values()].filter(onDeal(dealId)).map(asListing))),
+    list: safe(async (dealId) => ok(listOnDeal(dealId))),
     drafts: safe(async (dealId, docId) => {
       const all = [...records(dealId).values()];
       const fam = families(all.map((r) => ({ docId: r.docId, path: roomPath(r), ...(r.seen ? { seen: r.seen } : {}) })))

@@ -69,6 +69,24 @@ describe('list: every document of a deal still on it', () => {
     expect(names).toContain('Credit Agreement.pdf');
   });
 
+  it('reports the first place still on the deal when the first place was taken off', async () => {
+    const { root, vdr } = room();
+    const extra = path.join(root, 'extra');
+    put(extra, 'Credit Copy.pdf', FA);
+    let now: string[] | null = [vdr, extra];
+    const a = pc(root, 'office', undefined, { folders: [vdr, extra], foldersNow: () => now });
+    val(await a.docs.index('d1', [folder(vdr)]));
+    await a.docs.settled('d1');
+    val(await a.docs.index('d1', [folder(extra)]));
+    await a.docs.settled('d1');
+    const credit = val(await a.docs.list!('d1')).find((d) => d.name === 'Credit Agreement.pdf')!;
+    expect(credit.folder).toBe('vdr/01 Legal');
+    now = [extra];
+    const after = val(await a.docs.list!('d1')).filter((d) => d.docId === credit.docId);
+    expect(after.map((d) => d.folder)).toEqual(['extra']);
+    expect(after[0].name).toBe('Credit Copy.pdf');
+  });
+
   it('lists 10,000 documents in one call, each with only the listing keys', async () => {
     const root = room().root;
     const vdr = path.join(root, 'vdr');
