@@ -96,7 +96,10 @@ describe('the deal memo action', () => {
     let asked = 0;
     const made = make({ fs: saveDialog('docx'), document: twoKinds });
     const real = made.store.services.ai.memo!;
-    made.store.services.ai.memo = (dealId) => { asked++; return real(dealId); };
+    made.store.services.ai.memo = (dealId) => {
+      asked++;
+      return real(dealId);
+    };
     const dealId = await largeDeal(made);
     const first = MakeDealMemo.run(made.store, { dealId });
     const second = await MakeDealMemo.run(made.store, { dealId });
@@ -123,7 +126,10 @@ describe('the deal memo action', () => {
     let asked = 0;
     const made = make({ fs: saveDialog('docx'), document: twoKinds });
     const real = made.store.services.ai.memo!;
-    made.store.services.ai.memo = (dealId) => { asked++; return real(dealId); };
+    made.store.services.ai.memo = (dealId) => {
+      asked++;
+      return real(dealId);
+    };
     const dealId = await largeDeal(made);
     const first = runMemo(made.store, dealId);
     await runMemo(made.store, dealId);

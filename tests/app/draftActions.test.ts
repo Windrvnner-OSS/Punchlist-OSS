@@ -1,0 +1,297 @@
+// @vitest-environment node
+// Request a draft and draft all open questions are actions: they return how each question ended as data (#1626).
+import { describe, expect, it, vi } from 'vitest';
+import { CATALOG } from '../../src/app/catalog';
+import { DraftAll } from '../../src/app/actions/draftAll';
+import { RequestQuestionDraft } from '../../src/app/actions/requestQuestionDraft';
+import { draftAll, stopDraftAll, typingIn } from '../../src/app/drafting';
+import { DiscardDraft } from '../../src/app/commands/drafts';
+import { CreateFinding } from '../../src/app/commands/findings';
+import { ImportQuestions } from '../../src/app/commands/importQuestions';
+import { SetResponse, SetQuestionStatus } from '../../src/app/commands/questions';
+import { CreateDeal } from '../../src/app/commands/deals';
+import { Store } from '../../src/app/store';
+import { MemoryLocal } from '../../src/adapters/local';
+import { csvCodec } from '../../src/adapters/spreadsheet';
+import { mockAi, mockDocuments, mockSession, type MockOptions } from '../../src/adapters/mocks';
+import { memRepo } from '../adapters/memRepo';
+import { dealQuestions } from '../../src/app/state';
+import { fail, ok, type Failure } from '../../src/domain/result';
+import type { AiService } from '../../src/ports';
+
+let tick = 0;
+const clock = { now: () => new Date(Date.UTC(2026, 10, 9, 16, 0, 0, tick++)).toISOString() };
+let seq = 0;
+const ids = { next: (prefix: string) => `${prefix}_01HXXXXXXXXXXXXXXXXV${String(seq++).padStart(6, '0')}` };
+const QUESTIONS = 2000;
+const FINDINGS = 120;
+const ANSWERED = 100;
+const DRAFT = 'The borrower maintains the authorizations listed in Schedule 6.';
+
+type DraftCall = AiService['draft'];
+
+/** How the stand-in model answers question number `n`: every third has no answer, every seventh fails. */
+const standIn: DraftCall = async (input) => {
+  const n = Number(/Question (\d+):/.exec(input.questionText)?.[1]);
+  if (n % 7 === 0) return fail({ kind: 'unreachable', message: 'The model service cannot be reached' });
+  if (n % 3 === 0) return ok({ status: 'none', text: '', sources: [] });
+  return ok({ status: 'found', text: DRAFT, sources: [] });
+};
+const expectedOutcome = (n: number) => (n % 7 === 0 ? 'failed' : n % 3 === 0 ? 'noAnswer' : 'drafted');
+
+function make(draft: DraftCall = standIn) {
+  const opts: MockOptions = { latency: [0, 0] };
+  const repo = memRepo(clock.now);
+  const store = new Store({
+    repo,
+    ai: { ...mockAi(opts, repo), draft } as any,
+    docs: mockDocuments(opts),
+    fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) },
+    sheets: csvCodec,
+    session: mockSession(opts),
+    local: new MemoryLocal(),
+    clock,
+    ids,
+  });
+  return store;
+}
+
+const questionRows = (count: number) => Array.from({ length: count }, (_, index) => ({
+  n: index + 1,
+  text: `Question ${index + 1}: does clause ${index + 1} of the facility agreement bind the borrower?`,
+  askedBy: 'Counsel',
+  received: '2026-11-01',
+  workstream: 'Financing',
+  priority: 'High',
+  response: '',
+  respondedBy: '',
+  responded: '',
+  status: '',
+} as const));
+
+/** A deal with `count` imported questions and `FINDINGS` findings, as a large data room has. */
+async function largeDeal(store: Store, count = QUESTIONS, name = 'Proseware') {
+  await store.boot();
+  const before = new Set(Object.keys(store.get().deals));
+  await store.dispatch(CreateDeal, { name, folders: [] });
+  const dealId = Object.keys(store.get().deals).find((id) => !before.has(id))!;
+  await store.loadDeal(dealId);
+  for (let i = 0; i < FINDINGS; i++) {
+    await store.dispatch(CreateFinding, { dealId, title: `Finding ${i}`, workstream: 'Legal' }, { quiet: true });
+  }
+  const imported = await store.dispatch(ImportQuestions, { dealId, mode: 'append', rows: questionRows(count) });
+  expect(imported.ok).toBe(true);
+  return dealId;
+}
+
+const numberOf = (text: string) => Number(/Question (\d+):/.exec(text)?.[1]);
+const refusal = (result: { ok: boolean; error?: Failure }) => (result.ok ? null : result.error);
+const questionAt = (store: Store, dealId: string, n: number) =>
+  dealQuestions(store.get(), dealId).find((question) => numberOf(question.text) === n)!;
+const toastTexts = (store: Store) => store.get().ui.toasts.map((toast) => toast.text);
+
+describe('the draft actions in the catalog', () => {
+  it('are actions; request a draft does not ask first, draft all does (the window confirms it)', () => {
+    expect(CATALOG.find((entry) => entry.name === 'RequestQuestionDraft')).toBe(RequestQuestionDraft);
+    expect(CATALOG.find((entry) => entry.name === 'DraftAll')).toBe(DraftAll);
+    expect(RequestQuestionDraft).toMatchObject({ kind: 'action', confirms: false });
+    expect(DraftAll).toMatchObject({ kind: 'action', confirms: true });
+  });
+
+  it('reject inputs that are not ids', () => {
+    expect(RequestQuestionDraft.input.safeParse({ dealId: 'd1' }).success).toBe(false);
+    expect(DraftAll.input.safeParse({}).success).toBe(false);
+  });
+});
+
+describe('the request a draft action', () => {
+  it('returns how the draft ended for a question on a deal of 2,000 questions and 120 findings', async () => {
+    const store = make();
+    const dealId = await largeDeal(store);
+    expect(Object.keys(store.get().questions).length).toBeGreaterThanOrEqual(QUESTIONS);
+    for (const n of [1, 3, 7, 1500]) {
+      const question = questionAt(store, dealId, n);
+      const result = await RequestQuestionDraft.run(store, { dealId, questionId: question.id });
+      expect(result).toEqual({ ok: true, value: { questionId: question.id, outcome: expectedOutcome(n) } });
+    }
+    expect(questionAt(store, dealId, 1).draft).toMatchObject({ status: 'found', text: DRAFT });
+  });
+
+  it('refuses a question that is on another deal and drafts nothing for either deal', async () => {
+    let calls = 0;
+    const store = make(async (input) => {
+      calls++;
+      return standIn(input);
+    });
+    const dealA = await largeDeal(store, 50);
+    const dealB = await largeDeal(store, 50, 'Contoso');
+    const other = questionAt(store, dealB, 4);
+    const result = await RequestQuestionDraft.run(store, { dealId: dealA, questionId: other.id });
+    expect(refusal(result)).toMatchObject({ kind: 'notFound' });
+    expect(store.get().questions[other.id].draft).toBeUndefined();
+    expect(calls).toBe(0);
+  });
+
+  it('passes a refused request through unchanged and starts no model call', async () => {
+    let calls = 0;
+    const store = make(async (input) => {
+      calls++;
+      return standIn(input);
+    });
+    const dealId = await largeDeal(store, 50);
+    const closed = questionAt(store, dealId, 5);
+    await store.dispatch(SetQuestionStatus, { dealId, questionId: closed.id, status: 'closed' }, { quiet: true });
+    const result = await RequestQuestionDraft.run(store, { dealId, questionId: closed.id });
+    expect(refusal(result)).toEqual({ kind: 'rejected', message: 'Only an open question can be drafted' });
+    const missing = await RequestQuestionDraft.run(store, { dealId, questionId: ids.next('q') });
+    expect(refusal(missing)).toMatchObject({ kind: 'notFound' });
+    expect(calls).toBe(0);
+  });
+
+  it('ends as failed, with nothing left drafting, when the model service throws', async () => {
+    const store = make(async () => { throw new Error('boom'); });
+    const dealId = await largeDeal(store, 50);
+    const question = questionAt(store, dealId, 2);
+    const result = await RequestQuestionDraft.run(store, { dealId, questionId: question.id });
+    expect(result).toEqual({ ok: true, value: { questionId: question.id, outcome: 'failed' } });
+    expect(store.get().questions[question.id].draft?.status).toBe('failed');
+  });
+});
+
+describe('the draft all action', { timeout: 60_000 }, () => {
+  it('returns how each of 1,900 eligible questions ended, one entry each, among 2,000 questions', async () => {
+    const store = make();
+    const dealId = await largeDeal(store);
+    const answered = dealQuestions(store.get(), dealId).slice(0, ANSWERED);
+    for (const question of answered) {
+      await store.dispatch(SetResponse, { dealId, questionId: question.id, response: 'Sent.' }, { quiet: true });
+    }
+    const result = await DraftAll.run(store, { dealId });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const entries = result.value;
+    expect(entries).toHaveLength(QUESTIONS - ANSWERED);
+    expect(new Set(entries.map((entry) => entry.questionId)).size).toBe(entries.length);
+    for (const entry of entries) {
+      const n = numberOf(store.get().questions[entry.questionId].text);
+      expect(entry.outcome).toBe(expectedOutcome(n));
+    }
+    const answeredIds = new Set(answered.map((question) => question.id));
+    expect(entries.some((entry) => answeredIds.has(entry.questionId))).toBe(false);
+    expect(store.get().ui.batch).toBeNull();
+  });
+
+  it('returns no entries when nothing is left to draft', async () => {
+    const store = make();
+    const dealId = await largeDeal(store, 20);
+    expect((await DraftAll.run(store, { dealId })).ok).toBe(true);
+    const again = await DraftAll.run(store, { dealId });
+    const left = again.ok ? again.value.filter((entry) => entry.outcome !== 'failed') : [];
+    expect(left).toEqual([]);
+    expect(store.get().ui.batch).toBeNull();
+  });
+
+  it('marks what a stop left undone as skipped', async () => {
+    const store = make();
+    const dealId = await largeDeal(store, 400);
+    let started = 0;
+    store.services.ai.draft = async (input) => {
+      started++;
+      if (started === 8) stopDraftAll(store, dealId);
+      return standIn(input);
+    };
+    const result = await DraftAll.run(store, { dealId });
+    const entries = result.ok ? result.value : [];
+    expect(entries).toHaveLength(400);
+    const skipped = entries.filter((entry) => entry.outcome === 'skipped').length;
+    expect(skipped).toBeGreaterThan(300);
+    expect(skipped + started).toBeGreaterThanOrEqual(400);
+    expect(store.get().ui.batch).toBeNull();
+  });
+
+  it('marks a question answered while the batch ran as skipped, and never replaces its response', async () => {
+    const store = make();
+    const dealId = await largeDeal(store, 300);
+    const target = questionAt(store, dealId, 299);
+    const run = DraftAll.run(store, { dealId });
+    await store.dispatch(SetResponse, { dealId, questionId: target.id, response: 'By hand.' }, { quiet: true });
+    const result = await run;
+    const entry = result.ok ? result.value.find((found) => found.questionId === target.id) : undefined;
+    expect(entry?.outcome).toBe('skipped');
+    expect(store.get().questions[target.id]).toMatchObject({ response: 'By hand.' });
+  });
+
+  it('leaves no batch showing when the model service throws', async () => {
+    const store = make(async () => { throw new Error('boom'); });
+    const dealId = await largeDeal(store, 40);
+    const result = await DraftAll.run(store, { dealId });
+    const entries = result.ok ? result.value : [];
+    expect(entries.every((entry) => entry.outcome === 'failed')).toBe(true);
+    expect(store.get().ui.batch).toBeNull();
+  });
+  it('shows no batch afterwards when the run itself throws', async () => {
+    const store = make();
+    const dealId = await largeDeal(store, 40);
+    vi.spyOn(store, 'dispatch').mockRejectedValue(new Error('boom'));
+    await expect(DraftAll.run(store, { dealId })).rejects.toThrow('boom');
+    expect(store.get().ui.batch).toBeNull();
+  });
+
+  it('skips a question whose response is being typed, and asks the model nothing for it', async () => {
+    const asked: string[] = [];
+    const store = make(async (input) => {
+      asked.push(input.questionId);
+      return standIn(input);
+    });
+    const dealId = await largeDeal(store, 60);
+    const typing = questionAt(store, dealId, 10);
+    typingIn.add(typing.id);
+    try {
+      const result = await DraftAll.run(store, { dealId });
+      const entry = result.ok ? result.value.find((found) => found.questionId === typing.id) : undefined;
+      expect(entry?.outcome).toBe('skipped');
+      expect(asked).not.toContain(typing.id);
+    } finally {
+      typingIn.delete(typing.id);
+    }
+  });
+
+  it('reports a question whose draft was discarded while it was being made as gone', async () => {
+    const store = make();
+    const dealId = await largeDeal(store, 40);
+    const target = questionAt(store, dealId, 1);
+    store.services.ai.draft = async (input) => {
+      if (input.questionId === target.id) {
+        await store.dispatch(DiscardDraft, { dealId, questionId: target.id }, { quiet: true });
+      }
+      return standIn(input);
+    };
+    const result = await DraftAll.run(store, { dealId });
+    const entry = result.ok ? result.value.find((found) => found.questionId === target.id) : undefined;
+    expect(entry?.outcome).toBe('gone');
+  });
+});
+
+describe('the window running draft all', () => {
+  it('says how the questions ended in one toast and shows no batch afterwards', async () => {
+    const store = make();
+    const dealId = await largeDeal(store, 300);
+    await draftAll(store, dealId);
+    const outcomes = Array.from({ length: 300 }, (_, index) => expectedOutcome(index + 1));
+    const count = (outcome: string) => outcomes.filter((found) => found === outcome).length;
+    expect(toastTexts(store).at(-1)).toBe(
+      `${count('drafted')} drafted · ${count('noAnswer')} without an answer · ${count('failed')} failed`
+      + '; review and accept');
+    expect(store.get().ui.batch).toBeNull();
+  });
+
+  it('says there is nothing left to draft when nothing is eligible', async () => {
+    const store = make();
+    const dealId = await largeDeal(store, 5);
+    for (const question of dealQuestions(store.get(), dealId)) {
+      await store.dispatch(SetResponse, { dealId, questionId: question.id, response: 'Done.' }, { quiet: true });
+    }
+    await draftAll(store, dealId);
+    expect(toastTexts(store).at(-1)).toBe('Nothing left to draft');
+  });
+});

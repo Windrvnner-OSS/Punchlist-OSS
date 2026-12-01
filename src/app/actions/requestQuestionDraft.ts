@@ -1,0 +1,59 @@
+/** Ask for a draft response to a question from the deal's documents, and say how the draft ended (#1626). */
+import { z } from 'zod';
+import { defineAction } from '../action';
+import { RequestDraft } from '../commands/drafts';
+import { fail, notFound, ok } from '../../domain/result';
+import type { Question } from '../../domain/model';
+import type { Store } from '../store';
+
+/** How a question's draft ended: written, written with no answer found, not made, not finished, or gone. */
+export type DraftOutcome = 'drafted' | 'noAnswer' | 'failed' | 'stillDrafting' | 'skipped' | 'gone';
+
+const OUTCOMES = { found: 'drafted', none: 'noAnswer', failed: 'failed', pending: 'stillDrafting' } as const;
+
+/** The outcome of the draft a question carries now; a question or draft that is gone has none to report. */
+export const draftOutcome = (question: Pick<Question, 'draft'> | undefined): DraftOutcome =>
+  (question?.draft ? OUTCOMES[question.draft.status] : 'gone');
+
+/** A reply that came back and could not be saved is written again, not asked of the model again. */
+export function retryKeptDraft(store: Store, opId: string | undefined): boolean {
+  if (!opId || !store.hasKeptReply(opId)) return false;
+  store.retryKeptReply(opId);
+  return true;
+}
+
+/** Retry a kept reply before making another request to the model. */
+export function requestQuestionDraft(store: Store, question: Pick<Question, 'dealId' | 'id' | 'draft'>) {
+  if (retryKeptDraft(store, question.draft?.opId)) return;
+  return store.dispatch(RequestDraft, { dealId: question.dealId, questionId: question.id }, {
+    idempotencyKey: 'draft-' + question.id,
+  });
+}
+
+export const RequestQuestionDraft = defineAction({
+  name: 'RequestQuestionDraft',
+  description: 'Draft a response to a question from the deal\'s documents: drafted, no answer found, or failed',
+  confirms: false,
+  input: z.object({
+    dealId: z.string().min(1).describe('The deal the question is on'),
+    questionId: z.string().min(1).describe('The question to draft a response for'),
+  }),
+  /** The window starts the request with `requestQuestionDraft` and shows it pending; a caller waits for its end. */
+  async run(store, input) {
+    const question = store.get().questions[input.questionId];
+    // a question on another deal is not this deal's: the same pairing RequestDraft enforces
+    if (question && question.dealId !== input.dealId) return fail(notFound('Question not found', input.questionId));
+    const asked = question ?? { dealId: input.dealId, id: input.questionId };
+    // nothing comes back when a kept reply is written again: its own request is the one to wait for
+    const started = await requestQuestionDraft(store, asked);
+    if (started && !started.ok) return started;
+    const opId = started ? started.value.opId : question?.draft?.opId;
+    if (opId) await store.settled(opId);
+    return ok({ questionId: input.questionId, outcome: draftOutcome(store.get().questions[input.questionId]) });
+  },
+});
+
+/** Ask for a draft of a question from the window: it shows as pending at once, and its end is not waited for. */
+export function requestDraft(store: Store, question: Pick<Question, 'dealId' | 'id'>): void {
+  void RequestQuestionDraft.run(store, { dealId: question.dealId, questionId: question.id });
+}

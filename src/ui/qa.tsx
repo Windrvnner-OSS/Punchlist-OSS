@@ -26,7 +26,7 @@ import { createdRecord } from '../app/createdRecord';
 import { EditDeal } from '../app/commands/deals';
 import { DiscardDraft } from '../app/commands/drafts';
 import {
-  canRequestDraft, draftAll, draftReplacesResponse, requestQuestionDraft, stopDraftAll, typingIn, useQuestionDraft,
+  canRequestDraft, draftAll, draftReplacesResponse, requestDraft, stopDraftAll, typingIn, useQuestionDraft,
 } from '../app/drafting';
 import { canSetQuestionStatus, isDraftStale } from '../domain/transitions';
 import { Ref } from './ref';
@@ -684,7 +684,7 @@ function Detail({ q, busy, onClose, onKeyDown, pos, of, step, nextId, onDeleted 
             : (offer || settled) && <span class={`racts ${offer && settled ? 'two' : ''}`}>{offer && <span class="needs"
               title={ro ?? undefined}><button type="button" class="btn sm" id="q-draft" disabled={!!ro}
               title={ro ?? 'Draft from Documents'} aria-label="Draft from Documents"
-              onClick={() => void requestQuestionDraft(store, q)}><span class="long">Draft from Documents</span><span
+              onClick={() => requestDraft(store, q)}><span class="long">Draft from Documents</span><span
               class="short">Draft</span></button></span>}{settled && <CloseThisQuestion q={q} ro={ro}
               settled={settled} />}</span>}
         </div>
@@ -751,7 +751,7 @@ function DraftActions({ q, typed, over, elsewhere = false }: {
   const [ask, setAsk] = useState<null | { typed: string; over: string; rev: number }>(null);
   useEffect(() => { if (ask && ask.rev !== q.rev) setAsk(null); }, [q.rev]);
   const d = q.draft!;
-  const redraft = () => void requestQuestionDraft(store, q);
+  const redraft = () => requestDraft(store, q);
   const discard = () => void store.dispatch(DiscardDraft, { dealId: q.dealId, questionId: q.id }, { idempotencyKey: 'discard-' + q.id });
   const use = async (asked: null | { typed: string; over: string }) => {
     setAsk(null);
