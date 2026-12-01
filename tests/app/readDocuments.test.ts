@@ -178,6 +178,14 @@ describe('ListDocuments over the list', () => {
     const result = await list(made, dealId);
     expect(refusal(result)).toMatchObject({ kind: 'failed', message: expect.stringContaining('index offline') });
   });
+
+  it('passes on the failure of a list that returns one', async () => {
+    const error = { kind: 'unreachable', message: 'The backend could not be reached' } as const;
+    const made = make({ docs: { list: async () => ({ ok: false, error }) } });
+    const dealId = await emptyDeal(made);
+    const result = await list(made, dealId);
+    expect(refusal(result)).toEqual(error);
+  });
 });
 
 describe('GetDocument', () => {
