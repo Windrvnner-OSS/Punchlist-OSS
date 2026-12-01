@@ -3,7 +3,9 @@
 // this one and, where an earlier response suits, the draft uses it and names it ("As answered to Lender B (Q12)"),
 // alongside the documents. Tested at the scale of a real log: 2,500 questions from many parties.
 import { describe, it, expect } from 'vitest';
-import { setup as kitSetup, earlierFinds, doc, val, deal, qid, type Call, nth } from './reviewKit';
+import {
+  setup as kitSetup, earlierFinds, doc, val, deal, qid, type Call, nth, expectAskedAgainNaming,
+} from './reviewKit';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import type { Repository } from '../../src/ports';
 import type { Provenance } from '../../src/domain/model';
@@ -170,7 +172,7 @@ describe('a draft reuses an answer already given to another party', () => {
     expect(r.text).toBe('The ratio is 1.20x. [1]');
     const asked = s.calls.filter(isDraft);
     expect(asked.length).toBe(2);
-    expect(asked[1].prompt).toBe(asked[0].prompt);
+    expectAskedAgainNaming(asked[0].prompt, asked[1].prompt);
   });
 
   it.each([['documents', [FA]], ['no document', []]])(

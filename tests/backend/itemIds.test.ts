@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { itemId } from '../../src/domain/checklist';
 import { tokensOf } from '../../src/backend/limits';
 import { control } from '../../src/control';
-import { checkLines, deal, doc, itemsIn, Mem, OK, setup, val, type Call } from './reviewKit';
+import { checkLines, deal, doc, itemsIn, Mem, OK, setup, val, type Call , expectAskedAgainNaming } from './reviewKit';
 
 const PERMIT = 'The environmental permit for operation is in place';
 /** an item whose own words start like a per-prompt label: they pass through as written */
@@ -49,7 +49,7 @@ describe('a check names checklist items by their ids (#1162)', () => {
     const unknown = itemId('d1', 'An item of another list');
     const { s, results } = await firstPass((c, n) => settle(c, n === 1 ? [unknown, roadId] : [permitId, roadId]));
     expect(s.calls.length).toBe(2);
-    expect(s.calls[1].prompt).toBe(s.calls[0].prompt);
+    expectAskedAgainNaming(s.calls[0].prompt, s.calls[1].prompt);
     expect([results.get(permitId), results.get(roadId)]).toEqual(['ok', 'ok']);
   });
 
@@ -57,7 +57,7 @@ describe('a check names checklist items by their ids (#1162)', () => {
     const ids = (n: number) => (n === 1 ? [nearly(permitId), roadId] : [permitId, roadId]);
     const { s, results } = await firstPass((c, n) => settle(c, ids(n)));
     expect(s.calls.length).toBe(2);
-    expect(s.calls[1].prompt).toBe(s.calls[0].prompt);
+    expectAskedAgainNaming(s.calls[0].prompt, s.calls[1].prompt);
     expect([results.get(permitId), results.get(roadId)]).toEqual(['ok', 'ok']);
   });
 
@@ -98,7 +98,7 @@ describe('phrasing names each point by its record id (#1162)', () => {
   it('asks again, quietly, when a reply names a point by an id with one character changed', async () => {
     const { calls, out } = await phrase((n) => questions(n === 1 ? [permitId, nearly(FINDING)] : [permitId, FINDING]));
     expect(calls.length).toBe(2);
-    expect(calls[1].prompt).toBe(calls[0].prompt);
+    expectAskedAgainNaming(calls[0].prompt, calls[1].prompt);
     expect(out).toEqual(['Q1', 'Q2']);
   });
 

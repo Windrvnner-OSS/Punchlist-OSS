@@ -71,7 +71,7 @@ import { askTurn, KeptConversation, type Turn } from './agentTalk';
 import { inlineTools, nativeTools, toolSpecs } from './agentPrompts';
 import { questionIdsIn, questionsForIds } from './qaRow';
 import { PastedQuestions } from '../domain/pastedQuestions';
-import { docsUnusable } from './recordIds';
+import { docsUnusable, idsNotGiven } from './recordIds';
 
 export type { AgentKit, AgentOptions, AgentQuestion, Cited, Sent, ToolMode } from './agentKit';
 
@@ -270,22 +270,24 @@ class Answering {
   }
 
   /**
-   * Whether a reply names a question id that is in none of the run's deals: a failed reply, asked again (#1105). The
-   * questions shown in earlier answers of a kept conversation are not kept, so any question in the deals may be named.
+   * The reason a reply that names a question id in none of the run's deals gives for asking again (#1105, #1665), or
+   * false. The questions shown in earlier answers of a kept conversation are not kept, so any question in the deals
+   * may be named.
    */
-  private async namesUnknownQuestion(text: string): Promise<boolean> {
+  private async namesUnknownQuestion(text: string): Promise<string | false> {
     const named = questionIdsIn(text);
     if (!named.length) return false;
     const numbers = await this.run.questionNumbers([text]);
-    return named.some((id) => !numbers.has(id));
+    return idsNotGiven(named.filter((id) => !numbers.has(id)));
   }
 
   /**
-   * Whether a reply names in its words a document id the conversation has not opened, or cites a document it has not
-   * opened: a failed reply, asked again (#1162). One it opened that is gone since counts as opened: `fit` drops its
+   * The reason a reply that names in its words a document id the conversation has not opened, or cites a document it
+   * has not opened, gives for asking again (#1162, #1665), or false. One it opened that is gone since counts as
+   * opened: `fit` drops its
    * citation.
    */
-  private namesUnopenedDoc(text: string): boolean {
+  private namesUnopenedDoc(text: string): string | false {
     const { kit, run } = this;
     return docsUnusable(run.opened, run.spansDeals, REPLY_KEYS, kit.where, undefined, run.gone)(text);
   }
