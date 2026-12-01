@@ -4,8 +4,7 @@ import { control } from '../../control';
 import type { Deal } from '../../domain/model';
 import { type Page, pageOfList } from '../../domain/page';
 import { fail, notFound, rejected, type Result } from '../../domain/result';
-import { myDeals } from '../dealUi';
-import { dealNameKey } from '../state';
+import { dealsNamed, myDeals } from '../dealUi';
 import type { Store } from '../store';
 
 export const dealField = z.string().min(1).describe("A deal's id or its name");
@@ -16,14 +15,14 @@ export const pageField = z.number().int().min(1).optional().describe('The page t
 const dealLine = (deal: Deal) => `${deal.name} (${deal.counterparty}) [${deal.id}]`;
 
 /**
- * The deal a caller means: an id first, else the one deal on the person's list with that name (the app's own "same
- * name" rule). Several of one name are refused and listed, never guessed between.
+ * The deal a caller means: an id first, else the one deal on the person's list whose name is exactly that (#1054).
+ * Several of one name are refused with the matches listed, since the name alone can't say which.
  */
 export function resolveDeal(store: Store, deal: string): Result<Deal> {
   const state = store.get();
   const byId = state.deals[deal];
   if (byId) return { ok: true, value: byId };
-  const matches = myDeals(state).filter((candidate) => dealNameKey(candidate.name) === dealNameKey(deal));
+  const matches = dealsNamed(myDeals(state), deal);
   if (matches.length === 0) return fail(notFound('Deal not found', deal));
   if (matches.length > 1) {
     return fail(rejected(`More than one deal is named ${deal}: ${matches.map(dealLine).join('; ')}`));
