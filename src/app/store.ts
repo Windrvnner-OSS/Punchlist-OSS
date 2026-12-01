@@ -119,13 +119,13 @@ const UNWRITTEN = new Set<Failure['kind']>(['unreachable', 'failed', 'storageFul
 const SIGNED_OUT_OK = new Set(['RecordIndexingProgress', 'RecordQaLogExport', 'KeepQaLog', 'SetQaLogFolder']);
 /** commands a field on screen saves through: when one fails, the field itself is marked "Not saved" */
 const FIELD_SAVES = new Set(['EditQuestionField', 'SetResponse', 'EditDeal', 'EditFinding']);
+/** What a refusal says when a deal's records could not be loaded (the Store's retry and the read actions). */
+export const DEAL_LOAD_FAILED = 'The deal could not be loaded. Retry when it is available.';
 /**
  * Every window of this PC shares one journal. While a window has an operation in flight, or a save of its waits, it stamps
  * the shared `alive` key this often; a window not heard from for STALE_MS is gone, and only then is its pending work
  * interrupted.
  */
-/** What a refusal says when a deal's records could not be loaded (the Store's retry and the read actions). */
-export const DEAL_LOAD_FAILED = 'The deal could not be loaded. Retry when it is available.';
 export const ALIVE_MS = 5_000, STALE_MS = 20_000;
 /**
  * a draft asked for on another PC is taken as abandoned once this PC has seen it pending this long, by its own clock
