@@ -25,7 +25,17 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 function make(kv = disk()) {
   const opts = { latency: [0, 0] as [number, number] };
   const repo = memRepo(clock.now, kv);
-  const store = new Store({ repo, ai: mockAi(opts, repo), docs: mockDocuments(opts), fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec, session: mockSession(opts), local: new MemoryLocal(), clock, ids });
+  const store = new Store({
+    repo,
+    ai: mockAi(opts, repo),
+    docs: mockDocuments(opts),
+    fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) },
+    sheets: csvCodec,
+    session: mockSession(opts),
+    local: new MemoryLocal(),
+    clock,
+    ids,
+  });
   return { store, kv, repo };
 }
 async function deal(store: Store, name = 'Datum') { await store.boot(); await store.dispatch(CreateDeal, { name, folders: [] }); const id = Object.values(store.get().deals).find((d) => d.name === `Project ${name}`)!.id; await store.loadDeal(id); return id; }

@@ -45,7 +45,17 @@ function make(o: {
       openPicked: async (id: string) => { log.push(`open ${id}`); return ok('opened' as const); },
     } : {}) };
   const ai = { ...mockAi(opts, repo), ...o.ai }; const memo = ai.memo!; ai.memo = (dealId) => { log.push('model'); return memo(dealId); };
-  const store = new Store({ repo, ai, docs: mockDocuments(opts), fs, sheets: { ...csvCodec, ...(o.document ? { document: o.document } : {}) }, session: mockSession(opts), local: new MemoryLocal(), clock, ids });
+  const store = new Store({
+    repo,
+    ai,
+    docs: mockDocuments(opts),
+    fs,
+    sheets: { ...csvCodec, ...(o.document ? { document: o.document } : {}) },
+    session: mockSession(opts),
+    local: new MemoryLocal(),
+    clock,
+    ids,
+  });
   return { store, saved, log };
 }
 const twoKinds = async () => ok({ docx: new Uint8Array([1]), pdf: new Uint8Array([2]) });

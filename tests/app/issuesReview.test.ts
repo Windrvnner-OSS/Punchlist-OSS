@@ -64,7 +64,17 @@ it(caseName, async () => {
   let deleted = 0;
   for (let round = 0; round < 150; round++) {
     const opts = { latency: [0, 0] as [number, number] }; const repo = memRepo(clock.now, disk());
-    const store = new Store({ repo, ai: mockAi(opts, repo), docs: mockDocuments(opts), fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec, session: mockSession(opts), local: new MemoryLocal(), clock, ids }, );
+    const store = new Store({
+      repo,
+      ai: mockAi(opts, repo),
+      docs: mockDocuments(opts),
+      fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) },
+      sheets: csvCodec,
+      session: mockSession(opts),
+      local: new MemoryLocal(),
+      clock,
+      ids,
+    }, );
     await store.boot();
     await store.dispatch(CreateDeal, { name: 'K', folders: [] });
     const dealId = Object.values(store.get().deals)[0].id;

@@ -19,7 +19,17 @@ async function person(name: string, shared?: ReturnType<typeof memRepo>['shared'
   const repo = memRepo(clock.now, { user: () => name, ...(shared ? { shared } : {}) });
   const base = mockSession(opts);
   const session = { load: async (): Promise<Result<any>> => { const r = await base.load(); return r.ok ? ok({ ...r.value, user: { ...r.value.user, name } }) : r; } };
-  const store = new Store({ repo, ai: mockAi(opts, repo), docs: mockDocuments(opts), fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec, session, local: new MemoryLocal(), clock, ids });
+  const store = new Store({
+    repo,
+    ai: mockAi(opts, repo),
+    docs: mockDocuments(opts),
+    fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) },
+    sheets: csvCodec,
+    session,
+    local: new MemoryLocal(),
+    clock,
+    ids,
+  });
   await store.boot();
   return { store, repo };
 }

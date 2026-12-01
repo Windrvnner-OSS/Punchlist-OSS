@@ -24,7 +24,17 @@ let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 12, 9, 0, 0, t
 let n = 0; const ids = { next: (p: string) => `${p}_01HFWDXXXXXXXXXXXXV${String(n++).padStart(7, '0')}` };
 function make(kv = disk()) {
   const opts = { latency: [0, 0] as [number, number] }; const repo = memRepo(clock.now, kv);
-  const store = new Store({ repo, ai: mockAi(opts, repo) as any, docs: mockDocuments(opts), fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec, session: mockSession(opts), local: new MemoryLocal(), clock, ids });
+  const store = new Store({
+    repo,
+    ai: mockAi(opts, repo) as any,
+    docs: mockDocuments(opts),
+    fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) },
+    sheets: csvCodec,
+    session: mockSession(opts),
+    local: new MemoryLocal(),
+    clock,
+    ids,
+  });
   return { store, repo, kv };
 }
 /** what a newer build on another PC put on a record: fields this build does not know, in an ordinary change to it */
