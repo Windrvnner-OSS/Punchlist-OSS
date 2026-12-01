@@ -2,6 +2,7 @@
 // Every command describes itself and its input, and says whether the window asks first (#1614).
 import { readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { COMMANDS } from '../../src/app/commands/all';
 import { Undo } from '../../src/app/commands/undo';
 import { inputSchemaOf } from '../../src/app/commandSchema';
@@ -12,26 +13,36 @@ const ALL = [...COMMANDS, Undo];
 type Entry = { path: string; node: any };
 const entry = (path: string, node: any): Entry => ({ path, node });
 
+/** The schema a `$ref` such as "#" or "#/$defs/name" points at in `root`. */
+const resolveRef = (root: any, ref: string): any =>
+  ref === '#' ? root : root.$defs?.[ref.replace('#/$defs/', '')];
+
 /** The properties of an object schema, with the path that leads to each. */
 const propertyEntries = (node: any, path: string): Entry[] =>
   Object.entries<any>(node.properties ?? {}).map(([key, child]) => entry(`${path}.${key}`, child));
 
 /** The schemas directly below `node`: its properties, its elements and record values, and its alternatives. */
-function childrenOf(node: any, path: string): Entry[] {
+function childrenOf(root: any, node: any, path: string): Entry[] {
   const elements = [node.items, node.additionalProperties].filter(Boolean);
   const alternatives = [node.prefixItems, node.anyOf, node.oneOf, node.allOf].flatMap((list) => list ?? []);
+  const referred = node.$ref ? [resolveRef(root, node.$ref)] : [];
   return [
     ...propertyEntries(node, path),
     ...elements.map((child) => entry(`${path}[]`, child)),
-    ...alternatives.map((child) => entry(path, child)),
+    ...[...alternatives, ...referred].map((child) => entry(path, child)),
   ];
 }
 
-/** Every property of an object anywhere in the schema (fields of array items, unions and records too). */
-const propertiesOf = (node: any, path: string): Entry[] => [
-  ...propertyEntries(node, path),
-  ...childrenOf(node, path).flatMap((child) => propertiesOf(child.node, child.path)),
-];
+/**
+ * Every property of an object anywhere in the schema (fields of array items, unions, records and `$ref` targets too).
+ * A `$ref` is followed once per path, so a schema that refers to itself ends.
+ */
+function propertiesOf(root: any, node: any, path: string, followed: string[] = []): Entry[] {
+  const refs = node.$ref ? [...followed, node.$ref] : followed;
+  if (node.$ref && followed.includes(node.$ref)) return [];
+  const below = childrenOf(root, node, path).flatMap((child) => propertiesOf(root, child.node, child.path, refs));
+  return [...propertyEntries(node, path), ...below];
+}
 
 describe('command descriptions', () => {
   it('gives every command a one-line description and a yes or no for whether the window asks first', () => {
@@ -52,7 +63,7 @@ describe('command descriptions', () => {
   it('describes every field of every input, nested fields and fields of array items too, with no vendor name', () => {
     const missing: string[] = [];
     for (const command of ALL) {
-      for (const { path, node } of propertiesOf(inputSchemaOf(command), command.name)) {
+      for (const { path, node } of propertiesOf(inputSchemaOf(command), inputSchemaOf(command), command.name)) {
         const text = typeof node.description === 'string' ? node.description.trim() : '';
         if (!text || /\n/.test(text) || VENDOR.test(text)) missing.push(path);
       }
@@ -61,46 +72,99 @@ describe('command descriptions', () => {
   });
 });
 
-// Where the window asks first, by command. `marker` is what the file shows the person: the app's confirm
-// (`<AskFirst`) or the dialog or prompt that stands in for it.
-const WINDOW_ASKS: { command: string; file: string; marker: string }[] = [
-  { command: 'DeleteQuestion', file: 'src/ui/qa.tsx', marker: '<AskFirst' },
-  { command: 'DeleteFinding', file: 'src/ui/findings.tsx', marker: '<AskFirst' },
-  { command: 'RemoveFolder', file: 'src/ui/dialogs.tsx', marker: '<AskFirst' },
-  { command: 'RemoveIssuesList', file: 'src/ui/deleted.tsx', marker: '<AskFirst' },
-  { command: 'EditDeal', file: 'src/ui/overview.tsx', marker: '<AskFirst' },
-  { command: 'DeleteDeal', file: 'src/ui/dialogs.tsx', marker: 'DeleteDealDialog' },
-  { command: 'CreateDeal', file: 'src/ui/twin.tsx', marker: 'TwinConfirm' },
-  { command: 'SetDealMember', file: 'src/ui/addDeal.tsx', marker: 'RemoveDealDialog' },
-  { command: 'UndoLastImport', file: 'src/ui/qa.tsx', marker: 'UndoImportDialog' },
-  { command: 'UseAsResponse', file: 'src/ui/answer.tsx', marker: 'ReplacePrompt' },
-  { command: 'AcceptDraft', file: 'src/ui/qa.tsx', marker: 'Replace Your Text · Confirm' },
+describe('the schema walk', () => {
+  it('follows $ref and $defs, and ends on a schema that refers to itself', () => {
+    const shared = { $defs: { part: { properties: { size: {} } } }, properties: { a: { $ref: '#/$defs/part' } } };
+    expect(propertiesOf(shared, shared, 'x').map((found) => found.path)).toEqual(['x.a', 'x.a.size']);
+    const Tree: z.ZodType = z.object({ name: z.string(), kids: z.array(z.lazy(() => Tree)) });
+    const generated = z.toJSONSchema(Tree);
+    expect(propertiesOf(generated, generated, 'Tree').map((found) => found.path)).toContain('Tree.kids[].name');
+  });
+});
+
+// Every shape a confirm takes in src/ui: the app's confirm, the footer that asks before leaving an import, the
+// dialogs and prompts that stand in for it, and a button that asks again ("Draft 3 · confirm").
+const CONFIRM_SHAPES = new RegExp([
+  '<AskFirst', '<LeaveFoot', '<TwinConfirm', '<UndoImportDialog', '<RemoveDealDialog', '<DeleteDealDialog',
+  '<ReplacePrompt', 'role="alertdialog"', '· Confirm', '· confirm',
+].join('|'), 'g');
+
+/** A confirm shape in a file, `count` times, and what it guards. */
+interface Ask { file: string; shape: string; count: number; guards: string }
+const UI = 'src/ui/';
+const ask = (file: string, shape: string, guards: string, count = 1): Ask =>
+  ({ file: UI + file, shape, count, guards });
+
+/** Where the window asks first about a command: the command, and the confirm shape that guards it. */
+const ASKS_OF_COMMANDS: [string, Ask][] = [
+  ['DeleteQuestion', ask('qa.tsx', '<AskFirst', 'Delete on a question')],
+  ['DeleteFinding', ask('findings.tsx', '<AskFirst', 'Delete on a finding')],
+  ['RemoveFolder', ask('dialogs.tsx', '<AskFirst', 'Remove a folder')],
+  ['RemoveIssuesList', ask('deleted.tsx', '<AskFirst', 'Remove an issues list')],
+  ['EditDeal', ask('overview.tsx', '<AskFirst', 'Swap a checklist list')],
+  ['DeleteDeal', ask('app.tsx', '<DeleteDealDialog', 'Delete a deal')],
+  ['CreateDeal', ask('dialogs.tsx', '<TwinConfirm', 'Create a deal that has a twin')],
+  ['SetDealMember', ask('app.tsx', '<RemoveDealDialog', 'Remove from my deals')],
+  ['UndoLastImport', ask('app.tsx', '<UndoImportDialog', 'Undo the last import')],
+  ['UseAsResponse', ask('answer.tsx', '<ReplacePrompt', 'Replace the response')],
+  ['UseAsResponse', ask('answer.tsx', 'role="alertdialog"', 'its prompt')],
+  ['UseAsResponse', ask('sidePane.tsx', 'role="alertdialog"', 'its prompt')],
+  ['AcceptDraft', ask('qa.tsx', '· Confirm', 'Replace Your Text')],
 ];
-// Files that use `<AskFirst` for something that is not a command (a workflow, or the Store's own call).
-const ASKS_NOT_A_COMMAND: Record<string, string> = {
-  'src/ui/app.tsx': 'Discard an interrupted action (Store.discardOp)',
+
+/** The confirms that guard something that is not a command, and what. */
+const ASKS_NOT_OF_COMMANDS: Ask[] = [
+  ask('app.tsx', '<AskFirst', 'Discard an interrupted action (Store.discardOp)'),
+  ask('qa.tsx', '· confirm', 'The Draft all workflow, which dispatches RequestDraft with empty', 2),
+  ask('issuesList.tsx', '<LeaveFoot', 'Dropping an issues list import in progress', 2),
+  ask('qaImportForm.tsx', '<LeaveFoot', 'Dropping a Q&A import in progress'),
+  ask('firmChecklistRead.tsx', '<LeaveFoot', 'Dropping a checklist import in progress'),
+];
+
+const ACCOUNTED: Ask[] = [...ASKS_OF_COMMANDS.map(([, found]) => found), ...ASKS_NOT_OF_COMMANDS];
+
+/** The confirm shapes in each source, as "file shape: count" lines, in order. */
+export function confirmsIn(sources: Record<string, string>): string[] {
+  const lines = Object.entries(sources).flatMap(([file, source]) => {
+    const counts = new Map<string, number>();
+    for (const found of source.match(CONFIRM_SHAPES) ?? []) counts.set(found, (counts.get(found) ?? 0) + 1);
+    return [...counts].map(([shape, count]) => `${file} ${shape}: ${count}`);
+  });
+  return lines.sort();
+}
+
+/** What the tables account for, in the same lines. */
+const accountedLines = (): string[] => {
+  const totals = new Map<string, number>();
+  for (const { file, shape, count } of ACCOUNTED) {
+    const key = `${file} ${shape}`;
+    totals.set(key, (totals.get(key) ?? 0) + count);
+  }
+  return [...totals].map(([key, count]) => `${key}: ${count}`).sort();
 };
 
-function uiFiles(dir = 'src/ui'): string[] {
-  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-    const path = `${dir}/${entry.name}`;
-    return entry.isDirectory() ? uiFiles(path) : /\.tsx?$/.test(path) ? [path] : [];
+function uiSources(dir = 'src/ui'): Record<string, string> {
+  const files = readdirSync(dir, { withFileTypes: true }).flatMap((item): string[] => {
+    const path = `${dir}/${item.name}`;
+    return item.isDirectory() ? Object.keys(uiSources(path)) : /\.tsx?$/.test(path) ? [path] : [];
   });
+  return Object.fromEntries(files.map((file) => [file, readFileSync(file, 'utf8')]));
 }
 
 describe('commands the window asks first about', () => {
   it('are exactly the commands marked as confirming', () => {
     const marked = ALL.filter((command) => command.confirms).map((command) => command.name).sort();
-    expect(WINDOW_ASKS.map((ask) => ask.command).sort()).toEqual(marked);
+    expect([...new Set(ASKS_OF_COMMANDS.map(([command]) => command))].sort()).toEqual(marked);
   });
 
-  it('are asked about where the table says', () => {
-    for (const ask of WINDOW_ASKS) expect(readFileSync(ask.file, 'utf8'), ask.command).toContain(ask.marker);
+  it('account for every confirm in the window, each occurrence', () => {
+    expect(confirmsIn(uiSources())).toEqual(accountedLines());
   });
 
-  it('leave no confirm in the window that the table does not list', () => {
-    const known = new Set([...WINDOW_ASKS.map((ask) => ask.file), ...Object.keys(ASKS_NOT_A_COMMAND)]);
-    const unlisted = uiFiles().filter((file) => readFileSync(file, 'utf8').includes('<AskFirst') && !known.has(file));
-    expect(unlisted).toEqual([]);
+  it('notice a confirm added to a file that already has one', () => {
+    const sources = uiSources();
+    sources['src/ui/qa.tsx'] += '\n{asking && <AskFirst ask="Delete?" />}';
+    expect(confirmsIn(sources)).not.toEqual(accountedLines());
+    expect(confirmsIn(sources)).toContain('src/ui/qa.tsx <AskFirst: 2');
   });
 });
