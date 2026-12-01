@@ -43,7 +43,8 @@
 import { personWrote } from '../domain/pastedQuestions';
 import { withoutDraftCredits } from './draftReply';
 import { MODEL_TEXT_MAX, overTarget } from '../domain/importExport';
-import { overlongText, OVER_TARGET_REASON } from './overlongText';
+import { overlongText } from './overlongText';
+import { reasonedTries, unusableSaid } from './retryReason';
 import { rewordPrompt } from './rewordPrompt';
 import { withoutMarkers } from '../domain/cite';
 import { failedWith, ok, fail, rejected, signedOut, type Failure, type Result } from '../domain/result';
@@ -86,7 +87,10 @@ import { docFamilies } from './related';
 import type { ChangeList } from './convert';
 import { chatAgent, type AgentKit, type Sent, type Cited } from './agent';
 import { AI_DRAFTED, questionIdsIn, questionsForIds, responseHeader } from './qaRow';
-import { citesUnsent, docHandle, docsUnusable, namesOnlyShown, sentAs, unknownIds, unknownInPairs } from './recordIds';
+import {
+  citesUnsent, docHandle, docsUnusable, namesOnlyShown, sentAs, unknownIds, unknownInPairs, unknownValuesReason,
+  unshownIdsReason, unshownPairsReason,
+} from './recordIds';
 import type { DealDoc, Looked, QuestionRecord, Unusable } from './agentKit';
 import { checkBatch, checkLine, findDocuments, FIND_FOR, type BatchResult } from './agentCheck';
 import { checkAgent } from './agentCheckLoop';
@@ -478,7 +482,7 @@ export function unid(text: string, ids: Set<string>): string {
 
 /** A memo reply naming a finding by any id but one it was shown, in its words or in `named`: asked again (#1162) */
 const memoUnusable = (shown: string[], named: (text: string) => unknown[]) => (text: string) =>
-  !namesOnlyShown(text, shown) || unknownIds(named(text), shown).length > 0;
+  unshownIdsReason(text, shown, named(text));
 /** the ids a ratings reply rates */
 const ratedIds = (text: string) => listOf(json(text, 'ratings')?.ratings).filter(isObject).map((row) => row.id);
 /** the ids a grouping reply puts in its risks */
@@ -817,23 +821,15 @@ export function nodeAi(o: AiOptions) {
   };
   /** every call to the model is asked again quietly when it fails or comes back empty (src/backend/retry.ts) */
   const retried = retrier(o.retry);
-  /**
-   * a reply that failed: nothing in it, or what its caller cannot use (#1105); asked again (retry.ts). One that stops
-   * before its end is left to the cut-off handling (`whole`), since its last citation may itself be cut short (#1162)
-   */
-  const failedReply = async (text: string, unusable?: Unusable) =>
-    !text.trim() || (!!unusable && !unfinished(text) && await unusable(text));
+  /** a reply that failed, nothing in it or what its caller cannot use (#1105), is asked again (retry.ts) */
   const complete = async ({ kind, split: _split, unusable, ...input }: Ask): Promise<string> => {
     const b = kind === 'describe' ? undefined : budget.getStore();
     // each try is counted in the usage log and against a search's calls, since each is paid for; a search out of calls is not asked again
-    // a call that checks its replies and got one with text over the target says why when it asks again
-    let reason = '';
-    const tried = (text: string) => {
-      if (unusable && overlongText(text)) reason = OVER_TARGET_REASON;
-    };
+    // a call whose last reply failed says why when it asks again: ids it was not given, or text over the target (#1665)
+    const tries = reasonedTries();
     return retried(async () => {
       spend(b);
-      const sent = reason ? { ...input, prompt: `${input.prompt}${reason}` } : input;
+      const sent = tries.prompted(input);
       let reply = '';
       try {
         reply = await o.service.complete(sent);
@@ -841,9 +837,12 @@ export function nodeAi(o: AiOptions) {
       } finally {
         count(kind, sent, String(reply ?? ''));
       }
-    }, (r) => {
-      tried(String(r ?? ''));
-      return failedReply(String(r ?? ''), unusable);
+    }, async (r) => {
+      const text = String(r ?? '');
+      if (!text.trim()) return tries.failed(true);
+      // one that stops before its end is left to the cut-off handling (`whole`): its last citation may be cut (#1162)
+      const said = unfinished(text) ? false : await unusableSaid(unusable, text);
+      return tries.failed(said, unusable ? text : undefined);
     });
   };
   /**
@@ -905,13 +904,15 @@ export function nodeAi(o: AiOptions) {
   const phraseUnusable = (ids: string[]) => (text: string) => {
     const entries = listOf(readJson(text, ['items'])?.items) as { id?: unknown }[];
     const named = entries.filter((x) => isObject(x) && x.id !== undefined).map((x) => x.id);
-    return !namesOnlyShown(text, ids) || unknownIds(named, ids).length > 0 || overlongText(text);
+    return unshownIdsReason(text, ids, named) || overlongText(text);
   };
   /**
    * Whether the entries of a `phrase` reply name an id the call did not show, as `phraseUnusable` reads them; the
    * last entry of a cut reply is left out, since it may be cut short, its id with it (#1162)
    */
-  const namesUnshown = (reply: { items?: unknown } | null, cut: boolean, unusable: (text: string) => boolean) => {
+  const namesUnshown = (
+    reply: { items?: unknown } | null, cut: boolean, unusable: (text: string) => boolean | string,
+  ) => {
     const entries = listOf(reply?.items);
     return unusable(JSON.stringify({ items: cut ? entries.slice(0, -1) : entries }));
   };
@@ -1050,7 +1051,7 @@ export function nodeAi(o: AiOptions) {
     const shown = shownFindingIds(findings, share);
     const rows = listOf(json<{ points?: unknown }>(text, 'points')?.points).filter(isObject);
     const named = rows.map((row) => row.same).filter((v) => clean(v) !== '' && !/^P\s*\d+$/i.test(clean(v)));
-    return !namesOnlyShown(text, shown) || unknownIds(named, shown).length > 0;
+    return unshownIdsReason(text, shown, named);
   };
 
   /**
@@ -1147,20 +1148,24 @@ export function nodeAi(o: AiOptions) {
   const converse = async ({ kind, tried, unusable, ...input }: Talk) => {
     // a turn inside a search budget still counts against it
     const b = budget.getStore();
+    const tries = reasonedTries();
     const once = async () => {
       spend(b);
+      const sent = tries.prompted(input);
       let reply = '';
       try {
-        const r = await o.service.converse!(input);
+        const r = await o.service.converse!(sent);
         reply = conversedText(r);
         return r;
       } finally {
-        count(kind, input, String(reply ?? ''));
+        count(kind, sent, String(reply ?? ''));
       }
     };
     if (input.results?.length || input.conversation) return once();
-    const failed = async (r: Conversed) => (!String(r.text ?? '').trim() && !r.calls?.length)
-      || (!!unusable && await unusable(checkedText(r)));
+    const failed = async (r: Conversed) => {
+      if (!String(r.text ?? '').trim() && !r.calls?.length) return tries.failed(true);
+      return tries.failed(await unusableSaid(unusable, checkedText(r)));
+    };
     return retried(once, failed, tried);
   };
   /** models that refused a way of calling tools in this run of the app, and the way they stepped down to */
@@ -1860,7 +1865,7 @@ export function nodeAi(o: AiOptions) {
   };
   type ReadAsking = {
     kind: string; ask: string; shape: string; keys: string[]; deals: string[]; again?: ReadAgain;
-    unusable: (text: string) => boolean; using: string; canRetry: boolean;
+    unusable: Unusable; using: string; canRetry: boolean;
   };
   /**
    * One round of an answer's read: `sent` is sent and the question asked. A request refused as too long lists fewer
@@ -2183,7 +2188,7 @@ export function nodeAi(o: AiOptions) {
     return (text: string) => {
       const said = readJson(text, ['items'])?.items;
       const rows = isObject(said) || Array.isArray(said) ? checkRows(said) : [];
-      return docs(text) || overlongText(text) || unknownIds(rows.map((r) => r?.id), ids).length > 0;
+      return docs(text) || unknownValuesReason(rows.map((r) => r?.id), ids) || overlongText(text);
     };
   };
   /** how a handful of checklist items is checked: the tracked changes `share` leaves (#1381), and items sent back */
@@ -2391,7 +2396,7 @@ export function nodeAi(o: AiOptions) {
       prose(reply.text).join('\n\n').length <= MODEL_TEXT_MAX && reusedShown(reply);
     const wrong = `"text" must be under ${modelTextCells()} characters, and "reused" `
       + 'may name only the earlier responses above, by their ids: put it right';
-    const unusable = (text: string) => !namesOnlyShown(text, ids);
+    const unusable = (text: string) => unshownIdsReason(text, ids);
     return { escalate, usable, wrong, shown: ids, unusable };
   }
   let briefs = new Map<string, { key: string; paragraphs: string[] }>();
@@ -2754,7 +2759,7 @@ export function nodeAi(o: AiOptions) {
         const done = await inParts(i.questions, size, async (part) => {
           const ids = part.map((q) => q.id);
           const prompt = suggestPrompt(i.answer, part);
-          const unusable = (text: string) => !namesOneShown(text, ids);
+          const unusable = (text: string) => unshownIdsReason(text, ids) || !namesOneShown(text, ids);
           const reply = await askJson<{ question?: unknown }>(
             { kind: 'suggestQuestion', model, system: JSON_ONLY, prompt, unusable }, ['question'],
           );
@@ -3949,8 +3954,8 @@ export function nodeAi(o: AiOptions) {
     if (combined) return combined;
     const ids = these.map((t) => t.id);
     const docIds = part.map((r) => r.docId);
-    const unusable = (text: string) => !namesOnlyShown(text, [...ids, ...docIds])
-      || unknownInPairs(affectedIn(text), ids, docIds).length > 0;
+    const unusable = (text: string) =>
+      unshownPairsReason(text, [...ids, ...docIds], affectedIn(text), ids, docIds);
     const findings = these.flatMap((t) => (t.finding ? [t.finding] : []));
     const items = these.flatMap((t) => (t.item ? [t.item] : []));
     const prompt = affectsPrompt(part, findings, items);
@@ -4276,8 +4281,8 @@ export function nodeAi(o: AiOptions) {
     // a reply naming a question or finding id it was not shown is a failed reply, asked again (#1105, #1162)
     const questions = group.map((q) => q.id);
     const findings = listed.map((f) => f.id);
-    const unusable = (text: string) => !namesOnlyShown(text, [...questions, ...findings])
-      || unknownInPairs(affectedIn(text), findings, questions).length > 0;
+    const unusable = (text: string) =>
+      unshownPairsReason(text, [...questions, ...findings], affectedIn(text), findings, questions);
     const input: Ask = { kind: 'affects', split: true, model, system: JSON_ONLY, prompt, unusable };
     return askJson<{ affected?: unknown }>(input, ['affected']);
   }
