@@ -23,3 +23,12 @@ describe('browser storage that refuses a write', () => {
     });
   });
 });
+
+describe('the browser build saving a file it cannot save', () => {
+  it('keeps the text of what was thrown', async () => {
+    const { browserFiles } = await import('../../src/adapters/mocks');
+    const saved = await browserFiles.save('log.xlsx', new Uint8Array([1]), 'application/octet-stream');
+    expect(!saved.ok && saved.error.kind).toBe('failed');
+    expect(!saved.ok && saved.error.message).toMatch(/^Couldn’t save the file: .+/);
+  });
+});
