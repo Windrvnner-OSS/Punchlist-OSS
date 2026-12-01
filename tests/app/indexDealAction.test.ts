@@ -50,14 +50,14 @@ describe('the index deal action', () => {
     await finishRun(made);
   });
 
-  it('starts only the folders it is given, matched by path', async () => {
+  it('takes only a deal, and indexes every unfinished folder of it', async () => {
+    expect(Object.keys((IndexDeal.input as any).shape)).toEqual(['dealId']);
     const made = await dealWithFolders();
-    const result = await IndexDeal.run(made.store, { dealId: made.dealId, folders: ['c:/deals/proseware/legal'] });
-    expect(result).toEqual({ ok: true, value: { started: true } });
+    await IndexDeal.run(made.store, { dealId: made.dealId });
     const polled = await made.store.services.docs.poll(made.dealId);
-    expect(polled.ok && polled.value.folders.map((folder) => folder.path)).toEqual([FOLDERS[1].path]);
-    await made.store.dispatch(DeleteDeal, { dealId: made.dealId, typedName: 'Project Proseware' }, { quiet: true });
-    await vi.waitFor(() => expect(made.store.get().deals[made.dealId]).toBeUndefined());
+    expect(polled.ok && polled.value.folders).toHaveLength(FOLDERS.length);
+    await finishRun(made);
+    expect(made.store.get().deals[made.dealId].stage).toBe('ready');
   });
 
   it('returns the service\'s refusal and marks the deal stalled while retries go on', async () => {
@@ -82,13 +82,6 @@ describe('the index deal action', () => {
     expect(result).toMatchObject({ ok: false, error: { kind: 'failed', message: 'index gone' } });
   });
 
-  it('is invalid for a path that is not on the deal, naming it', async () => {
-    const { store, dealId } = await dealWithFolders();
-    const result = await IndexDeal.run(store, { dealId, folders: ['C:\\Deals\\Elsewhere'] });
-    expect(result).toMatchObject({ ok: false, error: { kind: 'invalid' } });
-    expect(!result.ok && result.error.message).toContain('C:\\Deals\\Elsewhere');
-  });
-
   it('refuses a deal that is already ready, and starts nothing', async () => {
     const made = await dealWithFolders();
     await IndexDeal.run(made.store, { dealId: made.dealId });
@@ -99,22 +92,6 @@ describe('the index deal action', () => {
     expect(!result.ok && result.error.message).toContain('LookForNewDocuments');
     expect(made.store.get().indexing[made.dealId]).toBeUndefined();
     expect(made.store.get().ui.indexStalled ?? []).not.toContain(made.dealId);
-  });
-
-  it('does not accept an empty list of folders', () => {
-    expect(IndexDeal.input.safeParse({ dealId: 'd1', folders: [] }).success).toBe(false);
-  });
-
-  it('is invalid for a deal with no folders, and starts nothing', async () => {
-    const made = make();
-    await made.store.boot();
-    await made.store.dispatch(CreateDeal, { name: 'Proseware', folders: [] });
-    const deal = Object.values(made.store.get().deals)[0];
-    // a deal with no folders is ready when created; it is put back to indexing to reach the folders check
-    const state = made.store.get();
-    (made.store as any).set({ ...state, deals: { ...state.deals, [deal.id]: { ...deal, stage: 'indexing' } } });
-    const result = await IndexDeal.run(made.store, { dealId: deal.id });
-    expect(result).toMatchObject({ ok: false, error: { kind: 'invalid' } });
   });
 
   it('is not found for an unknown deal', async () => {

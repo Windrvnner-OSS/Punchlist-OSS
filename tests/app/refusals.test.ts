@@ -44,7 +44,6 @@ const CANNOT_REFUSE = ['ListDeals'];
 
 const MISSING = { kind: 'notFound' } as const;
 const NOT_OFFERED = { kind: 'rejected' } as const;
-const INVALID = { kind: 'invalid' } as const;
 const SIGNED_OUT = { kind: 'rejected', reason: 'signedOut' } as const;
 
 /** The deal the rows share: 2,000 questions and 150 findings, built once. */
@@ -171,29 +170,6 @@ const rows = (): Row[] => {
         await made.store.dispatch(CreateDeal, { name: 'Ready', folders: [] });
         const dealId = Object.keys(made.store.get().deals)[0];
         return refusal(await IndexDeal.run(made.store, { dealId }));
-      },
-    },
-    {
-      action: IndexDeal, refusal: 'a folder that is not on the deal', expected: INVALID,
-      run: async () => {
-        const made = make();
-        await made.store.boot();
-        const folders = [{ path: 'C:\\Deals\\Proseware\\Legal', label: 'Legal', files: 420, size: '0.9 GB' }];
-        await made.store.dispatch(CreateDeal, { name: 'Proseware', folders });
-        const dealId = Object.keys(made.store.get().deals)[0];
-        return refusal(await IndexDeal.run(made.store, { dealId, folders: ['C:\\Deals\\Elsewhere'] }));
-      },
-    },
-    {
-      action: IndexDeal, refusal: 'a deal with no folders', expected: INVALID,
-      run: async () => {
-        const made = make();
-        await made.store.boot();
-        await made.store.dispatch(CreateDeal, { name: 'Empty', folders: [] });
-        const deal = Object.values(made.store.get().deals)[0];
-        const state = made.store.get();
-        (made.store as any).set({ ...state, deals: { ...state.deals, [deal.id]: { ...deal, stage: 'indexing' } } });
-        return refusal(await IndexDeal.run(made.store, { dealId: deal.id }));
       },
     },
     onDeal(LookForNewDocuments, 'nothing could be looked at', NOT_OFFERED, async ({ made, dealId }) => {
