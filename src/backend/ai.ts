@@ -701,11 +701,20 @@ const noneIndexed = (inDeal: boolean) =>
   inDeal ? 'No documents have been indexed for this deal yet.' : 'No documents have been indexed yet.';
 
 /**
- * Adding pasted questions needs no documents, so a deal chat with none still goes to the model: it is told there are
- * none and says so, in these words, if the question needs documents.
+ * What a chat request sets up for adding the questions a person pasted, which only a deal's own conversation does (not
+ * Home, a finding or a question): the texts the model may take, and, with no document indexed, the model still being
+ * asked, since adding needs no documents; it is told there are none and says so, in these words, if the question needs
+ * them. Every other chat with none indexed gets `reply` at once.
  */
-const noteNoneIndexed = (about: string, none: string) =>
-  `${about}${about ? '\n' : ''}${none} If the question needs documents, answer that: "${none}"`;
+function pastedQuestionsSetup(
+  i: Parameters<AiService['answer']>[0], about: string, noneIndexedYet: boolean,
+): { about: string; reply?: string; pasted?: string[] } {
+  const none = noneIndexed(!!i.dealId);
+  const adds = !!i.dealId && !i.findingId && !i.questionId;
+  if (noneIndexedYet && !adds) return { about, reply: none };
+  const note = `${about}${about ? '\n' : ''}${none} If the question needs documents, answer that: "${none}"`;
+  return { about: noneIndexedYet ? note : about, ...(adds ? { pasted: personWrote(i.history, i.message) } : {}) };
+}
 
 export function nodeAi(o: AiOptions) {
   const clock = o.clock ?? (() => new Date().toISOString());
@@ -2357,21 +2366,18 @@ export function nodeAi(o: AiOptions) {
         if (i.findingId) { const f = await record<{ title: string; body: string[]; sources: Source[] }>('finding', i.findingId); if (f) { about = `This is about the finding "${f.title}": ${f.body.join(' ')}`; must[i.dealId].push(...f.sources.map((s) => s.docId).filter((x): x is string => !!x)); } }
         if (i.questionId) { const q = await record<{ text: string }>('question', i.questionId); if (q) about = `This is about the question "${q.text}".`; }
       }
-      const addsQuestions = !!i.dealId && !i.findingId && !i.questionId;
-      const empty = !deals.some((d) => o.docs.records(d).length);
-      const none = noneIndexed(!!i.dealId);
-      if (empty && !addsQuestions) return ok({ text: none, sources: [] });
-      if (empty) about = noteNoneIndexed(about, none);
+      const adding = pastedQuestionsSetup(i, about, !deals.some((d) => o.docs.records(d).length));
+      if (adding.reply) return ok({ text: adding.reply, sources: [] });
+      about = adding.about;
       const said = (list: typeof i.history) => list.map((m) => `${m.role === 'me' ? 'Person' : 'You'}: ${m.text}`).join('\n');
       const history = said(i.history.slice(-control.limits.historyTurns));
       // the chat agent works it out in turns, with search and read (agent.ts); how much was read goes back with the answer, so that "none" is never taken to mean none in the whole data room
-      // the person's pasted questions are added only in a deal's own conversation: not on Home, a finding or a question
       return agent.answer({
         deals, withDeal: !i.dealId, model: i.model, message: i.message, about, history, must,
         ...(i.runId ? { runId: i.runId } : {}),
         ...(i.conversation ? { conversation: i.conversation } : {}),
         ...(i.thread ? { thread: i.thread } : {}),
-        ...(addsQuestions ? { pasted: personWrote(i.history, i.message) } : {}),
+        ...(adding.pasted ? { pasted: adding.pasted } : {}),
         ...(o.service.converse && i.history.length ? { transcript: said(i.history) } : {}),
       });
     },
