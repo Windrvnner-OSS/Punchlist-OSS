@@ -145,22 +145,24 @@ export function openFolderTool(run: AgentRun, tree: TreeKit, path: string, pageA
   const key = `folder|${wanted}|${pageAsked}`;   // as written: openFolder finds a folder by its exact path
   if (run.searched.has(key)) {
     const which = wanted ? quoted(wanted) : 'the top level';
-    return `You opened ${which} already: the listing is above. Open another folder, find, read a document, or answer.`;
+    return run.refuse(
+      `You opened ${which} already: the listing is above. Open another folder, find, read a document, or answer.`);
   }
   run.searched.add(key);
   const shown = openFolder(tree.docs, wanted, pageAsked, run.pages.searchPage, run.pages.chars);
   const step = run.step({ kind: 'search', text: `Opened ${wanted ? quoted(wanted) : 'the top level'}` });
   const view = 'root' in shown ? shown.root : shown;
   Object.assign(step, { result: `${documents(view.files.total)} directly in it`, done: true });
-  return 'root' in shown ? `No folder ${quoted(shown.notFound)}. ${folderText(view)}` : folderText(view);
+  if ('root' in shown) return run.refuse(`No folder ${quoted(shown.notFound)}. ${folderText(view)}`);
+  return folderText(view);
 }
 
 /** the find tool: what it found, for the next turn; each search is kept in the run's trail */
 export function findTool(run: AgentRun, tree: TreeKit, query: string, pageAsked: number): string {
   const key = `find|${oneLine(query).toLowerCase()}|${pageAsked}`;
   if (run.searched.has(key)) {
-    return `You searched for ${quoted(query)} already: the results are above. Ask for another page, search in other `
-      + 'words, read a document, or answer.';
+    return run.refuse(`You searched for ${quoted(query)} already: the results are above. Ask for another page, `
+      + 'search in other words, read a document, or answer.');
   }
   run.searched.add(key);
   const byId = new Map(tree.docs.map((d) => [d.docId, d]));

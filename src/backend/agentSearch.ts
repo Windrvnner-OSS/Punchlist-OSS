@@ -40,8 +40,8 @@ export async function search(run: AgentRun, what: What, query: string, page = 1)
   const key = `${what}|${oneLine(query).toLowerCase()}|${page}`;
   const which = page > 1 ? `page ${page} of ` : '';
   if (run.searched.has(key)) {
-    return `You searched ${LABEL[what]} for ${which}${quoted(query)} already: the results are above. `
-      + 'Ask for another page, search in other words, read a document, or answer.';
+    return run.refuse(`You searched ${LABEL[what]} for ${which}${quoted(query)} already: the results are above. `
+      + 'Ask for another page, search in other words, read a document, or answer.');
   }
   run.searched.add(key);
   const onPage = page > 1 ? ` · page ${page}` : '';
@@ -53,7 +53,8 @@ export async function search(run: AgentRun, what: What, query: string, page = 1)
   if (what === 'qa' || what === 'all') await searchQuestions(run, asked, report);
   const found = report.found.length ? { found: report.found } : {};
   Object.assign(step, { result: report.said.join(' · '), done: true }, found);
-  return `You searched ${LABEL[what]} for ${quoted(query)}.\n${report.out.join('\n')}`;
+  const result = `You searched ${LABEL[what]} for ${quoted(query)}.\n${report.out.join('\n')}`;
+  return page > 1 && report.out.every((part) => part.includes(PAST_THE_END)) ? run.refuse(result) : result;
 }
 
 /** the query's words as each deal's documents are searched by them: its short names given their long form too */
@@ -186,9 +187,12 @@ function pageLine<T>(kind: What, asked: Asked, shown: Page<T>): string {
   return `Page ${shown.page} of ${shown.pages}.${next}`;
 }
 
+/** what a result says of a page past the last: a search that is only that has been declined */
+const PAST_THE_END = ': no page ';
+
 /** a page past the last: how many pages there are */
 function noPage<T>(heading: string, kind: What, asked: Asked, shown: Page<T>): string {
-  return `${heading}: no page ${shown.page}${kindOf(kind, asked)}: ${pagesThere(shown.pages)}.`;
+  return `${heading}${PAST_THE_END}${shown.page}${kindOf(kind, asked)}: ${pagesThere(shown.pages)}.`;
 }
 
 /**

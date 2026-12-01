@@ -298,3 +298,52 @@ describe('with no limits from its caller, the check agent reads the control file
     expect(seen.prompts).toHaveLength(turns);
   });
 });
+
+describe('a check run stops using tools once the same call has been refused twice', () => {
+  /** a model that makes `tool` on every turn, the same each time, until it is told to answer with no tool */
+  const insists = (tool: Record<string, unknown>) => (n: number, seen: Seen) =>
+    (seen.prompts[n - 1].includes('with no tool')
+      ? answerOf({ id: ITEM, result: 'gap' })
+      : { ...tool, notes: `try ${n}` });
+
+  it('a find with no words, asked again, makes the third turn the last', async () => {
+    const { kit, seen } = kitWith(insists({ tool: 'find' }));
+    const done = await agent(kit, 25).check(question());
+    expect(seen.prompts).toHaveLength(3);
+    expect(seen.prompts[2]).toContain('The same call failed twice');
+    expect(done.outcome).toBe('answered');
+  });
+
+  it('a folder that is not there, opened twice, ends the tools', async () => {
+    const { kit, seen } = kitWith(insists(folder('Nowhere')));
+    expect((await agent(kit, 25).check(question())).outcome).toBe('answered');
+    expect(seen.prompts).toHaveLength(3);
+  });
+
+  it('a read of names that are not there, asked twice, ends the tools', async () => {
+    const { kit, seen } = kitWith(insists({ tool: 'read', docs: ['Missing.pdf'] }));
+    expect((await agent(kit, 25).check(question())).outcome).toBe('answered');
+    expect(seen.prompts).toHaveLength(3);
+  });
+
+  it('arguments that could not be read are told to the model, and twice ends the tools', async () => {
+    const { kit, seen } = kitWith(insists({ tool: 'unreadable-arguments', called: 'find' }));
+    expect((await agent(kit, 25).check(question())).outcome).toBe('answered');
+    expect(seen.prompts).toHaveLength(3);
+    expect(seen.prompts[1]).toContain('The arguments of your call to "find" could not be read');
+  });
+
+  it('a tool asked on the last turn after that still ends capped', async () => {
+    const { kit, seen } = kitWith(() => ({ tool: 'find' }));
+    const done = await agent(kit, 25).check(question());
+    expect(done.outcome).toBe('capped');
+    expect(seen.prompts).toHaveLength(3);
+  });
+
+  it('different finds that found nothing do not end the tools', async () => {
+    const { kit } = kitWith((n) => (n < 6 ? find(`nothing${n}`) : answerOf({ id: ITEM, result: 'gap' })));
+    const done = await agent(kit, 25).check(question());
+    expect(done.outcome).toBe('answered');
+    expect(done.trail).toHaveLength(5);
+  });
+});

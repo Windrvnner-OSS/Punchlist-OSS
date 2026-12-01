@@ -322,3 +322,52 @@ describe('the page a search asks for', () => {
     expect(inlineTools(8)).toContain('"page"');
   });
 });
+
+describe('the chat stops using tools once the same call has been refused twice', () => {
+  /** a model that makes `tool` on every turn until it is told to answer with no tool */
+  const insists = (...tools: Fields[]) => (c: Call, n: number) =>
+    (c.prompt.includes('with no tool') ? answer : tools[Math.min(n, tools.length) - 1]);
+
+  it('a search with no query, asked again in other words, ends the tools on the third turn', async () => {
+    const s = setup(insists({ tool: 'search', what: 'qa', notes: 'a' }, { tool: 'search', what: 'qa', notes: 'b' }));
+    const answered = await s.ai.answer(ask('What is outstanding?'));
+    expect(answered.ok).toBe(true);
+    expect(s.turns).toHaveLength(3);
+    expect(s.turns[2].prompt).toContain('The same call failed twice');
+  }, 60_000);
+
+  it('different refusals one after another do not end the tools', async () => {
+    const odd = (what: string) => ({ tool: 'search', what });
+    const s = setup(insists(odd('qa'), odd('all'), odd('documents'), odd('findings')));
+    expect((await s.ai.answer(ask('What is outstanding?'))).ok).toBe(true);
+    expect(s.turns.length).toBeGreaterThan(4);
+  }, 60_000);
+
+  it('a call that came back as already made counts, so a loop on one search ends too', async () => {
+    const s = setup(insists(qa()));
+    await questions(s.repo, 40);
+    expect((await s.ai.answer(ask('What is outstanding?'))).ok).toBe(true);
+    expect(s.turns).toHaveLength(4);
+  }, 60_000);
+
+  it('a page past the last, asked again, ends the tools', async () => {
+    const s = setup(insists(qa(9)));
+    await questions(s.repo, 40);
+    expect((await s.ai.answer(ask('What is outstanding?'))).ok).toBe(true);
+    expect(s.turns).toHaveLength(3);
+  }, 60_000);
+
+  it('a tool that is not there, named twice, ends the tools', async () => {
+    const s = setup(insists({ tool: 'browse' }));
+    expect((await s.ai.answer(ask('What is outstanding?'))).ok).toBe(true);
+    expect(s.turns).toHaveLength(3);
+  }, 60_000);
+
+  it('a search that found something is not a refusal: two different ones leave the tools open', async () => {
+    const s = setup(calls(qa(), { ...qa(), query: 'lock-up' }, { ...qa(), query: 'revenue' }));
+    await questions(s.repo, 40);
+    expect((await s.ai.answer(ask('What is outstanding?'))).ok).toBe(true);
+    expect(s.turns).toHaveLength(4);
+    expect(s.turns[3].prompt).not.toContain('with no tool');
+  }, 60_000);
+});
