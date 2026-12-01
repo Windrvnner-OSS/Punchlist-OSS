@@ -22,11 +22,12 @@ import { memRepo } from '../adapters/memRepo';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { nodeSession, initialsOf } from '../../src/backend/session';
 import { control } from '../../src/control';
+import { deflatedZip } from './zipFixture';
 
-const opened = vi.hoisted(() => ({ openPdfsKept: 20 }));
+const opened = vi.hoisted(() => ({ openPdfsKept: 20, unzippedMB: 100 }));
 vi.mock('../../src/control', async (original) => {
   const actual = await original<typeof import('../../src/control')>();
-  const limits = { ...actual.control.limits, get openPdfsKept() { return opened.openPdfsKept; } };
+  const limits = { ...actual.control.limits, get openPdfsKept() { return opened.openPdfsKept; }, get unzippedMB() { return opened.unzippedMB; } };
   return { ...actual, control: { ...actual.control, limits } };
 });
 import { hasImpress, hasOffice, soffice } from './officePrerequisites';
@@ -719,6 +720,24 @@ describe('documents on real folders', () => {
     expect(by('Grid.pdf')).toMatchObject({ pages: 2, words: ['agreement', 'interconnection', '1', '2'] });
     const mine = () => fs.readFileSync(path.join(root, 'shared', 'docs-office-d1.jsonl'), 'utf8').trim().split('\n').length; const n = mine(); await indexAll(a, vdr); expect(mine()).toBe(n);
   }, 60000);   // the large spreadsheet above is read in full
+
+  it('a Word file that unpacks past limits.unzippedMB is named as unread, never sent to the converter, and read once it fits', async () => {
+    const root = tmp(); const vdr = path.join(root, 'vdr');
+    const body = '<w:p><w:r><w:t>margin ratio</w:t></w:r></w:p>'.repeat(40_000);
+    const big = deflatedZip({ 'word/document.xml': Buffer.from(`<w:document><w:body>${body}</w:body></w:document>`) });
+    put(vdr, 'Huge.docx', big);
+    const a = pc(root, 'office', undefined, { index: true });
+    opened.unzippedMB = 1;
+    try {
+      const first = await indexAll(a, vdr);
+      expect(first.log.join(' ')).toContain('could not be read');
+      expect(a.converted).toEqual([]);                                  // the converter would unpack it outside this guard
+      expect(a.docs.records('d1').find((r) => r.name === 'Huge.docx')?.words).toBeUndefined();   // not saved as no text
+      expect((await indexAll(a, vdr)).log.join(' ')).toContain('could not be read');          // named again on every run
+    } finally { opened.unzippedMB = 100; }
+    await indexAll(a, vdr);
+    expect(a.docs.records('d1').find((r) => r.name === 'Huge.docx')?.words).toEqual(['margin', 'ratio']);
+  });
 
   it('a file that cannot be turned into pages is reported and is not indexed; the rest are', async () => {
     const { root, vdr } = room(); put(vdr, '01 Legal/Locked.docx', 'protected'); put(vdr, '01 Legal/Broken.pdf', 'not a pdf at all');

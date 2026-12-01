@@ -38,6 +38,7 @@ import { countInto, mostUsed, topWords } from './words';
 import { countWords, WordTally, type WordIndex } from './wordIndex';
 import { eachCsvCell } from './csvFile';
 import { officeText, DIRECT } from './officeText';
+import { UnzipTooLarge } from './zipParts';
 import { families } from './families';
 import { roomPath, ATTACHED } from './roomPath';
 import { insideRoot } from './insideRoot';
@@ -773,7 +774,16 @@ export function nodeDocuments(o: DocumentsOptions) {
       if (text.tracked && r.pages === undefined) r.tracked = text.tracked;
       o.index?.add(dealId, docId, countWords(text.text, text.first));
       return true;
-    } catch { return false; }   // to the converter
+    } catch (error) {
+      // over the unzip guard: unread, to be read again, and not given to the converter, which would unpack it unguarded
+      if (error instanceof UnzipTooLarge) return leaveUnread(r);
+      return false;   // to the converter
+    }
+  }
+  /** a file whose words could not be read this time: named, never saved as having no text (limits.unzippedMB) */
+  function leaveUnread(r: FileRead): true {
+    r.textUnread = true;
+    return true;
   }
   /**
    * A file's pages and words, read from the PDF made of it (or itself) into `r`; throws for one that won't convert.
