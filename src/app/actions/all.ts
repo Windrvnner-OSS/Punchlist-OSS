@@ -12,7 +12,8 @@ import { LookForNewDocuments } from './lookForNewDocuments';
 import { OpenGaps } from './openGaps';
 import { ReadCitedPage } from './readCitedPage';
 import { RequestQuestionDraft } from './requestQuestionDraft';
+import { SearchDeal } from './searchDeal';
 
 export const ACTIONS = [CheckEverything, MakeDealMemo, DealBrief, OpenGaps, ChecklistStanding, Ask, CheckAnswer,
   RequestQuestionDraft, DraftAll, ReadCitedPage, IndexingProgress, IndexDeal,
-  LookForNewDocuments];
+  LookForNewDocuments, SearchDeal];

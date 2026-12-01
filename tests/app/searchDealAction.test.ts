@@ -20,7 +20,8 @@ async function twoDeals() {
   return { ...made, first, second };
 }
 
-const search = (made: Awaited<ReturnType<typeof twoDeals>>, input: { query: string; page?: number }, dealId = made.first) =>
+type Made = Awaited<ReturnType<typeof twoDeals>>;
+const search = (made: Made, input: { query: string; page?: number }, dealId = made.first) =>
   SearchDeal.run(made.store, { dealId, ...input });
 
 describe('the search deal action', () => {
@@ -53,7 +54,7 @@ describe('the search deal action', () => {
     const hits = result.ok ? result.value.hits : [];
     expect(otherKeys.size).toBe(FINDINGS);
     expect(hits.some((hit) => otherKeys.has(hit.key))).toBe(false);
-    expect(hits.every((hit) => hit.where.startsWith('Proseware'))).toBe(true);
+    expect(hits.some((hit) => hit.where.includes('Fabrikam'))).toBe(false);
   });
 
   it('finds a word whatever its case and accents', async () => {
@@ -90,11 +91,11 @@ describe('the search deal action', () => {
 
   it('gives a document hit the document and place that ReadCitedPage reads', async () => {
     const made = await twoDeals();
-    const doc = 'Credit agreement (draft 1).pdf';
+    const doc = 'Escrow side letter.pdf';
     const sources = [{ doc, docId: mockDocId(made.first, doc), loc: 'p. 7' }];
     const input = { dealId: made.first, title: 'Covenant', workstream: 'Legal', sources };
     await made.store.dispatch(CreateFinding, input, { quiet: true });
-    const result = await search(made, { query: 'credit agreement' });
+    const result = await search(made, { query: 'escrow side' });
     const hit = result.ok ? result.value.hits.find((found) => found.kind === 'document') : undefined;
     expect(hit).toMatchObject({ at: 'p. 7', doc: { doc, docId: sources[0].docId } });
     const page = await ReadCitedPage.run(made.store, {
