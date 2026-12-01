@@ -2338,3 +2338,33 @@ describe('a failure underneath a document call keeps its text (#1646)', () => {
     expect(val(await office.docs.changes('d1', docId))).toBe(listed);
   });
 });
+
+describe('the text of a cited page or cell, for confirming a quote', () => {
+  const room = async () => {
+    const root = tmp(); const vdr = path.join(root, 'vdr');
+    put(vdr, '01 Legal/Credit Agreement.pdf', FA); put(vdr, '03 Financial/Model v12.xlsx', MODEL); put(vdr, '03 Financial/Notes.docx', NOTES);
+    const a = pc(root, 'office', undefined, { index: true });
+    await indexAll(a, vdr);
+    return a;
+  };
+  it('gives a PDF page its own text', async () => {
+    const a = await room();
+    expect(await a.docs.pageText('d1', idOf(FA), 'p. 2')).toContain('credit agreement, page 2');
+  });
+  it('gives a page of a Word file as converted to PDF', async () => {
+    const a = await room();
+    expect(typeof await a.docs.pageText('d1', idOf(NOTES), 'p. 3')).toBe('string');
+  });
+  it('gives a spreadsheet cell as the file shows it, whatever the case or dollar signs of the place', async () => {
+    const a = await room();
+    expect(await a.docs.pageText('d1', idOf(MODEL), 'Debt!B3')).toBe('3');
+    expect(await a.docs.pageText('d1', idOf(MODEL), 'debt!$C$3')).toBe('4.5');
+  });
+  it('gives nothing for a page, cell, sheet or document that is not there', async () => {
+    const a = await room();
+    expect(await a.docs.pageText('d1', idOf(FA), 'p. 9')).toBeNull();
+    expect(await a.docs.pageText('d1', idOf(MODEL), 'Nope!B3')).toBeNull();
+    expect(await a.docs.pageText('d1', idOf(MODEL), 'Debt!Z99')).toBeNull();
+    expect(await a.docs.pageText('d1', 'doc_missing', 'p. 1')).toBeNull();
+  });
+});

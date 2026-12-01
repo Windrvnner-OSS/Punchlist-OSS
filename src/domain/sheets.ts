@@ -96,9 +96,22 @@ export function tableFrom(all: Sheet[], opts?: SheetReadOptions): ReadTable | nu
 /** column letters for a 0-based index: 0 → A, 26 → AA */
 export const colName = (i: number): string => (i < 26 ? String.fromCharCode(65 + i) : colName(Math.floor(i / 26) - 1) + String.fromCharCode(65 + (i % 26)));
 
+/** A place such as "Model!B12", "B12" or "'Debt'!$C$3": the sheet (if any), the column letters and the row. */
+const CELL_PLACE = /^(?:(.*)!)?\$?([A-Za-z]{1,3})\$?(\d+)\s*$/;
+
+/** The text of the one cell a citation names ("Model!B12", the sheet's name in any case), or null when there is no such cell. */
+export function cellText(all: Sheet[], loc: string): string | null {
+  const m = CELL_PLACE.exec(loc.trim());
+  if (!m?.[1]) return null;
+  const asked = m[1].trim().replace(/^'(.*)'$/, '$1');
+  const sheet = all.find((x) => x.name === asked) ?? all.find((x) => x.name.toLowerCase() === asked.toLowerCase());
+  const column = [...m[2].toUpperCase()].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0) - 1;
+  return sheet?.grid[+m[3] - 1]?.[column] ?? null;
+}
+
 /** The part of a sheet a citation points at ("Model!B12", "B12" or a sheet name): the cited row with eight either side, or the top of the sheet. */
 export function sheetPart(all: Sheet[], loc: string): { cols: string[]; rows: { r: number; cells: string[] }[]; cell?: string } {
-  const m = /^(?:(.*)!)?\$?([A-Za-z]{1,3})\$?(\d+)\s*$/.exec(loc.trim());
+  const m = CELL_PLACE.exec(loc.trim());
   const asked = (m ? m[1] ?? '' : loc).trim().replace(/^'(.*)'$/, '$1');
   const s = all.find((x) => x.name === asked) ?? all.find((x) => x.name.toLowerCase() === asked.toLowerCase()) ?? all[0];
   const grid = s?.grid ?? [];

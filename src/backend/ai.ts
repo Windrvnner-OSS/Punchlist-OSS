@@ -129,6 +129,8 @@ export interface AiDocs {
   wordIndex?: WordIndex;
   /** whether this PC is indexing the deal's folders now; without it, never */
   indexing?(dealId: string): boolean;
+  /** the text of the page or cell a citation names (`loc` as in `Source.loc`), null when it cannot be read just now; without it no quote is confirmed */
+  pageText?(dealId: string, docId: string, loc: string): Promise<string | null>;
   /** a Word file's tracked changes, read from the file; without it the model is told only how many there are */
   changes?(dealId: string, docId: string): Promise<Result<ChangeList>>;
 }

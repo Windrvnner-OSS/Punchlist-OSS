@@ -31,8 +31,8 @@ import type { Folder as DealFolder } from '../domain/model';
 import type { Folder } from './logRepository';
 import { BUSY_WAITS } from './nodeFolder';
 import type { StoreKeeper, WantedDoc } from './storeKeeper';
-import { pdfLook, pdfPages, shortExt, type Converter, type ConvertInfo, type ChangeList } from './convert';
-import { parseCsv, sheetPart, windowsPath, type Sheet } from '../domain/sheets';
+import { pdfLook, pdfPages, pdfPageTexts, shortExt, type Converter, type ConvertInfo, type ChangeList } from './convert';
+import { cellText, parseCsv, sheetPart, windowsPath, type Sheet } from '../domain/sheets';
 import { decodeText } from '../domain/textEncoding';
 import { countInto, mostUsed, topWords } from './words';
 import { countWords, WordTally, type WordIndex } from './wordIndex';
@@ -676,6 +676,34 @@ export function nodeDocuments(o: DocumentsOptions) {
       const converted = pdf !== file ? info : undefined;
       return { pages: look.pages, words: lookWords(dealId, doc.docId, look), converted };
     } finally { if (pdf !== file) discard(doc.docId); }
+  }
+  /** the text of the PDF pages of the last `openPdfsKept` documents read for `textAt`, by document id */
+  const pagesKept = new Map<string, string[]>();
+  /** a paged document's pages' text, read from the PDF it is shown as; a read that fails is not kept */
+  async function pagesOf(dealId: string, d: DocRecord, at: string): Promise<string[]> {
+    const kept = pagesKept.get(d.docId);
+    if (kept) return kept;
+    const pdf = await pdfOf(dealId, d, at);
+    try {
+      const pages = await pdfPageTexts(fs.readFileSync(pdf));
+      pagesKept.set(d.docId, pages);
+      while (pagesKept.size > control.limits.openPdfsKept) pagesKept.delete(pagesKept.keys().next().value as string);
+      return pages;
+    } finally { if (pdf !== at) discard(d.docId); }
+  }
+  /**
+   * The text of the page ("p. 12") or cell ("Debt!B3") a citation names, as the file has it; null when there is no such
+   * page or cell, or the document cannot be read just now (so a quote there cannot be confirmed, and is tried again).
+   */
+  async function textAt(dealId: string, docId: string, loc: string): Promise<string | null> {
+    const d = records(dealId).get(docId);
+    try {
+      const at = d ? await locate(dealId, d) : null;
+      if (!d || !at) return null;
+      if (!paged(d.name)) return cellText(await sheetsOf(at, true), loc);
+      const page = pageOf(loc);
+      return page === null ? null : (await pagesOf(dealId, d, at))[page - 1] ?? null;
+    } catch { return null; }
   }
   /** a converted document's converter, and its tracked changes when the conversion counted any */
   const convertedBy = (info: ConvertInfo, tracked: number | undefined) =>
@@ -1391,6 +1419,8 @@ export function nodeDocuments(o: DocumentsOptions) {
     /** every document known in a deal */
     records: (dealId: string) => [...records(dealId).values()].filter(onDeal(dealId)),
     wanted,
+    /** the text of a cited page or cell, null when it cannot be read just now (`textAt`) */
+    pageText: textAt,
     /** Keep what the model said a document is. Written once: a document that already has a summary keeps it. */
     describe: (dealId: string, docId: string, r: Review) => { const d = known(dealId, docId); if (d && d.summary === undefined) say(dealId, { docId, summary: r.summary, keywords: r.keywords }); },
     /** Note that the model was asked what a document is and gave nothing usable: one more try, counted on every PC. Nothing for a document that has a summary. */
