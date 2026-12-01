@@ -15,7 +15,7 @@
  */
 import type { Folder } from './logRepository';
 import type { ConversationStore, KeptMessage } from '../ports';
-import { ok, fail, type Failure } from '../domain/result';
+import { errorText, failedAs, ok, fail, type Failure } from '../domain/result';
 import { appendOwn, healOwn, holdsFailedAppend, readOwn, wholeLines } from './ownFile';
 
 export interface ConversationLogOptions {
@@ -43,7 +43,7 @@ function copyNotWritten(error: unknown): Failure {
   if ((error as { code?: string } | null)?.code === 'ENOSPC') {
     return { kind: 'failed', message: 'The disk is full', reason: 'diskFull' };
   }
-  return { kind: 'failed', message: 'This PC’s copy of the conversation could not be written' };
+  return { kind: 'failed', message: `This PC’s copy of the conversation could not be written: ${errorText(error)}` };
 }
 
 export function conversationLog(o: ConversationLogOptions): ConversationStore & { close(): void } {
@@ -117,12 +117,19 @@ export function conversationLog(o: ConversationLogOptions): ConversationStore & 
     }
     return out;
   };
-  const why = (e: unknown) => ((e as { code?: string })?.code === 'ENOSPC' ? fail({ kind: 'storageFull' as const, message: 'The disk is full' }) : fail({ kind: 'unreachable' as const, message: 'The Punchlist folder could not be written' }));
+  const why = (error: unknown) => ((error as { code?: string })?.code === 'ENOSPC'
+    ? fail({ kind: 'storageFull' as const, message: 'The disk is full' })
+    : failedAs('unreachable', 'The Punchlist folder could not be written', error));
 
   let timer: ReturnType<typeof setInterval> | null = null; const watchers = new Set<() => void>();
   return {
     async load() {
-      try { refresh(); return ok(threads()); } catch { return fail({ kind: 'unreachable', message: 'The Punchlist folder could not be read' }); }
+      try {
+        refresh();
+        return ok(threads());
+      } catch (error) {
+        return failedAs('unreachable', 'The Punchlist folder could not be read', error);
+      }
     },
     async save(key, messages) {
       const before = seq;
