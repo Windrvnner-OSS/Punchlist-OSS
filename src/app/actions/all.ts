@@ -5,10 +5,12 @@ import { CheckEverything } from './checkEverything';
 import { ChecklistStanding } from './checklistStanding';
 import { DealBrief } from './dealBrief';
 import { DraftAll } from './draftAll';
+import { ApplyIssuesList, PreviewIssuesList } from './issuesList';
 import { MakeDealMemo } from './dealMemo';
 import { OpenGaps } from './openGaps';
 import { ApplyQaImport, PreviewQaImport } from './qaImport';
 import { RequestQuestionDraft } from './requestQuestionDraft';
 
 export const ACTIONS = [CheckEverything, MakeDealMemo, DealBrief, OpenGaps, ChecklistStanding, Ask, CheckAnswer,
-  RequestQuestionDraft, DraftAll, PreviewQaImport, ApplyQaImport];
+  RequestQuestionDraft, DraftAll, PreviewQaImport, ApplyQaImport,
+  PreviewIssuesList, ApplyIssuesList];
