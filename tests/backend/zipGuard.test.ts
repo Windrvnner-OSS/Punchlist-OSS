@@ -1,13 +1,10 @@
 // @vitest-environment node
 // Unpacking a zip package stops at a size, so one that unpacks to far more than it weighs cannot fill memory.
 import { describe, it, expect, vi } from 'vitest';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import { deflateRawSync } from 'node:zlib';
 import { deflatedZip } from './zipFixture';
 import {
-  UnzipTooLarge, assertUnzipsWithin, declaredUnzippedBytes, inflateWithin, partText, readZip,
+  UnzipTooLarge, endOfDirectory, inflateWithin, partText, readZip,
 } from '../../src/backend/zipParts';
 import { unzip } from '../../src/backend/officeText';
 
@@ -77,59 +74,19 @@ describe('unzip', () => {
   });
 });
 
-describe('assertUnzipsWithin', () => {
-  const written = (bytes: Uint8Array | string) => {
-    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'zip-guard-')), 'in.docx');
-    fs.writeFileSync(file, bytes);
-    return file;
-  };
+describe('endOfDirectory', () => {
   const two = deflatedZip({ 'a.xml': Buffer.alloc(60, 'a'), 'b.xml': Buffer.alloc(40, 'a') });
 
-  it('adds up the sizes the zip declares for its parts', () => {
-    expect(declaredUnzippedBytes(written(two))).toBe(100);
-  });
-
-  it('passes a package of exactly the limit and refuses one byte over', () => {
-    expect(() => assertUnzipsWithin(written(two), 100)).not.toThrow();
-    expect(() => assertUnzipsWithin(written(two), 99)).toThrow(UnzipTooLarge);
-  });
-
-  it('leaves a file that is not a zip (an old .doc, a CSV) to its reader', () => {
-    expect(declaredUnzippedBytes(written('Tenor,Margin\n'))).toBeNull();
-    expect(() => assertUnzipsWithin(written('Tenor,Margin\n'), 1)).not.toThrow();
-  });
-
-  it('finds the real end of the directory when the zip comment holds a fake marker', () => {
+  it('finds the real end record when the zip comment holds a fake marker', () => {
     const marker = Buffer.from([0x50, 0x4b, 0x05, 0x06]);
     const comment = Buffer.concat([Buffer.alloc(30, 'x'), marker, Buffer.alloc(30, 'y')]);
     const tricked = Buffer.concat([Buffer.from(two), comment]);
     tricked.writeUInt16LE(comment.length, two.length - 2);
-    expect(declaredUnzippedBytes(written(tricked))).toBe(100);
+    expect(endOfDirectory(tricked)).toBe(two.length - 22);
+    expect(readZip(tricked).entries.length).toBe(2);
   });
 
-  it('counts a directory that starts past 4 GB (ZIP64) as over any limit', () => {
-    const big = Buffer.from(two);
-    big.writeUInt32LE(0xffffffff, big.length - 22 + 16);
-    expect(() => assertUnzipsWithin(written(big), 1024 * 1024 * 1000)).toThrow(UnzipTooLarge);
-  });
-
-  it('does not allocate a directory the file is too short to hold', () => {
-    const lying = Buffer.from(two);
-    lying.writeUInt32LE(0xfffffff0, lying.length - 22 + 12);
-    const file = written(lying);
-    const alloc = vi.spyOn(Buffer, 'alloc');
-    try {
-      expect(declaredUnzippedBytes(file)).toBeNull();
-      expect(Math.max(0, ...alloc.mock.calls.map(([size]) => size))).toBeLessThan(1_000_000);
-    } finally {
-      alloc.mockRestore();
-    }
-  });
-
-  it('counts a part that declares 4 GB or more (ZIP64) as over any limit', () => {
-    const big = Buffer.from(two);
-    const directory = big.readUInt32LE(big.length - 22 + 16);
-    big.writeUInt32LE(0xffffffff, directory + 24);
-    expect(() => assertUnzipsWithin(written(big), 1024 * 1024 * 1000)).toThrow(UnzipTooLarge);
+  it('finds none in bytes that are not a zip', () => {
+    expect(endOfDirectory(Buffer.from('Tenor,Margin\n'.repeat(5)))).toBe(-1);
   });
 });

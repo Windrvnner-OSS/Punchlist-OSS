@@ -3,7 +3,6 @@
  * change goes back out exactly as it came in: its compressed bytes are copied, not inflated and packed again. Only the
  * parts given new contents are compressed afresh. No ZIP64 and no encryption: a Q&A log is neither.
  */
-import fs from 'node:fs';
 import zlib from 'node:zlib';
 import { control } from '../control';
 
@@ -34,55 +33,6 @@ export function inflateWithin(raw: Uint8Array, maxBytes: number): Buffer {
 }
 
 const END_OF_DIRECTORY = 0x06054b50;
-const CENTRAL_ENTRY = 0x02014b50;
-/** the size a zip's 32-bit field holds when the real one is 4 GB or more (ZIP64) */
-const ZIP64_SIZE = 0xffffffff;
-
-/**
- * What a zip file says its parts unpack to, added up from its central directory, without unpacking anything; null for
- * a file that is not a zip (an old .doc, a CSV) or whose directory this cannot read, which its own reader then judges.
- */
-export function declaredUnzippedBytes(file: string): number | null {
-  const fd = fs.openSync(file, 'r');
-  try {
-    const length = fs.fstatSync(fd).size;
-    const tail = Buffer.alloc(Math.min(length, 22 + 65535));
-    fs.readSync(fd, tail, 0, tail.length, length - tail.length);
-    const end = endOfDirectory(tail);
-    if (end < 0) return null;
-    const size = tail.readUInt32LE(end + 12);
-    const offset = tail.readUInt32LE(end + 16);
-    if (size === ZIP64_SIZE || offset === ZIP64_SIZE) return Infinity;   // 4 GB or more: over any limit
-    if (offset + size > length - tail.length + end) return null;   // a directory the file is too short to hold
-    const directory = Buffer.alloc(size);
-    fs.readSync(fd, directory, 0, size, offset);
-    return sizesDeclared(directory);
-  } catch {
-    return null;
-  } finally {
-    fs.closeSync(fd);
-  }
-}
-
-/** the unpacked sizes in a central directory, added up */
-function sizesDeclared(directory: Buffer): number {
-  let total = 0;
-  for (let at = 0; at + 46 <= directory.length && directory.readUInt32LE(at) === CENTRAL_ENTRY;) {
-    total += directory.readUInt32LE(at + 24);
-    at += 46 + directory.readUInt16LE(at + 28) + directory.readUInt16LE(at + 30) + directory.readUInt16LE(at + 32);
-  }
-  return total;
-}
-
-/**
- * Throws `UnzipTooLarge` for a zip file that declares more than `maxBytes` of contents. This is the guard for the
- * converter, which unpacks outside this app's own code; the same limit and the same unread, read-again outcome.
- * A file that lies about its sizes is not caught here.
- */
-export function assertUnzipsWithin(file: string, maxBytes = unzipLimitBytes()): void {
-  const declared = declaredUnzippedBytes(file);
-  if (declared !== null && declared > maxBytes) throw new UnzipTooLarge(maxBytes);
-}
 
 /**
  * Where the end-of-directory record starts in a zip's bytes, or -1. Scanning back from the end, the record is the one

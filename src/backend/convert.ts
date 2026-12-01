@@ -13,7 +13,6 @@ import os from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { spawn } from 'node:child_process';
 import { refusal } from './refusal';
-import { assertUnzipsWithin } from './zipParts';
 import { parseCsv, type Sheet, type SheetEdit } from '../domain/sheets';
 
 /** `id` names the converter and its setting. It is recorded with a document's page count, so that a PC with a different one does not show pages that may break elsewhere. */
@@ -440,7 +439,6 @@ export function libreOfficeConverter(o: { soffice?: string; timeoutMs?: number; 
   async function job(
     file: string, out: string | null, list: string | null, shownAs = path.basename(file),
   ): Promise<{ had?: number }> {
-    assertUnzipsWithin(file);
     if (!looksRight(file)) throw new Error('the file is not what its name says');
     await ready();
     const done = path.join(user, 'punchlist-done.txt'); fs.rmSync(done, { force: true });
@@ -483,7 +481,6 @@ export function libreOfficeConverter(o: { soffice?: string; timeoutMs?: number; 
   // quoted. The date cell is written YYYY-MM-DD so the import never doubts it; a date typed as text is left as typed.
   const isoDate = (v: string) => v.replace(/^(\d{2})\/(\d{2})\/(\d{4})(?=$| )/, '$3-$1-$2');
   const sheets = (file: string, asShown = false, formulas = false) => one(async (): Promise<Sheet[]> => {
-    assertUnzipsWithin(file);
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-sheets-'));
     try {
       const src = path.join(dir, `in${path.extname(file).toLowerCase()}`); fs.copyFileSync(file, src);
@@ -503,7 +500,6 @@ export function libreOfficeConverter(o: { soffice?: string; timeoutMs?: number; 
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   });
   const edit = (file: string, sheet: string, steps: SheetEdit[]) => one(async (): Promise<Uint8Array> => {
-    assertUnzipsWithin(file);
     if (!looksRight(file)) throw new Error('the file is not what its name says');
     await ready();
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-edit-'));
@@ -520,7 +516,6 @@ export function libreOfficeConverter(o: { soffice?: string; timeoutMs?: number; 
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   });
   const text = (file: string) => one(async (): Promise<string> => {
-    assertUnzipsWithin(file);
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-text-'));
     try {
       const src = path.join(dir, `in${path.extname(file).toLowerCase()}`); fs.copyFileSync(file, src);

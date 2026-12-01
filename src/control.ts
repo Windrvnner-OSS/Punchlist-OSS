@@ -294,8 +294,7 @@ const SPEC = {
       10, 5000),
     unzippedMB: count(100,
       'Most megabytes (1,048,576 bytes) one part of a zip package (a Word, PowerPoint or Excel file) may unpack to, ' +
-        'and all the parts read from one Word or PowerPoint file together. A file whose zip declares more is not ' +
-        'given to the converter. A file over it is named as unread and ' +
+        'and all the parts read from one Word or PowerPoint file together. A file over it is named as unread and ' +
         'read again on the next run, never saved as having no text.',
       1, 1000),
     compactAt: count(125_000, 'Tokens at which a long conversation is compacted into a file.', 20_000, 180_000),
