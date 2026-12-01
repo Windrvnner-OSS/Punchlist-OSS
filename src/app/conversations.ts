@@ -7,6 +7,7 @@
 import { carriedThread } from './threads';
 import { checkedOffer } from './answerOffer';
 import type { Store } from './store';
+import { addPasted } from './pastedQuestions';
 import { dealQuestions, type State, type Message, myDeals } from './state';
 import { docKey, ownFilesId, type Question, type Source } from '../domain/model';
 import { CreateQuestion, UseAsResponse } from './commands/questions';
@@ -305,10 +306,19 @@ async function answer(store: Store, scope: Scope, messageId: string, text: strin
   }).finally(() => { following = false; setSteps(null); });
   store.touchCached();                                   // answering may have loaded documents into the store
   // apply only to the message this request was made for, if it is still pending
+  const stillPending = () => (store.get().threads[key] ?? []).some((m) => m.id === messageId && m.state === 'pending');
+  if (!stillPending()) return;
+  if (r.ok && scope.kind === 'deal') await addTaken(store, scope.dealId, r.value.questions ?? [], messageId);
+  if (!stillPending()) return;                           // the conversation changed while the questions were added
   const list = store.get().threads[key] ?? [];
-  if (!list.some((m) => m.id === messageId && m.state === 'pending')) return;
   store.setThread(key, list.map((m) => (m.id !== messageId ? m : answered(store, scope, m, r))));
   if (r.ok) await proposeFor(store, scope, messageId);
+}
+
+/** The questions the model took from a paste are added now that its answer is good: one import, one Undo. */
+async function addTaken(store: Store, dealId: string, texts: string[], messageId: string) {
+  const result = await addPasted(store, dealId, texts, messageId);
+  if (!result.ok && result.error.kind === 'invalid') store.toast(result.error.message, 'warn');
 }
 
 /** Once an answer on a deal's or a finding's conversation finishes, the model proposes an open question (#1120). */

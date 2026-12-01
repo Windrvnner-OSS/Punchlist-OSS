@@ -157,6 +157,11 @@ export interface AgentQuestion {
   transcript?: string;
   /** the conversation this question is in, as the window names it: what a folder read carries on in */
   conversation?: string;
+  /**
+   * Given only in a deal's own conversation: what the person wrote there, this message last. The add_questions tool is
+   * offered then, and takes a text only if it is exactly in one of these (domain/pastedQuestions.ts).
+   */
+  pasted?: string[];
 }
 /** an answer being worked on: its steps so far, when it started, and whether the person has stopped it */
 export type Run = { steps: ResearchStep[]; t0: number; stopped: boolean };

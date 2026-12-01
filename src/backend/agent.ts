@@ -68,8 +68,9 @@ import { AgentRun } from './agentRun';
 import { catchUp, pageNumber, search, type What } from './agentSearch';
 import { FolderMemory, FolderReader } from './agentFolder';
 import { askTurn, KeptConversation, type Turn } from './agentTalk';
-import { inlineTools, NATIVE_TOOLS, toolSpecs } from './agentPrompts';
+import { inlineTools, nativeTools, toolSpecs } from './agentPrompts';
 import { questionIdsIn, questionsForIds } from './qaRow';
+import { PastedQuestions } from '../domain/pastedQuestions';
 import { docsUnusable } from './recordIds';
 
 export type { AgentKit, AgentOptions, AgentQuestion, Cited, Sent, ToolMode } from './agentKit';
@@ -84,6 +85,8 @@ type Answered = {
   offer?: unknown;
   /** the question ids that stand on a line of their own in the answer's text, in order, as the model wrote them */
   named: string[];
+  /** the questions the model took from what the person pasted (domain/pastedQuestions.ts) */
+  questions?: string[];
 };
 /** the agent's limits, its options with their defaults */
 type Limits = {
@@ -153,6 +156,8 @@ class Answering {
   private readonly conversation: KeptConversation;
   /** the turn being worked on, once the first has begun */
   private turnNow: Turn | undefined;
+  /** the texts the model took from what the person pasted, once it has used the add_questions tool */
+  private pasted: PastedQuestions | undefined;
 
   constructor(
     private readonly kit: AgentKit,
@@ -243,6 +248,7 @@ class Answering {
   /** the pieces of this turn's prompt */
   private turnOf(turnNumber: number, last: boolean, files: string[], listing: string): Turn {
     const { kit } = this;
+    const adding = !!this.question.pasted;
     const docLine = (s: Sent) => this.run.docLine(s);
     const ending = this.stopped
       ? ' The person stopped the research: answer now from what you have, with no tool, and say what was not looked at.'
@@ -254,9 +260,9 @@ class Answering {
       listing,
       turnLine,
       docLine,
-      system: `${inlineTools(this.limits.width)}\n\n${kit.rules}`,
-      native: NATIVE_TOOLS,
-      specs: toolSpecs(this.limits.width),
+      system: `${inlineTools(this.limits.width, adding)}\n\n${kit.rules}`,
+      native: nativeTools(adding),
+      specs: toolSpecs(this.limits.width, adding),
       keys: REPLY_KEYS,
       shape: REPLY_SHAPE,
       unusable: async (text) => (await this.namesUnknownQuestion(text)) || this.namesUnopenedDoc(text),
@@ -307,6 +313,29 @@ class Answering {
     ].join('');
   }
 
+  /**
+   * the add_questions tool: the model's list is checked as given, since a text the model changed is a text the person
+   * did not write; what was taken goes back with the answer, and what the check says goes back to the model
+   */
+  private async addQuestions(reply: Record<string, unknown>): Promise<string> {
+    const step = this.run.step({ kind: 'search', text: 'Took pasted questions for the Q&A log' });
+    this.pasted ??= new PastedQuestions(this.question.pasted!, await this.questionsOfTheLog());
+    const told = this.pasted.add(reply);
+    Object.assign(step, { result: 'to be added when the answer is done', done: true });
+    return `The questions you sent: ${told}`;
+  }
+
+  /** the questions taken from the paste, as the answer carries them; nothing when none were */
+  private takenQuestions(): { questions?: string[] } {
+    return this.pasted?.taken.length ? { questions: [...this.pasted.taken] } : {};
+  }
+
+  /** the deal's questions as the import would match a pasted text against them; none when they cannot be read now */
+  private async questionsOfTheLog() {
+    const rows = await this.kit.questions(this.question.deals[0]);
+    return (rows ?? []).map((q) => ({ id: q.id, text: q.text ?? '', askedBy: q.askedBy ?? '', n: q.n ?? null }));
+  }
+
   /** the tool the main session asked for, used; what it found, for the next turn */
   private async useTool(tool: string, reply: Record<string, unknown>): Promise<string> {
     if (this.stopped) return 'The person stopped the research before this tool was used.';
@@ -330,7 +359,10 @@ class Answering {
       return this.folders.read(said, lookFor, agreed);
     }
     if (tool === 'brief') return catchUp(this.run);
-    return `There is no tool "${tool}": use "search", "read", "folder" or "brief", or answer.`;
+    if (tool === 'add_questions' && this.question.pasted) return this.addQuestions(reply);
+    const names = ['search', 'read', 'folder', 'brief', ...(this.question.pasted ? ['add_questions'] : [])]
+      .map((name) => `"${name}"`);
+    return `There is no tool "${tool}": use ${names.slice(0, -1).join(', ')} or ${names.at(-1)}, or answer.`;
   }
 
   /** the main session's answer, with the citations that can be stood behind; on the last turn, its notes if no text */
@@ -347,7 +379,10 @@ class Answering {
     const thread = this.conversation.thread();
     const research = { steps: run.steps.map((s) => ({ ...s })), ms: kit.now() - run.progress.t0, read };
     const offer = reply.offer === undefined ? {} : { offer: offerOf(reply.offer, numbers) };
-    return ok({ ...fitted, read, research, named: idsOnTheirOwn(said), ...(thread ? { thread } : {}), ...offer });
+    return ok({
+      ...fitted, read, research, named: idsOnTheirOwn(said), ...(thread ? { thread } : {}), ...offer,
+      ...this.takenQuestions(),
+    });
   }
 
   /** an attached document's step shows the places the answer cites in it */

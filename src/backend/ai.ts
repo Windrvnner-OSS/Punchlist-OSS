@@ -40,6 +40,7 @@
  *
  * Nothing here asks the person a question part-way: every call and every run ends with a result or a failure.
  */
+import { personWrote } from '../domain/pastedQuestions';
 import { withoutDraftCredits } from './draftReply';
 import { MODEL_TEXT_MAX, overTarget } from '../domain/importExport';
 import { overlongText, OVER_TARGET_REASON } from './overlongText';
@@ -693,6 +694,26 @@ function memoSummaryPrompt(
     + `Then ${riskInstructions}${ratingInstructions}`
     + 'Facts only: no advice, no recommendation, no next steps, and no judgment of how the deal or the work is going. '
     + 'Name no person. Never write an id.';
+}
+
+/** what a chat says when none of its deals has a document indexed */
+const noneIndexed = (inDeal: boolean) =>
+  inDeal ? 'No documents have been indexed for this deal yet.' : 'No documents have been indexed yet.';
+
+/**
+ * What a chat request sets up for adding the questions a person pasted, which only a deal's own conversation does (not
+ * Home, a finding or a question): the texts the model may take, and, with no document indexed, the model still being
+ * asked, since adding needs no documents; it is told there are none and says so, in these words, if the question needs
+ * them. Every other chat with none indexed gets `reply` at once.
+ */
+function pastedQuestionsSetup(
+  i: Parameters<AiService['answer']>[0], about: string, noneIndexedYet: boolean,
+): { about: string; reply?: string; pasted?: string[] } {
+  const none = noneIndexed(!!i.dealId);
+  const adds = !!i.dealId && !i.findingId && !i.questionId;
+  if (noneIndexedYet && !adds) return { about, reply: none };
+  const note = `${about}${about ? '\n' : ''}${none} If the question needs documents, answer that: "${none}"`;
+  return { about: noneIndexedYet ? note : about, ...(adds ? { pasted: personWrote(i.history, i.message) } : {}) };
 }
 
 export function nodeAi(o: AiOptions) {
@@ -2345,11 +2366,20 @@ export function nodeAi(o: AiOptions) {
         if (i.findingId) { const f = await record<{ title: string; body: string[]; sources: Source[] }>('finding', i.findingId); if (f) { about = `This is about the finding "${f.title}": ${f.body.join(' ')}`; must[i.dealId].push(...f.sources.map((s) => s.docId).filter((x): x is string => !!x)); } }
         if (i.questionId) { const q = await record<{ text: string }>('question', i.questionId); if (q) about = `This is about the question "${q.text}".`; }
       }
-      if (!deals.some((d) => o.docs.records(d).length)) return ok({ text: i.dealId ? 'No documents have been indexed for this deal yet.' : 'No documents have been indexed yet.', sources: [] });
+      const adding = pastedQuestionsSetup(i, about, !deals.some((d) => o.docs.records(d).length));
+      if (adding.reply) return ok({ text: adding.reply, sources: [] });
+      about = adding.about;
       const said = (list: typeof i.history) => list.map((m) => `${m.role === 'me' ? 'Person' : 'You'}: ${m.text}`).join('\n');
       const history = said(i.history.slice(-control.limits.historyTurns));
       // the chat agent works it out in turns, with search and read (agent.ts); how much was read goes back with the answer, so that "none" is never taken to mean none in the whole data room
-      return agent.answer({ deals, withDeal: !i.dealId, model: i.model, message: i.message, about, history, must, ...(i.runId ? { runId: i.runId } : {}), ...(i.conversation ? { conversation: i.conversation } : {}), ...(i.thread ? { thread: i.thread } : {}), ...(o.service.converse && i.history.length ? { transcript: said(i.history) } : {}) });
+      return agent.answer({
+        deals, withDeal: !i.dealId, model: i.model, message: i.message, about, history, must,
+        ...(i.runId ? { runId: i.runId } : {}),
+        ...(i.conversation ? { conversation: i.conversation } : {}),
+        ...(i.thread ? { thread: i.thread } : {}),
+        ...(adding.pasted ? { pasted: adding.pasted } : {}),
+        ...(o.service.converse && i.history.length ? { transcript: said(i.history) } : {}),
+      });
     },
     async research(runId) { return ok(agent.progress(runId)); },
     async stop(runId) { return ok(agent.stop(runId)); },

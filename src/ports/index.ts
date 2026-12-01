@@ -165,6 +165,11 @@ export interface AiService {
     thread?: ModelThread;
     /** an action the model proposes, unchecked (app/answerOffer.ts) */
     offer?: unknown;
+    /**
+     * The questions the model took from what the person pasted, each exactly as they wrote it, in a deal's own
+     * conversation (domain/pastedQuestions.ts): the app adds them to the Q&A log once the answer is good.
+     */
+    questions?: string[];
   }>>;
   /**
    * Optional. The steps an answer still being worked on has taken so far (the `runId` it was asked with), for the

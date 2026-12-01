@@ -229,6 +229,37 @@ async function deal(repo: Repository, id = 'd1', name = 'Project Proseware') { v
 async function finding(repo: Repository, id: string, title: string, extra: object = {}) { val(await repo.transaction({ writes: [{ kind: 'finding', id, data: { id, dealId: 'd1', title, workstream: 'Legal', status: 'open', body: ['As written. [1]'], sources: [], ...extra }, expectedRev: null }], index: { dealId: 'd1', add: [{ kind: 'finding', id }] } })); }
 
 describe('answers', () => {
+  it('takes pasted questions in a deal with no documents indexed, and says so when a question needs documents', async () => {
+    const pasted = ['Is the lock-up ratio 1.2x?', 'Is the lender’s consent needed?'];
+    const turn = (c: Call): unknown => (c.prompt.includes('accepted 2') ? { text: 'Took 2.', sources: [] }
+      : { tool: 'add_questions', questions: pasted });
+    const bare = setup(() => ({ text: 'Took 2.', sources: [] }), { d1: [] }, { turn });
+    expect(val(await bare.ai.answer(ask(pasted.join('\n')))).questions).toEqual(pasted);
+    const needs = setup(() => ({ text: 'x', sources: [] }), { d1: [] }, { turn: () => ({ text: 'x', sources: [] }) });
+    val(await needs.ai.answer(ask('What does the credit agreement say?')));
+    expect(needs.turns[0].prompt).toContain('No documents have been indexed for this deal yet.');
+  });
+
+  it('takes pasted questions from the person\'s own messages in a deal\'s chat, and in no other', async () => {
+    const credit = doc(1, 'Credit Agreement.pdf', { summary: 'Senior credit agreement.' });
+    const earlier = ['Is the lock-up ratio 1.2x?', 'Is the lender’s consent needed?'];
+    const turn = (c: Call): unknown => (c.prompt.includes('accepted 2') ? { text: 'Took 2.', sources: [] }
+      : { tool: 'add_questions', questions: [...earlier, 'Never written'] });
+    const s = setup(() => ({ text: 'Took 2.', sources: [] }), { d1: [credit] }, { turn });
+    const history = [{ role: 'me' as const, text: earlier.join('\n') }, { role: 'ai' as const, text: 'Ok.' }];
+    const answered = val(await s.ai.answer(ask('Add those.', { history })));
+    expect(answered.questions).toEqual(earlier);
+    // a paste from long ago in the conversation is still the person's own: only the prompt's history is cut to the last turns
+    const long = [{ role: 'me' as const, text: earlier.join('\n') }, ...Array.from({ length: 12 }, (_, k) => ({
+      role: k % 2 ? 'me' as const : 'ai' as const, text: `Turn ${k}.`,
+    }))];
+    const later = setup(() => ({ text: 'Took 2.', sources: [] }), { d1: [credit] }, { turn });
+    expect(val(await later.ai.answer(ask('Add those.', { history: long }))).questions).toEqual(earlier);
+    const finding = setup(() => ({ text: 'Fine.', sources: [] }), { d1: [credit] }, { turn: () => ({ text: 'Fine.', sources: [] }) });
+    val(await finding.ai.answer(ask('Add those.', { history, findingId: 'f_1' })));
+    expect(finding.turns[0].system).not.toContain('add_questions');
+  });
+
   it("sends a Word draft's tracked changes, read from the file, with the draft", async () => {
     const D = doc(51, 'SPA draft.docx', { tracked: 2 }); const asked: string[] = [];
     const changes: AiDocs['changes'] = async (_d, id) => { asked.push(id); return { ok: true, value: { tracked: 2, complete: false, passages: [{ before: 'The ratio is 1.15x.', after: 'The ratio is 1.20x.', changes: [{ kind: 'delete', by: 'sroe', at: '2026-10-01T10:00:00', text: '1.15x' }, { kind: 'insert', by: 'sroe', at: '2026-10-01T10:00:00', text: '1.20x' }] }] } }; };
@@ -596,7 +627,7 @@ describe('answers', () => {
   });
 
   it('with nothing indexed, or nothing that matches, no model is asked; and a failure says which kind it is', async () => {
-    const empty = setup(() => ({}), {}); expect(val(await empty.ai.answer(ask('anything'))).text).toBe('No documents have been indexed for this deal yet.'); expect(empty.calls.length).toBe(0);
+    const empty = setup(() => ({}), {}); expect(val(await empty.ai.answer(ask('anything', { findingId: 'f_1' }))).text).toBe('No documents have been indexed for this deal yet.'); expect(empty.calls.length).toBe(0);
     const unmarked = setup(() => ({ text: 'Nothing found on tax.', sources: [] }), { d1: [SIDE, MINUTES] }); expect(val(await unmarked.ai.answer(ask('What is the tax position?'))).text).toBe('Nothing found on tax.'); expect([unmarked.calls.length, unmarked.turns.length]).toEqual([0, 1]);   // nothing matches: no document is read, and the main session says so
     const garbled = setup(() => 'I am sorry, I cannot');
     const g = await garbled.ai.answer(ask('lock-up'));
@@ -1039,7 +1070,7 @@ describe('a kept conversation', () => {
   it('hybrid: search, read and answer go as tools, and a tool\'s result goes back in the next message', async () => {
     const s = setup(reader, undefined, { talks: true, turn: twoTurns, toolCalls: 'hybrid' }); const seen = spied(s);
     const r = val(await s.ai.answer(ask('What is the lock-up?')));
-    const tools = ['search', 'read', 'folder', 'brief', 'answer'];
+    const tools = ['search', 'read', 'folder', 'brief', 'add_questions', 'answer'];
     expect(seen.map((i) => i.tools?.map((t) => t.name))).toEqual([tools, tools]);
     expect(seen.every((i) => !i.results)).toBe(true);
     expect(seen[1].prompt).toMatch(/^You searched documents for “ratio”\./); expect(r.text).toBe('It is 1.25x.');
@@ -1077,8 +1108,8 @@ describe('a kept conversation', () => {
   it('native: a result goes back as its call\'s result, and the next question answers the last call first; a model that refuses tool results steps down to hybrid in the same conversation', async () => {
     const s = setup(reader, undefined, { talks: true, turn: twoTurns, toolCalls: 'native' }); const seen = spied(s);
     const one = val(await s.ai.answer(ask('What is the lock-up?')));
-    expect(seen[0].tools!.map((t) => t.name)).toEqual(['search', 'read', 'folder', 'brief', 'answer']);
-    expect(seen[0].system).toMatch(/^You are researching .*call one tool: search, read, folder, brief or answer\./s);
+    expect(seen[0].tools!.map((t) => t.name)).toEqual(['search', 'read', 'folder', 'brief', 'add_questions', 'answer']);
+    expect(seen[0].system).toMatch(/^You are researching .*call one tool: search, read, folder, brief, add_questions or answer\./s);
     expect(seen[0].results).toBeUndefined();
     expect(seen[1].results).toHaveLength(1);
     expect(seen[1].results![0].text).toMatch(/^You searched documents for “ratio”\./);
