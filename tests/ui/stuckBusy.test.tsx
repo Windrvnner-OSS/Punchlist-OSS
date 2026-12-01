@@ -151,6 +151,11 @@ describe('Add all unresolved, a retry that fails', () => {
     await vi.waitFor(() => expect(host.querySelector('#au-retry-out')).not.toBeNull());
     await click(button(host, '#au-retry-out'));
     expect(host.querySelector('#au-count')?.textContent).toBe('The model said no');
+    expect(host.querySelector('#au-retry-out')).not.toBeNull();
+    plan.retryUnresolved = async () => ({ ok: true, value: (preview: unknown) => ({ ...(preview as object), out: [] }) });
+    await click(button(host, '#au-retry-out'));
+    expect(host.querySelector('#au-retry-out')).toBeNull();
+    expect(host.querySelector('#au-count')?.textContent).not.toBe('The model said no');
   });
 });
 
