@@ -205,12 +205,13 @@ export async function submitQaImport(
       const message = 'This import already started. Its original choices have been restored.';
       return { ok: false, error: { kind: 'rejected', message }, restore: chosen.value.restore };
     }
-    const retained = chosen.value === saved ? {} : { ...current };
-    return await finishKeptSubmission(key, chosen.value, {
+    const submission = chosen.value;
+    const retained = submission === saved ? {} : { ...current };
+    return await settled(() => finishKeptSubmission(key, submission, {
       importRows: (submission) => resumeSubmission(store, dealId, submission),
       keepLog: (submission) => makeTheLog(store, dealId, submission),
       release: (correlation) => store.releaseImport(correlation),
-    }, retained);
+    }, retained));
   } finally {
     submitting.delete(key);
   }

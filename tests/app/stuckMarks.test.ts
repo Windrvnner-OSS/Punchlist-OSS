@@ -18,7 +18,8 @@ import { QaImportLayout } from '../../src/app/qaImportLayout';
 import { locate, openLocate, useLocated } from '../../src/app/relink';
 import { submitUnresolved } from '../../src/app/addUnresolved';
 import { ChecklistStanding } from '../../src/app/actions/checklistStanding';
-import { clearQaImport } from '../../src/app/qaImport';
+import { clearQaImport, loadQaImport, submitQaImport } from '../../src/app/qaImport';
+import { prepareImport } from '../../src/domain/importExport';
 import { readImportBytes, readImportFile, type ImportTable } from '../../src/app/transfer';
 import { fail, ok } from '../../src/domain/result';
 import { tableFrom } from '../../src/domain/sheets';
@@ -523,5 +524,24 @@ describe('releasing a kept Q&A import', () => {
     expect(cleared.ok).toBe(true);
     expect(opReads).toBe(2);
     expect(unhandled).toEqual([]);
+  });
+
+  it('is a failed result with its own text when completing the import rejects', async () => {
+    const made = make();
+    const dealId = await largeDeal(made);
+    const file = new File(['Question\nIs the lease assigned?\n'], 'Lender Q&A.csv');
+    const loaded = await loadQaImport(made.store, dealId, file);
+    if (!loaded.ok) throw new Error(loaded.error.message);
+    const { table, path } = loaded.value;
+    const choices = { mapping: table.mapping, path, mode: 'merge' as const, answered: false, makeLog: false, touched: false };
+    const repo = made.store.services.repo;
+    const list = repo.list.bind(repo);
+    repo.list = async (...args) => {
+      if (args[0] === 'op') throw new Error('release rejected');
+      return list(...args);
+    };
+    const rows = prepareImport(table.rows, table.mapping).rows;
+    const submitted = await submitQaImport(made.store, dealId, { table, choices }, rows);
+    expect(submitted.ok === false && submitted.error.message).toBe('release rejected');
   });
 });
