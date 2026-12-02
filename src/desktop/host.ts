@@ -10,6 +10,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { BRIDGED, type Available, type ServiceName } from '../shell/bridge';
 import { control } from '../control';
+import type { windowStorage } from '../backend/windowStorage';
+import type { KeptImports } from '../ports';
 import { ok, fail, type Result } from '../domain/result';
 
 /** the folder inside the person's OneDrive that holds the team's shared records (the control file's desktop.sharedFolder) */
@@ -46,6 +48,16 @@ export function serve(services: Services) {
     const s = services[service as ServiceName] as Record<string, unknown> | undefined;
     return s && typeof s[name] === 'function' ? (s[name] as Method).bind(s) : null;
   };
+  const refused = (service: string, name: string) => fail({
+    kind: 'failed', message: `The window asked for ${service}.${name}, which the app does not offer.`,
+  });
+  const invoke = (service: string, name: string, args: unknown) => {
+    const run = method(service, name);
+    return run && Array.isArray(args) ? run(...args) : refused(service, name);
+  };
+  const refusedCall = (error: unknown) => fail({
+    kind: 'failed', message: error instanceof Error ? error.message : String(error),
+  });
   return {
     describe(): Available {
       const out: Available = {};
@@ -53,9 +65,22 @@ export function serve(services: Services) {
       return out;
     },
     async call(service: string, name: string, args: unknown): Promise<unknown> {
-      const run = method(service, name);
-      if (!run || !Array.isArray(args)) return { ok: false, error: { kind: 'failed', message: `The window asked for ${service}.${name}, which the app does not offer.` } };
-      try { return await run(...args); } catch (e) { return { ok: false, error: { kind: 'failed', message: e instanceof Error ? e.message : String(e) } }; }
+      try { return await invoke(service, name, args); } catch (error) { return refusedCall(error); }
+    },
+    persist(service: string, name: string, args: unknown): unknown {
+      const offered = (service === 'local' && name === 'put') || (service === 'keptImports' && name === 'write');
+      if (!offered) return refused(service, name);
+      try { return invoke(service, name, args); } catch (error) { return refusedCall(error); }
+    },
+  };
+}
+
+export function windowServices({ local, keptImports }: ReturnType<typeof windowStorage>) {
+  return {
+    local: { snapshot: local.snapshot, put: local.put },
+    keptImports: {
+      async read() { return ok(await keptImports.read(() => {})); },
+      write(...args: Parameters<KeptImports['write']>) { return ok(keptImports.write(...args)); },
     },
   };
 }

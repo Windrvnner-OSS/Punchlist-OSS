@@ -13,16 +13,19 @@ const notWritten = (error: unknown) => ((error as { name?: string } | null)?.nam
 /** JSON in localStorage. A value that fails to parse reads as null rather than throwing. */
 export class BrowserLocal implements LocalStore {
   constructor(private ls: Storage = window.localStorage) {}
-  read(key: string) {
-    try {
-      const keptText = key === KEPT_TEXT_KEY;
-      const raw = this.ls.getItem(keptText ? KEPT_TEXT_STORAGE : NS + key);
-      if (!raw) return null;
-      const saved = JSON.parse(raw);
-      if (keptText) return saved;
-      return saved && saved.schema === 1 ? saved.data : null;
-    } catch { return null; }
+  private readValue(key: string) {
+    const keptText = key === KEPT_TEXT_KEY;
+    const raw = this.ls.getItem(keptText ? KEPT_TEXT_STORAGE : NS + key);
+    if (!raw) return null;
+    const saved = JSON.parse(raw);
+    if (keptText) return saved;
+    return saved && saved.schema === 1 ? saved.data : null;
   }
+
+  read(key: string) {
+    try { return this.readValue(key); } catch { return null; }
+  }
+
   write(key: string, value: unknown) {
     try {
       if (key === KEPT_TEXT_KEY) {

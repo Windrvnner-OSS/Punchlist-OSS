@@ -48,3 +48,13 @@ export function files(over: Partial<QaLogFiles> = {}) {
   };
   return { f, saves, reads, made };
 }
+
+export const firstWrittenLog = {
+  status: 'written', path: PATH, archive: 'Lender A Q&A 2026-11-15 1001.xlsx',
+  added: 0, answered: 1, updated: 0, changed: 0, kept: [], keptText: {}, clashed: [], unmerged: 0,
+};
+
+export const newCsvLog = {
+  name: 'Project Proseware Q&A log', file: 'Project Proseware Q&A log.csv',
+  folder: 'X:\\Deals\\Proseware\\Q&A v2', sheet: 'Sheet1', headerRow: 1,
+};

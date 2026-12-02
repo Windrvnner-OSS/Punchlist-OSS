@@ -10,6 +10,7 @@ import { MakeDealMemo } from './dealMemo';
 import { ApplyIssuesList, PreviewIssuesList } from './issuesList';
 import { ExportFindings } from './exportFindings';
 import { ExportQuestions } from './exportQuestions';
+import { KeepImportedLog } from './keepImportedLog';
 import { OpenGaps } from './openGaps';
 import { ApplyQaImport, PreviewQaImport } from './qaImport';
 import { GetDeal, ListDeals } from './readDeals';
@@ -26,4 +27,4 @@ export const ACTIONS = [CheckEverything, MakeDealMemo, DealBrief, OpenGaps, Chec
   ListFindings, GetFinding, ListChecklistItems, GetChecklistItem, ListDocuments, GetDocument,
   PreviewQaImport, ApplyQaImport, PreviewIssuesList, ApplyIssuesList, PreviewChecklistImport, ApplyChecklistImport,
   UndoChecklistImport, PreviewUnresolved, ApplyUnresolved,
-  ExportQuestions, ExportFindings, UpdateQaLog];
+  ExportQuestions, ExportFindings, KeepImportedLog, UpdateQaLog];

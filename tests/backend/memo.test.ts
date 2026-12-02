@@ -30,7 +30,7 @@ const isGroup = (c: Call) => c.prompt.startsWith('These are the open findings on
 function setup(rate: (c: Call, n: number) => unknown, sum: (c: Call, n: number) => unknown = () => ({ paragraphs: ['A solar project. The yield is above the advisor’s figure.'] }), shared = new Mem(), repo: MemRepo = memRepo(clock), pc = 'pc1', group: (c: Call) => unknown = () => ({ risks: [] })) {
   const rates: Call[] = []; const sums: Call[] = []; const groups: Call[] = [];
   const svc = new StandInService((c) => { const call = c as Call; const r = isRate(call) ? (rates.push(call), rate(call, rates.length)) : isGroup(call) ? (groups.push(call), group(call)) : (sums.push(call), sum(call, sums.length)); return typeof r === 'string' ? r : JSON.stringify(r); });
-  const docs: AiDocs = { records: () => [], wanted: async () => [] };
+  const docs: AiDocs = { attachedRoom: () => 'Attachments', records: () => [], wanted: async () => [] };
   const keeper = new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock });
   // retries without the waits
   const retry = { sleep: async () => {} };

@@ -3,13 +3,14 @@
  *
  * Both sides share the list below of what may cross: each service the Store uses and the methods it may call on it.
  * The main process serves them (src/desktop/host.ts `serve`); the window builds its services from them here
- * (`bridged`). Nothing else crosses: the window is given no Node, no paths to open and no way to call anything not listed.
+ * (`bridged`). The renderer gets the listed methods and may read a local import only after selecting it.
  *
  * The rules from docs/architecture.md that this file keeps:
  * - Every bridged method resolves to a `Result`. If the main process cannot be reached (the call rejects), the method
  *   resolves to `unreachable`, because the app has no handler for a rejected promise.
  * - An optional method the backend leaves out is left out here too, so its feature hides rather than fails.
- * - `repo.watch` and `conversations.watch` arrive over a channel from the main process to the window.
+ * - Repository, conversation, and local changes arrive over the watch channel.
+ * - Window data writes are acknowledged synchronously so a close can wait for them.
  * - `fs.pathFor` answers synchronously (Electron's webUtils, in the preload).
  */
 import { failedAs, fail } from '../domain/result';
@@ -30,14 +31,16 @@ export const BRIDGED = {
   sheets: ['read', 'write', 'document', 'text'],
   qaLogs: ['read', 'save', 'create', 'settle'],
   session: ['load'],
+  local: ['snapshot', 'put'],
+  keptImports: ['read', 'write'],
   conversations: ['load', 'save'],
-  fs: ['pickFolders', 'save', 'pickSave', 'writePicked', 'openPicked'],
+  fs: ['pickFolders', 'readPath', 'save', 'pickSave', 'writePicked', 'openPicked'],
   place: ['get', 'pick', 'use'],
   signin: ['status', 'signIn', 'paste'],
 } as const satisfies Record<string, readonly string[]>;
 export type ServiceName = keyof typeof BRIDGED;
 /** the services whose changes the main process sends to the window as they happen */
-export const WATCHED = ['repo', 'conversations'] as const;
+export const WATCHED = ['repo', 'conversations', 'local'] as const;
 export type Watched = (typeof WATCHED)[number];
 
 /** Which of the listed methods the backend really has, per service. A service it does not have at all is absent. */
@@ -52,8 +55,8 @@ export interface BridgeApi {
   on(service: Watched, listener: (change: unknown) => void): () => void;
   /** the path of a file dropped or picked in the window */
   pathFor(file: File): string;
-  /** Ask Chromium to write the saved drafts to disk (#825). */
-  flushKeptText(): void;
+  /** Durably write window data before the renderer can go away (#825). */
+  persist(service: 'local' | 'keptImports', method: 'put' | 'write', args: unknown[]): unknown;
 }
 
 export interface BridgedServices {
@@ -97,6 +100,7 @@ export function bridged(api: BridgeApi, available: Available): BridgedServices {
     fs: {
       pickFolders: (fsSide.pickFolders as FileSystem['pickFolders']) ?? null,
       pathFor: (file: File) => api.pathFor(file),
+      ...(fsSide.readPath ? { readPath: fsSide.readPath as FileSystem['readPath'] } : {}),
       save: (fsSide.save as FileSystem['save']) ?? (async () => fail({ kind: 'failed', message: 'Couldn’t save the file' })),
       ...(fsSide.pickSave && fsSide.writePicked ? { pickSave: fsSide.pickSave as FileSystem['pickSave'], writePicked: fsSide.writePicked as FileSystem['writePicked'], ...(fsSide.openPicked ? { openPicked: fsSide.openPicked as FileSystem['openPicked'] } : {}) } : {}),
     },

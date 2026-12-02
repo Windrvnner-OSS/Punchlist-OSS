@@ -41,6 +41,7 @@ import { num } from './counts';
 import { bindTipTime } from './tip';
 import { closeFindOnEscape, openFindOnCtrlF } from './docFind';
 import { openNewDeal } from '../app/dealFolders';
+import { BootFailed } from './bootFailed';
 
 export function App({ store }: { store: Store }) {
   useLayoutEffect(() => bindTipTime(store), [store]);
@@ -120,7 +121,15 @@ function Shell() {
         <Rail />
         <section class="stage">
           <main class={`view homeview ${r.name !== 'home' ? 'top' : ''} ${scope ? 'chatview' : ''}`} id="view" tabIndex={-1}>
-            {s.boot.error && !ready ? <BootFailed message={s.boot.error} /> : !ready ? <BootShell /> : r.name === 'home' ? <Home /> : scope ? <ConversationPage scope={scope} /> : !routeDeal ? <NotFound /> : r.name === 'qa' ? <QaPage key={routeDeal.id} dealId={routeDeal.id} /> : r.name === 'overview' ? <OverviewPage key={routeDeal.id} dealId={routeDeal.id} /> : r.name === 'checklist' ? <ChecklistPage key={routeDeal.id} dealId={routeDeal.id} /> : <DealPage key={routeDeal.id} dealId={routeDeal.id} />}
+            {s.boot.error && !ready ? <BootFailed message={s.boot.error} retry={() => store.retryBoot()} />
+              : !ready ? <BootShell />
+              : r.name === 'home' ? <Home />
+              : scope ? <ConversationPage scope={scope} />
+              : !routeDeal ? <NotFound />
+              : r.name === 'qa' ? <QaPage key={routeDeal.id} dealId={routeDeal.id} />
+              : r.name === 'overview' ? <OverviewPage key={routeDeal.id} dealId={routeDeal.id} />
+              : r.name === 'checklist' ? <ChecklistPage key={routeDeal.id} dealId={routeDeal.id} />
+              : <DealPage key={routeDeal.id} dealId={routeDeal.id} />}
             {/* keyed by deal: going to another deal starts its pages afresh, so a rename box or a half-typed field never carries over to the wrong deal */}
           </main>
           {ready && scope && scopeValid(s, scope) === true && <Composer scope={scope} />}
@@ -162,32 +171,6 @@ function BootShell() {
     aria-label="Ask" /><div class="bar" /></form></div></div>;
 }
 
-/** Start-up failed for a reason other than a lost connection (which the offline bar covers): say what, and offer Retry. */
-function BootFailed({ message }: { message: string }) {
-  const store = useStore(); const [busy, setBusy] = useState(false);
-  return (
-    <div class="home firstrun" role="alert">
-      <div class="center">
-        <h1 class="ttl">Punchlist couldn’t start</h1>
-        <p class="fr-line" id="boot-error">
-          {message}{' '}
-          <button
-            type="button"
-            class="linkb"
-            id="boot-retry"
-            disabled={busy}
-            onClick={async () => {
-              setBusy(true);
-              await store.retryBoot().finally(() => setBusy(false));
-            }}
-          >
-            Retry
-          </button>
-        </p>
-      </div>
-    </div>
-  );
-}
 
 function NotFound() {
   return (
@@ -205,7 +188,9 @@ function NotFound() {
 function Rail() {
   const store = useStore(); const s = useAppState(); const ro = useContext(ReadOnlyContext);
   // which groups are unfolded is one of the person's view choices: it is kept with the others, so a reload does not unfold them
-  const open = s.prefs.railOpen; const setOpen = (next: Record<string, boolean>) => store.setPrefs({ railOpen: next });
+  const open = s.prefs.railOpen;
+  const setOpen = (group: string, expanded: boolean) =>
+    store.setPrefs(({ railOpen }) => ({ railOpen: { ...railOpen, [group]: expanded } }));
   const r = s.ui.route; const cur = 'dealId' in r && r.dealId ? r.dealId : null;
   const groups = railDealGroups(s);
   // the group holding the deal on screen opens when you arrive there or it moves group; after that it folds like any other
@@ -218,7 +203,7 @@ function Rail() {
     const reopened = cur === startedOn.current; startedOn.current = null;
     const o = store.get().prefs.railOpen;
     if (o[curGroup] || (reopened && o[curGroup] === false)) return;
-    setOpen({ ...o, [curGroup]: true });
+    setOpen(curGroup, true);
   }, [cur, curGroup]);
   const scope = scopeOfRoute(r);
   const queued = scope && (scope.kind === 'finding' || scope.kind === 'question') && scopeValid(s, scope) === true ? scope : null;
@@ -241,7 +226,7 @@ function Rail() {
         {/* a group shows once it has a deal */}
         {groups.map(({ group, label, deals }) => (
           <RailGroup key={group} label={label} deals={deals}
-            open={!!open[group]} toggle={() => setOpen({ ...open, [group]: !open[group] })} cur={cur} />))}
+            open={!!open[group]} toggle={() => setOpen(group, !open[group])} cur={cur} />))}
         </>}
       </nav>
       <AccountRow />

@@ -21,7 +21,7 @@ import type { ImportLocation, ImportTable } from './transfer';
 
 type Busy = '' | 'reading' | 'asking' | 'reviewing' | 'importing';
 type Initial = { layer?: Layer; name?: string; fresh?: boolean };
-type SourceFile = Parameters<typeof loadChecklistSource>[1];
+type SourceFile = Exclude<Parameters<typeof loadChecklistSource>[1], string>;
 
 /** `set` with `at` added, or taken out if it was in */
 function toggled(set: Set<number>, at: number): Set<number> {

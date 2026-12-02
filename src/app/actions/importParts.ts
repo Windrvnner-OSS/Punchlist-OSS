@@ -1,6 +1,8 @@
 /** What the import actions share (#1627). */
-import type { z } from 'zod';
+import { z } from 'zod';
 import type { Store } from '../store';
+
+export const ImportPath = z.string().min(1).describe('The full path of the import file');
 
 /** A paste of no words holds no list, and so nothing to import. */
 export const hasWords = (text: string) => text.trim() !== '';

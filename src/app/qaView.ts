@@ -141,12 +141,13 @@ export function openQuestionFor(state: State, dealId: string) {
 }
 
 export function keepOpenQuestion(store: Store, dealId: string, questionId: string | null) {
-  const all = store.get().prefs.qaOpen;
-  if ((all[dealId] ?? null) === questionId) return;
-  const next = { ...all };
-  if (questionId) next[dealId] = questionId;
-  else delete next[dealId];
-  store.setPrefs({ qaOpen: next });
+  if ((store.get().prefs.qaOpen[dealId] ?? null) === questionId) return;
+  store.setPrefs(({ qaOpen }) => {
+    const next = { ...qaOpen };
+    if (questionId) next[dealId] = questionId;
+    else delete next[dealId];
+    return { qaOpen: next };
+  });
 }
 
 /** Where each field the Q&A log holds shows in a row: its column's class. A field with no column marks the question. */

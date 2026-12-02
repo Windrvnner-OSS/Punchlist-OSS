@@ -17,7 +17,7 @@ import {
 import { suggestMapping } from '../../src/domain/importExport';
 import { ok, fail } from '../../src/domain/result';
 import type { QaLogFiles } from '../../src/ports';
-import { columns, files, headers, importedLog, LOG, PATH } from './qaLogFixture';
+import { columns, files, firstWrittenLog, newCsvLog, headers, importedLog, LOG, PATH } from './qaLogFixture';
 
 let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 15, 10, 0, 0, t++)).toISOString() };
 let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(seq++).padStart(7, '0')}` };
@@ -108,7 +108,7 @@ describe('a deal\'s Q&A log', () => {
     const { f, saves, reads } = files(); const { store, dealId, asked } = await make(f);
     const [q1, q2] = dealQuestions(store.get(), dealId);
     await store.dispatch(SetResponse, { dealId, questionId: q1.id, response: '1.20x' });
-    expect(await exportQaLog(store, dealId)).toEqual({ ok: true, value: { status: 'written', archive: 'Lender A Q&A 2026-11-15 1001.xlsx', added: 0, answered: 1, updated: 0, changed: 0, kept: [], keptText: {}, clashed: [], unmerged: 0 } });
+    expect(await exportQaLog(store, dealId)).toEqual({ ok: true, value: firstWrittenLog });
     expect(reads[0]).toEqual({ folder: 'X:\\Deals\\Proseware\\Q&A', file: 'Lender A Q&A.xlsx' });
     expect(saves[0]).toEqual({ folder: 'X:\\Deals\\Proseware\\Q&A', file: 'Lender A Q&A.xlsx', sheet: 'Log', stamp: 's1', steps: [{ kind: 'cell', row: 1, col: 2, value: '1.20x' }] });
     expect(logOf(store, dealId)!.last).toMatchObject({
@@ -494,7 +494,7 @@ describe('a deal\'s Q&A log', () => {
     const { f, made } = files(); const { store, dealId, asked } = await make(f, ['X:\\Deals\\Proseware\\Q&A v2'], null);
     expect(await exportQaLog(store, dealId)).toMatchObject({ ok: true, value: { status: 'written', created: true } });
     expect(asked).toEqual([1]); expect(made.map((m) => [m.folder, m.file])).toEqual([['X:\\Deals\\Proseware\\Q&A v2', 'Project Proseware Q&A log.csv']]);
-    expect(logOf(store, dealId)).toMatchObject({ name: 'Project Proseware Q&A log', file: 'Project Proseware Q&A log.csv', folder: 'X:\\Deals\\Proseware\\Q&A v2', sheet: 'Q&A log', headerRow: 1 });
+    expect(logOf(store, dealId)).toMatchObject(newCsvLog);
   });
   it('is not made when the person cancels the folder picker', async () => {
     const { f, made } = files(); const { store, dealId } = await make(f, [], null);
