@@ -320,6 +320,14 @@ describe('a check run stops using tools once the same call has been refused twic
     expect(seen.prompts).toHaveLength(3);
   });
 
+  it('a page past the last of a folder, or of a find, asked twice, ends the tools', async () => {
+    for (const past of [folder('Finance', 9), find('Finance', 9)]) {
+      const { kit, seen } = kitWith(insists(past));
+      expect((await agent(kit, 25).check(question())).outcome).toBe('answered');
+      expect(seen.prompts).toHaveLength(3);
+    }
+  });
+
   it('a read of names that are not there, asked twice, ends the tools', async () => {
     const { kit, seen } = kitWith(insists({ tool: 'read', docs: ['Missing.pdf'] }));
     expect((await agent(kit, 25).check(question())).outcome).toBe('answered');
