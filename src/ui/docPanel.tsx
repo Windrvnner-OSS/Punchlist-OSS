@@ -272,7 +272,7 @@ export function DocPanel({ dealId, docs, index, aside, headed }: {
   const page = state.pages[pageKeyFor(dealId, current)];
   const paged = !(isView(page) && page.kind === 'sheet');
   const pages = usePageTurns(store, docs, current, page);
-  const find = useFind(pages.url, pages.pageCount, pages.shown, pages.goToPage);
+  const find = useFind(docKey(current), pages.url, pages.pageCount, pages.shown, pages.goToPage);
   const docChanged = [dealId, current.doc, current.docId, current.loc];
   useEffect(() => {
     void loadPage(store, dealId, current);

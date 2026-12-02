@@ -135,11 +135,12 @@ it('splits a page’s matches into the current one and the others, leaving out a
 });
 
 it('keeps the document being searched while another citation of it loads, and drops it for another document', () => {
-  const held = { url: 'a.pdf', pageCount: 9 };
-  expect(heldDocument(held, 'a.pdf', 9)).toEqual(held);
-  expect(heldDocument(held, null, null)).toEqual(held);
-  expect(heldDocument(held, 'a.pdf', null)).toEqual(held);
-  expect(heldDocument(held, 'b.pdf', null)).toBeNull();
-  expect(heldDocument(held, 'b.pdf', 4)).toEqual({ url: 'b.pdf', pageCount: 4 });
-  expect(heldDocument(null, null, null)).toBeNull();
+  const held = { docId: 'a', url: 'a.pdf', pageCount: 9 };
+  expect(heldDocument(held, 'a', 'a.pdf', 9)).toEqual(held);
+  expect(heldDocument(held, 'a', null, null)).toEqual(held);
+  expect(heldDocument(held, 'a', 'a.pdf', null)).toEqual(held);
+  expect(heldDocument(held, 'b', null, null)).toBeNull();
+  expect(heldDocument(held, 'b', 'b.pdf', null)).toBeNull();
+  expect(heldDocument(held, 'b', 'b.pdf', 4)).toEqual({ docId: 'b', url: 'b.pdf', pageCount: 4 });
+  expect(heldDocument(null, 'a', null, null)).toBeNull();
 });

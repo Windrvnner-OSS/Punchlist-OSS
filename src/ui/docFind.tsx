@@ -41,10 +41,10 @@ function useFindEvents(setOpen: (open: boolean) => void) {
  * The find pill's state for the document at `url` (null when it has no pages to search): the typed words, the matches
  * on every page, and the current one. A new keystroke, document or page count starts the search again.
  */
-export function useFind(shownUrl: string | null, shownPages: number | null, shown: number | null,
+export function useFind(docId: string, shownUrl: string | null, shownPages: number | null, shown: number | null,
   goToPage: (page: number) => void) {
   const held = useRef<HeldDocument | null>(null);
-  held.current = heldDocument(held.current, shownUrl, shownPages);
+  held.current = heldDocument(held.current, docId, shownUrl, shownPages);
   const url = held.current?.url ?? null;
   const pageCount = held.current?.pageCount ?? null;
   const [open, setOpen] = useState(false);
