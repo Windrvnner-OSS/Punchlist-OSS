@@ -901,7 +901,16 @@ details.prev{margin-top:14px;border-top:1px solid var(--line);padding-top:10px}d
 .xfoot .err{color:var(--ink-2)}
 .docnav .docname{height:auto;min-height:30px;padding:3px 12px}.docnav .docname .dn{display:flex;flex-direction:column;align-items:flex-start;line-height:1.15}.docnav .docname small{font-size:11px;color:var(--ink-3);font-weight:400}
 .page .loading{color:var(--paper-muted);font:13px var(--body)}
-.page.pdf{padding:0;min-height:0;display:flex;flex-direction:column}.page.pdf canvas{display:block;width:100%}.page.pdf .pg{margin:0;padding:8px 16px}
+.page.pdf{position:relative;padding:0;min-height:0;display:flex;flex-direction:column}
+/* the page's text over its picture: invisible, but selectable, copyable and findable */
+.page.pdf .textLayer{
+  --scale-factor:1;position:absolute;top:0;left:0;transform-origin:0 0;overflow:clip;line-height:1;text-size-adjust:none
+}
+.page.pdf .textLayer :is(span,br){position:absolute;transform-origin:0 0;white-space:pre;color:transparent;cursor:text}
+/* the cited quote: the layer multiplies with the picture, so the marked words stay as dark as the rest */
+.page.pdf .textLayer{mix-blend-mode:multiply}
+::highlight(quote){background:var(--paper-hl);color:transparent}
+.page.pdf canvas{display:block;width:100%}.page.pdf .pg{margin:0;padding:8px 16px}
 .sheet th.hc{color:var(--paper-ink)}
 .docstage .docbody .sheet{margin-left:var(--pl,0px);width:var(--pw,720px);min-width:0;box-shadow:var(--shadow-page);font-size:13px}.docstage .docbody .sheet td,.docstage .docbody .sheet th{white-space:normal}.docstage .docbody .sheet td.hl{box-shadow:inset 0 0 0 2px var(--paper-mark)}
 
