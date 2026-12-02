@@ -87,6 +87,26 @@ describe("each PC's word index", () => {
     fs.writeFileSync(path.join(d, 'words5-deal.jsonl'), '{"d":"x","n":1,"t":"","w":"turbine:1"}\n');
     expect(wordIndex(nodeFolder(d)).has('deal', 'x')).toBe(false);
   });
+  it('removes the index files of older versions of a deal it opens, and only those', () => {
+    const d = dir();
+    const old = ['words-deal.jsonl', 'words2-deal.jsonl', 'words3-deal.jsonl', 'words4-deal.jsonl', 'words5-deal.jsonl'];
+    const kept = [
+      'words6-other.jsonl', 'words5-other.jsonl', 'words5-x-deal.jsonl', 'notes-deal.jsonl', 'deal.jsonl',
+    ];
+    for (const name of [...old, ...kept]) fs.writeFileSync(path.join(d, name), '');
+    const ix = wordIndex(nodeFolder(d));
+    ix.add('deal', 'x', countWords('Turbine supply agreement.'));
+    expect(fs.readdirSync(d).sort()).toEqual([...kept, 'words6-deal.jsonl'].sort());
+    expect(ix.has('deal', 'x')).toBe(true);
+  });
+  it('keeps working when an old index file cannot be removed', () => {
+    const d = dir();
+    fs.writeFileSync(path.join(d, 'words5-deal.jsonl'), '');
+    const folder = { ...nodeFolder(d), remove: () => { throw new Error('EPERM'); } };
+    const ix = wordIndex(folder);
+    ix.add('deal', 'x', countWords('Turbine supply agreement.'));
+    expect(ix.has('deal', 'x')).toBe(true);
+  });
   it('does not read a words3 index (most-used words, #1147) or a words4 one (words kept marks)', () => {
     const d = dir();
     fs.writeFileSync(path.join(d, 'words3-deal.jsonl'), '{"d":"x","n":1,"t":"","w":"turbine:1"}\n');

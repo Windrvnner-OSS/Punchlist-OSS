@@ -83,5 +83,6 @@ export function nodeFolder(dir: string, waits = BUSY_WAITS): Folder {
       whenFree(name, left, () => fs.writeFileSync(temporary, text, { flush: true }));
       replaceWorkingFile(name, temporary, left);
     },
+    remove: (name) => whenFree(name, budget(name), () => fs.rmSync(at(name), { force: true })),
   };
 }

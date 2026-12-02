@@ -30,7 +30,12 @@ import {
 } from '../domain/recovered';
 
 /** A folder, as much of one as this needs. `size` is in bytes, -1 for no such file. `append` and `write` may throw; a full disk throws with code ENOSPC. */
-export interface Folder { list(): string[]; size(name: string): number; read(name: string): string | null; append(name: string, text: string): void; write(name: string, text: string): void }
+export interface Folder {
+  list(): string[]; size(name: string): number; read(name: string): string | null;
+  append(name: string, text: string): void; write(name: string, text: string): void;
+  /** delete a file, when the folder can (a local folder on disk can); no error when it is not there */
+  remove?(name: string): void;
+}
 
 /** a held change made this long ago whose base has still not come is taken as lost: the day after which a wait no
  * longer lights the avatar */

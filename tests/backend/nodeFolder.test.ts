@@ -169,3 +169,27 @@ describe('a folder on disk, when the disk takes only part of a write (#126)', ()
     expect(fs.readFileSync(path.join(dir, 'f'), 'utf8')).toBe('tw');
   });
 });
+
+describe('a folder on disk, removing a file', () => {
+  it('deletes it, and a file that is not there is no error', () => {
+    const dir = tmp();
+    const f = nodeFolder(dir);
+    f.write('a.jsonl', 'x');
+    f.remove?.('a.jsonl');
+    f.remove?.('a.jsonl');
+    expect(f.list()).toEqual([]);
+  });
+  it('tries a file held for a moment again (EBUSY)', () => {
+    const dir = tmp();
+    const f = nodeFolder(dir, [1, 1, 1]);
+    f.write('a.jsonl', 'x');
+    let left = 2;
+    const real = fs.rmSync.bind(fs);
+    vi.spyOn(fs, 'rmSync').mockImplementation(((...a: any[]) => {
+      if (String(a[0]).endsWith('a.jsonl') && left-- > 0) throw held('EBUSY', 'rmSync');
+      return (real as any)(...a);
+    }) as any);
+    f.remove?.('a.jsonl');
+    expect(fs.existsSync(path.join(dir, 'a.jsonl'))).toBe(false);
+  });
+});

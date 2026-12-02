@@ -170,6 +170,19 @@ function bodyScores(pages: DealPages, q: Set<string>, docs: Given): Map<string, 
   return out;
 }
 
+/**
+ * Delete a deal's index files of older versions (`words<N>-<deal id>.jsonl`, #1683): they are never read again, and
+ * each holds a copy of the deal's words. A file that cannot be removed now is tried at the next start.
+ */
+function removeOlderFiles(local: Folder, dealId: string, current: string): void {
+  const ending = `-${dealId}.jsonl`;
+  for (const name of local.list()) {
+    const older = name !== current && name.endsWith(ending) && /^words\d*$/.test(name.slice(0, -ending.length));
+    if (!older) continue;
+    try { local.remove?.(name); } catch { /* removed at the next start */ }
+  }
+}
+
 export function wordIndex(local: Folder): WordIndex {
   const deals = new Map<string, DealPages>();
   // the name carries the index's version: an index built under older rules is not read, so each document is read again
@@ -181,6 +194,7 @@ export function wordIndex(local: Folder): WordIndex {
     if (pages) return pages;
     pages = new DealPages();
     deals.set(dealId, pages);
+    removeOlderFiles(local, dealId, file(dealId));
     for (const line of (local.read(file(dealId)) ?? '').split('\n')) {
       if (!line.trim()) continue;
       // a line cut short when the PC stopped: that document is read again
