@@ -27,14 +27,22 @@ exec /usr/bin/timeout "$limit"e-2 "$@"
 `;
 
 const packageCommand = String.raw`
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readdirSync, writeFileSync } from 'node:fs';
 import { setTimeout } from 'node:timers/promises';
 
 process.on('SIGTERM', () => {});
 const args = process.argv.slice(2);
 const command = args.join(' ');
-const { PUNCHLIST_APT_CALLS, PUNCHLIST_APT_STALL } = process.env;
+const { PUNCHLIST_APT_CALLS, PUNCHLIST_APT_STALL, PUNCHLIST_APT_ARCHIVES, PUNCHLIST_APT_CACHE_DIR } = process.env;
 appendFileSync(PUNCHLIST_APT_CALLS, command + '\n');
+const listing = (dir) => (existsSync(dir) ? readdirSync(dir).sort().join(',') : '');
+// what the archive held when a download ran, and what the cache held when the real install ran
+if (command.includes('--download-only')) {
+  appendFileSync(PUNCHLIST_APT_CALLS, 'archive at download: ' + listing(PUNCHLIST_APT_ARCHIVES) + '\n');
+  writeFileSync(PUNCHLIST_APT_ARCHIVES + '/fetched.deb', 'fetched');
+} else if (command.startsWith('apt-get install')) {
+  appendFileSync(PUNCHLIST_APT_CALLS, 'cache at install: ' + listing(PUNCHLIST_APT_CACHE_DIR) + '\n');
+}
 if (PUNCHLIST_APT_STALL && command.startsWith(PUNCHLIST_APT_STALL)) {
   await setTimeout(3_000);
   appendFileSync(PUNCHLIST_APT_CALLS, 'finished ' + command + '\n');
@@ -46,7 +54,7 @@ if (PUNCHLIST_APT_STALL && command.startsWith(PUNCHLIST_APT_STALL)) {
 /** The real tools a script step needs to copy files; everything else on the path is a stand-in. */
 const copyTools = { cp: '/bin/cp', mkdir: '/bin/mkdir', chown: '/bin/chown', id: '/usr/bin/id' };
 
-/** A run of the installer; `cache` and `archives` hold package files by name, and `status` is the exit code it should give. */
+/** A run of the installer: `cache` and `archives` hold package files by name; `status` is the exit code expected. */
 function runInstaller(context, { stall = '', status = 1, cache, archives } = {}) {
   const room = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-apt-'));
   context.after(() => fs.rmSync(room, { recursive: true, force: true }));
@@ -57,9 +65,9 @@ function runInstaller(context, { stall = '', status = 1, cache, archives } = {})
   const archiveDir = path.join(room, 'archives');
   fs.mkdirSync(bin);
   fs.mkdirSync(archiveDir);
-  for (const name of archives ?? []) fs.writeFileSync(path.join(archiveDir, name), '');
+  for (const [name, text] of Object.entries(archives ?? {})) fs.writeFileSync(path.join(archiveDir, name), text);
   if (cache) fs.mkdirSync(cacheDir);
-  for (const name of cache ?? []) fs.writeFileSync(path.join(cacheDir, name), '');
+  for (const [name, text] of Object.entries(cache ?? {})) fs.writeFileSync(path.join(cacheDir, name), text);
   fs.writeFileSync(calls, '');
   fs.writeFileSync(stub, packageCommand);
   fs.writeFileSync(path.join(bin, 'sudo'), '#!/bin/sh\nexec "$@"\n', { mode: 0o755 });
@@ -81,6 +89,7 @@ function runInstaller(context, { stall = '', status = 1, cache, archives } = {})
       PUNCHLIST_APT_CALLS: calls,
       PUNCHLIST_APT_STALL: stall,
       PUNCHLIST_APT_ARCHIVES: archiveDir,
+      PUNCHLIST_APT_CACHE_DIR: cacheDir,
       ...(cache ? { PUNCHLIST_APT_CACHE: cacheDir } : {}),
     },
   });
@@ -88,7 +97,16 @@ function runInstaller(context, { stall = '', status = 1, cache, archives } = {})
   const log = fs.readFileSync(calls, 'utf8');
   assert.doesNotMatch(log, /^finished /m, `The stalled command reached the end of its wait\n${log}`);
   assert.equal(result.status, status, result.stdout + result.stderr);
-  return { calls: log.trimEnd().split('\n'), cached: fs.existsSync(cacheDir) ? fs.readdirSync(cacheDir) : [], archived: fs.readdirSync(archiveDir) };
+  const lines = log.trimEnd().split('\n');
+  const seen = (what) => lines.filter((line) => line.startsWith(what)).map((line) => line.slice(what.length));
+  return {
+    calls: lines.filter((line) => !/^(archive at download|cache at install):/.test(line)),
+    archiveAtDownload: seen('archive at download: '),
+    cacheAtInstall: seen('cache at install: '),
+    cached: fs.existsSync(cacheDir) ? fs.readdirSync(cacheDir).sort() : [],
+    archived: fs.readdirSync(archiveDir).sort(),
+    textOf: (dir, name) => fs.readFileSync(path.join(dir === 'archive' ? archiveDir : cacheDir, name), 'utf8'),
+  };
 }
 
 const runCalls = (context, options) => runInstaller(context, options).calls;
@@ -116,14 +134,28 @@ test('installs once the download has finished', (context) => {
   assert.deepEqual(runCalls(context, { status: 0 }), [update, download, install]);
 });
 
-test('puts cached packages in the archive before the download and the downloaded ones in the cache after it', (context) => {
-  const run = runInstaller(context, { status: 0, cache: ['old.deb'], archives: ['new.deb'] });
-  assert.deepEqual(run.calls, [update, download, install]);
-  assert.deepEqual(run.archived.sort(), ['new.deb', 'old.deb']);
-  assert.deepEqual(run.cached.sort(), ['new.deb', 'old.deb']);
+test('puts cached packages in the archive before the download runs', (context) => {
+  const run = runInstaller(context, { status: 0, cache: { 'old.deb': '' } });
+  assert.deepEqual(run.archiveAtDownload, ['old.deb']);
 });
 
-test('leaves a package that is not downloaded out of the cache when the download is cut off', (context) => {
-  const run = runInstaller(context, { stall: download, cache: [], archives: ['half.deb'] });
+test('keeps what the download fetched in the cache before the install runs', (context) => {
+  const run = runInstaller(context, { status: 0, cache: { 'old.deb': '' } });
+  assert.deepEqual(run.cacheAtInstall, ['fetched.deb,old.deb']);
+  assert.deepEqual(run.cached, ['fetched.deb', 'old.deb']);
+});
+
+test('does not let a cached package replace one the archive already holds', (context) => {
+  const run = runInstaller(context, { status: 0, cache: { 'same.deb': 'cached' }, archives: { 'same.deb': 'fresh' } });
+  assert.equal(run.textOf('archive', 'same.deb'), 'fresh');
+});
+
+test('runs with no cache directory set', (context) => {
+  const run = runInstaller(context, { status: 0 });
   assert.deepEqual(run.cached, []);
+});
+
+test('leaves the cache unchanged when the download is cut off', (context) => {
+  const run = runInstaller(context, { stall: download, cache: { 'old.deb': '' }, archives: { 'half.deb': '' } });
+  assert.deepEqual(run.cached, ['old.deb']);
 });
