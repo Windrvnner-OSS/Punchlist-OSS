@@ -13,8 +13,8 @@
  * is in the document's name or folder path and 4 when it is in the title (rare among documents), plus its best pages:
  * each page is scored by BM25's term weight for how often it uses a word (which grows with use and levels off near 2,
  * and holds no page's length against it), each word weighed by how rare it is among pages. A document adds up its
- * `limits.pagesCounted` best pages, so a clause on one page of a long agreement counts as much as the same page of a short
- * document, and an agreement whose contents page names the clause as well as its text counts both.
+ * `limits.pagesCounted` best pages, so a clause on one page of a long agreement counts as much as the same page of a
+ * short document, and an agreement whose contents page names the clause as well as its text counts both.
  */
 import { control } from '../control';
 import type { Folder } from './logRepository';
