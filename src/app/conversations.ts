@@ -459,7 +459,10 @@ export function conversationDocs(s: State, scope: Scope): DocRef[] {
   const add = (src: Source, from: string, ask?: string) => {
     const page = pageKey(src.loc || ''); const ex = out.find((x) => docKey(x) === docKey(src) && x.page === page);
     if (ex) {
-      if (src.loc && !ex.locs.includes(src.loc)) { ex.locs.push(src.loc); ex.loc = ex.locs.join(' · '); }
+      if (src.loc && !ex.locs.includes(src.loc)) {
+        ex.locs.push(src.loc);
+        ex.loc = ex.locs.join(' · ');
+      }
       if (ex.quote !== src.quote) delete ex.quote;      // two passages on one page: neither is marked
       return;
     }
