@@ -7,7 +7,9 @@ import { mockAi, mockDocuments, mockSession, mockFirstPass, type MockOptions } f
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateQuestion } from '../../src/app/commands/questions';
 import { RequestDraft } from '../../src/app/commands/drafts';
-import { ask, conversationDocs, findCitingPage, findDoc, findDraftEntry, convKey } from '../../src/app/conversations';
+import {
+  ask, conversationDocs, quoteForPage, findCitingPage, findDoc, findDraftEntry, convKey,
+} from '../../src/app/conversations';
 import { dealFindings, dealQuestions } from '../../src/app/state';
 import { menuSections, readingNavigation } from '../../src/app/citations';
 
@@ -37,6 +39,32 @@ async function deal(m: ReturnType<typeof make>, name: string) {
 }
 
 describe('what the reading list covers', () => {
+  it('marks a quote only on the page the citation names', () => {
+    const ref = { loc: 'p. 3 · p. 9', quote: 'cash sweep' };
+    expect(quoteForPage(ref, 3)).toBe('cash sweep');
+    expect(quoteForPage(ref, 9)).toBeUndefined();
+    expect(quoteForPage({ loc: 'p. 3' }, 3)).toBeUndefined();
+  });
+
+  it('carries a source’s quote to its entry, and drops it when two quotes cite one page', async () => {
+    const fixture = make();
+    const dealId = await deal(fixture, 'Datum');
+    const scope = { kind: 'deal' as const, dealId };
+    const cite = (loc: string, quote?: string) => ({
+      doc: 'Credit Agreement.pdf', docId: 'doc_1', loc, ...(quote ? { quote } : {}),
+    });
+    fixture.store.setThread(convKey(scope), [
+      { id: 'm1', role: 'me', text: 'Cash sweep?', state: 'done', at: clock.now() },
+      {
+        id: 'm2', role: 'ai', text: 'See these.', state: 'done', at: clock.now(),
+        sources: [cite('p. 3', 'first quote'), cite('p. 3', 'second quote'), cite('p. 5', 'only quote'), cite('p. 7')],
+      } as any,
+    ]);
+    const docs = conversationDocs(fixture.store.get(), scope);
+    expect(docs.map((d) => [d.loc, d.quote]))
+      .toEqual([['p. 3', undefined], ['p. 5', 'only quote'], ['p. 7', undefined]]);
+  });
+
   it('on a finding it is the finding’s own sources, however many follow-up questions are asked', async () => {
     const m = make(); const dealId = await deal(m, 'Datum');
     const f = dealFindings(m.store.get(), dealId).find((x) => /Lock-up/.test(x.title))!; const other = dealFindings(m.store.get(), dealId).find((x) => x.id !== f.id)!;

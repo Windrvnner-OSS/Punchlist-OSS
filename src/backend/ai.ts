@@ -75,7 +75,7 @@ import type { Compare } from './sameSplit';
 import { tokens, fold, indexWords } from './words';
 import type { WordIndex } from './wordIndex';
 import { families, type Draft } from './families';
-import { roomPath } from './roomPath';
+import { foldersNamed, roomPath, shownPath } from './roomPath';
 import { foldersOf, matchFolders, inside } from './folderList';
 import { cleanDrafts, againstOf, type Against } from './blacklines';
 import { coreSet, shortNamesIn } from './core';
@@ -92,7 +92,7 @@ import {
   unknownValuesReason,
   unshownIdsReason, unshownPairsReason,
 } from './recordIds';
-import type { DealDoc, Looked, QuestionRecord, Unusable } from './agentKit';
+import type { DealDoc, FolderFound, Looked, QuestionRecord, Unusable } from './agentKit';
 import { checkBatch, checkLine, findDocuments, FIND_FOR, type BatchResult } from './agentCheck';
 import { checkAgent } from './agentCheckLoop';
 import { treeKit } from './agentTreeKit';
@@ -120,6 +120,8 @@ export interface Checklist { broad: ChecklistItem[]; product: ChecklistItem[]; s
 /** what the runners need of the document service */
 export interface AiDocs {
   records(dealId: string): DocRecord[];
+  /** the name the deal's attached folder is shown by, as the listing gives it (one source for list and chat) */
+  attachedRoom(dealId: string): string;
   wanted(dealId: string, docIds: string[]): Promise<{ docId: string; name: string; read: () => Uint8Array | Promise<Uint8Array> }[]>;
   /** which of these documents cannot be read on this PC just now though they have not left the deal (their folder cannot be reached, or the file is locked); without it, none */
   away?(dealId: string, docIds: string[]): string[];
@@ -1546,14 +1548,21 @@ export function nodeAi(o: AiOptions) {
    * blackline whose clean draft is unclear is left out, as everywhere else. `near` are the data room's folders a level
    * or two down, when the name matches none, so that the model can name one that is there.
    */
-  async function folderList(deals: string[], said: string, what: string): Promise<{ folders: string[]; docs: { dealId: string; rec: DocRecord }[]; near: string[] }> {
+  async function folderList(deals: string[], said: string, what: string): Promise<FolderFound> {
     const q = words(what);
+    const shownAs = new Set<string>();
     const folders: string[] = []; const per: { dealId: string; rec: DocRecord }[][] = []; const near = new Set<string>();
     for (const dealId of deals) {
-      const all = o.docs.records(dealId); const dirs = foldersOf(all.map(where)); const found = matchFolders(dirs, said);
+      const all = o.docs.records(dealId);
+      const room = o.docs.attachedRoom(dealId);
+      const dirs = foldersOf(all.map((r) => shownPath(r, room)));
+      const { found, shown } = foldersNamed(dirs, said, room);
       if (!found.length) { for (const d of dirs) if (d.split('/').length <= 2) near.add(d); continue; }
+      shownAs.add(shown);
       folders.push(...found);
-      const bl = cleanOf(dealId); const recs = all.filter((r) => inside(where(r), found) && bl.get(r.docId) !== null); if (!recs.length) continue;
+      const bl = cleanOf(dealId);
+      const recs = all.filter((r) => inside(shownPath(r, room), found) && bl.get(r.docId) !== null);
+      if (!recs.length) continue;
       const core = await coreOf(dealId); const rank = new Map(core.map((id, i) => [id, i])); const s = scores(dealId, recs, q);
       const order = draftsInOrder(dealId, all, recs.map((r) => ({ r, n: s.get(r.docId) ?? 0, at: where(r) }))
         .sort((x, y) => y.n - x.n || (rank.get(x.r.docId) ?? Infinity) - (rank.get(y.r.docId) ?? Infinity) || (x.at < y.at ? -1 : x.at > y.at ? 1 : 0)).map((x) => x.r));
@@ -1561,7 +1570,8 @@ export function nodeAi(o: AiOptions) {
     }
     // across deals, in turn: each deal's first, then each deal's second, and so on
     const docs: { dealId: string; rec: DocRecord }[] = []; for (let i = 0; per.some((p) => i < p.length); i++) for (const p of per) if (i < p.length) docs.push(p[i]);
-    return { folders, docs, near: folders.length ? [] : [...near].sort().slice(0, 40) };
+    const asked = [...shownAs].join('; ') || undefined;
+    return { folders, docs, asked, near: folders.length ? [] : [...near].sort().slice(0, 40) };
   }
   /** The agent's search: the top of the ranking by the words the agent chose, only files that answer to them. */
   function top(dealId: string, what: string, not: Set<string>, room: number, core: string[]): DocRecord[] {

@@ -368,13 +368,9 @@ body.qopen .rtools{opacity:0;pointer-events:none}
 .foldl{margin-top:26px}
 .foldlist{list-style:none;margin:6px 0 0;padding:0}
 .foldlist li{padding:9px 0;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:2px;min-width:0}
-.foldlist .fl-top{display:flex;align-items:baseline;gap:10px;min-width:0}
-.foldlist .fl-top .ef.inl{flex:1 1 auto;min-width:0;width:auto;font-size:13.5px;color:var(--ink)}
 .foldlist .fl-n{flex:none;font-size:12px;color:var(--ink-2)}
-.foldlist .fl-path{display:flex;min-width:0;font-size:12px;color:var(--ink-2)}
 /* ---- Q&A: the open question when it no longer matches the filter ---- */
 .md .li.offfilter .q,.md .li.offfilter .n,.md .li.offfilter .by,.md .li.offfilter .pr{opacity:.6}
-.foldlist .fl-top .ef.inl{flex:0 1 auto;field-sizing:content;min-width:8ch;max-width:100%}
 .foldlist .fl-n{margin-left:auto}
 
 /* ---- conversation: what you sent sits on the right, as wide as its words; what came back sits on the left ---- */
@@ -409,7 +405,6 @@ body.reading .chatwrap.withdoc .msgs>div>.me,body.reading .chatwrap.withdoc .msg
 .cfl-v .cfl-val{max-height:calc(1.55em * 6);overflow-y:auto}
 .cfl-top .cfl-head{flex:1 1 auto;min-width:0}
 .cfl-keep{flex:none}
-.cfl-go{display:flex;justify-content:flex-end;margin-top:2px}
 .cfl-f{min-width:0}
 .cfl .cfl-f .lbl{font-size:13px;color:var(--ink-2);font-weight:600;margin:0 0 3px}
 .cfl-val{margin:0;font-size:13.5px;line-height:1.55;color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere}
@@ -739,16 +734,8 @@ body.reading.qopen .chatwrap.withdoc .reading-pane,body.reading.qopen #pcomposer
 .md .det .dmeta{flex-wrap:nowrap;gap:8px;min-width:0}
 .md .det .dmeta .n{flex:none;margin-right:0}
 .md .det .dmeta .stsel{flex:none;height:28px;line-height:26px;padding:0 8px}
-.md .det .dmeta .stword{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;line-height:28px}
 .md .det .dmeta .btn.sm{height:28px;flex:none;margin:0}
 .md .det .dmeta .btn.sm.ico{width:28px;padding:0;display:inline-grid;place-items:center}
-.md .det .dprops{display:flex;flex-wrap:wrap;align-items:baseline;margin:10px 0 2px;font-size:13px;line-height:20px;color:var(--ink-2)}
-.md .det .dprops select{appearance:none;field-sizing:content;font:inherit;color:inherit;background:transparent;border:0;border-bottom:1px dotted var(--ink-3);border-radius:0;padding:0 0 1px;margin:0;max-width:100%;cursor:pointer;outline:0;text-overflow:ellipsis}
-.md .det .dprops select:hover{color:var(--ink)}
-.md .det .dprops select:focus-visible{color:var(--ink);border-bottom:1px solid var(--accent)}
-.md .det .dprops select:disabled{cursor:default}
-.md .det .dprops select option{color:var(--option-ink);background:var(--option-bg)}
-.md .det .dprops i{font-style:normal;color:var(--ink-3);margin:0 8px}
 
 .chathead .back .here{color:var(--ink-2)}
 /* a long deal name is the part of the breadcrumb that gives way, ending in an ellipsis (whole on hover), so the trail stays on one line */
@@ -818,10 +805,10 @@ body.reading.qopen .chatwrap.withdoc .reading-pane,body.reading.qopen #pcomposer
 body.qopen .g,body.qopen .g.on{height:24px!important}
 
 /* small targets: at least 24px high */
-.draft .dacts button,.msgs .acts button,.md .det .more{min-height:24px}
+.msgs .acts button,.md .det .more{min-height:24px}
 .chip.att>button[aria-label^="Remove"]{min-width:24px;min-height:24px;display:inline-grid;place-items:center}
 /* controls that are off while their record cannot be changed look off */
-.md .det .dprops select:disabled,.stsel:disabled,.headrow .hsel:disabled{opacity:.45;cursor:default}
+.stsel:disabled,.headrow .hsel:disabled{opacity:.45;cursor:default}
 /* Q&A table: a column heading gives way with its column (cut with an ellipsis) rather than holding the column open */
 .md .lh span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
@@ -925,7 +912,6 @@ body.qopen .g,body.qopen .g.on{height:24px!important}
 .home:has(.md .det.glass){padding-bottom:0}
 /* The question uses heading weight like a Checklist item title. The response has a field of its own. */
 .md .det .lbl{color:var(--ink-2)}
-.md .det .lbl.rlbl{margin-top:24px}
 .md .det .ef.qtext{font:600 17px/1.35 var(--body);letter-spacing:-.15px;color:var(--ink)}
 .md .det .ef.rtext{background:var(--card);border:1px solid var(--line);border-radius:var(--r-ctl);padding:9px 12px;margin:4px 0 0;min-height:64px;max-width:none}
 .md .det .ef.rtext:focus{background:var(--card-hover);border-color:var(--ink-3)}
@@ -937,7 +923,6 @@ body.qopen .g,body.qopen .g.on{height:24px!important}
 .md .det .draft .dtext{font-size:13.5px;line-height:1.6;color:var(--ink)}
 .md .det .draft.stale .rbox{opacity:.6}
 .md .det .racts{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:10px}
-.md .det .racts .stword{font-size:12px;color:var(--ink-2);margin-right:4px}
 .md .det .draft.pending .rbox{display:flex;align-items:center}
 /* findings have no number since codes went: the title takes the number's column too, not just the 44px meant for "Q12"
    */
@@ -1315,7 +1300,6 @@ div.rv-row{cursor:default}
 .efwrap.dtext{position:relative}
 .efwrap.dtext>input.ef.dedit,.efwrap.dtext>.efcap>input.ef.dedit{position:absolute;inset:0;width:100%;min-width:0;max-width:none;padding:0;opacity:0}
 .dshow{display:inline-block;white-space:nowrap}
-.dedit-show{color:inherit}.md .det .lbl .dedit-show{font-size:11px;color:var(--ink-2);border-bottom:1px dotted var(--ink-3);padding:0 2px}
 input.dedit::-webkit-calendar-picker-indicator{display:none}
 /* a choice not made yet reads as a placeholder, not as a value; the open list keeps its own colors */
 select.field.unset{color:var(--ink-3)}select.field.unset option{color:var(--option-ink)}

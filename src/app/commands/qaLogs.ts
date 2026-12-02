@@ -10,6 +10,7 @@ import { ok, fail, notFound, rejected, type Result } from '../../domain/result';
 import { keepAside } from './keptVersions';
 import { cellValue } from '../../domain/logWrite';
 import { windowsPath } from '../../domain/sheets';
+import { qaLogFolderKey } from '../../domain/qaLogPath';
 import type { ImportField } from '../../domain/importExport';
 
 /** the fields a version may set besides Response and Status (as EditQuestionField takes them) */
@@ -46,8 +47,9 @@ export const KeepQaLog = define({
 export function fileTaken(
   state: { deals: Record<string, Deal> }, dealId: string, file: string, folder: string, next = 'Choose another folder',
 ): string | null {
-  const same = (a: string, b: string) => windowsPath(a) === windowsPath(b);
-  const sameFile = (l: QaLog) => same(l.folder, folder) && same(l.file, file);
+  const folderKey = qaLogFolderKey(folder);
+  const fileKey = windowsPath(file);
+  const sameFile = (log: QaLog) => qaLogFolderKey(log.folder) === folderKey && windowsPath(log.file) === fileKey;
   const taken = Object.values(state.deals).find((x) => x.id !== dealId && x.qaLogs.some(sameFile));
   if (!taken) return null;
   // the file named as the other deal holds it, however it was typed here

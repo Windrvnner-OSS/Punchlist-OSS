@@ -9,6 +9,7 @@ import type { Converter } from './convert';
 import { inlineDocuments } from './inlineDocuments';
 import { saysTooLong, tooLong } from './limits';
 import { retryDroppedRequest } from './requestRetry';
+import { doubled } from './retry';
 import { credentialFrom, type Credential, type SignInToken } from './signInToken';
 
 type Route = { provider: 'bedrock'; region: string } | { provider: 'vertex' };
@@ -125,7 +126,7 @@ async function waitForService(reply: Response | undefined, retries: number, retr
   const delay = reply?.headers.get('retry-after');
   void reply?.body?.cancel().catch(() => undefined);
   if (retries >= control.limits.aiRetries) throw unreachable(`${SERVICE} could not be reached.`);
-  await sleep(delay && +delay >= 0 ? Math.min(+delay * 1000, 60_000) : retryMs * 2 ** retries);
+  await sleep(delay && +delay >= 0 ? Math.min(+delay * 1000, 60_000) : doubled(retryMs, retries));
 }
 
 function refused(reply: Response, body: string): boolean {

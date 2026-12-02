@@ -15,6 +15,7 @@ import type { ResearchStep } from '../ports';
 import type { Source } from '../domain/model';
 import { batchAsk, noun, oneLine, quoted } from './agentPrompts';
 import { docsUnusable } from './recordIds';
+import { ATTACHED_FOLDER_ASKED } from './roomPath';
 import { withFewerChanges, type ChangeShare } from './limits';
 
 /** the fields a batch's reply is read for */
@@ -145,11 +146,17 @@ export class FolderReader {
    */
   private async list(said: string, lookFor: string): Promise<FolderList | string> {
     const look = oneLine(lookFor).toLowerCase();
-    const asked = `${folderKey(said) || oneLine(said).toLowerCase()}|${look}`;
+    // the marker of the attached folder is kept apart from a data-room folder named like it (#1678)
+    const asking = ATTACHED_FOLDER_ASKED.test(said) ? '' : folderKey(said);
+    const asked = `${asking || oneLine(said).toLowerCase()}|${look}`;
     const listed = this.lists.get(asked);
     if (listed) return listed;
-    const step = this.run.step({ kind: 'search', text: `Listed the documents in ${quoted(said)} by priority` });
+    // the folder of an attached file is named once the deals are read, as each deal shows it, never by its marker
+    const named = ATTACHED_FOLDER_ASKED.test(said) ? undefined : said;
+    const listing = (folder?: string) => `Listed the documents ${folder ? `in ${quoted(folder)} ` : ''}by priority`;
+    const step = this.run.step({ kind: 'search', text: listing(named) });
     const got = await this.run.kit.folder(this.run.question.deals, said, lookFor);
+    step.text = listing(got.asked ?? named);
     if (!got.docs.length) {
       Object.assign(step, { result: got.folders.length ? 'no documents' : 'no such folder', done: true });
       if (got.folders.length) {

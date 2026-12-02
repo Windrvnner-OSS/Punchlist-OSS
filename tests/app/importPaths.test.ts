@@ -1,0 +1,140 @@
+// @vitest-environment node
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, expect, it } from 'vitest';
+import { PreviewQaImport, ApplyQaImport } from '../../src/app/actions/qaImport';
+import { PreviewIssuesList, ApplyIssuesList } from '../../src/app/actions/issuesList';
+import { PreviewChecklistImport, ApplyChecklistImport } from '../../src/app/actions/checklistImport';
+import { KeepImportedLog } from '../../src/app/actions/keepImportedLog';
+import { readFileAtPath } from '../../src/backend/importFile';
+import { dealQuestions } from '../../src/app/state';
+import { fail, ok, type Result } from '../../src/domain/result';
+import { tableFrom } from '../../src/domain/sheets';
+import { portfolioQuestions } from '../fixtures/portfolioQuestions';
+import { emptyDeal, make } from './dealKit';
+import { files } from './qaLogFixture';
+
+let root: string;
+beforeEach(() => { root = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-imports-')); });
+afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
+
+function value<T>(result: Result<T>): T {
+  if (!result.ok) throw new Error(result.error.message);
+  return result.value;
+}
+
+function inputFile(name: string, text: string) {
+  const file = path.join(root, name);
+  fs.writeFileSync(file, text);
+  return file;
+}
+
+const importApp = () => make({ fs: { readPath: readFileAtPath } });
+
+it('previews and applies every question from a real CSV path without rereading it', async () => {
+  const made = importApp();
+  const { store } = made;
+  const dealId = await emptyDeal(made);
+  const questions = portfolioQuestions();
+  const csv = questions.map((text, i) => `${i + 1},"${text.replaceAll('"', '""')}",Counsel`).join('\r\n');
+  const file = inputFile('Counsel questions.csv', 'No.,Question,Submitted by\r\n' + csv);
+  const reviewed = value(await PreviewQaImport.run(store, { dealId, mode: 'merge', path: file }));
+  expect(reviewed.created).toBe(questions.length);
+  if (!reviewed.rows) throw new Error('No rows in the file preview');
+  const { rows } = reviewed;
+  fs.rmSync(file);
+  const applied = await ApplyQaImport.run(store, { dealId, mode: 'merge', rows, path: file });
+  expect(value(applied).created).toBe(questions.length);
+  expect(dealQuestions(store.get(), dealId).map((question) => question.text)).toEqual(questions);
+});
+
+it('uses the requested worksheet and heading and keeps the reviewed log metadata', async () => {
+  const made = importApp();
+  const { store } = made;
+  store.services.qaLogs = files().f;
+  const dealId = await emptyDeal(made);
+  const file = inputFile('Counterparty.xlsx', 'Workbook fixture');
+  const sheets = [
+    { name: 'Notes', grid: [['Question'], ['Do not import the cover note.']] },
+    { name: 'Lenders', grid: [
+      ['Lender Q&A'], [], ['No.', '', 'Request', 'Response'], ['1', '', 'Escrow balance?', '  CAD 42  '],
+    ] },
+  ];
+  store.services.sheets.read = async (_bytes, _name, options) => {
+    const table = tableFrom(sheets, options);
+    return table ? ok(table) : fail({ kind: 'invalid', message: 'No table' });
+  };
+  const input = { dealId, mode: 'merge' as const, path: file, sheet: 'Lenders', headerRow: 3, mapping: { text: 1 } };
+  expect(await PreviewQaImport.run(store, { ...input, sheet: 'Missing' })).toMatchObject({ ok: false });
+  expect(await PreviewQaImport.run(store, { ...input, headerRow: 99 })).toMatchObject({ ok: false });
+  expect(await PreviewQaImport.run(store, { ...input, mapping: { text: 9 } })).toMatchObject({ ok: false });
+  const preview = value(await PreviewQaImport.run(store, input));
+  if (!preview.source || !preview.rows) throw new Error('No source in the file preview');
+  expect(preview.source).toMatchObject({ sheet: 'Lenders', headerRow: 3, cols: [0, 2, 3] });
+  fs.rmSync(file);
+  value(await ApplyQaImport.run(store, { dealId, mode: 'merge', rows: preview.rows, path: file }));
+  expect(await KeepImportedLog.run(store, { dealId, ...preview.source })).toEqual(ok({ path: file }));
+  const log = store.get().deals[dealId].qaLogs[0];
+  expect(log).toMatchObject({
+    file: 'Counterparty.xlsx', sheet: 'Lenders', headerRow: 3,
+    headers: expect.arrayContaining([{ label: 'Request', column: 2 }]),
+  });
+  await emptyDeal(made, 'Second lender');
+  const other = Object.keys(store.get().deals).find((id) => id !== dealId)!;
+  const refused = await ApplyQaImport.run(store, { dealId: other, mode: 'merge', rows: preview.rows, path: file });
+  expect(refused).toMatchObject({ ok: false, error: { kind: 'rejected' } });
+});
+
+it('does not let two deals claim the same log through different spellings of its path', async () => {
+  const made = importApp();
+  const { store } = made;
+  store.services.qaLogs = files().f;
+  const dealId = await emptyDeal(made);
+  await emptyDeal(made, 'Second borrower');
+  const another = Object.keys(store.get().deals).find((id) => id !== dealId)!;
+  const file = inputFile('Syndicate.csv', 'Question\nIs consent outstanding?');
+  const alias = `${path.dirname(file)}${path.sep}.${path.sep}${path.basename(file)}`;
+  const review = value(await PreviewQaImport.run(store, { dealId, mode: 'merge', path: file }));
+  if (!review.source || !review.rows) throw new Error('No source in the file preview');
+  value(await KeepImportedLog.run(store, { dealId, ...review.source }));
+
+  const refused = { ok: false, error: { kind: 'rejected' } };
+  expect(await PreviewQaImport.run(store, { dealId: another, mode: 'merge', path: alias })).toMatchObject(refused);
+  const apply = { dealId: another, mode: 'merge' as const, rows: review.rows, path: alias };
+  expect(await ApplyQaImport.run(store, apply)).toMatchObject(refused);
+  const otherLog = { ...review.source, dealId: another };
+  expect(await KeepImportedLog.run(store, { ...otherLog, path: alias })).toMatchObject(refused);
+  const relative = 'unreviewed/Syndicate.csv';
+  expect(await ApplyQaImport.run(store, { ...apply, path: relative })).toMatchObject(refused);
+  expect(await KeepImportedLog.run(store, { ...otherLog, path: relative })).toMatchObject(refused);
+});
+
+it('previews and applies the issues and checklist files with the original file text', async () => {
+  const made = importApp();
+  const { store } = made;
+  const dealId = await emptyDeal(made);
+  const issue = 'The noteholders must consent before the transfer.';
+  const issueFile = inputFile('Advisor issues.txt', issue);
+  store.services.docs.attach = async (_id, file) => {
+    expect(file.name).toBe('Advisor issues.txt');
+    expect(new TextDecoder().decode(file.bytes)).toBe(issue);
+    return ok({ doc: file.name, docId: 'doc_advisor' });
+  };
+  store.services.ai.issuesList = async () => ok({
+    points: [{ n: '1', text: issue, title: 'Consent', workstream: 'Legal' }],
+  });
+  const listed = value(await PreviewIssuesList.run(store, { dealId, path: issueFile }));
+  expect(value(await ApplyIssuesList.run(store, { dealId, ...listed })).created).toBe(1);
+
+  const item = 'Confirm the signed amended facility agreement.';
+  const checklist = inputFile('Facility checklist.txt', item);
+  store.services.ai.readList = async ({ lines }) => {
+    expect(lines).toEqual([item]);
+    return ok({ lines: [{ k: 'item', n: 1 }] });
+  };
+  const reviewed = value(await PreviewChecklistImport.run(store, { layer: 'broad', path: checklist }));
+  expect(reviewed.file).toBe('Facility checklist.txt');
+  expect(reviewed.items).toEqual([{ text: item }]);
+  expect((await ApplyChecklistImport.run(store, reviewed)).ok).toBe(true);
+});

@@ -13,6 +13,7 @@ import { LookForNewDocuments } from './lookForNewDocuments';
 import { ApplyIssuesList, PreviewIssuesList } from './issuesList';
 import { ExportFindings } from './exportFindings';
 import { ExportQuestions } from './exportQuestions';
+import { KeepImportedLog } from './keepImportedLog';
 import { OpenGaps } from './openGaps';
 import { ApplyQaImport, PreviewQaImport } from './qaImport';
 import { GetDeal, ListDeals } from './readDeals';
@@ -32,4 +33,4 @@ export const ACTIONS = [CheckEverything, MakeDealMemo, DealBrief, OpenGaps, Chec
   ReadCitedPage, IndexingProgress, IndexDeal, LookForNewDocuments, SearchDeal,
   PreviewQaImport, ApplyQaImport, PreviewIssuesList, ApplyIssuesList, PreviewChecklistImport, ApplyChecklistImport,
   UndoChecklistImport, PreviewUnresolved, ApplyUnresolved,
-  ExportQuestions, ExportFindings, UpdateQaLog];
+  ExportQuestions, ExportFindings, KeepImportedLog, UpdateQaLog];

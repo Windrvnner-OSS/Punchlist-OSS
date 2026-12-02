@@ -108,6 +108,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Marking imported questions that have a response as Answered is optional and off by default.
 - Merge, its preview, and Update Q&A Log find each row's question with one lookup, like an XLOOKUP: the question with the same number, exact text and sender (Submitted by), else the one with the exact text and sender; a row or question naming no sender matches any sender, the same sender first; a row that matches neither is a new question. Text is compared as the file holds it (below). Update Q&A Log also finds a question's row by the sender it last wrote there. The preview's counts come only from the import's own plan (#1080). This lookup never matches by similar words; for a row that matches neither way, the preview suggests a question with the same words apart from capitals, spacing and punctuation, used only once the person accepts it. A row that matches a deleted question brings it back. "Will overwrite" is shown field by field first.
 - The same list imported on two PCs makes one set of questions, with ids derived from the deal, number, party, and wording.
+- When an "Append as New" import contains a row that is a real duplicate of an existing question (the same question text and submitter, with no fuzzy matching), the row is raised to the person instead of being added silently: it is left out and listed with the question it repeats, and added only when the person chooses **Add Anyway** (#1676). The preview and `ApplyQaImport` list those rows too; a caller adds one by passing an `accepted` entry for its line and text.
 - Two questions with the same number are both kept and marked; a person renumbers one. Undo, Restore, and a kept
   version's Restore bring a deleted question back under its own number, even when another question holds it (#13, #116).
 - Export has no finding or link columns and always carries every column of the log.
@@ -260,8 +261,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Key risks lists every High risk, then the oldest Medium risks up to `memo.keyRisks`, A to Z within each severity.
 - The memo keeps usable risk groups when other entries in the model's reply are malformed.
   Each open finding has one risk, on its own if the model left it out (#658).
-- The memo asks for a key risk write-up of at most two paragraphs and `memo.riskWords` words (default 200, range 50 to 1000). A longer one is sent back to be
-  shortened through the usual retry and escalation, and is kept as the model wrote it if it stays long (#659, #806).
+- The memo asks for a key risk write-up of at most two paragraphs and `memo.riskWords` words (default 200, at least
+  50). A longer one is sent back to be shortened through the usual retry and escalation, and is kept as the model wrote it if it stays long (#659, #806).
 - The memo reports facts only: no recommendation, mitigants, next steps, or judging words.
 - A memo whose one-page summary can't be written fails with Retry and is not saved (#1065).
 - **Deal Memo…** in the deal header's ⋯ menu asks where to save (Word or PDF), then makes the memo; there is no review step.
@@ -310,19 +311,29 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Core documents are worked out on each PC without a model; see docs/core-documents-design.md.
 - When an agreement is core, its whole family is core too: schedules, exhibits, annexes, amendments, side letters, signature pages, and change orders, identified from names and paths only; see docs/core-families-design.md.
 - Synonyms and abbreviations come from a library in the control file (`lists.synonyms`).
-- Only documents that are read get a description, which is tried at most `limits.describeTries` times (default 3, range 1 to 5), resting `timings.describeRest` (default 1 minute) before the first retry; later rests grow fivefold.
-- Each call carries at most `limits.docsPerCall` documents, a control-file setting (default 8, range 1 to 20).
+- Only documents that are read get a description, which is tried at most `limits.describeTries` times (default 3, at
+  least 1), resting `timings.describeRest` (default 1 minute) before the first retry; later rests grow fivefold.
+- Each call carries at most `limits.docsPerCall` documents, a control-file setting (default 8, at least 1).
 - Every limit on what the app or model reads at once, retries, writes or keeps is a setting in the control file, with its
-  default and range there: batches (`limits.checklistBatch`, `sameBatch`, `issuesBatch`, `memoRateBatch`, `heardBatch`,
-  `arrivals`, `sortPaths`) and parallel work (`describeAtOnce`, `sameAtOnce`, `folderAtOnce`); retries and waits
-  (`describeTries`, `replyTries`, `logRetries`, `stuckParts`, `replanNow`, `ssoTries`, `recordTries`, `busyTries`,
+  default and least there (a most only for a percentage, a file name length, or a time: a timer holds
+  at most 2,147,483,647 ms): batches (`limits.checklistBatch`,
+  `sameBatch`, `issuesBatch`, `memoRateBatch`, `heardBatch`,
+  `arrivals`, `sortPaths`, `unzippedMB`) and parallel work (`describeAtOnce`, `sameAtOnce`, `folderAtOnce`);
+  retries and waits (`describeTries`, `replyTries`, `logRetries`, `stuckParts`, `replanNow`, `ssoTries`,
+  `recordTries`, `busyTries`,
   `dropTries`, `timings.describeRest`, `replyRetryFirst`, `replyRetryMax`, `logRetryEvery`, `recordWait`,
   `convertWait`, `processWait`); what is written (`memo.riskWords`, `summaryWords`, `riskTitleWords`,
   `limits.whyWords`, `keywordsKept`, `titleMax`, `dealNameMax`, `folderLabelMax`); and what is kept (`undoKept`, `auditEntries`, `putAwayKept`,
   `folderChatsKept`, `openPdfsKept`, `historyTurns`, `coreBest`, `titleWords`). Layout sizes (the memo's 12 rows, a tag's
   30 characters), ranking weights, file-format limits and timers that only poll stay in the code.
-- The app keeps at most `limits.storedFiles` of its own files per person, a control-file setting (default 500, range 10
-  to 5,000), in the model service's file store and never touches other files.
+- The app's own unpacking of a Word, PowerPoint or Excel file stops at `limits.unzippedMB` (default 100 MB, at least
+  1). A file over it is named as unread, is read again on the next run, and is never saved as having no text. The
+  converter's own unpacking is not capped.
+- The app keeps at most `limits.storedFiles` of its own files per person, a control-file setting (default 500, at
+  least 10), in the model service's file store and never touches other files.
+- A file attached in the app shows in the folder Attachments wherever the app names a document's place and in a chat
+  folder read, never by its internal path; when a data-room folder reads like Attachments, the attached folder shows as
+  Attachments (in the app) in that deal (#1678).
 
 ## Storage and sharing between PCs
 
@@ -404,8 +415,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A connector retries a busy or failing service up to `limits.aiRetries` times (default 2), honoring Retry-After, before it reports the service
   unreachable (#1110).
 - Every AI feature adapts to a reply that is cut off or a request that is too long, at limits the control file sets.
-- A model reply may hold up to `limits.outputTokens` tokens, a control-file setting (default 32,000, range 1,000 to
-  200,000), a temporary hold until real reply sizes are measured (#1079).
+- A model reply may hold up to `limits.outputTokens` tokens, a control-file setting (default 32,000, at least 1,000),
+  a temporary hold until real reply sizes are measured (#1079).
 - For deal document analysis, send PDFs whole so the model can read the pages directly. PDF checklist uploads are
   disabled until the model can read the original PDF during import (#118). If a service refuses a PDF as too large,
   the planned fallback is to send sections of up to 200 pages with a 10-page overlap (#119).
@@ -492,7 +503,8 @@ menu (Deal memo); and Check again's place and **Check the N Left Out** (Findings
 - A task's card in the chat has a fixed width and the same bar, and opens the task with **Open**. A finished task keeps its reply box.
 - Work in progress shows a small ring beside words naming the live step, never a spinner alone; on a tab, the ring sits beside the tab's name.
 - An opened question sits in a card with its question, response, sources, links, and status, beside the conversation, never covering it. A draft response is marked with a **Draft** badge.
-- A source document opens in the pane in reading mode's viewer, with page navigation and zoom and no passage highlighting.
+- A source document opens in the pane in reading mode's viewer, with page navigation and zoom. Its page text can be selected, copied, and found. A citation's quote is marked on the cited page only when it matches the page text exactly once; otherwise the page is not marked.
+- Ctrl or Cmd F in reading mode opens Find in the open document, searching every page: the match is as a native viewer's find (case ignored, not across a line end), the pill shows "3 of 17", Enter and Shift Enter step through the matches and wrap, the matches are marked on the page and the current one more strongly, and Esc closes only the pill.
 - Confirm dialogs say **Cancel**, not **Keep It** (#867).
 - The deal's name and counterparty in the breadcrumb are one button that opens **Deal Info**: name, counterparty,
   Structure, Sector, Technology, the folders line with **Edit**, and **Delete Deal**. **Deal Memo** is an icon button

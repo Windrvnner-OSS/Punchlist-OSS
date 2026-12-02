@@ -30,7 +30,7 @@ export function answerOn(service: ModelService, mode: NonNullable<AiOptions['too
   const ai = nodeAi({
     service,
     docs: {
-      records: () => [DOCUMENT],
+      attachedRoom: () => 'Attachments', records: () => [DOCUMENT],
       wanted: async () => [{
         docId: DOCUMENT.docId, name: DOCUMENT.name, read: () => new TextEncoder().encode(PDF),
       }],

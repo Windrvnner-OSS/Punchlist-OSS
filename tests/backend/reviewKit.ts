@@ -259,7 +259,15 @@ export function setup(script: Hook, recs: Record<string, DocRecord[]>, more: Set
     return typeof r === 'string' ? r : JSON.stringify(r);
   });
   const keeper = new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock });
-  const docs: AiDocs = { records: (d) => recs[d] ?? [], wanted: wanted ?? (async (d, ids) => (recs[d] ?? []).filter((r) => ids.includes(r.docId)).map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) }))),
+  const docs: AiDocs = {
+    attachedRoom: () => 'Attachments',
+    records: (d) => recs[d] ?? [],
+    wanted:
+      wanted ??
+      (async (d, ids) =>
+        (recs[d] ?? [])
+          .filter((r) => ids.includes(r.docId))
+          .map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) }))),
     ...(away ? { away } : {}),
     ...(more.changes ? { changes: more.changes } : {}),
     ...(describes ? { describe: (d: string, id: string, r: { summary: string; keywords: string[] }) => { recs[d] = recs[d].map((x) => (x.docId !== id || x.summary !== undefined ? x : { ...x, ...r })); } } : {}) };
