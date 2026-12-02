@@ -113,3 +113,14 @@ describe('the read tool re-asks for a document left out, by the id it was named 
     expect(run.whole.map((s) => s.dealId)).toEqual(['b']);
   });
 });
+
+describe('the read tool declines a call that attached nothing', () => {
+  it('declines names that are not there, and not a read that attached a document', () => {
+    const run = runOver(['SPA.docx']);
+    run.read(['Lease.pdf'], 5);
+    expect(run.takeRefused()).toBe(true);
+    expect(run.takeRefused()).toBe(false);
+    run.read(['SPA.docx'], 5);
+    expect(run.takeRefused()).toBe(false);
+  });
+});
