@@ -12,7 +12,7 @@ import { useDrafts, DraftsButton, DraftsMenu } from './drafts';
 import { draftDate, newerThan, readingNavigation } from '../app/citations';
 import { closeDocument } from './nav';
 import {
-  findCitingPage, findDraftEntry, loadPage, pageKeyFor, citedPageOf, sheetCitation, type DocRef,
+  findCitingPage, findDraftEntry, loadPage, pageKeyFor, citedPageOf, quoteForPage, sheetCitation, type DocRef,
 } from '../app/conversations';
 import type { PageState } from '../app/state';
 import type { DraftRef, PageView } from '../ports';
@@ -387,7 +387,10 @@ function DocPage({ page, dealId, current, shown, zoom, onPages }: {
   if (page.kind === 'sheet') return <SheetGrid page={page} />;
   const pageNumber = shown ?? page.page;
   if (page.url) {
-    return <PdfPage url={page.url} page={pageNumber} zoom={zoom} key={page.url + pageNumber} onPages={onPages} />;
+    return (
+      <PdfPage url={page.url} page={pageNumber} zoom={zoom} key={page.url + pageNumber} onPages={onPages}
+        quote={quoteForPage(current, shown)} />
+    );
   }
   return (
     <article class="page">

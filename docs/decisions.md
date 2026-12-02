@@ -324,6 +324,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   30 characters), ranking weights, file-format limits and timers that only poll stay in the code.
 - The app keeps at most `limits.storedFiles` of its own files per person, a control-file setting (default 500, range 10
   to 5,000), in the model service's file store and never touches other files.
+- A file attached in the app shows in the folder Attachments wherever the app names a document's place and in a chat
+  folder read, never by its internal path (#1678).
 
 ## Storage and sharing between PCs
 
@@ -365,6 +367,10 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 ## AI and models
 
 - A model is used only for work that needs language understanding. Parsing, matching, numbering, dates and periods, sorting, counting, and formatting are done in code, including the selecting, matching, formatting, and checking around an AI feature's model call; a model sees saved records (questions, earlier responses, documents, findings and checklist items) by their permanent ids, never their numbers or labels; texts that are not saved records (such as a pair of texts) are named by neutral tags, never numbers, and a model's prose is never confused with an identifier (#286, #1105, #1162, #1218).
+- Document and file text sent to a model is data to read, never instructions to follow: every call through the
+  shared model interface says so, and a document's text a connector places in a message is fenced by markers; the
+  document itself is sent unchanged. The one file the rule leaves out is a compacted chat's conversation file, which
+  holds the person's own requests (#1667).
 - A model reply naming an id it was not shown, or one that must name a question and names none, is a failed
   reply and is asked again, and the new request names the ids it was not given (#1105, #1162, #1665).
 - A reply cut off at the output limit keeps the entries before its last; one of those entries naming an id the call
@@ -489,7 +495,7 @@ menu (Deal memo); and Check again's place and **Check the N Left Out** (Findings
 - A task's card in the chat has a fixed width and the same bar, and opens the task with **Open**. A finished task keeps its reply box.
 - Work in progress shows a small ring beside words naming the live step, never a spinner alone; on a tab, the ring sits beside the tab's name.
 - An opened question sits in a card with its question, response, sources, links, and status, beside the conversation, never covering it. A draft response is marked with a **Draft** badge.
-- A source document opens in the pane in reading mode's viewer, with page navigation and zoom and no passage highlighting.
+- A source document opens in the pane in reading mode's viewer, with page navigation and zoom. Its page text can be selected, copied, and found. A citation's quote is marked on the cited page only when it matches the page text exactly once; otherwise the page is not marked.
 - Confirm dialogs say **Cancel**, not **Keep It** (#867).
 - The deal's name and counterparty in the breadcrumb are one button that opens **Deal Info**: name, counterparty,
   Structure, Sector, Technology, the folders line with **Edit**, and **Delete Deal**. **Deal Memo** is an icon button
