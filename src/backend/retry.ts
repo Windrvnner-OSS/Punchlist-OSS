@@ -5,7 +5,7 @@
  *
  * What is asked again: a call that failed for a reason sending it again can cure (a server error, a reply that could not
  * be read off the wire, a refusal), a reply with nothing in it, and a reply its caller cannot use, such as one naming a
- * question id it was not shown (#1105). Up to `limits.aiRetries` times, waiting
+ * question id it was not shown (#1105; the next try is told which ids, #1665). Up to `limits.aiRetries` times, waiting
  * `timings.aiRetryWait` before the first and twice as long before each next one.
  *
  * What is not, because it has a path of its own: a service that cannot be reached (`code: 'unreachable'`: each connector

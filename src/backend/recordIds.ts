@@ -34,6 +34,35 @@ export const unknownInPairs = (values: readonly unknown[], firsts: readonly stri
     return [...unknownIds([first], firsts), ...unknownIds(rest, rests)];
   });
 
+/**
+ * What a retry tells a model whose reply named things it was not given (#1665): each one as written, once, with text
+ * in quotes; false when there are none
+ */
+export const idsNotGiven = (offenders: readonly unknown[]): string | false => {
+  const named = [...new Set(offenders.map((value) => JSON.stringify(value) ?? 'undefined'))];
+  if (!named.length) return false;
+  return `\n\nYour last reply named ${named.join(', ')}, which you were not given. Name only ids you were given.`;
+};
+
+/** the values a send-back says were not given, as written, once each: ` (not given: "Q3")`, or nothing (#1665) */
+export const notGivenNote = (values: readonly unknown[]): string => {
+  const named = [...new Set(values.map((value) => JSON.stringify(value) ?? 'undefined'))];
+  return named.length ? ` (not given: ${named.join(', ')})` : '';
+};
+
+/** the retry's reason when `values`, each meant to be an id, hold one that is not exactly one of those shown */
+export const unknownValuesReason = (values: readonly unknown[], shown: readonly string[]) =>
+  idsNotGiven(unknownIds(values, shown));
+
+/** the retry's reason when a model's text names an id, or `named` holds a value, that is not one of those shown */
+export const unshownIdsReason = (text: string, shown: readonly string[], named: readonly unknown[] = []) =>
+  idsNotGiven([...recordIdsIn(text).filter((id) => !shown.includes(id)), ...unknownIds(named, shown)]);
+
+/** `unshownIdsReason` for a reply whose `pairs` name an id of `firsts`, then ids of `rests` (`unknownInPairs`) */
+export const unshownPairsReason = (text: string, shown: readonly string[], pairs: readonly unknown[],
+  firsts: readonly string[], rests: readonly string[]) =>
+  idsNotGiven([...recordIdsIn(text).filter((id) => !shown.includes(id)), ...unknownInPairs(pairs, firsts, rests)]);
+
 /** a document a prompt shows, of one deal */
 type ShownDoc = { dealId: string; rec: DocRecord };
 
@@ -68,30 +97,37 @@ export function sentAs<T extends ShownDoc>(doc: unknown, sent: readonly T[], whe
  * exactly, or by its whole path (#1162). `gone`: the ids of documents it was shown that are no longer there,
  * which it may still cite (the citation is then dropped, not the reply)
  */
-export function citesUnsent(reply: unknown, sent: readonly ShownDoc[], spansDeals: boolean,
-  where: (rec: DocRecord) => string, gone: readonly string[] = []): boolean {
+export const citesUnsent = (reply: unknown, sent: readonly ShownDoc[], spansDeals: boolean,
+  where: (rec: DocRecord) => string, gone: readonly string[] = []): boolean =>
+  unsentCitations(reply, sent, spansDeals, where, gone).length > 0;
+
+/** the citations of a reply that name no document it was given (what `citesUnsent` looks for), as written */
+export function unsentCitations(reply: unknown, sent: readonly ShownDoc[], spansDeals: boolean,
+  where: (rec: DocRecord) => string, gone: readonly string[] = []): unknown[] {
   const ids = [...sent.map((x) => docHandle(x, spansDeals)), ...gone];
-  return citedDocs(reply).some((doc) =>
+  return citedDocs(reply).filter((doc) =>
     typeof doc !== 'string' || (!ids.includes(doc) && !byPath(doc, sent, where)));
 }
 
-/** whether every document id in a model's text is one of these it was sent */
-const namesOnlySentDocs = (text: string, docIds: readonly string[]): boolean =>
-  recordIdsIn(text).filter((id) => id.startsWith('doc_')).every((id) => docIds.includes(id));
+/** the document ids in a model's text that are not one of these it was sent */
+const unsentDocIds = (text: string, docIds: readonly string[]): string[] =>
+  recordIdsIn(text).filter((id) => id.startsWith('doc_') && !docIds.includes(id));
 
 /** a document a conversation was shown that is no longer there: its deal and id (agentRun.ts `gone`) */
 type GoneDoc = { dealId: string; docId: string };
 
 /**
- * A reply its caller cannot use however it reads (retry.ts): its words name a document id it was not sent, or, with
- * `shown`, any other id but those; or a citation names a document it was not given (#1162). `keys`: the fields the
- * reply is read for. `gone`: documents it was shown before that are no longer there, which it may still name.
+ * The reason a retry gives (retry.ts; #1665), or false, for a reply its caller cannot use however it reads: its words
+ * name a document id it was not sent, or, with `shown`, any other id but those; or a citation names a document it was
+ * not given (#1162). `keys`: the fields the reply is read for. `gone`: documents it was shown before that are no longer
+ * there, which it may still name.
  */
 export const docsUnusable = (sent: readonly ShownDoc[], spansDeals: boolean, keys: string[],
   where: (rec: DocRecord) => string, shown?: readonly string[], gone: readonly GoneDoc[] = []) =>
-  (text: string): boolean => {
+  (text: string): string | false => {
     const docIds = [...sent.map((x) => x.rec.docId), ...gone.map((g) => g.docId)];
-    const named = shown ? namesOnlyShown(text, [...shown, ...docIds]) : namesOnlySentDocs(text, docIds);
+    const allowed = shown ? [...shown, ...docIds] : docIds;
+    const said = shown ? recordIdsIn(text).filter((id) => !allowed.includes(id)) : unsentDocIds(text, docIds);
     const goneIds = gone.map((g) => (spansDeals ? `${g.dealId}/${g.docId}` : g.docId));
-    return !named || citesUnsent(readJson(text, keys), sent, spansDeals, where, goneIds);
+    return idsNotGiven([...said, ...unsentCitations(readJson(text, keys), sent, spansDeals, where, goneIds)]);
   };
