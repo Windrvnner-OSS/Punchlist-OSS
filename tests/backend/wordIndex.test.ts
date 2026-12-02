@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { nodeFolder } from '../../src/backend/nodeFolder';
-import { wordIndex, countWords, countPages, bm25, WEIGHT, PAGES_COUNTED } from '../../src/backend/wordIndex';
+import { wordIndex, countWords, countPages, bm25, WEIGHT } from '../../src/backend/wordIndex';
 import { control } from '../../src/control';
 import { tokens, fold } from '../../src/backend/words';
 
@@ -169,7 +169,7 @@ describe("each PC's word index", () => {
       expect(s.get('short')!).toBeGreaterThan(0);
       expect(s.get('none')).toBe(0);
     });
-    it(`adds up a document's ${PAGES_COUNTED} best pages and no more`, () => {
+    it(`adds up a document's ${control.limits.pagesCounted} best pages and no more`, () => {
       const one = [intro, clause, ...pages(3)];
       const two = [intro, clause, clause, ...pages(3)];
       const many = [intro, clause, clause, clause, clause, ...pages(3)];

@@ -42,6 +42,7 @@ const BATCHES: Limit[] = [
   ['limits.sortPaths', 150, 10, 1000],
   ['limits.coreBest', 100, 10, 1000],
   ['limits.titleWords', 40, 5, 200],
+  ['limits.pagesCounted', 2, 1, 10],
   ['limits.keywordsKept', 30, 5, 200],
 ];
 

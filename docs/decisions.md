@@ -242,7 +242,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A question asked across deals reaches only the person's own deals.
 - A chat is one conversation on the model service; past its limit, it is compacted into an uploaded transcript.
 - Each PC keeps its own word index of the data room; nothing is added to the shared folder.
-- A document's keyword rank comes from its pages, with no length penalty held against a long document: a clause on one page of a long agreement ranks as the same page in a short document. A document's rank adds up its two best pages, so a clause named on a contents page and on its own page both count. Findings and Q&A search keep BM25's usual length penalty (#1102, #1680).
+- A document's keyword rank comes from its pages, with no length penalty held against a long document: a clause on one page of a long agreement ranks as the same page in a short document. A document's rank adds up its best pages, as many as the control-file setting `limits.pagesCounted` (default 2, range 1 to 10), so a clause named on a contents page and on its own page both count. Findings and Q&A search keep BM25's usual length penalty (#1102, #1680).
 - A folder's name is compared with the typed name by the search index's word split, so letters of any
   alphabet are kept (#1154).
 - Documents open in reading mode beside the conversation, with page keys and zoom.
@@ -318,7 +318,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   `dropTries`, `timings.describeRest`, `replyRetryFirst`, `replyRetryMax`, `logRetryEvery`, `recordWait`,
   `convertWait`, `processWait`); what is written (`memo.riskWords`, `summaryWords`, `riskTitleWords`,
   `limits.whyWords`, `keywordsKept`, `titleMax`, `dealNameMax`, `folderLabelMax`); and what is kept (`undoKept`, `auditEntries`, `putAwayKept`,
-  `folderChatsKept`, `openPdfsKept`, `historyTurns`, `coreBest`, `titleWords`). Layout sizes (the memo's 12 rows, a tag's
+  `folderChatsKept`, `openPdfsKept`, `historyTurns`, `coreBest`, `titleWords`, `pagesCounted`). Layout sizes (the memo's 12 rows, a tag's
   30 characters), ranking weights, file-format limits and timers that only poll stay in the code.
 - The app keeps at most `limits.storedFiles` of its own files per person, a control-file setting (default 500, range 10
   to 5,000), in the model service's file store and never touches other files.

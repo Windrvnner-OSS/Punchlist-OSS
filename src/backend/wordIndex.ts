@@ -13,7 +13,7 @@
  * is in the document's name or folder path and 4 when it is in the title (rare among documents), plus its best pages:
  * each page is scored by BM25's term weight for how often it uses a word (which grows with use and levels off near 2,
  * and holds no page's length against it), each word weighed by how rare it is among pages. A document adds up its
- * `PAGES_COUNTED` best pages, so a clause on one page of a long agreement counts as much as the same page of a short
+ * `limits.pagesCounted` best pages, so a clause on one page of a long agreement counts as much as the same page of a short
  * document, and an agreement whose contents page names the clause as well as its text counts both.
  */
 import { control } from '../control';
@@ -29,8 +29,6 @@ const K1 = 1.2, B = 0.75;
 export const WEIGHT = { name: 10, title: 4 } as const;
 /** how much a page's length is held against it: not at all */
 const PAGE_PENALTY = 0;
-/** how many of a document's best pages its rank adds up (measured against one and three, #1102) */
-export const PAGES_COUNTED = 2;
 
 /** what the index keeps of one page's text (or of a text read as one page) */
 export interface DocWords { counts: Map<string, number>; length: number; title: string[] }
@@ -141,7 +139,7 @@ function nameScores(pages: DealPages, q: Set<string>, docs: Given, namedOnly: bo
   return bm25(q, entries, corpus);
 }
 
-/** each document's best pages added up (`PAGES_COUNTED` of them), only for the pages that use a word asked for */
+/** each document's best pages added up (`limits.pagesCounted` of them), only for the pages that use a word asked for */
 function bodyScores(pages: DealPages, q: Set<string>, docs: Given): Map<string, number> {
   const wanted = new Set(docs.map((d) => d.docId));
   const matching = new Set<number>();
@@ -166,7 +164,7 @@ function bodyScores(pages: DealPages, q: Set<string>, docs: Given): Map<string, 
   const out = new Map<string, number>();
   for (const [doc, list] of byDocument) {
     // added smallest first, so equal evidence adds up equally
-    const best = list.sort((x, y) => y - x).slice(0, PAGES_COUNTED).reverse();
+    const best = list.sort((x, y) => y - x).slice(0, control.limits.pagesCounted).reverse();
     out.set(doc, best.reduce((sum, s) => sum + s, 0));
   }
   return out;
