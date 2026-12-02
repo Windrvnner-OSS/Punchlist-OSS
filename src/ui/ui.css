@@ -1615,7 +1615,8 @@ textarea.rsv-r.draftbox{field-sizing:content;min-height:calc(5 * 1.6em + 20px);r
 :root[data-theme="light"] .dlg .xfoot,:root[data-theme="light"] .dlg .xfoot .err{color:var(--ink)}
 :root[data-theme="light"] .dlg .rv-was{color:var(--ink-2)}
 @media (forced-colors:active){
-  .colmenu,.fhead .fmenu,.railmenu,.docmenu,.pastpop,.conncard,.sdrop,.rsearch.float,.ref .pop,.dlg{background:Canvas;-webkit-backdrop-filter:none;backdrop-filter:none}
+  .colmenu,.fhead .fmenu,.railmenu,.docmenu,.pastpop,.conncard,.sdrop,.rsearch.float,.ref .pop,.dlg{
+    background:Canvas;-webkit-backdrop-filter:none;backdrop-filter:none}
   .imdlg .shead,.imdlg .xfoot,.dlg>.acts,.rsv-two .rsv-l,.lnkdlg .lgrp{background:Canvas;-webkit-backdrop-filter:none;backdrop-filter:none}
   .scrim::before{-webkit-backdrop-filter:none;backdrop-filter:none}
 }
