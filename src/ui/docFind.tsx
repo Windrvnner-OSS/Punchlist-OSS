@@ -2,7 +2,7 @@
 // app's (src/app/docFind.ts); this holds what the pill shows and paints, and asks PdfPage to mark the matches.
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import {
-  cachedPages, findInDocument, firstFrom, matchesOnPage, stepMatch, type FindMatch,
+  cachedPages, findInDocument, firstFrom, heldDocument, matchesOnPage, stepMatch, type FindMatch, type HeldDocument,
 } from '../app/docFind';
 import { Icon } from './icons';
 import { closeOnEscape } from './focus';
@@ -41,8 +41,12 @@ function useFindEvents(setOpen: (open: boolean) => void) {
  * The find pill's state for the document at `url` (null when it has no pages to search): the typed words, the matches
  * on every page, and the current one. A new keystroke, document or page count starts the search again.
  */
-export function useFind(url: string | null, pageCount: number | null, shown: number | null,
+export function useFind(shownUrl: string | null, shownPages: number | null, shown: number | null,
   goToPage: (page: number) => void) {
+  const held = useRef<HeldDocument | null>(null);
+  held.current = heldDocument(held.current, shownUrl, shownPages);
+  const url = held.current?.url ?? null;
+  const pageCount = held.current?.pageCount ?? null;
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [matches, setMatches] = useState<FindMatch[]>([]);

@@ -103,3 +103,19 @@ export function markable(found: { ranges: QuoteRange[]; now: number | null }, ha
   const others = shown.filter((entry) => entry.ok && entry.i !== found.now);
   return { others: others.map((entry) => entry.range), current: current?.range ?? null };
 }
+
+/** The document find is searching: its url and page count. */
+export type HeldDocument = { url: string; pageCount: number };
+
+/**
+ * The document to search, given the one held and what the panel shows now. A citation of the same document that is
+ * still loading shows no url or page count, which is not a new document: the held one stays, and with it the matches
+ * and the current match. Another document, once shown, replaces it; while its page count is not yet known, nothing is
+ * searched.
+ */
+export function heldDocument(held: HeldDocument | null, url: string | null, pageCount: number | null):
+  HeldDocument | null {
+  if (!url) return held;
+  if (pageCount) return { url, pageCount };
+  return held?.url === url ? held : null;
+}

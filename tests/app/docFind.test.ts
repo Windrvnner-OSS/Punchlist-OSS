@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
 import {
-  cachedPages, findInDocument, findInItems, firstFrom, markable, matchesOnPage, stepMatch,
+  cachedPages, findInDocument, heldDocument, findInItems, firstFrom, markable, matchesOnPage, stepMatch,
 } from '../../src/app/docFind';
 
 const ITEMS = ['The Cash Sweep applies ', 'to cash flow. ', 'Another CASH sweep.'];
@@ -132,4 +132,14 @@ it('splits a page’s matches into the current one and the others, leaving out a
   expect(markable(found, (item) => item !== 2)).toEqual({ others: [at(0)], current: at(1) });
   expect(markable(found, (item) => item !== 1)).toEqual({ others: [at(0), at(2)], current: null });
   expect(markable({ ranges: [at(0)], now: null }, () => true)).toEqual({ others: [at(0)], current: null });
+});
+
+it('keeps the document being searched while another citation of it loads, and drops it for another document', () => {
+  const held = { url: 'a.pdf', pageCount: 9 };
+  expect(heldDocument(held, 'a.pdf', 9)).toEqual(held);
+  expect(heldDocument(held, null, null)).toEqual(held);
+  expect(heldDocument(held, 'a.pdf', null)).toEqual(held);
+  expect(heldDocument(held, 'b.pdf', null)).toBeNull();
+  expect(heldDocument(held, 'b.pdf', 4)).toEqual({ url: 'b.pdf', pageCount: 4 });
+  expect(heldDocument(null, null, null)).toBeNull();
 });

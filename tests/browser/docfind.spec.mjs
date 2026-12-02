@@ -105,6 +105,29 @@ const waitCount = (page, text) => page.waitForFunction(
   await ctx.close();
 }
 {
+  // a match on a page that is another citation of the document: the pill waits out the citation's loading, then
+  // comes back with its query and the same match
+  const { ctx, page } = await openSource(browser, { bytes: THREE, quote: 'Cash sweep', locs: ['p. 1', 'p. 3'] });
+  await page.keyboard.press('Control+f');
+  await page.keyboard.type('cash');
+  await waitCount(page, '1 of 3');
+  await page.evaluate(() => {
+    const real = store.services.docs.page;
+    store.services.docs.page = (...args) => new Promise((release) => {
+      window.__release = () => release(real.apply(store.services.docs, args));
+    });
+  });
+  await page.keyboard.press('Shift+Enter');
+  await page.waitForFunction(() => !!window.__release, null, { timeout: 5000 });
+  say('the pill is not drawn while the other citation loads', await page.locator('.docfind').count() === 0);
+  await page.evaluate(() => window.__release());
+  await page.waitForSelector('.docfind #doc-find', { timeout: 10000 });
+  await waitCount(page, '3 of 3');
+  say('the pill returns with its query and the match Shift Enter chose',
+    (await page.inputValue('#doc-find')) === 'cash' && (await count(page)) === '3 of 3', await count(page));
+  await ctx.close();
+}
+{
   const { ctx, page } = await openSource(browser, { bytes: THREE, quote: 'Cash sweep' });
   await page.fill('#pask', 'a question');
   await page.focus('#pask');

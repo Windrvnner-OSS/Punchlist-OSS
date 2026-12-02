@@ -20,26 +20,27 @@ async function newDeal(page) {
   return { id, fid };
 }
 
-/** Points the finding's sources at page 1 of source.pdf, citing `quote`. */
-function citeQuote(page, fid, quote) {
-  return page.evaluate(([f, q]) => {
+/** Points the finding's sources at source.pdf, one citation for each of `locs`, each citing `quote`. */
+function citeQuote(page, fid, quote, locs) {
+  return page.evaluate(([f, q, l]) => {
     const state = store.get();
     const finding = state.findings[f];
-    const sources = finding.sources.map((source) => ({ ...source, loc: 'p. 1', quote: q }));
+    const sources = l.map((loc) => ({ ...finding.sources[0], loc, quote: q }));
     window.__pdf = Object.fromEntries(sources.map((source) => [source.doc, { url: 'source.pdf' }]));
     store.set({ ...state, findings: { ...state.findings, [f]: { ...finding, sources } } });
-  }, [fid, quote]);
+  }, [fid, quote, locs]);
 }
 
-/** Opens the finding's first source with `quote` cited on page 1 of the PDF. */
-export async function openSource(browser, { bytes, quote, size = [1280, 736], colorScheme = 'light' }) {
+/** Opens the finding's first source with `quote` cited on page 1 of the PDF (`locs` cites other pages too). */
+export async function openSource(browser, options) {
+  const { bytes, quote, locs = ['p. 1'], size = [1280, 736], colorScheme = 'light' } = options;
   const ctx = await browser.newContext({ viewport: { width: size[0], height: size[1] }, colorScheme });
   const page = await ctx.newPage();
   page.errors = [];
   page.on('pageerror', (e) => page.errors.push(String(e)));
   await page.route('**/source.pdf*', (route) => route.fulfill({ body: bytes, contentType: 'application/pdf' }));
   const { id, fid } = await newDeal(page);
-  await citeQuote(page, fid, quote);
+  await citeQuote(page, fid, quote, locs);
   await page.goto(URL + `#finding-${id}-${fid}`);
   await page.waitForSelector('.opening');
   await page.click('.opening .ref .rb');
