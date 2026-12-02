@@ -23,11 +23,14 @@ export const POP_ALL = 4;
 /** How many documents a capped pop lists before "N more". */
 export const POP_SHOWN = 3;
 
-/** One document's citations: its first citation, its places joined ("p. 41, p. 44"), and each place once. */
+/** One document's citations: its first citation, its places joined ("p. 41, p. 44"), each place once, and the quote
+ * of its first citation. */
 export interface DocumentSources {
   doc: Source;
   /** the places as one line, each once, without empty places */
   places: string;
+  /** the first citation's quote as stored, for a pop's excerpt; none when that citation has no text in its quote */
+  excerpt?: string;
   /** every citation of the document, in order */
   items: Source[];
   /** the first citation of each place, an unplaced one included, in order */
@@ -56,6 +59,7 @@ export function byDocument(sources: Source[]): DocumentSources[] {
   for (const group of out.values()) {
     group.places = [...new Set(group.items.map((x) => x.loc).filter(Boolean))].join(', ');
     group.pages = firstOfEach(group.items, (x) => x.loc);
+    group.excerpt = group.doc.quote?.trim() ? group.doc.quote : undefined;
   }
   return [...out.values()];
 }
