@@ -671,7 +671,8 @@ describe('documents on real folders', () => {
   }, 60000);   // the large spreadsheet above is read in full
 
   it('a Word file past limits.unzippedMB is named unread, kept from the converter, and read once it fits', async () => {
-    const root = tmp(); const vdr = path.join(root, 'vdr');
+    const root = tmp();
+    const vdr = path.join(root, 'vdr');
     const body = '<w:p><w:r><w:t>margin ratio</w:t></w:r></w:p>'.repeat(40_000);
     const big = deflatedZip({ 'word/document.xml': Buffer.from(`<w:document><w:body>${body}</w:body></w:document>`) });
     put(vdr, 'Huge.docx', big);
@@ -684,7 +685,9 @@ describe('documents on real folders', () => {
       expect(a.docs.records('d1').find((r) => r.name === 'Huge.docx')?.words).toBeUndefined();   // not saved as no text
       // named again on every run
       expect((await indexAll(a, vdr)).log.join(' ')).toContain('could not be read');
-    } finally { opened.unzippedMB = 100; }
+    } finally {
+      opened.unzippedMB = 100;
+    }
     await indexAll(a, vdr);
     expect(a.docs.records('d1').find((r) => r.name === 'Huge.docx')?.words).toEqual(['margin', 'ratio']);
   });
