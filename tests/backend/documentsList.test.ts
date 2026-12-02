@@ -150,5 +150,6 @@ describe('the folder shown for an attached place (#1678)', () => {
     expect(shownFolder({ folder: ATTACHED, rel: 'd1/office/Budget.pdf', name: 'Budget.pdf' })).toBe(ATTACHED_ROOM);
     expect(shownFolder({ folder: '/x/vdr', rel: '01 Legal/Deep/A.pdf' })).toBe('vdr/01 Legal/Deep');
     expect(shownFolder({ folder: 'C:\\x\\vdr', rel: 'A.pdf' })).toBe('vdr');
+    expect(shownFolder({ folder: 'C:\\x\\vdr', rel: '01 Legal\\Deep\\A.pdf' })).toBe('vdr/01 Legal/Deep');
   });
 });
