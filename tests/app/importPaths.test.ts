@@ -86,6 +86,30 @@ it('uses the requested worksheet and heading and keeps the reviewed log metadata
   expect(refused).toMatchObject({ ok: false, error: { kind: 'rejected' } });
 });
 
+it('does not let two deals claim the same log through different spellings of its path', async () => {
+  const made = importApp();
+  const { store } = made;
+  store.services.qaLogs = files().f;
+  const dealId = await emptyDeal(made);
+  await emptyDeal(made, 'Second borrower');
+  const another = Object.keys(store.get().deals).find((id) => id !== dealId)!;
+  const file = inputFile('Syndicate.csv', 'Question\nIs consent outstanding?');
+  const alias = `${path.dirname(file)}${path.sep}.${path.sep}${path.basename(file)}`;
+  const review = value(await PreviewQaImport.run(store, { dealId, mode: 'merge', path: file }));
+  if (!review.source || !review.rows) throw new Error('No source in the file preview');
+  value(await KeepImportedLog.run(store, { dealId, ...review.source }));
+
+  const refused = { ok: false, error: { kind: 'rejected' } };
+  expect(await PreviewQaImport.run(store, { dealId: another, mode: 'merge', path: alias })).toMatchObject(refused);
+  const apply = { dealId: another, mode: 'merge' as const, rows: review.rows, path: alias };
+  expect(await ApplyQaImport.run(store, apply)).toMatchObject(refused);
+  const otherLog = { ...review.source, dealId: another };
+  expect(await KeepImportedLog.run(store, { ...otherLog, path: alias })).toMatchObject(refused);
+  const relative = 'unreviewed/Syndicate.csv';
+  expect(await ApplyQaImport.run(store, { ...apply, path: relative })).toMatchObject(refused);
+  expect(await KeepImportedLog.run(store, { ...otherLog, path: relative })).toMatchObject(refused);
+});
+
 it('previews and applies the issues and checklist files with the original file text', async () => {
   const made = importApp();
   const { store } = made;
