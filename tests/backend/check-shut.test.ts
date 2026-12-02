@@ -50,7 +50,7 @@ function kit(DOCS: DocRecord[], items: string[], want: (text: string) => string[
   const readable = o.readable ?? ((r: DocRecord) => r.rel.startsWith('Open/'));
   const closed = o.closed ?? ((r: DocRecord) => r.rel.startsWith('Legal/'));
   const docs: AiDocs = {
-    records: () => DOCS,
+    attachedRoom: () => 'Attachments', records: () => DOCS,
     wanted: async (_d, ids) => DOCS.filter((r) => ids.includes(r.docId) && readable(r))
       .map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) })),
     away: (_d, ids) => ids,                                         // of those not sent, every one that has not left

@@ -75,7 +75,7 @@ import type { Compare } from './sameSplit';
 import { tokens, fold, indexWords } from './words';
 import type { WordIndex } from './wordIndex';
 import { families, type Draft } from './families';
-import { attachedRoomFor, roomPath, shownAsked, shownPath } from './roomPath';
+import { roomPath, shownAsked, shownPath } from './roomPath';
 import { foldersOf, matchFolders, inside } from './folderList';
 import { cleanDrafts, againstOf, type Against } from './blacklines';
 import { coreSet, shortNamesIn } from './core';
@@ -120,8 +120,8 @@ export interface Checklist { broad: ChecklistItem[]; product: ChecklistItem[]; s
 /** what the runners need of the document service */
 export interface AiDocs {
   records(dealId: string): DocRecord[];
-  /** the name the deal's attached folder is shown by, as the listing gives it; without it, found from `records` */
-  attachedRoom?(dealId: string): string;
+  /** the name the deal's attached folder is shown by, as the listing gives it (one source for list and chat) */
+  attachedRoom(dealId: string): string;
   wanted(dealId: string, docIds: string[]): Promise<{ docId: string; name: string; read: () => Uint8Array | Promise<Uint8Array> }[]>;
   /** which of these documents cannot be read on this PC just now though they have not left the deal (their folder cannot be reached, or the file is locked); without it, none */
   away?(dealId: string, docIds: string[]): string[];
@@ -1566,7 +1566,7 @@ export function nodeAi(o: AiOptions) {
     const folders: string[] = []; const per: { dealId: string; rec: DocRecord }[][] = []; const near = new Set<string>();
     for (const dealId of deals) {
       const all = o.docs.records(dealId);
-      const room = o.docs.attachedRoom?.(dealId) ?? attachedRoomFor(all);
+      const room = o.docs.attachedRoom(dealId);
       const dirs = foldersOf(all.map((r) => shownPath(r, room)));
       const { found, shown } = foldersNamed(dirs, said, room);
       if (!found.length) { for (const d of dirs) if (d.split('/').length <= 2) near.add(d); continue; }
