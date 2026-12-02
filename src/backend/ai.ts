@@ -50,7 +50,7 @@ import { withoutMarkers } from '../domain/cite';
 import { failedWith, ok, fail, rejected, signedOut, type Failure, type Result } from '../domain/result';
 import type { AiService, Repository, CheckSummary, CheckState, DealProgress, ChecklistRow, PhraseItem } from '../ports';
 import { WORKSTREAMS, CHECK_REASON, type Provenance, type Question, type Source } from '../domain/model';
-import type { ConverseInput, Conversed, ModelService } from './service';
+import { replyOfCall, type ConverseInput, type Conversed, type ModelService } from './service';
 import type { ToolMode } from './agent';
 import { withSignInCap } from './signInToken';
 import type { StoreKeeper } from './storeKeeper';
@@ -75,8 +75,7 @@ import type { Compare } from './sameSplit';
 import { tokens, fold, indexWords } from './words';
 import type { WordIndex } from './wordIndex';
 import { families, type Draft } from './families';
-import { roomPath } from './roomPath';
-import { foldersOf, matchFolders, inside } from './folderList';
+import { folderReadDeals, foldersNamed, roomPath } from './roomPath';
 import { cleanDrafts, againstOf, type Against } from './blacklines';
 import { coreSet, shortNamesIn } from './core';
 import { sweep as sweepReports, ADVISOR_REPORTS, NOT_ADVISOR_REPORTS, type ReportLine } from './reports';
@@ -91,7 +90,7 @@ import {
   citesUnsent, docHandle, docsUnusable, idsNotGiven, namesOnlyShown, notGivenNote, recordIdsIn, sentAs, unknownIds,
   unknownInPairs, unknownValuesReason, unshownIdsReason, unshownPairsReason,
 } from './recordIds';
-import type { DealDoc, Looked, QuestionRecord, Unusable } from './agentKit';
+import type { DealDoc, FolderFound, Looked, QuestionRecord, Unusable } from './agentKit';
 import { checkBatch, checkLine, findDocuments, FIND_FOR, type BatchResult } from './agentCheck';
 import { checkAgent } from './agentCheckLoop';
 import { treeKit } from './agentTreeKit';
@@ -106,6 +105,7 @@ import {
 } from './rounds';
 import { lookResult, lookSame, lookOf, lookBefore } from './roundsLook';
 import { retrier, type RetryOptions } from './retry';
+import { TRANSCRIPT_PREFIX, withDataRule } from './documentData';
 
 /** One thing the first pass checks. `id` is the checklist's own and must stay the same from run to run. */
 export interface ChecklistItem { id: string; text: string; /** its section and subsection headings, where its list has them: they help match it to documents (core.ts) */ heads?: string }
@@ -118,6 +118,8 @@ export interface Checklist { broad: ChecklistItem[]; product: ChecklistItem[]; s
 /** what the runners need of the document service */
 export interface AiDocs {
   records(dealId: string): DocRecord[];
+  /** the name the deal's attached folder is shown by, as the listing gives it (one source for list and chat) */
+  attachedRoom(dealId: string): string;
   wanted(dealId: string, docIds: string[]): Promise<{ docId: string; name: string; read: () => Uint8Array | Promise<Uint8Array> }[]>;
   /** which of these documents cannot be read on this PC just now though they have not left the deal (their folder cannot be reached, or the file is locked); without it, none */
   away?(dealId: string, docIds: string[]): string[];
@@ -839,13 +841,13 @@ export function nodeAi(o: AiOptions) {
     const tries = reasonedTries();
     return retried(async () => {
       spend(b);
-      const sent = tries.prompted(input);
+      const asked = withDataRule(tries.prompted(input));
       let reply = '';
       try {
-        reply = await o.service.complete(sent);
+        reply = await o.service.complete(asked);
         return reply;
       } finally {
-        count(kind, sent, String(reply ?? ''));
+        count(kind, asked, String(reply ?? ''));
       }
     }, async (r) => {
       const text = String(r ?? '');
@@ -1164,14 +1166,14 @@ export function nodeAi(o: AiOptions) {
     const tries = reasonedTries(reason);
     const once = async () => {
       spend(b);
-      const sent = tries.prompted(input);
+      const asked = withDataRule(tries.prompted(input));
       let reply = '';
       try {
-        const r = await o.service.converse!(sent);
+        const r = await o.service.converse!(asked);
         reply = conversedText(r);
         return r;
       } finally {
-        count(kind, sent, String(reply ?? ''));
+        count(kind, asked, String(reply ?? ''));
       }
     };
     if (input.results?.length || input.conversation) return once();
@@ -1186,7 +1188,10 @@ export function nodeAi(o: AiOptions) {
   /** models and the step down that one unclear refusal suggested, until the model takes tool results again */
   const doubted = new Set<string>();
   /** a turn's reply: the first tool it called, as the JSON block would name it ("answer" is the answer itself), or its text read as that block */
-  const replyOf = (r: Conversed, keys: string[]) => { const c = r.calls?.[0]; return c ? (c.name === 'answer' ? c.args : { ...c.args, tool: c.name }) : json(r.text, ...keys); };
+  const replyOf = (r: Conversed, keys: string[]) => {
+    const c = r.calls?.[0];
+    return c ? replyOfCall(c) : json(r.text, ...keys);
+  };
   const out = (r: Conversed, reply: Record<string, unknown> | null, tokens = r.tokens) => ({ reply, conversation: r.conversation, ...(tokens !== undefined ? { tokens } : {}), ...(r.calls?.length ? { calls: r.calls.map((c) => c.id) } : {}) });
   async function talkJson(input: Talk, keys: string[], shape: string): Promise<{ reply: Record<string, unknown> | null; conversation: string; tokens?: number; calls?: string[] }> {
     let r: Conversed;
@@ -1547,14 +1552,20 @@ export function nodeAi(o: AiOptions) {
    * blackline whose clean draft is unclear is left out, as everywhere else. `near` are the data room's folders a level
    * or two down, when the name matches none, so that the model can name one that is there.
    */
-  async function folderList(deals: string[], said: string, what: string): Promise<{ folders: string[]; docs: { dealId: string; rec: DocRecord }[]; near: string[] }> {
+  async function folderList(deals: string[], said: string, what: string): Promise<FolderFound> {
     const q = words(what);
+    const shownAs = new Set<string>();
     const folders: string[] = []; const per: { dealId: string; rec: DocRecord }[][] = []; const near = new Set<string>();
-    for (const dealId of deals) {
-      const all = o.docs.records(dealId); const dirs = foldersOf(all.map(where)); const found = matchFolders(dirs, said);
+    for (const dealId of folderReadDeals(deals, said)) {
+      const all = o.docs.records(dealId);
+      const room = o.docs.attachedRoom(dealId);
+      const { dirs, found, shown, includes } = foldersNamed(all, said, room, dealId);
       if (!found.length) { for (const d of dirs) if (d.split('/').length <= 2) near.add(d); continue; }
+      shownAs.add(shown);
       folders.push(...found);
-      const bl = cleanOf(dealId); const recs = all.filter((r) => inside(where(r), found) && bl.get(r.docId) !== null); if (!recs.length) continue;
+      const bl = cleanOf(dealId);
+      const recs = all.filter((r) => includes(r) && bl.get(r.docId) !== null);
+      if (!recs.length) continue;
       const core = await coreOf(dealId); const rank = new Map(core.map((id, i) => [id, i])); const s = scores(dealId, recs, q);
       const order = draftsInOrder(dealId, all, recs.map((r) => ({ r, n: s.get(r.docId) ?? 0, at: where(r) }))
         .sort((x, y) => y.n - x.n || (rank.get(x.r.docId) ?? Infinity) - (rank.get(y.r.docId) ?? Infinity) || (x.at < y.at ? -1 : x.at > y.at ? 1 : 0)).map((x) => x.r));
@@ -1562,7 +1573,8 @@ export function nodeAi(o: AiOptions) {
     }
     // across deals, in turn: each deal's first, then each deal's second, and so on
     const docs: { dealId: string; rec: DocRecord }[] = []; for (let i = 0; per.some((p) => i < p.length); i++) for (const p of per) if (i < p.length) docs.push(p[i]);
-    return { folders, docs, near: folders.length ? [] : [...near].sort().slice(0, 40) };
+    const asked = [...shownAs].join('; ') || undefined;
+    return { folders, docs, asked, near: folders.length ? [] : [...near].sort().slice(0, 40) };
   }
   /** The agent's search: the top of the ranking by the words the agent chose, only files that answer to them. */
   function top(dealId: string, what: string, not: Set<string>, room: number, core: string[]): DocRecord[] {
@@ -1802,7 +1814,10 @@ export function nodeAi(o: AiOptions) {
       // a refusal that could also be a passing error (a 500 on a turn of tool results) holds for the run only when it comes twice with no tool results taken between
       steppedDown: (model: string, to: ToolMode, sure = true) => { const k = `${model}\n${to}`; if (sure || doubted.has(k)) stepped.set(model, to); else doubted.add(k); },
       retries: retried.retries,
-      ...(o.service.upload ? { keepTranscript: (text: string) => o.service.upload!({ name: `conversation-${Date.now().toString(36)}.txt`, bytes: new TextEncoder().encode(text) }) } : {}),
+      ...(o.service.upload ? { keepTranscript: (text: string) => o.service.upload!({
+        name: `${TRANSCRIPT_PREFIX}${Date.now().toString(36)}.txt`,
+        bytes: new TextEncoder().encode(text),
+      }) } : {}),
       ...(o.service.remove ? { drop: (fileId: string) => o.service.remove!(fileId) } : {}),
     } : {}),
     ranking: searchRanking,
@@ -4378,6 +4393,7 @@ export function nodeAi(o: AiOptions) {
   const NOT_SYNCING = 'This PC is not syncing with the Punchlist folder, so it has stopped its part of the check. You will be told how the check ended once syncing resumes.';
   const NOT_STARTED = 'This PC is not syncing with the Punchlist folder, so the check has not started yet. It starts once syncing resumes.';
   const COULD_NOT = 'The check could not finish';
+  const refusedClosing = () => fail({ kind: 'failed', message: COULD_NOT });
   const SERVICE_AWAY = `${SERVICE} can’t be reached. The check resumes once ${SERVICE} is back.`;
   /** what this PC is doing in a deal's round */
   interface Mine {
@@ -4595,6 +4611,7 @@ export function nodeAi(o: AiOptions) {
   }
   /** this PC in round R; `merged`: the round it was in has just been merged into R, which `R.ids` may not show yet */
   async function join(dealId: string, R: RoundState, merged = false) {
+    if (closing) return;
     const st = mine.get(dealId);
     if (st && st.round === R.def.id && !st.left) { if (st.rejoin) await renew(dealId, R); return; }
     if (st?.timer) clearInterval(st.timer);
@@ -4606,7 +4623,10 @@ export function nodeAi(o: AiOptions) {
     if (st && (merged || R.ids.has(st.round))) linkMerged(st, next);
     mine.set(dealId, next);
     await renew(dealId, R);
-    const timer = setInterval(() => void tick(dealId), T.watch); (timer as { unref?: () => void }).unref?.(); mine.get(dealId)!.timer = timer;
+    if (mine.get(dealId) !== next) return;
+    const timer = setInterval(() => void tick(dealId), T.watch);
+    (timer as { unref?: () => void }).unref?.();
+    next.timer = timer;
   }
   /**
    * A batch still out in a round merged into another writes there (#795), unless this PC slept first: then that is a
@@ -4623,7 +4643,7 @@ export function nodeAi(o: AiOptions) {
   }
   async function shareRun(dealId: string, roundId: string): Promise<'done' | 'ended' | 'out'> {
     let x: Ctx | undefined; let xFor = -1;                                       // opened once a run, again when the round's pieces change (a merge)
-    for (;;) {
+    while (!closing) {
       // Account for a wake before reading the batch's view of the round (#823).
       const takenAt = beat();
       const { v, ob, touch } = await look(dealId); const R = v.rounds.get(roundId); if (!R || R.end) return 'ended';
@@ -4643,9 +4663,11 @@ export function nodeAi(o: AiOptions) {
       } catch (e) { if (e !== STALE) throw e; }
       finally { guards.delete(dealId); await release(dealId, units).catch(() => undefined); }
     }
+    return 'ended';
   }
   /** The PC's share of a round; what it returns when the share failed because nobody is signed in or out of reach. */
   async function shareOrRefuse(dealId: string, roundId: string) {
+    if (closing) return refusedClosing();
     const st = mine.get(dealId)!;
     try {
       await inLane(dealId, () => share(dealId, roundId));
@@ -4654,7 +4676,7 @@ export function nodeAi(o: AiOptions) {
       if (signedOutErr(e)) return fail(signedOut(SIGNED_OUT));
       if (unreachable(e)) return failure(e, '');
     }
-    return undefined;
+    return closing ? refusedClosing() : undefined;
   }
   /**
    * A share that failed (most often, the model service cannot be reached). For the first two minutes it is tried again
@@ -4876,6 +4898,7 @@ export function nodeAi(o: AiOptions) {
       const c0 = given ? ok(given.x) : await open(dealId); if (c0.ok) { const x = c0.value; given = { x, n: seen.get(dealId) ?? 0 };
         const quiet = !x.fresh.length && !x.list.some((it) => { const w = x.why(it); return w === 'new' || w === 'gone'; }) && !(x.first && x.list.some(x.stale)) && !x.reworded().length && !x.findings.some((f) => f.sources.some((src) => src.docId && !x.current.has(src.docId))) && !owedOf(await lines(dealId)).length;
         if (quiet) return { empty: true }; } }
+    if (closing) throw STALE;
     const id = `r_${ulid()}_${me}`; preparing.add(id);                 // with this PC's id, so two PCs never open rounds of the same id
     await say(dealId, { opening: { id, kind, by: me, ...whoAmI() } });
     const timer = setInterval(() => void say(dealId, { opening: { id, kind, by: me, ...whoAmI() } }).catch(() => undefined), T.renew); (timer as { unref?: () => void }).unref?.();
@@ -4885,6 +4908,8 @@ export function nodeAi(o: AiOptions) {
       const pieces = await prepare(dealId, kind, x, marked);
       const core = pieces.length ? await coreOf(dealId) : []; if (pieces.length) await described(dealId);
       const { v, ob } = await look(dealId);
+      // An opening can outlive close while its model call is in flight (#1609).
+      if (closing) throw STALE;
       const rival = rivalOf(dealId, v, ob, kind, id, known);
       if (rival) { await say(dealId, { merged: { round: id, into: rival, extra: [] } }); return { yielded: rival, mine: pieces.length > 0 }; }
       if (!pieces.length && !marked.length) { await say(dealId, { done: { items: x.list.map((it) => it.id), docs: x.here, opening: id } }); return { empty: true }; }
@@ -4962,6 +4987,7 @@ export function nodeAi(o: AiOptions) {
         return withEarlier(outcome, before);
       };
       return withList(dealId, c0.value.list, async () => { for (;;) {
+        if (closing) return refusedClosing();
         // A round nobody else is working is taken over, whoever started it, when this PC holds its documents: the same
         // rule as the look over deals (`holds`), so a round this PC took over in the background, or is running
         // itself, is not written off here
@@ -5064,6 +5090,7 @@ export function nodeAi(o: AiOptions) {
       return withList(dealId, x.list, async () => {
       let want: string | undefined; let roundId: string | undefined; let first = true;
       for (;;) {
+        if (closing) return refusedClosing();
         if (want && outTooLong()) { waitingOn.delete(dealId); keepNote(dealId, { wanted: want, kind }); return fail({ kind: 'rejected', message: NOT_STARTED }); }
         const { v, ob } = await look(dealId); await buryDead(dealId, v, ob, (R) => serves(R.def.kind, kind) && holds(dealId, R));   // a left round that does what was asked is finished, not paid for again
         const R = openRounds(v).find((r) => !r.end);
@@ -5076,6 +5103,7 @@ export function nodeAi(o: AiOptions) {
         // yielded to another PC's round of the same kind, or (with no piece at all) nothing to do: look again
         if (b.empty) return fail({ kind: 'rejected', message: 'There is nothing to check yet: this deal has no checklist items and no open findings' });
       }
+      if (closing) return refusedClosing();
       const st = mine.get(dealId)!; try { await inLane(dealId, () => share(dealId, roundId!)); } catch (e) { await failedShare(dealId, st, e); }
       return waitEnd(dealId, roundId!, kind, mark);
       });
@@ -5084,6 +5112,7 @@ export function nodeAi(o: AiOptions) {
   async function waitEnd(dealId: string, roundId: string, kind: RoundKind, mark?: { stalled: boolean }): Promise<Result<CheckSummary>> {
     let id = roundId;
     for (;;) {
+      if (closing) return refusedClosing();
       const { v, ob } = await look(dealId); const R = v.rounds.get(id);
       if (R?.end?.kind === 'merged') { id = R.end.into; continue; }
       if (R?.end?.kind === 'done') return ok(summaryOf(dealId, v, R));

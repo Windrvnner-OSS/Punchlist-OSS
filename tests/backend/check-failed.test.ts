@@ -42,7 +42,7 @@ describe('a look that could not be used', () => {
       return { items: ids.map((id) => ({ id, result: 'gap', need: 'the zeta insurance policy' })) };
     };
     const service: AiDocs = {
-      records: () => docs,
+      attachedRoom: () => 'Attachments', records: () => docs,
       wanted: async (_d, want) => docs.filter((r) => want.includes(r.docId))
         .map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) })),
     };

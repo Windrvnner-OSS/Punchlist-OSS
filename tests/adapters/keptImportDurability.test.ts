@@ -110,9 +110,12 @@ describe('durable retained import submission', () => {
     replacement.onerror?.();
     imports.keepImport(key, { choices: latestChoices });
     await Promise.resolve();
+    // A batch is built only after the previous one has settled, so the retry waits for the abort (#1618).
+    expect(transactions.at(-1)).toBe(replacement);
+    replacement.onabort!();
+    await new Promise((resolve) => setTimeout(resolve, 0));
     const retry = transactions.at(-1)!;
     expect(retry).not.toBe(replacement);
-    replacement.onabort!();
     retry.oncomplete!();
 
     expect(retry.writes).toContainEqual([revised, [key, 'file']]);

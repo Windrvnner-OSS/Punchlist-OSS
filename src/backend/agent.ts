@@ -68,6 +68,8 @@ import { AgentRun } from './agentRun';
 import { catchUp, pageNumber, search, type What } from './agentSearch';
 import { FolderMemory, FolderReader } from './agentFolder';
 import { askTurn, KeptConversation, type Turn } from './agentTalk';
+import { FAILED_TWICE, ToolFailures, unreadableCall } from './agentFailures';
+import { UNREADABLE_CALL } from './service';
 import { inlineTools, nativeTools, toolSpecs } from './agentPrompts';
 import { questionIdsIn, questionsForIds } from './qaRow';
 import { PastedQuestions } from '../domain/pastedQuestions';
@@ -158,6 +160,8 @@ class Answering {
   private turnNow: Turn | undefined;
   /** the texts the model took from what the person pasted, once it has used the add_questions tool */
   private pasted: PastedQuestions | undefined;
+  /** the tool calls the tools declined, so that a call declined twice ends the tools (decisions: the tool loop) */
+  private readonly failures = new ToolFailures();
 
   constructor(
     private readonly kit: AgentKit,
@@ -215,7 +219,7 @@ class Answering {
   private async turn(turnNumber: number): Promise<Result<Answered> | null> {
     const { run } = this;
     // stopped by the person: answered now, from what was found
-    const last = turnNumber === this.limits.turns || this.stopped;
+    const last = turnNumber === this.limits.turns || this.stopped || this.failures.tripped;
     if (this.stopped && !run.steps.some((x) => x.kind === 'stop')) {
       run.steps.push({ kind: 'stop', text: 'Stopped', result: 'answered from what was found', done: true });
     }
@@ -226,8 +230,8 @@ class Answering {
     }
     const tool = typeof reply.tool === 'string' ? reply.tool.trim().toLowerCase() : '';
     if (strings(reply.notes).length) run.notes = strings(reply.notes).join(' ');
-    if (!tool || (last && !strings(reply.text).length)) return this.answered(reply, last);
-    run.done.push(await this.useTool(tool, reply));
+    if (!tool || last) return this.answered(reply, last);
+    run.done.push(await this.usedTool(tool, reply));
     return null;
   }
 
@@ -252,6 +256,8 @@ class Answering {
     const docLine = (s: Sent) => this.run.docLine(s);
     const ending = this.stopped
       ? ' The person stopped the research: answer now from what you have, with no tool, and say what was not looked at.'
+      : this.failures.tripped
+        ? ` ${FAILED_TWICE} Answer now from what you have, with no tool, and say what was not looked at.`
       : last ? ' It is your last: answer now from what you have, with no tool.' : '';
     const turnLine = `This is turn ${turnNumber} of at most ${this.limits.turns}.${ending}`;
     return {
@@ -326,14 +332,22 @@ class Answering {
     return (rows ?? []).map((q) => ({ id: q.id, text: q.text ?? '', askedBy: q.askedBy ?? '', n: q.n ?? null }));
   }
 
+  /** the tool used, and a note to the model when its call was declined for the second time */
+  private async usedTool(tool: string, reply: Record<string, unknown>): Promise<string> {
+    const found = await this.useTool(tool, reply);
+    const declined = this.run.takeRefused();
+    return declined && this.failures.refused(tool, reply) ? `${found}\n${FAILED_TWICE}` : found;
+  }
+
   /** the tool the main session asked for, used; what it found, for the next turn */
   private async useTool(tool: string, reply: Record<string, unknown>): Promise<string> {
     if (this.stopped) return 'The person stopped the research before this tool was used.';
+    if (tool === UNREADABLE_CALL) return this.run.refuse(unreadableCall(reply.called));
     if (tool === 'search') {
       const asked = String(reply.what ?? '').trim().toLowerCase().replace(/[^a-z]/g, '');
       const what = SEARCHES.find((w) => w === asked) ?? 'documents';
       const query = strings(reply.query).join(' ');
-      if (!query) return 'You asked for a search without a query: give "query".';
+      if (!query) return this.run.refuse('You asked for a search without a query: give "query".');
       return search(this.run, what, query, pageNumber(reply.page));
     }
     if (tool === 'read') {
@@ -345,14 +359,15 @@ class Answering {
       const lookFor = strings(reply.lookFor ?? reply.lookfor ?? reply.query ?? reply.focus).join(' ')
         || this.question.message;
       const agreed = reply.all === true || String(reply.all).toLowerCase() === 'true';
-      if (!said) return 'You asked for a folder without naming it: give "folder".';
+      if (!said) return this.run.refuse('You asked for a folder without naming it: give "folder".');
       return this.folders.read(said, lookFor, agreed);
     }
     if (tool === 'brief') return catchUp(this.run);
     if (tool === 'add_questions' && this.question.pasted) return this.addQuestions(reply);
     const names = ['search', 'read', 'folder', 'brief', ...(this.question.pasted ? ['add_questions'] : [])]
       .map((name) => `"${name}"`);
-    return `There is no tool "${tool}": use ${names.slice(0, -1).join(', ')} or ${names.at(-1)}, or answer.`;
+    return this.run.refuse(
+      `There is no tool "${tool}": use ${names.slice(0, -1).join(', ')} or ${names.at(-1)}, or answer.`);
   }
 
   /** the main session's answer, with the citations that can be stood behind; on the last turn, its notes if no text */

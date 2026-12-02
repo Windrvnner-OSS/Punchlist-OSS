@@ -102,6 +102,18 @@ describe('asking', () => {
     const next = await svc.converse!({ model: 'standard', prompt: 'Turn 2.', tools, results: [{ id: 'call_1_0', text: 'Found on p. 3.' }], conversation: first.conversation });
     expect(north.chats[1].messages).toEqual([{ role: 'tool', tool_call_id: 'call_1_0', content: 'Found on p. 3.' }, { role: 'user', content: 'Turn 2.' }]); expect(next.text).toBe('done'); expect(next.calls).toBeUndefined();
   });
+  it('a call with cut-off arguments is marked unreadable; one with none has no arguments', async () => {
+    const replies = [
+      { calls: [{ name: 'search', arguments: '{"query":' }] },
+      { calls: [{ name: 'brief', arguments: '' }] },
+    ];
+    const { svc } = await setUp({ answer: () => replies.shift()! });
+    const tools = [{ name: 'search', description: 'Search.', parameters: { type: 'object' } }];
+    const cut = await svc.converse!({ model: 'standard', prompt: 'q', tools });
+    expect(cut.calls).toEqual([{ id: 'call_1_0', name: 'search', args: {}, unreadable: '{"query":' }]);
+    const none = await svc.converse!({ model: 'standard', prompt: 'q', tools });
+    expect(none.calls).toEqual([{ id: 'call_2_0', name: 'brief', args: {} }]);
+  });
   it('a North that fails a role:tool result with a 500 fails that turn, as neither unreachable nor gone', async () => {
     const { svc } = await setUp({ rejectToolResults: true, answer: () => ({ calls: [{ name: 'search', arguments: '{}' }] }) });
     const tools = [{ name: 'search', description: 'Search.', parameters: { type: 'object' } }];
@@ -132,7 +144,18 @@ describe('asking', () => {
     } }); close = north.close;
     const svc = northService({ address: north.address, token: tokenHolder({ waitMs: 2000, token: 'good-token' }), models: TIERS, sleep: async () => {}, pollMs: 1, hostedTools });
     const clock = () => '2026-11-15T09:00:00.000Z'; const DOC = { docId: 'doc_1', hash: 'h', name: 'Credit Agreement.pdf', folder: 'vdr', rel: 'Credit Agreement.pdf', size: 1, pages: 3 };
-    const ai = nodeAi({ service: svc, docs: { records: () => [DOC], wanted: async () => [{ docId: 'doc_1', name: DOC.name, read: () => text('The lock-up ratio is 1.25x.') }] }, keeper: new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock }), repo: memRepo(clock), clock, toolCalls: mode });
+    const ai = nodeAi({
+      service: svc,
+      docs: {
+        attachedRoom: () => 'Attachments',
+        records: () => [DOC],
+        wanted: async () => [{ docId: 'doc_1', name: DOC.name, read: () => text('The lock-up ratio is 1.25x.') }],
+      },
+      keeper: new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock }),
+      repo: memRepo(clock),
+      clock,
+      toolCalls: mode,
+    });
     const r = await ai.answer({ dealId: 'd1', message: 'What is the lock-up ratio?', history: [], model: 'standard', attachments: [{ doc: DOC.name, docId: 'doc_1' }] });
     return { north, r, turns: north.chats.filter((b) => b.conversation || (b.messages ?? []).some((m) => m.role === 'system' && String(m.content).includes('call one tool'))) };
   }

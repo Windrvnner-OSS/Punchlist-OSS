@@ -1,4 +1,4 @@
-import { hasTexts, keptDrafts, saveKeptDrafts } from './keptText';
+import { hasTexts, keptDrafts, flushKeptDrafts } from './keptText';
 import type { Question } from '../domain/model';
 import type { State } from './state';
 
@@ -21,7 +21,7 @@ export function registerFieldExit(exit: () => void) {
 /** Capture each mounted field's latest input before writing the draft maps. */
 export function flushFieldDrafts() {
   for (const exit of fieldExits) exit();
-  saveKeptDrafts();
+  return flushKeptDrafts();
 }
 
 /** A field's draft moved to a recovered copy must ask before saving there. */

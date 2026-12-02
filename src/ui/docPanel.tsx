@@ -12,12 +12,13 @@ import { useDrafts, DraftsButton, DraftsMenu } from './drafts';
 import { draftDate, newerThan, readingNavigation } from '../app/citations';
 import { closeDocument } from './nav';
 import {
-  findCitingPage, findDraftEntry, loadPage, pageKeyFor, citedPageOf, sheetCitation, type DocRef,
+  findCitingPage, findDraftEntry, loadPage, pageKeyFor, citedPageOf, quoteForPage, sheetCitation, type DocRef,
 } from '../app/conversations';
 import type { PageState } from '../app/state';
 import type { DraftRef, PageView } from '../ports';
 import { docKey } from '../domain/model';
-import { PdfPage, dropPdf } from './pdfPage';
+import { PdfPage, dropPdf, type PageFound } from './pdfPage';
+import { FindPill, useFind } from './docFind';
 import { PageControls, placePageControls, zoomStep } from './pageControls';
 
 type PanelRef = RefObject<HTMLElement | null>;
@@ -49,6 +50,7 @@ function placePage(root: HTMLElement, zoom: number, anchor: RefObject<NavAnchor 
   page.style.setProperty('--pw', zoomedWidth + 'px');
   page.style.setProperty('--pl', left + 'px');
   page.style.setProperty('--z', String(zoom));
+  root.style.setProperty('--find-right', Math.max(FIND_GAP, root.clientWidth - (left + zoomedWidth) + FIND_GAP) + 'px');
   const nav = root.querySelector<HTMLElement>('.docnav');
   if (nav) placeNav(root, nav, { width, minLeft, pageWidth }, anchor);
 }
@@ -59,6 +61,9 @@ function placePage(root: HTMLElement, zoom: number, anchor: RefObject<NavAnchor 
  * sits centered over the page at actual size when reading mode opens (or the window changes), 12px in from the page's
  * edges, and the document's name gives way before the bar passes the page's left edge.
  */
+/** Pixels between the find pill and the paper's right edge (the pill sits on the paper, as far as it fits). */
+const FIND_GAP = 16;
+
 function placeNav(root: HTMLElement, nav: HTMLElement, stage: { width: number; minLeft: number; pageWidth: number },
   anchor: RefObject<NavAnchor | null>) {
   const { width, minLeft, pageWidth } = stage;
@@ -69,7 +74,8 @@ function placeNav(root: HTMLElement, nav: HTMLElement, stage: { width: number; m
   const key = `${width}|${minLeft}`;
   if (anchor.current?.key !== key) {
     nav.style.maxWidth = highest - lowest + 'px';
-    const navWidth = nav.getBoundingClientRect().width;
+    // the layout width: the bar opens scaled (the `lift` animation), which getBoundingClientRect would include
+    const navWidth = nav.offsetWidth;
     const centered = pageLeft + pageWidth / 2 + navWidth / 2;
     anchor.current = { key, right: Math.round(Math.min(highest, Math.max(lowest + navWidth, centered))) };
   }
@@ -85,6 +91,25 @@ function placeNav(root: HTMLElement, nav: HTMLElement, stage: { width: number; m
 /** Places the page and its bar on every render and when the window changes size. */
 function usePlacement(panel: PanelRef, zoom: number) {
   const anchor = useRef<NavAnchor | null>(null);
+  // the bar is anchored by its width, which can still change while it lifts in (a cached mark for the document can
+  // arrive after the first frame): anchor it again whenever it resizes until the animation ends
+  const [, anchorAgain] = useState(0);
+  useEffect(() => {
+    const nav = panel.current?.querySelector('.docnav');
+    if (!nav) return;
+    let lifting = true;
+    // a cancelled animation counts as finished too, so the bar is not anchored again on every resize afterwards
+    void Promise.allSettled(nav.getAnimations().map((animation) => animation.finished)).then(() => {
+      lifting = false;
+    });
+    const resized = new ResizeObserver(() => {
+      if (!lifting) return;
+      anchor.current = null;
+      anchorAgain((count) => count + 1);
+    });
+    resized.observe(nav);
+    return () => resized.disconnect();
+  }, []);
   useLayoutEffect(() => {
     const place = () => {
       if (panel.current) placePage(panel.current, zoom, anchor);
@@ -101,11 +126,13 @@ function usePlacement(panel: PanelRef, zoom: number) {
  */
 function usePageScroll(panel: PanelRef, zoom: number, docIdentity: string | null, pageAt: number | null, loc: string,
   toFoot: RefObject<boolean>) {
+  // a spreadsheet keeps its place when opened again: its highlighted cell is what it scrolls to
+  const opens = useAppState().ui.docOpens;
   useLayoutEffect(() => {
     const body = docBody(panel);
     if (body) body.scrollTop = toFoot.current ? body.scrollHeight : 0;
     toFoot.current = false;
-  }, [docIdentity, pageAt, loc]);
+  }, [docIdentity, pageAt, loc, docIdentity ? opens : 0]);
   const lastZoom = useRef(zoom);
   useLayoutEffect(() => {
     const body = docBody(panel);
@@ -158,6 +185,9 @@ function useZoomInput(panel: PanelRef, zoomBy: (direction: -1 | 0 | 1) => void,
  */
 function usePageTurns(store: Store, docs: DocRef[], current: DocRef, page: PageState | undefined) {
   const [pageAt, setPageAt] = useState<number | null>(null);
+  // a document opened again (a citation clicked a second time) returns to its cited page
+  const opens = useAppState().ui.docOpens;
+  useLayoutEffect(() => setPageAt(null), [opens]);
   const [counted, setCounted] = useState<{ url: string; n: number } | null>(null);
   const pdf = isView(page) && page.kind === 'pdf' ? page : null;
   const pageCount = pdf ? (pdf.url && counted?.url === pdf.url ? counted.n : pdf.pages ?? null) : null;
@@ -168,11 +198,8 @@ function usePageTurns(store: Store, docs: DocRef[], current: DocRef, page: PageS
   const offCite = cited && pdf !== null && shown !== pdf.page;
   const place = pdf && (offCite || !cited) ? `p. ${shown}${pageCount ? ` of ${pageCount}` : ''}` : current.loc;
   // the up and down arrows step through the pages; a page the list cites is that citation, so the count says which
-  const turn = (delta: number) => {
-    if (!pdf || shown === null) return;
-    const to = shown + delta;
-    if (to < 1 || (pageCount !== null && to > pageCount)) return;
-    if (to === pdf.page) {
+  const goToPage = (to: number) => {
+    if (to === pdf?.page) {
       setPageAt(null);
       return;
     }
@@ -180,10 +207,16 @@ function usePageTurns(store: Store, docs: DocRef[], current: DocRef, page: PageS
     if (citing >= 0) store.ui({ doc: citing, docAside: null });
     else setPageAt(to);
   };
+  const turn = (delta: number) => {
+    if (!pdf || shown === null) return;
+    const to = shown + delta;
+    if (to < 1 || (pageCount !== null && to > pageCount)) return;
+    goToPage(to);
+  };
   const countPages = (url: string, n: number) => {
     setCounted((was) => (was?.url === url && was.n === n ? was : { url, n }));
   };
-  return { pageAt, setPageAt, pageCount, shown, offCite, place, turn, countPages };
+  return { pageAt, setPageAt, pageCount, shown, offCite, place, turn, goToPage, countPages, url: pdf?.url ?? null };
 }
 
 /**
@@ -259,6 +292,7 @@ export function DocPanel({ dealId, docs, index, aside, headed }: {
   const page = state.pages[pageKeyFor(dealId, current)];
   const paged = !(isView(page) && page.kind === 'sheet');
   const pages = usePageTurns(store, docs, current, page);
+  const find = useFind(docKey(current), pages.url, pages.pageCount, pages.shown, pages.goToPage);
   const docChanged = [dealId, current.doc, current.docId, current.loc];
   useEffect(() => {
     void loadPage(store, dealId, current);
@@ -292,7 +326,7 @@ export function DocPanel({ dealId, docs, index, aside, headed }: {
     <aside class="docpanel" aria-label="Document" ref={panel}>
       <div class="docstage"><div class="docbody">
         <DocPage page={page} dealId={dealId} current={current} shown={pages.shown} zoom={zoom}
-          onPages={pages.countPages} />
+          found={find.found} onPages={pages.countPages} />
       </div></div>
       <div class="docnav">
         <DocStep id="doc-prev" label="Previous document" tip="Previous document · Left" icon="prev"
@@ -309,6 +343,7 @@ export function DocPanel({ dealId, docs, index, aside, headed }: {
           pick={menus.pickDoc} />}
         {menus.draftsOpen && <DraftsMenu drafts={drafts} docId={current.docId} pick={menus.openDraft} />}
       </div>
+      {find.open && pages.url && <FindPill find={find} />}
       <PageControls shown={pages.shown} total={pages.pageCount} paged={paged}
         zoom={zoom} turn={pages.turn} zoomBy={zoomBy} />
     </aside>
@@ -362,9 +397,9 @@ function draftAside(draft: { doc: string; docId: string }, current: DocRef): Doc
 }
 
 /** What the panel shows of the document: a placeholder while it loads, why it could not, or the page or sheet. */
-function DocPage({ page, dealId, current, shown, zoom, onPages }: {
+function DocPage({ page, dealId, current, shown, zoom, found, onPages }: {
   page: PageState | undefined; dealId: string; current: DocRef; shown: number | null; zoom: number;
-  onPages: (url: string, n: number) => void;
+  found: PageFound; onPages: (url: string, n: number) => void;
 }) {
   const store = useStore();
   if (!page || page === 'loading') {
@@ -387,7 +422,10 @@ function DocPage({ page, dealId, current, shown, zoom, onPages }: {
   if (page.kind === 'sheet') return <SheetGrid page={page} />;
   const pageNumber = shown ?? page.page;
   if (page.url) {
-    return <PdfPage url={page.url} page={pageNumber} zoom={zoom} key={page.url + pageNumber} onPages={onPages} />;
+    return (
+      <PdfPage url={page.url} page={pageNumber} zoom={zoom} key={page.url + pageNumber} onPages={onPages}
+        quote={quoteForPage(current, shown)} found={found} />
+    );
   }
   return (
     <article class="page">

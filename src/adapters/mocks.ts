@@ -10,6 +10,7 @@ import type { AiService, DocumentService, FileSystem, Session, Clock, Ids, Repos
 import { CHECK_REASON, type Deal, type Folder, type RecordKind } from '../domain/model';
 import { failedWith, ok, fail, signedOut, type Result } from '../domain/result';
 import { fold, indexWords } from '../backend/words';
+import { ATTACHED_ROOM } from '../backend/roomPath';
 import { key } from '../domain/checklist';
 import { mockTableReading, mockTextReads } from './mockListRead';
 
@@ -67,8 +68,16 @@ async function gate<T>(opts: MockOptions, name: string, fn: () => T | Promise<T>
   return ok(copy(await fn()));
 }
 
-/** what was attached, by document id: the stand-in for the issues list reads it (a text file only) */
-const attached = new Map<string, Uint8Array>();
+/** what was attached, by document id: the issues list reads its bytes (a text file only), the list its name */
+const attached = new Map<string, { dealId: string; name: string; bytes: Uint8Array }>();
+/** an attached file's text, or none when it is not a text file */
+function attachedText(docId: string): string {
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(attached.get(docId)?.bytes ?? new Uint8Array());
+  } catch {
+    return '';
+  }
+}
 
 /** the demo credit agreement's earlier drafts: the folder each is in, and the date read from it */
 const MOCK_DRAFTS: [string, string][] = [['03-20-2026', '2026-03-20'], ['2026-03-01', '2026-03-01']];
@@ -135,6 +144,8 @@ export function mockDocuments(opts: MockOptions = {}): DocumentService {
   // like the real backend, it remembers that it was asked to index a deal's folders even when the start is refused
   const asked = (dealId: string, folders: Folder[]): false => { const was = kept()[dealId] ?? []; const add = folders.filter((f) => !was.some((x) => x.path === f.path)).map((f) => ({ ...f, indexed: 0, reviewed: 0 })); if (add.length) keep(dealId, [...was, ...add]); return false; };
   const keep = (dealId: string, folders: Folder[] | null) => { const b = box(); if (!b) return; const all = kept(); if (folders) all[dealId] = folders; else delete all[dealId]; try { b.setItem(KEY, JSON.stringify(all)); } catch { /* not kept */ } };
+  type Given = Record<string, { folder: string; name: string }[]>;
+  const givenPlaces = () => (globalThis as { __places?: Given }).__places ?? {};
   return {
     scanFolder: (path) => gate(opts, 'scanFolder', () => {
       let h = 0; for (const c of path) h = (h * 31 + c.charCodeAt(0)) % 9973;
@@ -183,13 +194,26 @@ export function mockDocuments(opts: MockOptions = {}): DocumentService {
         return { kind: 'pdf' as const, url: real?.url ?? null, page: real?.pages ? ((n - 1) % real.pages) + 1 : n, pages };
       });
     },
-    attach: (dealId, file) => gate(opts, 'attach', () => { const docId = mockAttachedId(dealId, file.name, file.bytes); loadIntoStore(opts, [docId]); attached.set(docId, file.bytes); return { doc: file.name, docId }; }),
+    attach: (dealId, file) => gate(opts, 'attach', () => {
+      const docId = mockAttachedId(dealId, file.name, file.bytes);
+      loadIntoStore(opts, [docId]);
+      attached.set(docId, { dealId, name: file.name, bytes: file.bytes });
+      return { doc: file.name, docId };
+    }),
     cached: () => gate(opts, 'cached', () => cachedIds(opts)),
     // each document sits in one place, unless window.__places = { [document name]: [{ folder, name }, …] } says otherwise (its first place first)
     places: (dealId, docId) => gate(opts, 'places', () => {
-      const given = (globalThis as { __places?: Record<string, { folder: string; name: string }[]> }).__places ?? {};
+      const given = givenPlaces();
       const name = Object.keys(given).find((n) => mockDocId(dealId, n) === docId); return name ? given[name] : [];
     }),
+    // the documents the stand-in knows of are the ones window.__places gives, each in its first place (#1616),
+    // then the files attached to the deal in the folder Attachments (#1678)
+    list: (dealId) => gate(opts, 'list', () => [
+      ...Object.entries(givenPlaces()).flatMap(([name, found]) =>
+        found.length ? [{ docId: mockDocId(dealId, name), name, folder: found[0].folder }] : []),
+      ...[...attached].filter(([, file]) => file.dealId === dealId)
+        .map(([docId, file]) => ({ docId, name: file.name, folder: ATTACHED_ROOM })),
+    ]),
     /*
      * Deal folders not at their recorded paths: window.__away = { folders: [{ dealId, folder }], empty?: [{ dealId, folder }] (open, with nothing in them), dirs: [paths that open on
      * this PC], back?: a time (ms) after which every folder opens where it is recorded, as a slow network drive does once it answers }.
@@ -460,7 +484,7 @@ export const mockAi = (opts: MockOptions = {}, repo?: Repository): AiService => 
   issuesList: (i) => gate(opts, 'issuesList', () => {
     // `__issues` on the window (screens and tests): the points as the model would give them, whatever the file
     const given = (globalThis as any).__issues as IssuePoint[] | undefined; if (given) return { points: given };
-    let text = ''; try { text = new TextDecoder('utf-8', { fatal: true }).decode(attached.get(i.doc.docId) ?? new Uint8Array()); } catch { /* not text */ }
+    const text = attachedText(i.doc.docId);
     const read: { n: string; text: string }[] = [];
     for (const line of text.split(/\r?\n/)) { const m = /^\s*(\d+(?:\.\d+)*)[.)\t]\s*(.+)$/.exec(line); if (m) read.push({ n: m[1], text: m[2].trim() }); else if (line.trim() && read.length) read[read.length - 1].text += ` ${line.trim()}`; }
     if (!read.length) return null;

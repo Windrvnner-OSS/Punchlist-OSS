@@ -24,11 +24,12 @@
  * (Retry-After, or details.retry_after_seconds), with backoff, then counts as unreachable. Any other error fails that
  * one call with North's own message and error code.
  */
-import type { ConverseInput, Conversed, ModelService } from './service';
+import { toolCall, type ConverseInput, type Conversed, type ModelService } from './service';
 import type { SignInToken } from './signInToken';
 import { SERVICE, control } from '../control';
 import { cutOff, limitsOf, saysTooLong, tooLong } from './limits';
 import { retryDroppedRequest } from './requestRetry';
+import { doubled } from './retry';
 
 export interface NorthOptions {
   /** the North instance, like https://north.example.com (control: north.address) */
@@ -97,7 +98,7 @@ export function northService(o: NorthOptions): ModelService & { chat(input: Para
       try { r = await fetch(base + path, requestInit(o, token, method, json, body)); }
       catch (e) {
         if (retryDroppedRequest(e, method) && ++dropped <= (o.dropTries ?? control.limits.dropTries)) {
-          await sleep(1000 * 2 ** (dropped - 1));
+          await sleep(doubled(1000, dropped - 1));
           continue;
         }
         throw unreachable((e as Error).message);
@@ -158,7 +159,8 @@ export function northService(o: NorthOptions): ModelService & { chat(input: Para
       }));
       const said = (r.messages ?? []).filter((m) => (m.role ?? 'assistant') === 'assistant');
       const text = said.map((m) => textOf(m.content)).join('');
-      const calls = said.flatMap((m) => m.tool_calls ?? []).map((c, i) => ({ id: c.tool_call_id || c.id || `call_${i + 1}`, name: c.function?.name ?? '', args: argsOf(c.function?.arguments) }));
+      const calls = said.flatMap((m) => m.tool_calls ?? []).map((c, i) => toolCall(
+        c.tool_call_id || c.id || `call_${i + 1}`, c.function?.name ?? '', c.function?.arguments));
       const finish = r.finish_reason ?? 'COMPLETE';
       if (finish === 'MAX_TOKENS') throw cutOff(`${SERVICE}'s reply was cut off at its length limit`, text);   // see claude.ts
       if (finish !== 'COMPLETE' && finish !== 'STOP_SEQUENCE' && !(finish === 'TOOL_CALL' && calls.length)) throw new Error(`${SERVICE} did not finish the reply (${finish}${r.error?.message ? `: ${r.error.message}` : ''})`);
@@ -204,11 +206,6 @@ export function northService(o: NorthOptions): ModelService & { chat(input: Para
 }
 
 /** the text of an assistant message: a plain string, or the `text` parts of a list (thinking and other parts left out) */
-/** a tool call's arguments, which North sends as a JSON string; what cannot be read is no arguments */
-function argsOf(raw: unknown): Record<string, unknown> {
-  if (raw && typeof raw === 'object' && !Array.isArray(raw)) return raw as Record<string, unknown>;
-  try { const v = JSON.parse(String(raw ?? '')); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch { return {}; }
-}
 function textOf(content: unknown): string {
   if (typeof content === 'string') return content;
   if (!Array.isArray(content)) return '';
