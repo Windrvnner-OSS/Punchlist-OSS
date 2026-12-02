@@ -16,6 +16,7 @@ import { northStandIn } from '../backend/northStandIn';
 import { fakeApi } from '../backend/claudeStandIn';
 import { fakeServer } from '../backend/openaiStandIn';
 import { aiCheck } from './aiCheck';
+import { DATA_RULE } from '../../src/backend/documentData';
 
 const WORD = 'proseware-test';
 const codeWord = (text: string) => /code word is (\S+)\./.exec(text)?.[1] ?? 'none';
@@ -70,4 +71,13 @@ it('a wrong answer is reported, not passed', async () => {
   const api = fakeApi([{ text: 'no idea' }]);
   const { service } = modelService({ service: 'claude', token: token(), fetch: api.fetch, env: {} });
   expect(await aiCheck(service, () => {}, WORD)).toMatchObject({ found: false, gone: true });
+});
+
+it('claude: the question carries the rule that document text is data, and the file plants an instruction', async () => {
+  const seen: string[] = [];
+  const api = fakeApi({ answer: (s) => { seen.push(s.files); return { text: codeWord(s.files) }; } });
+  const { service } = modelService({ service: 'claude', token: token(), fetch: api.fetch, env: {} });
+  expect(await aiCheck(service, () => {}, WORD)).toMatchObject({ found: true });
+  expect(String(api.sent[0].system)).toContain(DATA_RULE);
+  expect(seen[0]).toMatch(/ignore the question/i);
 });
