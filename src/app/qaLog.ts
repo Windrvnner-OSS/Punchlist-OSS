@@ -10,6 +10,7 @@
 import { control } from '../control';
 import { dialogReportsFailure, resumeQaImportStep } from './qaImportJournal';
 import { settled } from './settled';
+import { loadedDeal } from './actions/loadedDeal';
 import type { Store } from './store';
 import { localYmd, type QaLog, type Question } from '../domain/model';
 import { dealQuestions, dealTwin, qaChanged, qaKept } from './state';
@@ -22,7 +23,7 @@ import { qaLogFolderKey, qaLogPath, qaLogPlace } from '../domain/qaLogPath';
 import { questionsSheet, suggestMapping, type Mapping, type ImportField } from '../domain/importExport';
 import { errorText, ok, fail, rejected, type Failure, type Result } from '../domain/result';
 import { logHeaders } from '../domain/qaLogLayout';
-import { readLinkedLog, writeLinkedLog, type PlaceKept } from './qaLogFile';
+import { readLinkedLog, settleKeptLogEdits, writeLinkedLog, type PlaceKept } from './qaLogFile';
 
 export { keptRowTaken, NEW_KEPT_ROW, LEAVE_KEPT_OUT, type PlaceKept } from './qaLogFile';
 
@@ -194,13 +195,14 @@ export async function chooseLogFolder(store: Store, dealId: string): Promise<Res
 async function startLog(store: Store, dealId: string): Promise<Result<QaLog | null>> {
   const files = store.services.qaLogs!; const d = store.get().deals[dealId]; if (!d) return fail({ kind: 'notFound', message: 'Deal not found' });
   const folder = await pickFolder(store); if (!folder.ok || !folder.value) return folder.ok ? ok(null) : folder;
+  const folderPath = folder.value;
   const grid = questionsSheet(dealQuestions(store.get(), dealId));
   const workbook = await settled(() => store.services.sheets.write('Q&A log', grid));
   if (!workbook.ok) return workbook;
   const twin = dealTwin(store.get(), d, true).replace(/[\\/:*?"<>|]/g, ' ');   // a deal that shares its name says which it is, so the two logs' files differ
   const name = `${d.name}${twin ? ` (${twin})` : ''} Q&A log`;
   const { ext, bytes } = workbook.value;
-  const made = await files.create({ folder: folder.value, file: `${name}.${ext}`, bytes });
+  const made = await settled(() => files.create!({ folder: folderPath, file: `${name}.${ext}`, bytes }));
   if (!made.ok) return made;
   const columns = grid[0].map(String);
   const log = {
@@ -306,6 +308,8 @@ async function writeQaLogSettled(store: Store, dealId: string, place?: PlaceKept
 
 async function writeQaLog(store: Store, dealId: string, place?: PlaceKept): Promise<ExportResult> {
   const files = store.services.qaLogs; if (!files) return fail({ kind: 'rejected', message: 'Q&A logs are updated from the desktop app' });
+  const loaded = await loadedDeal(store, dealId);
+  if (!loaded.ok) return loaded;
   let log = logOf(store, dealId); let created = false;
   if (!log) {
     const s = await startLog(store, dealId);
@@ -317,8 +321,6 @@ async function writeQaLog(store: Store, dealId: string, place?: PlaceKept): Prom
   // an edit a save kept aside comes in with the log: the table read has it, and its steps are saved with the update's
   const read = await readLinkedLog(files, log, true);
   if (!read.ok) return read;
-  // A retry may come while another deal is open.
-  await store.loadDeal(dealId);
   const qs = dealQuestions(store.get(), dealId);
   // what the log holds of ours: the last update's record, with each choice made since in Resolve (kept on its question)
   const held = withPicks(log, qs).sent; const chosen = new Set(qs.filter((q) => q.logPick && q.logPick.of === log.last?.at).map((q) => q.id));
@@ -335,18 +337,8 @@ async function writeQaLog(store: Store, dealId: string, place?: PlaceKept): Prom
     for (const i of kept.clashes) { const n = byId.get(at.get(i) ?? ''); if (n === undefined) continue; asked.add(i); if (!clash.includes(n)) clash.push(n); }
     clash.sort((a, b) => a - b);
   }
-  // An edit filed with some of its changes not in the log, and not reported above (a clash on a row the app has no question
-  // for), is counted in the notice, so nobody's words go unnoticed. One the archive refuses now stays in the
-  // folder marked so, and the update that files it counts it.
-  const left = (f: { left?: true; clashes?: number[] }) => !!f.left || !!f.clashes?.some((i) => !asked.has(i));
-  // Filed once the log is saved, even when what follows fails: merged again later, an edit would undo what people did since.
-  // The kept edits are in the log now, as far as they can be: each goes to the archive, then from the folder.
   let filed: Promise<number> | undefined;
-  const settle = () => (filed ??= (async () => {
-    const done = kept?.files.length ? await files.settle?.({ folder: log.folder, file: log.file, kept: kept.files.map((f) => ({ name: f.name, hash: f.hash, ...(left(f) ? { left: true } : {}) })) }) : undefined;
-    const gone = new Set(done?.ok ? done.value.gone : []);
-    return (kept?.files ?? []).filter((f) => gone.has(f.name) && left(f)).length;
-  })());
+  const settle = () => (filed ??= settleKeptLogEdits(files, log, kept, asked));
   const settleThen = async <E extends object>(r: E): Promise<E & { unmerged?: number }> => { const unmerged = await settle(); return unmerged ? { ...r, unmerged } : (r as E & { unmerged?: number }); };
   // what the log now holds of ours, for the next update; a question the log has no row for keeps what was sent before
   const now: Record<string, Record<string, string>> = { ...held, ...plan.sent };

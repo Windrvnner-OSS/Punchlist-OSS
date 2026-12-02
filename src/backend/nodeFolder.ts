@@ -62,6 +62,9 @@ export function nodeFolder(dir: string, waits = BUSY_WAITS): Folder {
     }
   };
   return {
+    modifiedAt: (name) => fs.statSync(at(name)).mtimeMs,
+    remove: (name) => fs.rmSync(at(name), { force: true }),
+    move: (from, to) => whenFree(from, budget(from), () => fs.renameSync(at(from), at(to))),
     list: () => fs.readdirSync(dir),
     size: (name) => { try { return fs.statSync(at(name)).size; } catch { return -1; } },
     read: (name) => { try { return fs.readFileSync(at(name), 'utf8'); } catch (e: any) { if (e?.code === 'ENOENT') return null; throw e; } },

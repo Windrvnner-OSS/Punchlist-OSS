@@ -122,7 +122,13 @@ export function patchDealForm(store: Store, patch: Partial<DealForm>) {
 
 /** Null asks the shell to open its file input. An empty selection leaves the form as it was. */
 export function pickDealFolders(store: Store) {
-  return store.services.fs.pickFolders?.().then((result) => result.ok ? result.value : []) ?? null;
+  const fs = store.services.fs;
+  if (!fs.pickFolders) return null;
+  return settled(() => fs.pickFolders!()).then((result) => {
+    if (result.ok) return result.value;
+    patchDealForm(store, { error: result.error.message });
+    return [];
+  });
 }
 
 export function chosenDealFolder(store: Store, files: File[], folders: DealForm['folders']) {

@@ -12,7 +12,7 @@ import { ChosenQuestion, NewQuestion, NOTHING_TO_ADD } from '../commands/addUnre
 import { unresolvedTargets, type Unresolved } from '../state';
 import type { Store } from '../store';
 import { linkApproval } from '../unresolvedLinks';
-import { DealId } from '../../domain/model';
+
 import { fail, ok, rejected } from '../../domain/result';
 import { loadedDeal } from './loadedDeal';
 
@@ -21,8 +21,10 @@ const { text } = NewQuestion.shape;
 
 const pointKey = z.string().min(1).describe('The key of the unresolved point, as the preview returned it');
 
+const dealId = z.string().min(1).describe('The id of a deal');
+
 const ApplyInput = z.object({
-  dealId: DealId,
+  dealId,
   points: z.array(z.object({ key: pointKey, text }))
     .describe('The phrased points to add as questions, as the preview returned them; leave one out to skip it'),
   links: z.array(z.object({ point: pointKey, questionId, fingerprint: approval }))
@@ -78,7 +80,7 @@ export const PreviewUnresolved = defineAction({
   name: 'PreviewUnresolved',
   description: 'Phrase a question for each unresolved gap and finding, and offer open questions that cover one',
   confirms: false,
-  input: z.object({ dealId: DealId }),
+  input: z.object({ dealId }),
   async run(store, input) {
     const loaded = await loadedDeal(store, input.dealId);
     if (!loaded.ok) return loaded;
@@ -98,7 +100,6 @@ export const ApplyUnresolved = defineAction({
   async run(store, input) {
     const loaded = await loadedDeal(store, input.dealId);
     if (!loaded.ok) return loaded;
-    // run() bypasses schema parsing, so the command's minimum is checked here, refused as the other applies refuse it
     if (!input.points.length && !input.links.length) return fail(rejected(NOTHING_TO_ADD));
     // the sent points are rebuilt from the checklist's gaps before the submit reads it again, so it is read first here
     await store.refreshChecklist(input.dealId);

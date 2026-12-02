@@ -159,12 +159,12 @@ describe('the deal brief action', () => {
     expect(await DealBrief.run(made.store, { dealId })).toEqual(ok({ paragraphs: [] }));
   });
 
-  it('passes a lost connection through unchanged, and a throw as it is', async () => {
+  it('passes a lost connection through unchanged, and returns a failed result for a throw', async () => {
     const made = make({ ai: { dealBrief: down } });
     const dealId = await emptyDeal(made);
     expect(refusal(await DealBrief.run(made.store, { dealId }))).toEqual(LOST);
     made.store.services.ai.dealBrief = async () => { throw new Error('boom'); };
-    await expect(DealBrief.run(made.store, { dealId })).rejects.toThrow('boom');
+    expect(refusal(await DealBrief.run(made.store, { dealId }))).toEqual({ kind: 'failed', message: 'boom' });
   });
 });
 
@@ -192,10 +192,10 @@ describe('the open gaps action', () => {
     expect(made.store.get().net.down).toBe(true);
   });
 
-  it('lets a throw through as it is', async () => {
+  it('returns a failed result when the service throws', async () => {
     const made = make({ ai: { gaps: async () => { throw new Error('boom'); } } });
     const dealId = await emptyDeal(made);
-    await expect(OpenGaps.run(made.store, { dealId })).rejects.toThrow('boom');
+    expect(refusal(await OpenGaps.run(made.store, { dealId }))).toEqual({ kind: 'failed', message: 'boom' });
   });
 });
 
@@ -270,7 +270,7 @@ describe('the ask action', () => {
     await Ask.run(made.store, { dealId, message: 'Q' });
     expect(touched).toHaveBeenCalledTimes(1);
     made.store.services.ai.answer = async () => { throw new Error('boom'); };
-    await expect(Ask.run(made.store, { dealId, message: 'Q' })).rejects.toThrow('boom');
+    expect(refusal(await Ask.run(made.store, { dealId, message: 'Q' }))).toEqual({ kind: 'failed', message: 'boom' });
     expect(touched).toHaveBeenCalledTimes(1);
   });
 
@@ -284,12 +284,12 @@ describe('the ask action', () => {
     expect(seen[0]).toMatchObject(input);
   });
 
-  it('passes a lost connection through unchanged, and a throw as it is', async () => {
+  it('passes a lost connection through unchanged, and returns a failed result for a throw', async () => {
     const made = make({ ai: { answer: down } });
     const dealId = await emptyDeal(made);
     expect(refusal(await Ask.run(made.store, { dealId, message: 'Q' }))).toEqual(LOST);
     made.store.services.ai.answer = async () => { throw new Error('boom'); };
-    await expect(Ask.run(made.store, { dealId, message: 'Q' })).rejects.toThrow('boom');
+    expect(refusal(await Ask.run(made.store, { dealId, message: 'Q' }))).toEqual({ kind: 'failed', message: 'boom' });
   });
 
   it('rejects an input with no message', () => {
@@ -320,12 +320,13 @@ describe('the answer check action', () => {
     expect(refusal(result)).toMatchObject({ kind: 'rejected' });
   });
 
-  it('passes a lost connection through unchanged, and a throw as it is', async () => {
+  it('passes a lost connection through unchanged, and returns a failed result for a throw', async () => {
     const made = make({ ai: { addresses: down } });
     const dealId = await emptyDeal(made);
     expect(refusal(await CheckAnswer.run(made.store, { dealId, question, answer: 'A' }))).toEqual(LOST);
     made.store.services.ai.addresses = async () => { throw new Error('boom'); };
-    await expect(CheckAnswer.run(made.store, { dealId, question, answer: 'A' })).rejects.toThrow('boom');
+    const refused = refusal(await CheckAnswer.run(made.store, { dealId, question, answer: 'A' }));
+    expect(refused).toEqual({ kind: 'failed', message: 'boom' });
   });
 
   it('rejects an input with no answer', () => {

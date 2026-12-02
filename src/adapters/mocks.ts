@@ -7,11 +7,12 @@ import { pageOf } from '../domain/cite';
 import { candidates, ruleFrom, rewrite, topsOf, under, key as pathKey, type Rule, deeper } from '../domain/relink';
 import { ulid } from 'ulid';
 import type { AiService, DocumentService, FileSystem, Session, Clock, Ids, Repository, ChecklistRow, Research, ResearchStep, CheckState, IssuePoint } from '../ports';
-import { CHECK_REASON, type Deal, type Folder, type RecordKind } from '../domain/model';
-import { failedWith, ok, fail, signedOut, type Result } from '../domain/result';
+import { CHECK_REASON, type Deal, type Finding, type Folder, type RecordKind } from '../domain/model';
+import { failedWith, ok, fail, resultValue, settled, signedOut, type Result } from '../domain/result';
 import { fold, indexWords } from '../backend/words';
 import { ATTACHED_ROOM } from '../backend/roomPath';
 import { key } from '../domain/checklist';
+import { mockFindingSeeds } from './mockFindingSeeds';
 import { mockTableReading, mockTextReads } from './mockListRead';
 
 /** a repository that can tell the app about a record written by something other than a window (the backend's pipeline; here, the mocks) */
@@ -65,7 +66,7 @@ async function gate<T>(opts: MockOptions, name: string, fn: () => T | Promise<T>
   await mockLatency(opts)();
   if (opts.unreachable?.()) return fail({ kind: 'unreachable', message: 'Backend unreachable' });
   if (opts.failures?.has(name)) return fail({ kind: 'failed', message: `${name} failed` });
-  return ok(copy(await fn()));
+  return settled(async () => ok(copy(await fn())));
 }
 
 /** what was attached, by document id: the issues list reads its bytes (a text file only), the list its name */
@@ -259,13 +260,12 @@ function withIds<T extends { doc: string }>(opts: MockOptions | undefined, dealI
 /** What the mock model can see: the deal's findings as stored. */
 async function storedFindings(repo: Repository | undefined, dealId: string): Promise<any[]> {
   if (!repo) return [];
-  const r = await repo.list('finding', dealId);
-  return r.ok ? r.value.map((l) => l.envelope.data as any) : [];
+  return resultValue(await repo.list('finding', dealId)).map((row) => row.envelope.data as any);
 }
 
 async function storedFolders(repo: Repository | undefined, dealId: string): Promise<Folder[] | undefined> {
-  const deal = await repo?.get('deal', dealId);
-  return deal?.ok && deal.value ? (deal.value.envelope.data as Deal).folders ?? [] : undefined;
+  const deal = repo && resultValue(await repo.get('deal', dealId));
+  return deal ? (deal.envelope.data as Deal).folders ?? [] : undefined;
 }
 
 /** the stand-in chat agent's answers being worked on, by run id */
@@ -315,12 +315,12 @@ export const mockAi = (opts: MockOptions = {}, repo?: Repository): AiService => 
   }),
   gaps: (dealId) => gate(opts, 'gaps', async () => (await mockChecklist(repo, dealId)).filter((r) => r.result === 'gap').map((r) => ({ title: r.text }))),
   // The mock reads only the named deal's findings: the deal is the retrieval boundary. With no deal it has nothing to cite.
-  answer: async (i) => { const t0 = Date.now(); const steps: ResearchStep[] = [firstSearch(i.message)];
-    const run = { steps, t0, stopped: false }; if (i.runId) researching.set(i.runId, run);
+  answer: (i) => settled(async () => { const t0 = Date.now(); const steps: ResearchStep[] = [firstSearch(i.message)];
     // Stand-in for reading a whole folder: "review the permits folder" lists it, then reads it a batch at a time, slowly enough to stop
     const asked = /\b(?:read|review)\b.*?\b(?:the\s+)?([\w&-]+(?: [\w&-]+)?)\s+folder\b/i.exec(i.message);
     // A folderless deal with no attachments has no documents to search, including for a folder review (#172).
     const emptyRoom = i.dealId && !i.attachments?.length && (await storedFolders(repo, i.dealId))?.length === 0;
+    const run = { steps, t0, stopped: false }; if (i.runId) researching.set(i.runId, run);
     if (asked && i.dealId && !emptyRoom) {
       const name = asked[1].replace(/^the\s+/i, ''); const label = name[0].toUpperCase() + name.slice(1); const all = 320; const per = 8;
       Object.assign(steps[0], { kind: 'search', text: `Listed the documents in “${name}” by priority`, result: `${all} documents`, done: true });
@@ -337,19 +337,23 @@ export const mockAi = (opts: MockOptions = {}, repo?: Repository): AiService => 
     await wait(opts.latency ? 0 : 400 + Math.random() * 700); const r = await gate(opts, 'answer', async () => {
     if (!i.dealId) {
       // across deals: every deal's open findings, and each citation says which deal its document is in
-      const all = repo ? await repo.list('finding') : null; const deals = repo ? await repo.list('deal', '_') : null;
-      const exists = new Set((deals?.ok ? deals.value : []).map((l) => l.id));
-      const open = (all?.ok ? all.value.map((l) => l.envelope.data as any) : []).filter((f) => f && f.status === 'open' && exists.has(f.dealId));
-      const name = (id: string) => ((deals?.ok ? deals.value : []).find((l) => l.id === id)?.envelope.data as any)?.name ?? 'a deal';
+      const all = repo ? resultValue(await repo.list('finding')) : [];
+      const deals = repo ? resultValue(await repo.list('deal', '_')) : [];
+      const exists = new Set(deals.map(({ id }) => id));
+      const open = all.map((row) => row.envelope.data as Finding)
+        .filter((finding) => finding.status === 'open' && exists.has(finding.dealId));
+      const data = new Map(deals.map((row) => [row.id, row.envelope.data as Deal]));
+      const name = (id: string) => data.get(id)?.name ?? 'a deal';
       if (!open.length) return { text: 'Nothing has been flagged on any of your deals yet.', sources: [] };
       const perDeal = new Map<string, any[]>(); for (const f of open) perDeal.set(f.dealId, [...(perDeal.get(f.dealId) ?? []), f]);
       const top = open[0];
       return { text: `${open.length} open finding${open.length === 1 ? '' : 's'} across ${perDeal.size} deal${perDeal.size === 1 ? '' : 's'}: ${[...perDeal].map(([id, fs]) => `${name(id)} has ${fs.length}`).join('; ')}. The first to look at is on ${name(top.dealId)}: ${midSentence(top.title)}.`, sources: (top.sources || []).slice(0, 2).map((x: any) => ({ ...x, dealId: top.dealId })) };
     }
-    const fs = (await storedFindings(repo, i.dealId)).filter((f) => f.status === 'open');
+    const findings = await storedFindings(repo, i.dealId);
+    const fs = findings.filter((f) => f.status === 'open');
     // cited as a finding is: [n] after a sentence is the nth source
     if (i.findingId) {
-      const f = (await storedFindings(repo, i.dealId)).find((x) => x.id === i.findingId);
+      const f = findings.find((x) => x.id === i.findingId);
       const asked = `Please confirm the position on: ${f?.title}.`;
       const said = `${f?.title}. ${String(f?.body[0] || '')}`;
       if (f) return { text: /question|draft/i.test(i.message) ? asked : said, sources: f.sources || [] };
@@ -379,7 +383,7 @@ export const mockAi = (opts: MockOptions = {}, repo?: Repository): AiService => 
     if (i.runId) researching.delete(i.runId);
     const research = { steps: steps.map((step) => ({ ...step })), ms: Date.now() - t0, read };
     return ok({ ...r.value, research, ...standInOffer(i.message) });
-  },
+  }),
   research: async (runId) => { const r = researching.get(runId); return ok(r ? { steps: r.steps.map((x) => ({ ...x })), ms: Date.now() - r.t0 } : null); },
   stop: async (runId) => { const r = researching.get(runId); if (r) r.stopped = true; return ok(!!r); },
   // A draft is found when the question matches something the deal's findings rest on; "none" stays a real outcome.
@@ -506,8 +510,12 @@ export const mockAi = (opts: MockOptions = {}, repo?: Repository): AiService => 
     const want = ((globalThis as any).__check ?? {}) as { mark?: number; spot?: { size: number; overturned: number }; unchecked?: { items: number; findings: number }; unread?: string[] };
     const open = repo ? (await storedFindings(repo, i.dealId)).filter((f) => f.status === 'open') : []; let toReassess = 0;
     for (const f of open.filter((f) => !f.updated).slice(0, want.mark ?? 0)) {
-      const got = await repo!.get('finding', f.id); if (!got.ok || !got.value) continue;
-      const w = await repo!.transaction({ writes: [{ kind: 'finding', id: f.id, data: { ...(got.value.envelope.data as object), updated: true, updatedWhy: CHECK_REASON, updatedAt: new Date().toISOString() }, expectedRev: got.value.rev }] });
+      const got = resultValue(await repo!.get('finding', f.id));
+      if (!got) continue;
+      const data = {
+        ...(got.envelope.data as object), updated: true, updatedWhy: CHECK_REASON, updatedAt: new Date().toISOString(),
+      };
+      const w = await repo!.transaction({ writes: [{ kind: 'finding', id: f.id, data, expectedRev: got.rev }] });
       if (w.ok) { toReassess++; (repo as Announcing).announce('finding', f.id); }
     }
     const sample = i.deep ? null : want.spot ?? { size: Math.min(5, open.length), overturned: 0 }; const at = new Date().toISOString();
@@ -523,7 +531,7 @@ export const mockAi = (opts: MockOptions = {}, repo?: Repository): AiService => 
   checked: async (dealId) => ok(mockChecked.get(dealId) ?? { at: null, offerDeep: null }),
   // The mock reads no documents. Once its first pass has run it reports a made-up but steady share of each folder as core and as read,
   // so the screens that show progress have something to show; before that, nothing has been read.
-  progress: async (dealId) => {
+  progress: (dealId) => settled(async () => {
     const folders = await storedFolders(repo, dealId) ?? [];
     const rows = await mockChecklist(repo, dealId); const passed = rows.length > 0; const count = (r: ChecklistRow['result']) => rows.filter((x) => x.result === r).length;
     // window.__copies = { [folder path]: n } says that n of a folder's files are copies of documents counted once
@@ -531,8 +539,8 @@ export const mockAi = (opts: MockOptions = {}, repo?: Repository): AiService => 
     // window.__alsoIn = { [deal id]: [{ dealId, docs, of }] } says another deal's data room holds `docs` of this deal's `of` own documents
     const alsoIn = (globalThis as { __alsoIn?: Record<string, { dealId: string; docs: number; of: number }[]> }).__alsoIn?.[dealId];
     return ok({ ...(alsoIn?.length ? { alsoIn } : {}), folders: folders.map((f) => { const copies = Math.min(f.files, copiesIn(f.path)); const files = f.files - copies; const core = passed ? Math.min(files, Math.max(1, Math.round(files * 0.04))) : 0; return { folder: f.path, files, read: passed ? Math.min(files, core + Math.round(files * 0.02)) : 0, core, coreRead: core, ...(copies ? { copies } : {}) }; }), checklist: { items: rows.length, satisfied: count('satisfied'), findings: count('finding'), gaps: count('gap'), unsettled: count('unsettled') + count('unchecked') } });
-  },
-  checklist: async (dealId) => ok(await mockChecklist(repo, dealId)),
+  }),
+  checklist: (dealId) => settled(async () => ok(await mockChecklist(repo, dealId))),
 });
 /**
  * The mock's checklist: sample items, the same for every deal. Nothing is listed until its first pass has run. Three
@@ -569,9 +577,10 @@ async function mockChecklist(repo: Repository | undefined, dealId: string): Prom
   const stored = await storedFindings(repo, dealId);
   // A deal with items of its own (from the firm's list) lists those, as the product does, not turned off ones. An item
   // worded as one of the samples stands as that sample does once the first pass has run; the rest are not checked yet.
-  const its = repo ? await repo.list('item', dealId) : null;
-  if (its?.ok && its.value.length) {
-    const items = its.value.map((l) => l.envelope.data as { id: string; text: string; off?: boolean }).filter((it) => !it.off);
+  const its = repo ? resultValue(await repo.list('item', dealId)) : [];
+  if (its.length) {
+    const items = its.map((row) => row.envelope.data as { id: string; text: string; off?: boolean })
+      .filter((item) => !item.off);
     const rows = mockChecked.has(dealId) || stored.length ? await sampleRows() : [];
     return items.map((it) => { const r = rows.find((x) => key(x.text) === key(it.text)); return r ? { ...r, id: it.id } : { id: it.id, text: it.text, result: 'unchecked' as const, docs: [] }; });
   }
@@ -579,7 +588,8 @@ async function mockChecklist(repo: Repository | undefined, dealId: string): Prom
   return sampleRows();
   async function sampleRows(): Promise<ChecklistRow[]> {
   // as in the product, the check still names a finding a person has deleted since: its id is kept with its tombstone
-  const tombs = repo ? await repo.list('tombstone', dealId) : null; const gone = tombs?.ok ? tombs.value.map((l) => l.envelope.data as any).filter((t) => t.kind === 'finding') : [];
+  const tombs = repo ? resultValue(await repo.list('tombstone', dealId)) : [];
+  const gone = tombs.map((row) => row.envelope.data as Finding & { kind: string }).filter((t) => t.kind === 'finding');
   return MOCK_ITEMS.map((it, i) => {
     const f = it.finding ? stored.find((x) => x.title === it.finding) ?? gone.find((x) => x.title === it.finding) : undefined;
     return { id: `m${i + 1}`, text: it.text, result: it.finding ? 'finding' as const : it.need ? 'gap' as const : 'satisfied' as const, ...(f ? { findingId: f.id } : {}), ...(it.need ? { need: it.need } : {}), docs: it.doc ? [{ docId: `mock-${i + 1}`, name: it.doc }] : (it.read ?? []).map((n) => ({ docId: mockDocId(dealId, n), name: n })), ...(it.unread ? { unread: it.unread.map((n) => ({ docId: mockDocId(dealId, n), name: n })) } : {}), ...(it.searched ? { searched: it.searched } : {}),
@@ -611,38 +621,17 @@ export const browserFiles: FileSystem = {
  * AI findings once indexing finishes, skipping any whose title a person has deleted (tombstones).
  */
 export async function mockFirstPass(repo: Announcing, dealId: string, dealName: string, opts?: MockOptions) {
-  const have = await repo.list('finding', dealId); const tombs = await repo.list('tombstone', dealId);
-  if (!have.ok || !tombs.ok) return;
-  const titles = new Set([...have.value.map((l) => (l.envelope.data as any).title), ...tombs.value.map((l) => (l.envelope.data as any).title)]);
-  const now = new Date().toISOString(); if (!mockChecked.has(dealId)) mockChecked.set(dealId, { at: now, offerDeep: null });
-  const seeds = [
-    {
-      title: 'Technical report and information memorandum disagree on the operating assumption',
-      workstream: 'Technical',
-      body: ['The technical advisor supports a lower figure than the one the information memorandum relies on. [1] '
-        + 'The base case uses the higher figure throughout. [2]'],
-      sources: [
-        { doc: 'Technical advisor report.pdf', loc: 'p. 41' },
-        { doc: 'Information memorandum.pdf', loc: 'p. 22' },
-      ],
-    },
-    {
-      title: 'Lock-up ratio in the credit agreement draft differs from the term sheet', workstream: 'Legal',
-      body: ['The draft sets the distribution lock-up at 1.25x. [1] The signed term sheet has 1.30x. [2]'],
-      sources: [
-        { doc: 'Credit agreement (draft 1).pdf', loc: 'p. 142' },
-        { doc: 'Term sheet (signed).pdf', loc: 'p. 6' },
-      ],
-    },
-    {
-      title: 'Revenue contract covers less capacity than the base case assumes', workstream: 'Commercial',
-      body: ['The executed contract covers part of the capacity only. [1] '
-        + 'The model treats all of it as contracted. [2]'],
-      sources: [{ doc: 'Capacity agreement.pdf', loc: 'p. 88' }, { doc: 'Financial model.xlsx', loc: 'Revenue!D14' }],
-    },
-  ].filter((f) => !titles.has(f.title));
+  const have = await settled(() => repo.list('finding', dealId));
+  if (!have.ok) return have;
+  const tombs = await settled(() => repo.list('tombstone', dealId));
+  if (!tombs.ok) return tombs;
+  const titles = new Set([...have.value, ...tombs.value].map((row) => (row.envelope.data as Finding).title));
+  const now = new Date().toISOString();
+  const seeds = mockFindingSeeds.filter((finding) => !titles.has(finding.title));
   // as in the product, a finding names the deal's item whose check raised it, when the deal holds that sample item
-  const its = await repo.list('item', dealId); const itemOf = new Map((its.ok ? its.value : []).map((l) => l.envelope.data as { id: string; text: string }).map((it) => [key(it.text), it.id]));
+  const items = await settled(() => repo.list('item', dealId));
+  if (!items.ok) return items;
+  const itemOf = new Map(items.value.map((row) => [key((row.envelope.data as { text: string }).text), row.id]));
   for (const f of seeds) {
     const id = `f_${ulid()}`; const sample = MOCK_ITEMS.find((m) => m.finding === f.title); const item = sample && itemOf.get(key(sample.text));
     const data = {
@@ -650,7 +639,12 @@ export async function mockFirstPass(repo: Announcing, dealId: string, dealName: 
       raisedAt: now, body: f.body, sources: withIds(opts, dealId, f.sources), origin: 'ai', note: '', reviewed: null,
       updated: false, ...(item ? { itemId: item } : {}),
     };
-    const r = await repo.transaction({ writes: [{ kind: 'finding', id, data, expectedRev: null }], index: { dealId, add: [{ kind: 'finding', id }] } });
-    if (r.ok) repo.announce('finding', id);
+    const r = await settled(() => repo.transaction({
+      writes: [{ kind: 'finding', id, data, expectedRev: null }], index: { dealId, add: [{ kind: 'finding', id }] },
+    }));
+    if (!r.ok) return r;
+    repo.announce('finding', id);
   }
+  if (!mockChecked.has(dealId)) mockChecked.set(dealId, { at: now, offerDeep: null });
+  return ok(undefined);
 }

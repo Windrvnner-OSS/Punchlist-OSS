@@ -176,7 +176,7 @@ describe('the check everything action', () => {
       return { ok: true, value: SUMMARY };
     };
     const dealId = await largeDeal(made);
-    await expect(CheckEverything.run(made.store, { dealId })).rejects.toThrow('boom');
+    expect(refusal(await CheckEverything.run(made.store, { dealId }))).toEqual({ kind: 'failed', message: 'boom' });
     expect(made.store.get().checks[dealId].busy).toBeUndefined();
     expect((await CheckEverything.run(made.store, { dealId })).ok).toBe(true);
   });
@@ -187,7 +187,8 @@ describe('the check everything action', () => {
       throw new Error('boom');
     };
     const dealId = await largeDeal(made);
-    await expect(made.store.checkEverything(dealId)).rejects.toThrow('boom');
+    await expect(made.store.checkEverything(dealId)).resolves.toBeUndefined();
+    expect(made.store.get().checks[dealId]?.failedAt).toBeTruthy();
     expect(made.store.get().checks[dealId]?.busy).toBeUndefined();
   });
 

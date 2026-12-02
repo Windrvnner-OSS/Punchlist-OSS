@@ -12,7 +12,10 @@ import { loadedDeal } from './loadedDeal';
 import { QaPath, qaPathRefusal, readQaPath } from './qaImportPath';
 
 /** The import command's own input, but for the check the apply adds itself; the defaulted fields may be left out. */
-const ImportInput = ImportQuestionsInput.omit({ leftOut: true }).partial({ answerResponded: true, accepted: true });
+const ImportInput = ImportQuestionsInput.omit({ leftOut: true }).extend({
+  dealId: z.string().min(1).describe('The id of a deal'),
+  rows: z.array(ImportQuestionsInput.shape.rows.element).describe('The rows of the log'),
+}).partial({ answerResponded: true, accepted: true });
 
 const PathInput = ImportInput.omit({ rows: true }).extend(QaPath);
 const PreviewInput = z.union([PathInput, ImportInput]);
@@ -28,7 +31,6 @@ async function importable(store: Store, input: Input) {
   if (!loaded.ok) return loaded;
   const taken = input.path === undefined ? null : qaPathRefusal(store, input.dealId, input.path);
   if (taken) return fail(rejected(taken));
-  // run() bypasses schema parsing, so the one-row minimum is checked here too
   return input.rows.length ? loaded : fail(rejected(NOTHING_TO_IMPORT));
 }
 

@@ -1,18 +1,8 @@
-import { errorText, fail, type Result } from '../domain/result';
+import { settled, type Result } from '../domain/result';
 import type { Repository } from '../ports';
 import type { RecordKind } from '../domain/model';
 
-/**
- * A service call that rejects instead of returning a failure is a failed result, so the caller's own failed path
- * clears the in-progress mark it set before the call (#1632).
- */
-export async function settled<T>(call: () => Promise<Result<T>>): Promise<Result<T>> {
-  try {
-    return await call();
-  } catch (error) {
-    return fail({ kind: 'failed', message: errorText(error) });
-  }
-}
+export { settled };
 
 /** A deal's four record lists, as the load needs them; a list that rejects is a failed one (#1632). */
 export const listDealRecords = (repo: Repository, dealId: string) => {

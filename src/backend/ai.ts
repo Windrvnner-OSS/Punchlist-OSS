@@ -46,8 +46,11 @@ import { MODEL_TEXT_MAX, overTarget } from '../domain/importExport';
 import { overlongText } from './overlongText';
 import { reasonedTries, unusableSaid } from './retryReason';
 import { rewordPrompt } from './rewordPrompt';
+import { verifyFindingPrompt } from './verifyFindingPrompt';
 import { withoutMarkers } from '../domain/cite';
-import { failedWith, ok, fail, rejected, signedOut, type Failure, type Result } from '../domain/result';
+import {
+  errorText, failedWith, ok, fail, resultValue, settled, rejected, signedOut, type Failure, type Result,
+} from '../domain/result';
 import type { AiService, Repository, CheckSummary, CheckState, DealProgress, ChecklistRow, PhraseItem } from '../ports';
 import { WORKSTREAMS, CHECK_REASON, type Provenance, type Question, type Source } from '../domain/model';
 import { replyOfCall, type ConverseInput, type Conversed, type ModelService } from './service';
@@ -58,7 +61,8 @@ import type { DocRecord, Review } from './documents';
 import type { Folder } from './logRepository';
 import { appendOwn, dealFiles, healOwn, wholeLines } from './ownFile';
 import { createHash } from 'node:crypto';
-import { ListRecord, Item, firmOf, orderItems, key } from '../domain/checklist';
+import { key } from '../domain/checklist';
+import { checkedRecords, readDealItems, UnreadCheckRecords } from './aiRepositoryReads';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { ulid } from 'ulid';
 import { coversPrompt, readCovers, tagsFor } from './covers';
@@ -1407,7 +1411,13 @@ export function nodeAi(o: AiOptions) {
     // It stays among the documents the set is worked out from, giving its place to none, so the rest of the set is the same as for a person who can open the folder.
     let shut = new Map<string, string>(); try { shut = o.docs.shut?.(dealId, all.map((r) => r.docId)) ?? shut; } catch { /* none known */ }
     let items: ChecklistItem[] = [];
-    try { items = runList.get(dealId) ?? (await dealItems(dealId)) ?? (o.checklist ? merge(await o.checklist({ id: dealId, name: '', product: '', sector: '' })) : []); } catch { /* no checklist to read now: the library stands in for it */ }
+    try {
+      const checklist = o.checklist;
+      items = runList.get(dealId) ?? await readDealItems(o.repo, dealId)
+        ?? (checklist ? merge(await checklist({ id: dealId, name: '', product: '', sector: '' })) : []);
+    } catch {
+      // The library provides ranking hints while the checklist is unreadable. All documents remain searchable.
+    }
     let latest = new Map<string, CheckLine>(); try { for (const l of await lines(dealId)) if (l.item && l.result) latest.set(l.item, l); } catch { /* no kept searches */ }
     const searchesOf = (it: ChecklistItem) => { const l = latest.get(it.id); return l && l.text === it.text ? (l.trail ?? []).map((t) => t.q) : []; };
     const input = items.map((it) => ({ id: it.id, text: it.text, ...(it.heads ? { heads: it.heads } : {}), searches: searchesOf(it) }));
@@ -1627,12 +1637,7 @@ export function nodeAi(o: AiOptions) {
    */
   async function changesOf(dealId: string, id: string, docId: string, share: ChangeShare): Promise<string[]> {
     if (!o.docs.changes) return [];
-    let r: Result<ChangeList>;
-    try {
-      r = await o.docs.changes(dealId, docId);
-    } catch {
-      return [];
-    }
+    const r = await settled(() => o.docs.changes!(dealId, docId));
     if (!r.ok || !r.value.passages.length) return [];
     const passages = r.value.passages;
     const listed = Math.floor(passages.length / 2 ** share.halvings);
@@ -1771,7 +1776,7 @@ export function nodeAi(o: AiOptions) {
     return { text: out, sources };
   }
   const fitConfirmed = confirming(fit, o.docs.pageText);
-  const dealIds = async (): Promise<string[]> => { const r = await o.repo.list('deal', '_'); return r.ok ? r.value.map((l) => l.id) : []; };
+  const dealIds = async (): Promise<string[]> => resultValue(await o.repo.list('deal', '_')).map(({ id }) => id);
   /**
    * The other deals that hold most of this deal's documents: the same files, by content, in another deal's data room,
    * found as this deal's folders are indexed. Documents `SHARED_BY` or more other deals hold too, such as a folder many
@@ -1801,9 +1806,16 @@ export function nodeAi(o: AiOptions) {
     deals.sort((a, b) => b.docs - a.docs); deals.splice(ALSO_MAX);
     alsoMemo.set(dealId, { n: mine.length, at: Date.now(), deals }); return deals;
   }
-  const record = async <T>(kind: 'finding' | 'question', id: string): Promise<T | null> => { const r = await o.repo.get(kind, id); return r.ok && r.value ? (r.value.envelope.data as T) : null; };
+  const record = async <T>(kind: 'finding' | 'question', id: string): Promise<T | null> => {
+    const row = resultValue(await o.repo.get(kind, id));
+    return row ? row.envelope.data as T : null;
+  };
   /** a deal's findings or questions; null when they cannot be read just now (a deal not read yet while the folder is out of reach) */
-  const live = async <T>(kind: 'finding' | 'question', dealId: string): Promise<T[] | null> => { const r = await o.repo.list(kind, dealId); return r.ok ? r.value.map((l) => l.envelope.data as T) : null; };
+  // The chat search reports which deals it could not read and continues with those it could.
+  const live = async <T>(kind: 'finding' | 'question', dealId: string): Promise<T[] | null> => {
+    const result = await settled(() => o.repo.list(kind, dealId));
+    return result.ok ? result.value.map((row) => row.envelope.data as T) : null;
+  };
   /** the documents of a deal in a folder this person may not open, each with that folder; none when that cannot be known */
   function shutOf(dealId: string): Map<string, string> {
     try { return o.docs.shut?.(dealId, o.docs.records(dealId).map((r) => r.docId)) ?? new Map(); } catch { return new Map(); }
@@ -1834,7 +1846,11 @@ export function nodeAi(o: AiOptions) {
       readSearchPage({ left: o.searchCalls ?? control.limits.searchCalls }, deals, model, ask, docs),
     findings: async (d) => (await live<{ title?: string; body?: string[]; status?: string }>('finding', d))?.map((f) => ({ title: String(f.title ?? ''), body: strings(f.body), status: String(f.status ?? 'open') })) ?? null,
     questions: (d) => live('question', d),
-    dealName: async (d) => { const r = await o.repo.get('deal', d); return String((r.ok && (r.value?.envelope.data as { name?: string } | undefined)?.name) || 'another deal'); },
+    dealName: async (dealId) => {
+      const read = await settled(() => o.repo.get('deal', dealId));
+      const name = read.ok && (read.value?.envelope.data as { name?: string } | undefined)?.name;
+      return name || 'another deal';
+    },
     // the chat's catch-up tool reuses the deal brief, its finding links put back to their words
     brief: async (d) => {
       const r = await service.dealBrief(d);
@@ -2171,24 +2187,13 @@ export function nodeAi(o: AiOptions) {
   }
   const gapsOf = (latest: Map<string, CheckLine>, done: string[] | undefined) => (done ?? [...latest.keys()]).map((id) => latest.get(id)).filter((l): l is CheckLine => l?.result === 'gap').map((l) => ({ title: l.text ?? '' }));
   /**
-   * The deal's own items, when it has any (linking design, section 5): those not turned off, in the order of the firm's
-   * list. Null for a deal with none, which is then checked against the checklist the backend was given, as before.
-   */
-  async function dealItems(dealId: string): Promise<ChecklistItem[] | null> {
-    const its = await o.repo.list('item', dealId); if (!its.ok) throw new Error(its.error.message);
-    if (!its.value.length) return null;
-    const firm = await o.repo.list('firmList'); const lists = firm.ok ? firm.value.flatMap((l) => { const r = ListRecord.safeParse({ ...(l.envelope.data as object), rev: l.rev }); return r.success ? [r.data] : []; }) : [];
-    const items = its.value.flatMap((l) => { const r = Item.safeParse({ ...(l.envelope.data as object), rev: l.rev }); return r.success ? [r.data] : []; });
-    return orderItems(items.filter((it) => !it.off), firmOf(lists)).map((it) => { const heads = [it.section, it.subsection].filter(Boolean).join(' / '); return { id: it.id, text: it.text, ...(heads ? { heads } : {}) }; });
-  }
-  /**
    * The items a deal's Checklist shows and counts, in order: its own items that are on, when it has any, so a list swap or
    * an item turned off shows at once, and an item added that no check has reached yet is listed as not checked (linking
    * design, section 5: "Rows come from the item records; an item with no line is Not checked"). A deal with no items of
    * its own shows what its last check covered.
    */
   async function shownItems(dealId: string, latest: Map<string, CheckLine>, done: string[] | undefined): Promise<{ id: string; text?: string }[]> {
-    const own = await dealItems(dealId);
+    const own = await readDealItems(o.repo, dealId);
     return own ?? (done ?? [...latest.keys()]).map((id) => ({ id }));
   }
   /** the four layers as one list, broad first; an item worded the same as an earlier one is checked once */
@@ -2352,7 +2357,8 @@ export function nodeAi(o: AiOptions) {
   type Reusable = AlikeQuestion & Required<Pick<Question, 'n' | 'text' | 'response'>>;
   /** the questions a draft may reuse: others a person marked Answered or Closed, each with its response */
   async function answeredBeforeDraft(dealId: string, questionId: string): Promise<Reusable[]> {
-    const questions = await live<AlikeQuestion>('question', dealId) ?? [];
+    const rows = resultValue(await o.repo.list('question', dealId));
+    const questions = rows.map((row) => row.envelope.data as AlikeQuestion);
     return questions.filter((q): q is Reusable =>
       q.id !== questionId && !!q.text?.trim() && !!q.response?.trim() && typeof q.n === 'number'
       && (q.status === 'answered' || q.status === 'closed'));
@@ -2627,6 +2633,11 @@ export function nodeAi(o: AiOptions) {
      * the summary says what the project is, read from the core documents.
      */
     async memo(dealId) {
+      const got = await o.repo.get('deal', dealId);
+      if (!got.ok) return got;
+      const deal = got.value?.envelope.data as {
+        name: string; counterparty?: string; product?: string; sector?: string; technology?: string;
+      } | undefined;
       const all = await o.repo.list('finding', dealId); if (!all.ok) return all;
       const open = all.value.map((l) => l.envelope.data as { id: string; title: string; workstream: string; status: string; body: string[]; raisedAt?: string; sources?: Source[] }).filter((f) => f.status === 'open');
       const plain = (f: (typeof open)[number]) => `${f.title}. ${withoutMarks(f.body.join(' '))}`;
@@ -2718,7 +2729,6 @@ export function nodeAi(o: AiOptions) {
       catch (e) { if (unreachable(e)) return failure(e, `${SERVICE} did not answer`); }
       const risks: RiskGroup[] = grouped.map((g) => { const w = written.get(g); return { title: g.title, findings: g.findings, ...(w?.body?.length ? { body: w.body, sources: w.sources } : {}) }; });
 
-      const got = await o.repo.get('deal', dealId); const deal = got.ok && got.value ? got.value.envelope.data as { name: string; counterparty?: string; product?: string; sector?: string; technology?: string } : null;
       const facts = deal ? [deal.name, deal.counterparty, deal.product, deal.sector, deal.technology].filter(Boolean).join('; ') : '';
       const unrated = unratedFindings(open, ratings).length;
       const prompt = memoSummaryPrompt(facts, open.length, unrated, grouped, (id) => {
@@ -3173,11 +3183,11 @@ export function nodeAi(o: AiOptions) {
     const asked = `${q.id}: ${String(q.text ?? '').replace(/\s+/g, ' ').trim()}`;
     return `${asked}\n${responseHeader(q)}: ${q.response!.replace(/\s+/g, ' ').trim()}`;
   }).join('\n');
-  /** a deal's questions that have a response, by number */
-  // (called only for a deal already read: after its findings were listed, or for a finding read by id, which reads its deal)
+  /** A deal's answered questions, by number, for a deal whose findings were already read. */
   async function answered(dealId: string): Promise<Asked[]> {
-    const r = await o.repo.list('question', dealId); if (!r.ok) return [];
-    return r.value.map((l) => ({ ...(l.envelope.data as Omit<Asked, 'id'>), id: l.id })).filter((q) => !!q.response?.trim()).sort((a, b) => (a.n ?? 0) - (b.n ?? 0));
+    const rows = resultValue(await o.repo.list('question', dealId));
+    return rows.map((row) => ({ ...(row.envelope.data as Omit<Asked, 'id'>), id: row.id }))
+      .filter((question) => !!question.response?.trim()).sort((a, b) => (a.n ?? 0) - (b.n ?? 0));
   }
   /**
    * What has been said in answer to the questions that bear on a finding, for the prompt: the questions linked to it,
@@ -3191,9 +3201,14 @@ export function nodeAi(o: AiOptions) {
     const said = all.filter((q) => q.linkedFinding === findingId || (!q.linkedFinding && heard.has(q.id)) || also.some((a) => a.id === q.id));
     return said;
   }
-  /** those responses for the prompt (`respondedOn`), each named by its question's id */
-  async function responsesOn(dealId: string, findingId: string, also: Asked[] = []): Promise<string> {
-    return responsesText(await respondedOn(dealId, findingId, also));
+  async function responsesOn(dealId: string, finding: Raised, also?: Asked[]): Promise<string> {
+    if (finding.closed) return '';
+    try {
+      return responsesText(await respondedOn(dealId, finding.id, also));
+    } catch (error) {
+      if (unreachable(error)) throw error;
+      throw new UnreadCheckRecords({ kind: 'failed', message: errorText(error) });
+    }
   }
   /** responses for the prompt, each named by its question's id, which code puts back as its number (questionsForIds) */
   function responsesText(said: Asked[]): string {
@@ -3250,11 +3265,11 @@ export function nodeAi(o: AiOptions) {
   }
   /**
    * Whether a finding still stands as written, going by the documents now (the arrivals named, its own, then any the
-   * agent read) and by the responses that bear on it, with any given in `heard`. Null when there is nothing to read
+   * agent read) and by the responses that bear on it. Null when there is nothing to read
    * it against, none of it can be opened on this PC, or the reply cannot be used. Throws when the service fails.
    */
   async function verify(
-    dealId: string, f: Raised, model: string, named: string[] = [], read: string[] = [], heard: Asked[] = [],
+    dealId: string, f: Raised, model: string, responses: string, named: string[], read: string[],
   ): Promise<{ stands: boolean } | null> {
     // the arrivals named and the finding's own sources are all read, in calls of the width at most; the agent's reads
     // only fill the room the last call has left (#1442)
@@ -3266,7 +3281,7 @@ export function nodeAi(o: AiOptions) {
     for (let at = 0; at < all.length; at += width) {
       const docs = await sendable(dealId, withClean(dealId, all.slice(at, at + width)));
       // a call whose documents cannot be sent was not read: no answer from it, never a skipped call
-      looks.push(docs.length ? await verifyLook(dealId, f, model, docs, heard) : null);
+      looks.push(docs.length ? await verifyLook(dealId, f, model, docs, responses) : null);
     }
     if (!looks.length) return null;
     // it stands only if every call says so; one that says it does not decides it; else no usable answer
@@ -3274,11 +3289,9 @@ export function nodeAi(o: AiOptions) {
   }
   /** one call over `docs`: does the finding stand (or, closed, stay closed). Null when the reply cannot be used */
   async function verifyLook(
-    dealId: string, f: Raised, model: string, docs: DocRecord[], heard: Asked[],
+    dealId: string, f: Raised, model: string, docs: DocRecord[], responses: string,
   ): Promise<{ stands: boolean } | null> {
-    // a closed finding is asked the other way round: "stands" is whether it stays closed
-    const ask = f.closed ? `This finding was raised on the deal earlier, and a person has closed it.\nTitle: ${f.title}\nAs written: ${withoutMarks(f.body.join(' '))}\n\nGoing by the documents as they are now, does it stay closed? It does not if a document now shows the problem again, shows it was not settled, or makes it worse.\nReply as JSON: {"stands": true}`
-      : `This finding was raised on the deal earlier.\nTitle: ${f.title}\nAs written: ${withoutMarks(f.body.join(' '))}${await responsesOn(dealId, f.id, heard)}\n\nGoing by the documents as they are now, and any responses above, does it still stand as written? It does not if a document or a response now says otherwise, settles it, or makes it worse.\nReply as JSON: {"stands": true}`;
+    const ask = verifyFindingPrompt(f.title, withoutMarks(f.body.join(' ')), responses, f.closed);
     const reply = await verifyAsk(sentOf(dealId, docs), model, ask);
     if (reply === undefined) {
       return null;
@@ -3304,9 +3317,9 @@ export function nodeAi(o: AiOptions) {
     return recordsFor(dealId, [...own, ...found], room).map((rec) => ({ dealId, rec }));
   }
   /** a verify whose unusable or failed reply is null; an unreachable service still throws */
-  async function verifyOrNull(dealId: string, f: Raised, model: string, read: string[], heard: Asked[]) {
+  async function verifyOrNull(dealId: string, f: Raised, model: string, read: string[], responses: string) {
     try {
-      return await verify(dealId, f, model, [], read, heard);
+      return await verify(dealId, f, model, responses, [], read);
     } catch (e) {
       if (unreachable(e)) throw e;
       return null;
@@ -3318,10 +3331,11 @@ export function nodeAi(o: AiOptions) {
    */
   async function verifyHeard(dealId: string, f: Raised, heard: Asked[], m: { fast: string; standard: string }) {
     const key = `heard/${f.id}`;
+    const responses = await responsesOn(dealId, f, heard);
     try {
       const found = await findingDocs(dealId, 'heard', f, m.fast);
-      const fast = await verifyOrNull(dealId, f, m.fast, found, heard);
-      return fast?.stands ? fast : await verifyOrNull(dealId, f, m.standard, found, heard);
+      const fast = await verifyOrNull(dealId, f, m.fast, found, responses);
+      return fast?.stands ? fast : await verifyOrNull(dealId, f, m.standard, found, responses);
     } finally {
       foundFor.delete(key);
     }
@@ -3424,9 +3438,9 @@ export function nodeAi(o: AiOptions) {
   async function tryMark(
     id: string, why: string, evidence: MarkEvidence, again = true, closedToo = false,
   ): Promise<MarkResult> {
-    const stored = await o.repo.get('finding', id);
-    if (!stored.ok || !stored.value) return { kind: 'nothing' };
-    const { conflict, rev, envelope } = stored.value;
+    const stored = checkedRecords(await settled(() => o.repo.get('finding', id)));
+    if (!stored) return { kind: 'nothing' };
+    const { conflict, rev, envelope } = stored;
     const finding = envelope.data as MarkableFinding;
     const dealId = String(finding.dealId);
     if (conflict?.length) return { kind: 'waits', dealId };
@@ -3445,7 +3459,7 @@ export function nodeAi(o: AiOptions) {
   }
 
   const itemsOf = async (dealId: string, about: DealAbout) =>
-    runList.get(dealId) ?? (await dealItems(dealId)) ?? builtItems(o.checklist, merge, dealId, about);
+    runList.get(dealId) ?? (await readDealItems(o.repo, dealId)) ?? builtItems(o.checklist, merge, dealId, about);
 
   /**
    * Everything a run over one deal's checklist and findings works with, read once at its start. With `round`, what it
@@ -3454,7 +3468,9 @@ export function nodeAi(o: AiOptions) {
    */
   async function open(dealId: string, round?: RoundState) {
     // (the checklist is read once for a first pass or a check, and kept while it runs: see `runList`)
-    const deal = await o.repo.get('deal', dealId); if (!deal.ok || !deal.value) return fail<never>({ kind: 'notFound', message: 'No such deal' });
+    const deal = await o.repo.get('deal', dealId);
+    if (!deal.ok) return deal;
+    if (!deal.value) return fail<never>({ kind: 'notFound', message: 'No such deal' });
     const about = deal.value.envelope.data as { name?: string; product?: string; sector?: string } & Record<string, unknown>; const recs = o.docs.records(dealId);
     const listed = await attempt('The checklist could not be read', () => itemsOf(dealId, about));
     if (!listed.ok) return listed;
@@ -3475,7 +3491,7 @@ export function nodeAi(o: AiOptions) {
         latest.set(it.id, { ...l, ...line }); } }
     const here = recs.map((r) => r.docId).sort(); const run = round?.def.docs ?? docsHash(here); const current = new Set(here);
     const fresh = known ? recs.filter((r) => !known!.includes(r.docId)) : recs;       // what has arrived since a run last got to the end
-    const settled = new Set([...have.value, ...tombs.value].map((l) => l.id));
+    const knownFindingIds = new Set([...have.value, ...tombs.value].map((l) => l.id));
     const findings: Raised[] = have.value.map((l) => ({ rev: l.rev, ...(l.envelope.data as { id: string; title: string; body?: string[]; sources?: Source[]; status?: string }) })).filter((f) => (f.status ?? 'open') === 'open').map((f) => ({ id: f.id, rev: f.rev, title: f.title, body: f.body ?? [], sources: f.sources ?? [] }));
     const closed: Raised[] = have.value.map((l) => ({ rev: l.rev, ...(l.envelope.data as { id: string; title: string; body?: string[]; sources?: Source[]; status?: string }) })).filter((f) => f.status === 'closed').map((f) => ({ id: f.id, rev: f.rev, title: f.title, body: f.body ?? [], sources: f.sources ?? [], closed: true as const }));
     /** an item whose check raised a finding, which may not have reached this PC yet: no second one is raised for it */
@@ -3484,7 +3500,7 @@ export function nodeAi(o: AiOptions) {
       return l?.result === 'finding' && !!l.finding;
     };
     /** an item whose finding a person now owns, live or deleted: the first pass does not look at it again */
-    const owned = (it: ChecklistItem) => hasFinding(it) && settled.has(latest.get(it.id)!.finding!);
+    const owned = (it: ChecklistItem) => hasFinding(it) && knownFindingIds.has(latest.get(it.id)!.finding!);
     /**
      * Why an item would be looked at in a run of the first pass, if at all.
      *   'new'   it has never been settled: it is new, reworded, or was left unsettled. It gets the full check.
@@ -3553,20 +3569,25 @@ export function nodeAi(o: AiOptions) {
       };
       await say(dealId, line); latest.set(it.id, { v: 1, at: '', ...line });
     };
-    /** the findings there are now, live and deleted: another run, on this PC or another, may have written since this one started */
-    const lookAgain = async () => {
-      const [h, t] = [await o.repo.list('finding', dealId), await o.repo.list('tombstone', dealId)]; if (!h.ok || !t.ok) return;
-      learn(h.value, t.value);
-    };
     const raise = async (it: ChecklistItem, f: Extract<Seen, { kind: 'finding' }>) => {
-      await lookAgain();
+      // Another PC may have deleted or raised this finding while the model was checking it.
+      const findings = checkedRecords(await settled(() => o.repo.list('finding', dealId)));
+      const tombstones = checkedRecords(await settled(() => o.repo.list('tombstone', dealId)));
+      learn(findings, tombstones);
       if (deleted.has(it.id)) return note(it, 'finding');                          // this item's finding was deleted by a person: not written again
       const same = taken.get(it.id);
       if (same?.state === 'open') return note(it, 'finding', same.id);              // the same finding: this item's line names it, so the row is flagged with it
       // In a round the finding's id is fixed by the round, so two PCs that raise it write one record. One
       // already there (raised by another PC, or by this one before a restart) is named, not written again.
       const fixed = round ? findingIdFor(dealId, round.def.docs, it.id) : undefined;
-      if (fixed) { const mine = latest.get(it.id); if (mine?.result === 'finding' && mine.finding && mine.round && round!.ids.has(mine.round)) return note(it, 'finding', mine.finding); const had = await o.repo.get('finding', fixed); if (had.ok && had.value) return note(it, 'finding', fixed); }
+      if (fixed) {
+        const mine = latest.get(it.id);
+        if (mine?.result === 'finding' && mine.finding && mine.round && round!.ids.has(mine.round)) {
+          return note(it, 'finding', mine.finding);
+        }
+        const had = checkedRecords(await settled(() => o.repo.get('finding', fixed)));
+        if (had) return note(it, 'finding', fixed);
+      }
       await guards.get(dealId)?.();
       const id = fixed ?? `f_${(o.newId ?? ulid)()}`; const now = clock();
       // a closed finding never takes a new problem; the new one names it
@@ -4188,38 +4209,6 @@ export function nodeAi(o: AiOptions) {
 
   const extras = {
     /**
-     * The first pass, run when a deal's folders finish indexing: check the documents against the deal's checklist.
-     *   - An item the documents do not satisfy becomes a finding, and only with a source we can open (one is enough).
-     *   - An item with no document behind it becomes a gap: what the model read does not settle it, and nothing in the
-     *     data room answers to the documents it said would, or those do not settle it either.
-     *   - An item the documents satisfy leaves nothing to see.
-     * Core documents are read first; another document is read when an item needs it, which includes the documents a
-     * core document only reports on. No call is given more than a handful of documents. The standard model does the
-     * checking. Items whose reply cannot be used are sent back to it, and what it fails twice goes once to the
-     * thorough model. An item that is still not settled is left unsettled and is tried again on the next run.
-     *
-     * When documents arrive after a run has finished, the pass follows the change through, as cheaply as it can without
-     * leaving anything out. The fast model says which settled items and open findings the arrivals could affect, and
-     * for each finding which arrival (if it cannot say, the agent decides what to read). Every one it names is looked
-     * at, by the fast model first; only what that doubts goes to the standard model, which settles the item again or
-     * marks the finding for a person to reassess. A finding is looked at with the arrival that was named beside it,
-     * and the reason on its mark names that document. There is no cap on how many: the cost is kept down by who does
-     * the looking, not by leaving some unlooked at. A finding that cites a document no longer in the data room is
-     * marked without any call. No word of a finding is changed, and nothing written here sets off another round.
-     *
-     * A run always gets to the end unless the service cannot be reached, and then the next run carries on from where it
-     * stopped: what the stopped run settled is looked at again, by the fast model first, if the documents are no longer
-     * the ones it was settled against. What is settled is not asked about again unless something that bears on it has
-     * changed (see `why`), and an item with a finding is never looked at again here: a person reassesses or deletes a
-     * finding, and a deleted one stays deleted.
-     *
-     * "Everything checked" is written the first time a run ends with every item settled, and not before: a run that
-     * leaves items unsettled says so in what it returns, and says nothing about everything.
-     */
-    async firstPass(dealId: string): Promise<Result<{ written: string[]; gaps: { title: string }[]; unsettled: string[]; marked: string[]; /** the PC that started the round this one joined, by its name, when it was another */ elsewhere?: string }>> {
-      return pass(dealId);
-    },
-    /**
      * Check everything on a deal again, on a person's asking: every checklist item and every open finding against the
      * documents as they are now.
      *
@@ -4567,8 +4556,10 @@ export function nodeAi(o: AiOptions) {
     const found = named.length ? [] : await findingDocs(dealId, R.def.id, f, x.m.fast);
     const looker = nd === 'fast' ? x.m.fast : x.m.standard;
     try {
-      v = await verify(dealId, f, looker, named, found);
+      const responses = await responsesOn(dealId, f);
+      v = await verify(dealId, f, looker, responses, named, found);
     } catch (e) {
+      if (R.def.kind === 'first' && e instanceof UnreadCheckRecords) throw e;
       if (unreachable(e)) {
         foundFor.delete(`${R.def.id}/${f.id}`);                                    // a resumed round asks again
         throw e;
@@ -4676,7 +4667,10 @@ export function nodeAi(o: AiOptions) {
       await claim(dealId, units);
       const epoch = st.epoch;
       try {
-        if (!x || xFor !== R.pieces.length) { const c = await open(dealId, R); if (!c.ok) throw Object.assign(new Error(c.error.message), { kind: c.error.kind, code: c.error.kind === 'unreachable' ? 'unreachable' : undefined }); x = c.value; xFor = R.pieces.length; }
+        if (!x || xFor !== R.pieces.length) {
+          x = checkedRecords(await settled(() => open(dealId, R)));
+          xFor = R.pieces.length;
+        }
         guards.set(dealId, () => guard(dealId, st, epoch, takenAt));
         await runBatch(dealId, R, ts, x, facts);
         serviceAnswered(st);
@@ -4694,6 +4688,7 @@ export function nodeAi(o: AiOptions) {
     } catch (e) {
       await failedShare(dealId, st, e);
       if (signedOutErr(e)) return fail(signedOut(SIGNED_OUT));
+      if (e instanceof UnreadCheckRecords) return fail(e.refusal);
       if (unreachable(e)) return failure(e, '');
     }
     return closing ? refusedClosing() : undefined;
@@ -4775,7 +4770,8 @@ export function nodeAi(o: AiOptions) {
     if (R.end) return true; if (undone(R, factsOf(v, R)).length) return false;
     const v2 = view(await lines(dealId)); const R2 = v2.rounds.get(R.def.id); if (!R2 || R2.end) return true;
     const facts = factsOf(v2, R2); if (undone(R2, facts).length) return false;
-    const c = await open(dealId, R2); if (!c.ok) return false; const x = c.value; const t = tally(dealId, R2, facts);
+    const x = checkedRecords(await settled(() => open(dealId, R2)));
+    const t = tally(dealId, R2, facts);
     await say(dealId, { done: { items: x.list.map((it) => it.id), docs: R2.def.docList, round: R2.def.id, unchecked: t.unchecked } });
     // a folder in the data room that no PC could open has never been read: a check is not of everything while there is one
     const full: FullCheck | undefined = o.docs.unread?.(dealId).length ? undefined : R2.def.kind === 'first' ? (!x.everChecked && x.list.length && !x.unsettled().length ? { mode: 'first', items: x.list.length, findings: x.findings.length } : undefined)
@@ -4988,11 +4984,9 @@ export function nodeAi(o: AiOptions) {
     return v.rounds.get(R.def.id)?.end?.kind === 'done';
   }
   /**
-   * The first pass, run when a deal's folders finish indexing (see the comment on `extras.firstPass` for what it checks).
-   * It joins a round that is open, of any kind, writing `due` if this PC has documents the round does not cover; or it
-   * starts one. It returns when this PC's share is done; the round's results show as the lines arrive. A round it
-   * joined that is done by then, over fewer documents than this PC has, is followed by a first pass over the rest in
-   * the same call, so the new documents are not left to the watcher, which a close would lose
+   * Check new checklist items and follow document changes through to settled items and findings.
+   * A document that cannot be read leaves its item unsettled. A finding is only marked for reassessment.
+   * A failed round can resume without repeating the checklist items it already settled.
    */
   async function pass(dealId: string) {
     indexed.add(dealId);
@@ -5176,16 +5170,20 @@ export function nodeAi(o: AiOptions) {
     return { with: others.filter(([pc]) => ob.live(pc, T.lapse)).map(([, m]) => someone(m, names)), quiet, ...(st.failingSince !== undefined && st.signedOut ? { signIn: true } : {}), ...(retryUntil(st) ? { retryUntil: retryUntil(st)! } : {}), ...(awayLong(st) ? { away: true } : {}) };
   }
 
-
   // every entry that can ask a model is one run in the usage log
   const dealOf = (a: unknown) => (typeof a === 'string' ? a : (a as { dealId?: string } | null | undefined)?.dealId);
-  const asRun = <A, R>(run: string, go: (a: A) => Promise<R>) => (a: A): Promise<R> => logged(run, dealOf(a), () => go(a));
+  const asRun = <A, R>(run: string, go: (a: A) => Promise<Result<R>>) => (a: A): Promise<Result<R>> =>
+    settled(() => logged(run, dealOf(a), () => go(a)));
   const inTurn = <A, R>(go: (a: A) => Promise<R>) => (a: A): Promise<R> => inLane(dealOf(a) ?? '', () => go(a));
   /** the entries other parts of this file call as the app does: hearing responses is claimed across PCs and takes its turn in the lane */
   const entries = {
     // a first pass is also when a deal's reports are swept, so a deal already checked, or a sweep that never
     // finished, is taken up
-    firstPass: (dealId: string) => pass(dealId).then((r) => { if (r.ok) reportsSoon(dealId); return r; }),
+    firstPass: async (dealId: string) => {
+      const result = await settled(() => pass(dealId));
+      if (result.ok) reportsSoon(dealId);
+      return result;
+    },
     responses: inTurn(claimed('hear', (_d: string) => ok({ heard: [], marked: [] }), asRun('responses', extras.responses))),
   };
   return {
@@ -5193,7 +5191,7 @@ export function nodeAi(o: AiOptions) {
     answer: asRun('answer', service.answer), draft: asRun('draft', service.draft), reassess: asRun('reassess', service.reassess), dealBrief: asRun('dealBrief', service.dealBrief), memo: asRun('memo', service.memo!), layout: asRun('layout', service.layout!), issuesList: asRun('issuesList', service.issuesList!),
     // the first pass and the check are rounds, shared by the PCs on the deal (see `pass` and `request`); hearing responses is claimed, so no two PCs hear the same responses
     firstPass: entries.firstPass,
-    checkAll: extras.checkAll,
+    checkAll: (input: Parameters<typeof extras.checkAll>[0]) => settled(() => extras.checkAll(input)),
     responses: entries.responses,
     /** wait until nothing this PC started in the background is still running (for tests and an orderly close) */
     async settled() { for (;;) { const run = [...background, ...[...mine.values()].map((m) => m.running).filter(Boolean)]; if (!run.length) return; await Promise.allSettled(run); } },

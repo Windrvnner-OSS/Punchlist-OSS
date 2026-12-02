@@ -77,6 +77,9 @@ const ISSUE_POINT = { n: '1', text: 'Change of control', title: 'Change of contr
 const REVIEWED = { destination: null };
 
 const gone = { dealId: 'nope' };
+const logForGoneDeal = {
+  ...gone, path: 'C:/Deal/Questions.xlsx', sheet: 'Log', headerRow: 1, columns: [], mapping: {}, rows: [],
+};
 const onDeal = (action: Action<any, any, any>, refusalName: string, expected: Expected,
   run: (shared: Awaited<ReturnType<typeof sharedDeal>>) => Promise<Failure | null | undefined>, ai = {},
   docs: Partial<DocumentService> = {}): Row => ({
@@ -211,7 +214,7 @@ const rows = (): Row[] => {
     noDeal(ExportFindings, { ...gone, status: 'all', workstream: '', reviewedOnly: false }),
     noDeal(ExportQuestions, { ...gone, status: 'all', workstream: '', askedBy: ['Counsel'] }),
     noDeal(UpdateQaLog, gone),
-    noDeal(KeepImportedLog, gone),
+    noDeal(KeepImportedLog, logForGoneDeal),
     onDeal(ExportFindings, 'no finding matches the filter', NOT_OFFERED, async ({ made, dealId }) =>
       refusal(await ExportFindings.run(made.store, {
         dealId, status: 'all', workstream: 'No such workstream', reviewedOnly: false,

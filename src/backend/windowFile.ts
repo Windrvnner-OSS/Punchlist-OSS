@@ -1,0 +1,30 @@
+import { randomUUID } from 'node:crypto';
+import type { Folder } from './logRepository';
+
+export function setAsideWindowFile(folder: Folder, name: string, warn: (message: string) => void) {
+  if (!folder.move) throw new Error(`The damaged file could not be set aside: ${name}`);
+  const backup = `${name}.damaged-${randomUUID()}`;
+  try {
+    folder.move(name, backup);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
+    throw error;
+  }
+  warn(`Saved app data was damaged. A copy was kept as ${backup}.`);
+  return true;
+}
+
+export function readWindowFile<T>(
+  folder: Folder, name: string, decode: (text: string | null) => T, warn: (message: string) => void,
+): T {
+  for (;;) {
+    const text = folder.read(name);
+    try {
+      return decode(text);
+    } catch (error) {
+      if (text === null) throw error;
+      if (folder.read(name) !== text) continue;
+      if (setAsideWindowFile(folder, name, warn)) return decode(null);
+    }
+  }
+}

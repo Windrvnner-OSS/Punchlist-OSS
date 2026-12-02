@@ -4,6 +4,8 @@
  */
 import { ImportQuestions } from './commands/importQuestions';
 import { questionRow } from '../domain/pastedQuestions';
+import { ok } from '../domain/result';
+import { settled } from './settled';
 import type { Store } from './store';
 
 /** add the texts as one import; nothing taken adds nothing. `key` names the answer they came from. */
@@ -12,4 +14,11 @@ export async function addPasted(store: Store, dealId: string, texts: string[], k
   return store.dispatch(ImportQuestions, {
     dealId, mode: 'merge', rows: texts.map(questionRow), answerResponded: false, accepted: [],
   }, { idempotencyKey: `chat-add-questions:${key}` });
+}
+
+/** The questions the model took from a paste are added now that its answer is good: one import, one Undo. */
+export async function addTaken(store: Store, dealId: string, texts: string[], messageId: string) {
+  const result = await settled(async () => ok(await addPasted(store, dealId, texts, messageId)));
+  if (!result.ok) store.toast(result.error.message, 'warn');
+  else if (!result.value.ok && result.value.error.kind === 'invalid') store.toast(result.value.error.message, 'warn');
 }

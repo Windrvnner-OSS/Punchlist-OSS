@@ -391,3 +391,18 @@ describe('shared-folder connection', () => {
     stop();
   });
 });
+
+it('keeps polling sign-in status after a synchronous port failure', async () => {
+  const signin = signInPort();
+  signin.status.mockImplementationOnce(() => {
+    throw new Error('Status unavailable');
+  });
+  const form = new SignInConnection(signin);
+  const stop = form.start();
+  try {
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(form.get().status).toEqual(signedOut);
+  } finally {
+    stop();
+  }
+});

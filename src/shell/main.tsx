@@ -21,11 +21,12 @@ try { assertControl(); } catch (e) { document.body.style.cssText = 'white-space:
 
 // Test hooks for the mocks: window.__down = true makes every service call unreachable; window.__fail = {draft:true} fails one call type.
 const mockOpts: MockOptions = { unreachable: () => !!(window as any).__down, failures: new Set(), latency: [120, 400], persistCache: true };
-// window.__cacheLimit = 2 shrinks the mock store so documents rotate out (a service's file store has a limit).
+// The accessor makes assignments such as window.__cacheLimit = 2 update the live mock store limit.
 Object.defineProperty(window, '__cacheLimit', { set(n: number) { mockOpts.cacheLimit = n; }, get() { return mockOpts.cacheLimit ?? 500; } });
 // window.__pdf = { '*': { url, pages } } or { 'Name.pdf': { url, pages } } shows a real PDF for a document (the demo holds no page images of its own).
 mockOpts.pdf = (doc) => { const m = (window as any).__pdf as Record<string, { url: string; pages?: number }> | undefined; return m ? m[doc] ?? m['*'] ?? null : null; };
 const presetFail = (window as any).__fail as Record<string, boolean> | undefined;     // a test may set it before the app starts, to fail a call made as the app opens
+// The accessor converts later assignments to failure flags into the live set read by the mock services.
 Object.defineProperty(window, '__fail', { set(v: Record<string, boolean>) { mockOpts.failures = new Set(Object.keys(v || {}).filter((k) => v[k])); }, get() { return [...(mockOpts.failures ?? [])]; } });
 if (presetFail) (window as any).__fail = presetFail;
 // window.__folderWait = ms shortens how long the app looks for deal folders as it opens before it says what is missing;
@@ -44,7 +45,13 @@ let person = '';
 // window.__oneDrive = false stands for OneDrive not running on this PC, as the desktop shell finds it, until it is set back to true
 const repo = await BrowserRepository.open(() => person, () => (window as any).__oneDrive !== false);
 // Stand-in for the backend's review agents: when a deal finishes indexing they write findings through the repository.
-mockOpts.onIndexed = (dealId) => { const d = store.get().deals[dealId]; if (d) void mockFirstPass(repo, dealId, d.name, mockOpts); };
+mockOpts.onIndexed = (dealId) => {
+  const deal = store.get().deals[dealId];
+  if (!deal) return;
+  void mockFirstPass(repo, dealId, deal.name, mockOpts).then((result) => {
+    if (!result.ok) store.toast(result.error.message, 'warn');
+  });
+};
 // window.__signin = { signedIn, sso, apiKey } set before the app starts gives the demo a sign-in as the desktop app has one; setting
 // window.__signin.signedIn = false later signs it out (the app goes read-only), and Single sign-on or the key 'good-key' signs in again
 const si = (window as any).__signin as { signedIn?: boolean; sso?: boolean; apiKey?: boolean } | undefined;
@@ -71,7 +78,10 @@ store.subscribe((s) => { person = s.user?.name ?? ''; });
 //   __peer.deleteDeal(dealId, who?, unseen?)  a deal deleted on another PC; with `unseen`, before any of this PC's changes had reached it
 const peer = new OtherPC(repo.shared);
 const who = (w: Partial<Who> = {}): Who => ({ by: w.by ?? 'sroe', from: w.from ?? 'PC B', at: w.at ?? new Date().toISOString() });
-const read = async <T,>(r: T) => { await repo.sync(); return r; };
+const read = async <T,>(r: T) => {
+  await repo.sync();
+  return r;
+};
 (window as any).__peer = {
   edit(recordId: string, patch: Record<string, unknown>, by: Partial<Who> = {}) {
     const s = store.get(); const kind = recordId.startsWith('q_') ? 'question' : recordId.startsWith('f_') ? 'finding' : recordId.startsWith('l_') ? 'firmList' : 'deal';

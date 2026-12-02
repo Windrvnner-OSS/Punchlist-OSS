@@ -233,7 +233,7 @@ describe('the draft all action', { timeout: 60_000 }, () => {
     const store = make();
     const dealId = await largeDeal(store, 40);
     vi.spyOn(store, 'dispatch').mockRejectedValue(new Error('boom'));
-    await expect(DraftAll.run(store, { dealId })).rejects.toThrow('boom');
+    expect(await DraftAll.run(store, { dealId })).toEqual({ ok: false, error: { kind: 'failed', message: 'boom' } });
     expect(store.get().ui.batch).toBeNull();
   });
 

@@ -2,8 +2,11 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { keepOpenQuestion } from '../../src/app/qaView';
+import { localConversations } from '../../src/app/threads';
+import { seenSince } from '../../src/app/draftsSeen';
+import { AttachmentRecovery } from '../../src/app/attachmentRecovery';
 import { Store } from '../../src/app/store';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { csvCodec } from '../../src/adapters/spreadsheet';
@@ -12,6 +15,7 @@ import { nodeFolder } from '../../src/backend/nodeFolder';
 import { windowStorage } from '../../src/backend/windowStorage';
 import { serve, windowServices } from '../../src/desktop/host';
 import { connectWindowLocal } from '../../src/shell/windowLocal';
+import { bridgedKeptImports } from '../../src/shell/keptImportsBridge';
 import type { BridgeApi } from '../../src/shell/bridge';
 import type { LocalChange } from '../../src/ports/localState';
 import { memRepo } from '../adapters/memRepo';
@@ -130,4 +134,178 @@ it('refuses startup when the snapshot is unavailable', async () => {
   const disk = windowStorage({ ...nodeFolder(root), read() { throw new Error('Temporarily unreadable'); } });
   expect(await connectWindowLocal(client(disk))).toMatchObject({ ok: false });
   expect(disk.local.write('prefs', { theme: 'light' }).ok).toBe(false);
+});
+
+function delayedClients(disk: ReturnType<typeof windowStorage>) {
+  const pending: (() => void)[] = [];
+  const delay = (event: () => void) => { pending.push(event); };
+  return {
+    first: client(disk, delay),
+    second: client(disk, delay),
+    deliver() {
+      for (const event of pending.splice(0)) event();
+    },
+  };
+}
+
+it('merges kept notices from clients even when their notifications arrive late', async () => {
+  const disk = windowStorage(nodeFolder(root));
+  const clients = delayedClients(disk);
+  const first = await storeFor(clients.first);
+  const second = await storeFor(clients.second);
+  const firstNotice = first.toast('A deal copy was kept.', 'warn', undefined, 'kept');
+  second.toast('An unsaved response was recovered.', 'warn', undefined, 'kept');
+  first.dismissToast(firstNotice);
+  clients.deliver();
+  const reopened = await storeFor(client(windowStorage(nodeFolder(root))));
+  expect(reopened.get().ui.toasts.filter((notice) => notice.kept).map((notice) => notice.text))
+    .toEqual(['An unsaved response was recovered.']);
+});
+
+it('delivers the recovery warning through the desktop bridge', async () => {
+  const folder = nodeFolder(root);
+  folder.write('window-local.json', '{"prefs":');
+  const api = client(windowStorage(folder));
+  expect(await connectWindowLocal(api)).toMatchObject({ ok: true });
+  expect(await api.call('local', 'warnings', [])).toMatchObject({
+    ok: true, value: [expect.stringContaining('window-local.json.damaged-')],
+  });
+});
+
+it('keeps unsent draft text from two clients editing different fields', async () => {
+  const disk = windowStorage(nodeFolder(root));
+  disk.local.write('kept-drafts', { 'test-fields': [['edit', 'Original'], ['delete', 'Delete this']] });
+  const clients = delayedClients(disk);
+  const first = await connectWindowLocal(clients.first);
+  const second = await connectWindowLocal(clients.second);
+  if (!first.ok || !second.ok) throw new Error('Local clients did not connect');
+  vi.resetModules();
+  const firstDrafts = await import('../../src/app/keptText');
+  firstDrafts.initializeKeptText(first.value);
+  vi.resetModules();
+  const secondDrafts = await import('../../src/app/keptText');
+  secondDrafts.initializeKeptText(second.value);
+  const firstFields = firstDrafts.keptDrafts('test-fields', firstDrafts.isText);
+  const secondFields = secondDrafts.keptDrafts('test-fields', secondDrafts.isText);
+  firstFields.set('edit', 'Edited by the first window');
+  firstFields.delete('delete');
+  firstFields.set('q1:response', 'First response');
+  secondFields.set('q2:response', 'Second response');
+  expect(firstDrafts.flushKeptDrafts()).toBe(true);
+  expect(secondDrafts.flushKeptDrafts()).toBe(true);
+  clients.deliver();
+  expect(windowStorage(nodeFolder(root)).local.read('kept-drafts')).toMatchObject({
+    'test-fields': [
+      ['edit', 'Edited by the first window'], ['q1:response', 'First response'], ['q2:response', 'Second response'],
+    ],
+  });
+});
+
+it('keeps both clients’ messages in the same conversation', async () => {
+  const disk = windowStorage(nodeFolder(root));
+  const clients = delayedClients(disk);
+  const first = await storeFor(clients.first);
+  const second = await storeFor(clients.second);
+  const message = { role: 'ai', state: 'done', at: systemClock.now() } as const;
+  await localConversations(first.services.local).save('home', [
+    { ...message, id: 'first', text: 'Facility agreement' },
+  ]);
+  await localConversations(second.services.local).save('home', [{ ...message, id: 'second', text: 'Insurance cover' }]);
+  clients.deliver();
+  const reopened = await localConversations(first.services.local).load();
+  expect(reopened.ok && reopened.value.home.map(({ id }) => id)).toEqual(['first', 'second']);
+});
+
+it('keeps newly seen drafts and retains the earlier first-seen time across clients', async () => {
+  const disk = windowStorage(nodeFolder(root));
+  const clients = delayedClients(disk);
+  const first = await storeFor(clients.first);
+  const second = await storeFor(clients.second);
+  seenSince(first.services.local, 'deal', ['shared', 'first'], 1000);
+  expect(seenSince(second.services.local, 'deal', ['shared', 'second'], 2000).get('shared')).toBe(1000);
+  clients.deliver();
+  expect(first.services.local.read('draftsSeen:deal')).toEqual({ shared: 1000, first: 1000, second: 2000 });
+});
+
+it('keeps the attachment carries queued by two clients', async () => {
+  const disk = windowStorage(nodeFolder(root));
+  const clients = delayedClients(disk);
+  const firstStore = await storeFor(clients.first);
+  const first = new AttachmentRecovery(firstStore);
+  const second = new AttachmentRecovery(await storeFor(clients.second));
+  try {
+    const deals = [1, 2, 3, 4].map((index) => `d_01HXXXXXXXXXXXXXXXXV00000${index}`);
+    await first.queue(deals[0], deals[1]);
+    await second.queue(deals[2], deals[3]);
+    clients.deliver();
+    expect(firstStore.services.local.read('attachment-carries')).toEqual([
+      expect.objectContaining({ original: deals[0], copy: deals[1] }),
+      expect.objectContaining({ original: deals[2], copy: deals[3] }),
+    ]);
+  } finally {
+    first.stop();
+    second.stop();
+  }
+});
+
+it('returns a failed result when the local subscription cannot be opened', async () => {
+  const api = client(windowStorage(nodeFolder(root)));
+  api.on = () => { throw new Error('Subscription unavailable'); };
+  await expect(connectWindowLocal(api)).resolves.toMatchObject({
+    ok: false, error: { kind: 'unreachable', message: expect.stringContaining('Subscription unavailable') },
+  });
+});
+
+it('preserves the snapshot failure when disconnecting the failed subscription throws', async () => {
+  const api = client(windowStorage(nodeFolder(root)));
+  api.call = async () => { throw new Error('Snapshot unavailable'); };
+  const unsubscribe = vi.fn(() => { throw new Error('Unsubscribe unavailable'); });
+  api.on = () => unsubscribe;
+  await expect(connectWindowLocal(api)).resolves.toMatchObject({
+    ok: false, error: { kind: 'unreachable', message: expect.stringContaining('Snapshot unavailable') },
+  });
+  expect(unsubscribe).toHaveBeenCalledOnce();
+});
+
+it('warns once per heartbeat failure streak, even when the refusal changes', async () => {
+  const folder = nodeFolder(root);
+  let refusal = '';
+  const disk = windowStorage({
+    ...folder,
+    write(name, text) {
+      if (name === 'window-alive.json' && refusal) throw new Error(refusal);
+      folder.write(name, text);
+    },
+  });
+  const store = await storeFor(client(disk));
+  const stamp = () => (store as unknown as { stamp(): void }).stamp();
+  const warnings = () => store.get().ui.toasts.filter((notice) => notice.text.includes('heartbeat'));
+  refusal = 'Storage unavailable';
+  stamp();
+  const [first] = warnings();
+  refusal = 'Access denied';
+  stamp();
+  expect(warnings()).toEqual([first]);
+  store.dismissToast(first.id);
+  stamp();
+  expect(warnings()).toEqual([]);
+  refusal = '';
+  stamp();
+  refusal = 'Storage unavailable';
+  stamp();
+  expect(warnings()).toHaveLength(1);
+  expect(warnings()[0].id).not.toBe(first.id);
+});
+
+it('delivers a recovery warning immediately when a write discovers a missing import part', () => {
+  const folder = nodeFolder(root);
+  const warning = vi.fn();
+  const imports = bridgedKeptImports(client(windowStorage(folder)), warning);
+  const first = { key: 'qa:deal', part: 'choices', value: { sheet: 'Log' } };
+  expect(imports.write([first])).toBe(true);
+  expect(warning).not.toHaveBeenCalled();
+  const [part] = JSON.parse(folder.read('window-imports.data') ?? '[]') as string[];
+  folder.remove?.(part);
+  expect(imports.write([{ ...first, value: { sheet: 'Later' } }])).toBe(true);
+  expect(warning).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('window-imports.data.damaged-'));
 });

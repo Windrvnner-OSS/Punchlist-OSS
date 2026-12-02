@@ -176,9 +176,7 @@ describe('the issues list actions on a deal of 150 findings and a list of 120 po
     expect(PreviewIssuesList.input.safeParse({ dealId, text: '' })).toMatchObject({ success: false });
     const blank = PreviewIssuesList.input.safeParse({ dealId, text: ' \n ' });
     expect(!blank.success && blank.error.issues[0].message).toBe('Nothing to import');
-    expect(refusal(await PreviewIssuesList.run(store, { dealId, text: ' ' }))).toMatchObject({
-      message: 'Nothing to import',
-    });
+    expect(refusal(await PreviewIssuesList.run(store, { dealId, text: ' ' }))).toEqual(rejected(NOTHING_TO_IMPORT));
   });
 
   it('refuses no points with the command\'s text, as the other applies refuse nothing, writing nothing', async () => {

@@ -2,14 +2,7 @@ import { fail, failedWith, ok, type Result } from '../domain/result';
 import type { LocalStore } from '../ports';
 import type { LocalChange, LocalReceipt, LocalSnapshot } from '../ports/localState';
 import type { Folder } from './logRepository';
-
-const FILE = 'window-local.json';
-
-function readValues(folder: Folder): Record<string, unknown> {
-  const raw: unknown = JSON.parse(folder.read(FILE) ?? '{}');
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('The window data is unreadable');
-  return raw as Record<string, unknown>;
-}
+import { windowLocalFiles } from './windowLocalFiles';
 
 function validRevision(seen: number | undefined) {
   return seen === undefined || (Number.isInteger(seen) && seen >= 0);
@@ -23,12 +16,11 @@ function saveRefusal(error: unknown) {
 }
 
 /** The install's window data. A refused read leaves its file untouched on a later write. */
-export function windowLocal(folder: Folder) {
-  let values: Record<string, unknown> | undefined;
+export function windowLocal(folder: Folder, warn: (message: string) => void) {
+  const { load, save } = windowLocalFiles(folder, warn);
   let revision = 0;
   const revisions = new Map<string, number>();
   const watchers = new Set<(change: LocalChange) => void>();
-  const load = () => (values ??= readValues(folder));
   const read = (key: string) => {
     const data = load();
     return Object.hasOwn(data, key) ? data[key] : null;
@@ -59,12 +51,7 @@ export function windowLocal(folder: Folder) {
       if (current > (seen ?? current)) {
         return ok({ stale: true, change: { key, revision: current, value: read(key) } });
       }
-      const next = { ...load(), [key]: value };
-      if (value === null) delete next[key];
-      const text = JSON.stringify(next);
-      const written = JSON.parse(text) as Record<string, unknown>;
-      folder.write(FILE, text);
-      values = written;
+      save(key, value);
       revisions.set(key, ++revision);
       change = { key, revision, value: read(key) };
     } catch (error) { return saveRefusal(error); }

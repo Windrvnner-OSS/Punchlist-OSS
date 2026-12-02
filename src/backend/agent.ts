@@ -64,7 +64,7 @@ import { TOO_LONG_ASK, TOO_LONG_REPLY, UNREAD_REPLY, withFewerChanges, type Chan
 import { control, SERVICE } from '../control';
 import { codeOf, type AgentKit, type AgentOptions, type AgentQuestion } from './agentKit';
 import type { Cited, DealDoc, Run, Sent } from './agentKit';
-import { AgentRun } from './agentRun';
+import { AgentRun, UnreadQaLog } from './agentRun';
 import { catchUp, pageNumber, search, type What } from './agentSearch';
 import { FolderMemory, FolderReader } from './agentFolder';
 import { askTurn, KeptConversation, type Turn } from './agentTalk';
@@ -326,10 +326,11 @@ class Answering {
     return this.pasted?.taken.length ? { questions: [...this.pasted.taken] } : {};
   }
 
-  /** the deal's questions as the import would match a pasted text against them; none when they cannot be read now */
+  /** The deal's questions as the import would match a pasted text against them. */
   private async questionsOfTheLog() {
     const rows = await this.kit.questions(this.question.deals[0]);
-    return (rows ?? []).map((q) => ({ id: q.id, text: q.text ?? '', askedBy: q.askedBy ?? '', n: q.n ?? null }));
+    if (!rows) throw new UnreadQaLog();
+    return rows.map((q) => ({ id: q.id, text: q.text ?? '', askedBy: q.askedBy ?? '', n: q.n ?? null }));
   }
 
   /** the tool used, and a note to the model when its call was declined for the second time */
@@ -424,6 +425,7 @@ function offerOf(offer: unknown, numbers: ReadonlyMap<string, number>): unknown 
 
 /** what the person is told when an answer failed */
 function failure(error: unknown): Result<Answered> {
+  if (error instanceof UnreadQaLog) return fail({ kind: 'failed', message: 'The Q&A log could not be read' });
   const code = codeOf(error);
   if (code === 'unreachable') return fail({ kind: 'unreachable', message: `${SERVICE} could not be reached.` });
   if (code === 'cutoff') return fail({ kind: 'failed', message: TOO_LONG_REPLY });

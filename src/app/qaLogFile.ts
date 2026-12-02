@@ -1,7 +1,8 @@
+import { settled } from './settled';
 import { cell, type KeptAsk } from '../domain/keptMerge';
 import { logWrite, type LogWrite } from '../domain/logWrite';
 import { keptLogColumns, resolveLogMapping } from '../domain/qaLogLayout';
-import { ok, fail, invalid, type Result } from '../domain/result';
+import { ok, fail, invalid, resultValue, type Result } from '../domain/result';
 import type { Mapping } from '../domain/importExport';
 import type { QaLog, Question } from '../domain/model';
 import type { SheetEdit } from '../domain/sheets';
@@ -37,6 +38,22 @@ function validKeptPlacement(asks: KeptAsk[], choices: number[]) {
 
 type LogTable = Extract<Awaited<ReturnType<QaLogFiles['read']>>, { ok: true }>['value'];
 type KeptLogEdits = NonNullable<LogTable['kept']>;
+
+/** File each kept edit once the log is saved, and count filed changes the row notices do not cover. */
+export async function settleKeptLogEdits(
+  files: QaLogFiles, log: QaLog, kept: KeptLogEdits | undefined, asked: Set<number>,
+): Promise<number> {
+  const left = (file: KeptLogEdits['files'][number]) =>
+    !!file.left || !!file.clashes?.some((index) => !asked.has(index));
+  const pending = kept?.files.map((file) => ({
+    name: file.name, hash: file.hash, ...(left(file) ? { left: true } : {}),
+  }));
+  const done = pending?.length && files.settle
+    ? await files.settle({ folder: log.folder, file: log.file, kept: pending })
+    : undefined;
+  const gone = new Set(done ? resultValue(done).gone : []);
+  return (kept?.files ?? []).filter((file) => gone.has(file.name) && left(file)).length;
+}
 
 /** Kept steps rejected by the file are filed as they are, with the omitted edits reported. */
 function leftInArchive(kept: KeptLogEdits): KeptLogEdits {
@@ -75,7 +92,7 @@ export async function readLinkedLog(files: QaLogFiles, log: QaLog, includeKept: 
   const { folder, file, sheet, headerRow, headers, mapping } = log;
   const kept = includeKept ? keptLogColumns(mapping) : undefined;
   const layout = { headers, mapping };
-  const table = await files.read({ folder, file }, { sheet, headerRow, layout, kept });
+  const table = await settled(() => files.read({ folder, file }, { sheet, headerRow, layout, kept }));
   if (!table.ok) return table;
   const resolved = table.value.mapping ? ok(table.value.mapping) : resolveLogMapping(layout, table.value);
   return resolved.ok ? ok({ table: table.value, mapping: resolved.value }) : resolved;
@@ -116,7 +133,7 @@ export async function writeLinkedLog(
   // nothing to write (a log just made holds everything) leaves the file alone; what it holds of ours is still recorded
   if (!steps.length) return ok({ status: 'written', table, mapping, plan, kept, archive: '' });
   const { folder, file, sheet } = log;
-  const save = (steps: SheetEdit[], stamp: string) => files.save({ folder, file, sheet, steps, stamp });
+  const save = (steps: SheetEdit[], stamp: string) => settled(() => files.save({ folder, file, sheet, steps, stamp }));
   let r = await save(steps, table.stamp);
   // A save the log's content refuses with a kept edit's steps (for example, a table ending in a totals row) is retried.
   // it is made again without them, from the log read afresh, and the kept edits go to the archive as they are, never

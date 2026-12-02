@@ -178,3 +178,18 @@ describe('read-only while nobody is signed in', () => {
   });
 });
 
+
+it('reports a sign-in failure from the signed-out notice', async () => {
+  const { s } = signIn(false);
+  s.status = async () => ok({ signedIn: false, sso: true, apiKey: false });
+  s.signIn = () => { throw new Error('Sign-in unavailable'); };
+  const store = makeStore(s);
+  const stop = store.watchSignIn(10);
+  try {
+    await tick(20);
+    await store.signInFromNotice();
+    expect(store.get().ui.toasts.at(-1)?.text).toBe('Sign-in unavailable');
+  } finally {
+    stop();
+  }
+});

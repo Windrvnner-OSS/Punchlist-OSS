@@ -29,14 +29,14 @@ export async function readList(
   ai: AiService, lines: string[], cellRows: ReadonlySet<number> = new Set(),
 ): Promise<Result<ListReading>> {
   if (!ai.readList) return fail({ kind: 'rejected', message: 'The backend does not offer this' });
-  const first = await ai.readList({ lines });
+  const first = await settled(() => ai.readList!({ lines }));
   // the first reading failing fails the read: the person sees why, with Retry, and the text stays as it is
   if (!first.ok) return first;
   const reading = readingOf(first.value, cellRows);
   if (!unplaced(lines, reading).length) return ok(reading);
-  const again = await ai.readList({ lines, thorough: true });
-  // a thorough reading that fails leaves the unplaced lines out, listed for the person, keeping the first reading
-  return ok(again.ok ? fillUnplaced(lines, reading, readingOf(again.value, cellRows)) : reading);
+  const again = await settled(() => ai.readList!({ lines, thorough: true }));
+  if (!again.ok) return again;
+  return ok(fillUnplaced(lines, reading, readingOf(again.value, cellRows)));
 }
 
 /** The files a list can be brought in from: documents and plain text. */
@@ -192,13 +192,7 @@ export async function rereadChecklistTable(
 ) {
   const token = requests.startTableRead();
   events.started();
-  let read: Result<MappedChecklistTable>;
-  try {
-    read = await readChecklistColumns(store, table, options, byColumns);
-  } catch (error) {
-    const message = error instanceof Error ? error.message : 'The worksheet could not be opened';
-    read = fail({ kind: 'failed', message });
-  }
+  const read = await settled(() => readChecklistColumns(store, table, options, byColumns));
   if (requests.finishTableRead(token)) events.finished(read);
 }
 

@@ -31,7 +31,7 @@ export const BRIDGED = {
   sheets: ['read', 'write', 'document', 'text'],
   qaLogs: ['read', 'save', 'create', 'settle'],
   session: ['load'],
-  local: ['snapshot', 'put'],
+  local: ['snapshot', 'put', 'warnings'],
   keptImports: ['read', 'write'],
   conversations: ['load', 'save'],
   fs: ['pickFolders', 'readPath', 'save', 'pickSave', 'writePicked', 'openPicked'],

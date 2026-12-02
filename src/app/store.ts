@@ -13,13 +13,14 @@ import { control, SERVICE } from '../control';
 import { commandLabel } from './commandLabels';
 import { DEAL_LOAD_FAILED } from './dealLoadFailed';
 import { capabilities } from './capabilities';
-import { askOnce, listDealRecords, settled } from './settled';
+import { releaseImportJournal, retireImportOperation } from './qaImportJournal';
+import { askOnce, listDealRecords, settled as settleResult } from './settled';
 import { SharedFolderConnection, SignInConnection } from './connection';
 import { changedElsewhere } from './changedElsewhere';
 import { overLimit, TOO_LONG } from '../domain/importExport';
 import type { Command, Plan } from './command';
-import { fingerprint, firstReadableVersionData, sameContent } from '../domain/versions';
-import type { ShownNote, DeletedCopy } from './commands/keptVersions';
+import { firstReadableVersionData } from '../domain/versions';
+import { noteWithCopies, resultsOf, schemaOfKind } from './storeRecords';
 import { settleChecklistFilter } from './checklistView';
 import {
   type State, type Message, type PageState, type Conflict,
@@ -33,10 +34,9 @@ import { PageBeforeFinding } from './findingBack';
 import { PeerRender, Subscribers, timerSchedule, type Schedule } from './storeSeams';
 import { realTime, type Time } from './storeTime';
 import { conflictLabel, findingName } from './recordLabel';
-import { z } from 'zod';
 import type { Services, ConversationStore } from '../ports';
 import type { Transaction, Loaded, Version, CheckSummary } from '../ports';
-import { ok, fail, rejected, versionsOpen, signedOut, type Result, type Failure } from '../domain/result';
+import { ok, fail, errorText, rejected, versionsOpen, signedOut, type Result, type Failure } from '../domain/result';
 import { Operation, AuditEntry, Deal, Question, Finding, Tombstone, Member, CURRENT_SCHEMA, CLASH_KINDS, memberId, type RecordKind, type Folder } from '../domain/model';
 import { keepUnseen, movedRouteHash } from './recovered';
 import { scopeOfKey } from './conversations';
@@ -144,45 +144,6 @@ export const BOOT_RETRY_MS = 10_000;
 
 /** the journal may hold this many more settled operations than `limits.undoKept` before the older ones are pruned */
 const JOURNAL_SLACK = 50;
-
-
-/**
- * The records an operation wrote or removed, as they were right after it, keyed by kind and id (see `Operation.results`).
- * Every kind is recorded except the journal's own: a kind Undo has no bucket for is then refused, never undone unchecked.
- */
-const NOT_KEPT = new Set(['op', 'audit']);
-function resultsOf(plan: Plan, revs: Record<string, number>): NonNullable<Operation['results']> {
-  const out: NonNullable<Operation['results']> = {};
-  for (const r of plan.removes ?? []) if (!NOT_KEPT.has(r.kind)) out[`${r.kind}/${r.id}`] = null;
-  for (const u of plan.upserts) {
-    if (NOT_KEPT.has(u.kind)) continue;
-    const rec = u.record as { id: string; updatedAt?: unknown; at?: unknown }; const at = u.kind === 'tombstone' ? rec.at : rec.updatedAt;
-    out[`${u.kind}/${rec.id}`] = { ...(typeof revs[rec.id] === 'number' ? { rev: revs[rec.id] } : {}), ...(typeof at === 'string' ? { at } : {}), ...(u.kind === 'tombstone' ? { sig: fingerprint(rec) } : {}) };
-  }
-  return out;
-}
-
-/** the schema a stored record of each kind is read through; null for a kind the window does not read */
-function schemaOfKind(kind: string): z.ZodTypeAny | null {
-  return kind === 'deal' ? Deal : kind === 'question' ? Question : kind === 'finding' ? Finding : kind === 'tombstone' ? Tombstone : kind === 'op' ? Operation : kind === 'item' ? Item : kind === 'firmList' ? ListRecord : kind === 'member' ? Member : null;
-}
-
-/**
- * A deletion note as a window shows it. Two PCs that deleted different words wrote two notes: the first is shown,
- * with the PC it came from, and each other note whose copy says something else rides along as a copy, so the Deleted
- * list shows both and Restore of either keeps the other.
- */
-function noteWithCopies(t: Tombstone, versions: Version[] | undefined): ShownNote {
-  const notes = (versions ?? []).filter((v) => !v.deleted && v.data && typeof v.data === 'object');
-  if (notes.length < 2) return t;
-  const copies: DeletedCopy[] = [];
-  for (const v of notes.slice(1)) {
-    const n = v.data as Tombstone;
-    if ([t.snapshot, ...copies.map((c) => c.snapshot)].some((x) => sameContent(x, n.snapshot))) continue;
-    copies.push({ ver: v.id, from: v.from, actor: n.actor, at: n.at, snapshot: n.snapshot });
-  }
-  return copies.length ? { ...t, from: notes[0].from, copies } : t;
-}
 
 /** the AI service's calls that go to the model service (the others only read what is recorded) */
 const MODEL_CALLS = new Set<PropertyKey>([
@@ -338,16 +299,20 @@ export class Store {
   }
   dismissToast(id: number) {
     const t = this.state.ui.toasts.find((x) => x.id === id);
-    if (t?.kept) this.services.local.write(KEPT_NOTICES, this.keptNotices().filter((x) => x.text !== t.text));
+    if (t?.kept) {
+      editLocal(this.services.local, KEPT_NOTICES, (stored) =>
+        this.keptNotices(stored).filter((notice) => notice.text !== t.text));
+    }
     clearTimeout(this.toastTimers.get(id)); this.toastTimers.delete(id); this.ui((ui) => ({ toasts: ui.toasts.filter((t) => t.id !== id) }));
   }
-  private keptNotices(): KeptNotice[] {
-    const stored = this.services.local.read(KEPT_NOTICES);
+  private keptNotices(stored = this.services.local.read(KEPT_NOTICES)): KeptNotice[] {
     return Array.isArray(stored) ? stored.filter(isKeptNotice) : [];
   }
   private keepNotice(notice: KeptNotice) {
-    const kept = this.keptNotices();
-    if (!kept.some((x) => x.text === notice.text)) this.services.local.write(KEPT_NOTICES, [...kept, notice]);
+    editLocal(this.services.local, KEPT_NOTICES, (stored) => {
+      const kept = this.keptNotices(stored);
+      return kept.some((x) => x.text === notice.text) ? kept : [...kept, notice];
+    });
   }
   /** The pointer or keyboard focus is on the toasts: stop the clock so an Undo cannot vanish while someone is reaching for it. */
   holdToasts() { this.toastsHeld = true; for (const t of this.toastTimers.values()) clearTimeout(t); this.toastTimers.clear(); }
@@ -451,12 +416,13 @@ export class Store {
     if (!plan.upserts.length && !plan.removes?.length) {
       return this.finishUnchanged(command, input, plan, opId, opts, at, previousRev);
     }
-
     const pending = await this.journalPending(command, input, opId, targets, plan, opts, at, previousRev);
     if (!pending.ok) return pending;
     const { operation: op, baseRevs, pendingRev } = pending.value;
     const tx = this.toTransaction(plan, op, at, actor, pendingRev);
-    const res = await this.services.repo.transaction(tx);
+    const receipt = await settleResult(async () => ok(await this.services.repo.transaction(tx)));
+    if (!receipt.ok) return this.crashed(receipt.error.message, command.name, opId, targets, opts);
+    const res = receipt.value;
     if (!res.ok) {
       await this.recordFailedWrite(op, res.error, pendingRev, opts);
       this.onFailure(res.error, command, input, opId, opts, baseRevs);
@@ -468,13 +434,7 @@ export class Store {
     if (key) { const v = fieldValue(this.state, command.name, input); if (v !== undefined) this.fieldWrote.set(key, { command: command.name, input, value: v, rev: this.revOf(fieldRecord(input)) }); this.fieldLanded.set(key, (this.fieldLanded.get(key) ?? 0) + 1); }
     // a version brought back beside the record's own: read the record again, so the two show as two versions to choose between
     for (const u of plan.upserts) if (u.beside) await this.reloadRecord(u.kind, u.record.id);
-    // The journal entry kept on this PC was written with the change, before its results were known. It is written again with
-    // them, so an Undo after a restart can still tell whether anything changed since (without them it is refused, in Undo).
-    // If the journal refuses it, the entry stays pending although the change is made: the window keeps stamping `alive`, so
-    // another window does not offer it for a Retry that would make it twice; the next start finds its line and settles it.
-    let noted = false; try { noted = (await this.services.repo.transaction({ writes: [{ kind: 'op', id: opId, data: settled, expectedRev: 'any' }] })).ok; } catch { /* the Undo of this one is refused after a restart */ }
-    if (!noted) { this.unsettledHere.add(opId); this.pulse(); }
-    else if (this.unsettledHere.size) await this.settleLeftovers();
+    await this.writeCompletedOperation(opId, settled);
     if (FIELD_SAVES.has(command.name)) await this.settleField(command.name, input);
     // the same action sent again from where its caller kept it: a key is shared by a caller's actions (one per deal), so the input must match too
     if (opts.idempotencyKey) for (const [id, key] of [...this.unwritten]) { const o = this.state.ops[id]; if (key === opts.idempotencyKey && o?.command === command.name && JSON.stringify(o.input) === JSON.stringify(input)) await this.dropOp(id); }
@@ -497,6 +457,19 @@ export class Store {
     if (plan.dealId && plan.indexFolders?.length) indexCommittedFolders(this, plan.dealId, plan.indexFolders);
     void this.pruneJournal();
     return ok({ opId });
+  }
+
+  /** Save Undo results for restart. If refused, keep stamping alive until the journal entry is settled. */
+  private async writeCompletedOperation(opId: string, operation: Operation) {
+    const journal = await settleResult(() => this.services.repo.transaction({
+      writes: [{ kind: 'op', id: opId, data: operation, expectedRev: 'any' }],
+    }));
+    if (!journal.ok) {
+      this.unsettledHere.add(opId);
+      this.pulse();
+    } else if (this.unsettledHere.size) {
+      await this.settleLeftovers();
+    }
   }
 
   /** a command's own refusal: if it names a deal, it names the input's, so the notice carries that deal's id (#27) */
@@ -542,10 +515,10 @@ export class Store {
 
   /** The window that still holds a pending entry offers its Retry and Discard if settlement was refused (#565). */
   private async settleFailedWrite(failed: Operation, revision: number): Promise<Operation> {
-    const saved = await this.services.repo.transaction({
+    const saved = await settleResult(() => this.services.repo.transaction({
       writes: [{ kind: 'op', id: failed.id, data: failed, expectedRev: revision }],
-    }).catch(() => null);
-    if (saved?.ok) return failed;
+    }));
+    if (saved.ok) return failed;
     const read = await this.readJournalOperation(failed.id).catch(() => null);
     const current = read?.ok ? read.value?.operation : undefined;
     if (current?.state === 'failed' || current?.state === 'succeeded' || current?.state === 'discarded') return current;
@@ -604,42 +577,25 @@ export class Store {
   }
 
   /** Retire an import correlation after completion, or discard its unfinished action when the file is cleared. */
-  async releaseImport(key: string, options: { abandon?: boolean } = {}): Promise<boolean> {
-    const read = await this.services.repo.list('op');
-    if (!read.ok) return false;
-    const writes: Transaction['writes'] = [];
-    const released: Record<string, Operation> = {};
-    for (const loaded of read.value) {
-      const operation = this.parse('op', loaded) as Operation | null;
-      if (operation?.idempotencyKey !== key) continue;
-      // Keep the outcome linked until the kept file is durably gone.
-      if (options.abandon && ['succeeded', 'discarded'].includes(operation.state)) continue;
-      const next = this.retireImportOperation(operation, options.abandon === true);
-      if (!next) return false;
-      writes.push({ kind: 'op', id: operation.id, data: next, expectedRev: loaded.rev });
-      released[operation.id] = next;
-    }
-    if (!writes.length) return true;
-    const result = await this.services.repo.transaction({ writes });
-    if (!result.ok) return false;
+  async releaseImportResult(key: string, { abandon = false } = {}): Promise<Result<boolean>> {
+    const journal = await releaseImportJournal(this.services.repo, key, abandon, {
+      revise: (operation) => retireImportOperation(operation, abandon, {
+        failedHere: this.unsettledHere.has(operation.id) || this.unwritten.has(operation.id),
+        live: () => this.isLive(operation),
+        rerunning: this.rerun.has(operation.id),
+        now: () => this.services.clock.now(),
+      }),
+      parse: (row) => this.parse('op', row) as Operation | null,
+    });
+    if (!journal.ok) return journal;
+    if (journal.value === null) return ok(false);
+    const released = journal.value;
     for (const id of Object.keys(released)) {
       this.unsettledHere.delete(id);
       this.unwritten.delete(id);
     }
-    this.set({ ...this.state, ops: { ...this.state.ops, ...released } });
-    return true;
-  }
-
-  /** Retire unfinished work without touching a live write or releasing its correlation early. */
-  private retireImportOperation(operation: Operation, abandon: boolean): Operation | undefined {
-    if (operation.state === 'interrupted' && !abandon) return;
-    if (operation.state === 'pending') {
-      const failedHere = this.unsettledHere.has(operation.id) || this.unwritten.has(operation.id);
-      if (!abandon || (this.isLive(operation) && !failedHere)) return;
-    }
-    if (abandon && this.rerun.has(operation.id)) return;
-    if (!abandon) return { ...operation, idempotencyKey: undefined };
-    return { ...operation, state: 'discarded', settledAt: this.services.clock.now() };
+    if (Object.keys(released).length) this.set({ ...this.state, ops: { ...this.state.ops, ...released } });
+    return ok(true);
   }
 
   private pruning = false;
@@ -657,7 +613,8 @@ export class Store {
         .sort((left, right) => left.startedAt.localeCompare(right.startedAt) || left.id.localeCompare(right.id));
       const drop = settled.slice(0, Math.max(0, all.length - control.limits.undoKept));
       if (!drop.length) return;
-      const r = await this.services.repo.transaction({ writes: [], deletes: drop.map((o) => ({ kind: 'op' as RecordKind, id: o.id, expectedRev: null })) });
+      const deletes = drop.map((operation) => ({ kind: 'op' as const, id: operation.id, expectedRev: null }));
+      const r = await settleResult(() => this.services.repo.transaction({ writes: [], deletes }));
       if (!r.ok) return;
       const ops = { ...this.state.ops }; for (const o of drop) delete ops[o.id];
       this.set({ ...this.state, ops });
@@ -944,8 +901,13 @@ export class Store {
     if (![...this.unwritten.values()].includes(key)) {
       const opId = this.services.ids.next('op'); const at = this.services.clock.now();
       const op: Operation = { id: opId, command: cmd.name, input, targets: cmd.targets(this.state, input as any), baseRevs: {}, dealId: (input as { dealId?: string }).dealId, state: 'pending', window: this.windowId, startedAt: at };
-      const j = await this.services.repo.transaction({ writes: [{ kind: 'op', id: opId, data: op, expectedRev: null }] }).catch(() => null);
-      if (j?.ok) { this.set({ ...this.state, ops: { ...this.state.ops, [opId]: op } }); this.unwritten.set(opId, key); }
+      const j = await settleResult(() => this.services.repo.transaction({
+        writes: [{ kind: 'op', id: opId, data: op, expectedRev: null }],
+      }));
+      if (j.ok) {
+        this.set({ ...this.state, ops: { ...this.state.ops, [opId]: op } });
+        this.unwritten.set(opId, key);
+      }
     }
     if (!this.waitingReplies.has(requestOpId)) this.waitingReplies.set(requestOpId, { cmd, input, last, tries: 0, due: Infinity, gap: 0 });
     else this.waitingReplies.get(requestOpId)!.last = last;
@@ -983,7 +945,8 @@ export class Store {
   private async adoptReplies(dealId: string): Promise<string[]> {
     const asked = new Set(Object.values(this.state.questions).flatMap((q) => (q.dealId === dealId && q.draft?.status === 'pending' && q.draft.opId ? [q.draft.opId] : [])));
     if (!asked.size) return [];
-    const all = await this.services.repo.list('op'); if (!all.ok) return [...asked];      // the journal could not be read: nothing is given up this time
+    const all = await settleResult(() => this.services.repo.list('op'));
+    if (!all.ok) return [...asked]; // The journal could not be read, so nothing is given up this time.
     const held: string[] = [];
     for (const l of all.value) {
       const op = this.parse('op', l) as Operation | null;
@@ -1001,7 +964,9 @@ export class Store {
    * closes, this one writes the reply (`recheck`, `resumeReplies`).
    */
   private async followReply(gone: Operation) {
-    const key = replyKey(gone.input); const all = await this.services.repo.list('op'); if (!all.ok) return;
+    const key = replyKey(gone.input);
+    const all = await settleResult(() => this.services.repo.list('op'));
+    if (!all.ok) return;
     for (const l of all.value) {
       const op = this.parse('op', l) as Operation | null;
       if (!op || op.state !== 'pending' || this.state.ops[op.id] || !KEPT_REPLIES.has(op.command) || replyKey(op.input) !== key) continue;
@@ -1190,8 +1155,10 @@ export class Store {
   private async settleLeftovers() {
     for (const id of [...this.unsettledHere]) {
       const op = this.state.ops[id];
-      const r = op ? await this.services.repo.transaction({ writes: [{ kind: 'op', id, data: op, expectedRev: 'any' }] }).catch(() => null) : { ok: true };
-      if (r?.ok) this.unsettledHere.delete(id);
+      const r = op ? await settleResult(() => this.services.repo.transaction({
+        writes: [{ kind: 'op', id, data: op, expectedRev: 'any' }],
+      })) : ok(undefined);
+      if (r.ok) this.unsettledHere.delete(id);
     }
     this.pulse();
   }
@@ -1201,10 +1168,14 @@ export class Store {
    */
   private async forgetOp(opId: string) {
     this.unwritten.delete(opId);
-    const r = await this.services.repo.transaction({ writes: [], deletes: [{ kind: 'op', id: opId, expectedRev: null }] }).catch(() => null);
-    if (!r?.ok) {
+    const r = await settleResult(() => this.services.repo.transaction({
+      writes: [], deletes: [{ kind: 'op', id: opId, expectedRev: null }],
+    }));
+    if (!r.ok) {
       const op = this.state.ops[opId]; const next = op && { ...op, state: 'discarded' as const, settledAt: this.services.clock.now() };
-      const m = next ? await this.services.repo.transaction({ writes: [{ kind: 'op', id: opId, data: next, expectedRev: 'any' }] }).catch(() => null) : null;
+      const m = next ? await settleResult(() => this.services.repo.transaction({
+        writes: [{ kind: 'op', id: opId, data: next, expectedRev: 'any' }],
+      })) : null;
       if (m?.ok && next) this.set({ ...this.state, ops: { ...this.state.ops, [opId]: next } });
       else this.unwritten.set(opId, op ? replyKey(op.input) : undefined);                   // still pending in the journal: settled with the reply
       return;
@@ -1216,9 +1187,9 @@ export class Store {
     const operation = this.state.ops[opId];
     if (operation) {
       const next = { ...operation, state: 'discarded' as const, settledAt: this.services.clock.now() };
-      const saved = await this.services.repo.transaction({
+      const saved = await settleResult(() => this.services.repo.transaction({
         writes: [{ kind: 'op', id: opId, data: next, expectedRev: revision }],
-      });
+      }));
       if (!saved.ok) return saved;
       this.set({ ...this.state, ops: { ...this.state.ops, [opId]: next } });
     }
@@ -1293,7 +1264,7 @@ export class Store {
   /** History for one record, loaded on demand and kept current by appendAudit. */
   async loadAudit(recordId: string) {
     if (this.state.audit[recordId]) return;
-    const history = await settled(() => this.services.repo.audit(recordId));
+    const history = await settleResult(() => this.services.repo.audit(recordId));
     if (history.ok) this.set({ ...this.state, audit: { ...this.state.audit, [recordId]: history.value } });
   }
 
@@ -1338,7 +1309,7 @@ export class Store {
     at: string, previousRev: number | null,
   ): Promise<Result<{ opId: string; unchanged: true }>> {
     if (plan.expects?.length) {
-      const checked = await this.services.repo.transaction({ writes: [], expects: plan.expects });
+      const checked = await settleResult(() => this.services.repo.transaction({ writes: [], expects: plan.expects }));
       if (!checked.ok) return this.refuse(checked.error, opts);
     }
     if (command.name === 'ImportQuestions' && opts.idempotencyKey?.startsWith('qa-import:')) {
@@ -1347,9 +1318,9 @@ export class Store {
         dealId: (input as { dealId?: string }).dealId, state: 'succeeded',
         startedAt: at, settledAt: at, window: this.windowId, idempotencyKey: opts.idempotencyKey,
       };
-      const saved = await this.services.repo.transaction({
+      const saved = await settleResult(() => this.services.repo.transaction({
         writes: [{ kind: 'op', id: opId, data: operation, expectedRev: previousRev }],
-      });
+      }));
       if (!saved.ok) {
         this.onFailure(saved.error, command, input, opId, opts, {});
         return saved;
@@ -1380,9 +1351,9 @@ export class Store {
       id: opId, command: command.name, input, targets: opTargets, baseRevs, dealId: plan.dealId,
       state: 'pending', window: this.windowId, startedAt, idempotencyKey: opts.idempotencyKey,
     };
-    const result = await this.services.repo.transaction({
+    const result = await settleResult(() => this.services.repo.transaction({
       writes: [{ kind: 'op', id: opId, data: operation, expectedRev: previousRev }],
-    });
+    }));
     if (!result.ok) {
       this.onFailure(result.error, command, input, opId, opts, baseRevs);
       return result;
@@ -1438,7 +1409,7 @@ export class Store {
   /** the rev of any record this window holds, by id */
   private revOf(id: string): number | undefined { const s = this.state; return (s.deals[id] ?? s.questions[id] ?? s.findings[id] ?? s.items[id] ?? s.firmList[id] ?? s.members[id])?.rev; }
   private async readJournalOperation(opId: string): Promise<Result<{ operation: Operation; revision: number } | null>> {
-    const read = await this.services.repo.get('op', opId);
+    const read = await settleResult(() => this.services.repo.get('op', opId));
     if (!read.ok) return read;
     if (!read.value) return ok(null);
     const operation = this.parse('op', read.value) as Operation | null;
@@ -1546,7 +1517,7 @@ export class Store {
   private async bootSteps(o: { retry?: boolean }): Promise<void> {
     const s0 = this.state;
     if (s0.boot.stage === 'session' || !s0.user) {
-      const sess = await this.services.session.load(o.retry ? { retry: true } : undefined);
+      const sess = await settleResult(() => this.services.session.load(o.retry ? { retry: true } : undefined));
       // a probe and Retry can wait on the same sign-in: the first answer carries start-up on, and a later one leaves it to that (#189)
       if (this.state.boot.stage !== 'session' && this.state.user) return;
       if (!sess.ok) return this.bootFailed(sess.error);
@@ -1558,7 +1529,11 @@ export class Store {
       void this.loadConversations(true); this.conversations.watch?.(() => void this.loadConversations());
     }
     if (this.state.boot.stage === 'deals') {
-      const [ds, fl, ms] = await Promise.all([this.services.repo.list('deal', '_'), this.services.repo.list('firmList'), this.services.repo.list('member', '_')]);
+      const [ds, fl, ms] = await Promise.all([
+        settleResult(() => this.services.repo.list('deal', '_')),
+        settleResult(() => this.services.repo.list('firmList')),
+        settleResult(() => this.services.repo.list('member', '_')),
+      ]);
       if (!ds.ok) return this.bootFailed(ds.error);
       if (!ms.ok) return this.bootFailed(ms.error);
       if (!fl.ok) return this.bootFailed(fl.error);
@@ -1569,7 +1544,7 @@ export class Store {
       this.set({ ...this.state, deals: into.deals, firmList: into.firmList, members: into.members, conflicts: into.conflicts, boot: { stage: 'journal' } });
     }
     if (this.state.boot.stage === 'journal') {
-      const ops = await this.services.repo.list('op');
+      const ops = await settleResult(() => this.services.repo.list('op'));
       if (!ops.ok) return this.bootFailed(ops.error);
       const recovered: Record<string, Operation> = {};
       const fixes: Transaction['writes'] = [];
@@ -1580,7 +1555,9 @@ export class Store {
         else if (op.state === 'pending') { const i = { ...op, state: 'interrupted' as const, settledAt: this.services.clock.now() }; recovered[op.id] = i; fixes.push({ kind: 'op', id: op.id, data: i, expectedRev: l.rev }); }
         else recovered[op.id] = op;
       }
-      if (fixes.length) await this.services.repo.transaction({ writes: fixes });
+      const repaired = fixes.length
+        ? await settleResult(() => this.services.repo.transaction({ writes: fixes })) : null;
+      if (repaired && !repaired.ok) return this.bootFailed(repaired.error);
       this.set({ ...this.state, ops: recovered, boot: { stage: 'ready' } });
       // closed only by the person
       for (const { text, glyph } of this.keptNotices()) this.toast(text, glyph, undefined, 'kept');
@@ -1594,7 +1571,6 @@ export class Store {
     this.netUp();
   }
 
-  // ---- other windows' work in flight -------------------------
   private inFlight = 0; private beat: ReturnType<typeof setInterval> | null = null;
   /** Run one operation, stamping `alive` for as long as any is in flight here, so a window that starts meanwhile leaves it alone. */
   private async live<T>(work: () => Promise<T>): Promise<T> {
@@ -1610,9 +1586,15 @@ export class Store {
     if (on && !this.beat) { this.stamp(); this.beat = setInterval(() => this.stamp(), ALIVE_MS); (this.beat as any).unref?.(); }
     if (!on && this.beat) { clearInterval(this.beat); this.beat = null; }
   }
+  private heartbeatFailed = false;
   private stamp() {
     const now = this.services.clock.now();
-    editLocal(this.services.local, 'alive', (value) => stampWindow(value, this.windowId, now, STALE_MS));
+    const saved = editLocal(this.services.local, 'alive', (value) => stampWindow(value, this.windowId, now, STALE_MS));
+    const firstFailure = !saved.ok && !this.heartbeatFailed;
+    this.heartbeatFailed = !saved.ok;
+    if (firstFailure) {
+      this.toast(`The window heartbeat could not be saved. ${saved.error.message}`, 'warn', undefined, 'stays');
+    }
   }
   /** Closing stops this window counting as alive, so the next can resume its work. */
   closing() { editLocal(this.services.local, 'alive', (value) => removeWindow(value, this.windowId)); }
@@ -1625,14 +1607,16 @@ export class Store {
   private recheck(opId: string, delay = STALE_MS) {
     setTimeout(async () => {
       const watched = this.state.ops[opId];
-      const r = await this.services.repo.get('op', opId);
+      const r = await settleResult(() => this.services.repo.get('op', opId));
       if (!r.ok) return this.recheck(opId);
       const op = r.value ? (this.parse('op', r.value) as Operation | null) : null;
       if (op?.state === 'pending' && this.isLive(op)) return this.recheck(opId);
       let next = op;
       if (op?.state === 'pending') {
         next = { ...op, state: 'interrupted', settledAt: this.services.clock.now() };
-        const w = await this.services.repo.transaction({ writes: [{ kind: 'op', id: opId, data: next, expectedRev: r.value!.rev }] });
+        const w = await settleResult(() => this.services.repo.transaction({
+          writes: [{ kind: 'op', id: opId, data: next, expectedRev: r.value!.rev }],
+        }));
         if (!w.ok) return this.recheck(opId);                                    // it settled just now: read it again
       }
       const ops = { ...this.state.ops }; if (next) ops[opId] = next; else delete ops[opId];
@@ -1690,10 +1674,16 @@ export class Store {
       return;
     }
     const into = { deals: this.state.deals, questions: { ...this.state.questions }, findings: { ...this.state.findings }, tombstones: { ...this.state.tombstones }, items: { ...this.state.items }, firmList: this.state.firmList, members: this.state.members, conflicts: { ...this.state.conflicts } };
-    for (const l of qs.value) this.take('question', l, into);
-    for (const l of fs.value) this.take('finding', l, into);
-    for (const l of ts.value) this.take('tombstone', l, into);
-    for (const l of is.value) this.take('item', l, into);
+    try {
+      for (const row of qs.value) this.take('question', row, into);
+      for (const row of fs.value) this.take('finding', row, into);
+      for (const row of ts.value) this.take('tombstone', row, into);
+      for (const row of is.value) this.take('item', row, into);
+    } catch (error) {
+      this.set({ ...this.state, dealLoad: { ...this.state.dealLoad, [dealId]: 'failed' } });
+      this.toast(`The deal records could not be loaded. ${errorText(error)}`, 'warn');
+      return;
+    }
     this.set({ ...this.state, questions: into.questions, findings: into.findings, tombstones: into.tombstones, items: into.items, conflicts: into.conflicts, dealLoad: { ...this.state.dealLoad, [dealId]: 'loaded' } });
     this.reportUnreadable();
     await this.recoverDrafts(dealId);
@@ -1752,7 +1742,7 @@ export class Store {
    * request supersedes an older one. No summary is asked for: Overview has none. */
   async refreshGaps(dealId: string) {
     const n = (this.gapsSeq.get(dealId) ?? 0) + 1; this.gapsSeq.set(dealId, n);
-    const g = await settled(() => OpenGaps.run(this, { dealId }));
+    const g = await settleResult(() => OpenGaps.run(this, { dealId }));
     if (this.gapsSeq.get(dealId) !== n) return;
     if (!g.ok && g.error.kind === 'unreachable') this.netDown();
     if (g.ok) this.set({ ...this.state, gaps: { ...this.state.gaps, [dealId]: g.value } });
@@ -1773,7 +1763,7 @@ export class Store {
   async refreshProgress(dealId: string) {
     const progress = this.services.ai.progress;
     if (!progress) return;
-    const progressResult = await settled(() => progress.call(this.services.ai, dealId));
+    const progressResult = await settleResult(() => progress.call(this.services.ai, dealId));
     if (!progressResult.ok) return;
     this.set({ ...this.state, progress: { ...this.state.progress, [dealId]: progressResult.value } });
   }
@@ -1781,7 +1771,7 @@ export class Store {
   async refreshChecked(dealId: string) {
     const checked = this.services.ai.checked;
     if (!checked) return;
-    const checkedResult = await settled(() => checked.call(this.services.ai, dealId));
+    const checkedResult = await settleResult(() => checked.call(this.services.ai, dealId));
     if (!checkedResult.ok) return;
     const { ended, checking, ...state } = checkedResult.value;
     const was = this.state.checks[dealId];
@@ -1857,7 +1847,13 @@ export class Store {
 
   /** Read one record again; false when it could not be read. */
   private async reloadRecord(kind: RecordKind, id: string, peer = false): Promise<boolean> {
-    const r = await this.services.repo.get(kind, id);
+    let r: Result<Loaded | null>;
+    try {
+      // Apply a peer's read in the same turn as before so adjacent versions can be shown to the editor.
+      r = await this.services.repo.get(kind, id);
+    } catch {
+      return false;
+    }
     if (!r.ok) return false;
     const s = { ...this.state, deals: { ...this.state.deals }, questions: { ...this.state.questions }, findings: { ...this.state.findings }, tombstones: { ...this.state.tombstones }, items: { ...this.state.items }, firmList: { ...this.state.firmList }, members: { ...this.state.members }, conflicts: { ...this.state.conflicts } };
     const bucket = bucketOf(s, kind);
@@ -1906,7 +1902,7 @@ export class Store {
    * the next change to that conversation.
    */
   private async keep(key: string, messages: Message[]) {
-    const r = await this.conversations.save(key, messages);
+    const r = await settleResult(() => this.conversations.save(key, messages));
     if (r.ok) { this.keepFailed = false; return; }
     const retry = { label: 'Retry', run: () => void this.keep(key, this.state.threads[key] ?? messages) };
     if (!this.services.conversations) {
@@ -1934,7 +1930,8 @@ export class Store {
    * is kept now. `resume` is for start-up only: an answer left waiting by a session that ended is shown as failed, to be retried.
    */
   async loadConversations(resume = false) {
-    const r = await this.conversations.load(); if (!r.ok) return;
+    const r = await settleResult(() => this.conversations.load());
+    if (!r.ok) return;
     const threads: Record<string, Message[]> = {}; const unkept: string[] = [];
     for (const key of new Set([...Object.keys(this.state.threads), ...Object.keys(r.value)])) {
       const kept = (r.value[key] ?? []).map((m) => (resume && m.state === 'pending' ? { ...m, state: 'failed' as const } : m));
@@ -1981,7 +1978,7 @@ export class Store {
   /** Read-only view of the backend's store; a newer request supersedes an older one, and a failure keeps what was known. */
   async refreshCached() {
     const n = ++this.cachedSeq;
-    const r = await this.services.docs.cached();
+    const r = await settleResult(() => this.services.docs.cached());
     if (n !== this.cachedSeq || !r.ok) return;
     const next: Record<string, true> = {}; for (const id of r.value) next[id] = true;
     const cur = this.state.cached; const same = Object.keys(cur).length === r.value.length && r.value.every((id) => cur[id]);
@@ -2010,7 +2007,7 @@ export class Store {
   /** Ask the backend what the other PCs are doing. A backend that shares nothing has no answer, and nothing is shown. */
   async refreshSync() {
     const n = ++this.syncSeq;
-    const r = await this.services.repo.sync?.();
+    const r = this.services.repo.sync && await settleResult(() => this.services.repo.sync!());
     if (!r || n !== this.syncSeq || !r.ok) return;
     const note = r.value.self.note; const had = this.state.sync?.self.note;
     this.set({ ...this.state, sync: r.value });
@@ -2076,10 +2073,12 @@ export class Store {
     const { place } = this.services;
     return place ? new SharedFolderConnection(place) : null;
   }
-  signInFromNotice() {
+  async signInFromNotice() {
     const { signin } = this.state;
-    if (signin?.sso && !signin.apiKey) void this.services.signin?.signIn();
-    else this.ui({ settings: true });
+    const port = this.services.signin;
+    if (!signin?.sso || signin.apiKey || !port) return this.ui({ settings: true });
+    const result = await settleResult(() => port.signIn());
+    if (!result.ok) this.toast(result.error.message, 'warn');
   }
   /**
    * Intelligence sign-in, looked at every 2 seconds while the app is open (desktop): while nobody is signed in the app
@@ -2092,7 +2091,8 @@ export class Store {
     const look = async () => {
       if (busy) return; busy = true;
       try {
-        const r = await signin.status(); if (!r.ok) return;
+        const r = await settleResult(() => signin.status());
+        if (!r.ok) return;
         const next = { out: !r.value.signedIn, sso: r.value.sso, apiKey: r.value.apiKey }; const was = this.state.signin;
         if (!was || was.out !== next.out || was.sso !== next.sso || was.apiKey !== next.apiKey) this.set({ ...this.state, signin: next });
         // the reload can wait a long time on the service: it runs beside the look, so a sign-out meanwhile still makes the app read-only
@@ -2104,7 +2104,8 @@ export class Store {
   }
   /** the session again after a sign-in: the models on offer, and the person as the service names them */
   private async reloadSession() {
-    const sess = await this.services.session.load(); if (!sess.ok || !sess.value.models.length) return;
+    const sess = await settleResult(() => this.services.session.load());
+    if (!sess.ok || !sess.value.models.length) return;
     const prefs = this.state.prefs;
     const model = prefs.model && sess.value.models.some((m) => m.id === prefs.model) ? prefs.model : sess.value.defaultModel;
     this.set({ ...this.state, user: sess.value.user, models: sess.value.models, model });
@@ -2143,7 +2144,7 @@ export class Store {
   async probeOnce() {
     // past the session step start-up needs only the shared folder, not the model service: it carries on from there, signed in or not
     if (this.state.boot.stage === 'deals' || this.state.boot.stage === 'journal') return this.boot();
-    const r = await this.services.session.load();
+    const r = await settleResult(() => this.services.session.load());
     if (!r.ok) {
       // started while out of reach, then nobody signed in: the start screen says so with Retry, rather than the offline bar retrying for ever.
       // Only at the session step, since a Retry from a later step does not load the session again, so it could not reach the sign-in

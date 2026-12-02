@@ -1,4 +1,5 @@
 /** Check everything on a deal again, and hand back what the check came to (#1624). */
+import { settled } from '../settled';
 import { z } from 'zod';
 import { dealMissing, defineAction } from '../action';
 import { fail, rejected, type Result } from '../../domain/result';
@@ -30,21 +31,18 @@ type Input = { dealId: string; deep?: boolean; onlyLeft?: boolean };
 /**
  * The check itself; its caller has seen that none is running. It marks the deal's check as running and leaves
  * that mark to its caller once it has a result, so that a window can end it in the same state change that shows
- * the result. A check that throws ends it here.
+ * the result. A rejected backend call follows the same path as a failed result.
  */
 export async function runCheck(store: Store, input: Input): Promise<Result<CheckSummary>> {
   const check = store.services.ai.checkAll;
   if (!check) return fail(rejected('Checking is not available'));
   store.markCheckRunning(input.dealId, input.deep ? 'deep' : 'quick');
-  try {
+  return settled(async () => {
     await waitForFolders(store, input.dealId);
     // `onlyLeft`: only what the latest check left out; offered only while the documents are the ones it checked
     const only = input.onlyLeft ? { only: 'left' as const } : {};
-    return await check({ dealId: input.dealId, deep: input.deep ?? false, ...only });
-  } catch (thrown) {
-    store.clearCheckRunning(input.dealId);
-    throw thrown;
-  }
+    return check({ dealId: input.dealId, deep: input.deep ?? false, ...only });
+  });
 }
 
 export const CheckEverything = defineAction({

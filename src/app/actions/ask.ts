@@ -3,8 +3,10 @@
  * conversation fields are what a chat sends along so that a follow-up carries on; a caller with one question leaves
  * them out.
  */
+import { settled } from '../settled';
 import { z } from 'zod';
 import { dealMissing, defineAction } from '../action';
+import { ok } from '../../domain/result';
 import { ownFilesId } from '../../domain/model';
 import { myDeals, type State } from '../state';
 
@@ -62,8 +64,10 @@ export const Ask = defineAction({
     const where = dealId ? { dealId } : acrossDeals(state);
     // before the models have loaded (just after a sign-in): the person's own default, else the standard tier
     const tier = model ?? (state.model || state.prefs.model || 'standard');
-    const answered = await store.services.ai.answer({ ...where, ...rest, history: history ?? [], model: tier });
+    const request = { ...where, ...rest, history: history ?? [], model: tier };
+    const answered = await settled(async () => ok(await store.services.ai.answer(request)));
+    if (!answered.ok) return answered;
     store.touchCached();   // answering may have loaded documents into the store
-    return answered;
+    return answered.value;
   },
 });

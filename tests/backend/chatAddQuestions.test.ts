@@ -7,7 +7,7 @@ import type { AgentKit, Ask } from '../../src/backend/agentKit';
 
 const PASTE = Array.from({ length: 250 }, (_, k) => `Please confirm item ${k} of the lock-up schedule.`);
 
-async function run(replies: object[], pasted?: string[], log: object[] = []) {
+async function run(replies: object[], pasted?: string[], log: object[] | null = []) {
   const prompts: Ask[] = [];
   const kit = {
     models: async () => ({ fast: 'fast' }),
@@ -60,4 +60,15 @@ it('takes a paste of 250 questions in three calls and carries every text back wi
   const { prompts, answered } = await run(calls, [PASTE.join('\n')]);
   expect(prompts).toHaveLength(4);
   expect(answered.ok && answered.value.questions).toEqual(PASTE);
+});
+
+it('does not acknowledge a pasted import when its duplicate log is unreadable', async () => {
+  const pasted = [PASTE.join('\n')];
+  const { answered } = await run([{ tool: 'add_questions', questions: [PASTE[0]] }], pasted, null);
+  expect(answered).toMatchObject({ ok: false, error: { message: 'The Q&A log could not be read' } });
+});
+
+it('does not cite a question number from an unread log', async () => {
+  const { answered } = await run([{ text: 'See q_01HZZZZZZZZZZZZZZZZ0000000 for the waiver.' }], undefined, null);
+  expect(answered).toMatchObject({ ok: false, error: { message: 'The Q&A log could not be read' } });
 });

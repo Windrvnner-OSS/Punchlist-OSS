@@ -21,7 +21,7 @@ import type { KeptAsk } from '../../src/domain/keptMerge';
 import { prepareImport, suggestMapping } from '../../src/domain/importExport';
 import { nodeQaLogs } from '../../src/backend/qaLogs';
 import { asideFixtureName } from '../backend/qaLogWorkingFiles';
-import { ok } from '../../src/domain/result';
+import { fail, ok } from '../../src/domain/result';
 
 let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 17, 10, 0, 0, t++)).toISOString() };
 let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(seq++).padStart(7, '0')}` };
@@ -123,6 +123,46 @@ describe('an edit kept aside in the log\'s folder', () => {
     expect(kept(folder)).toEqual([]);
     expect(archive(folder).filter((a) => a.n.includes('saved meanwhile')).map((a) => a.s)).toEqual([samsBytes]);   // all of sroe's version, sroe on 9 too
   }, 120_000);
+
+  it.each(['rejected', 'failed result'])('reports a %s archive write and keeps the staged edit', async (mode) => {
+    const { folder, store, dealId } = await setup();
+    try {
+      const edit = (file: string) => edited(file, { 3: ['3', text(3), 'From counsel', ''] });
+      await raced(folder, store, dealId, edit, (file) => file);
+      later();
+      const message = 'The archive is unavailable';
+      const settle = vi.spyOn(store.services.qaLogs!, 'settle');
+      if (mode === 'rejected') settle.mockRejectedValue(new Error(message));
+      else settle.mockResolvedValue(fail({ kind: 'failed', message }));
+      await expect(exportQaLog(store, dealId)).resolves.toMatchObject({ ok: false, error: { message } });
+      expect(kept(folder)).toHaveLength(1);
+    } finally {
+      vi.restoreAllMocks();
+      fs.rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
+  it('leaves the workbook untouched when reopening the deal questions fails', async () => {
+    const { folder, store, dealId } = await setup();
+    const reopened = new Store(store.services);
+    const file = path.join(folder, FILE);
+    try {
+      const bytes = fs.readFileSync(file);
+      await reopened.boot();
+      const list = reopened.services.repo.list.bind(reopened.services.repo);
+      vi.spyOn(reopened.services.repo, 'list').mockImplementation((kind, id) => kind === 'question'
+        ? Promise.resolve(fail({ kind: 'failed', message: 'Saved questions are unreadable' })) : list(kind, id));
+      const write = vi.spyOn(reopened.services.qaLogs!, 'save');
+      await expect(exportQaLog(reopened, dealId)).resolves.toMatchObject({ ok: false });
+      expect(write).not.toHaveBeenCalled();
+      expect(fs.readFileSync(file)).toEqual(bytes);
+    } finally {
+      reopened.closing();
+      store.closing();
+      vi.restoreAllMocks();
+      fs.rmSync(folder, { recursive: true, force: true });
+    }
+  });
 
   it('a cell the log already has as they wrote it, or a row it already has, is not written twice', async () => {
     const { folder, store, dealId } = await setup();

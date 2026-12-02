@@ -53,10 +53,22 @@ describe('reading a list in, whole, every line accounted for', () => {
     const read = unwrap(await readList(fake([first, reading([{ n: 1, k: 'item' }])]).ai, lines));
     expect(tieOut(lines, read).count).toMatchObject({ items: 2000, left: 0 });
   });
-  it('fails when the first reading fails, and keeps the first reading when the thorough one fails', async () => {
+  it('reports a failed first or thorough reading', async () => {
     expect((await readList(fake([null]).ai, LINES)).ok).toBe(false);
-    const read = unwrap(await readList(fake([reading(RIGHT.slice(0, 3)), null]).ai, LINES));
-    expect([...read.reads.keys()]).toEqual([1, 2, 3]);
+    await expect(readList(fake([reading(RIGHT.slice(0, 3)), null]).ai, LINES))
+      .resolves.toMatchObject({ ok: false, error: { message: 'no' } });
+  });
+  it('reports a rejected thorough read while placing a 2,005-line list', async () => {
+    const lines = numbered(2_005);
+    const first = reading(lines.slice(1).map((_, index) => ({ n: index + 2, k: 'item' })));
+    const message = 'The thorough reading connection closed';
+    const ai = {
+      readList: async ({ thorough }: { thorough?: boolean }) => {
+        if (thorough) throw new Error(message);
+        return ok(first);
+      },
+    } as unknown as AiService;
+    await expect(readList(ai, lines)).resolves.toMatchObject({ ok: false, error: { message } });
   });
   it('reads a 2,000-line list in one call when every line is placed', async () => {
     const lines = numbered(2000);

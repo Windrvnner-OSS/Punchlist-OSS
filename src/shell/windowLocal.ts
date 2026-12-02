@@ -9,20 +9,26 @@ const refused = () => fail({ kind: 'failed', message: 'The window data could not
 export async function connectWindowLocal(api: BridgeApi): Promise<Result<LocalStore>> {
   const pending: LocalChange[] = [];
   let receive = (change: LocalChange): void => { pending.push(change); };
-  const stop = api.on('local', (change) => receive(change as LocalChange));
+  let stop: (() => void) | undefined;
   try {
+    stop = api.on('local', (change) => receive(change as LocalChange));
     const snapshot = await api.call('local', 'snapshot', []) as Result<LocalSnapshot>;
     if (!snapshot?.ok) {
-      stop();
       return snapshot?.ok === false ? snapshot : refused();
     }
     const local = localClient(api, snapshot.value);
     for (const change of pending) local.receive(change);
     receive = local.receive;
+    stop = undefined;
     return ok(local.store);
   } catch (error) {
-    stop();
     return failedAs('unreachable', 'The window data could not be read', error);
+  } finally {
+    try {
+      stop?.();
+    } catch {
+      // Cleanup cannot replace the snapshot failure.
+    }
   }
 }
 

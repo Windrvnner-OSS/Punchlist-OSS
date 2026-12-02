@@ -337,3 +337,11 @@ describe('the memo asks name findings only by the ids they were shown (#1162)', 
     expect((await never.ai.dealBrief('d1')).ok).toBe(false);
   });
 });
+
+it('returns a failure when the repository rejects a deal brief read', async () => {
+  const { ai, repo } = setup(() => ({}));
+  vi.spyOn(repo, 'list').mockRejectedValue(new Error('Repository unavailable'));
+  await expect(ai.dealBrief('d1')).resolves.toEqual({
+    ok: false, error: { kind: 'failed', message: 'Repository unavailable' },
+  });
+});

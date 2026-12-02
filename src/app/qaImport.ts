@@ -11,7 +11,9 @@ import {
   dropImport, dropSavedImport, finishKeptSubmission, importKey, keepImport, keptImport, keptImportsReady,
 } from './keptImports';
 import { unappliedColumnsWarning, unappliedImportColumns } from './qaImportColumns';
-import { dialogReportsFailure, findQaImportStep, resumeQaImportStep, stillRunningImport } from './qaImportJournal';
+import {
+  CANNOT_CLEAR_IMPORT, dialogReportsFailure, findQaImportStep, resumeQaImportStep, stillRunningImport,
+} from './qaImportJournal';
 import { DEAL_LOAD_FAILED } from './dealLoadFailed';
 import { keepImportedLog, logTakenBy } from './qaLog';
 import type { Store } from './store';
@@ -118,7 +120,9 @@ export async function clearQaImport(store: Store, key: string) {
  * cleared, and the operation keeps its correlation until a later `releaseImport` of the same key (#1643).
  */
 function retireLater(store: Store, correlation: string) {
-  store.releaseImport(correlation).catch((error) => console.warn('retiring an import failed', error));
+  void settled(() => store.releaseImportResult(correlation)).then((result) => {
+    if (!result.ok) console.warn('retiring an import failed', result.error.message);
+  });
 }
 
 async function releaseQaAttempt(store: Store, key: string): Promise<Result<undefined>> {
@@ -126,9 +130,10 @@ async function releaseQaAttempt(store: Store, key: string): Promise<Result<undef
   if (!submitted) return ok(undefined);
   // a repository or kept-file call that rejects is a failed result with its own text (#1643)
   return settled(async () => {
-    const journalReady = await store.releaseImport(submitted.key, { abandon: true });
-    if (!journalReady || !await dropSavedImport(key)) {
-      return fail({ kind: 'failed', message: 'Couldn’t clear the previous import. Try again.' });
+    const journalReady = await store.releaseImportResult(submitted.key, { abandon: true });
+    if (!journalReady.ok) return journalReady;
+    if (!journalReady.value || !await dropSavedImport(key)) {
+      return fail({ kind: 'failed', message: `${CANNOT_CLEAR_IMPORT} Try again.` });
     }
     retireLater(store, submitted.key);
     return ok(undefined);
@@ -214,7 +219,7 @@ export async function submitQaImport(
     return await settled(() => finishKeptSubmission(key, submission, {
       importRows: (submission) => resumeSubmission(store, dealId, submission),
       keepLog: (submission) => makeTheLog(store, dealId, submission),
-      release: (correlation) => store.releaseImport(correlation),
+      release: (correlation) => store.releaseImportResult(correlation),
     }, retained));
   } finally {
     submitting.delete(key);
@@ -276,7 +281,7 @@ async function chooseSubmission(
   const next: Submission = { key, table, rows, choices: current.choices, leftOut };
   if (!saved) return ok(next);
   const snapshot = (value: Submission) => [value.choices, value.table.sheet, value.table.headerRow];
-  const found = await findQaImportStep(store, saved.key, ImportQuestions.name);
+  const found = await settled(() => findQaImportStep(store, saved.key, ImportQuestions.name));
   if (!found.ok) return found;
   // the same choices send again; a send not yet written lists the repeats as they are now (#1676)
   if (JSON.stringify(snapshot(saved)) === JSON.stringify(snapshot(next))) {

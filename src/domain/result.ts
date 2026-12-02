@@ -31,6 +31,12 @@ export const notFound = (message: string, recordId?: string): Failure => ({ kind
 
 export const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
+/** Keep a failed read on the exception path of a workflow that already handles throws. */
+export function resultValue<T>(result: Result<T>): T {
+  if (!result.ok) throw Object.assign(new Error(result.error.message), { code: result.error.kind });
+  return result.value;
+}
+
 /** A thrown error as a failure of the kind the caller reports: what was being done, then the error's text (#1643). */
 export const failedAs = (
   kind: 'failed' | 'invalid' | 'notFound' | 'rejected' | 'unreachable' | 'storageFull',
@@ -41,3 +47,18 @@ export const failedAs = (
 
 /** A thrown error as a failed result that says what was being done, then the error's own text (#1643). */
 export const failedWith = (what: string, error: unknown) => failedAs('failed', what, error);
+
+/**
+ * A service call that rejects instead of returning a failure is a failed result, so the caller's own failed path
+ * clears the in-progress mark it set before the call (#1632).
+ */
+export async function settled<T>(
+  call: () => Promise<Result<T>>,
+  onThrow = (error: unknown): Result<T> => fail({ kind: 'failed', message: errorText(error) }),
+): Promise<Result<T>> {
+  try {
+    return await call();
+  } catch (error) {
+    return onThrow(error);
+  }
+}

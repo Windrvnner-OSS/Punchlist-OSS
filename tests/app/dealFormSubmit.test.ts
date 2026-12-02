@@ -6,7 +6,7 @@ import { dealFolderRows, readDealFolder, type DealForm } from '../../src/app/dea
 import { createDealFromForm, submitDealForm } from '../../src/app/dealSetup';
 import { initializeKeptText } from '../../src/app/keptText';
 import type { Store } from '../../src/app/store';
-import { ok } from '../../src/domain/result';
+import { fail, ok } from '../../src/domain/result';
 import { pc } from './pcs';
 
 const root = 'D:/Transactions/Project Lucérne/VDR/';
@@ -159,6 +159,19 @@ describe('submitting the deal form', () => {
     const anyway = await submitDealForm(store, { ...submitting(store, '').submit, anyway: true });
     expect(anyway.done).toBe(true);
     expect(Object.keys(store.get().deals)).toHaveLength(2);
+  });
+
+  it.each(['rejected', 'failed result'])('keeps the new deal form after a %s room comparison', async (mode) => {
+    const store = await fixture();
+    const message = 'Could not compare data rooms';
+    store.services.docs.sameRoom = mode === 'rejected'
+      ? vi.fn().mockRejectedValue(new Error(message))
+      : vi.fn().mockResolvedValue(fail({ kind: 'failed', message }));
+    store.ui({ newDeal: { ...form, folders: ROOM } });
+    const result = await submitDealForm(store, submitting(store, '').submit);
+    expect(result).toEqual({ done: false });
+    expect(store.get().ui.newDeal).toMatchObject({ busy: false, error: message, folders: ROOM });
+    expect(Object.keys(store.get().deals)).toHaveLength(0);
   });
 
   it('shows why folders could not be added to a deal and keeps them waiting', async () => {

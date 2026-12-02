@@ -23,6 +23,8 @@ export const foundAt = (source: Source) =>
 export const withPlaces = (text: string, ids: string[], sources: Source[]) =>
   text.replace(/\[(\d+)\]/g, (_m, n) => `[${ids[+n - 1] ?? '?'} ${sources[+n - 1]?.loc ?? ''}]`);
 
+export class UnreadQaLog extends Error {}
+
 export class AgentRun {
   /** every document a model was given in this conversation: what may be cited */
   readonly opened: Sent[] = [];
@@ -137,7 +139,10 @@ export class AgentRun {
     const named = questionIdsIn(texts.join('\n'));
     if (!named.length) return numbers;
     for (const dealId of this.question.deals) {
-      for (const record of (await this.kit.questions(dealId)) ?? []) {
+      if (numbers.size === named.length) break;
+      const questions = await this.kit.questions(dealId);
+      if (!questions) throw new UnreadQaLog();
+      for (const record of questions) {
         if (named.includes(record.id) && record.n !== undefined) numbers.set(record.id, record.n);
       }
     }

@@ -14,6 +14,7 @@ import type { KeptMessage } from '../../src/ports';
 import { Mem, Tearing } from './reviewKit';
 import { wholeLines } from '../../src/backend/ownFile';
 import { composeBackend } from '../../src/backend/compose';
+import { fail } from '../../src/domain/result';
 import { StandInService } from '../../src/backend/service';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 
@@ -170,6 +171,41 @@ describe('conversations in the synced folder', () => {
     await ask(home, scope, 'Which is the worst?'); await new Promise((r) => setTimeout(r, 20));
     await office.loadConversations();
     expect(office.get().threads[convKey(scope)].map((m) => m.text.slice(0, 20))[2]).toBe('Which is the worst?');
+  });
+
+  it.each(['rejected', 'failed result'])('reports a %s deal read through the document service', async (mode) => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'unread-deal-folders-'));
+    const backend = composeBackend({
+      sharedPath: path.join(root, 'shared'), localPath: path.join(root, 'local'), workPath: path.join(root, 'work'),
+      label: 'This PC', user: () => 'adoe', service: new StandInService(),
+    });
+    try {
+      const room = path.join(root, 'Room');
+      fs.mkdirSync(room);
+      fs.writeFileSync(path.join(room, 'Term sheet.txt'), 'The credit terms are agreed.');
+      const folders = [{ path: room, label: 'Room', files: 1, size: '', indexed: 0, reviewed: 0 }];
+      await backend.repo.transaction({
+        writes: [{ kind: 'deal', id: 'd1', data: { id: 'd1', name: 'Project Recovery', folders }, expectedRev: null }],
+      });
+      expect((await backend.docs.index('d1', folders)).ok).toBe(true);
+      await vi.waitFor(async () => expect(await backend.docs.poll('d1')).toMatchObject({
+        ok: true, value: { done: true },
+      }));
+      const message = 'The deal record could not be read';
+      const read = vi.spyOn(backend.repo, 'get');
+      if (mode === 'rejected') read.mockRejectedValue(new Error(message));
+      else read.mockResolvedValue(fail({ kind: 'failed', message }));
+      await expect(backend.docs.findFolders(['d1'])).resolves.toMatchObject({
+        ok: false, error: { message: expect.stringContaining(message) },
+      });
+      await expect(backend.docs.freshen!('d1')).resolves.toMatchObject({ ok: false });
+      await expect(backend.docs.placeFolders([{ dealId: 'd1', folder: room, local: root }])).resolves.toMatchObject({
+        ok: false, error: { message: expect.stringContaining(message) },
+      });
+    } finally {
+      await backend.close();
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it('conversations follow the person the model service signs in, not the Windows login', async () => {

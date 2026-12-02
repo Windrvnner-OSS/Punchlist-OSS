@@ -1,11 +1,12 @@
 /**
  * An action is work that is not a change to a record (check everything, an import, an export, a question to the
- * model): a named function with a described input schema (a caller parses its input with it) that returns its result
+ * model): a named function with a described input schema (the action parses its input with it) that returns its result
  * as data. Commands and actions share one catalog (catalog.ts). A window reacts to the result; a caller outside the
  * window reads it.
  */
 import type { z } from 'zod';
 import { fail, notFound, type Result } from '../domain/result';
+import { settled } from './settled';
 import type { Store } from './store';
 
 export interface Action<I = unknown, In = I, D = unknown> {
@@ -21,7 +22,19 @@ export interface Action<I = unknown, In = I, D = unknown> {
 }
 
 export const defineAction = <I, In, D>(action: Omit<Action<I, In, D>, 'kind'>): Action<I, In, D> =>
-  ({ ...action, kind: 'action' });
+  ({
+    ...action,
+    kind: 'action',
+    run: (store, input) => settled(async () => {
+      const parsed = action.input.safeParse(input);
+      if (!parsed.success) {
+        const issue = parsed.error.issues[0];
+        const kind = issue?.code === 'custom' ? 'rejected' : 'invalid';
+        return fail({ kind, message: issue?.message ?? 'Invalid action input' });
+      }
+      return action.run(store, parsed.data);
+    }),
+  });
 
 /** The refusal for a deal that is not in the store, or nothing when it is: no action starts work on it (#1642). */
 export const dealMissing = (store: Store, dealId: string): Result<never> | undefined =>

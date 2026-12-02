@@ -4,6 +4,7 @@
  * The list itself is one operation; each deal it adds items to is one more, since each deal's records are kept apart.
  * "Undo all" undoes each of them that has not changed since, and names the deals where something had.
  */
+import { settled } from './settled';
 import type { Store } from './store';
 import {
   BringInList, AddDealItems, RegroupDealItems, SetItemsOff, dealsForBringIn, missingItems, regrouped, usableFirm,
@@ -60,8 +61,9 @@ export async function undoBringIn(store: Store, opIds: string[]): Promise<Result
   const listOp = ops.find((o) => o.op && o.op.command === 'BringInList');
   if (listOp) {
     // the same list brought in on another PC at the same time is one version with this one: undoing it would undo theirs
-    const got = await store.services.repo.get('firmList', (listOp.op.targets ?? [])[0] ?? '');
-    const other = got.ok ? got.value?.alike?.find((a) => !a.here) : undefined;
+    const got = await settled(() => store.services.repo.get('firmList', (listOp.op.targets ?? [])[0] ?? ''));
+    if (!got.ok) return got;
+    const other = got.value?.alike?.find((version) => !version.here);
     if (other) {
       const message = `${other.by} imported this list too, from ${other.from}, so nothing was undone`;
       return fail({ kind: 'rejected', message });
@@ -311,7 +313,7 @@ async function retryChecklistDuplicates(
   store: Store, review: Review, generalTexts: string[], items = review.items.map((item) => item.text),
 ) {
   const only = review.sameMissed?.at ?? items.map((_, at) => at);
-  const reply = await store.services.ai.sameMeaning!({ items, against: generalTexts, only });
+  const reply = await settled(() => store.services.ai.sameMeaning!({ items, against: generalTexts, only }));
   if (reply.ok) return { review: withMissedPairs(review, reply.value), failure: reply.value.missed?.kind ?? null };
   const reason = failedAs(reply);
   if (!review.sameMissed) {
@@ -322,7 +324,7 @@ async function retryChecklistDuplicates(
 
 async function retryChecklistWording(store: Store, review: Review) {
   const items = review.items.map((item) => item.text);
-  const reply = await store.services.ai.reword!({ items });
+  const reply = await settled(() => store.services.ai.reword!({ items }));
   if (reply.ok) return { review: withRewordings(review, reply.value), failure: null };
   const reason = failedAs(reply);
   return { review: { ...review, asked: { ...review.asked, reword: reason } }, failure: reason };
