@@ -107,7 +107,7 @@ describe('a row that matches a deleted question', () => {
     await store.dispatch(DeleteQuestion, { dealId, questionId: gone.id });
     const rows = rowsFrom('No.,Question,Response\n7,Who is the EPC contractor?,Fabrikam\n');
     expect(previewImport(store, dealId, 'merge', rows)).toEqual({
-      ok: true, value: { created: 0, updated: 0, restored: 1, changes: [], suggestions: [] },
+      ok: true, value: { created: 0, updated: 0, restored: 1, changes: [], suggestions: [], duplicates: [] },
     });
     const r = await store.dispatch(ImportQuestions, { dealId, mode: 'merge', rows });
     if (!r.ok) throw new Error(r.error.message);

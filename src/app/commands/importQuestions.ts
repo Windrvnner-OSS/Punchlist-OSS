@@ -3,7 +3,8 @@
  * lands or none does. Merge matches each row to a question like an XLOOKUP (`importMatches`): the same number, text and
  * sender, else the text and sender alone; it brings back a deleted question a row matches, and takes only the
  * non-empty incoming fields; a row that matches nothing, unless the person accepted a suggestion for it, is a new
- * question. Append always adds.
+ * question. Append adds every row except one that repeats a question (same text and sender), which it leaves out unless
+ * the person adds it (#1676).
  * Status comes only from a mapped Status column. Undo restores each touched question to exactly what it
  * was before the batch — once, however many rows named it — and removes the
  * ones the batch created.
@@ -13,7 +14,7 @@ import { define, type Upsert, type AuditDraft } from '../command';
 import { Question, Finding, Tombstone, DealId, QuestionId, FindingId, QuestionStatus, isRealDate } from '../../domain/model';
 import { setResponse, setQuestionStatus, checkQuestion } from '../../domain/transitions';
 import { numbering } from './questions';
-import { matchQuestions, withAccepted, AcceptedMatch } from '../../domain/qaMatch';
+import { existingDuplicates, lineOf, matchQuestions, withAccepted, AcceptedMatch } from '../../domain/qaMatch';
 import { sameText, sameWords, type ImportRow } from '../../domain/importExport';
 import { ok, fail, notFound, rejected } from '../../domain/result';
 import { dealQuestions, nextQuestionNumber } from '../state';
@@ -70,18 +71,58 @@ export const NOTHING_TO_IMPORT = 'Nothing to import';
 export const ImportQuestionsInput = z.object({
   dealId: DealId,
   mode: z.enum(['merge', 'append'])
-    .describe('Merge matches rows to existing questions; append adds every row as new'),
+    .describe('Merge matches rows to existing questions; append adds every row as new but a row that repeats one'),
   rows: z.array(ImportRowSchema).min(1, NOTHING_TO_IMPORT).describe('The rows of the log'),
   /** the person checked "Mark questions that have a response as Answered" */
   answerResponded: z.boolean().default(false).describe('True to mark the questions that have a response as answered'),
+  /** the lines of the rows an append was told it leaves out as repeats: it refuses if others are left out now */
+  leftOut: z.array(z.number().int()).optional()
+    .describe('The lines of the rows reported as left out as repeats; the import writes nothing if they changed'),
   /** suggestions the person accepted, for rows that matched nothing */
   accepted: z.array(AcceptedMatch).default([])
-    .describe('Rows that matched no question, which the person chose to match'),
+    .describe('Rows the person chose: in a merge a row matched to a question; in an append a repeat to add anyway'),
 });
+
+/**
+ * In append mode, the rows that repeat a live question (same text and sender) and that the person has not chosen to
+ * add: row index to the question it repeats (#1676). The import leaves them out; its preview and the actions list them.
+ * A choice is an `accepted` entry for the row's line with the row's own text. Merge matches such rows itself.
+ */
+export function duplicateRows(
+  state: State, dealId: string, mode: 'merge' | 'append', rows: ImportRow[], accepted: AcceptedMatch[],
+): Map<number, string> {
+  if (mode !== 'append') return new Map();
+  const chosen = new Set(accepted.map((a) => `${a.line}\u0000${a.text}`));
+  const found = existingDuplicates(rows, dealQuestions(state, dealId));
+  for (const idx of [...found.keys()]) {
+    if (chosen.has(`${lineOf(rows[idx], idx)}\u0000${rows[idx].text}`)) found.delete(idx);
+  }
+  return found;
+}
+
+/** What an import says of the rows it left out as repeats, to put after its counts. */
+const leftOutNote = (count: number) => (count ? ` · ${count} left out` : '');
+
+/** What an import that wrote nothing says: the file matches the log, or every row it held was left out as a repeat. */
+const unchangedMessage = (leftOut: number) => (
+  leftOut ? `Nothing added${leftOutNote(leftOut)}` : 'Nothing in the file differs from the log'
+);
+
+/** The refusal when the rows left out as repeats are not the ones the caller was told of (#1676). */
+export const LEFT_OUT_CHANGED = 'The rows left out as repeats changed since, so nothing was added';
+
+/** True when the caller named the lines it was told are left out and they are not the lines left out now. */
+function leftOutMoved(told: number[] | undefined, repeats: Map<number, string>, rows: ImportRow[]): boolean {
+  if (!told) return false;
+  const now = new Set([...repeats.keys()].map((idx) => lineOf(rows[idx], idx)));
+  return told.length !== now.size || told.some((line) => !now.has(line));
+}
 
 export const ImportQuestions = define({
   name: 'ImportQuestions',
-  description: 'Bring in the rows of a Q&A log as questions, merging them with existing ones or adding them all',
+  description:
+    'Bring in the rows of a Q&A log as questions, merging them with existing ones or adding them as new '
+    + 'but for repeats',
   confirms: false,
   input: ImportQuestionsInput,
   targets: (s, i) => [...dealQuestions(s, i.dealId).map((q) => q.id), ...Object.values(s.tombstones).filter((t) => t.kind === 'question' && t.dealId === i.dealId).map((t) => t.id), numbering(i.dealId)],
@@ -104,6 +145,8 @@ export const ImportQuestions = define({
     // a deleted question's number is never handed to another question, so it can always be restored under it
     const deadNumbers = new Set([...gone.values()].map((q) => q.n));
     const matchOf = importMatches(state, d.id, input.mode, input.rows, input.accepted);
+    const repeats = duplicateRows(state, d.id, input.mode, input.rows, input.accepted);
+    if (leftOutMoved(input.leftOut, repeats, input.rows)) return fail(rejected(LEFT_OUT_CHANGED));
     // A new question's id is made from the deal, the file's own number, the party and the wording, so the same list imported
     // on two PCs before they meet makes the same records, and the change files hold one of each. The id is fixed at
     // creation: an edit or renumbering later never changes it. The k-th row of the file with the same four makes its own
@@ -122,6 +165,7 @@ export const ImportQuestions = define({
     const linkedOf = (q: Question) => { if (!q.linkedFinding) return undefined; const f = findings.get(q.linkedFinding) ?? state.findings[q.linkedFinding]; if (f && !findingOriginals.has(f.id)) findingOriginals.set(f.id, state.findings[f.id]); return f; };
 
     for (const [idx, row] of input.rows.entries()) {
+      if (repeats.has(idx)) continue;                                   // raised to the person (#1676)
       const where = `Row ${row.line ?? idx + 2}`;                       // the line in the person's file, blank rows counted
       const id = matchOf.get(idx); let existing = id ? work.get(id) : undefined;
       if (id && !existing) {                                            // a deleted question, back under its own number unless another now holds it
@@ -200,7 +244,8 @@ export const ImportQuestions = define({
     for (const f of findings.values()) upserts.push({ kind: 'finding', record: f, expectedRev: findingOriginals.get(f.id)!.rev });
     const wroteFindings = [...findings.keys()].map((id) => findingOriginals.get(id)!);
     const updated = restore.length; const back = restored.map((t) => t.id);
-    if (!upserts.length) return ok({ upserts: [], audit: [], message: 'Nothing in the file differs from the log' });
+    const restoredNote = back.length ? ` · ${back.length} restored` : '';
+    if (!upserts.length) return ok({ upserts: [], audit: [], message: unchangedMessage(repeats.size) });
     const add = [...created, ...back].map((id) => ({ kind: 'question' as const, id }));
     return ok({
       dealId: d.id, upserts, audit,
@@ -214,7 +259,8 @@ export const ImportQuestions = define({
       // the file's rows are needed only to run the import again after an interruption: a done import is kept without them, as
       // its last one is kept for "Undo last import" however long ago, and Undo needs only the inverse and results
       settledInput: { dealId: d.id, mode: input.mode },
-      message: `Imported · ${created.length} new · ${updated} updated${back.length ? ` · ${back.length} restored` : ''}`,
+      message: `Imported · ${created.length} new · ${updated} updated${restoredNote}`
+        + leftOutNote(repeats.size),
     });
   },
 });
