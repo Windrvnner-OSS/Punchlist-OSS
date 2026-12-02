@@ -180,9 +180,10 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - An opened gap says what is needed and which documents were read, naming any that couldn't be read.
 - A document opened from the Checklist opens in reading mode and returns to the same item.
 - A "Satisfied" result should cite a source that opens. A result the model can't place should be left not settled,
-  as should one whose documents have all left the deal. The caller sets whether a check is a quick look, so a full
-  check asks for a citation whatever the tier models are (#43).
-  A check's unanswered item is a gap instead (see the check loop under AI and models).
+  as should one whose documents have all left the deal. A check's unanswered item is a gap instead (see the check
+  loop under AI and models).
+- The caller sets whether a check is a quick look, so a full check asks for a citation whatever the tier models are
+  (#43).
 - A cited quote is confirmed when it appears, character for character, in the text of the cited page (as the PDF the
   app shows has it) or in the cited cell; any other quote cannot be confirmed. There is no case, spacing or line-break
   matching. Nothing is dropped, changed or shown for an unconfirmed quote, and a source with no quote or a blackline's

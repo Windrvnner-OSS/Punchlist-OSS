@@ -7,18 +7,22 @@ import { type Call, deal, doc, itemsIn, nth, OK, setup, val } from './reviewKit'
 const agreement = doc(1, 'Credit Agreement.pdf');
 const singleItem = [{ id: 'c1', text: 'A credit agreement is in place' }];
 
-function start(script: (call: Call, count: number) => unknown, docs = [agreement], items = singleItem) {
+function start(
+  script: (call: Call, count: number) => unknown, docs = [agreement], items = singleItem, oneModel = true,
+) {
   const run = setup(script, { d1: docs }, {
     flags: () => 'finding',
     checklist: () => ({ broad: items, product: [], sector: [] }),
   });
-  run.svc.offered = {
-    models: [{ id: 'one', name: 'One' }],
-    default: 'one',
-    fast: 'one',
-    standard: 'one',
-    thorough: 'one',
-  };
+  if (oneModel) {
+    run.svc.offered = {
+      models: [{ id: 'one', name: 'One' }],
+      default: 'one',
+      fast: 'one',
+      standard: 'one',
+      thorough: 'one',
+    };
+  }
   return run;
 }
 
@@ -65,10 +69,10 @@ it('accepts a cited ok on the first pass', async () => {
   expect(rows[0]).toMatchObject({ result: 'satisfied', sources: [{ docId: agreement.docId, loc: 'p. 1' }] });
 });
 
-it('keeps 200 cited items satisfied after Check again on one model', async () => {
+it.each([true, false])('keeps 200 cited items satisfied after Check again (one model: %s)', async (oneModel) => {
   const items = dealList().items.slice(0, 200).map((text, index) => ({ id: `c${index + 1}`, text }));
   const room = paths.slice(0, 40).map((path, index) => doc(index + 1, path.split('/').pop()!, { rel: path }));
-  const run = start(cited, room, items);
+  const run = start(cited, room, items, oneModel);
   const before = await firstPass(run);
   expect(before.map(({ result }) => result)).toEqual(Array(200).fill('satisfied'));
   const callCount = run.calls.length;
