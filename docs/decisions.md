@@ -324,7 +324,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - The app keeps at most `limits.storedFiles` of its own files per person, a control-file setting (default 500, range 10
   to 5,000), in the model service's file store and never touches other files.
 - A file attached in the app shows in the folder Attachments wherever the app names a document's place and in a chat
-  folder read, never by its internal path (#1678).
+  folder read, never by its internal path; when a data-room folder reads like Attachments, the attached folder shows as
+  Attachments (in the app) in that deal (#1678).
 
 ## Storage and sharing between PCs
 
