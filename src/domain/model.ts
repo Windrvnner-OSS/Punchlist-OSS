@@ -47,8 +47,9 @@ const Record = z.object({
  * page ("p. 41") of the PDF rendering the app displays, never a clause or passage; for a spreadsheet it
  * is a sheet and cell ("Revenue!D14"). `quote` is the short passage the backend used to confirm the page;
  * the app stores it untouched; a source popover shows it as an excerpt, and the reading pane marks it on the cited
- * page when it occurs there exactly once. `dealId` is needed only on answers that range across deals, so the page
- * can be fetched from the right one. `reading` marks a page of a blackline: what it
+ * page when it occurs there exactly once. `quoteConfirmed` says it was found, exactly as written, on that page or
+ * cell; without it the quote could not be confirmed (it may still be right). `dealId` is needed only on answers that
+ * range across deals, so the page can be fetched from the right one. `reading` marks a page of a blackline: what it
  * shows of a change is the model's reading, to be checked on the page.
  * `draftCitationPrefixLength` counts the non-whitespace characters of a Q&A draft's quoted responses.
  * The draft's own source markers follow that prefix.
@@ -59,6 +60,7 @@ export const Source = z.object({
   docId: z.string().min(1).describe('The id of the cited document'),
   version: z.string().optional().describe('Which version of the document was cited'),
   quote: z.string().max(32_767).optional().describe('The short passage that confirmed the page'),
+  quoteConfirmed: z.literal(true).optional().describe('True when the quote is on the cited page or cell, as written'),
   dealId: z.string().optional().describe('The deal the document is in, when the answer ranges across deals'),
   reading: z.literal(true).optional().describe('True when the page is a blackline and the text is a reading of it'),
   draftCitationPrefixLength: z.number().int().nonnegative().optional()

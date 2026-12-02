@@ -341,7 +341,23 @@ export interface Research { steps: ResearchStep[]; ms: number; read?: { docs: nu
  * so that a person can open the page and see it. `why` says what stopped an item that could not be checked. `at` is when
  * the item was last checked. A backend that does not give them is shown without them; nothing is made up in their place.
  */
-export interface ChecklistRow { id: string; text: string; result: 'satisfied' | 'finding' | 'gap' | 'unsettled' | 'unchecked'; findingId?: string; need?: string; docs: { docId: string; name: string }[]; /** on a gap: documents given for it that have no readable text (scans, most often), so were not read and are not in `docs` */ unread?: { docId: string; name: string }[]; sources?: { doc: string; docId: string; loc: string; quote?: string }[]; why?: string; at?: string; /** on a gap: what the check's search looked for, and how many documents answered each */ searched?: { q: string; n: number }[] }
+/** a place a satisfied item stands on; `quoteConfirmed`: its quote was found, as written, on that page or cell */
+export interface ChecklistSource { doc: string; docId: string; loc: string; quote?: string; quoteConfirmed?: true }
+export interface ChecklistRow {
+  id: string;
+  text: string;
+  result: 'satisfied' | 'finding' | 'gap' | 'unsettled' | 'unchecked';
+  findingId?: string;
+  need?: string;
+  docs: { docId: string; name: string }[];
+  /** on a gap: documents given for it with no readable text (scans, most often), so not read and not in `docs` */
+  unread?: { docId: string; name: string }[];
+  sources?: ChecklistSource[];
+  why?: string;
+  at?: string;
+  /** on a gap: what the check's search looked for, and how many documents answered each */
+  searched?: { q: string; n: number }[];
+}
 /**
  * `read` counts documents that were given to the model in a check of a checklist item that came to a result. Indexed
  * is not read, and described is not read. `folder` is the folder's path as the deal lists it. `unsettled` are checklist

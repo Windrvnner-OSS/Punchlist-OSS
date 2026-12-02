@@ -74,6 +74,7 @@ import { askAll, askCut, halveForCutOff, LostItems, Refusals, samePrompt, splitC
 import type { Compare } from './sameSplit';
 import { tokens, fold, indexWords } from './words';
 import type { WordIndex } from './wordIndex';
+import { confirming, placesNamed, quoteFields } from './quoteCheck';
 import { families, type Draft } from './families';
 import { folderReadDeals, foldersNamed, roomPath } from './roomPath';
 import { cleanDrafts, againstOf, type Against } from './blacklines';
@@ -135,6 +136,11 @@ export interface AiDocs {
   wordIndex?: WordIndex;
   /** whether this PC is indexing the deal's folders now; without it, never */
   indexing?(dealId: string): boolean;
+  /**
+   * The text of the page or cell a citation names (`loc` as in `Source.loc`); null when it cannot be read just now.
+   * Without it no quote is confirmed.
+   */
+  pageText?(dealId: string, docId: string, loc: string): Promise<string | null>;
   /** a Word file's tracked changes, read from the file; without it the model is told only how many there are */
   changes?(dealId: string, docId: string): Promise<Result<ChangeList>>;
 }
@@ -341,7 +347,7 @@ interface CheckLine extends RLine {
   docs?: string[];
   need?: string;
   /** For a satisfied item, the places it was settled on. */
-  where?: { docId: string; loc: string; quote?: string }[];
+  where?: { docId: string; loc: string; quote?: string; quoteConfirmed?: true }[];
   /** For an unsettled item, what stopped it. */
   why?: string;
   /** What the search looked for to settle the item and how many documents answered each search. */
@@ -1349,7 +1355,7 @@ export function nodeAi(o: AiOptions) {
         const r = await send(sentOf(dealId, [rec]), false, share);
         return r.got.length ? { files: r.files, listing: r.listing, sent: r.got } : null;
       },
-      fit: (text, cited, sent) => fit(text, cited, sent, false, true),
+      fit: (text, cited, sent) => fitConfirmed(text, cited, sent, false, true),
       findings: () => knownFindings(o.repo, dealId),
       raise: (id, issue) => raiseFinding(writes, dealId, id, issue),
       cite: (id, add) => citeFinding(writes, id, add),
@@ -1764,6 +1770,7 @@ export function nodeAi(o: AiOptions) {
       .replace(/ \[(\d+)\](?: ?\[\1\])+/g, once ? ' [$1]' : '$&');
     return { text: out, sources };
   }
+  const fitConfirmed = confirming(fit, o.docs.pageText);
   const dealIds = async (): Promise<string[]> => { const r = await o.repo.list('deal', '_'); return r.ok ? r.value.map((l) => l.id) : []; };
   /**
    * The other deals that hold most of this deal's documents: the same files, by content, in another deal's data room,
@@ -1803,7 +1810,8 @@ export function nodeAi(o: AiOptions) {
   }
   /** what the chat agent is made of: the main session's turns, with search (the helper below reads on the fast model) and read */
   const agentKit: AgentKit = {
-    models, records: (d) => o.docs.records(d), words, send, fit, where, cleanDrafts: cleanDraftsOf, rules: RULES,
+    models, records: (d) => o.docs.records(d), words, send, fit: fitConfirmed, where,
+    cleanDrafts: cleanDraftsOf, rules: RULES,
     now: () => Date.now(),
     askJson: (input, keys, shape) => askJson(input, keys, shape),
     folder: (deals, said, what) => folderList(deals, said, what),
@@ -2264,7 +2272,7 @@ export function nodeAi(o: AiOptions) {
       if (!it || out.has(it.id)) continue;
       const result = word(r.result);
       if (result === 'ok') {
-        const where = fit('', r.where as Cited[], sent, false).sources;
+        const where = (await fitConfirmed('', r.where as Cited[], sent, false)).sources;
         // a blackline's pages are the model's reading of a change: alone they never settle an item
         if (!quick && where.length && where.every((x) => x.reading)) {
           const need = `a document of this deal that shows it, not only a blackline: ${it.text}`;
@@ -2279,7 +2287,7 @@ export function nodeAi(o: AiOptions) {
       else if (result === 'more') out.set(it.id, { kind: 'none', need: prose(r.need).join('; ') || it.text });
       else if (result === 'finding') {
         const title = typeof r.title === 'string' ? r.title : ''; const paras = prose(r.body);
-        const fitted = fit(paras.join(PARAGRAPH_SEAM), r.sources as Cited[], sent, false, true);
+        const fitted = await fitConfirmed(paras.join(PARAGRAPH_SEAM), r.sources as Cited[], sent, false, true);
         // a blackline not shown to be against this deal's own draft never raises a
         // finding by itself
         if (fitted.sources.length && !fitted.sources.some((x) => mainIn(sent, x))) {
@@ -2499,7 +2507,8 @@ export function nodeAi(o: AiOptions) {
       if (!r.ok) return r;
       // sent back once and then to the thorough model; a response still over the target is never kept, cut or whole
       if (overTarget(prose(r.value.reply.text))) return fail({ kind: 'failed', message: UNREAD_REPLY });
-      const out = fit(prose(r.value.reply.text).join('\n\n'), r.value.reply.sources as Cited[], r.value.sent, false);
+      const { reply, sent } = r.value;
+      const out = await fitConfirmed(prose(reply.text).join('\n\n'), reply.sources as Cited[], sent, false);
       // in the order the model named them; a reply escalated past its retry may still name one never shown: not reused
       const reused = [...new Set(listOf(r.value.reply.reused).map((x) => String(x).trim()))]
         .map((id) => earlier.find((q) => q.id === id))
@@ -2558,7 +2567,8 @@ export function nodeAi(o: AiOptions) {
       // sent back once and then to the thorough model; a detail still over the target is never kept, cut or whole
       if (!paras.length || overTarget(paras)) return fail({ kind: 'failed', message: UNREAD_REPLY });
       // a finding: a place cited twice is one source, as when it was raised
-      const out = fit(paras.join(PARAGRAPH_SEAM), r.value.reply.sources as Cited[], r.value.sent, false, true);
+      const { reply, sent } = r.value;
+      const out = await fitConfirmed(paras.join(PARAGRAPH_SEAM), reply.sources as Cited[], sent, false, true);
       // a finding stays as written unless one of this deal's own documents bears it out
       if (!out.sources.some((x) => mainIn(r.value.sent, x))) {
         const message = out.sources.length
@@ -2695,7 +2705,8 @@ export function nodeAi(o: AiOptions) {
         if (!r.ok) { if (r.error.kind === 'unreachable') throw Object.assign(new Error(r.error.message), { code: 'unreachable' }); return g; }
         if (!memoRiskKept(r.value.reply) || !r.value.sent.length) return g;
         const paras = memoRiskParagraphs(r.value.reply.paragraphs).map((p) => unid(p, ids)).filter((p) => p.trim());
-        const out = fit(paras.join(PARAGRAPH_SEAM), r.value.reply.sources as Cited[], r.value.sent, false, true);
+        const { reply, sent } = r.value;
+        const out = await fitConfirmed(paras.join(PARAGRAPH_SEAM), reply.sources as Cited[], sent, false, true);
         return { ...g, body: out.text.split(PARAGRAPH_SEAM).filter((p) => p.trim()), sources: out.sources };
       };
       const written = new Map<(typeof key)[number], RiskGroup>();
@@ -3516,7 +3527,8 @@ export function nodeAi(o: AiOptions) {
       finding?: string,
       more: { where?: Source[] | CheckLine['where']; why?: string; pass?: true } = {},
     ) => {
-      const where = result === 'ok' ? (more.where ?? []).flatMap((x) => (x.docId ? [{ docId: x.docId, loc: x.loc, ...(x.quote ? { quote: x.quote } : {}) }] : [])) : [];
+      const places = result === 'ok' ? more.where ?? [] : [];
+      const where = places.flatMap((x) => (x.docId ? [{ docId: x.docId, loc: x.loc, ...quoteFields(x) }] : []));
       // the documents a satisfied item was settled on count among those it was read against, so that one of them going is noticed
       const trail = trailOf.get(it.id)?.length
         ? { trail: trailOf.get(it.id)! }
@@ -4270,7 +4282,9 @@ export function nodeAi(o: AiOptions) {
           return { id, text: l?.text ?? text ?? '', result: !l?.result ? 'unchecked' as const : l.result === 'ok' ? 'satisfied' as const : l.result,
             ...(l?.result === 'finding' && l.finding ? { findingId: l.finding } : {}), ...(l?.result === 'gap' && l.need ? { need: l.need } : {}),
             docs: given.filter((d) => !unread.includes(d)).map((d) => ({ docId: d, name: name.get(d)! })), ...(unread.length ? { unread: unread.map((d) => ({ docId: d, name: name.get(d)! })) } : {}),
-            ...(l?.result === 'ok' && l.where?.some((x) => name.has(x.docId)) ? { sources: l.where.filter((x) => name.has(x.docId)).map((x) => ({ doc: name.get(x.docId)!, docId: x.docId, loc: x.loc, ...(x.quote ? { quote: x.quote } : {}) })) } : {}),
+            ...(l?.result === 'ok' && l.where?.some((x) => name.has(x.docId))
+              ? { sources: placesNamed(l.where, name) }
+              : {}),
             ...(l?.result === 'unsettled' && l.why ? { why: l.why } : {}), ...(l?.result && l.at ? { at: l.at } : {}), ...(gap && l?.trail?.length ? { searched: l.trail } : {}) };
         }));
     }),

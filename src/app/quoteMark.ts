@@ -1,16 +1,12 @@
 // Marking a cited quote on a source page: the quote is marked only when it occurs exactly once in the page's text.
-// Matching is exact (no case folding, no spacing changes); anything else leaves the page unmarked.
+// Matching is exact (no case folding, no spacing changes), as `findQuote` decides; anything else leaves the page
+// unmarked.
+import { findQuote, itemStrings } from '../domain/cite';
 
 /** Where a quote sits in a page's text items: the first and last item it touches, and offsets inside them. */
 export interface QuoteRange { fromItem: number; fromAt: number; toItem: number; toAt: number }
 
-/**
- * The text of a page's items as PDF.js gives it: a line's last item ends with a line break, and marked-content
- * markers carry no text.
- */
-export function itemStrings(items: { str?: string; hasEOL?: boolean }[]): string[] {
-  return items.flatMap((item) => (typeof item.str === 'string' ? [item.str + (item.hasEOL ? '\n' : '')] : []));
-}
+export { itemStrings };
 
 /** Where each item starts in the joined text of `items`. */
 export function itemStarts(items: string[]): number[] {
@@ -40,10 +36,10 @@ export function locateItem(starts: number[], at: number): { item: number; offset
  * occur exactly once. Occurrences may overlap: "aa" occurs twice in "aaa".
  */
 export function findQuoteInItems(items: string[], quote: string): QuoteRange | null {
-  if (!quote.trim()) return null;
   const text = items.join('');
+  if (!findQuote(text, quote)) return null;
   const first = text.indexOf(quote);
-  if (first < 0 || text.indexOf(quote, first + 1) >= 0) return null;
+  if (text.indexOf(quote, first + 1) >= 0) return null;
   const starts = itemStarts(items);
   const from = locateItem(starts, first);
   const to = locateItem(starts, first + quote.length - 1);

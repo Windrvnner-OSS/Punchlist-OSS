@@ -3,7 +3,8 @@
  * .xlsx out, and the deal memo out as Word and PDF. The app has no spreadsheet library of its own.
  */
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
-import { pdfLines, type Converter } from './convert';
+import { type Converter } from './convert';
+import { pdfLines } from './pdfText';
 import type { SpreadsheetCodec } from '../ports';
 import { failedAs, failedWith, ok, fail } from '../domain/result';
 import {

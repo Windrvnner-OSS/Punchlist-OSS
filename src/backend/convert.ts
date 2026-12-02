@@ -536,17 +536,6 @@ export function libreOfficeConverter(o: { soffice?: string; timeoutMs?: number; 
   return Object.assign(convert, { id: 'libreoffice', changes, sheets, workbook, edit, document, text });
 }
 
-/** Extracts a PDF's text in page order, preserving the line breaks reported by PDF.js. */
-export async function pdfLines(bytes: Uint8Array): Promise<string> {
-  const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
-  const doc = await pdfjs.getDocument({ data: new Uint8Array(bytes), useSystemFonts: false, isEvalSupported: false, verbosity: 0 }).promise;
-  try {
-    const out: string[] = [];
-    for (let i = 1; i <= doc.numPages; i++) out.push((await (await doc.getPage(i)).getTextContent()).items.map((x) => ('str' in x ? x.str + (x.hasEOL ? '\n' : '') : '')).join(''));
-    return out.join('\n');
-  } finally { await doc.destroy(); }
-}
-
 /**
  * How many pages a PDF has, and the text of a spread of them: every page of a short document, and `sample` pages spaced
  * evenly through a long one, which is enough to count its words by and keeps indexing quick. A page with no text layer

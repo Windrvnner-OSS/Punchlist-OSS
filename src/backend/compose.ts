@@ -126,6 +126,7 @@ export function composeBackend(o: BackendOptions): Backend {
     docs: {
       records: docs.records, attachedRoom: docs.attachedRoom, wanted: docs.wanted, away: docs.away, shut: docs.shut,
       unread: docs.unread, describe: docs.describe, undescribed: docs.undescribed, wordIndex: index,
+      pageText: docs.pageText,
       changes: docs.changes, indexing: docs.indexing,
     },
     keeper, repo, shared, local, installId, clock,
