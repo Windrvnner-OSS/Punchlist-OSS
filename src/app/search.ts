@@ -37,6 +37,8 @@ export interface Hit {
   twinFocus?: TwinFocus;
   ui?: Partial<UiState>;
   doc?: { doc: string; docId: string };
+  /** a document hit's location exactly as the finding cites it: `place.at` is spaced for display (#1629) */
+  loc?: string;
 }
 export const MAX_HITS = 12;
 /** How many of each type show before "+N more". */
@@ -144,14 +146,41 @@ function questionSearchPatch(route: UiState['route'], dealId: string, questionId
 }
 
 /** Every match, best first within its type (titles that start with the query, then a word that does, then the rest), checklist items after the other types. */
-export const allHits = (s: State, query: string): Hit[] => gather(s, query, Infinity).hits;
+export const allHits = (s: State, query: string, dealId?: string): Hit[] =>
+  gather(s, query, Infinity, dealId).hits;
+
+/** The deals a search walks: the person's own, or only the one named (none when it is not the person's own). */
+const dealsToWalk = (s: State, dealId?: string) => myDeals(s).filter((deal) => !dealId || deal.id === dealId);
+
+/**
+ * A document a finding cites, as a hit. `loc` keeps the citation's own wording: `place.at` has its spaces collapsed for
+ * display, which would point a sheet name with two spaces at another sheet (#1629).
+ */
+function documentHit(
+  key: string,
+  src: { doc: string; docId: string; loc?: string },
+  shown: Pick<Hit, 'where' | 'place'>,
+  hash: string,
+  ui: Partial<UiState>,
+): Hit {
+  return {
+    key,
+    kind: 'document',
+    title: src.doc,
+    ...shown,
+    hash,
+    ui,
+    doc: { doc: src.doc, docId: src.docId },
+    ...(src.loc && { loc: src.loc }),
+  };
+}
 
 /**
  * The matches, best first within each type, with only the first `itemsShown` checklist items made into results and the rest
  * counted. A broad word can match most of 20,000 items across a person's deals: making and sorting a result for each of them,
  * to show five, was most of each keystroke's time (#2), so the items' matches are kept by rank as they are found.
  */
-function gather(s: State, query: string, itemsShown: number): { hits: Hit[]; items: number } {
+function gather(s: State, query: string, itemsShown: number, dealId?: string): { hits: Hit[]; items: number } {
   const l = fold(query); const out: Hit[] = []; const lq = squash(l);
   // each item that matches, with the deal's way of making it a result, kept by rank in the order found (no sort needed)
   type Found = { it: { id: string; text: string }; make: (it: { id: string; text: string }) => Hit }; const found: [Found[], Found[], Found[]] = [[], [], []]; let items = 0;
@@ -159,7 +188,7 @@ function gather(s: State, query: string, itemsShown: number): { hits: Hit[]; ite
   const has = (...parts: (string | number)[]) => { const t = fold(parts.join(' ')); return t.includes(l) || (lq.length >= 3 && squash(t).includes(lq)); };
   const twinOf = dealTwinLabels(Object.values(s.deals));
   const itemsOf = itemsByDeal(s.items);
-  for (const d of myDeals(s)) {   // the person's own deals: others are joined through Add deal
+  for (const d of dealsToWalk(s, dealId)) {   // the person's own deals: others are joined through Add deal
     // a deal that shares its name says on its second line only what differs, as the sidebar does; the hover gives both
     if (!l || has(d.name, d.target, d.counterparty, d.product, d.sector, d.technology)) {
       const focus = twinOf(d, 'focus');
@@ -190,7 +219,7 @@ function gather(s: State, query: string, itemsShown: number): { hits: Hit[]; ite
       const seen = new Set<string>();
       for (const src of f.sources) {
         const k = `${docKey(src)}|${src.loc ?? ''}`; if (seen.has(k) || !fold(src.doc).includes(l)) continue; seen.add(k);
-        out.push({ key: `${f.id}|${k}`, kind: 'document', title: src.doc, ...inDeal(src.loc ?? ''), hash, ui: { doc: docIndex(docs, src) }, doc: { doc: src.doc, docId: src.docId } });
+        out.push(documentHit(`${f.id}|${k}`, src, inDeal(src.loc ?? ''), hash, { doc: docIndex(docs, src) }));
       }
     }
     // a deal's checklist items (decisions: "Checklist items appear in search"), turned off ones too, as its Checklist lists
@@ -237,15 +266,20 @@ export function ownDealsLoading(state: Pick<State, 'deals' | 'dealLoad' | 'membe
   return myDeals(state).some(({ id }) => state.dealLoad[id] === 'loading' || state.dealLoad[id] === undefined);
 }
 
+/** Load one deal's records for search, and its check's items too when it has none of its own (no AI calls). */
+export async function loadDealForSearch(store: Store, dealId: string) {
+  await store.loadDeal(dealId, { gaps: false });
+  const s = store.get();
+  const hasItems = Object.values(s.items).some((item) => item.dealId === dealId);
+  if (s.deals[dealId] && s.checklists[dealId] === undefined && !hasItems) await store.refreshChecklist(dealId);
+}
+
 /**
  * Load the records of every deal not yet visited, so search covers them. No AI calls. A deal with no checklist items of its
  * own has its check's items read too, once, so they can be found as well.
  */
 export async function loadAllForSearch(store: Store) {
-  const mine = myDeals(store.get()).map((deal) => deal.id);
-  await Promise.all(mine.map((id) => store.loadDeal(id, { gaps: false })));
-  const s = store.get(); const withItems = new Set(Object.values(s.items).map((it) => it.dealId));
-  await Promise.all(mine.filter((id) => s.deals[id] && s.checklists[id] === undefined && !withItems.has(id)).map((id) => store.refreshChecklist(id)));
+  await Promise.all(myDeals(store.get()).map((deal) => loadDealForSearch(store, deal.id)));
   // every deal's items indexed now, while the person is still typing their first letter, not on that letter
   const now = store.get(); for (const [id, list] of itemsByDeal(now.items)) indexOf(list, `items|${id}`);
   for (const [id, rows] of Object.entries(now.checklists)) if (Array.isArray(rows) && rows.length) indexOf(rows, `rows|${id}`);

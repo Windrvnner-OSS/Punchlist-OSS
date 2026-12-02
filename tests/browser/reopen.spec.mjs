@@ -1,8 +1,9 @@
 // Reading mode opened again: a citation clicked again, or a document opened on its own again, returns to its cited
-// page and the top of it, and a spreadsheet opened again keeps its highlighted cell in view (#1669).
+// page and the top of it, a spreadsheet opened again keeps its highlighted cell in view (#1669), and the bar opens
+// in the same place every time (#669).
 import { launchChrome } from './chrome.mjs';
 import { openOnFindings } from './landing.mjs';
-import { bar, openReading, ready, sheetPosition } from './readingPage.mjs';
+import { bar, layoutSettled, openReading, ready, sheetPosition } from './readingPage.mjs';
 const results = [];
 const say = (id, ok, note = '') => {
   results.push([id, ok]);
@@ -61,6 +62,23 @@ const reading = (options) => openReading(browser, options);
     first.visible && second.visible && second.top === first.top, JSON.stringify({ first, second }));
   await ctx.close(); }
 
+
+// the bar opens in the same place every time reading mode opens after the app starts (#669)
+{ const { ctx, page } = await reading();
+  const closeAt = [];
+  for (let opening = 0; opening < 10; opening++) {
+    await layoutSettled(page);
+    closeAt.push(await page.evaluate(() => {
+      return Math.round(document.querySelector('#doc-close').getBoundingClientRect().left);
+    }));
+    await page.reload();
+    await page.waitForSelector('.opening');
+    await page.evaluate(() => { window.__pdf = { '*': { url: 'long.pdf' } }; });
+    await page.click('.opening .ref .rb');
+    await page.waitForSelector('.docbody .page.pdf.ready', { timeout: 20000 });
+  }
+  say('the-bar-opens-in-the-same-place-every-time', new Set(closeAt).size === 1, JSON.stringify(closeAt));
+  await ctx.close(); }
 
 await browser.close();
 const failed = results.filter(([, ok]) => !ok).length;
