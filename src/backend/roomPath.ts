@@ -54,7 +54,8 @@ export const shownFolder = (place: { folder: string; rel: string; name?: string 
 
 /**
  * where a document is in the folders a person names: as `roomPath`, except a file attached in the app, which is in the
- * folder Attachments, not under its marker, deal and install (#1678). The model's document paths stay `roomPath`.
+ * deal's attached folder `room` (`attachedRoomFor`), not under its marker, deal and install (#1678). The model's
+ * document paths stay `roomPath`.
  */
 export const shownPath = (r: { folder: string; rel: string; name?: string }, room: string) =>
   r.folder === ATTACHED ? `${shownFolder(r, room)}/${roomPath(r).split('/').pop()}` : roomPath(r);

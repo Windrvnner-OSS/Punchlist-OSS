@@ -120,6 +120,8 @@ export interface Checklist { broad: ChecklistItem[]; product: ChecklistItem[]; s
 /** what the runners need of the document service */
 export interface AiDocs {
   records(dealId: string): DocRecord[];
+  /** the name the deal's attached folder is shown by, as the listing gives it; without it, found from `records` */
+  attachedRoom?(dealId: string): string;
   wanted(dealId: string, docIds: string[]): Promise<{ docId: string; name: string; read: () => Uint8Array | Promise<Uint8Array> }[]>;
   /** which of these documents cannot be read on this PC just now though they have not left the deal (their folder cannot be reached, or the file is locked); without it, none */
   away?(dealId: string, docIds: string[]): string[];
@@ -1542,13 +1544,14 @@ export function nodeAi(o: AiOptions) {
   /**
    * The folders of one deal a name means, and the name to show for them: the folder as asked first, named as asked,
    * for a data-room folder; else as the deal shows its attached folder `room` (#1678), which the model names by
-   * its marker, deal and install
+   * its marker, deal and install, or by words of it that the room's name holds
    */
   function foldersNamed(dirs: string[], said: string, room: string): { found: string[]; shown: string } {
     const direct = matchFolders(dirs, said);
     if (direct.some((d) => d !== room)) return { found: direct, shown: said };
     const shown = shownAsked(said, room);
-    return { found: direct.length ? direct : matchFolders(dirs, shown), shown };
+    const found = direct.length ? direct : matchFolders(dirs, shown);
+    return { found, shown: found.length && found.every((d) => d === room) ? room : shown };
   }
   /**
    * The documents in a folder a person named, in the order to read them for something, across the deals asked
@@ -1563,7 +1566,7 @@ export function nodeAi(o: AiOptions) {
     const folders: string[] = []; const per: { dealId: string; rec: DocRecord }[][] = []; const near = new Set<string>();
     for (const dealId of deals) {
       const all = o.docs.records(dealId);
-      const room = attachedRoomFor(all);
+      const room = o.docs.attachedRoom?.(dealId) ?? attachedRoomFor(all);
       const dirs = foldersOf(all.map((r) => shownPath(r, room)));
       const { found, shown } = foldersNamed(dirs, said, room);
       if (!found.length) { for (const d of dirs) if (d.split('/').length <= 2) near.add(d); continue; }

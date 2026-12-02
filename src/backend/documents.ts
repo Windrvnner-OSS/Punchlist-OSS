@@ -400,7 +400,7 @@ export function nodeDocuments(o: DocumentsOptions) {
 
   // ---- the shared records
   const mine = (dealId: string) => `docs-${o.installId}-${dealId}.jsonl`;
-  const cache = new Map<string, { sizes: string; docs: Map<string, DocRecord>; sight: Sight; reads: Reads; shuts: Shuts }>();
+  const cache = new Map<string, Snapshot>();
   // a sync client's copy of a file set aside in a conflict is read too
   const filesOf = (dealId: string) => dealFiles(o.shared.list(), 'docs', dealId);
   const sizesOf = (names: string[]) => names.map((n) => `${n}:${o.shared.size(n)}`).join('|');
@@ -477,9 +477,20 @@ export function nodeDocuments(o: DocumentsOptions) {
     if (l.tried !== undefined && d.summary === undefined && l.tried >= (d.undescribed?.tries ?? 0)) d.undescribed = { tries: l.tried, at: l.at };     // a failed try to say what it is: the highest count, and when
     docs.set(l.docId, d);
   }
+  /** what the lines of a deal come to, kept until they change; `room` is found when first asked (`roomOf`) */
+  /** what a deal's lines come to, kept until they change; `room` is found when first asked (`roomOf`) */
+  /**
+   * the name the deal's attached folder is shown by (#1678), over the records the listing gives, those taken off the
+   * deal included; kept with the snapshot, so it is found again whenever the lines change
+   */
+  const roomOf = (dealId: string) => {
+    const snapshot = both(dealId);
+    snapshot.room ??= attachedRoomFor(records(dealId).values());
+    return snapshot.room;
+  };
   /** every line about a deal's documents, from every copy of the app, put in one order and combined */
   function all(dealId: string): Map<string, DocRecord> { return both(dealId).docs; }
-  function both(dealId: string): { docs: Map<string, DocRecord>; sight: Sight; reads: Reads; shuts: Shuts } {
+  function both(dealId: string): Snapshot {
     healOwn(o.shared, o.local, mine(dealId));
     const names = filesOf(dealId); const sizes = sizesOf(names); const had = cache.get(dealId); if (had && had.sizes === sizes) return had;
     const lines: DocLine[] = []; const seen = new Set<string>();             // a line in a file and in a conflict copy of it counts once
@@ -532,7 +543,7 @@ export function nodeDocuments(o: DocumentsOptions) {
   /** the listing of a deal's documents that are still on it (#1616) */
   const listOnDeal = (dealId: string): DocListing[] => {
     const keptPlace = keptPlaceOf(dealId);
-    const room = attachedRoomFor(records(dealId).values());
+    const room = roomOf(dealId);
     return [...records(dealId).values()].flatMap((r) => {
       const place = keptPlace(r);
       return place ? [asListing(r, place, room)] : [];
@@ -1324,7 +1335,7 @@ export function nodeDocuments(o: DocumentsOptions) {
         .find((f) => f.drafts.some((d) => d.docId === docId));
       if (!fam) return ok([]);
       const at = new Map(all.map((r) => [r.docId, r]));
-      const room = attachedRoomFor(all);
+      const room = roomOf(dealId);
       return ok(fam.drafts.map((d) => {
         const r = at.get(d.docId)!;
         return { doc: r.name, docId: d.docId, date: d.date, folder: shownFolder(r, room) };
@@ -1352,7 +1363,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     }),
     places: safe(async (dealId, docId) => {
       const r = records(dealId).get(docId); if (!r) return ok([]);
-      const room = attachedRoomFor(records(dealId).values());
+      const room = roomOf(dealId);
       return ok([r, ...(r.copies ?? [])].map((p) => ({ folder: shownFolder(p, room), name: p.name })));
     }),
     findFolders: safe(async (dealIds) => {
@@ -1418,6 +1429,8 @@ export function nodeDocuments(o: DocumentsOptions) {
   return Object.assign(service, {
     /** every document known in a deal */
     records: (dealId: string) => [...records(dealId).values()].filter(onDeal(dealId)),
+    /** the name the deal's attached folder is shown by, as `list` gives it (#1678) */
+    attachedRoom: roomOf,
     wanted,
     /** Keep what the model said a document is. Written once: a document that already has a summary keeps it. */
     describe: (dealId: string, docId: string, r: Review) => { const d = known(dealId, docId); if (d && d.summary === undefined) say(dealId, { docId, summary: r.summary, keywords: r.keywords }); },
