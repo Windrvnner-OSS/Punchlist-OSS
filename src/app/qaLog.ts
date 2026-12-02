@@ -17,7 +17,7 @@ import { logHolds, matchRows, cellValue, readLogCells, holds, type LogWrite } fr
 import {
   KeepQaLog, SetQaLogFolder, RecordQaLogExport, ChooseQaVersion, TakeFromQaLog, fileTaken,
 } from './commands/qaLogs';
-import { windowsPath as samePath } from '../domain/sheets';
+import { CSV_SHEET, windowsPath as samePath } from '../domain/sheets';
 import { questionsSheet, suggestMapping, type Mapping, type ImportField } from '../domain/importExport';
 import { errorText, ok, fail, rejected, type Failure, type Result } from '../domain/result';
 import { logHeaders } from '../domain/qaLogLayout';
@@ -191,16 +191,25 @@ async function startLog(store: Store, dealId: string): Promise<Result<QaLog | nu
   if (!made.ok) return made;
   const columns = grid[0].map(String);
   const log = {
-    name, file: made.value.file, folder: folder.value, sheet: 'Q&A log', headerRow: 1,
+    name, file: made.value.file, folder: folder.value, sheet: ext === 'csv' ? CSV_SHEET : 'Q&A log', headerRow: 1,
     mapping: suggestMapping(columns), headers: logHeaders({ columns }),
   };
   const r = await store.dispatch(KeepQaLog, { dealId, log }, { quiet: true });
   return r.ok ? ok(logOf(store, dealId)!) : r;
 }
 
+/** Preserve the linked location's path style in the saved result. */
+function logPath(log: Pick<QaLog, 'folder' | 'file'>): string {
+  const { folder, file } = log;
+  if (folder.endsWith('/') || folder.endsWith('\\')) return folder + file;
+  const separator = folder.startsWith('/') ? '/' : '\\';
+  return folder + separator + file;
+}
+
 export type ExportOutcome =
   | {
       status: 'written';
+      path: string;
       archive: string;
       added: number;
       answered: number;
@@ -363,7 +372,7 @@ async function writeQaLog(store: Store, dealId: string, place?: PlaceKept): Prom
   const clashed = clash.filter((n) => !versions.includes(n));
   const { added, answered, updated } = plan;
   return ok({
-    status: 'written', archive, added, answered, updated, changed: Object.keys(changed).length,
+    status: 'written', path: logPath(log), archive, added, answered, updated, changed: Object.keys(changed).length,
     kept: versions, keptText, clashed, unmerged, ...(created ? { created: true as const } : {}),
   });
 }
@@ -377,8 +386,8 @@ export type QaLogUpdateOutcome =
   | { kind: 'failed'; error: Failure; unmerged: number }
   | { kind: 'retrying'; by?: string; retry: RetryLog }
   | { kind: 'retryLimit'; minutes: number; retry: RetryLog }
-  | { kind: 'created'; unmerged: number }
-  | { kind: 'updated'; counts: UpdateCounts; versions: number; clashed: number;
+  | { kind: 'created'; path: string; unmerged: number }
+  | { kind: 'updated'; path: string; counts: UpdateCounts; versions: number; clashed: number;
       action?: { kind: 'resolve' } | { kind: 'show'; questionId: string } };
 
 type UpdateOptions = {
@@ -408,14 +417,14 @@ async function runLogUpdate<T>(store: Store, dealId: string, busy: T, run: (upda
 }
 
 function writtenOutcome(store: Store, dealId: string, written: WrittenLog): QaLogUpdateOutcome {
-  const { created, unmerged, changed, added, answered, updated, kept, clashed } = written;
-  if (created) return { kind: 'created', unmerged };
+  const { created, path, unmerged, changed, added, answered, updated, kept, clashed } = written;
+  if (created) return { kind: 'created', path, unmerged };
   const questions = dealQuestions(store.get(), dealId);
   const clash = questions.find((question) => clashed.includes(question.n));
   const versions = questions.some((question) => kept.includes(question.n)) ? kept.length : 0;
   const action = versions ? { kind: 'resolve' as const }
     : clash ? { kind: 'show' as const, questionId: clash.id } : undefined;
-  return { kind: 'updated', counts: { unmerged, changed, added, answered, updated }, versions,
+  return { kind: 'updated', path, counts: { unmerged, changed, added, answered, updated }, versions,
     clashed: clash ? clashed.length : 0, action };
 }
 
