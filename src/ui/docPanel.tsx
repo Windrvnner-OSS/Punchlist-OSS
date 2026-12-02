@@ -106,11 +106,13 @@ function usePlacement(panel: PanelRef, zoom: number) {
  */
 function usePageScroll(panel: PanelRef, zoom: number, docIdentity: string | null, pageAt: number | null, loc: string,
   toFoot: RefObject<boolean>) {
+  // a spreadsheet keeps its place when opened again: its highlighted cell is what it scrolls to
+  const opens = useAppState().ui.docOpens;
   useLayoutEffect(() => {
     const body = docBody(panel);
     if (body) body.scrollTop = toFoot.current ? body.scrollHeight : 0;
     toFoot.current = false;
-  }, [docIdentity, pageAt, loc]);
+  }, [docIdentity, pageAt, loc, docIdentity ? opens : 0]);
   const lastZoom = useRef(zoom);
   useLayoutEffect(() => {
     const body = docBody(panel);
@@ -163,6 +165,9 @@ function useZoomInput(panel: PanelRef, zoomBy: (direction: -1 | 0 | 1) => void,
  */
 function usePageTurns(store: Store, docs: DocRef[], current: DocRef, page: PageState | undefined) {
   const [pageAt, setPageAt] = useState<number | null>(null);
+  // a document opened again (a citation clicked a second time) returns to its cited page
+  const opens = useAppState().ui.docOpens;
+  useLayoutEffect(() => setPageAt(null), [opens]);
   const [counted, setCounted] = useState<{ url: string; n: number } | null>(null);
   const pdf = isView(page) && page.kind === 'pdf' ? page : null;
   const pageCount = pdf ? (pdf.url && counted?.url === pdf.url ? counted.n : pdf.pages ?? null) : null;
