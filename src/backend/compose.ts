@@ -119,7 +119,7 @@ export function composeBackend(o: BackendOptions): Backend {
     index, shared, local, sharedPath: o.sharedPath, installId, keeper, clock, workPath: path.join(o.workPath, 'work'), convert: o.convert, folders, foldersNow,
     settleMs: o.settleMs,
     // a deal whose folders have all been indexed has its first pass, as the product does; one a check is about to read waits for it (below)
-    onIndexed: (dealId, how) => (how?.forCheck ? owe(dealId) : track(ai.firstPass(dealId))),
+    onIndexed: (dealId, how) => (how?.forCheck ? owe(dealId) : startFirstPass(dealId)),
   });
   ai = nodeAi({
     service: o.service,
@@ -143,12 +143,51 @@ export function composeBackend(o: BackendOptions): Backend {
   // no check starts within a minute or two (the window closed meanwhile), the first pass runs anyway. Nothing is skipped.
   // What is owed is also kept on this PC (owed.json), so that an app closed before the check ends runs those first passes when it next opens.
   const owed = new Map<string, { checking: boolean; timer: ReturnType<typeof setTimeout> }>();
-  const keepOwed = () => { try { local.write('owed.json', JSON.stringify([...owed.keys()])); } catch { /* the first pass then waits for the next check */ } };
-  const pay = (dealId: string) => { const w = owed.get(dealId); if (w) clearTimeout(w.timer); owed.delete(dealId); keepOwed(); track(ai.firstPass(dealId)); };
+  const activePasses = new Map<string, number>();
+  let closing = false;
+  function readOwed(): string[] {
+    try {
+      const saved: unknown = JSON.parse(local.read('owed.json') ?? '[]');
+      if (Array.isArray(saved)) return saved.filter((id): id is string => typeof id === 'string');
+    } catch { /* no readable list of owed passes */ }
+    return [];
+  }
+  function keepOwed(dealId: string, pending: boolean) {
+    const ids = new Set(readOwed());
+    if (pending) ids.add(dealId);
+    else ids.delete(dealId);
+    try { local.write('owed.json', JSON.stringify([...ids])); }
+    catch { /* the first pass then waits for the next check */ }
+  }
+  // Indexing may finish during close, or a first pass may already be preparing its round (#1609).
+  function startFirstPass(dealId: string) {
+    keepOwed(dealId, true);
+    if (closing) return;
+    activePasses.set(dealId, (activePasses.get(dealId) ?? 0) + 1);
+    track(ai.firstPass(dealId).finally(() => {
+      if (closing) return;
+      const remaining = activePasses.get(dealId)! - 1;
+      if (remaining) activePasses.set(dealId, remaining);
+      else activePasses.delete(dealId);
+      if (!remaining && !owed.has(dealId)) keepOwed(dealId, false);
+    }));
+  }
+  const pay = (dealId: string) => {
+    const pass = owed.get(dealId);
+    if (pass) clearTimeout(pass.timer);
+    owed.delete(dealId);
+    startFirstPass(dealId);
+  };
   const owe = (dealId: string) => {
+    if (closing) {
+      startFirstPass(dealId);
+      return;
+    }
     if (owed.has(dealId)) return;
     const timer = setTimeout(() => { if (owed.get(dealId)?.checking === false) pay(dealId); }, 2 * 60_000);
-    (timer as { unref?: () => void }).unref?.(); owed.set(dealId, { checking: false, timer }); keepOwed();
+    (timer as { unref?: () => void }).unref?.();
+    owed.set(dealId, { checking: false, timer });
+    keepOwed(dealId, true);
   };
   const checkAll = ai.checkAll;
   ai.checkAll = async (input) => {
@@ -156,14 +195,18 @@ export function composeBackend(o: BackendOptions): Backend {
     try { return await checkAll(input); }
     finally { if (owed.has(input.dealId)) pay(input.dealId); }
   };
-  let left: unknown = []; try { left = JSON.parse(local.read('owed.json') ?? '[]'); } catch { /* none */ }
-  if (Array.isArray(left) && left.length) { try { local.write('owed.json', '[]'); } catch { /* run again next time */ } for (const id of left) if (typeof id === 'string') track(ai.firstPass(id)); }
+  for (const dealId of new Set(readOwed())) startFirstPass(dealId);
   ai.watchDeals();                                                                 // a checklist round a PC left unfinished is picked up by another that has the deal open
   return {
     repo, ai, docs, session, conversations, installId, person: () => person, fileFor: docs.fileFor, trim: () => keeper.trim(), ...(o.convert ? { sheets: libreOfficeSheets(o.convert) } : {}),
     qaLogs: nodeQaLogs({ convert: o.convert }),
     async idle() { while (running.size) await Promise.allSettled([...running]); await ai.settled(); },
-    async close() { for (const w of owed.values()) clearTimeout(w.timer); conversations.close(); await Promise.all([ai.close(), repo.close()]); },
+    async close() {
+      closing = true;
+      for (const pass of owed.values()) clearTimeout(pass.timer);
+      conversations.close();
+      await Promise.all([ai.close(), repo.close()]);
+    },
   };
 }
 
