@@ -79,7 +79,8 @@ describe('two PCs on one data room at once', () => {
     const one = [...svcA.calls, ...svcB.calls].filter((c) => isDescribeAsk(c as any)).length;
     // two items are passes of a pool under five, so both are sampled: one standard call settles both; the one it left
     // open goes back to the agent and is settled once more. All of it is done by one PC, none by the other.
-    const calls = `checklist calls: Office ${settles(svcA)}, Laptop ${settles(svcB)}; first passes: ${passes.join(' | ')}`;
+    const calls = `checklist calls: Office ${settles(svcA)}, Laptop ${settles(svcB)}; `
+      + `first passes: ${passes.join(' | ')}`;
     expect(checks, calls).toBe(2);
     expect(Math.min(settles(svcA), settles(svcB)), calls).toBe(0);
     expect(one).toBeLessThanOrEqual(2);
