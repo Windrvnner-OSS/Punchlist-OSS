@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
-import { pdfLines, pdfPageTexts } from '../../src/backend/convert';
+import { pdfLines, pdfPageTexts } from '../../src/backend/pdfText';
 import { pdf } from './docsKit';
 
 describe('pdfPageTexts', () => {

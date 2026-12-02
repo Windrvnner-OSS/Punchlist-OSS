@@ -8,7 +8,7 @@
 import { pageOf } from '../domain/cite';
 import { cellPlace, cellText, type Sheet } from '../domain/sheets';
 import { control } from '../control';
-import { pdfPageTexts } from './convert';
+import { pdfPageTexts } from './pdfText';
 import { csvCellAt } from './csvFile';
 import fs from 'node:fs';
 

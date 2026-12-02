@@ -6,7 +6,6 @@
  * A converter's id is recorded with a document's pages: a PC whose converter differs (another LibreOffice version)
  * does not show or send those pages, since they could break in different places.
  */
-import { itemStrings } from '../domain/cite';
 import { control } from '../control';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -535,25 +534,6 @@ export function libreOfficeConverter(o: { soffice?: string; timeoutMs?: number; 
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   });
   return Object.assign(convert, { id: 'libreoffice', changes, sheets, workbook, edit, document, text });
-}
-
-/** Each page's text of a PDF, in page order, as PDF.js reports it (a line break where it reports the end of a line). */
-export async function pdfPageTexts(bytes: Uint8Array): Promise<string[]> {
-  const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
-  const doc = await pdfjs.getDocument({ data: new Uint8Array(bytes), useSystemFonts: false, isEvalSupported: false, verbosity: 0 }).promise;
-  try {
-    const out: string[] = [];
-    for (let i = 1; i <= doc.numPages; i++) {
-      const content = await (await doc.getPage(i)).getTextContent();
-      out.push(itemStrings(content.items).join(''));
-    }
-    return out;
-  } finally { await doc.destroy(); }
-}
-
-/** Extracts a PDF's text in page order, preserving the line breaks reported by PDF.js. */
-export async function pdfLines(bytes: Uint8Array): Promise<string> {
-  return (await pdfPageTexts(bytes)).join('\n');
 }
 
 /**
