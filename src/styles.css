@@ -323,7 +323,7 @@ table.trk{width:100%;min-width:1056px;border-collapse:separate;border-spacing:0;
 .draft .dtext{color:var(--ink);line-height:1.45;font-size:13px;display:inline}
 .trk .ref{position:relative;display:inline}
 .trk .ref .rb{text-decoration:underline dotted var(--ink-3);text-underline-offset:4px;text-decoration-thickness:1px;cursor:default}
-.trk .ref .pop{position:absolute;left:0;top:calc(100% + 6px);z-index:9;width:300px;padding:9px 12px;border-radius:10px;background:var(--glass-solid);border:1px solid var(--glass-edge);backdrop-filter:blur(20px);box-shadow:var(--shadow-pop);display:none;flex-direction:column;gap:3px;font-size:12.5px;line-height:1.4;text-align:left}
+.trk .ref .pop{position:absolute;left:0;top:calc(100% + 6px);z-index:9;padding:9px 12px;border-radius:10px;background:var(--glass-solid);border:1px solid var(--glass-edge);backdrop-filter:blur(20px);box-shadow:var(--shadow-pop);display:none;flex-direction:column;gap:3px;font-size:12.5px;line-height:1.4;text-align:left}
 .trk .ref .pop b{font:600 13px/1.35 var(--body);color:var(--ink)}
 .trk .ref .pop i{font-style:normal;color:var(--ink-2)}
 .trk .ref:hover .pop,.trk .ref:focus-within .pop{display:flex}
@@ -486,7 +486,7 @@ body.reading .tcomp.narrow{left:var(--cl,30px);width:var(--cw,380px);bottom:30px
 .msgs .ai .dlink{font-weight:600}
 .chat .ref{position:relative;display:inline}
 .chat .ref .rb{text-decoration:underline dotted var(--ink-3);text-underline-offset:4px;text-decoration-thickness:1px;cursor:default}
-.chat .ref .pop{position:absolute;left:0;top:calc(100% + 6px);z-index:9;width:320px;padding:9px 12px;border-radius:10px;background:var(--glass-solid);border:1px solid var(--glass-edge);backdrop-filter:blur(20px);box-shadow:var(--shadow-pop);display:none;flex-direction:column;gap:3px;font-size:12.5px;line-height:1.4}
+.chat .ref .pop{position:absolute;left:0;top:calc(100% + 6px);z-index:9;padding:9px 12px;border-radius:10px;background:var(--glass-solid);border:1px solid var(--glass-edge);backdrop-filter:blur(20px);box-shadow:var(--shadow-pop);display:none;flex-direction:column;gap:3px;font-size:12.5px;line-height:1.4}
 .chat .ref .pop i{font-style:normal;color:var(--ink-2)}
 .chat .ref:hover .pop{display:flex}
 .brieflet{margin-top:34px;padding-top:18px;border-top:1px solid var(--line)}
@@ -527,7 +527,7 @@ body.reading .tcomp.narrow{left:var(--cl,30px);width:var(--cw,380px);bottom:30px
 .askthread .ref{position:relative;display:inline}
 .askthread .ref .rb{text-decoration:underline dotted var(--ink-3);text-underline-offset:4px;text-decoration-thickness:1px;cursor:default}
 .ref .rb[role="button"]{cursor:pointer}
-.askthread .ref .pop{position:absolute;left:0;top:calc(100% + 6px);z-index:9;width:320px;padding:9px 12px;border-radius:10px;background:var(--glass-solid);border:1px solid var(--glass-edge);backdrop-filter:blur(20px);box-shadow:var(--shadow-pop);display:none;flex-direction:column;gap:3px;font-size:12.5px;line-height:1.4}
+.askthread .ref .pop{position:absolute;left:0;top:calc(100% + 6px);z-index:9;padding:9px 12px;border-radius:10px;background:var(--glass-solid);border:1px solid var(--glass-edge);backdrop-filter:blur(20px);box-shadow:var(--shadow-pop);display:none;flex-direction:column;gap:3px;font-size:12.5px;line-height:1.4}
 .askthread .ref .pop i{font-style:normal;color:var(--ink-2)}
 .askthread .ref:hover .pop{display:flex}
 .askbox textarea{border:0;background:transparent;resize:none;outline:0;font-size:16px;line-height:24px;min-height:48px;max-height:160px;color:var(--ink);position:relative;z-index:1;padding:0 4px}
