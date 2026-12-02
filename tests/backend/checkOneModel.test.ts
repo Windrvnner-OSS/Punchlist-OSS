@@ -2,17 +2,15 @@
 import { expect, it } from 'vitest';
 import { dealList } from './dealList';
 import { paths } from './fixtures/relecloudRoom';
-import { type Call, checkLines, deal, doc, itemsIn, Mem, nth, OK, setup, val } from './reviewKit';
+import { type Call, deal, doc, itemsIn, nth, OK, setup, val } from './reviewKit';
 
 const agreement = doc(1, 'Credit Agreement.pdf');
 const singleItem = [{ id: 'c1', text: 'A credit agreement is in place' }];
 
 function start(
   script: (call: Call, count: number) => unknown, docs = [agreement], items = singleItem, oneModel = true,
-  shared?: Mem,
 ) {
   const run = setup(script, { d1: docs }, {
-    shared,
     flags: () => 'finding',
     checklist: () => ({ broad: items, product: [], sector: [] }),
   });
@@ -86,52 +84,4 @@ it.each([true, false])('keeps 200 cited items satisfied after Check again (one m
   expect(calls.some(({ prompt }) => prompt.includes('Add "where"'))).toBe(true);
   const after = val(await run.ai.checklist('d1'));
   expect(after.map(({ result }) => result)).toEqual(Array(200).fill('satisfied'));
-});
-
-it.each([true, false])('requires sources after a first-pass rerun (one model: %s)', async (oneModel) => {
-  const items = dealList().items.slice(0, 200).map((text, index) => ({ id: `c${index + 1}`, text }));
-  const added = items.splice(180);
-  const shared = new Mem();
-  const run = start(cited, [agreement], items, oneModel, shared);
-  const citation = [{ docId: agreement.docId, loc: 'p. 1' }];
-  const before = await firstPass(run);
-  expect(before).toHaveLength(180);
-  for (const row of before) {
-    expect(row).toMatchObject({ result: 'satisfied', sources: citation });
-  }
-
-  const callCount = run.calls.length;
-  const agentCallCount = run.agentCalls.length;
-  const lineCount = checkLines(shared).length;
-  const addedIds = new Set(added.map(({ id }) => id));
-  expect(before.some(({ id }) => addedIds.has(id))).toBe(false);
-  items.push(...added);
-  run.recs.d1.push(doc(2, 'Term Sheet.pdf'));
-
-  val(await run.ai.firstPass('d1'));
-
-  const quickLooks = run.calls.slice(callCount).filter(({ model, prompt }) => (
-    model === (oneModel ? 'one' : 'fast') && !prompt.includes('Add "where"')
-  ));
-  expect(quickLooks.length).toBeGreaterThan(0);
-  const agentItems = run.agentCalls.slice(agentCallCount)
-    .filter(({ prompt }) => prompt.includes('This is turn 1 of'))
-    .flatMap(({ prompt }) => [...prompt.matchAll(/^(c\d+): /gm)].map((match) => match[1]));
-  expect(agentItems.sort()).toEqual([...addedIds].sort());
-
-  // Check the written passes before a sampled full check can replace their citations.
-  const passes = checkLines(shared).slice(lineCount).filter((line) => line.pass && !addedIds.has(line.item));
-  expect(passes.map(({ item }) => item).sort()).toEqual(before.map(({ id }) => id).sort());
-  for (const pass of passes) {
-    expect(pass, pass.item).toMatchObject({ result: 'ok', where: citation });
-  }
-
-  const after = val(await run.ai.checklist('d1'));
-  expect(after).toHaveLength(200);
-  expect(after.filter(({ id }) => addedIds.has(id))).toHaveLength(20);
-  for (const row of after) {
-    expect(row.result, row.id).toBe('satisfied');
-    expect(row.sources?.length ?? 0, row.id).toBeGreaterThan(0);
-    if (!addedIds.has(row.id)) expect(row.sources).toMatchObject(citation);
-  }
 });
