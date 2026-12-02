@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// An "Append as New" import lists a row that repeats a question, leaves it out, and adds it when the person says so (#1676).
+// An "Append as New" import lists a row that repeats a question, leaves it out, and adds it when told (#1676).
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { render } from 'preact';
 import { act } from 'preact/test-utils';
@@ -52,7 +52,9 @@ async function dialog() {
   expect((await app.store.dispatch(ImportQuestions, { dealId, mode: 'append', rows })).ok).toBe(true);
   const read = await readImportBytes(app.store, 'Q&A.csv', Uint8Array.from(new TextEncoder().encode(csv())));
   if (!read.ok) throw new Error(read.error.message);
-  const choices = { mapping: read.value.mapping, path: null, mode: 'append', answered: false, makeLog: false, touched: true };
+  const choices = {
+    mapping: read.value.mapping, path: null, mode: 'append', answered: false, makeLog: false, touched: true,
+  };
   keepImport(importKey.qa(dealId), { table: read.value, choices });
   const screen = document.createElement('div');
   document.body.append(screen);

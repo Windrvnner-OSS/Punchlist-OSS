@@ -10,8 +10,8 @@ import type { Store } from '../store';
 import { recordedUndo } from './importParts';
 import { loadedDeal } from './loadedDeal';
 
-/** The import command's own input; the defaulted fields may be left out, and the apply fills them. */
-const ImportInput = ImportQuestionsInput.partial({ answerResponded: true, accepted: true });
+/** The import command's own input, but for the check the apply adds itself; the defaulted fields may be left out. */
+const ImportInput = ImportQuestionsInput.omit({ leftOut: true }).partial({ answerResponded: true, accepted: true });
 
 type Input = z.infer<typeof ImportInput>;
 
@@ -41,7 +41,7 @@ export const PreviewQaImport = defineAction({
 /** A row an append left out as a repeat of a question (#1676), as the apply reports it. */
 type LeftOut = { line: number; text: string; n: number };
 
-/** The rows the apply will leave out, listed from the records the import is about to plan on. */
+/** The rows the apply will leave out; the import refuses if they differ when it plans, so the list is exact. */
 function leftOutOf(store: Store, input: Input): LeftOut[] {
   return duplicatesFor(store.get(), input.dealId, input.mode, input.rows, input.accepted ?? [])
     .map(({ line, text, n }) => ({ line, text, n }));
@@ -63,6 +63,7 @@ export const ApplyQaImport = defineAction({
     const leftOut = leftOutOf(store, input);
     const done = await store.dispatch(ImportQuestions, {
       ...input, answerResponded: input.answerResponded ?? false, accepted: input.accepted ?? [],
+      leftOut: leftOut.map((row) => row.line),
     });
     if (!done.ok) return fail(done.error);
     // an import that writes nothing records no operation, so there is no opId to Undo

@@ -52,7 +52,7 @@ async function deal2000(d?: Disk) {
 }
 const qs = (store: Store, dealId: string) => dealQuestions(store.get(), dealId);
 const byN = (store: Store, dealId: string, n: number) => qs(store, dealId).find((q) => q.n === n)!;
-/** The same rows from another asker: an Append adds them, where it would leave out rows the deal already has (#1676). */
+/** The same rows from another asker: an Append adds them, where it leaves out rows the deal already has (#1676). */
 const fromAnother = (list: ReturnType<typeof rows>) => list.map((row) => ({ ...row, askedBy: 'Lender B' }));
 const lastToast = (store: Store) => store.get().ui.toasts.at(-1)?.text ?? '';
 

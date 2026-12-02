@@ -1,7 +1,7 @@
 // @vitest-environment node
 // "Append as New" raises a row that is a real duplicate of an existing question instead of adding it (#1676).
 import { describe, expect, it } from 'vitest';
-import { ImportQuestions } from '../../src/app/commands/importQuestions';
+import { ImportQuestions, lastImport } from '../../src/app/commands/importQuestions';
 import { dealQuestions } from '../../src/app/state';
 import { previewImport } from '../../src/app/transfer';
 import { existingDuplicates, type AcceptedMatch } from '../../src/domain/qaMatch';
@@ -77,7 +77,8 @@ describe('an Append as New import of 2,000 questions plus duplicates', () => {
     if (!preview.ok) throw new Error(preview.error.message);
     expect(preview.value.created).toBe(NEW);
     expect(preview.value.duplicates).toHaveLength(DUPLICATES);
-    expect(preview.value.duplicates[0]).toMatchObject({ line: 2, n: 1, questionText: expect.stringContaining('Question 1:') });
+    const first = { line: 2, n: 1, questionText: expect.stringContaining('Question 1:') };
+    expect(preview.value.duplicates[0]).toMatchObject(first);
   });
 
   it('adds the new rows only, and says how many it left out', async () => {
@@ -142,5 +143,28 @@ describe('an Append as New import of 2,000 questions plus duplicates', () => {
     const preview = previewImport(made.store, dealId, 'merge', mixed());
     if (!preview.ok) throw new Error(preview.error.message);
     expect(preview.value.duplicates).toEqual([]);
+  });
+
+  it('leaves "Undo last import" on the earlier import when a later append is all duplicates', async () => {
+    const made = make();
+    const dealId = await largeDeal(made);
+    const first = await made.store.dispatch(ImportQuestions, append(dealId, [rowFor(QUESTIONS + 1)]));
+    expect(first.ok).toBe(true);
+    const before = lastImport(made.store.get(), dealId)?.id;
+    const again = await made.store.dispatch(ImportQuestions, append(dealId, mixed().slice(0, DUPLICATES)));
+    expect(again.ok && again.value.unchanged).toBe(true);
+    expect(before).toBeDefined();
+    expect(lastImport(made.store.get(), dealId)?.id).toBe(before);
+  });
+
+  it('changes nothing in a merge for an accepted entry left over from an append', async () => {
+    const made = make();
+    const dealId = await largeDeal(made);
+    const rows = mixed();
+    const leftover = acceptedFor(rows, [2, 3], firstQuestion(made, dealId));
+    const plain = previewImport(made.store, dealId, 'merge', rows, false, []);
+    const withLeftover = previewImport(made.store, dealId, 'merge', rows, false, leftover);
+    if (!plain.ok || !withLeftover.ok) throw new Error('preview refused');
+    expect(withLeftover.value).toEqual(plain.value);
   });
 });

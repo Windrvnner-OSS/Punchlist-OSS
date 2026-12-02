@@ -126,6 +126,16 @@ describe('the Q&A import actions on a deal of 2,000 questions', { timeout: 120_0
     expect(dealQuestions(store.get(), dealId)).toHaveLength(QUESTIONS - DELETED + 2);
   });
 
+  it('never leaves a row out without listing it when two applies of one append run at once', async () => {
+    const { store, dealId } = await dealWithDeleted();
+    const append = { dealId, mode: 'append' as const, rows: [rowFor(QUESTIONS + 1)] };
+    const both = await Promise.all([ApplyQaImport.run(store, append), ApplyQaImport.run(store, append)]);
+    const written = both.filter((result) => result.ok && result.value.created === 1);
+    const refused = both.filter((result) => refusal(result)?.kind === 'rejected');
+    expect([written.length, refused.length]).toEqual([1, 1]);
+    expect(dealQuestions(store.get(), dealId)).toHaveLength(QUESTIONS - DELETED + 1);
+  });
+
   it('previews the rows an append would leave out, and an accepted entry adds one', async () => {
     const { store, dealId } = await dealWithDeleted();
     const rows = [rowFor(1), rowFor(QUESTIONS + 1)];
