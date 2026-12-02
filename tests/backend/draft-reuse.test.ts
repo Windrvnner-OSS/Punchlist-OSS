@@ -3,7 +3,9 @@
 // this one and, where an earlier response suits, the draft uses it and names it ("As answered to Lender B (Q12)"),
 // alongside the documents. Tested at the scale of a real log: 2,500 questions from many parties.
 import { describe, it, expect } from 'vitest';
-import { setup as kitSetup, earlierFinds, doc, val, deal, qid, type Call, nth } from './reviewKit';
+import {
+  setup as kitSetup, earlierFinds, doc, val, deal, qid, type Call, nth, expectAskedAgainNaming,
+} from './reviewKit';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import type { Repository } from '../../src/ports';
 import type { Provenance } from '../../src/domain/model';
@@ -158,6 +160,19 @@ describe('a draft reuses an answer already given to another party', () => {
     await deal(plain.repo); await questions(plain.repo, [Q12]); expect(val(await plain.ai.draft({ dealId: 'd1', questionId: 'q_new', questionText: NEW })).text).toBe('The ratio is 1.20x. [1]');
   });
 
+  it('a draft whose "reused" names a value that is no earlier response is sent back naming it (#1665)', async () => {
+    let drafts = 0;
+    const reused = () => (++drafts > 1 ? [ID12] : ['Q3']);
+    const s = setup((c) => (isDraft(c)
+      ? { status: 'found', text: 'The ratio is 1.20x. [1]', sources: [{ doc: nth(c, 1), page: 14 }], reused: reused() }
+      : {}), { d1: [FA] });
+    await deal(s.repo); await questions(s.repo, [Q12]);
+    val(await s.ai.draft({ dealId: 'd1', questionId: 'q_new', questionText: NEW }));
+    const asked = s.calls.filter(isDraft);
+    expect(asked[1].prompt).toContain('"reused" may name only the earlier responses above');
+    expect(asked[1].prompt).toContain('by their ids (not given: "Q3"): put it right');
+  });
+
   it('a draft whose text names a question it was not shown is asked again (#1105)', async () => {
     let drafts = 0;
     const said = () => (++drafts > 1 ? 'The ratio is 1.20x. [1]' : `The ratio is 1.20x, as answered in ${qid(9)}. [1]`);
@@ -170,7 +185,7 @@ describe('a draft reuses an answer already given to another party', () => {
     expect(r.text).toBe('The ratio is 1.20x. [1]');
     const asked = s.calls.filter(isDraft);
     expect(asked.length).toBe(2);
-    expect(asked[1].prompt).toBe(asked[0].prompt);
+    expectAskedAgainNaming(asked[0].prompt, asked[1].prompt, qid(9));
   });
 
   it.each([['documents', [FA]], ['no document', []]])(
