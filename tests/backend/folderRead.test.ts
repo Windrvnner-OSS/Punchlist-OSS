@@ -125,9 +125,10 @@ describe('a file attached in the app, in a folder read (#1678)', () => {
     const shown = [...steps.map((x) => x.text), s.turns[1].prompt.split('\n\nThis is turn')[0]].join('\n');
     expect(steps.some((x) => x.text.includes('Attachments'))).toBe(true);
     expect(shown).toContain('documents in Attachments; VDR/Attachments read');
-    expect(steps.map((x) => x.text).join('\n')).not.toMatch(/@attachments|d1\/office/);
+    expect(shown).not.toMatch(/@attachments|d1\/office|doc_attached/);
   });
 
+  // passed before #1678 too: it guards that the lookup by the name Attachments keeps finding the attached file
   it('reads the attached file when its folder is asked for by that name', async () => {
     const { s } = await asked();
     const read = s.batches.flatMap((b) => listed(b).map((x) => x.path));

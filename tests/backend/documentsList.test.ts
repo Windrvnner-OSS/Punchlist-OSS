@@ -117,15 +117,22 @@ describe('the folder shown for an attached place (#1678)', () => {
       const line = (at: string, place: { folder: string; rel: string }) => ({
         v: 1, pc: 'office', at, docId: 'doc_1', hash: 'h1', name: 'Credit.pdf', size: 100, words: ['alpha'], ...place,
       });
-      const room1 = line('2026-11-01T00:00:00.000Z', { folder: path.join(root, 'vdr'), rel: '01 Legal/Credit.pdf' });
-      const attached = line('2026-11-02T00:00:00.000Z', { folder: ATTACHED, rel: 'd1/office/doc_1.pdf' });
-      keepLines(root, attachFirst ? [{ ...attached, at: room1.at }, { ...room1, at: attached.at }] : [room1, attached]);
+      const earlier = '2026-11-01T00:00:00.000Z';
+      const later = '2026-11-02T00:00:00.000Z';
+      const dataRoom = { folder: path.join(root, 'vdr'), rel: '01 Legal/Credit.pdf' };
+      const inApp = { folder: ATTACHED, rel: 'd1/office/doc_1.pdf' };
+      const attachedLine = line(attachFirst ? earlier : later, inApp);
+      const dataRoomLine = line(attachFirst ? later : earlier, dataRoom);
+      keepLines(root, attachFirst ? [attachedLine, dataRoomLine] : [dataRoomLine, attachedLine]);
       const a = pc(root, 'office');
       const record = a.docs.records('d1')[0];
       const own = [record, ...(record.copies ?? [])].map((p) => p.folder === ATTACHED);
       expect(own).toEqual(attachFirst ? [true, false] : [false, true]);
       const shown = val(await a.docs.places('d1', 'doc_1')).map((p) => p.folder);
       expect(shown).toEqual(attachFirst ? [ATTACHED_ROOM, 'vdr/01 Legal'] : ['vdr/01 Legal', ATTACHED_ROOM]);
+      // the listing gives the record's own first place, shown the same way as places()[0]
+      const listing = val(await a.docs.list!('d1'));
+      expect(listing.map((d) => d.folder)).toEqual([shown[0]]);
     }
   });
 
