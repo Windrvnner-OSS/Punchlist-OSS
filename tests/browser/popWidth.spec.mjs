@@ -1,5 +1,6 @@
-// A source popover is 360px wide on every screen that shows one (design.md, Source popovers): the finding opened
-// from the Findings list, in light and dark at both window sizes. SHOTS=<dir> also saves a picture of each.
+// A source popover is 360px wide (design.md, Source popovers), here on the finding opened from the Findings list
+// (the `.chat` rules had made it 320px), in light and dark at both window sizes.
+// SHOTS=<dir> also saves a picture of each.
 import { launchChrome } from './chrome.mjs';
 import { openOnFindings } from './landing.mjs';
 const URL = `http://127.0.0.1:${process.env.PUNCHLIST_PORT || 4178}/`;
@@ -30,7 +31,9 @@ for (const [width, height] of [[1280, 736], [1024, 640]]) {
     await page.hover('.opening .ref .rb');
     await page.waitForSelector('.pop', { state: 'visible' });
     await page.waitForTimeout(350);
-    const wide = await page.evaluate(() => Math.round(document.querySelector('.ref .pop').getBoundingClientRect().width));
+    const wide = await page.evaluate(() => {
+      return Math.round(document.querySelector('.ref .pop').getBoundingClientRect().width);
+    });
     const name = `${scheme}-${width}x${height}`;
     say(`${name}-popover-is-360px-wide`, wide === 360, `${wide}px`);
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/popwidth-${name}.png` });
