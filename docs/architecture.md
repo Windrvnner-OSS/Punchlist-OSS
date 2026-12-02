@@ -77,7 +77,10 @@ There is no optimistic state: the screen never shows a change that the repositor
 - A save that couldn't be written stays pending in the journal and is offered again, including after a restart. The app never re-runs a person's action by itself, with one exception: once the app is connected again, it saves a field's own typed text.
 - Work that is not a change to a record is an action (`src/app/action.ts`, `src/app/actions/`), for example
   `CheckEverything`, `MakeDealMemo` (saved or canceled), `DealBrief`, `OpenGaps`, `ChecklistStanding`, `Ask`,
-  `CheckAnswer`, `RequestQuestionDraft` (how the draft ended), `DraftAll` (how each question ended),
+  `CheckAnswer`, `RequestQuestionDraft` (how the draft ended), `DraftAll` (how each question ended), `ReadCitedPage`
+  (the page a citation points at), `IndexingProgress` (how far a deal's indexing and review have got), `IndexDeal`
+  (whether the start of indexing was taken), `LookForNewDocuments` (how the run that a look starts ended),
+  `SearchDeal` (a page of one deal's hits),
   `ExportFindings` and `ExportQuestions` (saved path or canceled, with row count, suggested file name and cells cut),
   `UpdateQaLog` (the saved path and how the update ended), and a preview and an apply for each import:
   `PreviewQaImport`/`ApplyQaImport`, `PreviewIssuesList`/`ApplyIssuesList`,
