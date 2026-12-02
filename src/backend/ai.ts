@@ -4388,6 +4388,7 @@ export function nodeAi(o: AiOptions) {
   const NOT_SYNCING = 'This PC is not syncing with the Punchlist folder, so it has stopped its part of the check. You will be told how the check ended once syncing resumes.';
   const NOT_STARTED = 'This PC is not syncing with the Punchlist folder, so the check has not started yet. It starts once syncing resumes.';
   const COULD_NOT = 'The check could not finish';
+  const refusedClosing = () => fail({ kind: 'failed', message: COULD_NOT });
   const SERVICE_AWAY = `${SERVICE} can’t be reached. The check resumes once ${SERVICE} is back.`;
   /** what this PC is doing in a deal's round */
   interface Mine {
@@ -4661,7 +4662,7 @@ export function nodeAi(o: AiOptions) {
   }
   /** The PC's share of a round; what it returns when the share failed because nobody is signed in or out of reach. */
   async function shareOrRefuse(dealId: string, roundId: string) {
-    if (closing) return fail({ kind: 'failed', message: COULD_NOT });
+    if (closing) return refusedClosing();
     const st = mine.get(dealId)!;
     try {
       await inLane(dealId, () => share(dealId, roundId));
@@ -4670,7 +4671,7 @@ export function nodeAi(o: AiOptions) {
       if (signedOutErr(e)) return fail(signedOut(SIGNED_OUT));
       if (unreachable(e)) return failure(e, '');
     }
-    return closing ? fail({ kind: 'failed', message: COULD_NOT }) : undefined;
+    return closing ? refusedClosing() : undefined;
   }
   /**
    * A share that failed (most often, the model service cannot be reached). For the first two minutes it is tried again
@@ -4981,7 +4982,7 @@ export function nodeAi(o: AiOptions) {
         return withEarlier(outcome, before);
       };
       return withList(dealId, c0.value.list, async () => { for (;;) {
-        if (closing) return fail({ kind: 'failed', message: COULD_NOT });
+        if (closing) return refusedClosing();
         // A round nobody else is working is taken over, whoever started it, when this PC holds its documents: the same
         // rule as the look over deals (`holds`), so a round this PC took over in the background, or is running
         // itself, is not written off here
@@ -5084,7 +5085,7 @@ export function nodeAi(o: AiOptions) {
       return withList(dealId, x.list, async () => {
       let want: string | undefined; let roundId: string | undefined; let first = true;
       for (;;) {
-        if (closing) return fail({ kind: 'failed', message: COULD_NOT });
+        if (closing) return refusedClosing();
         if (want && outTooLong()) { waitingOn.delete(dealId); keepNote(dealId, { wanted: want, kind }); return fail({ kind: 'rejected', message: NOT_STARTED }); }
         const { v, ob } = await look(dealId); await buryDead(dealId, v, ob, (R) => serves(R.def.kind, kind) && holds(dealId, R));   // a left round that does what was asked is finished, not paid for again
         const R = openRounds(v).find((r) => !r.end);
@@ -5097,7 +5098,7 @@ export function nodeAi(o: AiOptions) {
         // yielded to another PC's round of the same kind, or (with no piece at all) nothing to do: look again
         if (b.empty) return fail({ kind: 'rejected', message: 'There is nothing to check yet: this deal has no checklist items and no open findings' });
       }
-      if (closing) return fail({ kind: 'failed', message: COULD_NOT });
+      if (closing) return refusedClosing();
       const st = mine.get(dealId)!; try { await inLane(dealId, () => share(dealId, roundId!)); } catch (e) { await failedShare(dealId, st, e); }
       return waitEnd(dealId, roundId!, kind, mark);
       });
@@ -5106,7 +5107,7 @@ export function nodeAi(o: AiOptions) {
   async function waitEnd(dealId: string, roundId: string, kind: RoundKind, mark?: { stalled: boolean }): Promise<Result<CheckSummary>> {
     let id = roundId;
     for (;;) {
-      if (closing) return fail({ kind: 'failed', message: COULD_NOT });
+      if (closing) return refusedClosing();
       const { v, ob } = await look(dealId); const R = v.rounds.get(id);
       if (R?.end?.kind === 'merged') { id = R.end.into; continue; }
       if (R?.end?.kind === 'done') return ok(summaryOf(dealId, v, R));

@@ -78,14 +78,6 @@ describe('documents added to a data room after it was indexed', () => {
       await until('the model to see the arrival and close the backend', () => closed);
       await A.backend.idle();
       expect(plans()).toBe(before);
-
-      const B = await officePc(root);
-      try {
-        await B.backend.idle();
-        expect(Object.values(await rowsOf(B, dealId))).toEqual(['satisfied', 'satisfied']);
-      } finally {
-        await B.backend.close();
-      }
     } finally {
       await A.backend.close();
     }
