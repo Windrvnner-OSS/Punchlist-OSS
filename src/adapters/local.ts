@@ -26,15 +26,6 @@ export class BrowserLocal implements LocalStore {
     try { return this.readValue(key); } catch { return null; }
   }
 
-  /** Read the legacy desktop values before switching to the file store. */
-  readAll(): Record<string, unknown> {
-    const keys = Object.keys(this.ls).flatMap((key) => {
-      if (key === KEPT_TEXT_STORAGE) return [KEPT_TEXT_KEY];
-      return key.startsWith(NS) ? [key.slice(NS.length)] : [];
-    });
-    return Object.fromEntries(keys.map((key) => [key, this.readValue(key)]));
-  }
-
   write(key: string, value: unknown) {
     try {
       if (key === KEPT_TEXT_KEY) {

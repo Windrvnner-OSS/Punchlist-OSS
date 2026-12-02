@@ -157,7 +157,6 @@ unusable one fails and the chat asks it again in a new conversation, as it does 
 - The main process holds preferences, dismissed suggestions, heartbeats, unsent typing, and kept imports in
   files on this PC. It flushes each write before acknowledging it and publishes committed local values to clients.
   The window flushes the latest fields and import choices before closing or reloading (#825, #1618).
-  Startup transfers previous desktop window data to the same stores before loading editable screens.
 - Everything the PC keeps is stored in `%LOCALAPPDATA%\Punchlist`. The shared folder is the one connected on this PC, recorded in `settings.json`. A PC that has never signed in shows the sign-in page first. Then, until a folder is connected, it shows only the connect page (`src/ui/connect.tsx`), which finds the team's Punchlist folders in OneDrive by itself (`teamFolders` in `src/desktop/host.ts`).
 - Each install has an ID for each shared folder (`install.json`, written twice so that one copy is always complete) and its own undo journal (`ops-<id>.json`).
 - Sign-in (`src/desktop/signin.ts`) accepts an API key or single sign-on, as the control file allows. The token is stored encrypted with Electron's `safeStorage`. While nobody is signed in, the app is read-only (`Store.readOnly`), and calls already under way wait for a sign-in.

@@ -5,11 +5,8 @@
 import { Store } from '../app/store';
 import { startupConnection } from '../app/connection';
 import { systemClock, ulidIds } from '../adapters/mocks';
-import { BrowserLocal } from '../adapters/local';
-import { IndexedKeptImports } from '../adapters/keptImports';
 import { bridgedKeptImports } from './keptImportsBridge';
 import { connectWindowLocal } from './windowLocal';
-import { moveWindowStorage } from './windowStorageMigration';
 import { BootFailed } from '../ui/bootFailed';
 import { csvCodec } from '../adapters/spreadsheet';
 import { bridged, type BridgeApi, type Available } from './bridge';
@@ -37,10 +34,6 @@ async function startApp() {
   const local = await connectWindowLocal(api);
   if (!local.ok) return bootError(local.error.message);
   const imports = bridgedKeptImports(api);
-  const legacy = new IndexedKeptImports();
-  const moved = await moveWindowStorage(local.value, imports, () => new BrowserLocal().readAll(), legacy);
-  legacy.close();
-  if (!moved.ok) return bootError(moved.error.message);
   const parts = await imports.read(() => {});
   if (typeof parts === 'string') return bootError('The kept imports could not be read');
 

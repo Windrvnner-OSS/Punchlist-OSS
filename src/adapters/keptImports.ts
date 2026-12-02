@@ -5,11 +5,9 @@ const DATABASE = 'dil-kept-imports';
 const STORE = 'parts';
 const VERSION = 1;
 
-/** The browser demo’s kept imports and the desktop upgrade source. */
+/** The browser demo’s kept imports. */
 export class IndexedKeptImports implements KeptImports {
   private database: IDBDatabase | null = null;
-
-  close() { this.database?.close(); }
 
   read(onLateOpen: () => void): Promise<KeptImportRead> {
     return new Promise((resolve) => {
