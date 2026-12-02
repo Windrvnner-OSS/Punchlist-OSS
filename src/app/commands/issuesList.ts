@@ -13,6 +13,7 @@ import { ok, fail, notFound, rejected } from '../../domain/result';
 import { derivedId } from '../../domain/derivedId';
 import { key as wording, sha256Hex } from '../../domain/checklist';
 import { issuesListDestinations } from '../issuesListJoins';
+import { NOTHING_TO_IMPORT } from './importQuestions';
 
 /** what a finding's history says when an import marks it: its page leaves it out of the last change, as the mark itself says it */
 export const LISTED = 'Issues list imported';
@@ -54,17 +55,19 @@ function pointId(state: { findings: Record<string, unknown>; tombstones: Record<
   for (let k = 0; ; k++) { const id = derivedId('f', [dealId, m.doc, m.n, wording(m.text), String(k)]); if (!state.findings[id] && !state.tombstones[id] && !made.has(id)) return id; }
 }
 
+// the list: `doc`, its file's id (as the documents service gives it, from its bytes), and `list`, its file's name
+export const ImportIssuesListInput = z.object({
+  dealId: DealId,
+  doc: z.string().min(1).describe('The id of the list\'s file'),
+  list: Given.describe('The list\'s file name'),
+  points: z.array(Point).min(1, NOTHING_TO_IMPORT).describe('The list\'s points, in order'),
+});
+
 export const ImportIssuesList = define({
   name: 'ImportIssuesList',
   description: 'Bring in an advisor\'s issues list: each point becomes a finding or goes on one that is already there',
   confirms: false,
-  // the list: `doc`, its file's id (as the documents service gives it, from the file's bytes), and `list`, its file's name
-  input: z.object({
-    dealId: DealId,
-    doc: z.string().min(1).describe('The id of the list\'s file'),
-    list: Given.describe('The list\'s file name'),
-    points: z.array(Point).min(1, 'Nothing to import').describe('The list\'s points, in order'),
-  }),
+  input: ImportIssuesListInput,
   targets: (_s, i) => [...new Set(i.points.flatMap((p) => (p.join ? [p.join] : [])))],
   plan(state, input, ctx) {
     const d = state.deals[input.dealId];
