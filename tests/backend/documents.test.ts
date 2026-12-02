@@ -592,7 +592,7 @@ describe('documents on real folders', () => {
     const rates = (x: ReturnType<typeof pc>) => x.docs.records('d1').find((r) => r.name === 'Rates.csv')!;
     for (const [i, at] of ['2026-12-01T00:00:00.000Z', '2026-12-02T00:00:00.000Z'].entries()) {
       sayEmpty(at);
-      fs.rmSync(path.join(root, 'local-office', 'words5-d1.jsonl'), { force: true });
+      fs.rmSync(path.join(root, 'local-office', 'words6-d1.jsonl'), { force: true });
       const restarted = pc(root, 'office', undefined, { index: true });
       expect(rates(restarted).words).toEqual([]);
       await indexAll(restarted, vdr);
@@ -606,7 +606,7 @@ describe('documents on real folders', () => {
     put(vdr, 'Rates.csv', 'Tenor,Margin\nSenior term loan,2.25\n');
     const a = pc(root, 'office', undefined, { index: true });
     await indexAll(a, vdr);
-    const current = path.join(root, 'local-office', 'words5-d1.jsonl');
+    const current = path.join(root, 'local-office', 'words6-d1.jsonl');
     fs.renameSync(current, path.join(root, 'local-office', 'words-d1.jsonl'));      // what the older build left
     const restarted = pc(root, 'office', undefined, { index: true });
     expect(val(await restarted.docs.freshen!('d1'))).toBe('running');
@@ -628,7 +628,7 @@ describe('documents on real folders', () => {
     await indexAll(pc(root, 'office', undefined, { index: true, convert: flakyConverter(down) }), vdr);
     // what an earlier build left: an empty record, and an index that lacks the file while another document keeps it
     const docId = idOf(MODEL);
-    const indexFile = path.join(root, 'local-office', 'words5-d1.jsonl');
+    const indexFile = path.join(root, 'local-office', 'words6-d1.jsonl');
     const others = fs.readFileSync(indexFile, 'utf8').split('\n').filter((l) => l && JSON.parse(l).d !== docId);
     fs.writeFileSync(indexFile, `${others.join('\n')}\n`);
     const emptied = { v: 1, pc: 'office', at: '2026-12-01T00:00:00.000Z', docId, hash: hashBytes(MODEL),
@@ -675,12 +675,24 @@ describe('documents on real folders', () => {
     expect(expected.counts.size).toBeGreaterThan(200_000);
     const record = a.docs.records('d1').find((r) => r.name === 'Names.csv')!;
     expect(record.words).toEqual(topWords(text));
-    const lines = fs.readFileSync(path.join(root, 'local-office', 'words5-d1.jsonl'), 'utf8').trim().split('\n');
+    const lines = fs.readFileSync(path.join(root, 'local-office', 'words6-d1.jsonl'), 'utf8').trim().split('\n');
     const line = lines.map((l) => JSON.parse(l)).find((l) => l.d === record.docId);
-    expect(line.n).toBe(expected.length);
+    expect(line.n).toEqual([expected.length]);
     expect(line.t).toBe(expected.title.join(' '));
-    expect(line.w).toBe([...expected.counts].map(([w, n]) => `${w}:${n}`).join(' '));
+    expect(line.p).toEqual([[...expected.counts].map(([w, n]) => `${w}:${n}`).join(' ')]);
   }, 60000);
+
+  it('keeps a PDF’s words by page, and a Word file’s as one page (pages ranked, #1102)', async () => {
+    const root = tmp();
+    const vdr = path.join(root, 'vdr');
+    put(vdr, 'Report.pdf', pdf('quarterly report', 3));
+    put(vdr, 'Notes.docx', NOTES);
+    await indexAll(pc(root, 'office', undefined, { index: true }), vdr);
+    const lines = fs.readFileSync(path.join(root, 'local-office', 'words6-d1.jsonl'), 'utf8').trim().split('\n')
+      .map((l) => JSON.parse(l));
+    expect(lines.find((l) => l.d === idOf(pdf('quarterly report', 3)))?.p).toHaveLength(3);
+    expect(lines.find((l) => l.d === idOf(NOTES))?.p).toHaveLength(1);
+  });
 
   it('a scan has no words and is indexed all the same; a long document is counted from pages spread through it; a record from before words were kept gets them', async () => {
     const root = tmp(); const vdr = path.join(root, 'vdr'); const blank = new TextEncoder().encode(new TextDecoder().decode(pdf('', 2)).replace(/\(, page \d\) Tj/g, (m) => ' '.repeat(m.length)));
@@ -708,9 +720,9 @@ describe('documents on real folders', () => {
     expect(by('Broken.xlsx').words).toEqual(MODEL_WORDS);
     const long = await pdfLook(pdf('long report', 100), 10);
     expect(long.pages).toBe(100);
-    const sampled = (long.text ?? '').split('\n').map((l) => +l.split('page ')[1]);
+    const sampled = (long.texts ?? []).map((l) => +l.split('page ')[1]);
     expect(sampled).toEqual([1, 11, 21, 31, 41, 51, 61, 71, 81, 91]);
-    expect((await pdfLook(pdf('short report', 4), 10)).text?.split('\n').length).toBe(4);
+    expect((await pdfLook(pdf('short report', 4), 10)).texts?.length).toBe(4);
     // a document another copy of the app recorded before words were kept: indexing here adds them, once
     const OLD = pdf('interconnection agreement', 2); put(vdr, 'Grid.pdf', OLD); const file = path.join(root, 'shared', 'docs-older-d1.jsonl');
     fs.appendFileSync(file, JSON.stringify({ v: 1, pc: 'older', at: '2026-11-01T00:00:00.000Z', docId: idOf(OLD), hash: hashBytes(OLD), name: 'Grid.pdf', folder: vdr, rel: 'Grid.pdf', size: OLD.length, pages: 2 }) + '\n');
@@ -2101,12 +2113,12 @@ vi.mock('pdfjs-dist/legacy/build/pdf.mjs', async (original) => {
 describe('a PDF whose page text cannot be read (#1056)', () => {
   afterAll(() => { textFails.on = false; });
 
-  it('pdfLook gives its pages and no text', async () => {
+  it('pdfLook gives its pages and no page texts', async () => {
     textFails.on = true;
     const look = await pdfLook(pdf(textFails.marker, 3), Infinity);
     textFails.on = false;
     expect(look.pages).toBe(3);
-    expect(look.text).toBeUndefined();
+    expect(look.texts).toBeUndefined();
   });
 
   it('is listed with its pages and no words, named as not read, and read on the next run', async () => {
