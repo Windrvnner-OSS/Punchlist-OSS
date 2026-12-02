@@ -91,7 +91,7 @@ async function searchDocuments(run: AgentRun, asked: Asked, query: string, repor
     return;
   }
   const { reply, sent } = looked.value;
-  const { text, sources } = kit.fit(prose(reply.text).join(' '), reply.sources as Cited[], sent, true);
+  const { text, sources } = await kit.fit(prose(reply.text).join(' '), reply.sources as Cited[], sent, true);
   // what the helper opened was read by a model: it may be cited
   for (const s of sent) run.open(s.dealId, s.rec);
   const ids = run.idsOf(sources);

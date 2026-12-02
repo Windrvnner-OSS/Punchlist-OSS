@@ -310,7 +310,7 @@ class FolderPass {
       this.keepAttempt(reading);
       if (!read) return finish(reading.step, 'could not be opened');
       if (!read.reply) return this.notRead(reading, 'the reply on them could not be read', 'could not be read');
-      this.accept(reading, read.got, read.reply);
+      await this.accept(reading, read.got, read.reply);
     } catch (e) {
       const code = codeOf(e);
       const halves = code === 'toolong' ? splitBatch(batch) : [];
@@ -368,9 +368,9 @@ class FolderPass {
   }
 
   /** Complete the live research step, and keep its verified reply for the folder read to apply. */
-  private accept(reading: BatchReading, got: Sent[], reply: Record<string, unknown>): void {
+  private async accept(reading: BatchReading, got: Sent[], reply: Record<string, unknown>): Promise<void> {
     const { kit } = this.run;
-    const { text, sources } = kit.fit(prose(reply.text).join(' '), reply.sources as Cited[], got, true);
+    const { text, sources } = await kit.fit(prose(reply.text).join(' '), reply.sources as Cited[], got, true);
     reading.outcome.answers.push({ at: reading.at, got, text, sources });
     if (sources.length) reading.step.found = sources.map(foundAt);
     finish(reading.step, sources.length ? `${sources.length} ${noun(sources.length, 'passage')}` : 'nothing on this');

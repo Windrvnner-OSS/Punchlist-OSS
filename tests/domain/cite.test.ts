@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
-import { findingTextWithoutNumericMarkers, restsOnAllSources, splitCited } from '../../src/domain/cite';
+import { findingTextWithoutNumericMarkers, findQuote, restsOnAllSources, splitCited } from '../../src/domain/cite';
 
 const flat = (t: string, n = 3) => splitCited(t, n).map((p) => [p.text, p.refs]);
 describe('citation markers', () => {
@@ -80,4 +80,25 @@ it('cites the whole text only when sources are present and no paragraph already 
 it('joins finding paragraphs and removes numeric citation markers', () => {
   expect(findingTextWithoutNumericMarkers(['A 1.3x test [1].', 'Schedule [draft] applies.']))
     .toBe('A 1.3x test. Schedule [draft] applies.');
+});
+
+describe('findQuote', () => {
+  const page = 'The facility\nmatures on 31 March 2027.  Interest is SOFR + 2.5%.';
+  it('finds a quote written exactly as the page has it', () => {
+    expect(findQuote(page, 'Interest is SOFR + 2.5%.')).toBe(true);
+  });
+  it('does not find a quote that differs in case', () => {
+    expect(findQuote(page, 'interest is SOFR + 2.5%.')).toBe(false);
+  });
+  it('does not find a quote that differs in spacing or line breaks', () => {
+    expect(findQuote(page, 'The facility matures')).toBe(false);
+    expect(findQuote(page, 'March 2027. Interest')).toBe(false);
+  });
+  it('does not find an empty or blank quote', () => {
+    expect(findQuote(page, '')).toBe(false);
+    expect(findQuote(page, '   ')).toBe(false);
+  });
+  it('does not find a quote longer than the page', () => {
+    expect(findQuote('short', 'short and more')).toBe(false);
+  });
 });

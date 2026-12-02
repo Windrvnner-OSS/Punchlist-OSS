@@ -120,6 +120,7 @@ type SetupMore = Partial<AiOptions> & {
   describe?: Reply;
   wordIndex?: WordIndex;
   changes?: AiDocs['changes'];
+  pageText?: AiDocs['pageText'];
   talks?: boolean;
 };
 function setup(
@@ -152,6 +153,7 @@ function setup(
     }),
     wordIndex,
     changes,
+    pageText,
     talks = false,
     ...options
   } = more;
@@ -210,6 +212,7 @@ function setup(
     ...(describes ? { describe: (d: string, id: string, r: { summary: string; keywords: string[] }) => { recs[d] = recs[d].map((x) => { if (x.docId !== id || x.summary !== undefined) return x; const { undescribed: _u, ...rest } = x; return { ...rest, ...r }; }); } } : {}),
     // failed tries are counted on the record, as the document service counts them for every PC; with 'here' there is nowhere shared to count them
     ...(describes === true ? { undescribed: (d: string, id: string) => { recs[d] = recs[d].map((x) => (x.docId === id && x.summary === undefined ? { ...x, undescribed: { tries: (x.undescribed?.tries ?? 0) + 1, at: (more.clock ?? clock)() } } : x)); } } : {}) };
+  if (pageText) docs.pageText = pageText;
   const repo = (options.repo as MemRepo | undefined) ?? memRepo(clock); const trace: { dealId: string; reason: string; docs: string[] }[] = []; const announced: string[] = []; let n = 0;
   const ai = nodeAi({ service: svc, docs, keeper, trace: (e) => trace.push(e), announce: (_k, id) => announced.push(id), usage: (e) => usage.push(e), clock, newId: () => `01HZZZZZZZZZZZZZZZZ${String(n++).padStart(7, '0')}`, retry: { sleep: async () => {} }, library: TEST_LIBRARY, ...options, repo });
   return {
