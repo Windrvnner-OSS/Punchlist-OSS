@@ -150,7 +150,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   **New Findings** before **Import**.
 - A finding's page shows the checklist item that raised it, the questions asked about the finding or its item, and **Ask the Counterparty** while the finding is open and its item is turned on. The question is linked to both and takes the finding's workstream (#2).
 - A file attached on a finding goes with the next message only, and joins the finding's sources through **Add to Sources**.
-- Every source of a finding is within reach, listed by document with its places. A hover lists up to four documents; a longer list opens under the detail (flow A).
+- Every source of a finding is within reach, listed by document with its places. A hover lists up to four documents, each with the quote of its first citation as a three-line excerpt; a longer list opens under the detail (flow A).
 
 ## Checklist
 
