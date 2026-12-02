@@ -23,6 +23,7 @@ import { memRepo } from '../adapters/memRepo';
 import { tooLong } from '../../src/backend/limits';
 import type { DocRecord } from '../../src/backend/documents';
 import type { Folder } from '../../src/backend/logRepository';
+import { ATTACHED } from '../../src/backend/roomPath';
 import { folderKey, foldersOf, matchFolders } from '../../src/backend/folderList';
 
 class Mem implements Folder { files = new Map<string, string>(); list() { return [...this.files.keys()]; } size(n: string) { return this.files.get(n)?.length ?? -1; } read(n: string) { return this.files.get(n) ?? null; } append(n: string, t: string) { this.files.set(n, (this.files.get(n) ?? '') + t); } write(n: string, t: string) { this.files.set(n, t); } }
@@ -107,6 +108,32 @@ describe('a number set aside from a folder name', () => {
   it('is set aside as folderKey does: "2024-25 Budget" is "Budget", so "25 budget" names both', () => {
     const dirs = foldersOf(['VDR/2024-25 Budget/A.pdf', 'VDR/Budget/B.pdf']);
     expect(matchFolders(dirs, '25 budget')).toEqual(['VDR/2024-25 Budget', 'VDR/Budget']);
+  });
+});
+
+describe('a file attached in the app, in a folder read (#1678)', () => {
+  const attached = () => doc('d1/office/doc_attached.pdf', { folder: ATTACHED, name: 'Side letter.pdf' });
+  const asked = async () => {
+    const recs = [attached(), doc('Attachments/Cover.pdf'), doc('Finance/Report.pdf')];
+    const s = setup(recs, (_c, k) => (k === 1 ? { tool: 'folder', folder: 'the attachments folder' } : { text: 'ok', sources: [] }));
+    const r = await s.ai.answer(ask('Review the attachments folder'));
+    return { s, steps: r.ok ? r.value.research!.steps : [] };
+  };
+
+  it('shows the folder as Attachments, never by its marker, deal or install', async () => {
+    const { s, steps } = await asked();
+    const shown = [...steps.map((x) => x.text), s.turns[1].prompt.split('\n\nThis is turn')[0]].join('\n');
+    expect(steps.some((x) => x.text.includes('Attachments'))).toBe(true);
+    expect(shown).toContain('documents in Attachments; VDR/Attachments read');
+    expect(steps.map((x) => x.text).join('\n')).not.toMatch(/@attachments|d1\/office/);
+  });
+
+  it('reads the attached file when its folder is asked for by that name', async () => {
+    const { s } = await asked();
+    const read = s.batches.flatMap((b) => listed(b).map((x) => x.path));
+    expect(read).toContain('@attachments/d1/office/Side letter.pdf');
+    expect(read).toContain('VDR/Attachments/Cover.pdf');
+    expect(read).not.toContain('VDR/Finance/Report.pdf');
   });
 });
 
