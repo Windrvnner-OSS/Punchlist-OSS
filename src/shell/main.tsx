@@ -11,7 +11,7 @@ import { IndexedKeptImports } from '../adapters/keptImports';
 import { csvCodec } from '../adapters/spreadsheet';
 import { tableFrom, type Sheet } from '../domain/sheets';
 import type { AiSignIn, SpreadsheetCodec, SyncState } from '../ports';
-import { ok, fail } from '../domain/result';
+import { ok, fail, settled } from '../domain/result';
 import { COMMANDS } from '../app/commands/all';
 import { frameSchedule, run } from './common';
 import { assertControl, SERVICE } from '../control';
@@ -21,11 +21,12 @@ try { assertControl(); } catch (e) { document.body.style.cssText = 'white-space:
 
 // Test hooks for the mocks: window.__down = true makes every service call unreachable; window.__fail = {draft:true} fails one call type.
 const mockOpts: MockOptions = { unreachable: () => !!(window as any).__down, failures: new Set(), latency: [120, 400], persistCache: true };
-// window.__cacheLimit = 2 shrinks the mock store so documents rotate out (a service's file store has a limit).
+// The accessor makes assignments such as window.__cacheLimit = 2 update the live mock store limit.
 Object.defineProperty(window, '__cacheLimit', { set(n: number) { mockOpts.cacheLimit = n; }, get() { return mockOpts.cacheLimit ?? 500; } });
 // window.__pdf = { '*': { url, pages } } or { 'Name.pdf': { url, pages } } shows a real PDF for a document (the demo holds no page images of its own).
 mockOpts.pdf = (doc) => { const m = (window as any).__pdf as Record<string, { url: string; pages?: number }> | undefined; return m ? m[doc] ?? m['*'] ?? null : null; };
 const presetFail = (window as any).__fail as Record<string, boolean> | undefined;     // a test may set it before the app starts, to fail a call made as the app opens
+// The accessor converts later assignments to failure flags into the live set read by the mock services.
 Object.defineProperty(window, '__fail', { set(v: Record<string, boolean>) { mockOpts.failures = new Set(Object.keys(v || {}).filter((k) => v[k])); }, get() { return [...(mockOpts.failures ?? [])]; } });
 if (presetFail) (window as any).__fail = presetFail;
 // window.__folderWait = ms shortens how long the app looks for deal folders as it opens before it says what is missing;
@@ -71,7 +72,10 @@ store.subscribe((s) => { person = s.user?.name ?? ''; });
 //   __peer.deleteDeal(dealId, who?, unseen?)  a deal deleted on another PC; with `unseen`, before any of this PC's changes had reached it
 const peer = new OtherPC(repo.shared);
 const who = (w: Partial<Who> = {}): Who => ({ by: w.by ?? 'sroe', from: w.from ?? 'PC B', at: w.at ?? new Date().toISOString() });
-const read = async <T,>(r: T) => { await repo.sync(); return r; };
+const read = async <T,>(r: T) => {
+  await settled(() => repo.sync());
+  return r;
+};
 (window as any).__peer = {
   edit(recordId: string, patch: Record<string, unknown>, by: Partial<Who> = {}) {
     const s = store.get(); const kind = recordId.startsWith('q_') ? 'question' : recordId.startsWith('f_') ? 'finding' : recordId.startsWith('l_') ? 'firmList' : 'deal';

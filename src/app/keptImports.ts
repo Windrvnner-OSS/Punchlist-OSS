@@ -192,7 +192,7 @@ export const importKey = {
 interface SubmissionActions<Submission> {
   importRows: (submission: Submission) => Promise<Result<unknown>>;
   keepLog: (submission: Submission) => Promise<Result<unknown>>;
-  release: (correlation: string) => Promise<boolean>;
+  release: (correlation: string) => Promise<Result<boolean>>;
 }
 
 /** Keep the correlation durable before sending rows and until the file choice and completion have landed. */
@@ -215,7 +215,9 @@ export async function finishKeptSubmission<Submission extends { key: string; don
     const message = 'Imported, but completion could not be kept on this PC. Retry to finish.';
     return fail({ kind: 'storageFull', message });
   }
-  if (!(await actions.release(submission.key))) {
+  const released = await actions.release(submission.key);
+  if (!released.ok) return released;
+  if (!released.value) {
     return fail({ kind: 'rejected', message: 'Imported, but completion could not be recorded. Retry to finish.' });
   }
   dropImport(key);

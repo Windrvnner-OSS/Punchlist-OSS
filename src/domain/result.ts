@@ -41,3 +41,18 @@ export const failedAs = (
 
 /** A thrown error as a failed result that says what was being done, then the error's own text (#1643). */
 export const failedWith = (what: string, error: unknown) => failedAs('failed', what, error);
+
+/**
+ * A service call that rejects instead of returning a failure is a failed result, so the caller's own failed path
+ * clears the in-progress mark it set before the call (#1632).
+ */
+export async function settled<T>(
+  call: () => Promise<Result<T>>,
+  onThrow = (error: unknown): Result<T> => fail({ kind: 'failed', message: errorText(error) }),
+): Promise<Result<T>> {
+  try {
+    return await call();
+  } catch (error) {
+    return onThrow(error);
+  }
+}

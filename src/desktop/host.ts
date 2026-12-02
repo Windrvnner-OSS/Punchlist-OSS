@@ -75,12 +75,16 @@ export function serve(services: Services) {
   };
 }
 
-export function windowServices({ local, keptImports }: ReturnType<typeof windowStorage>) {
+export function windowServices({ local, keptImports, warnings }: ReturnType<typeof windowStorage>) {
   return {
-    local: { snapshot: local.snapshot, put: local.put },
+    local: { snapshot: local.snapshot, put: local.put, warnings: () => ok([...warnings]) },
     keptImports: {
       async read() { return ok(await keptImports.read(() => {})); },
-      write(...args: Parameters<KeptImports['write']>) { return ok(keptImports.write(...args)); },
+      write(...args: Parameters<KeptImports['write']>) {
+        const before = warnings.length;
+        const saved = keptImports.write(...args);
+        return ok({ saved, warnings: warnings.slice(before) });
+      },
     },
   };
 }

@@ -197,7 +197,7 @@ describe('port-backed imports without a window', () => {
       expect(await port.read()).toContainEqual({ key, part: 'submission', value: submission });
       return fail({ kind: 'failed', message: 'Workbook is open on another PC' });
     });
-    const release = vi.fn(async () => true);
+    const release = vi.fn(async () => ok(true));
     const interrupted = first.finishKeptSubmission(key, submission, { importRows, keepLog, release });
     await Promise.resolve();
     expect(importRows).not.toHaveBeenCalled();
@@ -224,7 +224,7 @@ describe('port-backed imports without a window', () => {
       release: async (correlation) => {
         expect(correlation).toBe(submission.key);
         expect(await port.read()).toContainEqual({ key, part: 'submission', value: { ...submission, done: true } });
-        return true;
+        return ok(true);
       },
     });
     expect(completed.ok).toBe(true);

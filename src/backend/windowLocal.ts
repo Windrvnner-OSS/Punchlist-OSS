@@ -2,11 +2,13 @@ import { fail, failedWith, ok, type Result } from '../domain/result';
 import type { LocalStore } from '../ports';
 import type { LocalChange, LocalReceipt, LocalSnapshot } from '../ports/localState';
 import type { Folder } from './logRepository';
+import { readWindowFile } from './windowFile';
 
 const FILE = 'window-local.json';
+const ALIVE = 'window-alive.json';
 
-function readValues(folder: Folder): Record<string, unknown> {
-  const raw: unknown = JSON.parse(folder.read(FILE) ?? '{}');
+function readValues(text: string | null): Record<string, unknown> {
+  const raw: unknown = JSON.parse(text ?? '{}');
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('The window data is unreadable');
   return raw as Record<string, unknown>;
 }
@@ -23,12 +25,39 @@ function saveRefusal(error: unknown) {
 }
 
 /** The install's window data. A refused read leaves its file untouched on a later write. */
-export function windowLocal(folder: Folder) {
+export function windowLocal(folder: Folder, warn: (message: string) => void) {
   let values: Record<string, unknown> | undefined;
   let revision = 0;
   const revisions = new Map<string, number>();
   const watchers = new Set<(change: LocalChange) => void>();
-  const load = () => (values ??= readValues(folder));
+  const load = () => {
+    if (values) return values;
+    const data = readWindowFile(folder, FILE, readValues, warn);
+    const heartbeat = readWindowFile(folder, ALIVE, (text) => {
+      return text === null ? undefined : readValues(text);
+    }, warn);
+    values = heartbeat ? { ...data, alive: heartbeat.alive ?? null } : data;
+    return values;
+  };
+
+  function save(key: string, value: unknown) {
+    const current = load();
+    if (key === 'alive') {
+      const text = JSON.stringify({ alive: value });
+      const heartbeat = readValues(text);
+      folder.write(ALIVE, text);
+      values = { ...current, alive: heartbeat.alive ?? null };
+      return;
+    }
+    const { alive, ...rest } = current;
+    const next = { ...rest, [key]: value };
+    if (value === null) delete next[key];
+    if (alive !== undefined && folder.size(ALIVE) < 0) folder.write(ALIVE, JSON.stringify({ alive }));
+    const text = JSON.stringify(next);
+    const written = readValues(text);
+    folder.write(FILE, text);
+    values = alive === undefined ? written : { ...written, alive };
+  }
   const read = (key: string) => {
     const data = load();
     return Object.hasOwn(data, key) ? data[key] : null;
@@ -59,12 +88,7 @@ export function windowLocal(folder: Folder) {
       if (current > (seen ?? current)) {
         return ok({ stale: true, change: { key, revision: current, value: read(key) } });
       }
-      const next = { ...load(), [key]: value };
-      if (value === null) delete next[key];
-      const text = JSON.stringify(next);
-      const written = JSON.parse(text) as Record<string, unknown>;
-      folder.write(FILE, text);
-      values = written;
+      save(key, value);
       revisions.set(key, ++revision);
       change = { key, revision, value: read(key) };
     } catch (error) { return saveRefusal(error); }
