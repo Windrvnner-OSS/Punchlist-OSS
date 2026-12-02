@@ -20,6 +20,10 @@ interface Entry<T> { value: T; note: string; problem(v: T): string | null }   //
 const count = (value: number, note: string, min: number, max: number): Entry<number> => ({
   value, note, problem: (v) => Number.isInteger(v) && v >= min && v <= max ? null : `must be a whole number from ${min.toLocaleString('en-US')} to ${max.toLocaleString('en-US')}`,
 });
+/** a whole number from `min` up, with no upper bound */
+const wholeFrom = (value: number, note: string, min: number): Entry<number> => ({
+  value, note, problem: (v) => Number.isInteger(v) && v >= min ? null : `must be a whole number of ${min} or more`,
+});
 const SECOND = 1000, MINUTE = 60 * SECOND, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
 /** how a span of time is said in a message: "15 minutes", "5 seconds" */
 const span = (ms: number) => ms % DAY === 0 ? `${ms / DAY} days` : ms % HOUR === 0 ? `${ms / HOUR} h` : ms % MINUTE === 0 ? `${ms / MINUTE} min` : `${ms / SECOND} s`;
@@ -373,8 +377,8 @@ const SPEC = {
       + '(not the pool the fast model picks from; that is limits.shortlist).', 10, 1000),
     titleWords: count(40, "How many words of a document's first page make its title in the search index. A change "
       + 'applies to documents indexed after it; those already indexed keep their title until read again.', 5, 200),
-    pagesCounted: count(2, "How many of a document's best pages its keyword rank adds up in the search index, so that "
-      + 'a clause named on a contents page and on its own page both count.', 1, 10),
+    pagesCounted: wholeFrom(2, "How many of a document's best pages its keyword rank adds up in the search index, so that "
+      + 'a clause named on a contents page and on its own page both count.', 1),
     keywordsKept: count(30, 'Most search terms kept from the model\'s description of a document, and the most it is '
       + 'asked for.', 5, 200),
     whyWords: count(20, 'Most words the model is asked to use for the one-sentence reason it gives with a suggested '

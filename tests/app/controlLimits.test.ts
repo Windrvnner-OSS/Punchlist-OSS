@@ -42,7 +42,6 @@ const BATCHES: Limit[] = [
   ['limits.sortPaths', 150, 10, 1000],
   ['limits.coreBest', 100, 10, 1000],
   ['limits.titleWords', 40, 5, 200],
-  ['limits.pagesCounted', 2, 1, 10],
   ['limits.keywordsKept', 30, 5, 200],
 ];
 
@@ -90,5 +89,21 @@ describe.each(GROUPS)('the %s limits in the control file', (_name, limits) => {
       expect(problems).toHaveLength(1);
       expect(problems[0]).toMatch(new RegExp(`^${path.replace('.', '\\.')} must be`));
     }
+  });
+});
+
+/** a limit with no upper bound: any whole number from 1 up (a bound needs a service refusal or a decision) */
+describe('limits.pagesCounted', () => {
+  it('ships as 2, with a note', () => {
+    expect(control.limits.pagesCounted).toBe(2);
+    expect(notes['limits.pagesCounted']).toMatch(/\S/);
+  });
+  it.each([1, 2, 50, 100_000])('accepts %i', (value) => {
+    expect(checkControl(withValue('limits.pagesCounted', value))).toEqual([]);
+  });
+  it.each([0, -1, 1.5])('refuses %s', (value) => {
+    const problems = checkControl(withValue('limits.pagesCounted', value));
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatch(/^limits\.pagesCounted must be a whole number of 1 or more/);
   });
 });
