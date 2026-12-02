@@ -11,7 +11,7 @@ export async function moveWindowStorage(
   try {
     const values = readLegacy();
     const [old, kept] = await Promise.all([legacy.read(() => {}), imports.read(() => {})]);
-    if (old === 'unavailable' || typeof kept === 'string') {
+    if (typeof old === 'string' || typeof kept === 'string') {
       return fail({ kind: 'failed', message: 'The kept imports could not be read' });
     }
     for (const [key, value] of Object.entries(values)) {
@@ -21,7 +21,7 @@ export async function moveWindowStorage(
     }
     // A submission and its workbook must belong to the same attempt.
     const newerKeys = new Set(kept.map(({ key }) => key));
-    const missing = old === 'memory' ? [] : old.filter(({ key }) => !newerKeys.has(key));
+    const missing = old.filter(({ key }) => !newerKeys.has(key));
     if (missing.length && !await imports.write(missing)) {
       return fail({ kind: 'failed', message: 'The kept imports could not be saved' });
     }

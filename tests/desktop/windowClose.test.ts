@@ -80,3 +80,14 @@ it('copies whole legacy imports once and never brings a cleared draft back', asy
   expect(restarted.local.read(KEPT_TEXT_KEY)).toBeNull();
   expect(await restarted.keptImports.read(() => {})).toEqual([current]);
 });
+
+it('retries migration when the previous kept imports are temporarily inaccessible', async () => {
+  const disk = windowStorage(nodeFolder(root));
+  const draft = { key: 'checklist', part: 'paste', value: 'Confirm the signed agreement.' };
+  const legacy = new MemoryKeptImports();
+  await legacy.write([draft]);
+  const unavailable = { read: async () => 'memory' as const, write: () => false };
+  expect(await moveWindowStorage(disk.local, disk.keptImports, () => ({}), unavailable)).toMatchObject({ ok: false });
+  expect((await moveWindowStorage(disk.local, disk.keptImports, () => ({}), legacy)).ok).toBe(true);
+  expect(await disk.keptImports.read(() => {})).toEqual([draft]);
+});
