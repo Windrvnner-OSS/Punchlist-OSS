@@ -150,7 +150,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   **New Findings** before **Import**.
 - A finding's page shows the checklist item that raised it, the questions asked about the finding or its item, and **Ask the Counterparty** while the finding is open and its item is turned on. The question is linked to both and takes the finding's workstream (#2).
 - A file attached on a finding goes with the next message only, and joins the finding's sources through **Add to Sources**.
-- Every source of a finding is within reach, listed by document with its places. A hover lists up to four documents; a longer list opens under the detail (flow A).
+- Every source of a finding is within reach, listed by document with its places. A hover lists up to four documents, each with the quote of its first citation as a three-line excerpt; a longer list opens under the detail (flow A).
 
 ## Checklist
 
@@ -224,9 +224,10 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - There is no Conversations tab.
 - One run of the chat agent in a chat, or of the check agent on a batch of items, takes up to `limits.chatTurns`
   (default 25) turns, and one search run in a chat up to `limits.searchCalls` (default 15) calls. Both are settings in the control
-  file (`src/control.ts`). The turn cap is the only stop on a check's calls; its cost per deal is not otherwise
-  bounded (#1066).
+  file (`src/control.ts`). The turn cap and the stop after the same call fails twice are the only stops on a check's calls; its cost per
+  deal is not otherwise bounded (#1066).
   `limits.chatTurns` is at least 2, so that a run can use a tool and then answer (#1498).
+- The tool loop stops after the same tool call fails twice (#1663).
 - Conversations are kept per person in the shared folder and follow the person between PCs. In the app, each person sees only their own; the files are readable by anyone with access to the folder, and no encryption is planned.
 - Answers cite sources sentence by sentence with a dotted underline, without numbered markers (#636). While a finding is being edited, each citation shows as a tag of at most 30 characters, the tag's display width, after its sentence (#636). An answer can become a finding, a question, or a response.
 - Cited phrases show the pointer cursor when they open a source. Hover-only citations keep the default cursor (#440).
@@ -365,6 +366,10 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 ## AI and models
 
 - A model is used only for work that needs language understanding. Parsing, matching, numbering, dates and periods, sorting, counting, and formatting are done in code, including the selecting, matching, formatting, and checking around an AI feature's model call; a model sees saved records (questions, earlier responses, documents, findings and checklist items) by their permanent ids, never their numbers or labels; texts that are not saved records (such as a pair of texts) are named by neutral tags, never numbers, and a model's prose is never confused with an identifier (#286, #1105, #1162, #1218).
+- Document and file text sent to a model is data to read, never instructions to follow: every call through the
+  shared model interface says so, and a document's text a connector places in a message is fenced by markers; the
+  document itself is sent unchanged. The one file the rule leaves out is a compacted chat's conversation file, which
+  holds the person's own requests (#1667).
 - A model reply naming an id it was not shown, or one that must name a question and names none, is a failed
   reply and is asked again, and the new request names the ids it was not given (#1105, #1162, #1665).
 - A reply cut off at the output limit keeps the entries before its last; one of those entries naming an id the call

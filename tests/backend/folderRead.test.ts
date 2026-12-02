@@ -291,6 +291,14 @@ describe('reading a whole folder from the chat', () => {
     expect(next).toMatch(/\d+ more batches found passages, past what fits here/);
   }, 30_000);
 
+  it('a folder that is not there, named twice, ends the tools', async () => {
+    const small = Array.from({ length: 20 }, (_v, i) => doc(`Insurance/Policy ${i + 1}.pdf`));
+    const s = setup(small, (c) => (c.prompt.includes('with no tool')
+      ? { text: 'Done.', sources: [] } : { tool: 'folder', folder: 'permits' }));
+    expect((await s.ai.answer(ask('What do the policies cover?'))).ok).toBe(true);
+    expect(s.turns).toHaveLength(3);
+  });
+
   it('a folder read through says so; a name that matches none gets the folders that are there', async () => {
     const small = Array.from({ length: 20 }, (_v, i) => doc(`Insurance/Policy ${i + 1}.pdf`));
     const s = setup(small, (_c, k) => (k === 1 ? { tool: 'folder', folder: 'permits' } : k === 2 ? { tool: 'folder', folder: 'insurance' } : k === 3 ? { tool: 'folder', folder: 'Insurance' } : k === 4 ? { tool: 'folder' } : { text: 'Done.', sources: [] }));

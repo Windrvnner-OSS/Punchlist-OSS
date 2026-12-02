@@ -50,7 +50,7 @@ import { withoutMarkers } from '../domain/cite';
 import { failedWith, ok, fail, rejected, signedOut, type Failure, type Result } from '../domain/result';
 import type { AiService, Repository, CheckSummary, CheckState, DealProgress, ChecklistRow, PhraseItem } from '../ports';
 import { WORKSTREAMS, CHECK_REASON, type Provenance, type Question, type Source } from '../domain/model';
-import type { ConverseInput, Conversed, ModelService } from './service';
+import { replyOfCall, type ConverseInput, type Conversed, type ModelService } from './service';
 import type { ToolMode } from './agent';
 import { withSignInCap } from './signInToken';
 import type { StoreKeeper } from './storeKeeper';
@@ -107,6 +107,7 @@ import {
 } from './rounds';
 import { lookResult, lookSame, lookOf, lookBefore } from './roundsLook';
 import { retrier, type RetryOptions } from './retry';
+import { TRANSCRIPT_PREFIX, withDataRule } from './documentData';
 
 /** One thing the first pass checks. `id` is the checklist's own and must stay the same from run to run. */
 export interface ChecklistItem { id: string; text: string; /** its section and subsection headings, where its list has them: they help match it to documents (core.ts) */ heads?: string }
@@ -843,13 +844,13 @@ export function nodeAi(o: AiOptions) {
     const tries = reasonedTries();
     return retried(async () => {
       spend(b);
-      const sent = tries.prompted(input);
+      const asked = withDataRule(tries.prompted(input));
       let reply = '';
       try {
-        reply = await o.service.complete(sent);
+        reply = await o.service.complete(asked);
         return reply;
       } finally {
-        count(kind, sent, String(reply ?? ''));
+        count(kind, asked, String(reply ?? ''));
       }
     }, async (r) => {
       const text = String(r ?? '');
@@ -1168,14 +1169,14 @@ export function nodeAi(o: AiOptions) {
     const tries = reasonedTries(reason);
     const once = async () => {
       spend(b);
-      const sent = tries.prompted(input);
+      const asked = withDataRule(tries.prompted(input));
       let reply = '';
       try {
-        const r = await o.service.converse!(sent);
+        const r = await o.service.converse!(asked);
         reply = conversedText(r);
         return r;
       } finally {
-        count(kind, sent, String(reply ?? ''));
+        count(kind, asked, String(reply ?? ''));
       }
     };
     if (input.results?.length || input.conversation) return once();
@@ -1190,7 +1191,10 @@ export function nodeAi(o: AiOptions) {
   /** models and the step down that one unclear refusal suggested, until the model takes tool results again */
   const doubted = new Set<string>();
   /** a turn's reply: the first tool it called, as the JSON block would name it ("answer" is the answer itself), or its text read as that block */
-  const replyOf = (r: Conversed, keys: string[]) => { const c = r.calls?.[0]; return c ? (c.name === 'answer' ? c.args : { ...c.args, tool: c.name }) : json(r.text, ...keys); };
+  const replyOf = (r: Conversed, keys: string[]) => {
+    const c = r.calls?.[0];
+    return c ? replyOfCall(c) : json(r.text, ...keys);
+  };
   const out = (r: Conversed, reply: Record<string, unknown> | null, tokens = r.tokens) => ({ reply, conversation: r.conversation, ...(tokens !== undefined ? { tokens } : {}), ...(r.calls?.length ? { calls: r.calls.map((c) => c.id) } : {}) });
   async function talkJson(input: Talk, keys: string[], shape: string): Promise<{ reply: Record<string, unknown> | null; conversation: string; tokens?: number; calls?: string[] }> {
     let r: Conversed;
@@ -1814,7 +1818,10 @@ export function nodeAi(o: AiOptions) {
       // a refusal that could also be a passing error (a 500 on a turn of tool results) holds for the run only when it comes twice with no tool results taken between
       steppedDown: (model: string, to: ToolMode, sure = true) => { const k = `${model}\n${to}`; if (sure || doubted.has(k)) stepped.set(model, to); else doubted.add(k); },
       retries: retried.retries,
-      ...(o.service.upload ? { keepTranscript: (text: string) => o.service.upload!({ name: `conversation-${Date.now().toString(36)}.txt`, bytes: new TextEncoder().encode(text) }) } : {}),
+      ...(o.service.upload ? { keepTranscript: (text: string) => o.service.upload!({
+        name: `${TRANSCRIPT_PREFIX}${Date.now().toString(36)}.txt`,
+        bytes: new TextEncoder().encode(text),
+      }) } : {}),
       ...(o.service.remove ? { drop: (fileId: string) => o.service.remove!(fileId) } : {}),
     } : {}),
     ranking: searchRanking,

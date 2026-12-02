@@ -155,9 +155,12 @@ export class FolderReader {
     step.text = `Listed the documents in ${quoted(got.asked ?? named)} by priority`;
     if (!got.docs.length) {
       Object.assign(step, { result: got.folders.length ? 'no documents' : 'no such folder', done: true });
-      if (got.folders.length) return `The folder ${got.folders.join('; ')} has no documents that can be read.`;
+      if (got.folders.length) {
+        return this.run.refuse(`The folder ${got.folders.join('; ')} has no documents that can be read.`);
+      }
       const near = got.near.length ? ` The data room's folders include: ${got.near.join('; ')}.` : '';
-      return `No folder answers to ${quoted(said)}.${near} Name a folder that is there, or search instead.`;
+      return this.run.refuse(
+        `No folder answers to ${quoted(said)}.${near} Name a folder that is there, or search instead.`);
     }
     const label = got.folders.join('; ');
     // the same folder by another name is the same list

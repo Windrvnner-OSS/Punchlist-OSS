@@ -21,8 +21,9 @@
  * that cannot be repeated counts as `unreachable` immediately, so checks wait and resume later. A refused key from a
  * sign-in (401, 403) asks for a new one and waits.
  */
-import type { ModelService } from './service';
+import { toolCall, type ModelService, type ToolCall } from './service';
 import { credentialFrom, type SignInToken } from './signInToken';
+import { documentText } from './documentData';
 import { inlineDocuments } from './inlineDocuments';
 import type { Converter } from './convert';
 import { storable } from './claude';
@@ -153,11 +154,18 @@ export function openAiService(o: OpenAiOptions): ModelService {
   const inputParts = (files: string[] | undefined, text: string) => {
     const documents = inline?.parts(files, (file) => file.type === 'application/pdf'
       ? { type: 'input_file', filename: file.name, file_data: `data:application/pdf;base64,${file.data}` }
-      : { type: 'input_text', text: `Document "${file.name}":\n${file.data}` });
+      : { type: 'input_text', text: documentText(file.name, file.data) });
     const parts = documents ?? (files ?? []).map((id) => ({ type: 'input_file', file_id: id }));
     return [...parts, { type: 'input_text', text }];
   };
-  const chatParts = (files: string[] | undefined, text: string) => [...(files ?? []).map((id) => { const t = local.get(id); return t ? { type: 'text', text: `Document "${t.name}":\n${t.text}` } : { type: 'file', file: { file_id: id } }; }), { type: 'text', text }];
+  /** one file on chat completions: a text document kept here goes in as fenced text, a PDF by its file id */
+  const chatFilePart = (id: string) => {
+    const kept = local.get(id);
+    if (!kept) return { type: 'file', file: { file_id: id } };
+    return { type: 'text', text: documentText(kept.name, kept.text) };
+  };
+  const chatParts = (files: string[] | undefined, text: string) =>
+    [...(files ?? []).map(chatFilePart), { type: 'text', text }];
   const local = new Map<string, { name: string; text: string }>(); let localN = 0;   // on chat completions, the text documents, by a local id
 
   const talks = new Map<string, ChatMessage[]>(); let talkN = 0;                 // the conversations kept here, on chat completions
@@ -174,23 +182,27 @@ export function openAiService(o: OpenAiOptions): ModelService {
   const gone = (e: unknown) => { const x = e as { status?: number; param?: string; message?: string }; return (x.status === 400 || x.status === 404) && (x.param === 'previous_response_id' || /previous.?response/i.test(x.message ?? '')); };
 
   /** one call to the Responses API: its id, the reply's text, the tools it called and the tokens the conversation now holds */
-  async function respond(payload: Record<string, unknown>): Promise<{ id: string; text: string; calls: Called[]; tokens?: number }> {
+  type Responding = { id: string; text: string; calls: ToolCall[]; tokens?: number };
+  async function respond(payload: Record<string, unknown>): Promise<Responding> {
     const r = await post<Responded>('/responses', { ...payload, max_output_tokens: MAX_TOKENS });
     if (r.status === 'failed') throw new Error(`${SERVICE} did not finish the reply${r.error?.message ? `: ${r.error.message}` : ''}`);
     const out = r.output ?? []; const parts = out.flatMap((i) => (i.type === 'message' ? i.content ?? [] : []));
     if (r.status === 'incomplete') throw r.incomplete_details?.reason === 'content_filter' ? declined() : cutOff(parts.map((c) => (c.type === 'output_text' ? c.text ?? '' : '')).join(''));
     if (parts.some((c) => c.type === 'refusal')) throw declined();
-    const calls = out.flatMap((i) => (i.type === 'function_call' && i.call_id ? [{ id: i.call_id, name: i.name ?? '', args: argsOf(i.arguments) }] : []));
+    const calls = out.flatMap((i) => (i.type === 'function_call' && i.call_id
+      ? [toolCall(i.call_id, i.name ?? '', i.arguments)] : []));
     const u = r.usage; const tokens = typeof u?.input_tokens === 'number' ? u.input_tokens + (u.output_tokens ?? 0) : undefined;
     return { id: r.id, text: parts.map((c) => (c.type === 'output_text' ? c.text ?? '' : '')).join(''), calls, ...(tokens !== undefined ? { tokens } : {}) };
   }
   /** one call to chat completions: the reply's text, the tools it called, the message to keep and the tokens it holds */
-  async function chat(payload: Record<string, unknown>): Promise<{ text: string; calls: Called[]; message: ChatMessage; tokens?: number }> {
+  type Chatting = { text: string; calls: ToolCall[]; message: ChatMessage; tokens?: number };
+  async function chat(payload: Record<string, unknown>): Promise<Chatting> {
     const r = await post<{ choices?: { message?: ChatMessage & { refusal?: string | null }; finish_reason?: string }[]; usage?: { prompt_tokens?: number; completion_tokens?: number } }>('/chat/completions', { ...payload, max_tokens: MAX_TOKENS });
     const c = r.choices?.[0]; if (!c) throw new Error(`${SERVICE} sent no answer`);
     if (c.message?.refusal || c.finish_reason === 'content_filter') throw declined();
     if (c.finish_reason === 'length') throw cutOff(typeof c.message?.content === 'string' ? c.message.content : '');
-    const calls = (c.message?.tool_calls ?? []).map((x) => ({ id: x.id, name: x.function?.name ?? '', args: argsOf(x.function?.arguments) }));
+    const calls = (c.message?.tool_calls ?? [])
+      .map((x) => toolCall(x.id, x.function?.name ?? '', x.function?.arguments));
     const text = typeof c.message?.content === 'string' ? c.message.content : '';
     const u = r.usage; const tokens = typeof u?.prompt_tokens === 'number' ? u.prompt_tokens + (u.completion_tokens ?? 0) : undefined;
     return { text, calls, message: { role: 'assistant', content: text || null, ...(c.message?.tool_calls?.length ? { tool_calls: c.message.tool_calls } : {}) }, ...(tokens !== undefined ? { tokens } : {}) };
@@ -282,7 +294,6 @@ export function openAiService(o: OpenAiOptions): ModelService {
   };
 }
 
-type Called = { id: string; name: string; args: Record<string, unknown> };
 type ListedFiles = {
   data?: { id: string; filename: string; purpose?: string }[];
   has_more?: boolean;
@@ -293,8 +304,3 @@ type Responded = { id: string; status?: string; incomplete_details?: { reason?: 
 /** a chat completions message, as kept for a conversation and resent */
 type ChatMessage = { role: string; content: unknown; tool_calls?: { id: string; type?: string; function?: { name?: string; arguments?: string } }[]; tool_call_id?: string };
 
-/** a tool call's arguments, which both APIs send as a JSON string; what cannot be read is no arguments */
-function argsOf(raw: unknown): Record<string, unknown> {
-  if (raw && typeof raw === 'object' && !Array.isArray(raw)) return raw as Record<string, unknown>;
-  try { const v = JSON.parse(String(raw ?? '')); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch { return {}; }
-}
