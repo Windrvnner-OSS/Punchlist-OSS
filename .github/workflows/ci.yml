@@ -79,6 +79,9 @@ jobs:
           PUNCHLIST_GATE_DIR: out/gate/ci-unit-${{ matrix.shard }}
       # a test that skipped must be listed in scripts/skipped-tests-allowance.json
       - run: node scripts/check-skipped-tests.mjs out/gate/ci-unit-${{ matrix.shard }}/vitest.json
+      # a shard cut off at the job's time limit names what was running and how much memory was left (#1639)
+      - if: cancelled()
+        run: ps -eo pid,etime,pcpu,pmem,stat,args --sort=-pcpu | head -20 && free -m
 
   # the required check named "check": passes only when the static checks and every unit test group passed
   check:
