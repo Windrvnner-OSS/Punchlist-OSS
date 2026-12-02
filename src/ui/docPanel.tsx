@@ -74,7 +74,8 @@ function placeNav(root: HTMLElement, nav: HTMLElement, stage: { width: number; m
   const key = `${width}|${minLeft}`;
   if (anchor.current?.key !== key) {
     nav.style.maxWidth = highest - lowest + 'px';
-    const navWidth = nav.getBoundingClientRect().width;
+    // the layout width: the bar opens scaled (the `lift` animation), which getBoundingClientRect would include
+    const navWidth = nav.offsetWidth;
     const centered = pageLeft + pageWidth / 2 + navWidth / 2;
     anchor.current = { key, right: Math.round(Math.min(highest, Math.max(lowest + navWidth, centered))) };
   }
@@ -90,6 +91,25 @@ function placeNav(root: HTMLElement, nav: HTMLElement, stage: { width: number; m
 /** Places the page and its bar on every render and when the window changes size. */
 function usePlacement(panel: PanelRef, zoom: number) {
   const anchor = useRef<NavAnchor | null>(null);
+  // the bar is anchored by its width, which can still change while it lifts in (a cached mark for the document can
+  // arrive after the first frame): anchor it again whenever it resizes until the animation ends
+  const [, anchorAgain] = useState(0);
+  useEffect(() => {
+    const nav = panel.current?.querySelector('.docnav');
+    if (!nav) return;
+    let lifting = true;
+    // a cancelled animation counts as finished too, so the bar is not anchored again on every resize afterwards
+    void Promise.allSettled(nav.getAnimations().map((animation) => animation.finished)).then(() => {
+      lifting = false;
+    });
+    const resized = new ResizeObserver(() => {
+      if (!lifting) return;
+      anchor.current = null;
+      anchorAgain((count) => count + 1);
+    });
+    resized.observe(nav);
+    return () => resized.disconnect();
+  }, []);
   useLayoutEffect(() => {
     const place = () => {
       if (panel.current) placePage(panel.current, zoom, anchor);
