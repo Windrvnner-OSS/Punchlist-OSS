@@ -59,6 +59,31 @@ describe('the attached folder beside a data-room folder named Attachments, in a 
     expect(steps.join('\n')).not.toMatch(/@attachments|d1|office/);
   });
 
+  it('reads only the attached files of both deals for the bare marker, not the data-room folder', async () => {
+    const { read } = await readTwo('@attachments');
+    expect(read.sort()).toEqual(['@attachments/d1/office/Side letter.pdf', '@attachments/d2/office/Other.pdf']);
+  });
+
+  it('lists the attached folder again for its marker after a data-room folder of that name', async () => {
+    const byDeal: Record<string, DocRecord[]> = { d1: [side(), doc('Attachments/Cover.pdf')] };
+    const folders = ['Attachments', '@attachments'];
+    const reply = (_c: unknown, k: number) =>
+      (k <= 2 ? { tool: 'folder', folder: folders[k - 1] } : { text: 'ok', sources: [] });
+    const bytes = () => new Uint8Array();
+    const wanted = async (_d: string, ids: string[]) =>
+      byDeal.d1.filter((r) => ids.includes(r.docId)).map((r) => ({ docId: r.docId, name: r.name, read: bytes }));
+    const docs = {
+      attachedRoom: (d: string) => attachedRoomFor(byDeal[d] ?? []),
+      records: (d: string) => byDeal[d] ?? [],
+      wanted,
+    };
+    const s = setup([], reply, { docs });
+    await s.ai.answer(ask('Review the attachments folder'));
+    const read = s.batches.flatMap((b) => listed(b).map((x) => x.path));
+    expect(read).toContain('VDR/Attachments/Cover.pdf');
+    expect(read).toContain('@attachments/d1/office/Side letter.pdf');
+  });
+
   it('names each folder the marker form matched in two deals, each by its own name', async () => {
     const { steps, read } = await readTwo('@attachments/d1/office');
     expect(read).toContain('@attachments/d1/office/Side letter.pdf');

@@ -146,7 +146,9 @@ export class FolderReader {
    */
   private async list(said: string, lookFor: string): Promise<FolderList | string> {
     const look = oneLine(lookFor).toLowerCase();
-    const asked = `${folderKey(said) || oneLine(said).toLowerCase()}|${look}`;
+    // the marker of the attached folder is kept apart from a data-room folder named like it (#1678)
+    const asking = ATTACHED_FOLDER_ASKED.test(said) ? '' : folderKey(said);
+    const asked = `${asking || oneLine(said).toLowerCase()}|${look}`;
     const listed = this.lists.get(asked);
     if (listed) return listed;
     // the folder of an attached file is named once the deals are read, as each deal shows it, never by its marker

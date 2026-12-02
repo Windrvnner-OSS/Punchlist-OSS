@@ -83,7 +83,10 @@ export const shownAsked = (said: string, room: string) => said.replace(ATTACHED_
  * its marker, deal and install, or by words of it that the room's name holds
  */
 export function foldersNamed(dirs: string[], said: string, room: string): { found: string[]; shown: string } {
-  const direct = matchFolders(dirs, said);
+  // the marker names the attached folder, not a data-room folder that merely reads like it (`matchFolders` drops the
+  // `@`), unless the data room really has a folder named with the marker
+  const marked = ATTACHED_FOLDER_ASKED.test(said) && !dirs.some((d) => /(^|\/)@attachments(\/|$)/i.test(d));
+  const direct = marked ? [] : matchFolders(dirs, said);
   if (direct.some((d) => d !== room)) return { found: direct, shown: said };
   const shown = shownAsked(said, room);
   const found = direct.length ? direct : matchFolders(dirs, shown);
