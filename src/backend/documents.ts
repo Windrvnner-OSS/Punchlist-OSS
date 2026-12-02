@@ -40,7 +40,7 @@ import { eachCsvCell } from './csvFile';
 import { DIRECT } from './officeText';
 import { readDirect } from './directRead';
 import { families } from './families';
-import { attachedRoomFor, roomPath, shownFolder, ATTACHED } from './roomPath';
+import { roomCache, roomPath, shownFolder, ATTACHED } from './roomPath';
 import { insideRoot } from './insideRoot';
 import { appendOwn, dealFiles, healOwn, wholeLines } from './ownFile';
 import { randomUUID } from 'node:crypto';
@@ -401,7 +401,7 @@ export function nodeDocuments(o: DocumentsOptions) {
 
   // ---- the shared records
   const mine = (dealId: string) => `docs-${o.installId}-${dealId}.jsonl`;
-  const cache = new Map<string, Snapshot>();
+  const cache = new Map<string, { sizes: string; docs: Map<string, DocRecord>; sight: Sight; reads: Reads; shuts: Shuts }>();
   // a sync client's copy of a file set aside in a conflict is read too
   const filesOf = (dealId: string) => dealFiles(o.shared.list(), 'docs', dealId);
   const sizesOf = (names: string[]) => names.map((n) => `${n}:${o.shared.size(n)}`).join('|');
@@ -478,27 +478,12 @@ export function nodeDocuments(o: DocumentsOptions) {
     if (l.tried !== undefined && d.summary === undefined && l.tried >= (d.undescribed?.tries ?? 0)) d.undescribed = { tries: l.tried, at: l.at };     // a failed try to say what it is: the highest count, and when
     docs.set(l.docId, d);
   }
-  /** what a deal's lines come to, kept until they change; `room` is found when first asked (`roomOf`) */
-  type Snapshot = {
-    sizes: string;
-    docs: Map<string, DocRecord>;
-    sight: Sight;
-    reads: Reads;
-    shuts: Shuts;
-    room?: string;
-  };
-  /**
-   * the name the deal's attached folder is shown by (#1678), over the records the listing gives, those taken off the
-   * deal included; kept with the snapshot, so it is found again whenever the lines change
-   */
-  const roomOf = (dealId: string) => {
-    const snapshot = both(dealId);
-    snapshot.room ??= attachedRoomFor(records(dealId).values());
-    return snapshot.room;
-  };
+  const roomIn = roomCache();
+  /** the name the deal's attached folder is shown by (#1678) */
+  const roomOf = (dealId: string) => roomIn(both(dealId), () => records(dealId).values());
   /** every line about a deal's documents, from every copy of the app, put in one order and combined */
   function all(dealId: string): Map<string, DocRecord> { return both(dealId).docs; }
-  function both(dealId: string): Snapshot {
+  function both(dealId: string): { docs: Map<string, DocRecord>; sight: Sight; reads: Reads; shuts: Shuts } {
     healOwn(o.shared, o.local, mine(dealId));
     const names = filesOf(dealId); const sizes = sizesOf(names); const had = cache.get(dealId); if (had && had.sizes === sizes) return had;
     const lines: DocLine[] = []; const seen = new Set<string>();             // a line in a file and in a conflict copy of it counts once

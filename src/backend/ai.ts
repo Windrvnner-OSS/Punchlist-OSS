@@ -75,7 +75,7 @@ import type { Compare } from './sameSplit';
 import { tokens, fold, indexWords } from './words';
 import type { WordIndex } from './wordIndex';
 import { families, type Draft } from './families';
-import { roomPath, shownAsked, shownPath } from './roomPath';
+import { foldersNamed, roomPath, shownPath } from './roomPath';
 import { foldersOf, matchFolders, inside } from './folderList';
 import { cleanDrafts, againstOf, type Against } from './blacklines';
 import { coreSet, shortNamesIn } from './core';
@@ -1540,18 +1540,6 @@ export function nodeAi(o: AiOptions) {
     docs: DealDoc[]): Promise<Looked> {
     const shape = '{"text": "what they say, with [n] markers", "sources": [...]}';
     return budget.run(budgetOf, () => read('search', deals, model, ask, '', {}, shape, undefined, docs));
-  }
-  /**
-   * The folders of one deal a name means, and the name to show for them: the folder as asked first, named as asked,
-   * for a data-room folder; else as the deal shows its attached folder `room` (#1678), which the model names by
-   * its marker, deal and install, or by words of it that the room's name holds
-   */
-  function foldersNamed(dirs: string[], said: string, room: string): { found: string[]; shown: string } {
-    const direct = matchFolders(dirs, said);
-    if (direct.some((d) => d !== room)) return { found: direct, shown: said };
-    const shown = shownAsked(said, room);
-    const found = direct.length ? direct : matchFolders(dirs, shown);
-    return { found, shown: found.length && found.every((d) => d === room) ? room : shown };
   }
   /**
    * The documents in a folder a person named, in the order to read them for something, across the deals asked

@@ -1,4 +1,4 @@
-import { folderKey } from './folderList';
+import { folderKey, matchFolders } from './folderList';
 
 /** where a file a person attached in the app is kept (documents.ts): in no deal folder, under its document's id */
 export const ATTACHED = '@attachments';
@@ -42,6 +42,15 @@ export function attachedRoomFor(places: Iterable<Place>): string {
   return ATTACHED_ROOM;
 }
 
+/** `attachedRoomFor`, found once for each snapshot of a deal's lines and kept until the lines change */
+export function roomCache() {
+  const rooms = new WeakMap<object, string>();
+  return (snapshot: object, places: () => Iterable<Place>) => {
+    if (!rooms.has(snapshot)) rooms.set(snapshot, attachedRoomFor(places()));
+    return rooms.get(snapshot)!;
+  };
+}
+
 /** the folder part of a slash-separated path, as path.posix.dirname gives it ('.' when there is none) */
 const dirOf = (slashed: string) => (slashed.includes('/') ? slashed.replace(/\/[^/]*$/, '') || '/' : '.');
 
@@ -67,3 +76,16 @@ export const ATTACHED_FOLDER_ASKED = /^@attachments(?:[\\/][^\\/]+){0,2}(?=[\\/]
  * the folder Attachments, which the person sees (#1678)
  */
 export const shownAsked = (said: string, room: string) => said.replace(ATTACHED_FOLDER_ASKED, room);
+
+/**
+ * The folders of one deal a name means, and the name to show for them: the folder as asked first, named as asked,
+ * for a data-room folder; else as the deal shows its attached folder `room` (#1678), which the model names by
+ * its marker, deal and install, or by words of it that the room's name holds
+ */
+export function foldersNamed(dirs: string[], said: string, room: string): { found: string[]; shown: string } {
+  const direct = matchFolders(dirs, said);
+  if (direct.some((d) => d !== room)) return { found: direct, shown: said };
+  const shown = shownAsked(said, room);
+  const found = direct.length ? direct : matchFolders(dirs, shown);
+  return { found, shown: found.length && found.every((d) => d === room) ? room : shown };
+}

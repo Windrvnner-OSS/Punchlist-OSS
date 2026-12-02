@@ -16,69 +16,12 @@ vi.mock('../../src/control', async (original) => {
   };
   return { ...actual, control: { ...actual.control, limits } };
 });
-import { nodeAi, type AiOptions } from '../../src/backend/ai';
-import { StandInService } from '../../src/backend/service';
-import { StoreKeeper } from '../../src/backend/storeKeeper';
-import { memRepo } from '../adapters/memRepo';
 import { tooLong } from '../../src/backend/limits';
 import type { DocRecord } from '../../src/backend/documents';
-import type { Folder } from '../../src/backend/logRepository';
-import { ATTACHED, attachedRoomFor } from '../../src/backend/roomPath';
+import { ATTACHED } from '../../src/backend/roomPath';
 import { folderKey, foldersOf, matchFolders } from '../../src/backend/folderList';
+import { type Call, ask, doc, isBatch, isPriority, isTurn, listed, room, setup } from './folderReadKit';
 
-class Mem implements Folder { files = new Map<string, string>(); list() { return [...this.files.keys()]; } size(n: string) { return this.files.get(n)?.length ?? -1; } read(n: string) { return this.files.get(n) ?? null; } append(n: string, t: string) { this.files.set(n, (this.files.get(n) ?? '') + t); } write(n: string, t: string) { this.files.set(n, t); } }
-type Call = { model: string; system?: string; prompt: string; files: { id: string; name: string; text: string }[] };
-let t = 0; const clock = () => new Date(Date.UTC(2026, 10, 16, 9, 0, 0, t++)).toISOString();
-let n = 0;
-const doc = (rel: string, extra: Partial<DocRecord> = {}): DocRecord => ({ docId: `doc_${String(++n).padStart(24, '0')}`, hash: 'h', name: rel.split('/').pop()!, folder: 'D:/Rooms/VDR', rel, size: 1, pages: 10, ...extra });
-
-/** 400 permits (one of them the interconnection permit, which matters most), 300 other documents, and a folder named like the permits one inside another */
-function room() {
-  const permits = Array.from({ length: 399 }, (_v, i) => doc(`07. Permits/Local/Permit ${String(i + 1).padStart(3, '0')}.pdf`, { summary: `Local permit number ${i + 1}.` }));
-  const grid = doc('07. Permits/Interconnection permit.pdf', { summary: 'Interconnection permit, expiry 2031.' });
-  const other = Array.from({ length: 300 }, (_v, i) => doc(`03. Finance/Report ${i + 1}.pdf`, { summary: 'A finance report.' }));
-  return { all: [...other, ...permits, grid] };
-}
-
-const isTurn = (c: Call) => !!c.system?.includes('You work in turns');
-const isPriority = (c: Call) => c.prompt.includes('In what order should they be read?');
-const isBatch = (c: Call) => c.prompt.includes('which is being read a batch at a time');
-/** the ids a batch's listing gives its documents, in order (#1162) */
-const listed = (c: Call) =>
-  [...c.prompt.matchAll(/^((?:\w+\/)?doc_[0-9a-f]{24}): (.*?)(?: \(\d+ pages\))?$/gm)].map((m) => ({
-    tag: m[1],
-    path: m[2],
-  }));
-
-function setup(recs: DocRecord[], turn: (c: Call, n: number) => unknown, more: Partial<AiOptions> & { reads?: (c: Call, n: number) => unknown; talks?: boolean } = {}) {
-  const turns: Call[] = []; const priorities: Call[] = []; const batches: Call[] = []; const others: Call[] = [];
-  const { reads = () => ({ text: '', sources: [] }), talks = false, ...options } = more;
-  const svc = new StandInService(async (c) => {
-    const call = c as Call;
-    const r = isTurn(call) ? (turns.push(call), turn(call, turns.length)) : isPriority(call) ? (priorities.push(call), { order: [] }) : isBatch(call) ? (batches.push(call), reads(call, batches.length)) : (others.push(call), call.prompt.includes('It cannot be read as written') ? 'still not JSON' : { text: '', sources: [] });
-    const got = await r; return typeof got === 'string' ? got : JSON.stringify(got);
-  });
-  if (!talks) (svc as { converse?: unknown }).converse = undefined;      // a service that keeps no conversations, unless `talks`
-  const keeper = new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock });
-  const ai = nodeAi({
-    service: svc,
-    keeper,
-    repo: memRepo(clock),
-    clock,
-    docs: {
-      attachedRoom: (d) => attachedRoomFor(d === 'd1' ? recs : []),
-      records: (d) => (d === 'd1' ? recs : []),
-      wanted: async (_d, ids) =>
-        recs
-          .filter((r) => ids.includes(r.docId))
-          .map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) })),
-    },
-    width: 8,
-    ...options,
-  });
-  return { ai, svc, turns, priorities, batches, others };
-}
-const ask = (message: string) => ({ dealId: 'd1', message, history: [], model: 'standard' });
 
 describe('which folder a name means', () => {
   const dirs = foldersOf(['VDR/07. Permits/Local/A.pdf', 'VDR/07. Permits/B.pdf', 'VDR/03. Finance/Permits/C.pdf', 'VDR/Permits - Environmental/D.pdf', 'VDR/Old/E.pdf']);
@@ -188,100 +131,6 @@ describe('a file attached in the app, in a folder read (#1678)', () => {
   });
 });
 
-describe('the attached folder beside a data-room folder named Attachments, in a folder read (#1678)', () => {
-  const IN_APP = 'Attachments (in the app)';
-  const side = () => doc('d1/office/doc_side.pdf', { folder: ATTACHED, name: 'Side letter.pdf' });
-  const other = () => doc('d2/office/doc_other.pdf', { folder: ATTACHED, name: 'Other.pdf' });
-  /** deal d1 has a data-room folder Attachments, deal d2 has none; each has a file attached in the app */
-  const deals = () => ({ d1: [side(), doc('Attachments/Cover.pdf')], d2: [other(), doc('Finance/Report.pdf')] });
-  const readTwo = async (named: string, dealIds = ['d1', 'd2'], faulty = false) => {
-    const byDeal: Record<string, DocRecord[]> = deals();
-    const all = Object.values(byDeal).flat();
-    const reply = (_c: unknown, k: number) =>
-      (k === 1 ? { tool: 'folder', folder: named } : { text: 'ok', sources: [] });
-    // `faulty`: the data room cannot be read just as the folder is looked for (not elsewhere in the answer)
-    let seen: ReturnType<NonNullable<typeof s.ai.research>> | undefined;
-    const records = (d: string) => {
-      if (faulty && new Error().stack?.includes('folderList')) {
-        seen = s.ai.research!('run-1');
-        throw new Error('the data room could not be read');
-      }
-      return byDeal[d] ?? [];
-    };
-    const bytes = () => new Uint8Array();
-    const wanted = async (_d: string, ids: string[]) =>
-      all.filter((r) => ids.includes(r.docId)).map((r) => ({ docId: r.docId, name: r.name, read: bytes }));
-    const s = setup([], reply, { docs: { attachedRoom: (d) => attachedRoomFor(byDeal[d] ?? []), records, wanted } });
-    const message = 'Review the attachments folder';
-    const asking = { dealIds, message, history: [], model: 'standard', runId: 'run-1' };
-    const r = await s.ai.answer(asking);
-    const got = faulty ? await seen! : r.ok ? { ok: true as const, value: r.value.research ?? null } : r;
-    const steps = got.ok && got.value ? got.value.steps.map((x) => x.text) : [];
-    const read = s.batches.flatMap((b) => listed(b).map((x) => x.path));
-    return { s, steps, read };
-  };
-
-  it('reads the clashing deal\'s data room and the other deal\'s attached file, asked for Attachments', async () => {
-    const { steps, read } = await readTwo('Attachments');
-    expect(read).toContain('VDR/Attachments/Cover.pdf');
-    expect(read).toContain('@attachments/d2/office/Other.pdf');
-    expect(read).not.toContain('@attachments/d1/office/Side letter.pdf');
-    expect(steps).toContain('Listed the documents in “Attachments” by priority');
-  });
-
-  it('reads only the attached file of the deal with the clash when asked for its in-app name', async () => {
-    const { steps, read } = await readTwo(IN_APP);
-    expect(read).toEqual(['@attachments/d1/office/Side letter.pdf']);
-    expect(steps).toContain(`Listed the documents in “${IN_APP}” by priority`);
-  });
-
-  it('reads the attached file for the marker form and names the folder matched, never the marker', async () => {
-    const { steps, read } = await readTwo('@attachments/d1/office', ['d1']);
-    expect(read).toEqual(['@attachments/d1/office/Side letter.pdf']);
-    expect(steps).toContain(`Listed the documents in “${IN_APP}” by priority`);
-    expect(steps.join('\n')).not.toMatch(/@attachments|d1|office/);
-  });
-
-  it('names each folder the marker form matched in two deals, each by its own name', async () => {
-    const { steps, read } = await readTwo('@attachments/d1/office');
-    expect(read).toContain('@attachments/d1/office/Side letter.pdf');
-    expect(steps).toContain(`Listed the documents in “${IN_APP}; Attachments” by priority`);
-    expect(steps.join('\n')).not.toMatch(/@attachments/);
-  });
-
-  it('names the in-app folder, not the asked name, when the clash sits only in a copy of a document', async () => {
-    const copy = { folder: 'D:/Rooms/Attachments', rel: 'Cover.pdf', name: 'Cover.pdf' };
-    const cover = doc('Legal/Cover.pdf', { copies: [copy] });
-    const reply = (_c: unknown, k: number) =>
-      (k === 1 ? { tool: 'folder', folder: 'Attachments' } : { text: 'ok', sources: [] });
-    const s = setup([side(), cover], reply);
-    const r = await s.ai.answer(ask('Review the attachments folder'));
-    const steps = r.ok ? r.value.research!.steps.map((x) => x.text) : [];
-    expect(steps).toContain(`Listed the documents in “${IN_APP}” by priority`);
-    expect(steps.join('\n')).not.toContain('“Attachments”');
-  });
-
-  it('uses the room name the documents service gives, as it counts every record of the deal', async () => {
-    const reply = (_c: unknown, k: number) =>
-      (k === 1 ? { tool: 'folder', folder: 'Attachments' } : { text: 'ok', sources: [] });
-    const recs = [side(), doc('Legal/Cover.pdf')];
-    const wanted = async () => recs.map((r) => ({ docId: r.docId, name: r.name, read: () => new Uint8Array() }));
-    const docs = { records: () => recs, wanted, attachedRoom: () => IN_APP };
-    const s = setup([], reply, { docs });
-    const r = await s.ai.answer(ask('Review the attachments folder'));
-    const steps = r.ok ? r.value.research!.steps.map((x) => x.text) : [];
-    expect(steps).toContain(`Listed the documents in “${IN_APP}” by priority`);
-  });
-
-  it('shows no guessed name or marker in the step when the read throws', async () => {
-    const { steps } = await readTwo('@attachments/d1/office', ['d1'], true);
-    expect(steps.length).toBeGreaterThan(0);
-    expect(steps.join('\n')).not.toMatch(/@attachments|d1|office/);
-    expect(steps.join('\n')).not.toContain('“Attachments”');
-  });
-});
-
-/** a model's room at the default `limits.compactAt`, in characters (agent.ts `Answering`) */
 const DEFAULT_ROOM = (125_000 * control.limits.charsPerToken) / 2;
 /** the room at a stand-in `compactAt` of this many tokens */
 const roomAt = (compactAt: number) => (compactAt * control.limits.charsPerToken) / 2;
