@@ -129,7 +129,10 @@ class ReportRead {
     // an issue the earlier draft raised and this one still does: the report's page is added to its finding
     const was = this.before?.issues[(tagNumber(row.still, 'E') ?? 0) - 1];
     const stillAt = was?.finding ?? was?.covered;
-    if (stillAt) { await this.cite(stillAt, await this.placed(row)); return true; }
+    if (stillAt) {
+      await this.cite(stillAt, await this.placed(row));
+      return true;
+    }
     const covering = known.find((f) => f.id === row.covered);
     const title = titleOf(row);
     // one only a closed finding covers is raised again, so it must come written out: as covered only, it has no page

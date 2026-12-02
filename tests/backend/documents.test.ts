@@ -2341,7 +2341,8 @@ describe('a failure underneath a document call keeps its text (#1646)', () => {
 
 describe('the text of a cited page or cell, for confirming a quote', () => {
   const room = async () => {
-    const root = tmp(); const vdr = path.join(root, 'vdr');
+    const root = tmp();
+    const vdr = path.join(root, 'vdr');
     put(vdr, '01 Legal/Credit Agreement.pdf', FA);
     put(vdr, '03 Financial/Model v12.xlsx', MODEL);
     put(vdr, '03 Financial/Notes.docx', NOTES);
