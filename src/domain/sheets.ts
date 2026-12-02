@@ -214,6 +214,8 @@ export function isWorkbook(b: Uint8Array): boolean {
   return zip || (b[0] === 0xd0 && b[1] === 0xcf && b[2] === 0x11 && b[3] === 0xe0);
 }
 
+export const CSV_SHEET = 'Sheet1';
+
 /** A .csv read as text: raw strings, no number or date guessing. One sheet. */
 export function readCsv(bytes: Uint8Array, opts?: SheetReadOptions) {
   if (isWorkbook(bytes)) {
@@ -226,6 +228,6 @@ export function readCsv(bytes: Uint8Array, opts?: SheetReadOptions) {
   } catch (e) {
     return fail({ kind: 'invalid' as const, message: (e as Error).message });
   }
-  const table = tableFrom([{ name: 'Sheet1', grid: parseCsv(text) }], opts);
+  const table = tableFrom([{ name: CSV_SHEET, grid: parseCsv(text) }], opts);
   return table ? ok(table) : fail({ kind: 'invalid' as const, message: 'The file has no rows' });
 }

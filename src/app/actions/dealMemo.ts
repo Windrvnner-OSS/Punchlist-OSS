@@ -5,7 +5,7 @@ import { memoOnce } from '../memo';
 
 export const MakeDealMemo = defineAction({
   name: 'MakeDealMemo',
-  description: 'Make the deal memo as a Word document or PDF, in the place you pick: saved or canceled',
+  description: 'Make the deal memo as a Word document or PDF and return the saved path or canceled',
   confirms: false,
   input: z.object({ dealId: z.string().min(1).describe('The deal to make the memo for') }),
   run: (store, input) => memoOnce(store, input.dealId),

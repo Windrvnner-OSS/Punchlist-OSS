@@ -16,6 +16,7 @@ import type { Question, Finding } from '../domain/model';
 import { questionsSheet, findingsSheet, safeFileName, fitCells, suggestMapping, sameWords, type Mapping, type ImportRow } from '../domain/importExport';
 import { ImportQuestions, duplicateRows, importMatches } from './commands/importQuestions';
 import { lineOf, suggestMatches, type AcceptedMatch, type Suggestion } from '../domain/qaMatch';
+import { importSourceName, openImportFile, type ImportSource } from './importFile';
 import { failedWith, ok, fail, type Result } from '../domain/result';
 
 const MIME = { xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', csv: 'text/csv' } as const;
@@ -79,14 +80,20 @@ export function findingExportView(state: State, dealId: string, filter: FindingE
  * How an export ended: the file was written or the person canceled the save, with its rows, its file name and the
  * number of cells cut at Excel's cell limit (#1628).
  */
-export type SheetExport = { status: 'saved' | 'canceled'; rows: number; fileName: string; cellsCut: number };
+export type SheetExport = {
+  status: 'saved' | 'canceled';
+  path?: string;
+  rows: number;
+  fileName: string;
+  cellsCut: number;
+};
 
 async function saveSheet(
   store: Store,
   fileName: string,
   sheetName: string,
   table: (string | number)[][],
-): Promise<Result<Pick<SheetExport, 'status' | 'fileName' | 'cellsCut'>>> {
+): Promise<Result<Omit<SheetExport, 'rows'>>> {
   const fit = fitCells(table);
   const file = await settled(() => store.services.sheets.write(sheetName, fit.table));
   if (!file.ok) return file;
@@ -94,13 +101,15 @@ async function saveSheet(
   const savedName = `${safeFileName(fileName)}.${ext}`;
   const saved = await settled(() => store.services.fs.save(savedName, bytes, MIME[ext]));
   if (!saved.ok) return saved;
-  if (saved.value === 'saved' && fit.cut) {
+  const status = saved.value === 'canceled' ? 'canceled' : 'saved';
+  if (status === 'saved' && fit.cut) {
     const [cells, was] = fit.cut === 1 ? ['cell', 'was'] : ['cells', 'were'];
     const text = `${fit.cut} ${cells} ${was} longer than Excel allows and ${was} cut at 32,767 characters in the file. `
       + 'Nothing in the app changed.';
     store.toast(text, 'warn', undefined, true);
   }
-  return ok({ status: saved.value, fileName: savedName, cellsCut: fit.cut });
+  const path = typeof saved.value === 'object' ? { path: saved.value.path } : {};
+  return ok({ status, fileName: savedName, cellsCut: fit.cut, ...path });
 }
 
 /** The file name of a Q&A log: the deal's name, and the firm when the export is of one firm's questions. */
@@ -178,16 +187,16 @@ export async function readImportBytes(
 /** Read a chosen file into a table of strings with a suggested column mapping. Nothing is changed. */
 export async function readImportFile(
   store: Store,
-  file: { name: string; arrayBuffer(): Promise<ArrayBuffer> },
+  file: ImportSource,
+  options?: ImportLocation,
 ): Promise<Result<ImportTable>> {
-  if (!/\.(xlsx|xlsm|xls|xlsb|ods|csv)$/i.test(file.name)) return fail({ kind: 'invalid', message: 'Choose a spreadsheet: .xlsx, .xls, .ods or .csv' });
-  let bytes: Uint8Array;
-  try {
-    bytes = new Uint8Array(await file.arrayBuffer());
-  } catch (error) {
-    return failedWith('The file could not be opened', error);
+  if (!/\.(xlsx|xlsm|xls|xlsb|ods|csv)$/i.test(importSourceName(file))) {
+    return fail({ kind: 'invalid', message: 'Choose a spreadsheet: .xlsx, .xls, .ods or .csv' });
   }
-  const t = await readImportBytes(store, file.name, bytes);
+  const opened = await openImportFile(store, file, 'The file could not be opened');
+  if (!opened.ok) return opened;
+  const { name, bytes } = opened.value;
+  const t = await readImportBytes(store, name, bytes, options);
   if (t.ok && !t.value.rows.length) return fail({ kind: 'invalid', message: 'The file has no rows' });
   return t;
 }

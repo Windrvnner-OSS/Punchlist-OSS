@@ -27,7 +27,7 @@ it('keeps a picked file available after a refusal and consumes its ID after succ
     expect(written.size).toBe(0);
     expect(fs.readFileSync(file, 'utf8')).toBe(previous);
 
-    expect(writePickedFile(picked, written, 'pick', bytes)).toEqual(ok('saved'));
+    expect(writePickedFile(picked, written, 'pick', bytes)).toEqual(ok({ path: file }));
     expect(picked.has('pick')).toBe(false);
     expect(written.get('pick')).toBe(file);
     expect(writePickedFile(picked, written, 'pick', new Uint8Array([0])).ok).toBe(false);
@@ -60,7 +60,7 @@ it('keeps the edits made by another writer after a picked-file refusal', () => {
 
     const copy = path.join(folder, 'New memo.pdf');
     picked.set('new', pickedFile(copy));
-    expect(writePickedFile(picked, written, 'new', bytes)).toEqual(ok('saved'));
+    expect(writePickedFile(picked, written, 'new', bytes)).toEqual(ok({ path: copy }));
     expect(fs.readFileSync(copy, 'utf8')).toBe('Generated memo');
     expect(fs.readFileSync(file, 'utf8')).toBe(newer);
   } finally {
