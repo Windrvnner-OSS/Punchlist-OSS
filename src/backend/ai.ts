@@ -2229,25 +2229,29 @@ export function nodeAi(o: AiOptions) {
   };
   /** how a handful of checklist items is checked: the tracked changes `share` leaves (#1381), and items sent back */
   type CheckHow = {
-    model: string; share: ChangeShare; redo?: Map<string, { why: string; said?: unknown }>; fix: boolean;
+    model: string;
+    share: ChangeShare;
+    quick: boolean;
+    redo?: Map<string, { why: string; said?: unknown }>;
+    fix: boolean;
   };
   type Checked = (Map<string, Seen> & { cut?: ChecklistItem[] }) | null;
   /** `check`, listing fewer tracked changes while a refusal as too long can be met that way (#1381) */
-  const checkHandful = (items: ChecklistItem[], sent: Sent[], model: string, redo: CheckHow['redo'], fix: boolean) =>
-    withFewerChanges((share) => check(items, sent, { model, share, redo, fix }));
+  const checkHandful = (
+    items: ChecklistItem[], sent: Sent[], model: string, quick: boolean, redo: CheckHow['redo'], fix: boolean,
+  ) => withFewerChanges((share) => check(items, sent, { model, share, quick, redo, fix }));
   /**
    * Ask one model about some checklist items against some documents. Null when its reply cannot be read at all. Throws
    * when the service fails. With `redo`, the items are ones whose first replies could not be used: each is sent back with
-   * what was wrong with it, to be put right.
+   * what was wrong with it, to be put right. The caller says whether this is the fast model's quick look (#43).
    */
-  async function check(items: ChecklistItem[], sent: Sent[], { model, share, redo, fix }: CheckHow): Promise<Checked> {
+  async function check(
+    items: ChecklistItem[], sent: Sent[], { model, share, quick, redo, fix }: CheckHow,
+  ): Promise<Checked> {
     const { files, listing, got } = await send(sent, false, share);
     // the folder of one of them stopped answering since they were chosen: the items are not settled on the rest
     if (lostSome(sent, got)) { const why = awayWhy(sent[0].dealId, sent.filter((x) => !got.includes(x)).map((x) => x.rec.docId)); return new Map(items.map((it) => [it.id, { kind: 'weak' as const, why, reason: why }])); }
     if (!got.length) return null; sent = got;
-    // The fast model's quick look only says whether an item still stands as recorded; the standard and thorough models settle
-    // items, and an item is settled as satisfied only on a place a person can open.
-    const quick = model === (await models()).fast;
     // a reply cut off at the length limit keeps the items that came back whole: the caller asks about the rest in smaller parts
     let reply: { items?: unknown } | null; let cut = false;
     try {
@@ -3590,14 +3594,16 @@ export function nodeAi(o: AiOptions) {
      * time, so no item is called a gap on documents it was not shown. A document too long even alone is left out for
      * the rest of the run, and an item still open that was given one is left weak, saying so, rather than called a gap.
      */
-    const ask = async (items: ChecklistItem[], docs: DocRecord[], model: string, redo?: Map<string, { why: string; said?: unknown }>, fix = true): Promise<Map<string, Seen>> => {
+    const ask = async (
+      items: ChecklistItem[], docs: DocRecord[], model: string, redo?: CheckHow['redo'], fix = true, quick = false,
+    ): Promise<Map<string, Seen>> => {
       const out = new Map<string, Seen>(); const r = room.get(model) ?? { items: Infinity, docs: Infinity, stuck: 0 }; room.set(model, r);
       const tooLongAlone = tooLong.get(model) ?? new Set<string>(); tooLong.set(model, tooLongAlone);
       const open = new Map<string, Extract<Seen, { kind: 'none' }>>();           // items no handful has settled yet, with what the first said they need
       let pending = items; let rest = docs.filter((d) => !tooLongAlone.has(d.docId));
       while (pending.length && rest.length) {
         let using = rest.slice(0, r.docs); const todo = pending;
-        const replyEach = model === m.fast ? control.limits.glanceReplyTokens : control.limits.checkReplyTokens;
+        const replyEach = quick ? control.limits.glanceReplyTokens : control.limits.checkReplyTokens;
         const inEach = tokensEach(todo.map(checkLine));
         const replyRoom = { out: replyEach, outLimit: outLimit(model) };
         const size = Math.min(r.items,
@@ -3605,7 +3611,7 @@ export function nodeAi(o: AiOptions) {
         const done = await inParts(todo, size, async (part) => {
           for (;;) {
             try {
-              const seen = await checkHandful(part, sentOf(dealId, using), model, redo, fix);
+              const seen = await checkHandful(part, sentOf(dealId, using), model, quick, redo, fix);
               return { got: new Map(part.flatMap((it, k) => (seen?.has(it.id) ? [[k, seen.get(it.id)!] as const] : []))), ...(seen?.cut ? { cut: seen.cut.map((it) => part.indexOf(it)) } : {}) };
             } catch (e) {
               if (!isTooLong(e)) throw e;
@@ -3860,7 +3866,7 @@ export function nodeAi(o: AiOptions) {
         if (r.chosen.length && !r.docs.length && !awayAmong(dealId, r.unsent)) { open.push(...r.items); continue; }   // as in `settleOwn`
         // a pause that a run of long items caused, while replies were coming back whole, is cleared for each new handful, as in `settle`
         const fast = room.get(m.fast); if (fast?.whole) fast.stuck = 0;
-        const seen = r.docs.length ? await ask(r.items, r.docs, m.fast) : null;
+        const seen = r.docs.length ? await ask(r.items, r.docs, m.fast, undefined, true, true) : null;
         for (const it of r.items) judge(it, seen?.get(it.id)?.kind, r.docs.map((x) => x.docId));
       }
       for (const it of open.filter(searched)) judge(it, 'none', prior.get(it.id)!.docs ?? []);
