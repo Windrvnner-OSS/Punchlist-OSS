@@ -8,7 +8,7 @@
 import type { Store } from './store';
 import { dealFindings, dealQuestions, FIRM, type State } from './state';
 import { checklistRows, listName } from './checklistView';
-import type { ChecklistRow } from '../ports';
+import type { ChecklistRow, FileSave, SavedFile } from '../ports';
 import { memoContent, type MemoItem, type Rating } from '../domain/memo';
 import { memoDocument } from '../domain/memoDoc';
 import { safeFileName } from '../domain/importExport';
@@ -39,7 +39,7 @@ const WORD = { label: 'Word document', ext: 'docx' };
 const PDF = { label: 'PDF', ext: 'pdf' };
 type MemoWrite = { id: string; bytes: Uint8Array; name: string; kind: typeof WORD };
 
-async function writeMemo(store: Store, memo: MemoWrite): Promise<Result<'saved'>> {
+async function writeMemo(store: Store, memo: MemoWrite): Promise<Result<SavedFile>> {
   try {
     return await store.services.fs.writePicked!(memo.id, memo.bytes);
   } catch (error) {
@@ -53,7 +53,7 @@ export async function makeMemo(
   dealId: string,
   working: () => void = () => {},
   writing: (memo: MemoWrite) => void = () => {},
-): Promise<Result<'saved' | 'canceled'>> {
+): Promise<Result<FileSave>> {
   const { ai, sheets, fs } = store.services;
   const at = store.get().deals[dealId]; if (!at) return fail({ kind: 'notFound', message: 'Deal not found' });
   if (!ai.memo) return fail({ kind: 'failed', message: 'The deal memo cannot be made here' });
@@ -177,7 +177,7 @@ export async function memoOnce(
   dealId: string,
   working?: () => void,
   writing?: (memo: MemoWrite) => void,
-): Promise<Result<'saved' | 'canceled'>> {
+): Promise<Result<FileSave>> {
   if (pressed.has(dealId)) return fail(rejected(MEMO_RUNNING));
   pressed.add(dealId);
   try {
@@ -197,7 +197,7 @@ export async function runMemo(store: Store, dealId: string): Promise<void> {
   const result = await memoOnce(store, dealId, working, (memo) => { attempt.memo = memo; });
   store.ui((ui) => ({ memoBusy: ui.memoBusy.filter((id) => id !== dealId) }));
   if (result.ok) {
-    if (result.value === 'saved') memoSaved(store, attempt.memo?.id);
+    if (result.value !== 'canceled') memoSaved(store, attempt.memo?.id);
     return;
   }
   if (attempt.memo) {

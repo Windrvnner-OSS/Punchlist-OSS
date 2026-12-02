@@ -1,13 +1,14 @@
 /** Write the deal's Q&A list to a file, for the questions a filter selects (#1628). */
 import { z } from 'zod';
-import { dealMissing, defineAction } from '../action';
+import { defineAction } from '../action';
+import { loadedDeal } from './loadedDeal';
 import { exportQuestions } from '../transfer';
 
 export const ExportQuestions = defineAction({
   name: 'ExportQuestions',
   description:
-    'Export a deal\'s Q&A list to an Excel file: saved or canceled, with the rows, the file name and '
-    + 'the number of cells cut at Excel\'s cell limit',
+    'Export a deal\'s Q&A list to an Excel file: saved path or canceled, with row count, file name and '
+    + 'cells cut at Excel\'s cell limit',
   confirms: false,
   input: z.object({
     dealId: z.string().min(1).describe('The deal whose questions are exported'),
@@ -18,8 +19,8 @@ export const ExportQuestions = defineAction({
     ),
   }),
   async run(store, input) {
-    const missing = dealMissing(store, input.dealId);
-    if (missing) return missing;
+    const loaded = await loadedDeal(store, input.dealId);
+    if (!loaded.ok) return loaded;
     const { dealId, ...filter } = input;
     return exportQuestions(store, dealId, filter);
   },
