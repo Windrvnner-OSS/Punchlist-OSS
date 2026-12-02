@@ -3198,7 +3198,7 @@ describe('documents by their permanent id (#1162)', () => {
     expect(s.calls.filter((c) => c.prompt.includes('Documents:')).length).toBe(1);
   });
 
-  it('a page of the chat\u2019s document search naming a record id it was not given is asked again (#1665)', async () => {
+  it('a chat document-search page naming a record id it was not given is asked again (#1665)', async () => {
     const finding = 'f_01HZX3K9Q4V7M2B5N8C1D6E0FG';
     const cite = (c: Call) => [{ doc: FA.docId, page: 3, quote: c.prompt.slice(0, 1) }];
     const said = (n: number) => (n === 1 ? `See ${finding}. [1]` : 'It is 1.25x. [1]');
