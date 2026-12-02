@@ -27,6 +27,7 @@ import { envKey, modelService } from './model';
 import { aiSignIn } from './signin';
 import { providerSignIn } from './providerSignIn';
 import { pickedFile, writePickedFile } from './pickedFile';
+import { APP_ORIGIN, guarded, guardedListener } from './sender';
 import { signInBinding, assertControl, control } from '../control';
 import type { WATCHED } from '../shell/bridge';
 
@@ -52,6 +53,14 @@ else {
   app.whenReady().then(start, (e) => stop(e));
 }
 
+/** One call from the window to the bridge; while the folder is being changed, the backend's services are not there. */
+function callBridge(service: string, method: string, args: unknown) {
+  if (service !== 'place' && keeper.changing()) {
+    return { ok: false, error: { kind: 'unreachable', message: 'The app’s backend could not be reached.' } };
+  }
+  return bridge.call(service, method, args);
+}
+
 function stop(e: unknown) {
   dialog.showErrorBox('Punchlist could not start', e instanceof Error ? e.message : String(e));
   app.exit(1);
@@ -63,14 +72,16 @@ let trim: ReturnType<typeof setInterval> | undefined;
 
 async function start() {
   try { assertControl(); } catch (e) { stop(e); return; }     // a value out of range in the control file stops the app, naming it
-  ipcMain.on('punchlist:flush-kept-text', ({ sender }) => {
-    if (sender === win?.webContents) sender.session.flushStorageData();
-  });
-  ipcMain.handle('punchlist:describe', () => bridge.describe());
+  const ownWindow = () => win;
+  ipcMain.on('punchlist:flush-kept-text', guardedListener(ownWindow, ({ sender }) => {
+    sender.session.flushStorageData();
+  }));
+  ipcMain.handle('punchlist:describe', guarded(ownWindow, () => bridge.describe()));
   // while the folder is being changed the backend's services are away for a moment: the window hears "can't be reached" and
   // shows it is offline, with Retry, rather than being told the service is not there
-  ipcMain.handle('punchlist:call', (_e, service: string, method: string, args: unknown) => service !== 'place' && keeper.changing()
-    ? { ok: false, error: { kind: 'unreachable', message: 'The app’s backend could not be reached.' } } : bridge.call(service, method, args));
+  ipcMain.handle('punchlist:call', guarded(ownWindow, (_e, service: string, method: string, args: unknown) => {
+    return callBridge(service, method, args);
+  }));
   const dist = path.join(app.getAppPath(), 'dist');
   protocol.handle('app', (req) => {
     const rel = decodeURIComponent(new URL(req.url).pathname);
@@ -228,8 +239,8 @@ function open() {
   win.once('ready-to-show', () => win?.show());
   // The window shows the app and nothing else: a link to the web opens in the browser, and nothing navigates away.
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//.test(url)) void shell.openExternal(url); return { action: 'deny' }; });
-  win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('app://punchlist/')) e.preventDefault(); });
+  win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith(APP_ORIGIN)) e.preventDefault(); });
   if (!app.isPackaged) win.webContents.on('before-input-event', (_e, input) => { if (input.key === 'F12' && input.type === 'keyDown') win?.webContents.toggleDevTools(); });
   win.on('closed', () => { win = null; });
-  void win.loadURL('app://punchlist/desktop.html');
+  void win.loadURL(`${APP_ORIGIN}desktop.html`);
 }
