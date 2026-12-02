@@ -19,6 +19,8 @@ describe('Dependabot sign-off', () => {
     ['a', 'notgithub.com'],
     ['support', 'evil.com'],
     ['support', 'github.com.evil.com'],
+    ['xsupport', 'github.com'],
+    ['Support', 'github.com'],
   ])('flags %s at %s', (localPart, domain) => {
     expect(personAttributionIn(`${localPart}@${domain}`)).toEqual(['an email address']);
   });
