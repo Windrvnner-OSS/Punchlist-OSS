@@ -90,8 +90,8 @@ There is no optimistic state: the screen never shows a change that the repositor
   window's own `undoBringIn`. An append leaves out a row that repeats a question (same text and sender): the
   preview lists it under `duplicates`, `ApplyQaImport` lists it under `leftOut`, and an `accepted` entry for its line
   adds it (#1676). None of the nine import actions is marked as confirming; they leave confirmation to the caller. An
-  action has the same name,
-  description, input schema and `confirms` as a command, and a `run(store, input)` that returns its result as data.
+  action has the same name, description, input schema and `confirms` as a command, and a `run(store, input)` that
+  returns its result as data.
   `ACTIONS` (`src/app/actions/all.ts`) lists them, and `CATALOG` (`src/app/catalog.ts`) is the commands and actions
   together, each marked by `kind`. The window reacts to an action's result, for example with a toast; a caller
   outside the window reads the data. The read actions (`ListDeals`/`GetDeal`, `ListQuestions`/`GetQuestion`,
