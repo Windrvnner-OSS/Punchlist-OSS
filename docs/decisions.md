@@ -242,7 +242,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A question asked across deals reaches only the person's own deals.
 - A chat is one conversation on the model service; past its limit, it is compacted into an uploaded transcript.
 - Each PC keeps its own word index of the data room; nothing is added to the shared folder.
-- A document's keyword rank comes from its pages, with no length penalty held against a long document: a clause on one page of a long agreement ranks as the same page in a short document. Findings and Q&A search keep BM25's usual length penalty (#1102).
+- A document's keyword rank comes from its pages, with no length penalty held against a long document: a clause on one page of a long agreement ranks as the same page in a short document. Findings and Q&A search keep BM25's usual length penalty (#1102, #1680).
 - A folder's name is compared with the typed name by the search index's word split, so letters of any
   alphabet are kept (#1154).
 - Documents open in reading mode beside the conversation, with page keys and zoom.

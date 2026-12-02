@@ -125,7 +125,6 @@ function weightOf(e: Scored, w: string, avgLength: number, b: number): number {
   return m;
 }
 
-
 const none = (): Set<string> => new Set();
 type Given = { docId: string; named: Set<string> }[];
 
@@ -158,7 +157,9 @@ function bodyScores(pages: DealPages, q: Set<string>, docs: Given): Map<string, 
   const byDocument = new Map<string, number[]>();
   for (const [page, score] of scored) {
     const doc = pages.documentOf(Number(page));
-    byDocument.set(doc, [...(byDocument.get(doc) ?? []), score]);
+    const list = byDocument.get(doc) ?? [];
+    list.push(score);
+    byDocument.set(doc, list);
   }
   const out = new Map<string, number>();
   for (const [doc, list] of byDocument) {

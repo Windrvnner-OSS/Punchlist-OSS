@@ -39,7 +39,7 @@ function wordSource(rand: () => number) {
   const words = vocabulary(rand, 3600);
   const common = words.slice(0, 3000);
   const weight = common.map((_, i) => 1 / (i + 1));
-  const total = weight.reduce((sum, w, i) => sum + w, 0);
+  const total = weight.reduce((sum, w) => sum + w, 0);
   const zipf = () => {
     let x = rand() * total;
     return common.find((_, i) => (x -= weight[i]) <= 0) ?? common[0];
