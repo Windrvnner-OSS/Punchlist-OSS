@@ -19,7 +19,7 @@ import {
 } from './commands/qaLogs';
 import { windowsPath as samePath } from '../domain/sheets';
 import { questionsSheet, suggestMapping, type Mapping, type ImportField } from '../domain/importExport';
-import { errorText, ok, fail, invalid, rejected, type Failure, type Result } from '../domain/result';
+import { errorText, ok, fail, rejected, type Failure, type Result } from '../domain/result';
 import { logHeaders } from '../domain/qaLogLayout';
 import { readLinkedLog, writeLinkedLog, type PlaceKept } from './qaLogFile';
 
