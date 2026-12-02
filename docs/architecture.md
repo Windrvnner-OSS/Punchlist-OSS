@@ -145,6 +145,7 @@ unusable one fails and the chat asks it again in a new conversation, as it does 
 **Desktop shell.** The desktop app is an Electron app. The main process (`src/desktop/main.ts`) assembles the backend and serves it to a single window across a bridge. The window runs the same Store and UI as the browser demo.
 
 - `src/shell/bridge.ts` lists every method the window may call, and the main process refuses anything else. The window has no access to Node or to file paths (context isolation and the sandbox are on). PDF pages are served by token, never by path.
+- Every handler in the main process answers only the app window's own top frame, showing the app's page (`src/desktop/sender.ts`); a message from any other frame or window is refused.
 - Bridged service calls resolve to a `Result`. An unreachable main process produces `unreachable`. A thrown method
   produces `failed`.
 - After saving a snapshot of kept drafts, the window asks the main process to flush local storage to disk (#825).
