@@ -100,12 +100,14 @@ function usePlacement(panel: PanelRef, zoom: number) {
  * zoom keeps the same part of the page in view.
  */
 function usePageScroll(panel: PanelRef, zoom: number, docIdentity: string | null, pageAt: number | null, loc: string,
-  toFoot: RefObject<boolean>, opens: number) {
+  toFoot: RefObject<boolean>) {
+  // a spreadsheet keeps its place when opened again: its highlighted cell is what it scrolls to
+  const opens = useAppState().ui.docOpens;
   useLayoutEffect(() => {
     const body = docBody(panel);
     if (body) body.scrollTop = toFoot.current ? body.scrollHeight : 0;
     toFoot.current = false;
-  }, [docIdentity, pageAt, loc, opens]);
+  }, [docIdentity, pageAt, loc, docIdentity ? opens : 0]);
   const lastZoom = useRef(zoom);
   useLayoutEffect(() => {
     const body = docBody(panel);
@@ -158,6 +160,9 @@ function useZoomInput(panel: PanelRef, zoomBy: (direction: -1 | 0 | 1) => void,
  */
 function usePageTurns(store: Store, docs: DocRef[], current: DocRef, page: PageState | undefined) {
   const [pageAt, setPageAt] = useState<number | null>(null);
+  // a document opened again (a citation clicked a second time) returns to its cited page
+  const opens = useAppState().ui.docOpens;
+  useLayoutEffect(() => setPageAt(null), [opens]);
   const [counted, setCounted] = useState<{ url: string; n: number } | null>(null);
   const pdf = isView(page) && page.kind === 'pdf' ? page : null;
   const pageCount = pdf ? (pdf.url && counted?.url === pdf.url ? counted.n : pdf.pages ?? null) : null;
@@ -269,11 +274,6 @@ export function DocPanel({ dealId, docs, index, aside, headed }: {
     menus.closeBoth();
     pages.setPageAt(null);
   }, docChanged);
-  // a document opened again (a citation clicked a second time) returns to its cited page; the document has not changed,
-  // so this is its own effect and does not reload the page
-  useLayoutEffect(() => {
-    pages.setPageAt(null);
-  }, [state.ui.docOpens]);
   useEffect(() => () => dropPdf(), []);                // the file PDF.js holds goes when reading mode closes
   // the arrows step through the list; from a document opened on its own they step back into it
   const { canStep, position } = readingNavigation(docs, index, aside);
@@ -290,9 +290,7 @@ export function DocPanel({ dealId, docs, index, aside, headed }: {
   useEffect(() => {
     docBody(panel)?.querySelector('td.hl')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [index, typeof page]);
-  // a spreadsheet keeps its place when opened again: its highlighted cell is what it scrolls to
-  usePageScroll(panel, zoom, paged ? `${dealId}|${docKey(current)}` : null, pages.pageAt, current.loc, toFoot,
-    paged ? state.ui.docOpens : 0);
+  usePageScroll(panel, zoom, paged ? `${dealId}|${docKey(current)}` : null, pages.pageAt, current.loc, toFoot);
   useZoomInput(panel, zoomBy, pageKey);
   const citationCount = position && `Citation ${position.number} of ${position.total}`;
   return (
