@@ -35,6 +35,17 @@ describe('the retry policy', () => {
     expect(retrier({ retries: 0 }).retries()).toBe(0);
   });
 
+  it('a doubled wait never passes what a timer holds, whatever timings.aiRetryWait is set to', async () => {
+    const timerMax = 2 ** 31 - 1;
+    const waits: number[] = [];
+    const retried = retrier({ retries: 2, waitMs: 1_500_000_000, sleep: async (ms) => { waits.push(ms); } });
+    await retried(async () => { throw fail(); }).catch(() => {});
+    expect(waits).toEqual([1_500_000_000, timerMax]);
+    waits.length = 0;
+    await retried(async () => { throw fail(); }, () => false, 2).catch(() => {});
+    expect(waits.every((ms) => ms <= timerMax)).toBe(true);
+  });
+
   it('the waits are capped, and a call that already had a try elsewhere has that many fewer here', async () => {
     const waits: number[] = []; const retried = retrier({ retries: 5, waitMs: 1000, sleep: async (ms) => { waits.push(ms); } }); let n = 0;
     await retried(async () => { n++; throw fail(); }).catch(() => {}); expect(n).toBe(6); expect(waits).toEqual([1000, 2000, 4000, 4000, 4000]);

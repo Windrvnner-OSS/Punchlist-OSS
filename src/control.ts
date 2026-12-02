@@ -16,17 +16,34 @@ interface Entry<T> { value: T; note: string; problem(v: T): string | null }   //
 
 // ---- the kinds of value, each with its allowed range ---------------------------------------------------------------
 
-/** a whole number from `min` to `max` */
-const count = (value: number, note: string, min: number, max: number): Entry<number> => ({
-  value, note, problem: (v) => Number.isInteger(v) && v >= min && v <= max ? null : `must be a whole number from ${min.toLocaleString('en-US')} to ${max.toLocaleString('en-US')}`,
+/** a whole number from `min` up; `max` only where the thing measured has a real top (a percentage, a file name) */
+const count = (value: number, note: string, min: number, max?: number): Entry<number> => ({
+  value,
+  note,
+  problem: (v) => Number.isInteger(v) && v >= min && (max === undefined || v <= max) ? null : countProblem(min, max),
 });
+/** what is wrong with a whole number outside its range, naming the range */
+const countProblem = (min: number, max?: number) => {
+  const least = min.toLocaleString('en-US');
+  const most = max === undefined ? '' : ` to ${max.toLocaleString('en-US')}`;
+  return `must be a whole number from ${least}${most}`;
+};
 const SECOND = 1000, MINUTE = 60 * SECOND, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
 /** how a span of time is said in a message: "15 minutes", "5 seconds" */
 const span = (ms: number) => ms % DAY === 0 ? `${ms / DAY} days` : ms % HOUR === 0 ? `${ms / HOUR} h` : ms % MINUTE === 0 ? `${ms / MINUTE} min` : `${ms / SECOND} s`;
-/** a span of time in milliseconds, from `min` to `max` */
-const time = (value: number, note: string, min: number, max: number): Entry<number> => ({
-  value, note, problem: (v) => Number.isInteger(v) && v >= min && v <= max ? null : `must be a time in milliseconds from ${span(min)} to ${span(max)}`,
+/** the longest delay a Node timer holds, in milliseconds (about 24.8 days); a longer one fires at once */
+export const TIMER_MAX = 2 ** 31 - 1;
+/** the latest date a JavaScript Date holds, as a span in milliseconds; a longer one cannot be turned into a date */
+const DATE_MAX = 8.64e15;
+/** a span of time in milliseconds, from `min` up to what a timer holds, or to `max` where no timer is involved */
+const time = (value: number, note: string, min: number, max = TIMER_MAX): Entry<number> => ({
+  value,
+  note,
+  problem: (v) => Number.isInteger(v) && v >= min && v <= max ? null : timeProblem(min, max),
 });
+/** what is wrong with a span of time outside its range, naming the range */
+const timeProblem = (min: number, max: number) =>
+  `must be a time in milliseconds from ${span(min)} to ${max.toLocaleString('en-US')} ms`;
 /** text of `min` to `max` characters, with no spaces at either end */
 const text = (value: string, note: string, min: number, max: number, also?: (v: string) => string | null): Entry<string> => ({
   value, note, problem: (v) => typeof v !== 'string' || v.length < min || v.length > max ? `must be text of ${min} to ${max} characters` : v.trim() !== v ? 'must not start or end with a space' : also?.(v) ?? null,
@@ -165,11 +182,16 @@ const SPEC = {
     medium: text('Affects terms in the documents or the base case', 'What a Medium risk means in the deal memo.', 1, 160),
     low: text('No effect on terms', 'What a Low risk means in the deal memo.', 1, 160),
     riskWords: count(200, 'Most words in the write-up of one key risk in the deal memo. A longer one is sent back to '
-      + 'be shortened, and kept as the model wrote it if it stays long.', 50, 1000),
+      + 'be shortened, and kept as the model wrote it if it stays long.', 50),
     summaryWords: count(170, "Most words the model is asked to write in the memo's one-page summary; the summary and "
-      + "its table must still fit the memo's first page.", 50, 1000),
-    riskTitleWords: count(12, 'Most words the model is asked to use for the title of a risk in the deal memo.', 3, 50),
-    keyRisks: count(8, 'Most High and Medium risks written out in the body of the deal memo; every High risk is, and the rest go to its appendix.', 1, 20),
+      + "its table must still fit the memo's first page.", 50),
+    riskTitleWords: count(12, 'Most words the model is asked to use for the title of a risk in the deal memo.', 3),
+    keyRisks: count(
+      8,
+      'Most High and Medium risks written out in the body of the deal memo; every High risk is, ' +
+      'and the rest go to its appendix.',
+      1,
+    ),
   },
   north: {
     address: site('', "The North instance's address, like https://north.example.com. Empty until set."),
@@ -277,27 +299,31 @@ const SPEC = {
       'Documents given to one model call; a model reads only a handful of named documents well. ' +
         'A folder review reads this many at a time.',
       1,
-      20,
     ),
-    itemsPerCall: count(20, 'Most checklist items the standard model is given in one call on documents a check already has.', 1, 50),
-    checkBatch: count(4, 'Checklist items one run of the check agent works on together.', 1, 20),
+    itemsPerCall: count(
+      20,
+      'Most checklist items the standard model is given in one call on documents a check already ' +
+      'has.',
+      1,
+    ),
+    checkBatch: count(4, 'Checklist items one run of the check agent works on together.', 1),
     inputTokens: count(180_000, 'Most tokens one model call may send, documents included. Batches of items are '
       + 'sized to fit and a chat is compacted before it outgrows it. Documents are read by the service, so the app '
       + 'cannot count them: a call the service refuses as too long is asked again with fewer of its drafts\' tracked '
       + 'changes listed, while it lists any, then with fewer documents or items, whatever this says.',
-      4_000, 2_000_000),
+      4_000),
     outputTokens: count(32_000, 'Most tokens one model reply may hold. Sent with every call; work asked in batches is '
       + 'sized to fit, and a reply cut off anyway is asked again in smaller parts. A temporary hold until real reply '
-      + 'sizes are measured (docs/decisions.md).', 1_000, 200_000),
+      + 'sizes are measured (docs/decisions.md).', 1_000),
     storedFiles: count(500,
       "The app's own stored or locally cached model files. The least recently used go first.",
-      10, 5000),
+      10),
     unzippedMB: count(100,
       'Most megabytes (1,048,576 bytes) one part of a zip package (a Word, PowerPoint or Excel file) may unpack to, ' +
         'and all the parts read from one Word or PowerPoint file together. A file over it is named as unread and ' +
         'read again on the next run, never saved as having no text.',
-      1, 1000),
-    compactAt: count(125_000, 'Tokens at which a long conversation is compacted into a file.', 20_000, 180_000),
+      1),
+    compactAt: count(125_000, 'Tokens at which a long conversation is compacted into a file.', 20_000),
     compactShare: count(80, 'Percent of limits.inputTokens at which a long conversation is compacted, when that comes before limits.compactAt.', 30, 95),
     partShare: count(60, 'Percent of limits.outputTokens, and of limits.inputTokens, that a batch of items is sized to fill. The rest is margin: what an item takes is only estimated, and the prompt\'s own words and documents also count.', 20, 95),
     textShare: count(
@@ -307,26 +333,35 @@ const SPEC = {
       50,
       99,
     ),
-    checkReplyTokens: count(250, 'About how many tokens the standard model\'s reply on one checklist item takes (a place and its quote, or a finding written up), to size a check\'s batches.', 10, 5_000),
+    checkReplyTokens: count(
+      250,
+      'About how many tokens the standard model\'s reply on one checklist item takes (a place and ' +
+      'its quote, or a finding written up), to size a check\'s batches.',
+      10,
+    ),
     glanceReplyTokens: count(
       20,
       'The same for the fast model\'s quick look at one item, and for the standard model\'s check of one ' +
         'Already Asked? pair.',
       5,
-      1_000,
     ),
-    rewordReplyTokens: count(80, 'The same for one item\'s new wording on import.', 10, 2_000),
-    phraseReplyTokens: count(80, 'The same for one question to the counterparty drafted by Add all unresolved.', 10, 2_000),
-    ratingReplyTokens: count(25, 'The same for one finding\'s risk rating in the memo.', 5, 500),
-    charsPerToken: count(3, 'Characters taken as one token when the app counts the text it sends (English averages about four, so three counts on the high side).', 1, 8),
+    rewordReplyTokens: count(80, 'The same for one item\'s new wording on import.', 10),
+    phraseReplyTokens: count(80, 'The same for one question to the counterparty drafted by Add all unresolved.', 10),
+    ratingReplyTokens: count(25, 'The same for one finding\'s risk rating in the memo.', 5),
+    charsPerToken: count(
+      3,
+      'Characters taken as one token when the app counts the text it sends (English averages about ' +
+      'four, so three counts on the high side).',
+      1,
+    ),
     chatTurns: count(25,
       'About how many turns one run of the chat agent, in a chat or of the check agent on a batch of items, '
-      + 'takes before it answers with what it has. At least two, so that a run can use a tool and then answer.', 2, 100),
+      + 'takes before it answers with what it has. At least two, so that a run can use a tool and then answer.', 2),
     aiRetries: count(2,
       'Times an AI call that failed, or gave an empty reply, is asked again quietly before the failure is shown, '
       + 'and a busy or dropped model service is asked again as often by the OpenAI-compatible, Claude and cloud '
       + 'connectors (North uses limits.busyTries and limits.dropTries). '
-      + 'A service that cannot be reached is waited for instead.', 0, 5),
+      + 'A service that cannot be reached is waited for instead.', 0),
     askedCutoff: count(
       80,
       "Percent of an unresolved point's words (as the search index keeps them) that an open question must name " +
@@ -339,7 +374,7 @@ const SPEC = {
     ),
     searchCalls: count(15,
       'About how many calls one search run in a chat makes before it returns what it found.',
-      1, 50),
+      1),
     sameFolder: count(70, "Percent of what is recorded in a deal folder that a PC must find unchanged in its copy before what it does not find there (deleted, or a new version saved over it) leaves the deal for every PC. Below it, the PC takes away only what it had seen itself, so a PC with part of a folder takes nothing from the others.", 51, 100),
     samplePercent: count(10,
       'Percent of what the fast model passes in a check that the standard model checks again as a sample, '
@@ -347,111 +382,167 @@ const SPEC = {
       1, 100),
     sampleLeast: count(5,
       'The fewest passes the standard model checks again as a sample (all of them when fewer passed).',
-      1, 100),
+      1),
     searchPage: count(
       25,
       'Findings or questions one search of them gives the chat at a time; the chat asks for the next page. ' +
         'Documents come limits.docsPerCall a page.',
       5,
-      200,
     ),
-    folderDocs: count(200, 'A folder the chat is asked to read is always read whole, a batch of limits.docsPerCall at a time; one with more documents than this is started only once the person says so.', 8, 5000),
+    folderDocs: count(
+      200,
+      'A folder the chat is asked to read is always read whole, a batch of limits.docsPerCall at a ' +
+      'time; one with more documents than this is started only once the person says so.',
+      8,
+    ),
     describeAtOnce: count(4, 'Documents described at the same time in the background (one call each, a few at a '
-      + 'time so reading the deal is not held up).', 1, 20),
+      + 'time so reading the deal is not held up).', 1),
     sameAtOnce: count(4, 'Parts of the duplicate check, or of a list of points compared with the findings, asked at '
-      + 'the same time.', 1, 20),
-    folderAtOnce: count(3, 'Batches of a folder review the chat agent reads at the same time.', 1, 20),
+      + 'the same time.', 1),
+    folderAtOnce: count(3, 'Batches of a folder review the chat agent reads at the same time.', 1),
     checklistBatch: count(120, 'Most checklist items sent in one call when a list is brought in, reworded, merged or '
-      + 'phrased; fewer when the output limit is small, and halved after a cut-off.', 10, 1000),
+      + 'phrased; fewer when the output limit is small, and halved after a cut-off.', 10),
     sameBatch: count(3000, 'Most items asked about in one call of the duplicate check; a list this long or shorter is '
-      + 'asked about whole, so the model compares each item with every other.', 100, 20_000),
+      + 'asked about whole, so the model compares each item with every other.', 100),
     issuesBatch: count(400, 'Most points titled and compared with the findings in one call; a list of deal size is one '
-      + 'call.', 10, 5000),
-    memoRateBatch: count(40, 'Most open findings rated for the deal memo in one call.', 5, 500),
+      + 'call.', 10),
+    memoRateBatch: count(40, 'Most open findings rated for the deal memo in one call.', 5),
     heardBatch: count(50, 'Most responses the fast model is asked about in one call, to find which open findings each '
-      + 'could change.', 5, 500),
+      + 'could change.', 5),
     arrivals: count(100, 'Most new documents put to the fast model in one question, to find which findings and '
-      + 'items they could affect.', 10, 1000),
+      + 'items they could affect.', 10),
     sortPaths: count(150, 'Most document paths shown to the fast model in one call when it sorts out which documents '
-      + 'are reports.', 10, 1000),
+      + 'are reports.', 10),
     coreBest: count(100, "How many of a deal's best-ranked documents head the core set, and are described up front "
-      + '(not the pool the fast model picks from; that is limits.shortlist).', 10, 1000),
+      + '(not the pool the fast model picks from; that is limits.shortlist).', 10),
     titleWords: count(40, "How many words of a document's first page make its title in the search index. A change "
-      + 'applies to documents indexed after it; those already indexed keep their title until read again.', 5, 200),
+      + 'applies to documents indexed after it; those already indexed keep their title until read again.', 5),
     keywordsKept: count(30, 'Most search terms kept from the model\'s description of a document, and the most it is '
-      + 'asked for.', 5, 200),
+      + 'asked for.', 5),
     whyWords: count(20, 'Most words the model is asked to use for the one-sentence reason it gives with a suggested '
-      + 'answer.', 5, 200),
-    titleMax: count(300, 'Most characters in the title a person gives a finding.', 50, 1000),
+      + 'answer.', 5),
+    titleMax: count(300, 'Most characters in the title a person gives a finding.', 50),
     dealNameMax: count(120, 'Most characters in the name of a deal, "Project " included. A recovered copy adds '
       + ' (recovered) to its name.', 40, 255),
     folderLabelMax: count(60, "Most characters in a deal folder's label.", 20, 255),
     undoKept: count(200, 'Settled operations kept for Undo. The journal may hold 50 more before the oldest are '
-      + 'pruned; the last import of each deal is always kept.', 50, 5000),
-    auditEntries: count(200, "Most entries of a record's change history read for its audit trail.", 10, 100_000),
+      + 'pruned; the last import of each deal is always kept.', 50),
+    auditEntries: count(200, "Most entries of a record's change history read for its audit trail.", 10),
     putAwayKept: count(2000, 'Suggestions put away with Not this one that are remembered on a PC; past this many the '
-      + 'oldest come back as suggestions.', 100, 100_000),
+      + 'oldest come back as suggestions.', 100),
     folderChatsKept: count(30,
       'Folder reads the chat agent remembers (by conversation, folder and what it was read for), '
-      + 'for a run of the app; the least recent are forgotten, and read again if asked for.', 5, 1000),
-    openPdfsKept: count(20, 'Documents converted to PDF that are kept for the documents a person has open.', 1, 500),
-    historyTurns: count(6, 'Most recent messages of a chat sent to the model with the next question.', 1, 50),
+      + 'for a run of the app; the least recent are forgotten, and read again if asked for.', 5),
+    openPdfsKept: count(20, 'Documents converted to PDF that are kept for the documents a person has open.', 1),
+    historyTurns: count(6, 'Most recent messages of a chat sent to the model with the next question.', 1),
     describeTries: count(3,
       'Times a document the model cannot describe, or a look or read of it that cannot finish, is '
       + 'tried before it is left alone for good; it is still found by its path and its words. Later tries wait '
-      + 'timings.describeRest, then five times as long after each failure.', 1, 5),
+      + 'timings.describeRest, then five times as long after each failure.', 1),
     replyTries: count(5,
       'Times a reply to a person that could not be saved is tried again with its kept text before it '
-      + 'is held for the person to retry.', 1, 20),
+      + 'is held for the person to retry.', 1),
     logRetries: count(40, 'Times a Q&A log file that is busy (open elsewhere) is tried again, timings.logRetryEvery '
-      + 'apart, before the person is told.', 1, 1000),
+      + 'apart, before the person is told.', 1),
     recordTries: count(3,
       "Times a finished folder look's counts are written to the deal again after another PC's change "
-      + 'reached it first (timings.recordWait between tries).', 1, 20),
+      + 'reached it first (timings.recordWait between tries).', 1),
     busyTries: count(3, 'Times a call to the model service that says it is busy is made in all, the first included, '
-      + 'before the service counts as not reached.', 1, 10),
+      + 'before the service counts as not reached.', 1),
     dropTries: count(2, 'Times a call to the model service that lost its connection is made again before the '
-      + 'service counts as not reached.', 0, 10),
+      + 'service counts as not reached.', 0),
     stuckParts: count(3, 'Parts of a model call cut off even when asked alone, one after another, after which a run '
-      + 'stops asking.', 1, 20),
+      + 'stops asking.', 1),
     replanNow: count(10, 'Times a reply refused because another PC\'s change reached the folder first is planned again '
-      + 'at once while more changes keep arriving.', 1, 100),
+      + 'at once while more changes keep arriving.', 1),
     ssoTries: count(3, 'Times single sign-on opens by itself when its tokens are refused soon after they were taken, '
-      + 'before the person is asked to sign in.', 1, 20),
+      + 'before the person is asked to sign in.', 1),
   },
   timings: {
-    roundLapse: time(15 * MINUTE, 'A PC in a shared check that is quiet this long has gone; the others take its work.', 1 * MINUTE, 2 * HOUR),
-    roundRenew: time(5 * MINUTE, 'How often a PC in a shared check says it is still there.', 10 * SECOND, 1 * HOUR),
-    roundWatch: time(10 * SECOND, 'How often a PC in a shared check looks at the shared log.', 1 * SECOND, 5 * MINUTE),
-    roundRetryFirst: time(5 * SECOND, 'First wait before a failed piece of a shared check is tried again.', 1 * SECOND, 5 * MINUTE),
-    roundRetryMax: time(1 * MINUTE, 'Longest wait between tries of a failed piece of a shared check.', 1 * SECOND, 1 * HOUR),
-    modelWait: time(2 * MINUTE, 'How long a check, or start-up, keeps the person waiting while the model service does not answer, and how long a shared check waits on a sign-in before handing its part to the other PCs. Start-up and calls a person makes wait for a sign-in until it is done.', 10 * SECOND, 30 * MINUTE),
-    modelCall: time(10 * MINUTE, 'How long one request to the model service may take, reply included, before it counts as the service not being reached (the check then carries on later). No connector streams, so a long reply on a slow model must arrive whole within it.', 2 * MINUTE, 30 * MINUTE),
-    modelRetryEvery: time(5 * MINUTE, 'After that, how often the check tries again in the background.', 30 * SECOND, 2 * HOUR),
-    aiRetryWait: time(2 * SECOND, 'Wait before a failed AI call is asked again; it doubles each time (limits.aiRetries).', 1 * SECOND, 1 * MINUTE),
-    describeLapse: time(15 * MINUTE, "A PC's claim to describe a document lapses after this, unless renewed.", 1 * MINUTE, 2 * HOUR),
-    describeRenew: time(5 * MINUTE, 'How often a PC renews its claim while it describes.', 10 * SECOND, 1 * HOUR),
-    indexRetryFirst: time(5 * SECOND, 'First wait before indexing tries an unreachable data room again; it doubles each time.', 1 * SECOND, 5 * MINUTE),
-    folderIdle: time(30 * DAY, "A PC that has not read a deal folder this long counts as no longer used: another PC that reads the folder (limits.sameFolder) then takes out what that PC saw there and is gone, deleted or replaced. A PC that reads a folder says so at most once a day when nothing is new.", 1 * DAY, 365 * DAY),
-    indexRetryMax: time(15 * MINUTE, 'Longest wait between indexing tries.', 10 * SECOND, 2 * HOUR),
-    folderWait: time(2 * MINUTE, "As the app opens, how long it keeps looking for deal folders it cannot open (a slow network drive) before it says so.", 10 * SECOND, 30 * MINUTE),
-    folderRetryEvery: time(15 * SECOND, 'How often it looks again during that wait.', 1 * SECOND, 5 * MINUTE),
-    folderCheck: time(5 * MINUTE, "How often each PC lists the folders of its deals (names, sizes and dates; nothing is opened) to find documents added, changed or removed since they were read; closed deals are left out. Also done when a deal is opened and before each check.", 1 * MINUTE, 24 * HOUR),
-    checkFolderWait: time(2 * MINUTE, 'How long a check waits for documents it has just found in the data room to be read before it starts without them; they are checked once they are read.', 10 * SECOND, 30 * MINUTE),
+    roundLapse: time(
+      15 * MINUTE,
+      'A PC in a shared check that is quiet this long has gone; the others take its work.',
+      1 * MINUTE,
+    ),
+    roundRenew: time(5 * MINUTE, 'How often a PC in a shared check says it is still there.', 10 * SECOND),
+    roundWatch: time(10 * SECOND, 'How often a PC in a shared check looks at the shared log.', 1 * SECOND),
+    roundRetryFirst: time(5 * SECOND, 'First wait before a failed piece of a shared check is tried again.', 1 * SECOND),
+    roundRetryMax: time(1 * MINUTE, 'Longest wait between tries of a failed piece of a shared check.', 1 * SECOND),
+    modelWait: time(
+      2 * MINUTE,
+      'How long a check, or start-up, keeps the person waiting while the model service does not ' +
+      'answer, and how long a shared check waits on a sign-in before handing its part to the other ' +
+      'PCs. Start-up and calls a person makes wait for a sign-in until it is done.',
+      10 * SECOND,
+    ),
+    modelCall: time(
+      10 * MINUTE,
+      'How long one request to the model service may take, reply included, before it counts as the ' +
+      'service not being reached (the check then carries on later). No connector streams, so a ' +
+      'long reply on a slow model must arrive whole within it.',
+      2 * MINUTE,
+    ),
+    modelRetryEvery: time(5 * MINUTE, 'After that, how often the check tries again in the background.', 30 * SECOND),
+    aiRetryWait: time(
+      2 * SECOND,
+      'Wait before a failed AI call is asked again; it doubles each time (limits.aiRetries).',
+      1 * SECOND,
+    ),
+    describeLapse: time(
+      15 * MINUTE,
+      "A PC's claim to describe a document lapses after this, unless renewed.",
+      1 * MINUTE,
+    ),
+    describeRenew: time(5 * MINUTE, 'How often a PC renews its claim while it describes.', 10 * SECOND),
+    indexRetryFirst: time(
+      5 * SECOND,
+      'First wait before indexing tries an unreachable data room again; it doubles each time.',
+      1 * SECOND,
+    ),
+    folderIdle: time(
+      30 * DAY,
+      "A PC that has not read a deal folder this long counts as no longer used: another PC that " +
+      "reads the folder (limits.sameFolder) then takes out what that PC saw there and is gone, " +
+      "deleted or replaced. A PC that reads a folder says so at most once a day when nothing is " +
+      "new.",
+      1 * DAY,
+      DATE_MAX,   // only used as a date, never as a timer delay
+    ),
+    indexRetryMax: time(15 * MINUTE, 'Longest wait between indexing tries.', 10 * SECOND),
+    folderWait: time(
+      2 * MINUTE,
+      "As the app opens, how long it keeps looking for deal folders it cannot open (a slow network " +
+      "drive) before it says so.",
+      10 * SECOND,
+    ),
+    folderRetryEvery: time(15 * SECOND, 'How often it looks again during that wait.', 1 * SECOND),
+    folderCheck: time(
+      5 * MINUTE,
+      "How often each PC lists the folders of its deals (names, sizes and dates; nothing is " +
+      "opened) to find documents added, changed or removed since they were read; closed deals are " +
+      "left out. Also done when a deal is opened and before each check.",
+      1 * MINUTE,
+    ),
+    checkFolderWait: time(
+      2 * MINUTE,
+      'How long a check waits for documents it has just found in the data room to be read before ' +
+      'it starts without them; they are checked once they are read.',
+      10 * SECOND,
+    ),
     convertWait: time(2 * MINUTE,
       'How long converting one document to PDF (a Word, PowerPoint or spreadsheet file) may '
       + 'take before it counts as failed; a failed read is tried again the next time the document is read.',
-      10 * SECOND, HOUR),
+      10 * SECOND),
     describeRest: time(MINUTE, 'Wait after a document could not be described, before it is tried again (and five times '
-      + 'as long after each further failure; see limits.describeTries).', 10 * SECOND, HOUR),
+      + 'as long after each further failure; see limits.describeTries).', 10 * SECOND),
     processWait: time(5 * MINUTE, 'How long an uploaded file may be processed by the model service before it counts as '
-      + 'failed.', 10 * SECOND, HOUR),
+      + 'failed.', 10 * SECOND),
     recordWait: time(2 * SECOND,
-      "Wait before a finished folder look's counts are written to the deal again.", SECOND, MINUTE),
+      "Wait before a finished folder look's counts are written to the deal again.", SECOND),
     replyRetryFirst: time(5 * SECOND, 'First wait before a reply that could not be saved is tried again; it doubles '
-      + 'each time up to timings.replyRetryMax.', SECOND, MINUTE),
-    replyRetryMax: time(MINUTE, 'Longest wait between tries of a reply that could not be saved.', MINUTE, HOUR),
-    logRetryEvery: time(30 * SECOND, 'How often a busy Q&A log file is tried again (limits.logRetries).', SECOND, HOUR),
+      + 'each time up to timings.replyRetryMax.', SECOND),
+    replyRetryMax: time(MINUTE, 'Longest wait between tries of a reply that could not be saved.', MINUTE),
+    logRetryEvery: time(30 * SECOND, 'How often a busy Q&A log file is tried again (limits.logRetries).', SECOND),
   },
   lists: {
     searchFiller: words([
@@ -561,7 +652,12 @@ page pages www http https com`.split(/\s+/),
   desktop: {
     sharedFolder: text('Punchlist', "The folder inside the person's OneDrive that holds the team's shared records; every PC must use the same name.", 1, 64, folderName),
     teamFolderLink: link('', "The share link of the team's Punchlist folder (Share > Copy link in OneDrive). When set, a PC with no Punchlist folder offers to open it, so the person can choose Add shortcut to My files. Empty until set."),
-    trimEvery: time(10 * MINUTE, "How often each PC checks the model service's file store and removes the least recently used files over the limit.", 1 * MINUTE, 24 * HOUR),
+    trimEvery: time(
+      10 * MINUTE,
+      "How often each PC checks the model service's file store and removes the least recently used " +
+      "files over the limit.",
+      1 * MINUTE,
+    ),
   },
 };
 
