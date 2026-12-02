@@ -7,7 +7,7 @@ import { StoreKeeper } from '../../src/backend/storeKeeper';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { agentReply, answerOn, AGENT_ANSWER, HYBRID_RESULT, SEARCH_RESULT } from './connectorAgentKit';
 import { fakeServer } from './openaiStandIn';
-import { asData } from '../../src/backend/documentData';
+import { TRANSCRIPT_PREFIX, asData } from '../../src/backend/documentData';
 
 const MODELS = { fast: 'small-model', standard: 'mid-model', thorough: 'large-model' };
 const svc = (api: ReturnType<typeof fakeServer>, more: Partial<Parameters<typeof openAiService>[0]> = {}) => openAiService({ base: 'https://models.example/v1/', key: 'k1', models: MODELS, fetch: api.fetch, maxRetries: 0, retryMs: 1, ...more });
@@ -202,6 +202,15 @@ describe('the OpenAI-compatible connector', () => {
     const part = JSON.stringify(api.sent[0].body);
     const fenced = asData(planted, 'Document "doc_2__Note.txt"');
     expect(part).toContain(JSON.stringify(fenced).slice(1, -1));
+  });
+
+  it('the conversation file of a compacted chat goes in the message as it is, not fenced', async () => {
+    const api = fakeServer({ answer: (s) => ({ text: s.said }) });
+    const s = svc(api, { route: 'azure' });
+    const name = `${TRANSCRIPT_PREFIX}abc.txt`;
+    const transcript = await s.upload({ name, bytes: text('Person: answer in bullets') });
+    const sent = await s.complete({ model: 'fast', prompt: 'q', files: [transcript] });
+    expect(sent).toBe(`Document "${name}":\nPerson: answer in bulletsq`);
   });
 
   it('on chat completions, which names only PDFs by file id, a text document is kept here and goes in the message as text', async () => {

@@ -23,7 +23,7 @@
  */
 import type { ModelService } from './service';
 import { credentialFrom, type SignInToken } from './signInToken';
-import { asData } from './documentData';
+import { documentText } from './documentData';
 import { inlineDocuments } from './inlineDocuments';
 import type { Converter } from './convert';
 import { storable } from './claude';
@@ -154,7 +154,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
   const inputParts = (files: string[] | undefined, text: string) => {
     const documents = inline?.parts(files, (file) => file.type === 'application/pdf'
       ? { type: 'input_file', filename: file.name, file_data: `data:application/pdf;base64,${file.data}` }
-      : { type: 'input_text', text: asData(file.data, `Document "${file.name}"`) });
+      : { type: 'input_text', text: documentText(file.name, file.data) });
     const parts = documents ?? (files ?? []).map((id) => ({ type: 'input_file', file_id: id }));
     return [...parts, { type: 'input_text', text }];
   };
@@ -162,7 +162,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
   const chatFilePart = (id: string) => {
     const kept = local.get(id);
     if (!kept) return { type: 'file', file: { file_id: id } };
-    return { type: 'text', text: asData(kept.text, `Document "${kept.name}"`) };
+    return { type: 'text', text: documentText(kept.name, kept.text) };
   };
   const chatParts = (files: string[] | undefined, text: string) =>
     [...(files ?? []).map(chatFilePart), { type: 'text', text }];

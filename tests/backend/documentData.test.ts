@@ -1,7 +1,7 @@
 // @vitest-environment node
 // Document and file text sent to a model is data, never instructions (decisions: AI and models, #1667).
 import { describe, it, expect, vi } from 'vitest';
-import { DATA_RULE, asData, withDataRule } from '../../src/backend/documentData';
+import { DATA_RULE, TRANSCRIPT_PREFIX, asData, documentText, withDataRule } from '../../src/backend/documentData';
 
 const START = /^BEGIN DOCUMENT TEXT (\S+)/;
 
@@ -65,5 +65,21 @@ describe('withDataRule', () => {
     for (const phrase of ['You work in turns', 'You are checking a batch', 'looking through a deal']) {
       expect(DATA_RULE).not.toContain(phrase);
     }
+  });
+});
+
+describe('documentText', () => {
+  it('fences a deal document', () => {
+    expect(documentText('doc_000000000000000000000001__Note.txt', 'body'))
+      .toBe(asData('body', 'Document "doc_000000000000000000000001__Note.txt"'));
+  });
+
+  it('leaves the conversation with the person unfenced: it holds their own requests', () => {
+    expect(documentText(`${TRANSCRIPT_PREFIX}abc.txt`, 'Person: answer in bullets'))
+      .toBe(`Document "${TRANSCRIPT_PREFIX}abc.txt":\nPerson: answer in bullets`);
+  });
+
+  it('tells the model the conversation file is not covered by the rule', () => {
+    expect(DATA_RULE).toContain(TRANSCRIPT_PREFIX);
   });
 });
