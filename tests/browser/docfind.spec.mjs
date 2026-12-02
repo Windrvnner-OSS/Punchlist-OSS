@@ -96,6 +96,16 @@ const waitCount = (page, text) => page.waitForFunction(
 }
 {
   const { ctx, page } = await openSource(browser, { bytes: THREE, quote: 'Cash sweep' });
+  await page.keyboard.press('Control+f');
+  await page.waitForSelector('.docfind #doc-find');
+  const edges = await page.evaluate(() => ({
+    pill: document.querySelector('.docfind').getBoundingClientRect().right,
+    paper: document.querySelector('.docbody .page.pdf').getBoundingClientRect().right }));
+  say('the pill sits within the paper, not over its edge', edges.pill <= edges.paper, JSON.stringify(edges));
+  await ctx.close();
+}
+{
+  const { ctx, page } = await openSource(browser, { bytes: THREE, quote: 'Cash sweep' });
   await page.fill('#pask', 'a question');
   await page.focus('#pask');
   await page.keyboard.press('Control+f');

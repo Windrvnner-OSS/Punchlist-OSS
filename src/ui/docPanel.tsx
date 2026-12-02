@@ -50,6 +50,7 @@ function placePage(root: HTMLElement, zoom: number, anchor: RefObject<NavAnchor 
   page.style.setProperty('--pw', zoomedWidth + 'px');
   page.style.setProperty('--pl', left + 'px');
   page.style.setProperty('--z', String(zoom));
+  root.style.setProperty('--find-right', Math.max(FIND_GAP, root.clientWidth - (left + zoomedWidth) + FIND_GAP) + 'px');
   const nav = root.querySelector<HTMLElement>('.docnav');
   if (nav) placeNav(root, nav, { width, minLeft, pageWidth }, anchor);
 }
@@ -60,6 +61,9 @@ function placePage(root: HTMLElement, zoom: number, anchor: RefObject<NavAnchor 
  * sits centered over the page at actual size when reading mode opens (or the window changes), 12px in from the page's
  * edges, and the document's name gives way before the bar passes the page's left edge.
  */
+/** Pixels between the find pill and the paper's right edge (the pill sits on the paper, as far as it fits). */
+const FIND_GAP = 16;
+
 function placeNav(root: HTMLElement, nav: HTMLElement, stage: { width: number; minLeft: number; pageWidth: number },
   anchor: RefObject<NavAnchor | null>) {
   const { width, minLeft, pageWidth } = stage;
@@ -314,7 +318,7 @@ export function DocPanel({ dealId, docs, index, aside, headed }: {
           pick={menus.pickDoc} />}
         {menus.draftsOpen && <DraftsMenu drafts={drafts} docId={current.docId} pick={menus.openDraft} />}
       </div>
-      {find.open && <FindPill find={find} />}
+      {find.open && pages.url && <FindPill find={find} />}
       <PageControls shown={pages.shown} total={pages.pageCount} paged={paged}
         zoom={zoom} turn={pages.turn} zoomBy={zoomBy} />
     </aside>

@@ -77,9 +77,6 @@ export function useFind(url: string | null, pageCount: number | null, shown: num
       stale = true;
     };
   }, [open, query, url, pageCount, reader]);
-  useEffect(() => {
-    if (!url) setOpen(false);        // a document with no pages to search has no find
-  }, [url]);
   useFindEvents(setOpen);
   const step = (direction: 1 | -1) => {
     const to = stepMatch(matches.length, at, direction);
@@ -123,4 +120,27 @@ export function FindPill({ find }: { find: ReturnType<typeof useFind> }) {
         onClick={() => find.setOpen(false)}><Icon name="close" size={15} /></button>
     </div>
   );
+}
+
+/** Escape closes the find pill, wherever the cursor is; true when it was open and has been told to close. */
+export function closeFindOnEscape(e: KeyboardEvent, typing: boolean, target: HTMLElement): boolean {
+  const open = !!document.querySelector('.docfind');
+  if (e.key !== 'Escape' || !open || (typing && target.id !== 'doc-find' && target.id !== 'pask')) return false;
+  document.dispatchEvent(new CustomEvent('doc-find-close'));
+  return true;
+}
+
+/**
+ * Ctrl or Cmd F finds in the open document (the window has no menu to do it), not under a menu or from another field;
+ * true when it opened the pill.
+ */
+export function openFindOnCtrlF(e: KeyboardEvent, reading: boolean, typing: boolean, target: HTMLElement): boolean {
+  const asked = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f';
+  if (!asked || !reading || (typing && target.id !== 'doc-find') || !document.querySelector('.docbody .page.pdf')) {
+    return false;
+  }
+  if (document.querySelector('[role="menu"], [data-menu]')) return false;
+  e.preventDefault();
+  document.dispatchEvent(new CustomEvent('doc-find'));
+  return true;
 }
