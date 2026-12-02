@@ -100,6 +100,11 @@ export function duplicateRows(
 /** What an import says of the rows it left out as repeats, to put after its counts. */
 const leftOutNote = (count: number) => (count ? ` · ${count} left out` : '');
 
+/** What an import that wrote nothing says: the file matches the log, or every row it held was left out as a repeat. */
+const unchangedMessage = (leftOut: number) => (
+  leftOut ? `Nothing added${leftOutNote(leftOut)}` : 'Nothing in the file differs from the log'
+);
+
 export const ImportQuestions = define({
   name: 'ImportQuestions',
   description: 'Bring in the rows of a Q&A log as questions, merging them with existing ones or adding them all',
@@ -224,11 +229,7 @@ export const ImportQuestions = define({
     const wroteFindings = [...findings.keys()].map((id) => findingOriginals.get(id)!);
     const updated = restore.length; const back = restored.map((t) => t.id);
     const restoredNote = back.length ? ` · ${back.length} restored` : '';
-    if (!upserts.length) {
-      const none = 'Nothing in the file differs from the log';
-      const message = repeats.size ? `Nothing added${leftOutNote(repeats.size)}` : none;
-      return ok({ upserts: [], audit: [], message });
-    }
+    if (!upserts.length) return ok({ upserts: [], audit: [], message: unchangedMessage(repeats.size) });
     const add = [...created, ...back].map((id) => ({ kind: 'question' as const, id }));
     return ok({
       dealId: d.id, upserts, audit,
