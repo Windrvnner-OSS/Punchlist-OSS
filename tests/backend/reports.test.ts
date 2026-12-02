@@ -17,6 +17,7 @@ vi.mock('../../src/control', async (original) => {
   return { ...actual, control: { ...actual.control, limits } };
 });
 import { control } from '../../src/control';
+import type { Unusable } from '../../src/backend/agentKit';
 import {
   sweep,
   stateOf,
@@ -26,7 +27,7 @@ import {
 } from '../../src/backend/reports';
 import type { DocRecord } from '../../src/backend/documents';
 import { room, where, ISSUES, SCOPE, reportId, sortReply, readReply, kit, raisedTitles, all } from './reportsFixtures';
-import { setup, deal, val, itemsIn, OK, Mem, clauseChanges, wasLines, type Call } from './reviewKit';
+import { setup, deal, val, itemsIn, OK, Mem, clauseChanges, wasLines, NOT_GIVEN, type Call } from './reviewKit';
 import { reportCandidates } from '../../src/backend/reportsKit';
 import { fromStoreName } from '../../src/backend/storeKeeper';
 import type { Finding } from '../../src/domain/model';
@@ -843,7 +844,7 @@ function setupReports(
 describe('third-party reports by their permanent ids (#1162)', () => {
   it('the sort lists each file by its docId, and a reply naming an id it was not shown is refused', async () => {
     const docs = room().slice(0, 3);
-    const asked: { prompt: string; unusable?: (text: string) => boolean | Promise<boolean> }[] = [];
+    const asked: { prompt: string; unusable?: Unusable }[] = [];
     const { k } = kit(docs);
     const ask = k.ask;
     k.ask = (input, keys) => {
@@ -855,8 +856,9 @@ describe('third-party reports by their permanent ids (#1162)', () => {
     expect(sort.prompt).toContain(`${docs[0].docId}: ${where(docs[0])}`);
     expect(sort.prompt).not.toMatch(/^\d+: /m);
     expect(await sort.unusable!(JSON.stringify({ reports: [docs[1].docId], unsure: [] }))).toBe(false);
-    expect(await sort.unusable!(JSON.stringify({ reports: [docs[1].docId.toUpperCase()], unsure: [] }))).toBe(true);
-    expect(await sort.unusable!(JSON.stringify({ reports: [2], unsure: [] }))).toBe(true);
+    const upper = JSON.stringify({ reports: [docs[1].docId.toUpperCase()], unsure: [] });
+    expect(await sort.unusable!(upper)).toMatch(NOT_GIVEN);
+    expect(await sort.unusable!(JSON.stringify({ reports: [2], unsure: [] }))).toMatch(NOT_GIVEN);
   });
 });
 
@@ -1196,9 +1198,9 @@ describe('a report read names the deal\'s findings by their ids (#1162)', () => 
       await sweep(k);
       const unusable = calls.find((c) => c.kind === 'report')!.unusable!;
       const reply = (row: object) => JSON.stringify({ advisor: 'Counsel', issues: [row] });
-      expect(await unusable(reply({ covered: 'F1' }))).toBe(true);
-      expect(await unusable(reply({ title: 'T', earlier: 'f_9' }))).toBe(true);
-      expect(await unusable(reply({ covered: 'f_open ' }))).toBe(true);
+      expect(await unusable(reply({ covered: 'F1' }))).toMatch(NOT_GIVEN);
+      expect(await unusable(reply({ title: 'T', earlier: 'f_9' }))).toMatch(NOT_GIVEN);
+      expect(await unusable(reply({ covered: 'f_open ' }))).toMatch(NOT_GIVEN);
       expect(await unusable(reply({ covered: 'f_open' }))).toBe(false);
       expect(await unusable(reply({ title: 'T', earlier: 'f_closed', covered: '' }))).toBe(false);
       // and the words of the reply are held to the same ids (docsUnusable's `shown`)
