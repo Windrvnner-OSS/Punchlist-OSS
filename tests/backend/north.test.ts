@@ -144,7 +144,18 @@ describe('asking', () => {
     } }); close = north.close;
     const svc = northService({ address: north.address, token: tokenHolder({ waitMs: 2000, token: 'good-token' }), models: TIERS, sleep: async () => {}, pollMs: 1, hostedTools });
     const clock = () => '2026-11-15T09:00:00.000Z'; const DOC = { docId: 'doc_1', hash: 'h', name: 'Credit Agreement.pdf', folder: 'vdr', rel: 'Credit Agreement.pdf', size: 1, pages: 3 };
-    const ai = nodeAi({ service: svc, docs: { records: () => [DOC], wanted: async () => [{ docId: 'doc_1', name: DOC.name, read: () => text('The lock-up ratio is 1.25x.') }] }, keeper: new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock }), repo: memRepo(clock), clock, toolCalls: mode });
+    const ai = nodeAi({
+      service: svc,
+      docs: {
+        attachedRoom: () => 'Attachments',
+        records: () => [DOC],
+        wanted: async () => [{ docId: 'doc_1', name: DOC.name, read: () => text('The lock-up ratio is 1.25x.') }],
+      },
+      keeper: new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock }),
+      repo: memRepo(clock),
+      clock,
+      toolCalls: mode,
+    });
     const r = await ai.answer({ dealId: 'd1', message: 'What is the lock-up ratio?', history: [], model: 'standard', attachments: [{ doc: DOC.name, docId: 'doc_1' }] });
     return { north, r, turns: north.chats.filter((b) => b.conversation || (b.messages ?? []).some((m) => m.role === 'system' && String(m.content).includes('call one tool'))) };
   }

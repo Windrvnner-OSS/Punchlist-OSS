@@ -39,6 +39,7 @@ import { isReading, dealUiOnRouteChange, routeFromHash, dealHash, dealTwinLabels
 import { initialDealFromHash } from '../app/dealUi';
 import { num } from './counts';
 import { bindTipTime } from './tip';
+import { closeFindOnEscape, openFindOnCtrlF } from './docFind';
 import { openNewDeal } from '../app/dealFolders';
 import { BootFailed } from './bootFailed';
 
@@ -90,6 +91,7 @@ function Shell() {
         if (t) { e.preventDefault(); void undoFromNotice(store, t); }
         return;
       }
+      if (closeFindOnEscape(e, typing, t)) return;     // Escape closes the find pill first, then the document
       // Escape closes the document; from the composer too, where it has no other meaning
       if (e.key === 'Escape' && isReading(st) && (!typing || t.id === 'pask')) { closeDocument(store); return; }
       // and the finding or question open beside the conversation
@@ -100,6 +102,7 @@ function Shell() {
       if ((e.key === 'PageUp' || e.key === 'PageDown') && isReading(st) && !typing && !document.querySelector('[role="menu"], [data-menu]')) { if (document.querySelector('#page-next')) { e.preventDefault(); document.dispatchEvent(new CustomEvent('page-key', { detail: e.key === 'PageDown' ? 1 : -1 })); } return; }
       // Ctrl + and Ctrl − zoom the page, not the whole window, and Ctrl 0 puts it back to its own size
       if ((e.ctrlKey || e.metaKey) && !e.altKey && isReading(st) && ['=', '+', '-', '_', '0'].includes(e.key)) { e.preventDefault(); document.dispatchEvent(new CustomEvent('page-zoom', { detail: e.key === '0' ? 0 : e.key === '-' || e.key === '_' ? -1 : 1 })); return; }
+      if (openFindOnCtrlF(e, isReading(st), typing, t)) return;
       // Up and Down move through the queue, but never away from an open form (an edit, a closing note): that would throw it away
       if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !typing && !e.defaultPrevented && !document.querySelector('[role="menu"], [data-menu], [data-holds-work]') && document.body.classList.contains('queued')) { const b = document.querySelector<HTMLElement>(`.qarrows [data-qstep="${e.key === 'ArrowDown' ? 1 : -1}"]`); if (b) { e.preventDefault(); if (!(e.repeat && b.hasAttribute('data-wraps'))) b.click(); } }   // a held key stops at the end rather than cycling round
     };

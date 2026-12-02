@@ -60,7 +60,7 @@ function setup(turn: (c: Call, n: number) => unknown, options: Partial<AiOptions
   (svc as { converse?: unknown }).converse = undefined;
   const keeper = new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock });
   const repo = memRepo(clock);
-  const docs = { records: () => [MEMO], wanted: async () => [] };
+  const docs = { attachedRoom: () => 'Attachments', records: () => [MEMO], wanted: async () => [] };
   const ai = nodeAi({ service: svc, keeper, repo, clock, docs, width: 8, searchPage: 25, ...options });
   return { ai, repo, turns };
 }

@@ -33,7 +33,15 @@ describe('a check whose PCs have all gone', () => {
 
   it('the look over deals leaves a left check alone while this PC is indexing the deal, and finishes it once indexing is done', async () => {
     const shared = new Mem(); const recs = { d1: [doc(1, 'Credit agreement.pdf'), doc(2, 'Term sheet.pdf')] }; let busy = false;
-    const docs: AiDocs = { records: (d) => (recs as Record<string, typeof recs.d1>)[d] ?? [], wanted: async (d, ids) => recs.d1.filter((r) => ids.includes(r.docId)).map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) })), indexing: () => busy };
+    const docs: AiDocs = {
+      attachedRoom: () => 'Attachments',
+      records: (d) => (recs as Record<string, typeof recs.d1>)[d] ?? [],
+      wanted: async (d, ids) =>
+        recs.d1
+          .filter((r) => ids.includes(r.docId))
+          .map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) })),
+      indexing: () => busy,
+    };
     const s = setup(okAll, recs, { shared, installId: 'pc', checklist: () => LIST, batch: 1, docs, timing: { watch: 20, renew: 50 } });
     await deal(s.repo); val(await s.ai.firstPass('d1'));
     busy = true; const id = leftRound(shared, 'deep', recs.d1.map((r) => r.docId));

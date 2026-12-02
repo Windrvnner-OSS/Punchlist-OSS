@@ -223,7 +223,7 @@ it('quietly retries a transient transport failure from one merge selection', asy
   const waiting = new Promise<void>((resolve) => { continueRetry = resolve; });
   const sleep = vi.fn(() => waiting);
   const backend = nodeAi({
-    service, repo, docs: { records: () => [], wanted: async () => [] },
+    service, repo, docs: { attachedRoom: () => 'Attachments', records: () => [], wanted: async () => [] },
     keeper: new StoreKeeper(service, repo.local), retry: { sleep },
   });
   store.services.ai.merge = backend.merge;
