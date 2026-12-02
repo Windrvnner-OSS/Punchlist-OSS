@@ -477,8 +477,15 @@ export function nodeDocuments(o: DocumentsOptions) {
     if (l.tried !== undefined && d.summary === undefined && l.tried >= (d.undescribed?.tries ?? 0)) d.undescribed = { tries: l.tried, at: l.at };     // a failed try to say what it is: the highest count, and when
     docs.set(l.docId, d);
   }
-  /** what the lines of a deal come to, kept until they change; `room` is found when first asked (`roomOf`) */
   /** what a deal's lines come to, kept until they change; `room` is found when first asked (`roomOf`) */
+  type Snapshot = {
+    sizes: string;
+    docs: Map<string, DocRecord>;
+    sight: Sight;
+    reads: Reads;
+    shuts: Shuts;
+    room?: string;
+  };
   /**
    * the name the deal's attached folder is shown by (#1678), over the records the listing gives, those taken off the
    * deal included; kept with the snapshot, so it is found again whenever the lines change
