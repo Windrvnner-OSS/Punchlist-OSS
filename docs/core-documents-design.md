@@ -97,8 +97,8 @@ shows what is directly in one folder (its subfolders with the number of document
 summaries and draft families), `find` searches the whole data room by names, paths and summaries, a page at a time, and
 `read` attaches documents so the model reads them whole. Neither listing ever shows a document's text. The model answers
 each item as satisfied, a finding or a gap, naming the places it rests on; code keeps a place only where a document
-the model was given stands, and the standard model then judges each item on the documents cited. Its only stop is the
-run's turn cap (`limits.chatTurns`, 25); an item the agent leaves out, or never reaches, is a gap with its search trail,
+the model was given stands, and the standard model then judges each item on the documents cited. Its only stops are the
+run's turn cap (`limits.chatTurns`, 25) and the same call failing twice; an item the agent leaves out, or never reaches, is a gap with its search trail,
 and a run that fails leaves its items not settled, never gaps. Documents in a folder this person may not open are never
 listed or read; an item whose search could only have been answered there is held back, naming the folder.
 
