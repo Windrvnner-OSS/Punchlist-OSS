@@ -49,8 +49,33 @@ export async function openReading(
   await page.goto(URL + `#finding-${id}-${fid}`); await page.waitForSelector('.opening');
   await page.click('.opening .ref .rb'); await page.waitForSelector('.docpanel');
   await page.waitForSelector(pdf ? '.docbody .page.pdf.ready' : '.docbody .page:not(.ph-page)', { timeout: 20000 });
+  await layoutSettled(page);
   return { ctx, page, id, fid };
 }
+
+/**
+ * Waits until the panel and its controls have stopped moving. The panel slides in over 420 ms and the controls move a
+ * fraction of a pixel with it, after the page is drawn; a position taken before that rounds either way (#669). A
+ * control that never stops moving fails with a message instead of waiting out the test timeout.
+ */
+export const layoutSettled = (page) => page.evaluate(() => new Promise((resolve, reject) => {
+  const places = () => ['.docpanel', '.docnav', '.pgstack', '#zoom-in', '#doc-close', '#page-next']
+    .map((selector) => document.querySelector(selector)?.getBoundingClientRect().left).join('|');
+  const started = performance.now();
+  let last = places();
+  let since = started;
+  const check = () => {
+    const now = places();
+    if (now !== last) {
+      last = now;
+      since = performance.now();
+    }
+    if (performance.now() - since >= 250) resolve();
+    else if (performance.now() - started > 3000) reject(new Error(`layout never settled: ${now}`));
+    else requestAnimationFrame(check);
+  };
+  check();
+}));
 
 export const bar = (page) => page.evaluate(() => {
   const text = (selector) => document.querySelector(selector)?.textContent;
