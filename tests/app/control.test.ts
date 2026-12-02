@@ -37,32 +37,52 @@ describe('the control file', () => {
   });
 
   it('names a value out of range, and the range it may take', () => {
-    expect(checkControl(edited((c) => { c.limits.docsPerCall = 80; }))).toEqual(['limits.docsPerCall must be a whole number from 1 to 20.']);
-    expect(checkControl(edited((c) => { c.timings.modelWait = 5; }))).toEqual(['timings.modelWait must be a time in milliseconds from 10 s to 30 min.']);
+    expect(checkControl(edited((c) => { c.limits.docsPerCall = 0; })))
+      .toEqual(['limits.docsPerCall must be a whole number from 1.']);
+    expect(checkControl(edited((c) => { c.timings.modelWait = 5; })))
+      .toEqual(['timings.modelWait must be a time in milliseconds from 10 s.']);
     expect(checkControl(edited((c) => { c.blackline.pipeline = 'C'; }))).toEqual(["blackline.pipeline must be one of 'A', 'B'."]);
     expect(checkControl(edited((c) => { c.firm.name = ''; }))[0]).toMatch(/^firm\.name must be text of 1 to 80/);
     expect(checkControl(edited((c) => { c.firm.name = 'Contoso '; }))).toEqual(['firm.name must not start or end with a space.']);
   });
 
-  it('keeps the file-store default and the inclusive whole-number range', () => {
+  it('keeps the file-store default and its least, with no most', () => {
     expect(control.limits.storedFiles).toBe(500);
-    for (const value of [10, 5000]) {
+    for (const value of [10, 5000, 1_000_000]) {
       expect(checkControl(edited((c) => { c.limits.storedFiles = value; }))).toEqual([]);
     }
-    for (const value of [9, 10.5, 5001]) {
+    for (const value of [9, 10.5]) {
       expect(checkControl(edited((c) => { c.limits.storedFiles = value; })))
-        .toEqual(['limits.storedFiles must be a whole number from 10 to 5,000.']);
+        .toEqual(['limits.storedFiles must be a whole number from 10.']);
     }
   });
 
-  it('ships the unzipped-size guard at 100 MB, any whole number of MB from 1 to 1,000', () => {
+  it('invents no most: only a percentage or a file name length refuses a very large whole number', () => {
+    const kept = [
+      'limits.compactShare', 'limits.partShare', 'limits.textShare', 'limits.sameFolder', 'limits.samplePercent',
+      'limits.askedCutoff', 'limits.dealNameMax', 'limits.folderLabelMax',
+    ];
+    const refused: string[] = [];
+    for (const [group, values] of Object.entries(control)) {
+      for (const [key, value] of Object.entries(values)) {
+        if (typeof value !== 'number') continue;
+        const problems = checkControl(edited((c) => { c[group][key] = 1_000_000_000; }));
+        // its own range, not a cross-check with another value
+        const own = problems.filter((problem) => problem.startsWith(`${group}.${key} must be a `));
+        if (own.length) refused.push(`${group}.${key}`);
+      }
+    }
+    expect(refused.sort()).toEqual(kept.sort());
+  });
+
+  it('ships the unzipped-size guard at 100 MB, any whole number of MB from 1 up', () => {
     expect(control.limits.unzippedMB).toBe(100);
-    for (const value of [1, 1000]) {
+    for (const value of [1, 1000, 5000]) {
       expect(checkControl(edited((c) => { c.limits.unzippedMB = value; }))).toEqual([]);
     }
-    for (const value of [0, 1.5, 1001]) {
+    for (const value of [0, 1.5]) {
       expect(checkControl(edited((c) => { c.limits.unzippedMB = value; })))
-        .toEqual(['limits.unzippedMB must be a whole number from 1 to 1,000.']);
+        .toEqual(['limits.unzippedMB must be a whole number from 1.']);
     }
   });
 
@@ -77,29 +97,38 @@ describe('the control file', () => {
     }
   });
 
-  it('ships the sample at 10 percent of the passes, at least 5, whole numbers from 1 to 100 (#1553)', () => {
+  it('ships the sample at 10 percent of the passes, at least 5, whole numbers (#1553)', () => {
     expect([control.limits.samplePercent, control.limits.sampleLeast]).toEqual([10, 5]);
-    for (const key of ['samplePercent', 'sampleLeast'] as const) {
-      for (const value of [1, 50, 100]) {
-        expect(checkControl(edited((c) => { c.limits[key] = value; }))).toEqual([]);
-      }
-      for (const value of [0, 101, 2.5]) {
-        expect(checkControl(edited((c) => { c.limits[key] = value; })))
-          .toEqual([`limits.${key} must be a whole number from 1 to 100.`]);
-      }
+    for (const value of [1, 50, 100]) {
+      expect(checkControl(edited((c) => { c.limits.samplePercent = value; }))).toEqual([]);
+    }
+    for (const value of [0, 101, 2.5]) {
+      expect(checkControl(edited((c) => { c.limits.samplePercent = value; })))
+        .toEqual(['limits.samplePercent must be a whole number from 1 to 100.']);
+    }
+    for (const value of [1, 500]) {
+      expect(checkControl(edited((c) => { c.limits.sampleLeast = value; }))).toEqual([]);
+    }
+    for (const value of [0, 2.5]) {
+      expect(checkControl(edited((c) => { c.limits.sampleLeast = value; })))
+        .toEqual(['limits.sampleLeast must be a whole number from 1.']);
     }
   });
 
   it('keeps the per-run allowances of the chat agent and the checks as the only call limits', () => {
     expect([control.limits.chatTurns, control.limits.searchCalls]).toEqual([25, 15]);
     expect(Object.keys(control.limits)).not.toContain('checkSearchCalls');
-    expect(checkControl(edited((c) => { c.limits.searchCalls = 51; })))
-      .toEqual(['limits.searchCalls must be a whole number from 1 to 50.']);
+    expect(checkControl(edited((c) => { c.limits.searchCalls = 0; })))
+      .toEqual(['limits.searchCalls must be a whole number from 1.']);
   });
 
   it('reports every problem at once, and a value missing or of the wrong kind', () => {
     const problems = checkControl(edited((c) => { c.limits.chatTurns = 1; delete c.limits.searchCalls; c.lists.searchFiller = 'agreement'; }));
-    expect(problems).toEqual(['limits.chatTurns must be a whole number from 2 to 100.', 'limits.searchCalls is missing.', 'lists.searchFiller must list 0 to 2000 entries.']);
+    expect(problems).toEqual([
+      'limits.chatTurns must be a whole number from 2.',
+      'limits.searchCalls is missing.',
+      'lists.searchFiller must list 0 to 2000 entries.',
+    ]);
   });
 
   it('binds a cloud sign-in to the address and sign-in fields, not to the model IDs', () => {
