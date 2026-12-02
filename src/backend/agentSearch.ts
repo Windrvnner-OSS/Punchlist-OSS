@@ -23,8 +23,11 @@ const LABEL = {
 export type What = keyof typeof LABEL;
 
 /** what a search asks for: of what, which page of it, and the query's words as they are compared */
-/** `pastTheEnd`: how many of the kinds searched had no such page, counted as their result is put together */
-interface Asked { what: What; page: number; words: Set<string>; pastTheEnd: number }
+/**
+ * `pastTheEnd` and `shown`: how many of the kinds searched had no such page, and how many listed something, counted as
+ * their result is put together
+ */
+interface Asked { what: What; page: number; words: Set<string>; pastTheEnd: number; shown: number }
 /** what one search found, as it is put together: for the main session, for the step's result, and for the step */
 interface Report { out: string[]; said: string[]; found: { where: string; quote: string }[] }
 /** the records of each deal, with the deal's name when there are several; `missed` the deals that could not be read */
@@ -48,15 +51,15 @@ export async function search(run: AgentRun, what: What, query: string, page = 1)
   const onPage = page > 1 ? ` · page ${page}` : '';
   const step = run.step({ kind: 'search', text: `Searched ${LABEL[what]} for ${quoted(query)}${onPage}` });
   const report: Report = { out: [], said: [], found: [] };
-  const asked: Asked = { what, page, words: queryWords(run, query), pastTheEnd: 0 };
+  const asked: Asked = { what, page, words: queryWords(run, query), pastTheEnd: 0, shown: 0 };
   if (what === 'documents' || what === 'all') await searchDocuments(run, asked, query, report);
   if (what === 'findings' || what === 'all') await searchFindings(run, asked, report);
   if (what === 'qa' || what === 'all') await searchQuestions(run, asked, report);
   const found = report.found.length ? { found: report.found } : {};
   Object.assign(step, { result: report.said.join(' · '), done: true }, found);
   const result = `You searched ${LABEL[what]} for ${quoted(query)}.\n${report.out.join('\n')}`;
-  const onlyPastTheEnd = page > 1 && asked.pastTheEnd > 0 && asked.pastTheEnd === report.out.length;
-  if (!onlyPastTheEnd) return result;
+  const pastTheEnd = page > 1 && asked.pastTheEnd > 0 && asked.shown === 0;
+  if (!pastTheEnd) return result;
   run.searched.delete(key);   // a declined call is not "made already": asked again, it is declined again
   return run.refuse(result);
 }
@@ -79,6 +82,7 @@ async function searchDocuments(run: AgentRun, asked: Asked, query: string, repor
     report.said.push(`${shown.total} listed · none opened`);
     return;
   }
+  asked.shown++;
   const ask = findAsk('these documents', query, question.message);
   const looked = await kit.readPage(question.deals, (await kit.models()).fast, ask, shown.items);
   if (!looked.ok) {
@@ -179,6 +183,7 @@ const pagesThere = (pages: number) => (pages === 1 ? 'there is 1 page' : `there 
  */
 function listed<T>(heading: string, kind: What, asked: Asked, shown: Page<T>, line: (x: T) => string): string {
   if (!shown.items.length) return noPage(heading, kind, asked, shown);
+  asked.shown++;
   return `${heading}:\n${shown.items.map(line).join('\n')}\n${pageLine(kind, asked, shown)}`;
 }
 

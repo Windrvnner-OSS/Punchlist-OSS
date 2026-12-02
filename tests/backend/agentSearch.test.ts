@@ -360,6 +360,13 @@ describe('the chat stops using tools once the same call has been refused twice',
     expect(s.turns).toHaveLength(3);
   }, 60_000);
 
+  it('a page past the last of a search of everything, where some kinds have no match, ends the tools', async () => {
+    const s = setup(insists({ tool: 'search', what: 'all', query: 'lock-up ratio', page: 9 }));
+    await findings(s.repo, 3);
+    expect((await s.ai.answer(ask('What is outstanding?'))).ok).toBe(true);
+    expect(s.turns).toHaveLength(3);
+  }, 60_000);
+
   it('a tool that is not there, named twice, ends the tools', async () => {
     const s = setup(insists({ tool: 'browse' }));
     expect((await s.ai.answer(ask('What is outstanding?'))).ok).toBe(true);
