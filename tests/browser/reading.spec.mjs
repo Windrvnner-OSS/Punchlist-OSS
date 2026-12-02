@@ -4,59 +4,12 @@
 import pdfPackage from 'pdfjs-dist/package.json' with { type: 'json' };
 import { launchChrome } from './chrome.mjs';
 import { openOnFindings } from './landing.mjs';
-import { longPdf } from './longpdf.mjs';
-const URL = `http://127.0.0.1:${process.env.PUNCHLIST_PORT || 4178}/`;
+import { bar, citePdfPages, openReading, ready, sheetPosition } from './readingPage.mjs';
 const results = []; const say = (id, ok, note = '') => { results.push([id, ok]); console.log(ok ? 'PASS' : 'FAIL', id, String(note).slice(0, 240)); };
 const browser = await launchChrome();
 openOnFindings(browser);
 const PAGES = 320;
-const bytes = longPdf(PAGES);
-const secondBytes = longPdf(PAGES - 1);
-
-async function reading({ pdf = true, size = [1280, 736], recordRuntime = false, samePage = false } = {}) {
-  const ctx = await browser.newContext({ viewport: { width: size[0], height: size[1] } }); const page = await ctx.newPage(); page.errors = []; page.on('pageerror', (e) => page.errors.push(e.message));
-  if (recordRuntime) await ctx.addInitScript(() => {
-    const send = Worker.prototype.postMessage;
-    Worker.prototype.postMessage = function (message, ...options) {
-      if (message?.action === 'GetDocRequest') {
-        window.__pdfPreviewRuntime = {
-          apiVersion: message.data?.apiVersion,
-          isEvalSupported: message.data?.evaluatorOptions?.isEvalSupported,
-        };
-      }
-      return send.call(this, message, ...options);
-    };
-  });
-  await page.route('**/long.pdf*', (route) => {
-    const body = route.request().url().endsWith('?doc=1') ? secondBytes : bytes;
-    return route.fulfill({ body, contentType: 'application/pdf' });
-  });
-  await page.goto(URL); await page.waitForSelector('#fr-new');
-  await page.click('#fr-new'); await page.fill('#nd-name', 'Proseware'); await page.click('#nd-paste'); await page.fill('#nd-path', 'reports'); await page.press('#nd-path', 'Enter'); await page.waitForSelector('.ndrow');
-  await page.click('#nd-create'); await page.waitForSelector('#nd-create', { state: 'detached' }); await page.waitForSelector('.dtabs');
-  await page.waitForFunction(() => document.querySelectorAll('.flagrow').length === 3, null, { timeout: 30000 });
-  const id = await page.evaluate(() => Object.values(store.get().deals)[0].id);
-  const fid = await page.evaluate((d) => Object.values(store.get().findings).find((x) => x.dealId === d && x.sources.length > 1 && /p\. \d+/.test(x.sources[0].loc)).id, id);
-  if (samePage) await citePdfPages(page, fid, 2);
-  else if (pdf) await page.evaluate(() => { window.__pdf = { '*': { url: 'long.pdf' } }; });
-  await page.goto(URL + `#finding-${id}-${fid}`); await page.waitForSelector('.opening');
-  await page.click('.opening .ref .rb'); await page.waitForSelector('.docpanel');
-  await page.waitForSelector(pdf ? '.docbody .page.pdf.ready' : '.docbody .page:not(.ph-page)', { timeout: 20000 });
-  return { ctx, page, id, fid };
-}
-const bar = (page) => page.evaluate(() => ({ loc: document.querySelector('#doc-menu .loc')?.textContent, cnt: document.querySelector('#doc-menu .cnt')?.textContent || null, shown: document.querySelector('.docbody .page .pg')?.textContent, prev: document.querySelector('#page-prev')?.disabled, next: document.querySelector('#page-next')?.disabled, zoom: document.querySelector('#zoom-reset:not(.off)')?.textContent ?? null, width: Math.round(document.querySelector('.docbody .page').getBoundingClientRect().width), top: document.querySelector('.docbody').scrollTop }));
-const ready = (page, n) => page.waitForFunction((n) => document.querySelector('.docbody .page.pdf.ready .pg')?.textContent === `Page ${n}`, n, { timeout: 8000 });
-
-/** Reuse the long PDF generator for two files with distinct page counts. */
-async function citePdfPages(page, fid, secondPage) {
-  await page.evaluate(([id, second]) => {
-    const state = store.get();
-    const finding = state.findings[id];
-    const sources = finding.sources.map((source, i) => ({ ...source, loc: `p. ${i === 0 ? 2 : second}` }));
-    window.__pdf = Object.fromEntries(sources.map((source, i) => [source.doc, { url: `long.pdf?doc=${i}` }]));
-    store.set({ ...state, findings: { ...state.findings, [id]: { ...finding, sources } } });
-  }, [fid, secondPage]);
-}
+const reading = (options) => openReading(browser, options);
 
 /** Load both cited pages before measuring scroll on a return visit. */
 async function warmPdfPages(page, secondPage) {
@@ -87,17 +40,6 @@ async function workbookCitations(page) {
   return answer.locator('.ref .rb');
 }
 
-const sheetPosition = (page) => page.evaluate(() => {
-  const body = document.querySelector('.docbody');
-  const bodyBox = body.getBoundingClientRect();
-  const cell = body.querySelector('.sheet td.hl').getBoundingClientRect();
-  return {
-    top: body.scrollTop,
-    zoom: document.querySelector('#zoom-reset').textContent,
-    aside: !!store.get().ui.docAside,
-    visible: cell.top >= bodyBox.top && cell.bottom <= bodyBox.bottom,
-  };
-});
 
 /** Keep the cited cell in view when switching between two cached workbooks at the same location. */
 async function workbookSwitch() {
@@ -230,55 +172,6 @@ async function workbookSwitch() {
   await page.keyboard.press('PageDown'); await page.waitForFunction((n) => document.querySelector('.docbody .page .pg')?.textContent === `Page ${n + 1}`, n);
   const off = await bar(page);
   say('a-page-without-an-image-steps-too', off.cnt === 'Not cited' && /^p\. \d+ of \d+$/.test(off.loc), JSON.stringify(off));
-  await ctx.close(); }
-
-// 9b a citation clicked again opens its cited page again, wherever the reader went since
-{ const { ctx, page } = await reading();
-  const cited = await bar(page);
-  const n = +/p\. (\d+)/.exec(cited.loc)[1];
-  await page.keyboard.press('PageDown');
-  await ready(page, n + 1);
-  await page.click('.opening .ref .rb');
-  await ready(page, n).catch(() => {});
-  const again = await bar(page);
-  say('a-citation-clicked-again-returns-to-its-cited-page',
-    again.loc === cited.loc && again.cnt === cited.cnt, JSON.stringify({ cited, again }));
-  await page.evaluate(() => { document.querySelector('.docbody').scrollTop = 300; });
-  await page.click('.opening .ref .rb');
-  await page.waitForFunction(() => document.querySelector('.docbody').scrollTop === 0, null, { timeout: 5000 })
-    .catch(() => {});
-  const top = await page.evaluate(() => document.querySelector('.docbody').scrollTop);
-  say('a-citation-clicked-again-returns-to-the-top-of-its-page', top === 0, String(top));
-  await ctx.close(); }
-
-// 9c the same for a document opened on its own, and a spreadsheet keeps its highlighted cell in view
-{ const { ctx, page, id } = await reading();
-  const openOwn = () => page.evaluate(() => {
-    const pdf = Object.values(store.get().findings).flatMap((f) => f.sources).find((x) => /\.pdf$/i.test(x.doc));
-    store.ui({ docAside: { doc: pdf.doc, docId: pdf.docId, loc: 'p. 41', from: 'test' } });
-  });
-  await openOwn();
-  await ready(page, 41);
-  await page.keyboard.press('PageDown');
-  await ready(page, 42);
-  await openOwn();
-  await ready(page, 41).catch(() => {});
-  const again = await bar(page);
-  say('a-document-opened-on-its-own-is-back-at-its-cited-page-when-opened-again',
-    again.loc === 'p. 41' && again.cnt !== 'Not cited', JSON.stringify(again));
-  await page.evaluate((dealId) => {
-    const sheet = Object.values(store.get().findings).filter((finding) => finding.dealId === dealId)
-      .flatMap((finding) => finding.sources).find((ref) => ref.doc === 'Financial model.xlsx');
-    window.__openSheet = () => store.ui({ docAside: { ...sheet, from: 'test' } });
-    window.__openSheet();
-  }, id);
-  await page.waitForSelector('.docbody .sheet', { timeout: 8000 });
-  const first = await sheetPosition(page);
-  await page.evaluate(() => window.__openSheet());
-  await page.waitForTimeout(300);
-  const second = await sheetPosition(page);
-  say('a-spreadsheet-opened-again-keeps-its-cell-in-view',
-    first.visible && second.visible && second.top === first.top, JSON.stringify({ first, second }));
   await ctx.close(); }
 
 // 10 a spreadsheet has no pages to step through: no page arrows
