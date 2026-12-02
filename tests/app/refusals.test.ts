@@ -24,6 +24,13 @@ import { ApplyIssuesList, PreviewIssuesList } from '../../src/app/actions/issues
 import { ApplyQaImport, PreviewQaImport } from '../../src/app/actions/qaImport';
 import { ApplyUnresolved, PreviewUnresolved } from '../../src/app/actions/unresolved';
 import { LIST_HAS_NO_ITEMS } from '../../src/app/commands/checklist';
+import { IndexDeal } from '../../src/app/actions/indexDeal';
+import { IndexingProgress } from '../../src/app/actions/indexingProgress';
+import { LookForNewDocuments } from '../../src/app/actions/lookForNewDocuments';
+import { ReadCitedPage } from '../../src/app/actions/readCitedPage';
+import { SearchDeal } from '../../src/app/actions/searchDeal';
+import { SetDealMember } from '../../src/app/commands/members';
+import { mockDocId } from '../../src/adapters/mocks';
 import { GetChecklistItem, ListChecklistItems } from '../../src/app/actions/readItems';
 import { GetDeal } from '../../src/app/actions/readDeals';
 import { GetDocument, ListDocuments } from '../../src/app/actions/readDocuments';
@@ -69,21 +76,65 @@ const QA_ROW = {
 const ISSUE_POINT = { n: '1', text: 'Change of control', title: 'Change of control', workstream: 'Legal' };
 const REVIEWED = { destination: null };
 
-const rows = (): Row[] => {
-  const gone = { dealId: 'nope' };
-  const onDeal = (action: Action<any, any, any>, refusalName: string, expected: Expected,
-    run: (shared: Awaited<ReturnType<typeof sharedDeal>>) => Promise<Failure | null | undefined>, ai = {},
-    docs: Partial<DocumentService> = {}): Row => ({
-    action, refusal: refusalName, expected, run: async () => run(await sharedDeal(ai, docs)),
-  });
-  const noDeal = (action: Action<any, any, any>, input: object): Row => ({
-    action, refusal: 'a deal that is not there', expected: MISSING,
+const gone = { dealId: 'nope' };
+const onDeal = (action: Action<any, any, any>, refusalName: string, expected: Expected,
+  run: (shared: Awaited<ReturnType<typeof sharedDeal>>) => Promise<Failure | null | undefined>, ai = {},
+  docs: Partial<DocumentService> = {}): Row => ({
+  action, refusal: refusalName, expected, run: async () => run(await sharedDeal(ai, docs)),
+});
+const noDeal = (action: Action<any, any, any>, input: object): Row => ({
+  action, refusal: 'a deal that is not there', expected: MISSING,
+  run: async () => {
+    const made = make();
+    await made.store.boot();
+    return refusal(await action.run(made.store, input));
+  },
+});
+
+/** The rows of the document and indexing actions: a cited page, indexing, new documents, search (#1629). */
+const documentRows = (): Row[] => [
+  noDeal(ReadCitedPage, { ...gone, doc: 'Escrow.pdf', docId: mockDocId('nope', 'Escrow.pdf'), loc: 'p. 1' }),
+  noDeal(IndexingProgress, gone),
+  noDeal(IndexDeal, gone),
+  noDeal(LookForNewDocuments, gone),
+  noDeal(SearchDeal, { ...gone, query: 'x' }),
+  onDeal(SearchDeal, 'a deal that is not the person\'s own', MISSING, async ({ made, dealId }) => {
+    await made.store.dispatch(SetDealMember, { dealId, on: false }, { quiet: true });
+    return refusal(await SearchDeal.run(made.store, { dealId, query: 'x' }));
+  }),
+  {
+    action: SearchDeal, refusal: 'a deal whose load failed', expected: { kind: 'unreachable' },
     run: async () => {
       const made = make();
       await made.store.boot();
-      return refusal(await action.run(made.store, input));
+      await made.store.dispatch(CreateDeal, { name: 'Proseware', folders: [] });
+      failDealLoads(made);
+      const dealId = Object.keys(made.store.get().deals)[0];
+      return refusal(await SearchDeal.run(made.store, { dealId, query: 'x' }));
     },
-  });
+  },
+  onDeal(SearchDeal, 'a checklist that could not be read', { kind: 'failed' }, async ({ made, dealId }) =>
+    refusal(await SearchDeal.run(made.store, { dealId, query: 'x' })), { checklist: async () => ({
+    ok: false, error: { kind: 'failed', message: 'the checklist service is down' },
+  }) }),
+  {
+    action: IndexDeal, refusal: 'a deal that is already ready', expected: NOT_OFFERED,
+    run: async () => {
+      const made = make();
+      await made.store.boot();
+      // a deal with no folders is ready when created
+      await made.store.dispatch(CreateDeal, { name: 'Ready', folders: [] });
+      const dealId = Object.keys(made.store.get().deals)[0];
+      return refusal(await IndexDeal.run(made.store, { dealId }));
+    },
+  },
+  onDeal(LookForNewDocuments, 'nothing could be looked at', NOT_OFFERED, async ({ made, dealId }) => {
+    made.store.services.docs = { ...made.store.services.docs, freshen: undefined };
+    return refusal(await LookForNewDocuments.run(made.store, { dealId }));
+  }),
+];
+
+const rows = (): Row[] => {
   const noReadDeal = (action: Action<any, any, any>, input: object = {}) => noDeal(action, { deal: 'nope', ...input });
   return [
     noReadDeal(GetDeal),
@@ -131,6 +182,7 @@ const rows = (): Row[] => {
     noDeal(Ask, { ...gone, message: 'Who signs?' }),
     noDeal(CheckAnswer, { ...gone, question: 'Who signs?', answer: 'The CEO' }),
     noDeal(DraftAll, gone),
+    ...documentRows(),
     noDeal(PreviewQaImport, { ...gone, mode: 'merge', rows: [QA_ROW] }),
     noDeal(ApplyQaImport, { ...gone, mode: 'merge', rows: [QA_ROW] }),
     noDeal(PreviewIssuesList, { ...gone, text: 'Change of control' }),
