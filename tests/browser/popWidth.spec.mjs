@@ -82,4 +82,6 @@ for (const [width, height] of [[1280, 736], [1024, 640]]) {
   }
 }
 await browser.close();
-process.exit(results.every(([, ok]) => ok) ? 0 : 1);
+const failed = results.filter(([, ok]) => !ok).length;
+console.log(`\n${results.length - failed}/${results.length} passed`);
+process.exit(failed ? 1 : 0);
