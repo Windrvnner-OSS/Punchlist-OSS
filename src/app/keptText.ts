@@ -1,4 +1,5 @@
 import { KEPT_TEXT_KEY, type LocalStore } from '../ports';
+import { editLocal } from './localSettings';
 import { checklistDrafts } from './checklistDrafts';
 
 /**
@@ -7,8 +8,7 @@ import { checklistDrafts } from './checklistDrafts';
  * it survives moving to another page or item. Closing the app, a reload or a crash would still throw it away. Each such
  * map is made here and kept through the local store as it changes: shortly after each change, when the window is
  * hidden, and as the page goes. The next start reads the maps back, so each form comes back as it was left. Storage is
- * overwritten with the maps as they stand, never cleared at start, so drafts brought back survive a second crash too.
- * The desktop app runs one window at a time (main.ts), so one window's maps are the whole of it.
+ * updated with this window's edits, so drafts brought back survive a second crash and edits to distinct fields merge.
  *
  * What is read back is checked entry by entry, and anything not of the map's shape is dropped, so an unreadable or old
  * entry costs that entry only. Edit fields keep the text they could not save in one of these maps too (editField.tsx).
@@ -17,6 +17,7 @@ const SAVE_AFTER_MS = 400;
 let local: LocalStore | undefined;
 let left: Record<string, unknown> = {};
 const maps = new Map<string, Map<string, unknown>>();
+const baselines = new Map<string, Map<string, unknown>>();
 export let keptChecklistQuestions: ReturnType<typeof checklistDrafts>;
 
 /** Read what the app left once, before the shell loads any screen that makes a draft map. */
@@ -34,10 +35,32 @@ export function initializeKeptText(storage: LocalStore) {
   });
 }
 
-/**
- * Write the current maps and retain those a screen has yet to make. An empty snapshot clears the saved drafts.
- * The shell flushes on page hide, and an edit field can flush again after capturing the latest text.
- */
+function draftEntries(value: unknown) {
+  const entries = Array.isArray(value) ? value : [];
+  return new Map<string, unknown>(entries.filter((entry): entry is [string, unknown] =>
+    Array.isArray(entry) && entry.length === 2 && typeof entry[0] === 'string'));
+}
+
+function mergeDrafts(value: unknown) {
+  const merged: Record<string, unknown> = Object.create(null);
+  if (value && typeof value === 'object' && !Array.isArray(value)) Object.assign(merged, value);
+  for (const [name, map] of maps) {
+    const baseline = baselines.get(name) ?? new Map();
+    const current = draftEntries(Object.hasOwn(merged, name) ? merged[name] : undefined);
+    for (const key of baseline.keys()) if (!Map.prototype.has.call(map, key)) current.delete(key);
+    for (const [key, text] of map) {
+      if (!baseline.has(key) || baseline.get(key) !== text) current.set(key, text);
+    }
+    if (current.size) {
+      merged[name] = [...current];
+    } else {
+      delete merged[name];
+    }
+  }
+  return Object.keys(merged).length ? merged : null;
+}
+
+/** The shell flushes on page hide and after capturing the last text. */
 export function saveKeptDrafts() { flushKeptDrafts(); }
 
 export function flushKeptDrafts(): boolean {
@@ -46,19 +69,16 @@ export function flushKeptDrafts(): boolean {
     timer = null;
   }
   if (!dirty) return true;
+  if (!local) return false;
   try {
-    const all: Record<string, unknown> = Object.create(null);
-    for (const [name, saved] of Object.entries(left)) {
-      if (!maps.has(name)) all[name] = saved;
-    }
-    for (const [name, map] of maps) {
-      if (map.size) all[name] = [...map];
-    }
-    // A refused write leaves the live maps and the dirty flag available for Retry or close.
-    const saved = local?.write(KEPT_TEXT_KEY, Object.keys(all).length ? all : null);
-    if (saved?.ok) dirty = false;
-    return !!saved?.ok;
-  } catch { return false; }
+    const saved = editLocal(local, KEPT_TEXT_KEY, mergeDrafts);
+    if (!saved.ok) return false;
+    for (const [name, map] of maps) baselines.set(name, new Map(map));
+    dirty = false;
+    return true;
+  } catch {
+    return false;
+  }
 }
 let timer: ReturnType<typeof setTimeout> | null = null;
 let dirty = false;
@@ -101,14 +121,10 @@ class KeptMap<V> extends Map<string, V> {
 export function keptDrafts<V>(name: string, valid: (value: unknown) => value is V): Map<string, V> {
   if (!local) throw new Error('Initialize kept text before making a draft map.');
   const map = new KeptMap<V>();
-  const saved = left[name];
-  if (Array.isArray(saved)) {
-    for (const entry of saved) {
-      if (Array.isArray(entry) && entry.length === 2 && typeof entry[0] === 'string' && valid(entry[1])) {
-        Map.prototype.set.call(map, entry[0], entry[1]);
-      }
-    }
+  for (const [key, value] of draftEntries(left[name])) {
+    if (valid(value)) Map.prototype.set.call(map, key, value);
   }
+  baselines.set(name, new Map(map));
   maps.set(name, map);
   return map;
 }
@@ -126,6 +142,7 @@ export function renameKept(ids: Record<string, string>, stale: (v: unknown) => u
       const to = moveKey(key);
       if (to === key) continue;
       Map.prototype.delete.call(map, key);
+      soon();
       if (!Map.prototype.has.call(map, to)) map.set(key, value);
     }
   }

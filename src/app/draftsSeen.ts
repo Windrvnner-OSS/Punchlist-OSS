@@ -4,18 +4,21 @@
  * PC's clock, and the two clocks can differ by more than that. The times are kept in this PC's local store, so a
  * restart does not start the wait again; a draft not seen before counts as seen now, never as old.
  */
+import { editLocal } from './localSettings';
 import type { LocalStore } from '../ports';
+
+/** The stored times for one deal, by request. Anything unreadable counts as never seen. */
+const storedTimes = (value: unknown) =>
+  value && typeof value === 'object' ? value as Record<string, unknown> : {};
 
 const keyOf = (dealId: string) => `draftsSeen:${dealId}`;
 
-/** the stored times for one deal, by request; anything unreadable counts as never seen */
-function storedSeen(local: LocalStore, dealId: string): Record<string, unknown> {
-  try {
-    const v = local.read(keyOf(dealId));
-    return v && typeof v === 'object' ? (v as Record<string, unknown>) : {};
-  } catch {
-    return {};
-  }
+function pendingTimes(value: unknown, opIds: string[], now: number) {
+  const stored = storedTimes(value);
+  return new Map(opIds.map((id) => {
+    const at = stored[id];
+    return [id, typeof at === 'number' && Number.isFinite(at) ? at : now];
+  }));
 }
 
 /**
@@ -25,19 +28,26 @@ function storedSeen(local: LocalStore, dealId: string): Record<string, unknown> 
  * still waited on, from now.
  */
 export function seenSince(local: LocalStore, dealId: string, opIds: string[], now: number): Map<string, number> {
-  const stored = storedSeen(local, dealId);
-  const seen = new Map<string, number>();
-  for (const id of opIds) {
-    const at = stored[id];
-    seen.set(id, typeof at === 'number' && Number.isFinite(at) ? at : now);
+  try {
+    const key = keyOf(dealId);
+    const observed = storedTimes(local.read(key));
+    const seen = pendingTimes(observed, opIds, now);
+    if (Object.keys(observed).length === seen.size && [...seen].every(([id, at]) => observed[id] === at)) return seen;
+    const saved = editLocal(local, key, (value) => {
+      const current = storedTimes(value);
+      const times = pendingTimes(current, opIds, now);
+      const next: Record<string, number> = Object.assign(Object.create(null), Object.fromEntries(times));
+      // A draft another window just discovered was never part of this window's pending list.
+      for (const [id, at] of Object.entries(current)) {
+        if (!Object.hasOwn(observed, id) && !Object.hasOwn(next, id) && typeof at === 'number' && Number.isFinite(at)) {
+          next[id] = at;
+        }
+      }
+      return next;
+    });
+    if (saved.ok) return pendingTimes(saved.value, opIds, now);
+    return pendingTimes(local.read(keyOf(dealId)), opIds, now);
+  } catch {
+    return pendingTimes(null, opIds, now);
   }
-  const same = Object.keys(stored).length === seen.size && [...seen].every(([id, at]) => stored[id] === at);
-  if (!same) {
-    try {
-      local.write(keyOf(dealId), Object.fromEntries(seen));
-    } catch {
-      // kept in memory only: the next start waits from then
-    }
-  }
-  return seen;
 }

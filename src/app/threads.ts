@@ -3,6 +3,7 @@
  * window keeps conversations when nothing else does. Kept apart from conversations.ts so the store can use them without
  * importing the screens' code.
  */
+import { editLocal } from './localSettings';
 import { z } from 'zod';
 import type { Message } from './state';
 import { Source } from '../domain/model';
@@ -112,17 +113,25 @@ const Kept = z.object({
  * cannot take back another's answer. One damaged conversation does not cost the others.
  */
 export function localConversations(local: LocalStore): ConversationStore {
-  const read = (): Record<string, KeptMessage[]> => {
-    const raw = local.read('threads'); const out: Record<string, KeptMessage[]> = {};
+  const read = (raw: unknown): Record<string, KeptMessage[]> => {
+    const out: Record<string, KeptMessage[]> = {};
     if (raw && typeof raw === 'object' && !Array.isArray(raw)) for (const [key, list] of Object.entries(raw)) { const t = z.array(Kept).safeParse(list); if (t.success) out[key] = t.data as KeptMessage[]; }
     return out;
   };
   return {
-    async load() { return ok(read()); },
+    async load() {
+      return ok(read(local.read('threads')));
+    },
     async save(key, messages) {
-      const all = read(); const byId = new Map((all[key] ?? []).map((m) => [m.id, m]));
-      for (const m of messages) if (byId.get(m.id)?.state !== 'done' || m.state === 'done') byId.set(m.id, m);
-      return local.write('threads', { ...all, [key]: [...byId.values()] });
+      const saved = editLocal(local, 'threads', (raw) => {
+        const all = read(raw);
+        const byId = new Map((all[key] ?? []).map((message) => [message.id, message]));
+        for (const message of messages) {
+          if (byId.get(message.id)?.state !== 'done' || message.state === 'done') byId.set(message.id, message);
+        }
+        return { ...all, [key]: [...byId.values()] };
+      });
+      return saved.ok ? ok(undefined) : saved;
     },
     ...(local.watch ? { watch: (onChange: () => void) => local.watch!((key) => { if (key === 'threads') onChange(); }) } : {}),
   };

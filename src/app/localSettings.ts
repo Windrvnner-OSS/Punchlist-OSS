@@ -4,22 +4,33 @@ import { ok, type Failure, type Result } from '../domain/result';
 import type { Store } from './store';
 import { DEFAULT_PREFS, type Prefs } from './state';
 
+function validEntries<T>(value: unknown, schema: z.ZodType<T>) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  return Object.fromEntries(Object.entries(value).flatMap(([key, entry]) => {
+    const parsed = schema.safeParse(entry);
+    return parsed.success ? [[key, parsed.data]] : [];
+  }));
+}
+
 const defaults = DEFAULT_PREFS.hideCols;
 const preferences = z.object({
-  theme: z.enum(['system', 'light', 'dark']),
-  model: z.string().nullable(),
+  theme: z.enum(['system', 'light', 'dark']).catch(DEFAULT_PREFS.theme),
+  model: z.string().nullable().catch(DEFAULT_PREFS.model),
   hideCols: z.object({
-    priority: z.boolean().default(defaults.priority),
-    askedBy: z.boolean().default(defaults.askedBy),
-    response: z.boolean().default(defaults.response),
-    status: z.boolean().default(defaults.status),
-    respondedBy: z.boolean().default(defaults.respondedBy),
-    responded: z.boolean().default(defaults.responded),
-  }).default(defaults),
-  qaOpen: z.record(z.string(), z.string()).default({}),
-  qaSeen: z.record(z.string(), z.string()).default({}),
-  landing: z.enum(['overview', 'findings', 'checklist', 'qa']).default(DEFAULT_PREFS.landing),
-  railOpen: z.record(z.string(), z.boolean()).default(DEFAULT_PREFS.railOpen),
+    priority: z.boolean().catch(defaults.priority),
+    askedBy: z.boolean().catch(defaults.askedBy),
+    response: z.boolean().catch(defaults.response),
+    status: z.boolean().catch(defaults.status),
+    respondedBy: z.boolean().catch(defaults.respondedBy),
+    responded: z.boolean().catch(defaults.responded),
+  }).catch(defaults),
+  qaOpen: z.unknown().optional().transform((value) => validEntries(value, z.string())),
+  qaSeen: z.unknown().optional().transform((value) => validEntries(value, z.string())),
+  landing: z.enum(['overview', 'findings', 'checklist', 'qa']).catch(DEFAULT_PREFS.landing),
+  railOpen: z.unknown().optional().transform((value) =>
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? validEntries(value, z.boolean())
+      : DEFAULT_PREFS.railOpen),
 });
 
 export function prefsFrom(value: unknown) {

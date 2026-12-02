@@ -1,3 +1,5 @@
+import { settled } from './settled';
+import { editLocal } from './localSettings';
 import { DealId } from '../domain/model';
 import { recoveredId } from '../domain/recovered';
 import type { Store } from './store';
@@ -15,13 +17,15 @@ type Carry = { original: string; copy: string; since: number };
 const carryKey = ({ original, copy }: Carry) => `${original}:${copy}`;
 
 function savedCarries(store: Store): Map<string, Carry> {
-  const carries = new Map<string, Carry>();
-  let saved: unknown;
   try {
-    saved = store.services.local.read(CARRY_KEY);
+    return carriesFrom(store.services.local.read(CARRY_KEY));
   } catch {
-    return carries;
+    return new Map();
   }
+}
+
+function carriesFrom(saved: unknown): Map<string, Carry> {
+  const carries = new Map<string, Carry>();
   if (!Array.isArray(saved)) return carries;
   for (const entry of saved as Partial<Carry>[]) {
     const copy = DealId.safeParse(entry?.copy);
@@ -42,11 +46,11 @@ export type RecoveredSource = { state: 'found'; id: string } | { state: 'none' }
 export async function recoveredAttachmentSource(store: Store, copy: string): Promise<RecoveredSource> {
   const repo = store.services.repo;
   const current = store.get().sync;
-  const read = current ? undefined : await repo.sync?.();
+  const read = current ? undefined : repo.sync && await settled(() => repo.sync!());
   if (read && !read.ok) return { state: 'unknown' };
   const sync = current ?? (read?.ok ? read.value : undefined);
   if (!sync) return { state: 'none' };
-  const deleted = await repo.list('tombstone', '_');
+  const deleted = await settled(() => repo.list('tombstone', '_'));
   if (!deleted.ok) return { state: 'unknown' };
   const installs = [sync.self.id, ...sync.peers.map(({ id }) => id)];
   const isSource = (id: string) => id.startsWith('d_') && installs.some((pc) => recoveredId(id, pc) === copy);
@@ -77,12 +81,16 @@ export class AttachmentRecovery {
   }
 
   private save(key: string, carry?: Carry) {
-    const saved = savedCarries(this.store);
-    if (carry) saved.set(key, carry);
-    else saved.delete(key);
     try {
-      this.store.services.local.write(CARRY_KEY, [...saved.values()]);
-    } catch { /* unavailable local storage leaves the carry queued in memory */ }
+      editLocal(this.store.services.local, CARRY_KEY, (value) => {
+        const saved = carriesFrom(value);
+        if (carry) saved.set(key, carry);
+        else saved.delete(key);
+        return [...saved.values()];
+      });
+    } catch {
+      // Unavailable storage leaves the carry queued in memory.
+    }
   }
 
   waiting(copy: string) {
@@ -121,7 +129,7 @@ export class AttachmentRecovery {
     await Promise.resolve();
     let succeeded = false;
     try {
-      const result = await docs.carryAttached?.(original, copy);
+      const result = docs.carryAttached && await settled(() => docs.carryAttached!(original, copy));
       succeeded = !!result?.ok && result.value.unresolved === 0;    // #744: files left unresolved keep the carry queued
     } catch { /* a refused or failed carry stays pending */ }
     this.running.delete(key);
