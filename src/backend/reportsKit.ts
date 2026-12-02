@@ -6,6 +6,7 @@ import type { Repository } from '../ports';
 import type { Source } from '../domain/model';
 import type { DocRecord } from './documents';
 import { families } from './families';
+import { doubled } from './retry';
 import type { Known, Issue } from './reports';
 
 /** what the finding writes need beside the store */
@@ -209,7 +210,7 @@ export class ReportSweeps {
     const n = away ? 1 : (this.fails.get(dealId) ?? 0) + 1;
     if (!away) this.fails.set(dealId, n);
     const every = this.run.retryEvery();
-    const wait = Math.min(every * 2 ** (n - 1), every * 32);
+    const wait = doubled(every, Math.min(n - 1, 5));   // up to 32 times as long, within what a timer holds
     const t = setTimeout(() => {
       this.retry.delete(dealId);
       this.soon(dealId);

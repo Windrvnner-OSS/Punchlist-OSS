@@ -5,6 +5,7 @@ import { northService } from '../../src/backend/north';
 import { openAiService } from '../../src/backend/openai';
 import { cloudClaudeService } from '../../src/backend/cloudClaude';
 import { tokenHolder } from '../../src/backend/signInToken';
+import { ReportSweeps } from '../../src/backend/reportsKit';
 
 const timerMax = 2 ** 31 - 1;
 const waited = vi.hoisted(() => ({ cloud: [] as number[] }));
@@ -49,6 +50,30 @@ describe('no connector asks a timer for more than it holds', () => {
       spy.mockRestore();
     }
     expect(Math.max(...waits.filter((ms) => ms > 100))).toBe(timerMax);
+  });
+
+  it('a failed report sweep, tried again after each failure in a row', async () => {
+    const waits: number[] = [];
+    const real = globalThis.setTimeout;
+    const spy = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((run: () => void, ms?: number) => {
+      waits.push(ms ?? 0);
+      return real(run, 0);
+    }) as typeof setTimeout);
+    const sweeps = new ReportSweeps({
+      later: (work) => { void work(); },
+      sweep: async () => { throw new Error('refused'); },
+      unreachable: () => false,
+      retryEvery: () => 1_500_000_000,
+    });
+    try {
+      sweeps.soon('d1');
+      for (let round = 0; round < 8; round++) await new Promise((done) => real(done, 5));
+    } finally {
+      spy.mockRestore();
+      sweeps.close();
+    }
+    expect(waits.length).toBeGreaterThan(2);
+    expect(Math.max(...waits)).toBe(timerMax);
   });
 
   it('the cloud connector, after 30 busy answers', async () => {
