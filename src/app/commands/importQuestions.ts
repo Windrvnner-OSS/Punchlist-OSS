@@ -108,6 +108,16 @@ const unchangedMessage = (leftOut: number) => (
   leftOut ? `Nothing added${leftOutNote(leftOut)}` : 'Nothing in the file differs from the log'
 );
 
+/** What an import that wrote something says, with the rows it left out as repeats last. */
+const importedMessage = (created: number, updated: number, restored: number, leftOut: number) => (
+  `Imported · ${created} new · ${updated} updated${restored ? ` · ${restored} restored` : ''}${leftOutNote(leftOut)}`
+);
+
+/** The inverse of an import: what Undo takes back (the questions it added, the ones it changed and brought back). */
+const revertOf = (
+  dealId: string, created: string[], restore: Question[], findings: Finding[], buried: unknown,
+) => ({ command: 'RevertImport', input: { dealId, created, restore, findings, buried } });
+
 /** The refusal when the rows left out as repeats are not the ones the caller was told of (#1676). */
 export const LEFT_OUT_CHANGED = 'The rows left out as repeats changed since, so nothing was added';
 
@@ -244,7 +254,6 @@ export const ImportQuestions = define({
     for (const f of findings.values()) upserts.push({ kind: 'finding', record: f, expectedRev: findingOriginals.get(f.id)!.rev });
     const wroteFindings = [...findings.keys()].map((id) => findingOriginals.get(id)!);
     const updated = restore.length; const back = restored.map((t) => t.id);
-    const restoredNote = back.length ? ` · ${back.length} restored` : '';
     if (!upserts.length) return ok({ upserts: [], audit: [], message: unchangedMessage(repeats.size) });
     const add = [...created, ...back].map((id) => ({ kind: 'question' as const, id }));
     return ok({
@@ -252,15 +261,11 @@ export const ImportQuestions = define({
       removes: back.map((id) => ({ kind: 'tombstone' as const, id, rev: null })),
       index: add.length ? { dealId: d.id, add, remove: back.map((id) => ({ kind: 'tombstone' as const, id })) } : undefined,
       // only findings this import wrote: a finding it left alone is never put back (#50)
-      inverse: {
-        command: 'RevertImport',
-        input: { dealId: d.id, created, restore, findings: wroteFindings, buried: restored },
-      },
+      inverse: revertOf(d.id, created, restore, wroteFindings, restored),
       // the file's rows are needed only to run the import again after an interruption: a done import is kept without them, as
       // its last one is kept for "Undo last import" however long ago, and Undo needs only the inverse and results
       settledInput: { dealId: d.id, mode: input.mode },
-      message: `Imported · ${created.length} new · ${updated} updated${restoredNote}`
-        + leftOutNote(repeats.size),
+      message: importedMessage(created.length, updated, back.length, repeats.size),
     });
   },
 });

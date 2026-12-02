@@ -470,3 +470,35 @@ it('keeps both exact responses in 120 conflicts on a 2,376-question log', async 
     await app.repo.close();
   }
 });
+
+it('refuses an Append whose repeats changed after the window listed them, and writes nothing (#1676)', async () => {
+  await useKeptPort();
+  const app = recoveryApp();
+  const dealId = await recoveryDeal(app);
+  const questions = portfolioQuestions().slice(0, 2);
+  const headers = ['Number', 'Question', 'Submitted by', 'Received', 'Response'];
+  const file = await csvFile([headers, ...questionsGrid(questions)]);
+  app.store.services.fs.pathFor = () => PATH;
+  const picked = await loadQaImport(app.store, dealId, file);
+  if (!picked.ok) throw new Error(picked.error.message);
+  const { table, path } = picked.value;
+  const choices = choicesFor(table, path);
+  const { prepared } = prepareQaImport(table, choices.mapping);
+  // another import adds the first row's question between the preview (no repeats) and the write
+  const dispatch = app.store.dispatch.bind(app.store);
+  let raced = false;
+  app.store.dispatch = ((command: { name: string }, input: object, options?: object) => {
+    if (command.name !== 'ImportQuestions' || raced) return dispatch(command as never, input as never, options as never);
+    raced = true;
+    return dispatch(ImportQuestions, { dealId, mode: 'append', rows: prepared.rows.slice(0, 1), answerResponded: false })
+      .then(() => dispatch(command as never, input as never, options as never));
+  }) as typeof app.store.dispatch;
+  try {
+    const sent = await submitQaImport(app.store, dealId, { table, choices }, prepared.rows);
+    expect(sent.ok).toBe(false);
+    expect(dealQuestions(app.store.get(), dealId)).toHaveLength(1);
+  } finally {
+    app.store.closing();
+    await app.repo.close();
+  }
+});
