@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
+import { keepOpenQuestion } from '../../src/app/qaView';
 import { Store } from '../../src/app/store';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { csvCodec } from '../../src/adapters/spreadsheet';
@@ -70,6 +71,33 @@ it('refreshes a stale change without losing another client’s preference or dis
   expect(second.get().prefs).toMatchObject({ theme: 'light', landing: 'qa' });
   expect(disk.local.read('notThese')).toEqual(['m_first|q_first', 'm_second|q_second']);
   expect(second.get().ui.notThese).toEqual(['m_first|q_first', 'm_second|q_second']);
+});
+
+it('keeps open questions for different deals even when one client’s watch is delayed', async () => {
+  const disk = windowStorage(nodeFolder(root));
+  const first = await storeFor(client(disk));
+  const second = await storeFor(client(disk, () => {}));
+  keepOpenQuestion(first, 'first', 'q_first');
+  keepOpenQuestion(second, 'second', 'q_second');
+  expect(disk.local.read('prefs')).toMatchObject({ qaOpen: { first: 'q_first', second: 'q_second' } });
+  keepOpenQuestion(first, 'first', null);
+  expect(disk.local.read('prefs')).toMatchObject({ qaOpen: { second: 'q_second' } });
+});
+
+it('shows the committed preference and dismissed choices when the disk refuses a write', async () => {
+  const disk = windowStorage({
+    ...nodeFolder(root),
+    write() { throw Object.assign(new Error('No space'), { code: 'ENOSPC' }); },
+  });
+  const store = await storeFor(client(disk));
+  store.setPrefs({ theme: 'dark' });
+  store.putAway('message', 'question');
+  expect(store.get().prefs.theme).toBe('system');
+  expect(store.get().ui.notThese).toEqual([]);
+  expect(store.get().ui.toasts).toEqual(expect.arrayContaining([
+    expect.objectContaining({ text: expect.stringMatching(/preferences/i) }),
+    expect.objectContaining({ text: expect.stringContaining('question') }),
+  ]));
 });
 
 it('keeps other heartbeats when a stale client starts work and another closes', async () => {

@@ -38,6 +38,12 @@ export function windowLocal(folder: Folder) {
     return () => { watchers.delete(watcher); };
   };
 
+  function notify(change: LocalChange) {
+    for (const watch of watchers) {
+      try { watch(change); } catch { /* A disconnected observer cannot undo a committed write. */ }
+    }
+  }
+
   function snapshot(): Result<LocalSnapshot> {
     try { return ok({ revision, values: load() }); }
     catch (error) { return failedWith('The window data could not be read', error); }
@@ -62,9 +68,7 @@ export function windowLocal(folder: Folder) {
       revisions.set(key, ++revision);
       change = { key, revision, value: read(key) };
     } catch (error) { return saveRefusal(error); }
-    for (const watch of watchers) {
-      try { watch(change); } catch { /* A disconnected observer cannot undo a committed write. */ }
-    }
+    notify(change);
     return ok({ change });
   }
 
