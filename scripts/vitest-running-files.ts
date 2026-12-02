@@ -9,7 +9,6 @@ export class RunningTestFiles implements Reporter {
 
   onTestRunStart(): void {
     this.files.clear();
-    mkdirSync(path.dirname(this.outputFile), { recursive: true });
     this.writeSnapshot();
   }
 
@@ -24,11 +23,17 @@ export class RunningTestFiles implements Reporter {
     this.writeSnapshot();
   }
 
+  // The snapshot is only a diagnostic: a write that fails must not stall or fail the run it describes.
   private writeSnapshot(): void {
-    const temporaryFile = `${this.outputFile}.tmp`;
-    const snapshot = [...this.files].map((file) => `${file}\n`).join('');
-    // Keep a complete snapshot available if the run is interrupted during a write.
-    writeFileSync(temporaryFile, snapshot);
-    renameSync(temporaryFile, this.outputFile);
+    try {
+      mkdirSync(path.dirname(this.outputFile), { recursive: true });
+      const temporaryFile = `${this.outputFile}.tmp`;
+      const snapshot = [...this.files].map((file) => `${file}\n`).join('');
+      // Keep a complete snapshot available if the run is interrupted during a write.
+      writeFileSync(temporaryFile, snapshot);
+      renameSync(temporaryFile, this.outputFile);
+    } catch {
+      // The next event writes the whole set again.
+    }
   }
 }

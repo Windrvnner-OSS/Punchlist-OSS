@@ -41,3 +41,17 @@ it('lists exactly the unfinished files across hundreds of module events', () => 
     fs.rmSync(directory, { recursive: true, force: true });
   }
 });
+
+it('never throws when the snapshot cannot be written, so a diagnostic cannot stall the run', () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'vitest-running-'));
+  const aFile = path.join(directory, 'a-file');
+  fs.writeFileSync(aFile, '');
+  try {
+    const unwritable = new RunningTestFiles(path.join(aFile, 'vitest-running.txt'));
+    expect(() => unwritable.onTestRunStart()).not.toThrow();
+    expect(() => unwritable.onTestModuleQueued({ relativeModuleId: 'tests/app/a.test.ts' })).not.toThrow();
+    expect(() => unwritable.onTestModuleEnd({ relativeModuleId: 'tests/app/a.test.ts' })).not.toThrow();
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
