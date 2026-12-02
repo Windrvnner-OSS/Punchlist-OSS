@@ -11,6 +11,17 @@ function readValues(folder: Folder): Record<string, unknown> {
   return raw as Record<string, unknown>;
 }
 
+function validRevision(seen: number | undefined) {
+  return seen === undefined || (Number.isInteger(seen) && seen >= 0);
+}
+
+function saveRefusal(error: unknown) {
+  if ((error as NodeJS.ErrnoException).code === 'ENOSPC') {
+    return fail({ kind: 'storageFull', message: 'The disk is full' });
+  }
+  return failedWith('The window data could not be saved', error);
+}
+
 /** The install's window data. A refused read leaves its file untouched on a later write. */
 export function windowLocal(folder: Folder) {
   let values: Record<string, unknown> | undefined;
@@ -33,13 +44,13 @@ export function windowLocal(folder: Folder) {
   }
 
   function put(key: string, value: unknown, seen?: number): Result<LocalReceipt> {
-    if (typeof key !== 'string' || (seen !== undefined && (!Number.isInteger(seen) || seen < 0))) {
+    if (typeof key !== 'string' || !validRevision(seen)) {
       return fail({ kind: 'invalid', message: 'Invalid window data key or revision' });
     }
     let change: LocalChange;
     try {
       const current = revisions.get(key) ?? 0;
-      if (seen !== undefined && current > seen) {
+      if (current > (seen ?? current)) {
         return ok({ stale: true, change: { key, revision: current, value: read(key) } });
       }
       const next = { ...load(), [key]: value };
@@ -50,12 +61,7 @@ export function windowLocal(folder: Folder) {
       values = written;
       revisions.set(key, ++revision);
       change = { key, revision, value: read(key) };
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOSPC') {
-        return fail({ kind: 'storageFull', message: 'The disk is full' });
-      }
-      return failedWith('The window data could not be saved', error);
-    }
+    } catch (error) { return saveRefusal(error); }
     for (const watch of watchers) {
       try { watch(change); } catch { /* A disconnected observer cannot undo a committed write. */ }
     }

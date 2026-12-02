@@ -20,7 +20,7 @@ export type KeptImportRead = KeptImportPart[] | 'memory' | 'unavailable';
 
 /** Per-machine storage for import drafts. A write commits all its parts together in call order. */
 export interface KeptImports {
-  /** Memory fallback permits submission only when there is no store. An unavailable store cannot checkpoint. */
+  /** Memory-only adapters may submit. An unavailable store cannot checkpoint. */
   read(onLateOpen: () => void): Promise<KeptImportRead>;
   /** Replace is used when a blocked connection opens after the app has continued with its own snapshot. */
   write(changes: readonly KeptImportChange[], replace?: boolean): boolean | Promise<boolean>;

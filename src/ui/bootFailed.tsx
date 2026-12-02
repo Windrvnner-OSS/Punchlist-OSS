@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks';
 
-/** Start-up failed for a reason other than a lost connection (which the offline bar covers): say what, and offer Retry. */
+/** Give the reason startup failed and offer Retry. */
 export function BootFailed({ message, retry }: { message: string; retry: () => void | Promise<void> }) {
   const [busy, setBusy] = useState(false);
   return (

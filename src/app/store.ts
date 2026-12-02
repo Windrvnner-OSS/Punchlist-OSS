@@ -21,7 +21,10 @@ import type { Command, Plan } from './command';
 import { fingerprint, firstReadableVersionData, sameContent } from '../domain/versions';
 import type { ShownNote, DeletedCopy } from './commands/keptVersions';
 import { settleChecklistFilter } from './checklistView';
-import { type State, type Message, type Prefs, type PageState, type Conflict, initialState, FIRM, versionsWord, bucketOf, deleteWaits } from './state';
+import {
+  type State, type Message, type Prefs, type PageState, type Conflict,
+  initialState, FIRM, versionsWord, bucketOf, deleteWaits,
+} from './state';
 import { aliveFrom, dismissedFrom, editLocal, prefsFrom, removeWindow, stampWindow } from './localSettings';
 import { PageBeforeFinding } from './findingBack';
 import { PeerRender, Subscribers, timerSchedule, type Schedule } from './storeSeams';

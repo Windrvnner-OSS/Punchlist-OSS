@@ -62,7 +62,9 @@ it('copies whole legacy imports once and never brings a cleared draft back', asy
   expect(storage.keptImports.write([current])).toBe(true);
   const text = { composer: [['home', 'Who owns the outstanding guarantee?']] };
   const source = () => ({ [KEPT_TEXT_KEY]: text, prefs: { theme: 'light' }, 'attach-carries': ['pending'] });
-  const failure = vi.spyOn(local, 'write').mockReturnValueOnce({ ok: false, error: { kind: 'failed', message: 'Disk' } });
+  const failure = vi.spyOn(local, 'write').mockReturnValueOnce({
+    ok: false, error: { kind: 'failed', message: 'Disk' },
+  });
   expect(await moveWindowStorage(local, storage.keptImports, source, legacy)).toMatchObject({ ok: false });
   failure.mockRestore();
 

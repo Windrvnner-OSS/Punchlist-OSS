@@ -40,7 +40,6 @@ import { initialDealFromHash } from '../app/dealUi';
 import { num } from './counts';
 import { bindTipTime } from './tip';
 import { openNewDeal } from '../app/dealFolders';
-
 import { BootFailed } from './bootFailed';
 
 export function App({ store }: { store: Store }) {
@@ -119,7 +118,15 @@ function Shell() {
         <Rail />
         <section class="stage">
           <main class={`view homeview ${r.name !== 'home' ? 'top' : ''} ${scope ? 'chatview' : ''}`} id="view" tabIndex={-1}>
-            {s.boot.error && !ready ? <BootFailed message={s.boot.error} retry={() => store.retryBoot()} /> : !ready ? <BootShell /> : r.name === 'home' ? <Home /> : scope ? <ConversationPage scope={scope} /> : !routeDeal ? <NotFound /> : r.name === 'qa' ? <QaPage key={routeDeal.id} dealId={routeDeal.id} /> : r.name === 'overview' ? <OverviewPage key={routeDeal.id} dealId={routeDeal.id} /> : r.name === 'checklist' ? <ChecklistPage key={routeDeal.id} dealId={routeDeal.id} /> : <DealPage key={routeDeal.id} dealId={routeDeal.id} />}
+            {s.boot.error && !ready ? <BootFailed message={s.boot.error} retry={() => store.retryBoot()} />
+              : !ready ? <BootShell />
+              : r.name === 'home' ? <Home />
+              : scope ? <ConversationPage scope={scope} />
+              : !routeDeal ? <NotFound />
+              : r.name === 'qa' ? <QaPage key={routeDeal.id} dealId={routeDeal.id} />
+              : r.name === 'overview' ? <OverviewPage key={routeDeal.id} dealId={routeDeal.id} />
+              : r.name === 'checklist' ? <ChecklistPage key={routeDeal.id} dealId={routeDeal.id} />
+              : <DealPage key={routeDeal.id} dealId={routeDeal.id} />}
             {/* keyed by deal: going to another deal starts its pages afresh, so a rename box or a half-typed field never carries over to the wrong deal */}
           </main>
           {ready && scope && scopeValid(s, scope) === true && <Composer scope={scope} />}
