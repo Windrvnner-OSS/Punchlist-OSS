@@ -82,6 +82,23 @@ function indexForPass<Q extends MatchQuestion>(
   return index;
 }
 
+/**
+ * The rows that repeat a live question, by row index: the question that has the row's text (as the file holds it) from
+ * the same sender, whatever its number (#1676). A sender is the same only when it is: a row naming no one repeats only
+ * a question naming no one. Unlike `matchQuestions`, a row does not take its question, so every copy of a row is found.
+ */
+export function existingDuplicates<Q extends MatchQuestion>(rows: MatchRow[], live: Q[]): Map<number, string> {
+  const pass = { tier: 0, sameNumber: false };
+  const index = indexForPass(live, OWN_SENDER, pass);
+  const cache = new Map<string, Candidates>();
+  const duplicates = new Map<number, string>();
+  for (const [idx, row] of rows.entries()) {
+    const { places } = candidatesFor(index, cache, row, pass);
+    if (places.length) duplicates.set(idx, live[places[0]].id);
+  }
+  return duplicates;
+}
+
 /** the questions a row may be in a pass, in pool order, and how many at the front are already taken */
 type Candidates = { places: number[]; next: number };
 /** a row's candidates in a pass: worked out once for all rows that look the same up */

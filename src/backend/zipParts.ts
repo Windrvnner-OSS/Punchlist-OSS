@@ -4,14 +4,51 @@
  * parts given new contents are compressed afresh. No ZIP64 and no encryption: a Q&A log is neither.
  */
 import zlib from 'node:zlib';
+import { control } from '../control';
 
 interface Entry { name: string; method: number; flags: number; time: number; date: number; crc: number; size: number; usize: number; data: Uint8Array; extra: Uint8Array; comment: Uint8Array; attrs: number; made: number; version: number }
 export interface ZipPackage { entries: Entry[] }
 
+/**
+ * A part unpacked to more than the limit (`limits.unzippedMB`): the file is named as unread and read again, never
+ * saved as no text.
+ */
+export class UnzipTooLarge extends Error {
+  constructor(readonly limit: number) {
+    super(`the file unpacks to more than ${limit / 1024 / 1024} MB, the most the app unpacks (limits.unzippedMB)`);
+  }
+}
+
+/** the most bytes the parts read from one zip package may unpack to */
+export const unzipLimitBytes = () => control.limits.unzippedMB * 1024 * 1024;
+
+/** A deflated part's contents, stopping at `maxBytes` of output (a zip a few kilobytes long can unpack to gigabytes) */
+export function inflateWithin(raw: Uint8Array, maxBytes: number): Buffer {
+  try {
+    return zlib.inflateRawSync(raw, { maxOutputLength: Math.max(1, maxBytes) });
+  } catch (error) {
+    if ((error as { code?: string }).code === 'ERR_BUFFER_TOO_LARGE') throw new UnzipTooLarge(maxBytes);
+    throw error;
+  }
+}
+
+const END_OF_DIRECTORY = 0x06054b50;
+
+/**
+ * Where the end-of-directory record starts in a zip's bytes, or -1. Scanning back from the end, the record is the one
+ * whose comment length reaches exactly to the end of the file, so a marker inside a zip comment is not taken for it.
+ */
+export function endOfDirectory(bytes: Buffer): number {
+  for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 22 - 65535); i--) {
+    if (bytes.readUInt32LE(i) === END_OF_DIRECTORY && i + 22 + bytes.readUInt16LE(i + 20) === bytes.length) return i;
+  }
+  return -1;
+}
+
 /** the parts of a zip, in their order; throws on anything this reader cannot take apart safely */
 export function readZip(bytes: Uint8Array): ZipPackage {
   const b = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  let end = -1; for (let i = b.length - 22; i >= Math.max(0, b.length - 22 - 65535); i--) if (b.readUInt32LE(i) === 0x06054b50) { end = i; break; }
+  const end = endOfDirectory(b);
   if (end < 0) throw new Error('not a zip file');
   const count = b.readUInt16LE(end + 10); let at = b.readUInt32LE(end + 16);
   if (count === 0xffff || at === 0xffffffff) throw new Error('ZIP64 is not supported');
@@ -34,9 +71,10 @@ export function readZip(bytes: Uint8Array): ZipPackage {
 }
 
 /** a part's contents as text */
-export function partText(z: ZipPackage, name: string): string | null {
+export function partText(z: ZipPackage, name: string, maxBytes = unzipLimitBytes()): string | null {
   const e = z.entries.find((x) => x.name === name); if (!e) return null;
-  return Buffer.from(e.method === 8 ? zlib.inflateRawSync(e.data) : e.data).toString('utf8');
+  if (e.method !== 8 && e.data.length > maxBytes) throw new UnzipTooLarge(maxBytes);
+  return Buffer.from(e.method === 8 ? inflateWithin(e.data, maxBytes) : e.data).toString('utf8');
 }
 
 /** gives a part new contents, compressed afresh; the other parts are left as they are */
