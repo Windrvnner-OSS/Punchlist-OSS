@@ -321,8 +321,6 @@ table.trk{width:100%;min-width:1056px;border-collapse:separate;border-spacing:0;
 .trk .clamp{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
 .trk .more{background:none;border:0;padding:0;line-height:18px;color:var(--accent);font-size:12px;cursor:pointer;vertical-align:top}
 .draft .dtext{color:var(--ink);line-height:1.45;font-size:13px;display:inline}
-.trk .ref{position:relative;display:inline}
-.trk .ref .rb{text-decoration:underline dotted var(--ink-3);text-underline-offset:4px;text-decoration-thickness:1px;cursor:default}
 .stword{display:inline-block;padding:0;font-size:12px;line-height:18px;white-space:nowrap;vertical-align:top}
 .stword.dr{color:var(--accent)}
 .stword.nf{color:var(--ink-2)}
@@ -514,11 +512,6 @@ body.reading .tcomp.narrow{left:var(--cl,30px);width:var(--cw,380px);bottom:30px
 .ctxchip{font-size:11px;letter-spacing:.5px;font-weight:600;color:var(--accent);flex:none}
 .ctxtext{font-size:13px;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .ctxx{margin-left:auto;background:none;border:0;color:var(--ink-3);font-size:16px;line-height:1;cursor:pointer;flex:none}
-.askthread{margin:14px 4px 0;max-width:76ch}
-.askthread .q{margin:0 0 6px;font-size:14px;color:var(--ink-2)}
-.askthread .a{margin:0 0 16px;font-size:15px;line-height:1.65;color:var(--ink)}
-.askthread .ref{position:relative;display:inline}
-.askthread .ref .rb{text-decoration:underline dotted var(--ink-3);text-underline-offset:4px;text-decoration-thickness:1px;cursor:default}
 .ref .rb[role="button"]{cursor:pointer}
 .askbox textarea{border:0;background:transparent;resize:none;outline:0;font-size:16px;line-height:24px;min-height:48px;max-height:160px;color:var(--ink);position:relative;z-index:1;padding:0 4px}
 .askbox textarea::placeholder{color:var(--ink-3)}
