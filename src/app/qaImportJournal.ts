@@ -4,6 +4,8 @@ import type { Loaded, Repository, Transaction } from '../ports';
 import { settled } from './settled';
 import type { Store } from './store';
 
+export const CANNOT_CLEAR_IMPORT = 'Couldn’t clear the previous import.';
+
 export const dialogReportsFailure = { quietRefusal: () => true };
 
 export async function findQaImportStep(store: Store, key: string, command: string) {
@@ -82,5 +84,7 @@ export async function releaseImportJournal(
   }
   if (!writes.length) return ok(released);
   const result = await settled(() => repo.transaction({ writes }));
-  return result.ok ? ok(released) : result;
+  if (result.ok) return ok(released);
+  if (!abandon) return result;
+  return fail({ ...result.error, message: `${CANNOT_CLEAR_IMPORT} ${result.error.message}` });
 }

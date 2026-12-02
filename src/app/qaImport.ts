@@ -11,7 +11,9 @@ import {
   dropImport, dropSavedImport, finishKeptSubmission, importKey, keepImport, keptImport, keptImportsReady,
 } from './keptImports';
 import { unappliedColumnsWarning, unappliedImportColumns } from './qaImportColumns';
-import { dialogReportsFailure, findQaImportStep, resumeQaImportStep, stillRunningImport } from './qaImportJournal';
+import {
+  CANNOT_CLEAR_IMPORT, dialogReportsFailure, findQaImportStep, resumeQaImportStep, stillRunningImport,
+} from './qaImportJournal';
 import { DEAL_LOAD_FAILED } from './dealLoadFailed';
 import { keepImportedLog, logTakenBy } from './qaLog';
 import type { Store } from './store';
@@ -131,7 +133,7 @@ async function releaseQaAttempt(store: Store, key: string): Promise<Result<undef
     const journalReady = await store.releaseImportResult(submitted.key, { abandon: true });
     if (!journalReady.ok) return journalReady;
     if (!journalReady.value || !await dropSavedImport(key)) {
-      return fail({ kind: 'failed', message: 'Couldn’t clear the previous import. Try again.' });
+      return fail({ kind: 'failed', message: `${CANNOT_CLEAR_IMPORT} Try again.` });
     }
     retireLater(store, submitted.key);
     return ok(undefined);
