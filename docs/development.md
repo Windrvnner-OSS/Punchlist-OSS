@@ -160,6 +160,9 @@ Vitest divides its discovered files using the measured durations in `tests/unit-
 take `endTime - startTime` in milliseconds from each file in a complete `vitest.json`. Record the median across
 all files and keep durations of at least five seconds keyed by repository-relative path. Untimed files use the median.
 
+Vitest writes `vitest-running.txt` under `PUNCHLIST_GATE_DIR` as test files start and finish. A canceled CI unit
+shard prints the last snapshot from its own gate folder before the process and memory diagnostics.
+
 The Store is the object that holds the app's state and runs its commands; see [architecture.md](architecture.md).
 
 Each `npm run check:all` run writes its stage times and test results to `out/gate/<time>/`: `gate.json` (each stage's
