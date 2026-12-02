@@ -1,4 +1,5 @@
 import type { KeptImportChange, KeptImportPart, KeptImportRead, KeptImports } from '../ports';
+import { updatedKeptParts } from '../ports/keptImportParts';
 
 const DATABASE = 'dil-kept-imports';
 const STORE = 'parts';
@@ -102,30 +103,16 @@ function readParts(database: IDBDatabase): Promise<KeptImportPart[]> {
 
 /** The headless stand-in snapshots values and applies each batch atomically like IndexedDB. */
 export class MemoryKeptImports implements KeptImports {
-  private imports = new Map<string, Map<string, unknown>>();
+  private parts: KeptImportPart[] = [];
 
   async read(): Promise<KeptImportPart[]> {
-    return [...this.imports].flatMap(([key, parts]) =>
-      [...parts].map(([part, value]) => ({ key, part, value: structuredClone(value) })));
+    return structuredClone(this.parts);
   }
 
   async write(changes: readonly KeptImportChange[], replace = false): Promise<boolean> {
-    let copied: KeptImportChange[];
     try {
-      copied = structuredClone([...changes]);
-    } catch {
-      return false;
-    }
-    if (replace) this.imports.clear();
-    for (const change of copied) {
-      if ('drop' in change) {
-        this.imports.delete(change.key);
-      } else {
-        const parts = this.imports.get(change.key) ?? new Map<string, unknown>();
-        parts.set(change.part, change.value);
-        this.imports.set(change.key, parts);
-      }
-    }
-    return true;
+      this.parts = updatedKeptParts(replace ? [] : this.parts, structuredClone(changes));
+      return true;
+    } catch { return false; }
   }
 }
