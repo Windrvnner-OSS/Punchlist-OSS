@@ -14,8 +14,8 @@ import {
 } from './state';
 import type { Question, Finding } from '../domain/model';
 import { questionsSheet, findingsSheet, safeFileName, fitCells, suggestMapping, sameWords, type Mapping, type ImportRow } from '../domain/importExport';
-import { ImportQuestions, importMatches } from './commands/importQuestions';
-import { suggestMatches, type AcceptedMatch, type Suggestion } from '../domain/qaMatch';
+import { ImportQuestions, duplicateRows, importMatches } from './commands/importQuestions';
+import { lineOf, suggestMatches, type AcceptedMatch, type Suggestion } from '../domain/qaMatch';
 import { failedWith, ok, fail, type Result } from '../domain/result';
 
 const MIME = { xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', csv: 'text/csv' } as const;
@@ -210,6 +210,8 @@ export interface ImportPreview {
   changes: ImportChange[];
   /** rows that matched nothing, and the question each could be: shown, never applied unless accepted */
   suggestions: Suggestion[];
+  /** in append, rows that repeat a question (same text and sender), each with that question: left out unless added */
+  duplicates: Suggestion[];
 }
 const PREVIEW_FIELDS: [keyof Question, string][] = [['text', 'Question'], ['askedBy', 'Submitted by'], ['received', 'Received'], ['workstream', 'Workstream'], ['priority', 'Priority'], ['status', 'Status'], ['response', 'Response'], ['respondedBy', 'Responded by'], ['responded', 'Date']];
 
@@ -223,7 +225,7 @@ export function previewImport(
   accepted: AcceptedMatch[] = [],
 ): Result<ImportPreview> {
   const s = store.get();
-  if (!rows.length) return ok({ created: 0, updated: 0, restored: 0, changes: [], suggestions: [] });
+  if (!rows.length) return ok({ created: 0, updated: 0, restored: 0, changes: [], suggestions: [], duplicates: [] });
   const input = { dealId, mode, rows, answerResponded, accepted };
   const context = {
     at: store.services.clock.now(), actor: s.user?.name ?? 'Unknown', firm: FIRM, opId: 'preview',
@@ -245,7 +247,20 @@ export function previewImport(
   }
   changes.sort((a, b) => a.n - b.n);
   const suggestions = mode === 'merge' ? suggestionsFor(s, dealId, rows, accepted) : [];
-  return ok({ created, updated, restored, changes, suggestions });
+  const duplicates = duplicatesFor(s, dealId, mode, rows, accepted);
+  return ok({ created, updated, restored, changes, suggestions, duplicates });
+}
+
+/** The rows an append leaves out as repeats (#1676), each with the question it repeats, in the file's order. */
+export function duplicatesFor(
+  s: State, dealId: string, mode: 'merge' | 'append', rows: ImportRow[], accepted: AcceptedMatch[],
+): Suggestion[] {
+  const live = new Map(dealQuestions(s, dealId).map((q) => [q.id, q]));
+  return [...duplicateRows(s, dealId, mode, rows, accepted)].map(([idx, id]) => {
+    const question = live.get(id)!;
+    const { n, text: questionText } = question;
+    return { line: lineOf(rows[idx], idx), text: rows[idx].text, questionId: id, n, questionText };
+  });
 }
 
 /**

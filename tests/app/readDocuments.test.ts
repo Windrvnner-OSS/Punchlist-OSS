@@ -120,11 +120,11 @@ describe('ListDocuments over the list', () => {
   });
 
   it('returns a listed document no finding cites, with its folder and no findings', async () => {
-    const made = withList({ ...listed('d1', 'A.pdf', '@attachments/d1/office'), pages: 4 });
+    const made = withList({ ...listed('d1', 'A.pdf', 'Attachments'), pages: 4 });
     const dealId = await emptyDeal(made);
     const result = await list(made, dealId);
     expect(result.ok && result.value.items).toEqual([
-      { docId: 'd1', doc: 'A.pdf', folder: '@attachments/d1/office', pages: 4, findings: [] },
+      { docId: 'd1', doc: 'A.pdf', folder: 'Attachments', pages: 4, findings: [] },
     ]);
   });
 

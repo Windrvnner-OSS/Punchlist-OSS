@@ -108,7 +108,11 @@ const focusId = (page) => page.evaluate(() => document.activeElement?.id || docu
     && !step2.changes.some((c) => c[1] === 'Question')
     && step2.changes.some((c) => c[1] === 'Response' && c[3] === 'Updated response'), JSON.stringify(step2.changes));
   await page.click('[data-immode="append"]');
-  say('import-append-counts', /Import 3 questions · 3 new · 1 date/.test(await page.textContent('#im-line')) && !(await page.$('#im-changes')), await page.textContent('#im-line'));
+  // the file's first row repeats a question, so an Append leaves it out and lists it (#1676)
+  const appendLine = await page.textContent('#im-line');
+  const appendCounts = /Import 3 questions · 2 new · 1 row already there left out · 1 date/.test(appendLine);
+  const noChanges = !(await page.$('#im-changes'));
+  say('import-append-counts', appendCounts && noChanges && !!(await page.$('#im-duplicates')), appendLine);
   await page.click('[data-immode="merge"]');
   await page.selectOption('.immap select[data-immap="text"]', '');
   say('import-needs-question-column', /Choose the question column/.test(await page.textContent('#im-line')) && await page.isDisabled('#im-go'));
