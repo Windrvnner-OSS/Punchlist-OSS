@@ -21,7 +21,8 @@ import type { Command, Plan } from './command';
 import { fingerprint, firstReadableVersionData, sameContent } from '../domain/versions';
 import type { ShownNote, DeletedCopy } from './commands/keptVersions';
 import { settleChecklistFilter } from './checklistView';
-import { type State, type Message, type Prefs, type PageState, type Conflict, initialState, DEFAULT_PREFS, FIRM, versionsWord, bucketOf, deleteWaits } from './state';
+import { type State, type Message, type Prefs, type PageState, type Conflict, initialState, FIRM, versionsWord, bucketOf, deleteWaits } from './state';
+import { aliveFrom, dismissedFrom, editLocal, prefsFrom, removeWindow, stampWindow } from './localSettings';
 import { PageBeforeFinding } from './findingBack';
 import { PeerRender, Subscribers, timerSchedule, type Schedule } from './storeSeams';
 import { realTime, type Time } from './storeTime';
@@ -1599,17 +1600,15 @@ export class Store {
     if (on && !this.beat) { this.stamp(); this.beat = setInterval(() => this.stamp(), ALIVE_MS); (this.beat as any).unref?.(); }
     if (!on && this.beat) { clearInterval(this.beat); this.beat = null; }
   }
-  private alive(): Record<string, unknown> { const v = this.services.local.read('alive'); return v && typeof v === 'object' ? (v as Record<string, unknown>) : {}; }
   private stamp() {
-    const now = this.services.clock.now(), t = Date.parse(now);
-    const others = Object.entries(this.alive()).filter(([, at]) => typeof at === 'string' && t - Date.parse(at) < STALE_MS);   // windows long gone drop out
-    this.services.local.write('alive', { ...Object.fromEntries(others), [this.windowId]: now });
+    const now = this.services.clock.now();
+    editLocal(this.services.local, 'alive', (value) => stampWindow(value, this.windowId, now, STALE_MS));
   }
-  /** The window is closing (reload, close): it stops counting as alive at once, so a window opened next does not wait on its work. */
-  closing() { const rest = { ...this.alive() }; delete rest[this.windowId]; this.services.local.write('alive', rest); }
-  /** whether the window that started this operation was heard from lately; an entry from before windows were recorded never was */
+  /** Closing stops this window counting as alive, so the next can resume its work. */
+  closing() { editLocal(this.services.local, 'alive', (value) => removeWindow(value, this.windowId)); }
+  /** Whether the window that started this operation was heard from lately. */
   private isLive(op: Operation): boolean {
-    const at = op.window ? this.alive()[op.window] : undefined;
+    const at = op.window ? aliveFrom(this.services.local.read('alive'))[op.window] : undefined;
     return typeof at === 'string' && Date.parse(this.services.clock.now()) - Date.parse(at) < STALE_MS;
   }
   /** Another window's operation that was in flight when this one started: looked at again until it settles, or is interrupted once that window is gone. */
@@ -1879,16 +1878,8 @@ export class Store {
   // ---- per-person data: conversations and preferences (never part of a record transaction) ----
   /** where the person's conversations are kept: the ConversationStore given, or else this window's local store */
   private readonly conversations: ConversationStore;
-  /** The stored preferences, validated; anything missing or damaged takes its default. */
-  private readPrefs(): Prefs {
-    const p = z.object({ theme: z.enum(['system', 'light', 'dark']), model: z.string().nullable(), hideCols: z.object({ priority: z.boolean().default(DEFAULT_PREFS.hideCols.priority), askedBy: z.boolean().default(DEFAULT_PREFS.hideCols.askedBy), response: z.boolean().default(DEFAULT_PREFS.hideCols.response), status: z.boolean().default(DEFAULT_PREFS.hideCols.status), respondedBy: z.boolean().default(DEFAULT_PREFS.hideCols.respondedBy), responded: z.boolean().default(DEFAULT_PREFS.hideCols.responded) }).default(DEFAULT_PREFS.hideCols), qaOpen: z.record(z.string(), z.string()).default({}), qaSeen: z.record(z.string(), z.string()).default({}), landing: z.enum(['overview', 'findings', 'checklist', 'qa']).default(DEFAULT_PREFS.landing), railOpen: z.record(z.string(), z.boolean()).default(DEFAULT_PREFS.railOpen) }).safeParse(this.services.local.read('prefs'));
-    return p.success ? p.data : DEFAULT_PREFS;
-  }
-  /** The suggestions put away on this PC ("Not this one"), validated; anything damaged reads as none. */
-  private readNotThese(): string[] {
-    const nt = z.array(z.string()).safeParse(this.services.local.read('notThese'));
-    return nt.success ? nt.data : [];
-  }
+  private readPrefs() { return prefsFrom(this.services.local.read('prefs')); }
+  private readNotThese() { return dismissedFrom(this.services.local.read('notThese')); }
   /**
    * Conversations and preferences belong to the person, not to one window. A window changes one conversation, or one
    * preference, on top of what is stored, so a second window's conversations and choices are kept; each window follows
@@ -1944,22 +1935,17 @@ export class Store {
     for (const key of unkept) void this.keep(key, threads[key]);
   }
   setPrefs(patch: Partial<Prefs>) {
-    const prefs = { ...this.readPrefs(), ...patch };
+    const prefs = editLocal(this.services.local, 'prefs', (value) => ({ ...prefsFrom(value), ...patch }));
     this.set({ ...this.state, prefs, model: patch.model ?? prefs.model ?? this.state.model });
-    this.services.local.write('prefs', prefs);
   }
-  /**
-   * "Not this one" on a suggested open question: remembered on this PC through the local store, as
-   * `answer message id|question id`, so the card stays away after a reload. Like a preference, it is added on top of
-   * what is stored now, so another window's are kept. It changes no record.
-   */
+  /** Dismiss one suggested question on this PC, keeping the other window's choices. */
   putAway(answerId: string, questionId: string) {
-    const key = `${answerId}|${questionId}`; const kept = this.readNotThese().filter((x) => x !== key);
-    this.keepNotThese([...kept, key].slice(-control.limits.putAwayKept));
-  }
-  private keepNotThese(notThese: string[]) {
+    const key = `${answerId}|${questionId}`;
+    const notThese = editLocal(this.services.local, 'notThese', (value) => {
+      const kept = dismissedFrom(value).filter((entry) => entry !== key);
+      return [...kept, key].slice(-control.limits.putAwayKept);
+    });
     this.set({ ...this.state, ui: { ...this.state.ui, notThese } });
-    this.services.local.write('notThese', notThese);
   }
   /** Another window changed preferences or the suggestions put away. (Its conversations arrive through `conversations.watch`.) */
   private localChanged(key: string) {
