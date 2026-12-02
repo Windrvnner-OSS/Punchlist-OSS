@@ -176,6 +176,8 @@ Its stage time overlaps the browser stage, so use `gate.json`'s `wallSecs` for t
 
 On Linux, the browser suites' layout checks expect Inter in place of Segoe UI: install the `fonts-inter` package and
 copy `tests/browser/fonts.conf` to `/etc/fonts/conf.d/56-prefer-inter.conf`, as CI does.
+The layout checks are calibrated to Inter 4.1, which CI installs; Inter 4.0 measures a pixel wider and fails the
+`families` chip check.
 
 Run one `npm run check:all` at a time on a shared runner. CPU contention can push the checklist Retry test past
 Vitest's five-second timeout and the document-family test past its one-second limit per large room. On Linux
