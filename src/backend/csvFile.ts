@@ -76,17 +76,29 @@ export async function eachCsvCell(
   cells.end();
 }
 
-/** the cell at a 0-based row and column of a CSV file, read a piece at a time; null when the file has no such cell */
+/** thrown from the cell handler to end the read once the wanted cell is in hand */
+class CellFound extends Error {}
+
+/** the cell at a 0-based row and column of a CSV file, read a piece at a time up to that cell; null when none */
 export async function csvCellAt(at: string, row: number, column: number): Promise<string | null> {
   let rowNow = 0;
   let columnNow = 0;
   let found: string | null = null;
-  await eachCsvCell(at, (cell) => {
-    if (rowNow === row && columnNow === column) found = cell;
+  const onCell = (cell: string): void => {
+    if (rowNow === row && columnNow === column) {
+      found = cell;
+      throw new CellFound();
+    }
     columnNow++;
-  }, () => {
+  };
+  const onRow = (): void => {
     rowNow++;
     columnNow = 0;
-  });
+  };
+  try {
+    await eachCsvCell(at, onCell, onRow);
+  } catch (error) {
+    if (!(error instanceof CellFound)) throw error;
+  }
   return found;
 }

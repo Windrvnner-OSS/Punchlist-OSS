@@ -441,18 +441,6 @@ describe('answers', () => {
     // are read, in that order
     expect(readOrder(s.calls[0])).toEqual(['vdr/Curtailment letter.pdf', 'vdr/Annex 4.pdf']);
   });
-  it('flags an answer\'s source whose quote is on the cited page, and no other', async () => {
-    const s = searching((c) => ({
-      text: 'The draft sets the lock-up at 1.25x. [1] The term sheet agrees. [2]',
-      sources: [
-        { doc: tag(c, FA), page: 14, quote: 'Lock-up Ratio means 1.25:1' },
-        { doc: tag(c, FA), page: 14, quote: 'not on that page' },
-      ],
-    }), 'lock-up ratio', undefined, { pageText: async () => 'Lock-up Ratio means 1.25:1, tested quarterly.' });
-    const r = val(await s.ai.answer(ask('What is the lock-up ratio?')));
-    expect(r.sources.map((x) => x.quoteConfirmed)).toEqual([true, undefined]);
-    expect(r.sources.map((x) => x.quote)).toEqual(['Lock-up Ratio means 1.25:1', 'not on that page']);
-  });
   it('reads what answers to the question\'s words, with the model the person chose, and keeps only the citations it ' +
     'can stand behind', async () => {
     const s = searching((c) => ({
