@@ -492,7 +492,7 @@ menu (Deal memo); and Check again's place and **Check the N Left Out** (Findings
 - A task's card in the chat has a fixed width and the same bar, and opens the task with **Open**. A finished task keeps its reply box.
 - Work in progress shows a small ring beside words naming the live step, never a spinner alone; on a tab, the ring sits beside the tab's name.
 - An opened question sits in a card with its question, response, sources, links, and status, beside the conversation, never covering it. A draft response is marked with a **Draft** badge.
-- A source document opens in the pane in reading mode's viewer, with page navigation and zoom and no passage highlighting.
+- A source document opens in the pane in reading mode's viewer, with page navigation and zoom. Its page text can be selected, copied, and found. A citation's quote is marked on the cited page only when it matches the page text exactly once; otherwise the page is not marked.
 - Confirm dialogs say **Cancel**, not **Keep It** (#867).
 - The deal's name and counterparty in the breadcrumb are one button that opens **Deal Info**: name, counterparty,
   Structure, Sector, Technology, the folders line with **Edit**, and **Delete Deal**. **Deal Memo** is an icon button
