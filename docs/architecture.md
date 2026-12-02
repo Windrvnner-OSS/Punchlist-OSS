@@ -84,9 +84,10 @@ There is no optimistic state: the screen never shows a change that the repositor
   `PreviewChecklistImport`/`ApplyChecklistImport` and `PreviewUnresolved`/`ApplyUnresolved`. A preview writes no
   operation and returns what would change. The three file previews accept a path. `ApplyQaImport` takes the
   reviewed rows and can check their source path against other deals' logs. `KeepImportedLog` uses the reviewed
-  worksheet and cells to associate the file with its deal. Each other apply takes back what its preview returned. An apply returns what it wrote with the id of its operation for **Undo**, or, for
+  worksheet and cells to associate the file with its deal. Each other apply takes back what its preview returned.
+  An apply returns what it wrote with the id of its operation for **Undo**, or, for
   `ApplyChecklistImport`, the ids of its operations, which `UndoChecklistImport` takes back together through the
-  window's own `undoBringIn`. None of the nine import actions is marked as confirming. An action has the same name,
+  window's own `undoBringIn`. The import actions leave confirmation to the caller. An action has the same name,
   description, input schema and `confirms` as a command, and a `run(store, input)` that returns its result as data.
   `ACTIONS` (`src/app/actions/all.ts`) lists them, and `CATALOG` (`src/app/catalog.ts`) is the commands and actions
   together, each marked by `kind`. The window reacts to an action's result, for example with a toast; a caller
