@@ -47,19 +47,20 @@ describe('what the reading list covers', () => {
   });
 
   it('carries a source’s quote to its entry, and drops it when two quotes cite one page', async () => {
-    const m = make(); const dealId = await deal(m, 'Datum');
+    const fixture = make();
+    const dealId = await deal(fixture, 'Datum');
     const scope = { kind: 'deal' as const, dealId };
     const cite = (loc: string, quote?: string) => ({
       doc: 'Credit Agreement.pdf', docId: 'doc_1', loc, ...(quote ? { quote } : {}),
     });
-    m.store.setThread(convKey(scope), [
+    fixture.store.setThread(convKey(scope), [
       { id: 'm1', role: 'me', text: 'Cash sweep?', state: 'done', at: clock.now() },
       {
         id: 'm2', role: 'ai', text: 'See these.', state: 'done', at: clock.now(),
         sources: [cite('p. 3', 'first quote'), cite('p. 3', 'second quote'), cite('p. 5', 'only quote'), cite('p. 7')],
       } as any,
     ]);
-    const docs = conversationDocs(m.store.get(), scope);
+    const docs = conversationDocs(fixture.store.get(), scope);
     expect(docs.map((d) => [d.loc, d.quote]))
       .toEqual([['p. 3', undefined], ['p. 5', 'only quote'], ['p. 7', undefined]]);
   });
