@@ -9,6 +9,9 @@ import { control } from '../../src/control';
 import { cutOff } from '../../src/backend/limits';
 
 const FA = doc(1, 'Credit Agreement.pdf', { summary: 'Senior credit agreement.', keywords: ['lock-up'] });
+/** what a retry adds when the answer named an id it was not given (#1665) */
+const NOT_GIVEN_FOR = (id: string) =>
+  `\n\nYour last reply named "${id}", which you were not given. Name only ids you were given.`;
 const NEW = 'Please confirm which lock-up ratio applies from financial close.';
 const isDraft = (c: Call) => c.prompt.includes('Draft a response to this question');
 /** the ids of the questions a call's prompt lists as Q&A rows */
@@ -235,6 +238,26 @@ describe('a draft asks a model to search the Q&A log for earlier responses', () 
       expect(r.ok).toBe(false);
       expect(s.earlierCalls.length).toBe(1 + control.limits.aiRetries);
       expect(s.calls.filter(isDraft).length).toBe(0);
+    });
+
+    it('says which question it named that is not among those searched, when it asks again (#1665)', async () => {
+      let searches = 0;
+      const earlier = (c: Call) => {
+        if (!c.prompt.includes('You searched Q&A')) {
+          searches += 1;
+          return { tool: 'search', what: 'qa', query: 'lock-up' };
+        }
+        return { text: searches === 1 ? `${qid(1)}\n${qid(2)}` : qid(1) };
+      };
+      const s = setup((c) => (isDraft(c) ? { status: 'none' } : {}), { d1: [FA] }, { earlier });
+      await deal(s.repo);
+      const open = { n: 2, text: 'Is it open?', response: '', status: 'open' };
+      await questions(s.repo, [answered(1, 'Which lock-up ratio applies?'), open]);
+      expect((await draftOf(s)).ok).toBe(true);
+      const first = s.earlierCalls.find((c) => c.prompt.includes(`The question: ${NEW}`))!;
+      const again = s.earlierCalls.filter((c) => c.prompt.includes(`The question: ${NEW}`))[1];
+      const line = `The question: ${NEW}`;
+      expect(again.prompt).toBe(first.prompt.replace(line, `${line}${NOT_GIVEN_FOR(qid(2))}`));
     });
 
     it('asks again a reply cut off, and fails only when it is cut off again', async () => {

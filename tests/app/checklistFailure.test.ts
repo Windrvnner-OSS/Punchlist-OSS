@@ -34,7 +34,7 @@ describe('a checklist that could not be read', () => {
     const made = make({ ai: { checklist: unreadable } });
     const dealId = await largeDeal(made);
     expect(await submitUnresolved(made.store, dealId, { points: [], links: [] }))
-      .toEqual({ kind: 'failed', message: GONE });
+      .toEqual({ kind: 'failed', error: { kind: 'failed', message: GONE } });
   });
 
   it('is the text a close of settled questions is refused with', async () => {

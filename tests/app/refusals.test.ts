@@ -16,6 +16,14 @@ import { DraftAll } from '../../src/app/actions/draftAll';
 import { ExportFindings } from '../../src/app/actions/exportFindings';
 import { ExportQuestions } from '../../src/app/actions/exportQuestions';
 import { OpenGaps } from '../../src/app/actions/openGaps';
+import {
+  ApplyChecklistImport, PreviewChecklistImport, UndoChecklistImport,
+} from '../../src/app/actions/checklistImport';
+import { NOT_IN_PREVIEW } from '../../src/app/actions/importParts';
+import { ApplyIssuesList, PreviewIssuesList } from '../../src/app/actions/issuesList';
+import { ApplyQaImport, PreviewQaImport } from '../../src/app/actions/qaImport';
+import { ApplyUnresolved, PreviewUnresolved } from '../../src/app/actions/unresolved';
+import { LIST_HAS_NO_ITEMS } from '../../src/app/commands/checklist';
 import { GetChecklistItem, ListChecklistItems } from '../../src/app/actions/readItems';
 import { GetDeal } from '../../src/app/actions/readDeals';
 import { GetDocument, ListDocuments } from '../../src/app/actions/readDocuments';
@@ -52,6 +60,13 @@ async function sharedDeal(ai: Record<string, unknown> = {}, docs: Partial<Docume
   const questionId = dealQuestions(made.store.get(), dealId)[0].id;
   return { made, dealId, questionId };
 }
+
+const QA_ROW = {
+  n: 1, text: 'Who signs?', askedBy: 'Counsel', received: '2026-11-01', workstream: 'Legal', priority: '' as const,
+  response: '', respondedBy: '', responded: '', status: '' as const,
+};
+const ISSUE_POINT = { n: '1', text: 'Change of control', title: 'Change of control', workstream: 'Legal' };
+const REVIEWED = { destination: null };
 
 const rows = (): Row[] => {
   const gone = { dealId: 'nope' };
@@ -115,6 +130,31 @@ const rows = (): Row[] => {
     noDeal(Ask, { ...gone, message: 'Who signs?' }),
     noDeal(CheckAnswer, { ...gone, question: 'Who signs?', answer: 'The CEO' }),
     noDeal(DraftAll, gone),
+    noDeal(PreviewQaImport, { ...gone, mode: 'merge', rows: [QA_ROW] }),
+    noDeal(ApplyQaImport, { ...gone, mode: 'merge', rows: [QA_ROW] }),
+    noDeal(PreviewIssuesList, { ...gone, text: 'Change of control' }),
+    noDeal(ApplyIssuesList, { ...gone, doc: { doc: 'List.txt', docId: 'doc' }, points: [ISSUE_POINT] }),
+    noDeal(PreviewUnresolved, gone),
+    noDeal(ApplyUnresolved, { ...gone, points: [{ key: 'i:x', text: 'Who signs?' }], links: [] }),
+    onDeal(PreviewChecklistImport, 'reading a list is not offered', NOT_OFFERED, async ({ made }) =>
+      refusal(await PreviewChecklistImport.run(made.store, { layer: 'broad', text: 'Audited accounts' })),
+      { readList: undefined }),
+    onDeal(ApplyChecklistImport, 'a position the preview did not return', NOT_OFFERED, async ({ made }) => {
+      const refused = refusal(await ApplyChecklistImport.run(made.store, {
+        layer: 'broad', items: [{ text: 'Audited accounts' }], file: '', remove: [3], revisions: REVIEWED,
+      }));
+      expect(refused?.message).toBe(NOT_IN_PREVIEW);
+      return refused;
+    }),
+    onDeal(UndoChecklistImport, 'an operation that is not there', NOT_OFFERED, async ({ made }) =>
+      refusal(await UndoChecklistImport.run(made.store, { opIds: ['op_none'] }))),
+    onDeal(ApplyChecklistImport, 'a list of no items', NOT_OFFERED, async ({ made }) => {
+      const refused = refusal(await ApplyChecklistImport.run(made.store, {
+        layer: 'broad', items: [], file: '', revisions: REVIEWED,
+      }));
+      expect(refused?.message).toBe(LIST_HAS_NO_ITEMS);
+      return refused;
+    }),
     noDeal(ExportFindings, { ...gone, status: 'all', workstream: '', reviewedOnly: false }),
     noDeal(ExportQuestions, { ...gone, status: 'all', workstream: '', askedBy: ['Counsel'] }),
     noDeal(UpdateQaLog, gone),

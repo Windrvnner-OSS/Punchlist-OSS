@@ -48,6 +48,7 @@ import { tokensOf } from '../../src/backend/limits';
 import {
   qid, LISTED_ID, listedIds, itemsIn, queriedIn, affectedAs, affectedMatching, clauseChanges, wasLines,
   agentReads, agentFinds, isAgentAsk, type Flags,
+  expectAskedAgainNaming,
 } from './reviewKit';
 
 class Mem implements Folder { files = new Map<string, string>(); list() { return [...this.files.keys()]; } size(n: string) { return this.files.get(n)?.length ?? -1; } read(n: string) { return this.files.get(n) ?? null; } append(n: string, t: string) { this.files.set(n, (this.files.get(n) ?? '') + t); } write(n: string, t: string) { this.files.set(n, t); } }
@@ -66,6 +67,10 @@ const tag = (c: Call, d: DocRecord) => {
   const name = d.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   return new RegExp(`^(${LISTED_ID}): (?:.*/)?${name}`, 'm').exec(c.prompt)?.[1] ?? 'doc_?';
 };
+/** what a retry adds to the prompt when a reply named ids it was not given (#1665) */
+const NAMED_UNGIVEN = (...ids: string[]) =>
+  `\n\nYour last reply named ${ids.map((id) => `"${id}"`).join(', ')}, which you were not given. `
+  + 'Name only ids you were given.';
 /** the citations of documents the call listed: one it did not list would fail the reply (#1162) */
 const listedOnly = <T extends { doc: string }>(sources: T[]) => sources.filter((x) => x.doc !== 'doc_?');
 const sentNames = (c: Call) => c.files.map((f) => fromStoreName(f.name)!.name).sort();
@@ -935,7 +940,7 @@ describe('a kept conversation', () => {
     val(await question(s.repo, revenue, fell));
     expect(val(await s.ai.answer(ask('How did revenue move?'))).text).toBe('The response to Q3 says revenue fell.');
     expect(s.turns.length).toBe(2);
-    expect(s.turns[1].prompt).toBe(s.turns[0].prompt);
+    expect(s.turns[1].prompt).toBe(s.turns[0].prompt + NAMED_UNGIVEN(qid(99)));
     // still naming it when its tries run out: a failed answer, never shown with the id in it
     const still = setup(reader, undefined, { turn: () => said(qid(99)) });
     await deal(still.repo);
@@ -958,6 +963,25 @@ describe('a kept conversation', () => {
     expect(two.text).toBe('The response to Q3 says it fell.');
     expect(s.turns.length).toBe(3);
     expect(s.svc.conversations.size).toBe(2);
+    // the new conversation's turn says which id was wrong; the failed turn before it does not (#1665)
+    expect(s.turns[2].prompt).toContain(NAMED_UNGIVEN(qid(99)));
+    expect(s.turns[1].prompt).not.toContain('which you were not given');
+  });
+
+  it('each try in a new conversation names only the id its own last reply got wrong (#1665)', async () => {
+    const revenue = qid(3);
+    const fell = { n: 3, status: 'answered', text: 'How did revenue move?', response: 'It fell.' };
+    const named = (n: number) => ({ 2: qid(99), 3: qid(98) })[n] ?? revenue;
+    const turn = (_c: Call, n: number) => ({ text: `Response ${named(n)} says it fell.`, sources: [] });
+    const s = setup(reader, undefined, { talks: true, turn });
+    await deal(s.repo);
+    val(await question(s.repo, revenue, fell));
+    const one = val(await s.ai.answer(ask('How did revenue move?')));
+    const later = { history: said(['How did revenue move?']), thread: one.thread };
+    val(await s.ai.answer(ask('And since?', later)));
+    expect(s.turns[2].prompt).toContain(NAMED_UNGIVEN(qid(99)));
+    expect(s.turns[3].prompt).toContain(NAMED_UNGIVEN(qid(98)));
+    expect(s.turns[3].prompt).not.toContain(qid(99));
   });
 
   it('a question is shown by its id on every turn, and named by its number when answered (#1105)', async () => {
@@ -2734,7 +2758,7 @@ describe('when something changes', () => {
     const reassessed = val(await s.ai.reassess({ dealId: 'd1', findingId: 'f_1' }));
     expect(reassessed.body).toEqual(['Revenue fell, per the response to Q3. [1]']);
     expect(s.calls.length).toBe(2);
-    expect(s.calls[1].prompt).toBe(s.calls[0].prompt);
+    expect(s.calls[1].prompt).toBe(s.calls[0].prompt + NAMED_UNGIVEN(qid(99)));
   });
 
   it.each([['its own thorough model', 'thorough'], ['the standard model as its thorough one', 'standard']])(
@@ -3136,7 +3160,7 @@ describe('documents by their permanent id (#1162)', () => {
       { library: [], agent: agentFinds({ d1: [FA, SIDE] }, [[FA]]) });
     const r = val(await draftOf(s, 'What is the lock-up ratio?'));
     expect(s.calls.length).toBe(2);
-    expect(s.calls[1].prompt).toBe(s.calls[0].prompt);
+    expectAskedAgainNaming(s.calls[0].prompt, s.calls[1].prompt, wrong);
     expect(r.sources.map((x) => x.docId)).toEqual([FA.docId]);
   });
 
@@ -3146,7 +3170,7 @@ describe('documents by their permanent id (#1162)', () => {
       turn: (_c, n) => (n === 1 ? searchFor('lock-up ratio') : { text: 'It is 1.25x. [1]', sources: cite(n - 1) }) });
     const r = val(await s.ai.answer(ask('What is the lock-up ratio?')));
     expect(s.turns.length).toBe(3);
-    expect(s.turns[2].prompt).toBe(s.turns[1].prompt);
+    expectAskedAgainNaming(s.turns[1].prompt, s.turns[2].prompt, 'Credit Agreement.pdf');
     expect(r.sources.map((x) => x.docId)).toEqual([FA.docId]);
   });
 
