@@ -280,6 +280,16 @@ export function checklistItemsAsRead(
   return { items: tied.items.map(({ lines: _, ...item }) => item), skipped: 0, count: tied.count.items };
 }
 
+/** A source's reading tied to its lines, as it writes them, and the items it makes (#1061). */
+export function checklistAsWritten(source: {
+  text: ChecklistText | null; table: ImportTable | null; lines: string[] | null; reads: ListReading | null;
+  bringIn: Set<number>; mapping: ChecklistMapping; byColumns: boolean;
+}) {
+  const written = checklistWrittenLines(source.text, source.table);
+  const tied = tieChecklistLines(source.lines, source.reads, source.bringIn, written);
+  return { tied, prepared: checklistItemsAsRead(source.byColumns, source.table, source.mapping, tied) };
+}
+
 export function checklistReadCounts(table: ImportTable | null, lines: string[] | null, paste: ChecklistText | null) {
   return { rows: table?.rows.length ?? 0, lines: lines?.length ?? 0, pasted: paste?.lines.length ?? 0 };
 }

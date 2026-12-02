@@ -174,9 +174,11 @@ export const dealsForBringIn = (state: Pick<State, 'deals'>, list: { layer: Laye
   .filter((d) => d.group !== 'closed' && dealLayers(d).some((x) => x.layer === list.layer && key(x.value) === key(list.name)));
 
 export const LIST_CHANGED_SINCE_REVIEW = 'The list changed. Go back and review it again.';
+/** A list with no items is refused: the command's own text, which the import actions share (#1627). */
+export const LIST_HAS_NO_ITEMS = 'This list has no items';
 
 const generalListId = listId('broad', '');
-const ListReviewRevisions = z.object({
+export const ListReviewRevisions = z.object({
   destination: z.number().int().nonnegative().nullable()
     .describe('The revision of the list being replaced that the person reviewed, or null when it was new'),
   general: z.number().int().nonnegative().optional()
@@ -219,7 +221,7 @@ export const BringInList = define({
     const l = input.list; const name = l.layer === 'broad' ? '' : l.name;
     if (l.layer !== 'broad' && !key(name)) return fail(rejected(`Give the ${LAYER_NAMES[l.layer].one.toLowerCase()} list a name`));
     const items = l.items.filter((it) => key(it.text));
-    if (!items.length) return fail(rejected('This list has no items'));
+    if (!items.length) return fail(rejected(LIST_HAS_NO_ITEMS));
     const id = listId(l.layer, name); const cur = state.firmList[id];
     // refused even when nothing would be written, so a list in two versions is never taken as brought in
     const split = state.conflicts[id]; if (split) return fail(rejected(`${conflictLabel(state, split)} has ${versionsWord(split.versions.length).toLowerCase()}. Choose one first`));
