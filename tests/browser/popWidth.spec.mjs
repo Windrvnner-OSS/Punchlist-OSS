@@ -6,7 +6,10 @@ import { launchChrome } from './chrome.mjs';
 import { openOnFindings } from './landing.mjs';
 const URL = `http://127.0.0.1:${process.env.PUNCHLIST_PORT || 4178}/`;
 const results = [];
-const say = (id, ok, note = '') => { results.push([id, ok]); console.log(ok ? 'PASS' : 'FAIL', id, note); };
+const say = (id, ok, note = '') => {
+  results.push([id, ok]);
+  console.log(ok ? 'PASS' : 'FAIL', id, note);
+};
 const browser = await launchChrome();
 openOnFindings(browser);
 const SHOTS = process.env.SHOTS || '';
