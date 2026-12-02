@@ -43,7 +43,7 @@ import { families } from './families';
 import { roomCache, roomPath, shownFolder, ATTACHED } from './roomPath';
 import { insideRoot } from './insideRoot';
 import { appendOwn, dealFiles, healOwn, wholeLines } from './ownFile';
-import { randomUUID } from 'node:crypto';
+import { documentTokens } from './documentTokens';
 import { sameRoomAs, type RoomMatch } from './sameRoom';
 
 /**
@@ -289,8 +289,7 @@ export function nodeDocuments(o: DocumentsOptions) {
   const attachments = path.join(o.sharedPath, 'attachments');
 
   // ---- the window is given a token, never a path
-  const tokens = new Map<string, string>();
-  const tokenFor = (abs: string) => { for (const [t, p] of tokens) if (p === abs) return t; const t = randomUUID(); tokens.set(t, abs); if (tokens.size > 500) tokens.delete(tokens.keys().next().value as string); return t; };
+  const { tokenFor, fileFor } = documentTokens();
 
   // ---- where a deal's folders are on this PC
   let places: Record<string, Record<string, string>> = {};
@@ -1487,7 +1486,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     indexing: (dealId: string) => { const j = jobs.get(dealId); return (!!j && !j.done) || next.has(dealId); },
     changes: service_changes,
     /** the file a page URL's token stands for; null for a token this run did not give out */
-    fileFor: (token: string): string | null => tokens.get(token) ?? null,
+    fileFor,
     /** each of the deal's folders: where it is on this PC, and whether it can be opened there */
     folders: async (dealId: string) => (await o.folders(dealId)).map((folder) => ({ folder, local: localOf(dealId, folder), found: isDir(localOf(dealId, folder)) })),
     /** how a folder on this PC compares with each folder the deal has, best match first */
