@@ -47,6 +47,8 @@ describe('two PCs on one data room at once', () => {
     const vdrA = path.join(root, 'vdr-office'), vdrB = path.join(root, 'vdr-laptop');          // each PC's own copy of the data room
     for (const v of [vdrA, vdrB]) { put(v, 'Term sheet.pdf', pdf('Term sheet signed by the lenders', 2)); put(v, 'Credit agreement.pdf', pdf('Credit agreement', 3)); put(v, 'Archive/Term sheet copy.pdf', pdf('Term sheet signed by the lenders', 2)); }
     const svcA = model(), svcB = model();
+    // how each PC's first pass ended, for the message if the checks are not as expected
+    const passes: string[] = [];
     const A = await pcApp(root, 'Office', { service: svcA, checklist: LIST, user: 'adoe', shared: sync });
     const r = await A.store.dispatch(CreateDeal, { name: 'Wingtip', folders: [{ path: vdrA, label: 'Data room', files: 0, size: '' }] }); expect(r.ok).toBe(true);
     const dealId = Object.keys(A.store.get().deals)[0];
@@ -54,6 +56,15 @@ describe('two PCs on one data room at once', () => {
     fs.mkdirSync(path.join(root, 'local-Laptop'), { recursive: true }); fs.writeFileSync(path.join(root, 'local-Laptop', 'folders.json'), JSON.stringify({ [dealId]: { [vdrA]: vdrB } }));
     const B = await pcApp(root, 'Laptop', { service: svcB, checklist: LIST, user: 'sroe', shared: sync });
     await B.backend.repo.sync!(); await B.store.boot(); expect(B.store.get().deals[dealId]).toBeTruthy();
+    for (const [name, pc] of [['Office', A], ['Laptop', B]] as const) {
+      const ai = pc.backend.ai as unknown as { firstPass: (dealId: string) => Promise<unknown> };
+      const firstPass = ai.firstPass;
+      ai.firstPass = async (id: string) => {
+        const ended = await firstPass(id);
+        passes.push(`${name}: ${JSON.stringify(ended).slice(0, 160)}`);
+        return ended;
+      };
+    }
     // both PCs index at the same moment, each from its own copy of the folder
     await Promise.all([startIndexing(A.store, dealId, A.store.get().deals[dealId].folders), startIndexing(B.store, dealId, B.store.get().deals[dealId].folders)]);
     await until('both to finish indexing', async () => { const a = await A.backend.docs.poll(dealId), b = await B.backend.docs.poll(dealId); return a.ok && a.value.done && b.ok && b.value.done; });
@@ -68,7 +79,10 @@ describe('two PCs on one data room at once', () => {
     const one = [...svcA.calls, ...svcB.calls].filter((c) => isDescribeAsk(c as any)).length;
     // two items are passes of a pool under five, so both are sampled: one standard call settles both; the one it left
     // open goes back to the agent and is settled once more. All of it is done by one PC, none by the other.
-    expect(checks).toBe(2); expect(Math.min(settles(svcA), settles(svcB))).toBe(0); expect(one).toBeLessThanOrEqual(2);
+    const calls = `checklist calls: Office ${settles(svcA)}, Laptop ${settles(svcB)}; first passes: ${passes.join(' | ')}`;
+    expect(checks, calls).toBe(2);
+    expect(Math.min(settles(svcA), settles(svcB)), calls).toBe(0);
+    expect(one).toBeLessThanOrEqual(2);
     // both PCs show the same results
     await A.store.refreshChecklist(dealId); await B.store.refreshChecklist(dealId);
     const rowsOf = (P: typeof A) => { const r = P.store.get().checklists[dealId]; return Array.isArray(r) ? r.map((x) => `${x.id}:${x.result}`).sort() : r; };
