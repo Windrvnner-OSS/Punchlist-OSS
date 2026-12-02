@@ -77,7 +77,9 @@ describe('the Q&A import actions on a deal of 2,000 questions', { timeout: 120_0
     expect(applied.ok).toBe(true);
     if (!applied.ok || !preview.ok) return;
     const { opId, ...counts } = applied.value;
-    expect(counts).toEqual({ created: preview.value.created, updated: preview.value.updated, restored: DELETED });
+    expect(counts).toEqual({
+      created: preview.value.created, updated: preview.value.updated, restored: DELETED, leftOut: [],
+    });
     expect(store.get().ops[opId!]).toBeDefined();
     expect(dealQuestions(store.get(), dealId)).toHaveLength(QUESTIONS + NEW_ROWS);
     expect(dealQuestions(store.get(), dealId).filter(imported)).toHaveLength(CHANGED);
@@ -105,18 +107,53 @@ describe('the Q&A import actions on a deal of 2,000 questions', { timeout: 120_0
     const written = operations(store);
     const again = await ApplyQaImport.run(store, input(dealId));
     expect(operations(store)).toBe(written);
-    expect(again.ok && again.value).toEqual({ created: 0, updated: 0, restored: 0 });
+    expect(again.ok && again.value).toEqual({ created: 0, updated: 0, restored: 0, leftOut: [] });
     expect(again.ok && again.value.opId).toBeUndefined();
   });
 
-  it('adds the rows again when the same append is applied again', async () => {
+  it('leaves out a repeated append, listing every row, and writes nothing', async () => {
     const { store, dealId } = await dealWithDeleted();
-    const rows = [rowFor(QUESTIONS + 1)];
+    const rows = [rowFor(QUESTIONS + 1), rowFor(QUESTIONS + 2)];
     const append = { dealId, mode: 'append' as const, rows };
-    expect((await ApplyQaImport.run(store, append)).ok).toBe(true);
+    const first = await ApplyQaImport.run(store, append);
+    expect(first.ok && first.value).toMatchObject({ created: 2, leftOut: [] });
+    const written = operations(store);
     const again = await ApplyQaImport.run(store, append);
-    expect(again.ok && again.value).toMatchObject({ created: 1, updated: 0, restored: 0 });
+    expect(again.ok && again.value).toMatchObject({ created: 0, updated: 0, restored: 0 });
+    expect(again.ok && again.value.leftOut.map((row) => row.line)).toEqual([2, 3]);
+    expect(again.ok && again.value.opId).toBeUndefined();
+    expect(operations(store)).toBe(written);
     expect(dealQuestions(store.get(), dealId)).toHaveLength(QUESTIONS - DELETED + 2);
+  });
+
+  it('never leaves a row out without listing it when two applies of one append run at once', async () => {
+    const { store, dealId } = await dealWithDeleted();
+    const append = { dealId, mode: 'append' as const, rows: [rowFor(QUESTIONS + 1)] };
+    const both = await Promise.all([ApplyQaImport.run(store, append), ApplyQaImport.run(store, append)]);
+    const written = both.filter((result) => result.ok && result.value.created === 1);
+    const refused = both.filter((result) => refusal(result)?.kind === 'rejected');
+    expect([written.length, refused.length]).toEqual([1, 1]);
+    expect(dealQuestions(store.get(), dealId)).toHaveLength(QUESTIONS - DELETED + 1);
+  });
+
+  it('previews the rows an append would leave out, and an accepted entry adds one', async () => {
+    const { store, dealId } = await dealWithDeleted();
+    const rows = [rowFor(1), rowFor(QUESTIONS + 1)];
+    const append = { dealId, mode: 'append' as const, rows };
+    const preview = await PreviewQaImport.run(store, append);
+    expect(preview.ok && preview.value).toMatchObject({ created: 1, duplicates: [{ line: 2, n: 1 }] });
+    const duplicate = preview.ok ? preview.value.duplicates[0] : undefined;
+    const accepted = [{ line: duplicate!.line, text: duplicate!.text, questionId: duplicate!.questionId }];
+    const done = await ApplyQaImport.run(store, { ...append, accepted });
+    expect(done.ok && done.value).toMatchObject({ created: 2, leftOut: [] });
+  });
+
+  it('adds a row with no line of its own when its accepted entry names the line its position gives', async () => {
+    const { store, dealId } = await dealWithDeleted();
+    const rows = [rowFor(QUESTIONS + 1), rowFor(1)];
+    const accepted = [{ line: 3, text: rows[1].text, questionId: dealQuestions(store.get(), dealId)[0].id }];
+    const done = await ApplyQaImport.run(store, { dealId, mode: 'append' as const, rows, accepted });
+    expect(done.ok && done.value).toMatchObject({ created: 2, leftOut: [] });
   });
 
   it('refuses no rows with the command\'s text, and writes nothing', async () => {
