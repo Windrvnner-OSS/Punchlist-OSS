@@ -161,6 +161,29 @@ let app = await launch(); let page = await app.firstWindow();
   say('describe-lists-backend', optional.repo?.includes('sync') && optional.ai?.includes('checkAll') && optional.conversations?.includes('save'), JSON.stringify(optional));
 }
 
+// Only a file selected in the window can be read by its path.
+{
+  const pathFromDisk = path.join(root, 'Selected questions.csv');
+  const text = 'Question\nWhat consents are outstanding?';
+  fs.writeFileSync(pathFromDisk, text);
+  await page.evaluate(() => {
+    const input = document.createElement('input');
+    input.id = 'path-test-picker';
+    input.type = 'file';
+    document.body.append(input);
+  });
+  const picker = page.locator('#path-test-picker');
+  await picker.setInputFiles(pathFromDisk);
+  const read = await picker.evaluate(async (input, file) => {
+    const before = await window.punchlist.call('fs', 'readPath', [file]);
+    const picked = window.punchlist.pathFor(input.files[0]);
+    const after = await window.punchlist.call('fs', 'readPath', [picked]);
+    input.remove();
+    return { before: before.ok, after: after.ok && new TextDecoder().decode(after.value.bytes) };
+  }, pathFromDisk);
+  say('import-reads-only-selected-path', read.before === false && read.after === text);
+}
+
 // 2 a deal made in the window is written to the shared folder, and its folder is indexed
 let dealId;
 {
