@@ -153,6 +153,29 @@ describe('port-backed imports without a window', () => {
     });
   });
 
+  it('reports the refusal of the automatic batch that contained a waiting checkpoint', async () => {
+    const port = new MemoryKeptImports();
+    const first = await start(port);
+    const key = first.importKey.qa('portfolio');
+    const pending = defer<void>();
+    const write = port.write.bind(port);
+    vi.spyOn(port, 'write').mockImplementationOnce(async (changes) => {
+      await pending.promise;
+      return write(changes);
+    }).mockResolvedValueOnce(false);
+
+    first.keepImport(key, { paste: 'Who owns the guarantee?' });
+    await Promise.resolve();
+    first.keepImport(key, { choices: { mode: 'merge' } });
+    await Promise.resolve();
+    const checkpoint = first.saveImport(key, { submission: { key: 'qa-import:portfolio' } });
+    await Promise.resolve();
+    pending.resolve();
+
+    expect(await checkpoint).toBe(false);
+    expect((await port.read()).some(({ part }) => part === 'submission')).toBe(false);
+  });
+
   it('checkpoints the original submission before journal work and through log failure, retry and release', async () => {
     const port = new MemoryKeptImports();
     const first = await start(port);
