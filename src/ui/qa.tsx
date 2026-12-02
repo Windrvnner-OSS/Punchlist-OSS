@@ -409,8 +409,8 @@ function MoreMenu({ dealId, hasQuestions }: { dealId: string; hasQuestions: bool
         <div class="mcols">{([['priority', 'Priority'], ['askedBy', 'Submitted By'], ['response', 'Response'],
           ['status', 'Status'], ['respondedBy', 'Responded By'], ['responded', 'Response Date']] as
           const).map(([k, l]) => <label key={k}><input type="checkbox" data-col={k} checked={!hide[k]}
-          onChange={(e) => store.setPrefs({ hideCols: { ...hide, [k]: !(e.currentTarget as HTMLInputElement).checked }
-          })} /><span>{l}</span></label>)}</div>
+          onChange={({ currentTarget }) => store.setPrefs(({ hideCols }) =>
+            ({ hideCols: { ...hideCols, [k]: !currentTarget.checked } }))} /><span>{l}</span></label>)}</div>
       </div>}
     </span>
   );

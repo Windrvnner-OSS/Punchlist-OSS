@@ -185,7 +185,9 @@ function NotFound() {
 function Rail() {
   const store = useStore(); const s = useAppState(); const ro = useContext(ReadOnlyContext);
   // which groups are unfolded is one of the person's view choices: it is kept with the others, so a reload does not unfold them
-  const open = s.prefs.railOpen; const setOpen = (next: Record<string, boolean>) => store.setPrefs({ railOpen: next });
+  const open = s.prefs.railOpen;
+  const setOpen = (group: string, expanded: boolean) =>
+    store.setPrefs(({ railOpen }) => ({ railOpen: { ...railOpen, [group]: expanded } }));
   const r = s.ui.route; const cur = 'dealId' in r && r.dealId ? r.dealId : null;
   const groups = railDealGroups(s);
   // the group holding the deal on screen opens when you arrive there or it moves group; after that it folds like any other
@@ -198,7 +200,7 @@ function Rail() {
     const reopened = cur === startedOn.current; startedOn.current = null;
     const o = store.get().prefs.railOpen;
     if (o[curGroup] || (reopened && o[curGroup] === false)) return;
-    setOpen({ ...o, [curGroup]: true });
+    setOpen(curGroup, true);
   }, [cur, curGroup]);
   const scope = scopeOfRoute(r);
   const queued = scope && (scope.kind === 'finding' || scope.kind === 'question') && scopeValid(s, scope) === true ? scope : null;
@@ -221,7 +223,7 @@ function Rail() {
         {/* a group shows once it has a deal */}
         {groups.map(({ group, label, deals }) => (
           <RailGroup key={group} label={label} deals={deals}
-            open={!!open[group]} toggle={() => setOpen({ ...open, [group]: !open[group] })} cur={cur} />))}
+            open={!!open[group]} toggle={() => setOpen(group, !open[group])} cur={cur} />))}
         </>}
       </nav>
       <AccountRow />

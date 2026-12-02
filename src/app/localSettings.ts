@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import type { LocalStore } from '../ports';
-import { DEFAULT_PREFS } from './state';
+import { ok, type Failure, type Result } from '../domain/result';
+import type { Store } from './store';
+import { DEFAULT_PREFS, type Prefs } from './state';
 
 const defaults = DEFAULT_PREFS.hideCols;
 const preferences = z.object({
@@ -46,13 +48,21 @@ export function removeWindow(value: unknown, windowId: string) {
   return live;
 }
 
+export type PrefsChange = Partial<Prefs> | ((current: Prefs) => Partial<Prefs>);
+
+export function updatedPrefs(value: unknown, change: PrefsChange): Prefs {
+  const prefs = prefsFrom(value);
+  return { ...prefs, ...(typeof change === 'function' ? change(prefs) : change) };
+}
+
 /** Browser adapters already read live values. A bridged snapshot checks for concurrent edits before committing. */
-export function editLocal<T>(local: LocalStore, key: string, edit: (value: unknown) => T): T {
-  if (local.update) {
-    const saved = local.update(key, edit);
-    return saved.ok ? saved.value : edit(local.read(key));
-  }
+export function editLocal<T>(local: LocalStore, key: string, edit: (value: unknown) => T): Result<T> {
+  if (local.update) return local.update(key, edit);
   const next = edit(local.read(key));
-  local.write(key, next);
-  return next;
+  const saved = local.write(key, next);
+  return saved.ok ? ok(next) : saved;
+}
+
+export function localEditFailed(store: Store, message: string, error: Failure, retry: () => void) {
+  store.toast(`${message} ${error.message}`, 'warn', { label: 'Retry', run: retry }, 'stays');
 }

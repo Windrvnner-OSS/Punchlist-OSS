@@ -22,10 +22,13 @@ import { fingerprint, firstReadableVersionData, sameContent } from '../domain/ve
 import type { ShownNote, DeletedCopy } from './commands/keptVersions';
 import { settleChecklistFilter } from './checklistView';
 import {
-  type State, type Message, type Prefs, type PageState, type Conflict,
+  type State, type Message, type PageState, type Conflict,
   initialState, FIRM, versionsWord, bucketOf, deleteWaits,
 } from './state';
-import { aliveFrom, dismissedFrom, editLocal, prefsFrom, removeWindow, stampWindow } from './localSettings';
+import {
+  aliveFrom, dismissedFrom, editLocal, localEditFailed, prefsFrom, removeWindow, stampWindow, updatedPrefs,
+  type PrefsChange,
+} from './localSettings';
 import { PageBeforeFinding } from './findingBack';
 import { PeerRender, Subscribers, timerSchedule, type Schedule } from './storeSeams';
 import { realTime, type Time } from './storeTime';
@@ -1937,18 +1940,25 @@ export class Store {
     this.set({ ...this.state, threads });
     for (const key of unkept) void this.keep(key, threads[key]);
   }
-  setPrefs(patch: Partial<Prefs>) {
-    const prefs = editLocal(this.services.local, 'prefs', (value) => ({ ...prefsFrom(value), ...patch }));
-    this.set({ ...this.state, prefs, model: patch.model ?? prefs.model ?? this.state.model });
+  setPrefs(change: PrefsChange) {
+    const saved = editLocal(this.services.local, 'prefs', (value) => updatedPrefs(value, change));
+    if (!saved.ok) {
+      return localEditFailed(this, 'Preferences couldn’t be saved.', saved.error, () => this.setPrefs(change));
+    }
+    const prefs = saved.value;
+    this.set({ ...this.state, prefs, model: prefs.model ?? this.state.model });
   }
-  /** Dismiss one suggested question on this PC, keeping the other window's choices. */
   putAway(answerId: string, questionId: string) {
     const key = `${answerId}|${questionId}`;
-    const notThese = editLocal(this.services.local, 'notThese', (value) => {
+    const saved = editLocal(this.services.local, 'notThese', (value) => {
       const kept = dismissedFrom(value).filter((entry) => entry !== key);
       return [...kept, key].slice(-control.limits.putAwayKept);
     });
-    this.set({ ...this.state, ui: { ...this.state.ui, notThese } });
+    if (!saved.ok) {
+      const retry = () => this.putAway(answerId, questionId);
+      return localEditFailed(this, 'The suggested question couldn’t be dismissed.', saved.error, retry);
+    }
+    this.set({ ...this.state, ui: { ...this.state.ui, notThese: saved.value } });
   }
   /** Another window changed preferences or the suggestions put away. (Its conversations arrive through `conversations.watch`.) */
   private localChanged(key: string) {
@@ -2019,7 +2029,8 @@ export class Store {
       this.navigated.notify(movedRouteHash(route, ids));
       void this.loadDeal(copyId);
     }
-    const open = this.state.prefs.qaOpen[dealId]; if (open && ids[open]) this.setPrefs({ qaOpen: { ...this.state.prefs.qaOpen, [copyId]: ids[open] } });
+    const open = this.state.prefs.qaOpen[dealId];
+    if (open && ids[open]) this.setPrefs(({ qaOpen }) => ({ qaOpen: { ...qaOpen, [copyId]: ids[open] } }));
     await this.loadConversations();
     for (const [key, messages] of Object.entries(this.state.threads)) {
       const scope = scopeOfKey(key); if (!scope || scope.kind === 'all' || scope.dealId !== dealId) continue;
