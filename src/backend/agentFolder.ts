@@ -15,6 +15,7 @@ import type { ResearchStep } from '../ports';
 import type { Source } from '../domain/model';
 import { batchAsk, noun, oneLine, quoted } from './agentPrompts';
 import { docsUnusable } from './recordIds';
+import { shownAsked } from './roomPath';
 import { withFewerChanges, type ChangeShare } from './limits';
 
 /** the fields a batch's reply is read for */
@@ -148,8 +149,10 @@ export class FolderReader {
     const asked = `${folderKey(said) || oneLine(said).toLowerCase()}|${look}`;
     const listed = this.lists.get(asked);
     if (listed) return listed;
-    const step = this.run.step({ kind: 'search', text: `Listed the documents in ${quoted(said)} by priority` });
+    const named = shownAsked(said);
+    const step = this.run.step({ kind: 'search', text: `Listed the documents in ${quoted(named)} by priority` });
     const got = await this.run.kit.folder(this.run.question.deals, said, lookFor);
+    step.text = `Listed the documents in ${quoted(got.asked ?? named)} by priority`;
     if (!got.docs.length) {
       Object.assign(step, { result: got.folders.length ? 'no documents' : 'no such folder', done: true });
       if (got.folders.length) {
