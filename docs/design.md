@@ -125,6 +125,11 @@ Soft tints, such as `--accent-soft` and `--high-soft`, mix their color at 10–1
   | Bare | No fill, no edge; `--card-hover` and radius 9px under the pointer | Sidebar rows and menu items (8px); the Q&A panel's details and Responded by with its date |
 
   A control at rest never has an edge without the `--card` fill under it: a thin outline around text with no `--card` fill under it is not one of the levels and fails the check, whether on the page or inside a pane. An edge here means a border, an `outline`, or a box-shadow ring. The as-built exceptions are the turned-off icon button's `--off-edge` ring (see Controls), the Ctrl K key cap in the sidebar's Search, and fields that sit inside a box or popup that already has its own fill (not a pane), which have a 1px `--line` edge on a transparent fill: the search field at the top of a menu or popup (`.psearch`), the note box's text area (`.fnote textarea`), the find field in Add deal (`.addfind input`), and a folder's label in New deal (`.ndrow input.lab`, a 26px capsule). Every fill, edge, and text color resolves to a token from the control file (values in the Color table and `src/control.ts`), or to a `color-mix()` that `src/styles.css` or `src/ui/ui.css` already uses (for example the `-soft` tints, `--off-icon`, `--ink` at 6% on a highlighted menu row) or that this page specifies (the popup glass fill); any other mix or a written-in color fails.
+- **Find in a document** (`.docfind`): A capsule of the same glass as the reading bar, at the top right of the page
+  area, 16px from the right and 14px from the top. It holds a 30px field (`.psearch`, 9px radius, 13px text, a 1px
+  `--line` edge), the count in 12.5px tabular `--ink-3` (“3 of 17”, “Searching…”, “No matches”), 30px previous
+  and next buttons, and close. The matches are a `--paper-hl` wash on the page; the current one is `--paper-mark`
+  at 55%.
 - **Reading mode:** The conversation pane and follow-up composer use pane glass at `--r-pane`. The sticky trail keeps
   its solid backing over the scrolling thread. Conversation content stops above the composer and keeps its place
   from the end when the composer resizes. The pane's glass shows behind and below the composer. Its shadow extends

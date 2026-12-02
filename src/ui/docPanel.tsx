@@ -17,7 +17,8 @@ import {
 import type { PageState } from '../app/state';
 import type { DraftRef, PageView } from '../ports';
 import { docKey } from '../domain/model';
-import { PdfPage, dropPdf } from './pdfPage';
+import { PdfPage, dropPdf, type PageFound } from './pdfPage';
+import { FindPill, useFind } from './docFind';
 import { PageControls, placePageControls, zoomStep } from './pageControls';
 
 type PanelRef = RefObject<HTMLElement | null>;
@@ -168,11 +169,8 @@ function usePageTurns(store: Store, docs: DocRef[], current: DocRef, page: PageS
   const offCite = cited && pdf !== null && shown !== pdf.page;
   const place = pdf && (offCite || !cited) ? `p. ${shown}${pageCount ? ` of ${pageCount}` : ''}` : current.loc;
   // the up and down arrows step through the pages; a page the list cites is that citation, so the count says which
-  const turn = (delta: number) => {
-    if (!pdf || shown === null) return;
-    const to = shown + delta;
-    if (to < 1 || (pageCount !== null && to > pageCount)) return;
-    if (to === pdf.page) {
+  const goToPage = (to: number) => {
+    if (to === pdf?.page) {
       setPageAt(null);
       return;
     }
@@ -180,10 +178,16 @@ function usePageTurns(store: Store, docs: DocRef[], current: DocRef, page: PageS
     if (citing >= 0) store.ui({ doc: citing, docAside: null });
     else setPageAt(to);
   };
+  const turn = (delta: number) => {
+    if (!pdf || shown === null) return;
+    const to = shown + delta;
+    if (to < 1 || (pageCount !== null && to > pageCount)) return;
+    goToPage(to);
+  };
   const countPages = (url: string, n: number) => {
     setCounted((was) => (was?.url === url && was.n === n ? was : { url, n }));
   };
-  return { pageAt, setPageAt, pageCount, shown, offCite, place, turn, countPages };
+  return { pageAt, setPageAt, pageCount, shown, offCite, place, turn, goToPage, countPages, url: pdf?.url ?? null };
 }
 
 /**
@@ -259,6 +263,7 @@ export function DocPanel({ dealId, docs, index, aside, headed }: {
   const page = state.pages[pageKeyFor(dealId, current)];
   const paged = !(isView(page) && page.kind === 'sheet');
   const pages = usePageTurns(store, docs, current, page);
+  const find = useFind(pages.url, pages.pageCount, pages.shown, pages.goToPage);
   const docChanged = [dealId, current.doc, current.docId, current.loc];
   useEffect(() => {
     void loadPage(store, dealId, current);
@@ -292,7 +297,7 @@ export function DocPanel({ dealId, docs, index, aside, headed }: {
     <aside class="docpanel" aria-label="Document" ref={panel}>
       <div class="docstage"><div class="docbody">
         <DocPage page={page} dealId={dealId} current={current} shown={pages.shown} zoom={zoom}
-          onPages={pages.countPages} />
+          found={find.found} onPages={pages.countPages} />
       </div></div>
       <div class="docnav">
         <DocStep id="doc-prev" label="Previous document" tip="Previous document · Left" icon="prev"
@@ -309,6 +314,7 @@ export function DocPanel({ dealId, docs, index, aside, headed }: {
           pick={menus.pickDoc} />}
         {menus.draftsOpen && <DraftsMenu drafts={drafts} docId={current.docId} pick={menus.openDraft} />}
       </div>
+      {find.open && <FindPill find={find} />}
       <PageControls shown={pages.shown} total={pages.pageCount} paged={paged}
         zoom={zoom} turn={pages.turn} zoomBy={zoomBy} />
     </aside>
@@ -362,9 +368,9 @@ function draftAside(draft: { doc: string; docId: string }, current: DocRef): Doc
 }
 
 /** What the panel shows of the document: a placeholder while it loads, why it could not, or the page or sheet. */
-function DocPage({ page, dealId, current, shown, zoom, onPages }: {
+function DocPage({ page, dealId, current, shown, zoom, found, onPages }: {
   page: PageState | undefined; dealId: string; current: DocRef; shown: number | null; zoom: number;
-  onPages: (url: string, n: number) => void;
+  found: PageFound; onPages: (url: string, n: number) => void;
 }) {
   const store = useStore();
   if (!page || page === 'loading') {
@@ -389,7 +395,7 @@ function DocPage({ page, dealId, current, shown, zoom, onPages }: {
   if (page.url) {
     return (
       <PdfPage url={page.url} page={pageNumber} zoom={zoom} key={page.url + pageNumber} onPages={onPages}
-        quote={quoteForPage(current, shown)} />
+        quote={quoteForPage(current, shown)} found={found} />
     );
   }
   return (
