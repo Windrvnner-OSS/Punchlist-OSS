@@ -52,7 +52,12 @@ export function QaImportForm({ store, dealId, qa, plan, actions }: {
       {mapping.response != null && <AnsweredRow answered={qa.answered} importing={importing} onPick={qa.setAnswered} />}
       {mode === 'merge' && !!plan.preview?.changes.length && <ChangesRow changes={plan.preview.changes} />}
       {mode === 'merge' && !!plan.preview?.suggestions.length && (
-        <SuggestionsRow qa={qa} suggestions={plan.preview.suggestions} />
+        <SuggestionsRow qa={qa} suggestions={plan.preview.suggestions} label="Could Match" id="im-suggest"
+          heads={['Row', 'In the file', 'Could be']} button="Accept" />
+      )}
+      {mode === 'append' && !!plan.preview?.duplicates.length && (
+        <SuggestionsRow qa={qa} suggestions={plan.preview.duplicates} label="Already There" id="im-duplicates"
+          heads={['Row', 'In the file', 'Same as']} button="Add Anyway" />
       )}
       {qa.restart
         ? <LeaveFoot id="im-restart-ask" ask="Clear this import and start over?" go="Start Over"
@@ -232,20 +237,28 @@ function AnsweredRow({ answered, importing, onPick }: {
 }
 
 /**
- * Rows that matched no question, with the one each could slot in as. Nothing is applied until the person accepts it;
- * a row left alone is added as a new question.
+ * Rows listed with the question each is or could be, and one button each. Rows that matched no question could slot in
+ * as a question (nothing is applied until the person accepts it; a row left alone is added as a new question). In an
+ * append, rows that repeat a question are left out until the person adds them (#1676).
  */
-function SuggestionsRow({ qa, suggestions }: { qa: ReadQa; suggestions: Suggestion[] }) {
+function SuggestionsRow({ qa, suggestions, label, id, heads, button }: {
+  qa: ReadQa;
+  suggestions: Suggestion[];
+  label: string;
+  id: string;
+  heads: [string, string, string];
+  button: string;
+}) {
   const accept = (s: Suggestion) => qa.reader.acceptMatch(qa.table, s);
   return (
-    <div class="srow top"><div class="k">Could Match</div><div class="imprev imsug" id="im-suggest"><table>
-      <thead><tr><th>Row</th><th>In the file</th><th>Could be</th><th /></tr></thead>
+    <div class="srow top"><div class="k">{label}</div><div class="imprev imsug" id={id}><table>
+      <thead><tr><th>{heads[0]}</th><th>{heads[1]}</th><th>{heads[2]}</th><th /></tr></thead>
       <tbody>
         {suggestions.map((s) => <tr key={s.line}>
           <td>{s.line}</td>
           <td title={s.text}>{s.text}</td>
           <td title={s.questionText}>Q{s.n}: {s.questionText}</td>
-          <td><button class="btn sm" type="button" data-accept={s.line} onClick={() => accept(s)}>Accept</button></td>
+          <td><button class="btn sm" type="button" data-accept={s.line} onClick={() => accept(s)}>{button}</button></td>
         </tr>)}
       </tbody>
     </table></div></div>
@@ -335,6 +348,7 @@ function importSummary(mode: ImportMode, plan: ImportPlan) {
     preview ? `${num(preview.created)} new` : '',
     preview && mode === 'merge' ? `${num(preview.updated)} existing will change` : '',
     preview?.restored ? `${num(preview.restored)} deleted brought back` : '',
+    preview?.duplicates.length ? `${plural(preview.duplicates.length, 'row')} already there left out` : '',
     ...leftOutNotes(plan.prepared),
   ].filter(Boolean);
 }

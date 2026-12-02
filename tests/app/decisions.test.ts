@@ -323,7 +323,10 @@ describe('an import says what it will overwrite before it writes anything', () =
     const q = dealQuestions(m.store.get(), a);
     expect(q.find((x) => x.n === 1)).toMatchObject({ response: 'New answer', status: 'answered' });
     expect(q.filter((x) => x.n === 2).map((x) => x.text).sort()).toEqual(['Second', 'Second again']);
-    expect(previewImport(m.store, a, 'append', rows)).toMatchObject({ ok: true, value: { created: 4, updated: 0, changes: [] } });
+    // every row is now a question, so an Append leaves them all out and lists them, rather than adding them (#1676)
+    const again = previewImport(m.store, a, 'append', rows);
+    expect(again).toMatchObject({ ok: true, value: { created: 0, updated: 0, changes: [] } });
+    expect(again.ok && again.value.duplicates).toHaveLength(4);
   });
 
   it('reports a row that breaks a rule up front', async () => {
