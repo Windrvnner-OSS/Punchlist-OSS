@@ -6,6 +6,7 @@
  * A converter's id is recorded with a document's pages: a PC whose converter differs (another LibreOffice version)
  * does not show or send those pages, since they could break in different places.
  */
+import { itemStrings } from '../domain/cite';
 import { control } from '../control';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -544,7 +545,7 @@ export async function pdfPageTexts(bytes: Uint8Array): Promise<string[]> {
     const out: string[] = [];
     for (let i = 1; i <= doc.numPages; i++) {
       const content = await (await doc.getPage(i)).getTextContent();
-      out.push(content.items.map((x) => ('str' in x ? x.str + (x.hasEOL ? '\n' : '') : '')).join(''));
+      out.push(itemStrings(content.items).join(''));
     }
     return out;
   } finally { await doc.destroy(); }

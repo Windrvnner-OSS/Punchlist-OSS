@@ -101,15 +101,9 @@ class CheckLoop {
         if (!reply) return this.ended('failed');
         if (strings(reply.notes).length) this.run.notes = strings(reply.notes).join(' ');
         const tool = typeof reply.tool === 'string' ? reply.tool.trim().toLowerCase() : '';
-<<<<<<< HEAD
         if (!tool) return await this.answered(reply);
-        if (turnNumber === this.limits.turns) return this.ended('capped');
-        this.run.done.push(this.useTool(tool, reply));
-=======
-        if (!tool) return this.answered(reply);
         if (this.isLast(turnNumber)) return this.ended('capped');
         this.run.done.push(this.usedTool(tool, reply));
->>>>>>> origin/main
       }
       return this.ended('capped');
     } catch (e) {
