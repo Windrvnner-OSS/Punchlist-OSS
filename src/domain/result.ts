@@ -31,6 +31,12 @@ export const notFound = (message: string, recordId?: string): Failure => ({ kind
 
 export const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
+/** Keep a failed read on the exception path of a workflow that already handles throws. */
+export function resultValue<T>(result: Result<T>): T {
+  if (!result.ok) throw Object.assign(new Error(result.error.message), { code: result.error.kind });
+  return result.value;
+}
+
 /** A thrown error as a failure of the kind the caller reports: what was being done, then the error's text (#1643). */
 export const failedAs = (
   kind: 'failed' | 'invalid' | 'notFound' | 'rejected' | 'unreachable' | 'storageFull',

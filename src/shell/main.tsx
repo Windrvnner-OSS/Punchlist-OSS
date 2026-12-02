@@ -11,7 +11,7 @@ import { IndexedKeptImports } from '../adapters/keptImports';
 import { csvCodec } from '../adapters/spreadsheet';
 import { tableFrom, type Sheet } from '../domain/sheets';
 import type { AiSignIn, SpreadsheetCodec, SyncState } from '../ports';
-import { ok, fail, settled } from '../domain/result';
+import { ok, fail } from '../domain/result';
 import { COMMANDS } from '../app/commands/all';
 import { frameSchedule, run } from './common';
 import { assertControl, SERVICE } from '../control';
@@ -45,7 +45,13 @@ let person = '';
 // window.__oneDrive = false stands for OneDrive not running on this PC, as the desktop shell finds it, until it is set back to true
 const repo = await BrowserRepository.open(() => person, () => (window as any).__oneDrive !== false);
 // Stand-in for the backend's review agents: when a deal finishes indexing they write findings through the repository.
-mockOpts.onIndexed = (dealId) => { const d = store.get().deals[dealId]; if (d) void mockFirstPass(repo, dealId, d.name, mockOpts); };
+mockOpts.onIndexed = (dealId) => {
+  const deal = store.get().deals[dealId];
+  if (!deal) return;
+  void mockFirstPass(repo, dealId, deal.name, mockOpts).then((result) => {
+    if (!result.ok) store.toast(result.error.message, 'warn');
+  });
+};
 // window.__signin = { signedIn, sso, apiKey } set before the app starts gives the demo a sign-in as the desktop app has one; setting
 // window.__signin.signedIn = false later signs it out (the app goes read-only), and Single sign-on or the key 'good-key' signs in again
 const si = (window as any).__signin as { signedIn?: boolean; sso?: boolean; apiKey?: boolean } | undefined;
@@ -73,7 +79,7 @@ store.subscribe((s) => { person = s.user?.name ?? ''; });
 const peer = new OtherPC(repo.shared);
 const who = (w: Partial<Who> = {}): Who => ({ by: w.by ?? 'sroe', from: w.from ?? 'PC B', at: w.at ?? new Date().toISOString() });
 const read = async <T,>(r: T) => {
-  await settled(() => repo.sync());
+  await repo.sync();
   return r;
 };
 (window as any).__peer = {

@@ -271,7 +271,7 @@ export async function loadDealForSearch(store: Store, dealId: string) {
   await store.loadDeal(dealId, { gaps: false });
   const s = store.get();
   const hasItems = Object.values(s.items).some((item) => item.dealId === dealId);
-  if (s.deals[dealId] && s.checklists[dealId] === undefined && !hasItems) await store.refreshChecklist(dealId);
+  if (s.deals[dealId] && !Array.isArray(s.checklists[dealId]) && !hasItems) await store.refreshChecklist(dealId);
 }
 
 /**
@@ -281,7 +281,11 @@ export async function loadDealForSearch(store: Store, dealId: string) {
 export async function loadAllForSearch(store: Store) {
   await Promise.all(myDeals(store.get()).map((deal) => loadDealForSearch(store, deal.id)));
   // every deal's items indexed now, while the person is still typing their first letter, not on that letter
-  const now = store.get(); for (const [id, list] of itemsByDeal(now.items)) indexOf(list, `items|${id}`);
+  const now = store.get();
+  if (myDeals(now).some(({ id }) => now.dealLoad[id] === 'failed' || now.checklists[id] === 'failed')) {
+    store.toast('Search is incomplete because some records could not be read.', 'warn');
+  }
+  for (const [id, list] of itemsByDeal(now.items)) indexOf(list, `items|${id}`);
   for (const [id, rows] of Object.entries(now.checklists)) if (Array.isArray(rows) && rows.length) indexOf(rows, `rows|${id}`);
 }
 

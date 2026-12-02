@@ -10,6 +10,7 @@
 import { control } from '../control';
 import { dialogReportsFailure, resumeQaImportStep } from './qaImportJournal';
 import { settled } from './settled';
+import { loadedDeal } from './actions/loadedDeal';
 import type { Store } from './store';
 import { localYmd, type QaLog, type Question } from '../domain/model';
 import { dealQuestions, dealTwin, qaChanged, qaKept } from './state';
@@ -307,6 +308,8 @@ async function writeQaLogSettled(store: Store, dealId: string, place?: PlaceKept
 
 async function writeQaLog(store: Store, dealId: string, place?: PlaceKept): Promise<ExportResult> {
   const files = store.services.qaLogs; if (!files) return fail({ kind: 'rejected', message: 'Q&A logs are updated from the desktop app' });
+  const loaded = await loadedDeal(store, dealId);
+  if (!loaded.ok) return loaded;
   let log = logOf(store, dealId); let created = false;
   if (!log) {
     const s = await startLog(store, dealId);
@@ -318,8 +321,6 @@ async function writeQaLog(store: Store, dealId: string, place?: PlaceKept): Prom
   // an edit a save kept aside comes in with the log: the table read has it, and its steps are saved with the update's
   const read = await readLinkedLog(files, log, true);
   if (!read.ok) return read;
-  // A retry may come while another deal is open.
-  await store.loadDeal(dealId);
   const qs = dealQuestions(store.get(), dealId);
   // what the log holds of ours: the last update's record, with each choice made since in Resolve (kept on its question)
   const held = withPicks(log, qs).sent; const chosen = new Set(qs.filter((q) => q.logPick && q.logPick.of === log.last?.at).map((q) => q.id));

@@ -1,3 +1,4 @@
+import { resultValue } from '../domain/result';
 import { settled } from './settled';
 import { CreateDeal } from './commands/deals';
 import { createdRecord } from './createdRecord';
@@ -6,14 +7,14 @@ import { likelyTwin, type TwinFound } from './dupes';
 import type { Store } from './store';
 import type { Deal } from '../domain/model';
 
-/** The data-room comparison is advisory. A refused read still allows the name and counterparty match. */
+/** Check the folders as well as the name and counterparty before creating a deal. */
 export async function findDealTwin(store: Store, form: Pick<DealForm, 'name' | 'counterparty' | 'folders'>) {
   const { folders } = form;
   const folderPaths = folders.map(({ path }) => path);
   const room = folders.length && store.services.docs.sameRoom
-    ? await settled(() => store.services.docs.sameRoom!(folderPaths, Object.keys(store.get().deals)))
+    ? await store.services.docs.sameRoom(folderPaths, Object.keys(store.get().deals))
     : null;
-  const twin = likelyTwin(store.get(), form, room?.ok ? room.value : []);
+  const twin = likelyTwin(store.get(), form, room ? resultValue(room) : []);
   if (!twin) return null;
   return { dealId: twin.deal.id, ...(twin.room ? { room: twin.room } : {}), named: twin.named } satisfies TwinFound;
 }
@@ -102,10 +103,15 @@ async function takeTypedPath({ form, existing, typed, addPath, typedTaken }: Dea
 
 /** Keep the snapshot taken at the first confirmation, while later edits can still land on another PC. */
 export async function openDeleteDeal(store: Store, dealId: string) {
-  store.ui({ deleteDeal: { dealId, typed: '', error: '' } });
-  const result = store.services.repo.seen && await settled(() => store.services.repo.seen!());
+  const repo = store.services.repo;
+  store.ui({ deleteDeal: { dealId, typed: '', error: '', ...(repo.seen ? { reading: true } : {}) } });
+  const result = repo.seen && await settled(() => repo.seen!());
   const dialog = store.get().ui.deleteDeal;
-  if (result?.ok && dialog?.dealId === dealId && !dialog.seen) {
-    store.ui({ deleteDeal: { ...dialog, seen: result.value } });
+  if (!result || dialog?.dealId !== dealId || dialog.seen) return;
+  if (!result.ok) {
+    store.ui({ deleteDeal: null });
+    store.toast(result.error.message, 'warn', undefined, false, undefined, undefined, [dealId]);
+    return;
   }
+  store.ui({ deleteDeal: { ...dialog, reading: undefined, seen: result.value } });
 }

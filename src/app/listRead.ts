@@ -35,8 +35,8 @@ export async function readList(
   const reading = readingOf(first.value, cellRows);
   if (!unplaced(lines, reading).length) return ok(reading);
   const again = await settled(() => ai.readList!({ lines, thorough: true }));
-  // a thorough reading that fails leaves the unplaced lines out, listed for the person, keeping the first reading
-  return ok(again.ok ? fillUnplaced(lines, reading, readingOf(again.value, cellRows)) : reading);
+  if (!again.ok) return again;
+  return ok(fillUnplaced(lines, reading, readingOf(again.value, cellRows)));
 }
 
 /** The files a list can be brought in from: documents and plain text. */

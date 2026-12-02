@@ -10,6 +10,7 @@ import {
 } from '../../src/app/dealFolders';
 import { createDealFromForm, findDealTwin, openDeleteDeal } from '../../src/app/dealSetup';
 import { matchingDealKinds } from '../../src/app/dupes';
+import { locate, openLocate } from '../../src/app/relink';
 import { initializeKeptText } from '../../src/app/keptText';
 import { fail, ok, type Result } from '../../src/domain/result';
 import { PORTFOLIO_ASSETS } from '../fixtures/portfolioQuestions';
@@ -60,6 +61,29 @@ describe('folder actions run without a window', () => {
     expect(droppedFolderPaths(store, [file], [{ name: 'Due diligence' }])).toEqual([debt.path + '/' + file.name]);
     fs.pickFolders = async () => fail({ kind: 'unreachable', message: 'Folder picker closed' });
     await expect(pickDealFolders(store)).resolves.toEqual([]);
+  });
+
+  it('shows a rejected native picker on the open form and the Locate dialog', async () => {
+    const { store } = await fixture();
+    const message = 'The folder picker is unavailable';
+    store.services.fs.pickFolders = vi.fn().mockRejectedValue(new Error(message));
+    store.ui({ newDeal: { ...form, folders: [debt] } });
+    await pickDealFolders(store);
+    expect(store.get().ui.newDeal).toMatchObject({ error: message, folders: [debt] });
+    openLocate(store);
+    await locate(store, root);
+    expect(store.get().ui.locate).toMatchObject({ error: message, busy: false });
+  });
+
+  it('does not leave deletion available when the snapshot read rejects', async () => {
+    const { store, repo } = await fixture();
+    const { deal } = await createDealFromForm(store, form);
+    const message = 'The delete snapshot is unavailable';
+    vi.spyOn(repo, 'seen').mockRejectedValue(new Error(message));
+    await openDeleteDeal(store, deal!.id);
+    expect(store.get().ui.deleteDeal).toBeNull();
+    expect(store.get().ui.toasts.at(-1)?.text).toBe(message);
+    expect(store.get().deals[deal!.id]).toBeDefined();
   });
 
   it('refuses same and nested paths before reading and keeps a late scan with the typed draft', async () => {
@@ -149,7 +173,7 @@ describe('folder actions run without a window', () => {
 });
 
 describe('deal checks with the repository and document service', () => {
-  it('checks the data room across over 100 deals, and still checks the name after a refused room read', async () => {
+  it('checks the data room across over 100 deals and reports a refused room read', async () => {
     const { store } = await fixture();
     const stages = [
       'Construction Loan', 'Operating Portfolio', 'Refinancing', 'Tax Equity', 'Asset Acquisition',
@@ -161,7 +185,7 @@ describe('deal checks with the repository and document service', () => {
         expect(created.deal).toBeDefined();
       }
     }
-    const { deal } = await createDealFromForm(store, form);
+    await createDealFromForm(store, form);
     const ids = Object.keys(store.get().deals);
     expect(ids.length).toBeGreaterThan(100);
     const room = { dealId: ids[0], files: 540, matched: 478 };
@@ -171,7 +195,7 @@ describe('deal checks with the repository and document service', () => {
     });
     expect(sameRoom).toHaveBeenCalledExactlyOnceWith([debt.path], ids);
     sameRoom.mockResolvedValue(fail({ kind: 'unreachable', message: 'The room could not be reached' }));
-    await expect(findDealTwin(store, { ...form, folders: [debt] })).resolves.toEqual({ dealId: deal!.id, named: true });
+    await expect(findDealTwin(store, { ...form, folders: [debt] })).rejects.toThrow('The room could not be reached');
     expect(matchingDealKinds({ product: ' DEBT ', sector: ' ', technology: 'Solar' }, {
       product: 'Debt', sector: '', technology: 'Wind',
     })).toEqual(['product']);

@@ -118,9 +118,16 @@ export function locateFoldersView(state: Pick<State, 'deals' | 'ui'>) {
 export async function locate(store: Store, top: string) {
   const pick = store.services.fs.pickFolders; if (!pick) return;
   const chosen = await settled(() => pick());
-  if (!chosen.ok || !chosen.value.length) return;
+  const set = (patch: Partial<NonNullable<ReturnType<Store['get']>['ui']['locate']>>) => {
+    const dialog = store.get().ui.locate;
+    if (dialog) store.ui({ locate: { ...dialog, ...patch } });
+  };
+  if (!chosen.ok) {
+    set({ error: chosen.error.message });
+    return;
+  }
+  if (!chosen.value.length) return;
   const picked = chosen.value[0];
-  const set = (x: Partial<NonNullable<ReturnType<Store['get']>['ui']['locate']>>) => { const l = store.get().ui.locate; if (l) store.ui({ locate: { ...l, ...x } }); };
   set({ busy: true, error: '' });
   const r = await settled(() => store.services.docs.locateTop(dealIds(store), top, picked));
   const l = store.get().ui.locate; if (!l) return;           // closed meanwhile

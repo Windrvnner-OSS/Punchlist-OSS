@@ -157,7 +157,7 @@ export interface UiState {
   newDeal: null | { name: string; folders: { path: string; label: string; files: number; size: string }[]; error: string; busy: boolean; forDeal?: DealId; kinds?: DealKinds; counterparty?: string; /** a likely duplicate the form is asking about */ twin?: import('./dupes').TwinFound };
   /** `sure`: the name has been typed and the second pop-up, which asks once more, is showing */
   /** `seen`: what this PC had taken in as the first pop-up opened, given with the delete */
-  deleteDeal: null | { dealId: DealId; typed: string; error: string; sure?: boolean; seen?: Seen };
+  deleteDeal: null | { dealId: DealId; typed: string; error: string; sure?: boolean; seen?: Seen; reading?: true };
   findingFilter: { status: 'open' | 'reassess' | 'closed' | 'all'; workstream: string; reviewed: '' | 'yes' | 'no' };
   /** which checklist items the Checklist page lists: all of them, or those that stand one way. `open` is the items not settled, `person` those resolved by a person, `gone` those whose finding was deleted. */
   checklistFilter: 'all' | 'finding' | 'gone' | 'gap' | 'open' | 'person' | 'satisfied' | 'off';

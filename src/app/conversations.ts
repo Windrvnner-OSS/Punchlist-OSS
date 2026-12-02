@@ -10,6 +10,7 @@ import { CheckAnswer } from './actions/checkAnswer';
 import { checkedOffer } from './answerOffer';
 import type { Store } from './store';
 import { followResearch } from './chatResearch';
+export { stopAnswer } from './chatResearch';
 import { settled } from './settled';
 import { readPage } from './actions/readCitedPage';
 import { addTaken } from './pastedQuestions';
@@ -282,12 +283,6 @@ export async function retry(store: Store, scope: Scope, messageId: string) {
   const { list, i } = now;
   store.setThread(key, list.map((m) => (m.id === messageId ? { ...m, state: 'pending' as const } : m)));
   await answer(store, scope, messageId, list[i - 1].text, list.slice(0, i - 1), list[i - 1].attached ?? []);
-}
-
-/** The person stops an answer being worked on: it comes back at once from what was found so far. */
-export async function stopAnswer(store: Store, messageId: string) {
-  const ai = store.services.ai;
-  if (ai.stop) await settled(() => ai.stop!(messageId));
 }
 
 async function answer(store: Store, scope: Scope, messageId: string, text: string, prior: Message[], attachments: { doc: string; docId: string }[]) {

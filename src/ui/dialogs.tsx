@@ -318,7 +318,7 @@ export function DeleteDealDialog() {
   const close = () => store.ui({ deleteDeal: null });
   if (!dd || !d) return null;
   const label = dealLabel(s, d);      // what the dialogs and the notice call it; the name alone is what is typed (#27)
-  const named = matchesDealName(dd.typed, d.name);
+  const named = !dd.reading && matchesDealName(dd.typed, d.name);
   const next = () => { if (named) store.ui({ deleteDeal: { ...dd, sure: true, error: '' } }); };
   const go = async () => {
     const r = await store.dispatch(DeleteDeal, { dealId: d.id, typedName: dd.typed, ...(dd.seen ? { seen: dd.seen } : {}) }, { idempotencyKey: 'dd-go', quiet: true });

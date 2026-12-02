@@ -13,6 +13,7 @@ import { AttachmentRecovery, recoveredAttachmentSource, type RecoveredSource } f
 import { AttachDocumentToFinding } from './commands/findings';
 import { hasTexts, keptDrafts } from './keptText';
 import { control } from '../control';
+import { ok, type Result } from '../domain/result';
 
 /** how many files can go with one message: as many documents as one model call is given */
 export const MAX_ATTACHED = control.limits.docsPerCall;
@@ -174,18 +175,16 @@ export const dealCopied = (store: Store, dealId: string) =>
   [...(copiedFrom.get(store)?.values() ?? [])].includes(dealId);
 
 /** Of these documents of a deal, those this PC can't send now. A file attached as a copy was made is carried first. */
-async function unsendableOf(store: Store, dealId: string, docIds: string[]): Promise<string[] | 'recovering'> {
+async function unsendableOf(store: Store, dealId: string, docIds: string[]): Promise<Result<string[] | 'recovering'>> {
   const docs = store.services.docs;
-  if (!docs.unsendable || !docIds.length) return [];
+  if (!docs.unsendable || !docIds.length) return ok([]);
   const recovery = attachmentRecovery.get(store);
   const hadCarry = recovery?.waiting(dealId);
   await recovery?.run(dealId);
   const first = await settled(() => docs.unsendable!(dealId, docIds));
-  if (first.ok && !first.value.length) return [];
-  if (recovery?.waiting(dealId)) return 'recovering';
-  // If the folder could not be checked, the send reports a failure itself.
-  if (!first.ok) return [];
-  if (hadCarry || !docs.carryAttached || !recovery) return first.value;
+  if (first.ok && !first.value.length) return first;
+  if (recovery?.waiting(dealId)) return ok('recovering');
+  if (!first.ok || hadCarry || !docs.carryAttached || !recovery) return first;
   return carryFromRecoveredSource(store, recovery, dealId, first.value);
 }
 
@@ -194,12 +193,12 @@ async function carryFromRecoveredSource(store: Store, recovery: AttachmentRecove
   const known = copiedFrom.get(store)?.get(dealId);
   const found: RecoveredSource = known ? { state: 'found', id: known } : await recoveredAttachmentSource(store, dealId);
   // A lookup that could not be made says nothing about the files: try again later rather than call them missing.
-  if (found.state === 'unknown') return 'recovering';
-  if (found.state === 'none') return missing;
+  if (found.state === 'unknown') return ok('recovering' as const);
+  if (found.state === 'none') return ok(missing);
   await recovery.queue(found.id, dealId);
   const again = await settled(() => store.services.docs.unsendable!(dealId, missing));
-  if (recovery.waiting(dealId) && (!again.ok || again.value.length)) return 'recovering';
-  return again.ok ? again.value : missing;
+  if (recovery.waiting(dealId) && (!again.ok || again.value.length)) return ok('recovering' as const);
+  return again;
 }
 
 /** Chips of these files show whether their file was found, so a person can see which to attach again (#671). */
@@ -219,7 +218,12 @@ function markMissing(store: Store, dealId: string, checked: string[], missing: s
  */
 export async function filesSendable(store: Store, dealId: string, files: { doc: string; docId: string }[]) {
   const checked = files.map((file) => file.docId);
-  const missing = await unsendableOf(store, dealId, checked);
+  const readiness = await unsendableOf(store, dealId, checked);
+  if (!readiness.ok) {
+    store.toast(readiness.error.message, 'warn');
+    return false;
+  }
+  const missing = readiness.value;
   if (missing === 'recovering') {
     store.toast(WAITING_FOR_ATTACHMENTS, 'warn');
     return false;

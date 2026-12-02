@@ -1555,7 +1555,9 @@ export class Store {
         else if (op.state === 'pending') { const i = { ...op, state: 'interrupted' as const, settledAt: this.services.clock.now() }; recovered[op.id] = i; fixes.push({ kind: 'op', id: op.id, data: i, expectedRev: l.rev }); }
         else recovered[op.id] = op;
       }
-      if (fixes.length) await settleResult(() => this.services.repo.transaction({ writes: fixes }));
+      const repaired = fixes.length
+        ? await settleResult(() => this.services.repo.transaction({ writes: fixes })) : null;
+      if (repaired && !repaired.ok) return this.bootFailed(repaired.error);
       this.set({ ...this.state, ops: recovered, boot: { stage: 'ready' } });
       // closed only by the person
       for (const { text, glyph } of this.keptNotices()) this.toast(text, glyph, undefined, 'kept');
@@ -1569,7 +1571,6 @@ export class Store {
     this.netUp();
   }
 
-  // ---- other windows' work in flight -------------------------
   private inFlight = 0; private beat: ReturnType<typeof setInterval> | null = null;
   /** Run one operation, stamping `alive` for as long as any is in flight here, so a window that starts meanwhile leaves it alone. */
   private async live<T>(work: () => Promise<T>): Promise<T> {

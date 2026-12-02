@@ -2,7 +2,7 @@ import { settled } from './settled';
 import { cell, type KeptAsk } from '../domain/keptMerge';
 import { logWrite, type LogWrite } from '../domain/logWrite';
 import { keptLogColumns, resolveLogMapping } from '../domain/qaLogLayout';
-import { ok, fail, invalid, type Result } from '../domain/result';
+import { ok, fail, invalid, resultValue, type Result } from '../domain/result';
 import type { Mapping } from '../domain/importExport';
 import type { QaLog, Question } from '../domain/model';
 import type { SheetEdit } from '../domain/sheets';
@@ -39,7 +39,6 @@ function validKeptPlacement(asks: KeptAsk[], choices: number[]) {
 type LogTable = Extract<Awaited<ReturnType<QaLogFiles['read']>>, { ok: true }>['value'];
 type KeptLogEdits = NonNullable<LogTable['kept']>;
 
-/** Kept steps rejected by the file are filed as they are, with the omitted edits reported. */
 /** File each kept edit once the log is saved, and count filed changes the row notices do not cover. */
 export async function settleKeptLogEdits(
   files: QaLogFiles, log: QaLog, kept: KeptLogEdits | undefined, asked: Set<number>,
@@ -50,12 +49,13 @@ export async function settleKeptLogEdits(
     name: file.name, hash: file.hash, ...(left(file) ? { left: true } : {}),
   }));
   const done = pending?.length && files.settle
-    ? await settled(() => files.settle!({ folder: log.folder, file: log.file, kept: pending }))
+    ? await files.settle({ folder: log.folder, file: log.file, kept: pending })
     : undefined;
-  const gone = new Set(done?.ok ? done.value.gone : []);
+  const gone = new Set(done ? resultValue(done).gone : []);
   return (kept?.files ?? []).filter((file) => gone.has(file.name) && left(file)).length;
 }
 
+/** Kept steps rejected by the file are filed as they are, with the omitted edits reported. */
 function leftInArchive(kept: KeptLogEdits): KeptLogEdits {
   const files = kept.files.map(({ name, hash, left, steps, clashes }) => ({
     name, hash, ...(left || steps || clashes?.length ? { left: true as const } : {}),

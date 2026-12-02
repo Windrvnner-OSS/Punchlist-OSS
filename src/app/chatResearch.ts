@@ -1,5 +1,6 @@
 import type { Research } from '../ports';
 import type { Result } from '../domain/result';
+import type { Store } from './store';
 import { settled } from './settled';
 
 /** how often the window asks the backend for the steps of an answer it is working on */
@@ -21,4 +22,12 @@ export async function followResearch(
     const polled = await settled(() => poll(runId));
     if (active() && polled.ok && polled.value) show(polled.value);
   }
+}
+
+/** The person stops an answer being worked on and gets back what was found so far. */
+export async function stopAnswer(store: Store, messageId: string) {
+  const ai = store.services.ai;
+  if (!ai.stop) return;
+  const result = await settled(() => ai.stop!(messageId));
+  if (!result.ok) store.toast(result.error.message, 'warn');
 }

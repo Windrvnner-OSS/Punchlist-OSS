@@ -124,7 +124,11 @@ export function patchDealForm(store: Store, patch: Partial<DealForm>) {
 export function pickDealFolders(store: Store) {
   const fs = store.services.fs;
   if (!fs.pickFolders) return null;
-  return settled(() => fs.pickFolders!()).then((result) => result.ok ? result.value : []);
+  return settled(() => fs.pickFolders!()).then((result) => {
+    if (result.ok) return result.value;
+    patchDealForm(store, { error: result.error.message });
+    return [];
+  });
 }
 
 export function chosenDealFolder(store: Store, files: File[], folders: DealForm['folders']) {

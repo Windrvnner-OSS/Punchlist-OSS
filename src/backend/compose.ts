@@ -6,8 +6,8 @@
  *
  * One install id is used throughout: the repository's, kept in the PC's local folder (install.json).
  */
-import { settled } from '../domain/result';
 import fs from 'node:fs';
+import { resultValue } from '../domain/result';
 import path from 'node:path';
 import { LogRepository } from './logRepository';
 import { nodeDocuments } from './documents';
@@ -94,8 +94,8 @@ export interface Backend {
 
 /** Where a deal's folders are, as its record lists them. */
 async function dealFolders(repo: Repository, dealId: string): Promise<string[]> {
-  const result = await settled(() => repo.get('deal', dealId));
-  const deal = result.ok ? result.value?.envelope.data as { folders?: { path: string }[] } | undefined : undefined;
+  const row = resultValue(await repo.get('deal', dealId));
+  const deal = row?.envelope.data as { folders?: { path: string }[] } | undefined;
   return (deal?.folders ?? []).map((folder) => folder.path);
 }
 
