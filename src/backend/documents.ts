@@ -37,7 +37,8 @@ import { decodeText } from '../domain/textEncoding';
 import { countInto, mostUsed, topWords } from './words';
 import { countWords, WordTally, type WordIndex } from './wordIndex';
 import { eachCsvCell } from './csvFile';
-import { officeText, DIRECT } from './officeText';
+import { DIRECT } from './officeText';
+import { readDirect } from './directRead';
 import { families } from './families';
 import { roomPath, shownFolder, ATTACHED } from './roomPath';
 import { insideRoot } from './insideRoot';
@@ -783,16 +784,6 @@ export function nodeDocuments(o: DocumentsOptions) {
     ...(r.pages !== undefined ? { pages: r.pages } : {}), ...(r.via !== undefined ? { via: r.via } : {}),
     ...(r.tracked !== undefined ? { tracked: r.tracked } : {}), ...(r.words !== undefined ? { words: r.words } : {}),
   });
-  /** a Word or PowerPoint file's words, read straight from the file into `r`; false when it cannot be read so */
-  function readDirect(dealId: string, docId: string, name: string, src: string, r: FileRead): boolean {
-    try {
-      const text = officeText(fs.readFileSync(src), name);
-      r.words = topWords(text.text);
-      if (text.tracked && r.pages === undefined) r.tracked = text.tracked;
-      o.index?.add(dealId, docId, countWords(text.text, text.first));
-      return true;
-    } catch { return false; }   // to the converter
-  }
   /**
    * A file's pages and words, read from the PDF made of it (or itself) into `r`; throws for one that won't convert.
    * Pages whose text could not be read leave the words unread (#1056).
@@ -823,7 +814,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     // cannot be read so (damaged, or locked with a password) goes to the converter, which says whether it makes pages.
     const direct = DIRECT.test(name);
     const unread = r.words === undefined || unindexed;
-    const readDirectly = direct && unread && readDirect(dealId, docId, name, src, r);
+    const readDirectly = direct && unread && readDirect(o.index, dealId, docId, name, src, r);
     if (paged(name) && (direct ? unread && !readDirectly : r.pages === undefined || unread)) {
       r.stuck = failed;   // known not to turn into pages: it was not brought across, and is counted and named as before
       if (!r.stuck) {

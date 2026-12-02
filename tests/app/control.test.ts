@@ -55,6 +55,17 @@ describe('the control file', () => {
     }
   });
 
+  it('ships the unzipped-size guard at 100 MB, any whole number of MB from 1 to 1,000', () => {
+    expect(control.limits.unzippedMB).toBe(100);
+    for (const value of [1, 1000]) {
+      expect(checkControl(edited((c) => { c.limits.unzippedMB = value; }))).toEqual([]);
+    }
+    for (const value of [0, 1.5, 1001]) {
+      expect(checkControl(edited((c) => { c.limits.unzippedMB = value; })))
+        .toEqual(['limits.unzippedMB must be a whole number from 1 to 1,000.']);
+    }
+  });
+
   it('ships the Already Asked? cutoff at 80 percent, any whole percent from 0 to 100 (#1218)', () => {
     expect(control.limits.askedCutoff).toBe(80);
     for (const value of [0, 50, 100]) {
