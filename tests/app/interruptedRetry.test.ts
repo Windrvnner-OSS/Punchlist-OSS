@@ -9,8 +9,8 @@ import { ALIVE_MS } from '../../src/app/store';
 import { prepareImport, suggestMapping } from '../../src/domain/importExport';
 import { Operation } from '../../src/domain/model';
 import {
-  copyRecoveryDisk, failRecoveryWrite, holdRecoveryWrite, operationWrite, recoveryApp, recoveryDeal,
-  type RecoveryApp,
+  copyRecoveryDisk, expectReleasedImport, failRecoveryWrite, holdRecoveryWrite, operationWrite,
+  recoveryApp, recoveryDeal, type RecoveryApp,
 } from './recoveryKit';
 
 async function interruptedResponse() {
@@ -454,9 +454,7 @@ describe('Retry of interrupted work from Home', () => {
     restore?.();
     const imported = Object.values(app.store.get().ops).find((op) => op.idempotencyKey === key);
     if (!imported) throw new Error('The import did not reach the journal');
-    if (state === 'discarded') {
-      expect(await app.store.releaseImportResult(key, { abandon: true })).toMatchObject({ ok: true, value: true });
-    }
+    if (state === 'discarded') await expectReleasedImport(app.store, key, { abandon: true });
     await app.store.dispatch(ImportQuestions, { dealId, mode: 'append', rows: rows('Later import') });
     for (let number = 0; number < 260; number++) {
       await app.store.dispatch(CreateQuestion, { dealId, text: `Later question ${number}` }, { quiet: true });
@@ -465,7 +463,7 @@ describe('Retry of interrupted work from Home', () => {
     const retained = await app.repo.get('op', imported.id);
     if (!retained.ok || !retained.value) throw new Error('The retained operation was pruned');
     expect(Operation.parse(retained.value.envelope.data)).toMatchObject({ idempotencyKey: key, state });
-    expect(await app.store.releaseImportResult(key)).toMatchObject({ ok: true, value: true });
+    await expectReleasedImport(app.store, key);
     const released = await app.repo.get('op', imported.id);
     if (!released.ok || !released.value) throw new Error('The acknowledged operation could not be read');
     expect(Operation.parse(released.value.envelope.data).idempotencyKey).toBeUndefined();

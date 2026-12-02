@@ -416,7 +416,6 @@ export class Store {
     if (!plan.upserts.length && !plan.removes?.length) {
       return this.finishUnchanged(command, input, plan, opId, opts, at, previousRev);
     }
-
     const pending = await this.journalPending(command, input, opId, targets, plan, opts, at, previousRev);
     if (!pending.ok) return pending;
     const { operation: op, baseRevs, pendingRev } = pending.value;
@@ -435,16 +434,7 @@ export class Store {
     if (key) { const v = fieldValue(this.state, command.name, input); if (v !== undefined) this.fieldWrote.set(key, { command: command.name, input, value: v, rev: this.revOf(fieldRecord(input)) }); this.fieldLanded.set(key, (this.fieldLanded.get(key) ?? 0) + 1); }
     // a version brought back beside the record's own: read the record again, so the two show as two versions to choose between
     for (const u of plan.upserts) if (u.beside) await this.reloadRecord(u.kind, u.record.id);
-    // The journal entry kept on this PC was written with the change, before its results were known. It is written again with
-    // them, so an Undo after a restart can still tell whether anything changed since (without them it is refused, in Undo).
-    // If the journal refuses it, the entry stays pending although the change is made: the window keeps stamping `alive`, so
-    // another window does not offer it for a Retry that would make it twice; the next start finds its line and settles it.
-    const journal = await settleResult(() => this.services.repo.transaction({
-      writes: [{ kind: 'op', id: opId, data: settled, expectedRev: 'any' }],
-    }));
-    const noted = journal.ok;
-    if (!noted) { this.unsettledHere.add(opId); this.pulse(); }
-    else if (this.unsettledHere.size) await this.settleLeftovers();
+    await this.writeCompletedOperation(opId, settled);
     if (FIELD_SAVES.has(command.name)) await this.settleField(command.name, input);
     // the same action sent again from where its caller kept it: a key is shared by a caller's actions (one per deal), so the input must match too
     if (opts.idempotencyKey) for (const [id, key] of [...this.unwritten]) { const o = this.state.ops[id]; if (key === opts.idempotencyKey && o?.command === command.name && JSON.stringify(o.input) === JSON.stringify(input)) await this.dropOp(id); }
@@ -467,6 +457,19 @@ export class Store {
     if (plan.dealId && plan.indexFolders?.length) indexCommittedFolders(this, plan.dealId, plan.indexFolders);
     void this.pruneJournal();
     return ok({ opId });
+  }
+
+  /** Save Undo results for restart. If refused, keep stamping alive until the journal entry is settled. */
+  private async writeCompletedOperation(opId: string, operation: Operation) {
+    const journal = await settleResult(() => this.services.repo.transaction({
+      writes: [{ kind: 'op', id: opId, data: operation, expectedRev: 'any' }],
+    }));
+    if (!journal.ok) {
+      this.unsettledHere.add(opId);
+      this.pulse();
+    } else if (this.unsettledHere.size) {
+      await this.settleLeftovers();
+    }
   }
 
   /** a command's own refusal: if it names a deal, it names the input's, so the notice carries that deal's id (#27) */

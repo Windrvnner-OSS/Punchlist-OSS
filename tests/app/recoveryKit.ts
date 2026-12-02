@@ -1,4 +1,5 @@
 /** Real journal and record storage, copied at a controlled interruption boundary. */
+import { expect } from 'vitest';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { Store } from '../../src/app/store';
 import { MemoryLocal } from '../../src/adapters/local';
@@ -77,4 +78,8 @@ export function operationWrite(transaction: Transaction, command: string, state:
   return transaction.writes.some((write) => write.kind === 'op'
     && (write.data as { command?: string }).command === command
     && (write.data as { state?: string }).state === state);
+}
+
+export async function expectReleasedImport(store: Store, key: string, options?: { abandon: true }) {
+  expect(await store.releaseImportResult(key, options)).toMatchObject({ ok: true, value: true });
 }

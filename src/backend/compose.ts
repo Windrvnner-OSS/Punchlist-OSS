@@ -92,6 +92,13 @@ export interface Backend {
   close(): Promise<void>;
 }
 
+/** Where a deal's folders are, as its record lists them. */
+async function dealFolders(repo: Repository, dealId: string): Promise<string[]> {
+  const result = await settled(() => repo.get('deal', dealId));
+  const deal = result.ok ? result.value?.envelope.data as { folders?: { path: string }[] } | undefined : undefined;
+  return (deal?.folders ?? []).map((folder) => folder.path);
+}
+
 export function composeBackend(o: BackendOptions): Backend {
   assertControl();                                                                 // a value out of range in the control file stops the backend before it starts
   const clock = o.clock ?? (() => new Date().toISOString());
@@ -104,12 +111,7 @@ export function composeBackend(o: BackendOptions): Backend {
   const keeper = new StoreKeeper(o.service, local, { clock });
   const running = new Set<Promise<unknown>>();
   const track = (p: Promise<unknown>) => { running.add(p); void p.finally(() => running.delete(p)); };
-  // where a deal's folders are, as its record lists them
-  const folders = async (dealId: string): Promise<string[]> => {
-    const r = await settled(() => repo.get('deal', dealId));
-    const d = r.ok ? r.value?.envelope.data as { folders?: { path: string }[] } | undefined : undefined;
-    return (d?.folders ?? []).map((f) => f.path);
-  };
+  const folders = (dealId: string) => dealFolders(repo, dealId);
   const foldersNow = (dealId: string): string[] | null => {
     const d = repo.peek('deal', dealId)?.envelope.data as { folders?: { path: string }[] } | undefined;
     return d ? (d.folders ?? []).map((f) => f.path) : null;

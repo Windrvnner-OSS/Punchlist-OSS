@@ -22,7 +22,7 @@ import { qaLogFolderKey, qaLogPath, qaLogPlace } from '../domain/qaLogPath';
 import { questionsSheet, suggestMapping, type Mapping, type ImportField } from '../domain/importExport';
 import { errorText, ok, fail, rejected, type Failure, type Result } from '../domain/result';
 import { logHeaders } from '../domain/qaLogLayout';
-import { readLinkedLog, writeLinkedLog, type PlaceKept } from './qaLogFile';
+import { readLinkedLog, settleKeptLogEdits, writeLinkedLog, type PlaceKept } from './qaLogFile';
 
 export { keptRowTaken, NEW_KEPT_ROW, LEAVE_KEPT_OUT, type PlaceKept } from './qaLogFile';
 
@@ -336,23 +336,8 @@ async function writeQaLog(store: Store, dealId: string, place?: PlaceKept): Prom
     for (const i of kept.clashes) { const n = byId.get(at.get(i) ?? ''); if (n === undefined) continue; asked.add(i); if (!clash.includes(n)) clash.push(n); }
     clash.sort((a, b) => a - b);
   }
-  // An edit filed with some of its changes not in the log, and not reported above (a clash on a row the app has no question
-  // for), is counted in the notice, so nobody's words go unnoticed. One the archive refuses now stays in the
-  // folder marked so, and the update that files it counts it.
-  const left = (f: { left?: true; clashes?: number[] }) => !!f.left || !!f.clashes?.some((i) => !asked.has(i));
-  // Filed once the log is saved, even when what follows fails: merged again later, an edit would undo what people did since.
-  // The kept edits are in the log now, as far as they can be: each goes to the archive, then from the folder.
   let filed: Promise<number> | undefined;
-  const settle = () => (filed ??= (async () => {
-    const pending = kept?.files.map((file) => ({
-      name: file.name, hash: file.hash, ...(left(file) ? { left: true } : {}),
-    }));
-    const done = pending?.length && files.settle
-      ? await settled(() => files.settle!({ folder: log.folder, file: log.file, kept: pending }))
-      : undefined;
-    const gone = new Set(done?.ok ? done.value.gone : []);
-    return (kept?.files ?? []).filter((f) => gone.has(f.name) && left(f)).length;
-  })());
+  const settle = () => (filed ??= settleKeptLogEdits(files, log, kept, asked));
   const settleThen = async <E extends object>(r: E): Promise<E & { unmerged?: number }> => { const unmerged = await settle(); return unmerged ? { ...r, unmerged } : (r as E & { unmerged?: number }); };
   // what the log now holds of ours, for the next update; a question the log has no row for keeps what was sent before
   const now: Record<string, Record<string, string>> = { ...held, ...plan.sent };

@@ -40,6 +40,22 @@ type LogTable = Extract<Awaited<ReturnType<QaLogFiles['read']>>, { ok: true }>['
 type KeptLogEdits = NonNullable<LogTable['kept']>;
 
 /** Kept steps rejected by the file are filed as they are, with the omitted edits reported. */
+/** File each kept edit once the log is saved, and count filed changes the row notices do not cover. */
+export async function settleKeptLogEdits(
+  files: QaLogFiles, log: QaLog, kept: KeptLogEdits | undefined, asked: Set<number>,
+): Promise<number> {
+  const left = (file: KeptLogEdits['files'][number]) =>
+    !!file.left || !!file.clashes?.some((index) => !asked.has(index));
+  const pending = kept?.files.map((file) => ({
+    name: file.name, hash: file.hash, ...(left(file) ? { left: true } : {}),
+  }));
+  const done = pending?.length && files.settle
+    ? await settled(() => files.settle!({ folder: log.folder, file: log.file, kept: pending }))
+    : undefined;
+  const gone = new Set(done?.ok ? done.value.gone : []);
+  return (kept?.files ?? []).filter((file) => gone.has(file.name) && left(file)).length;
+}
+
 function leftInArchive(kept: KeptLogEdits): KeptLogEdits {
   const files = kept.files.map(({ name, hash, left, steps, clashes }) => ({
     name, hash, ...(left || steps || clashes?.length ? { left: true as const } : {}),
