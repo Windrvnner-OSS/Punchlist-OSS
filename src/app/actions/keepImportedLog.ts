@@ -3,11 +3,11 @@ import { QaLog } from '../../domain/model';
 import { fail, ok, rejected } from '../../domain/result';
 import { suggestMapping } from '../../domain/importExport';
 import { defineAction } from '../action';
-import { keepImportedLog, logChoice, logTakenBy } from '../qaLog';
+import { keepImportedLog, logChoice } from '../qaLog';
 import { settled } from '../settled';
 import { ImportPath } from './importParts';
 import { loadedDeal } from './loadedDeal';
-import { mappedQaColumns, QaColumnChoices } from './qaImportPath';
+import { mappedQaColumns, QaColumnChoices, qaPathRefusal } from './qaImportPath';
 
 const { sheet, headerRow } = QaLog.shape;
 
@@ -29,7 +29,7 @@ export const KeepImportedLog = defineAction({
   async run(store, input) {
     const ready = await loadedDeal(store, input.dealId);
     if (!ready.ok) return ready;
-    const taken = logTakenBy(store, input.dealId, input.path);
+    const taken = qaPathRefusal(store, input.dealId, input.path);
     if (taken) return fail(rejected(taken));
     if (!logChoice(store, input.dealId, input.path)) {
       return fail(rejected('This file cannot be kept as the deal’s Q&A log'));

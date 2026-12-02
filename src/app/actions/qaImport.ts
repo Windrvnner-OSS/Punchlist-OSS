@@ -9,8 +9,7 @@ import { fail, ok, rejected, type Result } from '../../domain/result';
 import type { Store } from '../store';
 import { ImportPath, recordedUndo } from './importParts';
 import { loadedDeal } from './loadedDeal';
-import { logTakenBy } from '../qaLog';
-import { QaPath, readQaPath } from './qaImportPath';
+import { QaPath, qaPathRefusal, readQaPath } from './qaImportPath';
 
 /** The import command's own input; the defaulted fields may be left out, and the apply fills them. */
 const ImportInput = ImportQuestionsInput.partial({ answerResponded: true, accepted: true });
@@ -27,7 +26,7 @@ type QaPreview = ImportPreview & Partial<PathRead>;
 async function importable(store: Store, input: Input) {
   const loaded = await loadedDeal(store, input.dealId);
   if (!loaded.ok) return loaded;
-  const taken = logTakenBy(store, input.dealId, input.path ?? null);
+  const taken = input.path === undefined ? null : qaPathRefusal(store, input.dealId, input.path);
   if (taken) return fail(rejected(taken));
   // run() bypasses schema parsing, so the one-row minimum is checked here too
   return input.rows.length ? loaded : fail(rejected(NOTHING_TO_IMPORT));

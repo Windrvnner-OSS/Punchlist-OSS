@@ -17,7 +17,8 @@ import { logHolds, matchRows, cellValue, readLogCells, holds, type LogWrite } fr
 import {
   KeepQaLog, SetQaLogFolder, RecordQaLogExport, ChooseQaVersion, TakeFromQaLog, fileTaken,
 } from './commands/qaLogs';
-import { CSV_SHEET, windowsPath as samePath } from '../domain/sheets';
+import { CSV_SHEET, windowsPath } from '../domain/sheets';
+import { qaLogFolderKey, qaLogPath, qaLogPlace } from '../domain/qaLogPath';
 import { questionsSheet, suggestMapping, type Mapping, type ImportField } from '../domain/importExport';
 import { errorText, ok, fail, rejected, type Failure, type Result } from '../domain/result';
 import { logHeaders } from '../domain/qaLogLayout';
@@ -41,12 +42,15 @@ export function markQaLogSeen(store: Store, questionId: string) {
   const at = updateOf(questionId);
   const question = state.questions[questionId];
   if (at === undefined || !question || !qaChanged(state, question).length) return;
-  const current = Object.fromEntries(Object.entries(state.prefs.qaSeen).filter(([id, when]) => updateOf(id) === when));
-  store.setPrefs({ qaSeen: { ...current, [questionId]: at } });
+  const stale = Object.entries(state.prefs.qaSeen).filter(([id, when]) => updateOf(id) !== when);
+  store.setPrefs(({ qaSeen }) => {
+    const next = { ...qaSeen, [questionId]: at };
+    for (const [id, when] of stale) {
+      if (next[id] === when && id !== questionId) delete next[id];
+    }
+    return { qaSeen: next };
+  });
 }
-
-/** a file's folder and name, from its full path ("X:\Deals\Proseware\Q&A log.xlsx") */
-const placeOf = (full: string) => { const i = Math.max(full.lastIndexOf('\\'), full.lastIndexOf('/')); return i > 0 ? { folder: full.slice(0, i), file: full.slice(i + 1) } : null; };
 
 /**
  * What an imported file can be to the deal's log, by where the file is (`path`, which only the desktop app knows):
@@ -54,15 +58,24 @@ const placeOf = (full: string) => { const i = Math.max(full.lastIndexOf('\\'), f
  * A file in one of the deal's own document folders (the data room) is a document, never the log the app writes into.
  */
 export function logChoice(store: Store, dealId: string, path: string | null): 'same' | 'new' | null {
-  const at = path ? placeOf(path) : null; if (!store.services.qaLogs || !at) return null;   // the browser demo keeps no log
-  const had = logOf(store, dealId); if (had) return samePath(had.folder) === samePath(at.folder) && samePath(had.file) === samePath(at.file) ? 'same' : null;
-  const inside = (f: string) => { const a = samePath(at.folder), b = samePath(f); return a === b || a.startsWith(`${b}\\`); };
-  return store.get().deals[dealId]?.folders.some((f) => inside(f.path)) ? null : 'new';
+  const at = path ? qaLogPlace(path) : null;
+  if (!store.services.qaLogs || !at) return null;
+  const folder = qaLogFolderKey(at.folder);
+  const had = logOf(store, dealId);
+  if (had) {
+    const same = qaLogFolderKey(had.folder) === folder && windowsPath(had.file) === windowsPath(at.file);
+    return same ? 'same' : null;
+  }
+  const inside = ({ path }: { path: string }) => {
+    const parent = qaLogFolderKey(path);
+    return folder === parent || folder.startsWith(parent + '\\');
+  };
+  return store.get().deals[dealId]?.folders.some(inside) ? null : 'new';
 }
 
 /** One file is one deal's Q&A log: why `path` can't be imported into this deal, or null when it can (#38) */
 export function logTakenBy(store: Store, dealId: string, path: string | null): string | null {
-  const at = path ? placeOf(path) : null;
+  const at = path ? qaLogPlace(path) : null;
   return at ? fileTaken(store.get(), dealId, at.file, at.folder, 'Choose another file') : null;
 }
 
@@ -83,7 +96,7 @@ export async function keepImportedLog(
   const kept = await resumeQaImportStep(store, key, KeepQaLog.name, async () => {
     const choice = logChoice(store, dealId, t.path);
     if (!choice || (choice === 'new' && !t.make)) return ok(undefined);
-    const at = placeOf(t.path!)!;
+    const at = qaLogPlace(t.path!)!;
     const { sheet, headerRow, mapping } = t;
     const name = logOf(store, dealId)?.name ?? logName(at.file);
     const log = {
@@ -196,14 +209,6 @@ async function startLog(store: Store, dealId: string): Promise<Result<QaLog | nu
   };
   const r = await store.dispatch(KeepQaLog, { dealId, log }, { quiet: true });
   return r.ok ? ok(logOf(store, dealId)!) : r;
-}
-
-/** Preserve the linked location's path style in the saved result. */
-function logPath(log: Pick<QaLog, 'folder' | 'file'>): string {
-  const { folder, file } = log;
-  if (folder.endsWith('/') || folder.endsWith('\\')) return folder + file;
-  const separator = folder.startsWith('/') ? '/' : '\\';
-  return folder + separator + file;
 }
 
 export type ExportOutcome =
@@ -372,7 +377,7 @@ async function writeQaLog(store: Store, dealId: string, place?: PlaceKept): Prom
   const clashed = clash.filter((n) => !versions.includes(n));
   const { added, answered, updated } = plan;
   return ok({
-    status: 'written', path: logPath(log), archive, added, answered, updated, changed: Object.keys(changed).length,
+    status: 'written', path: qaLogPath(log), archive, added, answered, updated, changed: Object.keys(changed).length,
     kept: versions, keptText, clashed, unmerged, ...(created ? { created: true as const } : {}),
   });
 }

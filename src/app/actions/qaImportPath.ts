@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { fail, ok, rejected, type Result } from '../../domain/result';
+import { qaLogPlace } from '../../domain/qaLogPath';
 import type { Mapping } from '../../domain/importExport';
 import { logTakenBy } from '../qaLog';
 import { prepareQaImport } from '../qaImport';
@@ -31,9 +32,14 @@ export function mappedQaColumns(
   return mapping.text === null ? fail(rejected('Choose the question column')) : ok(mapping);
 }
 
+export function qaPathRefusal(store: Store, dealId: string, path: string) {
+  if (!qaLogPlace(path)) return 'Give the full path of the import file';
+  return logTakenBy(store, dealId, path);
+}
+
 /** The path preview returns the exact read used to prepare its rows and associate the log later. */
 export async function readQaPath(store: Store, dealId: string, input: QaPath) {
-  const taken = logTakenBy(store, dealId, input.path);
+  const taken = qaPathRefusal(store, dealId, input.path);
   if (taken) return fail(rejected(taken));
   const { sheet, headerRow, path, mapping } = input;
   const read = await readImportFile(store, path, { sheet, headerRow });
