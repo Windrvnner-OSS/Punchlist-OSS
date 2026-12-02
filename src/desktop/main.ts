@@ -24,15 +24,18 @@ import { libreOfficeConverter } from '../backend/convert';
 import { nodeFolder } from '../backend/nodeFolder';
 import { windowStorage } from '../backend/windowStorage';
 import { ok, fail } from '../domain/result';
-import { serve, placesFor, machineIdentity, inTouchWith, findSoffice, inOneDrive, folderKeeper, teamFolders, syncedFolders, TRIM_EVERY_MS, type Places } from './host';
+import {
+  serve, placesFor, machineIdentity, inTouchWith, findSoffice, inOneDrive, folderKeeper,
+  teamFolders, syncedFolders, TRIM_EVERY_MS, windowServices, type Places,
+} from './host';
 import { envKey, modelService } from './model';
 import { aiSignIn } from './signin';
 import { providerSignIn } from './providerSignIn';
 import { pickedFile, writePickedFile } from './pickedFile';
-import { APP_ORIGIN, guarded } from './sender';
+import { pickedImports } from './importSelection';
+import { APP_ORIGIN, guarded, guardedListener } from './sender';
 import { signInBinding, assertControl, control } from '../control';
 import type { Watched } from '../shell/bridge';
-import { windowServices } from './host';
 
 // The window's own files are served as app://punchlist/…, a secure origin of its own, rather than file://.
 protocol.registerSchemesAsPrivileged([
@@ -72,10 +75,14 @@ function stop(e: unknown) {
 // What the window can call right now: the shared-folder and sign-in services always, and the backend's services once a folder is connected (serveOn).
 let bridge = serve({});
 let storage: ReturnType<typeof windowStorage>;
+const selectedImports = pickedImports();
 let trim: ReturnType<typeof setInterval> | undefined;
 
 function installBridgeHandlers() {
   const ownWindow = () => win;
+  ipcMain.on('punchlist:import-selection', guardedListener(ownWindow, (_event, file: string) => {
+    selectedImports.add(file);
+  }));
   ipcMain.handle('punchlist:describe', guarded(ownWindow, () => bridge.describe()));
   ipcMain.handle('punchlist:call', guarded(ownWindow, (_event, service: string, method: string, args: unknown) =>
     callBridge(service, method, args)));
@@ -227,6 +234,7 @@ const picked = new Map<string, ReturnType<typeof pickedFile>>();   // places pic
 const written = new Map<string, string>();  // files written there, by the same id, so the notice can open them
 function files() {
   return {
+    readPath: selectedImports.read,
     async pickFolders() {
       if (!win) return fail({ kind: 'failed', message: 'No window to show the folder picker in.' });
       const r = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'multiSelections'] });
@@ -236,7 +244,12 @@ function files() {
       if (!win) return fail({ kind: 'failed', message: 'Couldn’t save the file' });
       const r = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('documents'), name) });
       if (r.canceled || !r.filePath) return ok('canceled' as const);
-      try { fs.writeFileSync(r.filePath, bytes); return ok('saved' as const); } catch (e) { return fail({ kind: 'failed', message: `Couldn’t save the file: ${(e as Error).message}` }); }
+      try {
+        fs.writeFileSync(r.filePath, bytes);
+        return ok({ path: r.filePath });
+      } catch (error) {
+        return fail({ kind: 'failed', message: `Couldn’t save the file: ${(error as Error).message}` });
+      }
     },
     /** one file in more than one kind (the deal memo: Word or PDF), picked before it is made: the kind is the one the chosen name ends in, else the first, whose extension is then added */
     async pickSave(name: string, kinds: { label: string; ext: string }[]) {
@@ -270,6 +283,12 @@ function open() {
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//.test(url)) void shell.openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith(APP_ORIGIN)) e.preventDefault(); });
   if (!app.isPackaged) win.webContents.on('before-input-event', (_e, input) => { if (input.key === 'F12' && input.type === 'keyDown') win?.webContents.toggleDevTools(); });
-  win.on('closed', () => { win = null; });
+  win.webContents.on('did-start-navigation', (event) => {
+    if (event.isMainFrame && !event.isSameDocument) selectedImports.clear();
+  });
+  win.on('closed', () => {
+    selectedImports.clear();
+    win = null;
+  });
   void win.loadURL(`${APP_ORIGIN}desktop.html`);
 }

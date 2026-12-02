@@ -3,7 +3,7 @@
  *
  * Both sides share the list below of what may cross: each service the Store uses and the methods it may call on it.
  * The main process serves them (src/desktop/host.ts `serve`); the window builds its services from them here
- * (`bridged`). Nothing else crosses: the window is given no Node, no paths to open and no way to call anything not listed.
+ * (`bridged`). The renderer gets the listed methods and may read a local import only after selecting it.
  *
  * The rules from docs/architecture.md that this file keeps:
  * - Every bridged method resolves to a `Result`. If the main process cannot be reached (the call rejects), the method
@@ -34,7 +34,7 @@ export const BRIDGED = {
   local: ['snapshot', 'put'],
   keptImports: ['read', 'write'],
   conversations: ['load', 'save'],
-  fs: ['pickFolders', 'save', 'pickSave', 'writePicked', 'openPicked'],
+  fs: ['pickFolders', 'readPath', 'save', 'pickSave', 'writePicked', 'openPicked'],
   place: ['get', 'pick', 'use'],
   signin: ['status', 'signIn', 'paste'],
 } as const satisfies Record<string, readonly string[]>;
@@ -100,6 +100,7 @@ export function bridged(api: BridgeApi, available: Available): BridgedServices {
     fs: {
       pickFolders: (fsSide.pickFolders as FileSystem['pickFolders']) ?? null,
       pathFor: (file: File) => api.pathFor(file),
+      ...(fsSide.readPath ? { readPath: fsSide.readPath as FileSystem['readPath'] } : {}),
       save: (fsSide.save as FileSystem['save']) ?? (async () => fail({ kind: 'failed', message: 'Couldn’t save the file' })),
       ...(fsSide.pickSave && fsSide.writePicked ? { pickSave: fsSide.pickSave as FileSystem['pickSave'], writePicked: fsSide.writePicked as FileSystem['writePicked'], ...(fsSide.openPicked ? { openPicked: fsSide.openPicked as FileSystem['openPicked'] } : {}) } : {}),
     },

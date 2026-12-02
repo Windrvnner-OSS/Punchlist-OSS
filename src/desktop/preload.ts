@@ -19,7 +19,11 @@ contextBridge.exposeInMainWorld('punchlist', {
     const set = listeners[service]; if (!set) return () => {};
     set.add(listener); return () => { set.delete(listener); };
   },
-  pathFor: (file: File) => webUtils.getPathForFile(file),
+  pathFor(file: File) {
+    const path = webUtils.getPathForFile(file);
+    if (path) ipcRenderer.send('punchlist:import-selection', path);
+    return path;
+  },
   persist: (service: string, method: string, args: unknown[]) =>
     ipcRenderer.sendSync('punchlist:persist', service, method, args),
 });
