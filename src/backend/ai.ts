@@ -75,7 +75,7 @@ import type { Compare } from './sameSplit';
 import { tokens, fold, indexWords } from './words';
 import type { WordIndex } from './wordIndex';
 import { families, type Draft } from './families';
-import { ATTACHED, roomPath, shownFolder } from './roomPath';
+import { ATTACHED, roomPath, shownFolder, shownAsked } from './roomPath';
 import { foldersOf, matchFolders, inside } from './folderList';
 import { cleanDrafts, againstOf, type Against } from './blacklines';
 import { coreSet, shortNamesIn } from './core';
@@ -1557,7 +1557,7 @@ export function nodeAi(o: AiOptions) {
     for (const dealId of deals) {
       const all = o.docs.records(dealId);
       const dirs = foldersOf(all.map(folderPlace));
-      const found = matchFolders(dirs, said);
+      const found = matchFolders(dirs, shownAsked(said));
       if (!found.length) { for (const d of dirs) if (d.split('/').length <= 2) near.add(d); continue; }
       folders.push(...found);
       const bl = cleanOf(dealId);

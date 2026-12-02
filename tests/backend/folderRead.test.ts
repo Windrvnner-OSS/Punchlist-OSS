@@ -113,9 +113,9 @@ describe('a number set aside from a folder name', () => {
 
 describe('a file attached in the app, in a folder read (#1678)', () => {
   const attached = () => doc('d1/office/doc_attached.pdf', { folder: ATTACHED, name: 'Side letter.pdf' });
-  const asked = async () => {
+  const asked = async (named = 'the attachments folder') => {
     const recs = [attached(), doc('Attachments/Cover.pdf'), doc('Finance/Report.pdf')];
-    const s = setup(recs, (_c, k) => (k === 1 ? { tool: 'folder', folder: 'the attachments folder' } : { text: 'ok', sources: [] }));
+    const s = setup(recs, (_c, k) => (k === 1 ? { tool: 'folder', folder: named } : { text: 'ok', sources: [] }));
     const r = await s.ai.answer(ask('Review the attachments folder'));
     return { s, steps: r.ok ? r.value.research!.steps : [] };
   };
@@ -126,6 +126,13 @@ describe('a file attached in the app, in a folder read (#1678)', () => {
     expect(steps.some((x) => x.text.includes('Attachments'))).toBe(true);
     expect(shown).toContain('documents in Attachments; VDR/Attachments read');
     expect(shown).not.toMatch(/@attachments|d1\/office|doc_attached/);
+  });
+
+  it('reads the attached file when the model names the folder it was shown, without echoing it', async () => {
+    const { s, steps } = await asked('@attachments/d1/office');
+    const read = s.batches.flatMap((b) => listed(b).map((x) => x.path));
+    expect(read).toContain('@attachments/d1/office/Side letter.pdf');
+    expect(steps.map((x) => x.text).join('\n')).not.toMatch(/@attachments|d1|office|doc_attached/);
   });
 
   // passed before #1678 too: it guards that the lookup by the name Attachments keeps finding the attached file
