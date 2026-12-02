@@ -4,7 +4,7 @@ import { defineAction } from '../action';
 import {
   ImportQuestions, ImportQuestionsInput, NOTHING_TO_IMPORT, RevertImport,
 } from '../commands/importQuestions';
-import { previewImport } from '../transfer';
+import { duplicatesFor, previewImport } from '../transfer';
 import { fail, ok, rejected } from '../../domain/result';
 import type { Store } from '../store';
 import { recordedUndo } from './importParts';
@@ -38,25 +38,40 @@ export const PreviewQaImport = defineAction({
   run: previewOf,
 });
 
+/** A row an append left out as a repeat of a question (#1676), as the apply reports it. */
+type LeftOut = { line: number; text: string; n: number };
+
+/** The rows the apply will leave out, listed from the records the import is about to plan on. */
+function leftOutOf(store: Store, input: Input): LeftOut[] {
+  return duplicatesFor(store.get(), input.dealId, input.mode, input.rows, input.accepted ?? [])
+    .map(({ line, text, n }) => ({ line, text, n }));
+}
+
 /**
- * Applied again, a merge finds every row on its question: it writes nothing and reports no operation. An append adds
- * every row as a new question each time, as the command's append does.
+ * Applied again, a merge finds every row on its question: it writes nothing and reports no operation. An append leaves
+ * out each row that repeats a question (same text and sender) and lists it in `leftOut`; a caller adds one by passing
+ * an `accepted` entry for its line and text, as the preview's `duplicates` give it.
  */
 export const ApplyQaImport = defineAction({
   name: 'ApplyQaImport',
-  description: 'Import the rows of a Q&A log into a deal; say how many questions it added, updated and restored',
+  description: 'Import the rows of a Q&A log into a deal; say how many questions it added, updated and left out',
   confirms: false,
   input: ImportInput,
   async run(store, input) {
     const ready = await importable(store, input);
     if (!ready.ok) return ready;
+    const leftOut = leftOutOf(store, input);
     const done = await store.dispatch(ImportQuestions, {
       ...input, answerResponded: input.answerResponded ?? false, accepted: input.accepted ?? [],
     });
     if (!done.ok) return fail(done.error);
     // an import that writes nothing records no operation, so there is no opId to Undo
-    if (done.value.unchanged) return ok({ opId: undefined as string | undefined, created: 0, updated: 0, restored: 0 });
+    if (done.value.unchanged) {
+      return ok({ opId: undefined as string | undefined, created: 0, updated: 0, restored: 0, leftOut });
+    }
     const { created, restore, buried } = recordedUndo(store, done.value.opId, RevertImport);
-    return ok({ opId: done.value.opId, created: created.length, updated: restore.length, restored: buried.length });
+    return ok({
+      opId: done.value.opId, created: created.length, updated: restore.length, restored: buried.length, leftOut,
+    });
   },
 });

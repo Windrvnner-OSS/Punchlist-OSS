@@ -120,11 +120,14 @@ describe('the same list imported on two PCs before they sync', () => {
     for (const p of [A, B]) { expect(qs(p, dealId)).toHaveLength(3); expect(clashes(p)).toBe(0); }
   }, 60_000);
 
-  it('Append on one PC adds every row again, as it always has', async () => {
+  it('Append on one PC leaves out the rows the deal already has, and adds them for the rows the person accepts (#1676)', async () => {
     const { A, dealId } = await twoPCs(); const file = rows(500);
     await run(A, ImportQuestions, { dealId, mode: 'append', rows: file });
     await run(A, ImportQuestions, { dealId, mode: 'append', rows: file });
-    expect(qs(A, dealId)).toHaveLength(1000);
+    expect(qs(A, dealId)).toHaveLength(500);
+    const accepted = file.slice(0, 100).map((row, i) => ({ line: i + 2, text: row.text, questionId: qs(A, dealId)[0].id }));
+    await run(A, ImportQuestions, { dealId, mode: 'append', rows: file, accepted });
+    expect(qs(A, dealId)).toHaveLength(600);
   }, 60_000);
 
   it('a question deleted on one PC after its import, and brought in again by the other PC unaware, stays deleted and can be restored', async () => {

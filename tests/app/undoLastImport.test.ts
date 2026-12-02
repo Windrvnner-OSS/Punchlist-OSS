@@ -52,13 +52,15 @@ async function deal2000(d?: Disk) {
 }
 const qs = (store: Store, dealId: string) => dealQuestions(store.get(), dealId);
 const byN = (store: Store, dealId: string, n: number) => qs(store, dealId).find((q) => q.n === n)!;
+/** The same rows from another asker: an Append adds them, where it would leave out rows the deal already has (#1676). */
+const fromAnother = (list: ReturnType<typeof rows>) => list.map((row) => ({ ...row, askedBy: 'Lender B' }));
 const lastToast = (store: Store) => store.get().ui.toasts.at(-1)?.text ?? '';
 
 describe('Undo last import', () => {
   it('a wrong Append of 2,000 rows is taken back long after its notice: the 2,000 copies go to Deleted, the log is as it was', async () => {
     const { store, dealId } = await deal2000();
     const before = qs(store, dealId).map((q) => JSON.stringify(q));
-    await run(store, ImportQuestions, { dealId, mode: 'append', rows: rows(2000) });
+    await run(store, ImportQuestions, { dealId, mode: 'append', rows: fromAnother(rows(2000)) });
     expect(qs(store, dealId)).toHaveLength(4000);
     store.ui({ toasts: [] });                                                   // the notice and its Undo are long gone
     await run(store, UndoLastImport, { dealId });
@@ -111,7 +113,7 @@ describe('Undo last import', () => {
 
   it('names at most 50 changed questions, then how many more; a new question deleted since is already gone and not named', async () => {
     const { store, dealId } = await deal2000();
-    await run(store, ImportQuestions, { dealId, mode: 'append', rows: rows(2000) });
+    await run(store, ImportQuestions, { dealId, mode: 'append', rows: fromAnother(rows(2000)) });
     const edited = Array.from({ length: 60 }, (_, i) => 2001 + i * 33);
     for (const n of edited) await run(store, EditQuestionField, { dealId, questionId: byN(store, dealId, n).id, field: 'workstream', value: 'Tax' });
     await run(store, DeleteQuestion, { dealId, questionId: byN(store, dealId, 2010).id });
@@ -183,7 +185,7 @@ describe('Undo last import', () => {
 
   it('stays on offer after a restart and after 300 later actions, which prune the journal', async () => {
     const d = disk(); const { store, dealId } = await deal2000(d);
-    await run(store, ImportQuestions, { dealId, mode: 'append', rows: rows(2000) });
+    await run(store, ImportQuestions, { dealId, mode: 'append', rows: fromAnother(rows(2000)) });
     const imp = lastImport(store.get(), dealId)!.id;
     expect(store.get().ops[imp].input).toEqual({ dealId, mode: 'append' });      // kept without the file's 2,000 rows
     for (let i = 0; i < 300; i++) await run(store, EditQuestionField, { dealId, questionId: byN(store, dealId, 1 + (i % 50)).id, field: 'workstream', value: i % 2 ? 'Tax' : 'Legal' });
