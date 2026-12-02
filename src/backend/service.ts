@@ -66,7 +66,7 @@ export interface ConverseInput { model: string; system?: string; prompt: string;
 /** a tool the model may call: its name, what it is for, and its arguments as a JSON schema */
 export interface ToolSpec { name: string; description: string; parameters: Record<string, unknown> }
 /** what a turn of a kept conversation gives back; `calls`, the tools the model called, by id, with their arguments */
-/** a tool the model called: `unreadable`, when its arguments could not be read, is what was sent (`args` is then empty) */
+/** a tool the model called; `unreadable` is what was sent when its arguments could not be read (`args` is empty) */
 export interface ToolCall { id: string; name: string; args: Record<string, unknown>; unreadable?: string }
 export interface Conversed { text: string; conversation: string; tokens?: number; calls?: ToolCall[] }
 /** the name the loop reads for a call whose arguments could not be read; the call's own name goes beside it */
