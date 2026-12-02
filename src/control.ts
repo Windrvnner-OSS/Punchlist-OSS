@@ -31,12 +31,19 @@ const countProblem = (min: number, max?: number) => {
 const SECOND = 1000, MINUTE = 60 * SECOND, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
 /** how a span of time is said in a message: "15 minutes", "5 seconds" */
 const span = (ms: number) => ms % DAY === 0 ? `${ms / DAY} days` : ms % HOUR === 0 ? `${ms / HOUR} h` : ms % MINUTE === 0 ? `${ms / MINUTE} min` : `${ms / SECOND} s`;
-/** a span of time in milliseconds, from `min` up */
-const time = (value: number, note: string, min: number): Entry<number> => ({
+/** the longest delay a Node timer holds, in milliseconds (about 24.8 days); a longer one fires at once */
+const TIMER_MAX = 2 ** 31 - 1;
+/** the latest date a JavaScript Date holds, as a span in milliseconds; a longer one cannot be turned into a date */
+const DATE_MAX = 8.64e15;
+/** a span of time in milliseconds, from `min` up to what a timer holds, or to `max` where no timer is involved */
+const time = (value: number, note: string, min: number, max = TIMER_MAX): Entry<number> => ({
   value,
   note,
-  problem: (v) => Number.isInteger(v) && v >= min ? null : `must be a time in milliseconds from ${span(min)}`,
+  problem: (v) => Number.isInteger(v) && v >= min && v <= max ? null : timeProblem(min, max),
 });
+/** what is wrong with a span of time outside its range, naming the range */
+const timeProblem = (min: number, max: number) =>
+  `must be a time in milliseconds from ${span(min)} to ${max.toLocaleString('en-US')} ms`;
 /** text of `min` to `max` characters, with no spaces at either end */
 const text = (value: string, note: string, min: number, max: number, also?: (v: string) => string | null): Entry<string> => ({
   value, note, problem: (v) => typeof v !== 'string' || v.length < min || v.length > max ? `must be text of ${min} to ${max} characters` : v.trim() !== v ? 'must not start or end with a space' : also?.(v) ?? null,
@@ -499,6 +506,7 @@ const SPEC = {
       "deleted or replaced. A PC that reads a folder says so at most once a day when nothing is " +
       "new.",
       1 * DAY,
+      DATE_MAX,   // only used as a date, never as a timer delay
     ),
     indexRetryMax: time(15 * MINUTE, 'Longest wait between indexing tries.', 10 * SECOND),
     folderWait: time(

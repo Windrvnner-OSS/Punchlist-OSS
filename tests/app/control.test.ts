@@ -40,7 +40,7 @@ describe('the control file', () => {
     expect(checkControl(edited((c) => { c.limits.docsPerCall = 0; })))
       .toEqual(['limits.docsPerCall must be a whole number from 1.']);
     expect(checkControl(edited((c) => { c.timings.modelWait = 5; })))
-      .toEqual(['timings.modelWait must be a time in milliseconds from 10 s.']);
+      .toEqual(['timings.modelWait must be a time in milliseconds from 10 s to 2,147,483,647 ms.']);
     expect(checkControl(edited((c) => { c.blackline.pipeline = 'C'; }))).toEqual(["blackline.pipeline must be one of 'A', 'B'."]);
     expect(checkControl(edited((c) => { c.firm.name = ''; }))[0]).toMatch(/^firm\.name must be text of 1 to 80/);
     expect(checkControl(edited((c) => { c.firm.name = 'Contoso '; }))).toEqual(['firm.name must not start or end with a space.']);
@@ -73,6 +73,16 @@ describe('the control file', () => {
       }
     }
     expect(refused.sort()).toEqual(kept.sort());
+  });
+
+  it('keeps a time within what a timer holds, except the one used only as a date', () => {
+    const tooLong = 2 ** 31;
+    const timers = Object.keys(control.timings).filter((key) => key !== 'folderIdle');
+    for (const key of timers) {
+      const problems = checkControl(edited((c) => { c.timings[key] = tooLong; }));
+      expect(problems.filter((problem) => problem.startsWith(`timings.${key} must be a time`)), key).toHaveLength(1);
+    }
+    expect(checkControl(edited((c) => { c.timings.folderIdle = tooLong; }))).toEqual([]);
   });
 
   it('ships the unzipped-size guard at 100 MB, any whole number of MB from 1 up', () => {

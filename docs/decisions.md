@@ -262,8 +262,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - The memo keeps usable risk groups when other entries in the model's reply are malformed.
   Each open finding has one risk, on its own if the model left it out (#658).
 - The memo asks for a key risk write-up of at most two paragraphs and `memo.riskWords` words (default 200, at least
-  50). A longer one is sent back to be
-  shortened through the usual retry and escalation, and is kept as the model wrote it if it stays long (#659, #806).
+  50). A longer one is sent back to be shortened through the usual retry and escalation, and is kept as the model wrote it if it stays long (#659, #806).
 - The memo reports facts only: no recommendation, mitigants, next steps, or judging words.
 - A memo whose one-page summary can't be written fails with Retry and is not saved (#1065).
 - **Deal Memo…** in the deal header's ⋯ menu asks where to save (Word or PDF), then makes the memo; there is no review step.
@@ -316,7 +315,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   least 1), resting `timings.describeRest` (default 1 minute) before the first retry; later rests grow fivefold.
 - Each call carries at most `limits.docsPerCall` documents, a control-file setting (default 8, at least 1).
 - Every limit on what the app or model reads at once, retries, writes or keeps is a setting in the control file, with its
-  default and least there (a most only for a percentage or a file name length): batches (`limits.checklistBatch`,
+  default and least there (a most only for a percentage, a file name length, or a time: a timer holds
+  at most 2,147,483,647 ms): batches (`limits.checklistBatch`,
   `sameBatch`, `issuesBatch`, `memoRateBatch`, `heardBatch`,
   `arrivals`, `sortPaths`, `unzippedMB`) and parallel work (`describeAtOnce`, `sameAtOnce`, `folderAtOnce`);
   retries and waits (`describeTries`, `replyTries`, `logRetries`, `stuckParts`, `replanNow`, `ssoTries`,
