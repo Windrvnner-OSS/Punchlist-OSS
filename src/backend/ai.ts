@@ -75,7 +75,7 @@ import type { Compare } from './sameSplit';
 import { tokens, fold, indexWords } from './words';
 import type { WordIndex } from './wordIndex';
 import { families, type Draft } from './families';
-import { ATTACHED, roomPath, shownFolder, shownAsked } from './roomPath';
+import { roomPath, shownAsked, shownPath } from './roomPath';
 import { foldersOf, matchFolders, inside } from './folderList';
 import { cleanDrafts, againstOf, type Against } from './blacklines';
 import { coreSet, shortNamesIn } from './core';
@@ -254,15 +254,6 @@ const SHEET = /\.(xlsx|xlsm|xlsb|xls|ods|csv)$/i;
 const range = (from: number, to: number) => Array.from({ length: Math.max(0, to - from) }, (_, k) => from + k);
 /** where a document is in the data room: its folder by the folder's own name (not the path to it on this PC), then its path inside */
 const where = roomPath;
-/**
- * where a document is in the folders a person names to the folder tool: as `where`, except a file attached in the
- * app, which is in the folder Attachments, not under its marker, deal and install (#1678). The model's document paths
- * stay `where`.
- */
-const folderPlace = (r: DocRecord) => {
-  if (r.folder !== ATTACHED) return where(r);
-  return `${shownFolder(r)}/${where(r).split('/').pop()}`;
-};
 /** the object in a reply, however loosely the model wrote it: see lenient.ts. `keys` are the fields that were asked for. */
 const json = <T = Record<string, unknown>>(reply: string, ...keys: string[]): T | null => readJson(reply, keys) as T | null;
 /**
@@ -1561,7 +1552,7 @@ export function nodeAi(o: AiOptions) {
     const folders: string[] = []; const per: { dealId: string; rec: DocRecord }[][] = []; const near = new Set<string>();
     for (const dealId of deals) {
       const all = o.docs.records(dealId);
-      const dirs = foldersOf(all.map(folderPlace));
+      const dirs = foldersOf(all.map(shownPath));
       // the folder as asked first, named as asked; else as shown, for an attached file's folder (#1678)
       const direct = matchFolders(dirs, said);
       if (direct.length) asked = said;
@@ -1569,7 +1560,7 @@ export function nodeAi(o: AiOptions) {
       if (!found.length) { for (const d of dirs) if (d.split('/').length <= 2) near.add(d); continue; }
       folders.push(...found);
       const bl = cleanOf(dealId);
-      const recs = all.filter((r) => inside(folderPlace(r), found) && bl.get(r.docId) !== null);
+      const recs = all.filter((r) => inside(shownPath(r), found) && bl.get(r.docId) !== null);
       if (!recs.length) continue;
       const core = await coreOf(dealId); const rank = new Map(core.map((id, i) => [id, i])); const s = scores(dealId, recs, q);
       const order = draftsInOrder(dealId, all, recs.map((r) => ({ r, n: s.get(r.docId) ?? 0, at: where(r) }))

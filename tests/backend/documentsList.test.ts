@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import path from 'node:path';
-import { ATTACHED, ATTACHED_ROOM, roomPath, shownFolder } from '../../src/backend/roomPath';
+import { ATTACHED, ATTACHED_ROOM, roomPath, shownFolder, shownPath } from '../../src/backend/roomPath';
 import { FA, folder, keepLines, pc, pdf, put, room, val } from './docsKit';
 
 const LISTING_KEYS = ['docId', 'folder', 'name'];
@@ -151,5 +151,8 @@ describe('the folder shown for an attached place (#1678)', () => {
     expect(shownFolder({ folder: '/x/vdr', rel: '01 Legal/Deep/A.pdf' })).toBe('vdr/01 Legal/Deep');
     expect(shownFolder({ folder: 'C:\\x\\vdr', rel: 'A.pdf' })).toBe('vdr');
     expect(shownFolder({ folder: 'C:\\x\\vdr', rel: '01 Legal\\Deep\\A.pdf' })).toBe('vdr/01 Legal/Deep');
+    const record = { folder: ATTACHED, rel: 'd1/office/doc_1.pdf', name: 'Budget.pdf' };
+    expect(shownPath(record)).toBe('Attachments/Budget.pdf');
+    expect(shownPath({ folder: '/x/vdr', rel: '01 Legal/A.pdf' })).toBe('vdr/01 Legal/A.pdf');
   });
 });
