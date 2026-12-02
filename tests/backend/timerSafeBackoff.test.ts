@@ -1,0 +1,63 @@
+// @vitest-environment node
+// A connector's doubled wait between tries stays within what a timer holds, however many tries limits.* allows.
+import { describe, expect, it, vi } from 'vitest';
+import { northService } from '../../src/backend/north';
+import { openAiService } from '../../src/backend/openai';
+import { cloudClaudeService } from '../../src/backend/cloudClaude';
+import { tokenHolder } from '../../src/backend/signInToken';
+
+const timerMax = 2 ** 31 - 1;
+const waited = vi.hoisted(() => ({ cloud: [] as number[] }));
+vi.mock('node:timers/promises', () => ({
+  setTimeout: async (ms: number) => { waited.cloud.push(ms); },
+}));
+
+vi.mock('../../src/control', async (original) => {
+  const actual = await original<typeof import('../../src/control')>();
+  return { ...actual, control: { ...actual.control, limits: { ...actual.control.limits, aiRetries: 30 } } };
+});
+
+const MODELS = { fast: 'small-model', standard: 'mid-model', thorough: 'large-model' };
+const busy = (async () => new Response('busy', { status: 503 })) as typeof globalThis.fetch;
+const dropped = (async () => { throw new TypeError('fetch failed'); }) as typeof globalThis.fetch;
+
+describe('no connector asks a timer for more than it holds', () => {
+  it('North, after 30 dropped connections', async () => {
+    const waits: number[] = [];
+    const service = northService({
+      address: 'https://north.example', token: tokenHolder({ token: 'good-token' }), models: MODELS, fetch: dropped,
+      sleep: async (ms) => { waits.push(ms); }, dropTries: 30,
+    });
+    await expect(service.checkSignIn!()).rejects.toMatchObject({ code: 'unreachable' });
+    expect(waits).toHaveLength(30);
+    expect(Math.max(...waits)).toBe(timerMax);
+  });
+
+  it('the OpenAI-compatible connector, after 30 busy answers', async () => {
+    const waits: number[] = [];
+    const real = globalThis.setTimeout;
+    const spy = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((run: () => void, ms?: number) => {
+      waits.push(ms ?? 0);
+      return real(run, 0);
+    }) as typeof setTimeout);
+    try {
+      const service = openAiService({
+        base: 'https://models.example/v1/', key: 'k1', models: MODELS, fetch: busy, maxRetries: 30, retryMs: 1000,
+      });
+      await expect(service.complete({ model: 'fast', prompt: 'q' })).rejects.toBeTruthy();
+    } finally {
+      spy.mockRestore();
+    }
+    expect(Math.max(...waits.filter((ms) => ms > 100))).toBe(timerMax);
+  });
+
+  it('the cloud connector, after 30 busy answers', async () => {
+    waited.cloud.length = 0;
+    const service = cloudClaudeService({
+      route: { provider: 'bedrock', region: 'us-east-1' }, address: 'https://cloud.example/models',
+      key: tokenHolder({ waitMs: 100, token: 'a-key' }), models: MODELS, fetch: busy, retryMs: 1000,
+    });
+    await expect(service.complete({ model: 'fast', prompt: 'q' })).rejects.toMatchObject({ code: 'unreachable' });
+    expect(Math.max(...waited.cloud)).toBe(timerMax);
+  });
+});

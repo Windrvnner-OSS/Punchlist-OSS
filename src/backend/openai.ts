@@ -30,6 +30,7 @@ import { storable } from './claude';
 import { SERVICE, control } from '../control';
 import { cutOff as cutOffError, limitsOf, saysTooLong, tooLong } from './limits';
 import { retryDroppedRequest } from './requestRetry';
+import { doubled } from './retry';
 
 export interface OpenAiOptions {
   /** the server's API root, such as https://api.openai.com/v1 */
@@ -133,7 +134,10 @@ export function openAiService(o: OpenAiOptions): ModelService {
     const text = skip ? '' : await response.text();
     return { kind: 'reply', reply: { ok, status, text } };
   }
-  const wait = (tries: number, after?: string | null) => new Promise((res) => setTimeout(res, after && +after >= 0 ? Math.min(+after * 1000, 60_000) : (o.retryMs ?? 1000) * 2 ** tries));
+  const wait = (tries: number, after?: string | null) => {
+    const delay = after && +after >= 0 ? Math.min(+after * 1000, 60_000) : doubled(o.retryMs ?? 1000, tries);
+    return new Promise((res) => setTimeout(res, delay));
+  };
   /** the body of a response that should have succeeded; an error that says what the server said otherwise */
   function parseReply<T>(r: Reply, upload = false): T {
     const { text } = r;

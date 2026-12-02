@@ -27,7 +27,7 @@ export interface RetryOptions {
 }
 
 /** a wait doubled `doublings` times, kept to what a timer holds (a longer delay would fire at once) */
-const doubled = (wait: number, doublings: number) => Math.min(wait * 2 ** doublings, TIMER_MAX);
+export const doubled = (wait: number, doublings: number) => Math.min(wait * 2 ** doublings, TIMER_MAX);
 
 /** whether sending a failed call again could cure it (above: what is not asked again, and why) */
 export function curable(e: unknown): boolean {
@@ -62,7 +62,8 @@ export function retrier(o: RetryOptions = {}) {
         if (!curable(e)) throw e;
         if (i + 1 >= tries) throw e;
       }
-      await sleep(doubled(wait, Math.min(i + tried, 2)));                           // 2, 4, then 8 seconds at most between tries
+      // 2, 4, then 8 seconds at most between tries
+      await sleep(doubled(wait, Math.min(i + tried, 2)));
     }
   }
   return Object.assign(retried, { retries });
