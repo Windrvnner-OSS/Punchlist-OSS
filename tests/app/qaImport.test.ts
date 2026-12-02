@@ -488,10 +488,11 @@ it('refuses an Append whose repeats changed after the window listed them, and wr
   const dispatch = app.store.dispatch.bind(app.store);
   let raced = false;
   app.store.dispatch = ((command: { name: string }, input: object, options?: object) => {
-    if (command.name !== 'ImportQuestions' || raced) return dispatch(command as never, input as never, options as never);
+    const send = () => dispatch(command as never, input as never, options as never);
+    if (command.name !== 'ImportQuestions' || raced) return send();
     raced = true;
-    return dispatch(ImportQuestions, { dealId, mode: 'append', rows: prepared.rows.slice(0, 1), answerResponded: false })
-      .then(() => dispatch(command as never, input as never, options as never));
+    const first = { dealId, mode: 'append' as const, rows: prepared.rows.slice(0, 1), answerResponded: false };
+    return dispatch(ImportQuestions, first).then(send);
   }) as typeof app.store.dispatch;
   try {
     const sent = await submitQaImport(app.store, dealId, { table, choices }, prepared.rows);
