@@ -149,10 +149,10 @@ export class FolderReader {
     const asked = `${folderKey(said) || oneLine(said).toLowerCase()}|${look}`;
     const listed = this.lists.get(asked);
     if (listed) return listed;
-    const text = `Listed the documents in ${quoted(shownAsked(said))} by priority`;
-    const step = this.run.step({ kind: 'search', text });
+    const named = shownAsked(said);
+    const step = this.run.step({ kind: 'search', text: `Listed the documents in ${quoted(named)} by priority` });
     const got = await this.run.kit.folder(this.run.question.deals, said, lookFor);
-    step.text = `Listed the documents in ${quoted(got.asked ?? said)} by priority`;
+    step.text = `Listed the documents in ${quoted(got.asked ?? named)} by priority`;
     if (!got.docs.length) {
       Object.assign(step, { result: got.folders.length ? 'no documents' : 'no such folder', done: true });
       if (got.folders.length) return `The folder ${got.folders.join('; ')} has no documents that can be read.`;

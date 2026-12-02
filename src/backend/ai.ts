@@ -1553,17 +1553,15 @@ export function nodeAi(o: AiOptions) {
    */
   async function folderList(deals: string[], said: string, what: string): Promise<FolderFound> {
     const q = words(what);
-    let asked = said;
+    let asked = shownAsked(said);
     const folders: string[] = []; const per: { dealId: string; rec: DocRecord }[][] = []; const near = new Set<string>();
     for (const dealId of deals) {
       const all = o.docs.records(dealId);
       const dirs = foldersOf(all.map(folderPlace));
-      // the folder as asked first; else as shown, for an attached file's folder (#1678)
-      let found = matchFolders(dirs, said);
-      if (!found.length) {
-        found = matchFolders(dirs, shownAsked(said));
-        if (found.length) asked = shownAsked(said);
-      }
+      // the folder as asked first, named as asked; else as shown, for an attached file's folder (#1678)
+      const direct = matchFolders(dirs, said);
+      if (direct.length) asked = said;
+      const found = direct.length ? direct : matchFolders(dirs, shownAsked(said));
       if (!found.length) { for (const d of dirs) if (d.split('/').length <= 2) near.add(d); continue; }
       folders.push(...found);
       const bl = cleanOf(dealId);

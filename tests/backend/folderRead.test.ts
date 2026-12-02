@@ -135,6 +135,15 @@ describe('a file attached in the app, in a folder read (#1678)', () => {
     expect(steps.map((x) => x.text).join('\n')).not.toMatch(/@attachments|d1|office|doc_attached/);
   });
 
+  it('shows no marker or ids in the step when the folder it was shown has nothing attached', async () => {
+    const folder = '@attachments/d1/office';
+    const reply = (_c: unknown, k: number) => (k === 1 ? { tool: 'folder', folder } : { text: 'ok', sources: [] });
+    const s = setup([doc('Finance/Report.pdf')], reply);
+    const r = await s.ai.answer(ask('Review the attachments folder'));
+    const steps = r.ok ? r.value.research!.steps : [];
+    expect(steps.map((x) => x.text).join('\n')).not.toMatch(/@attachments|d1|office/);
+  });
+
   it('reads a data room folder really named @attachments as asked, not as Attachments', async () => {
     const recs = [doc('@attachments/Legal/A.pdf'), doc('@attachments/Finance/B.pdf'), doc('Attachments/C.pdf')];
     const folder = '@attachments/Legal';
