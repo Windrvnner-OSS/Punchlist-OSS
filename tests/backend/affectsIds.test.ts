@@ -4,7 +4,9 @@
 import { describe, expect, it } from 'vitest';
 import { tokensOf } from '../../src/backend/limits';
 import type { DocRecord } from '../../src/backend/documents';
-import { affectsShown, deal, doc, finding, itemsIn, Mem, OK, question, setup, val, type Call } from './reviewKit';
+import {
+  affectsShown, deal, doc, expectAskedAgainNaming, finding, itemsIn, Mem, OK, question, setup, val, type Call,
+} from './reviewKit';
 
 const FA = doc(1, 'Credit Agreement.pdf', { words: ['facility', 'agreement', 'margin'] });
 const NOTICE = doc(2, 'Offtake notice.pdf', { summary: 'Notice terminating the offtake agreement.' });
@@ -54,11 +56,11 @@ describe('the fast model names what new documents affect by permanent ids (#1162
     ]);
   });
 
-  it('asks again, with the same prompt, when a reply names a label or an id it was not shown', async () => {
+  it('asks again, naming the ids, when a reply names a label or an id it was not shown', async () => {
     const replies = [['F1 N1'], [`f_1 ${NOTICE.docId}x`], [`f_1 ${NOTICE.docId}`]];
     const { s, pass } = await arrive((_c, n) => ({ affected: replies[n - 1] }));
     expect(s.affectCalls.length).toBe(3);
-    expect(s.affectCalls[2].prompt).toBe(s.affectCalls[0].prompt);
+    expectAskedAgainNaming(s.affectCalls[0].prompt, s.affectCalls[2].prompt, `${NOTICE.docId}x`);
     expect(pass.marked).toEqual(['f_1']);
   });
 
@@ -179,11 +181,11 @@ describe('the fast model names the findings a response affects by their ids (#11
     expect(s.hearCalls.length).toBe(1);
   });
 
-  it('asks again, with the same prompt, when a reply names a label or an id it was not shown', async () => {
+  it('asks again, naming the ids, when a reply names a label or an id it was not shown', async () => {
     const replies = [['F1 q_12'], ['f_9 q_12'], ['f_1 q_12']];
     const { s, got } = await heard((_c, n) => ({ affected: replies[n - 1] }));
     expect(s.hearCalls.length).toBe(3);
-    expect(s.hearCalls[2].prompt).toBe(s.hearCalls[0].prompt);
+    expectAskedAgainNaming(s.hearCalls[0].prompt, s.hearCalls[2].prompt, '"f_9"');
     expect(val(got).marked).toEqual(['f_1']);
   });
 });

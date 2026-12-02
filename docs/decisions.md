@@ -367,7 +367,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 
 - A model is used only for work that needs language understanding. Parsing, matching, numbering, dates and periods, sorting, counting, and formatting are done in code, including the selecting, matching, formatting, and checking around an AI feature's model call; a model sees saved records (questions, earlier responses, documents, findings and checklist items) by their permanent ids, never their numbers or labels; texts that are not saved records (such as a pair of texts) are named by neutral tags, never numbers, and a model's prose is never confused with an identifier (#286, #1105, #1162, #1218).
 - A model reply naming an id it was not shown, or one that must name a question and names none, is a failed
-  reply and is asked again (#1105, #1162).
+  reply and is asked again, and the new request names the ids it was not given (#1105, #1162, #1665).
 - A reply cut off at the output limit keeps the entries before its last; one of those entries naming an id the call
   did not show fails the reply as a whole reply naming one does, and none of it is kept (#1162).
 - A part of items sent to a model is sized with every id counted as it is written, the documents listed beside it
