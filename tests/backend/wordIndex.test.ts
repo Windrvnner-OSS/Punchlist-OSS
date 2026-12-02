@@ -107,4 +107,14 @@ describe("each PC's word index", () => {
     expect(bm25(new Set(['other']), [{ id: 'b', named: new Set(['other']), title: new Set(), tf: none, length: 20 }],
       corpus).get('b')).toBeCloseTo(WEIGHT.name * idf(9), 10);
   });
+  it('holds a long document’s length against it only by the penalty asked for', () => {
+    const corpus = { size: 10, avgLength: 20, docsWith: () => 1 };
+    const use = (id: string, length: number) =>
+      ({ id, named: new Set<string>(), title: new Set<string>(), tf: () => 1, length });
+    const entries = [use('short', 20), use('long', 200)];
+    const usual = bm25(new Set(['lockup']), entries, corpus);
+    expect(usual.get('long')).toBeLessThan(usual.get('short')!);
+    const none = bm25(new Set(['lockup']), entries, corpus, 0);
+    expect(none.get('long')).toBeCloseTo(none.get('short')!, 10);
+  });
 });

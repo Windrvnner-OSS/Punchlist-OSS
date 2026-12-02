@@ -91,8 +91,9 @@ export interface Corpus { size: number; avgLength: number; docsWith: (w: string)
  * How well each thing answers to the words `q`, by BM25: each word counts by how rare it is in the corpus (its idf),
  * times `WEIGHT.name` in the name, `WEIGHT.title` in the title, and BM25's term weight for how often the body uses it.
  * The one scoring of every keyword search: documents through the index, and the findings and questions a chat searches.
+ * `b` is how much a long thing's length is held against it: BM25's usual value unless a caller says otherwise.
  */
-export function bm25(q: Set<string>, entries: Scored[], corpus: Corpus): Map<string, number> {
+export function bm25(q: Set<string>, entries: Scored[], corpus: Corpus, b = B): Map<string, number> {
   const idf = new Map<string, number>();
   for (const w of q) {
     const n = corpus.docsWith(w);
@@ -100,7 +101,7 @@ export function bm25(q: Set<string>, entries: Scored[], corpus: Corpus): Map<str
   }
   const out = new Map<string, number>();
   for (const e of entries) {
-    const terms = [...q].map((w) => weightOf(e, w, corpus.avgLength) * (idf.get(w) ?? 0));
+    const terms = [...q].map((w) => weightOf(e, w, corpus.avgLength, b) * (idf.get(w) ?? 0));
     // added smallest first, so two things with the same evidence score the same whatever order the words were asked
     // in: a tie is decided by the ranking's own tie-break, never by rounding
     out.set(e.id, terms.sort((x, y) => x - y).reduce((sum, t) => sum + t, 0));
@@ -109,11 +110,11 @@ export function bm25(q: Set<string>, entries: Scored[], corpus: Corpus): Map<str
 }
 
 /** what one word is worth in one thing before its rarity: its name, its title, and its body's use of it */
-function weightOf(e: Scored, w: string, avgLength: number): number {
+function weightOf(e: Scored, w: string, avgLength: number, b: number): number {
   let m = e.named.has(w) ? WEIGHT.name : 0;
   if (e.title.has(w)) m += WEIGHT.title;
   const tf = e.tf(w);
-  if (tf) m += (tf * (K1 + 1)) / (tf + K1 * (1 - B + (B * e.length) / avgLength));
+  if (tf) m += (tf * (K1 + 1)) / (tf + K1 * (1 - b + (b * e.length) / avgLength));
   return m;
 }
 
