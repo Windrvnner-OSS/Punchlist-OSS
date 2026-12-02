@@ -60,7 +60,22 @@ function setup(recs: DocRecord[], turn: (c: Call, n: number) => unknown, more: P
   });
   if (!talks) (svc as { converse?: unknown }).converse = undefined;      // a service that keeps no conversations, unless `talks`
   const keeper = new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock });
-  const ai = nodeAi({ service: svc, keeper, repo: memRepo(clock), clock, docs: { attachedRoom: (d) => attachedRoomFor(d === 'd1' ? recs : []), records: (d) => (d === 'd1' ? recs : []), wanted: async (_d, ids) => recs.filter((r) => ids.includes(r.docId)).map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) })) }, width: 8, ...options });
+  const ai = nodeAi({
+    service: svc,
+    keeper,
+    repo: memRepo(clock),
+    clock,
+    docs: {
+      attachedRoom: (d) => attachedRoomFor(d === 'd1' ? recs : []),
+      records: (d) => (d === 'd1' ? recs : []),
+      wanted: async (_d, ids) =>
+        recs
+          .filter((r) => ids.includes(r.docId))
+          .map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) })),
+    },
+    width: 8,
+    ...options,
+  });
   return { ai, svc, turns, priorities, batches, others };
 }
 const ask = (message: string) => ({ dealId: 'd1', message, history: [], model: 'standard' });
@@ -755,7 +770,21 @@ describe('a folder read is bounded by the model\'s room (#480)', () => {
 
 /** the same stand-in, with some documents that cannot be opened on this PC */
 function setupWithout(recs: DocRecord[], missing: Set<string>) {
-  const s = setup(recs.map((r) => r), (_c, k) => (k === 1 ? { tool: 'folder', folder: 'permits' } : { text: 'ok', sources: [] }), { reads: (_c, k) => (k === 2 ? 'not json at all' : { text: '', sources: [] }), docs: { attachedRoom: () => 'Attachments', records: (d) => (d === 'd1' ? recs : []), wanted: async (_d, ids) => recs.filter((r) => ids.includes(r.docId) && !missing.has(r.docId)).map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) })) } });
+  const s = setup(
+    recs.map((r) => r),
+    (_c, k) => (k === 1 ? { tool: 'folder', folder: 'permits' } : { text: 'ok', sources: [] }),
+    {
+      reads: (_c, k) => (k === 2 ? 'not json at all' : { text: '', sources: [] }),
+      docs: {
+        attachedRoom: () => 'Attachments',
+        records: (d) => (d === 'd1' ? recs : []),
+        wanted: async (_d, ids) =>
+          recs
+            .filter((r) => ids.includes(r.docId) && !missing.has(r.docId))
+            .map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) })),
+      },
+    },
+  );
   return s;
 }
 
@@ -827,7 +856,10 @@ describe('a folder read when the service refuses a batch as too long (#451)', ()
       missing.add(recs[0].docId);
       return refuse();
     };
-    const s = setup(recs, folderThenAnswer, { reads, docs: { attachedRoom: () => 'Attachments', records: (d) => (d === 'd1' ? recs : []), wanted } });
+    const s = setup(recs, folderThenAnswer, {
+      reads,
+      docs: { attachedRoom: () => 'Attachments', records: (d) => (d === 'd1' ? recs : []), wanted },
+    });
     expect((await s.ai.answer(ask('Anything odd?'))).ok).toBe(true);
     expect(s.turns[1].prompt).toContain('1 unavailable file.');
     expect(s.turns[1].prompt).toContain('VDR/Permits/P001.pdf');
