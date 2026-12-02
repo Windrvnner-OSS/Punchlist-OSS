@@ -114,7 +114,7 @@ describe('a number set aside from a folder name', () => {
 describe('a file attached in the app, in a folder read (#1678)', () => {
   const attached = () => doc('d1/office/doc_attached.pdf', { folder: ATTACHED, name: 'Side letter.pdf' });
   const asked = async (named = 'the attachments folder') => {
-    const recs = [attached(), doc('Attachments/Cover.pdf'), doc('Finance/Report.pdf')];
+    const recs = [attached(), doc('Exhibits/Cover.pdf'), doc('Finance/Report.pdf')];
     const s = setup(recs, (_c, k) => (k === 1 ? { tool: 'folder', folder: named } : { text: 'ok', sources: [] }));
     const r = await s.ai.answer(ask('Review the attachments folder'));
     return { s, steps: r.ok ? r.value.research!.steps : [] };
@@ -124,7 +124,7 @@ describe('a file attached in the app, in a folder read (#1678)', () => {
     const { s, steps } = await asked();
     const shown = [...steps.map((x) => x.text), s.turns[1].prompt.split('\n\nThis is turn')[0]].join('\n');
     expect(steps.some((x) => x.text.includes('Attachments'))).toBe(true);
-    expect(shown).toContain('documents in Attachments; VDR/Attachments read');
+    expect(shown).toContain('documents in Attachments read');
     expect(shown).not.toMatch(/@attachments|d1\/office|doc_attached/);
   });
 
@@ -169,9 +169,76 @@ describe('a file attached in the app, in a folder read (#1678)', () => {
   it('reads the attached file when its folder is asked for by that name', async () => {
     const { s } = await asked();
     const read = s.batches.flatMap((b) => listed(b).map((x) => x.path));
-    expect(read).toContain('@attachments/d1/office/Side letter.pdf');
+    expect(read).toEqual(['@attachments/d1/office/Side letter.pdf']);
+  });
+});
+
+describe('the attached folder beside a data-room folder named Attachments, in a folder read (#1678)', () => {
+  const IN_APP = 'Attachments (in the app)';
+  const side = () => doc('d1/office/doc_side.pdf', { folder: ATTACHED, name: 'Side letter.pdf' });
+  const other = () => doc('d2/office/doc_other.pdf', { folder: ATTACHED, name: 'Other.pdf' });
+  /** deal d1 has a data-room folder Attachments, deal d2 has none; each has a file attached in the app */
+  const deals = () => ({ d1: [side(), doc('Attachments/Cover.pdf')], d2: [other(), doc('Finance/Report.pdf')] });
+  const readTwo = async (named: string, dealIds = ['d1', 'd2'], faulty = false) => {
+    const byDeal: Record<string, DocRecord[]> = deals();
+    const all = Object.values(byDeal).flat();
+    const reply = (_c: unknown, k: number) =>
+      (k === 1 ? { tool: 'folder', folder: named } : { text: 'ok', sources: [] });
+    // `faulty`: the data room cannot be read just as the folder is looked for (not elsewhere in the answer)
+    let seen: ReturnType<NonNullable<typeof s.ai.research>> | undefined;
+    const records = (d: string) => {
+      if (faulty && new Error().stack?.includes('folderList')) {
+        seen = s.ai.research!('run-1');
+        throw new Error('the data room could not be read');
+      }
+      return byDeal[d] ?? [];
+    };
+    const bytes = () => new Uint8Array();
+    const wanted = async (_d: string, ids: string[]) =>
+      all.filter((r) => ids.includes(r.docId)).map((r) => ({ docId: r.docId, name: r.name, read: bytes }));
+    const s = setup([], reply, { docs: { records, wanted } });
+    const message = 'Review the attachments folder';
+    const asking = { dealIds, message, history: [], model: 'standard', runId: 'run-1' };
+    const r = await s.ai.answer(asking);
+    const got = faulty ? await seen! : r.ok ? { ok: true as const, value: r.value.research ?? null } : r;
+    const steps = got.ok && got.value ? got.value.steps.map((x) => x.text) : [];
+    const read = s.batches.flatMap((b) => listed(b).map((x) => x.path));
+    return { s, steps, read };
+  };
+
+  it('reads the clashing deal\'s data room and the other deal\'s attached file, asked for Attachments', async () => {
+    const { steps, read } = await readTwo('Attachments');
     expect(read).toContain('VDR/Attachments/Cover.pdf');
-    expect(read).not.toContain('VDR/Finance/Report.pdf');
+    expect(read).toContain('@attachments/d2/office/Other.pdf');
+    expect(read).not.toContain('@attachments/d1/office/Side letter.pdf');
+    expect(steps).toContain('Listed the documents in “Attachments” by priority');
+  });
+
+  it('reads only the attached file of the deal with the clash when asked for its in-app name', async () => {
+    const { steps, read } = await readTwo(IN_APP);
+    expect(read).toEqual(['@attachments/d1/office/Side letter.pdf']);
+    expect(steps).toContain(`Listed the documents in “${IN_APP}” by priority`);
+  });
+
+  it('reads the attached file for the marker form and names the folder matched, never the marker', async () => {
+    const { steps, read } = await readTwo('@attachments/d1/office', ['d1']);
+    expect(read).toEqual(['@attachments/d1/office/Side letter.pdf']);
+    expect(steps).toContain(`Listed the documents in “${IN_APP}” by priority`);
+    expect(steps.join('\n')).not.toMatch(/@attachments|d1|office/);
+  });
+
+  it('names each folder the marker form matched in two deals, each by its own name', async () => {
+    const { steps, read } = await readTwo('@attachments/d1/office');
+    expect(read).toContain('@attachments/d1/office/Side letter.pdf');
+    expect(steps).toContain(`Listed the documents in “${IN_APP}; Attachments” by priority`);
+    expect(steps.join('\n')).not.toMatch(/@attachments/);
+  });
+
+  it('shows no guessed name or marker in the step when the read throws', async () => {
+    const { steps } = await readTwo('@attachments/d1/office', ['d1'], true);
+    expect(steps.length).toBeGreaterThan(0);
+    expect(steps.join('\n')).not.toMatch(/@attachments|d1|office/);
+    expect(steps.join('\n')).not.toContain('“Attachments”');
   });
 });
 
