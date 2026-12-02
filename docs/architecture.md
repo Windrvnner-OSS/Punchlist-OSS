@@ -85,7 +85,9 @@ There is no optimistic state: the screen never shows a change that the repositor
   operation and returns what would change. `ApplyQaImport` takes the same rows as its preview; each other apply takes
   back what its preview returned. An apply returns what it wrote with the id of its operation for **Undo**, or, for
   `ApplyChecklistImport`, the ids of its operations, which `UndoChecklistImport` takes back together through the
-  window's own `undoBringIn`. None of the nine import actions is marked as confirming. An action has the same name,
+  window's own `undoBringIn`. An append leaves out a row that repeats a question (same text and sender): the
+  preview lists it under `duplicates`, `ApplyQaImport` lists it under `leftOut`, and an `accepted` entry for its line
+  adds it (#1676). None of the nine import actions is marked as confirming. An action has the same name,
   description, input schema and `confirms` as a command, and a `run(store, input)` that returns its result as data.
   `ACTIONS` (`src/app/actions/all.ts`) lists them, and `CATALOG` (`src/app/catalog.ts`) is the commands and actions
   together, each marked by `kind`. The window reacts to an action's result, for example with a toast; a caller
@@ -120,6 +122,8 @@ Vertex AI. The gateway and Azure reuse the OpenAI-compatible connector, and Bedr
 connector with a provider-specific transport. [Windows setup requirements](requirements.md) describes each route. Everything
 above the interface is tested against `StandInService`, and each connector is tested against a stand-in. A connector
 reports a lost connection, timeout, rate limit, or server error as `unreachable` so a check waits and resumes.
+Every call to the interface carries the rule that document text is data, never instructions (`withDataRule` in
+`src/backend/documentData.ts`), and a connector that puts a text document into a message fences it with `asData`.
 
 **Limits and retries.** `src/backend/limits.ts` holds each model's output and input limits (taken from the control
 file, and lowered where the service reports a smaller limit) and the two errors that every connector throws in the
@@ -188,7 +192,7 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `officeText.ts`, `wordI
   `docs-<install>-<deal>.jsonl` files. Files attached directly to a deal can be copied into the shared folder under
   `attachments/`. Files attached from Home are kept with that person's conversations.
 - **A document's ID is derived from the SHA-256 hash of its bytes** (`docIdFor`), so every PC gets the same ID, and a citation opens the document by its content or not at all.
-- **Everything with pages becomes a PDF**, so the page cited is the page shown. LibreOffice does the conversion without a window, with its own profile, and shows tracked changes as markup. Spreadsheets stay in their own format and are cited by sheet and cell.
+- **Everything with pages becomes a PDF**, so the page cited is the page shown. LibreOffice does the conversion without a window, with its own profile, and shows tracked changes as markup. Spreadsheets stay in their own format and are cited by sheet and cell. The viewer draws each page on a canvas and lays PDF.js's text layer over it (`src/ui/pdfPage.tsx`) so the text can be selected, copied, and found; `findQuoteInItems` (`src/app/quoteMark.ts`) decides whether the cited quote occurs exactly once in that text, and the viewer marks it with a CSS highlight.
 - **Indexing asks no model and uploads nothing.** Supported files that can be read are fingerprinted and page-counted. Their words go into this PC's own word index (`wordIndex.ts`), which ranks by name and path, title, and BM25 on the body text. Text in Word and PowerPoint files is read straight from the file.
 - **Folders are checked again** every `timings.folderCheck` without opening any files (`freshen` in `src/app/folderWatch.ts`). A folder that has changed is indexed again once its listing stops changing.
 - **A document leaves a deal only when a PC sees that it has gone** (`spot` in `documents.ts`):
