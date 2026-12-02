@@ -9,7 +9,7 @@ import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { dealQuestions } from '../../src/app/state';
 import { Store } from '../../src/app/store';
 import type { Failure } from '../../src/domain/result';
-import type { FileSystem, SpreadsheetCodec } from '../../src/ports';
+import type { DocumentService, FileSystem, SpreadsheetCodec } from '../../src/ports';
 import { memRepo } from '../adapters/memRepo';
 
 let tick = 0;
@@ -22,6 +22,7 @@ export const QUESTIONS = 2000;
 type Overrides = {
   repo?: ReturnType<typeof memRepo>;
   ai?: Record<string, unknown>;
+  docs?: Partial<DocumentService>;
   fs?: Partial<FileSystem>;
   document?: SpreadsheetCodec['document'];
 };
@@ -42,7 +43,7 @@ export function make(overrides: Overrides = {}) {
   const store = new Store({
     repo,
     ai: { ...mockAi(opts, repo), ...overrides.ai } as any,
-    docs: mockDocuments(opts),
+    docs: { ...mockDocuments(opts), ...overrides.docs },
     fs,
     sheets: { ...csvCodec, ...(overrides.document ? { document: overrides.document } : {}) },
     session: mockSession(opts),
