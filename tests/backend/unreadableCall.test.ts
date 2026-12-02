@@ -1,7 +1,8 @@
 // @vitest-environment node
 // A tool call whose arguments cannot be read is told to the model, never run as a call with no arguments.
 import { describe, expect, it } from 'vitest';
-import { StandInService, toolCall, type Conversed, type ConverseInput } from '../../src/backend/service';
+import { StandInService, replyOfCall, toolCall, type Conversed, type ConverseInput } from '../../src/backend/service';
+import { ToolFailures } from '../../src/backend/agentFailures';
 import { answerOn } from './connectorAgentKit';
 
 describe('toolCall reads a call’s arguments', () => {
@@ -16,10 +17,23 @@ describe('toolCall reads a call’s arguments', () => {
     expect(toolCall('c1', 'brief', raw)).toEqual({ id: 'c1', name: 'brief', args });
   });
 
-  it.each([['cut-off JSON', '{"query":'], ['a list', '[1]'], ['a number', '7'], ['a list as given', [1]]])(
-    '%s is unreadable, not no arguments', (_name, raw) => {
-      expect(toolCall('c1', 'search', raw)).toEqual({ id: 'c1', name: 'search', args: {}, unreadable: true });
-    });
+  it.each([
+    ['cut-off JSON', '{"query":', '{"query":'],
+    ['a list', '[1]', '[1]'],
+    ['a number', '7', '7'],
+    ['a list as given', [1], '[1]'],
+  ])('%s is unreadable, not no arguments, and keeps what was sent', (_name, raw, sent) => {
+    expect(toolCall('c1', 'search', raw)).toEqual({ id: 'c1', name: 'search', args: {}, unreadable: sent });
+  });
+
+  it('tells two different unreadable calls to one tool apart', () => {
+    const one = replyOfCall(toolCall('c1', 'search', '{"query":"credit"'));
+    const other = replyOfCall(toolCall('c2', 'search', '{"query":"lock-up"'));
+    const failures = new ToolFailures();
+    expect(failures.refused(String(one.tool), one)).toBe(false);
+    expect(failures.refused(String(other.tool), other)).toBe(false);
+    expect(failures.refused(String(one.tool), one)).toBe(true);
+  });
 });
 
 describe('the chat tells the model its arguments could not be read', () => {
@@ -31,7 +45,7 @@ describe('the chat tells the model its arguments could not be read', () => {
       const told = inputs.length > 1;
       const call = told
         ? { id: 'c2', name: 'answer', args: { text: answers[0], sources: [] } }
-        : { id: 'c1', name: input.tools?.[0]?.name ?? 'search', args: {}, unreadable: true as const };
+        : { id: 'c1', name: input.tools?.[0]?.name ?? 'search', args: {}, unreadable: '{cut' };
       return { text: '', conversation: 'k1', calls: [call] };
     };
     return svc;

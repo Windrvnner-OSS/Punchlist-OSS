@@ -66,8 +66,8 @@ export interface ConverseInput { model: string; system?: string; prompt: string;
 /** a tool the model may call: its name, what it is for, and its arguments as a JSON schema */
 export interface ToolSpec { name: string; description: string; parameters: Record<string, unknown> }
 /** what a turn of a kept conversation gives back; `calls`, the tools the model called, by id, with their arguments */
-/** a tool the model called: `unreadable` when its arguments could not be read (`args` is then empty) */
-export interface ToolCall { id: string; name: string; args: Record<string, unknown>; unreadable?: true }
+/** a tool the model called: `unreadable`, when its arguments could not be read, is what was sent (`args` is then empty) */
+export interface ToolCall { id: string; name: string; args: Record<string, unknown>; unreadable?: string }
 export interface Conversed { text: string; conversation: string; tokens?: number; calls?: ToolCall[] }
 /** the name the loop reads for a call whose arguments could not be read; the call's own name goes beside it */
 export const UNREADABLE_CALL = 'unreadable-arguments';
@@ -168,12 +168,13 @@ export function toolCall(id: string, name: string, raw: unknown): ToolCall {
     try { given = JSON.parse(raw); } catch { given = undefined; }
   }
   const readable = !!given && typeof given === 'object' && !Array.isArray(given);
-  return readable ? { id, name, args: given as Record<string, unknown> } : { id, name, args: {}, unreadable: true };
+  if (readable) return { id, name, args: given as Record<string, unknown> };
+  return { id, name, args: {}, unreadable: typeof raw === 'string' ? raw : JSON.stringify(raw) };
 }
 
 /** a call as the loop reads it; one whose arguments could not be read says so, for the loop to tell the model */
 export function replyOfCall(call: ToolCall): Record<string, unknown> {
-  if (call.unreadable) return { tool: UNREADABLE_CALL, called: call.name };
+  if (call.unreadable !== undefined) return { tool: UNREADABLE_CALL, called: call.name, arguments: call.unreadable };
   return call.name === 'answer' ? call.args : { ...call.args, tool: call.name };
 }
 

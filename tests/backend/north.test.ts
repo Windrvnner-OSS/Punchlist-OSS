@@ -110,7 +110,7 @@ describe('asking', () => {
     const { svc } = await setUp({ answer: () => replies.shift()! });
     const tools = [{ name: 'search', description: 'Search.', parameters: { type: 'object' } }];
     const cut = await svc.converse!({ model: 'standard', prompt: 'q', tools });
-    expect(cut.calls).toEqual([{ id: 'call_1_0', name: 'search', args: {}, unreadable: true }]);
+    expect(cut.calls).toEqual([{ id: 'call_1_0', name: 'search', args: {}, unreadable: '{"query":' }]);
     const none = await svc.converse!({ model: 'standard', prompt: 'q', tools });
     expect(none.calls).toEqual([{ id: 'call_2_0', name: 'brief', args: {} }]);
   });

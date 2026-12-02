@@ -138,7 +138,7 @@ describe('the OpenAI-compatible connector', () => {
   it.each(['responses', 'chat'] as const)('unreadable arguments are marked so, on %s', async (which) => {
     const api = fakeServer({ answer: () => ({ call: { name: 'search', args: '{cut off' as never } }) });
     const first = await svc(api, { api: which }).converse!({ model: 'standard', prompt: 'q', tools: TOOLS });
-    expect(first.calls).toEqual([{ id: expect.any(String), name: 'search', args: {}, unreadable: true }]);
+    expect(first.calls).toEqual([{ id: expect.any(String), name: 'search', args: {}, unreadable: expect.any(String) }]);
   });
   it('a model that refuses tool calls steps down to the JSON block and still answers', async () => {
     const { api, r } = await agentOn('responses', 'native', true);
