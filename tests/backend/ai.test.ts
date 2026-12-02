@@ -198,7 +198,15 @@ function setup(
   });
   if (!talks) (svc as { converse?: unknown }).converse = undefined;      // a service that keeps no conversations, as most tests have it; `talks` for one that does
   const keeper = new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock });
-  const docs: AiDocs = { ...(wordIndex ? { wordIndex } : {}), ...(changes ? { changes } : {}), records: (d) => recs[d] ?? [], wanted: async (d, ids) => (recs[d] ?? []).filter((r) => ids.includes(r.docId)).map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) })),
+  const docs: AiDocs = {
+    ...(wordIndex ? { wordIndex } : {}),
+    ...(changes ? { changes } : {}),
+    attachedRoom: () => 'Attachments',
+    records: (d) => recs[d] ?? [],
+    wanted: async (d, ids) =>
+      (recs[d] ?? [])
+        .filter((r) => ids.includes(r.docId))
+        .map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) })),
     ...(describes ? { describe: (d: string, id: string, r: { summary: string; keywords: string[] }) => { recs[d] = recs[d].map((x) => { if (x.docId !== id || x.summary !== undefined) return x; const { undescribed: _u, ...rest } = x; return { ...rest, ...r }; }); } } : {}),
     // failed tries are counted on the record, as the document service counts them for every PC; with 'here' there is nowhere shared to count them
     ...(describes === true ? { undescribed: (d: string, id: string) => { recs[d] = recs[d].map((x) => (x.docId === id && x.summary === undefined ? { ...x, undescribed: { tries: (x.undescribed?.tries ?? 0) + 1, at: (more.clock ?? clock)() } } : x)); } } : {}) };
@@ -3100,7 +3108,25 @@ describe('documents and runners together, on a real folder', () => {
     const shared = nodeFolder(path.join(root, 'shared')), local = nodeFolder(path.join(root, 'local')); const keeper = new StoreKeeper(svc, local, { recheckMs: 0 }); const repo = memRepo(); await deal(repo);
     const passes: Promise<unknown>[] = []; let ai: ReturnType<typeof nodeAi>;
     const docs = nodeDocuments({ shared, local, sharedPath: path.join(root, 'shared'), installId: 'office', keeper, folders: async () => [vdr], onIndexed: (d) => { passes.push(ai.firstPass(d)); } });
-    ai = nodeAi({ service: svc, docs: { records: docs.records, wanted: docs.wanted, describe: docs.describe, undescribed: docs.undescribed }, keeper, repo, shared, installId: 'office', checklist: () => ({ broad: [{ id: 'b1', text: 'The lock-up ratio is the same in the credit agreement and the term sheet' }], product: [], sector: [{ id: 's1', text: 'The model has been audited' }] }) });
+    ai = nodeAi({
+      service: svc,
+      docs: {
+        attachedRoom: () => 'Attachments',
+        records: docs.records,
+        wanted: docs.wanted,
+        describe: docs.describe,
+        undescribed: docs.undescribed,
+      },
+      keeper,
+      repo,
+      shared,
+      installId: 'office',
+      checklist: () => ({
+        broad: [{ id: 'b1', text: 'The lock-up ratio is the same in the credit agreement and the term sheet' }],
+        product: [],
+        sector: [{ id: 's1', text: 'The model has been audited' }],
+      }),
+    });
     val(await docs.index('d1', [{ path: vdr, label: 'VDR', files: 0, size: '', indexed: 0, reviewed: 0 }])); await docs.settled('d1'); await Promise.all(passes);
     // indexing counted the words, page numbers included (#1147); only what was read was described: the menu is
     // not read: the follow-up search lists items in plain lines, so no number matches its page number (#1162)
@@ -3116,7 +3142,18 @@ describe('documents and runners together, on a real folder', () => {
     for (const src of [...found[0].sources, ...a.sources]) expect(val(await docs.page('d1', { doc: src.doc, docId: src.docId }, src.loc))).toMatchObject({ kind: 'pdf', page: Number(src.loc.slice(3)) });
     expect(val(await ai.gaps('d1'))).toEqual([{ title: 'The model has been audited' }]);
     expect(fs.readdirSync(path.join(root, 'shared')).filter((n) => n.startsWith('checks-'))).toEqual(['checks-office-d1.jsonl']);                       // beside the deal's other shared files, and a second window on the same folder reads it
-    expect(val(await nodeAi({ service: svc, docs: { records: docs.records, wanted: docs.wanted }, keeper, repo, shared, installId: 'home' }).gaps('d1'))).toEqual([{ title: 'The model has been audited' }]);
+    expect(
+      val(
+        await nodeAi({
+          service: svc,
+          docs: { attachedRoom: () => 'Attachments', records: docs.records, wanted: docs.wanted },
+          keeper,
+          repo,
+          shared,
+          installId: 'home',
+        }).gaps('d1'),
+      ),
+    ).toEqual([{ title: 'The model has been audited' }]);
     await ai.described('d1');
     // two documents read, two descriptions, once each
     expect(svc.calls.filter((c) => c.prompt.startsWith('Describe')).length).toBe(2);
