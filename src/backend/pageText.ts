@@ -26,12 +26,17 @@ export interface PageTextSource<Doc extends { docId: string; name: string }> {
   sheetsOf(at: string): Promise<Sheet[]>;
 }
 
-/** `read`'s result, kept by `key` among the last `openPdfsKept` asked for; a read that throws keeps nothing */
-async function keptRead<T>(kept: Map<string, T>, key: string, read: () => Promise<T>): Promise<T> {
-  const have = kept.get(key);
-  const made = have ?? await read();
+/**
+ * `read`'s result, kept by `key` among the last `openPdfsKept` asked for. The pending read is what is kept, so
+ * concurrent callers share one read; a read that throws is dropped, and tried again by the next caller.
+ */
+function keptRead<T>(kept: Map<string, Promise<T>>, key: string, read: () => Promise<T>): Promise<T> {
+  const made = kept.get(key) ?? read();
   kept.delete(key);
   kept.set(key, made);
+  made.catch(() => {
+    if (kept.get(key) === made) kept.delete(key);
+  });
   while (kept.size > control.limits.openPdfsKept) kept.delete(kept.keys().next().value as string);
   return made;
 }
@@ -47,8 +52,8 @@ async function csvCell(at: string, loc: string): Promise<string | null> {
  * page or cell, or the document cannot be read just now (so a quote there cannot be confirmed, and is tried again).
  */
 export function pageTextReader<Doc extends { docId: string; name: string }>(from: PageTextSource<Doc>) {
-  const pagesKept = new Map<string, string[]>();
-  const sheetsKept = new Map<string, Sheet[]>();
+  const pagesKept = new Map<string, Promise<string[]>>();
+  const sheetsKept = new Map<string, Promise<Sheet[]>>();
   const pagesOf = (dealId: string, doc: Doc, at: string) => keptRead(pagesKept, doc.docId, async () => {
     const pdf = await from.pdfOf(dealId, doc, at);
     try {

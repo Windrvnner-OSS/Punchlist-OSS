@@ -3,6 +3,8 @@
 import { describe, it, expect } from 'vitest';
 import { FA, MODEL, NOTES, folder, idOf, pc, put, tmp, val } from './docsKit';
 import path from 'node:path';
+import { pageTextReader } from '../../src/backend/pageText';
+import type { Sheet } from '../../src/domain/sheets';
 
 const CSV = 'Lender,Margin\nAcme,"SOFR\n+ 2.5%"\nBeta,3%\n';
 
@@ -49,5 +51,28 @@ describe('the text of a cited page or cell', () => {
     expect(await a.docs.pageText('d1', idOf(MODEL), 'Nope!B3')).toBeNull();
     expect(await a.docs.pageText('d1', idOf(MODEL), 'Debt!Z99')).toBeNull();
     expect(await a.docs.pageText('d1', 'doc_missing', 'p. 1')).toBeNull();
+  });
+  it('reads a cold workbook once for cells asked at the same time, and again after a read that threw', async () => {
+    let reads = 0;
+    let failing = true;
+    const sheet: Sheet = { name: 'Debt', grid: [['Margin', 'SOFR + 2.5%']] };
+    const read = pageTextReader({
+      record: (_d, docId) => ({ docId, name: 'Model.xlsx' }),
+      locate: async () => '/model.xlsx',
+      paged: () => false,
+      pdfOf: async (_d, _doc, at) => at,
+      discard: () => {},
+      sheetsOf: async () => {
+        reads++;
+        if (failing) throw new Error('busy');
+        return [sheet];
+      },
+    });
+    const asks = () => Promise.all(['Debt!A1', 'Debt!B1', 'Debt!A1'].map((cell) => read('d1', 'doc_1', cell)));
+    expect(await asks()).toEqual([null, null, null]);
+    expect(reads).toBe(1);
+    failing = false;
+    expect(await asks()).toEqual(['Margin', 'SOFR + 2.5%', 'Margin']);
+    expect(reads).toBe(2);
   });
 });
