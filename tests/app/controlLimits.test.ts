@@ -105,6 +105,6 @@ describe('limits.pagesCounted', () => {
   it.each([0, -1, 1.5])('refuses %s', (value) => {
     const problems = checkControl(withValue('limits.pagesCounted', value));
     expect(problems).toHaveLength(1);
-    expect(problems[0]).toMatch(/^limits\.pagesCounted must be a whole number from 1$/);
+    expect(problems[0]).toMatch(/^limits\.pagesCounted must be a whole number from 1\./);
   });
 });
