@@ -92,8 +92,9 @@ There is no optimistic state: the screen never shows a change that the repositor
   outside the window reads the data. The read actions (`ListDeals`/`GetDeal`, `ListQuestions`/`GetQuestion`,
   `ListFindings`/`GetFinding`, `ListChecklistItems`/`GetChecklistItem`, `ListDocuments`/`GetDocument`) take a deal by
   id or name and a question by id or number, refuse a name or number that matches more than one record and list the
-  matches, and page results by `control.limits.searchPage` (`pageOfList`, `src/domain/page.ts`). Documents are the
-  ones a deal's findings cite.
+  matches, and page results by `control.limits.searchPage` (`pageOfList`, `src/domain/page.ts`). The documents are
+  every one in the deal's data room (`DocumentService.list`, which a backend may lack) with the findings that cite
+  each, and each cited document no longer in it under its cited name.
 - `FieldSave` (`src/app/fieldSave.ts`) remembers the value that a field's text was typed over, sends saves, and keeps
   the draft through refusals and changes from elsewhere. `EditField` shows **Keep Mine** and **Take Theirs** when
   the app needs the person to choose.

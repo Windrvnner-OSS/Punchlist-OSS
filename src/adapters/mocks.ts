@@ -135,6 +135,8 @@ export function mockDocuments(opts: MockOptions = {}): DocumentService {
   // like the real backend, it remembers that it was asked to index a deal's folders even when the start is refused
   const asked = (dealId: string, folders: Folder[]): false => { const was = kept()[dealId] ?? []; const add = folders.filter((f) => !was.some((x) => x.path === f.path)).map((f) => ({ ...f, indexed: 0, reviewed: 0 })); if (add.length) keep(dealId, [...was, ...add]); return false; };
   const keep = (dealId: string, folders: Folder[] | null) => { const b = box(); if (!b) return; const all = kept(); if (folders) all[dealId] = folders; else delete all[dealId]; try { b.setItem(KEY, JSON.stringify(all)); } catch { /* not kept */ } };
+  type Given = Record<string, { folder: string; name: string }[]>;
+  const givenPlaces = () => (globalThis as { __places?: Given }).__places ?? {};
   return {
     scanFolder: (path) => gate(opts, 'scanFolder', () => {
       let h = 0; for (const c of path) h = (h * 31 + c.charCodeAt(0)) % 9973;
@@ -187,9 +189,12 @@ export function mockDocuments(opts: MockOptions = {}): DocumentService {
     cached: () => gate(opts, 'cached', () => cachedIds(opts)),
     // each document sits in one place, unless window.__places = { [document name]: [{ folder, name }, …] } says otherwise (its first place first)
     places: (dealId, docId) => gate(opts, 'places', () => {
-      const given = (globalThis as { __places?: Record<string, { folder: string; name: string }[]> }).__places ?? {};
+      const given = givenPlaces();
       const name = Object.keys(given).find((n) => mockDocId(dealId, n) === docId); return name ? given[name] : [];
     }),
+    // the documents the stand-in knows of are the ones window.__places gives, each in its first place (#1616)
+    list: (dealId) => gate(opts, 'list', () => Object.entries(givenPlaces()).flatMap(([name, found]) =>
+      found.length ? [{ docId: mockDocId(dealId, name), name, folder: found[0].folder }] : [])),
     /*
      * Deal folders not at their recorded paths: window.__away = { folders: [{ dealId, folder }], empty?: [{ dealId, folder }] (open, with nothing in them), dirs: [paths that open on
      * this PC], back?: a time (ms) after which every folder opens where it is recorded, as a slow network drive does once it answers }.

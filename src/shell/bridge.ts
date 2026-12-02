@@ -24,8 +24,8 @@ export const BRIDGED = {
     'progress', 'checklist', 'readList',
   ],
   docs: [
-    'scanFolder', 'index', 'poll', 'freshen', 'page', 'attach', 'carryAttached', 'unsendable', 'cached', 'drafts',
-    'places', 'findFolders', 'locateTop', 'placeFolders', 'sameRoom',
+    'scanFolder', 'index', 'poll', 'freshen', 'page', 'attach', 'carryAttached', 'unsendable', 'cached', 'list',
+    'drafts', 'places', 'findFolders', 'locateTop', 'placeFolders', 'sameRoom',
   ],
   sheets: ['read', 'write', 'document', 'text'],
   qaLogs: ['read', 'save', 'create', 'settle'],
