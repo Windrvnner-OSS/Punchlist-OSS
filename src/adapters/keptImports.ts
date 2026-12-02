@@ -5,9 +5,11 @@ const DATABASE = 'dil-kept-imports';
 const STORE = 'parts';
 const VERSION = 1;
 
-/** The browser demo and desktop renderer share the original IndexedDB format. */
+/** The browser demo’s kept imports and the desktop upgrade source. */
 export class IndexedKeptImports implements KeptImports {
   private database: IDBDatabase | null = null;
+
+  close() { this.database?.close(); }
 
   read(onLateOpen: () => void): Promise<KeptImportRead> {
     return new Promise((resolve) => {
@@ -77,7 +79,7 @@ function createStore(database: IDBDatabase) {
   database.createObjectStore(STORE);
 }
 
-function readParts(database: IDBDatabase): Promise<KeptImportPart[]> {
+function readParts(database: IDBDatabase): Promise<KeptImportRead> {
   return new Promise((resolve) => {
     const parts: KeptImportPart[] = [];
     try {
@@ -94,9 +96,9 @@ function readParts(database: IDBDatabase): Promise<KeptImportPart[]> {
         }
         cursor.continue();
       };
-      all.onerror = () => resolve(parts);
+      all.onerror = () => resolve('unavailable');
     } catch {
-      resolve(parts);
+      resolve('unavailable');
     }
   });
 }
