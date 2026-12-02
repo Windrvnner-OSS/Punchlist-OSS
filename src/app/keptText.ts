@@ -38,11 +38,14 @@ export function initializeKeptText(storage: LocalStore) {
  * Write the current maps and retain those a screen has yet to make. An empty snapshot clears the saved drafts.
  * The shell flushes on page hide, and an edit field can flush again after capturing the latest text.
  */
-export function saveKeptDrafts() {
+export function saveKeptDrafts() { flushKeptDrafts(); }
+
+export function flushKeptDrafts(): boolean {
   if (timer) {
     clearTimeout(timer);
     timer = null;
   }
+  if (!dirty) return true;
   try {
     const all: Record<string, unknown> = Object.create(null);
     for (const [name, saved] of Object.entries(left)) {
@@ -51,12 +54,18 @@ export function saveKeptDrafts() {
     for (const [name, map] of maps) {
       if (map.size) all[name] = [...map];
     }
-    // An unsuccessful write leaves the live maps available for the next save.
-    local?.write(KEPT_TEXT_KEY, Object.keys(all).length ? all : null);
-  } catch { /* an unavailable storage implementation leaves the live maps intact too */ }
+    // A refused write leaves the live maps and the dirty flag available for Retry or close.
+    const saved = local?.write(KEPT_TEXT_KEY, Object.keys(all).length ? all : null);
+    if (saved?.ok) dirty = false;
+    return !!saved?.ok;
+  } catch { return false; }
 }
 let timer: ReturnType<typeof setTimeout> | null = null;
-const soon = () => { if (!timer) timer = setTimeout(saveKeptDrafts, SAVE_AFTER_MS); };
+let dirty = false;
+const soon = () => {
+  dirty = true;
+  if (!timer) timer = setTimeout(saveKeptDrafts, SAVE_AFTER_MS);
+};
 
 /** records whose ids changed (a deleted deal kept as a copy): old id → new, for each part of a key between colons */
 const renamed = new Map<string, string>();

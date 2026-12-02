@@ -5,6 +5,7 @@ import { describe, it, expect, afterAll } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { tmp, put, pdf, pcApp, newDeal, until, StandInService } from './kit';
+import { logOf } from './splitKit';
 import {
   isAgentAsk, agentWalks, isDescribeAsk, isAffectsAsk, itemsIn, listed, escapeRegExp,
 } from '../backend/reviewKit';
@@ -55,6 +56,33 @@ async function indexed(pc: any, name: string, vdr: string) { const id = await ne
 const has = (pc: any, dealId: string, name: string) => (pc.backend.docs as any).records(dealId).some((r: any) => r.name === name);
 
 describe('documents added to a data room after it was indexed', () => {
+  it('settles a first pass if the backend closes while it is preparing the round', async () => {
+    const { root, vdr } = dataRoom();
+    const service = model();
+    const A = await pcApp(root, 'Office', { service, checklist: LIST, settleMs: SETTLE_MS });
+    try {
+      const dealId = await indexed(A, 'Proseware', vdr);
+      const plans = () => logOf(A.dirs.shared, dealId).filter((line) => line.plan).length;
+      const before = plans();
+      let closed = false;
+      const answer = service.script;
+      service.script = async (call) => {
+        if (!closed && isAffectsAsk(call)) {
+          await A.backend.close();
+          closed = true;
+        }
+        return answer(call);
+      };
+      put(vdr, '01 Finance/Model audit report.pdf', pdf('the financial model has been audited', 4));
+      await A.backend.docs.freshen!(dealId);
+      await until('the model to see the arrival and close the backend', () => closed);
+      await A.backend.idle();
+      expect(plans()).toBe(before);
+    } finally {
+      await A.backend.close();
+    }
+  }, 120000);
+
   it('Check again reads them first: the gap they fill is satisfied, a document removed is gone, and the deal’s counts follow', async () => {
     const { root, vdr } = dataRoom(); const A = await officePc(root);
     const dealId = await indexed(A, 'Proseware', vdr);

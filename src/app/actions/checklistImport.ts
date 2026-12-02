@@ -12,21 +12,23 @@ import {
 import { initialChoices, whyNoNext } from '../checklistImportSession';
 import { reviewedListRevisions } from '../checklistReview';
 import {
-  checklistAsWritten, checklistCellRows, checklistPaste, readList, type ChecklistText,
+  checklistAsWritten, checklistCellRows, checklistPaste, loadChecklistSource, readList, type ChecklistText,
 } from '../listRead';
 import { settled } from '../settled';
 import type { Store } from '../store';
 import { firmOf, FirmLayerList, ListItem, type Layer } from '../../domain/checklist';
 import { fail, ok, rejected } from '../../domain/result';
-import { hasWords, isPosition, NOT_IN_PREVIEW } from './importParts';
+import { hasWords, ImportPath, isPosition, NOT_IN_PREVIEW } from './importParts';
 
 const { layer, name, file } = FirmLayerList.shape;
 
-const PreviewInput = z.object({
-  layer,
-  name: name.optional(),
-  text: z.string().refine(hasWords, LIST_HAS_NO_ITEMS).describe('The checklist, pasted as text'),
-});
+const PreviewTarget = z.object({ layer, name: name.optional() });
+const PreviewInput = z.union([
+  PreviewTarget.extend({ path: ImportPath }),
+  PreviewTarget.extend({
+    text: z.string().refine(hasWords, LIST_HAS_NO_ITEMS).describe('The checklist, pasted as text'),
+  }),
+]);
 
 const RewordingInput = z.object({
   at: z.number().int().nonnegative().describe('The position of the item the rewording is for'),
@@ -64,30 +66,39 @@ function destination(store: Store, input: { layer: Layer; name?: string }) {
   return { target, choices, refused: whyNoNext(target, choices) };
 }
 
-/** The pasted list read as the window reads it: the items, and every line left out, as written. */
-async function readPaste(store: Store, source: ChecklistText) {
-  const read = await settled(() => readList(store.services.ai, source.lines, checklistCellRows(source, null)));
+/** The items and every line left out, as written. */
+async function readSource(store: Store, source: ChecklistText) {
+  const cells = checklistCellRows(source, null);
+  const read = await settled(() => readList(store.services.ai, source.lines, cells));
   if (!read.ok) return read;
   const mapping = { item: null, section: null };
-  const asWritten = { text: source, table: null, lines: source.lines, reads: read.value, bringIn: new Set<number>() };
+  const asWritten = {
+    text: source, table: null, lines: source.lines, reads: read.value, bringIn: new Set<number>(),
+  };
   // a reading of the lines always ties out, so neither part gives null
   const { tied, prepared } = checklistAsWritten({ ...asWritten, mapping, byColumns: false });
   const left = tied!.left.map((line, at) => ({ line, text: tied!.leftText[at] }));
   return ok({ items: prepared!.items, left });
 }
 
+async function checklistSource(store: Store, input: z.infer<typeof PreviewInput>) {
+  if ('path' in input) return loadChecklistSource(store, input.path);
+  const source = checklistPaste(input.text);
+  return source ? ok(source) : fail(rejected(LIST_HAS_NO_ITEMS));
+}
+
 export const PreviewChecklistImport = defineAction({
   name: 'PreviewChecklistImport',
-  description: 'Read a pasted checklist: its items, the lines left out, its repeats and rewordings; import nothing',
+  description: 'Preview the items, left-out lines, repeats and rewordings in a checklist file or paste',
   confirms: false,
   input: PreviewInput,
   async run(store, input) {
     // run() bypasses schema parsing, so the paste is checked here too
-    const source = checklistPaste(input.text);
-    if (!source) return fail(rejected(LIST_HAS_NO_ITEMS));
+    const source = await checklistSource(store, input);
+    if (!source.ok) return source;
     const { target, choices, refused } = destination(store, input);
     if (refused) return fail(rejected(refused));
-    const read = await readPaste(store, source);
+    const read = await readSource(store, source.value);
     if (!read.ok) return read;
     const plan = checklistReviewPlan(store.get().can, read.value.items, target, choices, null, '');
     const replies = plan.needsCall
@@ -100,7 +111,7 @@ export const PreviewChecklistImport = defineAction({
     // the review was made against this same target, so the revisions are never refused here
     const againstGeneral = new Set(review.pairs.filter((pair) => pair.inAgainst).map((pair) => pair.a));
     return ok({
-      layer: target.layer, name: target.name, file: source.name, ...read.value,
+      layer: target.layer, name: target.name, file: source.value.name, ...read.value,
       target: { id: target.id, replaces: target.replaces?.items.length ?? null },
       duplicates: review.pairs, generalTexts: review.generalTexts, rewords: review.rewords, asked: review.asked,
       missed: review.sameMissed?.at ?? [],

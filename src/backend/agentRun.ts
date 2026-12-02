@@ -49,6 +49,8 @@ export class AgentRun {
   readonly closed = new Set<string>();
   /** what the main session has learned so far, as it last wrote it */
   notes = '';
+  /** whether the tool just used declined its call (`refuse`), until the loop reads it */
+  private declined = false;
   /** the documents a read may name, when that is fewer than the deals' records (the check agent's) */
   readable: DealDoc[] | undefined;
   /**
@@ -159,6 +161,19 @@ export class AgentRun {
     return (this.pages.limit - this.held()) / 2;
   }
 
+  /** a tool's result that declines the call as asked: the loop counts it toward stopping a call that keeps failing */
+  refuse(text: string): string {
+    this.declined = true;
+    return text;
+  }
+
+  /** whether the tool used last declined its call; read once for each tool */
+  takeRefused(): boolean {
+    const declined = this.declined;
+    this.declined = false;
+    return declined;
+  }
+
   /** a new step, shown as being worked on */
   step(s: Omit<ResearchStep, 'done' | 'result'>): ResearchStep {
     const made: ResearchStep = { ...s, result: '', done: false };
@@ -182,7 +197,8 @@ export class AgentRun {
       if (found && !picked.some((x) => sameDoc(x, found))) picked.push(found);
       else if (!found) missing.push(unwrapped);
     }
-    return this.readDocs(picked, width, missing);
+    const result = this.readDocs(picked, width, missing);
+    return this.whole.length ? result : this.refuse(result);
   }
 
   /**

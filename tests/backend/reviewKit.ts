@@ -259,7 +259,15 @@ export function setup(script: Hook, recs: Record<string, DocRecord[]>, more: Set
     return typeof r === 'string' ? r : JSON.stringify(r);
   });
   const keeper = new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock });
-  const docs: AiDocs = { records: (d) => recs[d] ?? [], wanted: wanted ?? (async (d, ids) => (recs[d] ?? []).filter((r) => ids.includes(r.docId)).map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) }))),
+  const docs: AiDocs = {
+    attachedRoom: () => 'Attachments',
+    records: (d) => recs[d] ?? [],
+    wanted:
+      wanted ??
+      (async (d, ids) =>
+        (recs[d] ?? [])
+          .filter((r) => ids.includes(r.docId))
+          .map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) }))),
     ...(away ? { away } : {}),
     ...(more.changes ? { changes: more.changes } : {}),
     ...(describes ? { describe: (d: string, id: string, r: { summary: string; keywords: string[] }) => { recs[d] = recs[d].map((x) => (x.docId !== id || x.summary !== undefined ? x : { ...x, ...r })); } } : {}) };
@@ -296,3 +304,14 @@ export const thingsAsked = (c: Call) => {
 };
 /** the ids of the items a per-item pick was asked about */
 export const thingsIn = (c: Call) => thingsAsked(c).map((t) => t.tag);
+
+/** a retry's prompt is the first try's plus the reason: the ids the reply named without being given them (#1665) */
+export function expectAskedAgainNaming(first: string, again: string, ...named: string[]): void {
+  expect(again.startsWith(first)).toBe(true);
+  const reason = again.slice(first.length);
+  expect(reason).toMatch(/^\n\nYour last reply named .+, which you were not given\. Name only ids you were given\.$/);
+  for (const id of named) expect(reason).toContain(id);
+}
+
+/** what a reply that names an id it was not given is told (#1665) */
+export const NOT_GIVEN = /which you were not given/;

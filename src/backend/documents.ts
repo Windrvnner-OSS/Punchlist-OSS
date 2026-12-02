@@ -25,7 +25,7 @@ import { control } from '../control';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { failedAs, failedWith, ok, fail, type Result } from '../domain/result';
-import type { DocumentService, DocumentRef, PageView, IndexTiming, FolderPlace } from '../ports';
+import type { DocumentService, DocumentRef, PageView, IndexTiming, FolderPlace, DocListing } from '../ports';
 import { candidates, profileCandidate, ruleFrom, rewrite, topsOf, key, deeper, type Rule, type DealFolder as MissingFolder } from '../domain/relink';
 import type { Folder as DealFolder } from '../domain/model';
 import type { Folder } from './logRepository';
@@ -37,9 +37,10 @@ import { decodeText } from '../domain/textEncoding';
 import { countInto, mostUsed, topWords } from './words';
 import { countPages, countWords, WordTally, type WordIndex } from './wordIndex';
 import { eachCsvCell } from './csvFile';
-import { officeText, DIRECT } from './officeText';
+import { DIRECT } from './officeText';
+import { readDirect } from './directRead';
 import { families } from './families';
-import { roomPath, ATTACHED } from './roomPath';
+import { roomCache, roomPath, shownFolder, ATTACHED } from './roomPath';
 import { insideRoot } from './insideRoot';
 import { appendOwn, dealFiles, healOwn, wholeLines } from './ownFile';
 import { randomUUID } from 'node:crypto';
@@ -477,6 +478,9 @@ export function nodeDocuments(o: DocumentsOptions) {
     if (l.tried !== undefined && d.summary === undefined && l.tried >= (d.undescribed?.tries ?? 0)) d.undescribed = { tries: l.tried, at: l.at };     // a failed try to say what it is: the highest count, and when
     docs.set(l.docId, d);
   }
+  const roomIn = roomCache();
+  /** the name the deal's attached folder is shown by (#1678) */
+  const roomOf = (dealId: string) => roomIn(both(dealId), () => records(dealId).values());
   /** every line about a deal's documents, from every copy of the app, put in one order and combined */
   function all(dealId: string): Map<string, DocRecord> { return both(dealId).docs; }
   function both(dealId: string): { docs: Map<string, DocRecord>; sight: Sight; reads: Reads; shuts: Shuts } {
@@ -506,15 +510,37 @@ export function nodeDocuments(o: DocumentsOptions) {
     return out;
   }
   /**
-   * Whether a document is in a folder the deal still has, at any of its places, or was attached. A folder a person took off
-   * the deal stops feeding checks and questions; its documents stay known, so findings already made still open them.
+   * The first place of a document that is in a folder the deal still has, or was attached; none when it has no
+   * such place. A folder a person took off the deal stops feeding checks and questions; its documents stay known,
+   * so findings already made still open them.
    */
-  const onDeal = (dealId: string) => {
+  const keptPlaceOf = (dealId: string) => {
     const now = o.foldersNow?.(dealId);
-    if (!now) return () => true;
+    if (!now) return (d: DocRecord): DocPlace => d;
     const have = new Set(now.map(windowsPath));
-    const kept = (p: { folder: string }) => p.folder === ATTACHED || have.has(windowsPath(p.folder));
-    return (d: DocRecord) => [d, ...(d.copies ?? [])].some(kept);
+    const kept = (p: DocPlace) => p.folder === ATTACHED || have.has(windowsPath(p.folder));
+    return (d: DocRecord): DocPlace | undefined => [d, ...(d.copies ?? [])].find(kept);
+  };
+  /** Whether a document is in a folder the deal still has, at any of its places, or was attached. */
+  const onDeal = (dealId: string) => {
+    const keptPlace = keptPlaceOf(dealId);
+    return (d: DocRecord) => !!keptPlace(d);
+  };
+  /** a record as the document listing gives it: where its first place on the deal is, and its pages when it has them */
+  const asListing = (r: DocRecord, place: DocPlace, room: string): DocListing => ({
+    docId: r.docId,
+    name: place.name,
+    folder: shownFolder(place, room),
+    ...(r.pages !== undefined ? { pages: r.pages } : {}),
+  });
+  /** the listing of a deal's documents that are still on it (#1616) */
+  const listOnDeal = (dealId: string): DocListing[] => {
+    const keptPlace = keptPlaceOf(dealId);
+    const room = roomOf(dealId);
+    return [...records(dealId).values()].flatMap((r) => {
+      const place = keptPlace(r);
+      return place ? [asListing(r, place, room)] : [];
+    });
   };
   const known = (dealId: string, docId: string): DocRecord | undefined => { const d = all(dealId).get(docId); return d?.name ? d : undefined; };
   function say(dealId: string, line: Omit<DocLine, 'v' | 'pc' | 'at'>) {
@@ -765,16 +791,6 @@ export function nodeDocuments(o: DocumentsOptions) {
     ...(r.pages !== undefined ? { pages: r.pages } : {}), ...(r.via !== undefined ? { via: r.via } : {}),
     ...(r.tracked !== undefined ? { tracked: r.tracked } : {}), ...(r.words !== undefined ? { words: r.words } : {}),
   });
-  /** a Word or PowerPoint file's words, read straight from the file into `r`; false when it cannot be read so */
-  function readDirect(dealId: string, docId: string, name: string, src: string, r: FileRead): boolean {
-    try {
-      const text = officeText(fs.readFileSync(src), name);
-      r.words = topWords(text.text);
-      if (text.tracked && r.pages === undefined) r.tracked = text.tracked;
-      o.index?.add(dealId, docId, countWords(text.text, text.first));
-      return true;
-    } catch { return false; }   // to the converter
-  }
   /**
    * A file's pages and words, read from the PDF made of it (or itself) into `r`; throws for one that won't convert.
    * Pages whose text could not be read leave the words unread (#1056).
@@ -805,7 +821,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     // cannot be read so (damaged, or locked with a password) goes to the converter, which says whether it makes pages.
     const direct = DIRECT.test(name);
     const unread = r.words === undefined || unindexed;
-    const readDirectly = direct && unread && readDirect(dealId, docId, name, src, r);
+    const readDirectly = direct && unread && readDirect(o.index, dealId, docId, name, src, r);
     if (paged(name) && (direct ? unread && !readDirectly : r.pages === undefined || unread)) {
       r.stuck = failed;   // known not to turn into pages: it was not brought across, and is counted and named as before
       if (!r.stuck) {
@@ -1295,13 +1311,18 @@ export function nodeDocuments(o: DocumentsOptions) {
     carryAttached: safe(async (fromDealId, toDealId) => ok(await carryAttached(fromDealId, toDealId))),
     unsendable: safe(async (dealId, docIds) => ok(await unsendable(dealId, docIds))),
     cached: safe(async () => ok(o.keeper.loaded())),
+    list: safe(async (dealId) => ok(listOnDeal(dealId))),
     drafts: safe(async (dealId, docId) => {
       const all = [...records(dealId).values()];
       const fam = families(all.map((r) => ({ docId: r.docId, path: roomPath(r), ...(r.seen ? { seen: r.seen } : {}) })))
         .find((f) => f.drafts.some((d) => d.docId === docId));
       if (!fam) return ok([]);
       const at = new Map(all.map((r) => [r.docId, r]));
-      return ok(fam.drafts.map((d) => { const r = at.get(d.docId)!; return { doc: r.name, docId: d.docId, date: d.date, folder: path.posix.dirname(roomPath(r).replace(/\\/g, '/')) }; }));
+      const room = roomOf(dealId);
+      return ok(fam.drafts.map((d) => {
+        const r = at.get(d.docId)!;
+        return { doc: r.name, docId: d.docId, date: d.date, folder: shownFolder(r, room) };
+      }));
     }),
     /**
      * Is the data room in these folders one a deal already has? Each of `dealIds` whose every data-room document
@@ -1325,7 +1346,8 @@ export function nodeDocuments(o: DocumentsOptions) {
     }),
     places: safe(async (dealId, docId) => {
       const r = records(dealId).get(docId); if (!r) return ok([]);
-      return ok([r, ...(r.copies ?? [])].map((p) => ({ folder: path.posix.dirname(roomPath(p).replace(/\\/g, '/')), name: p.name })));
+      const room = roomOf(dealId);
+      return ok([r, ...(r.copies ?? [])].map((p) => ({ folder: shownFolder(p, room), name: p.name })));
     }),
     findFolders: safe(async (dealIds) => {
       const known = rulesHere(); const home = o.home ?? os.homedir(); const missing: MissingFolder[] = []; const empty: MissingFolder[] = []; let placed = 0;
@@ -1390,6 +1412,8 @@ export function nodeDocuments(o: DocumentsOptions) {
   return Object.assign(service, {
     /** every document known in a deal */
     records: (dealId: string) => [...records(dealId).values()].filter(onDeal(dealId)),
+    /** the name the deal's attached folder is shown by, as `list` gives it (#1678) */
+    attachedRoom: roomOf,
     wanted,
     /** Keep what the model said a document is. Written once: a document that already has a summary keeps it. */
     describe: (dealId: string, docId: string, r: Review) => { const d = known(dealId, docId); if (d && d.summary === undefined) say(dealId, { docId, summary: r.summary, keywords: r.keywords }); },

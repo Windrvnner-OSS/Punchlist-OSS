@@ -77,23 +77,32 @@ There is no optimistic state: the screen never shows a change that the repositor
 - A save that couldn't be written stays pending in the journal and is offered again, including after a restart. The app never re-runs a person's action by itself, with one exception: once the app is connected again, it saves a field's own typed text.
 - Work that is not a change to a record is an action (`src/app/action.ts`, `src/app/actions/`), for example
   `CheckEverything`, `MakeDealMemo` (saved or canceled), `DealBrief`, `OpenGaps`, `ChecklistStanding`, `Ask`,
-  `CheckAnswer`, `RequestQuestionDraft` (how the draft ended), `DraftAll` (how each question ended),
-  `ExportFindings` and `ExportQuestions` (saved or canceled, with the rows, file name and cells cut),
-  `UpdateQaLog` (how the update ended), and a preview and an apply for each import:
+  `CheckAnswer`, `RequestQuestionDraft` (how the draft ended), `DraftAll` (how each question ended), `ReadCitedPage`
+  (the page a citation points at), `IndexingProgress` (how far a deal's indexing and review have got), `IndexDeal`
+  (whether the start of indexing was taken), `LookForNewDocuments` (how the run that a look starts ended),
+  `SearchDeal` (a page of one deal's hits),
+  `ExportFindings` and `ExportQuestions` (saved path or canceled, with row count, suggested file name and cells cut),
+  `UpdateQaLog` (the saved path and how the update ended), and a preview and an apply for each import:
   `PreviewQaImport`/`ApplyQaImport`, `PreviewIssuesList`/`ApplyIssuesList`,
   `PreviewChecklistImport`/`ApplyChecklistImport` and `PreviewUnresolved`/`ApplyUnresolved`. A preview writes no
-  operation and returns what would change. `ApplyQaImport` takes the same rows as its preview; each other apply takes
-  back what its preview returned. An apply returns what it wrote with the id of its operation for **Undo**, or, for
+  operation and returns what would change. The three file previews accept a path. `ApplyQaImport` takes the
+  reviewed rows and can check their source path against other deals' logs. `KeepImportedLog` uses the reviewed
+  worksheet and cells to associate the file with its deal. Each other apply takes back what its preview returned.
+  An apply returns what it wrote with the id of its operation for **Undo**, or, for
   `ApplyChecklistImport`, the ids of its operations, which `UndoChecklistImport` takes back together through the
-  window's own `undoBringIn`. None of the nine import actions is marked as confirming. An action has the same name,
-  description, input schema and `confirms` as a command, and a `run(store, input)` that returns its result as data.
+  window's own `undoBringIn`. An append leaves out a row that repeats a question (same text and sender): the
+  preview lists it under `duplicates`, `ApplyQaImport` lists it under `leftOut`, and an `accepted` entry for its line
+  adds it (#1676). None of the nine import actions is marked as confirming; they leave confirmation to the caller. An
+  action has the same name, description, input schema and `confirms` as a command, and a `run(store, input)` that
+  returns its result as data.
   `ACTIONS` (`src/app/actions/all.ts`) lists them, and `CATALOG` (`src/app/catalog.ts`) is the commands and actions
   together, each marked by `kind`. The window reacts to an action's result, for example with a toast; a caller
   outside the window reads the data. The read actions (`ListDeals`/`GetDeal`, `ListQuestions`/`GetQuestion`,
   `ListFindings`/`GetFinding`, `ListChecklistItems`/`GetChecklistItem`, `ListDocuments`/`GetDocument`) take a deal by
   id or name and a question by id or number, refuse a name or number that matches more than one record and list the
-  matches, and page results by `control.limits.searchPage` (`pageOfList`, `src/domain/page.ts`). Documents are the
-  ones a deal's findings cite.
+  matches, and page results by `control.limits.searchPage` (`pageOfList`, `src/domain/page.ts`). The documents are
+  every one in the deal's data room (`DocumentService.list`, which a backend may lack) with the findings that cite
+  each, and each cited document no longer in it under its cited name.
 - `FieldSave` (`src/app/fieldSave.ts`) remembers the value that a field's text was typed over, sends saves, and keeps
   the draft through refusals and changes from elsewhere. `EditField` shows **Keep Mine** and **Take Theirs** when
   the app needs the person to choose.
@@ -119,6 +128,8 @@ Vertex AI. The gateway and Azure reuse the OpenAI-compatible connector, and Bedr
 connector with a provider-specific transport. [Windows setup requirements](requirements.md) describes each route. Everything
 above the interface is tested against `StandInService`, and each connector is tested against a stand-in. A connector
 reports a lost connection, timeout, rate limit, or server error as `unreachable` so a check waits and resumes.
+Every call to the interface carries the rule that document text is data, never instructions (`withDataRule` in
+`src/backend/documentData.ts`), and a connector that puts a text document into a message fences it with `asData`.
 
 **Limits and retries.** `src/backend/limits.ts` holds each model's output and input limits (taken from the control
 file, and lowered where the service reports a smaller limit) and the two errors that every connector throws in the
@@ -144,11 +155,14 @@ unusable one fails and the chat asks it again in a new conversation, as it does 
 
 **Desktop shell.** The desktop app is an Electron app. The main process (`src/desktop/main.ts`) assembles the backend and serves it to a single window across a bridge. The window runs the same Store and UI as the browser demo.
 
-- `src/shell/bridge.ts` lists every method the window may call, and the main process refuses anything else. The window has no access to Node or to file paths (context isolation and the sandbox are on). PDF pages are served by token, never by path.
+- `src/shell/bridge.ts` lists every method the sandboxed window may call. The preload authenticates an import path
+  through the selected file before the main process reads it. PDF pages are served by token.
 - Every handler in the main process answers only the app window's own top frame, showing the app's page (`src/desktop/sender.ts`); a message from any other frame or window is refused.
 - Bridged service calls resolve to a `Result`. An unreachable main process produces `unreachable`. A thrown method
   produces `failed`.
-- After saving a snapshot of kept drafts, the window asks the main process to flush local storage to disk (#825).
+- The main process holds preferences, dismissed suggestions, heartbeats, unsent typing, and kept imports in
+  files on this PC. It flushes each write before acknowledging it and publishes committed local values to clients.
+  The window flushes the latest fields and import choices before closing or reloading (#825, #1618).
 - Everything the PC keeps is stored in `%LOCALAPPDATA%\Punchlist`. The shared folder is the one connected on this PC, recorded in `settings.json`. A PC that has never signed in shows the sign-in page first. Then, until a folder is connected, it shows only the connect page (`src/ui/connect.tsx`), which finds the team's Punchlist folders in OneDrive by itself (`teamFolders` in `src/desktop/host.ts`).
 - Each install has an ID for each shared folder (`install.json`, written twice so that one copy is always complete) and its own undo journal (`ops-<id>.json`).
 - Sign-in (`src/desktop/signin.ts`) accepts an API key or single sign-on, as the control file allows. The token is stored encrypted with Electron's `safeStorage`. While nobody is signed in, the app is read-only (`Store.readOnly`), and calls already under way wait for a sign-in.
@@ -187,7 +201,7 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `officeText.ts`, `wordI
   `docs-<install>-<deal>.jsonl` files. Files attached directly to a deal can be copied into the shared folder under
   `attachments/`. Files attached from Home are kept with that person's conversations.
 - **A document's ID is derived from the SHA-256 hash of its bytes** (`docIdFor`), so every PC gets the same ID, and a citation opens the document by its content or not at all.
-- **Everything with pages becomes a PDF**, so the page cited is the page shown. LibreOffice does the conversion without a window, with its own profile, and shows tracked changes as markup. Spreadsheets stay in their own format and are cited by sheet and cell.
+- **Everything with pages becomes a PDF**, so the page cited is the page shown. LibreOffice does the conversion without a window, with its own profile, and shows tracked changes as markup. Spreadsheets stay in their own format and are cited by sheet and cell. The viewer draws each page on a canvas and lays PDF.js's text layer over it (`src/ui/pdfPage.tsx`) so the text can be selected, copied, and found; `findQuoteInItems` (`src/app/quoteMark.ts`) decides whether the cited quote occurs exactly once in that text, and the viewer marks it with a CSS highlight. Find (Ctrl or Cmd F, `src/ui/docFind.tsx`) searches every page's text items with `src/app/docFind.ts` and marks the matches the same way.
 - **Indexing asks no model and uploads nothing.** Supported files that can be read are fingerprinted and page-counted. Their words go into this PC's own word index (`wordIndex.ts`) page by page (a Word or PowerPoint file read straight from the file, and a spreadsheet, is one page), which ranks a document by name and path, title, and BM25 on its best pages, as many as `limits.pagesCounted` (2 by default), with no length penalty held against a page. A deal's index files of older versions are deleted when its index is opened. Text in Word and PowerPoint files is read straight from the file.
 - **Folders are checked again** every `timings.folderCheck` without opening any files (`freshen` in `src/app/folderWatch.ts`). A folder that has changed is indexed again once its listing stops changing.
 - **A document leaves a deal only when a PC sees that it has gone** (`spot` in `documents.ts`):
@@ -219,7 +233,7 @@ The code is in `src/backend/ai.ts`, `agent.ts`, and `lenient.ts`.
   after Standard fails twice. Chat can use Thorough if it is enabled in the picker.
 - **Earlier responses for a draft** are found by the chat agent's own loop (below), run on the fast model with a kit that holds only the questions a draft may reuse (Answered or Closed, with a response, not the one being drafted) and no documents. It searches the Q&A log with its own words and answers with the ids of the questions that already ask what this one asks, one to a line, or "None.". An answer given before a completed search, or in any other form (words around the ids, a question number, an id of a question it was not given), is asked again like an empty reply, and fails the draft when every try does the same; the ids it names are kept as written, never read back from their numbers. A draft with no such question makes no call, and a run that fails or runs out of turns fails the draft, so a draft is never made without a search that could not be completed (#1571).
 - **The check agent** (`src/backend/agentCheckLoop.ts`, tools in `agentCheckTools.ts`) is the chat agent's loop turned to a few checklist items at a time (`limits.checkBatch`, 4) on the fast model, with `open_folder` (one folder's direct contents), `find` (the whole tree by names, paths and summaries) and `read` (documents attached whole). It picks nothing beforehand. Each item comes out satisfied, a finding or a gap with its search trail, and its answer is the item's look. A failed run leaves its items not settled, never gaps, and calls to the service that fail are retried by the same machinery as every other call.
-- **The chat agent** (`src/backend/agent.ts`) works in turns on the model the person chose, calling its `search`, `read`, `folder`, and `brief` tools until it answers, within `limits.chatTurns` turns. Before its first turn, code attaches the files given with the question (a finding's own documents among them); from the first turn the model chooses whether to search and what to search for, and `limits.chatTurns` is at least 2, so that a run can use a tool and then answer. Every search is ranked by the same keyword scoring (BM25, `bm25` in `wordIndex.ts`) and comes a page at a time: a document page is the next batch of the ranking's matches, at most `limits.docsPerCall`, cut as a folder read's batches are (a blackline with its clean draft), which a helper on the fast model reads with no pick of its own, naming any it could not open, and findings and Q&A come `limits.searchPage` records a page, each whole, or fewer when that many would hold more than half of what the kept conversation holds before it is compacted (`limits.compactAt`), so that a search of everything fits its page of each. What one folder read hands back, heading and all, is bounded by half of what is left of that room once what the model holds is counted, a kept conversation's tokens among it (`AgentRun.room`), never by a fixed size. The model asks for any page. `brief` returns each deal's brief on its open findings (`dealBrief`), written once until a finding changes. Its steps are shown live and kept with the answer. The answer may carry an `offer` (new deal, open page, add unresolved, log question), which `src/app/answerOffer.ts` checks against the deals and the conversation, keeps with the answer, and runs only when the person presses its button. The composer's slash commands are in `src/app/slashCommands.ts`.
+- **The chat agent** (`src/backend/agent.ts`) works in turns on the model the person chose, calling its `search`, `read`, `folder`, and `brief` tools until it answers, within `limits.chatTurns` turns; a tool call that a tool declines (no query, an unknown tool, a folder or page that is not there, arguments that could not be read) is remembered by `ToolFailures` (`agentFailures.ts`), and when the same call is declined twice the next turn is the run's last (the check agent's loop does the same). Before its first turn, code attaches the files given with the question (a finding's own documents among them); from the first turn the model chooses whether to search and what to search for, and `limits.chatTurns` is at least 2, so that a run can use a tool and then answer. Every search is ranked by the same keyword scoring (BM25, `bm25` in `wordIndex.ts`) and comes a page at a time: a document page is the next batch of the ranking's matches, at most `limits.docsPerCall`, cut as a folder read's batches are (a blackline with its clean draft), which a helper on the fast model reads with no pick of its own, naming any it could not open, and findings and Q&A come `limits.searchPage` records a page, each whole, or fewer when that many would hold more than half of what the kept conversation holds before it is compacted (`limits.compactAt`), so that a search of everything fits its page of each. What one folder read hands back, heading and all, is bounded by half of what is left of that room once what the model holds is counted, a kept conversation's tokens among it (`AgentRun.room`), never by a fixed size. The model asks for any page. `brief` returns each deal's brief on its open findings (`dealBrief`), written once until a finding changes. Its steps are shown live and kept with the answer. The answer may carry an `offer` (new deal, open page, add unresolved, log question), which `src/app/answerOffer.ts` checks against the deals and the conversation, keeps with the answer, and runs only when the person presses its button. The composer's slash commands are in `src/app/slashCommands.ts`.
   The folder tool reconciles all batch outcomes before it records successful reads and counts each requested
   document once. A later citation can bring a previously quiet document into the model's visible listing.
   A batch the service refuses as too long, after `withFewerChanges`, is read in halves by document (a blackline stays
@@ -316,7 +330,8 @@ A deal's checklist is made up of its own item records, linked to the findings an
   file once, then proposes titles and matches (`issuesList` in `src/backend/ai.ts`). The preview and import command
   resolve the same matches through `src/app/issuesListJoins.ts`.
 - **An import in progress** (the file, the model's reading, the choices, and the check marks) is kept on each PC,
-  part by part, through the `KeptImports` port. Both shells use the IndexedDB adapter. `src/app/keptImports.ts` keeps
+  part by part, through the `KeptImports` port. The desktop backend keeps it in a file. The browser demo uses
+  IndexedDB. `src/app/keptImports.ts` keeps
   the parts and coordinates Q&A submission checkpoints. A submission reaches the store before its operation starts
   and keeps a unique journal correlation until both the rows and its Q&A log choice are finished. Reopening resumes
   that submission without appending its rows again.
