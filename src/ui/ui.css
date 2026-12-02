@@ -739,7 +739,6 @@ body.reading.qopen .chatwrap.withdoc .reading-pane,body.reading.qopen #pcomposer
 .md .det .dmeta{flex-wrap:nowrap;gap:8px;min-width:0}
 .md .det .dmeta .n{flex:none;margin-right:0}
 .md .det .dmeta .stsel{flex:none;height:28px;line-height:26px;padding:0 8px}
-.md .det .dmeta .stword{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;line-height:28px}
 .md .det .dmeta .btn.sm{height:28px;flex:none;margin:0}
 .md .det .dmeta .btn.sm.ico{width:28px;padding:0;display:inline-grid;place-items:center}
 .md .det .dprops{display:flex;flex-wrap:wrap;align-items:baseline;margin:10px 0 2px;font-size:13px;line-height:20px;color:var(--ink-2)}
@@ -818,7 +817,7 @@ body.reading.qopen .chatwrap.withdoc .reading-pane,body.reading.qopen #pcomposer
 body.qopen .g,body.qopen .g.on{height:24px!important}
 
 /* small targets: at least 24px high */
-.draft .dacts button,.msgs .acts button,.md .det .more{min-height:24px}
+.msgs .acts button,.md .det .more{min-height:24px}
 .chip.att>button[aria-label^="Remove"]{min-width:24px;min-height:24px;display:inline-grid;place-items:center}
 /* controls that are off while their record cannot be changed look off */
 .md .det .dprops select:disabled,.stsel:disabled,.headrow .hsel:disabled{opacity:.45;cursor:default}
@@ -937,7 +936,6 @@ body.qopen .g,body.qopen .g.on{height:24px!important}
 .md .det .draft .dtext{font-size:13.5px;line-height:1.6;color:var(--ink)}
 .md .det .draft.stale .rbox{opacity:.6}
 .md .det .racts{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:10px}
-.md .det .racts .stword{font-size:12px;color:var(--ink-2);margin-right:4px}
 .md .det .draft.pending .rbox{display:flex;align-items:center}
 /* findings have no number since codes went: the title takes the number's column too, not just the 44px meant for "Q12"
    */
