@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
-import { findQuoteInItems } from '../../src/app/quoteMark';
+import { findQuoteInItems, itemStrings } from '../../src/app/quoteMark';
 
 const PAGE = ['The Facility Agreement ', 'requires a cash sweep ', 'of 50% of Excess Cash Flow.'];
 
@@ -35,4 +35,15 @@ it('finds a quote at the end of a deal-length page', () => {
   items.push('The unique closing words.');
   const found = findQuoteInItems(items, 'unique closing words');
   expect(found).toEqual({ fromItem: 800, fromAt: 4, toItem: 800, toAt: 24 });
+});
+
+it('does not match a quote across a line break that the quote lacks, and matches one that has it', () => {
+  const lines = ['Cash sweep\n', 'Cash sweep'];
+  expect(findQuoteInItems(lines, 'sweepCash')).toBeNull();
+  expect(findQuoteInItems(lines, 'sweep\nCash')).toEqual({ fromItem: 0, fromAt: 5, toItem: 1, toAt: 4 });
+});
+
+it('takes the text of a page’s items, ending a line’s last item with a line break', () => {
+  const items = [{ str: 'Cash sweep', hasEOL: true }, { type: 'beginMarkedContent' }, { str: 'Cash sweep' }];
+  expect(itemStrings(items)).toEqual(['Cash sweep\n', 'Cash sweep']);
 });

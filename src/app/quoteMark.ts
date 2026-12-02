@@ -4,6 +4,14 @@
 /** Where a quote sits in a page's text items: the first and last item it touches, and offsets inside them. */
 export interface QuoteRange { fromItem: number; fromAt: number; toItem: number; toAt: number }
 
+/**
+ * The text of a page's items as PDF.js gives it: a line's last item ends with a line break, and marked-content
+ * markers carry no text.
+ */
+export function itemStrings(items: { str?: string; hasEOL?: boolean }[]): string[] {
+  return items.flatMap((item) => (typeof item.str === 'string' ? [item.str + (item.hasEOL ? '\n' : '')] : []));
+}
+
 /** The item holding character `at` of the joined text; an end offset belongs to the item its last character is in. */
 function locate(starts: number[], at: number): { item: number; offset: number } {
   let item = starts.length - 1;

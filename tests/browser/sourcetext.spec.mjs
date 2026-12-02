@@ -13,6 +13,7 @@ const browser = await launchChrome();
 openOnFindings(browser);
 const SWEEP = 'Cash sweep of fifty percent applies.';
 const WITH_TEXT = textPdf([[SWEEP, 'Pay in full. Pay in full.'], [SWEEP]]);
+const TWO_LINES = textPdf([['Alpha beta', 'Gamma delta']]);
 const NO_TEXT = textPdf([[]]);
 const ROTATED = textPdf([[SWEEP, 'Pay in full. Pay in full.']], 90);
 
@@ -106,6 +107,15 @@ for (const [name, quote] of [['occurs twice', 'Pay in full'], ['is not on the pa
   await layerReady(page);
   await settle(page);
   say(`a quote that ${name} is not marked`, (await marked(page)).length === 0, await marked(page));
+  await ctx.close();
+}
+const BREAKS = [['joins two lines with no line break', 'betaGamma', 0], ['has the line break', 'beta\nGamma', 1]];
+for (const [name, quote, count] of BREAKS) {
+  const { ctx, page } = await open({ bytes: TWO_LINES, quote });
+  await layerReady(page);
+  await settle(page);
+  const shown = await marked(page);
+  say(`a quote that ${name} is ${count ? '' : 'not '}marked`, shown.length === count, shown);
   await ctx.close();
 }
 {

@@ -3,7 +3,7 @@
 import type { RefObject } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { useStore } from './hooks';
-import { findQuoteInItems } from '../app/quoteMark';
+import { findQuoteInItems, itemStrings } from '../app/quoteMark';
 import workerSrc from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
 
 async function loadPdfJs() {
@@ -99,15 +99,15 @@ function fitLayer(box: HTMLElement, canvas: HTMLCanvasElement) {
 }
 
 /** Marks the range the app found for the quote in the layer's text, or clears the mark when there is none. */
-function markQuote(layer: { textDivs: HTMLElement[]; textContentItemsStr: string[] }, quote: string | undefined) {
+function markQuote(layer: { textDivs: HTMLElement[] }, items: string[], quote: string | undefined) {
   CSS.highlights?.delete(QUOTE_HIGHLIGHT);
-  const found = quote ? findQuoteInItems(layer.textContentItemsStr, quote) : null;
+  const found = quote ? findQuoteInItems(items, quote) : null;
   const first = found && layer.textDivs[found.fromItem]?.firstChild;
   const last = found && layer.textDivs[found.toItem]?.firstChild;
   if (!found || !first || !last || !CSS.highlights) return;
   const range = new Range();
-  range.setStart(first, found.fromAt);
-  range.setEnd(last, found.toAt);
+  range.setStart(first, Math.min(found.fromAt, first.textContent?.length ?? 0));   // a line break is not on screen
+  range.setEnd(last, Math.min(found.toAt, last.textContent?.length ?? 0));
   CSS.highlights.set(QUOTE_HIGHLIGHT, new Highlight(range));
 }
 
@@ -127,7 +127,9 @@ async function showText(pdfPage: any, box: HTMLElement, canvas: HTMLCanvasElemen
   await layer.render();
   if (job.gone) return;
   fitLayer(box, canvas);
-  markQuote(layer, quote);
+  const items = itemStrings((await pdfPage.getTextContent()).items);
+  if (job.gone) return;
+  markQuote(layer, items, quote);
 }
 
 /**
