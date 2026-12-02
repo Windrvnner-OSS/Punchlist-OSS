@@ -14,6 +14,7 @@ openOnFindings(browser);
 const SWEEP = 'Cash sweep of fifty percent applies.';
 const WITH_TEXT = textPdf([[SWEEP, 'Pay in full. Pay in full.'], [SWEEP]]);
 const NO_TEXT = textPdf([[]]);
+const ROTATED = textPdf([[SWEEP, 'Pay in full. Pay in full.']], 90);
 
 /** Creates a deal and returns its id and the id of a finding that has a source. */
 async function newDeal(page) {
@@ -113,6 +114,28 @@ for (const [name, quote] of [['occurs twice', 'Pay in full'], ['is not on the pa
   const shown = await page.locator('.docbody .page.pdf.ready').count();
   say('a page with no text still shows, unmarked, without an error',
     (await marked(page)).length === 0 && page.errors.length === 0 && shown === 1, page.errors.join(' | '));
+  await ctx.close();
+}
+{
+  const { ctx, page } = await open({ bytes: ROTATED, quote: 'Cash sweep of fifty percent' });
+  await layerReady(page);
+  await settle(page);
+  const inside = await page.evaluate(() => {
+    const canvas = document.querySelector('.docbody .page.pdf canvas').getBoundingClientRect();
+    const box = document.querySelector('.docbody .textLayer').getBoundingClientRect();
+    const [mark] = [...CSS.highlights.get('quote')];
+    const word = mark.getBoundingClientRect();
+    const within = (r) => r.left >= canvas.left - 2 && r.right <= canvas.right + 2
+      && r.top >= canvas.top - 2 && r.bottom <= canvas.bottom + 2;
+    return {
+      sameShape: Math.abs(box.width / box.height - canvas.width / canvas.height) < 0.02,
+      markWithin: within(word),
+      // the text of a page turned a quarter runs down the page; it sits at the right, where the picture shows it
+      markDown: word.height > word.width && word.left > canvas.left + canvas.width / 2,
+    };
+  });
+  const ok = inside.sameShape && inside.markWithin && inside.markDown;
+  say('a rotated page keeps its text layer and mark over the picture', ok, JSON.stringify(inside));
   await ctx.close();
 }
 await browser.close();

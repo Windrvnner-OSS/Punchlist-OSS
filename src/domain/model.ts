@@ -46,8 +46,9 @@ const Record = z.object({
  * A citation. `loc` is as precise as the backend can honestly be: for PDF and Word documents that is a
  * page ("p. 41") of the PDF rendering the app displays, never a clause or passage; for a spreadsheet it
  * is a sheet and cell ("Revenue!D14"). `quote` is the short passage the backend used to confirm the page;
- * the app stores it untouched; the reading pane marks it on the cited page when it occurs there exactly once. `dealId` is needed only on answers that
- * range across deals, so the page can be fetched from the right one. `reading` marks a page of a blackline: what it
+ * the app stores it untouched; the reading pane marks it on the cited page when it occurs there exactly once.
+ * `dealId` is needed only on answers that range across deals, so the page can be fetched from the right
+ * one. `reading` marks a page of a blackline: what it
  * shows of a change is the model's reading, to be checked on the page.
  * `draftCitationPrefixLength` counts the non-whitespace characters of a Q&A draft's quoted responses.
  * The draft's own source markers follow that prefix.

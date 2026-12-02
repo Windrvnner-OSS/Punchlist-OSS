@@ -79,9 +79,23 @@ type DrawJob = { gone: boolean; task: { cancel: () => void } | null };
 /** The name of the page's registered highlight: the cited quote (styled in styles.css). */
 const QUOTE_HIGHLIGHT = 'quote';
 
-/** Scales the text layer, laid out at the page's own size, to the width the canvas is shown at. */
+/**
+ * Turns the text layer, laid out unturned at the page's own size, the way the page is shown (its /Rotate, in degrees),
+ * and scales it to the width the canvas is shown at.
+ */
 function fitLayer(box: HTMLElement, canvas: HTMLCanvasElement) {
-  if (box.offsetWidth > 0) box.style.transform = `scale(${canvas.clientWidth / box.offsetWidth})`;
+  const turn = Number(box.dataset.rotate) % 360;
+  const sideways = turn % 180 !== 0;
+  const shownWidth = sideways ? box.offsetHeight : box.offsetWidth;
+  if (shownWidth === 0) return;
+  const moves: Record<number, string> = {
+    0: '',
+    90: `translateX(${box.offsetHeight}px)`,
+    180: `translate(${box.offsetWidth}px, ${box.offsetHeight}px)`,
+    270: `translateY(${box.offsetWidth}px)`,
+  };
+  const move = moves[turn] ?? '';
+  box.style.transform = `scale(${canvas.clientWidth / shownWidth}) ${move} rotate(${turn}deg)`;
 }
 
 /** Marks the range the app found for the quote in the layer's text, or clears the mark when there is none. */
@@ -106,9 +120,9 @@ async function showText(pdfPage: any, box: HTMLElement, canvas: HTMLCanvasElemen
   const library = await loadPdfJs();
   if (job.gone) return;
   box.replaceChildren();
-  const layer = new library.TextLayer({
-    textContentSource: pdfPage.streamTextContent(), container: box, viewport: pdfPage.getViewport({ scale: 1 }),
-  });
+  const viewport = pdfPage.getViewport({ scale: 1, rotation: 0 });
+  box.dataset.rotate = String(pdfPage.rotate);
+  const layer = new library.TextLayer({ textContentSource: pdfPage.streamTextContent(), container: box, viewport });
   job.task = layer;
   await layer.render();
   if (job.gone) return;

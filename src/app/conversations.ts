@@ -436,10 +436,10 @@ export async function askVerdict(store: Store, dealId: string, questionId: strin
   set(r.ok ? r.value : 'failed');
 }
 
-/** `from` says what cited it; `ask` is the question that led to the answer, when an answer cited it; `dealId` only on answers across deals. */
 /**
- * `quote`: the passage the citation names, marked on its page when it occurs there once; absent when two citations of
- * one page name different passages.
+ * `from` says what cited it; `ask` is the question that led to the answer, when an answer cited it; `dealId` only on
+ * answers across deals; `quote` the passage the citation names, marked on its page when it occurs there once (absent
+ * when two citations of one page name different passages).
  */
 export interface DocRef {
   doc: string; docId: string; loc: string; from: string; ask?: string; dealId?: string; quote?: string;

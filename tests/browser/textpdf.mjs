@@ -4,7 +4,8 @@
  */
 const PAGE_BOX = '/MediaBox [0 0 612 792]';
 
-export function textPdf(pages) {
+/** `rotate` turns every page when it is shown (/Rotate, in degrees). */
+export function textPdf(pages, rotate = 0) {
   const objs = [];
   const add = (body) => {
     objs.push(body);
@@ -17,7 +18,8 @@ export function textPdf(pages) {
   const kids = pages.map((lines) => {
     const text = lines.map((line, i) => `BT /F1 14 Tf 72 ${700 - i * 24} Td (${line}) Tj ET`).join('\n');
     const content = add(`<< /Length ${text.length} >>\nstream\n${text}\nendstream`);
-    return add(`<< /Type /Page /Parent ${tree} 0 R ${PAGE_BOX} ${resources} /Contents ${content} 0 R >>`);
+    const box = `${PAGE_BOX} /Rotate ${rotate}`;
+    return add(`<< /Type /Page /Parent ${tree} 0 R ${box} ${resources} /Contents ${content} 0 R >>`);
   });
   objs[catalog - 1] = `<< /Type /Catalog /Pages ${tree} 0 R >>`;
   objs[tree - 1] = `<< /Type /Pages /Kids [${kids.map((k) => `${k} 0 R`).join(' ')}] /Count ${pages.length} >>`;
