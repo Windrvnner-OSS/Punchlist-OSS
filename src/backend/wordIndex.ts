@@ -129,7 +129,7 @@ function weightOf(e: Scored, w: string, avgLength: number, b: number): number {
 const none = (): Set<string> => new Set();
 type Given = { docId: string; named: Set<string> }[];
 
-/** each document's name and title part: its words in the name or path, and in its title, by their rarity among documents */
+/** each document's name and title part: words in its name or path and its title, by their rarity among documents */
 function nameScores(pages: DealPages, q: Set<string>, docs: Given, namedOnly: boolean): Map<string, number> {
   const entries = docs.map((d) => ({
     id: d.docId, named: d.named, title: namedOnly ? none() : pages.title(d.docId), tf: () => 0, length: 0,
