@@ -41,6 +41,8 @@ import { num } from './counts';
 import { bindTipTime } from './tip';
 import { openNewDeal } from '../app/dealFolders';
 
+import { BootFailed } from './bootFailed';
+
 export function App({ store }: { store: Store }) {
   useLayoutEffect(() => bindTipTime(store), [store]);
   return <StoreContext.Provider value={store}><Shell /></StoreContext.Provider>;
@@ -117,7 +119,7 @@ function Shell() {
         <Rail />
         <section class="stage">
           <main class={`view homeview ${r.name !== 'home' ? 'top' : ''} ${scope ? 'chatview' : ''}`} id="view" tabIndex={-1}>
-            {s.boot.error && !ready ? <BootFailed message={s.boot.error} /> : !ready ? <BootShell /> : r.name === 'home' ? <Home /> : scope ? <ConversationPage scope={scope} /> : !routeDeal ? <NotFound /> : r.name === 'qa' ? <QaPage key={routeDeal.id} dealId={routeDeal.id} /> : r.name === 'overview' ? <OverviewPage key={routeDeal.id} dealId={routeDeal.id} /> : r.name === 'checklist' ? <ChecklistPage key={routeDeal.id} dealId={routeDeal.id} /> : <DealPage key={routeDeal.id} dealId={routeDeal.id} />}
+            {s.boot.error && !ready ? <BootFailed message={s.boot.error} retry={() => store.retryBoot()} /> : !ready ? <BootShell /> : r.name === 'home' ? <Home /> : scope ? <ConversationPage scope={scope} /> : !routeDeal ? <NotFound /> : r.name === 'qa' ? <QaPage key={routeDeal.id} dealId={routeDeal.id} /> : r.name === 'overview' ? <OverviewPage key={routeDeal.id} dealId={routeDeal.id} /> : r.name === 'checklist' ? <ChecklistPage key={routeDeal.id} dealId={routeDeal.id} /> : <DealPage key={routeDeal.id} dealId={routeDeal.id} />}
             {/* keyed by deal: going to another deal starts its pages afresh, so a rename box or a half-typed field never carries over to the wrong deal */}
           </main>
           {ready && scope && scopeValid(s, scope) === true && <Composer scope={scope} />}
@@ -159,32 +161,6 @@ function BootShell() {
     aria-label="Ask" /><div class="bar" /></form></div></div>;
 }
 
-/** Start-up failed for a reason other than a lost connection (which the offline bar covers): say what, and offer Retry. */
-function BootFailed({ message }: { message: string }) {
-  const store = useStore(); const [busy, setBusy] = useState(false);
-  return (
-    <div class="home firstrun" role="alert">
-      <div class="center">
-        <h1 class="ttl">Punchlist couldn’t start</h1>
-        <p class="fr-line" id="boot-error">
-          {message}{' '}
-          <button
-            type="button"
-            class="linkb"
-            id="boot-retry"
-            disabled={busy}
-            onClick={async () => {
-              setBusy(true);
-              await store.retryBoot().finally(() => setBusy(false));
-            }}
-          >
-            Retry
-          </button>
-        </p>
-      </div>
-    </div>
-  );
-}
 
 function NotFound() {
   return (
