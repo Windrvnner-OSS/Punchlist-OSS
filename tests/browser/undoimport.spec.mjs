@@ -17,7 +17,9 @@ const id = await page.evaluate(async ([P, T, M]) => {
   const rows = Array.from({ length: M }, (_, i) => ({ n: i + 1, text: `Please provide ${T[i % T.length]} for entity ${Math.floor(i / T.length) + 1}, item ${i + 1}.`, askedBy: P[i % P.length], received: '2026-11-02', workstream: i % 2 ? 'Legal' : 'Financial', priority: '', response: i % 5 === 0 ? `See data room folder 3.${i}` : '', respondedBy: i % 5 === 0 ? 'Target' : '', responded: '', status: '' }));
   const imp = store.commandNamed('ImportQuestions');
   await store.dispatch(imp, { dealId: d, mode: 'merge', rows }, { quiet: true });
-  await store.dispatch(imp, { dealId: d, mode: 'append', rows }, { quiet: true });
+  // another asker's rows: an Append leaves out rows the log already has from the same asker (#1676)
+  const another = rows.map((row) => ({ ...row, askedBy: 'Lender B' }));
+  await store.dispatch(imp, { dealId: d, mode: 'append', rows: another }, { quiet: true });
   const qs = Object.values(store.get().questions).filter((q) => q.dealId === d);
   for (const n of [M + 4, M + 17, M + 350]) await store.dispatch(store.commandNamed('EditQuestionField'), { dealId: d, questionId: qs.find((x) => x.n === n).id, field: 'workstream', value: 'Tax' }, { quiet: true });
   store.ui({ toasts: [] }); return d;
