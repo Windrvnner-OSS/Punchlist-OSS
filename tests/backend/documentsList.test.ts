@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import path from 'node:path';
-import { ATTACHED } from '../../src/backend/roomPath';
+import { ATTACHED, ATTACHED_ROOM, roomPath, shownFolder } from '../../src/backend/roomPath';
 import { FA, folder, keepLines, pc, pdf, put, room, val } from './docsKit';
 
 const LISTING_KEYS = ['docId', 'folder', 'name'];
@@ -34,8 +34,10 @@ describe('list: every document of a deal still on it', () => {
     const mine = val(await a.docs.list!('d1')).find((d) => d.docId === attached.docId)!;
     expect(mine.name).toBe('Budget.pdf');
     expect(mine.folder).not.toBe(ATTACHED);
-    // the marker leads the folder, then the deal and the install that attached it, as `places` gives it
-    expect(mine.folder).toBe(`${ATTACHED}/d1/office`);
+    // shown as the attachments room, with no marker, deal or install (#1678); the model's path keeps them
+    expect(mine.folder).toBe(ATTACHED_ROOM);
+    const record = a.docs.records('d1').find((r) => r.docId === attached.docId)!;
+    expect(roomPath(record)).toBe('@attachments/d1/office/Budget.pdf');
     expect(path.isAbsolute(mine.folder)).toBe(false);
     expect(mine.folder).toBe(val(await a.docs.places('d1', mine.docId))[0].folder);
   });
@@ -105,5 +107,41 @@ describe('list: every document of a deal still on it', () => {
   it('lists nothing for a deal with no documents', async () => {
     const a = pc(room().root, 'office');
     expect(val(await a.docs.list!('d1'))).toEqual([]);
+  });
+});
+
+describe('the folder shown for an attached place (#1678)', () => {
+  it('names the attachments room in places, for a document in the data room and attached, either order', async () => {
+    for (const attachFirst of [true, false]) {
+      const root = room().root;
+      const line = (at: string, place: { folder: string; rel: string }) => ({
+        v: 1, pc: 'office', at, docId: 'doc_1', hash: 'h1', name: 'Credit.pdf', size: 100, words: ['alpha'], ...place,
+      });
+      const room1 = line('2026-11-01T00:00:00.000Z', { folder: path.join(root, 'vdr'), rel: '01 Legal/Credit.pdf' });
+      const attached = line('2026-11-02T00:00:00.000Z', { folder: ATTACHED, rel: 'd1/office/doc_1.pdf' });
+      keepLines(root, attachFirst ? [{ ...attached, at: room1.at }, { ...room1, at: attached.at }] : [room1, attached]);
+      const a = pc(root, 'office');
+      const record = a.docs.records('d1')[0];
+      const own = [record, ...(record.copies ?? [])].map((p) => p.folder === ATTACHED);
+      expect(own).toEqual(attachFirst ? [true, false] : [false, true]);
+      const shown = val(await a.docs.places('d1', 'doc_1')).map((p) => p.folder);
+      expect(shown).toEqual(attachFirst ? [ATTACHED_ROOM, 'vdr/01 Legal'] : ['vdr/01 Legal', ATTACHED_ROOM]);
+    }
+  });
+
+  it('names the attachments room for every draft of an attached document', async () => {
+    const { root } = room();
+    const a = pc(root, 'office');
+    const first = val(await a.docs.attach('d1', { name: 'SPA v1.pdf', bytes: pdf('spa march') }));
+    val(await a.docs.attach('d1', { name: 'SPA v2.pdf', bytes: pdf('spa april') }));
+    const drafts = val(await a.docs.drafts('d1', first.docId));
+    expect(drafts.length).toBeGreaterThan(0);
+    for (const d of drafts) expect(d.folder).toBe(ATTACHED_ROOM);
+  });
+
+  it('shows an attached place as the attachments room and any other place by its room path', () => {
+    expect(shownFolder({ folder: ATTACHED, rel: 'd1/office/Budget.pdf', name: 'Budget.pdf' })).toBe(ATTACHED_ROOM);
+    expect(shownFolder({ folder: '/x/vdr', rel: '01 Legal/Deep/A.pdf' })).toBe('vdr/01 Legal/Deep');
+    expect(shownFolder({ folder: 'C:\\x\\vdr', rel: 'A.pdf' })).toBe('vdr');
   });
 });

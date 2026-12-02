@@ -39,7 +39,7 @@ import { countWords, WordTally, type WordIndex } from './wordIndex';
 import { eachCsvCell } from './csvFile';
 import { officeText, DIRECT } from './officeText';
 import { families } from './families';
-import { roomPath, ATTACHED } from './roomPath';
+import { roomPath, shownFolder, ATTACHED } from './roomPath';
 import { insideRoot } from './insideRoot';
 import { appendOwn, dealFiles, healOwn, wholeLines } from './ownFile';
 import { randomUUID } from 'node:crypto';
@@ -522,11 +522,9 @@ export function nodeDocuments(o: DocumentsOptions) {
     const keptPlace = keptPlaceOf(dealId);
     return (d: DocRecord) => !!keptPlace(d);
   };
-  /** a place's folder inside the data room, as the data room shows it */
-  const roomFolder = (p: DocPlace) => path.posix.dirname(roomPath(p).replace(/\\/g, '/'));
   /** a record as the document listing gives it: where its first place on the deal is, and its pages when it has them */
   const asListing = (r: DocRecord, place: DocPlace): DocListing => ({
-    docId: r.docId, name: place.name, folder: roomFolder(place), ...(r.pages !== undefined ? { pages: r.pages } : {}),
+    docId: r.docId, name: place.name, folder: shownFolder(place), ...(r.pages !== undefined ? { pages: r.pages } : {}),
   });
   /** the listing of a deal's documents that are still on it (#1616) */
   const listOnDeal = (dealId: string): DocListing[] => {
@@ -1324,7 +1322,7 @@ export function nodeDocuments(o: DocumentsOptions) {
       const at = new Map(all.map((r) => [r.docId, r]));
       return ok(fam.drafts.map((d) => {
         const r = at.get(d.docId)!;
-        return { doc: r.name, docId: d.docId, date: d.date, folder: roomFolder(r) };
+        return { doc: r.name, docId: d.docId, date: d.date, folder: shownFolder(r) };
       }));
     }),
     /**
@@ -1349,7 +1347,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     }),
     places: safe(async (dealId, docId) => {
       const r = records(dealId).get(docId); if (!r) return ok([]);
-      return ok([r, ...(r.copies ?? [])].map((p) => ({ folder: roomFolder(p), name: p.name })));
+      return ok([r, ...(r.copies ?? [])].map((p) => ({ folder: shownFolder(p), name: p.name })));
     }),
     findFolders: safe(async (dealIds) => {
       const known = rulesHere(); const home = o.home ?? os.homedir(); const missing: MissingFolder[] = []; const empty: MissingFolder[] = []; let placed = 0;
