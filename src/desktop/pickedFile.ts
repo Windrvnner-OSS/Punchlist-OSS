@@ -26,7 +26,7 @@ function newFileChoiceReason(target: PickedFile): string | undefined {
 /** A failed write leaves its selected destination available to Retry (#656). */
 export function writePickedFile(
   picked: Map<string, PickedFile>, written: Map<string, string>, id: string, bytes: Uint8Array,
-): Result<'saved'> {
+): Result<{ path: string }> {
   const target = picked.get(id);
   const title = 'Couldn’t save the file';
   if (!target) return fail({ kind: 'failed', message: title });
@@ -46,5 +46,5 @@ export function writePickedFile(
   picked.delete(id);
   written.set(id, target.file);
   if (written.size > 20) written.delete(written.keys().next().value!);
-  return ok('saved');
+  return ok({ path: target.file });
 }

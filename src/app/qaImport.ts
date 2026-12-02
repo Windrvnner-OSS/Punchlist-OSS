@@ -137,10 +137,11 @@ async function releaseQaAttempt(store: Store, key: string): Promise<Result<undef
 
 /** Another deal's Q&A log is refused before its file is read (#38). */
 export async function loadQaImport(store: Store, dealId: string, file: File) {
-  const path = store.services.fs.pathFor?.(file) ?? null;
+  const path = store.services.fs.pathFor?.(file) || null;
   const taken = logTakenBy(store, dealId, path);
   if (taken) return fail({ kind: 'rejected', message: taken });
-  const read = await readImportFile(store, file);
+  const source = path && store.services.fs.readPath ? path : file;
+  const read = await readImportFile(store, source);
   if (!read.ok) return fail({ ...read.error, message: `Could not read ${file.name}: ${read.error.message}` });
   const askForLayout = read.value.mapping.text == null && store.get().can.layout;
   return ok({ table: read.value, path, askForLayout });
