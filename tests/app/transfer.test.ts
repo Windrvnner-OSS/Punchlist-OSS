@@ -49,7 +49,7 @@ function make(kv = disk()) {
 const fileOf = (name: string, bytes: Uint8Array) => ({ name, size: bytes.length, arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer });
 
 const NOTHING_TO_CHANGE = {
-  ok: true, value: { created: 0, updated: 0, restored: 0, changes: [], suggestions: [] },
+  ok: true, value: { created: 0, updated: 0, restored: 0, changes: [], suggestions: [], duplicates: [] },
 };
 
 describe('export and import through the ports', () => {

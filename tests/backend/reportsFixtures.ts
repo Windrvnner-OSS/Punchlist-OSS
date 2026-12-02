@@ -171,7 +171,7 @@ export function kit(
       listing: `${rec.docId}: ${where(rec)} (${rec.pages} pages)`,
       sent: [{ dealId: 'd1', rec }] as Sent[],
     }),
-    fit: (text, cited: Cited[] | undefined, sent) => ({
+    fit: async (text, cited: Cited[] | undefined, sent) => ({
       text,
       sources: (cited ?? [])
         .filter((c) => c.doc === sent[0].rec.docId && typeof c.page === 'number' && c.page <= (sent[0].rec.pages ?? 0))

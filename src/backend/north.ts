@@ -29,6 +29,7 @@ import type { SignInToken } from './signInToken';
 import { SERVICE, control } from '../control';
 import { cutOff, limitsOf, saysTooLong, tooLong } from './limits';
 import { retryDroppedRequest } from './requestRetry';
+import { doubled } from './retry';
 
 export interface NorthOptions {
   /** the North instance, like https://north.example.com (control: north.address) */
@@ -97,7 +98,7 @@ export function northService(o: NorthOptions): ModelService & { chat(input: Para
       try { r = await fetch(base + path, requestInit(o, token, method, json, body)); }
       catch (e) {
         if (retryDroppedRequest(e, method) && ++dropped <= (o.dropTries ?? control.limits.dropTries)) {
-          await sleep(1000 * 2 ** (dropped - 1));
+          await sleep(doubled(1000, dropped - 1));
           continue;
         }
         throw unreachable((e as Error).message);

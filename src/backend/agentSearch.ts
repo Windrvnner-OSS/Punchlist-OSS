@@ -91,7 +91,7 @@ async function searchDocuments(run: AgentRun, asked: Asked, query: string, repor
     return;
   }
   const { reply, sent } = looked.value;
-  const { text, sources } = kit.fit(prose(reply.text).join(' '), reply.sources as Cited[], sent, true);
+  const { text, sources } = await kit.fit(prose(reply.text).join(' '), reply.sources as Cited[], sent, true);
   // what the helper opened was read by a model: it may be cited
   for (const s of sent) run.open(s.dealId, s.rec);
   const ids = run.idsOf(sources);
@@ -156,6 +156,7 @@ async function searchQuestions(run: AgentRun, asked: Asked, report: Report): Pro
     : noneFound('Q&A', 'no question answers to these words', missed.length, deals.length);
   report.out.push(listing + await unread(run, 'Questions', missed));
   for (const x of shown.items) {
+    run.questionsShown.add(x.id);
     const where = `Q${x.n}${x.response?.trim() ? ' · response received' : ''}`;
     report.found.push({ where, quote: shorten(oneLine(x.response?.trim() || x.text || ''), 160) });
   }

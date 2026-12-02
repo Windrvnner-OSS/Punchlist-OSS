@@ -122,7 +122,14 @@ export function composeBackend(o: BackendOptions): Backend {
     onIndexed: (dealId, how) => (how?.forCheck ? owe(dealId) : track(ai.firstPass(dealId))),
   });
   ai = nodeAi({
-    service: o.service, docs: { records: docs.records, wanted: docs.wanted, away: docs.away, shut: docs.shut, unread: docs.unread, describe: docs.describe, undescribed: docs.undescribed, wordIndex: index, changes: docs.changes, indexing: docs.indexing }, keeper, repo, shared, local, installId, clock,
+    service: o.service,
+    docs: {
+      records: docs.records, attachedRoom: docs.attachedRoom, wanted: docs.wanted, away: docs.away, shut: docs.shut,
+      unread: docs.unread, describe: docs.describe, undescribed: docs.undescribed, wordIndex: index,
+      pageText: docs.pageText,
+      changes: docs.changes, indexing: docs.indexing,
+    },
+    keeper, repo, shared, local, installId, clock,
     // a record the backend wrote itself (a finding raised or marked) is announced like one from another PC, so the window reads it again
     checklist: o.checklist, label: o.label, person: o.user, announce: (kind, id) => repo.announce(kind, id), ...(o.tuning ?? {}), timing: o.timing, inTouch: o.inTouch, now: o.now, retry: o.retry,
   });

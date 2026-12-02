@@ -17,7 +17,7 @@ async function run(replies: object[], pasted?: string[], log: object[] = []) {
     },
     records: () => [], folder: async () => ({ folders: [], near: [], docs: [] }), where: () => '',
     send: async () => ({ files: [], listing: '', got: [] }), words: () => new Set(),
-    fit: (text: string) => ({ text, sources: [] }),
+    fit: async (text: string) => ({ text, sources: [] }),
     questions: async () => log, findings: async () => [], dealName: async () => 'Deal', rules: 'Rules.', now: () => 0,
   } as unknown as AgentKit;
   const answered = await chatAgent(kit).answer({

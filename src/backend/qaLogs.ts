@@ -12,7 +12,7 @@ import type { QaLogFiles, SpreadsheetCodec } from '../ports';
 import type { Mapping } from '../domain/importExport';
 import { ok, fail, type Result } from '../domain/result';
 import {
-  parseCsv, writtenAsMeant, withSteps, tableFrom, type Sheet, type SheetEdit, type SheetReadOptions,
+  CSV_SHEET, parseCsv, writtenAsMeant, withSteps, tableFrom, type Sheet, type SheetEdit, type SheetReadOptions,
 } from '../domain/sheets';
 import { editLog, libreOfficeSheets } from './spreadsheets';
 import { decodeText } from '../domain/textEncoding';
@@ -151,7 +151,7 @@ export function nodeQaLogs(o: { convert?: Converter; now?: () => Date }): QaLogF
   const conv: Converter = o.convert ?? Object.assign(() => Promise.reject(new Error('no converter')), { id: 'none' });   // a CSV log needs none
   /** every sheet of a file, as text */
   const sheets = async (file: string): Promise<Sheet[]> => {
-    if (/\.csv$/i.test(file)) return [{ name: 'Sheet1', grid: parseCsv(csvText(file)) }];
+    if (/\.csv$/i.test(file)) return [{ name: CSV_SHEET, grid: parseCsv(csvText(file)) }];
     return o.convert?.sheets ? o.convert.sheets(file) : Promise.reject(new Error('no spreadsheet reader'));
   };
   /** the log's place, or why it can't be used */

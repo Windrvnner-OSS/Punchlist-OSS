@@ -8,6 +8,8 @@ import type { Result } from '../domain/result';
 import type { RecordKind, Envelope, Source, Folder, AuditEntry } from '../domain/model';
 import type { SheetReadOptions } from '../domain/sheets';
 import type { QaLogFiles } from './qaLogs';
+import type { LocalStore } from './local';
+import type { FileSystem } from './files';
 export type { QaLogFiles } from './qaLogs';
 
 /**
@@ -321,6 +323,8 @@ export interface ModelThread {
   model: string;
   tokens: number;
   opened: { dealId: string; docId: string }[];
+  /** the questions the conversation showed the model, by id: the ones its answers may name (#1665) */
+  questions?: string[];
   transcript?: string;
   call?: string;
 }
@@ -337,7 +341,23 @@ export interface Research { steps: ResearchStep[]; ms: number; read?: { docs: nu
  * so that a person can open the page and see it. `why` says what stopped an item that could not be checked. `at` is when
  * the item was last checked. A backend that does not give them is shown without them; nothing is made up in their place.
  */
-export interface ChecklistRow { id: string; text: string; result: 'satisfied' | 'finding' | 'gap' | 'unsettled' | 'unchecked'; findingId?: string; need?: string; docs: { docId: string; name: string }[]; /** on a gap: documents given for it that have no readable text (scans, most often), so were not read and are not in `docs` */ unread?: { docId: string; name: string }[]; sources?: { doc: string; docId: string; loc: string; quote?: string }[]; why?: string; at?: string; /** on a gap: what the check's search looked for, and how many documents answered each */ searched?: { q: string; n: number }[] }
+/** a place a satisfied item stands on; `quoteConfirmed`: its quote was found, as written, on that page or cell */
+export interface ChecklistSource { doc: string; docId: string; loc: string; quote?: string; quoteConfirmed?: true }
+export interface ChecklistRow {
+  id: string;
+  text: string;
+  result: 'satisfied' | 'finding' | 'gap' | 'unsettled' | 'unchecked';
+  findingId?: string;
+  need?: string;
+  docs: { docId: string; name: string }[];
+  /** on a gap: documents given for it with no readable text (scans, most often), so not read and not in `docs` */
+  unread?: { docId: string; name: string }[];
+  sources?: ChecklistSource[];
+  why?: string;
+  at?: string;
+  /** on a gap: what the check's search looked for, and how many documents answered each */
+  searched?: { q: string; n: number }[];
+}
 /**
  * `read` counts documents that were given to the model in a check of a checklist item that came to a result. Indexed
  * is not read, and described is not read. `folder` is the folder's path as the deal lists it. `unsettled` are checklist
@@ -478,29 +498,7 @@ export interface DraftRef { doc: string; docId: string; date: string | null; fol
 /** `pages` is the document's page count when it is known, for stepping through its pages in reading mode */
 export type PageView = { kind: 'pdf'; url: string | null; page: number; pages?: number } | { kind: 'sheet'; name: string; cols: string[]; rows: { r: number; cells: string[] }[]; cell?: string };
 
-/** LocalStore key for typed draft maps. A null value clears the saved drafts. */
-export const KEPT_TEXT_KEY = 'kept-drafts';
-
-/** Per-user, per-machine data that is not a record: preferences, and a cache of conversation threads (their home is the person's files in the shared folder; see ConversationStore). Never part of a transaction. */
-export interface LocalStore {
-  read(key: string): unknown | null;
-  write(key: string, value: unknown): Result<void>;
-  /** called when another window of the same person changed a key; returns a function that stops listening */
-  watch?(onChange: (key: string) => void): () => void;
-}
-
-/** One named part of an import, such as its file, model reading, choices or check marks. */
-export interface KeptImportPart { key: string; part: string; value: unknown }
-export type KeptImportChange = KeptImportPart | { key: string; drop: true };
-export type KeptImportRead = KeptImportPart[] | 'memory' | 'unavailable';
-
-/** Per-machine storage for import drafts. A write commits all its parts together in call order. */
-export interface KeptImports {
-  /** Memory fallback permits submission only when there is no store. An unavailable store cannot checkpoint. */
-  read(onLateOpen: () => void): Promise<KeptImportRead>;
-  /** Replace is used when a blocked connection opens after the app has continued with its own snapshot. */
-  write(changes: readonly KeptImportChange[], replace?: boolean): Promise<boolean>;
-}
+export * from './local';
 
 /** Existing kept maps for Checklist questions. Record IDs follow a deal when it is recovered as a copy. */
 export interface ChecklistDraftMaps {
@@ -553,23 +551,7 @@ export interface ConversationStore {
   watch?(onChange: () => void): () => void;
 }
 
-export interface FileSystem {
-  /** native folder picker when the shell has one; null means use the browser input */
-  pickFolders: null | (() => Promise<Result<string[]>>);
-  pathFor: null | ((file: File) => string);
-  /** hand a file to the person: a save dialog in the shell (which they may cancel), a download in the browser */
-  save(name: string, bytes: Uint8Array, mime: string): Promise<Result<'saved' | 'canceled'>>;
-  /**
-   * Optional: a save dialog offering one file as more than one kind (the deal memo: Word or PDF), opened before the
-   * file is made, so canceling it costs nothing. `name` has no extension, and the first kind is the default. Gives the
-   * kind picked and an id for `writePicked`, or null when canceled
-   */
-  pickSave?(name: string, kinds: { label: string; ext: string }[]): Promise<Result<{ id: string; ext: string } | null>>;
-  /** Optional: write the file to the place picked with `pickSave` (once) */
-  writePicked?(id: string, bytes: Uint8Array): Promise<Result<'saved'>>;
-  /** Optional: open a file written with `writePicked` in the app the PC opens its kind with */
-  openPicked?(id: string): Promise<Result<'opened'>>;
-}
+export type { FileSave, FileSystem, SavedFile } from './files';
 
 /** Spreadsheets in and out, and the deal memo out. In the app LibreOffice does them all (backend/spreadsheets); the browser stand-in reads and writes CSV. */
 export interface SpreadsheetCodec {

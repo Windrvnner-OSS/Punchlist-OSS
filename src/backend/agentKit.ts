@@ -41,8 +41,8 @@ export type TalkAsk = Ask & {
 };
 /** what a turn of a kept conversation gives back */
 export type Talked = { reply: Record<string, unknown> | null; conversation: string; tokens?: number; calls?: string[] };
-/** the documents in a folder a person named, as `folder` finds them */
-export type FolderFound = { folders: string[]; docs: DealDoc[]; near: string[] };
+/** the documents in a folder a person named, as `folder` finds them; `asked` is the name it was found by (#1678) */
+export type FolderFound = { folders: string[]; docs: DealDoc[]; near: string[]; asked?: string };
 /** what the search helper read: its reply and the documents it gave the model */
 export type Looked = Result<{ reply: Record<string, unknown>; sent: Sent[] }>;
 export type FindingRecord = { title: string; body: string[]; status: string };
@@ -84,7 +84,12 @@ export interface AgentKit {
   send(sent: Sent[], spansDeals: boolean, share: ChangeShare):
     Promise<{ files: string[]; listing: string; got: Sent[] }>;
   /** keep the citations that can be stood behind, renumbering the markers in the text */
-  fit(text: string, cited: Cited[] | undefined, sent: Sent[], withDeal: boolean): { text: string; sources: Source[] };
+  fit(
+    text: string,
+    cited: Cited[] | undefined,
+    sent: Sent[],
+    withDeal: boolean,
+  ): Promise<{ text: string; sources: Source[] }>;
   /** a document's path from its deal's folder, as prompts show it */
   where(rec: DocRecord): string;
   /** each blackline of a deal, by id, with its clean draft: a blackline is read with its clean draft */

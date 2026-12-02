@@ -73,6 +73,7 @@ describe('UpdateQaLog', () => {
     const result = await UpdateQaLog.run(store, { dealId });
     expect(result.ok && result.value).toEqual({
       kind: 'updated',
+      path: PATH,
       counts: { unmerged: 0, changed: 0, added: QUESTIONS - LOGGED_QUESTIONS, answered: 0, updated: 0 },
       versions: 0,
       clashed: 0,
@@ -84,7 +85,9 @@ describe('UpdateQaLog', () => {
     const app = logApp({}, ['X:\\Deals\\Proseware\\Q&A v2']);
     const dealId = await largeDeal(app);
     const result = await UpdateQaLog.run(app.store, { dealId });
-    expect(result).toEqual(ok({ kind: 'created', unmerged: 0 }));
+    expect(result).toEqual(ok({
+      kind: 'created', unmerged: 0, path: 'X:\\Deals\\Proseware\\Q&A v2\\Project Proseware Q&A log.csv',
+    }));
     expect(app.made.map((file) => file.folder)).toEqual(['X:\\Deals\\Proseware\\Q&A v2']);
   });
 

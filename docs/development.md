@@ -67,7 +67,8 @@ The history scan of secrets runs with `--all` (`npm run check:tracked` and CI), 
 On `main` itself the added text of past commits is not re-scanned for attribution or secrets; the pull-request run is
 the gate.
 Attribution still scans the latest 200 commit messages there.
-Attribution includes a role credited with a decision and an email address other than an example or no-reply one.
+Attribution includes a role credited with a decision and an email address outside the allowed examples,
+GitHub no-reply addresses, and Dependabot's sign-off address (`support@github.com`).
 Attribution refuses every AI co-author trailer, the repository's coding agent included; the agent may be a commit's
 author.
 Two squash commits already on `main` carry that trailer, and the commit message scan skips exactly those two
@@ -160,6 +161,9 @@ Vitest divides its discovered files using the measured durations in `tests/unit-
 take `endTime - startTime` in milliseconds from each file in a complete `vitest.json`. Record the median across
 all files and keep durations of at least five seconds keyed by repository-relative path. Untimed files use the median.
 
+Vitest writes `vitest-running.txt` under `PUNCHLIST_GATE_DIR` as test files start and finish. A canceled CI unit
+shard prints the last snapshot from its own gate folder before the process and memory diagnostics.
+
 The Store is the object that holds the app's state and runs its commands; see [architecture.md](architecture.md).
 
 Each `npm run check:all` run writes its stage times and test results to `out/gate/<time>/`: `gate.json` (each stage's
@@ -176,6 +180,8 @@ Its stage time overlaps the browser stage, so use `gate.json`'s `wallSecs` for t
 
 On Linux, the browser suites' layout checks expect Inter in place of Segoe UI: install the `fonts-inter` package and
 copy `tests/browser/fonts.conf` to `/etc/fonts/conf.d/56-prefer-inter.conf`, as CI does.
+The layout checks are calibrated to Inter 4.1, which CI installs; Inter 4.0 measures a pixel wider and fails the
+`families` chip check.
 
 Run one `npm run check:all` at a time on a shared runner. CPU contention can push the checklist Retry test past
 Vitest's five-second timeout and the document-family test past its one-second limit per large room. On Linux

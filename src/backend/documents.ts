@@ -32,14 +32,16 @@ import type { Folder } from './logRepository';
 import { BUSY_WAITS } from './nodeFolder';
 import type { StoreKeeper, WantedDoc } from './storeKeeper';
 import { pdfLook, pdfPages, shortExt, type Converter, type ConvertInfo, type ChangeList } from './convert';
+import { pageTextReader } from './pageText';
 import { parseCsv, sheetPart, windowsPath, type Sheet } from '../domain/sheets';
 import { decodeText } from '../domain/textEncoding';
 import { countInto, mostUsed, topWords } from './words';
-import { countWords, WordTally, type WordIndex } from './wordIndex';
+import { countPages, countWords, WordTally, type WordIndex } from './wordIndex';
 import { eachCsvCell } from './csvFile';
-import { officeText, DIRECT } from './officeText';
+import { DIRECT } from './officeText';
+import { readDirect } from './directRead';
 import { families } from './families';
-import { roomPath, ATTACHED } from './roomPath';
+import { roomCache, roomPath, shownFolder, ATTACHED } from './roomPath';
 import { insideRoot } from './insideRoot';
 import { appendOwn, dealFiles, healOwn, wholeLines } from './ownFile';
 import { randomUUID } from 'node:crypto';
@@ -477,6 +479,9 @@ export function nodeDocuments(o: DocumentsOptions) {
     if (l.tried !== undefined && d.summary === undefined && l.tried >= (d.undescribed?.tries ?? 0)) d.undescribed = { tries: l.tried, at: l.at };     // a failed try to say what it is: the highest count, and when
     docs.set(l.docId, d);
   }
+  const roomIn = roomCache();
+  /** the name the deal's attached folder is shown by (#1678) */
+  const roomOf = (dealId: string) => roomIn(both(dealId), () => records(dealId).values());
   /** every line about a deal's documents, from every copy of the app, put in one order and combined */
   function all(dealId: string): Map<string, DocRecord> { return both(dealId).docs; }
   function both(dealId: string): { docs: Map<string, DocRecord>; sight: Sight; reads: Reads; shuts: Shuts } {
@@ -522,18 +527,20 @@ export function nodeDocuments(o: DocumentsOptions) {
     const keptPlace = keptPlaceOf(dealId);
     return (d: DocRecord) => !!keptPlace(d);
   };
-  /** a place's folder inside the data room, as the data room shows it */
-  const roomFolder = (p: DocPlace) => path.posix.dirname(roomPath(p).replace(/\\/g, '/'));
   /** a record as the document listing gives it: where its first place on the deal is, and its pages when it has them */
-  const asListing = (r: DocRecord, place: DocPlace): DocListing => ({
-    docId: r.docId, name: place.name, folder: roomFolder(place), ...(r.pages !== undefined ? { pages: r.pages } : {}),
+  const asListing = (r: DocRecord, place: DocPlace, room: string): DocListing => ({
+    docId: r.docId,
+    name: place.name,
+    folder: shownFolder(place, room),
+    ...(r.pages !== undefined ? { pages: r.pages } : {}),
   });
   /** the listing of a deal's documents that are still on it (#1616) */
   const listOnDeal = (dealId: string): DocListing[] => {
     const keptPlace = keptPlaceOf(dealId);
+    const room = roomOf(dealId);
     return [...records(dealId).values()].flatMap((r) => {
       const place = keptPlace(r);
-      return place ? [asListing(r, place)] : [];
+      return place ? [asListing(r, place, room)] : [];
     });
   };
   const known = (dealId: string, docId: string): DocRecord | undefined => { const d = all(dealId).get(docId); return d?.name ? d : undefined; };
@@ -679,10 +686,10 @@ export function nodeDocuments(o: DocumentsOptions) {
    * The words a document read as a PDF uses most, added to this PC's word index; undefined when its text could not be
    * read, which is not the same as having none (#1056).
    */
-  function lookWords(dealId: string, docId: string, look: { text: string | undefined; first: string }) {
-    if (look.text === undefined) return undefined;
-    o.index?.add(dealId, docId, countWords(look.text, look.first));
-    return topWords(look.text);
+  function lookWords(dealId: string, docId: string, look: { texts: string[] | undefined }) {
+    if (look.texts === undefined) return undefined;
+    o.index?.add(dealId, docId, countPages(look.texts));
+    return topWords(look.texts.join('\n'));
   }
   /**
    * A paged document read as a PDF: its pages, its words (`lookWords`), and what converting it
@@ -697,6 +704,14 @@ export function nodeDocuments(o: DocumentsOptions) {
       return { pages: look.pages, words: lookWords(dealId, doc.docId, look), converted };
     } finally { if (pdf !== file) discard(doc.docId); }
   }
+  const textAt = pageTextReader({
+    record: (dealId, docId) => records(dealId).get(docId),
+    locate,
+    paged,
+    pdfOf,
+    discard,
+    sheetsOf: (at) => sheetsOf(at, true),
+  });
   /** a converted document's converter, and its tracked changes when the conversion counted any */
   const convertedBy = (info: ConvertInfo, tracked: number | undefined) =>
     ({ via: o.convert?.id, tracked: info.tracked || tracked });
@@ -785,16 +800,6 @@ export function nodeDocuments(o: DocumentsOptions) {
     ...(r.pages !== undefined ? { pages: r.pages } : {}), ...(r.via !== undefined ? { via: r.via } : {}),
     ...(r.tracked !== undefined ? { tracked: r.tracked } : {}), ...(r.words !== undefined ? { words: r.words } : {}),
   });
-  /** a Word or PowerPoint file's words, read straight from the file into `r`; false when it cannot be read so */
-  function readDirect(dealId: string, docId: string, name: string, src: string, r: FileRead): boolean {
-    try {
-      const text = officeText(fs.readFileSync(src), name);
-      r.words = topWords(text.text);
-      if (text.tracked && r.pages === undefined) r.tracked = text.tracked;
-      o.index?.add(dealId, docId, countWords(text.text, text.first));
-      return true;
-    } catch { return false; }   // to the converter
-  }
   /**
    * A file's pages and words, read from the PDF made of it (or itself) into `r`; throws for one that won't convert.
    * Pages whose text could not be read leave the words unread (#1056).
@@ -825,7 +830,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     // cannot be read so (damaged, or locked with a password) goes to the converter, which says whether it makes pages.
     const direct = DIRECT.test(name);
     const unread = r.words === undefined || unindexed;
-    const readDirectly = direct && unread && readDirect(dealId, docId, name, src, r);
+    const readDirectly = direct && unread && readDirect(o.index, dealId, docId, name, src, r);
     if (paged(name) && (direct ? unread && !readDirectly : r.pages === undefined || unread)) {
       r.stuck = failed;   // known not to turn into pages: it was not brought across, and is counted and named as before
       if (!r.stuck) {
@@ -1322,9 +1327,10 @@ export function nodeDocuments(o: DocumentsOptions) {
         .find((f) => f.drafts.some((d) => d.docId === docId));
       if (!fam) return ok([]);
       const at = new Map(all.map((r) => [r.docId, r]));
+      const room = roomOf(dealId);
       return ok(fam.drafts.map((d) => {
         const r = at.get(d.docId)!;
-        return { doc: r.name, docId: d.docId, date: d.date, folder: roomFolder(r) };
+        return { doc: r.name, docId: d.docId, date: d.date, folder: shownFolder(r, room) };
       }));
     }),
     /**
@@ -1349,7 +1355,8 @@ export function nodeDocuments(o: DocumentsOptions) {
     }),
     places: safe(async (dealId, docId) => {
       const r = records(dealId).get(docId); if (!r) return ok([]);
-      return ok([r, ...(r.copies ?? [])].map((p) => ({ folder: roomFolder(p), name: p.name })));
+      const room = roomOf(dealId);
+      return ok([r, ...(r.copies ?? [])].map((p) => ({ folder: shownFolder(p, room), name: p.name })));
     }),
     findFolders: safe(async (dealIds) => {
       const known = rulesHere(); const home = o.home ?? os.homedir(); const missing: MissingFolder[] = []; const empty: MissingFolder[] = []; let placed = 0;
@@ -1414,7 +1421,11 @@ export function nodeDocuments(o: DocumentsOptions) {
   return Object.assign(service, {
     /** every document known in a deal */
     records: (dealId: string) => [...records(dealId).values()].filter(onDeal(dealId)),
+    /** the name the deal's attached folder is shown by, as `list` gives it (#1678) */
+    attachedRoom: roomOf,
     wanted,
+    /** the text of a cited page or cell, null when it cannot be read just now (`textAt`) */
+    pageText: textAt,
     /** Keep what the model said a document is. Written once: a document that already has a summary keeps it. */
     describe: (dealId: string, docId: string, r: Review) => { const d = known(dealId, docId); if (d && d.summary === undefined) say(dealId, { docId, summary: r.summary, keywords: r.keywords }); },
     /** Note that the model was asked what a document is and gave nothing usable: one more try, counted on every PC. Nothing for a document that has a summary. */

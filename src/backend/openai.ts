@@ -23,12 +23,14 @@
  */
 import { toolCall, type ModelService, type ToolCall } from './service';
 import { credentialFrom, type SignInToken } from './signInToken';
+import { documentText } from './documentData';
 import { inlineDocuments } from './inlineDocuments';
 import type { Converter } from './convert';
 import { storable } from './claude';
 import { SERVICE, control } from '../control';
 import { cutOff as cutOffError, limitsOf, saysTooLong, tooLong } from './limits';
 import { retryDroppedRequest } from './requestRetry';
+import { doubled } from './retry';
 
 export interface OpenAiOptions {
   /** the server's API root, such as https://api.openai.com/v1 */
@@ -132,7 +134,10 @@ export function openAiService(o: OpenAiOptions): ModelService {
     const text = skip ? '' : await response.text();
     return { kind: 'reply', reply: { ok, status, text } };
   }
-  const wait = (tries: number, after?: string | null) => new Promise((res) => setTimeout(res, after && +after >= 0 ? Math.min(+after * 1000, 60_000) : (o.retryMs ?? 1000) * 2 ** tries));
+  const wait = (tries: number, after?: string | null) => {
+    const delay = after && +after >= 0 ? Math.min(+after * 1000, 60_000) : doubled(o.retryMs ?? 1000, tries);
+    return new Promise((res) => setTimeout(res, delay));
+  };
   /** the body of a response that should have succeeded; an error that says what the server said otherwise */
   function parseReply<T>(r: Reply, upload = false): T {
     const { text } = r;
@@ -153,11 +158,18 @@ export function openAiService(o: OpenAiOptions): ModelService {
   const inputParts = (files: string[] | undefined, text: string) => {
     const documents = inline?.parts(files, (file) => file.type === 'application/pdf'
       ? { type: 'input_file', filename: file.name, file_data: `data:application/pdf;base64,${file.data}` }
-      : { type: 'input_text', text: `Document "${file.name}":\n${file.data}` });
+      : { type: 'input_text', text: documentText(file.name, file.data) });
     const parts = documents ?? (files ?? []).map((id) => ({ type: 'input_file', file_id: id }));
     return [...parts, { type: 'input_text', text }];
   };
-  const chatParts = (files: string[] | undefined, text: string) => [...(files ?? []).map((id) => { const t = local.get(id); return t ? { type: 'text', text: `Document "${t.name}":\n${t.text}` } : { type: 'file', file: { file_id: id } }; }), { type: 'text', text }];
+  /** one file on chat completions: a text document kept here goes in as fenced text, a PDF by its file id */
+  const chatFilePart = (id: string) => {
+    const kept = local.get(id);
+    if (!kept) return { type: 'file', file: { file_id: id } };
+    return { type: 'text', text: documentText(kept.name, kept.text) };
+  };
+  const chatParts = (files: string[] | undefined, text: string) =>
+    [...(files ?? []).map(chatFilePart), { type: 'text', text }];
   const local = new Map<string, { name: string; text: string }>(); let localN = 0;   // on chat completions, the text documents, by a local id
 
   const talks = new Map<string, ChatMessage[]>(); let talkN = 0;                 // the conversations kept here, on chat completions

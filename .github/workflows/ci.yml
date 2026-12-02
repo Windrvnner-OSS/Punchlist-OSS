@@ -48,6 +48,8 @@ jobs:
       fail-fast: false
       matrix:
         shard: [1, 2, 3]
+    env:
+      PUNCHLIST_GATE_DIR: out/gate/ci-unit-${{ matrix.shard }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -76,9 +78,17 @@ jobs:
       - run: npm test -- --shard ${{ matrix.shard }}/3
         env:
           PUNCHLIST_OFFICE: required
-          PUNCHLIST_GATE_DIR: out/gate/ci-unit-${{ matrix.shard }}
       # a test that skipped must be listed in scripts/skipped-tests-allowance.json
-      - run: node scripts/check-skipped-tests.mjs out/gate/ci-unit-${{ matrix.shard }}/vitest.json
+      - run: node scripts/check-skipped-tests.mjs
+      # a canceled shard names unfinished test files, busy processes, and available memory (#1639)
+      - if: cancelled()
+        run: |
+          if [ -s "$PUNCHLIST_GATE_DIR/vitest-running.txt" ]; then
+            echo "Test files still running at cancellation"
+            cat "$PUNCHLIST_GATE_DIR/vitest-running.txt"
+          fi
+          ps -eo pid,etime,pcpu,pmem,stat,args --sort=-pcpu | head -20
+          free -m
 
   # the required check named "check": passes only when the static checks and every unit test group passed
   check:

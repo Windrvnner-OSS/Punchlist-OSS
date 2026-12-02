@@ -5,7 +5,11 @@
  */
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 
-const listeners = { repo: new Set<(c: unknown) => void>(), conversations: new Set<(c: unknown) => void>() };
+const listeners = {
+  repo: new Set<(change: unknown) => void>(),
+  conversations: new Set<(change: unknown) => void>(),
+  local: new Set<(change: unknown) => void>(),
+};
 ipcRenderer.on('punchlist:watch', (_e, service: keyof typeof listeners, change: unknown) => { for (const l of listeners[service] ?? []) l(change); });
 
 contextBridge.exposeInMainWorld('punchlist', {
@@ -15,6 +19,11 @@ contextBridge.exposeInMainWorld('punchlist', {
     const set = listeners[service]; if (!set) return () => {};
     set.add(listener); return () => { set.delete(listener); };
   },
-  pathFor: (file: File) => webUtils.getPathForFile(file),
-  flushKeptText: () => ipcRenderer.send('punchlist:flush-kept-text'),
+  pathFor(file: File) {
+    const path = webUtils.getPathForFile(file);
+    if (path) ipcRenderer.send('punchlist:import-selection', path);
+    return path;
+  },
+  persist: (service: string, method: string, args: unknown[]) =>
+    ipcRenderer.sendSync('punchlist:persist', service, method, args),
 });

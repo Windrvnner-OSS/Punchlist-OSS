@@ -124,7 +124,7 @@ export interface ReportKit {
    */
   send: (rec: DocRecord, share: ChangeShare) => Promise<SentDoc | null>;
   /** keep the citations that name the document sent and a page it has, and renumber the markers to match */
-  fit: (text: string, cited: Cited[] | undefined, sent: Sent[]) => { text: string; sources: Source[] };
+  fit: (text: string, cited: Cited[] | undefined, sent: Sent[]) => Promise<{ text: string; sources: Source[] }>;
   workstreams: readonly string[];
   workstreamOf: (w: unknown) => string;
   /** the deal's findings, open, closed and deleted */

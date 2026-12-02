@@ -73,7 +73,7 @@ import { UNREADABLE_CALL } from './service';
 import { inlineTools, nativeTools, toolSpecs } from './agentPrompts';
 import { questionIdsIn, questionsForIds } from './qaRow';
 import { PastedQuestions } from '../domain/pastedQuestions';
-import { docsUnusable, idsNotGiven } from './recordIds';
+import { docsUnusable } from './recordIds';
 
 export type { AgentKit, AgentOptions, AgentQuestion, Cited, Sent, ToolMode } from './agentKit';
 
@@ -271,30 +271,19 @@ class Answering {
       specs: toolSpecs(this.limits.width, adding),
       keys: REPLY_KEYS,
       shape: REPLY_SHAPE,
-      unusable: async (text) => (await this.namesUnknownQuestion(text)) || this.namesUnopenedDoc(text),
+      unusable: (text) => this.namesUngiven(text),
     };
   }
 
   /**
-   * The reason a reply that names a question id in none of the run's deals gives for asking again (#1105, #1665), or
-   * false. The questions shown in earlier answers of a kept conversation are not kept, so any question in the deals
-   * may be named.
+   * The reason a reply that names an id the conversation did not show the model gives for asking again (#1105, #1162,
+   * #1665), or false: a document id it has not opened, a citation of a document it has not opened, or a question it
+   * was not shown (the search rows, kept with the conversation). One it opened that is gone since counts as opened:
+   * `fit` drops its citation.
    */
-  private async namesUnknownQuestion(text: string): Promise<string | false> {
-    const named = questionIdsIn(text);
-    if (!named.length) return false;
-    const numbers = await this.run.questionNumbers([text]);
-    return idsNotGiven(named.filter((id) => !numbers.has(id)));
-  }
-
-  /**
-   * The reason a reply that names in its words a document id the conversation has not opened, or cites a document it
-   * has not opened, gives for asking again (#1162, #1665), or false. One it opened that is gone since counts as
-   * opened: `fit` drops its citation.
-   */
-  private namesUnopenedDoc(text: string): string | false {
+  private namesUngiven(text: string): string | false {
     const { kit, run } = this;
-    return docsUnusable(run.opened, run.spansDeals, REPLY_KEYS, kit.where, undefined, run.gone)(text);
+    return docsUnusable(run.opened, run.spansDeals, REPLY_KEYS, kit.where, [...run.questionsShown], run.gone)(text);
   }
 
   /** the turn's whole prompt; `history`: with the conversation's last messages and its transcript */
@@ -389,7 +378,7 @@ class Answering {
     const numbers = await run.questionNumbers([said, draftedQuestion(reply.offer) ?? '']);
     const text = questionsForIds(said, numbers);
     if (!text) return fail({ kind: 'failed', message: UNREAD_REPLY });
-    const fitted = kit.fit(text, reply.sources as Cited[], run.opened, question.withDeal);
+    const fitted = await kit.fit(text, reply.sources as Cited[], run.opened, question.withDeal);
     this.showCitedPlaces(fitted.sources);
     const read = { docs: run.touched.size, of: question.deals.reduce((sum, d) => sum + kit.records(d).length, 0) };
     const thread = this.conversation.thread();

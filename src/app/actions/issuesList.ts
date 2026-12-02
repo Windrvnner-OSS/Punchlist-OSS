@@ -3,10 +3,10 @@ import { z } from 'zod';
 import { defineAction } from '../action';
 import { NOTHING_TO_IMPORT } from '../commands/importQuestions';
 import { ImportIssuesListInput, RevertIssuesList } from '../commands/issuesList';
-import { importIssuesList, readPastedIssuesList, reviewIssuesList } from '../issuesList';
+import { importIssuesList, readIssuesList, readPastedIssuesList, reviewIssuesList } from '../issuesList';
 import { fail, ok, rejected } from '../../domain/result';
 import type { Store } from '../store';
-import { hasWords, isPosition, NOT_IN_PREVIEW, recordedUndo } from './importParts';
+import { hasWords, ImportPath, isPosition, NOT_IN_PREVIEW, recordedUndo } from './importParts';
 import { loadedDeal } from './loadedDeal';
 
 const { dealId, points } = ImportIssuesListInput.shape;
@@ -27,10 +27,13 @@ const DocumentRefInput = z.object({
   docId: z.string().describe('The id the documents service gave the attached file'),
 });
 
-const PreviewInput = z.object({
-  dealId,
-  text: z.string().refine(hasWords, NOTHING_TO_IMPORT).describe('The issues list, pasted as text'),
-});
+const PreviewInput = z.union([
+  z.object({ dealId, path: ImportPath }),
+  z.object({
+    dealId,
+    text: z.string().refine(hasWords, NOTHING_TO_IMPORT).describe('The issues list, pasted as text'),
+  }),
+]);
 
 const ApplyInput = z.object({
   dealId,
@@ -70,17 +73,19 @@ function writtenCounts(store: Store, opId: string, docId: string) {
 
 export const PreviewIssuesList = defineAction({
   name: 'PreviewIssuesList',
-  description: 'Read a pasted issues list and say which points join a finding and which make one, without importing',
+  description: 'Preview an issues list from a file or paste and say which points join findings or make new ones',
   confirms: false,
   input: PreviewInput,
   async run(store, input) {
     // run() bypasses schema parsing, so the paste is checked here too
-    if (!hasWords(input.text)) return fail(rejected(NOTHING_TO_IMPORT));
+    if ('text' in input && !hasWords(input.text)) return fail(rejected(NOTHING_TO_IMPORT));
     const loaded = await loadedDeal(store, input.dealId);
     if (!loaded.ok) return loaded;
     // like the window, reading the list attaches it to the deal as a file of its own
     // without a check that the read is still wanted it is never abandoned, so it always gives a result
-    const read = (await readPastedIssuesList(store, input.dealId, input.text))!;
+    const read = (await ('path' in input
+      ? readIssuesList(store, input.dealId, input.path)
+      : readPastedIssuesList(store, input.dealId, input.text)))!;
     if (!read.ok) return read;
     const { raised, fresh } = reviewIssuesList(store.get(), input.dealId, read.value, new Set());
     return ok({ ...read.value, raised, fresh });

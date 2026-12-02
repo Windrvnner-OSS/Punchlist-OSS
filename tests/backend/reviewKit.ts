@@ -209,6 +209,7 @@ export const earlierFinds = (query: string, pattern: RegExp) => (c: Call) => {
 type SetupMore = Partial<AiOptions> & {
   agent?: Hook; earlier?: Hook; flags?: Flags; fix?: Hook; affects?: Hook; verify?: Hook; hears?: Hook;
   describes?: boolean; describe?: Hook; wanted?: AiDocs['wanted']; away?: AiDocs['away']; changes?: AiDocs['changes'];
+  pageText?: AiDocs['pageText'];
 };
 export function setup(script: Hook, recs: Record<string, DocRecord[]>, more: SetupMore = {}) {
   const calls: Call[] = [];
@@ -238,6 +239,7 @@ export function setup(script: Hook, recs: Record<string, DocRecord[]>, more: Set
     }),
     wanted,
     away,
+    pageText,
     ...options
   } = more;
   const route = (call: Call) => {
@@ -259,9 +261,18 @@ export function setup(script: Hook, recs: Record<string, DocRecord[]>, more: Set
     return typeof r === 'string' ? r : JSON.stringify(r);
   });
   const keeper = new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock });
-  const docs: AiDocs = { records: (d) => recs[d] ?? [], wanted: wanted ?? (async (d, ids) => (recs[d] ?? []).filter((r) => ids.includes(r.docId)).map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) }))),
+  const docs: AiDocs = {
+    attachedRoom: () => 'Attachments',
+    records: (d) => recs[d] ?? [],
+    wanted:
+      wanted ??
+      (async (d, ids) =>
+        (recs[d] ?? [])
+          .filter((r) => ids.includes(r.docId))
+          .map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) }))),
     ...(away ? { away } : {}),
     ...(more.changes ? { changes: more.changes } : {}),
+    ...(pageText ? { pageText } : {}),
     ...(describes ? { describe: (d: string, id: string, r: { summary: string; keywords: string[] }) => { recs[d] = recs[d].map((x) => (x.docId !== id || x.summary !== undefined ? x : { ...x, ...r })); } } : {}) };
   const repo = options.repo ?? memRepo(clock); let n = 0;
   const ai = nodeAi({ service: svc, docs, keeper, usage: (e) => usage.push(e), clock, newId: () => `01HZZZZZZZZZZZZZZZZ${String(n++).padStart(7, '0')}`, retry: { sleep: async () => {} }, ...options, repo });
