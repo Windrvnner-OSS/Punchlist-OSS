@@ -32,7 +32,7 @@ const SECOND = 1000, MINUTE = 60 * SECOND, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
 /** how a span of time is said in a message: "15 minutes", "5 seconds" */
 const span = (ms: number) => ms % DAY === 0 ? `${ms / DAY} days` : ms % HOUR === 0 ? `${ms / HOUR} h` : ms % MINUTE === 0 ? `${ms / MINUTE} min` : `${ms / SECOND} s`;
 /** the longest delay a Node timer holds, in milliseconds (about 24.8 days); a longer one fires at once */
-const TIMER_MAX = 2 ** 31 - 1;
+export const TIMER_MAX = 2 ** 31 - 1;
 /** the latest date a JavaScript Date holds, as a span in milliseconds; a longer one cannot be turned into a date */
 const DATE_MAX = 8.64e15;
 /** a span of time in milliseconds, from `min` up to what a timer holds, or to `max` where no timer is involved */
