@@ -4,6 +4,8 @@ import { describe, it, expect } from 'vitest';
 import { FA, MODEL, NOTES, folder, idOf, pc, put, tmp, val } from './docsKit';
 import path from 'node:path';
 
+const CSV = 'Lender,Margin\nAcme,"SOFR\n+ 2.5%"\nBeta,3%\n';
+
 const indexAll = async (x: ReturnType<typeof pc>, vdr: string) => {
   val(await x.docs.index('d1', [folder(vdr)]));
   await x.docs.settled('d1');
@@ -16,6 +18,7 @@ describe('the text of a cited page or cell', () => {
     put(vdr, '01 Legal/Credit Agreement.pdf', FA);
     put(vdr, '03 Financial/Model v12.xlsx', MODEL);
     put(vdr, '03 Financial/Notes.docx', NOTES);
+    put(vdr, '03 Financial/Debt.csv', CSV);
     const a = pc(root, 'office', undefined, { index: true });
     await indexAll(a, vdr);
     return a;
@@ -32,6 +35,13 @@ describe('the text of a cited page or cell', () => {
     const a = await room();
     expect(await a.docs.pageText('d1', idOf(MODEL), 'Debt!B3')).toBe('3');
     expect(await a.docs.pageText('d1', idOf(MODEL), 'debt!$C$3')).toBe('4.5');
+  });
+  it('gives a .csv cell without the file being held whole, quoted line breaks kept', async () => {
+    const a = await room();
+    expect(await a.docs.pageText('d1', idOf(CSV), 'Sheet1!B2')).toBe('SOFR\n+ 2.5%');
+    expect(await a.docs.pageText('d1', idOf(CSV), 'sheet1!$A$3')).toBe('Beta');
+    expect(await a.docs.pageText('d1', idOf(CSV), 'Sheet1!C2')).toBeNull();
+    expect(await a.docs.pageText('d1', idOf(CSV), 'Other!A1')).toBeNull();
   });
   it('gives nothing for a page, cell, sheet or document that is not there', async () => {
     const a = await room();

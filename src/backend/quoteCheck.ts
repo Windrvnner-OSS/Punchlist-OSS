@@ -5,6 +5,7 @@
  */
 import { findQuote } from '../domain/cite';
 import type { Source } from '../domain/model';
+import type { Cited, Sent } from './agentKit';
 
 /** how a page's or cell's text is read (`AiDocs.pageText`) */
 export type PageText = (dealId: string, docId: string, loc: string) => Promise<string | null>;
@@ -14,6 +15,28 @@ export const quoteFields = (place: { quote?: string; quoteConfirmed?: true }) =>
   ...(place.quote ? { quote: place.quote } : {}),
   ...(place.quoteConfirmed ? { quoteConfirmed: true as const } : {}),
 });
+
+/** a citation-keeping function (`fit` in ai.ts): the text and the sources it stands behind */
+type Fit = (text: string, cited: Cited[] | undefined, sent: Sent[], withDeal: boolean, once?: boolean) =>
+  { text: string; sources: Source[] };
+
+/** `fit`, then each source's quote confirmed on its cited page or cell; the sources stay as `fit` kept them */
+export const confirming = (fit: Fit, pageText?: PageText) =>
+  async (...args: Parameters<Fit>): Promise<ReturnType<Fit>> => {
+    const fitted = fit(...args);
+    const [, , sent] = args;
+    return { text: fitted.text, sources: await confirmQuotes(fitted.sources, sent[0]?.dealId ?? '', pageText) };
+  };
+
+/** A satisfied item's stored places that are still among the deal's documents, each with its document's name. */
+export function placesNamed(
+  where: { docId: string; loc: string; quote?: string; quoteConfirmed?: true }[],
+  names: Map<string, string>,
+) {
+  return where
+    .filter((x) => names.has(x.docId))
+    .map((x) => ({ doc: names.get(x.docId)!, docId: x.docId, loc: x.loc, ...quoteFields(x) }));
+}
 
 /** The sources, each whose quote is found on its cited page or cell flagged `quoteConfirmed`. A page is read once. */
 export async function confirmQuotes(sources: Source[], dealId: string, pageText?: PageText): Promise<Source[]> {

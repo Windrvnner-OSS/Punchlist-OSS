@@ -74,7 +74,7 @@ import { askAll, askCut, halveForCutOff, LostItems, Refusals, samePrompt, splitC
 import type { Compare } from './sameSplit';
 import { tokens, fold, indexWords } from './words';
 import type { WordIndex } from './wordIndex';
-import { confirmQuotes, quoteFields } from './quoteCheck';
+import { confirming, placesNamed, quoteFields } from './quoteCheck';
 import { families, type Draft } from './families';
 import { folderReadDeals, foldersNamed, roomPath } from './roomPath';
 import { cleanDrafts, againstOf, type Against } from './blacklines';
@@ -1765,11 +1765,7 @@ export function nodeAi(o: AiOptions) {
       .replace(/ \[(\d+)\](?: ?\[\1\])+/g, once ? ' [$1]' : '$&');
     return { text: out, sources };
   }
-  /** `fit`, then each source's quote confirmed on its cited page or cell; sources stay as `fit` kept them */
-  async function fitConfirmed(text: string, cited: Cited[] | undefined, sent: Sent[], withDeal: boolean, once = false) {
-    const fitted = fit(text, cited, sent, withDeal, once);
-    return { text: fitted.text, sources: await confirmQuotes(fitted.sources, sent[0]?.dealId ?? '', o.docs.pageText) };
-  }
+  const fitConfirmed = confirming(fit, o.docs.pageText);
   const dealIds = async (): Promise<string[]> => { const r = await o.repo.list('deal', '_'); return r.ok ? r.value.map((l) => l.id) : []; };
   /**
    * The other deals that hold most of this deal's documents: the same files, by content, in another deal's data room,
@@ -4275,17 +4271,15 @@ export function nodeAi(o: AiOptions) {
         const recs = o.docs.records(dealId); const name = new Map(recs.map((r) => [r.docId, r.name]));
         // a document with no readable text (a scan, most often) was given but could not be read: a gap never counts it as checked
         const textless = new Set(recs.filter((r) => r.words !== undefined && !r.words.length).map((r) => r.docId));
-        /** a satisfied item's places that are still among the deal's documents, with the name of each */
-        const placedIn = (where: NonNullable<CheckLine['where']>) => where
-          .filter((x) => name.has(x.docId))
-          .map((x) => ({ doc: name.get(x.docId)!, docId: x.docId, loc: x.loc, ...quoteFields(x) }));
         return ok((await shownItems(dealId, latest, done)).map(({ id, text }) => {
           const l0 = latest.get(id); const l = l0 && unmoored(l0, (d) => name.has(d)) ? { ...l0, result: 'unsettled' as const, why: UNMOORED } : l0; const settled = !!l?.result && l.result !== 'unsettled';
           const given = settled ? (l!.docs ?? []).filter((d) => name.has(d)) : []; const gap = l?.result === 'gap'; const unread = gap ? given.filter((d) => textless.has(d)) : [];
           return { id, text: l?.text ?? text ?? '', result: !l?.result ? 'unchecked' as const : l.result === 'ok' ? 'satisfied' as const : l.result,
             ...(l?.result === 'finding' && l.finding ? { findingId: l.finding } : {}), ...(l?.result === 'gap' && l.need ? { need: l.need } : {}),
             docs: given.filter((d) => !unread.includes(d)).map((d) => ({ docId: d, name: name.get(d)! })), ...(unread.length ? { unread: unread.map((d) => ({ docId: d, name: name.get(d)! })) } : {}),
-            ...(l?.result === 'ok' && l.where?.some((x) => name.has(x.docId)) ? { sources: placedIn(l.where) } : {}),
+            ...(l?.result === 'ok' && l.where?.some((x) => name.has(x.docId))
+              ? { sources: placesNamed(l.where, name) }
+              : {}),
             ...(l?.result === 'unsettled' && l.why ? { why: l.why } : {}), ...(l?.result && l.at ? { at: l.at } : {}), ...(gap && l?.trail?.length ? { searched: l.trail } : {}) };
         }));
     }),

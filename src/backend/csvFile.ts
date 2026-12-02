@@ -54,8 +54,12 @@ async function labelOf(at: string): Promise<{ label: string; skip: number }> {
   return { label: 'windows-1252', skip };
 }
 
-/** each cell of a CSV file, in order, handed to `onCell` as it ends */
-export async function eachCsvCell(at: string, onCell: (cell: string) => void): Promise<void> {
+/** each cell of a CSV file, in order, handed to `onCell` as it ends, and `onRow` as each row does */
+export async function eachCsvCell(
+  at: string,
+  onCell: (cell: string) => void,
+  onRow?: () => void,
+): Promise<void> {
   const { label, skip } = await labelOf(at);
   const decoder = new TextDecoder(label, { fatal: true });
   // only the decoding is refused as invalid text: an error from `onCell` or the splitter is not
@@ -66,8 +70,23 @@ export async function eachCsvCell(at: string, onCell: (cell: string) => void): P
       throw new Error(invalidTextMessage(label));
     }
   };
-  const cells = new CsvCells(onCell);
+  const cells = new CsvCells(onCell, onRow);
   await eachPiece(at, skip, (piece) => cells.push(decode(piece)));
   cells.push(decode());
   cells.end();
+}
+
+/** the cell at a 0-based row and column of a CSV file, read a piece at a time; null when the file has no such cell */
+export async function csvCellAt(at: string, row: number, column: number): Promise<string | null> {
+  let rowNow = 0;
+  let columnNow = 0;
+  let found: string | null = null;
+  await eachCsvCell(at, (cell) => {
+    if (rowNow === row && columnNow === column) found = cell;
+    columnNow++;
+  }, () => {
+    rowNow++;
+    columnNow = 0;
+  });
+  return found;
 }
