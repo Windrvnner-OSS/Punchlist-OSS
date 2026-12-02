@@ -101,7 +101,7 @@ export class KeptConversation {
   }
 
   /** one turn in the kept conversation: in full when it is new (or this question is), else only what is new since */
-  async ask(turn: Turn, tried = 0): Promise<Record<string, unknown> | null> {
+  async ask(turn: Turn, tried = 0, reason = ''): Promise<Record<string, unknown> | null> {
     const { kit, question } = this.run;
     // full: carried on in a new conversation
     if (this.id && this.tokens >= this.compactAt(question.model)) this.id = undefined;
@@ -119,6 +119,7 @@ export class KeptConversation {
       ...(this.mode !== 'inline' ? { tools: turn.specs } : {}),
       ...(message.results ? { results: message.results } : {}),
       ...(tried ? { tried } : {}),
+      ...(reason ? { reason } : {}),
       unusable: turn.unusable,
     };
     try {
@@ -223,7 +224,7 @@ export class KeptConversation {
       // so it is asked again as a new conversation, in full, as when the service has lost one; that one is retried as
       // any call is, counting the tries made here, and only while the retry policy has retries (none when set to 0)
       this.forget();
-      return this.ask(turn, tried + 1);
+      return this.ask(turn, tried + 1, (error as { reason?: string } | null)?.reason);
     }
     if ((code !== 'gone' && code !== 'toolong') || fresh) throw error;
     // no longer kept, or grown past what one call may send: compacted into a new one
