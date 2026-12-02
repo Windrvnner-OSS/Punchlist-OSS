@@ -8,7 +8,7 @@ import { ExportQuestions } from '../../src/app/actions/exportQuestions';
 import { MakeDealMemo } from '../../src/app/actions/dealMemo';
 import { UpdateQaLog } from '../../src/app/actions/updateQaLog';
 import { nodeQaLogs } from '../../src/backend/qaLogs';
-import { ok } from '../../src/domain/result';
+import { fail, ok } from '../../src/domain/result';
 import { readCsv } from '../../src/domain/sheets';
 import { failDealLoads, FINDINGS, freshStore, largeDeal, make, QUESTIONS } from './dealKit';
 
@@ -53,6 +53,27 @@ it('returns the chosen memo path after writing its file', async () => {
   const dealId = await largeDeal(made);
   expect(await MakeDealMemo.run(await freshStore(made.store, dealId), { dealId })).toEqual(ok({ path: file }));
   expect(fs.readFileSync(file, 'utf8')).toContain('Project Proseware');
+});
+
+it('keeps the memo destination untouched if the cold client cannot load the deal', async () => {
+  const file = path.join(root, 'incomplete memo.fodt');
+  const made = make({ fs: { save: saveHere(file) } });
+  const dealId = await largeDeal(made);
+  const fresh = await freshStore(made.store, dealId);
+  failDealLoads(made);
+  expect(await MakeDealMemo.run(fresh, { dealId })).toMatchObject({ ok: false, error: { kind: 'unreachable' } });
+  expect(fs.existsSync(file)).toBe(false);
+});
+
+it('keeps the memo destination untouched when its checklist read fails', async () => {
+  const file = path.join(root, 'incomplete checklist memo.fodt');
+  const made = make({ fs: { save: saveHere(file) } });
+  const dealId = await largeDeal(made);
+  const fresh = await freshStore(made.store, dealId);
+  fresh.services.ai.checklist = async () => fail({ kind: 'failed', message: 'Checklist could not be read' });
+  const result = await MakeDealMemo.run(fresh, { dealId });
+  expect(result).toMatchObject({ ok: false, error: { message: 'Checklist could not be read' } });
+  expect(fs.existsSync(file)).toBe(false);
 });
 
 it('creates a complete new Q&A log at the first free destination from a cold client', async () => {

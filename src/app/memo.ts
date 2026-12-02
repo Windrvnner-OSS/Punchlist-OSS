@@ -6,6 +6,7 @@
  * is made and written. Nothing is changed by it.
  */
 import type { Store } from './store';
+import { DEAL_LOAD_FAILED } from './dealLoadFailed';
 import { dealFindings, dealQuestions, FIRM, type State } from './state';
 import { checklistRows, listName } from './checklistView';
 import type { ChecklistRow, FileSave, SavedFile } from '../ports';
@@ -47,6 +48,16 @@ async function writeMemo(store: Store, memo: MemoWrite): Promise<Result<SavedFil
   }
 }
 
+/** Load the memo's records and checklist before asking for its summary (#1618). */
+async function memoSummary(store: Store, dealId: string) {
+  await Promise.all([store.loadDeal(dealId, { gaps: false }), store.refreshChecklist(dealId)]);
+  const reading = store.get();
+  if (reading.dealLoad[dealId] !== 'loaded') return fail({ kind: 'unreachable', message: DEAL_LOAD_FAILED });
+  const checklistFailure = reading.checklistFailures[dealId];
+  if (checklistFailure) return fail({ kind: 'failed', message: checklistFailure });
+  return store.services.ai.memo!(dealId);
+}
+
 /** Ask where to save the memo, then make it there. `writing` receives the converted bytes before the picked write. */
 export async function makeMemo(
   store: Store,
@@ -64,8 +75,8 @@ export async function makeMemo(
   if (pick && !pick.ok) return pick;
   if (pick && !pick.value) return ok('canceled');
   working();
-  await Promise.all([store.loadDeal(dealId, { gaps: false }), store.refreshChecklist(dealId)]);
-  const got = await ai.memo(dealId); if (!got.ok) return got;
+  const got = await memoSummary(store, dealId);
+  if (!got.ok) return got;
   const s = store.get(); const deal = s.deals[dealId]; if (!deal) return fail({ kind: 'notFound', message: 'Deal not found' });   // deleted meanwhile
   const findings = dealFindings(s, dealId); const open = new Set(findings.filter((f) => f.status === 'open').map((f) => f.id));
   const ratings: Record<string, Rating> = Object.fromEntries(Object.entries(got.value.ratings).filter(([id]) => open.has(id)));
