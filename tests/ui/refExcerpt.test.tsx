@@ -8,10 +8,20 @@ import { Ref } from '../../src/ui/ref';
 
 // the pop reads only which documents are cached, and the name's timers
 const store = { ...realTime, get: () => ({ cached: {} }), subscribe: () => () => {} } as unknown as Store;
-const S = (doc: string, loc: string, quote?: string) => ({ doc, loc, docId: `doc_${doc}`, ...(quote === undefined ? {} : { quote }) });
+const S = (doc: string, loc: string, quote?: string) => ({
+  doc,
+  loc,
+  docId: `doc_${doc}`,
+  ...(quote === undefined ? {} : { quote }),
+});
 const pop = (sources: ReturnType<typeof S>[], onMore?: () => void) => {
   const host = document.createElement('div');
-  render(<StoreContext.Provider value={store}><Ref text="the phrase" sources={sources} onMore={onMore} /></StoreContext.Provider>, host);
+  render(
+    <StoreContext.Provider value={store}>
+      <Ref text="the phrase" sources={sources} onMore={onMore} />
+    </StoreContext.Provider>,
+    host,
+  );
   return host;
 };
 

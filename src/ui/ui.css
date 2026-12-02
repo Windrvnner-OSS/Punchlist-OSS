@@ -96,7 +96,10 @@ a.flagrow{text-decoration:none;color:inherit}
 .ref .pop i.psrc{display:flex;flex-direction:row;align-items:center;overflow:visible;color:var(--ink)}
 /* a source row: the document in ink, its places in the faintest ink; the places give way first when the row is long */
 .ref .pop i.psrc>.docnm{flex:none;max-width:72%}
-.ref .pop .pquote{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;overflow-wrap:anywhere;margin:0 0 4px;font-size:12px;line-height:1.4;color:var(--ink-2)}
+.ref .pop .pquote{
+  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;overflow-wrap:anywhere;
+  margin:0 0 4px;font-size:12px;line-height:1.4;color:var(--ink-2);
+}
 .ref .pop i.psrc .loc{flex:0 1 auto;min-width:0;white-space:pre;overflow:hidden;text-overflow:ellipsis;color:var(--ink-3)}
 /* the pop's action under a rule; the bridge spans exactly the gap to the phrase (below it, or above for a pop placed above), keeping the pop while the pointer crosses */
 .ref .pop u.pfoot{cursor:pointer;margin-top:4px;padding-top:8px;border-top:1px solid var(--line)}

@@ -46,8 +46,12 @@ for (const [width, height] of [[1280, 736], [1024, 640]]) {
       const box = quote.getBoundingClientRect();
       const style = getComputedStyle(quote);
       return {
-        text: quote.textContent, lines: Math.round(box.height / parseFloat(style.lineHeight)), clipped: quote.scrollHeight > quote.clientHeight + 1,
-        inside: box.left >= pop.left && box.right <= pop.right && box.bottom <= pop.bottom, size: style.fontSize, color: style.color,
+        text: quote.textContent,
+        lines: Math.round(box.height / parseFloat(style.lineHeight)),
+        clipped: quote.scrollHeight > quote.clientHeight + 1,
+        inside: box.left >= pop.left && box.right <= pop.right && box.bottom <= pop.bottom,
+        size: style.fontSize,
+        color: style.color,
       };
     });
     const name = `${scheme}-${width}x${height}`;
