@@ -35,7 +35,7 @@ import { pdfLook, pdfPages, shortExt, type Converter, type ConvertInfo, type Cha
 import { parseCsv, sheetPart, windowsPath, type Sheet } from '../domain/sheets';
 import { decodeText } from '../domain/textEncoding';
 import { countInto, mostUsed, topWords } from './words';
-import { countWords, WordTally, type WordIndex } from './wordIndex';
+import { countPages, countWords, WordTally, type WordIndex } from './wordIndex';
 import { eachCsvCell } from './csvFile';
 import { DIRECT } from './officeText';
 import { readDirect } from './directRead';
@@ -685,10 +685,10 @@ export function nodeDocuments(o: DocumentsOptions) {
    * The words a document read as a PDF uses most, added to this PC's word index; undefined when its text could not be
    * read, which is not the same as having none (#1056).
    */
-  function lookWords(dealId: string, docId: string, look: { text: string | undefined; first: string }) {
-    if (look.text === undefined) return undefined;
-    o.index?.add(dealId, docId, countWords(look.text, look.first));
-    return topWords(look.text);
+  function lookWords(dealId: string, docId: string, look: { texts: string[] | undefined }) {
+    if (look.texts === undefined) return undefined;
+    o.index?.add(dealId, docId, countPages(look.texts));
+    return topWords(look.texts.join('\n'));
   }
   /**
    * A paged document read as a PDF: its pages, its words (`lookWords`), and what converting it
