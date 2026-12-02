@@ -26,6 +26,8 @@ export const withPlaces = (text: string, ids: string[], sources: Source[]) =>
 export class AgentRun {
   /** every document a model was given in this conversation: what may be cited */
   readonly opened: Sent[] = [];
+  /** every question a model was shown in this conversation, by id: the only ones its answers may name (#1665) */
+  readonly questionsShown = new Set<string>();
   /** those given in this run: what "N of M documents searched" counts */
   readonly touched = new Set<Sent>();
   /**
@@ -70,7 +72,9 @@ export class AgentRun {
     readonly progress: Run,
     readonly pages: { width: number; searchPage: number; chars: number; limit: number },
   ) {
-    if (kit.talk) this.keepOpened(question.thread?.opened ?? []);
+    if (!kit.talk) return;
+    this.keepOpened(question.thread?.opened ?? []);
+    for (const id of question.thread?.questions ?? []) this.questionsShown.add(id);
   }
 
   /**
