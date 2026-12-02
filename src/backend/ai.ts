@@ -47,7 +47,8 @@ import { overlongText } from './overlongText';
 import { reasonedTries, unusableSaid } from './retryReason';
 import { rewordPrompt } from './rewordPrompt';
 import { withoutMarkers } from '../domain/cite';
-import { failedWith, ok, fail, rejected, signedOut, type Failure, type Result } from '../domain/result';
+import { settledRepository } from './settledRepository';
+import { failedWith, ok, fail, settled, rejected, signedOut, type Failure, type Result } from '../domain/result';
 import type { AiService, Repository, CheckSummary, CheckState, DealProgress, ChecklistRow, PhraseItem } from '../ports';
 import { WORKSTREAMS, CHECK_REASON, type Provenance, type Question, type Source } from '../domain/model';
 import { replyOfCall, type ConverseInput, type Conversed, type ModelService } from './service';
@@ -766,7 +767,8 @@ function unreadChecks<Args extends unknown[], Value>(read: (...args: Args) => Pr
   };
 }
 
-export function nodeAi(o: AiOptions) {
+export function nodeAi(options: AiOptions) {
+  const o = { ...options, repo: settledRepository(options.repo) };
   const clock = o.clock ?? (() => new Date().toISOString());
   const L = control.limits;
   const width = o.width ?? L.docsPerCall;
@@ -1616,12 +1618,7 @@ export function nodeAi(o: AiOptions) {
    */
   async function changesOf(dealId: string, id: string, docId: string, share: ChangeShare): Promise<string[]> {
     if (!o.docs.changes) return [];
-    let r: Result<ChangeList>;
-    try {
-      r = await o.docs.changes(dealId, docId);
-    } catch {
-      return [];
-    }
+    const r = await settled(() => o.docs.changes!(dealId, docId));
     if (!r.ok || !r.value.passages.length) return [];
     const passages = r.value.passages;
     const listed = Math.floor(passages.length / 2 ** share.halvings);

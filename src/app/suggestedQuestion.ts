@@ -3,6 +3,7 @@
  * question it may address, and the card under the answer shows it until a person uses it or puts it away.
  * `answered` is the texts of the conversation's answers, as they leave it (conversations.ts `answerText`).
  */
+import { settled } from './settled';
 import { dealQuestions, type Message, type State } from './state';
 import type { Store } from './store';
 
@@ -16,7 +17,8 @@ export async function proposeQuestion(
   const ai = store.services.ai;
   const open = openToSuggest(store.get(), dealId, answered);
   if (!ai.suggestQuestion || !open.length) return;
-  const r = await ai.suggestQuestion({ dealId, answer, questions: open.map(({ id, text }) => ({ id, text })) });
+  const questions = open.map(({ id, text }) => ({ id, text }));
+  const r = await settled(() => ai.suggestQuestion!({ dealId, answer, questions }));
   if (!r.ok) return;
   // a question may have been edited or closed while the model read it: a proposal is for its text as asked
   const proposals = [...new Set(r.value)].flatMap((id) => {

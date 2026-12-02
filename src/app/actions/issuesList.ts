@@ -9,13 +9,14 @@ import type { Store } from '../store';
 import { hasWords, ImportPath, isPosition, NOT_IN_PREVIEW, recordedUndo } from './importParts';
 import { loadedDeal } from './loadedDeal';
 
-const { dealId, points } = ImportIssuesListInput.shape;
+const { points } = ImportIssuesListInput.shape;
+const dealId = z.string().min(1).describe('The id of a deal');
 
 /** One point as the model read it: the command's own fields, and the finding or earlier point it repeats. */
 const IssuePointInput = points.element.pick({ n: true, text: true, title: true, workstream: true }).extend({
   same: z.union([
     z.object({ finding: z.string().describe('The id of the existing finding the point repeats') }),
-    z.object({ point: z.number().int().nonnegative().describe('The position of the earlier point it repeats') }),
+    z.object({ point: z.number().describe('The position of the earlier point it repeats') }),
   ]).optional().describe('The finding or the earlier point this point repeats'),
 });
 
@@ -38,9 +39,9 @@ const PreviewInput = z.union([
 const ApplyInput = z.object({
   dealId,
   doc: DocumentRefInput.describe('The list\'s file, as the preview returned it'),
-  points: z.array(IssuePointInput).min(1, NOTHING_TO_IMPORT)
+  points: z.array(IssuePointInput)
     .describe('The list\'s points, as the preview returned them'),
-  separate: z.array(z.number().int().nonnegative()).optional()
+  separate: z.array(z.number()).optional()
     .describe('The positions of points to keep as findings of their own, whatever they repeat'),
 });
 
@@ -77,8 +78,6 @@ export const PreviewIssuesList = defineAction({
   confirms: false,
   input: PreviewInput,
   async run(store, input) {
-    // run() bypasses schema parsing, so the paste is checked here too
-    if ('text' in input && !hasWords(input.text)) return fail(rejected(NOTHING_TO_IMPORT));
     const loaded = await loadedDeal(store, input.dealId);
     if (!loaded.ok) return loaded;
     // like the window, reading the list attaches it to the deal as a file of its own
@@ -101,7 +100,6 @@ export const ApplyIssuesList = defineAction({
   async run(store, input) {
     const loaded = await loadedDeal(store, input.dealId);
     if (!loaded.ok) return loaded;
-    // run() bypasses schema parsing, so the one-point minimum is checked here too
     if (!input.points.length) return fail(rejected(NOTHING_TO_IMPORT));
     if (!inPreview(input)) return fail(rejected(NOT_IN_PREVIEW));
     const list = { doc: input.doc, points: input.points };

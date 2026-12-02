@@ -1,11 +1,13 @@
 import { Operation } from '../domain/model';
 import { fail, ok, type Result } from '../domain/result';
+import type { Loaded, Repository, Transaction } from '../ports';
+import { settled } from './settled';
 import type { Store } from './store';
 
 export const dialogReportsFailure = { quietRefusal: () => true };
 
 export async function findQaImportStep(store: Store, key: string, command: string) {
-  const read = await store.services.repo.list('op');
+  const read = await settled(() => store.services.repo.list('op'));
   if (!read.ok) return read;
   const matching = read.value.flatMap((loaded) => {
     const parsed = Operation.safeParse(loaded.envelope.data);
@@ -22,17 +24,63 @@ export async function resumeQaImportStep(
   const found = key ? await findQaImportStep(store, key, command) : ok(undefined);
   if (!found.ok) return found;
   const operation = found.value;
-  if (operation?.state === 'succeeded') return store.refreshCommittedImportStep(operation);
+  if (operation?.state === 'succeeded') return settled(() => store.refreshCommittedImportStep(operation));
   if (operation?.state === 'discarded') {
     return fail({ kind: 'rejected', message: 'This import was discarded. Start over or choose another file.' });
   }
-  const result = operation ? await store.retryOp(operation.id, dialogReportsFailure) : await fresh();
-  if (!result) return stillRunningImport();
+  const result = await settled(async () => {
+    const sent = operation ? await store.retryOp(operation.id, dialogReportsFailure) : await fresh();
+    return sent ?? stillRunningImport();
+  });
   if (!result.ok) return result;
-  const settled = operation && store.get().ops[operation.id];
-  return settled?.state === 'succeeded' ? store.refreshCommittedImportStep(settled) : ok(undefined);
+  const recorded = operation && store.get().ops[operation.id];
+  return recorded?.state === 'succeeded' ? settled(() => store.refreshCommittedImportStep(recorded)) : ok(undefined);
 }
 
 export function stillRunningImport() {
   return fail({ kind: 'rejected', message: 'This import is still running. Retry after it finishes.' });
+}
+
+
+/** Retire unfinished work without touching a live write or releasing its correlation early. */
+export function retireImportOperation(
+  operation: Operation, abandon: boolean,
+  status: {
+    failedHere: boolean;
+    live(): boolean;
+    rerunning: boolean;
+    now(): string;
+  },
+): Operation | undefined {
+  if (operation.state === 'interrupted' && !abandon) return;
+  if (operation.state === 'pending' && (!abandon || (status.live() && !status.failedHere))) return;
+  if (abandon && status.rerunning) return;
+  if (!abandon) return { ...operation, idempotencyKey: undefined };
+  return { ...operation, state: 'discarded', settledAt: status.now() };
+}
+
+export async function releaseImportJournal(
+  repo: Repository, key: string, abandon: boolean,
+  row: {
+    parse(loaded: Loaded): Operation | null;
+    revise(operation: Operation): Operation | undefined;
+  },
+): Promise<Result<Record<string, Operation> | null>> {
+  const read = await settled(() => repo.list('op'));
+  if (!read.ok) return read;
+  const writes: Transaction['writes'] = [];
+  const released: Record<string, Operation> = {};
+  for (const loaded of read.value) {
+    const operation = row.parse(loaded);
+    if (operation?.idempotencyKey !== key) continue;
+    // Keep the outcome linked until the kept file is durably gone.
+    if (abandon && ['succeeded', 'discarded'].includes(operation.state)) continue;
+    const next = row.revise(operation);
+    if (!next) return ok(null);
+    writes.push({ kind: 'op', id: operation.id, data: next, expectedRev: loaded.rev });
+    released[operation.id] = next;
+  }
+  if (!writes.length) return ok(released);
+  const result = await settled(() => repo.transaction({ writes }));
+  return result.ok ? ok(released) : result;
 }

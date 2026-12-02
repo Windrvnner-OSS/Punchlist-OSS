@@ -1,3 +1,4 @@
+import { settled } from './settled';
 import { CreateDeal } from './commands/deals';
 import { createdRecord } from './createdRecord';
 import { addDealFolders, folderListed, patchDealForm, type DealForm } from './dealFolders';
@@ -8,8 +9,9 @@ import type { Deal } from '../domain/model';
 /** The data-room comparison is advisory. A refused read still allows the name and counterparty match. */
 export async function findDealTwin(store: Store, form: Pick<DealForm, 'name' | 'counterparty' | 'folders'>) {
   const { folders } = form;
+  const folderPaths = folders.map(({ path }) => path);
   const room = folders.length && store.services.docs.sameRoom
-    ? await store.services.docs.sameRoom(folders.map(({ path }) => path), Object.keys(store.get().deals))
+    ? await settled(() => store.services.docs.sameRoom!(folderPaths, Object.keys(store.get().deals)))
     : null;
   const twin = likelyTwin(store.get(), form, room?.ok ? room.value : []);
   if (!twin) return null;
@@ -101,7 +103,7 @@ async function takeTypedPath({ form, existing, typed, addPath, typedTaken }: Dea
 /** Keep the snapshot taken at the first confirmation, while later edits can still land on another PC. */
 export async function openDeleteDeal(store: Store, dealId: string) {
   store.ui({ deleteDeal: { dealId, typed: '', error: '' } });
-  const result = await store.services.repo.seen?.();
+  const result = store.services.repo.seen && await settled(() => store.services.repo.seen!());
   const dialog = store.get().ui.deleteDeal;
   if (result?.ok && dialog?.dealId === dealId && !dialog.seen) {
     store.ui({ deleteDeal: { ...dialog, seen: result.value } });

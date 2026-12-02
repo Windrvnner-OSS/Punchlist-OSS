@@ -294,6 +294,21 @@ describe('the checklist import undo on a general list of 300 items and 3 deals',
     expect(dealItems(app.store)).toEqual([]);
   });
 
+  it('undoes nothing when the shared list cannot be read', async () => {
+    const app = await firmApp();
+    const { opIds } = await applied(app);
+    const before = dealItems(app.store);
+    const get = app.repo.get.bind(app.repo);
+    vi.spyOn(app.repo, 'get').mockImplementation(async (kind, id) => {
+      if (kind === 'firmList') throw new Error('The list read was interrupted');
+      return get(kind, id);
+    });
+    const result = await UndoChecklistImport.run(app.store, { opIds });
+    expect(refusal(result)).toEqual({ kind: 'failed', message: 'The list read was interrupted' });
+    expect(dealItems(app.store)).toEqual(before);
+    expect(firmOf(app.store.get().firmList).lists).toHaveLength(1);
+  });
+
   it('undoes nothing, and says so, when the list changed since', async () => {
     const app = await firmApp();
     const { opIds } = await applied(app);

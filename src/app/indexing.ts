@@ -3,6 +3,7 @@
  * While indexing is under way the progress is only shown (state.indexing); nothing is written. The deal
  * record is written once, through a command, when indexing finishes. Stops when the deal disappears.
  */
+import { settled } from './settled';
 import type { Store } from './store';
 import type { Result } from '../domain/result';
 import { RecordIndexingProgress } from './commands/deals';
@@ -217,7 +218,7 @@ export async function beginIndexing(
   // the deal has gone (a Retry pressed on a notice that outlived it): nothing is started for it
   if (!store.get().deals[dealId]) return undefined;
   stalled(store, dealId, false);
-  const r = await store.services.docs.index(dealId, folders);
+  const r = await settled(() => store.services.docs.index(dealId, folders));
   if (!store.get().deals[dealId]) return undefined;
   if (!r.ok) {
     // not started: say so on the deal, where Resume stays after the toast has gone
@@ -280,7 +281,7 @@ export async function watchIndexing(store: Store, dealId: string, opts: { wanted
   let tries = 0; let lastGot = -1; let waitFirst = !!opts.wanted; let why: Why = opts.why ?? 'retry';
   try {
     while (store.get().deals[dealId]) {
-      const p = await store.services.docs.poll(dealId);
+      const p = await settled(() => store.services.docs.poll(dealId));
       if (!store.get().deals[dealId]) return;
       if (!p.ok) { await new Promise((r) => setTimeout(r, 2000)); continue; }
       const d = store.get().deals[dealId];
@@ -295,7 +296,8 @@ export async function watchIndexing(store: Store, dealId: string, opts: { wanted
         lastGot = got;
         if (waitFirst) { waitFirst = false; stalled(store, dealId, true); waiting(store, dealId, why); await sleep(dealId, retryWait(tries++)); continue; }
         const left = liveFolders(store.get(), d).filter((f) => f.indexed < f.files);
-        const r = await store.services.docs.index(dealId, unknown ? opts.wanted! : left.length ? left : d.folders);
+        const folders = unknown ? opts.wanted! : left.length ? left : d.folders;
+        const r = await settled(() => store.services.docs.index(dealId, folders));
         waitFirst = true; why = !r.ok && away(r.error.kind) ? 'away' : 'retry';
         if (r.ok) { waiting(store, dealId, null); stalled(store, dealId, false); }
         continue;

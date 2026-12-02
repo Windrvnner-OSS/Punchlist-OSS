@@ -52,7 +52,6 @@ afterEach(() => {
   process.off('unhandledRejection', noteUnhandled);
 });
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
-
 const updatedProposal = { sheet: 'Updated review', headerRow: 1, fields: { text: 'Question' } };
 
 /** A 2,000-question workbook with the question in column 2 of its second sheet. */
@@ -548,12 +547,11 @@ describe('releasing a kept Q&A import', () => {
     const choices = {
       mapping: table.mapping, path, mode: 'merge' as const, answered: false, makeLog: false, touched: false,
     };
-    const repo = made.store.services.repo;
-    const list = repo.list.bind(repo);
-    repo.list = async (...args) => {
-      if (args[0] === 'op') throw new Error('release rejected');
-      return list(...args);
-    };
+    const release = made.store.releaseImportResult.bind(made.store);
+    vi.spyOn(made.store, 'releaseImportResult').mockImplementation((...args) => {
+      vi.spyOn(made.store.services.repo, 'list').mockRejectedValueOnce(new Error('release rejected'));
+      return release(...args);
+    });
     const rows = prepareImport(table.rows, table.mapping).rows;
     const submitted = await submitQaImport(made.store, dealId, { table, choices }, rows);
     expect(submitted.ok === false && submitted.error.message).toBe('release rejected');

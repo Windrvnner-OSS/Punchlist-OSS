@@ -110,7 +110,7 @@ async function followRun(store: Store, dealId: string): Promise<Outcome> {
   for (;;) {
     const d = store.get().deals[dealId];
     if (!d || d.stage !== 'ready') return 'notLooked';
-    const p = await docs.poll(dealId);
+    const p = await settled(() => docs.poll(dealId));
     if (!p.ok) {
       if (++failures >= MAX_FAILED_POLLS) return 'gaveUp';
       await wait(FOLDER_CHECK.poll);

@@ -5,6 +5,7 @@
  * first, where the person picks Word or PDF, so canceling it costs nothing; then the deal's button spins while the memo
  * is made and written. Nothing is changed by it.
  */
+import { settled } from './settled';
 import type { Store } from './store';
 import { DEAL_LOAD_FAILED } from './dealLoadFailed';
 import { dealFindings, dealQuestions, FIRM, type State } from './state';
@@ -41,11 +42,10 @@ const PDF = { label: 'PDF', ext: 'pdf' };
 type MemoWrite = { id: string; bytes: Uint8Array; name: string; kind: typeof WORD };
 
 async function writeMemo(store: Store, memo: MemoWrite): Promise<Result<SavedFile>> {
-  try {
-    return await store.services.fs.writePicked!(memo.id, memo.bytes);
-  } catch (error) {
-    return failedWith('Couldn’t save the file', error);
-  }
+  return settled(
+    () => store.services.fs.writePicked!(memo.id, memo.bytes),
+    (error) => failedWith('Couldn’t save the file', error),
+  );
 }
 
 /** Load the memo's records and checklist before asking for its summary (#1618). */
@@ -55,7 +55,7 @@ async function memoSummary(store: Store, dealId: string) {
   if (reading.dealLoad[dealId] !== 'loaded') return fail({ kind: 'unreachable', message: DEAL_LOAD_FAILED });
   const checklistFailure = reading.checklistFailures[dealId];
   if (checklistFailure) return fail({ kind: 'failed', message: checklistFailure });
-  return store.services.ai.memo!(dealId);
+  return settled(() => store.services.ai.memo!(dealId));
 }
 
 /** Ask where to save the memo, then make it there. `writing` receives the converted bytes before the picked write. */
@@ -71,7 +71,7 @@ export async function makeMemo(
   const name = safeFileName(`${at.name} deal memo`);
   // the dialog first: nothing is asked of the model until the person has said where it goes
   const two = sheets.document && fs.pickSave && fs.writePicked;
-  const pick = two ? await fs.pickSave!(name, [WORD, PDF]) : null;
+  const pick = two ? await settled(() => fs.pickSave!(name, [WORD, PDF])) : null;
   if (pick && !pick.ok) return pick;
   if (pick && !pick.value) return ok('canceled');
   working();
@@ -88,7 +88,8 @@ export async function makeMemo(
   const fodt = memoDocument(content, AI_LABEL);
   // without LibreOffice (the browser stand-in) the memo is saved as the OpenDocument text it was laid out as
   if (!sheets.document) return fs.save(`${name}.fodt`, new TextEncoder().encode(fodt), 'application/vnd.oasis.opendocument.text');
-  const made = await sheets.document(fodt); if (!made.ok) return made;
+  const made = await settled(() => sheets.document!(fodt));
+  if (!made.ok) return made;
   if (pick?.value) {
     const { id, ext } = pick.value;
     const kind = ext === 'pdf' ? PDF : WORD;
@@ -115,7 +116,7 @@ const pendingMemos = new WeakMap<Store, PendingMemo[]>();
 
 async function chooseMemoDestination(store: Store, memo: MemoWrite): Promise<Result<MemoWrite | null>> {
   try {
-    const picked = await store.services.fs.pickSave!(memo.name, [memo.kind]);
+    const picked = await settled(() => store.services.fs.pickSave!(memo.name, [memo.kind]));
     if (!picked.ok) return picked;
     return ok(picked.value ? { ...memo, id: picked.value.id } : null);
   } catch (error) {

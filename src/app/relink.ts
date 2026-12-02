@@ -29,7 +29,7 @@ const notices = new WeakMap<Store, number>();
 
 /** Ask the backend where the folders are now; keep what is missing for the Overview and the dialog. Null when it could not be asked. */
 export async function lookAgain(store: Store): Promise<FolderSearch | null> {
-  const r = await store.services.docs.findFolders(dealIds(store));
+  const r = await settled(() => store.services.docs.findFolders(dealIds(store)));
   if (!r.ok) return null;
   store.ui({ missingFolders: toLocate(r.value) ? r.value : null });
   if (!r.value.missing) notice(store, 0);
@@ -55,7 +55,7 @@ export function lookForFolders(store: Store): () => void {
     const until = Date.now() + FOLDER_TIMING.wait;
     for (;;) {
       if (stopped) return;
-      const r = await store.services.docs.findFolders(dealIds(store));
+      const r = await settled(() => store.services.docs.findFolders(dealIds(store)));
       if (stopped) return;
       if (r.ok && !toLocate(r.value)) { store.ui({ missingFolders: null }); return; }
       if (Date.now() >= until) {
@@ -117,7 +117,8 @@ export function locateFoldersView(state: Pick<State, 'deals' | 'ui'>) {
 /** A person points `top` at a folder they pick on this PC; what it finds is listed, not yet used. */
 export async function locate(store: Store, top: string) {
   const pick = store.services.fs.pickFolders; if (!pick) return;
-  const chosen = await pick(); if (!chosen.ok || !chosen.value.length) return;
+  const chosen = await settled(() => pick());
+  if (!chosen.ok || !chosen.value.length) return;
   const picked = chosen.value[0];
   const set = (x: Partial<NonNullable<ReturnType<Store['get']>['ui']['locate']>>) => { const l = store.get().ui.locate; if (l) store.ui({ locate: { ...l, ...x } }); };
   set({ busy: true, error: '' });

@@ -6,6 +6,7 @@
  *
  * One install id is used throughout: the repository's, kept in the PC's local folder (install.json).
  */
+import { settled } from '../domain/result';
 import fs from 'node:fs';
 import path from 'node:path';
 import { LogRepository } from './logRepository';
@@ -105,7 +106,8 @@ export function composeBackend(o: BackendOptions): Backend {
   const track = (p: Promise<unknown>) => { running.add(p); void p.finally(() => running.delete(p)); };
   // where a deal's folders are, as its record lists them
   const folders = async (dealId: string): Promise<string[]> => {
-    const r = await repo.get('deal', dealId); const d = r.ok ? (r.value?.envelope.data as { folders?: { path: string }[] } | undefined) : undefined;
+    const r = await settled(() => repo.get('deal', dealId));
+    const d = r.ok ? r.value?.envelope.data as { folders?: { path: string }[] } | undefined : undefined;
     return (d?.folders ?? []).map((f) => f.path);
   };
   const foldersNow = (dealId: string): string[] | null => {

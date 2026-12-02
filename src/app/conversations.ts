@@ -12,7 +12,7 @@ import type { Store } from './store';
 import { followResearch } from './chatResearch';
 import { settled } from './settled';
 import { readPage } from './actions/readCitedPage';
-import { addPasted } from './pastedQuestions';
+import { addTaken } from './pastedQuestions';
 import { dealQuestions, type State, type Message, myDeals } from './state';
 import { docKey, ownFilesId, type Question, type Source } from '../domain/model';
 import { CreateQuestion, UseAsResponse } from './commands/questions';
@@ -285,7 +285,10 @@ export async function retry(store: Store, scope: Scope, messageId: string) {
 }
 
 /** The person stops an answer being worked on: it comes back at once from what was found so far. */
-export async function stopAnswer(store: Store, messageId: string) { try { await store.services.ai.stop?.(messageId); } catch { /* the answer carries on and comes back as usual */ } }
+export async function stopAnswer(store: Store, messageId: string) {
+  const ai = store.services.ai;
+  if (ai.stop) await settled(() => ai.stop!(messageId));
+}
 
 async function answer(store: Store, scope: Scope, messageId: string, text: string, prior: Message[], attachments: { doc: string; docId: string }[]) {
   const key = convKey(scope); const ai = store.services.ai;
@@ -308,17 +311,10 @@ async function answer(store: Store, scope: Scope, messageId: string, text: strin
   // apply only to the message this request was made for, if it is still pending
   const stillPending = () => (store.get().threads[key] ?? []).some((m) => m.id === messageId && m.state === 'pending');
   if (!stillPending()) return;
-  if (r.ok && scope.kind === 'deal') await addTaken(store, scope.dealId, r.value.questions ?? [], messageId);
-  if (!stillPending()) return;                           // the conversation changed while the questions were added
   const list = store.get().threads[key] ?? [];
   store.setThread(key, list.map((m) => (m.id !== messageId ? m : answered(store, scope, m, r))));
+  if (r.ok && scope.kind === 'deal') await addTaken(store, scope.dealId, r.value.questions ?? [], messageId);
   if (r.ok) await proposeFor(store, scope, messageId);
-}
-
-/** The questions the model took from a paste are added now that its answer is good: one import, one Undo. */
-async function addTaken(store: Store, dealId: string, texts: string[], messageId: string) {
-  const result = await addPasted(store, dealId, texts, messageId);
-  if (!result.ok && result.error.kind === 'invalid') store.toast(result.error.message, 'warn');
 }
 
 /** Once an answer on a deal's or a finding's conversation finishes, the model proposes an open question (#1120). */

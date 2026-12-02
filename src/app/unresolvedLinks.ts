@@ -1,3 +1,4 @@
+import { settled } from './settled';
 import type { Question } from '../domain/model';
 import { control } from '../control';
 import { askedMatcher, reaches, type Share } from '../domain/askedMatch';
@@ -100,7 +101,7 @@ export function askedCandidates(
 export async function confirmedLinks(ai: AiService, dealId: string, candidates: AskedCandidate[]) {
   if (!candidates.length || !ai.covers) return [];
   const checks = candidates.map(({ point, q }) => ({ point: pointText(point), question: q.text }));
-  const verdicts = await ai.covers({ dealId, checks }).catch(() => undefined);
+  const verdicts = await settled(() => ai.covers!({ dealId, checks }));
   if (!verdicts?.ok) return [];
   const confirmed = candidates.filter((_, index) => verdicts.value[index] === true);
   return confirmed.map(({ point, q }) => ({ point: point.key, q }));

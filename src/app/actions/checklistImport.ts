@@ -18,7 +18,7 @@ import { settled } from '../settled';
 import type { Store } from '../store';
 import { firmOf, FirmLayerList, ListItem, type Layer } from '../../domain/checklist';
 import { fail, ok, rejected } from '../../domain/result';
-import { hasWords, ImportPath, isPosition, NOT_IN_PREVIEW } from './importParts';
+import { ImportPath, isPosition, NOT_IN_PREVIEW } from './importParts';
 
 const { layer, name, file } = FirmLayerList.shape;
 
@@ -26,7 +26,7 @@ const PreviewTarget = z.object({ layer, name: name.optional() });
 const PreviewInput = z.union([
   PreviewTarget.extend({ path: ImportPath }),
   PreviewTarget.extend({
-    text: z.string().refine(hasWords, LIST_HAS_NO_ITEMS).describe('The checklist, pasted as text'),
+    text: z.string().describe('The checklist, pasted as text'),
   }),
 ]);
 
@@ -36,7 +36,7 @@ const RewordingInput = z.object({
   earlier: z.boolean().optional().describe('True when a person took this wording when the list was last brought in'),
 });
 
-const positions = (what: string) => z.array(z.number().int().nonnegative()).optional().describe(what);
+const positions = (what: string) => z.array(z.number()).optional().describe(what);
 
 const ApplyInput = z.object({
   layer,
@@ -93,7 +93,6 @@ export const PreviewChecklistImport = defineAction({
   confirms: false,
   input: PreviewInput,
   async run(store, input) {
-    // run() bypasses schema parsing, so the paste is checked here too
     const source = await checklistSource(store, input);
     if (!source.ok) return source;
     const { target, choices, refused } = destination(store, input);
@@ -130,7 +129,6 @@ export const ApplyChecklistImport = defineAction({
   confirms: false,
   input: ApplyInput,
   async run(store, input) {
-    // run() bypasses schema parsing, and a position out of the preview would be ignored or bring in no wording
     if (!inPreview(input)) return fail(rejected(NOT_IN_PREVIEW));
     const review = { items: input.items, rewords: input.rewords ?? [] };
     const { items } = checklistSelection(review, new Set(input.remove), new Set(input.useReword));

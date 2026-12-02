@@ -211,7 +211,9 @@ const rows = (): Row[] => {
     noDeal(ExportFindings, { ...gone, status: 'all', workstream: '', reviewedOnly: false }),
     noDeal(ExportQuestions, { ...gone, status: 'all', workstream: '', askedBy: ['Counsel'] }),
     noDeal(UpdateQaLog, gone),
-    noDeal(KeepImportedLog, gone),
+    noDeal(KeepImportedLog, {
+      ...gone, path: 'C:/Deal/Questions.xlsx', sheet: 'Log', headerRow: 1, columns: [], mapping: {}, rows: [],
+    }),
     onDeal(ExportFindings, 'no finding matches the filter', NOT_OFFERED, async ({ made, dealId }) =>
       refusal(await ExportFindings.run(made.store, {
         dealId, status: 'all', workstream: 'No such workstream', reviewedOnly: false,

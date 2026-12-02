@@ -180,7 +180,7 @@ async function unsendableOf(store: Store, dealId: string, docIds: string[]): Pro
   const recovery = attachmentRecovery.get(store);
   const hadCarry = recovery?.waiting(dealId);
   await recovery?.run(dealId);
-  const first = await docs.unsendable(dealId, docIds);
+  const first = await settled(() => docs.unsendable!(dealId, docIds));
   if (first.ok && !first.value.length) return [];
   if (recovery?.waiting(dealId)) return 'recovering';
   // If the folder could not be checked, the send reports a failure itself.
@@ -197,7 +197,7 @@ async function carryFromRecoveredSource(store: Store, recovery: AttachmentRecove
   if (found.state === 'unknown') return 'recovering';
   if (found.state === 'none') return missing;
   await recovery.queue(found.id, dealId);
-  const again = await store.services.docs.unsendable!(dealId, missing);
+  const again = await settled(() => store.services.docs.unsendable!(dealId, missing));
   if (recovery.waiting(dealId) && (!again.ok || again.value.length)) return 'recovering';
   return again.ok ? again.value : missing;
 }

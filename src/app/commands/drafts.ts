@@ -5,6 +5,7 @@
  * so a late or superseded response can never land on a question that moved on. A draft remembers
  * the wording it answered; once the wording changes it is stale and can only be redrafted or discarded.
  */
+import { settled } from '../settled';
 import { TEXT_MAX } from '../../domain/importExport';
 import { z } from 'zod';
 import { define } from '../command';
@@ -48,7 +49,7 @@ export const RequestDraft = define({
       upserts: [{ kind: 'question', record: next, expectedRev: q.rev }],
       audit: [],
       effect: async (services) => {
-        const r = await services.ai.draft({ dealId, questionId, questionText: text });
+        const r = await settled(() => services.ai.draft({ dealId, questionId, questionText: text }));
         return { command: 'ApplyDraft', input: { dealId, questionId, requestOpId, result: r.ok ? r.value : { status: 'failed', error: r.error.message } } };
       },
     });

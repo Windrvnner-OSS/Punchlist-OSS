@@ -1,3 +1,4 @@
+import { settled } from '../settled';
 import { z } from 'zod';
 import { control } from '../../control';
 import { define } from '../command';
@@ -299,7 +300,7 @@ export const Reassess = define({
     return ok({
       dealId: f.dealId, upserts: [], audit: [],
       effect: async (services) => {
-        const r = await services.ai.reassess({ dealId, findingId });
+        const r = await settled(() => services.ai.reassess({ dealId, findingId }));
         return { command: 'ApplyReassessment', input: { dealId, findingId, requestOpId, from, result: r.ok ? r.value : { error: 'Couldn’t update the finding. Nothing was changed.' } } };
       },
     });

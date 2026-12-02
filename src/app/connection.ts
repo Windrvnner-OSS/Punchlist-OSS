@@ -119,7 +119,13 @@ export class SignInConnection {
   private readStatus() {
     // A later tick can get through a stalled status call. A slow reply still counts until a newer result is shown.
     const request = ++this.lastStatusRequest;
-    return this.signin.status().then((result) => {
+    let status: ReturnType<AiSignIn['status']>;
+    try {
+      status = this.signin.status();
+    } catch {
+      return;
+    }
+    return status.then((result) => {
       if (!this.active || request <= this.ignoreStatusThrough || !result.ok) return;
       // Once signed in, ignore all outstanding replies from this round of polling.
       this.ignoreStatusThrough = result.value.signedIn ? this.lastStatusRequest : request;
@@ -139,7 +145,7 @@ export class SignInConnection {
 
   signIn = async () => {
     this.form.update({ error: null });
-    const result = await this.signin.signIn();
+    const result = await settled(() => this.signin.signIn());
     if (!result.ok) {
       this.form.update({ error: { message: result.error.message, away: false } });
     } else if (!this.onSignedIn) {
@@ -218,7 +224,7 @@ export class SharedFolderConnection {
     if (this.looking) return;
     this.looking = true;
     try {
-      const result = await this.place.get();
+      const result = await settled(() => this.place.get());
       if (!this.active || !result.ok) return;
       const before = onlyFolder(this.get().status);
       this.form.update({ status: result.value });
@@ -234,7 +240,7 @@ export class SharedFolderConnection {
 
   pick = async () => {
     this.form.update({ error: '' });
-    const result = await this.place.pick();
+    const result = await settled(() => this.place.pick());
     if (!result.ok) this.form.update({ error: result.error.message });
     else if (result.value) this.form.update({ picked: result.value });
   };
@@ -259,7 +265,7 @@ export async function startupConnection(
   onSignedIn: () => void,
 ): Promise<StartupConnection> {
   const { signin, place } = services;
-  const status = signin ? await signin.status().catch(() => null) : null;
+  const status = signin ? await settled(() => signin.status()) : null;
   if (signin && status?.ok && status.value.firstSetup && !status.value.signedIn) {
     return { stage: 'signin', form: new SignInConnection(signin, onSignedIn) };
   }

@@ -2,6 +2,7 @@
  * What the backend gives the third-party reports sweep (reports.ts): the deal's findings as the sweep compares a report
  * with them, the writes it makes to them, the documents it may read, and when it runs.
  */
+import { settled } from '../domain/result';
 import type { Repository } from '../ports';
 import type { Source } from '../domain/model';
 import type { DocRecord } from './documents';
@@ -21,9 +22,9 @@ const failed = (r: { ok: false; error: { message: string } }) => new Error(r.err
 
 /** The deal's findings, open, closed and deleted, as a report's issues are compared with them. Throws when unread. */
 export async function knownFindings(repo: Repository, dealId: string): Promise<Known[]> {
-  const held = await repo.list('finding', dealId);
+  const held = await settled(() => repo.list('finding', dealId));
   if (!held.ok) throw failed(held);
-  const notes = await repo.list('tombstone', dealId);
+  const notes = await settled(() => repo.list('tombstone', dealId));
   if (!notes.ok) throw failed(notes);
   type Finding = { id: string; title?: unknown; status?: string; report?: unknown };
   const reportOf = (d: { report?: unknown }) => (typeof d.report === 'string' ? { report: d.report } : {});
@@ -62,7 +63,8 @@ export async function raiseFinding(w: FindingWrites, dealId: string, id: string,
     ...(f.earlier ? { earlier: f.earlier } : {}),
   };
   const index = { dealId, add: [{ kind: 'finding' as const, id }] };
-  const wrote = await w.repo.transaction({ writes: [{ kind: 'finding', id, data, expectedRev: null }], index });
+  const writes = [{ kind: 'finding' as const, id, data, expectedRev: null }];
+  const wrote = await settled(() => w.repo.transaction({ writes, index }));
   if (!wrote.ok) return false;
   w.announce?.('finding', id);
   return true;
@@ -79,7 +81,7 @@ const placeOf = (x: Source) => `${x.docId ?? x.doc}|${String(x.loc).replace(/\$/
  */
 export async function citeFinding(w: FindingWrites, id: string, add: Source[]): Promise<boolean> {
   for (let again = 0; again < 2; again++) {
-    const r = await w.repo.get('finding', id);
+    const r = await settled(() => w.repo.get('finding', id));
     if (!r.ok) return false;
     if (!r.value) return true;                 // gone: nothing to add to
     if (r.value.conflict?.length) return false;
@@ -90,7 +92,7 @@ export async function citeFinding(w: FindingWrites, id: string, add: Source[]): 
     if (!fresh.length) return true;
     const data = { ...d, sources: [...had, ...fresh], updatedAt: w.clock() };
     const write = { kind: 'finding' as const, id, data, expectedRev: r.value.rev, keepsSchema: true };
-    const wrote = await w.repo.transaction({ writes: [write] });
+    const wrote = await settled(() => w.repo.transaction({ writes: [write] }));
     if (wrote.ok) {
       w.announce?.('finding', id);
       return true;

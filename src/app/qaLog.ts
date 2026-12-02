@@ -194,13 +194,14 @@ export async function chooseLogFolder(store: Store, dealId: string): Promise<Res
 async function startLog(store: Store, dealId: string): Promise<Result<QaLog | null>> {
   const files = store.services.qaLogs!; const d = store.get().deals[dealId]; if (!d) return fail({ kind: 'notFound', message: 'Deal not found' });
   const folder = await pickFolder(store); if (!folder.ok || !folder.value) return folder.ok ? ok(null) : folder;
+  const folderPath = folder.value;
   const grid = questionsSheet(dealQuestions(store.get(), dealId));
   const workbook = await settled(() => store.services.sheets.write('Q&A log', grid));
   if (!workbook.ok) return workbook;
   const twin = dealTwin(store.get(), d, true).replace(/[\\/:*?"<>|]/g, ' ');   // a deal that shares its name says which it is, so the two logs' files differ
   const name = `${d.name}${twin ? ` (${twin})` : ''} Q&A log`;
   const { ext, bytes } = workbook.value;
-  const made = await files.create({ folder: folder.value, file: `${name}.${ext}`, bytes });
+  const made = await settled(() => files.create!({ folder: folderPath, file: `${name}.${ext}`, bytes }));
   if (!made.ok) return made;
   const columns = grid[0].map(String);
   const log = {
@@ -343,7 +344,12 @@ async function writeQaLog(store: Store, dealId: string, place?: PlaceKept): Prom
   // The kept edits are in the log now, as far as they can be: each goes to the archive, then from the folder.
   let filed: Promise<number> | undefined;
   const settle = () => (filed ??= (async () => {
-    const done = kept?.files.length ? await files.settle?.({ folder: log.folder, file: log.file, kept: kept.files.map((f) => ({ name: f.name, hash: f.hash, ...(left(f) ? { left: true } : {}) })) }) : undefined;
+    const pending = kept?.files.map((file) => ({
+      name: file.name, hash: file.hash, ...(left(file) ? { left: true } : {}),
+    }));
+    const done = pending?.length && files.settle
+      ? await settled(() => files.settle!({ folder: log.folder, file: log.file, kept: pending }))
+      : undefined;
     const gone = new Set(done?.ok ? done.value.gone : []);
     return (kept?.files ?? []).filter((f) => gone.has(f.name) && left(f)).length;
   })());
