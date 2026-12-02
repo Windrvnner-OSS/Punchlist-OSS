@@ -18,4 +18,16 @@ describe('byDocument', () => {
     expect(byDocument([S('Memo.docx', '')])[0].places).toBe('');
     expect(byDocument([])).toEqual([]);
   });
+  it('gives each document the quote of its first citation, as stored, and none when that has none', () => {
+    const long = 'Line one\n  “Ünï” ' + 'x'.repeat(32_000);
+    const g = byDocument([{ ...S('A.pdf', 'p. 4'), quote: long }, { ...S('A.pdf', 'p. 9'), quote: 'later' },
+      S('B.pdf', 'p. 1'), { ...S('B.pdf', 'p. 2'), quote: 'only second' }, { ...S('C.pdf', 'p. 1'), quote: ' \n ' }]);
+    expect(g.map((x) => x.excerpt)).toEqual([long, undefined, undefined]);
+  });
+  it('keeps each document its own first quote across thousands of citations', () => {
+    const many = Array.from({ length: 5000 }, (_, i) => ({ ...S(`D${i % 500}.pdf`, `p. ${i}`), quote: `q${i}` }));
+    const g = byDocument(many);
+    expect(g).toHaveLength(500);
+    expect(g.every((x, i) => x.excerpt === `q${i}`)).toBe(true);
+  });
 });
