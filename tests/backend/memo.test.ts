@@ -11,6 +11,7 @@ import { memoContent, type Rating } from '../../src/domain/memo';
 import { memoDocument } from '../../src/domain/memoDoc';
 import { memRepo, type MemRepo } from '../adapters/memRepo';
 import { scaleMemoInput } from '../fixtures/memoScale';
+import { expectAskedAgainNaming } from './reviewKit';
 
 const setting = vi.hoisted(() => ({ memoRateBatch: 40 }));
 vi.mock('../../src/control', async (original) => {
@@ -269,8 +270,25 @@ describe('the memo asks name findings only by the ids they were shown (#1162)', 
       await two(s);
       expect(val(await s.ai.memo!('d1')).ratings).toEqual({ f_1: 'High', f_2: 'Low' });
       expect(s.rates.length).toBe(2);
-      expect(s.rates[1].prompt).toBe(s.rates[0].prompt);
+      expectAskedAgainNaming(s.rates[0].prompt, s.rates[1].prompt, '"f_7"');
     });
+
+  it('names only the three unknown ids when 120 findings are rated and the rest are right (#1665)', async () => {
+    const ids = Array.from({ length: 120 }, (_, i) => `f_${i + 1}`);
+    const given = Object.fromEntries(ids.map((id) => [id, 'Low']));
+    const straight = by(given);
+    const strange = (c: Call, n: number) => {
+      const right = straight(c);
+      const extra = ['f_x1', 'f_x2', 'f_x3'].map((id) => ({ id, rating: 'Low' }));
+      return n === 1 ? { ratings: [...right.ratings, ...extra] } : right;
+    };
+    const s = setup(strange);
+    await deal(s.repo);
+    for (const id of ids) await finding(s.repo, id, `Finding ${id}`);
+    expect(Object.keys(val(await s.ai.memo!('d1')).ratings).length).toBe(120);
+    expectAskedAgainNaming(s.rates[0].prompt, s.rates[1].prompt, '"f_x1"', '"f_x2"', '"f_x3"');
+    expect(s.rates[1].prompt.length - s.rates[0].prompt.length).toBeLessThan(200);
+  });
 
   it('saves no rating from replies that still name an unknown id when the tries run out', async () => {
     const s = setup(() => rated('f_7'));
@@ -296,7 +314,7 @@ describe('the memo asks name findings only by the ids they were shown (#1162)', 
     await two(s);
     const m = val(await s.ai.memo!('d1'));
     expect(s.groups.length).toBe(2);
-    expect(s.groups[1].prompt).toBe(s.groups[0].prompt);
+    expectAskedAgainNaming(s.groups[0].prompt, s.groups[1].prompt, '"f_7"');
     expect(m.risks!.map((r) => r.findings)).toEqual([['f_1', 'f_2']]);
   });
 

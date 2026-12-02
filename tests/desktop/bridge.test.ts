@@ -86,6 +86,14 @@ describe('desktop bridge', () => {
     expect(val(await back.repo.get('question', 'q_secret'))).not.toBe(null); expect(Object.keys(val(await back.conversations.load()))).toEqual(['d_1']);
   });
 
+  it('passes the document listing to the window: every document of a deal, as the backend lists it', async () => {
+    const b = backendAt(tmp());
+    const { api } = channel({ repo: b.repo, ai: b.ai, docs: b.docs, session: b.session });
+    const window = bridged(api, await api.describe());
+    expect(typeof window.docs.list).toBe('function');
+    expect(await window.docs.list!('d_1')).toEqual({ ok: true, value: [] });
+  });
+
   it('passes every model call the backend has to the window: one left off the list hides its feature in the desktop app', async () => {
     const b = backendAt(tmp()); const { api } = channel({ repo: b.repo, ai: b.ai, docs: b.docs, session: b.session });
     const window = bridged(api, await api.describe()).ai as unknown as Record<string, unknown>; const backend = b.ai as unknown as Record<string, unknown>;

@@ -78,16 +78,23 @@ There is no optimistic state: the screen never shows a change that the repositor
 - Work that is not a change to a record is an action (`src/app/action.ts`, `src/app/actions/`), for example
   `CheckEverything`, `MakeDealMemo` (saved or canceled), `DealBrief`, `OpenGaps`, `ChecklistStanding`, `Ask`,
   `CheckAnswer`, `RequestQuestionDraft` (how the draft ended), `DraftAll` (how each question ended),
-  `ExportFindings` and `ExportQuestions` (saved or canceled, with the rows, file name and cells cut), and
-  `UpdateQaLog` (how the update ended). It has the
-  same name, description, input schema and `confirms` as a command, and a `run(store, input)` that returns its result
-  as data. `ACTIONS` (`src/app/actions/all.ts`) lists them, and `CATALOG` (`src/app/catalog.ts`) is the commands and
-  actions together, each marked by `kind`. The window reacts to an action's result, for example with a toast; a caller
+  `ExportFindings` and `ExportQuestions` (saved or canceled, with the rows, file name and cells cut),
+  `UpdateQaLog` (how the update ended), and a preview and an apply for each import:
+  `PreviewQaImport`/`ApplyQaImport`, `PreviewIssuesList`/`ApplyIssuesList`,
+  `PreviewChecklistImport`/`ApplyChecklistImport` and `PreviewUnresolved`/`ApplyUnresolved`. A preview writes no
+  operation and returns what would change. `ApplyQaImport` takes the same rows as its preview; each other apply takes
+  back what its preview returned. An apply returns what it wrote with the id of its operation for **Undo**, or, for
+  `ApplyChecklistImport`, the ids of its operations, which `UndoChecklistImport` takes back together through the
+  window's own `undoBringIn`. None of the nine import actions is marked as confirming. An action has the same name,
+  description, input schema and `confirms` as a command, and a `run(store, input)` that returns its result as data.
+  `ACTIONS` (`src/app/actions/all.ts`) lists them, and `CATALOG` (`src/app/catalog.ts`) is the commands and actions
+  together, each marked by `kind`. The window reacts to an action's result, for example with a toast; a caller
   outside the window reads the data. The read actions (`ListDeals`/`GetDeal`, `ListQuestions`/`GetQuestion`,
   `ListFindings`/`GetFinding`, `ListChecklistItems`/`GetChecklistItem`, `ListDocuments`/`GetDocument`) take a deal by
   id or name and a question by id or number, refuse a name or number that matches more than one record and list the
-  matches, and page results by `control.limits.searchPage` (`pageOfList`, `src/domain/page.ts`). Documents are the
-  ones a deal's findings cite.
+  matches, and page results by `control.limits.searchPage` (`pageOfList`, `src/domain/page.ts`). The documents are
+  every one in the deal's data room (`DocumentService.list`, which a backend may lack) with the findings that cite
+  each, and each cited document no longer in it under its cited name.
 - `FieldSave` (`src/app/fieldSave.ts`) remembers the value that a field's text was typed over, sends saves, and keeps
   the draft through refusals and changes from elsewhere. `EditField` shows **Keep Mine** and **Take Theirs** when
   the app needs the person to choose.
@@ -141,6 +148,7 @@ unusable one fails and the chat asks it again in a new conversation, as it does 
 **Desktop shell.** The desktop app is an Electron app. The main process (`src/desktop/main.ts`) assembles the backend and serves it to a single window across a bridge. The window runs the same Store and UI as the browser demo.
 
 - `src/shell/bridge.ts` lists every method the window may call, and the main process refuses anything else. The window has no access to Node or to file paths (context isolation and the sandbox are on). PDF pages are served by token, never by path.
+- Every handler in the main process answers only the app window's own top frame, showing the app's page (`src/desktop/sender.ts`); a message from any other frame or window is refused.
 - Bridged service calls resolve to a `Result`. An unreachable main process produces `unreachable`. A thrown method
   produces `failed`.
 - After saving a snapshot of kept drafts, the window asks the main process to flush local storage to disk (#825).
