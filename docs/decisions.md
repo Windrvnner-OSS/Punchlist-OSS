@@ -150,7 +150,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   **New Findings** before **Import**.
 - A finding's page shows the checklist item that raised it, the questions asked about the finding or its item, and **Ask the Counterparty** while the finding is open and its item is turned on. The question is linked to both and takes the finding's workstream (#2).
 - A file attached on a finding goes with the next message only, and joins the finding's sources through **Add to Sources**.
-- Every source of a finding is within reach, listed by document with its places. A hover lists up to four documents; a longer list opens under the detail (flow A).
+- Every source of a finding is within reach, listed by document with its places. A hover lists up to four documents, each with the quote of its first citation as a three-line excerpt; a longer list opens under the detail (flow A).
 
 ## Checklist
 
@@ -224,9 +224,10 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - There is no Conversations tab.
 - One run of the chat agent in a chat, or of the check agent on a batch of items, takes up to `limits.chatTurns`
   (default 25) turns, and one search run in a chat up to `limits.searchCalls` (default 15) calls. Both are settings in the control
-  file (`src/control.ts`). The turn cap is the only stop on a check's calls; its cost per deal is not otherwise
-  bounded (#1066).
+  file (`src/control.ts`). The turn cap and the stop after the same call fails twice are the only stops on a check's calls; its cost per
+  deal is not otherwise bounded (#1066).
   `limits.chatTurns` is at least 2, so that a run can use a tool and then answer (#1498).
+- The tool loop stops after the same tool call fails twice (#1663).
 - Conversations are kept per person in the shared folder and follow the person between PCs. In the app, each person sees only their own; the files are readable by anyone with access to the folder, and no encryption is planned.
 - Answers cite sources sentence by sentence with a dotted underline, without numbered markers (#636). While a finding is being edited, each citation shows as a tag of at most 30 characters, the tag's display width, after its sentence (#636). An answer can become a finding, a question, or a response.
 - Cited phrases show the pointer cursor when they open a source. Hover-only citations keep the default cursor (#440).

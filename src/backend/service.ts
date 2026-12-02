@@ -66,7 +66,11 @@ export interface ConverseInput { model: string; system?: string; prompt: string;
 /** a tool the model may call: its name, what it is for, and its arguments as a JSON schema */
 export interface ToolSpec { name: string; description: string; parameters: Record<string, unknown> }
 /** what a turn of a kept conversation gives back; `calls`, the tools the model called, by id, with their arguments */
-export interface Conversed { text: string; conversation: string; tokens?: number; calls?: { id: string; name: string; args: Record<string, unknown> }[] }
+/** a tool the model called; `unreadable` is what was sent when its arguments could not be read (`args` is empty) */
+export interface ToolCall { id: string; name: string; args: Record<string, unknown>; unreadable?: string }
+export interface Conversed { text: string; conversation: string; tokens?: number; calls?: ToolCall[] }
+/** the name the loop reads for a call whose arguments could not be read; the call's own name goes beside it */
+export const UNREADABLE_CALL = 'unreadable-arguments';
 
 /** a call of the third-party reports sweep (reports.ts): sorting paths, a look at first pages, or reading a report */
 export const isReportAsk = (prompt: string) =>
@@ -150,6 +154,28 @@ interface StandInInput {
   system?: string;
   prompt: string;
   files: { id: string; name: string; text: string }[];
+}
+
+/**
+ * a tool call as a service sent it: its arguments as an object or as JSON text. Text that is empty or blank, or none at
+ * all, is a tool with no arguments; anything else that is not one JSON object cannot be read, and is said so.
+ */
+export function toolCall(id: string, name: string, raw: unknown): ToolCall {
+  const none = raw === undefined || raw === null || (typeof raw === 'string' && !raw.trim());
+  if (none) return { id, name, args: {} };
+  let given: unknown = raw;
+  if (typeof raw === 'string') {
+    try { given = JSON.parse(raw); } catch { given = undefined; }
+  }
+  const readable = !!given && typeof given === 'object' && !Array.isArray(given);
+  if (readable) return { id, name, args: given as Record<string, unknown> };
+  return { id, name, args: {}, unreadable: typeof raw === 'string' ? raw : JSON.stringify(raw) };
+}
+
+/** a call as the loop reads it; one whose arguments could not be read says so, for the loop to tell the model */
+export function replyOfCall(call: ToolCall): Record<string, unknown> {
+  if (call.unreadable !== undefined) return { tool: UNREADABLE_CALL, called: call.name, arguments: call.unreadable };
+  return call.name === 'answer' ? call.args : { ...call.args, tool: call.name };
 }
 
 /** a scripted reply read as a tool call, for the stand-ins: {"tool": "search", …} calls search, {"text": …} calls answer */

@@ -152,7 +152,15 @@ export function openFolderTool(run: AgentRun, tree: TreeKit, path: string, pageA
   const step = run.step({ kind: 'search', text: `Opened ${wanted ? quoted(wanted) : 'the top level'}` });
   const view = 'root' in shown ? shown.root : shown;
   Object.assign(step, { result: `${documents(view.files.total)} directly in it`, done: true });
-  return 'root' in shown ? `No folder ${quoted(shown.notFound)}. ${folderText(view)}` : folderText(view);
+  if ('root' in shown) return declined(run, key, `No folder ${quoted(shown.notFound)}. ${folderText(view)}`);
+  const pastTheEnd = pageAsked > 1 && !view.files.items.length && !view.folders.items.length;
+  return pastTheEnd ? declined(run, key, folderText(view)) : folderText(view);
+}
+
+/** a call to a folder or page that is not there: declined, and not kept as made, so asked again it is declined again */
+function declined(run: AgentRun, key: string, text: string): string {
+  run.searched.delete(key);
+  return run.refuse(text);
 }
 
 /** the find tool: what it found, for the next turn; each search is kept in the run's trail */
@@ -176,5 +184,5 @@ export function findTool(run: AgentRun, tree: TreeKit, query: string, pageAsked:
   const out = [`You searched for ${quoted(query)}: ${documents(shown.total)}.${pageNote(shown)}`, ...lines];
   if (!shown.total) out.push('No document answers to these words.');
   if (closed.length) out.push(`Folders you cannot open hold documents that answer to them: ${closed.join('; ')}.`);
-  return out.join('\n');
+  return pageAsked > 1 && !shown.items.length ? declined(run, key, out.join('\n')) : out.join('\n');
 }
