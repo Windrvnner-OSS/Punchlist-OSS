@@ -21,15 +21,18 @@ import path from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { composeBackend, type Backend } from '../backend/compose';
 import { libreOfficeConverter } from '../backend/convert';
+import { nodeFolder } from '../backend/nodeFolder';
+import { windowStorage } from '../backend/windowStorage';
 import { ok, fail } from '../domain/result';
 import { serve, placesFor, machineIdentity, inTouchWith, findSoffice, inOneDrive, folderKeeper, teamFolders, syncedFolders, TRIM_EVERY_MS, type Places } from './host';
 import { envKey, modelService } from './model';
 import { aiSignIn } from './signin';
 import { providerSignIn } from './providerSignIn';
 import { pickedFile, writePickedFile } from './pickedFile';
-import { APP_ORIGIN, guarded, guardedListener } from './sender';
+import { APP_ORIGIN, guarded } from './sender';
 import { signInBinding, assertControl, control } from '../control';
-import type { WATCHED } from '../shell/bridge';
+import type { Watched } from '../shell/bridge';
+import { windowServices } from './host';
 
 // The window's own files are served as app://punchlist/…, a secure origin of its own, rather than file://.
 protocol.registerSchemesAsPrivileged([
@@ -55,7 +58,7 @@ else {
 
 /** One call from the window to the bridge; while the folder is being changed, the backend's services are not there. */
 function callBridge(service: string, method: string, args: unknown) {
-  if (service !== 'place' && keeper.changing()) {
+  if (service !== 'place' && service !== 'local' && service !== 'keptImports' && keeper.changing()) {
     return { ok: false, error: { kind: 'unreachable', message: 'The app’s backend could not be reached.' } };
   }
   return bridge.call(service, method, args);
@@ -68,20 +71,36 @@ function stop(e: unknown) {
 
 // What the window can call right now: the shared-folder and sign-in services always, and the backend's services once a folder is connected (serveOn).
 let bridge = serve({});
+let storage: ReturnType<typeof windowStorage>;
 let trim: ReturnType<typeof setInterval> | undefined;
 
-async function start() {
-  try { assertControl(); } catch (e) { stop(e); return; }     // a value out of range in the control file stops the app, naming it
+function installBridgeHandlers() {
   const ownWindow = () => win;
-  ipcMain.on('punchlist:flush-kept-text', guardedListener(ownWindow, ({ sender }) => {
-    sender.session.flushStorageData();
-  }));
   ipcMain.handle('punchlist:describe', guarded(ownWindow, () => bridge.describe()));
-  // while the folder is being changed the backend's services are away for a moment: the window hears "can't be reached" and
-  // shows it is offline, with Retry, rather than being told the service is not there
-  ipcMain.handle('punchlist:call', guarded(ownWindow, (_e, service: string, method: string, args: unknown) => {
-    return callBridge(service, method, args);
-  }));
+  ipcMain.handle('punchlist:call', guarded(ownWindow, (_event, service: string, method: string, args: unknown) =>
+    callBridge(service, method, args)));
+  const persist = guarded(ownWindow, (_event, service: string, method: string, args: unknown) =>
+    bridge.persist(service, method, args));
+  ipcMain.on('punchlist:persist', (event, service: string, method: string, args: unknown) => {
+    try { event.returnValue = persist(event, service, method, args); }
+    catch { event.returnValue = fail({ kind: 'failed', message: 'The window data write was refused' }); }
+  });
+}
+
+function sendChange(service: Watched, change?: unknown) {
+  if (win && !win.isDestroyed()) win.webContents.send('punchlist:watch', service, change ?? null);
+}
+
+async function start() {
+  try {
+    assertControl();
+    storage = windowStorage(nodeFolder(placesFor(base).localPath));
+  } catch (error) {
+    stop(error);
+    return;
+  }
+  storage.local.watchChanges((change) => sendChange('local', change));
+  installBridgeHandlers();
   const dist = path.join(app.getAppPath(), 'dist');
   protocol.handle('app', (req) => {
     const rel = decodeURIComponent(new URL(req.url).pathname);
@@ -140,12 +159,22 @@ function carryOver(b: Backend, from: Backend | null, folder: string): Backend {
  * and the sign-in (sign-in comes first, decisions: "Intelligence sign-in"), and the window asks for a folder.
  */
 function serveOn(b: Backend | null) {
-  clearInterval(trim); backend = b;
-  if (!b) { bridge = serve({ place, ...(signin ? { signin: signin.service } : {}) }); return; }
-  bridge = serve({ repo: b.repo, ai: b.ai, docs: b.docs, sheets: b.sheets, qaLogs: b.qaLogs, session: b.session, conversations: b.conversations, fs: files(), place, ...(signin ? { signin: signin.service } : {}) });
-  // changes from other PCs (and from the backend's own checks) go to the window as they arrive
-  const send = (service: (typeof WATCHED)[number]) => (change?: unknown) => { if (backend === b && win && !win.isDestroyed()) win.webContents.send('punchlist:watch', service, change ?? null); };
-  b.repo.watch(send('repo')); b.conversations.watch?.(send('conversations'));
+  clearInterval(trim);
+  backend = b;
+  const local = { ...windowServices(storage), place, ...(signin ? { signin: signin.service } : {}) };
+  if (!b) {
+    bridge = serve(local);
+    return;
+  }
+  bridge = serve({
+    ...local, repo: b.repo, ai: b.ai, docs: b.docs, sheets: b.sheets, qaLogs: b.qaLogs,
+    session: b.session, conversations: b.conversations, fs: files(),
+  });
+  const send = (service: Watched) => (change?: unknown) => {
+    if (backend === b) sendChange(service, change);
+  };
+  b.repo.watch(send('repo'));
+  b.conversations.watch?.(send('conversations'));
   trim = setInterval(() => { void b.trim().catch(() => undefined); }, TRIM_EVERY_MS);
 }
 

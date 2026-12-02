@@ -38,13 +38,13 @@ function backendAt(root: string) {
 }
 /** both ends joined by a channel that copies, as IPC does; `down` makes every call reject, as when the main process is gone */
 function channel(services: Parameters<typeof serve>[0], o: { down?: () => boolean } = {}) {
-  const end = serve(services); const listeners: Record<string, Set<(c: unknown) => void>> = { repo: new Set(), conversations: new Set() };
+  const end = serve(services); const listeners: Record<string, Set<(c: unknown) => void>> = { repo: new Set(), conversations: new Set(), local: new Set() };
   const api: BridgeApi = {
     describe: async () => structuredClone(end.describe()),
     call: async (s, m, args) => { if (o.down?.()) throw new Error('gone'); return structuredClone(await end.call(s, m, structuredClone(args))); },
     on: (s: Watched, l) => { listeners[s].add(l); return () => listeners[s].delete(l); },
     pathFor: () => '',
-    flushKeptText: () => undefined,
+    persist: (s, m, args) => end.persist(s, m, args),
   };
   return { api, emit: (s: Watched, c: unknown) => { for (const l of listeners[s]) l(structuredClone(c)); } };
 }
