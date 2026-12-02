@@ -1,5 +1,5 @@
 // A source popover is 360px wide (design.md, Source popovers), here on the finding opened from the Findings list
-// (the `.chat` rules had made it 320px), in light and dark at both window sizes.
+// (the `.chat` rules had made it 320px and its own radius and padding), in light and dark at both window sizes.
 // SHOTS=<dir> also saves a picture of each.
 import { launchChrome } from './chrome.mjs';
 import { openOnFindings } from './landing.mjs';
@@ -36,6 +36,11 @@ for (const [width, height] of [[1280, 736], [1024, 640]]) {
     });
     const name = `${scheme}-${width}x${height}`;
     say(`${name}-popover-is-360px-wide`, wide === 360, `${wide}px`);
+    const look = await page.evaluate(() => {
+      const style = getComputedStyle(document.querySelector('.ref .pop'));
+      return `${style.borderTopLeftRadius} ${style.paddingTop} ${style.rowGap}`;
+    });
+    say(`${name}-popover-has-the-base-look`, look === '12px 10px 4px', look);
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/popwidth-${name}.png` });
     say(`${name}-no-page-errors`, page.errors.length === 0, page.errors.join('; '));
     await ctx.close();
