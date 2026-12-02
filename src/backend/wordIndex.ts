@@ -2,33 +2,48 @@
  * Each PC's own index of every word in a deal's documents. Nothing of it goes to
  * the shared folder: each PC reads the words of the files in its own copy of the data room.
  *
- * What is kept for a document: how often it uses each word of any length (filler words left out, numbers
- * kept, plurals folded, no word order), how many words it has, and its title: the first `limits.titleWords` words
- * of its first page.
- * Kept in this PC's local folder as one line per document in words5-<deal id>.jsonl, written once when the document is
+ * What is kept for a document: for each of its pages, how often the page uses each word of any length (filler words
+ * left out, numbers kept, plurals folded, no word order) and how many words it has, and the document's title: the first
+ * `limits.titleWords` words of its first page. A page is a PDF page; a file read as one text (Word, PowerPoint,
+ * a spreadsheet) is one page.
+ * Kept in this PC's local folder as one line per document in words6-<deal id>.jsonl, written once when the document is
  * read and never changed; a later line for the same document replaces an earlier one.
  *
- * How a document answers to some words: each word counts by how rare it is in the deal (BM25's idf),
- * times 10 when it is in the document's name or folder path, 4 when it is in the title, and BM25's term weight for
- * how often the body uses it (which grows with use and levels off near 2). So a match in the name outweighs a body
- * that uses the word on every page.
+ * How a document answers to some words: each word counts by how rare it is in the deal (BM25's idf), times 10 when it
+ * is in the document's name or folder path and 4 when it is in the title (rare among documents), plus its best pages:
+ * each page is scored by BM25's term weight for how often it uses a word (which grows with use and levels off near 2,
+ * and holds no page's length against it), each word weighed by how rare it is among pages. A document adds up its
+ * `PAGES_COUNTED` best pages, so a clause on one page of a long agreement counts as much as the same page of a short
+ * document, and an agreement whose contents page names the clause as well as its text counts both.
  */
 import { control } from '../control';
 import type { Folder } from './logRepository';
+import { DealPages, type IndexLine } from './pageIndex';
 import { indexWords } from './words';
 
 /** BM25's usual constants: how soon repeated use levels off, and how much a long document's length is held against it */
 const K1 = 1.2, B = 0.75;
 /** the weights agreed for a match in the name or folder path, and in the title, against one body match */
 export const WEIGHT = { name: 10, title: 4 } as const;
+/** how much a page's length is held against it: not at all */
+const PAGE_PENALTY = 0;
+/** how many of a document's best pages its rank adds up (measured against one and three, #1102) */
+export const PAGES_COUNTED = 2;
 
-/** what the index keeps of one document's text */
+/** what the index keeps of one page's text (or of a text read as one page) */
 export interface DocWords { counts: Map<string, number>; length: number; title: string[] }
-/** Count the words of a document. `first` is its first page, when the text has pages; otherwise the text's own start is the title. */
+/**
+ * Count the words of a text. `first` is its first page, when the text has pages; otherwise the text's own start is the
+ * title.
+ */
 export function countWords(text: string, first = text): DocWords {
   const tally = new WordTally();
   tally.add(text, first);
   return tally.words();
+}
+/** Count the words of each page of a document; the document's title is taken from the first page. */
+export function countPages(pages: string[]): DocWords[] {
+  return pages.map((page) => countWords(page));
 }
 
 /**
@@ -57,21 +72,13 @@ export class WordTally {
   }
 }
 
-/**
- * A deal's index in memory. Documents are numbered as they are read in, and each keeps its words as the line wrote them
- * (" word:count word:count "). Which documents use a word is looked up the first time that word is searched for, and
- * remembered: building that for every word at load took seconds on a large deal, and a search asks about only a few.
- * A document read again gets a new number, and its old number is marked dead and skipped.
- */
-interface DealIndex { num: Map<string, number>; length: number[]; title: Set<string>[]; alive: boolean[]; words: string[]; uses: Map<string, Map<number, number>>; total: number; live: number }
-interface Line { d: string; n: number; t: string; w: string }
 export interface WordIndex {
   /** whether this PC has read the words of this document */
   has(dealId: string, docId: string): boolean;
   /** whether this PC's index file for the deal, of the current version, exists */
   built(dealId: string): boolean;
-  /** keep a document's words; said again for a document already kept, it replaces them */
-  add(dealId: string, docId: string, words: DocWords): void;
+  /** keep a document's pages (a text read as one page is given as it is); said again, it replaces them */
+  add(dealId: string, docId: string, words: DocWords | DocWords[]): void;
   /**
    * How well each document answers to the words `q` (already as a search compares them), for every document given.
    * `named` is each document's name and folder path as words. A document the index has not read is scored on its name alone.
@@ -118,48 +125,86 @@ function weightOf(e: Scored, w: string, avgLength: number, b: number): number {
   return m;
 }
 
+
+const none = (): Set<string> => new Set();
+type Given = { docId: string; named: Set<string> }[];
+
+/** each document's name and title part: its words in the name or path, and in its title, by their rarity among documents */
+function nameScores(pages: DealPages, q: Set<string>, docs: Given, namedOnly: boolean): Map<string, number> {
+  const entries = docs.map((d) => ({
+    id: d.docId, named: d.named, title: namedOnly ? none() : pages.title(d.docId), tf: () => 0, length: 0,
+  }));
+  const corpus = {
+    size: Math.max(pages.documentCount, docs.length, 1), avgLength: 1, docsWith: (w: string) => pages.documentsUsing(w),
+  };
+  return bm25(q, entries, corpus);
+}
+
+/** each document's best pages added up (`PAGES_COUNTED` of them), only for the pages that use a word asked for */
+function bodyScores(pages: DealPages, q: Set<string>, docs: Given): Map<string, number> {
+  const wanted = new Set(docs.map((d) => d.docId));
+  const matching = new Set<number>();
+  for (const w of q) {
+    for (const page of pages.usesOf(w).keys()) {
+      if (wanted.has(pages.documentOf(page))) matching.add(page);
+    }
+  }
+  const entries = [...matching].map((page) => ({
+    id: String(page), named: none(), title: none(), tf: (w: string) => pages.usesOf(w).get(page) ?? 0,
+    length: pages.lengthOf(page),
+  }));
+  const corpus = { size: Math.max(pages.pageCount, 1), avgLength: 1, docsWith: (w: string) => pages.usesOf(w).size };
+  const scored = bm25(q, entries, corpus, PAGE_PENALTY);
+  const byDocument = new Map<string, number[]>();
+  for (const [page, score] of scored) {
+    const doc = pages.documentOf(Number(page));
+    byDocument.set(doc, [...(byDocument.get(doc) ?? []), score]);
+  }
+  const out = new Map<string, number>();
+  for (const [doc, list] of byDocument) {
+    // added smallest first, so equal evidence adds up equally
+    const best = list.sort((x, y) => y - x).slice(0, PAGES_COUNTED).reverse();
+    out.set(doc, best.reduce((sum, s) => sum + s, 0));
+  }
+  return out;
+}
+
 export function wordIndex(local: Folder): WordIndex {
-  const deals = new Map<string, DealIndex>();
+  const deals = new Map<string, DealPages>();
   // the name carries the index's version: an index built under older rules is not read, so each document is read again
-  // (words5: read again once words no longer keep combining marks; words3 saved most-used words, #1147)
-  const file = (dealId: string) => `words5-${dealId}.jsonl`;
-  const put = (ix: DealIndex, l: Line) => {
-    const was = ix.num.get(l.d);
-    if (was !== undefined) { ix.alive[was] = false; ix.words[was] = ''; ix.total -= ix.length[was]; ix.live--; }      // a document read again: its old words go
-    const k = ix.alive.length; ix.num.set(l.d, k); ix.alive.push(true); ix.length.push(l.n); ix.title.push(new Set(l.t ? l.t.split(' ') : [])); ix.words.push(` ${l.w} `); ix.total += l.n; ix.live++;
-    ix.uses.clear();
-  };
-  /** how often each live document uses a word, by document number */
-  const usesOf = (ix: DealIndex, w: string): Map<number, number> => {
-    let m = ix.uses.get(w); if (m) return m;
-    m = new Map(); const key = ` ${w}:`;
-    for (let k = 0; k < ix.words.length; k++) { if (!ix.alive[k]) continue; const s = ix.words[k]; const i = s.indexOf(key); if (i >= 0) m.set(k, Number(s.slice(i + key.length, s.indexOf(' ', i + key.length)))); }
-    ix.uses.set(w, m); return m;
-  };
-  /** a document as BM25 scores it: by its name alone when the index has not read it (`k` undefined) */
-  const scoredOf = (ix: DealIndex, d: { docId: string; named: Set<string> }, k: number | undefined): Scored => {
-    if (k === undefined) return { id: d.docId, named: d.named, title: new Set(), tf: () => 0, length: 0 };
-    const tf = (w: string) => usesOf(ix, w).get(k) ?? 0;
-    return { id: d.docId, named: d.named, title: ix.title[k], tf, length: ix.length[k] };
-  };
-  const of = (dealId: string): DealIndex => {
-    let ix = deals.get(dealId); if (ix) return ix;
-    ix = { num: new Map(), length: [], title: [], alive: [], words: [], uses: new Map(), total: 0, live: 0 }; deals.set(dealId, ix);
-    for (const s of (local.read(file(dealId)) ?? '').split('\n')) { if (!s.trim()) continue; try { put(ix, JSON.parse(s) as Line); } catch { /* a line cut short when the PC stopped: that document is read again */ } }
-    return ix;
+  // (words6: pages are kept; words5: read again once words no longer keep combining marks; words3 saved most-used
+  // words, #1147)
+  const file = (dealId: string) => `words6-${dealId}.jsonl`;
+  const of = (dealId: string): DealPages => {
+    let pages = deals.get(dealId);
+    if (pages) return pages;
+    pages = new DealPages();
+    deals.set(dealId, pages);
+    for (const line of (local.read(file(dealId)) ?? '').split('\n')) {
+      if (!line.trim()) continue;
+      // a line cut short when the PC stopped: that document is read again
+      try { pages.put(JSON.parse(line) as IndexLine); } catch { /* read again later */ }
+    }
+    return pages;
   };
   return {
-    has: (dealId, docId) => of(dealId).num.has(docId),
+    has: (dealId, docId) => of(dealId).has(docId),
     built: (dealId) => local.list().includes(file(dealId)),
     add(dealId, docId, words) {
-      const l: Line = { d: docId, n: words.length, t: words.title.join(' '), w: [...words.counts].map(([w, n]) => `${w}:${n}`).join(' ') };
-      local.append(file(dealId), `${JSON.stringify(l)}\n`); put(of(dealId), l);
+      const pages = Array.isArray(words) ? words : [words];
+      const line: IndexLine = {
+        d: docId, t: (pages[0]?.title ?? []).join(' '), n: pages.map((p) => p.length),
+        p: pages.map((p) => [...p.counts].map(([w, n]) => `${w}:${n}`).join(' ')),
+      };
+      local.append(file(dealId), `${JSON.stringify(line)}\n`);
+      of(dealId).put(line);
     },
     score(dealId, q, docs, namedOnly = false) {
-      const ix = of(dealId);
-      const corpus = { size: Math.max(ix.live, docs.length, 1), avgLength: ix.total / Math.max(ix.live, 1) || 1,
-        docsWith: (w: string) => usesOf(ix, w).size };
-      return bm25(q, docs.map((d) => scoredOf(ix, d, namedOnly ? undefined : ix.num.get(d.docId))), corpus);
+      const pages = of(dealId);
+      const out = nameScores(pages, q, docs, namedOnly);
+      if (namedOnly) return out;
+      for (const [doc, body] of bodyScores(pages, q, docs)) out.set(doc, (out.get(doc) ?? 0) + body);
+      return out;
     },
   };
 }
