@@ -78,12 +78,13 @@ There is no optimistic state: the screen never shows a change that the repositor
 - Work that is not a change to a record is an action (`src/app/action.ts`, `src/app/actions/`), for example
   `CheckEverything`, `MakeDealMemo` (saved or canceled), `DealBrief`, `OpenGaps`, `ChecklistStanding`, `Ask`,
   `CheckAnswer`, `RequestQuestionDraft` (how the draft ended), `DraftAll` (how each question ended),
-  `ExportFindings` and `ExportQuestions` (saved or canceled, with the rows, file name and cells cut),
-  `UpdateQaLog` (how the update ended), and a preview and an apply for each import:
+  `ExportFindings` and `ExportQuestions` (saved path or canceled, with row count, suggested file name and cells cut),
+  `UpdateQaLog` (the saved path and how the update ended), and a preview and an apply for each import:
   `PreviewQaImport`/`ApplyQaImport`, `PreviewIssuesList`/`ApplyIssuesList`,
   `PreviewChecklistImport`/`ApplyChecklistImport` and `PreviewUnresolved`/`ApplyUnresolved`. A preview writes no
-  operation and returns what would change. `ApplyQaImport` takes the same rows as its preview; each other apply takes
-  back what its preview returned. An apply returns what it wrote with the id of its operation for **Undo**, or, for
+  operation and returns what would change. The three file previews accept a path. `ApplyQaImport` takes the
+  reviewed rows and can check their source path against other deals' logs. `KeepImportedLog` uses the reviewed
+  worksheet and cells to associate the file with its deal. Each other apply takes back what its preview returned. An apply returns what it wrote with the id of its operation for **Undo**, or, for
   `ApplyChecklistImport`, the ids of its operations, which `UndoChecklistImport` takes back together through the
   window's own `undoBringIn`. None of the nine import actions is marked as confirming. An action has the same name,
   description, input schema and `confirms` as a command, and a `run(store, input)` that returns its result as data.
@@ -147,11 +148,15 @@ unusable one fails and the chat asks it again in a new conversation, as it does 
 
 **Desktop shell.** The desktop app is an Electron app. The main process (`src/desktop/main.ts`) assembles the backend and serves it to a single window across a bridge. The window runs the same Store and UI as the browser demo.
 
-- `src/shell/bridge.ts` lists every method the window may call, and the main process refuses anything else. The window has no access to Node or to file paths (context isolation and the sandbox are on). PDF pages are served by token, never by path.
+- `src/shell/bridge.ts` lists every method the sandboxed window may call. The preload authenticates an import path
+  through the selected file before the main process reads it. PDF pages are served by token.
 - Every handler in the main process answers only the app window's own top frame, showing the app's page (`src/desktop/sender.ts`); a message from any other frame or window is refused.
 - Bridged service calls resolve to a `Result`. An unreachable main process produces `unreachable`. A thrown method
   produces `failed`.
-- After saving a snapshot of kept drafts, the window asks the main process to flush local storage to disk (#825).
+- The main process holds preferences, dismissed suggestions, heartbeats, unsent typing, and kept imports in
+  files on this PC. It flushes each write before acknowledging it and publishes committed local values to clients.
+  The window flushes the latest fields and import choices before closing or reloading (#825, #1618).
+  Startup transfers previous desktop window data to the same stores before loading editable screens.
 - Everything the PC keeps is stored in `%LOCALAPPDATA%\Punchlist`. The shared folder is the one connected on this PC, recorded in `settings.json`. A PC that has never signed in shows the sign-in page first. Then, until a folder is connected, it shows only the connect page (`src/ui/connect.tsx`), which finds the team's Punchlist folders in OneDrive by itself (`teamFolders` in `src/desktop/host.ts`).
 - Each install has an ID for each shared folder (`install.json`, written twice so that one copy is always complete) and its own undo journal (`ops-<id>.json`).
 - Sign-in (`src/desktop/signin.ts`) accepts an API key or single sign-on, as the control file allows. The token is stored encrypted with Electron's `safeStorage`. While nobody is signed in, the app is read-only (`Store.readOnly`), and calls already under way wait for a sign-in.
@@ -319,7 +324,8 @@ A deal's checklist is made up of its own item records, linked to the findings an
   file once, then proposes titles and matches (`issuesList` in `src/backend/ai.ts`). The preview and import command
   resolve the same matches through `src/app/issuesListJoins.ts`.
 - **An import in progress** (the file, the model's reading, the choices, and the check marks) is kept on each PC,
-  part by part, through the `KeptImports` port. Both shells use the IndexedDB adapter. `src/app/keptImports.ts` keeps
+  part by part, through the `KeptImports` port. The desktop backend keeps it in a file. The browser demo uses
+  IndexedDB. `src/app/keptImports.ts` keeps
   the parts and coordinates Q&A submission checkpoints. A submission reaches the store before its operation starts
   and keeps a unique journal correlation until both the rows and its Q&A log choice are finished. Reopening resumes
   that submission without appending its rows again.
