@@ -12,11 +12,27 @@ export function itemStrings(items: { str?: string; hasEOL?: boolean }[]): string
   return items.flatMap((item) => (typeof item.str === 'string' ? [item.str + (item.hasEOL ? '\n' : '')] : []));
 }
 
-/** The item holding character `at` of the joined text; an end offset belongs to the item its last character is in. */
-function locate(starts: number[], at: number): { item: number; offset: number } {
-  let item = starts.length - 1;
-  while (starts[item] > at) item -= 1;
-  return { item, offset: at - starts[item] };
+/** Where each item starts in the joined text of `items`. */
+export function itemStarts(items: string[]): number[] {
+  const starts: number[] = [];
+  let sum = 0;
+  for (const item of items) {
+    starts.push(sum);
+    sum += item.length;
+  }
+  return starts;
+}
+
+/** The item holding character `at` of the joined text (the last one starting at or before it), and the offset. */
+export function locateItem(starts: number[], at: number): { item: number; offset: number } {
+  let low = 0;
+  let high = starts.length - 1;
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if (starts[middle] > at) high = middle - 1;
+    else low = middle;
+  }
+  return { item: low, offset: at - starts[low] };
 }
 
 /**
@@ -28,13 +44,8 @@ export function findQuoteInItems(items: string[], quote: string): QuoteRange | n
   const text = items.join('');
   const first = text.indexOf(quote);
   if (first < 0 || text.indexOf(quote, first + 1) >= 0) return null;
-  const starts: number[] = [];
-  let sum = 0;
-  for (const item of items) {
-    starts.push(sum);
-    sum += item.length;
-  }
-  const from = locate(starts, first);
-  const to = locate(starts, first + quote.length - 1);
+  const starts = itemStarts(items);
+  const from = locateItem(starts, first);
+  const to = locateItem(starts, first + quote.length - 1);
   return { fromItem: from.item, fromAt: from.offset, toItem: to.item, toAt: to.offset + 1 };
 }

@@ -335,8 +335,22 @@ body.reading .msgs .acts{flex-wrap:wrap;gap:10px}
 .docnav{position:relative;align-self:flex-start;display:flex;align-items:center;gap:4px;
   margin:10px 0 18px var(--nl,0px);padding:5px 6px;font-size:12.5px;color:var(--ink-2)}
 /* the reading bar and the page and zoom stack beside it (13b) are the same capsule of glass */
-.docnav,.pgstack{border-radius:999px;background:var(--capsule);backdrop-filter:blur(24px) saturate(150%);
+.docnav,.pgstack,.docfind{border-radius:999px;background:var(--capsule);backdrop-filter:blur(24px) saturate(150%);
   border:1px solid var(--glass-edge);box-shadow:inset 0 1px 0 var(--spec),var(--shadow-pop)}
+.docfind{position:absolute;top:14px;right:var(--find-right,16px);z-index:3;display:flex;align-items:center;gap:4px;padding:5px 6px;
+  font-size:12.5px;color:var(--ink-2)}
+.docfind .psearch{position:relative;display:block}
+.docfind .psearch svg{position:absolute;left:11px;top:50%;transform:translateY(-50%);color:var(--ink-3);
+  pointer-events:none}
+.docfind .psearch input{width:190px;height:30px;box-sizing:border-box;padding:0 12px 0 32px;
+  border:1px solid var(--line);border-radius:var(--r-ctl);background:transparent;font:inherit;font-size:13px;color:var(--ink)}
+.docfind .psearch input:focus-visible{outline:0;border-color:color-mix(in srgb,var(--accent) 70%,transparent)}
+.docfind .psearch input::placeholder{color:var(--ink-3)}
+.docfind .fcount{min-width:58px;padding:0 6px;font-variant-numeric:tabular-nums;color:var(--ink-3);white-space:nowrap}
+.docfind>button{display:grid;place-items:center;width:30px;height:30px;padding:0;background:none;border:0;
+  border-radius:999px;color:var(--ink-2);cursor:pointer}
+.docfind>button:hover{background:var(--card-hover);color:var(--ink)}
+.docfind>button:disabled{opacity:.45;cursor:default;pointer-events:none}
 .docnav>button,.pgstack>button{background:none;border:0;color:var(--ink-2);font-size:16px;width:30px;height:30px;
   border-radius:999px;cursor:pointer}
 .docnav>button:hover,.pgstack>button:hover{background:var(--card-hover);color:var(--ink)}
@@ -801,6 +815,9 @@ details.prev{margin-top:14px;border-top:1px solid var(--line);padding-top:10px}d
 /* the cited quote: the layer multiplies with the picture, so the marked words stay as dark as the rest */
 .page.pdf .textLayer{mix-blend-mode:multiply}
 ::highlight(quote){background:var(--paper-hl);color:transparent}
+::highlight(found){background:var(--paper-hl);color:transparent}
+/* the current match of find, stronger than the rest */
+::highlight(found-now){background:color-mix(in srgb,var(--paper-mark) 55%,transparent);color:transparent}
 .page.pdf canvas{display:block;width:100%}.page.pdf .pg{margin:0;padding:8px 16px}
 .sheet th.hc{color:var(--paper-ink)}
 .docstage .docbody .sheet{margin-left:var(--pl,0px);width:var(--pw,720px);min-width:0;box-shadow:var(--shadow-page);font-size:13px}.docstage .docbody .sheet td,.docstage .docbody .sheet th{white-space:normal}.docstage .docbody .sheet td.hl{box-shadow:inset 0 0 0 2px var(--paper-mark)}
