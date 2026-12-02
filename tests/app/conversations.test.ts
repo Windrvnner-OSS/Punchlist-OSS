@@ -94,14 +94,19 @@ describe('conversations', () => {
       answer: async (i) => {
         given.push(i.thread);
         n++;
-        const thread = { id: 'conv_1', model: i.model, tokens: 100 * n, opened: [{ dealId: 'd', docId: 'x' }] };
+        const opened = [{ dealId: 'd', docId: 'x' }];
+        const thread = { id: 'conv_1', model: i.model, tokens: 100 * n, opened, questions: ['q_1'] };
         return ok({ text: `Answer ${n}`, sources: [], thread });
       },
     };
     const { store } = make({ kv, local, ai }); const dealId = await deal(store); const scope: Scope = { kind: 'deal', dealId };
     await ask(store, scope, 'first'); await ask(store, scope, 'second');
-    expect(given[0]).toBeUndefined(); expect(given[1]).toMatchObject({ id: 'conv_1', tokens: 100 });
-    const again = make({ kv, local }); await again.store.boot(); expect(again.store.get().threads[convKey(scope)][3].thread).toMatchObject({ id: 'conv_1', tokens: 200 });
+    expect(given[0]).toBeUndefined();
+    expect(given[1]).toMatchObject({ id: 'conv_1', tokens: 100, questions: ['q_1'] });
+    const again = make({ kv, local });
+    await again.store.boot();
+    const saved = again.store.get().threads[convKey(scope)][3].thread;
+    expect(saved).toMatchObject({ id: 'conv_1', tokens: 200, questions: ['q_1'] });
   });
 
   describe('a conversation saved before threads named opened documents (#1162)', () => {

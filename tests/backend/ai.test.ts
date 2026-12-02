@@ -120,6 +120,7 @@ type SetupMore = Partial<AiOptions> & {
   describe?: Reply;
   wordIndex?: WordIndex;
   changes?: AiDocs['changes'];
+  pageText?: AiDocs['pageText'];
   talks?: boolean;
 };
 function setup(
@@ -152,6 +153,7 @@ function setup(
     }),
     wordIndex,
     changes,
+    pageText,
     talks = false,
     ...options
   } = more;
@@ -210,6 +212,7 @@ function setup(
     ...(describes ? { describe: (d: string, id: string, r: { summary: string; keywords: string[] }) => { recs[d] = recs[d].map((x) => { if (x.docId !== id || x.summary !== undefined) return x; const { undescribed: _u, ...rest } = x; return { ...rest, ...r }; }); } } : {}),
     // failed tries are counted on the record, as the document service counts them for every PC; with 'here' there is nowhere shared to count them
     ...(describes === true ? { undescribed: (d: string, id: string) => { recs[d] = recs[d].map((x) => (x.docId === id && x.summary === undefined ? { ...x, undescribed: { tries: (x.undescribed?.tries ?? 0) + 1, at: (more.clock ?? clock)() } } : x)); } } : {}) };
+  if (pageText) docs.pageText = pageText;
   const repo = (options.repo as MemRepo | undefined) ?? memRepo(clock); const trace: { dealId: string; reason: string; docs: string[] }[] = []; const announced: string[] = []; let n = 0;
   const ai = nodeAi({ service: svc, docs, keeper, trace: (e) => trace.push(e), announce: (_k, id) => announced.push(id), usage: (e) => usage.push(e), clock, newId: () => `01HZZZZZZZZZZZZZZZZ${String(n++).padStart(7, '0')}`, retry: { sleep: async () => {} }, library: TEST_LIBRARY, ...options, repo });
   return {
@@ -943,53 +946,72 @@ describe('a kept conversation', () => {
     const revenue = qid(3);
     const fell = { n: 3, status: 'answered', text: 'How did revenue move?', response: 'It fell.' };
     const said = (id: string) => ({ text: `Response ${id} says revenue fell.`, sources: [] });
-    const s = setup(reader, undefined, { turn: (_c, n) => said(n === 1 ? qid(99) : revenue) });
+    // the search shows the model Q3; naming Q99, which is on no deal, fails the reply
+    const search = searchFor('revenue move', 'qa');
+    const s = setup(reader, undefined, { turn: (_c, n) => (n === 1 ? search : said(n === 2 ? qid(99) : revenue)) });
     await deal(s.repo);
     val(await question(s.repo, revenue, fell));
     expect(val(await s.ai.answer(ask('How did revenue move?'))).text).toBe('The response to Q3 says revenue fell.');
-    expect(s.turns.length).toBe(2);
-    expect(s.turns[1].prompt).toBe(s.turns[0].prompt + NAMED_UNGIVEN(qid(99)));
+    expect(s.turns.length).toBe(3);
+    expect(s.turns[2].prompt).toBe(s.turns[1].prompt + NAMED_UNGIVEN(qid(99)));
     // still naming it when its tries run out: a failed answer, never shown with the id in it
-    const still = setup(reader, undefined, { turn: () => said(qid(99)) });
+    const still = setup(reader, undefined, { turn: (_c, n) => (n === 1 ? search : said(qid(99))) });
     await deal(still.repo);
     val(await question(still.repo, revenue, fell));
     expect((await still.ai.answer(ask('How did revenue move?'))).ok).toBe(false);
-    expect(still.turns.length).toBe(3);
+    expect(still.turns.length).toBe(4);
+  });
+
+  it('an answer naming a question on the deal that the model was never shown is asked again (#1665)', async () => {
+    const revenue = qid(3);
+    const fell = { n: 3, status: 'answered', text: 'How did revenue move?', response: 'It fell.' };
+    const said = (n: number) => (n === 1 ? `Response ${revenue} says it fell.` : 'It fell.');
+    const turn = (_c: Call, n: number) => ({ text: said(n), sources: [] });
+    const s = setup(reader, undefined, { turn });
+    await deal(s.repo);
+    val(await question(s.repo, revenue, fell));
+    expect(val(await s.ai.answer(ask('How did revenue move?'))).text).toBe('It fell.');
+    expect(s.turns.length).toBe(2);
+    expectAskedAgainNaming(s.turns[0].prompt, s.turns[1].prompt, revenue);
   });
 
   it('a kept conversation turn naming a question id not on the deal is asked in a new one (#1105)', async () => {
     const revenue = qid(3);
     const fell = { n: 3, status: 'answered', text: 'How did revenue move?', response: 'It fell.' };
-    const named = (n: number) => (n === 2 ? qid(99) : revenue);
-    const turn = (_c: Call, n: number) => ({ text: `Response ${named(n)} says it fell.`, sources: [] });
+    const named = (n: number) => (n === 3 ? qid(99) : revenue);
+    const turn = (_c: Call, n: number) => (n === 1
+      ? searchFor('revenue move', 'qa') : { text: `Response ${named(n)} says it fell.`, sources: [] });
     const s = setup(reader, undefined, { talks: true, turn });
     await deal(s.repo);
     val(await question(s.repo, revenue, fell));
     const one = val(await s.ai.answer(ask('How did revenue move?')));
+    // the first answer's search showed the model Q3: the thread keeps that, so the next answer may name it
+    expect(one.thread!.questions).toEqual([revenue]);
     const later = { history: said(['How did revenue move?']), thread: one.thread };
     const two = val(await s.ai.answer(ask('And since?', later)));
     expect(two.text).toBe('The response to Q3 says it fell.');
-    expect(s.turns.length).toBe(3);
+    expect(s.turns.length).toBe(4);
     expect(s.svc.conversations.size).toBe(2);
     // the new conversation's turn says which id was wrong; the failed turn before it does not (#1665)
-    expect(s.turns[2].prompt).toContain(NAMED_UNGIVEN(qid(99)));
-    expect(s.turns[1].prompt).not.toContain('which you were not given');
+    expect(s.turns[3].prompt).toContain(NAMED_UNGIVEN(qid(99)));
+    expect(s.turns[2].prompt).not.toContain('which you were not given');
   });
 
   it('each try in a new conversation names only the id its own last reply got wrong (#1665)', async () => {
     const revenue = qid(3);
     const fell = { n: 3, status: 'answered', text: 'How did revenue move?', response: 'It fell.' };
-    const named = (n: number) => ({ 2: qid(99), 3: qid(98) })[n] ?? revenue;
-    const turn = (_c: Call, n: number) => ({ text: `Response ${named(n)} says it fell.`, sources: [] });
+    const named = (n: number) => ({ 3: qid(99), 4: qid(98) })[n] ?? revenue;
+    const turn = (_c: Call, n: number) => (n === 1
+      ? searchFor('revenue move', 'qa') : { text: `Response ${named(n)} says it fell.`, sources: [] });
     const s = setup(reader, undefined, { talks: true, turn });
     await deal(s.repo);
     val(await question(s.repo, revenue, fell));
     const one = val(await s.ai.answer(ask('How did revenue move?')));
     const later = { history: said(['How did revenue move?']), thread: one.thread };
     val(await s.ai.answer(ask('And since?', later)));
-    expect(s.turns[2].prompt).toContain(NAMED_UNGIVEN(qid(99)));
-    expect(s.turns[3].prompt).toContain(NAMED_UNGIVEN(qid(98)));
-    expect(s.turns[3].prompt).not.toContain(qid(99));
+    expect(s.turns[3].prompt).toContain(NAMED_UNGIVEN(qid(99)));
+    expect(s.turns[4].prompt).toContain(NAMED_UNGIVEN(qid(98)));
+    expect(s.turns[4].prompt).not.toContain(qid(99));
   });
 
   it('a question is shown by its id on every turn, and named by its number when answered (#1105)', async () => {
@@ -3199,6 +3221,33 @@ describe('documents by their permanent id (#1162)', () => {
     expect(s.calls.length).toBe(2);
     expectAskedAgainNaming(s.calls[0].prompt, s.calls[1].prompt, wrong);
     expect(r.sources.map((x) => x.docId)).toEqual([FA.docId]);
+  });
+
+  it('a page of the chat\u2019s document search may repeat an id its own prompt carries (#1665)', async () => {
+    const revenue = qid(3);
+    const fell = { n: 3, status: 'answered', text: 'How did revenue move?', response: 'It fell.' };
+    const turn = (_c: Call, n: number) => {
+      if (n === 1) return searchFor('revenue move', 'qa');
+      return n === 2 ? searchFor(`lock-up ratio ${revenue}`) : { text: 'Done.', sources: [] };
+    };
+    const page = () => ({ text: `It answers ${revenue}. [1]`, sources: [{ doc: FA.docId, page: 3 }] });
+    const s = setup(page, { d1: [FA] }, { turn, library: [] });
+    await deal(s.repo);
+    val(await question(s.repo, revenue, fell));
+    val(await s.ai.answer(ask('How did revenue move?')));
+    expect(s.calls.filter((c) => c.prompt.includes('Documents:')).length).toBe(1);
+  });
+
+  it('a chat document-search page naming a record id it was not given is asked again (#1665)', async () => {
+    const finding = 'f_01HZX3K9Q4V7M2B5N8C1D6E0FG';
+    const cite = (c: Call) => [{ doc: FA.docId, page: 3, quote: c.prompt.slice(0, 1) }];
+    const said = (n: number) => (n === 1 ? `See ${finding}. [1]` : 'It is 1.25x. [1]');
+    const reply = (c: Call, n: number) => ({ text: said(n), sources: cite(c) });
+    const s = searching(reply, 'lock-up ratio', { d1: [FA] }, { library: [] });
+    val(await s.ai.answer(ask('What is the lock-up ratio?')));
+    const reads = s.calls.filter((c) => c.prompt.includes('Documents:'));
+    expect(reads.length).toBe(2);
+    expectAskedAgainNaming(reads[0].prompt, reads[1].prompt, finding);
   });
 
   it('a chat answer citing a document by its bare file name is asked again, and the next reply is taken', async () => {

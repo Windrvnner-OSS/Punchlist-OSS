@@ -85,3 +85,18 @@ export function restsOnAllSources(texts: string[], sourceCount: number, ownWords
   return sourceCount > 0 && !ownWords
     && !texts.some((text) => splitCited(text, sourceCount).some((part) => part.refs.length));
 }
+
+/**
+ * Whether a cited quote appears in a page's (or cell's) text exactly as written: no case, spacing or line-break
+ * folding. A blank quote confirms nothing.
+ */
+export const findQuote = (pageText: string, quote: string): boolean => quote.trim() !== '' && pageText.includes(quote);
+
+/**
+ * The text of a page's items as PDF.js gives it: a line's last item ends with a line break, and marked-content
+ * markers carry no text. Joined, it is the page's text that a quote is looked for in (`findQuote`).
+ */
+export function itemStrings(items: readonly object[]): string[] {
+  const texts = items as { str?: unknown; hasEOL?: boolean }[];
+  return texts.flatMap((item) => (typeof item.str === 'string' ? [item.str + (item.hasEOL ? '\n' : '')] : []));
+}

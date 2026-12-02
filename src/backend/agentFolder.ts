@@ -13,7 +13,7 @@ import { codeOf, type Cited, type DealDoc, type Run, type Sent } from './agentKi
 import type { ResearchStep } from '../ports';
 import type { Source } from '../domain/model';
 import { batchAsk, noun, oneLine, quoted } from './agentPrompts';
-import { docsUnusable } from './recordIds';
+import { docsUnusable, recordIdsIn } from './recordIds';
 import { ATTACHED_FOLDER_ASKED, folderReadKey } from './roomPath';
 import { withFewerChanges, type ChangeShare } from './limits';
 
@@ -310,7 +310,7 @@ class FolderPass {
       this.keepAttempt(reading);
       if (!read) return finish(reading.step, 'could not be opened');
       if (!read.reply) return this.notRead(reading, 'the reply on them could not be read', 'could not be read');
-      this.accept(reading, read.got, read.reply);
+      await this.accept(reading, read.got, read.reply);
     } catch (e) {
       const code = codeOf(e);
       const halves = code === 'toolong' ? splitBatch(batch) : [];
@@ -346,8 +346,9 @@ class FolderPass {
       return null;
     }
     const prompt = this.ask(reading, listing);
-    // a reply citing a document the batch was not given is asked again (#1162)
-    const unusable = docsUnusable(got, this.run.spansDeals, BATCH_KEYS, kit.where);
+    // a reply naming an id, or citing a document, the batch was not given is asked again (#1162, #1665): a batch is
+    // given its documents and what its prompt says, which carries what the main model looked for
+    const unusable = docsUnusable(got, this.run.spansDeals, BATCH_KEYS, kit.where, recordIdsIn(prompt));
     const ask = { kind: 'folder', model: this.fast, system: kit.rules, files, prompt, unusable };
     return { got, reply: await kit.askJson(ask, BATCH_KEYS, '{"text": "…", "sources": […]}') };
   }
@@ -367,9 +368,9 @@ class FolderPass {
   }
 
   /** Complete the live research step, and keep its verified reply for the folder read to apply. */
-  private accept(reading: BatchReading, got: Sent[], reply: Record<string, unknown>): void {
+  private async accept(reading: BatchReading, got: Sent[], reply: Record<string, unknown>): Promise<void> {
     const { kit } = this.run;
-    const { text, sources } = kit.fit(prose(reply.text).join(' '), reply.sources as Cited[], got, true);
+    const { text, sources } = await kit.fit(prose(reply.text).join(' '), reply.sources as Cited[], got, true);
     reading.outcome.answers.push({ at: reading.at, got, text, sources });
     if (sources.length) reading.step.found = sources.map(foundAt);
     finish(reading.step, sources.length ? `${sources.length} ${noun(sources.length, 'passage')}` : 'nothing on this');

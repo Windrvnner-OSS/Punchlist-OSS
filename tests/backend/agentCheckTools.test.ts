@@ -69,7 +69,7 @@ function kitWith(say: (n: number, seen: Seen) => Reply, extra: Partial<AgentKit>
     send: async (sent: { rec: DocRecord }[]) => ({
       files: sent.map((s) => s.rec.docId), listing: sent.map((s) => s.rec.rel).join('\n'), got: sent,
     }),
-    fit: (_text: string, cited: { doc?: unknown; page?: unknown; quote?: unknown }[] | undefined,
+    fit: async (_text: string, cited: { doc?: unknown; page?: unknown; quote?: unknown }[] | undefined,
       sent: { dealId: string; rec: DocRecord }[]) => ({
       text: '',
       sources: (cited ?? []).flatMap((c) => sent.filter((s) => s.rec.docId === c.doc).map((s) => ({

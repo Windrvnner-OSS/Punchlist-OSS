@@ -32,10 +32,11 @@ import type { Folder } from './logRepository';
 import { BUSY_WAITS } from './nodeFolder';
 import type { StoreKeeper, WantedDoc } from './storeKeeper';
 import { pdfLook, pdfPages, shortExt, type Converter, type ConvertInfo, type ChangeList } from './convert';
+import { pageTextReader } from './pageText';
 import { parseCsv, sheetPart, windowsPath, type Sheet } from '../domain/sheets';
 import { decodeText } from '../domain/textEncoding';
 import { countInto, mostUsed, topWords } from './words';
-import { countWords, WordTally, type WordIndex } from './wordIndex';
+import { countPages, countWords, WordTally, type WordIndex } from './wordIndex';
 import { eachCsvCell } from './csvFile';
 import { DIRECT } from './officeText';
 import { readDirect } from './directRead';
@@ -684,10 +685,10 @@ export function nodeDocuments(o: DocumentsOptions) {
    * The words a document read as a PDF uses most, added to this PC's word index; undefined when its text could not be
    * read, which is not the same as having none (#1056).
    */
-  function lookWords(dealId: string, docId: string, look: { text: string | undefined; first: string }) {
-    if (look.text === undefined) return undefined;
-    o.index?.add(dealId, docId, countWords(look.text, look.first));
-    return topWords(look.text);
+  function lookWords(dealId: string, docId: string, look: { texts: string[] | undefined }) {
+    if (look.texts === undefined) return undefined;
+    o.index?.add(dealId, docId, countPages(look.texts));
+    return topWords(look.texts.join('\n'));
   }
   /**
    * A paged document read as a PDF: its pages, its words (`lookWords`), and what converting it
@@ -702,6 +703,14 @@ export function nodeDocuments(o: DocumentsOptions) {
       return { pages: look.pages, words: lookWords(dealId, doc.docId, look), converted };
     } finally { if (pdf !== file) discard(doc.docId); }
   }
+  const textAt = pageTextReader({
+    record: (dealId, docId) => records(dealId).get(docId),
+    locate,
+    paged,
+    pdfOf,
+    discard,
+    sheetsOf: (at) => sheetsOf(at, true),
+  });
   /** a converted document's converter, and its tracked changes when the conversion counted any */
   const convertedBy = (info: ConvertInfo, tracked: number | undefined) =>
     ({ via: o.convert?.id, tracked: info.tracked || tracked });
@@ -1414,6 +1423,8 @@ export function nodeDocuments(o: DocumentsOptions) {
     /** the name the deal's attached folder is shown by, as `list` gives it (#1678) */
     attachedRoom: roomOf,
     wanted,
+    /** the text of a cited page or cell, null when it cannot be read just now (`textAt`) */
+    pageText: textAt,
     /** Keep what the model said a document is. Written once: a document that already has a summary keeps it. */
     describe: (dealId: string, docId: string, r: Review) => { const d = known(dealId, docId); if (d && d.summary === undefined) say(dealId, { docId, summary: r.summary, keywords: r.keywords }); },
     /** Note that the model was asked what a document is and gave nothing usable: one more try, counted on every PC. Nothing for a document that has a summary. */
