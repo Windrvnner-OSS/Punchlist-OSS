@@ -17,6 +17,7 @@ const threadSchema = z.object({
     dealId: z.string().describe('The deal the document is in'),
     docId: z.string().describe('The document'),
   })).describe('The documents it has opened'),
+  questions: z.array(z.string()).optional().describe('The questions it has shown the model, by id'),
   transcript: z.string().optional().describe('The file that holds the conversation as it was last compacted'),
   call: z.string().optional().describe('The tool call the last answer was given by'),
 });

@@ -150,6 +150,7 @@ async function searchQuestions(run: AgentRun, asked: Asked, report: Report): Pro
     : noneFound('Q&A', 'no question answers to these words', missed.length, deals.length);
   report.out.push(listing + await unread(run, 'Questions', missed));
   for (const x of shown.items) {
+    run.questionsShown.add(x.id);
     const where = `Q${x.n}${x.response?.trim() ? ' · response received' : ''}`;
     report.found.push({ where, quote: shorten(oneLine(x.response?.trim() || x.text || ''), 160) });
   }

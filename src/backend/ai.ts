@@ -1949,7 +1949,9 @@ export function nodeAi(o: AiOptions) {
     let pool: Sent[] | undefined;
     // checked on every reply, whether or not it can be sent back: it names only the ids it was shown, and cites only
     // the documents it was given (#1105, #1162)
-    const unusable = docsUnusable(sent, deals.length > 1, keys, where, again?.shown);
+    // a page of the chat's document search shows documents only, so no other record id is one it was given (#1665)
+    const shown = again?.shown ?? (kind === 'search' ? [] : undefined);
+    const unusable = docsUnusable(sent, deals.length > 1, keys, where, shown);
     const asking: ReadAsking = {
       kind, ask, shape, keys, deals, again, unusable, using: model, canRetry: readCanRetry(model, again),
     };
