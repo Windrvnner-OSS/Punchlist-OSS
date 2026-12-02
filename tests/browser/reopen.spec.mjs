@@ -3,7 +3,11 @@
 import { launchChrome } from './chrome.mjs';
 import { openOnFindings } from './landing.mjs';
 import { bar, openReading, ready, sheetPosition } from './readingPage.mjs';
-const results = []; const say = (id, ok, note = '') => { results.push([id, ok]); console.log(ok ? 'PASS' : 'FAIL', id, String(note).slice(0, 240)); };
+const results = [];
+const say = (id, ok, note = '') => {
+  results.push([id, ok]);
+  console.log(ok ? 'PASS' : 'FAIL', id, String(note).slice(0, 240));
+};
 const browser = await launchChrome();
 openOnFindings(browser);
 const reading = (options) => openReading(browser, options);
@@ -59,4 +63,6 @@ const reading = (options) => openReading(browser, options);
 
 
 await browser.close();
-const failed = results.filter(([, ok]) => !ok).length; console.log(`\n${results.length - failed}/${results.length} passed`); process.exit(failed ? 1 : 0);
+const failed = results.filter(([, ok]) => !ok).length;
+console.log(`\n${results.length - failed}/${results.length} passed`);
+process.exit(failed ? 1 : 0);
