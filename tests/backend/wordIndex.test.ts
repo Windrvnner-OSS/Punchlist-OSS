@@ -89,7 +89,7 @@ describe("each PC's word index", () => {
   });
   it('removes the index files of older versions of a deal it opens, and only those', () => {
     const d = dir();
-    const old = ['words-deal.jsonl', 'words2-deal.jsonl', 'words3-deal.jsonl', 'words4-deal.jsonl', 'words5-deal.jsonl'];
+    const old = ['words', 'words2', 'words3', 'words4', 'words5'].map((version) => `${version}-deal.jsonl`);
     const kept = [
       'words6-other.jsonl', 'words5-other.jsonl', 'words5-x-deal.jsonl', 'notes-deal.jsonl', 'deal.jsonl',
     ];
