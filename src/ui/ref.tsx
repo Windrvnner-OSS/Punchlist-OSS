@@ -12,13 +12,30 @@ let seq = 0;
 /** the pop's distance below the line box of the line it hangs from */
 const GAP = 14;
 import { docKey, type Source } from '../domain/model';
-import { popDocuments } from '../app/citations';
+import { popDocuments, type DocumentSources } from '../app/citations';
 import { CachedMark } from './cached';
 import { DocName } from './docName';
 import { showTip, hideTip } from './tip';
 
 /** places cut short to fit show in full in the app's tooltip, as a shortened name does */
 const fullPlaces = (e: MouseEvent) => { const el = e.currentTarget as HTMLElement; if (el.scrollWidth > el.clientWidth + 1) showTip(el, el.textContent?.replace(/^ · /, '') ?? ''); };
+
+/** One document's row in the pop, with the excerpt of its first citation's quote under it, as stored (#1679). */
+function SourceRow({ group }: { group: DocumentSources }) {
+  const hidePlaces = (e: MouseEvent) => hideTip(e.currentTarget as HTMLElement);
+  return (
+    <>
+      <i class="psrc">
+        <DocName name={group.doc.doc} />
+        {group.places && (
+          <span class="loc" onMouseEnter={fullPlaces} onMouseLeave={hidePlaces}> · {group.places}</span>
+        )}
+        <CachedMark doc={group.doc} />
+      </i>
+      {group.excerpt && <span class="pquote">{group.excerpt}</span>}
+    </>
+  );
+}
 
 export function Ref({ text, sources, className = '', above = false, onOpen, openText = 'Open document', onMore }: { text: string; sources: Source[]; className?: string; above?: boolean; onOpen?: () => void; openText?: string; onMore?: () => void }) {
   const { capped, shown, more } = popDocuments(sources, !!onMore);
@@ -50,7 +67,8 @@ export function Ref({ text, sources, className = '', above = false, onOpen, open
   return (
     <span class="ref" ref={wrap} onMouseEnter={() => { back(); place(); }} onMouseLeave={reset} onFocusIn={() => { back(); place(); }} onFocusOut={() => { reset(); back(); }}>
       <span ref={rb} class={`rb ${className}`} role={onOpen ? 'button' : undefined} tabIndex={onOpen ? 0 : undefined} aria-describedby={id.current} onClick={onOpen ? (e) => { onOpen(); if ((e as MouseEvent).detail > 0) { (e.currentTarget as HTMLElement).blur(); reset(); } } : undefined} onKeyDown={(e) => { if (onOpen && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onOpen(); away(); } else if (e.key === 'Escape' && pop.current && getComputedStyle(pop.current).display !== 'none') { e.stopPropagation(); away(); } }}>{text}</span>
-      <span ref={pop} class="pop" role="tooltip" id={id.current}>{shown.map((g) => [<i key={docKey(g.doc)} class="psrc"><DocName name={g.doc.doc} />{g.places && <span class="loc" onMouseEnter={fullPlaces} onMouseLeave={(e) => hideTip(e.currentTarget as HTMLElement)}> · {g.places}</span>}<CachedMark doc={g.doc} /></i>, g.excerpt && <span key={`${docKey(g.doc)}-quote`} class="pquote">{g.excerpt}</span>])}
+      <span ref={pop} class="pop" role="tooltip" id={id.current}>
+        {shown.map((group) => <SourceRow key={docKey(group.doc)} group={group} />)}
         {/* the pop's one action, also reachable by pointer: the rest of the sources, or what a click on the phrase opens */}
         {capped
           ? <u class="pfoot" onClick={() => { away(); onMore!(); }}>{more} more →</u>
