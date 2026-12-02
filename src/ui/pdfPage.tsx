@@ -3,7 +3,8 @@
 import type { RefObject } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { useStore } from './hooks';
-import { findQuoteInItems, itemStrings } from '../app/quoteMark';
+import { findQuoteInItems, itemStrings, type QuoteRange } from '../app/quoteMark';
+import { markable } from '../app/docFind';
 import workerSrc from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
 
 async function loadPdfJs() {
@@ -76,8 +77,31 @@ function copyIn(from: HTMLCanvasElement, to: HTMLCanvasElement) {
 /** One drawing of a page: `gone` once it is no longer wanted; `task` the render under way, to cancel. */
 type DrawJob = { gone: boolean; task: { cancel: () => void } | null };
 
-/** The name of the page's registered highlight: the cited quote (styled in styles.css). */
+/** The names of the page's registered highlights (styled in styles.css): the cited quote, and what find found. */
 const QUOTE_HIGHLIGHT = 'quote';
+const FOUND_HIGHLIGHT = 'found';
+const FOUND_NOW_HIGHLIGHT = 'found-now';
+
+/** What the text layer holds of its lines: their elements, and the text each carries. */
+type TextParts = { textDivs: HTMLElement[] };
+
+/** The DOM range for a range of the layer's text items; null when an item it needs has no text on screen. */
+function rangeOf(layer: TextParts, found: QuoteRange): Range | null {
+  const first = layer.textDivs[found.fromItem]?.firstChild;
+  const last = layer.textDivs[found.toItem]?.firstChild;
+  if (!first || !last) return null;
+  const range = new Range();
+  range.setStart(first, Math.min(found.fromAt, first.textContent?.length ?? 0));   // a line break is not on screen
+  range.setEnd(last, Math.min(found.toAt, last.textContent?.length ?? 0));
+  return range;
+}
+
+/** The text of one page of the file at `url`, as its lines come, for find. */
+export async function readPageItems(url: string, page: number): Promise<string[]> {
+  const doc = await openPdf(url);
+  const content = await (await doc.getPage(page)).getTextContent();
+  return itemStrings(content.items);
+}
 
 /**
  * Turns the text layer, laid out unturned at the page's own size, the way the page is shown (its /Rotate, in degrees),
@@ -99,16 +123,31 @@ function fitLayer(box: HTMLElement, canvas: HTMLCanvasElement) {
 }
 
 /** Marks the range the app found for the quote in the layer's text, or clears the mark when there is none. */
-function markQuote(layer: { textDivs: HTMLElement[] }, items: string[], quote: string | undefined) {
+function markQuote(layer: TextParts, items: string[], quote: string | undefined) {
   CSS.highlights?.delete(QUOTE_HIGHLIGHT);
   const found = quote ? findQuoteInItems(items, quote) : null;
-  const first = found && layer.textDivs[found.fromItem]?.firstChild;
-  const last = found && layer.textDivs[found.toItem]?.firstChild;
-  if (!found || !first || !last || !CSS.highlights) return;
-  const range = new Range();
-  range.setStart(first, Math.min(found.fromAt, first.textContent?.length ?? 0));   // a line break is not on screen
-  range.setEnd(last, Math.min(found.toAt, last.textContent?.length ?? 0));
-  CSS.highlights.set(QUOTE_HIGHLIGHT, new Highlight(range));
+  const range = found && rangeOf(layer, found);
+  if (range && CSS.highlights) CSS.highlights.set(QUOTE_HIGHLIGHT, new Highlight(range));
+}
+
+/** What find found on this page: its matches (`ranges`), and which of them is the current one (`now`). */
+export type PageFound = { ranges: QuoteRange[]; now: number | null; turn?: number };
+
+/** Marks every match on the page, the current one more strongly (and brought into view when `scroll`). */
+function markFound(layer: TextParts, found: PageFound, scroll: boolean) {
+  CSS.highlights?.delete(FOUND_HIGHLIGHT);
+  CSS.highlights?.delete(FOUND_NOW_HIGHLIGHT);
+  if (!CSS.highlights) return;
+  const { others, current } = markable(found, (item) => !!layer.textDivs[item]?.firstChild);
+  const matches = new Highlight(...others.map((range) => rangeOf(layer, range)!));
+  matches.priority = 1;                              // over the quote's mark, under the current match's
+  if (others.length) CSS.highlights.set(FOUND_HIGHLIGHT, matches);
+  const now = current && rangeOf(layer, current);
+  if (!now) return;
+  const currentMark = new Highlight(now);
+  currentMark.priority = 2;
+  CSS.highlights.set(FOUND_NOW_HIGHLIGHT, currentMark);
+  if (scroll) now.startContainer.parentElement?.scrollIntoView({ block: 'center', inline: 'nearest' });
 }
 
 /**
@@ -116,20 +155,21 @@ function markQuote(layer: { textDivs: HTMLElement[] }, items: string[], quote: s
  * no text, or a layer that fails, leaves the picture as it was.
  */
 async function showText(pdfPage: any, box: HTMLElement, canvas: HTMLCanvasElement, quote: string | undefined,
-  job: DrawJob) {
+  job: DrawJob): Promise<TextParts | null> {
   const library = await loadPdfJs();
-  if (job.gone) return;
+  if (job.gone) return null;
   box.replaceChildren();
   const viewport = pdfPage.getViewport({ scale: 1, rotation: 0 });
   box.dataset.rotate = String(pdfPage.rotate);
   const layer = new library.TextLayer({ textContentSource: pdfPage.streamTextContent(), container: box, viewport });
   job.task = layer;
   await layer.render();
-  if (job.gone) return;
+  if (job.gone) return null;
   fitLayer(box, canvas);
   const items = itemStrings((await pdfPage.getTextContent()).items);
-  if (job.gone) return;
+  if (job.gone) return null;
   markQuote(layer, items, quote);
+  return layer;
 }
 
 /**
@@ -150,15 +190,36 @@ async function drawPdfPage(url: string, page: number, sheet: RefObject<HTMLEleme
   return pdfPage;
 }
 
+/**
+ * Lays find's marks on the text layer again whenever the matches change or the layer is drawn again. The current match
+ * comes into view when it changes or a step lands on it again, not when the page is drawn at another zoom.
+ */
+function useFoundMarks(layer: RefObject<TextParts | null>, layerDrawn: number, found?: PageFound) {
+  const scrolledTo = useRef('');
+  useEffect(() => {
+    const place = `${found?.now ?? null}/${found?.turn ?? 0}`;
+    if (layer.current) {
+      markFound(layer.current, found ?? { ranges: [], now: null }, place !== scrolledTo.current);
+      scrolledTo.current = place;     // only once the text is there to scroll to
+    }
+    return () => {
+      CSS.highlights?.delete(FOUND_HIGHLIGHT);
+      CSS.highlights?.delete(FOUND_NOW_HIGHLIGHT);
+    };
+  }, [found, layerDrawn]);
+}
+
 /** One page of a PDF, drawn by PDF.js. `onPages` is told how many pages the file has. */
-export function PdfPage({ url, page, zoom, quote, onPages }: {
-  url: string; page: number; zoom: number; quote?: string; onPages: (url: string, n: number) => void;
+export function PdfPage({ url, page, zoom, quote, found, onPages }: {
+  url: string; page: number; zoom: number; quote?: string; found?: PageFound; onPages: (url: string, n: number) => void;
 }) {
   const store = useStore();
   const sheet = useRef<HTMLElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const textBox = useRef<HTMLDivElement>(null);
   const drawn = useRef(false);
+  const layer = useRef<TextParts | null>(null);
+  const [layerDrawn, setLayerDrawn] = useState(0);
   const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading');
   useEffect(() => {
     const job: DrawJob = { gone: false, task: null };
@@ -168,7 +229,8 @@ export function PdfPage({ url, page, zoom, quote, onPages }: {
         if (!pdfPage) return;
         drawn.current = true;
         setState('ready');
-        await showText(pdfPage, textBox.current!, canvas.current!, quote, job).catch(() => {});
+        layer.current = await showText(pdfPage, textBox.current!, canvas.current!, quote, job).catch(() => null);
+        setLayerDrawn((count) => count + 1);
       } catch {
         if (!job.gone) setState('failed');
       }
@@ -182,6 +244,7 @@ export function PdfPage({ url, page, zoom, quote, onPages }: {
       CSS.highlights?.delete(QUOTE_HIGHLIGHT);
     };
   }, [url, page, zoom, quote]);
+  useFoundMarks(layer, layerDrawn, found);
   // the text layer follows the picture when the pane is resized
   useEffect(() => {
     const box = textBox.current;

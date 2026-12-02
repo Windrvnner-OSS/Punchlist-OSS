@@ -43,7 +43,12 @@ it('does not match a quote across a line break that the quote lacks, and matches
   expect(findQuoteInItems(lines, 'sweep\nCash')).toEqual({ fromItem: 0, fromAt: 5, toItem: 1, toAt: 4 });
 });
 
-it('takes the text of a page’s items, ending a line’s last item with a line break', () => {
-  const items = [{ str: 'Cash sweep', hasEOL: true }, { type: 'beginMarkedContent' }, { str: 'Cash sweep' }];
+it('takes the strings of a page’s text items, leaving out marked-content markers', () => {
+  const items = [{ str: 'Cash ' }, { type: 'beginMarkedContent' }, { str: '' }, { str: 'sweep' }];
+  expect(itemStrings(items)).toEqual(['Cash ', '', 'sweep']);
+});
+
+it('ends a line’s last item with a line break, as the stored text of the page does', () => {
+  const items = [{ str: 'Cash sweep', hasEOL: true }, { str: 'Cash sweep', hasEOL: false }];
   expect(itemStrings(items)).toEqual(['Cash sweep\n', 'Cash sweep']);
 });
