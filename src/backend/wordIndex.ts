@@ -21,6 +21,8 @@ import type { Folder } from './logRepository';
 import { DealPages, type IndexLine } from './pageIndex';
 import { indexWords } from './words';
 
+/** the version of the index file's rules: a file of another version is not read (the first version has no number) */
+const INDEX_VERSION = 6;
 /** BM25's usual constants: how soon repeated use levels off, and how much a long document's length is held against it */
 const K1 = 1.2, B = 0.75;
 /** the weights agreed for a match in the name or folder path, and in the title, against one body match */
@@ -174,11 +176,11 @@ function bodyScores(pages: DealPages, q: Set<string>, docs: Given): Map<string, 
  * Delete a deal's index files of older versions (`words<N>-<deal id>.jsonl`, #1683): they are never read again, and
  * each holds a copy of the deal's words. A file that cannot be removed now is tried at the next start.
  */
-function removeOlderFiles(local: Folder, dealId: string, current: string): void {
+function removeOlderFiles(local: Folder, dealId: string): void {
   const ending = `-${dealId}.jsonl`;
   for (const name of local.list()) {
-    const older = name !== current && name.endsWith(ending) && /^words\d*$/.test(name.slice(0, -ending.length));
-    if (!older) continue;
+    const version = /^words(\d*)$/.exec(name.endsWith(ending) ? name.slice(0, -ending.length) : '');
+    if (!version || Number(version[1] || 1) >= INDEX_VERSION) continue;
     try { local.remove?.(name); } catch { /* removed at the next start */ }
   }
 }
@@ -188,13 +190,13 @@ export function wordIndex(local: Folder): WordIndex {
   // the name carries the index's version: an index built under older rules is not read, so each document is read again
   // (words6: pages are kept; words5: read again once words no longer keep combining marks; words3 saved most-used
   // words, #1147)
-  const file = (dealId: string) => `words6-${dealId}.jsonl`;
+  const file = (dealId: string) => `words${INDEX_VERSION}-${dealId}.jsonl`;
   const of = (dealId: string): DealPages => {
     let pages = deals.get(dealId);
     if (pages) return pages;
     pages = new DealPages();
     deals.set(dealId, pages);
-    removeOlderFiles(local, dealId, file(dealId));
+    removeOlderFiles(local, dealId);
     for (const line of (local.read(file(dealId)) ?? '').split('\n')) {
       if (!line.trim()) continue;
       // a line cut short when the PC stopped: that document is read again

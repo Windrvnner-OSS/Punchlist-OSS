@@ -87,11 +87,12 @@ describe("each PC's word index", () => {
     fs.writeFileSync(path.join(d, 'words5-deal.jsonl'), '{"d":"x","n":1,"t":"","w":"turbine:1"}\n');
     expect(wordIndex(nodeFolder(d)).has('deal', 'x')).toBe(false);
   });
-  it('removes the index files of older versions of a deal it opens, and only those', () => {
+  it('removes the index files of older versions of a deal it opens, and not a newer version’s', () => {
     const d = dir();
     const old = ['words', 'words2', 'words3', 'words4', 'words5'].map((version) => `${version}-deal.jsonl`);
     const kept = [
       'words6-other.jsonl', 'words5-other.jsonl', 'words5-x-deal.jsonl', 'notes-deal.jsonl', 'deal.jsonl',
+      'words7-deal.jsonl',
     ];
     for (const name of [...old, ...kept]) fs.writeFileSync(path.join(d, name), '');
     const ix = wordIndex(nodeFolder(d));
