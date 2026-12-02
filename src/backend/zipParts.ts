@@ -38,9 +38,9 @@ const END_OF_DIRECTORY = 0x06054b50;
  * Where the end-of-directory record starts in a zip's bytes, or -1. Scanning back from the end, the record is the one
  * whose comment length reaches exactly to the end of the file, so a marker inside a zip comment is not taken for it.
  */
-export function endOfDirectory(b: Buffer): number {
-  for (let i = b.length - 22; i >= Math.max(0, b.length - 22 - 65535); i--) {
-    if (b.readUInt32LE(i) === END_OF_DIRECTORY && i + 22 + b.readUInt16LE(i + 20) === b.length) return i;
+export function endOfDirectory(bytes: Buffer): number {
+  for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 22 - 65535); i--) {
+    if (bytes.readUInt32LE(i) === END_OF_DIRECTORY && i + 22 + bytes.readUInt16LE(i + 20) === bytes.length) return i;
   }
   return -1;
 }

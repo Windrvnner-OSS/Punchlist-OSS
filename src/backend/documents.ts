@@ -801,8 +801,8 @@ export function nodeDocuments(o: DocumentsOptions) {
     }
   }
   /** a file whose words could not be read this time: named, never saved as having no text (limits.unzippedMB) */
-  function leaveUnread(r: FileRead): true {
-    r.textUnread = true;
+  function leaveUnread(fileRead: FileRead): true {
+    fileRead.textUnread = true;
     return true;
   }
   /**

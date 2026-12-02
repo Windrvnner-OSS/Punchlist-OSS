@@ -676,20 +676,21 @@ describe('documents on real folders', () => {
     const body = '<w:p><w:r><w:t>margin ratio</w:t></w:r></w:p>'.repeat(40_000);
     const big = deflatedZip({ 'word/document.xml': Buffer.from(`<w:document><w:body>${body}</w:body></w:document>`) });
     put(vdr, 'Huge.docx', big);
-    const a = pc(root, 'office', undefined, { index: true });
+    const office = pc(root, 'office', undefined, { index: true });
     opened.unzippedMB = 1;
     try {
-      const first = await indexAll(a, vdr);
+      const first = await indexAll(office, vdr);
       expect(first.log.join(' ')).toContain('could not be read');
-      expect(a.converted).toEqual([]);   // the converter would unpack it outside this guard
-      expect(a.docs.records('d1').find((r) => r.name === 'Huge.docx')?.words).toBeUndefined();   // not saved as no text
+      expect(office.converted).toEqual([]);   // left unread, not handed to the converter instead
+      const record = office.docs.records('d1').find((r) => r.name === 'Huge.docx');
+      expect(record?.words).toBeUndefined();   // not saved as no text
       // named again on every run
-      expect((await indexAll(a, vdr)).log.join(' ')).toContain('could not be read');
+      expect((await indexAll(office, vdr)).log.join(' ')).toContain('could not be read');
     } finally {
       opened.unzippedMB = 100;
     }
-    await indexAll(a, vdr);
-    expect(a.docs.records('d1').find((r) => r.name === 'Huge.docx')?.words).toEqual(['margin', 'ratio']);
+    await indexAll(office, vdr);
+    expect(office.docs.records('d1').find((r) => r.name === 'Huge.docx')?.words).toEqual(['margin', 'ratio']);
   });
 
   it('a file that cannot be turned into pages is reported and is not indexed; the rest are', async () => {

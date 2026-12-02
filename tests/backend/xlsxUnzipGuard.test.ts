@@ -15,7 +15,7 @@ vi.mock('../../src/control', async (original) => {
 const main = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const rel = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const cell = (ref: string, text: string) => `<c r="${ref}" t="inlineStr"><is><t>${text}</t></is></c>`;
-const row = (n: number) => `<row r="${n}">${cell(`A${n}`, 'a question asked')}</row>`;
+const row = (number: number) => `<row r="${number}">${cell(`A${number}`, 'a question asked')}</row>`;
 const rows = Array.from({ length: 30_000 }, (_, i) => row(i + 1));
 
 /** a one-sheet workbook whose sheet part unpacks to about 1.5 MB */
