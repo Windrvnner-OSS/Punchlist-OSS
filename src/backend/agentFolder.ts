@@ -13,7 +13,7 @@ import { codeOf, type Cited, type DealDoc, type Run, type Sent } from './agentKi
 import type { ResearchStep } from '../ports';
 import type { Source } from '../domain/model';
 import { batchAsk, noun, oneLine, quoted } from './agentPrompts';
-import { docsUnusable } from './recordIds';
+import { docsUnusable, recordIdsIn } from './recordIds';
 import { ATTACHED_FOLDER_ASKED, folderReadKey } from './roomPath';
 import { withFewerChanges, type ChangeShare } from './limits';
 
@@ -346,8 +346,9 @@ class FolderPass {
       return null;
     }
     const prompt = this.ask(reading, listing);
-    // a reply citing a document the batch was not given is asked again (#1162)
-    const unusable = docsUnusable(got, this.run.spansDeals, BATCH_KEYS, kit.where);
+    // a reply naming an id, or citing a document, the batch was not given is asked again (#1162, #1665): a batch is
+    // given its documents and what its prompt says, which carries what the main model looked for
+    const unusable = docsUnusable(got, this.run.spansDeals, BATCH_KEYS, kit.where, recordIdsIn(prompt));
     const ask = { kind: 'folder', model: this.fast, system: kit.rules, files, prompt, unusable };
     return { got, reply: await kit.askJson(ask, BATCH_KEYS, '{"text": "…", "sources": […]}') };
   }

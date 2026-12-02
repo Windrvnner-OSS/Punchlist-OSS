@@ -77,6 +77,7 @@ const Thread = z.object({
   model: z.string(),
   tokens: z.number(),
   opened: z.array(z.object({ dealId: z.string(), docId: z.string() })).optional(),
+  questions: z.array(z.string()).optional(),
   transcript: z.string().optional(),
   call: z.string().optional(),
 });
