@@ -7,17 +7,56 @@ import type { DocRecord } from '../../src/backend/documents';
 import type { Folder } from '../../src/backend/logRepository';
 import { attachedRoomFor } from '../../src/backend/roomPath';
 
-export class Mem implements Folder { files = new Map<string, string>(); list() { return [...this.files.keys()]; } size(n: string) { return this.files.get(n)?.length ?? -1; } read(n: string) { return this.files.get(n) ?? null; } append(n: string, t: string) { this.files.set(n, (this.files.get(n) ?? '') + t); } write(n: string, t: string) { this.files.set(n, t); } }
-export type Call = { model: string; system?: string; prompt: string; files: { id: string; name: string; text: string }[] };
-let t = 0; export const clock = () => new Date(Date.UTC(2026, 10, 16, 9, 0, 0, t++)).toISOString();
+export class Mem implements Folder {
+  files = new Map<string, string>();
+  list() {
+    return [...this.files.keys()];
+  }
+  size(n: string) {
+    return this.files.get(n)?.length ?? -1;
+  }
+  read(n: string) {
+    return this.files.get(n) ?? null;
+  }
+  append(n: string, t: string) {
+    this.files.set(n, (this.files.get(n) ?? '') + t);
+  }
+  write(n: string, t: string) {
+    this.files.set(n, t);
+  }
+}
+export type Call = {
+  model: string;
+  system?: string;
+  prompt: string;
+  files: { id: string; name: string; text: string }[];
+};
+let t = 0;
+export const clock = () => new Date(Date.UTC(2026, 10, 16, 9, 0, 0, t++)).toISOString();
 let n = 0;
-export const doc = (rel: string, extra: Partial<DocRecord> = {}): DocRecord => ({ docId: `doc_${String(++n).padStart(24, '0')}`, hash: 'h', name: rel.split('/').pop()!, folder: 'D:/Rooms/VDR', rel, size: 1, pages: 10, ...extra });
+export const doc = (rel: string, extra: Partial<DocRecord> = {}): DocRecord => ({
+  docId: `doc_${String(++n).padStart(24, '0')}`,
+  hash: 'h',
+  name: rel.split('/').pop()!,
+  folder: 'D:/Rooms/VDR',
+  rel,
+  size: 1,
+  pages: 10,
+  ...extra,
+});
 
-/** 400 permits (one of them the interconnection permit, which matters most), 300 other documents, and a folder named like the permits one inside another */
+/** 400 permits (one of them the interconnection permit, which matters most), 300 other documents,
+ * and a folder named like the permits one inside another */
 export function room() {
-  const permits = Array.from({ length: 399 }, (_v, i) => doc(`07. Permits/Local/Permit ${String(i + 1).padStart(3, '0')}.pdf`, { summary: `Local permit number ${i + 1}.` }));
+  const permits = Array.from({ length: 399 }, (_v, i) =>
+    doc(`07. Permits/Local/Permit ${String(i + 1).padStart(3, '0')}.pdf`, {
+      summary: `Local permit number ${i + 1}.`,
+    }),
+  );
   const grid = doc('07. Permits/Interconnection permit.pdf', { summary: 'Interconnection permit, expiry 2031.' });
-  const other = Array.from({ length: 300 }, (_v, i) => doc(`03. Finance/Report ${i + 1}.pdf`, { summary: 'A finance report.' }));
+  const other = Array.from({ length: 300 }, (_v, i) =>
+    doc(`03. Finance/Report ${i + 1}.pdf`, { summary: 'A finance report.' }),
+  );
   return { all: [...other, ...permits, grid] };
 }
 
@@ -31,15 +70,31 @@ export const listed = (c: Call) =>
     path: m[2],
   }));
 
-export function setup(recs: DocRecord[], turn: (c: Call, n: number) => unknown, more: Partial<AiOptions> & { reads?: (c: Call, n: number) => unknown; talks?: boolean } = {}) {
-  const turns: Call[] = []; const priorities: Call[] = []; const batches: Call[] = []; const others: Call[] = [];
+export function setup(
+  recs: DocRecord[],
+  turn: (c: Call, n: number) => unknown,
+  more: Partial<AiOptions> & { reads?: (c: Call, n: number) => unknown; talks?: boolean } = {},
+) {
+  const turns: Call[] = [];
+  const priorities: Call[] = [];
+  const batches: Call[] = [];
+  const others: Call[] = [];
   const { reads = () => ({ text: '', sources: [] }), talks = false, ...options } = more;
   const svc = new StandInService(async (c) => {
     const call = c as Call;
-    const r = isTurn(call) ? (turns.push(call), turn(call, turns.length)) : isPriority(call) ? (priorities.push(call), { order: [] }) : isBatch(call) ? (batches.push(call), reads(call, batches.length)) : (others.push(call), call.prompt.includes('It cannot be read as written') ? 'still not JSON' : { text: '', sources: [] });
-    const got = await r; return typeof got === 'string' ? got : JSON.stringify(got);
+    const r = isTurn(call)
+      ? (turns.push(call), turn(call, turns.length))
+      : isPriority(call)
+        ? (priorities.push(call), { order: [] })
+        : isBatch(call)
+          ? (batches.push(call), reads(call, batches.length))
+          : (others.push(call),
+            call.prompt.includes('It cannot be read as written') ? 'still not JSON' : { text: '', sources: [] });
+    const got = await r;
+    return typeof got === 'string' ? got : JSON.stringify(got);
   });
-  if (!talks) (svc as { converse?: unknown }).converse = undefined;      // a service that keeps no conversations, unless `talks`
+  // a service that keeps no conversations, unless `talks`
+  if (!talks) (svc as { converse?: unknown }).converse = undefined;
   const keeper = new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock });
   const ai = nodeAi({
     service: svc,
