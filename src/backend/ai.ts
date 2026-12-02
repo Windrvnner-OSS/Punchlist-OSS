@@ -75,7 +75,7 @@ import type { Compare } from './sameSplit';
 import { tokens, fold, indexWords } from './words';
 import type { WordIndex } from './wordIndex';
 import { families, type Draft } from './families';
-import { roomPath, shownAsked, shownPath } from './roomPath';
+import { ATTACHED_ROOM, roomPath, shownAsked, shownPath } from './roomPath';
 import { foldersOf, matchFolders, inside } from './folderList';
 import { cleanDrafts, againstOf, type Against } from './blacklines';
 import { coreSet, shortNamesIn } from './core';
@@ -1555,7 +1555,8 @@ export function nodeAi(o: AiOptions) {
       const dirs = foldersOf(all.map(shownPath));
       // the folder as asked first, named as asked; else as shown, for an attached file's folder (#1678)
       const direct = matchFolders(dirs, said);
-      if (direct.length) asked = said;
+      // named as asked only for a data room folder, not for the folder Attachments that attached files are shown in
+      if (direct.some((d) => d !== ATTACHED_ROOM)) asked = said;
       const found = direct.length ? direct : matchFolders(dirs, shownAsked(said));
       if (!found.length) { for (const d of dirs) if (d.split('/').length <= 2) near.add(d); continue; }
       folders.push(...found);

@@ -144,6 +144,18 @@ describe('a file attached in the app, in a folder read (#1678)', () => {
     expect(steps.map((x) => x.text).join('\n')).not.toMatch(/@attachments|d1|office/);
   });
 
+  it('names the folder Attachments in the step when asked for the marker alone', async () => {
+    const folder = '@attachments';
+    const reply = (_c: unknown, k: number) => (k === 1 ? { tool: 'folder', folder } : { text: 'ok', sources: [] });
+    const s = setup([attached(), doc('Finance/Report.pdf')], reply);
+    const r = await s.ai.answer(ask('Review the attachments folder'));
+    const steps = r.ok ? r.value.research!.steps : [];
+    const read = s.batches.flatMap((b) => listed(b).map((x) => x.path));
+    expect(read).toContain('@attachments/d1/office/Side letter.pdf');
+    expect(steps.some((x) => x.text === 'Listed the documents in “Attachments” by priority')).toBe(true);
+    expect(steps.map((x) => x.text).join('\n')).not.toMatch(/@attachments/);
+  });
+
   it('reads a data room folder really named @attachments as asked, not as Attachments', async () => {
     const recs = [doc('@attachments/Legal/A.pdf'), doc('@attachments/Finance/B.pdf'), doc('Attachments/C.pdf')];
     const folder = '@attachments/Legal';
