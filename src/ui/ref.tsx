@@ -50,7 +50,7 @@ export function Ref({ text, sources, className = '', above = false, onOpen, open
   return (
     <span class="ref" ref={wrap} onMouseEnter={() => { back(); place(); }} onMouseLeave={reset} onFocusIn={() => { back(); place(); }} onFocusOut={() => { reset(); back(); }}>
       <span ref={rb} class={`rb ${className}`} role={onOpen ? 'button' : undefined} tabIndex={onOpen ? 0 : undefined} aria-describedby={id.current} onClick={onOpen ? (e) => { onOpen(); if ((e as MouseEvent).detail > 0) { (e.currentTarget as HTMLElement).blur(); reset(); } } : undefined} onKeyDown={(e) => { if (onOpen && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onOpen(); away(); } else if (e.key === 'Escape' && pop.current && getComputedStyle(pop.current).display !== 'none') { e.stopPropagation(); away(); } }}>{text}</span>
-      <span ref={pop} class="pop" role="tooltip" id={id.current}>{shown.map((g) => <i key={docKey(g.doc)} class="psrc"><DocName name={g.doc.doc} />{g.places && <span class="loc" onMouseEnter={fullPlaces} onMouseLeave={(e) => hideTip(e.currentTarget as HTMLElement)}> · {g.places}</span>}<CachedMark doc={g.doc} /></i>)}
+      <span ref={pop} class="pop" role="tooltip" id={id.current}>{shown.map((g) => [<i key={docKey(g.doc)} class="psrc"><DocName name={g.doc.doc} />{g.places && <span class="loc" onMouseEnter={fullPlaces} onMouseLeave={(e) => hideTip(e.currentTarget as HTMLElement)}> · {g.places}</span>}<CachedMark doc={g.doc} /></i>, g.excerpt && <span key={`${docKey(g.doc)}-quote`} class="pquote">{g.excerpt}</span>])}
         {/* the pop's one action, also reachable by pointer: the rest of the sources, or what a click on the phrase opens */}
         {capped
           ? <u class="pfoot" onClick={() => { away(); onMore!(); }}>{more} more →</u>
