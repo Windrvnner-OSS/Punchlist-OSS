@@ -234,6 +234,30 @@ describe('the attached folder beside a data-room folder named Attachments, in a 
     expect(steps.join('\n')).not.toMatch(/@attachments/);
   });
 
+  it('names the in-app folder, not the asked name, when the clash sits only in a copy of a document', async () => {
+    const copy = { folder: 'D:/Rooms/Attachments', rel: 'Cover.pdf', name: 'Cover.pdf' };
+    const cover = doc('Legal/Cover.pdf', { copies: [copy] });
+    const reply = (_c: unknown, k: number) =>
+      (k === 1 ? { tool: 'folder', folder: 'Attachments' } : { text: 'ok', sources: [] });
+    const s = setup([side(), cover], reply);
+    const r = await s.ai.answer(ask('Review the attachments folder'));
+    const steps = r.ok ? r.value.research!.steps.map((x) => x.text) : [];
+    expect(steps).toContain(`Listed the documents in “${IN_APP}” by priority`);
+    expect(steps.join('\n')).not.toContain('“Attachments”');
+  });
+
+  it('uses the room name the documents service gives, as it counts every record of the deal', async () => {
+    const reply = (_c: unknown, k: number) =>
+      (k === 1 ? { tool: 'folder', folder: 'Attachments' } : { text: 'ok', sources: [] });
+    const recs = [side(), doc('Legal/Cover.pdf')];
+    const wanted = async () => recs.map((r) => ({ docId: r.docId, name: r.name, read: () => new Uint8Array() }));
+    const docs = { records: () => recs, wanted, attachedRoom: () => IN_APP };
+    const s = setup([], reply, { docs });
+    const r = await s.ai.answer(ask('Review the attachments folder'));
+    const steps = r.ok ? r.value.research!.steps.map((x) => x.text) : [];
+    expect(steps).toContain(`Listed the documents in “${IN_APP}” by priority`);
+  });
+
   it('shows no guessed name or marker in the step when the read throws', async () => {
     const { steps } = await readTwo('@attachments/d1/office', ['d1'], true);
     expect(steps.length).toBeGreaterThan(0);

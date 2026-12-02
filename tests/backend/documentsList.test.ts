@@ -186,7 +186,7 @@ describe('the attached folder when a data-room folder reads like it (#1678)', ()
   });
 
   it('finds the name of a 10,000-document deal at once, comparing each folder name only once', () => {
-    const places = Array.from({ length: 10000 }, (_, n) => at('/x/vdr', `Box ${n % 50}/Sub ${n % 7}/File ${n}.pdf`));
+    const places = Array.from({ length: 10000 }, (_, n) => at('/x/vdr', `Box ${n}/Sub ${n % 7}/File ${n}.pdf`));
     const started = Date.now();
     expect(attachedRoomFor(places)).toBe(ATTACHED_ROOM);
     expect(Date.now() - started).toBeLessThan(1000);
@@ -229,6 +229,37 @@ describe('the attached folder when a data-room folder reads like it (#1678)', ()
     expect(drafts.map((d) => d.docId).sort()).toEqual(['doc_2', 'doc_3']);
     for (const d of drafts) expect(d.folder).toBe(IN_APP);
     expect(roomPath(a.docs.records('d1').find((r) => r.docId === 'doc_2')!)).toBe('@attachments/d1/office/SPA v1.pdf');
+  });
+
+  it('counts a folder taken off the deal, so the room name agrees in list, places and attachedRoom', async () => {
+    const root = room().root;
+    const place = (docId: string, folder: string, rel: string) => ({
+      v: 1, pc: 'office', at: '2026-11-01T00:00:00.000Z', docId, hash: docId, name: `${docId}.pdf`, size: 1,
+      words: ['a'], folder, rel,
+    });
+    const clashing = path.join(root, 'Attachments');
+    keepLines(root, [place('doc_1', clashing, 'x.pdf'), place('doc_2', ATTACHED, 'd1/office/doc_2.pdf')]);
+    const a = pc(root, 'office', undefined, { folders: [], foldersNow: () => [] });
+    expect(val(await a.docs.list!('d1')).map((d) => [d.docId, d.folder])).toEqual([['doc_2', IN_APP]]);
+    expect(val(await a.docs.places('d1', 'doc_2')).map((p) => p.folder)).toEqual([IN_APP]);
+    expect(a.docs.attachedRoom('d1')).toBe(IN_APP);
+  });
+
+  it('keeps the room name per deal until its records change, then finds it again', async () => {
+    const root = room().root;
+    const place = (n: number, rel: string) => ({
+      v: 1, pc: 'office', at: '2026-11-01T00:00:00.000Z', docId: `doc_${n}`, hash: `h${n}`, name: `File ${n}.pdf`,
+      size: 1, words: ['a'], folder: path.join(root, 'vdr'), rel,
+    });
+    const lines = Array.from({ length: 10000 }, (_, n) => place(n, `Box ${n}/File ${n}.pdf`));
+    keepLines(root, lines);
+    const a = pc(root, 'office');
+    expect(a.docs.attachedRoom('d1')).toBe(ATTACHED_ROOM);
+    const started = performance.now();
+    expect(a.docs.attachedRoom('d1')).toBe(ATTACHED_ROOM);
+    expect(performance.now() - started).toBeLessThan(5);
+    keepLines(root, [...lines, place(10000, 'attachments/File.pdf')]);
+    expect(a.docs.attachedRoom('d1')).toBe(IN_APP);
   });
 
   it('keeps the plain name in a deal with no such folder', async () => {
