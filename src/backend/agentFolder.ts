@@ -5,7 +5,6 @@
  */
 import { control } from '../control';
 import { prose } from './lenient';
-import { folderKey } from './folderList';
 import { fitFolderPresentation, type FolderFinding } from './agentFolderResult';
 import type { AgentRun } from './agentRun';
 import { cites, dealDocKey, foundAt, withPlaces } from './agentRun';
@@ -15,7 +14,7 @@ import type { ResearchStep } from '../ports';
 import type { Source } from '../domain/model';
 import { batchAsk, noun, oneLine, quoted } from './agentPrompts';
 import { docsUnusable } from './recordIds';
-import { ATTACHED_FOLDER_ASKED } from './roomPath';
+import { ATTACHED_FOLDER_ASKED, folderReadKey } from './roomPath';
 import { withFewerChanges, type ChangeShare } from './limits';
 
 /** the fields a batch's reply is read for */
@@ -27,7 +26,7 @@ const BATCH_KEYS = ['text', 'sources'];
  */
 type Place = { read: Set<string>; agreed: boolean };
 /** a folder as listed for this run, by the folder's own name (or names, `; `-separated) */
-type FolderList = { label: string; docs: DealDoc[] };
+type FolderList = { label: string; key: string; docs: DealDoc[] };
 type BatchAnswer = { at: string; got: Sent[]; text: string; sources: Source[] };
 /** the records one request sent, and the ones of them that could be opened on this PC */
 type Attempt = { recs: DealDoc[]; attached: Set<string> };
@@ -86,7 +85,7 @@ export class FolderReader {
     if (typeof folder === 'string') return folder;
     // the person agreeing to what they were asked: "all" holds for the folder they were asked about, read for what it
     // was asked for, however the model words it now
-    const where = this.whereKey(folder.label);
+    const where = this.whereKey(folder.key);
     const ask = this.memory.asks.get(where);
     const yes = agreed && !!ask && ask.run !== this.run.progress;
     if (yes && oneLine(ask!.lookFor).toLowerCase() !== look) {
@@ -146,14 +145,14 @@ export class FolderReader {
    */
   private async list(said: string, lookFor: string): Promise<FolderList | string> {
     const look = oneLine(lookFor).toLowerCase();
-    // the marker of the attached folder is kept apart from a data-room folder named like it (#1678)
-    const asking = ATTACHED_FOLDER_ASKED.test(said) ? '' : folderKey(said);
-    const asked = `${asking || oneLine(said).toLowerCase()}|${look}`;
+    // A path can select a narrower folder than its display name (#1678, #1694).
+    const asked = `${said}|${look}`;
     const listed = this.lists.get(asked);
     if (listed) return listed;
     // the folder of an attached file is named once the deals are read, as each deal shows it, never by its marker
     const named = ATTACHED_FOLDER_ASKED.test(said) ? undefined : said;
     const listing = (folder?: string) => `Listed the documents ${folder ? `in ${quoted(folder)} ` : ''}by priority`;
+    const listingAt = this.run.steps.length;
     const step = this.run.step({ kind: 'search', text: listing(named) });
     const got = await this.run.kit.folder(this.run.question.deals, said, lookFor);
     step.text = listing(got.asked ?? named);
@@ -167,19 +166,26 @@ export class FolderReader {
         `No folder answers to ${quoted(said)}.${near} Name a folder that is there, or search instead.`);
     }
     const label = got.folders.join('; ');
-    // the same folder by another name is the same list
-    const folder = this.lists.get(`${label}|${look}`) ?? { label, docs: got.docs };
+    const key = folderReadKey(label, got.docs);
+    const alias = `${key}|${look}`;
+    const previous = this.lists.get(alias);
+    const folder = previous ?? { label, key, docs: got.docs };
     this.lists.set(asked, folder);
-    this.lists.set(`${label}|${look}`, folder);
-    Object.assign(step, { result: `${got.docs.length} ${noun(got.docs.length, 'document')}`, done: true });
+    this.lists.set(alias, folder);
+    // Keep one listing step when two names resolve to the same folder.
+    if (previous) {
+      this.run.steps.splice(listingAt, 1);
+    } else {
+      Object.assign(step, { result: `${got.docs.length} ${noun(got.docs.length, 'document')}`, done: true });
+    }
     return folder;
   }
 
   /** the conversation (or, outside one, this run), the deals and the folder: what an ask and a place are kept by */
-  private whereKey(label: string): string {
+  private whereKey(key: string): string {
     const { question, progress } = this.run;
     const conversation = question.conversation ?? `run ${question.runId ?? progress.t0}`;
-    return `${conversation}|${[...question.deals].sort().join(',')}|${label}`;
+    return `${conversation}|${[...question.deals].sort().join(',')}|${key}`;
   }
 
   /** what the main session is told when a large folder waits for the person to agree */
