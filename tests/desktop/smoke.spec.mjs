@@ -151,7 +151,7 @@ let app = await launch(); let page = await app.firstWindow();
 {
   const s = await page.evaluate(() => ({ user: store.get().user?.name, node: typeof require + typeof process, keys: Object.keys(window.punchlist).sort().join() }));
   say('opens-on-backend', s.user === os.userInfo().username, JSON.stringify(s));
-  const expectedKeys = 'call,describe,flushKeptText,on,pathFor';
+  const expectedKeys = 'call,describe,on,pathFor,persist';
   say('window-has-no-node', s.node === 'undefinedundefined' && s.keys === expectedKeys, JSON.stringify(s));
   const min = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getMinimumSize());
   say('min-size-1024x640', min[0] === 1024 && min[1] === 640, JSON.stringify(min));
@@ -215,12 +215,23 @@ let dealId;
     JSON.stringify(edits) === JSON.stringify(expectedEdits), JSON.stringify({ value, edits }));
 }
 
+// A normal close flushes the last input without waiting for the draft timer.
+{
+  await page.evaluate(() => { location.hash = ''; });
+  await page.waitForSelector('#hask');
+  const draft = 'Please confirm the lender threshold for releasing security.';
+  await page.fill('#hask', draft);
+  await app.close();
+  ({ app, page } = await started());
+  say('latest-typing-after-close', await page.inputValue('#hask') === draft);
+}
+
 // A composer draft survives an abrupt exit of the main process (#825).
 {
   await page.evaluate(() => { location.hash = ''; });
   const draft = 'Does the agreement require notice before a change of control?';
   await page.fill('#hask', draft);
-  // Past the 400 ms draft save, before Chromium ordinarily flushes its storage.
+  // Past the 400 ms draft save, which the backend acknowledges after flushing.
   await page.waitForTimeout(750);
   await forceDesktopExit(app);
 
