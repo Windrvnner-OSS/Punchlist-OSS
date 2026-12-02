@@ -31,10 +31,9 @@ import type { Folder as DealFolder } from '../domain/model';
 import type { Folder } from './logRepository';
 import { BUSY_WAITS } from './nodeFolder';
 import type { StoreKeeper, WantedDoc } from './storeKeeper';
-import {
-  pdfLook, pdfPages, pdfPageTexts, shortExt, type Converter, type ConvertInfo, type ChangeList,
-} from './convert';
-import { cellText, parseCsv, sheetPart, windowsPath, type Sheet } from '../domain/sheets';
+import { pdfLook, pdfPages, shortExt, type Converter, type ConvertInfo, type ChangeList } from './convert';
+import { pageTextReader } from './pageText';
+import { parseCsv, sheetPart, windowsPath, type Sheet } from '../domain/sheets';
 import { decodeText } from '../domain/textEncoding';
 import { countInto, mostUsed, topWords } from './words';
 import { countWords, WordTally, type WordIndex } from './wordIndex';
@@ -679,39 +678,14 @@ export function nodeDocuments(o: DocumentsOptions) {
       return { pages: look.pages, words: lookWords(dealId, doc.docId, look), converted };
     } finally { if (pdf !== file) discard(doc.docId); }
   }
-  /** what `textAt` read of the last `openPdfsKept` documents it was asked about, by document id */
-  const pagesKept = new Map<string, string[]>();
-  const sheetsKept = new Map<string, Sheet[]>();
-  /** `read`'s result, kept by `key` among the last `openPdfsKept` asked for; a read that throws keeps nothing */
-  async function keptRead<T>(kept: Map<string, T>, key: string, read: () => Promise<T>): Promise<T> {
-    const have = kept.get(key);
-    const made = have ?? await read();
-    kept.delete(key);
-    kept.set(key, made);
-    while (kept.size > control.limits.openPdfsKept) kept.delete(kept.keys().next().value as string);
-    return made;
-  }
-  /** a paged document's pages' text, read from the PDF it is shown as */
-  const pagesOf = (dealId: string, d: DocRecord, at: string) => keptRead(pagesKept, d.docId, async () => {
-    const pdf = await pdfOf(dealId, d, at);
-    try {
-      return await pdfPageTexts(fs.readFileSync(pdf));
-    } finally { if (pdf !== at) discard(d.docId); }
+  const textAt = pageTextReader({
+    record: (dealId, docId) => records(dealId).get(docId),
+    locate,
+    paged,
+    pdfOf,
+    discard,
+    sheetsOf: (at) => sheetsOf(at, true),
   });
-  /**
-   * The text of the page ("p. 12") or cell ("Debt!B3") a citation names, as the file has it; null when there is no such
-   * page or cell, or the document cannot be read just now (so a quote there cannot be confirmed, and is tried again).
-   */
-  async function textAt(dealId: string, docId: string, loc: string): Promise<string | null> {
-    const d = records(dealId).get(docId);
-    try {
-      const at = d ? await locate(dealId, d) : null;
-      if (!d || !at) return null;
-      if (!paged(d.name)) return cellText(await keptRead(sheetsKept, d.docId, () => sheetsOf(at, true)), loc);
-      const page = pageOf(loc);
-      return page === null ? null : (await pagesOf(dealId, d, at))[page - 1] ?? null;
-    } catch { return null; }
-  }
   /** a converted document's converter, and its tracked changes when the conversion counted any */
   const convertedBy = (info: ConvertInfo, tracked: number | undefined) =>
     ({ via: o.convert?.id, tracked: info.tracked || tracked });
