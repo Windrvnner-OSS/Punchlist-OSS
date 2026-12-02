@@ -51,6 +51,7 @@ function setupIn(
   (svc as { converse?: unknown }).converse = undefined;
   const keeper = new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock });
   const docs = {
+    attachedRoom: () => 'Attachments',
     records: () => room,
     wanted: async (_d: string, ids: string[]) => room.filter((r) => ids.includes(r.docId))
       .map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) })),

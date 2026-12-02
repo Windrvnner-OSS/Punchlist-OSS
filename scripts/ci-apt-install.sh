@@ -1,10 +1,43 @@
 #!/bin/sh
 # Installs Ubuntu packages on a CI runner: sh scripts/ci-apt-install.sh <package>...
-# Bound all three attempts to under 16 minutes, including recovery and the grace period before SIGKILL.
+# The download, which a slow mirror can stretch, is its own step: what it fetched is kept in the directory named by
+# PUNCHLIST_APT_CACHE (when set) so a later run, whose CI cache restores that directory, skips the mirror. The install
+# then runs from local files. PUNCHLIST_APT_ARCHIVES names the package archive (the tests point it elsewhere). Bound
+# all three attempts to under 23 minutes, including recovery and the grace period before SIGKILL.
 set -u
+archives=${PUNCHLIST_APT_ARCHIVES:-/var/cache/apt/archives}
+cache=${PUNCHLIST_APT_CACHE:-}
+
+# Copies the packages one directory holds into another, keeping any the other already has.
+copy_packages() {
+  [ -d "$1" ] || return 0
+  for file in "$1"/*.deb; do
+    [ -e "$file" ] && sudo cp --update=none "$file" "$2"/
+  done
+  return 0
+}
+
+restore_cache() {
+  [ -n "$cache" ] && copy_packages "$cache" "$archives"
+  return 0
+}
+
+# Only a finished download is kept, so the cache never holds a half-fetched file.
+save_cache() {
+  [ -n "$cache" ] || return 0
+  mkdir -p "$cache"
+  copy_packages "$archives" "$cache"
+  sudo chown -R "$(id -u):$(id -g)" "$cache"
+  return 0
+}
+
 for try in 1 2 3; do
+  # restored after the update: an image that clears the archive when it updates must not clear what was restored
   if sudo timeout -k 10 60 apt-get update \
-    && sudo timeout -k 10 180 apt-get install -y --no-install-recommends "$@"; then
+    && restore_cache \
+    && sudo timeout -k 10 180 apt-get install -y --no-install-recommends --download-only "$@" \
+    && save_cache \
+    && sudo timeout -k 10 120 apt-get install -y --no-install-recommends "$@"; then
     exit 0
   fi
   echo "apt-get try $try failed or stalled"

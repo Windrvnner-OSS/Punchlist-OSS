@@ -1,0 +1,34 @@
+import fs from 'node:fs';
+import { officeText } from './officeText';
+import { UnzipTooLarge } from './zipParts';
+import { topWords } from './words';
+import { countWords, type WordIndex } from './wordIndex';
+
+/** the parts of a file read that reading a Word or PowerPoint file straight from the file fills in */
+export interface DirectRead {
+  tracked?: number;
+  pages?: number;
+  words?: string[];
+  textUnread: boolean;
+}
+
+/**
+ * A Word or PowerPoint file's words, read straight from the file into `fileRead`; false when it cannot be read so
+ * and goes to the converter. A file over limits.unzippedMB is named as unread and read again next run, never handed
+ * to the converter and never saved as having no text.
+ */
+export function readDirect(
+  index: WordIndex | undefined, dealId: string, docId: string, name: string, src: string, fileRead: DirectRead,
+): boolean {
+  try {
+    const text = officeText(fs.readFileSync(src), name);
+    fileRead.words = topWords(text.text);
+    if (text.tracked && fileRead.pages === undefined) fileRead.tracked = text.tracked;
+    index?.add(dealId, docId, countWords(text.text, text.first));
+    return true;
+  } catch (error) {
+    if (!(error instanceof UnzipTooLarge)) return false;   // to the converter
+    fileRead.textUnread = true;
+    return true;
+  }
+}

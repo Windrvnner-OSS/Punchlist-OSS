@@ -1,14 +1,14 @@
 // @vitest-environment node
 import { ownFilesId } from '../../src/domain/model';
 import { describe, it, expect, afterAll, vi } from 'vitest';
-import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
+import fs from 'node:fs'; import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import { spawnSync } from 'node:child_process';
-import { sheetPart, type Sheet } from '../../src/domain/sheets';
+import { sheetPart } from '../../src/domain/sheets';
 import { nodeDocuments, docIdFor, hashBytes, walk } from '../../src/backend/documents';
 import { roomPath, ATTACHED } from '../../src/backend/roomPath';
 import {
-  holdFolder, libreOfficeConverter, shortExt, pdfPages, pdfLook, readChangeList, type Converter,
+  holdFolder, libreOfficeConverter, shortExt, pdfPages, pdfLook, readChangeList,
 } from '../../src/backend/convert';
 import type { Folder } from '../../src/backend/logRepository';
 import { nodeFolder } from '../../src/backend/nodeFolder';
@@ -30,31 +30,24 @@ vi.mock('../../src/control', async (original) => {
   return { ...actual, control: { ...actual.control, limits } };
 });
 import { hasImpress, hasOffice, soffice } from './officePrerequisites';
-import { pdf } from './pdfKit';
-
 import {
-  tmp,
-  put,
-  bytesOf,
-  idOf,
-  later,
-  FA,
-  SHA,
-  EYR,
-  clock,
-  NOTES,
-  MODEL_SHEETS,
-  MODEL,
-  MODEL_WORDS,
-  room,
-  standInConverter,
-  pc,
-  folder,
-  val,
-  olderLine,
-  keepLines,
-  indexAll,
-} from './documentsKit';
+  tmp, put, bytesOf, idOf, clock, later, pdf, FA, SHA, EYR, NOTES, MODEL_SHEETS, MODEL, room, standInConverter, pc,
+  folder, val, keepLines,
+} from './docsKit';
+
+/**
+ * The model's most-used words: "line" in every row, then its numbers (#1147), "5" from every half figure such as "1.5";
+ * numbers used equally often come in the order of the alphabet. "cover" and "debt", used twice, fall outside the 30.
+ */
+const MODEL_WORDS = ['line', '5', '1', '10', '12', '13', '15', '16', '18', '19', '21', '22', '24', '25', '27', '28',
+  '3', '30', '31', '33', '34', '36', '37', '39', '4', '40', '6', '7', '9', '11'];
+
+/** a line this PC saved about a document under older rules, with the words they gave */
+const olderLine = (vdr: string, bytes: Uint8Array, rel: string, words: string[], pages?: number) => ({
+  v: 1, pc: 'office', at: '2026-11-01T00:00:00.000Z', docId: idOf(bytes), hash: hashBytes(bytes),
+  name: path.basename(rel), folder: vdr, rel, size: bytes.length, ...(pages !== undefined ? { pages } : {}), words,
+});
+const indexAll = async (x: ReturnType<typeof pc>, vdr: string, deal = 'd1') => { val(await x.docs.index(deal, [folder(vdr)])); await x.docs.settled(deal); return val(await x.docs.poll(deal)); };
 
 describe('converted copies kept for the documents a person has open', () => {
   it.each([3, 20])(

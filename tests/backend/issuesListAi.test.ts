@@ -3,7 +3,7 @@
 // point is titled and compared with the deal's findings and the earlier points in one call. At deal scale: a 164-point
 // list against 126 findings, 23 points repeating a finding and 4 repeating an earlier point, and a 400-point list.
 import { describe, it, expect, vi } from 'vitest';
-import { setup, val, Mem, type Call } from './reviewKit';
+import { setup, val, Mem, type Call, expectAskedAgainNaming } from './reviewKit';
 import { tokensOf, tooLong, UNREAD_REPLY } from '../../src/backend/limits';
 
 const setting = vi.hoisted(() => ({ issuesBatch: 400 }));
@@ -274,10 +274,10 @@ describe('the issues list sorter names findings by their ids (#1162)', () => {
     expect(val(r).points[3].same).toEqual({ finding: 'f5' });
   });
 
-  it('asks again, with the same prompt, when a reply names a label or an id it was not shown', async () => {
+  it('asks again, naming the ids, when a reply names a label or an id it was not shown', async () => {
     const { r, sorts } = await sortWith(repeats((n) => ['F6', 'f5 ', 'f5'][n - 1]));
     expect(sorts.length).toBe(3);
-    expect(sorts[2].prompt).toBe(sorts[0].prompt);
+    expectAskedAgainNaming(sorts[0].prompt, sorts[2].prompt, '"f5 "');
     expect(val(r).points[3].same).toEqual({ finding: 'f5' });
   });
 

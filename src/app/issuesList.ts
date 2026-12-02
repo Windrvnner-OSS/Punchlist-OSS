@@ -5,6 +5,7 @@ import { ImportIssuesList } from './commands/issuesList';
 import { issuesListReviewPlan } from './issuesListJoins';
 import { dropImport, keepImport, keptImport } from './keptImports';
 import { settled } from './settled';
+import { openImportFile, type ImportSource } from './importFile';
 import { dealFindings, type State } from './state';
 import type { Store } from './store';
 
@@ -15,16 +16,13 @@ export interface ReadIssuesList {
   points: IssuePoint[];
 }
 
-type IssuesListFile = { name: string; arrayBuffer(): Promise<ArrayBuffer> };
-
 /** Attach the list and read its points against all the deal's findings, including closed ones. */
 export async function readIssuesList(
-  store: Store, dealId: string, file: IssuesListFile, stillCurrent = () => true,
+  store: Store, dealId: string, file: ImportSource, stillCurrent = () => true,
 ): Promise<Result<ReadIssuesList> | undefined> {
-  const opened = await settled(async () => ok(new Uint8Array(await file.arrayBuffer())));
+  const opened = await openImportFile(store, file);
   if (!opened.ok) return opened;
-  const bytes = opened.value;
-  const attached = await settled(() => store.services.docs.attach(dealId, { name: file.name, bytes }));
+  const attached = await settled(() => store.services.docs.attach(dealId, opened.value));
   if (!stillCurrent()) return;
   if (!attached.ok) return attached;
   const ai = store.services.ai;
@@ -101,18 +99,23 @@ export interface IssuesListSubmission {
   points: ReturnType<typeof reviewIssuesList>['input'];
 }
 
+/** Dispatches the import of a list's reviewed points; the window and the issues list action both import this way. */
+export function importIssuesList(store: Store, { dealId, list, points }: IssuesListSubmission) {
+  const input = { dealId, doc: list.doc.docId, list: list.doc.doc, points };
+  const idempotencyKey = `issues-${dealId}-${list.doc.docId}`;
+  return store.dispatch(ImportIssuesList, input, { idempotencyKey });
+}
+
 /**
  * Imports the list. The kept list is let go first, so a reload while it runs never offers it again; a failure keeps
  * it again as it is then (`now`), not as Import found it. A paste typed and not read is kept again with it (#1229).
  */
 export async function submitIssuesList(
-  store: Store, key: string, { dealId, list, points }: IssuesListSubmission, now: () => IssuesListKept | null,
+  store: Store, key: string, submission: IssuesListSubmission, now: () => IssuesListKept | null,
 ) {
   const paste = keptIssuesPaste(key);
   dropImport(key);
-  const input = { dealId, doc: list.doc.docId, list: list.doc.doc, points };
-  const idempotencyKey = `issues-${dealId}-${list.doc.docId}`;
-  const result = await store.dispatch(ImportIssuesList, input, { idempotencyKey });
+  const result = await importIssuesList(store, submission);
   const keptNow = result.ok ? null : now();
   if (keptNow) keepImport(key, paste ? { ...keptNow, paste } : keptNow);
   return result;

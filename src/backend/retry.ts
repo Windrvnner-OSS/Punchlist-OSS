@@ -5,7 +5,7 @@
  *
  * What is asked again: a call that failed for a reason sending it again can cure (a server error, a reply that could not
  * be read off the wire, a refusal), a reply with nothing in it, and a reply its caller cannot use, such as one naming a
- * question id it was not shown (#1105). Up to `limits.aiRetries` times, waiting
+ * question id it was not shown (#1105; the next try is told which ids, #1665). Up to `limits.aiRetries` times, waiting
  * `timings.aiRetryWait` before the first and twice as long before each next one.
  *
  * What is not, because it has a path of its own: a service that cannot be reached (`code: 'unreachable'`: each connector
@@ -15,7 +15,7 @@
  * the same request would be rejected again). In a chat, only a turn that begins a conversation is asked again (ai.ts).
  * Every call gets its retries, however many calls before it failed (#1057).
  */
-import { control } from '../control';
+import { control, TIMER_MAX } from '../control';
 
 export interface RetryOptions {
   /** how many times a call is asked again (control: limits.aiRetries) */
@@ -25,6 +25,9 @@ export interface RetryOptions {
   /** for tests: how the wait is waited */
   sleep?: (ms: number) => Promise<void>;
 }
+
+/** a wait doubled `doublings` times, kept to what a timer holds (a longer delay would fire at once) */
+export const doubled = (wait: number, doublings: number) => Math.min(wait * 2 ** doublings, TIMER_MAX);
 
 /** whether sending a failed call again could cure it (above: what is not asked again, and why) */
 export function curable(e: unknown): boolean {
@@ -50,7 +53,7 @@ export function retrier(o: RetryOptions = {}) {
     const wait = o.waitMs ?? control.timings.aiRetryWait;
     const tries = Math.max(1, 1 + retries() - tried);
     // its try elsewhere failed: this one is its retry, and waits as one
-    if (tried > 0 && retries() > 0) await sleep(wait * 2 ** Math.min(tried - 1, 2));
+    if (tried > 0 && retries() > 0) await sleep(doubled(wait, Math.min(tried - 1, 2)));
     for (let i = 0; ; i++) {
       try {
         const reply = await go();
@@ -59,7 +62,8 @@ export function retrier(o: RetryOptions = {}) {
         if (!curable(e)) throw e;
         if (i + 1 >= tries) throw e;
       }
-      await sleep(wait * 2 ** Math.min(i + tried, 2));                             // 2, 4, then 8 seconds at most between tries
+      // 2, 4, then 8 seconds at most between tries
+      await sleep(doubled(wait, Math.min(i + tried, 2)));
     }
   }
   return Object.assign(retried, { retries });

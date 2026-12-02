@@ -1,8 +1,13 @@
 // @vitest-environment node
 // The text of a cited page or cell, for confirming a quote.
 import { describe, it, expect } from 'vitest';
-import { FA, MODEL, NOTES, idOf, indexAll, pc, put, tmp } from './documentsKit';
+import { FA, MODEL, NOTES, folder, idOf, pc, put, tmp, val } from './docsKit';
 import path from 'node:path';
+
+const indexAll = async (x: ReturnType<typeof pc>, vdr: string) => {
+  val(await x.docs.index('d1', [folder(vdr)]));
+  await x.docs.settled('d1');
+};
 
 describe('the text of a cited page or cell', () => {
   const room = async () => {

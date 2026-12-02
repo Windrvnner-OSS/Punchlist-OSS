@@ -10,9 +10,9 @@ import { CONNECTED } from '../app/connection';
 import { pickUpIndexing } from '../app/indexing';
 import { lookForFolders } from '../app/relink';
 import { watchFolders } from '../app/folderWatch';
-import { startKeptText } from './keptText';
+import { guardWindowClose, startKeptText } from './keptText';
 import { initializeKeptImports } from '../app/keptImports';
-import { IndexedKeptImports } from '../adapters/keptImports';
+import type { KeptImports } from '../ports';
 import '../styles.css';
 import '../ui/ui.css';
 
@@ -23,13 +23,19 @@ export const frameSchedule: Schedule = (fn) => {
 };
 
 /** Theme, focus refresh, mount, and start: the same in both shells once the Store is made. */
-export async function run(store: Store) {
+export async function run(store: Store, imports: KeptImports, desktop = false) {
   startKeptText(store.services.local);
-  initializeKeptImports(new IndexedKeptImports());
-  const [{ App }, { startKeepingDrafts }] = await Promise.all([
+  initializeKeptImports(imports);
+  const [{ App }, { startKeepingDrafts }, { flushFieldDrafts }] = await Promise.all([
     import('../ui/app'),
     import('../app/startKeepingDrafts'),
+    import('../app/fieldDrafts'),
   ]);
+  if (desktop) {
+    guardWindowClose(window, flushFieldDrafts, () => {
+      store.toast('Your changes couldn’t be saved on this PC. Try closing again.', 'warn', undefined, 'stays');
+    });
+  }
   startKeepingDrafts(store);
   // Appearance: the person's choice, or Windows' when they chose to match it. The themes themselves are the tokens in styles.css.
   const sysLight = matchMedia('(prefers-color-scheme: light)');

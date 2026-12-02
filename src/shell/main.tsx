@@ -7,6 +7,7 @@ import { BrowserRepository } from '../adapters/browserRepository';
 import { OtherPC, type Who } from '../adapters/otherPC';
 import { mockAi, mockDocuments, mockSession, mockFirstPass, systemClock, ulidIds, browserFiles, type MockOptions } from '../adapters/mocks';
 import { BrowserLocal } from '../adapters/local';
+import { IndexedKeptImports } from '../adapters/keptImports';
 import { csvCodec } from '../adapters/spreadsheet';
 import { tableFrom, type Sheet } from '../domain/sheets';
 import type { AiSignIn, SpreadsheetCodec, SyncState } from '../ports';
@@ -103,4 +104,4 @@ const read = async <T,>(r: T) => { await repo.sync(); return r; };
   },
 };
 
-await run(store);
+await run(store, new IndexedKeptImports());

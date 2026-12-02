@@ -23,9 +23,10 @@ export interface Cited {
 }
 /**
  * Whether a reply, as its text, is one its caller cannot use however it reads, such as one naming a question id it was
- * not shown: a failed reply, asked again as an empty one is (retry.ts; #1105)
+ * not shown: a failed reply, asked again as an empty one is (retry.ts; #1105). A text is the reason it cannot be used
+ * (the ids it named without being given them), which the next try's prompt carries (#1665); true says none.
  */
-export type Unusable = (text: string) => boolean | Promise<boolean>;
+export type Unusable = (text: string) => boolean | string | Promise<boolean | string>;
 export type Ask = {
   kind: string; model: string; system?: string; prompt: string; files?: string[]; unusable?: Unusable;
 };
@@ -35,11 +36,13 @@ export type TalkAsk = Ask & {
   tools?: ToolSpec[];
   results?: { id: string; text: string }[];
   tried?: number;
+  /** why the last try of this turn failed, told to the first try of its new conversation (#1665) */
+  reason?: string;
 };
 /** what a turn of a kept conversation gives back */
 export type Talked = { reply: Record<string, unknown> | null; conversation: string; tokens?: number; calls?: string[] };
-/** the documents in a folder a person named, as `folder` finds them */
-export type FolderFound = { folders: string[]; docs: DealDoc[]; near: string[] };
+/** the documents in a folder a person named, as `folder` finds them; `asked` is the name it was found by (#1678) */
+export type FolderFound = { folders: string[]; docs: DealDoc[]; near: string[]; asked?: string };
 /** what the search helper read: its reply and the documents it gave the model */
 export type Looked = Result<{ reply: Record<string, unknown>; sent: Sent[] }>;
 export type FindingRecord = { title: string; body: string[]; status: string };

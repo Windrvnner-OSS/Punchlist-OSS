@@ -4,10 +4,12 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import type Anthropic from '@anthropic-ai/sdk';
 import { SERVICE, control } from '../control';
 import { claudeService } from './claude';
+import { documentText } from './documentData';
 import type { Converter } from './convert';
 import { inlineDocuments } from './inlineDocuments';
 import { saysTooLong, tooLong } from './limits';
 import { retryDroppedRequest } from './requestRetry';
+import { doubled } from './retry';
 import { credentialFrom, type Credential, type SignInToken } from './signInToken';
 
 type Route = { provider: 'bedrock'; region: string } | { provider: 'vertex' };
@@ -47,7 +49,7 @@ export function cloudClaudeService(o: CloudClaudeOptions) {
 
 function documentPart(file: { name: string; type: string; data: string }):
   Anthropic.DocumentBlockParam | Anthropic.TextBlockParam {
-  if (file.type !== 'application/pdf') return { type: 'text', text: `Document "${file.name}":\n${file.data}` };
+  if (file.type !== 'application/pdf') return { type: 'text', text: documentText(file.name, file.data) };
   return {
     type: 'document', title: file.name,
     source: { type: 'base64', media_type: 'application/pdf', data: file.data },
@@ -124,7 +126,7 @@ async function waitForService(reply: Response | undefined, retries: number, retr
   const delay = reply?.headers.get('retry-after');
   void reply?.body?.cancel().catch(() => undefined);
   if (retries >= control.limits.aiRetries) throw unreachable(`${SERVICE} could not be reached.`);
-  await sleep(delay && +delay >= 0 ? Math.min(+delay * 1000, 60_000) : retryMs * 2 ** retries);
+  await sleep(delay && +delay >= 0 ? Math.min(+delay * 1000, 60_000) : doubled(retryMs, retries));
 }
 
 function refused(reply: Response, body: string): boolean {

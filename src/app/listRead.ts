@@ -17,7 +17,8 @@ import { keptImport, keepImport } from './keptImports';
 import { readImportBytes, type ImportTable } from './transfer';
 import type { Store } from './store';
 import { settled } from './settled';
-import { failedWith, ok, fail, type Result } from '../domain/result';
+import { importSourceName, openImportFile, type ImportSource } from './importFile';
+import { ok, fail, type Result } from '../domain/result';
 
 /** The sheet picker is offered only for a workbook with more than one sheet (#1410). */
 export const offersSheetPicker = <T extends { sheets: string[] }>(table: T | null | undefined): table is T =>
@@ -65,38 +66,39 @@ export const pastedLines = (text: string): string[] =>
 const pastedCellRows = (text: string): number[] =>
   textLines(text).flatMap((line, i) => (pastedCells(line) ? [i + 1] : []));
 
-/** The lines of a chosen document or text file, for the model. Nothing is changed. */
-export async function readListFile(
-  store: Store,
-  file: { name: string; arrayBuffer(): Promise<ArrayBuffer> },
-): Promise<Result<{ lines: string[] }>> {
-  const name = file.name.toLowerCase();
+/** The lines of a chosen document or text file, for the model. */
+export async function loadChecklistSource(store: Store, file: ImportSource): Promise<Result<ChecklistText>> {
+  const name = importSourceName(file).toLowerCase();
   if (!FILE_EXTENSIONS.some((extension) => name.endsWith(extension))) {
     const message = 'Choose a Word document, OpenDocument text document, RTF, or text file';
     return fail({ kind: 'invalid', message });
   }
-  let bytes: Uint8Array;
-  try {
-    bytes = new Uint8Array(await file.arrayBuffer());
-  } catch (error) {
-    return failedWith('The file could not be opened', error);
-  }
-  let text: string;
-  // by byte-order mark, else UTF-8, else Windows-1252, as a CSV is read (#382)
-  if (PLAIN.test(name)) {
-    try { text = decodeText(bytes); } catch (e) { return fail({ kind: 'invalid', message: (e as Error).message }); }
-  } else {
-    const sheets = store.services.sheets;
-    if (!sheets.text) return fail({ kind: 'invalid', message: 'Only text files can be read here' });
-    const read = await settled(() => sheets.text!(bytes, file.name));
-    if (!read.ok) return read;
-    text = read.value;
-  }
-  const lines = textLines(text.replace(/^\uFEFF/, ''));
-  return lines.some((l) => l.trim()) ? ok({ lines }) : fail({ kind: 'invalid', message: 'The file has no text' });
+  const opened = await openImportFile(store, file, 'The file could not be opened');
+  if (!opened.ok) return opened;
+  const read = await checklistText(store, opened.value);
+  if (!read.ok) return read;
+  const lines = textLines(read.value.replace(/^\uFEFF/, ''));
+  return lines.some((line) => line.trim())
+    ? ok({ name: opened.value.name, lines })
+    : fail({ kind: 'invalid', message: 'The file has no text' });
 }
 
-type ChecklistFile = Parameters<typeof readListFile>[1];
+async function checklistText(store: Store, file: { name: string; bytes: Uint8Array }): Promise<Result<string>> {
+  // by byte-order mark, else UTF-8, else Windows-1252, as a CSV is read (#382)
+  if (PLAIN.test(file.name.toLowerCase())) {
+    try { return ok(decodeText(file.bytes)); }
+    catch (error) { return fail({ kind: 'invalid', message: (error as Error).message }); }
+  }
+  const sheets = store.services.sheets;
+  if (!sheets.text) return fail({ kind: 'invalid', message: 'Only text files can be read here' });
+  return settled(() => sheets.text!(file.bytes, file.name));
+}
+
+export async function readListFile(store: Store, file: ImportSource): Promise<Result<{ lines: string[] }>> {
+  const read = await loadChecklistSource(store, file);
+  return read.ok ? ok({ lines: read.value.lines }) : read;
+}
+
 /**
  * `written`: a paste as pasted, line for line with `lines` (which the model reads), for a line brought in (#1061).
  * `cellRows`: the numbers of the lines built from cells, the only lines read as cell rows (#1227).
@@ -111,13 +113,6 @@ interface MappedChecklistTable { table: ImportTable; mapping: ChecklistMapping }
 
 function mappedTable(table: ImportTable): MappedChecklistTable {
   return { table, mapping: suggestChecklistColumns(table.columns) };
-}
-
-export async function loadChecklistSource(
-  store: Store, file: ChecklistFile,
-): Promise<Result<ChecklistText>> {
-  const read = await settled(() => readListFile(store, file));
-  return read.ok ? ok({ name: file.name, lines: read.value.lines }) : read;
 }
 
 /** When reading with the model, keep rows above any heading so they can be tied out too. */
@@ -278,6 +273,16 @@ export function checklistItemsAsRead(
   }
   if (!tied) return null;
   return { items: tied.items.map(({ lines: _, ...item }) => item), skipped: 0, count: tied.count.items };
+}
+
+/** A source's reading tied to its lines, as it writes them, and the items it makes (#1061). */
+export function checklistAsWritten(source: {
+  text: ChecklistText | null; table: ImportTable | null; lines: string[] | null; reads: ListReading | null;
+  bringIn: Set<number>; mapping: ChecklistMapping; byColumns: boolean;
+}) {
+  const written = checklistWrittenLines(source.text, source.table);
+  const tied = tieChecklistLines(source.lines, source.reads, source.bringIn, written);
+  return { tied, prepared: checklistItemsAsRead(source.byColumns, source.table, source.mapping, tied) };
 }
 
 export function checklistReadCounts(table: ImportTable | null, lines: string[] | null, paste: ChecklistText | null) {

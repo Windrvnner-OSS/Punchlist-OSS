@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
 import { pdfLines, pdfPageTexts } from '../../src/backend/convert';
-import { pdf } from './pdfKit';
+import { pdf } from './docsKit';
 
 describe('pdfPageTexts', () => {
   it('gives each page its own text, in page order', async () => {

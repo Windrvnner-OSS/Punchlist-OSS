@@ -4,6 +4,7 @@
  * record is written once, through a command, when indexing finishes. Stops when the deal disappears.
  */
 import type { Store } from './store';
+import type { Result } from '../domain/result';
 import { RecordIndexingProgress } from './commands/deals';
 import { windowsPath } from '../domain/sheets';
 import type { Deal, Folder } from '../domain/model';
@@ -204,32 +205,58 @@ export function indexCommittedFolders(store: Store, dealId: string, paths: strin
   if (requested.length) void startIndexing(store, dealId, requested);
 }
 
-export async function startIndexing(store: Store, dealId: string, folders: Folder[]) {
-  if (!store.get().deals[dealId]) return;                  // the deal has gone (a Retry pressed on a notice that outlived it): nothing is started for it
+/**
+ * Start indexing the folders and follow it. A refused start is put on the deal (stalled, waiting, and tried again by
+ * itself), and is handed back so the caller can say so. `undefined` when the deal has gone.
+ */
+export async function beginIndexing(
+  store: Store,
+  dealId: string,
+  folders: Folder[],
+): Promise<Result<void> | undefined> {
+  // the deal has gone (a Retry pressed on a notice that outlived it): nothing is started for it
+  if (!store.get().deals[dealId]) return undefined;
   stalled(store, dealId, false);
   const r = await store.services.docs.index(dealId, folders);
-  if (!store.get().deals[dealId]) return;
-  if (!r.ok) {                                               // not started: say so on the deal, where Resume stays after the toast has gone
+  if (!store.get().deals[dealId]) return undefined;
+  if (!r.ok) {
+    // not started: say so on the deal, where Resume stays after the toast has gone
     const why: Why = away(r.error.kind) ? 'away' : 'retry';
-    stalled(store, dealId, true); waiting(store, dealId, why);   // the page says at once that it will be tried again
-    // one notice a deal, however often it is pressed; "Retry now", since the app is already retrying by itself
-    const notices = noticesOf.get(store) ?? new Map<string, number>(); noticesOf.set(store, notices);
-    const was = notices.get(dealId); if (was !== undefined) store.dismissToast(was);
-    notices.set(dealId, store.toast('Couldn’t start indexing', 'warn',
-      { label: 'Retry Now', run: () => void startIndexing(store, dealId, folders) }));
-    void watchIndexing(store, dealId, { wanted: folders, why });         // and it is tried again without being asked, further apart each time
-    return;
+    stalled(store, dealId, true);
+    waiting(store, dealId, why); // the page says at once that it will be tried again
+    // and it is tried again without being asked, further apart each time
+    void watchIndexing(store, dealId, { wanted: folders, why });
+    return r;
   }
-  wakers.get(dealId)?.();                                    // a wait between tries is over: it is running
+  wakers.get(dealId)?.(); // a wait between tries is over: it is running
   void watchIndexing(store, dealId);
+  return r;
+}
+
+export async function startIndexing(store: Store, dealId: string, folders: Folder[]) {
+  const r = await beginIndexing(store, dealId, folders);
+  if (!r || r.ok) return;
+  // one notice a deal, however often it is pressed; "Retry now", since the app is already retrying by itself
+  const notices = noticesOf.get(store) ?? new Map<string, number>();
+  noticesOf.set(store, notices);
+  const was = notices.get(dealId);
+  if (was !== undefined) store.dismissToast(was);
+  notices.set(dealId, store.toast('Couldn’t start indexing', 'warn',
+    { label: 'Retry Now', run: () => void startIndexing(store, dealId, folders) }));
 }
 
 /** A person restarts indexing on the folders that have not finished. */
 export const resumeIndexing = (store: Store, dealId: string) => {
-  const d = store.get().deals[dealId]; if (!d) return Promise.resolve();
-  const left = liveFolders(store.get(), d).filter((f) => f.indexed < f.files);
-  return startIndexing(store, dealId, left.length ? left : d.folders);
+  const d = store.get().deals[dealId];
+  if (!d) return Promise.resolve();
+  return startIndexing(store, dealId, foldersToResume(store, d));
 };
+
+/** The folders that have not finished, or all of the deal's folders when each has. */
+export function foldersToResume(store: Store, deal: Deal): Folder[] {
+  const left = liveFolders(store.get(), deal).filter((f) => f.indexed < f.files);
+  return left.length ? left : deal.folders;
+}
 
 /**
  * Follow a deal's indexing until it finishes.

@@ -11,6 +11,7 @@ import { checkedOffer } from './answerOffer';
 import type { Store } from './store';
 import { followResearch } from './chatResearch';
 import { settled } from './settled';
+import { readPage } from './actions/readCitedPage';
 import { addPasted } from './pastedQuestions';
 import { dealQuestions, type State, type Message, myDeals } from './state';
 import { docKey, ownFilesId, type Question, type Source } from '../domain/model';
@@ -436,8 +437,14 @@ export async function askVerdict(store: Store, dealId: string, questionId: strin
   set(r.ok ? r.value : 'failed');
 }
 
-/** `from` says what cited it; `ask` is the question that led to the answer, when an answer cited it; `dealId` only on answers across deals. */
-export interface DocRef { doc: string; docId: string; loc: string; from: string; ask?: string; dealId?: string }
+/**
+ * `from` says what cited it; `ask` is the question that led to the answer, when an answer cited it; `dealId` only on
+ * answers across deals; `quote` the passage the citation names, marked on its page when it occurs there once (absent
+ * when two citations of one page name different passages).
+ */
+export interface DocRef {
+  doc: string; docId: string; loc: string; from: string; ask?: string; dealId?: string; quote?: string;
+}
 const pageKey = (loc: string) => { const m = /p\.\s*(\d+)/.exec(loc); if (m) return 'p. ' + m[1]; const sh = /^([^!]+)!/.exec(loc); return sh ? sh[1] : loc; };
 
 /**
@@ -452,8 +459,19 @@ export function conversationDocs(s: State, scope: Scope): DocRef[] {
   const out: (DocRef & { page: string; locs: string[] })[] = [];
   const add = (src: Source, from: string, ask?: string) => {
     const page = pageKey(src.loc || ''); const ex = out.find((x) => docKey(x) === docKey(src) && x.page === page);
-    if (ex) { if (src.loc && !ex.locs.includes(src.loc)) { ex.locs.push(src.loc); ex.loc = ex.locs.join(' · '); } return; }
-    out.push({ doc: src.doc, docId: src.docId, dealId: src.dealId, loc: src.loc || '', from, ask, page, locs: src.loc ? [src.loc] : [] });
+    if (ex) {
+      if (src.loc && !ex.locs.includes(src.loc)) {
+        ex.locs.push(src.loc);
+        ex.loc = ex.locs.join(' · ');
+      }
+      if (ex.quote !== src.quote) delete ex.quote;      // two passages on one page: neither is marked
+      return;
+    }
+    const quote = src.quote ? { quote: src.quote } : {};
+    out.push({
+      doc: src.doc, docId: src.docId, dealId: src.dealId, loc: src.loc || '', from, ask, page,
+      locs: src.loc ? [src.loc] : [], ...quote,
+    });
   };
   if (scope.kind === 'finding') { for (const x of s.findings[scope.findingId]?.sources ?? []) add(x, 'From the finding'); return out; }
   if (scope.kind === 'question') { const q = s.questions[scope.questionId]; for (const x of (q?.response ? q.provenance?.sources : q?.draft?.sources) ?? []) add(x, q?.response ? 'From the response' : 'From the draft'); return out; }
@@ -466,6 +484,10 @@ export const docIndex = (docs: DocRef[], src: Source) => Math.max(0, findDoc(doc
 
 /** The page a citation names in its first location. */
 export const citedPageOf = (loc: string): number | null => pageOf(loc.split(' · ')[0]);
+
+/** The quote to mark on the page shown: only the page the citation names (its first location) carries it. */
+export const quoteForPage = (ref: { loc: string; quote?: string }, shown: number | null): string | undefined =>
+  shown !== null && shown === citedPageOf(ref.loc) ? ref.quote : undefined;
 
 export function findCitingPage(docs: DocRef[], current: DocRef, page: number): number {
   return docs.findIndex((doc) => docKey(doc) === docKey(current) && citedPageOf(doc.loc) === page);
@@ -488,8 +510,6 @@ export async function loadPage(store: Store, dealId: string, ref: { doc: string;
   const cur = store.get().pages[key];
   if (cur && cur !== 'failed') return;
   store.setPage(key, 'loading');
-  const cited = { doc: ref.doc, docId: ref.docId };
-  const r = await settled(() => store.services.docs.page(dealId, cited, ref.loc.split(' · ')[0]));
+  const r = await readPage(store, dealId, ref);
   store.setPage(key, r.ok ? r.value : r.error.kind === 'notFound' ? { kind: 'missing', message: r.error.message } : 'failed');
-  store.touchCached();                                   // opening a document loads it into the store
 }

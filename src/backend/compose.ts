@@ -124,8 +124,13 @@ export function composeBackend(o: BackendOptions): Backend {
   ai = nodeAi({
     service: o.service,
     docs: {
+<<<<<<< HEAD
       records: docs.records, wanted: docs.wanted, away: docs.away, shut: docs.shut, unread: docs.unread,
       describe: docs.describe, undescribed: docs.undescribed, wordIndex: index, pageText: docs.pageText,
+=======
+      records: docs.records, attachedRoom: docs.attachedRoom, wanted: docs.wanted, away: docs.away, shut: docs.shut,
+      unread: docs.unread, describe: docs.describe, undescribed: docs.undescribed, wordIndex: index,
+>>>>>>> origin/main
       changes: docs.changes, indexing: docs.indexing,
     },
     keeper, repo, shared, local, installId, clock,

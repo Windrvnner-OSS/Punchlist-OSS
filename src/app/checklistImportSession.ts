@@ -12,8 +12,8 @@ import { keepChecklistReviewChoices, reviewedListRevisions } from './checklistRe
 import { LIST_CHANGED_SINCE_REVIEW } from './commands/checklist';
 import { dropImport, importKey } from './keptImports';
 import {
-  checklistCellRows, checklistItemsAsRead, checklistPaste, checklistReadCounts, checklistReading, checklistRequests,
-  checklistSourceLines, checklistWrittenLines, clearChecklistHeading, loadChecklistSource, rereadChecklistTable,
+  checklistAsWritten, checklistCellRows, checklistPaste, checklistReadCounts, checklistReading, checklistRequests,
+  checklistSourceLines, clearChecklistHeading, loadChecklistSource, rereadChecklistTable,
   tieChecklistLines, type ChecklistText,
 } from './listRead';
 import type { Store } from './store';
@@ -21,7 +21,7 @@ import type { ImportLocation, ImportTable } from './transfer';
 
 type Busy = '' | 'reading' | 'asking' | 'reviewing' | 'importing';
 type Initial = { layer?: Layer; name?: string; fresh?: boolean };
-type SourceFile = Parameters<typeof loadChecklistSource>[1];
+type SourceFile = Exclude<Parameters<typeof loadChecklistSource>[1], string>;
 
 /** `set` with `at` added, or taken out if it was in */
 function toggled(set: Set<number>, at: number): Set<number> {
@@ -31,7 +31,7 @@ function toggled(set: Set<number>, at: number): Set<number> {
   return next;
 }
 
-function initialChoices(initial: Initial, reword: boolean): ChecklistChoices {
+export function initialChoices(initial: Initial, reword: boolean): ChecklistChoices {
   return {
     layer: initial.layer ?? 'broad', name: initial.name ?? '', mapping: { item: null, section: null, subsection: null },
     askReword: reword, askSame: true, shown: false, askedFor: '', byColumns: false, readFailed: '',
@@ -39,7 +39,7 @@ function initialChoices(initial: Initial, reword: boolean): ChecklistChoices {
   };
 }
 
-function whyNoNext(target: ListTarget, choices: ChecklistChoices) {
+export function whyNoNext(target: ListTarget, choices: ChecklistChoices) {
   if (choices.readFailed && !choices.byColumns) return 'The list was not read';
   if (!target.named) return `Name the ${LAYER_NAMES[target.layer].one.toLowerCase()}, as deals will pick it`;
   if (target.split) return `${target.splitSays}. Choose one first`;
@@ -62,10 +62,8 @@ function readPreview(
   text: ChecklistText | null, table: ImportTable | null, lines: string[] | null, reads: ListReading | null,
   bringIn: Set<number>, mapping: ChecklistMapping, byColumns: boolean,
 ) {
-  const written = checklistWrittenLines(text, table);
   const tiedBase = tieChecklistLines(lines, reads);
-  const tied = tieChecklistLines(lines, reads, bringIn, written);
-  const prepared = checklistItemsAsRead(byColumns, table, mapping, tied);
+  const { tied, prepared } = checklistAsWritten({ text, table, lines, reads, bringIn, mapping, byColumns });
   const preview = byColumns ? prepared?.items.slice(0, 5) ?? [] : tied?.items.slice(0, 5) ?? [];
   return { tiedBase, tied, prepared, preview,
     withSection: preview.some((row) => row.section), withSub: preview.some((row) => row.subsection) };

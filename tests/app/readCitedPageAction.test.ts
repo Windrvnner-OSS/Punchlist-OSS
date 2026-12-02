@@ -1,0 +1,64 @@
+// @vitest-environment node
+// Reading a cited page is an action: it always reads the page and returns it as data (#1629).
+import { describe, expect, it } from 'vitest';
+import { CATALOG } from '../../src/app/catalog';
+import { ReadCitedPage } from '../../src/app/actions/readCitedPage';
+import { mockDocId } from '../../src/adapters/mocks';
+import { make } from './dealKit';
+import { CreateDeal } from '../../src/app/commands/deals';
+
+const DOC = 'Credit agreement (draft 1).pdf';
+
+async function dealWithCitation(overrides: Parameters<typeof make>[0] = {}) {
+  const made = make(overrides);
+  await made.store.boot();
+  await made.store.dispatch(CreateDeal, { name: 'Proseware', folders: [] });
+  const dealId = Object.values(made.store.get().deals)[0].id;
+  const input = { dealId, doc: DOC, docId: mockDocId(dealId, DOC), loc: 'p. 7' };
+  return { ...made, dealId, input };
+}
+
+describe('the read cited page action', () => {
+  it('is in the catalog as an action that the window does not ask about', () => {
+    const found = CATALOG.find((entry) => entry.name === 'ReadCitedPage');
+    expect(found).toBe(ReadCitedPage);
+    expect(found).toMatchObject({ kind: 'action', confirms: false });
+  });
+
+  it('returns the page cited by its location', async () => {
+    const { store, input } = await dealWithCitation();
+    const result = await ReadCitedPage.run(store, input);
+    expect(result.ok && result.value).toMatchObject({ kind: 'pdf', page: 7 });
+  });
+
+  it('reads again although the page is already in the store', async () => {
+    const { store, input } = await dealWithCitation();
+    let reads = 0;
+    const read = store.services.docs.page;
+    store.services.docs.page = (...args) => { reads++; return read(...args); };
+    await ReadCitedPage.run(store, input);
+    await ReadCitedPage.run(store, input);
+    expect(reads).toBe(2);
+  });
+
+  it('refuses a page the service cannot find, with the service text', async () => {
+    const { store, input, opts } = await dealWithCitation();
+    opts.failures = new Set(['pageMissing']);
+    const result = await ReadCitedPage.run(store, input);
+    const message = `${DOC} could not be found in the deal’s folders`;
+    expect(result).toEqual({ ok: false, error: { kind: 'notFound', message } });
+  });
+
+  it('fails with the thrown text when the service throws', async () => {
+    const { store, input } = await dealWithCitation();
+    store.services.docs.page = async () => { throw new Error('disk gone'); };
+    const result = await ReadCitedPage.run(store, input);
+    expect(result).toMatchObject({ ok: false, error: { kind: 'failed', message: 'disk gone' } });
+  });
+
+  it('is not found for an unknown deal', async () => {
+    const { store, input } = await dealWithCitation();
+    const result = await ReadCitedPage.run(store, { ...input, dealId: 'missing' });
+    expect(result).toEqual({ ok: false, error: { kind: 'notFound', message: 'Deal not found', recordId: 'missing' } });
+  });
+});

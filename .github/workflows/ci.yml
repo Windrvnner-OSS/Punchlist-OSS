@@ -48,6 +48,8 @@ jobs:
       fail-fast: false
       matrix:
         shard: [1, 2, 3]
+    env:
+      PUNCHLIST_GATE_DIR: out/gate/ci-unit-${{ matrix.shard }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -56,18 +58,37 @@ jobs:
           cache: npm
       # the tests that convert Word and spreadsheet files need LibreOffice at /usr/bin/soffice, and the two that need
       # more get it here, so no test is skipped in CI: Impress for a presentation, Carlito for column widths
+      # the packages the install step downloads, kept between runs so a slow mirror is not waited on every time; a new
+      # key each week (and each change to the script) saves the packages the mirror has published since
+      - id: wk
+        run: echo "week=$(date +%G-%V)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/punchlist-apt
+          key: apt-unit-${{ runner.os }}-${{ hashFiles('scripts/ci-apt-install.sh') }}-${{ steps.wk.outputs.week }}
+          restore-keys: apt-unit-${{ runner.os }}-${{ hashFiles('scripts/ci-apt-install.sh') }}-
       - run: >-
           sh scripts/ci-apt-install.sh libreoffice-writer libreoffice-calc
           libreoffice-impress fonts-crosextra-carlito
+        env:
+          PUNCHLIST_APT_CACHE: ${{ runner.temp }}/punchlist-apt
       - run: npm ci
       # as in check:all: LibreOffice must convert a workbook, and its tests then run on it rather than skip
       - run: node scripts/office-check.mjs
       - run: npm test -- --shard ${{ matrix.shard }}/3
         env:
           PUNCHLIST_OFFICE: required
-          PUNCHLIST_GATE_DIR: out/gate/ci-unit-${{ matrix.shard }}
       # a test that skipped must be listed in scripts/skipped-tests-allowance.json
-      - run: node scripts/check-skipped-tests.mjs out/gate/ci-unit-${{ matrix.shard }}/vitest.json
+      - run: node scripts/check-skipped-tests.mjs
+      # a canceled shard names unfinished test files, busy processes, and available memory (#1639)
+      - if: cancelled()
+        run: |
+          if [ -s "$PUNCHLIST_GATE_DIR/vitest-running.txt" ]; then
+            echo "Test files still running at cancellation"
+            cat "$PUNCHLIST_GATE_DIR/vitest-running.txt"
+          fi
+          ps -eo pid,etime,pcpu,pmem,stat,args --sort=-pcpu | head -20
+          free -m
 
   # the required check named "check": passes only when the static checks and every unit test group passed
   check:
@@ -95,10 +116,21 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       # the layout checks measure the app with Inter in place of Segoe UI (tests/browser/fonts.conf)
+      # the packages the install step downloads, kept between runs so a slow mirror is not waited on every time; a new
+      # key each week (and each change to the script) saves the packages the mirror has published since
+      - id: wk
+        run: echo "week=$(date +%G-%V)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/punchlist-apt
+          key: apt-browser-${{ runner.os }}-${{ hashFiles('scripts/ci-apt-install.sh') }}-${{ steps.wk.outputs.week }}
+          restore-keys: apt-browser-${{ runner.os }}-${{ hashFiles('scripts/ci-apt-install.sh') }}-
       - run: |
           sh scripts/ci-apt-install.sh fonts-inter
           sudo cp tests/browser/fonts.conf /etc/fonts/conf.d/56-prefer-inter.conf
           fc-match "Segoe UI" | grep -q Inter
+        env:
+          PUNCHLIST_APT_CACHE: ${{ runner.temp }}/punchlist-apt
       - run: npm ci
       - run: npm exec -- vite build
       # the suites drive the runner's Google Chrome (/usr/bin/google-chrome) through Playwright
@@ -121,7 +153,18 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
+      # the packages the install step downloads, kept between runs so a slow mirror is not waited on every time; a new
+      # key each week (and each change to the script) saves the packages the mirror has published since
+      - id: wk
+        run: echo "week=$(date +%G-%V)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/punchlist-apt
+          key: apt-desktop-${{ runner.os }}-${{ hashFiles('scripts/ci-apt-install.sh') }}-${{ steps.wk.outputs.week }}
+          restore-keys: apt-desktop-${{ runner.os }}-${{ hashFiles('scripts/ci-apt-install.sh') }}-
       - run: sh scripts/ci-apt-install.sh libreoffice-calc
+        env:
+          PUNCHLIST_APT_CACHE: ${{ runner.temp }}/punchlist-apt
       - run: npm exec -- vite build
       - run: node scripts/desktop-build.mjs
       - run: xvfb-run -a node tests/desktop/smoke.spec.mjs

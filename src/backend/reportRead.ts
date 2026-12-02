@@ -7,7 +7,7 @@ import type { Cited } from './agent';
 import type { Source } from '../domain/model';
 import { overlongText } from './overlongText';
 import { list as listOf, readJson, isObject, strings, tagNumber, prose, PARAGRAPH_SEAM } from './lenient';
-import { unknownIds } from './recordIds';
+import { unknownValuesReason } from './recordIds';
 import { withFewerChanges } from './limits';
 import {
   type ReportKit, type ReadLine, type ReadIssue, type Known, type Issue, type SentDoc,
@@ -217,7 +217,7 @@ export const knownUnusable = (known: Known[], keys: string[]) => (text: string) 
   const ids = known.map((f) => f.id);
   const rows = listOf(readJson(text, keys)?.issues).filter(isObject);
   const named = rows.flatMap((row) => [row.covered, row.earlier]).filter((v) => v !== undefined && v !== '');
-  return unknownIds(named, ids).length > 0;
+  return unknownValuesReason(named, ids);
 };
 
 /** the report's issues from the model in one call; a reply cut off at the length limit comes back with `cut` */

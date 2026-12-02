@@ -52,7 +52,7 @@ it('quietly retries a transient model failure and adds every question to its che
     rows.map((row) => [row.id, questionFor(row.text)]),
   );
   expect(Object.values(store.get().questions)).toEqual([]);
-  expect(await submitUnresolved(store, dealId, preview)).toEqual({ kind: 'added' });
+  expect(await submitUnresolved(store, dealId, preview)).toEqual({ kind: 'added', opId: expect.any(String) });
   expect(Object.values(store.get().questions).map((q) => [q.linkedItem?.id, q.text])).toEqual(
     rows.map((row) => [row.id, questionFor(row.text)]),
   );
@@ -91,7 +91,7 @@ it('retries only the missing question and keeps the selected link, unchecked poi
   const selected = selectUnresolved(ready ?? null, off, linked);
   expect(selected.links).toEqual(old.links);
   expect(selected.points.filter((p) => p.text !== missing)).toEqual(old.points);
-  expect(await submitUnresolved(store, dealId, selected)).toEqual({ kind: 'added' });
+  expect(await submitUnresolved(store, dealId, selected)).toEqual({ kind: 'added', opId: expect.any(String) });
   const questions = Object.values(store.get().questions);
   expect(questions).toHaveLength(rows.length - 1);
   expect(questions.find((q) => q.id === existing.id)).toMatchObject({

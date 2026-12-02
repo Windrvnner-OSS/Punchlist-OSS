@@ -8,6 +8,8 @@ import type { Result } from '../domain/result';
 import type { RecordKind, Envelope, Source, Folder, AuditEntry } from '../domain/model';
 import type { SheetReadOptions } from '../domain/sheets';
 import type { QaLogFiles } from './qaLogs';
+import type { LocalStore } from './local';
+import type { FileSystem } from './files';
 export type { QaLogFiles } from './qaLogs';
 
 /**
@@ -445,6 +447,11 @@ export interface DocumentService {
   /** ids of the documents loaded in this user's store right now, across all deals. Read-only; changes as the store rotates. */
   cached(): Promise<Result<string[]>>;
   /**
+   * Every document known in a deal that is still on it, each once, with where its first place is: its name, its
+   * `folder` inside the data room (as `places` gives it) and its pages when it has them. Read-only.
+   */
+  list?(dealId: string): Promise<Result<DocListing[]>>;
+  /**
    * The drafts of the document's family, newest first, the document itself among them; empty when it is
    * in no family. `date` is the one read from its folder's name, if any; `folder` is its folder inside the data room.
    */
@@ -483,34 +490,13 @@ export interface RoomMatch { dealId: string; files: number; matched: number }
 export interface DocumentRef { doc: string; docId: string }
 /** One point of an issues list, as `issuesList` reads it. `same`: the finding (`finding`, by id) or the earlier point (`point`, its place in the list) it repeats. */
 export interface IssuePoint { n: string; text: string; title: string; workstream: string; same?: { finding: string } | { point: number } }
+export interface DocListing { docId: string; name: string; folder: string; pages?: number }
 export interface DocPlaceRef { folder: string; name: string }
 export interface DraftRef { doc: string; docId: string; date: string | null; folder: string }
 /** `pages` is the document's page count when it is known, for stepping through its pages in reading mode */
 export type PageView = { kind: 'pdf'; url: string | null; page: number; pages?: number } | { kind: 'sheet'; name: string; cols: string[]; rows: { r: number; cells: string[] }[]; cell?: string };
 
-/** LocalStore key for typed draft maps. A null value clears the saved drafts. */
-export const KEPT_TEXT_KEY = 'kept-drafts';
-
-/** Per-user, per-machine data that is not a record: preferences, and a cache of conversation threads (their home is the person's files in the shared folder; see ConversationStore). Never part of a transaction. */
-export interface LocalStore {
-  read(key: string): unknown | null;
-  write(key: string, value: unknown): Result<void>;
-  /** called when another window of the same person changed a key; returns a function that stops listening */
-  watch?(onChange: (key: string) => void): () => void;
-}
-
-/** One named part of an import, such as its file, model reading, choices or check marks. */
-export interface KeptImportPart { key: string; part: string; value: unknown }
-export type KeptImportChange = KeptImportPart | { key: string; drop: true };
-export type KeptImportRead = KeptImportPart[] | 'memory' | 'unavailable';
-
-/** Per-machine storage for import drafts. A write commits all its parts together in call order. */
-export interface KeptImports {
-  /** Memory fallback permits submission only when there is no store. An unavailable store cannot checkpoint. */
-  read(onLateOpen: () => void): Promise<KeptImportRead>;
-  /** Replace is used when a blocked connection opens after the app has continued with its own snapshot. */
-  write(changes: readonly KeptImportChange[], replace?: boolean): Promise<boolean>;
-}
+export * from './local';
 
 /** Existing kept maps for Checklist questions. Record IDs follow a deal when it is recovered as a copy. */
 export interface ChecklistDraftMaps {
@@ -563,23 +549,7 @@ export interface ConversationStore {
   watch?(onChange: () => void): () => void;
 }
 
-export interface FileSystem {
-  /** native folder picker when the shell has one; null means use the browser input */
-  pickFolders: null | (() => Promise<Result<string[]>>);
-  pathFor: null | ((file: File) => string);
-  /** hand a file to the person: a save dialog in the shell (which they may cancel), a download in the browser */
-  save(name: string, bytes: Uint8Array, mime: string): Promise<Result<'saved' | 'canceled'>>;
-  /**
-   * Optional: a save dialog offering one file as more than one kind (the deal memo: Word or PDF), opened before the
-   * file is made, so canceling it costs nothing. `name` has no extension, and the first kind is the default. Gives the
-   * kind picked and an id for `writePicked`, or null when canceled
-   */
-  pickSave?(name: string, kinds: { label: string; ext: string }[]): Promise<Result<{ id: string; ext: string } | null>>;
-  /** Optional: write the file to the place picked with `pickSave` (once) */
-  writePicked?(id: string, bytes: Uint8Array): Promise<Result<'saved'>>;
-  /** Optional: open a file written with `writePicked` in the app the PC opens its kind with */
-  openPicked?(id: string): Promise<Result<'opened'>>;
-}
+export type { FileSave, FileSystem, SavedFile } from './files';
 
 /** Spreadsheets in and out, and the deal memo out. In the app LibreOffice does them all (backend/spreadsheets); the browser stand-in reads and writes CSV. */
 export interface SpreadsheetCodec {

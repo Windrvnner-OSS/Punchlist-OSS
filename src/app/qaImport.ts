@@ -4,9 +4,9 @@ import { settled } from './settled';
 import {
   IMPORT_FIELDS, parseDate, prepareImport, type ImportRow, type Mapping, type Prepared,
 } from '../domain/importExport';
-import { ImportQuestions } from './commands/importQuestions';
+import { duplicateRows, ImportQuestions } from './commands/importQuestions';
 import { KeepQaLog, RecordQaLogExport } from './commands/qaLogs';
-import type { AcceptedMatch } from '../domain/qaMatch';
+import { lineOf, type AcceptedMatch } from '../domain/qaMatch';
 import {
   dropImport, dropSavedImport, finishKeptSubmission, importKey, keepImport, keptImport, keptImportsReady,
 } from './keptImports';
@@ -36,6 +36,8 @@ interface Submission {
   table: Omit<ImportTable, 'bytes'>;
   choices: QaChoices;
   rows: ImportRow[];
+  /** the lines of the rows an Append left out as repeats when it was sent: the write refuses if they changed (#1676) */
+  leftOut?: number[];
   done?: boolean;
 }
 
@@ -135,10 +137,11 @@ async function releaseQaAttempt(store: Store, key: string): Promise<Result<undef
 
 /** Another deal's Q&A log is refused before its file is read (#38). */
 export async function loadQaImport(store: Store, dealId: string, file: File) {
-  const path = store.services.fs.pathFor?.(file) ?? null;
+  const path = store.services.fs.pathFor?.(file) || null;
   const taken = logTakenBy(store, dealId, path);
   if (taken) return fail({ kind: 'rejected', message: taken });
-  const read = await readImportFile(store, file);
+  const source = path && store.services.fs.readPath ? path : file;
+  const read = await readImportFile(store, source);
   if (!read.ok) return fail({ ...read.error, message: `Could not read ${file.name}: ${read.error.message}` });
   const askForLayout = read.value.mapping.text == null && store.get().can.layout;
   return ok({ table: read.value, path, askForLayout });
@@ -200,7 +203,7 @@ export async function submitQaImport(
     if (taken) return fail({ kind: 'rejected', message: taken });
     const unresolved = saved ? '' : unappliedColumnsMessage(current.table);
     if (unresolved) return fail({ kind: 'rejected', message: unresolved });
-    const chosen = await chooseSubmission(store, saved, current, rows);
+    const chosen = await chooseSubmission(store, dealId, saved, current, rows);
     if (!chosen.ok) return chosen;
     if ('restore' in chosen.value) {
       const message = 'This import already started. Its original choices have been restored.';
@@ -264,17 +267,29 @@ export async function retryInterruptedImport(store: Store, opId: string) {
 }
 
 /** A refused pre-journal attempt can be changed; a started import keeps its original, visible choices. */
-async function chooseSubmission(store: Store, saved: Submission | null, current: QaKept, rows: ImportRow[]) {
+async function chooseSubmission(
+  store: Store, dealId: string, saved: Submission | null, current: QaKept, rows: ImportRow[],
+) {
   const { bytes, ...table } = current.table;
   const key = 'qa-import:' + store.services.ids.next('op');
-  const next: Submission = { key, table, rows, choices: current.choices };
+  const leftOut = repeatLines(store, dealId, current.choices, rows);
+  const next: Submission = { key, table, rows, choices: current.choices, leftOut };
   if (!saved) return ok(next);
   const snapshot = (value: Submission) => [value.choices, value.table.sheet, value.table.headerRow];
-  if (JSON.stringify(snapshot(saved)) === JSON.stringify(snapshot(next))) return ok(saved);
   const found = await findQaImportStep(store, saved.key, ImportQuestions.name);
   if (!found.ok) return found;
+  // the same choices send again; a send not yet written lists the repeats as they are now (#1676)
+  if (JSON.stringify(snapshot(saved)) === JSON.stringify(snapshot(next))) {
+    return ok(found.value || saved.done ? saved : { ...saved, leftOut });
+  }
   if (!found.value && !saved.done) return ok(next);
   return ok({ restore: { table: { ...saved.table, bytes }, choices: saved.choices } });
+}
+
+/** The lines of the rows an Append leaves out as repeats now, which the write must still find (#1676). */
+function repeatLines(store: Store, dealId: string, choices: QaChoices, rows: ImportRow[]): number[] {
+  const repeats = duplicateRows(store.get(), dealId, choices.mode, rows, choices.accepted ?? []);
+  return [...repeats.keys()].map((idx) => lineOf(rows[idx], idx));
 }
 
 async function resumeSubmission(store: Store, dealId: string, submission: Submission) {
@@ -290,6 +305,7 @@ async function importFreshRows(store: Store, dealId: string, submission: Submiss
   if (taken) return fail({ kind: 'rejected', message: taken });
   return store.dispatch(ImportQuestions, {
     dealId, mode: choices.mode, rows, answerResponded: choices.answered, accepted: choices.accepted ?? [],
+    leftOut: submission.leftOut,
   }, { ...dialogReportsFailure, idempotencyKey: submission.key });
 }
 

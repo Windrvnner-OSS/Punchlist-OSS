@@ -38,13 +38,16 @@ function backendAt(root: string) {
 }
 /** both ends joined by a channel that copies, as IPC does; `down` makes every call reject, as when the main process is gone */
 function channel(services: Parameters<typeof serve>[0], o: { down?: () => boolean } = {}) {
-  const end = serve(services); const listeners: Record<string, Set<(c: unknown) => void>> = { repo: new Set(), conversations: new Set() };
+  const end = serve(services);
+  const listeners: Record<Watched, Set<(change: unknown) => void>> = {
+    repo: new Set(), conversations: new Set(), local: new Set(),
+  };
   const api: BridgeApi = {
     describe: async () => structuredClone(end.describe()),
     call: async (s, m, args) => { if (o.down?.()) throw new Error('gone'); return structuredClone(await end.call(s, m, structuredClone(args))); },
     on: (s: Watched, l) => { listeners[s].add(l); return () => listeners[s].delete(l); },
     pathFor: () => '',
-    flushKeptText: () => undefined,
+    persist: (s, m, args) => end.persist(s, m, args),
   };
   return { api, emit: (s: Watched, c: unknown) => { for (const l of listeners[s]) l(structuredClone(c)); } };
 }
@@ -84,6 +87,14 @@ describe('desktop bridge', () => {
     await b.close(); made.length = 0;
     const back = at('team');                                                                           // changed back: all there, conversation included
     expect(val(await back.repo.get('question', 'q_secret'))).not.toBe(null); expect(Object.keys(val(await back.conversations.load()))).toEqual(['d_1']);
+  });
+
+  it('passes the document listing to the window: every document of a deal, as the backend lists it', async () => {
+    const b = backendAt(tmp());
+    const { api } = channel({ repo: b.repo, ai: b.ai, docs: b.docs, session: b.session });
+    const window = bridged(api, await api.describe());
+    expect(typeof window.docs.list).toBe('function');
+    expect(await window.docs.list!('d_1')).toEqual({ ok: true, value: [] });
   });
 
   it('passes every model call the backend has to the window: one left off the list hides its feature in the desktop app', async () => {

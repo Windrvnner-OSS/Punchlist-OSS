@@ -14,10 +14,12 @@ import { control } from '../control';
 import { codeOf, type AgentKit, type AgentQuestion, type Cited, type Run, type Sent } from './agentKit';
 import { AgentRun } from './agentRun';
 import { askTurn, KeptConversation, type Turn } from './agentTalk';
+import { FAILED_TWICE, ToolFailures, unreadableCall } from './agentFailures';
+import { UNREADABLE_CALL } from './service';
 import { CHECK_KEYS, CHECK_NATIVE, CHECK_SHAPE, checkToolSpecs, findTool, inlineCheckTools, openFolderTool }
   from './agentCheckTools';
 import { pageNumber } from './agentSearch';
-import { unknownIds, docsUnusable } from './recordIds';
+import { unknownValuesReason, docsUnusable } from './recordIds';
 import type { TreeKit } from './agentTreeKit';
 
 /** a batch of checklist items: `items` are their ids, as `message` lists them */
@@ -65,6 +67,8 @@ class CheckLoop {
   private readonly conversation: KeptConversation;
   /** the documents the model was given whole: all it may cite */
   private readonly attached: Sent[] = [];
+  /** the tool calls the tools declined: one declined twice ends the tools */
+  private readonly failures = new ToolFailures();
   private readonly unread = new Set<string>();
   private turnNow: Turn | undefined;
 
@@ -97,9 +101,15 @@ class CheckLoop {
         if (!reply) return this.ended('failed');
         if (strings(reply.notes).length) this.run.notes = strings(reply.notes).join(' ');
         const tool = typeof reply.tool === 'string' ? reply.tool.trim().toLowerCase() : '';
+<<<<<<< HEAD
         if (!tool) return await this.answered(reply);
         if (turnNumber === this.limits.turns) return this.ended('capped');
         this.run.done.push(this.useTool(tool, reply));
+=======
+        if (!tool) return this.answered(reply);
+        if (this.isLast(turnNumber)) return this.ended('capped');
+        this.run.done.push(this.usedTool(tool, reply));
+>>>>>>> origin/main
       }
       return this.ended('capped');
     } catch (e) {
@@ -144,9 +154,9 @@ class CheckLoop {
 
   private turnOf(turnNumber: number, files: string[], listing: string): Turn {
     const { kit, limits } = this;
-    const last = turnNumber === limits.turns;
-    const ending = last
-      ? ' It is your last: answer now from what you have, with no tool. An item with no document is a gap.'
+    const failed = this.failures.tripped ? ` ${FAILED_TWICE}` : '';
+    const ending = this.isLast(turnNumber)
+      ? `${failed} It is your last: answer now from what you have, with no tool. An item with no document is a gap.`
       : '';
     const turnLine = `This is turn ${turnNumber} of at most ${limits.turns}.${ending}`;
     const docLine = (s: Sent) => this.run.docLine(s);
@@ -163,14 +173,14 @@ class CheckLoop {
   }
 
   /** a reply naming an item that is not in this batch, or an id or citation of a document it was not given */
-  private unusable(text: string): boolean {
+  private unusable(text: string): string | false {
     const named = docsUnusable(this.attached, false, CHECK_KEYS, this.kit.where, this.question.items);
     return named(text) || this.namesStrangeItem(text);
   }
 
-  private namesStrangeItem(text: string): boolean {
+  private namesStrangeItem(text: string): string | false {
     const asked = answersIn(parsed(text)).map((a) => a.id);
-    return unknownIds(asked, this.question.items).length > 0;
+    return unknownValuesReason(asked, this.question.items);
   }
 
   private prompt(listing: string, turnLine: string, docLine: (s: Sent) => string): string {
@@ -187,23 +197,36 @@ class CheckLoop {
     ].join('');
   }
 
+  /** whether this turn is the run's last: the turns are spent, or a call has failed twice */
+  private isLast(turnNumber: number): boolean {
+    return turnNumber === this.limits.turns || this.failures.tripped;
+  }
+
+  /** the tool used, and a note to the model when its call was declined for the second time */
+  private usedTool(tool: string, reply: Record<string, unknown>): string {
+    const found = this.useTool(tool, reply);
+    const declined = this.run.takeRefused();
+    return declined && this.failures.refused(tool, reply) ? `${found}\n${FAILED_TWICE}` : found;
+  }
+
   /** the tool the model asked for, used; what it found, for the next turn */
   private useTool(tool: string, reply: Record<string, unknown>): string {
     const { run, tree, limits } = this;
+    if (tool === UNREADABLE_CALL) return run.refuse(unreadableCall(reply.called));
     if (tool === 'open_folder') {
       const path = strings(reply.folder ?? reply.path).join(' ');
       return openFolderTool(run, tree, path, pageNumber(reply.page));
     }
     if (tool === 'find') {
       const query = strings(reply.query).join(' ');
-      if (!query) return 'You asked to find without words: give "query".';
+      if (!query) return run.refuse('You asked to find without words: give "query".');
       return findTool(run, tree, query, pageNumber(reply.page));
     }
     if (tool === 'read') {
       const names = listOf(reply.docs).map(String);
       return run.read(names, limits.width);
     }
-    return `There is no tool "${tool}": use "open_folder", "find" or "read", or answer.`;
+    return run.refuse(`There is no tool "${tool}": use "open_folder", "find" or "read", or answer.`);
   }
 
   /** the items as the model answered them: each in this batch once, its places kept only where a document stands */
