@@ -11,6 +11,7 @@ import { inlineTools, toolSpecs } from '../../src/backend/agentPrompts';
 import { treeKit } from '../../src/backend/agentTreeKit';
 import type { AgentKit, Ask } from '../../src/backend/agentKit';
 import type { DocRecord } from '../../src/backend/documents';
+import { NOT_GIVEN } from './reviewKit';
 
 /** the settings the agent reads when its caller gives no limits; each test sets the ones it needs */
 const setting = vi.hoisted(() => ({ chatTurns: 25, searchPage: 25, compactAt: 125_000, docsPerCall: 8 }));
@@ -195,9 +196,9 @@ describe('a check run', () => {
     await agent(kit).check(question());
     const unusable = seen.asks[0].unusable!;
     const stranger = `i_${'c'.repeat(24)}`;
-    expect(await unusable(JSON.stringify(answerOf({ id: stranger, result: 'gap' })))).toBe(true);
+    expect(await unusable(JSON.stringify(answerOf({ id: stranger, result: 'gap' })))).toMatch(NOT_GIVEN);
     expect(await unusable(JSON.stringify(answerOf({ id: ITEM, result: 'ok', where: [{ doc: RECORDS[0].docId }] }))))
-      .toBe(true);
+      .toMatch(NOT_GIVEN);
     expect(await unusable(JSON.stringify(answerOf({ id: ITEM, result: 'gap' })))).toBe(false);
   });
 
@@ -209,7 +210,7 @@ describe('a check run', () => {
     const unusable = seen.asks[1].unusable!;
     const cite = (doc: string) => JSON.stringify(answerOf({ id: ITEM, result: 'ok', where: [{ doc, page: 1 }] }));
     expect(await unusable(cite(RECORDS[1].docId))).toBe(false);
-    expect(await unusable(cite(RECORDS[2].docId))).toBe(true);
+    expect(await unusable(cite(RECORDS[2].docId))).toMatch(NOT_GIVEN);
   });
 
   it('tells the model when it asked to read more documents than are attached at once', async () => {

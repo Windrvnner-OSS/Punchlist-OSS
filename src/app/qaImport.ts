@@ -12,6 +12,7 @@ import {
 } from './keptImports';
 import { unappliedColumnsWarning, unappliedImportColumns } from './qaImportColumns';
 import { dialogReportsFailure, findQaImportStep, resumeQaImportStep, stillRunningImport } from './qaImportJournal';
+import { DEAL_LOAD_FAILED } from './dealLoadFailed';
 import { keepImportedLog, logTakenBy } from './qaLog';
 import type { Store } from './store';
 import { readImportFile, type ImportPreview, type ImportTable } from './transfer';
@@ -252,7 +253,7 @@ export async function retryInterruptedImport(store: Store, opId: string) {
   await store.loadDeal(dealId, { gaps: false });
   const state = store.get();
   if (state.dealLoad[dealId] !== 'loaded' || !state.deals[dealId]) {
-    store.toast('The deal could not be loaded. Retry when it is available.', 'warn');
+    store.toast(DEAL_LOAD_FAILED, 'warn');
     return;
   }
   const saved = savedSubmission(key);

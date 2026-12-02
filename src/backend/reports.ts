@@ -29,7 +29,7 @@
 import { control } from '../control';
 import type { DocRecord } from './documents';
 import { list as listOf, readJson, word } from './lenient';
-import { unknownIds } from './recordIds';
+import { unknownValuesReason } from './recordIds';
 import { read } from './reportRead';
 import { withFewerChanges, type ChangeShare } from './limits';
 import {
@@ -43,7 +43,7 @@ export type { ReportKit, ReportLine, ReadIssue, Known, Issue } from './reportTyp
 const sortUnusable = (part: DocRecord[]) => (text: string) => {
   const reply = readJson(text, SORT_KEYS);
   const named = [...listOf(reply?.reports), ...listOf(reply?.unsure)];
-  return unknownIds(named, part.map((r) => r.docId)).length > 0;
+  return unknownValuesReason(named, part.map((r) => r.docId));
 };
 
 /** a sort line's verdicts: true a report, false not, null not told by its path. A later sort may tell an unclear one */

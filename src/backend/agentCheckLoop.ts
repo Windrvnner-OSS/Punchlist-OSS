@@ -19,7 +19,7 @@ import { UNREADABLE_CALL } from './service';
 import { CHECK_KEYS, CHECK_NATIVE, CHECK_SHAPE, checkToolSpecs, findTool, inlineCheckTools, openFolderTool }
   from './agentCheckTools';
 import { pageNumber } from './agentSearch';
-import { unknownIds, docsUnusable } from './recordIds';
+import { unknownValuesReason, docsUnusable } from './recordIds';
 import type { TreeKit } from './agentTreeKit';
 
 /** a batch of checklist items: `items` are their ids, as `message` lists them */
@@ -167,14 +167,14 @@ class CheckLoop {
   }
 
   /** a reply naming an item that is not in this batch, or an id or citation of a document it was not given */
-  private unusable(text: string): boolean {
+  private unusable(text: string): string | false {
     const named = docsUnusable(this.attached, false, CHECK_KEYS, this.kit.where, this.question.items);
     return named(text) || this.namesStrangeItem(text);
   }
 
-  private namesStrangeItem(text: string): boolean {
+  private namesStrangeItem(text: string): string | false {
     const asked = answersIn(parsed(text)).map((a) => a.id);
-    return unknownIds(asked, this.question.items).length > 0;
+    return unknownValuesReason(asked, this.question.items);
   }
 
   private prompt(listing: string, turnLine: string, docLine: (s: Sent) => string): string {

@@ -94,6 +94,17 @@ export async function emptyDeal(made: ReturnType<typeof make>, name = 'Proseware
   return Object.values(made.store.get().deals)[0].id;
 }
 
+/** How many operations the store holds. */
+export const operations = (store: Store) => Object.keys(store.get().ops).length;
+
+/** A second window over the same records: a store of its own that has booted but not loaded the deal. */
+export async function freshStore(store: Store, dealId: string) {
+  const fresh = new Store({ ...store.services });
+  await fresh.boot();
+  expect(fresh.get().dealLoad[dealId]).not.toBe('loaded');
+  return fresh;
+}
+
 /** Two questions of one number: a twin of question `index` is written, and a store is booted over the same repo. */
 export async function withTwinQuestion(made: ReturnType<typeof make>, dealId: string, index: number) {
   const first = dealQuestions(made.store.get(), dealId)[index];

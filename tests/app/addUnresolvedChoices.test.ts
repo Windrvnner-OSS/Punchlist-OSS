@@ -49,7 +49,7 @@ it.each([false, true])('keeps the approved pair through a new recommendation (pa
   expect(picked.links.map(({ point, q }) => [point.what, q.id])).toEqual([[alphaTitle, link.q.id]]);
   expect(picked.points.some((point) => point.what === alphaTitle)).toBe(false);
   expect(picked.points.some((point) => point.what === betaTitle)).toBe(!partial);
-  expect(await submitUnresolved(store, dealId, picked)).toEqual({ kind: 'added' });
+  expect(await submitUnresolved(store, dealId, picked)).toEqual({ kind: 'added', opId: expect.any(String) });
   expect(store.get().questions[link.q.id].linkedFinding).toBe(link.point.findingId);
 });
 
