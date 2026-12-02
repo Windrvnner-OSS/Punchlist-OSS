@@ -75,7 +75,7 @@ import type { Compare } from './sameSplit';
 import { tokens, fold, indexWords } from './words';
 import type { WordIndex } from './wordIndex';
 import { families, type Draft } from './families';
-import { ATTACHED_ROOM, roomPath, shownAsked, shownPath } from './roomPath';
+import { attachedRoomFor, roomPath, shownAsked, shownPath } from './roomPath';
 import { foldersOf, matchFolders, inside } from './folderList';
 import { cleanDrafts, againstOf, type Against } from './blacklines';
 import { coreSet, shortNamesIn } from './core';
@@ -1540,6 +1540,17 @@ export function nodeAi(o: AiOptions) {
     return budget.run(budgetOf, () => read('search', deals, model, ask, '', {}, shape, undefined, docs));
   }
   /**
+   * The folders of one deal a name means, and the name to show for them: the folder as asked first, named as asked,
+   * for a data-room folder; else as the deal shows its attached folder `room` (#1678), which the model names by
+   * its marker, deal and install
+   */
+  function foldersNamed(dirs: string[], said: string, room: string): { found: string[]; shown: string } {
+    const direct = matchFolders(dirs, said);
+    if (direct.some((d) => d !== room)) return { found: direct, shown: said };
+    const shown = shownAsked(said, room);
+    return { found: direct.length ? direct : matchFolders(dirs, shown), shown };
+  }
+  /**
    * The documents in a folder a person named, in the order to read them for something, across the deals asked
    * about, ranked by code alone: by how many of the words a file answers to; then the deal's core documents, the more
    * important first; then by path; each document's earlier drafts straight after it. No model is asked (#286). A
@@ -1548,20 +1559,18 @@ export function nodeAi(o: AiOptions) {
    */
   async function folderList(deals: string[], said: string, what: string): Promise<FolderFound> {
     const q = words(what);
-    let asked = shownAsked(said);
+    const shownAs = new Set<string>();
     const folders: string[] = []; const per: { dealId: string; rec: DocRecord }[][] = []; const near = new Set<string>();
     for (const dealId of deals) {
       const all = o.docs.records(dealId);
-      const dirs = foldersOf(all.map(shownPath));
-      // the folder as asked first, named as asked; else as shown, for an attached file's folder (#1678)
-      const direct = matchFolders(dirs, said);
-      // named as asked only for a data room folder, not for the folder Attachments that attached files are shown in
-      if (direct.some((d) => d !== ATTACHED_ROOM)) asked = said;
-      const found = direct.length ? direct : matchFolders(dirs, shownAsked(said));
+      const room = attachedRoomFor(all);
+      const dirs = foldersOf(all.map((r) => shownPath(r, room)));
+      const { found, shown } = foldersNamed(dirs, said, room);
       if (!found.length) { for (const d of dirs) if (d.split('/').length <= 2) near.add(d); continue; }
+      shownAs.add(shown);
       folders.push(...found);
       const bl = cleanOf(dealId);
-      const recs = all.filter((r) => inside(shownPath(r), found) && bl.get(r.docId) !== null);
+      const recs = all.filter((r) => inside(shownPath(r, room), found) && bl.get(r.docId) !== null);
       if (!recs.length) continue;
       const core = await coreOf(dealId); const rank = new Map(core.map((id, i) => [id, i])); const s = scores(dealId, recs, q);
       const order = draftsInOrder(dealId, all, recs.map((r) => ({ r, n: s.get(r.docId) ?? 0, at: where(r) }))
@@ -1570,6 +1579,7 @@ export function nodeAi(o: AiOptions) {
     }
     // across deals, in turn: each deal's first, then each deal's second, and so on
     const docs: { dealId: string; rec: DocRecord }[] = []; for (let i = 0; per.some((p) => i < p.length); i++) for (const p of per) if (i < p.length) docs.push(p[i]);
+    const asked = [...shownAs].join('; ') || undefined;
     return { folders, docs, asked, near: folders.length ? [] : [...near].sort().slice(0, 40) };
   }
   /** The agent's search: the top of the ranking by the words the agent chose, only files that answer to them. */

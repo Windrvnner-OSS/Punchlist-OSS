@@ -39,7 +39,7 @@ import { countWords, WordTally, type WordIndex } from './wordIndex';
 import { eachCsvCell } from './csvFile';
 import { officeText, DIRECT } from './officeText';
 import { families } from './families';
-import { roomPath, shownFolder, ATTACHED } from './roomPath';
+import { attachedRoomFor, roomPath, shownFolder, ATTACHED } from './roomPath';
 import { insideRoot } from './insideRoot';
 import { appendOwn, dealFiles, healOwn, wholeLines } from './ownFile';
 import { randomUUID } from 'node:crypto';
@@ -523,15 +523,19 @@ export function nodeDocuments(o: DocumentsOptions) {
     return (d: DocRecord) => !!keptPlace(d);
   };
   /** a record as the document listing gives it: where its first place on the deal is, and its pages when it has them */
-  const asListing = (r: DocRecord, place: DocPlace): DocListing => ({
-    docId: r.docId, name: place.name, folder: shownFolder(place), ...(r.pages !== undefined ? { pages: r.pages } : {}),
+  const asListing = (r: DocRecord, place: DocPlace, room: string): DocListing => ({
+    docId: r.docId,
+    name: place.name,
+    folder: shownFolder(place, room),
+    ...(r.pages !== undefined ? { pages: r.pages } : {}),
   });
   /** the listing of a deal's documents that are still on it (#1616) */
   const listOnDeal = (dealId: string): DocListing[] => {
     const keptPlace = keptPlaceOf(dealId);
+    const room = attachedRoomFor(records(dealId).values());
     return [...records(dealId).values()].flatMap((r) => {
       const place = keptPlace(r);
-      return place ? [asListing(r, place)] : [];
+      return place ? [asListing(r, place, room)] : [];
     });
   };
   const known = (dealId: string, docId: string): DocRecord | undefined => { const d = all(dealId).get(docId); return d?.name ? d : undefined; };
@@ -1320,9 +1324,10 @@ export function nodeDocuments(o: DocumentsOptions) {
         .find((f) => f.drafts.some((d) => d.docId === docId));
       if (!fam) return ok([]);
       const at = new Map(all.map((r) => [r.docId, r]));
+      const room = attachedRoomFor(all);
       return ok(fam.drafts.map((d) => {
         const r = at.get(d.docId)!;
-        return { doc: r.name, docId: d.docId, date: d.date, folder: shownFolder(r) };
+        return { doc: r.name, docId: d.docId, date: d.date, folder: shownFolder(r, room) };
       }));
     }),
     /**
@@ -1347,7 +1352,8 @@ export function nodeDocuments(o: DocumentsOptions) {
     }),
     places: safe(async (dealId, docId) => {
       const r = records(dealId).get(docId); if (!r) return ok([]);
-      return ok([r, ...(r.copies ?? [])].map((p) => ({ folder: shownFolder(p), name: p.name })));
+      const room = attachedRoomFor(records(dealId).values());
+      return ok([r, ...(r.copies ?? [])].map((p) => ({ folder: shownFolder(p, room), name: p.name })));
     }),
     findFolders: safe(async (dealIds) => {
       const known = rulesHere(); const home = o.home ?? os.homedir(); const missing: MissingFolder[] = []; const empty: MissingFolder[] = []; let placed = 0;

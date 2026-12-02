@@ -1,3 +1,5 @@
+import { folderKey } from './folderList';
+
 /** where a file a person attached in the app is kept (documents.ts): in no deal folder, under its document's id */
 export const ATTACHED = '@attachments';
 /** the folder an attached file is shown in (#1678); the model's path to it keeps its marker, deal and install */
@@ -12,23 +14,55 @@ export const roomPath = (r: { folder: string; rel: string; name?: string }) => {
   return `${r.folder.split(/[\\/]/).filter(Boolean).pop() ?? ''}/${rel}`.replace(/^\//, '');
 };
 
+/** what the attached folder is shown as in a deal whose data room has a folder that reads like Attachments (#1678) */
+export const ATTACHED_ROOM_APP = 'Attachments (in the app)';
+/** a place of a document: where it is kept, and the places the same file has elsewhere */
+type Place = { folder: string; rel: string; name?: string; copies?: Place[] };
+
+/**
+ * the name the attached folder is shown by in a deal (#1678): Attachments, unless a data-room folder of the deal reads
+ * as Attachments does (folderKey: case, a leading number and the word "folder" aside), at any of its places, copies
+ * and folders taken off the deal included; then Attachments (in the app). A deal folder's own name and the folders
+ * inside it are the ones a place shows (roomPath). Each distinct folder is compared once, not once per document.
+ */
+export function attachedRoomFor(places: Iterable<Place>): string {
+  const key = folderKey(ATTACHED_ROOM);
+  const compared = new Map<string, boolean>();
+  /** whether this folder path, slash or backslash separated, has a segment that reads like Attachments */
+  const reads = (path: string) => {
+    if (!compared.has(path)) compared.set(path, path.split(/[\\/]/).some((name) => name && folderKey(name) === key));
+    return compared.get(path)!;
+  };
+  const clashes = (place: Place): boolean => {
+    const own = place.folder !== ATTACHED && (reads(place.folder.split(/[\\/]/).filter(Boolean).pop() ?? '')
+      || reads(place.rel.replace(/[\\/]?[^\\/]*$/, '')));
+    return own || (place.copies ?? []).some(clashes);
+  };
+  for (const place of places) if (clashes(place)) return ATTACHED_ROOM_APP;
+  return ATTACHED_ROOM;
+}
+
 /** the folder part of a slash-separated path, as path.posix.dirname gives it ('.' when there is none) */
 const dirOf = (slashed: string) => (slashed.includes('/') ? slashed.replace(/\/[^/]*$/, '') || '/' : '.');
 
-/** the folder a place is shown in: the attachments room for an attached file, else its folder in the data room */
-export const shownFolder = (place: { folder: string; rel: string; name?: string }) =>
-  place.folder === ATTACHED ? ATTACHED_ROOM : dirOf(roomPath(place).replace(/\\/g, '/'));
+/**
+ * the folder a place is shown in: the deal's attached folder `room` (`attachedRoomFor`) for an attached file, else its
+ * folder in the data room
+ */
+export const shownFolder = (place: { folder: string; rel: string; name?: string }, room: string) =>
+  place.folder === ATTACHED ? room : dirOf(roomPath(place).replace(/\\/g, '/'));
 
 /**
  * where a document is in the folders a person names: as `roomPath`, except a file attached in the app, which is in the
  * folder Attachments, not under its marker, deal and install (#1678). The model's document paths stay `roomPath`.
  */
-export const shownPath = (r: { folder: string; rel: string; name?: string }) =>
-  r.folder === ATTACHED ? `${shownFolder(r)}/${roomPath(r).split('/').pop()}` : roomPath(r);
+export const shownPath = (r: { folder: string; rel: string; name?: string }, room: string) =>
+  r.folder === ATTACHED ? `${shownFolder(r, room)}/${roomPath(r).split('/').pop()}` : roomPath(r);
 
+/** the folder of an attached file as the model names it: its marker, then the deal and the install */
+export const ATTACHED_FOLDER_ASKED = /^@attachments(?:[\\/][^\\/]+){0,2}(?=[\\/]|$)/i;
 /**
  * A folder the model names, with the folder it was shown for an attached file (its marker, deal and install) taken as
  * the folder Attachments, which the person sees (#1678)
  */
-export const shownAsked = (said: string) =>
-  said.replace(/^@attachments(?:[\\/][^\\/]+){0,2}(?=[\\/]|$)/i, ATTACHED_ROOM);
+export const shownAsked = (said: string, room: string) => said.replace(ATTACHED_FOLDER_ASKED, room);
