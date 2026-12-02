@@ -56,9 +56,17 @@ jobs:
           cache: npm
       # the tests that convert Word and spreadsheet files need LibreOffice at /usr/bin/soffice, and the two that need
       # more get it here, so no test is skipped in CI: Impress for a presentation, Carlito for column widths
+      # the packages the install step downloads, kept between runs so a slow mirror is not waited on every time;
+      # the key changes with scripts/ci-apt-install.sh, and a package version newer than the kept one is fetched as before
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/punchlist-apt
+          key: apt-unit-${{ runner.os }}-${{ hashFiles('scripts/ci-apt-install.sh') }}
       - run: >-
           sh scripts/ci-apt-install.sh libreoffice-writer libreoffice-calc
           libreoffice-impress fonts-crosextra-carlito
+        env:
+          PUNCHLIST_APT_CACHE: ${{ runner.temp }}/punchlist-apt
       - run: npm ci
       # as in check:all: LibreOffice must convert a workbook, and its tests then run on it rather than skip
       - run: node scripts/office-check.mjs
@@ -95,10 +103,18 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       # the layout checks measure the app with Inter in place of Segoe UI (tests/browser/fonts.conf)
+      # the packages the install step downloads, kept between runs so a slow mirror is not waited on every time;
+      # the key changes with scripts/ci-apt-install.sh, and a package version newer than the kept one is fetched as before
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/punchlist-apt
+          key: apt-browser-${{ runner.os }}-${{ hashFiles('scripts/ci-apt-install.sh') }}
       - run: |
           sh scripts/ci-apt-install.sh fonts-inter
           sudo cp tests/browser/fonts.conf /etc/fonts/conf.d/56-prefer-inter.conf
           fc-match "Segoe UI" | grep -q Inter
+        env:
+          PUNCHLIST_APT_CACHE: ${{ runner.temp }}/punchlist-apt
       - run: npm ci
       - run: npm exec -- vite build
       # the suites drive the runner's Google Chrome (/usr/bin/google-chrome) through Playwright
@@ -121,7 +137,15 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
+      # the packages the install step downloads, kept between runs so a slow mirror is not waited on every time;
+      # the key changes with scripts/ci-apt-install.sh, and a package version newer than the kept one is fetched as before
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/punchlist-apt
+          key: apt-desktop-${{ runner.os }}-${{ hashFiles('scripts/ci-apt-install.sh') }}
       - run: sh scripts/ci-apt-install.sh libreoffice-calc
+        env:
+          PUNCHLIST_APT_CACHE: ${{ runner.temp }}/punchlist-apt
       - run: npm exec -- vite build
       - run: node scripts/desktop-build.mjs
       - run: xvfb-run -a node tests/desktop/smoke.spec.mjs
