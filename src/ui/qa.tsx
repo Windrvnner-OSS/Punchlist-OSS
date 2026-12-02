@@ -367,7 +367,7 @@ function WorkstreamFilter({ names }: { names: string[] }) {
 }
 
 /** The ⋯ menu: import and its undo, export, and which columns the list shows. */
-function MoreMenu({ dealId, hasQuestions }: { dealId: string; hasQuestions: boolean }) {
+export function MoreMenu({ dealId, hasQuestions }: { dealId: string; hasQuestions: boolean }) {
   const store = useStore(); const s = useAppState(); const ro = useContext(ReadOnlyContext);   // read-only: what brings changes in is off
   const [open, setOpen] = useState(false); const wrap = useRef<HTMLSpanElement>(null);
   useDismiss(open, () => setOpen(false), '.colwrap');
@@ -409,8 +409,11 @@ function MoreMenu({ dealId, hasQuestions }: { dealId: string; hasQuestions: bool
         <div class="mcols">{([['priority', 'Priority'], ['askedBy', 'Submitted By'], ['response', 'Response'],
           ['status', 'Status'], ['respondedBy', 'Responded By'], ['responded', 'Response Date']] as
           const).map(([k, l]) => <label key={k}><input type="checkbox" data-col={k} checked={!hide[k]}
-          onChange={({ currentTarget }) => store.setPrefs(({ hideCols }) =>
-            ({ hideCols: { ...hideCols, [k]: !currentTarget.checked } }))} /><span>{l}</span></label>)}</div>
+          onChange={(e) => {
+            // Take the choice before the write: a retry after a refused write runs after the box re-renders.
+            const hidden = !(e.currentTarget as HTMLInputElement).checked;
+            store.setPrefs(({ hideCols }) => ({ hideCols: { ...hideCols, [k]: hidden } }));
+          }} /><span>{l}</span></label>)}</div>
       </div>}
     </span>
   );
