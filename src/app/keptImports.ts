@@ -14,6 +14,7 @@ class ImportKeeper {
   /** A failed batch needs a complete snapshot or deletion on its next write. */
   private whole = new Set<string>();
   private owed = new Set<string>();
+  private writing: Promise<boolean> | undefined;
   readonly ready: Promise<void>;
 
   constructor(private port?: KeptImports) {
@@ -57,24 +58,34 @@ class ImportKeeper {
     }
   }
 
-  /** Submit the batch immediately so a reload straight after a check mark keeps it. */
-  private async flush() {
-    if (this.connection !== 'ready' || (!this.queue.length && !this.owed.size)) return true;
+  /** Construct a batch only when its predecessor's result is known. */
+  flush(retry = false): boolean | Promise<boolean> {
+    if (this.writing) return this.writing.then(() => this.flush(retry));
+    if (this.connection !== 'ready') return !this.touched.size;
+    if (!this.queue.length && !this.owed.size && !(retry && this.whole.size)) return true;
+    const changes = this.takeBatch(retry);
+    const written = this.port!.write(changes);
+    const complete = (saved: boolean) => {
+      if (saved) return true;
+      for (const { key } of changes) {
+        if (this.imports.has(key)) this.whole.add(key);
+        else this.owed.add(key);
+      }
+      return false;
+    };
+    if (typeof written === 'boolean') return complete(written);
+    this.writing = written.then(complete, () => complete(false)).finally(() => { this.writing = undefined; });
+    return this.writing;
+  }
+
+  private takeBatch(retry: boolean): KeptImportChange[] {
     const dropped = [...this.owed].filter((key) => !this.imports.has(key));
-    // A request error can mark a queued import for a whole retry just before this batch starts.
-    const queuedKeys = new Set(this.queue.map(({ key }) => key));
-    const retries = [...queuedKeys].flatMap((key) => this.whole.delete(key) ? this.partsOf(key) : []);
-    const changes: KeptImportChange[] = [
-      ...dropped.map((key) => ({ key, drop: true as const })), ...this.queue, ...retries,
-    ];
+    const keys = retry ? [...this.whole] : new Set(this.queue.map(({ key }) => key));
+    const retries = [...keys].flatMap((key) => this.whole.delete(key) ? this.partsOf(key) : []);
+    const changes = [...dropped.map((key) => ({ key, drop: true as const })), ...this.queue, ...retries];
     this.queue = [];
     this.owed.clear();
-    if (await this.port!.write(changes)) return true;
-    for (const { key } of changes) {
-      if (this.imports.has(key)) this.whole.add(key);
-      else this.owed.add(key);
-    }
-    return false;
+    return changes;
   }
 
   private later(change: KeptImportChange) {
@@ -149,6 +160,8 @@ export function keptImport(key: string) { return imports.kept(key); }
 export function keepImport(key: string, parts: Parts) { imports.keep(key, parts); }
 
 export function saveImport(key: string, parts: Parts) { return imports.save(key, parts); }
+
+export function flushKeptImports() { return imports.flush(true); }
 
 export function dropImport(key: string) { imports.drop(key); }
 

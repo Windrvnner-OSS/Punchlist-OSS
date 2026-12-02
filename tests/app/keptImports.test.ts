@@ -75,7 +75,7 @@ describe('port-backed imports without a window', () => {
     const layout = { questionColumn: 0, name: 'Lender Requests' };
     const checks = new Set([1, 2099]);
     first.keepImport(key, { table: original.table, choices: { mode: 'merge' }, layout, checks });
-    await Promise.resolve();
+    await first.flushKeptImports();
     expect(write.mock.calls.map(([changes]) => changes.map((change) => 'part' in change && change.part))).toEqual([
       ['table', 'choices'], ['choices', 'layout', 'checks'],
     ]);
@@ -129,6 +129,28 @@ describe('port-backed imports without a window', () => {
     ]);
     const restarted = await start(port);
     expect(restarted.keptImport(key)).toEqual({ ...changed, checks });
+  });
+
+  it('does not commit a checkbox to older bytes while a workbook replacement is awaiting refusal', async () => {
+    const port = new MemoryKeptImports();
+    const first = await start(port);
+    const key = first.importKey.qa('portfolio');
+    const original = portfolio();
+    expect(await first.saveImport(key, original)).toBe(true);
+    const refused = defer<boolean>();
+    vi.spyOn(port, 'write').mockReturnValueOnce(refused.promise);
+    const table = { ...original.table, bytes: new Uint8Array([71, 72, 73]) };
+    first.keepImport(key, { table });
+    await Promise.resolve();
+    first.keepImport(key, { checks: new Set([1, 2000]) });
+    await Promise.resolve();
+    expect(await port.read()).not.toContainEqual({ key, part: 'checks', value: new Set([1, 2000]) });
+    refused.resolve(false);
+    await vi.waitFor(async () => {
+      const saved = await port.read();
+      expect(saved).toContainEqual({ key, part: 'table', value: table });
+      expect(saved).toContainEqual({ key, part: 'checks', value: new Set([1, 2000]) });
+    });
   });
 
   it('checkpoints the original submission before journal work and through log failure, retry and release', async () => {
