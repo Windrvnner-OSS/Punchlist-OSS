@@ -193,7 +193,7 @@ export async function readImportFile(
   if (!/\.(xlsx|xlsm|xls|xlsb|ods|csv)$/i.test(importSourceName(file))) {
     return fail({ kind: 'invalid', message: 'Choose a spreadsheet: .xlsx, .xls, .ods or .csv' });
   }
-  const opened = await openImportFile(store, file);
+  const opened = await openImportFile(store, file, 'The file could not be opened');
   if (!opened.ok) return opened;
   const { name, bytes } = opened.value;
   const t = await readImportBytes(store, name, bytes, options);

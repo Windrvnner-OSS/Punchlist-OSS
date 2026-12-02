@@ -73,7 +73,7 @@ export async function loadChecklistSource(store: Store, file: ImportSource): Pro
     const message = 'Choose a Word document, OpenDocument text document, RTF, or text file';
     return fail({ kind: 'invalid', message });
   }
-  const opened = await openImportFile(store, file);
+  const opened = await openImportFile(store, file, 'The file could not be opened');
   if (!opened.ok) return opened;
   const read = await checklistText(store, opened.value);
   if (!read.ok) return read;
