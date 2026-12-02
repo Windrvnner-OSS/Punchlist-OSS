@@ -3183,10 +3183,26 @@ describe('documents by their permanent id (#1162)', () => {
     expect(r.sources.map((x) => x.docId)).toEqual([FA.docId]);
   });
 
-  it('a page of the chat\u2019s document search whose reply names a record id is asked again, naming it (#1665)', async () => {
+  it('a page of the chat\u2019s document search may repeat an id its own prompt carries (#1665)', async () => {
+    const revenue = qid(3);
+    const fell = { n: 3, status: 'answered', text: 'How did revenue move?', response: 'It fell.' };
+    const turn = (_c: Call, n: number) => {
+      if (n === 1) return searchFor('revenue move', 'qa');
+      return n === 2 ? searchFor(`lock-up ratio ${revenue}`) : { text: 'Done.', sources: [] };
+    };
+    const page = () => ({ text: `It answers ${revenue}. [1]`, sources: [{ doc: FA.docId, page: 3 }] });
+    const s = setup(page, { d1: [FA] }, { turn, library: [] });
+    await deal(s.repo);
+    val(await question(s.repo, revenue, fell));
+    val(await s.ai.answer(ask('How did revenue move?')));
+    expect(s.calls.filter((c) => c.prompt.includes('Documents:')).length).toBe(1);
+  });
+
+  it('a page of the chat\u2019s document search naming a record id it was not given is asked again (#1665)', async () => {
     const finding = 'f_01HZX3K9Q4V7M2B5N8C1D6E0FG';
     const cite = (c: Call) => [{ doc: FA.docId, page: 3, quote: c.prompt.slice(0, 1) }];
-    const reply = (c: Call, n: number) => ({ text: n === 1 ? `See ${finding}. [1]` : 'It is 1.25x. [1]', sources: cite(c) });
+    const said = (n: number) => (n === 1 ? `See ${finding}. [1]` : 'It is 1.25x. [1]');
+    const reply = (c: Call, n: number) => ({ text: said(n), sources: cite(c) });
     const s = searching(reply, 'lock-up ratio', { d1: [FA] }, { library: [] });
     val(await s.ai.answer(ask('What is the lock-up ratio?')));
     const reads = s.calls.filter((c) => c.prompt.includes('Documents:'));
