@@ -152,6 +152,7 @@ export class FolderReader {
     const text = `Listed the documents in ${quoted(shownAsked(said))} by priority`;
     const step = this.run.step({ kind: 'search', text });
     const got = await this.run.kit.folder(this.run.question.deals, said, lookFor);
+    step.text = `Listed the documents in ${quoted(got.asked ?? said)} by priority`;
     if (!got.docs.length) {
       Object.assign(step, { result: got.folders.length ? 'no documents' : 'no such folder', done: true });
       if (got.folders.length) return `The folder ${got.folders.join('; ')} has no documents that can be read.`;

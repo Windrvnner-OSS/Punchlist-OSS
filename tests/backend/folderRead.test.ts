@@ -135,6 +135,15 @@ describe('a file attached in the app, in a folder read (#1678)', () => {
     expect(steps.map((x) => x.text).join('\n')).not.toMatch(/@attachments|d1|office|doc_attached/);
   });
 
+  it('reads a data room folder really named @attachments as asked, not as Attachments', async () => {
+    const recs = [doc('@attachments/Legal/A.pdf'), doc('@attachments/Finance/B.pdf'), doc('Attachments/C.pdf')];
+    const folder = '@attachments/Legal';
+    const s = setup(recs, (_c, k) => (k === 1 ? { tool: 'folder', folder } : { text: 'ok', sources: [] }));
+    await s.ai.answer(ask('Review the legal folder'));
+    const read = s.batches.flatMap((b) => listed(b).map((x) => x.path));
+    expect(read).toEqual(['VDR/@attachments/Legal/A.pdf']);
+  });
+
   // passed before #1678 too: it guards that the lookup by the name Attachments keeps finding the attached file
   it('reads the attached file when its folder is asked for by that name', async () => {
     const { s } = await asked();

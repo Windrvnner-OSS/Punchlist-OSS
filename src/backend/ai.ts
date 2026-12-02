@@ -92,7 +92,7 @@ import {
   unknownValuesReason,
   unshownIdsReason, unshownPairsReason,
 } from './recordIds';
-import type { DealDoc, Looked, QuestionRecord, Unusable } from './agentKit';
+import type { DealDoc, FolderFound, Looked, QuestionRecord, Unusable } from './agentKit';
 import { checkBatch, checkLine, findDocuments, FIND_FOR, type BatchResult } from './agentCheck';
 import { checkAgent } from './agentCheckLoop';
 import { treeKit } from './agentTreeKit';
@@ -1551,13 +1551,19 @@ export function nodeAi(o: AiOptions) {
    * blackline whose clean draft is unclear is left out, as everywhere else. `near` are the data room's folders a level
    * or two down, when the name matches none, so that the model can name one that is there.
    */
-  async function folderList(deals: string[], said: string, what: string): Promise<{ folders: string[]; docs: { dealId: string; rec: DocRecord }[]; near: string[] }> {
+  async function folderList(deals: string[], said: string, what: string): Promise<FolderFound> {
     const q = words(what);
+    let asked = said;
     const folders: string[] = []; const per: { dealId: string; rec: DocRecord }[][] = []; const near = new Set<string>();
     for (const dealId of deals) {
       const all = o.docs.records(dealId);
       const dirs = foldersOf(all.map(folderPlace));
-      const found = matchFolders(dirs, shownAsked(said));
+      // the folder as asked first; else as shown, for an attached file's folder (#1678)
+      let found = matchFolders(dirs, said);
+      if (!found.length) {
+        found = matchFolders(dirs, shownAsked(said));
+        if (found.length) asked = shownAsked(said);
+      }
       if (!found.length) { for (const d of dirs) if (d.split('/').length <= 2) near.add(d); continue; }
       folders.push(...found);
       const bl = cleanOf(dealId);
@@ -1570,7 +1576,7 @@ export function nodeAi(o: AiOptions) {
     }
     // across deals, in turn: each deal's first, then each deal's second, and so on
     const docs: { dealId: string; rec: DocRecord }[] = []; for (let i = 0; per.some((p) => i < p.length); i++) for (const p of per) if (i < p.length) docs.push(p[i]);
-    return { folders, docs, near: folders.length ? [] : [...near].sort().slice(0, 40) };
+    return { folders, docs, asked, near: folders.length ? [] : [...near].sort().slice(0, 40) };
   }
   /** The agent's search: the top of the ranking by the words the agent chose, only files that answer to them. */
   function top(dealId: string, what: string, not: Set<string>, room: number, core: string[]): DocRecord[] {
