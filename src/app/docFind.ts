@@ -8,7 +8,10 @@ export type FindMatch = { page: number } & QuoteRange;
 /** Times a page that fails to read is read again before the search gives up on it. */
 const READ_RETRIES = 2;
 
-/** Every occurrence of `query` in the page's text items, in order, never overlapping; none for a blank query. */
+/**
+ * Every occurrence of `query` in the page's text items, in order, never overlapping; none for a blank query. Case is
+ * ignored, as in a native viewer's find (docs/decisions.md).
+ */
 export function findInItems(items: string[], query: string): QuoteRange[] {
   if (!query.trim()) return [];
   const starts = itemStarts(items);
@@ -22,12 +25,17 @@ export function findInItems(items: string[], query: string): QuoteRange[] {
   return found;
 }
 
-/** Reads one page, again after a failure; the last failure is thrown (a failed read is never taken for no text). */
-async function readWithRetry(read: (page: number) => Promise<string[]>, page: number): Promise<string[]> {
+/**
+ * Reads one page, again after a failure; the last failure is thrown (a failed read is never taken for no text). A
+ * stale search stops at once, since reading again would reopen a document the person has left.
+ */
+async function readWithRetry(read: (page: number) => Promise<string[]>, page: number, stale: () => boolean):
+  Promise<string[] | null> {
   for (let attempt = 0; ; attempt += 1) {
     try {
       return await read(page);
     } catch (error) {
+      if (stale()) return null;
       if (attempt >= READ_RETRIES) throw error;
     }
   }
@@ -42,8 +50,8 @@ export async function findInDocument(read: (page: number) => Promise<string[]>, 
   const matches: FindMatch[] = [];
   for (let page = 1; page <= pageCount; page += 1) {
     if (stale()) return null;
-    const items = await readWithRetry(read, page);
-    if (stale()) return null;
+    const items = await readWithRetry(read, page, stale);
+    if (!items || stale()) return null;
     for (const range of findInItems(items, query)) matches.push({ page, ...range });
   }
   return matches;

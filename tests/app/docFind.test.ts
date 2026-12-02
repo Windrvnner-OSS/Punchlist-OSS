@@ -79,6 +79,14 @@ it('retries a page that fails to read, and throws when it keeps failing', async 
   await expect(findInDocument(broken, 1, 'sweep', () => false)).rejects.toThrow('gone');
 });
 
+it('does not read a page again once the search is stale', async () => {
+  let stale = false;
+  let reads = 0;
+  const read = async () => { reads += 1; stale = true; throw new Error('document closed'); };
+  expect(await findInDocument(read, 3, 'sweep', () => stale)).toBeNull();
+  expect(reads).toBe(1);
+});
+
 it('steps through matches and wraps around', () => {
   expect(stepMatch(3, 0, 1)).toBe(1);
   expect(stepMatch(3, 2, 1)).toBe(0);

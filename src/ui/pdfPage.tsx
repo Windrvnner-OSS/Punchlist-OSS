@@ -131,7 +131,7 @@ function markQuote(layer: TextParts, items: string[], quote: string | undefined)
 }
 
 /** What find found on this page: its matches (`ranges`), and which of them is the current one (`now`). */
-export type PageFound = { ranges: QuoteRange[]; now: number | null };
+export type PageFound = { ranges: QuoteRange[]; now: number | null; turn?: number };
 
 /** Marks every match on the page, the current one more strongly (and brought into view when `scroll`). */
 function markFound(layer: TextParts, found: PageFound, scroll: boolean) {
@@ -190,6 +190,25 @@ async function drawPdfPage(url: string, page: number, sheet: RefObject<HTMLEleme
   return pdfPage;
 }
 
+/**
+ * Lays find's marks on the text layer again whenever the matches change or the layer is drawn again. The current match
+ * comes into view when it changes or a step lands on it again, not when the page is drawn at another zoom.
+ */
+function useFoundMarks(layer: RefObject<TextParts | null>, layerDrawn: number, found?: PageFound) {
+  const scrolledTo = useRef('');
+  useEffect(() => {
+    const place = `${found?.now ?? null}/${found?.turn ?? 0}`;
+    if (layer.current) {
+      markFound(layer.current, found ?? { ranges: [], now: null }, place !== scrolledTo.current);
+      scrolledTo.current = place;     // only once the text is there to scroll to
+    }
+    return () => {
+      CSS.highlights?.delete(FOUND_HIGHLIGHT);
+      CSS.highlights?.delete(FOUND_NOW_HIGHLIGHT);
+    };
+  }, [found, layerDrawn]);
+}
+
 /** One page of a PDF, drawn by PDF.js. `onPages` is told how many pages the file has. */
 export function PdfPage({ url, page, zoom, quote, found, onPages }: {
   url: string; page: number; zoom: number; quote?: string; found?: PageFound; onPages: (url: string, n: number) => void;
@@ -200,7 +219,6 @@ export function PdfPage({ url, page, zoom, quote, found, onPages }: {
   const textBox = useRef<HTMLDivElement>(null);
   const drawn = useRef(false);
   const layer = useRef<TextParts | null>(null);
-  const scrolledTo = useRef<number | null>(null);
   const [layerDrawn, setLayerDrawn] = useState(0);
   const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading');
   useEffect(() => {
@@ -226,17 +244,7 @@ export function PdfPage({ url, page, zoom, quote, found, onPages }: {
       CSS.highlights?.delete(QUOTE_HIGHLIGHT);
     };
   }, [url, page, zoom, quote]);
-  // find's marks are laid again whenever the matches change or the text layer is drawn again
-  useEffect(() => {
-    const now = found?.now ?? null;
-    // the current match comes into view when it changes, not again when the page is drawn at another zoom
-    if (layer.current) markFound(layer.current, found ?? { ranges: [], now: null }, now !== scrolledTo.current);
-    scrolledTo.current = now;
-    return () => {
-      CSS.highlights?.delete(FOUND_HIGHLIGHT);
-      CSS.highlights?.delete(FOUND_NOW_HIGHLIGHT);
-    };
-  }, [found, layerDrawn]);
+  useFoundMarks(layer, layerDrawn, found);
   // the text layer follows the picture when the pane is resized
   useEffect(() => {
     const box = textBox.current;

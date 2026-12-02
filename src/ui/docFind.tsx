@@ -18,6 +18,25 @@ function countText(status: Status, count: number, at: number | null): string {
   return count === 0 ? 'No matches' : `${(at ?? 0) + 1} of ${count}`;
 }
 
+/** Ctrl F (app.tsx) opens the pill, or takes the cursor back to its field when it is open; Escape closes it. */
+function useFindEvents(setOpen: (open: boolean) => void) {
+  useEffect(() => {
+    const onFind = () => {
+      setOpen(true);
+      const field = document.getElementById('doc-find') as HTMLInputElement | null;
+      field?.focus();
+      field?.select();
+    };
+    const onClose = () => setOpen(false);
+    document.addEventListener('doc-find', onFind);
+    document.addEventListener('doc-find-close', onClose);
+    return () => {
+      document.removeEventListener('doc-find', onFind);
+      document.removeEventListener('doc-find-close', onClose);
+    };
+  }, []);
+}
+
 /**
  * The find pill's state for the document at `url` (null when it has no pages to search): the typed words, the matches
  * on every page, and the current one. A new keystroke, document or page count starts the search again.
@@ -29,6 +48,7 @@ export function useFind(url: string | null, pageCount: number | null, shown: num
   const [matches, setMatches] = useState<FindMatch[]>([]);
   const [at, setAt] = useState<number | null>(null);
   const [status, setStatus] = useState<Status>('idle');
+  const [turn, setTurn] = useState(0);          // counts the arrow and Enter steps, which bring the match into view
   const reader = useMemo(() => cachedPages((page) => readPageItems(url ?? '', page)), [url]);
   const here = useRef({ shown, goToPage });
   here.current = { shown, goToPage };
@@ -57,29 +77,19 @@ export function useFind(url: string | null, pageCount: number | null, shown: num
       stale = true;
     };
   }, [open, query, url, pageCount, reader]);
-  // Ctrl F (app.tsx) opens the pill, or takes the cursor back to its field when it is open; Escape closes it
   useEffect(() => {
-    const onFind = () => {
-      setOpen(true);
-      const field = document.getElementById('doc-find') as HTMLInputElement | null;
-      field?.focus();
-      field?.select();
-    };
-    const onClose = () => setOpen(false);
-    document.addEventListener('doc-find', onFind);
-    document.addEventListener('doc-find-close', onClose);
-    return () => {
-      document.removeEventListener('doc-find', onFind);
-      document.removeEventListener('doc-find-close', onClose);
-    };
-  }, []);
+    if (!url) setOpen(false);        // a document with no pages to search has no find
+  }, [url]);
+  useFindEvents(setOpen);
   const step = (direction: 1 | -1) => {
     const to = stepMatch(matches.length, at, direction);
     if (to === null) return;
     setAt(to);
+    setTurn((count) => count + 1);
     if (matches[to].page !== shown) goToPage(matches[to].page);
   };
-  const found: PageFound = useMemo(() => matchesOnPage(matches, shown, at), [matches, shown, at]);
+  const found: PageFound = useMemo(
+    () => ({ ...matchesOnPage(matches, shown, at), turn }), [matches, shown, at, turn]);
   return { open, setOpen, query, setQuery, matches, at, status, step, found };
 }
 

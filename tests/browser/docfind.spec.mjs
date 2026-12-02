@@ -72,6 +72,30 @@ const waitCount = (page, text) => page.waitForFunction(
 }
 {
   const { ctx, page } = await openSource(browser, { bytes: THREE, quote: 'Cash sweep' });
+  await page.keyboard.press('Control+f');
+  await page.keyboard.type('nothing');
+  await waitCount(page, '1 of 1');
+  await page.waitForFunction(() => /p\. 2/.test(document.querySelector('#doc-menu .loc')?.textContent ?? ''));
+  const visible = () => page.evaluate(() => {
+    const box = document.querySelector('.docbody').getBoundingClientRect();
+    const mark = [...(CSS.highlights.get('found-now') ?? [])][0]?.getBoundingClientRect();
+    return { scrollable: document.querySelector('.docbody').scrollHeight > box.height,
+      inside: !!mark && mark.top >= box.top && mark.bottom <= box.bottom };
+  });
+  await page.evaluate(() => { document.querySelector('.docbody').scrollTop = 100000; });
+  const away = await visible();
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => {
+    const box = document.querySelector('.docbody').getBoundingClientRect();
+    const mark = [...(CSS.highlights.get('found-now') ?? [])][0]?.getBoundingClientRect();
+    return !!mark && mark.top >= box.top && mark.bottom <= box.bottom;
+  }, null, { timeout: 3000 }).catch(() => {});
+  say('Enter on the only match brings it back into view after the page was scrolled away',
+    away.scrollable && !away.inside && (await visible()).inside, JSON.stringify(away));
+  await ctx.close();
+}
+{
+  const { ctx, page } = await openSource(browser, { bytes: THREE, quote: 'Cash sweep' });
   await page.fill('#pask', 'a question');
   await page.focus('#pask');
   await page.keyboard.press('Control+f');
