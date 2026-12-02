@@ -107,6 +107,7 @@ import {
 } from './rounds';
 import { lookResult, lookSame, lookOf, lookBefore } from './roundsLook';
 import { retrier, type RetryOptions } from './retry';
+import { TRANSCRIPT_PREFIX, withDataRule } from './documentData';
 
 /** One thing the first pass checks. `id` is the checklist's own and must stay the same from run to run. */
 export interface ChecklistItem { id: string; text: string; /** its section and subsection headings, where its list has them: they help match it to documents (core.ts) */ heads?: string }
@@ -834,13 +835,13 @@ export function nodeAi(o: AiOptions) {
     const tries = reasonedTries();
     return retried(async () => {
       spend(b);
-      const sent = tries.prompted(input);
+      const asked = withDataRule(tries.prompted(input));
       let reply = '';
       try {
-        reply = await o.service.complete(sent);
+        reply = await o.service.complete(asked);
         return reply;
       } finally {
-        count(kind, sent, String(reply ?? ''));
+        count(kind, asked, String(reply ?? ''));
       }
     }, async (r) => {
       const text = String(r ?? '');
@@ -1159,14 +1160,14 @@ export function nodeAi(o: AiOptions) {
     const tries = reasonedTries(reason);
     const once = async () => {
       spend(b);
-      const sent = tries.prompted(input);
+      const asked = withDataRule(tries.prompted(input));
       let reply = '';
       try {
-        const r = await o.service.converse!(sent);
+        const r = await o.service.converse!(asked);
         reply = conversedText(r);
         return r;
       } finally {
-        count(kind, sent, String(reply ?? ''));
+        count(kind, asked, String(reply ?? ''));
       }
     };
     if (input.results?.length || input.conversation) return once();
@@ -1800,7 +1801,10 @@ export function nodeAi(o: AiOptions) {
       // a refusal that could also be a passing error (a 500 on a turn of tool results) holds for the run only when it comes twice with no tool results taken between
       steppedDown: (model: string, to: ToolMode, sure = true) => { const k = `${model}\n${to}`; if (sure || doubted.has(k)) stepped.set(model, to); else doubted.add(k); },
       retries: retried.retries,
-      ...(o.service.upload ? { keepTranscript: (text: string) => o.service.upload!({ name: `conversation-${Date.now().toString(36)}.txt`, bytes: new TextEncoder().encode(text) }) } : {}),
+      ...(o.service.upload ? { keepTranscript: (text: string) => o.service.upload!({
+        name: `${TRANSCRIPT_PREFIX}${Date.now().toString(36)}.txt`,
+        bytes: new TextEncoder().encode(text),
+      }) } : {}),
       ...(o.service.remove ? { drop: (fileId: string) => o.service.remove!(fileId) } : {}),
     } : {}),
     ranking: searchRanking,
