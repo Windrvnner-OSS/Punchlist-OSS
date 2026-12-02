@@ -133,7 +133,7 @@ it('scans a folder, matches its deal, imports lender issues, and adds the result
   expect(phrase.mock.calls[1][0].items).toEqual(phrase.mock.calls[0][0].items.slice(0, 1));
   const ready = val(retry)(preview);
   expect(ready?.out).toEqual([]);
-  expect(await submitUnresolved(store, dealId, ready!)).toEqual({ kind: 'added' });
+  expect(await submitUnresolved(store, dealId, ready!)).toEqual({ kind: 'added', opId: expect.any(String) });
   const questions = dealQuestions(store.get(), dealId);
   expect(questions).toHaveLength(findings.length);
   expect(new Set(questions.map(({ linkedFinding }) => linkedFinding))).toEqual(new Set(findings.map(({ id }) => id)));

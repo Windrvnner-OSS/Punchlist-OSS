@@ -16,8 +16,8 @@ import {
   pruneUnresolvedChoices, unresolvedChoices,
 } from '../app/addUnresolvedChoices';
 import {
-  isUnreadChecklist, narrowUnresolved, prepareUnresolved, retryUnresolved, selectUnresolved, submitUnresolved,
-  type UnresolvedPreview,
+  changedSinceShown, isUnreadChecklist, narrowUnresolved, prepareUnresolved, retryUnresolved, selectUnresolved,
+  submitUnresolved, type UnresolvedPreview,
 } from '../app/addUnresolved';
 
 const plural = (n: number) => `${n.toLocaleString('en-US')} question${n === 1 ? '' : 's'}`;
@@ -153,8 +153,8 @@ export function AddUnresolvedDialog({ dealId }: { dealId: string }) {
       setReady((current) => narrowUnresolved(current, result));
       const remaining = narrowUnresolved(ready, result);
       if (remaining) syncChoices(remaining);
-      setError(`${plural(result.count)} changed since, so nothing was added`);
-    } else setError(result.message);
+      setError(changedSinceShown(result.count).message);
+    } else setError(result.error.message);
   };
   const unreadList = !ready && unread !== undefined;
   const go = kept.length ? `Add ${plural(kept.length)}` : links.length ? `Link ${plural(links.length)}` : 'Add questions';
