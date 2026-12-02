@@ -163,17 +163,17 @@ describe('the folder shown for an attached place (#1678)', () => {
   });
 });
 
-describe('the attached folder when a data-room folder reads like it (#1678)', () => {
+describe('the attached folder when a data-room folder has the same name (#1678)', () => {
   const at = (folder: string, rel: string, extra: object = {}) => ({ folder, rel, ...extra });
 
   it.each([
     ['no such folder', [at('/x/vdr', '01 Legal/A.pdf')], ATTACHED_ROOM],
     ['a top folder Attachments', [at('/x/vdr', 'Attachments/Legal/x.pdf')], IN_APP],
-    ['a top folder attachments in lower case', [at('/x/vdr', 'attachments/x.pdf')], IN_APP],
+    ['a top folder attachments in lower case', [at('/x/vdr', 'attachments/x.pdf')], ATTACHED_ROOM],
     ['a nested VDR/Attachments', [at('/x', 'VDR/Attachments/x.pdf')], IN_APP],
-    ['a nested vdr/attachments', [at('/x', 'vdr/attachments/x.pdf')], IN_APP],
-    ['a numbered folder 01. Attachments', [at('/x', 'vdr/01. Attachments/x.pdf')], IN_APP],
-    ['the word folder folded: Attachments folder', [at('/x', 'vdr/Attachments folder/x.pdf')], IN_APP],
+    ['a nested vdr/attachments', [at('/x', 'vdr/attachments/x.pdf')], ATTACHED_ROOM],
+    ['a numbered folder 1. Attachments', [at('/x', 'vdr/1. Attachments/x.pdf')], ATTACHED_ROOM],
+    ['a folder named Attachments folder', [at('/x', 'vdr/Attachments folder/x.pdf')], ATTACHED_ROOM],
     ['a deal folder itself named Attachments', [at('C:\\rooms\\Attachments', 'Legal/x.pdf')], IN_APP],
     ['an unrelated Attachment-forms', [at('/x/vdr', 'Attachment-forms/x.pdf')], ATTACHED_ROOM],
     ['a file named Attachments.pdf, which is no folder', [at('/x/vdr', 'Legal/Attachments.pdf')], ATTACHED_ROOM],
@@ -258,7 +258,10 @@ describe('the attached folder when a data-room folder reads like it (#1678)', ()
     const started = performance.now();
     expect(a.docs.attachedRoom('d1')).toBe(ATTACHED_ROOM);
     expect(performance.now() - started).toBeLessThan(5);
-    keepLines(root, [...lines, place(10000, 'attachments/File.pdf')]);
+    const withLowercase = [...lines, place(10000, 'attachments/File.pdf')];
+    keepLines(root, withLowercase);
+    expect(a.docs.attachedRoom('d1')).toBe(ATTACHED_ROOM);
+    keepLines(root, [...withLowercase, place(10001, 'Attachments/File.pdf')]);
     expect(a.docs.attachedRoom('d1')).toBe(IN_APP);
   });
 

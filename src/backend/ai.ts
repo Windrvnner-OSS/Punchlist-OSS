@@ -75,8 +75,7 @@ import type { Compare } from './sameSplit';
 import { tokens, fold, indexWords } from './words';
 import type { WordIndex } from './wordIndex';
 import { families, type Draft } from './families';
-import { foldersNamed, roomPath, shownPath } from './roomPath';
-import { foldersOf, matchFolders, inside } from './folderList';
+import { folderReadDeals, foldersNamed, roomPath } from './roomPath';
 import { cleanDrafts, againstOf, type Against } from './blacklines';
 import { coreSet, shortNamesIn } from './core';
 import { sweep as sweepReports, ADVISOR_REPORTS, NOT_ADVISOR_REPORTS, type ReportLine } from './reports';
@@ -1552,16 +1551,15 @@ export function nodeAi(o: AiOptions) {
     const q = words(what);
     const shownAs = new Set<string>();
     const folders: string[] = []; const per: { dealId: string; rec: DocRecord }[][] = []; const near = new Set<string>();
-    for (const dealId of deals) {
+    for (const dealId of folderReadDeals(deals, said)) {
       const all = o.docs.records(dealId);
       const room = o.docs.attachedRoom(dealId);
-      const dirs = foldersOf(all.map((r) => shownPath(r, room)));
-      const { found, shown } = foldersNamed(dirs, said, room);
+      const { dirs, found, shown, includes } = foldersNamed(all, said, room, dealId);
       if (!found.length) { for (const d of dirs) if (d.split('/').length <= 2) near.add(d); continue; }
       shownAs.add(shown);
       folders.push(...found);
       const bl = cleanOf(dealId);
-      const recs = all.filter((r) => inside(shownPath(r, room), found) && bl.get(r.docId) !== null);
+      const recs = all.filter((r) => includes(r) && bl.get(r.docId) !== null);
       if (!recs.length) continue;
       const core = await coreOf(dealId); const rank = new Map(core.map((id, i) => [id, i])); const s = scores(dealId, recs, q);
       const order = draftsInOrder(dealId, all, recs.map((r) => ({ r, n: s.get(r.docId) ?? 0, at: where(r) }))
