@@ -147,6 +147,7 @@ export class KeptConversation {
       model: question.model,
       tokens: this.tokens,
       opened: kept,
+      questions: [...this.run.questionsShown],
       ...(this.transcript ? { transcript: this.transcript } : {}),
       ...(this.calls[0] ? { call: this.calls[0] } : {}),
     };

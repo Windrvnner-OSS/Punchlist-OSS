@@ -88,9 +88,8 @@ import type { ChangeList } from './convert';
 import { chatAgent, type AgentKit, type Sent, type Cited } from './agent';
 import { AI_DRAFTED, questionIdsIn, questionsForIds, responseHeader } from './qaRow';
 import {
-  citesUnsent, docHandle, docsUnusable, idsNotGiven, namesOnlyShown, notGivenNote, sentAs, unknownIds, unknownInPairs,
-  unknownValuesReason,
-  unshownIdsReason, unshownPairsReason,
+  citesUnsent, docHandle, docsUnusable, idsNotGiven, namesOnlyShown, notGivenNote, recordIdsIn, sentAs, unknownIds,
+  unknownInPairs, unknownValuesReason, unshownIdsReason, unshownPairsReason,
 } from './recordIds';
 import type { DealDoc, FolderFound, Looked, QuestionRecord, Unusable } from './agentKit';
 import { checkBatch, checkLine, findDocuments, FIND_FOR, type BatchResult } from './agentCheck';
@@ -489,6 +488,12 @@ export function unid(text: string, ids: Set<string>): string {
   }
 }
 
+/**
+ * The record ids a page of the chat's document search was given besides its documents: those in its own question,
+ * which carries what the main model looked for (#1665); nothing for a read that is not a page, which says its own
+ */
+const idsOfPage = (page: DealDoc[] | undefined, ask: string): string[] | undefined =>
+  (page ? recordIdsIn(ask) : undefined);
 /** A memo reply naming a finding by any id but one it was shown, in its words or in `named`: asked again (#1162) */
 const memoUnusable = (shown: string[], named: (text: string) => unknown[]) => (text: string) =>
   unshownIdsReason(text, shown, named(text));
@@ -1972,7 +1977,7 @@ export function nodeAi(o: AiOptions) {
     let pool: Sent[] | undefined;
     // checked on every reply, whether or not it can be sent back: it names only the ids it was shown, and cites only
     // the documents it was given (#1105, #1162)
-    const unusable = docsUnusable(sent, deals.length > 1, keys, where, again?.shown);
+    const unusable = docsUnusable(sent, deals.length > 1, keys, where, again?.shown ?? idsOfPage(page, ask));
     const asking: ReadAsking = {
       kind, ask, shape, keys, deals, again, unusable, using: model, canRetry: readCanRetry(model, again),
     };

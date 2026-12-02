@@ -4,7 +4,7 @@ import { control } from '../../src/control';
 import { tooLong } from '../../src/backend/limits';
 import type { AiDocs } from '../../src/backend/ai';
 import type { DocRecord } from '../../src/backend/documents';
-import { ask, clauseChanges, doc, nth, sentNames, setup, val, type Call } from './reviewKit';
+import { ask, clauseChanges, doc, expectAskedAgainNaming, nth, sentNames, setup, val, type Call } from './reviewKit';
 
 function readPermits(records: DocRecord[], wanted?: AiDocs['wanted'], more: {
   compactAt?: number; width?: number; reply?: (call: Call) => object | string;
@@ -482,4 +482,19 @@ it('keeps all verified locations when an excerpt refers to only one of them', as
   } finally {
     await s.ai.close();
   }
+});
+
+it('a folder batch whose reply names a record id it was not given is asked again, naming it (#1665)', async () => {
+  const records = [doc(1, 'Permit A.pdf', { rel: 'Permits/Permit A.pdf' })];
+  const wanted: AiDocs['wanted'] = async () => records
+    .map((record) => ({ docId: record.docId, name: record.name, read: () => new TextEncoder().encode(record.name) }));
+  const finding = 'f_01HZX3K9Q4V7M2B5N8C1D6E0FG';
+  const reply = () => ({
+    text: s.batches.length === 1 ? `This is finding ${finding}.` : 'The permit is in force.',
+    sources: [],
+  });
+  const s = readPermits(records, wanted, { reply });
+  val(await s.ai.answer(ask('Anything to add?')));
+  expect(s.batches).toHaveLength(2);
+  expectAskedAgainNaming(s.batches[0].prompt, s.batches[1].prompt, finding);
 });

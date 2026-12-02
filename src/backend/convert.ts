@@ -559,13 +559,13 @@ export async function pdfLines(bytes: Uint8Array): Promise<string> {
 /**
  * How many pages a PDF has, and the text of a spread of them: every page of a short document, and `sample` pages spaced
  * evenly through a long one, which is enough to count its words by and keeps indexing quick. A page with no text layer
- * (a scan) gives no text. `first` is the first page's text, for a document's title. Throws when the PDF cannot be
- * opened (corrupt, or locked with a password). `text` is undefined when a page's text could not be read: a failed
- * read is not "no text", and no part of the text stands in for the whole (#1056).
+ * (a scan) gives no text. Throws when the PDF cannot be opened (corrupt, or locked with a password). `texts`, the text
+ * of each page read (the first is page one), is undefined when a page's text could not be read: a failed read is
+ * not "no text", and no part of the text stands in for the whole (#1056).
  */
 export async function pdfLook(
   bytes: Uint8Array, sample = 40,
-): Promise<{ pages: number; text: string | undefined; first: string }> {
+): Promise<{ pages: number; texts: string[] | undefined }> {
   const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
   const doc = await pdfjs.getDocument({ data: new Uint8Array(bytes), useSystemFonts: false, isEvalSupported: false, verbosity: 0 }).promise;
   try {
@@ -575,10 +575,10 @@ export async function pdfLook(
         const content = await (await doc.getPage(i)).getTextContent();
         text.push(content.items.map((x) => ('str' in x ? x.str : '')).join(' '));
       } catch {
-        return { pages: n, text: undefined, first: '' };
+        return { pages: n, texts: undefined };
       }
     }
-    return { pages: n, text: text.join('\n'), first: which[0] === 1 ? (text[0] ?? '') : '' };
+    return { pages: n, texts: text };
   } finally { await doc.destroy(); }
 }
 

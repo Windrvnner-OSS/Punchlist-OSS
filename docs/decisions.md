@@ -248,6 +248,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A question asked across deals reaches only the person's own deals.
 - A chat is one conversation on the model service; past its limit, it is compacted into an uploaded transcript.
 - Each PC keeps its own word index of the data room; nothing is added to the shared folder.
+- A document's keyword rank comes from its pages, with no length penalty held against a long document: a clause on one page of a long agreement ranks as the same page in a short document. The number of a document's best pages that its rank adds up is a variable in the control file (`limits.pagesCounted`). Findings and Q&A search keep BM25's usual length penalty (#1102, #1680).
 - A folder's name is compared with the typed name by the search index's word split, so letters of any
   alphabet are kept (#1154).
 - Documents open in reading mode beside the conversation, with page keys and zoom.
@@ -328,7 +329,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   `dropTries`, `timings.describeRest`, `replyRetryFirst`, `replyRetryMax`, `logRetryEvery`, `recordWait`,
   `convertWait`, `processWait`); what is written (`memo.riskWords`, `summaryWords`, `riskTitleWords`,
   `limits.whyWords`, `keywordsKept`, `titleMax`, `dealNameMax`, `folderLabelMax`); and what is kept (`undoKept`, `auditEntries`, `putAwayKept`,
-  `folderChatsKept`, `openPdfsKept`, `historyTurns`, `coreBest`, `titleWords`). Layout sizes (the memo's 12 rows, a tag's
+  `folderChatsKept`, `openPdfsKept`, `historyTurns`, `coreBest`, `titleWords`, `pagesCounted`). Layout sizes (the memo's 12 rows, a tag's
   30 characters), ranking weights, file-format limits and timers that only poll stay in the code.
 - The app's own unpacking of a Word, PowerPoint or Excel file stops at `limits.unzippedMB` (default 100 MB, at least
   1). A file over it is named as unread, is read again on the next run, and is never saved as having no text. The
@@ -386,7 +387,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   document itself is sent unchanged. The one file the rule leaves out is a compacted chat's conversation file, which
   holds the person's own requests (#1667).
 - A model reply naming an id it was not shown, or one that must name a question and names none, is a failed
-  reply and is asked again, and the new request names the ids it was not given (#1105, #1162, #1665).
+  reply and is asked again, and the new request names the ids it was not given (#1105, #1162, #1665). In a chat, the
+  documents it opened and the questions its searches showed, kept with the conversation, are the ones given.
 - A reply cut off at the output limit keeps the entries before its last; one of those entries naming an id the call
   did not show fails the reply as a whole reply naming one does, and none of it is kept (#1162).
 - A part of items sent to a model is sized with every id counted as it is written, the documents listed beside it

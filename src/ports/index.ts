@@ -323,6 +323,8 @@ export interface ModelThread {
   model: string;
   tokens: number;
   opened: { dealId: string; docId: string }[];
+  /** the questions the conversation showed the model, by id: the ones its answers may name (#1665) */
+  questions?: string[];
   transcript?: string;
   call?: string;
 }
