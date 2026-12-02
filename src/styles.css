@@ -561,7 +561,9 @@ table.dg{width:100%;border-collapse:collapse}
 .flagrow,.gaps li,.fgroup{animation:enter var(--base) var(--ease) both}   /* the rows stagger among themselves, not counting the Findings list's workstream headings */
 .flagrow:nth-child(2 of .flagrow),.gaps li:nth-child(2){animation-delay:30ms}.flagrow:nth-child(3 of .flagrow),.gaps li:nth-child(3){animation-delay:60ms}.flagrow:nth-child(4 of .flagrow){animation-delay:90ms}.flagrow:nth-child(5 of .flagrow){animation-delay:120ms}.flagrow:nth-child(6 of .flagrow){animation-delay:150ms}
 /* hover and press on interactive things */
-.btn,.chip,.scopebtn,.rsch-stop,.flagrow,.deal,.rail a,.grp-h,.g,.docmenu .mi,.f{transition:background-color var(--fast) var(--ease),border-color var(--fast) var(--ease),color var(--fast) var(--ease),transform var(--fast) var(--ease),box-shadow var(--fast) var(--ease)}
+.btn,.chip,.scopebtn,.rsch-stop,.flagrow,.deal,.rail a,.grp-h,.g,.docmenu .mi,.f{
+  transition:background-color var(--fast) var(--ease),border-color var(--fast) var(--ease),
+    color var(--fast) var(--ease),transform var(--fast) var(--ease),box-shadow var(--fast) var(--ease)}
 .btn:active,.chip:active,.scopebtn:active,.send:active,.rsch-stop:active:not(:disabled){transform:scale(.97)}
 .send{transition:transform var(--fast) var(--ease),filter var(--fast)}
 .send:hover{filter:brightness(1.06)}
@@ -607,7 +609,17 @@ body.reading .chatwrap.withdoc .reading-pane{animation:settle var(--slow) var(--
 .palres button:hover,.palres button.on{background:var(--card-hover)}
 .palres .where{margin-left:auto;font-size:12px;color:var(--ink-3)}
 
-@media(max-width:1180px){#app{grid-template-columns:208px 1fr}.view.split{grid-template-columns:minmax(330px,1fr) minmax(400px,1.25fr)}.deal{grid-template-columns:minmax(180px,1.4fr) 100px 110px 100px minmax(160px,1.4fr)}.headrow{gap:10px}.headrow .dtabs a{margin-right:8px}.headrow .dtabs a span i{display:none}.home.top .twocol.ov{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px}.home.top .twocol.ov.solo{grid-template-columns:minmax(0,1fr)}.twocol.ov:not(.solo) .dcrows{grid-template-columns:minmax(0,1fr) 56px auto;column-gap:10px}.ovstat{column-gap:22px}}
+@media(max-width:1180px){
+  #app{grid-template-columns:208px 1fr}
+  .view.split{grid-template-columns:minmax(330px,1fr) minmax(400px,1.25fr)}
+  .deal{grid-template-columns:minmax(180px,1.4fr) 100px 110px 100px minmax(160px,1.4fr)}
+  .headrow{gap:10px}
+  .headrow .dtabs a{margin-right:8px}
+  .headrow .dtabs a span i{display:none}
+  .home.top .twocol.ov{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px}
+  .home.top .twocol.ov.solo{grid-template-columns:minmax(0,1fr)}
+  .twocol.ov:not(.solo) .dcrows{grid-template-columns:minmax(0,1fr) 56px auto;column-gap:10px}
+  .ovstat{column-gap:22px}}
 
 .ai.pending{min-height:22px;display:flex;align-items:center}
 /* the chat agent's research (option D): a button that opens the trace, then the answer's sources as one-line chips */

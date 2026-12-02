@@ -22,7 +22,7 @@ function selectorsIn(file: string): string[] {
 }
 
 describe('the stylesheets', () => {
-  it('hold no rule for the removed tracker table classes', () => {
+  it('hold no rule for a class no component renders', () => {
     const selectors = ['src/styles.css', 'src/ui/ui.css'].flatMap(selectorsIn);
     expect(selectors.filter((s) => DEAD.test(s)).map((s) => s.slice(0, 80))).toEqual([]);
   });
