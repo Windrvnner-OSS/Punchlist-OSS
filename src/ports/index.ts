@@ -8,6 +8,7 @@ import type { Result } from '../domain/result';
 import type { RecordKind, Envelope, Source, Folder, AuditEntry } from '../domain/model';
 import type { SheetReadOptions } from '../domain/sheets';
 import type { QaLogFiles } from './qaLogs';
+import type { LocalStore } from './local';
 export type { QaLogFiles } from './qaLogs';
 
 /**
@@ -478,29 +479,7 @@ export interface DraftRef { doc: string; docId: string; date: string | null; fol
 /** `pages` is the document's page count when it is known, for stepping through its pages in reading mode */
 export type PageView = { kind: 'pdf'; url: string | null; page: number; pages?: number } | { kind: 'sheet'; name: string; cols: string[]; rows: { r: number; cells: string[] }[]; cell?: string };
 
-/** LocalStore key for typed draft maps. A null value clears the saved drafts. */
-export const KEPT_TEXT_KEY = 'kept-drafts';
-
-/** Per-user, per-machine data that is not a record: preferences, and a cache of conversation threads (their home is the person's files in the shared folder; see ConversationStore). Never part of a transaction. */
-export interface LocalStore {
-  read(key: string): unknown | null;
-  write(key: string, value: unknown): Result<void>;
-  /** called when another window of the same person changed a key; returns a function that stops listening */
-  watch?(onChange: (key: string) => void): () => void;
-}
-
-/** One named part of an import, such as its file, model reading, choices or check marks. */
-export interface KeptImportPart { key: string; part: string; value: unknown }
-export type KeptImportChange = KeptImportPart | { key: string; drop: true };
-export type KeptImportRead = KeptImportPart[] | 'memory' | 'unavailable';
-
-/** Per-machine storage for import drafts. A write commits all its parts together in call order. */
-export interface KeptImports {
-  /** Memory fallback permits submission only when there is no store. An unavailable store cannot checkpoint. */
-  read(onLateOpen: () => void): Promise<KeptImportRead>;
-  /** Replace is used when a blocked connection opens after the app has continued with its own snapshot. */
-  write(changes: readonly KeptImportChange[], replace?: boolean): Promise<boolean>;
-}
+export * from './local';
 
 /** Existing kept maps for Checklist questions. Record IDs follow a deal when it is recovered as a copy. */
 export interface ChecklistDraftMaps {

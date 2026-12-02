@@ -52,7 +52,7 @@ export function windowLocal(folder: Folder) {
       change = { key, revision, value: read(key) };
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOSPC') {
-        return fail({ kind: 'storageFull', message: 'The disk is full', reason: 'diskFull' });
+        return fail({ kind: 'storageFull', message: 'The disk is full' });
       }
       return failedWith('The window data could not be saved', error);
     }
