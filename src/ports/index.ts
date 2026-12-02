@@ -9,6 +9,7 @@ import type { RecordKind, Envelope, Source, Folder, AuditEntry } from '../domain
 import type { SheetReadOptions } from '../domain/sheets';
 import type { QaLogFiles } from './qaLogs';
 import type { LocalStore } from './local';
+import type { FileSystem } from './files';
 export type { QaLogFiles } from './qaLogs';
 
 /**
@@ -532,23 +533,7 @@ export interface ConversationStore {
   watch?(onChange: () => void): () => void;
 }
 
-export interface FileSystem {
-  /** native folder picker when the shell has one; null means use the browser input */
-  pickFolders: null | (() => Promise<Result<string[]>>);
-  pathFor: null | ((file: File) => string);
-  /** hand a file to the person: a save dialog in the shell (which they may cancel), a download in the browser */
-  save(name: string, bytes: Uint8Array, mime: string): Promise<Result<'saved' | 'canceled'>>;
-  /**
-   * Optional: a save dialog offering one file as more than one kind (the deal memo: Word or PDF), opened before the
-   * file is made, so canceling it costs nothing. `name` has no extension, and the first kind is the default. Gives the
-   * kind picked and an id for `writePicked`, or null when canceled
-   */
-  pickSave?(name: string, kinds: { label: string; ext: string }[]): Promise<Result<{ id: string; ext: string } | null>>;
-  /** Optional: write the file to the place picked with `pickSave` (once) */
-  writePicked?(id: string, bytes: Uint8Array): Promise<Result<'saved'>>;
-  /** Optional: open a file written with `writePicked` in the app the PC opens its kind with */
-  openPicked?(id: string): Promise<Result<'opened'>>;
-}
+export type { FileSave, FileSystem, SavedFile } from './files';
 
 /** Spreadsheets in and out, and the deal memo out. In the app LibreOffice does them all (backend/spreadsheets); the browser stand-in reads and writes CSV. */
 export interface SpreadsheetCodec {
