@@ -225,6 +225,11 @@ export const knownUnusable = (known: Known[], keys: string[]) => (text: string) 
   return unknownValuesReason(named, ids);
 };
 
+/** A citation correction must return at least as many issues as the readable report reply. */
+function completeIssues(original: Record<string, unknown>, corrected: Record<string, unknown>): boolean {
+  return listOf(corrected.issues).length >= listOf(original.issues).length;
+}
+
 /** the report's issues from the model in one call; a reply cut off at the length limit comes back with `cut` */
 async function ask(r: ReportRead, known: Known[]) {
   const k = r.k;
@@ -242,6 +247,7 @@ async function ask(r: ReportRead, known: Known[]) {
   const sentBack = {
     usable: hasIssuesOrIsNotReport,
     wrong: NO_ISSUES,
+    complete: completeIssues,
     citations: (reply: Record<string, unknown>) => checkReportCitations(r, reply, known),
   };
   try {

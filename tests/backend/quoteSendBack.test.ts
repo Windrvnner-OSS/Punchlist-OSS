@@ -1,7 +1,9 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
 import { cutOff, tooLong } from '../../src/backend/limits';
-import { affectedAs, ask, deal, doc, finding, itemsIn, setup, val, type Call } from './reviewKit';
+import {
+  affectedAs, ask, deal, doc, earlierFinds, finding, itemsIn, qid, question, setup, val, type Call,
+} from './reviewKit';
 
 const CREDIT = doc(1, 'Credit Agreement.docx', { summary: 'Credit margin and maturity.', keywords: ['margin'] });
 const exhibits = Array.from({ length: 199 }, (_, index) => doc(index + 2, `Data Room Exhibit ${index + 1}.pdf`));
@@ -163,6 +165,79 @@ it('sends back the memo write-up without adding a new retry path', async () => {
   expect(calls).toHaveLength(2);
   expect(calls[1].prompt).toContain(firstSentence);
   expect(result.risks?.[0]).toMatchObject({ body: [good], sources: [{ quoteConfirmed: true }] });
+});
+
+const listCorrections = [
+  ['partial', 'send-back'],
+  ['complete', 'send-back'],
+  ['partial', 'escalation'],
+  ['complete', 'escalation'],
+] as const;
+
+it.each([
+  ...listCorrections.map(([size, path]) => ['memo', size, path] as const),
+  ...listCorrections.map(([size, path]) => ['reassess', size, path] as const),
+])('%s paragraphs handle a %s citation correction on %s', async (site, size, path) => {
+  const retained = 'The facility matures in 2030. [2]';
+  const field = site === 'memo' ? 'paragraphs' : 'body';
+  const reads: Call[] = [];
+  const s = setup((call) => {
+    if (call.prompt.includes('"ratings"')) return { ratings: [{ id: 'f_1', rating: 'High' }] };
+    if (site === 'memo' && !call.prompt.includes('Write up')) return { paragraphs: ['A credit facility.'] };
+    reads.push(call);
+    const correcting = path === 'escalation' ? call.model === 'thorough' : reads.length > 1;
+    const paragraphs = [correcting ? good : bad, retained];
+    const sources = [source(correcting ? exact : invented), { ...source(exact), page: 2 }];
+    const count = correcting && size === 'partial' ? 1 : 2;
+    return { [field]: paragraphs.slice(0, count), sources: sources.slice(0, count) };
+  }, { d1: [CREDIT] }, { pageText });
+  if (path === 'send-back') s.svc.offered.thorough = s.svc.offered.standard;
+  await deal(s.repo);
+  await finding(s.repo, 'f_1', 'Credit margin', {
+    sources: [{ doc: CREDIT.name, docId: CREDIT.docId, loc: 'p. 1' }],
+  });
+  const result = site === 'memo' ? val(await s.ai.memo!('d1')).risks?.[0]
+    : val(await s.ai.reassess({ dealId: 'd1', findingId: 'f_1' }));
+  expect(result).toMatchObject({
+    body: [size === 'complete' ? good : bad, retained],
+    sources: [
+      size === 'complete' ? { quote: exact, quoteConfirmed: true } : { quote: invented, quoteUnconfirmed: true },
+      { loc: 'p. 2', quote: exact, quoteConfirmed: true },
+    ],
+  });
+  expect(reads.map(({ model }) => model)).toEqual(
+    path === 'escalation' || (site === 'memo' && size === 'partial')
+      ? ['standard', 'standard', s.svc.offered.thorough] : ['standard', 'standard'],
+  );
+  expect(reads[1].prompt).toContain('Send the whole reply again');
+});
+
+it.each(listCorrections)('draft reused responses handle a %s citation correction on %s', async (size, path) => {
+  const ids = [qid(1), qid(2)];
+  const s = setup((call, attempt) => {
+    const correcting = path === 'escalation' ? call.model === 'thorough' : attempt > 1;
+    return {
+      status: 'found',
+      text: correcting ? good : bad,
+      sources: [source(correcting ? exact : invented)],
+      reused: correcting && size === 'partial' ? ids.slice(0, 1) : ids,
+    };
+  }, { d1: [CREDIT] }, { pageText, earlier: earlierFinds('credit margin', /Credit margin/) });
+  if (path === 'send-back') s.svc.offered.thorough = s.svc.offered.standard;
+  await deal(s.repo);
+  const written = ['The pricing grid is final.', 'The floor is unchanged.'];
+  for (const [index, id] of ids.entries()) {
+    await question(s.repo, id, index + 1, 'Credit margin', written[index], { status: 'answered' });
+  }
+  const result = val(await s.ai.draft({ dealId: 'd1', questionId: qid(3), questionText: message }));
+  expect(s.calls.map(({ model }) => model)).toEqual(
+    path === 'escalation' ? ['standard', 'standard', 'thorough'] : ['standard', 'standard'],
+  );
+  expect(s.calls[1].prompt).toContain('Send the whole reply again');
+  for (const response of written) expect(result.text.split(response)).toHaveLength(2);
+  expect(result.sources).toMatchObject([
+    size === 'complete' ? { quote: exact, quoteConfirmed: true } : { quote: invented, quoteUnconfirmed: true },
+  ]);
 });
 
 it.each([

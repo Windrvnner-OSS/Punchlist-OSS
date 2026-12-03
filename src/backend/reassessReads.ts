@@ -19,6 +19,7 @@ export type ReadAgain = {
   wrong: string | ((reply: Record<string, unknown>) => string | Promise<string>);
   shown?: string[];
   cited?: (reply: Record<string, unknown>) => string[];
+  complete?: (original: Record<string, unknown>, corrected: Record<string, unknown>) => boolean;
   earlier?: Sent[];
 };
 
@@ -84,6 +85,11 @@ export async function readReassessmentRound(
 const reassessedParas = (reply: Record<string, unknown>) => prose(reply.body)
   .flatMap((p) => p.split(/\n\s*\n/)).filter((p) => p.trim());
 
+/** A citation correction keeps every paragraph of the readable reassessment. */
+function completeReassessment(original: ReadReply, corrected: ReadReply): boolean {
+  return reassessedParas(corrected).length >= reassessedParas(original).length;
+}
+
 function reassessmentSources(sources: Source[]): string {
   if (!sources.length) return '';
   const listed = sources.map((source, index) => {
@@ -101,7 +107,7 @@ export async function readReassessment(
   const { clean, width, read, fitConfirmed } = dependencies;
   // A reply naming a question id it was not shown is asked again (#1105).
   const again = {
-    escalate, shown, cited: reassessedParas,
+    escalate, shown, cited: reassessedParas, complete: completeReassessment,
     usable: (reply: Record<string, unknown>) => {
       const paragraphs = reassessedParas(reply);
       return paragraphs.length > 0 && !overTarget(paragraphs);

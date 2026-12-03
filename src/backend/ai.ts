@@ -506,13 +506,25 @@ function memoRiskKept(reply: Record<string, unknown>): boolean {
   return paragraphs.length > 0 && !hasUnwritableText(paragraphs);
 }
 
+/** A citation correction keeps every paragraph of the readable memo write-up. */
+function completeMemoRisk(original: Record<string, unknown>, corrected: Record<string, unknown>): boolean {
+  return memoRiskParagraphs(corrected.paragraphs).length >= memoRiskParagraphs(original.paragraphs).length;
+}
+
+/** A citation correction keeps every earlier response the readable draft reused. */
+function completeDraft(original: Record<string, unknown>, corrected: Record<string, unknown>): boolean {
+  return listOf(corrected.reused).length >= listOf(original.reused).length;
+}
+
 /** Send unusable write-ups through the document reader's retry policy (#659). */
 function memoRiskReadOptions(escalate: string, ids: Set<string>) {
   const usable = (reply: Record<string, unknown>) => memoRiskFits(memoRiskParagraphs(reply.paragraphs), ids);
   const wrong = 'it is empty, has characters a document cannot hold, or is longer than '
     + `two paragraphs and ${control.memo.riskWords} words: shorten it to fit`;
-  return { escalate, usable, wrong, retrySharedModel: true, cited: (reply: Record<string, unknown>) =>
-    memoRiskParagraphs(reply.paragraphs) };
+  return {
+    escalate, usable, wrong, retrySharedModel: true, complete: completeMemoRisk,
+    cited: (reply: Record<string, unknown>) => memoRiskParagraphs(reply.paragraphs),
+  };
 }
 
 /**
@@ -1262,7 +1274,7 @@ export function nodeAi(o: AiOptions) {
       release: async (keys) => { if (o.shared) await release(dealId, keys).catch(() => undefined); },
       again: () => reportsSoon(dealId),
       ask: (input, keys, back) => back
-        ? askSentBack(input, keys, back.usable, back.wrong, undefined, back.citations)
+        ? askSentBack(input, keys, back.usable, back.wrong, undefined, back.citations, back.complete)
         : askJson(input, keys),
       unusable: (sent, keys, shown, listed) => docsUnusable(sent, false, keys, where, shown, [], listed),
       send: async (rec, share) => {
@@ -1770,7 +1782,7 @@ export function nodeAi(o: AiOptions) {
    */
   async function askSentBack<T extends Record<string, unknown>>(
     ask: Ask, keys: string[], usable: (reply: T | null) => boolean | Promise<boolean>,
-    wrong: ReadAgain['wrong'], shape?: string, citations?: CitationCheck,
+    wrong: ReadAgain['wrong'], shape?: string, citations?: CitationCheck, complete?: ReadAgain['complete'],
   ): Promise<T | null> {
     const reply = await askJson<T>(ask, keys, shape);
     const checked = reply && await citations?.(reply);
@@ -1779,8 +1791,10 @@ export function nodeAi(o: AiOptions) {
     const prompt = await readCorrection(ask.prompt, reply, { wrong: checked?.problem || wrong });
     try {
       const corrected = await askJson<T>({ ...ask, prompt }, keys, shape, false);
-      if (corrected && checked?.problem && checked.usable && readable && citations
-        && !await usableCitationCorrection(corrected, usable, citations)) return reply;
+      if (reply && corrected && checked?.problem && checked.usable && readable && citations
+        && (complete?.(reply, corrected) === false || !await usableCitationCorrection(corrected, usable, citations))) {
+        return reply;
+      }
       return corrected ?? (checked?.problem ? reply : null);
     } catch (error) {
       if (checked?.problem && (isTooLong(error) || isCutOff(error) || codeOf(error) === 'spent')) return reply;
@@ -1889,17 +1903,18 @@ export function nodeAi(o: AiOptions) {
     const correction = await readCorrection(prompt, reply, { wrong: quoteProblem ?? again.wrong });
     const corrected = await askCorrection({ ...input, prompt: correction }, keys, shape)
       .catch((error) => readCorrectionLimit(error, quoteProblem));
-    const correctedUsable = corrected && await again.usable(corrected)
-      && (!quoteProblem || supportsCitationCorrection(kind, corrected, sent));
+    const usableCorrection = async (candidate: Record<string, unknown>) => await again.usable(candidate)
+      && (!quoteProblem || (
+        (!reply || again.complete?.(reply, candidate) !== false) && supportsCitationCorrection(kind, candidate, sent)
+      ));
+    const correctedUsable = corrected && await usableCorrection(corrected);
     if (corrected && correctedUsable && (!problem || !(await problem(corrected)))) return corrected;
     if (!canEscalate) return correctedUsable ? corrected : reply;
     asking.canRetry = false;
     asking.using = again.escalate;
     const final = await askJson({ ...input, model: asking.using }, keys, shape, false)
       .catch((error) => readCorrectionLimit(error, quoteProblem));
-    if (final && quoteProblem && (!(await again.usable(final)) || !supportsCitationCorrection(kind, final, sent))) {
-      return reply;
-    }
+    if (final && quoteProblem && !await usableCorrection(final)) return reply;
     return final ?? (correctedUsable ? corrected : quoteProblem ? reply : null);
   }
 
@@ -2400,8 +2415,10 @@ export function nodeAi(o: AiOptions) {
       + 'and "reused" may name only the earlier responses above, by their ids'
       + `${notGivenNote(unshownReused(reply))}: put it right`;
     const unusable = (text: string) => unshownIdsReason(text, ids);
-    return { escalate, usable, wrong, shown: ids, unusable, cited: (reply: Record<string, unknown>) =>
-      word(reply.status) === 'found' ? prose(reply.text) : [] };
+    return {
+      escalate, usable, wrong, shown: ids, unusable, complete: completeDraft,
+      cited: (reply: Record<string, unknown>) => word(reply.status) === 'found' ? prose(reply.text) : [],
+    };
   }
   async function readLayout(prompt: string) {
     try {
