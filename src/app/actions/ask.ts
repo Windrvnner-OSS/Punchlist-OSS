@@ -8,21 +8,8 @@ import { z } from 'zod';
 import { dealMissing, defineAction } from '../action';
 import { ok } from '../../domain/result';
 import { ownFilesId } from '../../domain/model';
+import { modelThreadSchema } from '../../ports/modelThread';
 import { myDeals, type State } from '../state';
-
-/** The thread the model service keeps for a chat, as the last answer left it. */
-const threadSchema = z.object({
-  id: z.string().describe('The conversation’s id in the model service'),
-  model: z.string().describe('The model the conversation was held with'),
-  tokens: z.number().describe('How many tokens the conversation holds'),
-  opened: z.array(z.object({
-    dealId: z.string().describe('The deal the document is in'),
-    docId: z.string().describe('The document'),
-  })).describe('The documents it has opened'),
-  questions: z.array(z.string()).optional().describe('The questions it has shown the model, by id'),
-  transcript: z.string().optional().describe('The file that holds the conversation as it was last compacted'),
-  call: z.string().optional().describe('The tool call the last answer was given by'),
-});
 
 /** Asked across deals, only the person's own deals are searched, and the files they attached on Home are read. */
 function acrossDeals(state: State) {
@@ -54,7 +41,7 @@ export const Ask = defineAction({
       .optional().describe('The documents attached to the question'),
     runId: z.string().optional().describe('A name for this answer while it is being worked on'),
     conversation: z.string().optional().describe('The conversation the question is part of'),
-    thread: threadSchema.optional().describe('The model service’s conversation, as the last answer left it'),
+    thread: modelThreadSchema.optional().describe('The model service’s conversation, as the last answer left it'),
   }),
   async run(store, input) {
     const missing = input.dealId ? dealMissing(store, input.dealId) : undefined;

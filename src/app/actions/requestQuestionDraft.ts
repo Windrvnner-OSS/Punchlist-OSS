@@ -22,11 +22,13 @@ export function retryKeptDraft(store: Store, opId: string | undefined): boolean 
   return true;
 }
 
+export const draftRequestKey = (questionId: string) => 'draft-' + questionId;
+
 /** Retry a kept reply before making another request to the model. */
 export function requestQuestionDraft(store: Store, question: Pick<Question, 'dealId' | 'id' | 'draft'>) {
   if (retryKeptDraft(store, question.draft?.opId)) return;
   return store.dispatch(RequestDraft, { dealId: question.dealId, questionId: question.id }, {
-    idempotencyKey: 'draft-' + question.id,
+    idempotencyKey: draftRequestKey(question.id),
   });
 }
 

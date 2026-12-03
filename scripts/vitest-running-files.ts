@@ -1,6 +1,7 @@
-import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
+import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Reporter, TestModule } from 'vitest/node';
+import { temporaryFileName } from '../src/backend/temporaryFile.mjs';
 
 export class RunningTestFiles implements Reporter {
   private readonly files = new Set<string>();
@@ -27,11 +28,15 @@ export class RunningTestFiles implements Reporter {
   private writeSnapshot(): void {
     try {
       mkdirSync(path.dirname(this.outputFile), { recursive: true });
-      const temporaryFile = `${this.outputFile}.tmp`;
+      const temporaryFile = temporaryFileName(this.outputFile);
       const snapshot = [...this.files].map((file) => `${file}\n`).join('');
       // Keep a complete snapshot available if the run is interrupted during a write.
-      writeFileSync(temporaryFile, snapshot);
-      renameSync(temporaryFile, this.outputFile);
+      try {
+        writeFileSync(temporaryFile, snapshot);
+        renameSync(temporaryFile, this.outputFile);
+      } finally {
+        rmSync(temporaryFile, { force: true });
+      }
     } catch {
       // The next event writes the whole set again.
     }

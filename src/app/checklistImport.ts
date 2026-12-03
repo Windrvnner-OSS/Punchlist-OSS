@@ -11,7 +11,7 @@ import {
   type ListReviewRevisions,
 } from './commands/checklist';
 import {
-  firmOf, itemId, itemsFor, key, LAYERS, listId, type FirmLayerList, type Layer, type ListItem,
+  firmOf, itemId, itemsFor, key, LAYERS, listId, type FirmLayerList, type ListItem,
 } from '../domain/checklist';
 import { sameWording, earlierRewordings } from '../domain/checklistImport';
 import type { AiService } from '../ports';
@@ -21,7 +21,7 @@ import { ok, fail, type Result } from '../domain/result';
 import { Undo } from './commands/undo';
 import { EditDeal } from './commands/deals';
 import type { ListTarget } from './checklistReview';
-import { FIRM, type State } from './state';
+import type { State } from './state';
 
 export { submitChecklist } from './checklistKept';
 export { listTarget, theList, type ListTarget } from './checklistReview';
@@ -30,7 +30,6 @@ export interface BringInResult { opIds: string[]; items: number; deals: number; 
 
 type ListForImport = Pick<FirmLayerList, 'layer' | 'name' | 'items' | 'file' | 'fileDate'>;
 export async function bringIn(store: Store, list: ListForImport, reviewed?: ListReviewRevisions) {
-  const id = listId(list.layer, list.name);
   const input = { list, reviewed };
   const r = await store.dispatch(BringInList, input, { quiet: true, idempotencyKey: 'bring-in-list' });
   if (!r.ok) return r;
@@ -100,14 +99,7 @@ function heldNow(store: Store, deal: { id: string; product?: string; sector?: st
 export function previewSwap(store: Store, dealId: string, field: 'product' | 'sector' | 'technology', to: string): { off: number; on: number } | null {
   const s = store.get();
   const input = EditDeal.input.safeParse({ dealId, [field]: to, swap: true }); if (!input.success) return null;
-  const context = {
-    at: store.services.clock.now(),
-    actor: s.user?.name ?? 'Unknown',
-    firm: FIRM,
-    opId: 'preview',
-    ids: store.services.ids,
-    commands: store.commands,
-  };
+  const context = store.planContext('preview');
   const planned = EditDeal.plan(s, input.data, context);
   if (!planned.ok || !planned.value.inverse) return null;
   // the inverse turns back on what this turns off, and off what it adds or turns on

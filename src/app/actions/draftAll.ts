@@ -8,10 +8,10 @@ import { dealMissing, defineAction } from '../action';
 import { RequestDraft, canRequestDraft } from '../commands/drafts';
 import { dealQuestions } from '../state';
 import { isDraftStale } from '../../domain/transitions';
-import { ok } from '../../domain/result';
+import { fail, ok, rejected, type Result } from '../../domain/result';
 import type { Question } from '../../domain/model';
 import type { Store } from '../store';
-import { draftOutcome, retryKeptDraft, type DraftOutcome } from './requestQuestionDraft';
+import { draftOutcome, draftRequestKey, retryKeptDraft, type DraftOutcome } from './requestQuestionDraft';
 
 export type DraftAllEntry = { questionId: string; outcome: DraftOutcome };
 
@@ -26,6 +26,7 @@ const stops = new Map<string, boolean>();
 export const typingIn = new Set<string>();
 
 export function stopDraftAll(store: Store, dealId: string) {
+  if (!stops.has(dealId)) return;
   stops.set(dealId, true);
   store.ui((ui) => ({ batch: ui.batch && ui.batch.dealId === dealId ? { ...ui.batch, stopping: true } : ui.batch }));
 }
@@ -62,7 +63,9 @@ function stillToDraft(store: Store, dealId: string, question: Question, held: He
 /** Ask the model for one question's draft and wait for it; false when signed out just now, so its turn comes again. */
 async function askOne(store: Store, dealId: string, question: Question, tally: Tally): Promise<boolean> {
   const request = { dealId, questionId: question.id, empty: true };
-  const requested = await store.dispatch(RequestDraft, request, { quiet: true });
+  const requested = await store.dispatch(RequestDraft, request, {
+    quiet: true, idempotencyKey: draftRequestKey(question.id),
+  });
   if (!requested.ok && store.readOnly()) return false;
   if (requested.ok) {
     await store.settled(requested.value.opId);
@@ -115,19 +118,30 @@ function entriesOf(store: Store, todo: Question[], tally: Tally): DraftAllEntry[
  * The batch itself. `held`: a question whose response box holds text that is not saved, which a draft would hide: it
  * is left alone too. The batch the window shows ends here, however the run ends.
  */
-export async function runDraftAll(store: Store, dealId: string, held: Held = () => false): Promise<DraftAllEntry[]> {
-  const todo = dealQuestions(store.get(), dealId).filter((q) => eligibleForDraft(q) && !held(q));
-  if (!todo.length) return [];
+export async function runDraftAll(
+  store: Store, dealId: string, held: Held = () => false,
+): Promise<Result<DraftAllEntry[]>> {
+  if (stops.has(dealId)) return fail(rejected('A draft batch is already running for this deal'));
   stops.set(dealId, false);
-  store.ui({ batch: { dealId, total: todo.length, done: 0, stopping: false } });
-  const tally: Tally = { refused: new Set(), skipped: new Set() };
-  const queue = todo.slice();
   try {
-    await Promise.all(Array.from({ length: WORKERS }, () => work(store, dealId, queue, held, tally)));
+    const todo = dealQuestions(store.get(), dealId).filter((q) => eligibleForDraft(q) && !held(q));
+    if (!todo.length) return ok([]);
+    store.ui({ batch: { dealId, total: todo.length, done: 0, stopping: false } });
+    const tally: Tally = { refused: new Set(), skipped: new Set() };
+    const queue = todo.slice();
+    // Keep the deal reserved until every worker has stopped, even if one throws (#1708).
+    const workers = Array.from({ length: WORKERS }, () => work(store, dealId, queue, held, tally).catch((error) => {
+      stops.set(dealId, true);
+      throw error;
+    }));
+    const finished = await Promise.allSettled(workers);
+    const failed = finished.find((worker) => worker.status === 'rejected');
+    if (failed) throw failed.reason;
+    return ok(entriesOf(store, todo, tally));
   } finally {
-    store.ui({ batch: null });
+    stops.delete(dealId);
+    if (store.get().ui.batch?.dealId === dealId) store.ui({ batch: null });
   }
-  return entriesOf(store, todo, tally);
 }
 
 export const DraftAll = defineAction({
@@ -138,6 +152,6 @@ export const DraftAll = defineAction({
   async run(store, input) {
     const missing = dealMissing(store, input.dealId);
     if (missing) return missing;
-    return ok(await runDraftAll(store, input.dealId));
+    return runDraftAll(store, input.dealId);
   },
 });

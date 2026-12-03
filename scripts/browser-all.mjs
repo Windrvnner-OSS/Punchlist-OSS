@@ -8,6 +8,7 @@
 // longest last time start first (out/browser/times.json, else the CI times in tests/browser/suite-times.json).
 import { spawn } from 'node:child_process'; import fs from 'node:fs'; import http from 'node:http';
 import path from 'node:path';
+import { temporaryFileName } from '../src/backend/temporaryFile.mjs';
 import { noResultReason, rerunWarnings, summaryOf } from './browser-reason.mjs';
 import { browserSuites, longestFirst, shardOf } from './browser-shard.mjs';
 import { insideGate } from './gate-dir.mjs';
@@ -119,8 +120,13 @@ function rememberTimes(passed) {
   const times = readTimes();
   for (const result of passed) times[result.name] = result.secs;
   // written whole and then moved into place, so a run reading it never sees half a file
-  fs.writeFileSync(`${TIMES}.tmp`, JSON.stringify(times, null, 2));
-  fs.renameSync(`${TIMES}.tmp`, TIMES);
+  const temporary = temporaryFileName(TIMES);
+  try {
+    fs.writeFileSync(temporary, JSON.stringify(times, null, 2));
+    fs.renameSync(temporary, TIMES);
+  } finally {
+    fs.rmSync(temporary, { force: true });
+  }
 }
 
 /** A successful exit without a positive, complete suite summary is missing coverage. */
