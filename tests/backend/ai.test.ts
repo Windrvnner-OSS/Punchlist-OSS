@@ -2112,11 +2112,9 @@ describe('the first pass', () => {
     const INS = doc(10, 'Insurance advisor report.pdf', { summary: 'Report of the insurance advisor on the construction period.', keywords: ['insurance', 'advisor'] }); recs.d1.push(INS); arrived = true; const n2 = s.calls.length;
     reading = (c) => itemReply(c, (id) => (id === 'b3' ? (has(c, INS) ? OK(c) : { result: 'more', need: 'insurance advisor report' }) : id === 's3' ? OK(c) : usualFor(id, c)));
     const three = val(await s.ai.firstPass('d1'));
-    // the agent looks at both (what was never settled, and the insurance gap, for which it now cites a document) and
-    // flags both, so the standard model settles them in one call. Not the capacity, the hedging or the grid permit:
-    // the agent has nothing new for them
+    // Fast reads the report for the insurance gap, and Standard settles it with the unsettled item.
     expect(s.calls.slice(n2).map((c) => [c.model, itemsIn(c).map((it) => idOf(it.text)).join()]))
-      .toEqual([['standard', 's3,b3']]);
+      .toEqual([['fast', 'b3'], ['standard', 's3,b3']]);
     expect(three).toEqual({ written: [], gaps: [{ title: 'Derivatives have been signed off by the directors' }, { title: 'The interconnection permit is in place' }], unsettled: [], marked: [] });   // the insurance report is there now, so that gap has gone; the agent found nothing new for the other two
     expect((await storedFindings(s.repo)).map((f) => f.title)).toEqual(['Debt sizing in the model departs from the term sheet']);
   });
