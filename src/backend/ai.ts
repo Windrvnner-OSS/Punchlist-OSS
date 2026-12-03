@@ -1933,6 +1933,7 @@ export function nodeAi(o: AiOptions) {
     const final = await askJson({ ...input, model: asking.using }, keys, shape, false)
       .catch((error) => readCorrectionLimit(error, keepsReadable));
     if (final && quoteProblem && !await usableCorrection(final)) return reply;
+    if (final && correctedUsable && !await again.usable(final)) return corrected;               // keep the readable one
     return final ?? (correctedUsable ? corrected : quoteProblem ? reply : null);
   }
 
