@@ -178,6 +178,9 @@ async function launch(args: string[], endpoint: string, local: Hello, client: Cl
   const entry = fileURLToPath(new URL('./host.mjs', import.meta.url));
   const child = childProcess.fork(entry, args, {
     execArgv: [],
+    // #1739: Keep the host alive when its Windows launcher exits.
+    detached: true,
+    windowsHide: true,
     stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
     serialization: 'advanced',
   });
