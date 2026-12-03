@@ -274,3 +274,17 @@ it('preserves the startup error if closing the listener also fails', async () =>
     listen.mockRestore();
   }
 });
+
+it('startOwned destroys peers by default', async () => {
+  const install = resolveInstall({ appData: temporaryProfile(), env: {} });
+  const endpoint = await ownershipEndpoint(install);
+  endpoints.add(endpoint);
+  const { owner } = await startOwned(install, () => undefined);
+  try {
+    const peer = await localSocket.connectLocal(endpoint);
+    peer.resume();
+    await once(peer, 'end');
+  } finally {
+    await owner.close();
+  }
+});
