@@ -10,7 +10,7 @@ let n = 0;
 const L = (o: Partial<RLine>, pc = 'a'): RLine => ({ at: '2026-11-12T09:00:00.000Z', n: ++n, pc, ...o });
 const item = (id: string): Piece => ({ key: `item:${id}`, text: id, reason: 'new', stage: 'glance' });
 const def = (pieces: Piece[], more: Partial<RoundDef> = {}): RoundDef => ({
-  id: 'r', kind: 'first', by: 'a', docs: 'h', docList: [], core: { key: 'c', ids: [] }, block: 1000,
+  id: 'r', kind: 'first', by: 'a', docs: 'h', docList: [], block: 1000,
   sample: { percent: 10, least: 5 }, pieces, ...more,
 });
 

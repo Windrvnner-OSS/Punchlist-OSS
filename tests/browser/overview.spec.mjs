@@ -29,6 +29,32 @@ const barsSettled = (page) => page.evaluate(() => {
 const noOverflow = (page) => page.evaluate(() => { const v = document.querySelector('.home.top').getBoundingClientRect(); return document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('.home.top *')].every((e) => { const r = e.getBoundingClientRect(); return r.width === 0 || r.right <= v.right + 1; }); });
 const docs = (page) => page.evaluate(() => [...document.querySelectorAll('#ov-docs .dcrow')].map((r) => ({ name: r.querySelector('.fn').textContent, text: r.querySelector('.rd').textContent, part: r.classList.contains('part'), live: !!r.querySelector('.fbar .live'), bar: [r.querySelector('.fbar').getBoundingClientRect().left, r.querySelector('.fbar').getBoundingClientRect().right].map(Math.round).join('-'), read: (r.querySelector('.fbar .rv')?.getBoundingClientRect().width ?? 0) / r.querySelector('.fbar').getBoundingClientRect().width, cut: r.querySelector('.fn').scrollWidth > r.querySelector('.fn').clientWidth })));
 
+const waitForReadCounts = (page) => page.waitForFunction(() =>
+  document.querySelector('#ov-docs [data-folder=""] .rd')?.textContent.endsWith(' read'));
+
+async function documentReadCounts(page, id) {
+  const rows = await docs(page);
+  const expected = await page.evaluate((dealId) => {
+    const folders = store.get().deals[dealId].folders.map(({ files }) => ({
+      files, read: Math.min(files, Math.max(1, Math.round(files * 0.04)) + Math.round(files * 0.02)),
+    }));
+    const total = folders.reduce((sum, { files, read }) => ({
+      files: sum.files + files, read: sum.read + read,
+    }), { files: 0, read: 0 });
+    return [total, ...folders];
+  }, id);
+  const matches = rows.length === 3 && expected.length === 3 && expected[0].files >= 600
+    && rows.every((row, index) => {
+      const { read, files } = expected[index];
+      const text = `${read.toLocaleString('en-US')} of ${files.toLocaleString('en-US')} read`;
+      return row.text === text && row.part === (index > 0) && !row.live && !row.cut
+        && Math.abs(row.read - read / files) < 0.02 && row.read < 0.5;
+    })
+    && new Set(rows.map((row) => row.bar)).size === 1
+    && !(await page.$('#ov-core')) && rows.every(({ name }) => name !== 'Core documents');
+  return { rows, expected, matches };
+}
+
 // each column on Overview: its heading and total, each part's words in order, the bar's parts by color, where its heading goes, and whether its words stay inside it without touching
 const blocksOf = (page) => page.evaluate(() => [...document.querySelectorAll('#ov-standing .pcol')].map((b) => { const r = b.getBoundingClientRect(); const labs = [...b.querySelectorAll('.plab')]; const box = (e) => e.getBoundingClientRect();
     return { id: b.id, title: b.querySelector('.nm').textContent, tot: b.querySelector('.tot').textContent, labs: labs.map((e) => e.textContent).join('|'), bar: [...b.querySelectorAll('.pbar b')].map((x) => x.style.background || x.className).join('|'), widths: [...b.querySelectorAll('.pbar b')].map((x) => Math.round(box(x).width)), to: b.querySelector('.nm').getAttribute('href').replace(/-d_.*/, ''), left: Math.round(r.left), barTop: Math.round(box(b.querySelector('.pbar')).top), leaders: b.querySelectorAll('svg.ld path').length,
@@ -63,7 +89,9 @@ const blocksOf = (page) => page.evaluate(() => [...document.querySelectorAll('#o
   await page.click('.trail a:nth-of-type(2)'); await page.waitForSelector('#ov-docs');
 
   // ---- after the first pass: findings, checklist and questions side by side; the gaps; and what has been read ----
-  await page.waitForSelector('#ov-checklist', { timeout: 40000 }); await page.waitForSelector('#ov-core'); await page.waitForSelector('.gaps li span');
+  await page.waitForSelector('#ov-checklist', { timeout: 40000 });
+  await waitForReadCounts(page);
+  await page.waitForSelector('.gaps li span');
   const blocks = () => blocksOf(page);
   const ov = await page.evaluate(() => ({ heads: [...document.querySelectorAll('[role="heading"][aria-level="2"]')].map((e) => e.textContent).join('|'), gaps: [...document.querySelectorAll('.gaps li')].map((l) => `${l.querySelector('a').textContent} / ${l.querySelector('span')?.textContent ?? ''} > ${l.querySelector('a').getAttribute('href').replace(/-d_.*/, '')}`).join('|'), rows: document.querySelectorAll('.flagrow').length, check: document.getElementById('f-check')?.textContent, more: !!document.getElementById('deal-more'), line: !!document.querySelector('.emptyline'), tab: [...document.querySelectorAll('.dtabs a')].map((a) => a.textContent).join('|'), cols: [...document.querySelectorAll('.twocol.ov > div')].map((d) => Math.round(d.getBoundingClientRect().left)) }));
   const b0 = await blocks();
@@ -78,14 +106,10 @@ const blocksOf = (page) => page.evaluate(() => [...document.querySelectorAll('#o
   const over = await page.evaluate(() => ({ details: [...document.querySelectorAll('#ov-details > div')].map((c) => Math.round(c.getBoundingClientRect().left)), blocks: [...document.querySelectorAll('#ov-standing .pcol')].map((c) => Math.round(c.getBoundingClientRect().left)), names: [...document.querySelectorAll('#ov-details .k')].map((e) => e.textContent).join(), above: document.getElementById('ov-details').getBoundingClientRect().bottom <= document.getElementById('ov-standing').getBoundingClientRect().top, under: document.getElementById('ov-details').getBoundingClientRect().top >= document.querySelector('.askslot').getBoundingClientRect().bottom }));
   say('the-deals-details-stand-over-the-three-blocks', over.names === 'Structure,Sector,Technology' && over.details.join() === over.blocks.join() && over.above && over.under, JSON.stringify(over));
   await barsSettled(page);
-  const rd = await docs(page);
-  const r = rd.map((x) => /^([\d,]+) of ([\d,]+) read$/.exec(x.text));
-  const coreRows = rd.filter((x) => x.name === 'Core documents');
-  const told = await page.evaluate((i) => { const f = store.get().progress[i].folders; return { n: f.length, core: f.reduce((a, x) => a + x.core, 0), coreRead: f.reduce((a, x) => a + x.coreRead, 0), each: f.every((x) => x.core > 0) }; }, id);
-  say('documents-show-what-has-been-read-and-one-core-line-for-the-deal', rd.length === 4 && r.every(Boolean) && num(r[0][1]) === num(r[1][1]) + num(r[2][1]) && num(r[0][2]) === num(r[1][2]) + num(r[2][2]) && coreRows.length === 1 && !coreRows[0].part && told.n === 2 && told.each && num(r[3][1]) === told.coreRead && num(r[3][2]) === told.core && rd.every((x) => !x.live && !x.cut) && new Set(rd.map((x) => x.bar)).size === 1
-    && rd.slice(0, 3).every((x, i) => Math.abs(x.read - num(r[i][1]) / num(r[i][2])) < 0.02 && x.read < 0.5)
-    && Math.abs(rd[3].read - num(r[3][1]) / num(r[3][2])) < 0.02 && await noOverflow(page),
-    JSON.stringify({ rd, told }));
+  const counts = await documentReadCounts(page, id);
+  const rd = counts.rows;
+  say('documents-show-read-counts-without-a-core-row', counts.matches && await noOverflow(page),
+    JSON.stringify(counts));
   // under the blocks the two columns start level, and a document's bar is as long after the first pass as it was while indexing, with a small share still wide enough to see
   const barLen = (b) => { const [l, r] = b.split('-').map(Number); return r - l; };
   await page.waitForTimeout(500);                                        // the rows have finished arriving
@@ -291,8 +315,11 @@ const blocksOf = (page) => page.evaluate(() => [...document.querySelectorAll('#o
   await page.evaluate(() => store.ui({ checklistFilter: 'gap' })); await page.click('.dealrow:not(.on)'); await page.waitForFunction((i) => !location.hash.endsWith(i) && store.get().ui.route.dealId && store.get().ui.route.dealId !== i, id2); const carried = await page.evaluate(() => store.get().ui.checklistFilter);
   say('a-checklist-filter-stays-with-its-deal', carried === 'all', carried);
   // a deal with one folder has no line for the total
-  await page.goto(URL + '#overview-' + id2); await page.waitForSelector('#ov-docs .dcrow'); const one = await docs(page);
-  say('one-folder-has-no-total-line', one.filter((x) => x.name !== 'Core documents').length === 1 && one[0].name === 'reports' && !one[0].part, JSON.stringify(one));
+  await page.goto(URL + '#overview-' + id2);
+  await page.waitForSelector('#ov-docs .dcrow');
+  const one = await docs(page);
+  say('one-folder-has-no-total-line', one.length === 1 && one[0].name === 'reports' && !one[0].part,
+    JSON.stringify(one));
   await page.click('#u-menu'); await page.waitForSelector('#s-landing'); await page.click('#s-landing [data-landing="overview"]'); await page.keyboard.press('Escape'); await page.goto(URL + '#deals'); await page.waitForSelector('.dealrow'); const back = await page.evaluate(() => [...document.querySelectorAll('.dealrow')].every((a) => a.getAttribute('href').startsWith('#overview-')));
   say('the-choice-is-remembered-and-new-deals-follow-it', kept.row === '#checklist' && kept.pref === 'checklist' && made === `#checklist-${id2}` && back, JSON.stringify({ kept, made, back }));
   say('no-page-errors-landing', page.errors.length === 0, JSON.stringify(page.errors));
@@ -300,12 +327,19 @@ const blocksOf = (page) => page.evaluate(() => [...document.querySelectorAll('#o
 
 // ---- both themes, at the usual window and the smallest one: nothing is cut off and nothing spills ----
 for (const scheme of ['light', 'dark']) for (const [w, h] of [[1280, 736], [1024, 640]]) { const { ctx, page } = await fresh(scheme, w, h); const tag = `${scheme}-${w}`;
-  const id = await newDeal(page, 'Proseware', ['C:\\Deals\\Proseware\\vdr', 'C:\\Deals\\Proseware\\advisor reports']); await page.waitForSelector('#ov-checklist', { timeout: 60000 }); await page.waitForSelector('#ov-core');
+  const id = await newDeal(page, 'Proseware', [
+    'C:\\Deals\\Proseware\\vdr', 'C:\\Deals\\Proseware\\advisor reports',
+  ]);
+  await page.waitForSelector('#ov-checklist', { timeout: 60000 });
+  await waitForReadCounts(page);
   // the first pass's figures and gaps have arrived, not only their blocks: its counts can come a moment later (#695)
   await page.waitForSelector('.gaps li span');
   await page.waitForFunction(() => document.querySelector('#ov-checklist .tot')?.textContent === '24 in all');
   // with open questions as well as open findings, so both tabs carry a count: the widest the row of tabs gets
   await page.evaluate(async (dealId) => { for (const t of ['Who is the offtaker?', 'What is the tenor?']) await store.dispatch(store.commandNamed('CreateQuestion'), { dealId, text: t }); }, id); await page.waitForSelector('.dtabs a:has-text("2 open")'); await page.evaluate(() => document.querySelectorAll('#toast,.toast').forEach((e) => { e.remove(); })); await page.mouse.move(w - 30, h - 30); await page.waitForTimeout(300);
+  await barsSettled(page);
+  const counts = await documentReadCounts(page, id);
+  say(`documents-show-read-counts-without-a-core-row-${tag}`, counts.matches, JSON.stringify(counts));
   const cols = await blocksOf(page);
   const lay = await page.evaluate(() => { const cut = (e) => e.scrollWidth > e.clientWidth + 1; const bg = (e) => getComputedStyle(e).backgroundColor; const bl = [...document.querySelectorAll('#ov-standing .pcol')];
     return { title: cut(document.querySelector('h1.ttl')), names: [...document.querySelectorAll('#ov-docs .fn')].some(cut), tabsOneRow: new Set([...document.querySelectorAll('.dtabs a')].map((a) => Math.round(a.getBoundingClientRect().top))).size === 1, headRow: document.querySelector('.headrow').getBoundingClientRect().height < 60,
@@ -315,6 +349,22 @@ for (const scheme of ['light', 'dark']) for (const [w, h] of [[1280, 736], [1024
       inView: document.querySelector('.gaps li') ? document.querySelector('.gaps li').getBoundingClientRect().top < innerHeight - 20 && document.querySelector('#ov-docs .dcrow').getBoundingClientRect().top < innerHeight - 20 : false,
       colors: [bg(document.querySelector('#ov-findings .pbar b')), bg(document.querySelector('.dcrow .fbar .rv')), bg(document.querySelector('.dcrow .fbar .ix')), bg(document.querySelector('#ov-checklist .pbar b:last-child')), getComputedStyle(document.querySelector('#ov-findings .plab .lo')).color] }; });
   say(`overview-fits-${tag}`, !lay.title && !lay.names && lay.tabsOneRow && lay.headRow && lay.three && lay.headsFit && cols.every((x) => x.fits) && new Set(cols.map((x) => x.barTop)).size === 1 && lay.colsApart && lay.heads && lay.inView && await noOverflow(page) && new Set(lay.colors.slice(0, 3)).size === 3 && lay.colors[3] === lay.colors[2] && lay.colors[4] === lay.colors[0] && lay.colors.every((c) => c !== 'rgba(0, 0, 0, 0)'), JSON.stringify({ lay, cols }));
+  await page.evaluate(async (dealId) => {
+    const state = store.get();
+    const matchId = 'd_shared_room';
+    const match = { ...state.deals[dealId], id: matchId, name: 'Project Wingtip', folders: [] };
+    store.set({ ...state, deals: { ...state.deals, [matchId]: match } });
+    window.__alsoIn = { [dealId]: [{ dealId: matchId, docs: 600, of: 1000 }] };
+    await store.refreshProgress(dealId);
+  }, id);
+  await page.waitForSelector('#ov-docs .dcrow.also');
+  const also = await page.$$eval('#ov-docs .dcrow.also', (rows) => rows.map((row) => ({
+    name: row.querySelector('.an').textContent, text: row.querySelector('.rd').textContent,
+  })));
+  say(`also-in-stays-below-the-folder-counts-${tag}`,
+    also.length === 1 && also[0].name === 'Also in Project Wingtip' && also[0].text === '600 of 1,000 files'
+    && await page.locator('#ov-docs .dcrow:last-child.also').count() === 1 && !(await page.$('#ov-core')),
+    JSON.stringify(also));
   await page.click('#ov-checklist .nm'); await page.waitForSelector('#ck-rows .ckrow'); const ck = await page.evaluate(() => ({ filterInside: document.getElementById('ck-filter').getBoundingClientRect().right <= document.querySelector('.ckpage').getBoundingClientRect().right + 1, sameRow: Math.abs(document.getElementById('ck-filter').getBoundingClientRect().top + document.getElementById('ck-filter').getBoundingClientRect().height / 2 - document.querySelector('.ckpage [role=heading]').getBoundingClientRect().top - document.querySelector('.ckpage [role=heading]').getBoundingClientRect().height / 2) < 8, marks: [...document.querySelectorAll('#ck-rows .ckrow')].slice(0, 6).every((r2) => r2.querySelector('.mk').getBoundingClientRect().right <= r2.querySelector('.it').getBoundingClientRect().left) }));
   say(`checklist-fits-${tag}`, ck.filterInside && ck.sameRow && ck.marks && await noOverflow(page), JSON.stringify(ck));
   await page.click('.dtabs a:has-text("Findings")'); await page.waitForSelector('.flagrow'); const fi = await page.evaluate(() => ({ acts: [...document.querySelectorAll('.fhead .btn.act')].map((b) => b.textContent.trim()).join('|'), full: document.querySelector('.flags').getBoundingClientRect().width / document.querySelector('.askslot').getBoundingClientRect().width, gaps: !!document.querySelector('.gaps'), brief: !!document.querySelector('.brieflet') }));

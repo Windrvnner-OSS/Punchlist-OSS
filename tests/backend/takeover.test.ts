@@ -15,7 +15,10 @@ const settle = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** a PC that has gone left a check of `kind` open over these documents, and said it left */
 function leftRound(shared: Mem, kind: 'deep' | 'quick', docList: string[]) {
   const at = '2026-11-01T09:00:00.000Z'; const id = `r_00000000000000000000000000_${kind}`;
-  const plan = { id, kind, by: 'ghost', label: 'Old laptop', docs: 'x', docList, core: { key: 'c', ids: [] }, sample: SAMPLE, block: 10, pieces: LIST.broad.map((it) => ({ key: `item:${it.id}`, text: it.text, reason: 'settled', stage: 'check' })) };
+  const plan = {
+    id, kind, by: 'ghost', label: 'Old laptop', docs: 'x', docList, sample: SAMPLE, block: 10,
+    pieces: LIST.broad.map((it) => ({ key: `item:${it.id}`, text: it.text, reason: 'settled', stage: 'check' })),
+  };
   shared.append('checks-ghost-d1.jsonl', [{ v: 1, at, n: 9000, pc: 'ghost', plan }, { v: 1, at, n: 9001, pc: 'ghost', member: { round: id, pc: 'ghost', epoch: 1, ok: true } }, { v: 1, at, n: 9002, pc: 'ghost', left: { round: id, pc: 'ghost' } }].map((l) => JSON.stringify(l)).join('\n') + '\n');
   return id;
 }
