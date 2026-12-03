@@ -5,6 +5,8 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   ApplyChecklistImport, PreviewChecklistImport, UndoChecklistImport,
 } from '../../src/app/actions/checklistImport';
+import { ReadChecklistImport } from '../../src/app/actions/checklistRead';
+import { ReviewChecklistImport } from '../../src/app/actions/checklistReview';
 import { NOT_IN_PREVIEW } from '../../src/app/actions/importParts';
 import { CATALOG } from '../../src/app/catalog';
 import { bringIn, undoBringIn } from '../../src/app/checklistImport';
@@ -16,6 +18,8 @@ import { fail, ok, rejected } from '../../src/domain/result';
 import type { AiService } from '../../src/ports';
 import { operations, refusal } from './dealKit';
 import { recoveryApp } from './recoveryKit';
+import { checklistOmissions } from '../fixtures/checklistOmissions';
+import { LEFT_OUT, pastedLines } from '../fixtures/pastedList';
 
 const ITEMS = 300;
 const REPEATS = 20;
@@ -345,4 +349,151 @@ describe('the checklist import undo on a general list of 300 items and 3 deals',
     const undone = await UndoChecklistImport.run(app.store, { opIds: ['op_none'] });
     expect(refusal(undone)).toEqual(rejected('Changed since, so not undone: the firm’s checklist'));
   });
+});
+
+it('round-trips a checklist read without writing', async () => {
+  const { text, classifications, left, questions } = checklistOmissions();
+  expect(questions).toHaveLength(2_000);
+  const app = await firmApp({ readList: async () => ok({ lines: classifications }) });
+  const before = operations(app.store);
+  const action = CATALOG.find((entry) => entry.name === 'ReadChecklistImport');
+  expect(action?.kind).toBe('action');
+  if (action?.kind !== 'action') throw new Error('Read action is missing');
+  const result = await action.run(app.store, { text });
+  expect(result).toMatchObject(ok({
+    reading: { source: { kind: 'paste', text }, reads: classifications },
+    left,
+  }));
+  expect(JSON.parse(JSON.stringify(result))).toEqual(result);
+  expect(app.readList.mock.calls.map(([request]) => request.thorough)).toEqual([undefined, true]);
+  expect(operations(app.store)).toBe(before);
+});
+
+/** The items the review must hold once 120 explicit and 30 unclassified omissions are brought in. */
+function expectedItems(fixture: ReturnType<typeof checklistOmissions>) {
+  return [
+    ...[...fixture.questions, ...fixture.explicit.slice(0, 120)].map((text) => ({ text, section: 'Diligence' })),
+    ...fixture.unclassified.slice(0, 30).map((text) => ({ text, section: 'Follow-up' })),
+  ];
+}
+
+it('reviews selected omissions before applying a checklist', async () => {
+  const fixture = checklistOmissions();
+  const repeat = { a: 9, b: 2000, inAgainst: false, why: 'Asks for the same record' };
+  const reword = { at: 2001, text: 'Confirm satisfaction of closing condition 2' };
+  const compare = vi.fn<NonNullable<AiService['sameMeaning']>>(async () => ok({ pairs: [repeat] }));
+  const app = await firmApp({
+    readList: async () => ok({ lines: fixture.classifications }),
+    sameMeaning: compare,
+  });
+  const wording = vi.fn<NonNullable<AiService['reword']>>(async () => ok([reword]));
+  app.store.services.ai.reword = wording;
+  const held = { text: 'Confirm satisfaction of closing condition 3', was: fixture.explicit[2] };
+  const original = { layer: 'broad' as const, name: '', file: '', fileDate: '', items: [held] };
+  expect((await bringIn(app.store, original)).ok).toBe(true);
+  const activeBefore = dealItems(app.store).map(({ id, text, from }) => ({ id, text, from }));
+  const readingResult = await ReadChecklistImport.run(app.store, { text: fixture.text });
+  if (!readingResult.ok) throw new Error(readingResult.error.message);
+  const reading = JSON.parse(JSON.stringify(readingResult.value.reading));
+  const before = operations(app.store);
+  const selected = [...fixture.left.slice(0, 120), ...fixture.left.slice(240, 270)];
+  const bringInLines = selected.map(({ line }) => line);
+  const input = { layer: 'broad' as const, reading, askReword: true, askSame: true };
+  const action = CATALOG.find((entry) => entry.name === 'ReviewChecklistImport');
+  if (action?.kind !== 'action') throw new Error('Review action is missing');
+  const reviewInput = { ...input, bringIn: [...bringInLines.reverse(), 2002] };
+  const result: Awaited<ReturnType<typeof ReviewChecklistImport.run>> = await action.run(app.store, reviewInput);
+  if (!result.ok) throw new Error(result.error.message);
+  const reviewed = result.value;
+  const expected = expectedItems(fixture);
+  expect(reviewed.left).toEqual([...fixture.left.slice(120, 240), ...fixture.left.slice(270)]);
+  expect(reviewed.review.items).toEqual(expected);
+  expect(compare.mock.calls[0][0].items).toEqual(expected.map(({ text }) => text));
+  expect(wording.mock.calls[0][0].items).toEqual(expected.map(({ text }) => text));
+  expect(reviewed.review.pairs).toContainEqual(repeat);
+  expect(reviewed.review.rewords).toContainEqual(reword);
+  expect(reviewed.review.rewords).toContainEqual({ at: 2002, text: held.text, earlier: true });
+  expect(reviewed.useReword).toEqual([2002]);
+  expect(JSON.parse(JSON.stringify(reviewed))).toEqual(reviewed);
+  expect(operations(app.store)).toBe(before);
+  const applied = await ApplyChecklistImport.run(app.store, {
+    ...reviewed, items: reviewed.review.items, rewords: reviewed.review.rewords,
+    remove: [2000], useReword: [2001, ...reviewed.useReword],
+  });
+  if (!applied.ok) throw new Error(applied.error.message);
+  const saved = [
+    ...expected.slice(0, 2000),
+    { ...expected[2001], text: reword.text, was: expected[2001].text },
+    { ...expected[2002], ...held },
+    ...expected.slice(2003),
+  ];
+  expect(generalItems(app.store)).toEqual(saved);
+  expect(dealItems(app.store)).toHaveLength(saved.length * DEALS.length);
+  expect(await UndoChecklistImport.run(app.store, { opIds: applied.value.opIds })).toEqual(ok(undefined));
+  expect(generalItems(app.store)).toEqual([held]);
+  expect(dealItems(app.store).map(({ id, text, from }) => ({ id, text, from }))).toEqual(activeBefore);
+  const again = await ReviewChecklistImport.run(app.store, { ...input, bringIn: [2244] });
+  expect(again.ok && again.value.review.items.at(-1)).toEqual(expected[2120]);
+  expect(app.readList).toHaveBeenCalledTimes(2);
+});
+
+it('captures General revisions for removals of General matches', async () => {
+  const app = await firmApp();
+  const held = { layer: 'broad' as const, name: '', file: '', fileDate: '' };
+  const item = { text: 'Provide the executed agreement for item 3' };
+  expect((await bringIn(app.store, { ...held, items: [item] })).ok).toBe(true);
+  const captured = await ReadChecklistImport.run(app.store, { text: app.text });
+  if (!captured.ok) throw new Error(captured.error.message);
+  const input = {
+    layer: 'sector' as const, name: 'Solar', reading: captured.value.reading, askSame: true, askReword: false,
+  };
+  const result = await ReviewChecklistImport.run(app.store, input);
+  if (!result.ok) throw new Error(result.error.message);
+  const reviewed = result.value;
+  expect(reviewed.review.pairs).toContainEqual({
+    a: 3, b: 0, inAgainst: true, why: 'Worded the same as in the general list',
+  });
+  expect(reviewed.revisions).toEqual({ destination: null, general: app.store.get().firmList[listId('broad', '')].rev });
+  expect((await bringIn(app.store, { ...held, items: [{ text: 'Confirm the insurance coverage' }] })).ok).toBe(true);
+  const before = operations(app.store);
+  const apply = { ...reviewed, items: reviewed.review.items, remove: [3] };
+  expect(refusal(await ApplyChecklistImport.run(app.store, apply))?.message).toBe(LIST_CHANGED_SINCE_REVIEW);
+  expect(operations(app.store)).toBe(before);
+  const again = await ReviewChecklistImport.run(app.store, input);
+  expect(again.ok && again.value.revisions).toEqual({ destination: null });
+  if (!again.ok) throw new Error(again.error.message);
+  const sector = { ...held, layer: input.layer, name: input.name, items: [item] };
+  expect((await bringIn(app.store, sector)).ok).toBe(true);
+  const stale = { ...again.value, items: again.value.review.items };
+  const written = operations(app.store);
+  expect(refusal(await ApplyChecklistImport.run(app.store, stale))?.message).toBe(LIST_CHANGED_SINCE_REVIEW);
+  expect(operations(app.store)).toBe(written);
+});
+
+it('refuses repeated classifications and lines outside the omissions before asking for review', async () => {
+  const app = await firmApp();
+  const reword = vi.spyOn(app.store.services.ai, 'reword');
+  const reading = { source: { kind: 'paste' as const, text: 'Section\n\nPlaced\nOmitted' }, reads: [
+    { n: 1, k: 'section' as const }, { n: 3, k: 'item' as const },
+  ] };
+  const input = { layer: 'broad' as const, reading, askSame: true, askReword: true };
+  for (const line of [1, 2, 3, 5]) {
+    expect(refusal(await ReviewChecklistImport.run(app.store, { ...input, bringIn: [line] }))).toBeDefined();
+  }
+  for (const classification of [reading.reads[0], { n: 5, k: 'left' as const }]) {
+    const malformed = { ...reading, reads: [...reading.reads, classification] };
+    expect(refusal(await ReviewChecklistImport.run(app.store, { ...input, reading: malformed }))).toBeDefined();
+  }
+  expect(reword).not.toHaveBeenCalled();
+});
+
+it('returns exact pasted lines when every line is left out', async () => {
+  const app = await firmApp({ readList: async () => ok({ lines: [] }) });
+  const lines = pastedLines();
+  const result = await ReadChecklistImport.run(app.store, { text: lines.join('\n') });
+  if (!result.ok) throw new Error(result.error.message);
+  const left = lines.flatMap((text, i) => text ? [{ line: i + 1, text }] : []);
+  expect(result.value.left).toEqual(left);
+  expect(result.value.left.filter(({ text }) => LEFT_OUT.includes(text)).map(({ text }) => text)).toEqual(LEFT_OUT);
+  expect(app.readList).toHaveBeenCalledTimes(2);
 });
