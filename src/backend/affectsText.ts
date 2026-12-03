@@ -10,6 +10,7 @@ export function sharedLists(findingLines: string[], itemLines: string[], anyClos
   return [
     ...(findingLines.length
       ? [`These are the deal's open findings${closed}:\n${asStableData(findingLines.join('\n'))}`] : []),
-    ...(itemLines.length ? [`These are the checklist items already settled:\n${itemLines.join('\n')}`] : []),
+    ...(itemLines.length
+      ? [`These are the checklist items already settled:\n${asStableData(itemLines.join('\n'))}`] : []),
   ].join('\n\n');
 }

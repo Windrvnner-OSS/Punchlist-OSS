@@ -36,7 +36,7 @@ const questionFor = (run: CheckRun, items: CheckedItemText[]): CheckQuestion => 
   deals: [run.dealId],
   withDeal: false,
   model: run.model,
-  message: `${ASK}\n\n${items.map(checkLine).join('\n')}`,
+  message: `${ASK}\n\n${asData(items.map(checkLine).join('\n'))}`,
   about: '',
   history: '',
   must: {},

@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { beforeAll, expect, it } from 'vitest';
+import { fencedPattern } from './fence';
 import { affectsShown, deal, doc, finding, isAffectsAsk, itemsIn, Mem, OK, setup, val, type Call } from './reviewKit';
 
 const base = doc(1, 'Credit Agreement.pdf');
@@ -79,6 +80,18 @@ it('repeats the same two shared prefixes across the ten questions', () => {
   const shown = prefixes.map((prefix) => affectsShown({ prompt: prefix ?? '' }));
   expect(shown.flatMap((part) => part.findings).sort()).toEqual([...findings].sort());
   expect(shown.flatMap((part) => part.items).sort()).toEqual(items.map((item) => item.id).sort());
+});
+
+it('fences the settled checklist items in each shared prefix', () => {
+  const prefixes = new Set(cached.calls.map((call) => call.shared ?? ''));
+  for (const prefix of prefixes) {
+    const shown = new Set(affectsShown({ prompt: prefix }).items);
+    const lines = items.filter((item) => shown.has(item.id)).map((item) => `${item.id}: ${item.text}`);
+    const itemBlock = prefix.split('These are the checklist items already settled:\n')[1] ?? '';
+    const match = fencedPattern('([\\s\\S]+)').exec(itemBlock);
+    expect(match).not.toBeNull();
+    expect(match?.[2]).toBe(lines.join('\n'));
+  }
 });
 
 it('keeps the target lists separate from the 100 arrivals and counts both in usage', async () => {
