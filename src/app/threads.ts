@@ -77,11 +77,16 @@ const Research = z.object({ steps: z.array(z.object({ kind: z.enum(['search', 'r
 const Thread = modelThreadSchema.extend({
   id: z.string().min(1),
   opened: modelThreadSchema.shape.opened.optional(),
+  listedHandles: modelThreadSchema.shape.listedHandles.catch(undefined),
 });
 /** the thread to carry on: the last answer's, unless it was kept without `opened`, which is no thread (#1162) */
 export function carriedThread(prior: readonly Pick<KeptMessage, 'role' | 'state' | 'thread'>[]) {
   const last = [...prior].reverse().find((m) => m.role === 'ai' && m.state === 'done' && m.thread)?.thread;
-  return last && Array.isArray(last.opened) ? last : undefined;
+  if (!last || !Array.isArray(last.opened)) return undefined;
+  // The shared conversation log can supply a thread that bypassed the local schema.
+  const { listedHandles, ...thread } = last;
+  const handles = Thread.shape.listedHandles.parse(listedHandles);
+  return handles ? { ...thread, listedHandles: handles } : thread;
 }
 /** the action offered under an answer (#1054), as it is kept with the answer */
 const Offer = z.discriminatedUnion('kind', [
