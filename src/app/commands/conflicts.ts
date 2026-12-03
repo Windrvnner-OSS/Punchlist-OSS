@@ -7,7 +7,8 @@ import { z } from 'zod';
 import { define } from '../command';
 import { DealId, Tombstone, CLASH_KINDS, type Question } from '../../domain/model';
 import { ok, fail, notFound, rejected } from '../../domain/result';
-import { bucketOf, type State } from '../state';
+import { bucketOf } from '../recordBuckets';
+import type { State } from '../state';
 import { sameContent } from '../../domain/versions';
 import { keepAside, otherCopies, sameAsKept, stored, type Aside, type ShownNote } from './keptVersions';
 
