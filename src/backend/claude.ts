@@ -146,6 +146,21 @@ export async function storable(file: { name: string; bytes: Uint8Array }, conver
 /** the text calls repeat, as the first block of a message, marked so that the service caches it up to here */
 const sharedBlock = (shared?: string): Anthropic.TextBlockParam[] =>
   (shared ? [{ type: 'text', text: shared, cache_control: { type: 'ephemeral' } }] : []);
+/** a one-shot call's request: the shared block (cached), then the documents, then the prompt */
+const oneShotRequest = (
+  model: string,
+  input: Parameters<ModelService['complete']>[0],
+  docs: Anthropic.ContentBlockParam[],
+  maxTokens: number,
+): Anthropic.MessageCreateParamsNonStreaming => ({
+  model,
+  max_tokens: maxTokens,
+  ...(input.system ? { system: input.system } : {}),
+  messages: [{
+    role: 'user',
+    content: [...sharedBlock(input.shared), ...docs, { type: 'text', text: input.prompt }],
+  }],
+});
 /** every input token of a reply, cache reads and writes included (the service reports them apart) */
 const inputTokensOf = (u: Anthropic.Usage) =>
   u.input_tokens + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0);
@@ -220,13 +235,7 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
       const docs = documents(input.files);
       let r: Anthropic.Message;
       try {
-        r = await send({
-          model, max_tokens: MAX_TOKENS, ...(input.system ? { system: input.system } : {}),
-          messages: [{
-            role: 'user',
-            content: [...sharedBlock(input.shared), ...docs, { type: 'text', text: input.prompt }],
-          }],
-        });
+        r = await send(oneShotRequest(model, input, docs, MAX_TOKENS));
       } catch (e) { return failed(e); }
       use.input += inputTokensOf(r.usage); use.output += r.usage.output_tokens;
       const text = r.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('');
