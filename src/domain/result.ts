@@ -2,9 +2,13 @@
  * The cause of a failure where the kind alone does not tell it and the words must not be read for it:
  * `diskFull` (no room to write), `changedElsewhere` (a field no longer holds the value its text was typed over),
  * `linkChanged` (a chosen link changed), `checklistUnread` (the checklist could not be read),
- * `signedOut` (nobody is signed in to the model service, so nothing that needs it can run).
+ * `signedOut` (nobody is signed in to the model service, so nothing that needs it can run),
+ * `unavailable` (host access, compatibility, or startup prerequisites), `busy` (ownership is occupied),
+ * `ambiguous` (more than one match).
  */
-export type Reason = 'diskFull' | 'changedElsewhere' | 'linkChanged' | 'checklistUnread' | 'signedOut';
+export type Reason =
+  | 'diskFull' | 'changedElsewhere' | 'linkChanged' | 'checklistUnread' | 'signedOut'
+  | 'unavailable' | 'busy' | 'ambiguous';
 
 /** A typed outcome. Ports and commands return these instead of throwing. */
 export type Failure =
