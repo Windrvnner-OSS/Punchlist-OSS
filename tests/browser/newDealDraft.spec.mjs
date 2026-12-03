@@ -66,8 +66,14 @@ async function dismiss(page) {
 }
 
 /** reloads once the kept drafts have been written */
-async function reload(page, ready = '#fr-new') {
-  await page.waitForTimeout(600);
+async function reload(page, expected, ready = '#fr-new') {
+  await page.waitForFunction(({ fields, key }) => {
+    const kept = JSON.parse(localStorage.getItem(key) ?? '{}');
+    const draft = new Map(kept['new-deal']).get('new');
+    if (fields === null) return draft === undefined;
+    if (!draft) return false;
+    return Object.entries(fields).every(([key, value]) => JSON.stringify(draft[key]) === JSON.stringify(value));
+  }, { fields: expected, key: KEPT }, { timeout: 30_000 });
   await page.reload();
   await page.waitForSelector(ready);
 }
@@ -95,7 +101,7 @@ async function keptAcrossReload() {
   await page.waitForSelector('.ndrow');
   await page.fill('#nd-path', 'D:\\Example\\Second');
   await page.evaluate(() => store.ui((ui) => ({ newDeal: { ...ui.newDeal, kinds: { product: 'Acquisition' } } })));
-  await reload(page);
+  await reload(page, { name: 'Buyer diligence', counterparty: 'Acme', path: 'D:\\Example\\Second' });
   await reopen(page);
   const back = await form(page);
   say('#55 the form comes back after a reload with it open', back.name === 'Buyer diligence'
@@ -104,7 +110,7 @@ async function keptAcrossReload() {
   await page.click('#nd-create');
   await toDeal(page);
   const made = await dealsNamed(page, 'Project Buyer diligence');
-  await reload(page, '.dtabs');
+  await reload(page, null, '.dtabs');
   await reopen(page);
   await page.waitForTimeout(200);
   const after = await form(page);
@@ -180,7 +186,7 @@ async function readingAcrossReload() {
   await page.fill('#nd-name', 'Northwind');
   await chooseFolder(page, 'D:\\Example\\Third');
   await page.waitForFunction(() => window.scansHeld() === 1);
-  await reload(page);
+  await reload(page, { name: 'Northwind', reading: ['D:\\Example\\Third'] });
   await reopen(page);
   await page.waitForSelector('.ndrow', { timeout: 5000 }).catch(() => {});
   const back = await form(page);
@@ -226,7 +232,7 @@ async function severalChosen() {
   await page.evaluate(() => store.ui((ui) => ({ newDeal: { ...ui.newDeal, folders: [] } })));
   await page.click('#nd-browse');
   await page.waitForFunction(() => window.scansHeld() === 1);
-  await reload(page);
+  await reload(page, { folders: [], reading: three });
   await reopen(page);
   await rowsShown(page, 3);
   const reloaded = await form(page);
@@ -273,7 +279,7 @@ async function createReadAcrossReload() {
   await holdScans(page);
   await page.click('#nd-create');
   await page.waitForFunction(() => window.scansHeld() === 1);
-  await reload(page);
+  await reload(page, { name: 'Ghost deal', reading: ['D:\\Example\\Data room'] });
   await reopen(page);
   await rowsShown(page, 1);
   const back = await form(page);
@@ -324,8 +330,8 @@ async function removedStaysRemoved() {
   await rowsShown(page, 0);
   await dismiss(page);
   await page.evaluate(() => window.releaseScans());
-  await page.waitForTimeout(300);
-  await reload(page);
+  await page.waitForTimeout(300); // Let the released scan finish so the stale result is exercised before reload.
+  await reload(page, { name: 'Zed', folders: [], reading: [] });
   await reopen(page);
   await page.waitForTimeout(500);
   const back = await form(page);
