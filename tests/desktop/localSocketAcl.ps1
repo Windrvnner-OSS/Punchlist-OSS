@@ -11,6 +11,7 @@ try {
     $allow = @($rules | Where-Object { $_.AccessControlType -eq 'Allow' })
     $own = @($allow | Where-Object { $_.IdentityReference -eq $userSid -and -not $_.IsInherited })
     $other = @($allow | Where-Object { $_.IdentityReference -ne $userSid })
+    $rules | ForEach-Object { Write-Output ('rule {0} {1} {2}' -f $_.AccessControlType, $_.IdentityReference, $_.PipeAccessRights) }
     $allow | ForEach-Object { Write-Output ("{0} {1}" -f $_.IdentityReference, $_.PipeAccessRights) }
     if ($own.Count -eq 0 -or $other.Count -ne 0) {
         throw 'The live pipe DACL must explicitly allow the current user and allow no other principals.'
