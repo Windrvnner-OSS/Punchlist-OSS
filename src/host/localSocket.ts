@@ -62,10 +62,19 @@ async function removeStaleSocket(endpoint: string): Promise<void> {
   }
 }
 
+// #1739: A client that leaves abruptly raises 'error' on its peer. Without a listener that ends the host. The failure
+// still reaches the code reading and writing the peer through its read and write results.
+function surviving(accept: (peer: Duplex) => void): (peer: Duplex) => void {
+  return (peer) => {
+    peer.on('error', () => undefined);
+    accept(peer);
+  };
+}
+
 // #1739: A connection made before the pipe is restricted to the current user is dropped, never served.
 async function listenWindowsPipe(endpoint: string, accept: (peer: Duplex) => void): Promise<LocalListener> {
   let restricted = false;
-  const server = createServer((peer) => (restricted ? accept(peer) : peer.destroy()));
+  const server = createServer(surviving((peer) => (restricted ? accept(peer) : peer.destroy())));
   await openServer(server, endpoint);
   try {
     await restrictPipeToCurrentUser(endpoint);
@@ -79,7 +88,7 @@ async function listenWindowsPipe(endpoint: string, accept: (peer: Duplex) => voi
 
 export async function listenLocal(endpoint: string, accept: (peer: Duplex) => void): Promise<LocalListener> {
   if (process.platform === 'win32') return listenWindowsPipe(endpoint, accept);
-  const server = createServer(accept);
+  const server = createServer(surviving(accept));
   await privateDirectory(endpoint);
 
   // #1739: The kernel releases the abstract address on death, so stale cleanup has only one owner.

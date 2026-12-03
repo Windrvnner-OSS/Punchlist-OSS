@@ -2,7 +2,7 @@ import { execFileSync, fork, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { chmod, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
-import { createServer, Server } from 'node:net';
+import { createConnection, createServer, Server, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, win32 } from 'node:path';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
@@ -86,6 +86,24 @@ test('measures plain Node lockfile recovery and verifies listener ownership', as
   await Promise.all(recoverers.map(stop));
   await verifyStaleRecovery(endpoint);
 }, 20_000);
+
+test('a host survives clients that disconnect the moment they connect', async () => {
+  const endpoint = process.platform === 'win32'
+    ? `\\\\.\\pipe\\punchlist-abrupt-${randomUUID()}`
+    : join(root, 'abrupt', 'host.sock');
+  const host = start('host', endpoint);
+  expect(await message(host)).toBe('listening');
+  for (let attempt = 0; attempt < 300; attempt += 1) {
+    createConnection(endpoint).once('error', () => undefined).once('connect', function destroyAtOnce(this: Socket) {
+      this.destroy();
+    });
+  }
+  const survivor = start('client', endpoint);
+  expect(await message(survivor)).toBe('exchanged');
+  expect(host.exitCode).toBeNull();
+  await stop(survivor);
+  await stop(host);
+}, 30_000);
 
 test('local socket supports two processes, rejects a competing listener and reconnects', async () => {
   const endpoint = process.platform === 'win32'
