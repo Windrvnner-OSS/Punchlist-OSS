@@ -5,6 +5,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { render } from 'preact';
 import { act } from 'preact/test-utils';
 import './keptTextSession';
+import { clickAndWaitForImportIdle } from './qaImportTestActions';
 import { StoreContext } from '../../src/ui/hooks';
 import { ImportDialog } from '../../src/ui/qaImport';
 import { keepImport, importKey, keptImportsReady } from '../../src/app/keptImports';
@@ -123,11 +124,11 @@ async function dialog(csv = CSV, { legacy = false, otherSheet = false, alternate
     restore();
     await app.repo.close();
   };
-  return { app, dealId, get, heading, letGo, pickResponse, choose, reopen, done, failing };
+  return { app, dealId, screen, get, heading, letGo, pickResponse, choose, reopen, done, failing };
 }
 
 it('matches only a row the person accepted on the selected sheet, through reopening and Undo (#1210)', async () => {
-  const { app, dealId, get, choose, letGo, reopen, done } =
+  const { app, dealId, screen, get, choose, letGo, reopen, done } =
     await dialog(LENDER_A, { otherSheet: true, alternateCsv: LENDER_B, merge: true });
   try {
     const grid = [EPC_HEADINGS.split(','), ['Who is the EPC contractor?', 'Lender A', 'Awaiting confirmation']];
@@ -147,12 +148,10 @@ it('matches only a row the person accepted on the selected sheet, through reopen
     await reopen();
     expect(get<HTMLSelectElement>('#im-sheet').value).toBe('Updated review');
     const preview = get('#im-line').textContent;
-    await act(() => get<HTMLButtonElement>('#im-go').click());
-    await vi.waitFor(() => {
-      const imports = Object.values(app.store.get().ops).filter((op) =>
-        op.command === 'ImportQuestions' && op.state === 'succeeded');
-      expect(imports).toHaveLength(2);
-    });
+    await clickAndWaitForImportIdle(screen, '#im-go');
+    const imports = Object.values(app.store.get().ops).filter((op) =>
+      op.command === 'ImportQuestions' && op.state === 'succeeded');
+    expect(imports).toHaveLength(2);
     expect(app.store.get().questions[original.id]).toEqual(original);
     expect(preview).toBe('Import 1 question · 1 new · 0 existing will change');
     const imported = dealQuestions(app.store.get(), dealId);
@@ -182,16 +181,16 @@ describe('a heading row read again in the Q&A import (#63)', () => {
   });
 
   it('keeps the selected sheet column even when its preview position changes (#741)', async () => {
-    const { app, dealId, get, heading, letGo, pickResponse, done } = await dialog(COLUMN_CHANGES);
+    const { app, dealId, screen, get, heading, letGo, pickResponse, done } = await dialog(COLUMN_CHANGES);
     try {
       await heading(3);
       await pickResponse('2');
       await letGo(3);
       await vi.waitFor(() => expect(get('#im-line').textContent).toBe('Import 1 question · 1 new'));
       expect(get<HTMLSelectElement>('[data-immap="response"]').selectedOptions[0].text).toBe('Final Notes');
-      await act(() => get<HTMLButtonElement>('#im-go').click());
-      await vi.waitFor(() => expect(dealQuestions(app.store.get(), dealId)[0]?.response)
-        .toBe('Transfer timing is being reviewed'));
+      await clickAndWaitForImportIdle(screen, '#im-go');
+      expect(dealQuestions(app.store.get(), dealId)[0]?.response)
+        .toBe('Transfer timing is being reviewed');
     } finally {
       await done();
     }
@@ -220,7 +219,7 @@ describe('a heading row read again in the Q&A import (#63)', () => {
   });
 
   it('carries a choice through sheet selection and its queued heading read (#741)', async () => {
-    const { app, dealId, get, heading, letGo, pickResponse, choose, done } =
+    const { app, dealId, screen, get, heading, letGo, pickResponse, choose, done } =
       await dialog(COLUMN_CHANGES, { otherSheet: true });
     try {
       await choose('#im-sheet', 'Updated review');
@@ -230,9 +229,9 @@ describe('a heading row read again in the Q&A import (#63)', () => {
       await letGo(3);
       await vi.waitFor(() => expect(get('#im-line').textContent).toBe('Import 1 question · 1 new'));
       expect(get<HTMLSelectElement>('[data-immap="response"]').selectedOptions[0].text).toBe('Final Notes');
-      await act(() => get<HTMLButtonElement>('#im-go').click());
-      await vi.waitFor(() => expect(dealQuestions(app.store.get(), dealId)[0]?.response)
-        .toBe('Scheduled for the second quarter'));
+      await clickAndWaitForImportIdle(screen, '#im-go');
+      expect(dealQuestions(app.store.get(), dealId)[0]?.response)
+        .toBe('Scheduled for the second quarter');
     } finally {
       await done();
     }
@@ -297,7 +296,7 @@ describe('a heading row read again in the Q&A import (#63)', () => {
   });
 
   it('Import waits for the reread and imports the rows of the heading shown', async () => {
-    const { app, dealId, get, heading, letGo, done } = await dialog();
+    const { app, dealId, screen, get, heading, letGo, done } = await dialog();
     try {
       await heading(3);
       const go = get<HTMLButtonElement>('#im-go');
@@ -307,8 +306,8 @@ describe('a heading row read again in the Q&A import (#63)', () => {
       expect(dealQuestions(app.store.get(), dealId)).toHaveLength(0);
       await letGo(3);
       await vi.waitFor(() => expect(get('#im-line').textContent).toBe('Import 30 questions · 30 new'));
-      await act(() => get<HTMLButtonElement>('#im-go').click());
-      await vi.waitFor(() => expect(dealQuestions(app.store.get(), dealId)).toHaveLength(30));
+      await clickAndWaitForImportIdle(screen, '#im-go');
+      expect(dealQuestions(app.store.get(), dealId)).toHaveLength(30);
       expect(dealQuestions(app.store.get(), dealId).filter((q) => q.text === 'Question')).toEqual([]);
     } finally {
       await done();

@@ -3,6 +3,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { render } from 'preact';
 import { act } from 'preact/test-utils';
 import './keptTextSession';
+import { clickAndWaitForImportIdle, waitForImportView } from './qaImportTestActions';
 import { StoreContext } from '../../src/ui/hooks';
 import { ImportDialog } from '../../src/ui/qaImport';
 import { App } from '../../src/ui/app';
@@ -71,7 +72,7 @@ async function retryInterruptedImport(app: RecoveryApp) {
   const retry = screen.querySelector<HTMLButtonElement>('.intop .tundo');
   expect(retry?.textContent).toBe('Retry');
   await act(() => retry!.click());
-  await vi.waitFor(() => expect(screen.querySelector('#im-go')).not.toBeNull());
+  await waitForImportView(screen, () => screen.querySelector('#im-go') !== null);
   expect(Object.values(app.store.get().questions)).toHaveLength(0);
   expect(screen.querySelector('.intop-covered')).not.toBeNull();
   return screen;
@@ -102,8 +103,8 @@ describe('Q&A import recovery handoff', () => {
     const dealId = await recoveryDeal(app);
     await preparedImport(app, dealId);
     const screen = await openImport(app, dealId);
-    await act(() => screen.querySelector<HTMLButtonElement>('#im-go')!.click());
-    await vi.waitFor(() => expect(Object.values(app.store.get().questions)).toHaveLength(2));
+    await clickAndWaitForImportIdle(screen, '#im-go');
+    expect(Object.values(app.store.get().questions)).toHaveLength(2);
     expect(Object.values(app.store.get().questions).map((question) => [question.response, question.status]))
       .toEqual([['Executed', 'answered'], ['Granted', 'answered']]);
     expect(keptImport(importKey.qa(dealId))).toBeUndefined();
@@ -123,16 +124,16 @@ describe('Q&A import recovery handoff', () => {
       }
       return original(transaction);
     };
-    await act(() => screen.querySelector<HTMLButtonElement>('#im-go')!.click());
-    await vi.waitFor(() => expect(screen.textContent).toContain('Journal busy'));
+    await clickAndWaitForImportIdle(screen, '#im-go');
+    expect(screen.textContent).toContain('Journal busy');
     app.repo.transaction = original;
     const mapping = screen.querySelector<HTMLSelectElement>('[data-immap="response"]')!;
     await act(() => {
       mapping.value = '1';
       mapping.dispatchEvent(new Event('change', { bubbles: true }));
     });
-    await act(() => screen.querySelector<HTMLButtonElement>('#im-go')!.click());
-    await vi.waitFor(() => expect(Object.values(app.store.get().questions)).toHaveLength(2));
+    await clickAndWaitForImportIdle(screen, '#im-go');
+    expect(Object.values(app.store.get().questions)).toHaveLength(2);
     expect(Object.values(app.store.get().questions).map((question) => question.response)).toEqual(['Contoso', 'Fabrikam']);
     await app.repo.close();
   });
@@ -160,8 +161,8 @@ describe('Q&A import recovery handoff', () => {
       await next.store.loadDeal(dealId, { gaps: false });
       keepImport(importKey.qa(dealId), retained);
       const restored = phase === 'pending' ? await retryInterruptedImport(next) : await openImport(next, dealId);
-      await act(() => restored.querySelector<HTMLButtonElement>('#im-go')!.click());
-      await vi.waitFor(() => expect(keptImport(importKey.qa(dealId))).toBeUndefined());
+      await clickAndWaitForImportIdle(restored, '#im-go');
+      expect(keptImport(importKey.qa(dealId))).toBeUndefined();
       expect(Object.values(next.store.get().questions)).toHaveLength(2);
       const log = next.store.get().deals[dealId].qaLogs[0];
       expect([log.file, log.mapping.response, Object.keys(log.last!.sent).length])
@@ -195,7 +196,7 @@ async function interruptedImport() {
 
 async function confirmStartOver(screen: HTMLElement) {
   await act(() => screen.querySelector<HTMLButtonElement>('#im-restart')!.click());
-  await act(() => screen.querySelector<HTMLButtonElement>('#im-restart-ask-go')!.click());
+  await clickAndWaitForImportIdle(screen, '#im-restart-ask-go');
 }
 
 it('keeps the recovery notice and choices when the deal is missing after restart', async () => {
@@ -204,8 +205,9 @@ it('keeps the recovery notice and choices when the deal is missing after restart
   await app.store.boot();
   const screen = await openRecoveryApp(app);
   await act(() => screen.querySelector<HTMLButtonElement>('.intop .tundo')!.click());
+  await waitForImportView(screen, () => screen.textContent?.includes(DEAL_LOAD_FAILED) === true);
 
-  await vi.waitFor(() => expect(app.store.get().dealLoad[dealId]).toBe('loaded'));
+  expect(app.store.get().dealLoad[dealId]).toBe('loaded');
   expect(app.store.get().ui.dialog).toBeNull();
   expect(screen.querySelector('.intop')?.textContent).toContain('Discard');
   expect(app.store.interruptedOps()).toHaveLength(1);
@@ -227,14 +229,14 @@ it('keeps the file if Start Over fails to discard its action, then starts over o
     return transaction(write);
   };
   await confirmStartOver(screen);
-  await vi.waitFor(() => expect(screen.textContent).toContain('Couldn’t clear'));
+  expect(screen.textContent).toContain('Couldn’t clear');
   expect(screen.querySelector('#im-go')).not.toBeNull();
   expect(keptImport(key)).toEqual(retained);
   expect(app.store.get().ops[op.id].state).toBe('interrupted');
 
   app.repo.transaction = transaction;
   await confirmStartOver(screen);
-  await vi.waitFor(() => expect(keptImport(key)).toBeUndefined());
+  expect(keptImport(key)).toBeUndefined();
   expect(app.store.get().ops[op.id].state).toBe('discarded');
   await act(() => screen.querySelector<HTMLButtonElement>('.imdlg .x')!.click());
   expect(screen.querySelector('.intop')).toBeNull();
@@ -272,8 +274,8 @@ it.each(['start over', 'replace'] as const)('keeps Append recovery when local st
   await preparedImport(app, dealId);
   const screen = await openImport(app, dealId);
   failRecoveryWrite(app, (transaction) => operationWrite(transaction, 'KeepQaLog', 'pending'), 'Log write refused');
-  await act(() => screen.querySelector<HTMLButtonElement>('#im-go')!.click());
-  await vi.waitFor(() => expect(screen.textContent).toContain('Log write refused'));
+  await clickAndWaitForImportIdle(screen, '#im-go');
+  expect(screen.textContent).toContain('Log write refused');
   expect(Object.keys(app.store.get().questions)).toHaveLength(2);
   const retained = keptImport(key);
 
@@ -306,8 +308,8 @@ it.each(['start over', 'replace'] as const)('keeps Append recovery when local st
   await next.store.boot();
   await next.store.loadDeal(dealId, { gaps: false });
   const restored = await openImport(next, dealId);
-  await act(() => restored.querySelector<HTMLButtonElement>('#im-go')!.click());
-  await vi.waitFor(() => expect(keptImport(key)).toBeUndefined());
+  await clickAndWaitForImportIdle(restored, '#im-go');
+  expect(keptImport(key)).toBeUndefined();
   expect(Object.keys(next.store.get().questions)).toHaveLength(2);
   expect(next.store.get().deals[dealId].qaLogs[0].file).toBe('Lender Q&A.csv');
   await next.repo.close();
@@ -389,17 +391,15 @@ it.each(['start over', 'replace'] as const)(
       await restarted.store.boot();
       await restarted.store.loadDeal(dealId, { gaps: false });
       const restored = await openImport(restarted, dealId);
-      await act(() => restored.querySelector<HTMLButtonElement>('#im-go')!.click());
-      await vi.waitFor(() => {
-        expect(!keptImport(key) || restored.textContent?.includes('Couldn’t import')).toBe(true);
-      });
+      await clickAndWaitForImportIdle(restored, '#im-go');
+      expect(!keptImport(key) || restored.textContent?.includes('Couldn’t import')).toBe(true);
       const saved = await restarted.repo.get('question', question.id);
       expect(saved).toMatchObject({ ok: true, value: { envelope: { data: { response } } } });
       expect(Object.keys(restarted.store.get().questions)).toHaveLength(1);
       expect(keptImport(key)?.submission).toBeDefined();
 
       await confirmStartOver(restored);
-      await vi.waitFor(() => expect(keptImport(key)).toBeUndefined());
+      expect(keptImport(key)).toBeUndefined();
       expect(restarted.store.interruptedOps()).toHaveLength(0);
       await vi.waitFor(async () => {
         const op = await restarted.repo.get('op', interrupted.id);
@@ -430,8 +430,8 @@ it.each([
     operationWrite(transaction, command, 'succeeded') || operationWrite(transaction, command, 'failed'),
   'Log and settlement refused');
   try {
-    await act(() => screen.querySelector<HTMLButtonElement>('#im-go')!.click());
-    await vi.waitFor(() => expect(screen.textContent).toContain('Log and settlement refused'));
+    await clickAndWaitForImportIdle(screen, '#im-go');
+    expect(screen.textContent).toContain('Log and settlement refused');
     expect(Object.keys(app.store.get().questions)).toHaveLength(2);
     const [original] = app.store.interruptedOps();
     expect(original.command).toBe(command);
@@ -445,7 +445,7 @@ it.each([
         await restarted.store.boot();
         const recovered = await openRecoveryApp(restarted);
         await act(() => recovered.querySelector<HTMLButtonElement>('.intop .tundo')!.click());
-        await vi.waitFor(() => expect(recovered.querySelector('#im-go')).not.toBeNull());
+        await waitForImportView(recovered, () => recovered.querySelector('#im-go') !== null);
         expect(restarted.store.get().ops[original.id].state).toBe('interrupted');
         await finishLogRetry(restarted, dealId, recovered, original.id);
       } finally {
@@ -463,8 +463,8 @@ it.each([
 });
 
 async function finishLogRetry(app: RecoveryApp, dealId: string, screen: HTMLElement, id: string) {
-  await act(() => screen.querySelector<HTMLButtonElement>('#im-go')!.click());
-  await vi.waitFor(() => expect(screen.querySelector('#im-go')).toBeNull());
+  await clickAndWaitForImportIdle(screen, '#im-go');
+  expect(screen.querySelector('#im-go')).toBeNull();
   expect(app.store.get().deals[dealId].qaLogs[0].last).toBeDefined();
   expect(Object.keys(app.store.get().questions)).toHaveLength(2);
   expect(screen.querySelector('.intop')).toBeNull();
@@ -488,11 +488,11 @@ it.each(receiptSteps)('refreshes a committed %s after its receipt is lost', asyn
     return saved;
   };
   try {
-    const submit = () => act(() => screen.querySelector<HTMLButtonElement>('#im-go')!.click());
+    const submit = () => clickAndWaitForImportIdle(screen, '#im-go');
     await submit();
-    await vi.waitFor(() => expect(screen.textContent).toContain('Receipt was lost'));
+    expect(screen.textContent).toContain('Receipt was lost');
     await submit();
-    await vi.waitFor(() => expect(keptImport(key)).toBeUndefined());
+    expect(keptImport(key)).toBeUndefined();
     const state = app.store.get();
     expect(Object.keys(state.questions)).toHaveLength(2);
     const last = state.deals[dealId].qaLogs[0]?.last;

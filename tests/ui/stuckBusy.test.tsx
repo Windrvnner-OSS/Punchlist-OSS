@@ -6,6 +6,7 @@ import { render } from 'preact';
 import { act } from 'preact/test-utils';
 import { useLayoutEffect } from 'preact/hooks';
 import './keptTextSession';
+import { clickAndWaitForImportIdle } from './qaImportTestActions';
 import { MemoryKeptImports } from '../../src/adapters/keptImports';
 import { importKey, initializeKeptImports, keepImport, keptImport, keptImportsReady } from '../../src/app/keptImports';
 import { sendSave } from '../../src/app/saveOut';
@@ -345,7 +346,7 @@ describe('Q&A import', () => {
     const calls = rejectingPort(store.services.repo, 'list');
     const startOver = async () => {
       await click(button(host, '#im-restart'));
-      await click(button(host, '#im-restart-ask-go'));
+      await clickAndWaitForImportIdle(host, '#im-restart-ask-go');
     };
     await startOver();
     expect(calls.count).toBe(1);
