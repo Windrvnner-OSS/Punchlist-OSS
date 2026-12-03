@@ -73,13 +73,13 @@ export const listed = (c: Call) =>
 export function setup(
   recs: DocRecord[],
   turn: (c: Call, n: number) => unknown,
-  more: Partial<AiOptions> & { reads?: (c: Call, n: number) => unknown; talks?: boolean } = {},
+  more: Partial<AiOptions> & { reads?: (c: Call, n: number) => unknown; helps?: () => unknown; talks?: boolean } = {},
 ) {
   const turns: Call[] = [];
   const priorities: Call[] = [];
   const batches: Call[] = [];
   const others: Call[] = [];
-  const { reads = () => ({ text: '', sources: [] }), talks = false, ...options } = more;
+  const { reads = () => ({ text: '', sources: [] }), helps = () => ({ text: '', sources: [] }), talks = false, ...options } = more;
   const svc = new StandInService(async (c) => {
     const call = c as Call;
     const r = isTurn(call)
@@ -89,7 +89,7 @@ export function setup(
         : isBatch(call)
           ? (batches.push(call), reads(call, batches.length))
           : (others.push(call),
-            call.prompt.includes('It cannot be read as written') ? 'still not JSON' : { text: '', sources: [] });
+            call.prompt.includes('It cannot be read as written') ? 'still not JSON' : helps());
     const got = await r;
     return typeof got === 'string' ? got : JSON.stringify(got);
   });
