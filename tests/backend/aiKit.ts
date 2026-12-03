@@ -6,6 +6,7 @@ import type { Folder } from '../../src/backend/logRepository';
 import { StandInService } from '../../src/backend/service';
 import { StoreKeeper, fromStoreName } from '../../src/backend/storeKeeper';
 import type { WordIndex } from '../../src/backend/wordIndex';
+import { Finding } from '../../src/domain/model';
 import type { Repository } from '../../src/ports';
 import { memRepo, type MemRepo } from '../adapters/memRepo';
 import { paths as roomPaths } from './fixtures/relecloudRoom';
@@ -355,3 +356,31 @@ export const twelve = (say: (n: number, c: Call) => object | undefined = () => u
     ...(say(numOf(it.text), c) ?? (numOf(it.text) === 1 ? LOCKUP(c) : OK(c))),
   })),
 });
+
+export const longFindingDetail = 'It is set at 1.25x. '.repeat(2_000);
+export const fittingFindingBody = ['The draft sets it at 1.25x. [1]'];
+export const lockupChecklist: Checklist = {
+  broad: [{ id: 'x1', text: 'The lock-up ratio is agreed' }],
+  product: [],
+  sector: [],
+};
+
+export const findingsWith = (call: Call, body: string[]) => ({
+  items: itemsIn(call).map((item) => ({
+    id: item.tag,
+    result: 'finding',
+    title: 'The lock-up ratio is open',
+    workstream: 'Legal',
+    body,
+    next: '',
+    sources: [{ doc: tag(call, FA), page: 14 }],
+  })),
+});
+
+export const storedFindings = async (repo: Repository) =>
+  val(await repo.list('finding', 'd1')).map((line) => Finding.parse({
+    ...(line.envelope.data as object),
+    rev: line.rev,
+    // The fixture's short deal ID is replaced with one the schema accepts.
+    dealId: 'd_01HZZZZZZZZZZZZZZZZ0000000',
+  }));

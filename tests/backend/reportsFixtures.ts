@@ -172,6 +172,7 @@ export function kit(
       files: [`file:${rec.docId}`],
       listing: `${rec.docId}: ${where(rec)} (${rec.pages} pages)`,
       sent: [{ dealId: 'd1', rec }] as Sent[],
+      listedHandles: [],
     }),
     fit: async (text, cited: Cited[] | undefined, sent) => ({
       text,
