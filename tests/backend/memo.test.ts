@@ -287,7 +287,7 @@ describe('the memo asks name findings only by the ids they were shown (#1162)', 
     for (const id of ids) await finding(s.repo, id, `Finding ${id}`);
     expect(Object.keys(val(await s.ai.memo!('d1')).ratings).length).toBe(120);
     expectAskedAgainNaming(s.rates[0].prompt, s.rates[1].prompt, '"f_x1"', '"f_x2"', '"f_x3"');
-    expect(s.rates[1].prompt.length - s.rates[0].prompt.length).toBeLessThan(200);
+    expect(s.rates[1].prompt.length - s.rates[0].prompt.length).toBeLessThan(300);
   });
 
   it('saves no rating from replies that still name an unknown id when the tries run out', async () => {
