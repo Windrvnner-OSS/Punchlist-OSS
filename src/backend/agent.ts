@@ -408,6 +408,7 @@ class Answering {
     return finish();
   }
 
+  // A refused correction leaves the first answer shown; a stateful service's thread id still carries the correction.
   private finishAnswer(
     fitted: FittedAnswer, said: string, offered: unknown,
     numbers: ReadonlyMap<string, number>, notes: string,

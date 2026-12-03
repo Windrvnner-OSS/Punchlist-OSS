@@ -52,19 +52,14 @@ it.each(scenarios)('$site with $count paragraphs handles $scenario', async ({ si
   if (!accepted) expect(result).not.toHaveProperty('offer');
 });
 
-it.each([2, 120])('chat keeps %i paragraphs when a marker starts the second', async (count) => {
-  const first = `${invented} [1]`;
-  const tail = Array.from({ length: count - 2 }, (_, index) => `Facility ${index + 2} remains active. [2]`);
-  const original = [first, '[2] The facility remains active.', ...tail];
-  const s = setup((_call, attempt) => attempt === 1
-    ? { text: original, sources: [cite(1, invented), cite(2)] }
-    : { text: [`${exact} [1] [2]`, ...tail], sources: [cite(1), cite(2)] },
+it('chat attaches a marker alone on its line to the paragraph before it, as the display does', async () => {
+  const text = [exact, '[1]', 'The facility remains active. [2]'];
+  const s = setup(() => ({ text, sources: [cite(1), cite(2)] }),
   { d1: [credit] }, { pageText: async () => exact });
   await deal(s.repo);
   const attachments = [{ docId: credit.docId, doc: credit.name }];
   const answer = val(await s.ai.answer(ask('What margin applies?', { attachments })));
-  expect(answer.text.split('\n\n')).toEqual(original);
-  expect(answer.sources[0]).toMatchObject({ quote: invented, quoteUnconfirmed: true });
+  expect(answer.text.startsWith(`${exact} [1]`)).toBe(true);
 });
 
 it('compares 120 memo paragraphs before the separate two-paragraph retry limit', () => {

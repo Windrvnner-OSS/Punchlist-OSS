@@ -61,7 +61,8 @@ export type Fitted = { paragraphs: string[]; sources: Source[] };
 
 /** A correction can add evidence while keeping each place already cited. */
 export function keepsSourcePlaces(original: Source[], corrected: Source[]): boolean {
-  const place = (source: Source) => `${source.docId}|${source.loc}`;
+  // the same place as a finding's own sources keep it: a cell reference without its $ signs, in any case
+  const place = (source: Source) => `${source.docId}|${source.loc.replace(/\$/g, '').toLowerCase()}`;
   const places = new Set(corrected.map(place));
   return original.every((source) => places.has(place(source)));
 }

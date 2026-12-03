@@ -1,7 +1,9 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
+import type { Source } from '../../src/domain/model';
 import {
-  keepsPlaces, findingTextWithoutNumericMarkers, findQuote, markerPieces, restsOnAllSources, sentenceProblems,
+  findingTextWithoutNumericMarkers, findQuote, keepsPlaces, keepsSourcePlaces, markerPieces, restsOnAllSources,
+  sentenceProblems,
   splitCited, withoutMarkers,
 } from '../../src/domain/cite';
 
@@ -199,4 +201,12 @@ it.each([2, 120])('keeps places by position across %i paragraphs', (count) => {
   expect(keepsPlaces(original, { ...corrected, paragraphs: ['The rate is fixed. [1]', ...renumbered.slice(1)] }))
     .toBe(false);
   expect(keepsPlaces(original, { ...corrected, paragraphs: renumbered.slice(1) })).toBe(false);
+});
+
+describe('keeping places', () => {
+  const cell = (loc: string) => ({ doc: 'Model.xlsx', docId: 'd_1', loc }) as Source;
+  it('treats a cell reference with other $ signs or case as the same place', () => {
+    expect(keepsSourcePlaces([cell('Debt!$B$3')], [cell('debt!B3')])).toBe(true);
+    expect(keepsSourcePlaces([cell('Debt!B3')], [cell('Debt!B4')])).toBe(false);
+  });
 });

@@ -1675,12 +1675,7 @@ export function nodeAi(o: AiOptions) {
         ...(blacklines(s.dealId).has(s.rec.docId) ? { reading: true } : {}) } as Source);
     });
     const out = String(text ?? '')
-      .replace(/(\s*)\[(\d+)\]/g, (_marker, space: string, number: string) => {
-        const ref = renumber.get(Number(number));
-        // A chat marker at the start of a paragraph belongs to that paragraph.
-        if (/\n\s*\n/.test(space)) return space + (ref === undefined ? '' : `[${ref}]`);
-        return ref === undefined ? '' : ` [${ref}]`;
-      })
+      .replace(/\s*\[(\d+)\]/g, (_m, n) => (renumber.has(+n) ? ` [${renumber.get(+n)}]` : ''))
       .replace(/\{([^{}|]+)\|[^{}]*\}/g, '$1')
       .replace(/ \[(\d+)\](?: ?\[\1\])+/g, once ? ' [$1]' : '$&');
     const unplaced = citations.flatMap((_citation, index) => renumber.has(index + 1) ? [] : [index + 1]);
