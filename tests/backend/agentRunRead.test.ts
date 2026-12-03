@@ -1,3 +1,4 @@
+import { fenced } from './fence';
 import { describe, expect, it } from 'vitest';
 import { AgentRun } from '../../src/backend/agentRun';
 import type { AgentKit } from '../../src/backend/agentKit';
@@ -43,7 +44,7 @@ describe('the read tool finds a document by the name it has', () => {
 
     const unknown = handle(unseen).replace(/.$/, 'f');
     run.addToolResult(run.read([unknown], 8));
-    expect(run.done[2]).toContain(`Not found: ${unknown}`);
+    expect(run.done[2]).toMatch(fenced(unknown));
     expect(retry(unknown)).toMatch(NOT_GIVEN);
     expect(retry(handle(unseen))).toMatch(NOT_GIVEN);
   });
@@ -73,7 +74,7 @@ describe('the read tool finds a document by the name it has', () => {
   });
 
   it('says which name it did not find, without the wrapping', () => {
-    expect(runOver(['SPA.docx']).read(['[Lease.pdf]'], 5)).toContain('Not found: Lease.pdf');
+    expect(runOver(['SPA.docx']).read(['[Lease.pdf]'], 5)).toMatch(fenced('Lease.pdf'));
   });
 });
 
@@ -175,7 +176,7 @@ describe('the read tool declines a call that attached nothing', () => {
 it('requires a handle to read one of two attachments with the same displayed path', () => {
   const path = 'Attachments/Side letter.pdf';
   const run = runOver([path, path, 'Room/Legal/Side letter.pdf']);
-  expect(run.read([path], 5)).toContain(`Not found: ${path}`);
+  expect(run.read([path], 5)).toMatch(fenced(path));
   expect(run.whole).toEqual([]);
   run.read(['d1'], 5);
   expect(run.whole.map((s) => s.rec.docId)).toEqual(['d1']);
@@ -192,7 +193,7 @@ it('does not unwrap an ambiguous path to a different attachment', () => {
 it('requires a handle to read one of two data room documents that share a path', () => {
   const path = 'Room/Legal/SPA.docx';
   const run = runOver([path, path]);
-  expect(run.read([path], 5)).toContain(`Not found: ${path}`);
+  expect(run.read([path], 5)).toMatch(fenced(path));
   expect(run.whole).toEqual([]);
 });
 
@@ -203,5 +204,6 @@ it('binds every unique path and no shared path across 2,000 documents', () => {
   const sample = [unique[0], unique[777], unique[1899]];
   run.read(sample, 5);
   expect(run.whole.map((s) => s.rec.name)).toEqual(sample);
-  expect(run.read(shared.slice(0, 5), 5)).toContain(`Not found: ${shared[0]}`);
+  const ambiguous = shared.slice(0, 5);
+  expect(run.read(ambiguous, 5)).toMatch(fenced(ambiguous.join('; ')));
 });

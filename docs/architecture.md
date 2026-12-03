@@ -291,7 +291,24 @@ The code is in `src/backend/ai.ts`, `agent.ts`, and `lenient.ts`.
   The chat's search reads a page of the agent's own search ranking as it stands.
   A finding's recheck has no per-target document cap and batches its evidence at `limits.docsPerCall`.
 - **The deal is the retrieval boundary.** A question on a deal reads only that deal's documents.
-- **Nothing unverifiable is passed on.** Replies are read leniently, but a citation is kept only if it names a document that was sent and a page that document has. A source whose quote is found, exactly as written, on its cited page or cell is flagged `quoteConfirmed` (`quoteCheck.ts`, matched by `findQuote`); any other source stays as it is.
+- **Citations are checked against the documents sent.** Code checks that each sentence of a cited answer ends in
+  a citation with a document, an existing page or a spreadsheet cell, and a quote, or in `[absent]`
+  (`sentenceProblems`). The quote check (`quoteCheck.ts`) matches Word (.docx, .docm, .doc, .rtf) quotes word for word
+  against the file's own text, or against the shown page when the control-file switch `quotes.wordText` is `pdf`.
+  For .doc and .rtf, the converter supplies the document text and omits headers, footers, and footnotes. These formats
+  are confirm-only. A match gets `quoteConfirmed` and a miss leaves the quote untouched. If the converter cannot read
+  the file or cannot supply document text, the quote stays untouched. Spreadsheet quotes are matched against the cell.
+  PDF and PowerPoint citations require a quote and an existing page. Their quotes are never matched because both use
+  PDF text extraction.
+  A blackline reading also requires a quote and is exempt from matching.
+  A reply that fails the citation checks goes through the existing send-back (`answerProblem`). If it still fails,
+  its text is kept and a missing quote or a flagged mismatch gets `quoteUnconfirmed`.
+  A correction to a memo, reassessment, chat answer, draft, or search or folder helper reply keeps each paragraph's
+  placed citations at the same position. Agent and non-agent checklist corrections keep each item's placed citations
+  by item ID.
+  Report corrections match written, covered, and still-raised issues by finding ID, matching body, or unique title,
+  and keep each matched issue's placed citations. A correction may add places. If a correction loses a place, the
+  readable original is kept with its failing sources flagged. Draft corrections retain reused responses by ID.
 - **Model tiers.** The fast model sorts and the standard model answers. For automated checks, Thorough is a fallback
   after Standard fails twice. Chat can use Thorough if it is enabled in the picker.
 - **Earlier responses for a draft** are found by the chat agent's own loop (below), run on the fast model with a kit that holds only the questions a draft may reuse (Answered or Closed, with a response, not the one being drafted) and no documents. It searches the Q&A log with its own words and answers with the ids of the questions that already ask what this one asks, one to a line, or "None.". An answer given before a completed search, or in any other form (words around the ids, a question number, an id of a question it was not given), is asked again like an empty reply, and fails the draft when every try does the same; the ids it names are kept as written, never read back from their numbers. A draft with no such question makes no call, and a run that fails or runs out of turns fails the draft, so a draft is never made without a search that could not be completed (#1571).

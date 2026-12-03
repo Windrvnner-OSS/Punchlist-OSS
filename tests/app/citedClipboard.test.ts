@@ -30,3 +30,9 @@ it('removes an unavailable marker and only the horizontal whitespace immediately
   expect(clipForFinding(clip, [{ ...source, loc: 'p. 2' }])).toBe('A\nB\n  C [99]');
   expect(clipForFinding(clip, [])).toBe('A\nB\n  C [99]');
 });
+
+it('omits absence markers when pasting a cited passage', () => {
+  const source = { docId: 'one', loc: 'p. 1', doc: 'Report.pdf' };
+  const clip = { text: 'Date unknown. [absent] Rate agreed. [1]', sources: [source] };
+  expect(clipForFinding(clip, [source])).toBe('Date unknown. Rate agreed. [1]');
+});

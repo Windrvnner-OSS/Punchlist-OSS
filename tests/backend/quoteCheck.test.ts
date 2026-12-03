@@ -1,11 +1,11 @@
 // @vitest-environment node
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { confirmQuotes } from '../../src/backend/quoteCheck';
-import type { Source } from '../../src/domain/model';
+import { Source } from '../../src/domain/model';
 
 const page = (doc: number, n: number) => `Document ${doc}, page ${n}: the lender may accrue interest at SOFR + ${n}%.`;
 const source = (doc: number, n: number, extra: Partial<Source> = {}): Source =>
-  ({ doc: `Doc ${doc}.pdf`, docId: `doc_${doc}`, loc: `p. ${n}`, quote: `interest at SOFR + ${n}%`, ...extra });
+  ({ doc: `Doc ${doc}.doc`, docId: `doc_${doc}`, loc: `p. ${n}`, quote: `interest at SOFR + ${n}%`, ...extra });
 const reads = () => {
   const asked: string[] = [];
   const pageText = async (dealId: string, docId: string, loc: string) => {
@@ -22,12 +22,7 @@ describe('confirmQuotes', () => {
     const [found] = await confirmQuotes([source(1, 2)], 'd1', pageText);
     expect(found).toEqual({ ...source(1, 2), quoteConfirmed: true });
   });
-  it('leaves a quote that is not on the cited page unflagged, whatever page it is on elsewhere', async () => {
-    const { pageText } = reads();
-    const [wrong] = await confirmQuotes([source(1, 2, { loc: 'p. 3' })], 'd1', pageText);
-    expect(wrong.quoteConfirmed).toBeUndefined();
-  });
-  it('leaves a source with no quote, a blank quote, a blackline reading or an unreadable page unflagged', async () => {
+  it('flags missing and blank quotes, leaving blackline readings and unreadable pages unchecked', async () => {
     const { pageText } = reads();
     const none = await confirmQuotes([
       source(1, 2, { quote: undefined }),
@@ -35,12 +30,63 @@ describe('confirmQuotes', () => {
       source(1, 2, { reading: true }),
       source(0, 2, { docId: 'doc_unreadable' }),
     ], 'd1', pageText);
-    expect(none.map((s) => s.quoteConfirmed)).toEqual([undefined, undefined, undefined, undefined]);
+    expect(none.map((s) => s.quoteUnconfirmed)).toEqual([true, true, undefined, undefined]);
+  });
+  it('flags a blackline reading with no quote without reading its text', async () => {
+    const { asked, pageText } = reads();
+    const present = source(1, 2, { doc: 'Blackline.docx', reading: true });
+    const blank = { ...present, quote: '  ' };
+    const missing = { ...present, quote: undefined };
+    expect(await confirmQuotes([present, blank, missing], 'd1', pageText)).toEqual([
+      present,
+      { ...blank, quoteUnconfirmed: true },
+      { ...missing, quoteUnconfirmed: true },
+    ]);
+    expect(asked).toEqual([]);
+  });
+  it.each(['PDF', 'ppt', 'pptx', 'pptm', 'pps', 'ppsx'])(
+    'checks only quote presence for .%s without reading its text',
+    async (extension) => {
+      const { asked, pageText } = reads();
+      const present = source(1, 2, { doc: `Agreement.${extension}` });
+      const mismatch = { ...present, quote: 'not there' };
+      const missing = { ...present, quote: undefined };
+      const blank = { ...present, quote: '  ' };
+      expect(await confirmQuotes([present, mismatch, missing, blank], 'd1', pageText)).toEqual([
+        present,
+        mismatch,
+        { ...missing, quoteUnconfirmed: true },
+        { ...blank, quoteUnconfirmed: true },
+      ]);
+      expect(asked).toEqual([]);
+    },
+  );
+  it.each(['doc', 'rtf'])('reads one .%s once for 2,000 quotes across different pages', async (extension) => {
+    const sources = Array.from({ length: 2000 }, (_, index) =>
+      source(1, index + 1, {
+        doc: `Agreement.${extension}`,
+        quote: `Facility ${index + 1} accrues interest at SOFR + ${(index % 9) + 1}%.`,
+      }));
+    const documentText = sources.map((source) => source.quote).join('\n');
+    const pageText = vi.fn(async () => documentText);
+    const checked = await confirmQuotes(sources, 'd1', pageText);
+    expect(checked).toEqual(sources.map((source) => ({ ...source, quoteConfirmed: true })));
+    expect(pageText).toHaveBeenCalledTimes(1);
+    expect(pageText).toHaveBeenCalledWith('d1', 'doc_1', 'p. 1');
   });
   it('reads a document of another deal from that deal', async () => {
     const { asked, pageText } = reads();
     await confirmQuotes([source(1, 2, { dealId: 'd2' })], 'd1', pageText);
     expect(asked).toEqual(['d2|doc_1|p. 2']);
+  });
+  it('preserves an unmatched cell quote and its flag when the source is parsed for storage', async () => {
+    const source = { doc: 'Debt.xlsx', docId: 'doc_1', loc: 'Debt!B3', quote: '4.50%' };
+    const [checked] = await confirmQuotes([source], 'd1', async () => '4.5%');
+    expect(Source.parse(checked)).toEqual({ ...source, quoteUnconfirmed: true });
+  });
+  it('flags an absent quote even without a page reader', async () => {
+    const missing = source(1, 2, { doc: 'Agreement.pdf', quote: undefined });
+    expect(await confirmQuotes([missing], 'd1')).toEqual([{ ...missing, quoteUnconfirmed: true }]);
   });
   it('flags nothing when the page reader is missing', async () => {
     expect((await confirmQuotes([source(1, 2)], 'd1', undefined))[0].quoteConfirmed).toBeUndefined();

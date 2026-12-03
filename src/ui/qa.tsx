@@ -30,6 +30,7 @@ import {
 } from '../app/drafting';
 import { canSetQuestionStatus, isDraftStale } from '../domain/transitions';
 import { Ref } from './ref';
+import { withoutAbsentMarkers } from '../domain/cite';
 import { visibleDeletedNotes } from '../app/deletedView';
 import { WORKSTREAMS, type Question, type QuestionStatus } from '../domain/model';
 import { AI_LABEL } from '../control';
@@ -719,7 +720,9 @@ const rowDraftNote = (q: Question) => draftSub(q, 'Draft from the documents');
 function rowDraftProps(question: Question) {
   const { waiting, beside } = qaRowDraft(question, false);
   const note = waiting || beside ? rowDraftNote(question) : '';
-  return { waiting, beside: beside ? `${note}: ${question.draft!.text}` : '', draftNote: waiting ? note : '' };
+  const draft = question.draft;
+  const text = draft ? withoutAbsentMarkers(draft.text, draft.sources) : '';
+  return { waiting: waiting ? text : '', beside: beside ? `${note}: ${text}` : '', draftNote: waiting ? note : '' };
 }
 
 /** What the label over a draft under the response box says. */
@@ -735,7 +738,9 @@ function DraftBox({ q }: { q: Question }) {
   if (d.status === 'pending') return <div class="draft pending"><div class="rbox"><span class="dots"><i /><i /><i /></span></div></div>;
   if (d.status === 'failed') return <div class="draft nf" id="q-draft-failed" role="status"><div class="rbox"><p>Couldn’t draft a response. Nothing was changed.</p></div></div>;
   if (d.status === 'none') return <div class="draft nf"><div class="rbox"><p>Nothing in the indexed documents answers this question.</p></div></div>;
-  return <div class={`draft ${isDraftStale(q) ? 'stale' : ''}`}><div class="rbox"><Ref text={d.text} sources={d.sources} className="dtext" above /></div></div>;
+  return <div class={`draft ${isDraftStale(q) ? 'stale' : ''}`}><div class="rbox">
+    <Ref text={withoutAbsentMarkers(d.text, d.sources)} sources={d.sources} className="dtext" above />
+  </div></div>;
 }
 
 /**

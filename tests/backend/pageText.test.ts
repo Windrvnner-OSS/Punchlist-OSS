@@ -1,10 +1,18 @@
 // @vitest-environment node
 // The text of a cited page or cell, for confirming a quote.
-import { describe, it, expect } from 'vitest';
-import { FA, MODEL, NOTES, folder, idOf, pc, put, tmp, val } from './docsKit';
+import { describe, it, expect, vi } from 'vitest';
+import { FA, MODEL, NOTES, folder, idOf, pc, put, standInConverter, tmp, val } from './docsKit';
+import fs from 'node:fs';
 import path from 'node:path';
+import { control } from '../../src/control';
+import { confirmQuotes } from '../../src/backend/quoteCheck';
 import { pageTextReader } from '../../src/backend/pageText';
 import type { Sheet } from '../../src/domain/sheets';
+
+vi.mock('../../src/control', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../../src/control')>();
+  return { ...original, control: { ...original.control, quotes: { ...original.control.quotes } } };
+});
 
 const CSV = 'Lender,Margin\nAcme,"SOFR\n+ 2.5%"\nBeta,3%\n';
 
@@ -12,6 +20,22 @@ const indexAll = async (x: ReturnType<typeof pc>, vdr: string) => {
   val(await x.docs.index('d1', [folder(vdr)]));
   await x.docs.settled('d1');
 };
+
+async function legacyRoom(extension: string, withText = true) {
+  const root = tmp();
+  const vdr = path.join(root, 'vdr');
+  const doc = `Agreement.${extension}`;
+  const bytes = Buffer.from('The margin is SOFR + 2.5%.');
+  put(vdr, doc, bytes);
+  const text = vi.fn(async (at: string) => fs.readFileSync(at, 'utf8'));
+  const { convert } = standInConverter();
+  if (withText) convert.text = text;
+  const { docs } = pc(root, 'office', undefined, { convert });
+  val(await docs.index('d1', [folder(vdr)]));
+  await docs.settled('d1');
+  const locateQuote = (quote: string) => ({ doc, docId: idOf(bytes), loc: 'p. 2', quote });
+  return { docs, locateQuote, text };
+}
 
 describe('the text of a cited page or cell', () => {
   const room = async () => {
@@ -29,9 +53,71 @@ describe('the text of a cited page or cell', () => {
     const a = await room();
     expect(await a.docs.pageText('d1', idOf(FA), 'p. 2')).toContain('credit agreement, page 2');
   });
-  it('gives a page of a Word file as converted to PDF', async () => {
+  it('confirms a Word quote from the document even if the converted page lacks it', async () => {
     const a = await room();
-    expect(await a.docs.pageText('d1', idOf(NOTES), 'p. 3')).toContain('converted from Notes.docx, page 3');
+    const own = { doc: 'Notes.docx', docId: idOf(NOTES), loc: 'p. 3', quote: 'Page three.' };
+    const converted = { ...own, quote: 'converted from Notes.docx, page 3' };
+    expect(await confirmQuotes([own, converted], 'd1', a.docs.pageText)).toEqual([
+      { ...own, quoteConfirmed: true },
+      { ...converted, quoteUnconfirmed: true },
+    ]);
+  });
+  it('matches the converted Word page when the control selects PDF text', async () => {
+    const a = await room();
+    const docId = idOf(NOTES);
+    const source = { doc: 'Notes.docx', docId, loc: 'p. 3', quote: 'converted from Notes.docx, page 3' };
+    const quotes = control.quotes as { wordText: 'document' | 'pdf' };
+    quotes.wordText = 'pdf';
+    try {
+      expect(await confirmQuotes([source], 'd1', a.docs.pageText)).toEqual([{ ...source, quoteConfirmed: true }]);
+    } finally {
+      quotes.wordText = 'document';
+    }
+  });
+  it.each(['doc', 'rtf'])('uses the document text for .%s and can switch to its PDF page', async (extension) => {
+    const { docs, locateQuote, text } = await legacyRoom(extension);
+    const exact = locateQuote('The margin is SOFR + 2.5%.');
+    const changed = locateQuote('The margin is SOFR + 3%.');
+    const shown = locateQuote(`converted from Agreement.${extension}, page 2`);
+    expect(await confirmQuotes([exact, changed, shown], 'd1', docs.pageText)).toEqual([
+      { ...exact, quoteConfirmed: true },
+      changed,
+      shown,
+    ]);
+    expect(text).toHaveBeenCalledTimes(1);
+    const quotes = control.quotes as { wordText: 'document' | 'pdf' };
+    quotes.wordText = 'pdf';
+    try {
+      expect(await confirmQuotes([exact, shown], 'd1', docs.pageText)).toEqual([
+        exact,
+        { ...shown, quoteConfirmed: true },
+      ]);
+      expect(text).toHaveBeenCalledTimes(1);
+    } finally {
+      quotes.wordText = 'document';
+    }
+  });
+  it('keeps converted PowerPoint page text under both Word settings', async () => {
+    const root = tmp();
+    const converted = put(root, 'converted.pdf', FA);
+    const doc = 'Agreement.pptx';
+    const original = put(root, doc, 'original file');
+    const read = pageTextReader({
+      record: (_dealId, docId) => ({ docId, name: doc }),
+      locate: async () => original,
+      paged: () => true,
+      pdfOf: async () => converted,
+      discard: () => {},
+      sheetsOf: async () => [],
+    });
+    expect(await read('d1', doc, 'p. 2')).toContain('credit agreement, page 2');
+    const quotes = control.quotes as { wordText: 'document' | 'pdf' };
+    quotes.wordText = 'pdf';
+    try {
+      expect(await read('d1', doc, 'p. 2')).toContain('credit agreement, page 2');
+    } finally {
+      quotes.wordText = 'document';
+    }
   });
   it('gives a spreadsheet cell as the file shows it, whatever the case or dollar signs of the place', async () => {
     const a = await room();
@@ -74,5 +160,92 @@ describe('the text of a cited page or cell', () => {
     failing = false;
     expect(await asks()).toEqual(['Margin', 'SOFR + 2.5%', 'Margin']);
     expect(reads).toBe(2);
+  });
+});
+
+
+function wordReader(root: string) {
+  return pageTextReader({
+    record: (_dealId, docId) => ({ docId, name: docId }),
+    locate: async (_dealId, doc) => path.join(root, doc.name),
+    paged: () => true,
+    pdfOf: async () => { throw new Error('no converted copy'); },
+    discard: () => {},
+    sheetsOf: async () => [],
+  });
+}
+
+describe('Word quote checks through the file reader', () => {
+  it.each(['doc', 'rtf'])('leaves a .%s quote untouched on failure and retries the read', async (extension) => {
+    const { docs, locateQuote, text } = await legacyRoom(extension);
+    const source = locateQuote('The margin is SOFR + 2.5%.');
+    text.mockRejectedValueOnce(new Error('the file could not be read'));
+    expect(await confirmQuotes([source], 'd1', docs.pageText)).toEqual([source]);
+    expect(await confirmQuotes([source], 'd1', docs.pageText)).toEqual([{ ...source, quoteConfirmed: true }]);
+    expect(text).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['doc', 'rtf'])('leaves a .%s quote untouched without a converter text reader', async (extension) => {
+    const { docs, locateQuote } = await legacyRoom(extension, false);
+    const source = locateQuote(`converted from Agreement.${extension}, page 2`);
+    expect(await confirmQuotes([source], 'd1', docs.pageText)).toEqual([source]);
+  });
+
+  it.each(['non-ZIP bytes', 'truncated Word XML'])('retries a .docm with %s when it can be read', async (damage) => {
+    const root = tmp();
+    const damaged = damage === 'non-ZIP bytes'
+      ? 'not a zip'
+      : fs.readFileSync(path.join(__dirname, 'fixtures', 'TruncatedWord.docx'));
+    const file = put(root, 'Notes.docm', damaged);
+    const reader = wordReader(root);
+    const source = { doc: 'Notes.docm', docId: 'Notes.docm', loc: 'p. 1', quote: 'Page one of the notes.' };
+    expect(await confirmQuotes([source], 'd1', reader)).toEqual([source]);
+    fs.writeFileSync(file, NOTES);
+    expect(await confirmQuotes([source], 'd1', reader)).toEqual([{ ...source, quoteConfirmed: true }]);
+  });
+
+  it('keeps the quoted tracked deletion and marks it unconfirmed', async () => {
+    const root = tmp();
+    fs.copyFileSync(path.join(__dirname, 'fixtures', 'Tracked.docx'), path.join(root, 'Tracked.docx'));
+    const source = { doc: 'Tracked.docx', docId: 'Tracked.docx', loc: 'p. 1', quote: 'The lock-up ratio is 1.10x' };
+    expect(await confirmQuotes([source], 'd1', wordReader(root))).toEqual([{ ...source, quoteUnconfirmed: true }]);
+  });
+
+  it('keeps quotes with automatic numbering or tabs and marks them unconfirmed', async () => {
+    const doc = 'QuoteNumbering.docx';
+    const root = tmp();
+    fs.copyFileSync(path.join(__dirname, 'fixtures', doc), path.join(root, doc));
+    const numbered = { doc, docId: doc, loc: 'p. 1', quote: '1. Interest' };
+    const tabbed = { ...numbered, quote: 'Interest\tSOFR + 2.5%.' };
+    const words = { ...numbered, quote: 'SOFR + 2.5%.' };
+    expect(await confirmQuotes([numbered, tabbed, words], 'd1', wordReader(root))).toEqual([
+      { ...numbered, quoteUnconfirmed: true },
+      { ...tabbed, quoteUnconfirmed: true },
+      { ...words, quoteConfirmed: true },
+    ]);
+  });
+
+  it('checks 2,000 citations over 200 Word files and reads each file once across its pages', async () => {
+    const root = tmp();
+    const docs = Array.from({ length: 200 }, (_, index) => `Notes ${index}.docx`);
+    for (const doc of docs) put(root, doc, NOTES);
+    const sources = Array.from({ length: 2000 }, (_, index) => {
+      const doc = docs[index % docs.length];
+      return {
+        doc,
+        docId: doc,
+        loc: `p. ${1 + Math.floor(index / docs.length) % 3}`,
+        quote: index < 1800 ? 'Page three.' : 'A fourth page.',
+      };
+    });
+    const reads = vi.spyOn(fs, 'readFileSync');
+    try {
+      const checked = await confirmQuotes(sources, 'd1', wordReader(root));
+      expect(checked.filter((source) => source.quoteConfirmed)).toHaveLength(1800);
+      expect(checked.filter((source) => source.quoteUnconfirmed)).toHaveLength(200);
+      expect(reads.mock.calls.map(([file]) => file)).toEqual(docs.map((doc) => path.join(root, doc)));
+    } finally {
+      reads.mockRestore();
+    }
   });
 });

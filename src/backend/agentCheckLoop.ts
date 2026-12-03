@@ -6,6 +6,8 @@
  * answer came; the caller (agentCheck.ts) turns each into what the person sees, and an item with no answer is never
  * dropped. A conversation is kept on the model service where it keeps one (agentTalk.ts), one run to a batch.
  */
+import { keepsSourcePlaces } from '../domain/cite';
+import { answerProblem } from './quoteCheck';
 import { asData } from './documentData';
 import type { Source } from '../domain/model';
 import type { Research } from '../ports';
@@ -72,6 +74,7 @@ class CheckLoop {
   private readonly failures = new ToolFailures();
   private readonly unread = new Set<string>();
   private turnNow: Turn | undefined;
+  private itemsBeforeCorrection?: CheckedItem[];
 
   constructor(
     private readonly kit: AgentKit,
@@ -99,18 +102,27 @@ class CheckLoop {
     try {
       for (let turnNumber = 1; turnNumber <= this.limits.turns; turnNumber++) {
         const reply = await withFewerChanges((share) => this.reply(turnNumber, share));
-        if (!reply) return this.ended('failed');
+        if (!reply) return this.afterFailedCorrection('failed');
         if (strings(reply.notes).length) this.run.notes = strings(reply.notes).join(' ');
         const tool = typeof reply.tool === 'string' ? reply.tool.trim().toLowerCase() : '';
-        if (!tool) return await this.answered(reply);
-        if (this.isLast(turnNumber)) return this.ended('capped');
+        if (!tool) {
+          const answer = await this.answered(reply, this.isLast(turnNumber));
+          if (answer) return answer;
+          continue;
+        }
+        if (this.itemsBeforeCorrection || this.isLast(turnNumber)) return this.afterFailedCorrection('capped');
         this.run.addToolResult(this.usedTool(tool, reply));
       }
       return this.ended('capped');
     } catch (e) {
+      if (this.itemsBeforeCorrection) return this.afterFailedCorrection('failed');
       if (codeOf(e) === 'unreachable') throw e;
       return this.ended('failed');
     }
+  }
+
+  private afterFailedCorrection(outcome: 'failed' | 'capped'): Checked {
+    return this.itemsBeforeCorrection ? this.ended('answered', this.itemsBeforeCorrection) : this.ended(outcome);
   }
 
   /** how the run ended, with what it did; the items it answered are `items` */
@@ -219,21 +231,47 @@ class CheckLoop {
       const names = listOf(reply.docs).map(String);
       return run.read(names, limits.width);
     }
-    return run.refuse(`There is no tool "${tool}": use "open_folder", "find" or "read", or answer.`);
+    return run.refuse(
+      `There is no tool:\n${asData(tool)}\nUse "open_folder", "find" or "read", or answer.`,
+    );
   }
 
   /** the items as the model answered them: each in this batch once, its places kept only where a document stands */
-  private async answered(reply: Record<string, unknown>): Promise<Checked> {
+  private async answered(reply: Record<string, unknown>, last: boolean): Promise<Checked | null> {
     const seen = new Set<string>();
     const items: CheckedItem[] = [];
+    const problems: string[] = [];
     for (const given of answersIn(reply)) {
       if (seen.has(given.id) || !this.question.items.includes(given.id) || !RESULTS.includes(given.result)) continue;
       seen.add(given.id);
-      const where = (await this.kit.fit('', given.where as Cited[], this.attached, false)).sources;
+      const { sources: where, unplaced } = await this.kit.fit('', given.where as Cited[], this.attached, false);
+      if (!last && !this.itemsBeforeCorrection) {
+        const problem = await answerProblem('', where, unplaced);
+        if (problem) problems.push(`${given.id}: ${problem}`);
+      }
       items.push({ id: given.id, result: given.result as CheckResult, where, need: given.need });
     }
-    return this.ended(items.length ? 'answered' : 'failed', items);
+    if (problems.length) {
+      this.itemsBeforeCorrection = items;
+      this.run.addToolResult(
+        `Put the whole answer right. ${problems.join(' ')}\nYour reply:\n${asData(JSON.stringify(reply))}`,
+      );
+      return null;
+    }
+    return items.length ? this.ended('answered', mergeCorrection(this.itemsBeforeCorrection, items))
+      : this.afterFailedCorrection('failed');
   }
+}
+
+/** A citation send-back can correct individual items. Keep earlier items whose places are lost. */
+function mergeCorrection(before: CheckedItem[] | undefined, corrected: CheckedItem[]): CheckedItem[] {
+  if (!before) return corrected;
+  const byId = new Map(before.map((item) => [item.id, item]));
+  for (const item of corrected) {
+    const earlier = byId.get(item.id);
+    if (!earlier || keepsSourcePlaces(earlier.where, item.where)) byId.set(item.id, item);
+  }
+  return [...byId.values()];
 }
 
 /** a reply's text as JSON; null when it is not */

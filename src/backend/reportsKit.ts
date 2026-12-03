@@ -73,6 +73,9 @@ export async function raiseFinding(w: FindingWrites, dealId: string, id: string,
 /** a source's place, as two sources are told apart */
 const placeOf = (x: Source) => `${x.docId ?? x.doc}|${String(x.loc).replace(/\$/g, '').toLowerCase()}`;
 
+/** A failed quote at an already-cited place is still evidence of what the latest reply said. */
+const unconfirmedPlace = (source: Source) => JSON.stringify([placeOf(source), source.quote]);
+
 /**
  * Add a report's places to a finding's sources, after its own, so the [n] markers in its detail still point where they
  * did (an advisor's report is always a source). The record is written as it is stored, with only the
@@ -88,7 +91,17 @@ export async function citeFinding(w: FindingWrites, id: string, add: Source[]): 
     const d = r.value.envelope.data as Record<string, unknown> & { sources?: Source[] };
     const had = d.sources ?? [];
     const have = new Set(had.map(placeOf));
-    const fresh = add.filter((x) => !have.has(placeOf(x)) && (have.add(placeOf(x)), true));
+    const flagged = new Set(had.filter((source) => source.quoteUnconfirmed).map(unconfirmedPlace));
+    const fresh = add.filter((source) => {
+      const place = placeOf(source);
+      if (source.quoteUnconfirmed) {
+        const key = unconfirmedPlace(source);
+        if (flagged.has(key)) return false;
+        flagged.add(key);
+      } else if (have.has(place)) return false;
+      have.add(place);
+      return true;
+    });
     if (!fresh.length) return true;
     const data = { ...d, sources: [...had, ...fresh], updatedAt: w.clock() };
     const write = { kind: 'finding' as const, id, data, expectedRev: r.value.rev, keepsSchema: true };

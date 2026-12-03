@@ -4,7 +4,7 @@ import type { AgentKit, Ask } from '../../src/backend/agentKit';
 import type { DocRecord } from '../../src/backend/documents';
 
 export const ITEM = `i_${'a'.repeat(24)}`;
-const ITEM_2 = `i_${'b'.repeat(24)}`;
+export const ITEM_2 = `i_${'b'.repeat(24)}`;
 export const rec = (n: number, rel: string, summary?: string): DocRecord => ({
   docId: `doc_${String(n).padStart(24, '0')}`, hash: 'h', name: rel.split('/').pop()!, folder: 'D:/Room', rel,
   size: 1, pages: 3, ...(summary ? { summary } : {}),

@@ -224,3 +224,15 @@ it('resolves one-based references in marker order and preserves out-of-range bra
     { text: 'See [0] and [3]', sources: [sources[1], sources[0]] }, { text: '.', sources: [] },
   ]);
 });
+
+describe('quote marks in citations', () => {
+  const place = { doc: 'Facility.docx', docId: 'f', loc: 'p. 3', quote: 'The margin is 3.5%.' };
+  it('flags an absent sentence and no other passage', () => {
+    expect(citedPassages('Unknown. [absent] Known. [1]', [place]).map((p) => [p.text, !!p.absent]))
+      .toEqual([['Unknown.', true], [' ', false], ['Known.', false]]);
+  });
+  it('carries a document’s first citation’s unconfirmed quote to its group', () => {
+    expect(byDocument([{ ...place, quoteUnconfirmed: true }])[0].unconfirmed).toBe(true);
+    expect(byDocument([place])[0].unconfirmed).toBeUndefined();
+  });
+});

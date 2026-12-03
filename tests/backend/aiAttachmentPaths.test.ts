@@ -4,6 +4,7 @@ import { ATTACHED } from '../../src/backend/roomPath';
 import { modelThreadSchema } from '../../src/ports/modelThread';
 import { describe, it, expect } from 'vitest';
 import { tooLong } from '../../src/backend/limits';
+import { absentReply, quotedPage } from './citedReplyKit';
 import { itemsIn } from './reviewKit';
 
 describe('answers', () => {
@@ -27,13 +28,13 @@ describe('answers', () => {
           .map((record) => ({ docId: record.docId, name: record.name, read: () => new Uint8Array() })),
       },
       turn: (call, turn) => {
-        if (!readClean) return { text: missing, sources: [] };
+        if (!readClean) return absentReply(missing);
         if (turn === 1) {
           available = true;
           const handle = /clean draft is Attachments\/SPA\.pdf \(id: ([^)]+)\)/.exec(call.prompt)?.[1];
           return { tool: 'read', docs: [handle ?? 'Attachments/SPA.pdf'] };
         }
-        return { text: 'The clean draft confirms signing. [1]', sources: [{ doc: clean.docId, page: 1 }] };
+        return { text: 'The clean draft confirms signing. [1]', sources: [quotedPage(clean.docId, 1, 'Signed and dated.')] };
       },
     });
     const answer = await s.ai.answer(ask('Read the marked changes', {
@@ -45,7 +46,7 @@ describe('answers', () => {
       expect(s.turns[1].prompt).toContain(`${clean.docId}: Attachments/SPA.pdf`);
       expect(val(answer).sources.map((source) => source.docId)).toEqual([clean.docId]);
     } else {
-      expect(val(answer).text).toBe(missing);
+      expect(val(answer).text).toBe(absentReply(missing).text);
     }
   });
 
@@ -62,7 +63,7 @@ describe('answers', () => {
           const handle = /Not opened [^\n]+Attachments\/SPA\.pdf \(id: ([^)]+)\)/.exec(call.prompt)?.[1];
           return { tool: 'read', docs: [handle ?? 'Attachments/SPA.pdf'] };
         }
-        return { text: 'Finished.', sources: [] };
+        return absentReply('Finished.');
       },
     });
     const answer = await s.ai.answer(ask('What does the SPA say?'));
@@ -78,9 +79,9 @@ describe('answers', () => {
 
 describe('a kept conversation', () => {
   it('returns no listed handles when none were shown', async () => {
-    const s = setup(() => ({ text: 'Ready.', sources: [] }), {}, {
+    const s = setup(() => absentReply('Ready.'), {}, {
       talks: true,
-      turn: () => ({ text: 'Ready.', sources: [] }),
+      turn: () => absentReply('Ready.'),
     });
     const answer = val(await s.ai.answer(ask('Is the room ready?')));
     expect(answer.thread).toBeDefined();
@@ -102,10 +103,10 @@ describe('a kept conversation', () => {
           if (turn === 1) return searchFor('SPA');
           if (turn === 2) {
             handle = /Not opened [^\n]+Attachments\/SPA\.pdf \(id: ([^)]+)\)/.exec(call.prompt)?.[1];
-            return { text: `The attachment ${handle} remains unread.`, sources: [] };
+            return absentReply(`The attachment ${handle} remains unread.`);
           }
-          if (call.prompt.includes(`${handle}: Attachments/SPA.pdf`)) {
-            return { text: 'I read the other attachment. [1]', sources: [{ doc: handle, page: 1 }] };
+          if (handle && call.prompt.includes(`${handle}: Attachments/SPA.pdf`)) {
+            return { text: 'I read the other attachment. [1]', sources: [quotedPage(handle, 1, 'Signed and dated.')] };
           }
           return { tool: 'read', docs: [handle] };
         },
@@ -113,7 +114,7 @@ describe('a kept conversation', () => {
       const one = val(await s.ai.answer(ask('What does the SPA say?')));
       expect(s.calls.slice(0, 2).map((call) => call.files.length)).toEqual([2, 1]);
       expect(handle).toMatch(/^doc_/);
-      expect(one.text).toBe(`The attachment ${handle} remains unread.`);
+      expect(one.text).toBe(`The attachment ${handle} remains unread. [absent]`);
       expect(one.thread?.listedHandles).toEqual([handle]);
       const thread = modelThreadSchema.parse(one.thread);
       expect(thread.opened.map((doc) => doc.docId)).not.toContain(handle);
@@ -136,9 +137,9 @@ describe('draft answers', () => {
     const source = doc(223, 'Execution notice.pdf');
     const permits = Array.from({ length: 2_000 }, (_, index) => doc(300 + index, `Local permit ${index + 1}.pdf`));
     const records = [marked, clean, other, source, ...permits];
-    const text = `The execution notice confirms signing. [1] The clean draft ${clean.docId} was unavailable.`;
+    const text = `The execution notice confirms signing. [1] The clean draft ${clean.docId} was unavailable. [absent]`;
     const s = setup(() => ({
-      status: 'found', text, sources: [{ doc: citeClean ? clean.docId : source.docId, page: 1 }],
+      status: 'found', text, sources: [quotedPage(citeClean ? clean.docId : source.docId, 1, 'Signed and dated.')],
     }), { d1: records }, {
       agent: (call) => /This is turn 1 of/.test(call.prompt)
         ? { tool: 'read', docs: ['Attachments/SPA (blackline).pdf', 'vdr/Execution notice.pdf'] }
@@ -169,7 +170,7 @@ describe('direct checklist reads', () => {
     const notice = doc(223, 'Execution notice.pdf');
     const records = [marked, clean, copy, notice];
     const item = { id: 'i1', text: 'The execution notice confirms signing' };
-    const sources = [marked, notice].map((record) => ({ doc: record.docId, page: 1 }));
+    const sources = [marked, notice].map((record) => quotedPage(record.docId, 1, 'Signed and dated.'));
     const s = setup((call) => ({
       items: itemsIn(call).map(({ tag }) => ({
         id: tag, result: 'ok', where: sources, need: `The clean draft ${clean.docId} is unavailable.`,

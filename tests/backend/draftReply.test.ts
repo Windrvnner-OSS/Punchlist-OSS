@@ -49,3 +49,15 @@ describe('withoutDraftCredits (#286, #1105)', () => {
     expect(withoutDraftCredits(reply, [shown])).toEqual({ text: `As in R1. [1] See ${qid(13)}. [2]`, sources: [a, b] });
   });
 });
+
+it.each([' ', '  ', '\n'])('removes a credited sentence ending with an absence marker after %j', (space) => {
+  const source = { doc: 'Agreement.pdf', docId: 'credit', loc: 'p. 1', quote: 'The margin is 3%.' };
+  const reply = { text: `As noted in q_prior.${space}[absent] The margin is 3%. [1]`, sources: [source] };
+  expect(withoutDraftCredits(reply, ['q_prior'])).toEqual({ text: 'The margin is 3%. [1]', sources: [source] });
+});
+
+it('keeps the absence annotation on a different sentence after removing a credit', () => {
+  const text = `See ${shown}. [1] Date unknown. [absent] The ratio is 1.20x. [2]`;
+  expect(withoutDraftCredits({ text, sources: [a, b] }, [shown]))
+    .toEqual({ text: 'Date unknown. [absent] The ratio is 1.20x. [1]', sources: [b] });
+});

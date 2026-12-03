@@ -18,9 +18,11 @@ export const noun = (count: number, one: string, many = `${one}s`) => (count ===
 
 const ROLE = 'You are researching a question about a project-finance deal from its data room, its findings and its Q&A '
   + 'log. You work in turns.';
-const CITE_RULE = 'Cite only documents listed under "Documents opened so far", by their ids. A finding or a response '
-  + 'from the Q&A log is not a document: say what it is in words and give it no marker. Name a question of the Q&A log '
-  + 'only as "response <id>", with the id its row is shown by.';
+export const SENTENCE_CITATIONS = 'End every sentence with a [n] marker whose source names the document, page or cell, '
+  + 'and a verbatim "quote" of its words. End an unsupported sentence with [absent].';
+const CITE_RULE = 'Cite only documents listed under "Documents opened so far", by their ids. '
+  + 'Name a question of the Q&A log only as "response <id>", with the id its row is shown by. '
+  + SENTENCE_CITATIONS;
 const SEARCH_HELP = 'Use search when you need evidence from the deal. Choose a few specific words from the '
   + 'conversation that are likely to appear in the sources. A helper searches documents by words, names and paths, '
   + 'reads a page of the best matches, and returns passages with document and page. "findings" and "qa" search the '
@@ -170,7 +172,7 @@ export const toolSpecs = (width: number, adding = false): ToolSpec[] => [
     parameters: {
       type: 'object',
       properties: {
-        text: text('The answer, with [n] markers.'),
+        text: text(SENTENCE_CITATIONS),
         sources: { type: 'array', items: answerSource },
         offer: answerOffer,
       },
@@ -185,8 +187,8 @@ export const toolSpecs = (width: number, adding = false): ToolSpec[] => [
  */
 export function findAsk(whose: string, about: string, question: string): string {
   return `Find what ${whose} say about: ${asData(about)}\nIt is wanted to answer this question: ${question}\n`
-    + 'In "text", say in a few sentences what they say about it, citing each sentence, and quote the exact words in '
-    + '"quote". If they say nothing about it, reply {"text": "", "sources": []}.';
+    + `In "text", say in a few sentences what they say about it. ${SENTENCE_CITATIONS} `
+    + 'If they say nothing about it, reply {"text": "", "sources": []}.';
 }
 
 /** what one batch of a folder read asks of the fast model; `first` and `last` are the batch's places in the folder */

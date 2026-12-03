@@ -8,16 +8,18 @@ import { TimedShards } from './scripts/vitest-shard.ts';
 // check:all sets this folder so the run leaves a machine-readable result (scripts/gate-compare.mjs)
 const gateDir = insideGate(process.env.PUNCHLIST_GATE_DIR);
 // These scale cases miss their existing deadlines when they share the CPU with other test files (#95).
-const serialScaleFiles = [
+// The Windows alternate-user check builds a user profile, saturating the disk and starving other test files.
+const serialFiles = [
   'tests/app/attachmentsRecovered.test.ts',
   'tests/app/checklistItems.test.ts',
   'tests/backend/checklistImportAi.test.ts',
   'tests/backend/cut-off.test.ts',
+  'tests/desktop/localSocket.test.ts',
 ];
 export default defineConfig({ plugins: [preact()], test: { environment: 'jsdom',
   ...(gateDir ? { cache: false, projects: [
-    { extends: true, test: { name: 'parallel', include: testInclude, exclude: serialScaleFiles } },
-    ...serialScaleFiles.map((file, index) => ({
+    { extends: true, test: { name: 'parallel', include: testInclude, exclude: serialFiles } },
+    ...serialFiles.map((file, index) => ({
       extends: true as const,
       test: { name: path.basename(file, '.test.ts'), include: [file], sequence: { groupOrder: index + 1 } },
     })),

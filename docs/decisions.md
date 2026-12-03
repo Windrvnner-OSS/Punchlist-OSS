@@ -184,10 +184,21 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   loop under AI and models).
 - The caller sets whether a check is a quick look, so a full check asks for a citation whatever the tier models are
   (#43).
-- A cited quote is confirmed when it appears, character for character, in the text of the cited page (as the PDF the
-  app shows has it) or in the cited cell; any other quote cannot be confirmed. There is no case, spacing or line-break
-  matching. Nothing is dropped, changed or shown for an unconfirmed quote, and a source with no quote or a blackline's
-  reading is not checked.
+- Code checks that every sentence of a cited answer has a citation with a document, a page or cell, and a quote,
+  or is labelled `[absent]`.
+- Word (.docx, .docm, .doc, .rtf) quotes are matched word for word against the file's own text. The converter supplies
+  .doc and .rtf text. These formats are confirm-only. A match confirms the quote and a miss leaves it untouched.
+  The control-file switch `quotes.wordText` can use the shown page instead. Spreadsheet quotes match against the
+  cell (#1743).
+- PDF and PowerPoint citations require a quote and an existing page. Their quotes are never matched because both
+  use PDF text extraction.
+- A blackline reading requires a quote. A missing quote is marked unconfirmed, and a present quote is exempt
+  from matching.
+- A reply that fails these checks goes through the existing send-back. If it still fails, its text is kept and
+  the source is marked unconfirmed.
+- A correction keeps each paragraph, including search and folder helper passages, and each item, including written,
+  covered, and still-raised report issues, with its placed citations. This includes a draft's own paragraphs and
+  checklist items in both check paths. Otherwise the readable reply is kept and its failing sources are flagged (#1743).
 - A question can be linked to a checklist item, and **Add All Unresolved to Q&A…** offers one for each gap or open finding that has none. Closing settled questions is offered (**Close This Question**) but never done by the app (#2).
 - An item that is no longer in the current master checklist lists gets an icon, for information only (#2).
 - Linking the Checklist, Findings, and Q&A follows docs/linking-design.md, which covers only what is not yet built (#2). The next step is letting a person mark a gap resolved, with its source and with Undo. The rest waits until it is requested.

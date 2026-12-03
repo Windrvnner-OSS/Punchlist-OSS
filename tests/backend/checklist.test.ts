@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { quotedPage } from './citedReplyKit';
 import { describe, it, expect } from 'vitest';
 import { setup, doc, val, deal, itemsIn, Mem, type Call, OK, nth, affectedAs } from './reviewKit';
 import { fromStoreName } from '../../src/backend/storeKeeper';
@@ -12,7 +13,11 @@ const LIST = () => ({ broad: [{ id: 'c1', text: 'The credit agreement is in the 
 const tag = (c: Call, name: string) => nth(c, c.files.findIndex((f) => fromStoreName(f.name)!.name === name) + 1);
 // c1 is satisfied, c2 comes to a finding, c3 finds nothing that settles it, c4 gets no usable answer
 const script = (c: Call) => ({ items: itemsIn(c).flatMap((it) => (it.text.includes('data room') ? [{ id: it.tag, ...OK(c) }]
-  : it.text.includes('lock-up') ? [{ id: it.tag, result: 'finding', title: 'Lock-up ratio differs between the credit agreement and the term sheet', workstream: 'Legal', body: ['The draft sets it at 1.25x. [1]', 'The term sheet has 1.30x. [2]'], next: '', sources: [{ doc: tag(c, FA.name), page: 14 }, { doc: tag(c, TS.name), page: 3 }] }]
+  : it.text.includes('lock-up') ? [{
+    id: it.tag, result: 'finding', title: 'Lock-up ratio differs between the credit agreement and the term sheet',
+    workstream: 'Legal', body: ['The draft sets it at 1.25x. [1]', 'The term sheet has 1.30x. [2]'], next: '',
+    sources: [quotedPage(tag(c, FA.name), 14, '1.25x'), quotedPage(tag(c, TS.name), 3, '1.30x')],
+  }]
   : it.text.includes('decommissioning') ? [{ id: it.tag, result: 'more', need: 'a decommissioning bond' }] : [])) });
 
 /** the deal's own item records, as the firm's list or a person adds them; `rev` is the record's current revision when it exists */
@@ -79,7 +84,12 @@ describe('the checklist as it stands', () => {
     const seen: Record<string, number> = {};
     const s = setup((c) => ({ items: itemsIn(c).map((it) => {
       const n = (seen[it.text] = (seen[it.text] ?? 0) + 1);
-      if (it.text.includes('data room')) return { id: it.tag, result: 'ok', where: [{ doc: tag(c, FA.name), page: 2, quote: 'This Credit Agreement is dated March 3.' }, { doc: tag(c, TS.name), page: '7' }] };
+      if (it.text.includes('data room')) return {
+        id: it.tag, result: 'ok', where: [
+          quotedPage(tag(c, FA.name), 2, 'This Credit Agreement is dated March 3.'),
+          quotedPage(tag(c, TS.name), 7, 'Indicative terms'),
+        ],
+      };
       if (it.text.includes('sponsor')) return n === 1 ? { id: it.tag, result: 'ok' } : { id: it.tag, result: 'ok', where: { document: tag(c, FA.name), page: 'p. 9', quote: 'Proseware Energy Holdings (the "Sponsor")' } };
       return n === 1
         ? { id: it.tag, result: 'ok', where: [{ doc: tag(c, TS.name), page: 99 }] }
@@ -94,7 +104,10 @@ describe('the checklist as it stands', () => {
     expect(s.calls[0].prompt).toContain('Add "where"'); expect(s.calls[1].prompt).toContain('As "ok" it needs "where"');
     const rows = val(await s.ai.checklist('d1')); const by = Object.fromEntries(rows.map((r) => [r.id, r]));
     expect(rows.map((r) => [r.id, r.result])).toEqual([['c1', 'satisfied'], ['c2', 'satisfied'], ['c3', 'unsettled']]);
-    expect(by.c1.sources).toEqual([{ doc: 'Credit Agreement.pdf', docId: FA.docId, loc: 'p. 2', quote: 'This Credit Agreement is dated March 3.' }, { doc: 'Term sheet.pdf', docId: TS.docId, loc: 'p. 7' }]);
+    expect(by.c1.sources).toEqual([
+      { doc: 'Credit Agreement.pdf', docId: FA.docId, loc: 'p. 2', quote: 'This Credit Agreement is dated March 3.' },
+      { doc: 'Term sheet.pdf', docId: TS.docId, loc: 'p. 7', quote: 'Indicative terms' },
+    ]);
     expect(by.c2.sources).toEqual([{ doc: 'Credit Agreement.pdf', docId: FA.docId, loc: 'p. 9', quote: 'Proseware Energy Holdings (the "Sponsor")' }]);
     expect(by.c3.sources).toBeUndefined(); expect(by.c3.why).toBe('It was found satisfied, but no page that shows it could be pointed to.'); expect(by.c1.why).toBeUndefined();
     expect(by.c1.at).toMatch(/^2026-/); expect(by.c3.at).toMatch(/^2026-/);
@@ -164,7 +177,14 @@ describe('the checklist as it stands', () => {
     const list = () => ({ broad: [{ id: 'c2', text }], product: [], sector: [] });
     // however the item is worded, the model would write the same problem up under another title each time it is asked
     let asked = 0;
-    const s = setup((c) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, result: 'finding', title: `Lock-up ratio differs (${++asked})`, workstream: 'Legal', body: ['The draft sets it at 1.25x. [1]', 'The term sheet has 1.30x. [2]'], next: '', sources: [{ doc: tag(c, FA.name), page: 14 }, { doc: tag(c, TS.name), page: 3 }] })) }), recs, { shared: new Mem(), installId: 'pc', checklist: list }); await deal(s.repo);
+    const s = setup((c) => ({
+      items: itemsIn(c).map((it) => ({
+        id: it.tag, result: 'finding', title: `Lock-up ratio differs (${++asked})`, workstream: 'Legal',
+        body: ['The draft sets it at 1.25x. [1]', 'The term sheet has 1.30x. [2]'], next: '',
+        sources: [quotedPage(tag(c, FA.name), 14, '1.25x'), quotedPage(tag(c, TS.name), 3, '1.30x')],
+      })),
+    }), recs, { shared: new Mem(), installId: 'pc', checklist: list });
+    await deal(s.repo);
     val(await s.ai.firstPass('d1'));
     const stored = async () => val(await s.repo.list('finding', 'd1')).map((l) => l.envelope.data as { id: string; title: string; updated?: boolean; updatedWhy?: string; status?: string });
     expect((await stored()).map((f) => [f.title, !!f.updated])).toEqual([['Lock-up ratio differs (1)', false]]); const n = s.calls.length;

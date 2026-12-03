@@ -11,6 +11,7 @@ import { oneLine } from './agentPrompts';
 import { questionIdsIn } from './qaRow';
 import { docHandle, documentHandlesIn, listedDocumentPath } from './recordIds';
 import { batchesOf, sameDoc } from './agentBatches';
+import { asData } from './documentData';
 import { isObject, readJson } from './lenient';
 
 /** a document's key across deals, as a folder read keeps what it has read */
@@ -313,7 +314,7 @@ export class AgentRun {
       ? ` Not attached: ${left.join('; ')}. Ask for them next, by id: ${width} at most at a time.`
       : '';
     const notFound = missing.length
-      ? ` Not found: ${missing.join('; ')}. Name a document by its id or its path as listed.`
+      ? ` Not found:\n${asData(missing.join('; '))}\nName a document by its id or its path as listed.`
       : '';
     return `${attached}${notAttached}${notFound}`;
   }

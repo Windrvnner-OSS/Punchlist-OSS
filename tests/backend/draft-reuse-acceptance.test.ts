@@ -42,7 +42,7 @@ function draftStore(repo: Repository, ai: AiService) {
   });
 }
 
-async function mixedDraft(earlierResponse = savedResponse) {
+async function mixedDraft(earlierResponse = savedResponse, documentAnswer = `${documentText} [1]`) {
   const backend = setup((call) => {
     if (!call.prompt.includes('Draft a response to this question')) return {};
     // the earlier response that was drafted by AI (question 2's accepted draft); the model sees only question ids
@@ -51,7 +51,7 @@ async function mixedDraft(earlierResponse = savedResponse) {
     if (reusedDraft) return { status: 'found', text: '', sources: [], reused: [reusedDraft[1]] };
     return {
       status: 'found',
-      text: `${documentText} [1]`,
+      text: documentAnswer,
       sources: [{ doc: nth(call, 1), page: 14 }],
       reused: [/^Response to (q_\w+)/m.exec(call.prompt)![1]],
     };
@@ -90,7 +90,7 @@ async function mixedDraft(earlierResponse = savedResponse) {
     return store.get().questions[target.questionId].draft;
   };
   const firstDraft = await draft(second);
-  expect(firstDraft?.text).toContain(`${earlierResponse}\n\n${documentText} [1]`);
+  expect(firstDraft?.text).toContain(`${earlierResponse}\n\n${documentAnswer}`);
   expect(firstDraft?.sources.map((source) => source.loc)).toEqual(['p. 14']);
   const accept = async () => {
     const action = val(await store.dispatch(AcceptDraft, second));
@@ -116,6 +116,21 @@ it('keeps brackets from a reused response when an accepted draft cites the same 
   const world = await mixedDraft();
   await world.accept();
   await checkReuse(world);
+});
+
+it('removes an absence annotation when a draft becomes the saved response', async () => {
+  const world = await mixedDraft(savedResponse, `${documentText} [1] The reset date is unknown. [absent]`);
+  await world.accept();
+  expect(world.store.get().questions[world.second.questionId].response)
+    .toBe(`As answered to [firm name] (Q1): ${savedResponse}\n\n${documentText} [1] The reset date is unknown.`);
+});
+
+it('keeps literal absence brackets in the earlier response quoted in an accepted draft', async () => {
+  const earlierResponse = savedResponse + ' Schedule [absent] is the placeholder.';
+  const world = await mixedDraft(earlierResponse, `${documentText} [1] The reset date is unknown. [absent]`);
+  await world.accept();
+  expect(world.store.get().questions[world.second.questionId].response)
+    .toBe(`As answered to [firm name] (Q1): ${earlierResponse}\n\n${documentText} [1] The reset date is unknown.`);
 });
 
 it.each(['response edit', 'merge import'])('keeps quoted brackets after a whitespace-only %s (#287)', async (path) => {

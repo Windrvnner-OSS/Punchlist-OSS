@@ -710,6 +710,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     pdfOf,
     discard,
     sheetsOf: (at) => sheetsOf(at, true),
+    wordTextOf: o.convert?.text?.bind(o.convert),
   });
   /** a converted document's converter, and its tracked changes when the conversion counted any */
   const convertedBy = (info: ConvertInfo, tracked: number | undefined) =>
