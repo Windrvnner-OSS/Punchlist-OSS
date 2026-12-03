@@ -327,13 +327,16 @@ export const tag = (c: Call, d: DocRecord) => {
 /** the stand-in fast agent flags these items (by id) as findings, or gaps, so the standard model settles them */
 export const flagIds = (ids: string[], kind: 'finding' | 'gap' = 'finding'): Flags =>
   (it) => (ids.includes(it.id) ? kind : undefined);
+export const fixtureQuote = 'Words from the document.';
+/** Supply a quote when a fixture tests the citation's place or surrounding workflow. */
+export const quoted = <T extends object>(place: T) => ({ ...place, quote: fixtureQuote });
 export const LOCKUP = (c: Call) => ({
   result: 'finding',
   title: 'Lock-up ratio differs between the credit agreement and the term sheet',
   workstream: 'Legal',
   body: ['The draft sets it at 1.25x. [1]', 'The term sheet has 1.30x. [2]'],
   next: 'Confirm with counsel which was agreed.',
-  sources: [{ doc: tag(c, FA), page: 14 }, { doc: tag(c, TS), page: 3 }],
+  sources: [quoted({ doc: tag(c, FA), page: 14 }), quoted({ doc: tag(c, TS), page: 3 })],
 });
 
 export const TWELVE: Checklist = {

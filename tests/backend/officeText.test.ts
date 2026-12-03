@@ -85,3 +85,8 @@ describe('Word and PowerPoint text read straight from the file', () => {
     expect(pptx.first).toBe('SLIDEONE\n');
   });
 });
+
+it('indexes the completed paragraphs of truncated Word XML', () => {
+  const bytes = zipOf({ 'word/document.xml': '<w:document><w:p><w:r><w:t>Completed paragraph</w:t></w:r></w:p>' });
+  expect(officeText(bytes, 'Truncated.docx').text).toBe('Completed paragraph\n');
+});

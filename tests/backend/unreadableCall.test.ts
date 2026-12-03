@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { StandInService, replyOfCall, toolCall, type Conversed, type ConverseInput } from '../../src/backend/service';
 import { ToolFailures } from '../../src/backend/agentFailures';
+import { fenced } from './fence';
 import { answerOn } from './connectorAgentKit';
 
 describe('toolCall reads a call’s arguments', () => {
@@ -57,6 +58,6 @@ describe('the chat tells the model its arguments could not be read', () => {
     expect(answered.ok && answered.value.text).toBe('Done.');
     const told = mode === 'native' ? inputs[1].results![0].text : inputs[1].prompt;
     expect(told).toContain('could not be read');
-    expect(told).toContain('"search"');
+    expect(told).toMatch(fenced('search'));
   });
 });

@@ -333,8 +333,15 @@ export interface Research { steps: ResearchStep[]; ms: number; read?: { docs: nu
  * so that a person can open the page and see it. `why` says what stopped an item that could not be checked. `at` is when
  * the item was last checked. A backend that does not give them is shown without them; nothing is made up in their place.
  */
-/** a place a satisfied item stands on; `quoteConfirmed`: its quote was found, as written, on that page or cell */
-export interface ChecklistSource { doc: string; docId: string; loc: string; quote?: string; quoteConfirmed?: true }
+/** A place a satisfied item stands on, with the result of checking its quote. */
+export interface ChecklistSource {
+  doc: string;
+  docId: string;
+  loc: string;
+  quote?: string;
+  quoteConfirmed?: true;
+  quoteUnconfirmed?: true;
+}
 export interface ChecklistRow {
   id: string;
   text: string;

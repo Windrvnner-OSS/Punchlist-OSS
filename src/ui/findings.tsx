@@ -1,5 +1,5 @@
 import { briefParts, scopeHash } from '../app/conversations';
-import { Fragment } from 'preact';
+import { Fragment, type ComponentChildren } from 'preact';
 import { onListText, OnListMark } from './issuesList';
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { TEXT_MAX } from '../domain/importExport';
@@ -12,6 +12,7 @@ import { Icon } from './icons';
 import { ChoiceCheck } from './moreMenu';
 import { Ref } from './ref';
 import { byDocument, citedPassages, fewDocuments } from '../app/citations';
+import { AbsentText } from './quoteMarks';
 import { DocName } from './docName';
 import { FindingsHead } from './findingsHead';
 import { NO_WORKSTREAM, workstreamChoices } from '../domain/order';
@@ -49,34 +50,72 @@ const dot = (f: { workstream: string }) => (f.workstream ? ' · ' : '');
 export const findingHref = (f: { dealId: string; id: string }) =>
   `#${scopeHash({ kind: 'finding', dealId: f.dealId, findingId: f.id })}`;
 
-/** Text whose sentences end in [n] become cited phrases pointing at sources[n-1]. */
-export function Cited({ text, sources, onOpen, whole, onMore }: { text: string; sources: Source[]; onOpen?: (s: Source) => void; whole?: boolean; onMore?: () => void }) {
-  // text that came with sources but no markers (an answer saved as a finding) is supported by all of them, as the answer was
-  if (whole && sources.length) return <Ref text={text} sources={sources} onOpen={onOpen ? () => onOpen(sources[0]) : undefined} onMore={onMore} />;
-  // a marker supports the sentence before it (domain/cite.ts); that sentence is the phrase you hover
-  return <>{citedPassages(text, sources).map(({ text: phrase, sources: cited }, i) => {
-    if (!cited.length) return <span key={i}>{phrase}</span>;
+/** Render the annotations on each sentence of an answer or finding. */
+export function Cited({ text, sources, onOpen, whole, onMore, renderText }: {
+  text: string; sources: Source[]; onOpen?: (s: Source) => void; whole?: boolean; onMore?: () => void;
+  renderText?: (text: string, absent?: true) => ComponentChildren;
+}) {
+  // Text with sources but no markers is supported by all of them.
+  if (whole && sources.length) {
+    return <Ref text={text} sources={sources} onOpen={onOpen ? () => onOpen(sources[0]) : undefined} onMore={onMore} />;
+  }
+  return <>{citedPassages(text, sources).map(({ text: phrase, sources: cited, absent }, i) => {
+    if (absent && !renderText) return <AbsentText key={i} text={phrase} />;
+    if (!cited.length) return <span key={i}>{renderText ? renderText(phrase, absent) : phrase}</span>;
     return <Ref key={i} text={phrase} sources={cited}
       onOpen={onOpen ? () => onOpen(cited[0]) : undefined} onMore={onMore} />;
   })}</>;
 }
 
-/**
- * Brief paragraphs: {phrase|findingId} links a phrase to a finding. Without `onFinding` the phrase goes to the finding's
- * page; a conversation passes its own, to open the finding beside it instead. `marked` is the finding open there now.
- */
-export function Brief({ paragraphs, deal, onFinding, marked }: { paragraphs: string[]; deal: Deal; onFinding?: (f: Finding) => void; marked?: string }) {
-  const s = useAppState();
-  return <>{paragraphs.map((p, i) => <p key={i}>{briefParts(p).map((m, j) => {
-    if (typeof m === 'string') return <span key={j}>{m}</span>;
-    const f = s.findings[m[2]];
-    if (!f) return <span key={j}>{m[1]}</span>;
-    const open = () => { if (onFinding) onFinding(f); else location.hash = findingHref(f).slice(1); };
-    // a finding raised by hand with nothing cited still opens from here; it has no sources to show on hover
-    if (!f.sources.length) return <span key={j} class="ref"><span class={`rb ${f.id === marked ? 'on' : ''}`} role="button" tabIndex={0} onClick={open} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } }}>{m[1]}</span></span>;
-    // every source is within reach: a long list shows a few and "N more", which opens the finding at its full list
-    return <Ref key={j} text={m[1]} sources={f.sources} className={f.id === marked ? 'on' : ''} onOpen={open} openText="Open finding" onMore={() => { const shown = sourceLists.get(f.id); wantSources = f.id; open(); requestAnimationFrame(() => { if (shown && wantSources === f.id && sourceLists.get(f.id) === shown) { wantSources = null; shown(); } }); }} />;
-  })}</p>)}</>;
+/** Open the finding and show its full source list when the brief's popover has more sources. */
+function openBriefSources(findingId: string, open: () => void) {
+  const shown = sourceLists.get(findingId);
+  wantSources = findingId;
+  open();
+  requestAnimationFrame(() => {
+    if (shown && wantSources === findingId && sourceLists.get(findingId) === shown) {
+      wantSources = null;
+      shown();
+    }
+  });
+}
+
+function BriefLink({ text, finding, marked, onFinding }: {
+  text: string; finding: Finding; marked?: string; onFinding?: (finding: Finding) => void;
+}) {
+  const open = () => {
+    if (onFinding) onFinding(finding);
+    else location.hash = findingHref(finding);
+  };
+  const active = finding.id === marked ? 'on' : '';
+  if (finding.sources.length) {
+    return <Ref text={text} sources={finding.sources} className={active} onOpen={open} openText="Open finding"
+      onMore={() => openBriefSources(finding.id, open)} />;
+  }
+  return <span class="ref">
+    <span class={`rb ${active}`} role="button" tabIndex={0} onClick={open} onKeyDown={(event) => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        open();
+      }
+    }}>{text}</span>
+  </span>;
+}
+
+/** A brief's finding links open the finding beside the conversation or go to its page. */
+export function Brief({ paragraphs, onFinding, marked }: {
+  paragraphs: string[]; onFinding?: (finding: Finding) => void; marked?: string;
+}) {
+  const { findings } = useAppState();
+  const renderText = (text: string, absent?: true) => briefParts(text).map((part, index) => {
+    const words = typeof part === 'string' ? part : part[1];
+    const finding = typeof part === 'string' ? undefined : findings[part[2]];
+    if (finding) return <BriefLink key={index} text={words} finding={finding} marked={marked} onFinding={onFinding} />;
+    return absent ? <AbsentText key={index} text={words} /> : <span key={index}>{words}</span>;
+  });
+  return <>{paragraphs.map((paragraph, index) => (
+    <p key={index}><Cited text={paragraph} sources={[]} renderText={renderText} /></p>
+  ))}</>;
 }
 
 /** when a closed finding was closed, as its row says it: "Closed yesterday", "Closed 3 days ago", "Closed Nov 14" */

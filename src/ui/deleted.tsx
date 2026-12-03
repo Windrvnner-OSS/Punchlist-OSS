@@ -6,7 +6,8 @@ import { RestoreFinding } from '../app/commands/findings';
 import { RestoreQuestion } from '../app/commands/questions';
 import { RemoveIssuesList } from '../app/commands/issuesList';
 import {
-  deletedGroups, deletedIssuesLists, issuesListRemoval, removalTargetPresent, showsGroupLabels, visibleDeletedNotes,
+  deletedGroups, deletedIssuesLists, deletedVersionText, issuesListRemoval, removalTargetPresent, showsGroupLabels,
+  visibleDeletedNotes,
   type DeletedRow,
 } from '../app/deletedView';
 import { type Finding, type Question } from '../domain/model';
@@ -108,10 +109,6 @@ export function DeletedDialog({ dealId }: { dealId: string }) {
   const text = (row: DeletedRow) => row.t.kind === 'finding'
     ? (row.snapshot as Finding | undefined)?.title || row.t.title
     : (row.snapshot as Question | undefined)?.text || row.t.title || 'No text';
-  // what tells two versions of one record apart: a question's response, a finding's detail
-  const said = (row: DeletedRow) => row.t.kind === 'question'
-    ? (row.snapshot as Question | undefined)?.response ?? ''
-    : ((row.snapshot as Finding | undefined)?.body ?? []).join('\n\n');
   if (removal.confirm) return removal.confirm;
   return (
     <Modal onClose={close} label="Deleted" blur className="sdlg deldlg">
@@ -123,7 +120,10 @@ export function DeletedDialog({ dealId }: { dealId: string }) {
           <div key={g.kind}>
             {showsGroupLabels(groups.length, lists.length) && (
               <GroupLabel label={g.kind === 'finding' ? 'Findings' : 'Questions'} count={g.rows.length} />)}
-            {g.rows.map((r) => { const who = r.actor.split(' · ')[0]; const q = r.t.kind === 'question' ? (r.snapshot as Question | undefined) : undefined; const words = r.from ? said(r) : null;
+            {g.rows.map((r) => {
+              const who = r.actor.split(' · ')[0];
+              const q = r.t.kind === 'question' ? (r.snapshot as Question | undefined) : undefined;
+              const words = r.from ? deletedVersionText(r) : null;
               return (
               <div class={`delrow ${r.from ? 'twin' : ''} ${q ? '' : 'nocode'}`} key={r.key} data-del={r.t.kind}>
                 {/* a question's number sits in a column of its own, so every title starts at one edge; a cut title shows whole on hover; a version's title and words are never cut */}

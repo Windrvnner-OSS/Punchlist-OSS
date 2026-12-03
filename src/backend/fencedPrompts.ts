@@ -1,11 +1,12 @@
 import { WORKSTREAMS } from '../domain/model';
 import { sharedLists } from './affectsText';
 import { checkLine } from './agentCheck';
+import { SENTENCE_CITATIONS } from './agentPrompts';
 import type { ChangeList } from './convert';
 import { asData, asStableData } from './documentData';
 import { AI_DRAFTED } from './qaRow';
 
-export const withoutMarks = (text: string, space = '') => text.replace(/\s*\[\d+\]/g, space);
+export const withoutMarks = (text: string, space = '') => text.replace(/\s*\[(?:\d+|absent)\]/g, space);
 
 export type Redo = Map<string, { why: string; said?: unknown }>;
 /** a second look names each item whose first reply could not be used, with why and what was sent */
@@ -23,13 +24,14 @@ function secondLook(items: CheckPromptItem[], redo?: Redo) {
 type CheckPromptItem = { id: string; text: string; heads?: string };
 
 const LATEST_VERSION = 'Use the latest version of a document unless asked to look at an older one.';
+/** what the model is told when it checks checklist items against documents; `redo` holds why its last replies failed */
 export function checkPrompt(listing: string, items: CheckPromptItem[], quick: boolean, redo?: Redo) {
   const where = quick ? '' : ' Add "where": the places that show it, each naming a document you were given, '
     + 'by its id, and its page (or sheet and cell for a spreadsheet), with a short "quote" of the words there.';
   const finding = '"finding" when they do not, or they differ between documents. Write it up: a one-line "title", '
     + `a "workstream" (one of ${WORKSTREAMS.join(' | ')}, or "" when unsure), `
     + 'a "body" of one or two paragraphs with [n] markers, and "sources" citing each place that shows it '
-    + '(one place is enough when it shows in only one). Number each item’s markers from [1].';
+    + `(one place is enough when it shows in only one). Number each item’s markers from [1]. ${SENTENCE_CITATIONS}`;
   const more = '"more" when these documents do not settle it: none of them deals with it. '
     + 'Add "need": a few words describing the documents that would settle it.';
   const okShape = quick ? '' : ', "where": [{"doc": "its id", "page": 12, "quote": "…"}]';
@@ -48,7 +50,8 @@ export function checkPrompt(listing: string, items: CheckPromptItem[], quick: bo
 const answerFromDocs = (answer: string) => `This answer was written from the deal's documents:\n${asData(answer)}`;
 
 export function replyCorrection(prompt: string, previous: string, said: string): string {
-  const wrong = `That cannot be used: ${said}. Send the whole reply again, put right.`;
+  const punctuation = /[.!?]$/.test(said) ? '' : '.';
+  const wrong = `That cannot be used: ${said}${punctuation} Send the whole reply again, put right.`;
   return `${prompt}\n\nYou replied:\n${asData(previous)}\n\n${wrong}`;
 }
 

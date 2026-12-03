@@ -4,7 +4,7 @@
  */
 import type { Question, Finding, QuestionStatus } from './model';
 import { localYmd } from './model';
-import { splitCited } from './cite';
+import { splitCited, withoutAbsentMarkers } from './cite';
 import { isRealDate } from './model';
 import { AI_LABEL, control } from '../control';
 
@@ -202,7 +202,13 @@ const STATUS_LABEL: Record<QuestionStatus, string> = { open: 'Open', answered: '
 export function questionsSheet(rows: Question[]): (string | number)[][] {
   const origin = (q: Question) => { const p = q.provenance; if (!p || !q.response) return ''; if (p.origin === 'ai') return `${AI_LABEL} draft, accepted on ${longDate(p.at)}`; if (p.origin === 'chat') return 'From conversation'; return ''; };
   return [['#', 'Workstream', 'Priority', 'Submitted by', 'Question', 'Received', 'Status', 'Response', 'Responded by', 'Date', 'Response origin'],
-    ...rows.map((q) => [q.n, q.workstream, q.priority, q.askedBy, q.text, q.received, STATUS_LABEL[q.status], q.response, q.respondedBy, q.responded, origin(q)])];
+    ...rows.map((q) => {
+      const response = q.provenance?.origin === 'ai'
+        ? withoutAbsentMarkers(q.response, q.provenance.sources)
+        : q.response;
+      return [q.n, q.workstream, q.priority, q.askedBy, q.text, q.received, STATUS_LABEL[q.status],
+        response, q.respondedBy, q.responded, origin(q)];
+    })];
 }
 /** A person's finding whose title the model wrote (an issues-list point) carries the AI mark on its title (#1063). */
 const personOrigin = (f: Finding) => (f.aiTitle ? `${AI_LABEL} title` : 'Person');

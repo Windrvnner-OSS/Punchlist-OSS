@@ -2,6 +2,7 @@
 // A check while a folder of the data room may not be opened by this person: the check agent never sees, finds or cites
 // a document in it, and an item whose search could only have been answered there waits, naming the folder, while the
 // rest are checked. A folder that does not answer (a drive that dropped) holds back only the items that need its file.
+import { quotedPage } from './citedReplyKit';
 import { describe, it, expect } from 'vitest';
 import { setup, doc, val, deal, Mem, OK, LISTED_ID, type Call } from './reviewKit';
 import type { AiDocs } from '../../src/backend/ai';
@@ -37,7 +38,7 @@ function agentOf(want: (text: string) => string[], DOCS: DocRecord[], onAnswer?:
     return { items: items.map((it) => {
       const given = want(it.text).flatMap((name) => (opened.has(name) ? [opened.get(name)!] : []));
       return given.length
-        ? { id: it.id, result: 'ok', where: given.map((d) => ({ doc: d, page: 1 })) }
+        ? { id: it.id, result: 'ok', where: given.map((d) => quotedPage(d, 1, 'As the item requires.')) }
         : { id: it.id, result: 'gap' };
     }) };
   };

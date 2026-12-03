@@ -1,4 +1,5 @@
 // The same chat agent and PDF fixture for the Claude and OpenAI-compatible connectors.
+import { quotedPage } from './citedReplyKit';
 import { nodeAi, type AiOptions } from '../../src/backend/ai';
 import type { ModelService } from '../../src/backend/service';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
@@ -10,7 +11,7 @@ const DOCUMENT = {
 };
 const PDF = '%PDF-1.7 The lock-up ratio is 1.25x.';
 const CLOCK = () => '2026-11-16T09:00:00.000Z';
-export const AGENT_ANSWER = `Read: ${PDF}`;
+export const AGENT_ANSWER = `Read: ${PDF} [1]`;
 export const SEARCH_RESULT = 'You searched documents for “ratio”';
 export const HYBRID_RESULT = 'Its result is in the message that follows.';
 
@@ -19,7 +20,7 @@ export type SeenTurn = { system: string; said: string; files: string; tools: boo
 export function agentReply(seen: SeenTurn) {
   if (!seen.system.includes('You work in turns')) return { text: '{"text": "", "sources": []}' };
   const reply = seen.said.includes(SEARCH_RESULT)
-    ? { text: `Read: ${seen.files || 'nothing'}`, sources: [] }
+    ? { text: `Read: ${seen.files || 'nothing'} [1]`, sources: [quotedPage(DOCUMENT.docId, 1, '1.25x.')] }
     : { tool: 'search', what: 'documents', query: 'ratio' };
   if (!seen.tools) return { text: JSON.stringify(reply) };
   const { tool, ...args } = reply;

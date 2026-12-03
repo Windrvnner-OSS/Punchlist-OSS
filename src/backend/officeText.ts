@@ -1,14 +1,22 @@
 /**
  * The text of a Word (.docx, .docm) or PowerPoint (.pptx, .pptm) file, read straight from the file with no converter.
  * Such a file is a zip of XML parts: Word's text is in word/document.xml and its header, footer, footnote and endnote
- * parts, PowerPoint's in one part per slide. This is for indexing only: what a document is found by. Its pages are
- * made by the converter when it is first sent to the model service or opened, so that the cited page and the page
- * shown are the same page.
+ * parts, PowerPoint's in one part per slide. Indexing uses this text, and Word quote checks can use it too.
+ * Quotes from .doc and .rtf use the converter's text when Word quotes are checked against the document.
+ * The converter still makes the pages sent to the model service and shown in the viewer.
  *
  * Word's tracked changes are read as accepted: inserted text counts, deleted text does not. Its pages show them as
  * markup, deleted words included, so a word found only in deleted text is shown on a page but is not in this index.
  */
+import { control } from '../control';
 import { UnzipTooLarge, endOfDirectory, inflateWithin, unzipLimitBytes } from './zipParts';
+
+export const WORD_XML = /\.doc[xm]$/i;
+export const WORD_OLD = /\.(doc|rtf)$/i;
+
+/** Word quotes can be matched against the file itself or its converted page. */
+export const usesWordQuoteText = (name: string): boolean =>
+  (WORD_XML.test(name) || WORD_OLD.test(name)) && control.quotes.wordText === 'document';
 
 /** the files whose text is read this way; older formats (.doc, .ppt, .rtf) are still converted at indexing */
 export const DIRECT = /\.(docx|docm|pptx|pptm)$/i;
@@ -68,7 +76,7 @@ function textOf(xml: string, textTag: string, paraTag: string): string {
 export interface OfficeText { text: string; first: string; tracked: number }
 
 /** Read the text of a .docx or .pptx file. Throws when the file cannot be read (damaged, or locked with a password, which makes it no zip). */
-export function officeText(bytes: Uint8Array, name: string): OfficeText {
+export function officeText(bytes: Uint8Array, name: string, requireCompleteWord = false): OfficeText {
   if (/\.ppt[xm]$/i.test(name)) {
     const parts = unzip(bytes, (n) => /^ppt\/slides\/slide\d+\.xml$/.test(n));
     const slides = [...parts].sort((a, b) => +a[0].replace(/\D/g, '') - +b[0].replace(/\D/g, '')).map(([, x]) => textOf(x.toString('utf8'), 'a:t', 'a:p'));
@@ -79,6 +87,10 @@ export function officeText(bytes: Uint8Array, name: string): OfficeText {
   const doc = parts.get('word/document.xml');
   if (!doc) throw new Error('not a Word document');
   const xml = doc.toString('utf8');
+  // A truncated Word body can otherwise look like a readable document with no matching text.
+  if (requireCompleteWord && /<w:document[\s>]/.test(xml) && !/<\/w:document\s*>/.test(xml)) {
+    throw new Error('a truncated Word document');
+  }
   // text moved away keeps its words in w:t at the old place: as accepted, only the new place has them
   const words = (part: string) => textOf(part.replace(/<w:moveFrom\b[^>]*>[\s\S]*?<\/w:moveFrom>/g, ''), 'w:t', 'w:p');
   const text = words(xml);

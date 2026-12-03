@@ -140,10 +140,10 @@ function AnswerText({ answer, plain, whole, deal, onOpen }: {
   const store = useStore();
   const state = useAppState();
   if (answer.sources?.length) return <Cited text={plain} sources={answer.sources} whole={whole} onOpen={onOpen} />;
-  if (!deal) return <p>{plain}</p>;
+  if (!deal) return <p><Cited text={plain} sources={[]} /></p>;
   const sideFinding = state.ui.side?.kind === 'finding' ? state.ui.side.id : undefined;
   return (
-    <Brief paragraphs={[answer.text]} deal={deal} marked={sideFinding}
+    <Brief paragraphs={[answer.text]} marked={sideFinding}
       onFinding={(finding) => store.ui({ side: { kind: 'finding', id: finding.id } })} />
   );
 }

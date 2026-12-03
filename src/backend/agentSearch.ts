@@ -55,8 +55,9 @@ export async function search(run: AgentRun, what: What, query: string, page = 1)
   if (what === 'qa' || what === 'all') await searchQuestions(run, asked, report);
   const found = report.found.length ? { found: report.found } : {};
   Object.assign(step, { result: report.said.join(' · '), done: true }, found);
-  const result = `You searched ${LABEL[what]} for ${quoted(query)}.\n${report.out.join('\n')}`;
-  const noSuchPage = page > 1 && asked.shown === 0;   // a later page that lists nothing in any kind is not there
+  const noSuchPage = page > 1 && asked.shown === 0;
+  const searched = noSuchPage ? `\n${asData(query)}\n` : quoted(query);
+  const result = `You searched ${LABEL[what]} for ${searched}.\n${report.out.join('\n')}`;
   if (!noSuchPage) return result;
   run.searched.delete(key);   // a declined call is not "made already": asked again, it is declined again
   return run.refuse(result);

@@ -401,13 +401,6 @@
   {
     "file": "src/ui/findings.tsx",
     "kind": "list",
-    "line": "const open = () => { if (onFinding) onFinding(f); else location.hash = findingHref(f).slice(1); };",
-    "count": 1,
-    "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/findings.tsx",
-    "kind": "list",
     "line": "const out = c?.left ? [c.left.items ? n(c.left.items, 'checklist item', 'checklist items') : '', c.left.findings ? n(c.left.findings, 'finding', 'findings') : ''].filter(Boolean).join(' and ') : '';",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."

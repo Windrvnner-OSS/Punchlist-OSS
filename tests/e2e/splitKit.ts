@@ -17,6 +17,7 @@ import {
   listed,
   nth,
 } from '../backend/reviewKit';
+import { quotedPage } from '../backend/citedReplyKit';
 import type { Timing, nodeAi } from '../../src/backend/ai';
 import { view, type RLine } from '../../src/backend/rounds';
 import { signedOut } from '../../src/backend/signInToken';
@@ -99,7 +100,16 @@ export function model(script: Script = {}) {
     if (items.length) return JSON.stringify({ items: items.map((it) => { const n = numOf(it.text);
       if (sc.weak?.(n, c.model)) return { id: it.tag, result: 'nonsense' };
       if (c.model === 'fast' && sc.doubt?.(n)) return { id: it.tag, result: 'more', need: 'another report' };
-      if (sc.finding?.(n, c.model)) return { id: it.tag, result: 'finding', title: `Clause ${n} differs between the documents`, workstream: 'Legal', body: ['One says this. [1] The other says that. [2]'], next: 'Ask.', sources: [{ doc: ref(1), page: 1 }, { doc: ref(1), page: 2 }] };
+      if (sc.finding?.(n, c.model)) return {
+        id: it.tag,
+        result: 'finding',
+        title: `Clause ${n} differs between the documents`,
+        workstream: 'Legal',
+        body: ['One says this. [1] The other says that. [2]'],
+        next: 'Ask.',
+        // The PDF fixture adds its page label to the text on each page.
+        sources: [quotedPage(ref(1), 1, 'page 1'), quotedPage(ref(1), 2, 'page 2')],
+      };
       return c.prompt.includes('Add "where"') ? { id: it.tag, result: 'ok', where: [{ doc: ref(1), page: 1, quote: 'in order' }] } : { id: it.tag, result: 'ok' }; }) });
     return JSON.stringify({ text: 'ok', sources: [] });
   });

@@ -1,6 +1,7 @@
 // @vitest-environment node
 // The chat agent's tool for adding pasted questions: offered only when the app supplies the check, handed the model's
 // list as it gave it, and its result (counts, never the questions) reaches the model on its next turn.
+import { expectFencedEvidence } from './fence';
 import { expect, it } from 'vitest';
 import { chatAgent } from '../../src/backend/agent';
 import type { AgentKit, Ask } from '../../src/backend/agentKit';
@@ -48,7 +49,8 @@ it('offers the tool only where the app says what the person pasted', async () =>
   expect(withIt.prompts[0].system).toContain('add_questions');
   expect(without.prompts[0].system).not.toContain('add_questions');
   const refused = await run([{ tool: 'add_questions', questions: [PASTE[0]] }]);
-  expect(refused.prompts[1].prompt).toContain('There is no tool "add_questions"');
+  expect(refused.prompts[1].prompt).toContain('There is no tool');
+  expectFencedEvidence(refused.prompts[1].prompt, 'add_questions');
   const unknown = await run([{ tool: 'nothing' }], [PASTE.join('\n')]);
   expect(unknown.prompts[1].prompt).toContain('"brief" or "add_questions", or answer');
   expect(withIt.answered.ok && withIt.answered.value.questions).toBeUndefined();

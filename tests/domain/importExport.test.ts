@@ -119,6 +119,31 @@ describe('prepareImport', () => {
     expect(JSON.stringify(sheet)).not.toContain('adoe');
     expect(sheet[1]).toContain('Sponsor counsel'); expect(sheet[1].at(-1)).toBe('AI draft, accepted on 2026-11-09');
   });
+  it.each([
+    ['', undefined],
+    ['Schedule [absent] applies. ', 24],
+  ] as const)('omits generated absence annotations from a Q&A export with prefix %j', (prefix, prefixLength) => {
+    const at = '2026-11-09T10:00:00.000Z';
+    const q = Question.parse({
+      id: 'q_01HZZZZZZZZZZZZZZZZZZZZZZB',
+      dealId: 'd_01HZZZZZZZZZZZZZZZZZZZZZZZ',
+      rev: 1,
+      createdAt: at,
+      updatedAt: at,
+      n: 2,
+      text: 'What is the ratio and reset date?',
+      status: 'answered',
+      response: prefix + 'The ratio is 1.35x. [1] The reset date is unknown. [absent]',
+      provenance: {
+        origin: 'ai', actor: 'adoe', at,
+        sources: [{
+          doc: 'Credit Agreement.pdf', docId: 'credit', loc: 'p. 14', draftCitationPrefixLength: prefixLength,
+        }],
+      },
+    });
+    const [headings, row] = questionsSheet([q]);
+    expect(row[headings.indexOf('Response')]).toBe(prefix + 'The ratio is 1.35x. [1] The reset date is unknown.');
+  });
   it('a findings export names no one in the app: not who reviewed a finding', () => {
     const f = {
       title: 'Lock-up differs',

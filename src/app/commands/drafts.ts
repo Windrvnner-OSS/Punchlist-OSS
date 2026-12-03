@@ -5,6 +5,7 @@
  * so a late or superseded response can never land on a question that moved on. A draft remembers
  * the wording it answered; once the wording changes it is stale and can only be redrafted or discarded.
  */
+import { withoutAbsentMarkers } from '../../domain/cite';
 import { settled } from '../settled';
 import { TEXT_MAX } from '../../domain/importExport';
 import { z } from 'zod';
@@ -157,7 +158,8 @@ export const AcceptDraft = define({
       if (input.over !== undefined && q.response !== input.over) return fail(changedElsewhere('conflict'));
       const linked = q.linkedFinding ? state.findings[q.linkedFinding] : undefined;
       const prov = { origin: 'ai' as const, sources: q.draft.sources, actor: ctx.actor, at: ctx.at };
-      const r1 = setResponse(q, q.draft.text, prov, linked, { at: ctx.at, actor: ctx.actor });
+      const response = withoutAbsentMarkers(q.draft.text, q.draft.sources);
+      const r1 = setResponse(q, response, prov, linked, { at: ctx.at, actor: ctx.actor });
       if (!r1.ok) return r1;
       const withResp: Question = { ...r1.value.question.record, respondedBy: ctx.firm, responded: localYmd(ctx.at) };
       // Only an open question is marked Answered. One a person closed while it was being drafted keeps the status they

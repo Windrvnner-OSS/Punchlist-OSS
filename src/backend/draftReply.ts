@@ -1,4 +1,4 @@
-import { markerPieces } from '../domain/cite';
+import { CITATION_MARKER, markerPieces } from '../domain/cite';
 import type { Source } from '../domain/model';
 
 /**
@@ -6,7 +6,7 @@ import type { Source } from '../domain/model';
  * The final sentence has no separator after it. The split keeps each separator (a space, a line break or a blank line),
  * so a draft's paragraphs stay as the model wrote them.
  */
-const SENTENCE_END = /(?<=[.!?](?:\s*\[\d+\])*)(\s+)(?!\[)/;
+const SENTENCE_END = new RegExp(String.raw`(?<=[.!?](?:\s*${CITATION_MARKER})*)(\s+)(?!\s|\[)`);
 
 /**
  * Take the model's credits to earlier responses out of its draft (#286).
@@ -35,7 +35,7 @@ export function withoutDraftCredits(
     renumber.set(ref, renumber.size + 1);
     return true;
   });
-  const renumbered = markerPieces(text, reply.sources.length)
+  const renumbered = markerPieces(text, reply.sources.length, true)
     .map((piece) => (piece.ref === undefined ? piece.text : `[${renumber.get(piece.ref)}]`))
     .join('');
   return { text: renumbered, sources };

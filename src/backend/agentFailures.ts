@@ -4,6 +4,8 @@
  * its last.
  */
 
+import { asData } from './documentData';
+
 /** what the model is told when a call is refused for the second time, and what the last turn says */
 export const FAILED_TWICE = 'The same call failed twice: no more tools will be used.';
 
@@ -33,5 +35,5 @@ export class ToolFailures {
 
 /** what the model is told when the arguments of its call could not be read as one JSON object */
 export const unreadableCall = (called: unknown) =>
-  `The arguments of your call to "${String(called ?? '')}" could not be read as one JSON object: send the call again `
-  + 'with valid arguments.';
+  `The arguments of your call could not be read as one JSON object. Tool name:\n${asData(String(called ?? ''))}\n`
+  + 'Send the call again with valid arguments.';

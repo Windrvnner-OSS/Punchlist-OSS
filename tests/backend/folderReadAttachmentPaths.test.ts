@@ -3,6 +3,7 @@ import { describe, it, expect } from 'vitest';
 import { ATTACHED } from '../../src/backend/roomPath';
 import { namedUngiven } from './reviewKit';
 import { ask, attached, doc, setup } from './folderReadKit';
+import { quoted } from './aiKit';
 
 describe('a file attached in the app, in a folder read (#1678)', () => {
   it('names an unavailable clean draft by handle in the batch prompt when its path is shared', async () => {
@@ -40,7 +41,7 @@ describe('a file attached in the app, in a folder read (#1678)', () => {
     const noticeHandle = home ? `${dealId}/${notice.docId}` : notice.docId;
     const wrong = `${wrongDealId}/${clean.docId}`;
     const mention = `See the clean draft ${handle}.`;
-    const reply = { text: `${mention} [1]`, sources: [{ doc: noticeHandle, page: 1 }] };
+    const reply = { text: `${mention} [1]`, sources: [quoted({ doc: noticeHandle, page: 1 })] };
     const s = setup(records, (call, turn) => turn === 1
       ? { tool: 'folder', folder: 'Attachments' }
       : turn === 2 && call.prompt.includes(mention) ? reply : { text: 'Finished.', sources: [] }, {
@@ -81,8 +82,8 @@ describe('a file attached in the app, in a folder read (#1678)', () => {
       ? { tool: 'folder', folder: 'Attachments' }
       : { text: 'Finished.', sources: [] }, {
       reads: (_call, turn) => turn === 1
-        ? { text: `No changes to ${handle}.`, sources: [] }
-        : { text: 'No changes.', sources: [] },
+        ? { text: `No changes to ${handle}. [absent]`, sources: [] }
+        : { text: 'No changes. [absent]', sources: [] },
       docs: {
         attachedRoom: () => 'Attachments',
         records: () => records,

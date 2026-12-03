@@ -12,6 +12,7 @@ export type Seen =
   | { kind: 'none'; need: string }
   | {
     kind: 'weak'; why: string; said?: unknown; reason?: string;
+    beforeCorrection?: Extract<Seen, { kind: 'ok' | 'finding' }>;
     /** cut off or too long even alone: not asked again in this look */
     last?: boolean;
     /** not asked at all: asked again as a first look */

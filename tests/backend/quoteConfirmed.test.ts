@@ -1,5 +1,5 @@
 // @vitest-environment node
-// A cited quote is confirmed when it is on the cited page; the flag is stored with the source it belongs to.
+// Quote flags survive storage and PDF citations retain their quoted text.
 import { describe, it, expect } from 'vitest';
 import type { AiDocs } from '../../src/backend/ai';
 import { setup, doc, val, deal, itemsIn, OK, LISTED_ID, type Call } from './reviewKit';
@@ -13,37 +13,51 @@ const list = () => ({
 const PAGE = 'As the item requires. The margin is SOFR + 2.5%.';
 
 /** a first pass whose first item quotes `first` and second item quotes `second`, both on page 1 */
-async function run(first: string, second: string, pageText: NonNullable<AiDocs['pageText']>) {
-  const quotes = [first, second];
+async function run(
+  first: string,
+  second: string,
+  pageText: NonNullable<AiDocs['pageText']>,
+  document = DOC,
+) {
+  const quotes = new Map([[list().broad[0].text, first], [list().broad[1].text, second]]);
   const answer = (c: Call) => ({
-    items: itemsIn(c).map((it, i) => {
-      return { id: it.tag, ...OK(c), where: [{ doc: DOC.docId, page: 1, quote: quotes[i] }] };
-    }),
+    items: itemsIn(c).map((it) => ({
+      id: it.tag, ...OK(c), where: [{ doc: document.docId, page: 1, quote: quotes.get(it.text) }],
+    })),
   });
   const s = setup(answer,
-    { d1: [DOC] }, { checklist: list, pageText });
+    { d1: [document] }, { checklist: list, pageText });
   await deal(s.repo);
   val(await s.ai.firstPass('d1'));
   return val(await s.ai.checklist('d1'));
 }
 
 describe('a checklist item settled on a quote', () => {
-  it('stores the flag when the quote is on the page, and only then, leaving both satisfied', async () => {
-    const rows = await run('The margin is SOFR + 2.5%.', 'The margin is SOFR + 3%.', async () => PAGE);
+  it('keeps PDF quotes, flags a missing quote, and leaves both items satisfied', async () => {
+    const rows = await run('The margin is SOFR + 2.5%.', '', async () => PAGE);
     expect(rows.map((r) => r.result)).toEqual(['satisfied', 'satisfied']);
-    expect(rows[0].sources?.[0]).toMatchObject({ quote: 'The margin is SOFR + 2.5%.', quoteConfirmed: true });
+    expect(rows[0].sources?.[0]).toMatchObject({ quote: 'The margin is SOFR + 2.5%.' });
+    expect(rows[0].sources?.[0].quoteConfirmed).toBeUndefined();
+    expect(rows[0].sources?.[0].quoteUnconfirmed).toBeUndefined();
     expect(rows[1].sources?.[0].quoteConfirmed).toBeUndefined();
-    expect(rows[1].sources?.[0].quote).toBe('The margin is SOFR + 3%.');
+    expect(rows[1].sources?.[0].quoteUnconfirmed).toBe(true);
+  });
+  it('stores exact matches and misses for a readable Word document', async () => {
+    const exact = 'The margin is SOFR + 2.5%.';
+    const different = 'The margin is SOFR + 3%.';
+    const rows = await run(exact, different, async () => PAGE, doc(1, 'Agreement.docx'));
+    expect(rows[0].sources?.[0]).toMatchObject({ quote: exact, quoteConfirmed: true });
+    expect(rows[1].sources?.[0]).toMatchObject({ quote: different, quoteUnconfirmed: true });
   });
   it('leaves the flag off, and the item satisfied, while the page cannot be read', async () => {
-    const rows = await run('The margin is SOFR + 2.5%.', 'x', async () => null);
+    const rows = await run('The margin is SOFR + 2.5%.', 'x', async () => null, doc(1, 'Agreement.docx'));
     expect(rows[0]).toMatchObject({ result: 'satisfied' });
     expect(rows[0].sources?.[0].quoteConfirmed).toBeUndefined();
   });
 });
 
 describe('an answer citing a quote', () => {
-  it('flags the source whose quote is on the cited page, and no other', async () => {
+  it('keeps present PDF quotes unchecked', async () => {
     const turn = (c: Call): unknown => {
       if (/^This is turn 1 of at most /m.test(c.prompt)) return { tool: 'search', what: 'documents', query: 'margin' };
       if (!/^This is turn \d+ of at most /m.test(c.prompt)) return { text: 'ok', sources: [] };
@@ -58,7 +72,17 @@ describe('an answer citing a quote', () => {
     await deal(s.repo);
     const asked = await s.ai.answer({ dealId: 'd1', message: 'What is the margin?', history: [], model: 'thorough' });
     const r = val(asked);
-    expect(r.sources.map((x) => x.quoteConfirmed)).toEqual([true, undefined]);
+    expect(r.sources.map((x) => x.quoteConfirmed)).toEqual([undefined, undefined]);
+    expect(r.sources.map((x) => x.quoteUnconfirmed)).toEqual([undefined, undefined]);
     expect(r.sources.map((x) => x.quote)).toEqual(['The margin is SOFR + 2.5%.', 'not there']);
   });
+});
+
+it.each(['ppt', 'pptx'])('keeps present PowerPoint quotes unchecked in .%s', async (extension) => {
+  const rows = await run('The margin is SOFR + 2.5%.', 'not there', async () => PAGE, doc(1, `Deck.${extension}`));
+  expect(rows[0].sources?.[0].quoteConfirmed).toBeUndefined();
+  expect(rows[0].sources?.[0].quoteUnconfirmed).toBeUndefined();
+  expect(rows[1].sources?.[0]).toMatchObject({ quote: 'not there', loc: 'p. 1' });
+  expect(rows[1].sources?.[0].quoteConfirmed).toBeUndefined();
+  expect(rows[1].sources?.[0].quoteUnconfirmed).toBeUndefined();
 });

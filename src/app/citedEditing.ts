@@ -1,4 +1,4 @@
-import { markerPieces } from '../domain/cite';
+import { markerPieces, withoutAbsentMarkers } from '../domain/cite';
 import { graphemes } from '../domain/graphemes';
 import { TEXT_MAX } from '../domain/importExport';
 
@@ -11,7 +11,8 @@ export function citedRoom(text: string, selected: string): number {
  * what the box still has room for: whole characters only, so a letter or an emoji is never cut in half, and no
  * citation divided: one cut short is left out, while any other bracket (a literal "[" or "[1") stays (#343)
  */
-export function fitTo(text: string, room: number, sourceCount: number): string {
+export function fitTo(markedText: string, room: number, sourceCount: number): string {
+  const text = withoutAbsentMarkers(markedText);
   if (text.length <= room) return text;
   let end = 0;
   for (const letter of graphemes(text)) {

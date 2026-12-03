@@ -1,0 +1,117 @@
+// @vitest-environment node
+import { expect, it } from 'vitest';
+import { deal, doc, setup, val, type Call } from './reviewKit';
+
+it.each([
+  [2, 'empty'],
+  [2, 'partial'],
+  [2, 'hollow'],
+  [2, 'duplicate issue'],
+  [2, 'title without body'],
+  [2, 'unopenable page'],
+  [2, 'moved page'],
+  [2, 'reworded copy of another issue'],
+  [2, 'complete'],
+  [120, 'partial'],
+  [120, 'hollow'],
+  [120, 'duplicate issue'],
+  [120, 'title without body'],
+  [120, 'unopenable page'],
+  [120, 'moved page'],
+  [120, 'reworded copy of another issue'],
+  [120, 'complete'],
+] as const)('report with %i issues handles a citation correction with %s content', async (count, correction) => {
+  const report = doc(201, 'Independent Engineer Report.pdf');
+  const exact = 'The report flags a missing consent.';
+  const issues = Array.from({ length: count }, (_, index) => ({
+    title: `Unresolved consent for parcel ${index + 1}`,
+    body: [`The independent engineer flagged an unresolved consent for parcel ${index + 1}. [1]`],
+    sources: [{ doc: report.docId, page: index ? 2 : 1, ...(index ? { quote: exact } : {}) }],
+  }));
+  const corrected = {
+    ...issues[0],
+    title: 'Construction consent remains open for parcel 1',
+    sources: [{ doc: report.docId, page: 1, quote: exact }],
+  };
+  const s = setup(() => ({}), { d1: [report] }, {
+    checklist: () => ({ broad: [], product: [], sector: [] }),
+  });
+  const reads: Call[] = [];
+  s.svc.reports = (call) => {
+    if (!call.prompt.includes('List every issue')) {
+      return JSON.stringify({ reports: [report.docId], unsure: [] });
+    }
+    reads.push(call);
+    const retry = {
+      empty: [],
+      partial: [corrected],
+      hollow: [corrected, { sources: issues[1].sources }, ...issues.slice(2)],
+      'duplicate issue': [corrected, corrected, ...issues.slice(2)],
+      'title without body': [corrected, { ...issues[1], body: undefined }, ...issues.slice(2)],
+      'unopenable page': [
+        corrected,
+        { ...issues[1], sources: [{ doc: report.docId, page: 999, quote: exact }] },
+        ...issues.slice(2),
+      ],
+      'moved page': [
+        corrected,
+        { ...issues[1], sources: [{ doc: report.docId, page: 3, quote: exact }] },
+        ...issues.slice(2),
+      ],
+      'reworded copy of another issue': [
+        issues[1],
+        { ...issues[1], body: [`${issues[1].body[0]} Reworded.`] },
+        ...issues.slice(2),
+      ],
+      complete: [corrected, ...issues.slice(1)],
+    }[correction];
+    return JSON.stringify({ advisor: 'Independent engineer', issues: reads.length === 1 ? issues : retry });
+  };
+  await deal(s.repo);
+  val(await s.ai.firstPass('d1'));
+  await s.ai.settled();
+  const rows = val(await s.repo.list('finding', 'd1')).map(({ envelope }) => envelope.data);
+  expect(rows).toHaveLength(count);
+  const first = correction === 'complete' ? corrected : issues[0];
+  expect(rows).toEqual(expect.arrayContaining([
+    expect.objectContaining({
+      title: first.title,
+      body: first.body,
+      sources: [expect.objectContaining(correction === 'complete' ? { quote: exact } : { quoteUnconfirmed: true })],
+    }),
+    ...issues.slice(1).map(({ title, body }) => expect.objectContaining({
+      title, body, sources: [expect.objectContaining({ quote: exact, loc: 'p. 2' })],
+    })),
+  ]));
+  expect(reads).toHaveLength(2);
+  expect(reads[1].prompt).toContain('Send the whole reply again');
+});
+
+it('keeps both issues that share a title when a citation correction repeats one of them reworded', async () => {
+  const report = doc(201, 'Independent Engineer Report.pdf');
+  const exact = 'The report flags a missing consent.';
+  const issue = (body: string, quote?: string) => ({
+    title: 'Missing consent',
+    body: [body],
+    sources: [{ doc: report.docId, page: 1, ...(quote ? { quote } : {}) }],
+  });
+  const s = setup(() => ({}), { d1: [report] }, { checklist: () => ({ broad: [], product: [], sector: [] }) });
+  let reads = 0;
+  s.svc.reports = (call) => {
+    if (!call.prompt.includes('List every issue')) return JSON.stringify({ reports: [report.docId], unsure: [] });
+    reads++;
+    const issues = reads === 1
+      ? [issue('Parcel 1 consent is missing. [1]'), issue('Parcel 2 zoning consent is missing. [1]', exact)]
+      : [
+        issue('Parcel 1 consent is missing, reworded. [1]', exact),
+        issue('Parcel 1 consent is missing, again. [1]', exact),
+      ];
+    return JSON.stringify({ advisor: 'Independent engineer', issues });
+  };
+  await deal(s.repo);
+  val(await s.ai.firstPass('d1'));
+  await s.ai.settled();
+  const rows = val(await s.repo.list('finding', 'd1'));
+  const bodies = rows.map(({ envelope }) => (envelope.data as { body: string[] }).body[0]);
+  expect(bodies).toContain('Parcel 2 zoning consent is missing. [1]');
+});

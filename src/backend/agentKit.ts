@@ -7,6 +7,8 @@ import type { ToolSpec } from './service';
 import type { QaRecord } from './qaRow';
 import type { ChangeShare } from './limits';
 import type { TreeKit } from './agentTreeKit';
+import type { CitationCheck } from './quoteCheck';
+import type { SendBack } from './reportTypes';
 
 /** a document a model was given, cited by its id (recordIds.ts `docHandle`, #1162) */
 export interface Sent { dealId: string; rec: DocRecord }
@@ -20,6 +22,12 @@ export interface Cited {
   cell?: unknown;
   sheet?: unknown;
   quote?: unknown;
+}
+/** Fitted display text and the original positions of citations that could not be placed. */
+export interface FittedAnswer {
+  text: string;
+  sources: Source[];
+  unplaced?: number[];
 }
 /**
  * Whether a reply, as its text, is one its caller cannot use however it reads, such as one naming a question id it was
@@ -56,7 +64,9 @@ export interface AgentKit {
    * ask and read one JSON object, repairing it once if need be; null when it cannot be read. Throws when the service
    * fails.
    */
-  askJson(input: Ask, keys: string[], shape: string): Promise<Record<string, unknown> | null>;
+  askJson(
+    input: Ask, keys: string[], shape: string, citations?: CitationCheck, complete?: SendBack['complete'],
+  ): Promise<Record<string, unknown> | null>;
   records(dealId: string): DocRecord[];
   /**
    * the documents in the folder a person named, in the order to read them for `what`; `near` are folders that are
@@ -90,7 +100,7 @@ export interface AgentKit {
     cited: Cited[] | undefined,
     sent: Sent[],
     withDeal: boolean,
-  ): Promise<{ text: string; sources: Source[] }>;
+  ): Promise<FittedAnswer>;
   /** a document's path from its deal's folder, as prompts show it */
   where(rec: DocRecord, dealId: string): string;
   /** each blackline of a deal, by id, with its clean draft: a blackline is read with its clean draft */
