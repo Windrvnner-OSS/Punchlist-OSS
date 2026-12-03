@@ -505,7 +505,8 @@ describe('more decisions', () => {
       (globalThis as any).__check = { unread: Array.from({ length: 12 }, (_, i) => `F${i}`) }; await m.store.checkEverything(a);
       expect(m.store.get().ui.toasts.at(-1)).toMatchObject({ text: 'Not complete · 12 folders could not be opened', more: 'Not complete: the folders F0, F1, F2, F3, F4 and 7 more could not be opened. Nothing to update' });
       // what has been read is shown from what the backend reports, and only once its first pass has run
-      await vi.waitFor(() => expect(m.store.get().progress[a]).toBeTruthy()); expect(m.store.get().progress[a].folders.every((f) => f.read <= f.files && f.coreRead <= f.core)).toBe(true);
+      await vi.waitFor(() => expect(m.store.get().progress[a]).toBeTruthy());
+      expect(m.store.get().progress[a].folders.every((folder) => folder.read <= folder.files)).toBe(true);
     } finally { delete (globalThis as any).__check; }
     // the checklist's items are listed once the Checklist page asks for them, agree with the counts, and are kept current after that
     const st = () => m.store.get(); expect(st().checklists[a]).toBeUndefined();

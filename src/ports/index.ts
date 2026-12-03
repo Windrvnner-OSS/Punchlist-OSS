@@ -364,7 +364,13 @@ export interface ChecklistRow {
  * items with no result yet.
  */
 export interface DealProgress {
-  folders: { folder: string; files: number; read: number; core: number; coreRead: number; /** files here that are copies of a document already counted (its first place), so not counted again */ copies?: number }[];
+  folders: {
+    folder: string;
+    files: number;
+    read: number;
+    /** Copies of documents already counted at their first place. */
+    copies?: number;
+  }[];
   checklist: { items: number; satisfied: number; findings: number; gaps: number; unsettled: number };
   /** other deals whose data rooms hold most of this deal's documents, the same files by content; `docs` of this deal's are there. Most first. */
   alsoIn?: { dealId: string; docs: number; of: number }[];

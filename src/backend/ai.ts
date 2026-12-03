@@ -4257,20 +4257,40 @@ export function nodeAi(o: AiOptions) {
      *
      * A document counts as read when it was given to the model in a check of a checklist item that came to a result
      * (satisfied, a finding or a gap). Being indexed is not being read, and neither is being described by the fast
-     * model. For each of the deal's folders: its documents, how many of them have been read, how many are core, and
-     * how many of the core ones have been read, and how many of its files are copies of a document counted elsewhere. For the checklist: how its items stand.
+     * model. For each folder, report distinct documents, how many were read, and copies counted elsewhere.
+     * For the checklist, report how its items stand.
      */
     progress: unreadChecks(async (dealId: string): Promise<Result<DealProgress>> => {
-        const all = await lines(dealId); const read = new Set<string>(); const latest = new Map<string, CheckLine>(); let done: string[] | undefined; let core: string[] = [];
+        const all = await lines(dealId);
+        const read = new Set<string>();
+        const latest = new Map<string, CheckLine>();
+        let done: string[] | undefined;
         const group = resultGroups(all);
-        for (const l of all) { if (l.item) { keep(latest, l, group); if (l.result && l.result !== 'unsettled') for (const id of l.docs ?? []) read.add(id); } else if (l.done) done = l.done.items; }
-        core = await coreOf(dealId);
-        const isCore = new Set(core); const folders = new Map<string, { folder: string; files: number; read: number; core: number; coreRead: number; copies?: number }>();
-        const entry = (folder: string) => { const f = folders.get(folder) ?? { folder, files: 0, read: 0, core: 0, coreRead: 0 }; folders.set(folder, f); return f; };
-        for (const r of o.docs.records(dealId)) {
-          const f = entry(r.folder); f.files++; if (read.has(r.docId)) f.read++; if (isCore.has(r.docId)) { f.core++; if (read.has(r.docId)) f.coreRead++; }
-          // a document's other places are copies: each is counted where it sits, and the document itself only at its first place
-          for (const c of r.copies ?? []) { const g = entry(c.folder); g.copies = (g.copies ?? 0) + 1; }
+        for (const line of all) {
+          if (line.item) {
+            keep(latest, line, group);
+            if (line.result && line.result !== 'unsettled') {
+              for (const id of line.docs ?? []) read.add(id);
+            }
+          } else if (line.done) {
+            done = line.done.items;
+          }
+        }
+        const folders = new Map<string, DealProgress['folders'][number]>();
+        const entry = (folder: string) => {
+          const counts = folders.get(folder) ?? { folder, files: 0, read: 0 };
+          folders.set(folder, counts);
+          return counts;
+        };
+        for (const record of o.docs.records(dealId)) {
+          const counts = entry(record.folder);
+          counts.files++;
+          if (read.has(record.docId)) counts.read++;
+          // Count each copy where it sits, and the document itself at its first place.
+          for (const copy of record.copies ?? []) {
+            const copyCounts = entry(copy.folder);
+            copyCounts.copies = (copyCounts.copies ?? 0) + 1;
+          }
         }
         const has = new Set(o.docs.records(dealId).map((r) => r.docId)); const items = (await shownItems(dealId, latest, done)).map(({ id }) => { const l = latest.get(id); return unmoored(l, (d) => has.has(d)) ? 'unsettled' : l?.result; }); const count = (r: Outcome) => items.filter((x) => x === r).length;
         const also = await alsoIn(dealId, o.docs.records(dealId));
