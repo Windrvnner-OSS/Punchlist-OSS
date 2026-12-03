@@ -316,10 +316,13 @@ These rules hold for every batch, in addition:
 Run `node scripts/socket-test-build.mjs` and
 `npx vitest run tests/desktop/localSocket.test.ts tests/desktop/socketFrames.test.ts`.
 Run `node scripts/host-build.mjs` to build the test host and `npx vitest run tests/desktop/hostConnect.test.ts`
-to test starting and attaching to it. Run
+to test starting and attaching to it. The desktop jobs run these builds and suites.
+Run `npx vitest run tests/desktop/hostLifecycle.test.ts tests/desktop/hostWork.test.ts` to exercise retirement,
+unattended work, and recovery using temporary homes. These suites use a private host fixture with an injected clock
+and a separate control socket for service barriers. The desktop jobs install LibreOffice before running Vitest.
+Run
 `npx vitest run tests/app/hostReplica.test.ts tests/app/hostReplicaValidation.test.ts tests/desktop/hostEcho.test.ts`
-to verify the view publisher, replica, and two private test peers. The desktop jobs run the host suites and
-check their Vitest reports for skips.
+to verify the view publisher, replica, and two private test peers.
 
 After `npm run desktop:build`, run `node tests/desktop/hostPaint.spec.mjs` for deterministic compositor and
 editor checks. The fixture requires Node.js 22.18 or later on the Node 22 release line for direct TypeScript imports.

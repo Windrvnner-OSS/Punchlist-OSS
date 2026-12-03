@@ -4,6 +4,7 @@
  * stop or a reload leaves nothing half-done.
  */
 import { z } from 'zod';
+import { draftEditRefusal, hasDraftEdit } from '../draftEditPresence';
 import { dealMissing, defineAction } from '../action';
 import { RequestDraft, canRequestDraft } from '../commands/drafts';
 import { dealQuestions } from '../state';
@@ -22,11 +23,20 @@ const SIGN_IN_POLL_MS = 500;
 export const eligibleForDraft = (q: Question) => canRequestDraft(q) && !q.response.trim()
   && (!q.draft || q.draft.status === 'failed' || isDraftStale(q));
 
-const stops = new Map<string, boolean>();
+const batchStops = new WeakMap<Store, Map<string, boolean>>();
+
+function stopsOf(store: Store): Map<string, boolean> {
+  const stops = batchStops.get(store);
+  if (stops) return stops;
+  const added = new Map<string, boolean>();
+  batchStops.set(store, added);
+  return added;
+}
 /** questions whose response a person is typing right now (the response field has focus): Draft all leaves them alone */
 export const typingIn = new Set<string>();
 
 export function stopDraftAll(store: Store, dealId: string) {
+  const stops = stopsOf(store);
   if (!stops.has(dealId)) return;
   stops.set(dealId, true);
   store.activity(({ batch }) => ({
@@ -47,9 +57,10 @@ function countDone(store: Store, dealId: string) {
  */
 async function waitForSignIn(store: Store, dealId: string): Promise<boolean> {
   let waited = false;
-  while (store.readOnly() && !stops.get(dealId)) {
+  const stops = stopsOf(store);
+  while (store.readOnly() && !store.quiescing && !stops.get(dealId)) {
     waited = true;
-    await new Promise((resolve) => setTimeout(resolve, SIGN_IN_POLL_MS));
+    await store.wait(SIGN_IN_POLL_MS);
   }
   return waited;
 }
@@ -61,7 +72,8 @@ type Tally = { refused: Set<string>; skipped: Set<string> };
 function stillToDraft(store: Store, dealId: string, question: Question, held: Held): Question | undefined {
   // a response typed or saved since the batch began is never replaced by a draft
   const now = store.get().questions[question.id];
-  if (now?.dealId !== dealId || !eligibleForDraft(now) || typingIn.has(question.id) || held(now)) return undefined;
+  if (now?.dealId !== dealId || !eligibleForDraft(now)) return undefined;
+  if (typingIn.has(now.id) || held(now) || hasDraftEdit(store, now)) return undefined;
   return now;
 }
 
@@ -74,6 +86,8 @@ async function askOne(store: Store, dealId: string, question: Question, tally: T
   if (!requested.ok && store.readOnly()) return false;
   if (requested.ok) {
     await store.settled(requested.value.opId);
+  } else if (requested.error === draftEditRefusal) {
+    tally.skipped.add(question.id);
   } else {
     tally.refused.add(question.id);   // refused (a paused deal, say): counted as failed, not lost
   }
@@ -82,7 +96,7 @@ async function askOne(store: Store, dealId: string, question: Question, tally: T
 
 // #1739: Hosted batches report skipped turns on sign-out so the host can drain its admitted work.
 function batchStopped(store: Store, dealId: string, pauseForSignIn: boolean) {
-  return stops.get(dealId) || (!pauseForSignIn && !!store.readOnly());
+  return store.quiescing || stopsOf(store).get(dealId) || (!pauseForSignIn && !!store.readOnly());
 }
 
 /** A worker: takes questions off the queue until it is empty or the batch is stopped. */
@@ -102,7 +116,7 @@ async function work(
       continue;
     }
     // after a wait (hours, it may be), the question is looked at again: another PC may have answered or drafted it
-    if (pauseForSignIn && ((await waitForSignIn(store, dealId)) || stops.get(dealId))) {
+    if ((pauseForSignIn && await waitForSignIn(store, dealId)) || batchStopped(store, dealId, pauseForSignIn)) {
       queue.unshift(question);
       continue;
     }
@@ -130,9 +144,16 @@ function entriesOf(store: Store, todo: Question[], tally: Tally): DraftAllEntry[
  * The batch itself. `held`: a question whose response box holds text that is not saved, which a draft would hide: it
  * is left alone too. The batch the window shows ends here, however the run ends.
  */
-export async function runDraftAll(
+export function runDraftAll(
   store: Store, dealId: string, held: Held = () => false, pauseForSignIn = true,
 ): Promise<Result<DraftAllEntry[]>> {
+  return store.track(draftBatch(store, dealId, held, pauseForSignIn));
+}
+
+async function draftBatch(
+  store: Store, dealId: string, held: Held, pauseForSignIn: boolean,
+): Promise<Result<DraftAllEntry[]>> {
+  const stops = stopsOf(store);
   if (stops.has(dealId)) return fail(rejected('A draft batch is already running for this deal'));
   stops.set(dealId, false);
   try {

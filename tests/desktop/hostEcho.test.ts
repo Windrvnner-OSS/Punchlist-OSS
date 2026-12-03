@@ -286,7 +286,7 @@ async function deleteAndRestore(host: EchoHost, caller: Caller, socket: SocketCl
 async function exerciseConversationAndSwitch(
   host: EchoHost, caller: Caller, socket: SocketClient, options: ReturnType<typeof fixture>, dealId: string,
 ) {
-  await fixtureCall(host, 'thread', dealId);
+  await fixtureCall(host, 'seed echo thread', dealId);
   const threaded = await converged(host, caller, socket);
   expect(Object.values(threaded.view.buckets.threads).flat()).toEqual(expect.arrayContaining([
     expect.objectContaining({ text: 'Exact conversation response', state: 'done' }),

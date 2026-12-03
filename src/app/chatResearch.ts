@@ -11,14 +11,15 @@ const FOLLOW_MS = 700;
  * rejects is a poll that found nothing: the next one asks again (#1632).
  */
 export async function followResearch(
+  store: Store,
   poll: (runId: string) => Promise<Result<Research | null>>,
   runId: string,
   active: () => boolean,
   show: (research: Research) => void,
 ) {
-  while (active()) {
-    await new Promise((resolve) => setTimeout(resolve, FOLLOW_MS));
-    if (!active()) break;
+  while (!store.quiescing && active()) {
+    await store.wait(FOLLOW_MS);
+    if (store.quiescing || !active()) break;
     const polled = await settled(() => poll(runId));
     if (active() && polled.ok && polled.value) show(polled.value);
   }

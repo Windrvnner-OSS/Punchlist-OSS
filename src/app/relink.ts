@@ -45,32 +45,50 @@ function notice(store: Store, missing: number) {
   }
 }
 
+async function discoverFolders(store: Store, active: () => boolean, saveWake: (resume: () => void) => void) {
+  const until = store.now() + FOLDER_TIMING.wait;
+  while (active()) {
+    const result = await settled(() => store.services.docs.findFolders(dealIds(store)));
+    if (!active()) return;
+    if (result.ok && !toLocate(result.value)) {
+      store.activity({ missingFolders: null });
+      return;
+    }
+    if (store.now() >= until) {
+      if (result.ok) {
+        store.activity({ missingFolders: result.value });
+        notice(store, result.value.missing);
+      }
+      return;
+    }
+    await store.wait(FOLDER_TIMING.every, saveWake);
+  }
+}
+
 /**
  * What the app does as it opens: once the store is ready, look for the deals' folders until none is missing or the wait is
  * over, then say what is still missing. Nothing is shown during the wait. Call once, before `store.boot()`; returns the function that stops it.
  */
 export function lookForFolders(store: Store): () => void {
-  let started = false; let stopped = false; let timer: ReturnType<typeof setTimeout> | undefined;
-  const run = async () => {
-    const until = Date.now() + FOLDER_TIMING.wait;
-    for (;;) {
-      if (stopped) return;
-      const r = await settled(() => store.services.docs.findFolders(dealIds(store)));
-      if (stopped) return;
-      if (r.ok && !toLocate(r.value)) { store.activity({ missingFolders: null }); return; }
-      if (Date.now() >= until) {
-        if (!r.ok) return;                                    // the backend could not be asked: nothing is said about the folders
-        store.activity({ missingFolders: r.value });
-        notice(store, r.value.missing);
-        return;
-      }
-      await new Promise<void>((res) => { timer = setTimeout(res, FOLDER_TIMING.every); });
-    }
+  let started = false;
+  let stopped = false;
+  let wake = () => {};
+  const active = () => !stopped && !store.quiescing;
+  const saveWake = (resume: () => void) => { wake = resume; };
+  const start = () => {
+    if (started) return;
+    started = true;
+    off();
+    store.track(discoverFolders(store, active, saveWake));
   };
-  const start = () => { if (started) return; started = true; off(); void run(); };
   const off = store.subscribe((s) => { if (s.boot.stage === 'ready' && !started) queueMicrotask(start); });
   if (store.get().boot.stage === 'ready') start();
-  return () => { stopped = true; started = true; off(); clearTimeout(timer); };
+  return () => {
+    stopped = true;
+    started = true;
+    off();
+    wake();
+  };
 }
 
 export function openLocate(store: Store) {

@@ -81,7 +81,8 @@ it('publishes two successive research callbacks through the conversation workflo
   const { store } = made;
   const first = { steps: [], ms: 1 };
   const second = { steps: [], ms: 2 };
-  const follow = vi.spyOn(research, 'followResearch').mockImplementation(async (_poll, _runId, _active, show) => {
+  const follow = vi.spyOn(research, 'followResearch');
+  follow.mockImplementation(async (_store, _poll, _runId, _active, show) => {
     show(first);
     show(second);
   });
@@ -150,7 +151,7 @@ it('delivers two real research callbacks in order after installing their final v
   const publisher = createHostChanges(store, 'host');
   const { client, held, installing, installed, order } = heldResearchReplica(publisher);
   const reported = deferred<void>();
-  const follow = vi.spyOn(research, 'followResearch').mockImplementation(async (_poll, _id, _active, show) => {
+  const follow = vi.spyOn(research, 'followResearch').mockImplementation(async (_store, _poll, _id, _active, show) => {
     show({ steps: [], ms: 1 });
     show({ steps: [], ms: 2 });
     reported.resolve();

@@ -5,8 +5,8 @@ import { echoRequest } from './hostEchoProcess.mjs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-function fakeTime() {
-  let now = Number(process.env.PUNCHLIST_FIXTURE_TIME);
+export function fakeTime(start = Number(process.env.PUNCHLIST_FIXTURE_TIME)) {
+  let now = start;
   const timers = new Set();
   const schedule = (ms, run, repeat = false) => {
     const timer = { due: now + ms, ms, run, repeat };
@@ -37,7 +37,49 @@ export async function setup() {
   const control = socketMessages(socket);
   await once(socket, 'connect');
   const time = fakeTime();
-  return { control, time };
+  return { control, time, workCalls: { answers: 0, suggestions: 0, saves: 0 } };
+}
+
+function instrumentWork({ control, workCalls }, backend) {
+  if (process.env.PUNCHLIST_FIXTURE_WORK === 'chat') {
+    backend.ai.answer = async (request) => {
+      workCalls.answers++;
+      control.send('answer started', request);
+      await control.next('release answer');
+      const questions = process.env.PUNCHLIST_FIXTURE_HOLD_SUGGESTION
+        ? ['What reports are due quarterly?', 'When does the operating covenant start?'] : [];
+      return { ok: true, value: { text: 'The agreement covers operating costs.', sources: [], questions } };
+    };
+    backend.ai.suggestQuestion = async ({ questions }) => {
+      workCalls.suggestions++;
+      const ids = questions.map(({ id }) => id);
+      control.send('suggestion', ids);
+      if (process.env.PUNCHLIST_FIXTURE_HOLD_SUGGESTION) await control.next('release suggestion');
+      return { ok: true, value: ids };
+    };
+  }
+  if (process.env.PUNCHLIST_FIXTURE_WORK === 'log') {
+    const save = backend.qaLogs.save.bind(backend.qaLogs);
+    backend.qaLogs.save = async (args) => {
+      workCalls.saves++;
+      const result = await save(args);
+      control.send('log save', { args, result });
+      if (process.env.PUNCHLIST_FIXTURE_HOLD_BUSY_LOG && result.ok && result.value.status === 'later') {
+        await control.next('release busy log');
+      }
+      return result;
+    };
+  }
+  if (process.env.PUNCHLIST_FIXTURE_WORK === 'draft') {
+    const releaseAll = control.next('release all drafts');
+    backend.ai.draft = async ({ questionId, questionText }) => {
+      control.send('draft started', questionId);
+      if (questionText !== 'Which signed consents are already filed?') {
+        await Promise.race([control.next('release draft'), releaseAll]);
+      }
+      return { ok: true, value: { status: 'found', text: 'Drafted from the agreement.', sources: [] } };
+    };
+  }
 }
 
 export async function holdViewReply(fixture, frame) {
@@ -75,6 +117,7 @@ export function setupEchoPeer(control, host, createPeer) {
 
 export function instrumentBackend(fixture, backend, fail) {
   const { control, time, folder } = fixture;
+  instrumentWork(fixture, backend);
   const repo = backend.repo;
   const watch = repo.watch.bind(repo);
   repo.watch = (callback) => {
@@ -160,7 +203,7 @@ export async function storeRequest(runtime, [action, value]) {
     await store.loadAudit(value);
     return { ok: true, value: store.get().audit[value] };
   }
-  if (action === 'thread') {
+  if (action === 'seed echo thread') {
     const message = { id: 'echo-message', role: 'ai', text: '', state: 'pending', at: store.services.clock.now() };
     const key = `deal:${value}`;
     const question = { ...message, id: 'echo-question', role: 'me', text: 'Summarize the portfolio', state: 'done' };
@@ -197,7 +240,7 @@ async function caller() {
     home,
     platform: process.platform,
     places: () => ({ sharedPath: process.env.PUNCHLIST_FIXTURE_SHARED }),
-    soffice: () => process.execPath,
+    soffice: () => process.env.PUNCHLIST_FIXTURE_SOFFICE ?? process.execPath,
   };
   const connected = await connectOrStart(install, 'desktop');
   channel.send('bootstrap', connected.ok ? { ok: true, epoch: connected.value.epoch } : connected);

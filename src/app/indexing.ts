@@ -13,7 +13,16 @@ import type { DealProgress, FolderSearch } from '../ports';
 import type { State } from './state';
 import { control } from '../control';
 
-const active = new Set<string>();
+type Watchers = { active: Set<string>; wakers: Map<string, () => void> };
+const watching = new WeakMap<Store, Watchers>();
+
+function watchers(store: Store): Watchers {
+  const current = watching.get(store);
+  if (current) return current;
+  const state = { active: new Set<string>(), wakers: new Map<string, () => void>() };
+  watching.set(store, state);
+  return state;
+}
 
 /**
  * The deal's own folders with the backend's counts laid over them. The deal owns which folders it has and what
@@ -183,8 +192,8 @@ const said = (store: Store, dealId: string, why: string | null) => {
 export const RETRY = { first: control.timings.indexRetryFirst, max: control.timings.indexRetryMax };   // a copy tests may shorten
 export const retryWait = (n: number) => Math.min(RETRY.max, RETRY.first * 2 ** Math.min(n, 20));
 /** a wait between tries ends early when a person starts indexing themselves */
-const wakers = new Map<string, () => void>();
 async function sleep(store: Store, dealId: string, ms: number) {
+  const { wakers } = watchers(store);
   await store.wait(ms, (wake) => { wakers.set(dealId, wake); });
   wakers.delete(dealId);
 }
@@ -231,7 +240,7 @@ export async function beginIndexing(
     void watchIndexing(store, dealId, { wanted: folders, why });
     return r;
   }
-  wakers.get(dealId)?.(); // a wait between tries is over: it is running
+  watchers(store).wakers.get(dealId)?.(); // a wait between tries is over: it is running
   void watchIndexing(store, dealId);
   return r;
 }
@@ -282,54 +291,108 @@ export function watchIndexing(store: Store, dealId: string, opts: { wanted?: Fol
   return store.track(followIndexing(store, dealId, opts));
 }
 
-async function followIndexing(store: Store, dealId: string, opts: { wanted?: Folder[]; why?: Why }) {
-  if (active.has(dealId)) return; active.add(dealId);
-  let tries = 0; let lastGot = -1; let waitFirst = !!opts.wanted; let why: Why = opts.why ?? 'retry';
+/** Commit the finished run's counts before refreshing the page's review progress. */
+async function recordFinishedIndexing(store: Store, deal: Deal, polled: Folder[], log: string[]) {
+  const dealId = deal.id;
+  const folders = withProgress(deal.folders, polled);
+  const result = await store.dispatch(RecordIndexingProgress, { dealId, folders, log, done: true }, { quiet: true });
+  if (!result.ok) return false;
+  store.setIndexing(dealId, undefined);
+  store.forgetDrafts(dealId);
+  if (!store.quiescing) store.track(store.refreshProgress(dealId));
+  return true;
+}
+
+type IndexingRetry = { tries: number; lastGot: number; waitFirst: boolean; why: Why };
+type IndexingOptions = { wanted?: Folder[]; why?: Why };
+
+async function retryStoppedIndexing(
+  store: Store, deal: Deal, poll: { folders: Folder[]; why?: string }, options: IndexingOptions, retry: IndexingRetry,
+) {
+  const dealId = deal.id;
+  const unknown = !poll.folders.length;
+  // A run that finished elsewhere keeps its recorded progress.
+  if (deal.stage !== 'indexing') return false;
+  if (unknown && !options.wanted) {
+    stalled(store, dealId, true);
+    return false;
+  }
+  if (!unknown) store.setIndexing(dealId, { folders: poll.folders, log: deal.log });
+  said(store, dealId, poll.why ?? null);
+  const got = poll.folders.reduce((total, folder) => total + folder.indexed, 0);
+  if (retry.lastGot >= 0 && got > retry.lastGot) retry.tries = 0;
+  retry.lastGot = got;
+  if (retry.waitFirst) {
+    retry.waitFirst = false;
+    stalled(store, dealId, true);
+    waiting(store, dealId, retry.why);
+    await sleep(store, dealId, retryWait(retry.tries++));
+    return true;
+  }
+  const left = liveFolders(store.get(), deal).filter((folder) => folder.indexed < folder.files);
+  const folders = unknown ? options.wanted! : left.length ? left : deal.folders;
+  const started = await settled(() => store.services.docs.index(dealId, folders));
+  retry.waitFirst = true;
+  retry.why = !started.ok && away(started.error.kind) ? 'away' : 'retry';
+  if (started.ok) {
+    waiting(store, dealId, null);
+    stalled(store, dealId, false);
+  }
+  return true;
+}
+
+async function pollIndexing(store: Store, dealId: string, options: IndexingOptions, retry: IndexingRetry) {
+  const result = await settled(() => store.services.docs.poll(dealId));
+  const deal = store.get().deals[dealId];
+  if (!deal) return false;
+  // #1739: Record completed progress that the original backend already returned.
+  if (store.quiescing && !(result.ok && result.value.done && result.value.folders.length)) return false;
+  if (!result.ok) {
+    await store.wait(2000);
+    return true;
+  }
+  if (!result.value.folders.length || result.value.stopped) {
+    return retryStoppedIndexing(store, deal, result.value, options, retry);
+  }
+  return publishIndexingProgress(store, deal, result.value);
+}
+
+async function publishIndexingProgress(
+  store: Store, deal: Deal, progress: { folders: Folder[]; log: string[]; done: boolean },
+) {
+  const { folders, done } = progress;
+  waiting(store, deal.id, null);
+  said(store, deal.id, null);
+  const log = progress.log.length ? progress.log : deal.log;
+  store.setIndexing(deal.id, { folders, log });
+  if (done && await recordFinishedIndexing(store, deal, folders, log)) return false;
+  await store.wait(done ? 2000 : 600);
+  return true;
+}
+
+async function followIndexing(store: Store, dealId: string, options: IndexingOptions) {
+  const { active, wakers } = watchers(store);
+  if (active.has(dealId)) return;
+  active.add(dealId);
+  const retry = { tries: 0, lastGot: -1, waitFirst: !!options.wanted, why: options.why ?? 'retry' };
   try {
     while (!store.quiescing && store.get().deals[dealId]) {
-      const p = await settled(() => store.services.docs.poll(dealId));
-      if (store.quiescing || !store.get().deals[dealId]) return;
-      if (!p.ok) {
-        await store.wait(2000);
-        continue;
-      }
-      const d = store.get().deals[dealId];
-      const unknown = !p.value.folders.length;               // the backend here has no run for this deal and remembers none
-      if (unknown && !opts.wanted) { if (d.stage === 'indexing') stalled(store, dealId, true); return; }
-      if (unknown || p.value.stopped) {
-        if (d.stage !== 'indexing') return;                   // finished meanwhile, here or on another PC: this PC's stop point is not put back over it
-        if (!unknown) store.setIndexing(dealId, { folders: p.value.folders, log: d.log });      // how far it had got is shown
-        said(store, dealId, p.value.why ?? null);                                               // and what stopped it, when the backend says
-        const got = p.value.folders.reduce((a, f) => a + f.indexed, 0);
-        if (lastGot >= 0 && got > lastGot) tries = 0;         // the last run got further: the waits start short again
-        lastGot = got;
-        if (waitFirst) {
-          waitFirst = false;
-          stalled(store, dealId, true);
-          waiting(store, dealId, why);
-          await sleep(store, dealId, retryWait(tries++));
-          continue;
-        }
-        const left = liveFolders(store.get(), d).filter((f) => f.indexed < f.files);
-        const folders = unknown ? opts.wanted! : left.length ? left : d.folders;
-        const r = await settled(() => store.services.docs.index(dealId, folders));
-        waitFirst = true; why = !r.ok && away(r.error.kind) ? 'away' : 'retry';
-        if (r.ok) { waiting(store, dealId, null); stalled(store, dealId, false); }
-        continue;
-      }
-      waiting(store, dealId, null); said(store, dealId, null);   // it is running
-      const log = p.value.log.length ? p.value.log : d.log;
-      store.setIndexing(dealId, { folders: p.value.folders, log });
-      if (p.value.done) {
-        // finished: this is the one write. If it cannot be made now (the deal has two versions, or changed elsewhere), try again shortly.
-        const r = await store.dispatch(RecordIndexingProgress, { dealId, folders: withProgress(d.folders, p.value.folders), log, done: true }, { quiet: true });
-        if (r.ok) { store.setIndexing(dealId, undefined); store.forgetDrafts(dealId); void store.refreshProgress(dealId); return; }
-        await store.wait(2000);
-        continue;
-      }
-      await store.wait(600);
+      if (!await pollIndexing(store, dealId, options, retry)) return;
     }
-  } finally { active.delete(dealId); wakers.delete(dealId); waiting(store, dealId, null); said(store, dealId, null); }
+  } finally {
+    active.delete(dealId);
+    wakers.delete(dealId);
+    waiting(store, dealId, null);
+    said(store, dealId, null);
+  }
+}
+
+function wakeRemovedFolders(before: State['deals'], current: State['deals'], wakers: Map<string, () => void>) {
+  for (const [id, deal] of Object.entries(current)) {
+    if (before[id] && deal.folders.length < before[id].folders.length && wakers.has(id)) {
+      queueMicrotask(() => wakers.get(id)?.());
+    }
+  }
 }
 
 /**
@@ -340,6 +403,7 @@ async function followIndexing(store: Store, dealId: string, opts: { wanted?: Fol
  */
 export function followDeals(store: Store): () => void {
   let had = store.get().deals;
+  const { wakers } = watchers(store);
   const letGo = (id: string) => {
     if (store.get().deals[id]?.stage === 'indexing') return;          // it came back, or is being indexed again
     waiting(store, id, null); said(store, id, null); stalled(store, id, false);
@@ -354,7 +418,7 @@ export function followDeals(store: Store): () => void {
     // what this PC had shown of its own run is not shown over the finished deal
     for (const [id, d] of Object.entries(s.deals)) if (before[id]?.stage === 'indexing' && d.stage !== 'indexing') queueMicrotask(() => letGo(id));
     // a folder taken off a deal waiting to try its indexing again may have been what held it back: it looks at once
-    for (const [id, d] of Object.entries(s.deals)) if (before[id] && d.folders.length < before[id].folders.length && wakers.has(id)) queueMicrotask(() => wakers.get(id)?.());
+    wakeRemovedFolders(before, s.deals, wakers);
   });
 }
 
