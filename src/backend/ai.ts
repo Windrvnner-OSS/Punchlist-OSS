@@ -1393,7 +1393,13 @@ export function nodeAi(o: AiOptions) {
     return by;
   };
   /** a document as a list shows it: its full path, whether it is an earlier draft (with `dealId`), then its summary, or failing that the words it uses most */
-  const shown = (r: DocRecord, most = 12, dealId?: string) => { const newest = dealId ? earlier.get(dealId)?.get(r.docId) : undefined; return `${where(r)}${newest ? ` (an earlier draft; the newest is ${newest})` : ''}${r.summary ? ` — ${r.summary.replace(/\s+/g, ' ')}` : r.words?.length ? ` — words: ${r.words.slice(0, most).join(', ')}` : ''}`; };
+  const shown = (r: DocRecord, dealId?: string) => {
+    const newest = dealId ? earlier.get(dealId)?.get(r.docId) : undefined;
+    const draft = newest ? ` (an earlier draft; the newest is ${newest})` : '';
+    const description = r.summary ? ` — ${r.summary.replace(/\s+/g, ' ')}`
+      : r.words?.length ? ` — words: ${r.words.join(', ')}` : '';
+    return `${where(r)}${draft}${description}`;
+  };
 
   /**
    * A deal's core documents, most important first, worked out on this PC with no model and no cap (core.ts):
@@ -2246,7 +2252,7 @@ export function nodeAi(o: AiOptions) {
     redo?: Map<string, { why: string; said?: unknown }>;
     fix: boolean;
   };
-  type Checked = (Map<string, Seen> & { cut?: ChecklistItem[] }) | null;
+  type Checked = (Map<string, Seen> & { cut?: ChecklistItem[]; docs?: string[] }) | null;
   /** `check`, listing fewer tracked changes while a refusal as too long can be met that way (#1381) */
   const checkHandful = (
     items: ChecklistItem[], sent: Sent[], model: string, quick: boolean, redo: CheckHow['redo'], fix: boolean,
@@ -2263,6 +2269,7 @@ export function nodeAi(o: AiOptions) {
     // the folder of one of them stopped answering since they were chosen: the items are not settled on the rest
     if (lostSome(sent, got)) { const why = awayWhy(sent[0].dealId, sent.filter((x) => !got.includes(x)).map((x) => x.rec.docId)); return new Map(items.map((it) => [it.id, { kind: 'weak' as const, why, reason: why }])); }
     if (!got.length) return null; sent = got;
+    const out: NonNullable<Checked> = Object.assign(new Map<string, Seen>(), { docs: got.map((s) => s.rec.docId) });
     // a reply cut off at the length limit keeps the items that came back whole: the caller asks about the rest in smaller parts
     let reply: { items?: unknown } | null; let cut = false;
     try {
@@ -2272,16 +2279,15 @@ export function nodeAi(o: AiOptions) {
       reply = await askJson<{ items?: unknown }>(asked, ['items'], undefined, fix && !redo);
     }
     catch (e) { if (!isCutOff(e)) throw e; cut = true; reply = (e as { partial?: { items?: unknown } | null }).partial ?? null; }
-    if (cut && !reply) return Object.assign(new Map<string, Seen>(), { cut: items });
-    if (!reply || !reply.items || typeof reply.items !== 'object') return null;
+    if (cut && !reply) return Object.assign(out, { cut: items });
+    if (!reply || !reply.items || typeof reply.items !== 'object') return out;
     const all = checkRows(reply.items);
     const rows = cut ? all.slice(0, -1) : all;                                     // the last item before a cut may itself be cut short
     // a whole item before the cut that cites a document it was not given makes the reply unusable, as it does a whole
     // reply: the items are asked again, never kept without that citation (#1162)
-    if (cut && citesUnsent(rows, sent, false, where)) return null;
+    if (cut && citesUnsent(rows, sent, false, where)) return out;
     // likewise a whole item before the cut whose text runs over the target is asked for again, never stored
-    if (cut && overlongText(JSON.stringify(rows))) return null;
-    const out: Map<string, Seen> & { cut?: ChecklistItem[] } = new Map<string, Seen>();
+    if (cut && overlongText(JSON.stringify(rows))) return out;
     for (const r of rows) {
       const it = items.find((x) => x.id === r?.id);
       if (!it || out.has(it.id)) continue;
@@ -3277,12 +3283,8 @@ export function nodeAi(o: AiOptions) {
   async function verify(
     dealId: string, f: Raised, model: string, responses: string, named: string[], read: string[],
   ): Promise<{ stands: boolean } | null> {
-    // the arrivals named and the finding's own sources are all read, in calls of the width at most; the agent's reads
-    // only fill the room the last call has left (#1442)
     const own = f.sources.map((x) => x.docId).filter((x): x is string => !!x);
-    const must = recordsFor(dealId, [...named, ...own], Infinity);
-    const ids = [...must.map((r) => r.docId), ...read];
-    const all = recordsFor(dealId, ids, Math.max(width, Math.ceil(must.length / width) * width));
+    const all = recordsFor(dealId, [...named, ...own, ...read], Infinity);
     const looks: ({ stands: boolean } | null)[] = [];
     for (let at = 0; at < all.length; at += width) {
       const docs = await sendable(dealId, withClean(dealId, all.slice(at, at + width)));
@@ -3610,6 +3612,17 @@ export function nodeAi(o: AiOptions) {
     const room = new Map<string, { items: number; docs: number; stuck: number; whole?: boolean }>();
     /** by model, the documents the service refused as too long even alone, in this run: not sent to that model again (another model may take a longer request) */
     const tooLong = new Map<string, Set<string>>();
+    const missingArrival = (it: ChecklistItem, sent: ReadonlySet<string> | undefined) =>
+      named.get(it.id)?.some((id) => !sent?.has(id));
+    const leaveForArrival = (it: ChecklistItem) =>
+      note(it, 'unsettled', undefined, { why: 'A named arrival was not read.' });
+    /** Record the files sent on each handful of a check with named arrivals (#1162). */
+    const rememberSentDocs = (items: ChecklistItem[], docs: string[]) => {
+      for (const it of items) {
+        if (!named.get(it.id)?.length) continue;
+        readFor.set(it.id, new Set([...(readFor.get(it.id) ?? []), ...docs]));
+      }
+    };
     /**
      * What the model says of some items: an item left out had a reply that could not be read, or a call that failed. Only
      * a service that cannot be reached stops the run. The items go in parts that fit the service's limits (parts.ts): a
@@ -3621,7 +3634,7 @@ export function nodeAi(o: AiOptions) {
      * time, so no item is called a gap on documents it was not shown. A document too long even alone is left out for
      * the rest of the run, and an item still open that was given one is left weak, saying so, rather than called a gap.
      */
-    const ask = async (
+    const askHandfuls = async (
       items: ChecklistItem[], docs: DocRecord[], model: string, redo?: CheckHow['redo'], fix = true, quick = false,
     ): Promise<Map<string, Seen>> => {
       const out = new Map<string, Seen>(); const r = room.get(model) ?? { items: Infinity, docs: Infinity, stuck: 0 }; room.set(model, r);
@@ -3639,6 +3652,7 @@ export function nodeAi(o: AiOptions) {
           for (;;) {
             try {
               const seen = await checkHandful(part, sentOf(dealId, using), model, quick, redo, fix);
+              if (seen?.docs) rememberSentDocs(part, seen.docs);
               return { got: new Map(part.flatMap((it, k) => (seen?.has(it.id) ? [[k, seen.get(it.id)!] as const] : []))), ...(seen?.cut ? { cut: seen.cut.map((it) => part.indexOf(it)) } : {}) };
             } catch (e) {
               if (!isTooLong(e)) throw e;
@@ -3682,13 +3696,21 @@ export function nodeAi(o: AiOptions) {
       for (const it of items) { const o2 = open.get(it.id); if (out.has(it.id)) continue; if (unsent === docs.length || (unsent && o2)) out.set(it.id, weakLong); else if (o2) out.set(it.id, o2); }
       return out;
     };
+    const ask = (...args: Parameters<typeof askHandfuls>) => {
+      // A repaired reply must stand on the files sent in its own attempt (#1162).
+      for (const it of args[0]) if (named.get(it.id)?.length) readFor.delete(it.id);
+      return askHandfuls(...args);
+    };
     /**
      * Put some items to the standard model against a handful of documents. Those whose reply cannot be used are sent
      * back to it with what was wrong, to be put right; and those it fails twice go once to the thorough model. Returns
      * the items that say other documents would settle them, unless this is their last look.
      */
     const settle = async (items: ChecklistItem[], docs: DocRecord[], last: boolean): Promise<{ it: ChecklistItem; need: string }[]> => {
-      for (const it of items) { const had = readFor.get(it.id) ?? new Set<string>(); for (const r of docs) had.add(r.docId); readFor.set(it.id, had); }   // `docs` are documents that are in the store: see `work`
+      const docIds = docs.map((doc) => doc.docId);
+      for (const it of items) {
+        if (!named.get(it.id)?.length) readFor.set(it.id, new Set([...(readFor.get(it.id) ?? []), ...docIds]));
+      }
       const weakOne: Extract<Seen, { kind: 'weak' }> = { kind: 'weak', why: 'Your reply could not be read.' }; const seen = await ask(items, docs, m.standard);
       const lost = (x: Seen) => x.kind === 'weak' && isAway(x.reason);        // its documents' folder stopped answering: not the model's doing, so it is not asked again
       const again = (x: Seen) => x.kind === 'weak' && !x.last && !lost(x);         // cut off or too long even alone: asking again would be too
@@ -3704,6 +3726,10 @@ export function nodeAi(o: AiOptions) {
       const wanting: { it: ChecklistItem; need: string }[] = [];
       for (const it of items) {
         let s: Seen = seen?.get(it.id) ?? weakOne; if (again(s)) s = second?.get(it.id) ?? weakOne; if (again(s)) s = third?.get(it.id) ?? weakOne;
+        if (s.kind !== 'weak' && missingArrival(it, readFor.get(it.id))) {
+          await leaveForArrival(it);
+          continue;
+        }
         if (s.kind === 'ok') await note(it, 'ok', undefined, { where: s.where }); else if (s.kind === 'finding') await raise(it, s);
         else if (s.kind === 'none') { needOf.set(it.id, s.need); if (last) await note(it, 'gap'); else wanting.push({ it, need: s.need }); }
         else await note(it, 'unsettled', undefined, { why: s.reason ?? UNUSABLE_ON_IT });
@@ -3739,8 +3765,19 @@ export function nodeAi(o: AiOptions) {
       return { rounds, lost };
     };
     const byId = new Map(recs.map((r) => [r.docId, r]));
+    const indexed = (ids: Iterable<string>) => [...ids].map((id) => byId.get(id))
+      .filter((record): record is DocRecord => !!record);
     /** the documents a satisfied item, worded as it was, was settled on and that are here, the places it was settled on first */
-    const settledOn = (it: ChecklistItem): DocRecord[] => { const l = prior.get(it.id); return l?.result === 'ok' && l.text === it.text ? [...new Set((l.where ?? []).map((x) => x.docId))].map((id) => byId.get(id)).filter((r): r is DocRecord => !!r).slice(0, width) : []; };
+    const settledOn = (it: ChecklistItem): DocRecord[] => {
+      const line = prior.get(it.id);
+      if (line?.result !== 'ok' || line.text !== it.text) return [];
+      return indexed(new Set((line.where ?? []).map((source) => source.docId)));
+    };
+    const named = new Map(round?.pieces.filter(isItem).map((piece) => [itemOf(piece), piece.also ?? []]));
+    const ownWithArrivals = (it: ChecklistItem, docs: DocRecord[]) => {
+      const arrivals = named.get(it.id) ?? [];
+      return withClean(dealId, [...new Set([...docs, ...indexed(arrivals)])]);
+    };
     /**
      * The check agent (agentCheck.ts) finds the documents for items that have none recorded: it opens folders, searches
      * and reads, and answers each item. What it cites goes to the standard model (`settle`) as the check always did; a
@@ -3752,10 +3789,9 @@ export function nodeAi(o: AiOptions) {
       const size = control.limits.checkBatch;
       return Array.from({ length: Math.ceil(items.length / size) }, (_x, k) => items.slice(k * size, (k + 1) * size));
     };
-    /** the documents an answer cites, a handful of them, each with its clean draft */
+    /** the documents an answer cites, each with its clean draft */
     const citedBy = (where: Source[]) => {
-      const cited = [...new Set(where.map((x) => x.docId))].map((id) => byId.get(id));
-      return withClean(dealId, cited.filter((x): x is DocRecord => !!x).slice(0, width));
+      return withClean(dealId, indexed(new Set(where.map((source) => source.docId))));
     };
     /**
      * Items settled by the standard model on their own documents, in rounds that fit a handful. Given back: the items
@@ -3769,7 +3805,13 @@ export function nodeAi(o: AiOptions) {
       for (const [it, ids] of lost) await note(it, 'unsettled', undefined, { why: awayWhy(dealId, ids) });
       for (const r of rounds) {
         if (r.chosen.length && !r.docs.length) {
-          if (!last && !awayAmong(dealId, r.unsent)) { back.push(...r.items); continue; }
+          if (!last && !awayAmong(dealId, r.unsent)) {
+            for (const it of r.items) {
+              if (missingArrival(it, undefined)) await leaveForArrival(it);
+              else back.push(it);
+            }
+            continue;
+          }
           for (const it of r.items) await note(it, 'unsettled', undefined, { why: awayWhy(dealId, r.unsent) });
           continue;
         }
@@ -3813,7 +3855,8 @@ export function nodeAi(o: AiOptions) {
         }
         trailOf.set(it.id, r.trail);
         if (r.kind !== 'gap') {
-          own.set(it.id, citedBy(r.where));
+          const docs = citedBy(r.where);
+          own.set(it.id, named.get(it.id)?.length ? ownWithArrivals(it, docs) : docs);
           cited.push(it);
           continue;
         }
@@ -3845,11 +3888,14 @@ export function nodeAi(o: AiOptions) {
         return ids.length && ids.every((id) => byId.has(id)) ? ids.map((id) => byId.get(id)!) : [];
       };
       const start0 = (it: ChecklistItem) => (from.has(it.id) ? cited(it) : recorded ? settledOn(it) : []);
-      const own = new Map(todo.map((it) => [it.id, withClean(dealId, start0(it))] as const));
-      const start = todo.filter((it) => own.get(it.id)!.length);
+      const own = new Map(todo.map((it) => {
+        const baseline = named.get(it.id)?.length ? settledOn(it) : [];
+        return [it.id, ownWithArrivals(it, [...start0(it), ...baseline])] as const;
+      }));
+      const start = todo.filter((it) => own.get(it.id)!.length || named.get(it.id)?.length);
       const back = start.length ? await settleOwn(start, own, false) : [];
       for (const it of back) rejected.add(it.id);
-      await search([...todo.filter((it) => !own.get(it.id)!.length), ...back]);
+      await search([...todo.filter((it) => !own.get(it.id)!.length && !named.get(it.id)?.length), ...back]);
     };
     /** the result a look is compared with: an ok or a gap, worded as it was, every document it rests on still here */
     const baselineOf = (it: ChecklistItem) => {
@@ -3876,7 +3922,9 @@ export function nodeAi(o: AiOptions) {
       const writes: (() => Promise<void>)[] = [];
       /** one item looked at: `now` is what the look said ('none' for a gap, undefined when it could not be had) */
       const judge = (it: ChecklistItem, now: string | undefined, docs: string[], where?: Source[]) => {
-        const l = prior.get(it.id); const base = baselineOf(it); const result = lookResult(now);
+        const l = prior.get(it.id);
+        const base = baselineOf(it);
+        const result = lookResult(missingArrival(it, new Set(docs)) ? 'held' : now);
         const same = lookSame(base?.result, !l?.result, result);
         (same ? passed : flagged).push(it);
         const was = base ? { was: base.result } : {};
@@ -3884,20 +3932,31 @@ export function nodeAi(o: AiOptions) {
         const pass = result === 'ok' || result === 'gap';
         if (same && (record || !base) && pass) writes.push(() => passWritten(it, result, docs, where));
       };
-      // each satisfied item is looked at against the documents it was settled on; the others are searched for
-      const own = new Map(items.map((it) => [it.id, baselineOf(it) ? withClean(dealId, settledOn(it)) : []] as const));
+      // Read the baseline and named arrivals together before searching for other documents.
+      const own = new Map(items.map((it) => {
+        const baseline = named.get(it.id)?.length || baselineOf(it) ? settledOn(it) : [];
+        return [it.id, ownWithArrivals(it, baseline)] as const;
+      }));
       const open = items.filter((it) => !own.get(it.id)!.length);
       const { rounds, lost } = await sendOwn(items.filter((it) => own.get(it.id)!.length), own);
-      for (const [it] of lost) judge(it, undefined, []);
+      for (const [it] of lost) judge(it, named.get(it.id)?.length ? 'held' : undefined, []);
       for (const r of rounds) {
         if (r.chosen.length && !r.docs.length && !awayAmong(dealId, r.unsent)) { open.push(...r.items); continue; }   // as in `settleOwn`
         // a pause that a run of long items caused, while replies were coming back whole, is cleared for each new handful, as in `settle`
         const fast = room.get(m.fast); if (fast?.whole) fast.stuck = 0;
         const seen = r.docs.length ? await ask(r.items, r.docs, m.fast, undefined, true, true) : null;
-        for (const it of r.items) judge(it, seen?.get(it.id)?.kind, r.docs.map((x) => x.docId));
+        for (const it of r.items) {
+          const hasArrivals = !!named.get(it.id)?.length;
+          const docs = hasArrivals ? [...(readFor.get(it.id) ?? [])] : r.docs.map((x) => x.docId);
+          const reply = seen?.get(it.id);
+          const held = hasArrivals && reply?.kind === 'weak' && isAway(reply.reason);
+          judge(it, held ? 'held' : reply?.kind, docs);
+        }
       }
-      for (const it of open.filter(searched)) judge(it, 'none', prior.get(it.id)!.docs ?? []);
-      for (const part of batches(open.filter((it) => !searched(it)))) {
+      const searchable = open.filter((it) => !named.get(it.id)?.length);
+      for (const it of open.filter((it) => named.get(it.id)?.length)) judge(it, 'held', []);
+      for (const it of searchable.filter(searched)) judge(it, 'none', prior.get(it.id)!.docs ?? []);
+      for (const part of batches(searchable.filter((it) => !searched(it)))) {
         const out = await checkBatch(agentRun, part);
         for (const it of part) {
           const r = out.get(it.id)!;
@@ -3929,7 +3988,7 @@ export function nodeAi(o: AiOptions) {
     return ok({ about, recs, list, m, latest, prior, known, fresh, current, findings, closed, owned, hasFinding, why, stale, written, work, glance, finish, reworded, renote, here, have: have.value, tombs: tombs.value, gaps: () => gapsOf(latest, done), unsettled: () => list.filter((it) => latest.get(it.id)?.result === 'unsettled').map((it) => it.id), first: !known, everChecked });
   }
   /** what `affects` found: what the arrivals touch, and the targets (by id) the model gave no answer on */
-  type Affected = { findings: Map<string, DocRecord[]>; items: Set<string>; unsaid: Set<string> };
+  type Affected = { findings: Map<string, DocRecord[]>; items: Map<string, DocRecord[]>; unsaid: Set<string> };
   /** a finding or a settled item an affects call may name: its id, the line that lists it, and what it is */
   type Target = { id: string; line: string; finding?: Raised; item?: ChecklistItem };
   /**
@@ -3942,7 +4001,7 @@ export function nodeAi(o: AiOptions) {
   async function affects(
     dealId: string, arrived: DocRecord[], findings: Raised[], items: ChecklistItem[],
   ): Promise<Affected> {
-    const out: Affected = { findings: new Map(), items: new Set(), unsaid: new Set() };
+    const out: Affected = { findings: new Map(), items: new Map(), unsaid: new Set() };
     if (!arrived.length || (!findings.length && !items.length)) return out;
     const fast = (await models()).fast;
     const targets: Target[] = [
@@ -4199,13 +4258,18 @@ export function nodeAi(o: AiOptions) {
     const now = o.docs.records(dealId).find((r) => r.docId === docId);
     if (now?.summary === undefined) missedDescription(dealId, docId, now);
   }
-  /** what an answer on one target puts in the result: a finding with the arrivals beside it, or an item */
+  /** what an answer on one target puts in the result: the arrivals named for it */
   function takeAffected(named: DocRecord[] | null, target: Target, out: Affected) {
     if (!named) return;
-    if (target.item) out.items.add(target.id);
-    const had = out.findings.get(target.id) ?? [];
-    for (const r of named) if (!had.includes(r)) had.push(r);
-    if (target.finding) out.findings.set(target.id, had);
+    const byTarget = target.item ? out.items : out.findings;
+    const had = byTarget.get(target.id) ?? [];
+    const seen = new Set(had.map((record) => record.docId));
+    for (const record of named) {
+      if (seen.has(record.docId)) continue;
+      seen.add(record.docId);
+      had.push(record);
+    }
+    byTarget.set(target.id, had);
   }
 
   const extras = {
@@ -4512,12 +4576,18 @@ export function nodeAi(o: AiOptions) {
     if (first.nd === 'check' || first.nd === 'sample') return sorted.filter((t) => rank(t) === r).slice(0, batch);
     return [first];
   }
-  /** the documents the fast model cited for the items whose look is on the log, to settle them on (#1553) */
-  const citedByLooks = (on: ChecklistItem[], facts: Map<string, PieceFacts>) => {
+  /** Documents from the fast look and named arrivals held for Standard (#1162, #1553). */
+  const citedByLooks = (on: ChecklistItem[], facts: Map<string, PieceFacts>, R: RoundState) => {
     const out = new Map<string, string[]>();
     for (const it of on) {
-      const l = lookOf(facts.get(`item:${it.id}`) ?? {});
-      if (l && (l.result === 'ok' || l.result === 'finding') && l.docs.length) out.set(it.id, l.docs);
+      const key = `item:${it.id}`;
+      const look = lookOf(facts.get(key) ?? {});
+      if (look?.result === 'held') {
+        const arrivals = R.pieces.find((piece) => piece.key === key)?.also;
+        if (arrivals?.length) out.set(it.id, [...new Set([...look.docs, ...arrivals])]);
+      } else if (look && (look.result === 'ok' || look.result === 'finding') && look.docs.length) {
+        out.set(it.id, look.docs);
+      }
     }
     return out;
   };
@@ -4529,7 +4599,7 @@ export function nodeAi(o: AiOptions) {
   }
   /** the standard model settles sampled passes again; each sample line says what the item came to */
   async function sampleOf(dealId: string, R: RoundState, on: ChecklistItem[], x: Ctx, facts: Map<string, PieceFacts>) {
-    await x.work(on, true, citedByLooks(on, facts));
+    await x.work(on, true, citedByLooks(on, facts, R));
     for (const it of on) {
       const before = lookBefore(facts.get(`item:${it.id}`));
       const after = x.latest.get(it.id)?.result;
@@ -4546,7 +4616,7 @@ export function nodeAi(o: AiOptions) {
       for (const t of ts) { const it = x.list.find((y) => y.id === itemOf(t.p)); if (it) on.push(it); else await say(dealId, { skipped: { round: R.def.id, key: t.p.key, why: 'It is no longer on the checklist' } }); }
       if (!on.length) return;
       const fullCheck = R.def.kind !== 'first' && ts[0].p.stage !== 'glance';
-      if (nd === 'check') await x.work(on, fullCheck, citedByLooks(on, facts));
+      if (nd === 'check') await x.work(on, fullCheck, citedByLooks(on, facts, R));
       else if (nd === 'glance') await lookAt(dealId, R, on, x);
       else if (nd === 'sample') await sampleOf(dealId, R, on, x, facts);
       return;
@@ -4840,6 +4910,19 @@ export function nodeAi(o: AiOptions) {
     for (const [oid, op] of v.openings) if (!known.has(oid) && op.kind === kind && oid < id && op.by !== me && (v.rounds.has(oid) || v.lines.some((l) => l.done?.opening === oid))) return oid;
     return undefined;
   };
+  /** Arrivals named during screening, and targets the agent must look at when screening could not answer. */
+  async function affectedPieces(dealId: string, x: Ctx, marked: string[]) {
+    const settledItems = x.list.filter((it) => !x.hasFinding(it) && x.why(it) !== 'new' && !!x.latest.get(it.id));
+    const open = x.findings.filter((f) => !marked.includes(f.id));
+    const everyFinding = [...open, ...x.closed];
+    const hit = await affects(dealId, x.fresh, everyFinding, settledItems);
+    const unsaidItems = settledItems.filter((it) => hit.unsaid.has(it.id));
+    const seenItems = [...hit.items.keys()].map((id) => settledItems.find((it) => it.id === id)!);
+    const named = [...hit.findings].map(([id, also]) => ({ f: everyFinding.find((f) => f.id === id)!, also }));
+    const unsaid = open.filter((f) => hit.unsaid.has(f.id) && !hit.findings.has(f.id))
+      .map((f) => ({ f, also: [] }));
+    return { items: hit.items, revisit: [...seenItems, ...unsaidItems], look: [...named, ...unsaid] };
+  }
   /** what a round of `kind` would work, from how things stand now; the marks that need no model are made here */
   async function prepare(dealId: string, kind: RoundKind, x: Ctx, marked: string[]): Promise<Piece[]> {
     await payOwed(dealId, marked); await markReworded(x, marked);
@@ -4847,36 +4930,27 @@ export function nodeAi(o: AiOptions) {
     if (kind === 'first') {
       if (!x.recs.length || (!x.list.length && !x.findings.length)) return [];
       const must = x.list.filter((it) => x.why(it) === 'new'); let revisit: ChecklistItem[] = []; let look: { f: Raised; also: DocRecord[] }[] = [];
+      let namedItems = new Map<string, DocRecord[]>();
       if (x.first) revisit = x.list.filter(x.stale);                                                      // an earlier run stopped part-way, and the documents have changed since
       else {
         // a finding whose document has gone: no model is needed to see that
         for (const f of x.findings) if (f.sources.some((src) => src.docId && !x.current.has(src.docId)) && await mark(f.id, 'A document it cites is no longer in the data room')) marked.push(f.id);
         revisit = x.list.filter((it) => x.why(it) === 'gone');
         if (x.fresh.length) {
-          const settledItems = x.list.filter(
-            (it) => !x.hasFinding(it) && x.why(it) !== 'new' && !!x.latest.get(it.id),
-          );
-          const open = x.findings.filter((f) => !marked.includes(f.id));
-          const hit = await affects(dealId, x.fresh, [...open, ...x.closed], settledItems);
-          // what the model gave no answer on (all of it, when it could not say) is looked at again by the agent
-          const unsaidItems = settledItems.filter((it) => hit.unsaid.has(it.id));
-          const seenItems = [...hit.items].map((id) => settledItems.find((it) => it.id === id)!);
-          revisit = [...revisit, ...seenItems, ...unsaidItems].filter((it, i, all) => all.indexOf(it) === i);
-          // each finding with the arrivals the model named beside it; where it named none, or could not say, the agent
-          // finds what to read when the finding is looked at (`findingDocs`)
-          const everyFinding = [...open, ...x.closed];
-          const named = [...hit.findings].map(([id, by]) => (
-            { f: everyFinding.find((y) => y.id === id)!, also: by.slice(0, 3) }
-          ));
-          const unplaced = open.filter((f) => hit.unsaid.has(f.id) && !hit.findings.has(f.id));
-          const unsaid = unplaced.map((f) => ({ f, also: [] as DocRecord[] }));
-          look = [...named, ...unsaid];
+          const affected = await affectedPieces(dealId, x, marked);
+          namedItems = affected.items;
+          revisit = [...new Set([...revisit, ...affected.revisit])];
+          look = affected.look;
         }
       }
       const touched = revisit.filter((it) => !must.includes(it));
       return [
         ...must.map((it) => item(it, 'glance', x.why(it) ?? 'new')),
-        ...touched.map((it) => item(it, 'glance', x.why(it) ?? 'touched')),
+        ...touched.map((it) => {
+          const piece = item(it, 'glance', x.why(it) ?? 'touched');
+          const also = namedItems.get(it.id)?.map((record) => record.docId);
+          return also?.length ? { ...piece, also } : piece;
+        }),
         ...look.map(({ f, also }) => ({ key: `finding:${f.id}`, also: also.map((r) => r.docId) })),
       ];
     }
@@ -4884,9 +4958,13 @@ export function nodeAi(o: AiOptions) {
       // only what the latest check left out, and only while the documents are the ones it checked
       const lo = leftOf(view(await lines(dealId)), x.latest); if (!lo || lo.round.def.docs !== docsHash(x.here)) return [];
       const open = new Set([...x.findings, ...x.closed].map((f) => f.id));
-      const its = lo.items.map((p) => x.list.find((it) => it.id === itemOf(p))).filter((it): it is ChecklistItem => !!it && !x.owned(it));
       return [
-        ...its.map((it) => item(it, 'glance', 'left out')),
+        ...lo.items.flatMap((piece) => {
+          const it = x.list.find((candidate) => candidate.id === itemOf(piece));
+          if (!it || x.owned(it)) return [];
+          const next = item(it, 'glance', 'left out');
+          return [piece.also ? { ...next, also: piece.also } : next];
+        }),
         ...lo.findings.filter((p) => open.has(findingOf(p))).map((p) => ({ key: p.key })),
       ];
     }
