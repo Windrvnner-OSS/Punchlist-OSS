@@ -226,12 +226,25 @@ DeleteDeal keeps its typed-name check. The existing window confirmation workflow
 snapshot. Hosted confirmation is deferred. Hosted checklist additions keep Undo. Hosted draft batches skip
 remaining turns on sign-out, while the window batch waits for sign-in or Stop.
 
+The host reserves one pending intent per derived target key across callers. Question creation and import use an
+explicit `submissionId` to key a submission, and each deal allows one check at a time. A reservation lasts until
+the write finishes or, for model work, until the effect settles. Discarding a draft releases its reservation.
+
 Draft all checks live edits and kept response text before requesting each draft. A busy Q&A log retry stays bound
 to the linked workbook and layout captured by its update. Each attempt reads the current merge baseline. If the
 link changes, the update stops and shows a notice. After a host restart, a fresh Update can pick up the remaining
 workbook edits. Conversation intake waits for the submitting account’s restored history and acknowledges the
 question after it is kept on this PC. If history is unavailable, the composer keeps the question for another
 attempt. A question left without an answer by a host exit returns with Retry when its conversation is restored.
+
+A stale response replacement returns the record ID, intended text, confirmed base, and the current value compared
+by UseAsResponse or AcceptDraft. A planning guard, or the commit-time edit and delete guards, that refuses competing
+versions returns the record ID and the alternatives it saw, including stored data, deletion snapshots, draft history,
+and version markers. The alternatives retain their stored values while the chooser uses parsed records for display.
+Revision-only failures keep their existing fields. Planning refusals create no pending operation. Commit refusals
+leave the target and its audit history untouched and offer no Undo. The Store marks the pending operation as failed.
+If that write fails and the journal has no terminal state, the Store keeps the operation interrupted for Retry or
+Discard.
 
 Electron main and the renderer Store continue to start and reload through the existing desktop path.
 

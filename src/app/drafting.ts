@@ -40,9 +40,8 @@ export async function useQuestionDraft(
   store: Store, question: Pick<Question, 'dealId' | 'id'>, replacement?: DraftReplacement,
 ): Promise<DraftAcceptance> {
   const target = { dealId: question.dealId, questionId: question.id };
-  const options = { idempotencyKey: 'take-' + question.id };
   if (!replacement) {
-    const result = await store.dispatch(AcceptDraft, target, options);
+    const result = await store.dispatch(AcceptDraft, target);
     return result.ok ? { kind: 'accepted', opId: result.value.opId } : { kind: 'reported' };
   }
   if (replacement.elsewhere) return { kind: 'responseChanged' };
@@ -55,7 +54,7 @@ export async function useQuestionDraft(
     if (!saved.ok) return { kind: isChangedElsewhere(saved.error) ? 'responseChanged' : 'textNotSaved' };
   }
   const result = await store.dispatch(AcceptDraft, { ...target, replace: true, over: replacement.typed }, {
-    ...options, quiet: true,
+    quiet: true,
   });
   if (result.ok) return { kind: 'accepted', opId: result.value.opId };
   if (isChangedElsewhere(result.error)) return { kind: 'responseChanged' };

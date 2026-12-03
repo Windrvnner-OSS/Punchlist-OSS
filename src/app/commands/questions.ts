@@ -314,7 +314,11 @@ export const UseAsResponse = define({
     if (!q || q.dealId !== input.dealId) return fail(notFound('Question not found', input.questionId));
     // A response changed after the confirmation is a different response, including on Retry.
     const current = q.response.trim() ? q.response : '';
-    if (input.over !== undefined && input.over !== current) return fail(changedElsewhere('rejected'));
+    if (input.over !== undefined && input.over !== current) {
+      return fail(changedElsewhere('rejected', {
+        recordId: q.id, intent: input.text, base: input.over, current,
+      }));
+    }
     const linked = q.linkedFinding ? state.findings[q.linkedFinding] : undefined;
     const r = setResponse(q, input.text, { origin: 'chat', sources: input.sources, actor: ctx.actor, at: ctx.at }, linked, { at: ctx.at, actor: ctx.actor });
     if (!r.ok) return r;
