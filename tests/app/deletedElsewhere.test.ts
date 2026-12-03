@@ -326,6 +326,8 @@ describe('a deal deleted on one PC while another has changes to it that have not
     await run(B, SetResponse, { dealId, questionId: dealQuestions(B.store.get(), dealId)[0].id, response: 'Offline answer' });
     await run(A, DeleteDeal, { dealId, typedName: 'Project Proseware' });
     await syncAll(A, B); await until(() => !!copyOf(B), 'B has the copy');
+    expect(B.store.get().questions[q.id]).toBeUndefined();
+    expect(B.store.get().conflicts[q.id]).toBeUndefined();
     const copy = copyOf(B)!; await B.store.loadDeal(copy.id, { gaps: false });
     const clash = Object.values(B.store.get().conflicts).find((c) => c.dealId === copy.id)!;
     expect(clash.versions.map((v) => (v.data as { text: string }).text).sort()).toEqual(['Reworded at the office', 'Reworded on the laptop']);

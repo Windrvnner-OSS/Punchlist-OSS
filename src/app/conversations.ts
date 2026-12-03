@@ -14,7 +14,7 @@ export { stopAnswer } from './chatResearch';
 import { settled } from './settled';
 import { readPage } from './actions/readCitedPage';
 import { addTaken } from './pastedQuestions';
-import { dealQuestions, type State, type Message, myDeals } from './state';
+import { dealQuestions, type State, type Message } from './state';
 import { docKey, ownFilesId, type Question, type Source } from '../domain/model';
 import { CreateQuestion, UseAsResponse } from './commands/questions';
 import { findQuestions } from '../domain/suggest';

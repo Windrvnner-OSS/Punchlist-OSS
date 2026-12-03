@@ -19,10 +19,10 @@ import type { Repository, Transaction, Loaded, Version, SyncState, Recovered, Wr
 import {
   CURRENT_SCHEMA, CLASH_KINDS, Envelope, schemaOf, type AuditEntry, type ClashKind, type Operation, type RecordKind,
 } from '../domain/model';
-import { errorText, failedAs, failedWith, ok, fail, versionsOpen, type Result, type Failure } from '../domain/result';
+import { errorText, failedAs, ok, fail, versionsOpen, type Result, type Failure } from '../domain/result';
 import { Combined, isLine, recKey, type Line, type RecChange, type RecState } from './changeLog';
 import { lineSchema, type Ver } from './changeLines';
-import { shareOwn, wholeLines } from './ownFile';
+import { wholeLines } from './ownFile';
 import { LocalChanges } from './localChanges';
 import { recoveredWriteClashes } from './recoveredWrite';
 import {
@@ -1138,22 +1138,9 @@ export class LogRepository implements Repository {
     return this.ops.transaction(tx);
   }
 
-  /** Durable ownership is kept before append; only observed shared lines may recover a failed save. */
   private appendChange(file: string, text: string, seq: number): Result<void> {
-    const localFailure = (error: unknown) => (full(error)
-      ? fail<void>({ kind: 'storageFull', message: 'The disk is full' })
-      : failedWith('This PC’s own copy of the changes cannot be written to', error));
     this.seq = seq;
-    try { this.changes.append(file, text); }
-    catch (error) { return localFailure(error); }
-    try { shareOwn(this.o.shared, this.o.local, file, text, true); }
-    catch (error) {
-      return full(error) ? fail({ kind: 'storageFull', message: 'The disk is full' })
-        : failedAs('unreachable', 'The Punchlist folder cannot be written to', error);
-    }
-    try { this.changes.finish(text); }
-    catch (error) { return localFailure(error); }
-    return ok(undefined);
+    return this.changes.appendShared(this.o.shared, file, text, full);
   }
 
   /** Read-only preconditions require the revisions the plan read (#88). */

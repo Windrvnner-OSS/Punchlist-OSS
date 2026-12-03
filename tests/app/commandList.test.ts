@@ -14,7 +14,6 @@ import { MemoryLocal } from '../../src/adapters/local';
 const root = path.resolve(__dirname, '../..');
 const commandsDir = path.join(root, 'src/app/commands');
 const listFile = path.join(commandsDir, 'all.ts');
-const storeFile = path.join(root, 'src/app/store.ts');
 const thisFile = path.join(root, 'tests/app/commandList.test.ts');
 const commandNames = new Set(COMMANDS.map((command) => command.name));
 
@@ -56,7 +55,8 @@ const isCommandList = (inside: string) => {
 /** What source text does that only the one list may: write a registry, or spell out a list of commands. */
 function offencesIn(text: string, file: string): string[] {
   const offences: string[] = [];
-  if (/\.set\(\s*\w+\.name\s*,/.test(text)) offences.push(`${file}: fills a lookup by command name`);
+  const registersByName = /\.set\(\s*(\w+)\.name\s*,\s*(?:\1\b(?!\.)|\{\s*\.\.\.\1\b)/.test(text);
+  if (registersByName) offences.push(`${file}: fills a lookup by command name`);
   for (const match of text.matchAll(/\[([^[\]]*)\]/g)) {
     if (isCommandList(match[1])) offences.push(`${file}: a list of commands, ${match[0].slice(0, 60)}`);
   }
@@ -99,9 +99,9 @@ describe('the one list of commands', () => {
   });
 
   it('is the only place a command list or a registry is written', () => {
-    const where = ['src/app', 'src/shell', 'src/ui', 'tests'];
+    const where = ['src', 'tests'];
     const files = where.flatMap((dir) => sourceFiles(path.join(root, dir)));
-    const allowed = [listFile, thisFile, storeFile];
+    const allowed = [listFile, thisFile];
     const offenders = files
       .filter((file) => !allowed.includes(file))
       .flatMap((file) => offencesIn(fs.readFileSync(file, 'utf8'), file));
@@ -117,6 +117,7 @@ describe('the check for a second command list', () => {
     ['a short list with Undo', '[CreateDeal, CreateQuestion, Undo]'],
     ['a single command passed on', 'recoveryApp(x, [EditDeal])'],
     ['a lookup filled by name', 'lookup.set(c.name, c)'],
+    ['a lookup filled with copies by name', 'lookup.set(c.name, { ...c })'],
     [
       'seven commands given to a Store',
       'new Store(services, [CreateDeal, EditDeal, DeleteDeal, CreateQuestion, SetResponse, Undo, ImportQuestions])',

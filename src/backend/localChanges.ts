@@ -1,9 +1,17 @@
 /** Record-file recovery: an uncertain append proves ownership, never permission to replay. */
 import { sha256Hex } from '../domain/checklist';
 import type { Folder } from './logRepository';
-import { wholeLines } from './ownFile';
+import { failedAs, failedWith, fail, ok, type Result } from '../domain/result';
+import { shareOwn, wholeLines } from './ownFile';
 
-interface Attempt { file: string; sidecar: string; pc: string; seq: number; sha256: string; operation: string | null }
+export interface Attempt {
+  readonly file: string;
+  readonly sidecar: string;
+  readonly pc: string;
+  readonly seq: number;
+  readonly sha256: string;
+  readonly operation: string | null;
+}
 const UNREADABLE = 'Pending change ownership could not be read';
 class OwnershipError extends Error {}
 
@@ -157,20 +165,47 @@ export class LocalChanges {
     this.attempts = next;
   }
 
-  append(file: string, text: string): void {
+  /** Durable ownership is kept before append; only observed shared lines may recover a failed save. */
+  appendShared(shared: Folder, file: string, text: string, full: (error: unknown) => boolean): Result<void> {
+    const localFailure = (error: unknown) => (full(error)
+      ? fail<void>({ kind: 'storageFull', message: 'The disk is full' })
+      : failedWith('This PC’s own copy of the changes cannot be written to', error));
+    let attempt: Attempt;
+    try {
+      attempt = this.append(file, text);
+    } catch (error) {
+      return localFailure(error);
+    }
+    try {
+      shareOwn(shared, this.local, file, text, true);
+    } catch (error) {
+      return full(error) ? fail({ kind: 'storageFull', message: 'The disk is full' })
+        : failedAs('unreachable', 'The Punchlist folder cannot be written to', error);
+    }
+    try {
+      this.finish(attempt);
+    } catch (error) {
+      return localFailure(error);
+    }
+    return ok(undefined);
+  }
+
+  append(file: string, text: string): Attempt {
     const attempt = attemptOfLine(file, text, this.sidecar);
     const next = new Map(this.attempts);
     next.set(`${attempt.pc}:${attempt.seq}`, attempt);
     this.save(next, this.sidecar);
     this.repair(file);
     this.local.append(file, text);
+    return attempt;
   }
 
-  finish(text: string): void {
-    const attempt = this.find(text.slice(0, -1));
-    if (!attempt) return;
+  /** Clear only the exact attempt returned by append or verified by find. */
+  finish(attempt: Attempt): void {
+    const key = `${attempt.pc}:${attempt.seq}`;
+    if (this.attempts.get(key) !== attempt) return;
     const next = new Map(this.attempts);
-    next.delete(`${attempt.pc}:${attempt.seq}`);
+    next.delete(key);
     this.save(next, attempt.sidecar);
   }
 
@@ -180,7 +215,7 @@ export class LocalChanges {
     if (!attempt) return false;
     try {
       if (!wholeLines(this.repair(attempt.file)).includes(line)) this.local.append(attempt.file, line + '\n');
-      this.finish(line + '\n');
+      this.finish(attempt);
       return true;
     } catch { return false; }
   }
