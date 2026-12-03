@@ -1919,21 +1919,21 @@ export function nodeAi(o: AiOptions) {
     const correction = await readCorrection(prompt, reply, { wrong: quoteProblem ?? again.wrong });
     const corrected = await askCorrection({ ...input, prompt: correction }, keys, shape)
       .catch((error) => readCorrectionLimit(error, quoteProblem));
-    const usableCorrection = async (candidate: Record<string, unknown>) => await again.usable(candidate)
-      && (!quoteProblem || (
-        (!reply || (await again.complete?.(reply, candidate, sent)) !== false)
-        && supportsCitationCorrection(kind, candidate, sent, reply)
-      ));
+    const keepsReadable = async (earlier: Record<string, unknown> | null, candidate: Record<string, unknown>) =>
+      await again.usable(candidate)
+      && (!earlier || (await again.complete?.(earlier, candidate, sent)) !== false)
+      && supportsCitationCorrection(kind, candidate, sent, earlier);
+    const usableCorrection = async (candidate: Record<string, unknown>) =>
+      quoteProblem ? keepsReadable(reply, candidate) : await again.usable(candidate);
     const correctedUsable = corrected && await usableCorrection(corrected);
     if (corrected && correctedUsable && (!problem || !(await problem(corrected)))) return corrected;
     if (!canEscalate) return correctedUsable ? corrected : reply;
     asking.canRetry = false;
     asking.using = again.escalate;
-    const keepsReadable = quoteProblem ?? (correctedUsable ? 'correction' : null);                  // a readable one to keep
     const final = await askJson({ ...input, model: asking.using }, keys, shape, false)
-      .catch((error) => readCorrectionLimit(error, keepsReadable));
-    if (final && quoteProblem && !await usableCorrection(final)) return reply;
-    if (final && correctedUsable && !await again.usable(final)) return corrected;               // keep the readable one
+      .catch((error) => readCorrectionLimit(error, quoteProblem ?? (correctedUsable ? 'correction' : null)));
+    const readable = quoteProblem ? reply : correctedUsable ? corrected : null;                 // the one to keep
+    if (final && readable && !await keepsReadable(readable, final)) return readable;
     return final ?? (correctedUsable ? corrected : quoteProblem ? reply : null);
   }
 

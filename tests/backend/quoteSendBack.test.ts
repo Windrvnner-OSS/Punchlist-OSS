@@ -646,6 +646,25 @@ it('reassess keeps a readable correction of an empty reply when the escalation c
   });
 });
 
+it('reassess keeps the places of a readable correction of an empty reply when the escalation drops one', async () => {
+  const interest = `${invented} [1]`;
+  const maturity = 'The loan matures in 2031. [2]';
+  const page2 = { doc: CREDIT.docId, page: 2, quote: 'The loan matures in 2031.' };
+  const s = setup((call, attempt) => {
+    if (call.model === 'thorough') return { body: [interest], sources: [source(invented)] };
+    return attempt === 1
+      ? { body: [], sources: [] }
+      : { body: [interest, maturity], sources: [source(invented), page2] };
+  }, room, { pageText });
+  await deal(s.repo);
+  await finding(s.repo, 'f_1', 'Credit margin', {
+    sources: [{ doc: CREDIT.name, docId: CREDIT.docId, loc: 'p. 1' }],
+  });
+  const result = val(await s.ai.reassess({ dealId: 'd1', findingId: 'f_1' }));
+  expect(result.body).toHaveLength(2);
+  expect(result.sources.map((x: { loc: string }) => x.loc)).toEqual(['p. 1', 'p. 2']);
+});
+
 it('reports an unreachable service during draft citation escalation', async () => {
   const s = setup((call, attempt) => {
     if (call.model === 'thorough') throw Object.assign(new Error('Offline'), { code: 'unreachable' });
