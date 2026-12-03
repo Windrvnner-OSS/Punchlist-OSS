@@ -10,6 +10,7 @@ it('fences a document search excerpt from a ranking of 2,000 documents', async (
   const names = sites.flatMap((site) => months.flatMap((month) => Array.from({ length: 24 }, (_, year) =>
     `vdr/${site} Credit Agreement Compliance Certificate - ${month} ${2002 + year}.pdf`)));
   const records = names.map((name) => doc(name));
+  expect(records).toHaveLength(2_016);
   const excerpt = 'The lock-up ratio is 1.25x.';
   const turn = (_call: unknown, index: number) => (index === 1
     ? { tool: 'search', what: 'documents', query: 'credit agreement' }

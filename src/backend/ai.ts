@@ -1024,8 +1024,13 @@ export function nodeAi(o: AiOptions) {
     const read = await usableJson<T>(raw, keys, input.unusable);
     if (read.got || read.unusable || !fix || !String(raw ?? '').trim()) return read.got;
     let fixed: string;
-    try { fixed = await repairJson(input.model, raw, keys, shape); }
-    catch (e) { if (isCutOff(e)) throw cutReply(e, keys); if (unreachable(e)) throw e; return null; }
+    try {
+      fixed = await repairJson(input.model, raw, keys, shape);
+    } catch (e) {
+      if (isCutOff(e)) throw cutReply(e, keys);
+      if (unreachable(e)) throw e;
+      return null;
+    }
     if (unfinished(fixed)) throw cutReply(cutOff('The repaired reply stopped before its end', fixed), keys);
     return (await usableJson<T>(fixed, keys, input.unusable)).got;
   }
@@ -3836,6 +3841,7 @@ export function nodeAi(o: AiOptions) {
    */
   function affectsSize(dealId: string, part: DocRecord[], targets: Target[], model: string): number {
     const share = control.limits.partShare / 100;
+    // The empty block reserves room for the findings' fence.
     const room = Math.max(1, inLimit(model)
       - Math.ceil(tokensOf(fencedArrivals(arrivalLines(dealId, part)) + fencedArrivals([])) / share));
     return partSize({

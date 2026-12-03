@@ -84,7 +84,7 @@ describe('documentText', () => {
 it('fences shared text with the same code for the same text, so a cached prefix stays the same (#1721)', async () => {
   const { asStableData } = await import('../../src/backend/documentData');
   const text = Array.from({ length: 2000 }, (_, i) => `f${i}: finding ${i}`).join('\n');
-  expect(asStableData(text)).toBe(asStableData(text));
-  expect(asStableData(text)).not.toBe(asStableData(`${text}\nmore`));
-  expect(asStableData(text)).toMatch(/^BEGIN DOCUMENT TEXT (\w+)\n[\s\S]*\nEND DOCUMENT TEXT \1$/);
+  const code = START.exec(asStableData(text))![1];
+  expect(asStableData(text)).toBe(`BEGIN DOCUMENT TEXT ${code}\n${text}\nEND DOCUMENT TEXT ${code}`);
+  expect(START.exec(asStableData(`${text}\nmore`))![1]).not.toBe(code);
 });

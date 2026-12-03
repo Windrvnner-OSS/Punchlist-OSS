@@ -13,6 +13,7 @@ import { ATTACHED, roomPath, shownPath } from '../../src/backend/roomPath';
 import type { AgentKit, Ask } from '../../src/backend/agentKit';
 import type { DocRecord } from '../../src/backend/documents';
 import { NOT_GIVEN } from './reviewKit';
+import { fenced } from './fence';
 
 /** the settings the agent reads when its caller gives no limits; each test sets the ones it needs */
 const setting = vi.hoisted(() => ({ chatTurns: 25, searchPage: 25, compactAt: 125_000, docsPerCall: 8 }));
@@ -191,8 +192,11 @@ describe('a check run', () => {
       }),
     });
     const done = await agent(kit).check(question());
-    expect(resultOf(seen, 2)).toContain(`Room/Legal/SPA.pdf (id: ${records[0].docId})`);
-    expect(resultOf(seen, 2)).toContain(`Room/Legal/spa.pdf (id: ${records[1].docId})`);
+    const listing = [
+      `  Room/Legal/SPA.pdf (id: ${records[0].docId})`,
+      `  Room/Legal/spa.pdf (id: ${records[1].docId})`,
+    ].join('\n');
+    expect(resultOf(seen, 2)).toMatch(fenced(listing));
     expect(done.docs).toEqual([records[1].docId]);
   });
 

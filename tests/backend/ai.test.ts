@@ -1334,7 +1334,8 @@ describe('drafts, reassessments, the brief, the import layout and whether an ans
     const i = { dealId: 'd1', question: 'Which operating assumption does the base case use, and where does it come from?', answer: 'The base case uses 98% availability.' };
     expect(val(await s.ai.addresses!(i))).toEqual({ verdict: 'partly', why: 'It gives the figure the base case uses,\n  not where it comes from.' });
     expect(s.calls.map((c) => c.model)).toEqual(['standard']); expect(s.calls[0].files).toEqual([]);   // no documents go with it
-    expect(s.calls[0].prompt).toContain(i.question); expect(s.calls[0].prompt).toMatch(fenced(i.answer));
+    expect(s.calls[0].prompt).toContain(i.question);
+    expect(s.calls[0].prompt).toMatch(fenced(i.answer));
     const long = setup(() => ({ verdict: 'no', why: 'x'.repeat(500) })); expect(val(await long.ai.addresses!(i)).why).toHaveLength(500);
     const odd = setup(() => ({ verdict: 'maybe', why: 'Hard to say.' }));
     const oddResult = await odd.ai.addresses!(i);
