@@ -491,6 +491,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Command-line deal deletion requires interactive confirmation (#1739).
 - The window and command line share one backend per PC install (#1739).
 - Outside access is off by default (#1739).
+- On Linux, an OS-held abstract socket reserves ownership while the host opens or recovers its private
+  filesystem socket (#1739).
 
 ## Deal screen
 
