@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { fencedPattern } from './fence';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
   affectsShown, checkLines, deal, finding, isAffectsAsk, itemsIn, Mem, OK, setup, val,
@@ -7,6 +8,8 @@ import {
 import {
   arrivals, assetAt, assets, base, evidence, findings, items, keywordArrival, keywords, risks, targetArrivals,
 } from './arrivalEvidenceKit';
+
+const findingTitle = (index: number) => `${assetAt(index)}: ${risks[Math.floor(index / assets.length) % risks.length]}`;
 
 function firstPair(call: Call) {
   const targets = affectsShown({ prompt: call.shared ?? call.prompt });
@@ -27,7 +30,7 @@ async function run(caches: boolean, count: number, affects = (call: Call, _attem
   await deal(result.repo);
   val(await result.ai.firstPass('d1'));
   for (const [index, id] of findings.entries()) {
-    await finding(result.repo, id, `${assetAt(index)}: ${risks[Math.floor(index / assets.length) % risks.length]}`);
+    await finding(result.repo, id, findingTitle(index));
   }
   result.recs.d1.push(...arrivals.slice(0, count));
   const pass = val(await result.ai.firstPass('d1'));
@@ -54,6 +57,28 @@ it('repeats the same two shared prefixes across the ten questions', () => {
   expect(shown.flatMap((part) => part.items).sort()).toEqual(items.map((item) => item.id).sort());
 });
 
+it('fences the settled checklist items in each shared prefix', () => {
+  const prefixes = new Set(cached.calls.map((call) => call.shared ?? ''));
+  for (const prefix of prefixes) {
+    const targets = affectsShown({ prompt: prefix });
+    const shown = new Set(targets.items);
+    const lines = items.filter((item) => shown.has(item.id)).map((item) => `${item.id}: ${item.text}`);
+    const itemBlock = prefix.split('These are the checklist items already settled:\n')[1] ?? '';
+    const match = fencedPattern('([\\s\\S]+)').exec(itemBlock);
+    expect(match).not.toBeNull();
+    expect(match?.[2]).toBe(lines.join('\n'));
+    if (targets.findings.length) {
+      const findingIds = new Set(targets.findings);
+      const findingLines = findings.map((id, index) => ({ id, index }))
+        .filter(({ id }) => findingIds.has(id)).map(({ id, index }) => `${id}: ${findingTitle(index)}`);
+      const findingBlock = prefix.split(/These are the deal's open findings[^\n]*:\n/)[1] ?? '';
+      const findingMatch = fencedPattern('([\\s\\S]+)').exec(findingBlock);
+      expect(findingMatch?.index).toBe(0);
+      expect(findingMatch?.[2]).toBe(findingLines.join('\n'));
+    }
+  }
+});
+
 it('keeps the target lists separate from the 100 arrivals and counts both in usage', async () => {
   for (const call of cached.calls) {
     const shown = affectsShown(call);
@@ -63,8 +88,10 @@ it('keeps the target lists separate from the 100 arrivals and counts both in usa
     expect(call.shared).not.toMatch(/^doc_/m);
   }
   const joined = await run(false, 1_000);
-  expect(joined.calls.map((call) => call.prompt)).toEqual(
-    cached.calls.map((call) => `${call.shared}\n\n${call.prompt}`),
+  // each run draws its own fence codes (#1709)
+  const sameCode = (text: string) => text.replace(/DOCUMENT TEXT [0-9a-f-]{32,36}/g, 'DOCUMENT TEXT code');
+  expect(joined.calls.map((call) => sameCode(call.prompt))).toEqual(
+    cached.calls.map((call) => sameCode(`${call.shared}\n\n${call.prompt}`)),
   );
   const sent = cached.calls.reduce((sum, call) => sum + call.shared!.length + call.prompt.length, 0);
   expect(cached.sent).toBe(sent);

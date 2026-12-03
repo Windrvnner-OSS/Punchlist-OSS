@@ -4,6 +4,8 @@
  *
  * The service parses the files it is given; this backend never reads inside a document.
  */
+export type ModelUpload = { name: string; bytes: Uint8Array; transcript?: boolean };
+
 export interface ModelService {
   /** who is signed in. A failure here is not fatal: the PC's signed-in user is used instead. */
   whoami(): Promise<{ name: string }>;
@@ -28,7 +30,7 @@ export interface ModelService {
    * Put a file in the service's store; returns the store's id for it. Resolve only when the file can be read by `complete`:
    * a store that indexes after upload has to be waited on here.
    */
-  upload(file: { name: string; bytes: Uint8Array }): Promise<string>;
+  upload(file: ModelUpload): Promise<string>;
   /**
    * Optional. The most tokens one reply from this model may hold, as far as the connector knows: the control file's
    * limits.outputTokens, or less where the service says the model allows less. The backend sizes its batches to fit.
@@ -130,7 +132,7 @@ export class StandInService implements ModelService {
     if (isReportAsk(input.prompt)) return this.reports ? this.reports({ ...input, files }) : NO_REPORTS;
     return this.script({ ...input, files });
   }
-  async upload(file: { name: string; bytes: Uint8Array }) {
+  async upload(file: ModelUpload) {
     if (this.files.size >= this.capacity) throw new Error('the store is full');
     const id = `file_${++this.n}`; this.files.set(id, file); this.uploads++; return id;
   }

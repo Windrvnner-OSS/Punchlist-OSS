@@ -56,6 +56,7 @@
  * once it comes twice with no tool results taken between.
  */
 import { answerProblem } from './quoteCheck';
+import { asData } from './documentData';
 import { ok, fail, type Result } from '../domain/result';
 import type { ModelThread, Research } from '../ports';
 import type { Source } from '../domain/model';
@@ -317,7 +318,7 @@ class Answering {
       shown.length ? `Documents opened so far (cite them by id):\n${shown.map(docLine).join('\n')}\n\n` : '',
       run.whole.length ? `Given to you whole with this message:\n${listing}\n\n` : '',
       doneSoFar ? `What you have done so far:\n${doneSoFar}` : '',
-      run.notes ? `\n\nYour notes so far: ${run.notes}` : '',
+      run.notes ? `\n\nYour notes so far:\n${asData(run.notes)}` : '',
       `\n\n${turnLine}`,
     ].join('');
   }

@@ -10,6 +10,7 @@ import { prose } from './lenient';
 import { fitFolderPresentation, type FolderFinding } from './agentFolderResult';
 import type { AgentRun } from './agentRun';
 import { cites, dealDocKey, foundAt, withPlaces } from './agentRun';
+import { asData } from './documentData';
 import { batchesOf, sameDoc, splitBatch, type Batch } from './agentBatches';
 import { codeOf, type Cited, type DealDoc, type Run, type Sent } from './agentKit';
 import type { ResearchStep } from '../ports';
@@ -405,9 +406,9 @@ class FolderPass {
     const places = [...new Set(sources.map((source, index) => `${ids[index]} ${source.loc}`))];
     const excerpt = withPlaces(text, ids, sources);
     const unmarked = places.filter((place) => !excerpt.includes(`[${place}]`));
-    const otherPlaces = unmarked.length ? ` Passages at ${unmarked.join(', ')}.` : '';
+    const otherPlaces = unmarked.length ? `\nPassages at ${unmarked.join(', ')}.` : '';
     this.findings.push({
-      full: `${at}: ${handles}. ${excerpt}${otherPlaces}`,
+      full: `${at}: ${handles}.\n${asData(excerpt)}${otherPlaces}`,
       short: `${at}: passages at ${places.join(', ')}.`,
       cited,
     });

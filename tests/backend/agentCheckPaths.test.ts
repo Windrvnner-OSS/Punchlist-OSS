@@ -5,6 +5,7 @@ import { treeKit } from '../../src/backend/agentTreeKit';
 import { ATTACHED, roomPath, shownPath } from '../../src/backend/roomPath';
 import type { DocRecord } from '../../src/backend/documents';
 import { NOT_GIVEN } from './reviewKit';
+import { fenced } from './fence';
 import { ITEM, rec, kitWith, question, agent, folder, find, answerOf, resultOf } from './agentCheckToolsKit';
 
 describe('a check run', () => {
@@ -90,8 +91,11 @@ describe('a check run', () => {
       }),
     });
     const done = await agent(kit).check(question());
-    expect(resultOf(seen, 2)).toContain(`Room/Legal/SPA.pdf (id: ${records[0].docId})`);
-    expect(resultOf(seen, 2)).toContain(`Room/Legal/spa.pdf (id: ${records[1].docId})`);
+    const listing = [
+      `  Room/Legal/SPA.pdf (id: ${records[0].docId})`,
+      `  Room/Legal/spa.pdf (id: ${records[1].docId})`,
+    ].join('\n');
+    expect(resultOf(seen, 2)).toMatch(fenced(listing));
     expect(done.docs).toEqual([records[1].docId]);
   });
 

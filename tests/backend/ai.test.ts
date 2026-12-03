@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { fenced, fencedPattern } from './fence';
 import {
   ask, bare, BARE, clock, deal, describing, doc, FA, IM, isFirstTurn, isTurn, Mem, MINUTES, MODEL, OTHER,
   readOrder, searchFor, searching, searchRoomFiller, sentNames, setup, SIDE, TS, val, type Call,
@@ -78,13 +79,13 @@ describe('answers', () => {
     const s = searching(() => ({ text: 'ok', sources: [] }), 'SPA draft', { d1: [D] }, { changes });
     val(await s.ai.answer(ask('What ratio does the SPA draft set?')));
     expect(asked).toEqual([D.docId]);
-    expect(s.calls[0].prompt).toContain([
-      `${D.docId} has 2 tracked changes. Its pages show them as markup, so its wording is proposed, not agreed.`,
+    expect(s.calls[0].prompt.split('\n')).toEqual(expect.arrayContaining([
+      `  ${D.docId} has 2 tracked changes. Its pages show them as markup, so its wording is proposed, not agreed.`,
       `  The changes in ${D.docId}, read from the file itself (these are fact, not a reading):`,
       '  - was: "The ratio is 1.15x." / now: "The ratio is 1.20x." '
         + '(delete "1.15x" by sroe on 2026-10-01; insert "1.20x" by sroe on 2026-10-01)',
       '  Some changes are in parts of the file this list does not reach.',
-    ].join('\n'));
+    ]));
   });
   /** a draft with 200 tracked changes */
   const manyChanges = () => ({ D: doc(52, 'SPA markup.docx', { tracked: 200 }), changes: clauseChanges(200) });
@@ -399,7 +400,8 @@ describe('answers', () => {
         text: `turn-${n}`,
       }));
       val(await s.ai.answer(ask('And now?', { history })));
-      const shown = history.filter((m) => s.turns[0].prompt.includes(`: ${m.text}`));
+      const lead = (m: { role: string }) => (m.role === 'me' ? 'Person: ' : '\n');
+      const shown = history.filter((m) => s.turns[0].prompt.includes(`${lead(m)}${m.text}\n`));
       expect(shown.map((m) => m.text)).toEqual(history.slice(8 - seen).map((m) => m.text));
     } finally { describing.historyTurns = 6; }
   });
@@ -407,7 +409,10 @@ describe('answers', () => {
     const s = setup(() => ({ text: 'ok', sources: [] })); await deal(s.repo); await finding(s.repo, 'f_1', 'Step-in period is unclear', { sources: [{ doc: 'Side letter.pdf', loc: 'p. 1', docId: SIDE.docId }] });
     val(await s.ai.answer(ask('Is this still right?', { findingId: 'f_1', attachments: [{ doc: 'Board minutes March.pdf', docId: MINUTES.docId }], history: [{ role: 'me', text: 'Earlier question' }, { role: 'ai', text: 'Earlier answer' }] })));
     expect(sentNames(s.turns[0])).toEqual(['Board minutes March.pdf', 'Side letter.pdf']);                                     // attached to the main session from its first turn, the attachment first
-    expect(s.turns[0].prompt).toContain('This is about the finding "Step-in period is unclear"'); expect(s.turns[0].prompt).toContain('Person: Earlier question\nYou: Earlier answer');
+    const sent = s.turns[0].prompt;
+    expect(sent).toMatch(fencedPattern('Title: Step-in period is unclear\\n[\\s\\S]+?'));
+    expect(sent).toContain('Person: Earlier question\nYou:\n');
+    expect(sent).toMatch(fenced('Earlier answer'));
   });
 
   it("asked on Home, a file the person attached there is read from the first turn and cited from their own files, in no deal", async () => {
@@ -536,9 +541,9 @@ describe('the chat agent', () => {
     expect(s.turns[0].prompt).not.toContain('You searched');
     expect(s.turns[1].prompt).toContain(`You searched documents, findings and Q&A for “${firstQuery}”`);
     expect(s.turns[1].prompt).toMatch(new RegExp(`^${FA.docId}: vdr/Credit Agreement\\.pdf \\(40 pages\\)$`, 'm'));
-    expect(s.turns[1].prompt).toContain(`Passages:\n${listedIds(s.calls[0])[0]} p. 1: “words 1”`);
+    expect(s.turns[1].prompt).toContain(`\n${listedIds(s.calls[0])[0]} p. 1: “words 1”`);
     expect(s.turns[2].prompt).toContain('You searched documents for “board minutes hedging”');
-    expect(s.turns[2].prompt).toContain('Your notes so far: FA p. 1 has the ratio');
+    expect(s.turns[2].prompt).toMatch(fencedPattern('FA p\\. 1 has the ratio'));
     expect(sentNames(s.turns[3])).toEqual(['Board minutes March.pdf', 'Credit Agreement.pdf']);
     expect(s.turns[3].prompt).toContain('Not found: nowhere.pdf.');
     expect(s.turns[4].prompt).toContain('needs a valid document and page or cell');
@@ -601,7 +606,7 @@ describe('the chat agent', () => {
     expect(r.text).toBe('The lock-up matters most.');
     const told = s.turns[1].prompt;
     const brief = 'The lock-up mismatch matters most.\nNothing else is open.';
-    expect(told).toContain(`The catch-up on the open findings:\n${brief}`);
+    expect(told).toContain(`\n${brief}\nEND DOCUMENT TEXT `);
     expect(told).not.toContain('f_1');
     expect(s.calls.filter((c) => c.prompt.includes('These are the open findings on a deal')).length).toBe(1);
     const step = { text: 'Caught up on the open findings', result: '2 paragraphs', done: true };
@@ -626,7 +631,9 @@ describe('the chat agent', () => {
     await finding(two.repo, 'f_1', 'Lock-up ratio differs from the term sheet');
     const acrossDeals = { message: 'Catch me up', history: [], model: 'thorough', dealIds: ['d1', 'd2'] };
     const both = val(await two.ai.answer(acrossDeals));
-    expect(two.turns[1].prompt).toContain('Project Proseware: Lock-up first.\n\nProject Wingtip: no open findings.');
+    const briefs = /Project Proseware:\nBEGIN DOCUMENT TEXT \S+\nLock-up first\.\nEND DOCUMENT TEXT \S+\n\n/;
+    expect(two.turns[1].prompt).toMatch(briefs);
+    expect(two.turns[1].prompt).toContain('Project Wingtip:\nno open findings.');
     expect(both.research!.steps[0].result).toBe('Project Proseware: 1 paragraph · Project Wingtip: no open findings');
     // stopped while the first deal is briefed: the next deal is not briefed
     let stopper: ReturnType<typeof setup> | undefined;
@@ -639,7 +646,7 @@ describe('the chat agent', () => {
     const stopped = val(await stopper.ai.answer({ ...acrossDeals, runId: 'r1' }));
     expect(stopped.text).toBe('Done.');
     expect(stopper.calls.filter(isBrief).length).toBe(1);
-    expect(stopper.turns[1].prompt).toContain('Project Wingtip: not briefed, since the person stopped the research.');
+    expect(stopper.turns[1].prompt).toContain('Project Wingtip:\nnot briefed, since the person stopped the research.');
     // a brief the model cannot write is said so, and the answer still comes
     const unread = setup((c) => (isBrief(c) ? 'no' : helper(c)), { d1: [FA] }, { turn: catchUp });
     await deal(unread.repo);
@@ -847,7 +854,8 @@ describe('a kept conversation', () => {
     const one = val(await s.ai.answer(ask('What is the lock-up?')));
     const two = val(await s.ai.answer(ask('And the margin?', { history: said(['What is the lock-up?']), thread: { ...one.thread!, tokens: 20_000 } })));
     expect(two.thread!.id).toBe('conv_2'); const file = two.thread!.transcript!; expect(s.svc.files.get(file)!.name).toMatch(/^conversation-[0-9a-z]+\.txt$/);
-    expect(new TextDecoder().decode(s.svc.files.get(file)!.bytes)).toBe('Person: What is the lock-up?\nYou: Answer 1');
+    expect(new TextDecoder().decode(s.svc.files.get(file)!.bytes)).toMatch(fencedPattern('Answer 1'));
+    expect(s.svc.files.get(file)).toHaveProperty('transcript', true);
     expect(s.turns[2].files.map((f) => f.id)).toContain(file); expect(s.turns[2].prompt).toContain('Earlier in this conversation:\nPerson: What is the lock-up?'); expect(s.turns[2].prompt).toContain('in the attached transcript');
     expect(s.turns[3].files.map((f) => f.id)).not.toContain(file);                                                                                 // the conversation keeps it: not sent again
     const three = val(await s.ai.answer(ask('And the tenor?', { history: said(['What is the lock-up?', 'And the margin?']), thread: { ...two.thread!, tokens: 30_000 } })));
@@ -955,7 +963,7 @@ describe('a kept conversation', () => {
     expect(val(await s.ai.answer(ask('Catch me up'))).text).toBe('Done.');
     // native: as the call's result; hybrid: in the next message
     const told = toolCalls === 'native' ? seen[1].results![0].text : seen[1].prompt;
-    expect(told).toContain('The catch-up on the open findings:\nLock-up first.');
+    expect(told).toMatch(fenced('Lock-up first.'));
   });
 
   const modes = ['inline', 'hybrid', 'native'] as const;
@@ -1236,9 +1244,11 @@ describe('drafts, reassessments, the brief, the import layout and whether an ans
       // what could be read is sent back with what is wrong with it; what could not be read at all is simply asked again
       const putRight = 'That cannot be used: "body" has no paragraphs in it, or is over 29,490 characters. '
         + 'Send the whole reply again, put right.';
-      const correction = `${once.calls[0].prompt}\n\nYou replied:\n{"body":[]}\n\n${putRight}`;
-      if (typeof bad === 'object' && 'body' in bad) expect(once.calls[1].prompt).toBe(correction);
-      else expect(once.calls[1].prompt).toBe(once.calls[0].prompt);
+      const replied = `${once.calls[0].prompt}\n\nYou replied:\n`;
+      const sent = once.calls[1].prompt;
+      const body = typeof bad === 'object' && 'body' in bad;
+      if (body) expect(sent.startsWith(replied) && fenced('{"body":[]}').test(sent)).toBe(true);
+      else expect(sent).toBe(once.calls[0].prompt);
       const twice = setup((c, n) => (n <= 2 ? bad : good(c))); await deal(twice.repo); await finding(twice.repo, 'f_1', 'Lock-up differs', { sources: [{ doc: FA.name, loc: 'p. 14', docId: FA.docId }] });
       expect(val(await twice.ai.reassess({ dealId: 'd1', findingId: 'f_1' })).body).toEqual(['Still 1.25x. [1]']); expect(twice.calls.map((c) => c.model)).toEqual(['standard', 'standard', 'thorough']); expect(twice.calls[2].prompt).toBe(twice.calls[0].prompt);
     }
@@ -1271,7 +1281,9 @@ describe('drafts, reassessments, the brief, the import layout and whether an ans
     val(await s.repo.transaction({ writes: [{ kind: 'finding', id: 'f_1', data: { id: 'f_1', dealId: 'd1', title: 'Lock-up differs', workstream: 'Legal', status: 'open', body: ['Rewritten.'], sources: [] }, expectedRev: 1 }] }));
     val(await s.ai.dealBrief('d1')); expect(s.calls.length).toBe(2);
     const thinBrief = setup((_c, n) => (n === 1 ? { paragraphs: [] } : { paragraphs: ['One.'] })); await deal(thinBrief.repo); await finding(thinBrief.repo, 'f_1', 'Lock-up differs');
-    expect(val(await thinBrief.ai.dealBrief('d1')).paragraphs).toEqual(['One.']); expect(thinBrief.calls[1].prompt).toContain('You replied:\n{"paragraphs":[]}\n\nThat cannot be used: "paragraphs" has no paragraphs in it.');
+    expect(val(await thinBrief.ai.dealBrief('d1')).paragraphs).toEqual(['One.']);
+    expect(thinBrief.calls[1].prompt).toMatch(fenced('{"paragraphs":[]}'));
+    expect(thinBrief.calls[1].prompt).toContain('That cannot be used: "paragraphs" has no paragraphs in it.');
     const twice = setup((_c, n) => (n === 1 ? 'no' : { paragraphs: ['One.'] })); await deal(twice.repo); await finding(twice.repo, 'f_1', 'Lock-up differs');
     expect(val(await twice.ai.dealBrief('d1')).paragraphs).toEqual(['One.']); expect(twice.calls.map((c) => c.model)).toEqual(['standard', 'standard']);
     const thrice = setup((_c, n) => (n <= 2 ? 'no' : { paragraphs: ['One.'] })); await deal(thrice.repo); await finding(thrice.repo, 'f_1', 'Lock-up differs');
@@ -1282,7 +1294,9 @@ describe('drafts, reassessments, the brief, the import layout and whether an ans
     const sheets = [{ name: 'Cover', first: 1, rows: [['Q&A log']] }, { name: 'Q&A', first: 5, rows: [['Lender queries'], ['Ref', 'Lender query', 'Sponsor reply', 'Raised by']] }];
     const s = setup(() => ({ sheet: 'Q&A', headerRow: 6, fields: { n: 'Ref', text: 'Lender query', response: 'Sponsor reply', askedBy: 'Not a heading', invented: 'Ref' } }));
     expect(val(await s.ai.layout!({ fileName: 'log.xlsx', bytes: new Uint8Array(), sheets, fields: ['n', 'text', 'response', 'askedBy'] }))).toEqual({ sheet: 'Q&A', headerRow: 6, fields: { n: 'Ref', text: 'Lender query', response: 'Sponsor reply' } });
-    expect(s.calls.map((c) => c.model)).toEqual(['fast']); expect(s.calls[0].prompt).toContain('6: Ref | Lender query | Sponsor reply | Raised by');
+    expect(s.calls.map((c) => c.model)).toEqual(['fast']);
+    const rows = 'Sheet "Cover":[\\s\\S]+6: Ref \\| Lender query \\| Sponsor reply \\| Raised by';
+    expect(s.calls[0].prompt).toMatch(fencedPattern(rows));
     const wrong = await setup(() => ({ sheet: 'Nowhere', headerRow: 1, fields: {} })).ai.layout!({ fileName: 'log.xlsx', bytes: new Uint8Array(), sheets, fields: ['text'] }); expect(!wrong.ok && wrong.error.message).toBe('No table found');
   });
 
@@ -1291,7 +1305,8 @@ describe('drafts, reassessments, the brief, the import layout and whether an ans
     const i = { dealId: 'd1', question: 'Which operating assumption does the base case use, and where does it come from?', answer: 'The base case uses 98% availability.' };
     expect(val(await s.ai.addresses!(i))).toEqual({ verdict: 'partly', why: 'It gives the figure the base case uses,\n  not where it comes from.' });
     expect(s.calls.map((c) => c.model)).toEqual(['standard']); expect(s.calls[0].files).toEqual([]);   // no documents go with it
-    expect(s.calls[0].prompt).toContain(i.question); expect(s.calls[0].prompt).toContain(i.answer);
+    expect(s.calls[0].prompt).toContain(i.question);
+    expect(s.calls[0].prompt).toMatch(fenced(i.answer));
     const long = setup(() => ({ verdict: 'no', why: 'x'.repeat(500) })); expect(val(await long.ai.addresses!(i)).why).toHaveLength(500);
     const odd = setup(() => ({ verdict: 'maybe', why: 'Hard to say.' }));
     const oddResult = await odd.ai.addresses!(i);
@@ -2588,13 +2603,14 @@ describe('when something changes', () => {
     expect(val(await s.ai.reassess({ dealId: 'd1', findingId: 'f_1' }))).toEqual({
       body, sources: [quoted({ doc: FA.name, loc: 'p. 14', docId: FA.docId })],
     });
-    expect(s.calls[0].prompt).toContain([
-      'Responses received on the questions asked about this finding:',
+    expect(s.calls[0].prompt).toMatch(fenced([
       'q_12: Which lock-up ratio was agreed?',
       'Response to q_12 from Sponsor counsel, 2026-11-10: The agreed ratio is 1.25x; the term sheet is out of date.',
-      'Take these into account. A response is not a document: refer to it as "response <id>", with the id its '
-        + 'question is shown by, and give it no [n] marker.',
-    ].join('\n'));
+    ].join('\n')));
+    expect(s.calls[0].prompt).toContain(
+      'Take these into account. A response is not a document: refer to it as "response <id>", '
+        + 'with the id its question is shown by, and give it no [n] marker.',
+    );
     expect(s.calls[0].prompt).not.toMatch(/Q13|Q14|Q15|Unrelated/);
     // a response that was an AI draft from the data room is said to be one, not passed off as received from the firm
     // (no separate "closed internally")
@@ -3205,9 +3221,11 @@ describe('documents by their permanent id (#1162)', () => {
       }),
     );
     expect(listedIds(s.calls[0])).toEqual([`d1/${FA.docId}`, `d2/${FA.docId}`]);
-    expect(s.turns[1].prompt).toContain(
-      `Passages:\nd1/${FA.docId} p. 1: “${fixtureQuote}”\nd2/${FA.docId} p. 1: “${fixtureQuote}”`,
-    );
+    const passages = [
+      `d1/${FA.docId} p. 1: “${fixtureQuote}”`,
+      `d2/${FA.docId} p. 1: “${fixtureQuote}”`,
+    ];
+    expect(s.turns[1].prompt).toMatch(fenced(passages.join('\n')));
   });
 
   it('a quoted "D2 road" or "R1.2 billion" passes through as written', async () => {
@@ -3244,7 +3262,7 @@ describe('text the model writes is kept as given, edge spaces and tabs included'
     await finding(s.repo, 'f_1', 'Lock-up ratio differs from the term sheet');
     val(await s.ai.answer(ask('Catch me up on the deal')));
     const brief = ' The lock-up mismatch matters most.\n\tNothing else is open.';
-    expect(s.turns[1].prompt).toContain(`The catch-up on the open findings:\n${brief}`);
+    expect(s.turns[1].prompt).toContain(`\n${brief}\nEND DOCUMENT TEXT `);
   });
 
   it('a merged answer keeps its edges', async () => {

@@ -3,6 +3,7 @@
  * point lacks. The prompt names each pair by a neutral tag and shows the texts only; the reply is a proposal that code
  * reads here: an answer counts only for a tag that was offered, named once, with true or false.
  */
+import { asData } from './documentData';
 import { list as listOf } from './lenient';
 
 export type CoverPair = { point: string; question: string };
@@ -35,7 +36,7 @@ export function coversPrompt(tags: string[], pairs: CoverPair[]): string {
     'whether the question already asks for what the point lacks: whether the answer to it would settle the point.',
     'Say true only when it clearly would; a question on the same subject that asks for something else is false.',
     '',
-    shown.join('\n\n'),
+    asData(shown.join('\n\n')),
     '',
     `Reply as JSON: {"items": [{"id": "${tags[0]}", "covers": true}]}`,
   ].join('\n');

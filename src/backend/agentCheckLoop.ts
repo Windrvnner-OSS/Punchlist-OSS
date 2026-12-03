@@ -7,6 +7,7 @@
  * dropped. A conversation is kept on the model service where it keeps one (agentTalk.ts), one run to a batch.
  */
 import { answerProblem } from './quoteCheck';
+import { asData } from './documentData';
 import type { Source } from '../domain/model';
 import type { Research } from '../ports';
 import { strings, list as listOf } from './lenient';
@@ -195,7 +196,7 @@ class CheckLoop {
       shown.length ? `Documents opened so far (cite them by id):\n${shown.map(docLine).join('\n')}\n\n` : '',
       run.whole.length ? `Given to you whole with this message:\n${listing}\n\n` : '',
       done ? `What you have done so far:\n${done}` : '',
-      run.notes ? `\n\nYour notes so far: ${run.notes}` : '',
+      run.notes ? `\n\nYour notes so far:\n${asData(run.notes)}` : '',
       `\n\n${turnLine}`,
     ].join('');
   }
