@@ -776,6 +776,6 @@ it('lets a second look withdraw an item the first look satisfied', async () => {
   val(await s.ai.firstPass('d1'));
   const rows = val(await s.ai.checklist('d1'));
   const first = rows.find((row) => row.id === 'c1');
-  expect(first).toMatchObject({ need: 'The margin is not in the documents.' });
+  expect(first).toMatchObject({ result: 'gap' });
   expect(first).not.toHaveProperty('sources');
 });

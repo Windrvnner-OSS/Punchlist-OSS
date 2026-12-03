@@ -136,12 +136,16 @@ export const isAgentAsk = (c: { system?: string }) => !!c.system?.includes('You 
  */
 export const agentReads = (recs: Record<string, DocRecord[]>, flags?: Flags) => {
   let items: AskedItem[] = [];
+  let answered: unknown;
   return (c: Call) => {
     // a kept conversation sends only what is new after its first turn, so the items are kept from the first
     if (/This is turn 1 of/.test(c.prompt)) items = itemsOfAgentAsk(c);
     const names = Object.values(recs).flat().slice(0, 4).map((r) => roomPath(r));
     if (/This is turn 1 of/.test(c.prompt) && names.length) return { tool: 'read', docs: names };
-    return citeEach(c, items, flags);
+    // asked to put its answer right, a model gives its answer again: the documents are no longer listed in the ask
+    if (answered && c.prompt.includes('Put the whole answer right')) return answered;
+    answered = citeEach(c, items, flags);
+    return answered;
   };
 };
 /**
