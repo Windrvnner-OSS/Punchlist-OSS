@@ -170,10 +170,10 @@ export function answerHistory(list: { role: 'me' | 'ai'; text: string }[]): stri
     message.role === 'me' ? `Person: ${message.text}` : `You:\n${asData(message.text)}`).join('\n');
 }
 
-export function reassessPrompt(title: string, body: string[], responses: string): string {
-  const details = `Title: ${title}\nAs written: ${body.join(' ')}`;
+export function reassessPrompt(title: string, body: string, sources: string, responses: string): string {
+  const details = `Title: ${title}\nAs written: ${body}${sources}`;
   return 'Reassess this finding against the documents as they stand now.\n'
-    + `${asData(details)}${responses ? findingResponsesPrompt(responses) : ''}`;
+    + `${asData(details)}${responses}`;
 }
 
 export function highlightsPrompt(open: { id: string; workstream: string; title: string; body: string[] }[]): string {
