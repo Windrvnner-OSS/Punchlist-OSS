@@ -180,9 +180,11 @@ const listCorrections = [
 it.each([
   ['memo', 'empty', 'send-back'] as const,
   ['memo', 'empty', 'escalation'] as const,
+  ['memo', 'duplicate paragraph', 'send-back'] as const,
   ['memo', 'id-only paragraph', 'send-back'] as const,
   ['reassess', 'empty', 'send-back'] as const,
   ['reassess', 'empty', 'escalation'] as const,
+  ['reassess', 'duplicate paragraph', 'send-back'] as const,
   ['reassess', 'blank paragraph', 'send-back'] as const,
   ...listCorrections.map(([size, path]) => ['memo', size, path] as const),
   ...listCorrections.map(([size, path]) => ['reassess', size, path] as const),
@@ -200,6 +202,9 @@ it.each([
     if (!correcting) return { [field]: paragraphs, sources };
     if (size === 'id-only paragraph' || size === 'blank paragraph') {
       return { [field]: [good, size === 'id-only paragraph' ? '(f_1)' : '   '], sources: sources.slice(0, 1) };
+    }
+    if (size === 'duplicate paragraph') {
+      return { [field]: [good, ` ${good} `], sources: sources.slice(0, 1) };
     }
     const count = { empty: 0, partial: 1, complete: 2 }[size];
     return { [field]: paragraphs.slice(0, count), sources: sources.slice(0, count) };

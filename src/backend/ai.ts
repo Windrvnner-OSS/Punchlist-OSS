@@ -508,8 +508,10 @@ function memoRiskKept(reply: Record<string, unknown>): boolean {
 
 /** A citation correction keeps every paragraph of the readable memo write-up. */
 function completeMemoRisk(ids: Set<string>) {
+  /** Count distinct written paragraphs while preserving their original text in the memo. */
+  const count = (reply: Record<string, unknown>) => new Set(strings(writtenMemoRisk(reply, ids))).size;
   return (original: Record<string, unknown>, corrected: Record<string, unknown>): boolean =>
-    writtenMemoRisk(corrected, ids).length >= writtenMemoRisk(original, ids).length;
+    count(corrected) >= count(original);
 }
 
 /** The memo paragraphs that remain after removing bare parenthetical finding references. */

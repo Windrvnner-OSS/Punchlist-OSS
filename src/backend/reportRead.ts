@@ -143,7 +143,7 @@ class ReportRead {
         this.unplaced++;
         return true;
       case 'written':
-        return this.raise(row, issue.title, known, issue.covering);
+        return this.raise(row, issue, known);
       case 'ignored':
         return true;
     }
@@ -163,7 +163,9 @@ class ReportRead {
     if (covering?.closed && !covering.deleted && !title) return { kind: 'unplaced' } as const;
     if (covering && !(covering.closed && title)) return { kind: 'covered', finding: covering } as const;
     if (!title) return { kind: 'ignored' } as const;
-    return { kind: 'written', title, covering } as const;
+    const body = prose(row.body).join(PARAGRAPH_SEAM);
+    if (!body) return { kind: 'unplaced' } as const;
+    return { kind: 'written', title, body, covering } as const;
   }
 
   /** an issue a finding already covers raises none, whatever else the reply gives with it */
@@ -177,9 +179,13 @@ class ReportRead {
   }
 
   /** a new issue: a finding of its own */
-  async raise(row: Record<string, unknown>, title: string, known: Known[], covering?: Known): Promise<boolean> {
+  async raise(
+    row: Record<string, unknown>,
+    { title, body, covering }: { title: string; body: string; covering?: Known },
+    known: Known[],
+  ): Promise<boolean> {
     const k = this.k;
-    const fitted = await k.fit(prose(row.body).join(PARAGRAPH_SEAM), row.sources as Cited[], this.s.sent);
+    const fitted = await k.fit(body, row.sources as Cited[], this.s.sent);
     // an issue stands on a page of the report a person can open, as any finding does
     if (!fitted.text || !fitted.sources.length) { this.unplaced++; return true; }
     // every issue is its own finding, with a plain unique id: two of one title never meet
@@ -244,13 +250,18 @@ export const knownUnusable = (known: Known[], keys: string[]) => (text: string) 
   return unknownValuesReason(named, ids);
 };
 
-/** A citation correction must return at least as many issues as the readable report reply. */
+/** A citation correction must return at least as many distinct usable issues as the readable report reply. */
 function completeIssues(r: ReportRead, known: Known[]) {
   return (original: Record<string, unknown>, corrected: Record<string, unknown>): boolean => {
-    const count = (reply: Record<string, unknown>) => listOf(reply.issues).filter(isObject).filter((row) => {
-      const { kind } = r.issueOf(row, known);
-      return kind !== 'ignored' && kind !== 'unplaced';
-    }).length;
+    const count = (reply: Record<string, unknown>) => new Set(listOf(reply.issues).filter(isObject).flatMap((row) => {
+      const issue = r.issueOf(row, known);
+      switch (issue.kind) {
+        case 'written': return [JSON.stringify([issue.title, issue.body])];
+        case 'still': return [issue.id];
+        case 'covered': return [issue.finding.id];
+        default: return [];
+      }
+    })).size;
     return count(corrected) >= count(original);
   };
 }
@@ -288,15 +299,14 @@ async function ask(r: ReportRead, known: Known[]) {
 async function checkReportCitations(r: ReportRead, reply: Record<string, unknown>, known: Known[]) {
   const problems: string[] = [];
   let supported = false;
-  const rows = listOf(reply.issues) as (Record<string, unknown> | null)[];
+  const rows = listOf(reply.issues);
   for (const [index, row] of rows.entries()) {
-    if (!row) continue;
-    const was = r.before?.issues[(tagNumber(row.still, 'E') ?? 0) - 1];
-    const covering = known.find((finding) => finding.id === row.covered);
-    const written = !was?.finding && !was?.covered && (!covering || covering.closed) && titleOf(row);
-    const text = written ? prose(row.body).join(PARAGRAPH_SEAM) : '';
+    if (!isObject(row)) continue;
+    const issue = r.issueOf(row, known);
+    const written = issue.kind === 'written';
+    const text = written ? issue.body : '';
     const fitted = await r.k.fit(text, row.sources as Cited[], r.s.sent);
-    const linked = was?.finding || was?.covered || (covering && (!covering.closed || covering.deleted));
+    const linked = issue.kind === 'still' || issue.kind === 'covered';
     if (fitted.sources.length && (written ? fitted.text : linked)) {
       supported = true;
     }

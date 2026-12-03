@@ -9,7 +9,7 @@ import { batchesOf, splitBatch } from './agentBatches';
 import type { Cited, DealDoc, Sent } from './agentKit';
 import type { DocRecord } from './documents';
 import { reassessPrompt } from './fencedPrompts';
-import { PARAGRAPH_SEAM, prose } from './lenient';
+import { PARAGRAPH_SEAM, prose, strings } from './lenient';
 import { isTooLong, UNREAD_REPLY } from './limits';
 
 export type ReadAgain = {
@@ -87,7 +87,9 @@ const reassessedParas = (reply: Record<string, unknown>) => prose(reply.body)
 
 /** A citation correction keeps every paragraph of the readable reassessment. */
 function completeReassessment(original: ReadReply, corrected: ReadReply): boolean {
-  return reassessedParas(corrected).length >= reassessedParas(original).length;
+  /** Count distinct written paragraphs while preserving their original text in the reassessment. */
+  const count = (reply: ReadReply) => new Set(strings(reassessedParas(reply))).size;
+  return count(corrected) >= count(original);
 }
 
 function reassessmentSources(sources: Source[]): string {

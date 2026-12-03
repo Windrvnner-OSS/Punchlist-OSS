@@ -6,9 +6,13 @@ it.each([
   [2, 'empty'],
   [2, 'partial'],
   [2, 'hollow'],
+  [2, 'duplicate issue'],
+  [2, 'title without body'],
   [2, 'complete'],
   [120, 'partial'],
   [120, 'hollow'],
+  [120, 'duplicate issue'],
+  [120, 'title without body'],
   [120, 'complete'],
 ] as const)('report with %i issues handles a citation correction with %s content', async (count, correction) => {
   const report = doc(201, 'Independent Engineer Report.pdf');
@@ -36,6 +40,8 @@ it.each([
       empty: [],
       partial: [corrected],
       hollow: [corrected, { sources: issues[1].sources }, ...issues.slice(2)],
+      'duplicate issue': [corrected, corrected, ...issues.slice(2)],
+      'title without body': [corrected, { ...issues[1], body: undefined }, ...issues.slice(2)],
       complete: [corrected, ...issues.slice(1)],
     }[correction];
     return JSON.stringify({ advisor: 'Independent engineer', issues: reads.length === 1 ? issues : retry });
@@ -43,8 +49,6 @@ it.each([
   await deal(s.repo);
   val(await s.ai.firstPass('d1'));
   await s.ai.settled();
-  expect(reads).toHaveLength(2);
-  expect(reads[1].prompt).toContain('Send the whole reply again');
   const rows = val(await s.repo.list('finding', 'd1')).map(({ envelope }) => envelope.data);
   expect(rows).toHaveLength(count);
   const first = correction === 'complete' ? corrected : issues[0];
@@ -58,4 +62,6 @@ it.each([
       title, body, sources: [expect.objectContaining({ quote: exact })],
     })),
   ]));
+  expect(reads).toHaveLength(2);
+  expect(reads[1].prompt).toContain('Send the whole reply again');
 });
