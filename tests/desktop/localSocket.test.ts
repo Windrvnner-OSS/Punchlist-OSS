@@ -269,12 +269,17 @@ async function remoteAccessCheck() {
     '-NoProfile', '-NonInteractive', '-File', 'tests/desktop/localSocketAccess.ps1',
     '-ComputerName', computer, '-Name', name, ...flags,
   ], { stdio: 'inherit', timeout: 25_000, env: windowsPowerShellEnv() });
-  const listener = spawn('powershell.exe', [
-    '-NoProfile', '-NonInteractive', '-File', 'tests/desktop/localSocketAccess.ps1', '-Name', control, '-Control',
+  const listen = (name: string, ...flags: string[]) => spawn('powershell.exe', [
+    '-NoProfile', '-NonInteractive', '-File', 'tests/desktop/localSocketAccess.ps1',
+    '-Name', name, '-Control', ...flags,
   ], { env: windowsPowerShellEnv(), stdio: ['pipe', 'pipe', 'inherit'] });
+  const rejecting = `punchlist-reject-${randomUUID()}`;
+  const listeners = [listen(control), listen(rejecting, '-RejectRemote')];
   try {
-    await new Promise((listening) => listener.stdout.once('data', listening));
+    await Promise.all(listeners.map((one) => new Promise((listening) => one.stdout.once('data', listening))));
     probe(control);
+    // The path must refuse a pipe that is known to reject remote clients, or a denial below proves nothing.
+    probe(rejecting, '-ExpectDenied');
     const endpoint = `\\\\.\\pipe\\punchlist-remote-${randomUUID()}`;
     const host = start('host', endpoint);
     try {
@@ -284,8 +289,10 @@ async function remoteAccessCheck() {
       await stop(host);
     }
   } finally {
-    listener.stdin.write('\n');
-    listener.kill();
+    for (const one of listeners) {
+      one.stdin.write('\n');
+      one.kill();
+    }
   }
 }
 

@@ -5,7 +5,8 @@ import { promisify } from 'node:util';
 const run = promisify(execFile);
 
 // #1739: Node creates a pipe with the default descriptor, which lets Everyone and anonymous callers connect. Replace it
-// with one explicit entry for the current user. Windows PowerShell and .NET ship with Windows, so nothing is added.
+// with one explicit entry for the current user and a denial for network logons. Windows PowerShell and .NET ship with
+// Windows, so nothing is added.
 const RESTRICT_SCRIPT = `
 $ErrorActionPreference = 'Stop'
 $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
@@ -17,6 +18,9 @@ try {
   $pipe.Connect(5000)
   $security = [System.IO.Pipes.PipeSecurity]::new()
   $security.SetAccessRuleProtection($true, $false)
+  # A network logon of the same account carries the user's SID too, so deny it by name first.
+  $network = [System.Security.Principal.SecurityIdentifier]::new('S-1-5-2')
+  $security.AddAccessRule([System.IO.Pipes.PipeAccessRule]::new($network, 'FullControl', 'Deny'))
   $security.AddAccessRule([System.IO.Pipes.PipeAccessRule]::new($sid, 'FullControl', 'Allow'))
   $pipe.SetAccessControl($security)
 } finally {

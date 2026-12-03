@@ -3,6 +3,7 @@ param(
     [string]$Name,
     [string]$ComputerName = '.',
     [switch]$Control,
+    [switch]$RejectRemote,
     [switch]$ExpectDenied
 )
 
@@ -19,9 +20,10 @@ public static class RemotePipeControl {
         uint outBuffer, uint inBuffer, uint timeout, System.IntPtr security);
 }
 '@
-    # Duplex access, with PIPE_ACCEPT_REMOTE_CLIENTS (zero) in the pipe mode.
+    # Duplex access; the pipe mode is PIPE_ACCEPT_REMOTE_CLIENTS (zero) or PIPE_REJECT_REMOTE_CLIENTS (8).
+    $mode = if ($RejectRemote) { 8 } else { 0 }
     $handle = [RemotePipeControl]::CreateNamedPipe(
-        "\\.\pipe\$Name", 3, 0, 1, 4096, 4096, 0, [IntPtr]::Zero
+        "\\.\pipe\$Name", 3, $mode, 1, 4096, 4096, 0, [IntPtr]::Zero
     )
     if ($handle.IsInvalid) {
         throw [ComponentModel.Win32Exception]::new([Runtime.InteropServices.Marshal]::GetLastWin32Error())
