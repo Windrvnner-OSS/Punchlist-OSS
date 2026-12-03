@@ -136,12 +136,13 @@ connector with a provider-specific transport. [Windows setup requirements](requi
 above the interface is tested against `StandInService`, and each connector is tested against a stand-in. A connector
 reports a lost connection, timeout, rate limit, or server error as `unreachable` so a check waits and resumes.
 `withDataRule` in `src/backend/documentData.ts` tells the model to treat source text as data. Kept conversations
-retain that system rule from their first turn. Each call to `asData` draws a fresh code and uses it in both markers.
-The rule identifies the matching end marker by its code, so a message can contain several fenced blocks.
+retain that system rule from their first turn. Each call to `asData` draws a fresh code and uses it in both markers. `asStableData` gives the same text the same
+code, so a shared prompt prefix stays cacheable. The rule identifies the matching end marker by its code, so a message can contain several fenced blocks.
 
-Inline text, document descriptions, tracked changes, imported rows, and excerpts from search and folder reads use
-the same fence. Search and folder tools fence the evidence before it reaches either a native tool result or the next
-prompt. Summaries and notes can carry source wording and use the same fence wherever they are returned as evidence.
+Inline text, document descriptions, tracked changes, imported rows, saved question text, earlier replies, and excerpts
+from search and folder reads use the same fence. Search and folder tools fence the evidence before it reaches a native
+tool result or the next prompt. Summaries and notes can carry source wording and use the same fence wherever they are
+returned as evidence.
 Whole PDFs and files passed by provider file ID go in dedicated attachment parts. They keep their original bytes and
 the system rule identifies their contents as data. Names and paths in document listings label sources for citation
 and navigation. The rule treats those labels as data too.
