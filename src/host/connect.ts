@@ -1,0 +1,223 @@
+import childProcess, { type ChildProcess } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { opendir } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { control } from '../control';
+import { fail, failedWith, ok, type Result } from '../domain/result';
+import type { Available, BridgeApi } from '../shell/bridge';
+import type { Install } from './install';
+import { connectLocal } from './localSocket';
+import { installIdentity, ownershipEndpoint } from './ownership';
+import {
+  handshake, readFrames, validateHello, WIRE_VERSION, writeFrame, type Hello, type WireFrame,
+} from './socketFrames';
+
+type Client = 'desktop' | 'outside';
+type Request = Omit<Extract<WireFrame, { kind: 'request' }>, 'payload' | 'bytes'> & { payload: unknown };
+
+export interface HostConnection {
+  installId: string;
+  epoch: string;
+  describe(): Promise<Result<Available>>;
+  call: BridgeApi['call'];
+  close(): Promise<void>;
+}
+
+type Channel = {
+  send(request: Request): Promise<void>;
+  receive(response: (message: unknown) => void, lost: () => void): void;
+  close(): void;
+};
+
+const unreachable = () => fail({ kind: 'unreachable', message: 'The test host connection closed.' });
+const unavailable = (message: string) => fail({ kind: 'rejected', reason: 'unavailable', message });
+const busy = () => fail({ kind: 'rejected', reason: 'busy', message: 'The host endpoint is occupied.' });
+
+function bridge(remote: Hello, channel: Channel): HostConnection {
+  let closed = false;
+  const pending = new Map<string, (response: unknown) => void>();
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    for (const settle of pending.values()) settle(unreachable());
+    pending.clear();
+    channel.close();
+  };
+  channel.receive((message) => {
+    const response = message as Partial<Extract<WireFrame, { kind: 'response' }>> | null;
+    if (response?.kind !== 'response' || typeof response.id !== 'string') return;
+    pending.get(response.id)?.(response.payload);
+    pending.delete(response.id);
+  }, close);
+  const request = (method: Request['method'], payload: unknown): Promise<unknown> => {
+    if (closed) return Promise.resolve(unreachable());
+    const id = randomUUID();
+    return new Promise((resolve) => {
+      pending.set(id, resolve);
+      void channel.send({ kind: 'request', id, method, payload }).catch(close);
+    });
+  };
+  return {
+    installId: remote.installId,
+    epoch: remote.epoch!,
+    describe: () => request('describe', null) as Promise<Result<Available>>,
+    call: (service, method, args) => request('call', { service, method, args }),
+    close: async () => close(),
+  };
+}
+
+async function probe(endpoint: string, local: Hello, client: Client): Promise<Result<HostConnection> | null> {
+  let peer: Awaited<ReturnType<typeof connectLocal>>;
+  try {
+    peer = await connectLocal(endpoint);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT' || code === 'ECONNREFUSED') return null;
+    return unavailable('The host endpoint could not be accessed.');
+  }
+
+  const frames = readFrames(peer);
+  try {
+    const remote = await handshake(peer, frames, local);
+    // #1739: An existing public endpoint cannot grant desktop authority.
+    if (client === 'desktop') {
+      peer.destroy();
+      return unavailable('The desktop test bridge requires inherited IPC.');
+    }
+    return ok(bridge(remote, {
+      // #1739: The public endpoint refuses these methods without needing any private arguments.
+      send: async (request) => writeFrame(peer, { ...request, payload: null }),
+      receive(response, lost) {
+        void (async () => {
+          for await (const frame of frames) response(frame);
+        })().then(lost, lost);
+      },
+      close: () => { peer.destroy(); },
+    }));
+  } catch (error) {
+    peer.destroy();
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'EOF' || code === 'ECONNRESET' || code === 'EPIPE') return busy();
+    return unavailable('The host did not provide a compatible hello.');
+  }
+}
+
+async function launchArgs(install: Install): Promise<string[] | null> {
+  try {
+    const { sharedPath, localPath, workPath, libreOfficeProfile } = install.places();
+    if (!sharedPath) return null;
+    const directory = await opendir(sharedPath);
+    await directory.close();
+    const soffice = install.soffice();
+    if (!soffice) return null;
+    return [install.home, sharedPath, localPath, workPath, libreOfficeProfile, soffice].map((value) =>
+      path.resolve(value));
+  } catch {
+    return null;
+  }
+}
+
+function send(child: ChildProcess, message: Request | Hello): Promise<void> {
+  return new Promise((resolve, reject) => {
+    child.send(message, (error) => {
+      if (error) reject(error);
+      else resolve();
+    });
+  });
+}
+
+function bootstrap(child: ChildProcess): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    const cleanup = () => {
+      child.off('message', receive);
+      child.off('disconnect', lost);
+      child.off('error', error);
+    };
+    const receive = (message: unknown) => {
+      const kind = (message as { kind?: unknown } | null)?.kind;
+      if (kind !== 'hello' && kind !== 'startupFailed') return;
+      cleanup();
+      resolve(message);
+    };
+    const error = (cause: Error) => {
+      cleanup();
+      reject(cause);
+    };
+    const lost = () => error(new Error('Host disconnected during startup'));
+    child.on('message', receive);
+    child.once('disconnect', lost);
+    child.once('error', error);
+  });
+}
+
+function privateBridge(child: ChildProcess, remote: Hello) {
+  return bridge(remote, {
+    send: (request) => send(child, request),
+    receive(response, lost) {
+      child.on('message', response);
+      child.once('disconnect', lost);
+      child.once('error', lost);
+    },
+    close() {
+      if (child.connected) child.disconnect();
+    },
+  });
+}
+
+async function launch(args: string[], endpoint: string, local: Hello, client: Client): Promise<Result<HostConnection>> {
+  const entry = fileURLToPath(new URL('./host.mjs', import.meta.url));
+  const child = childProcess.fork(entry, args, {
+    execArgv: [],
+    stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+    serialization: 'advanced',
+  });
+  child.unref();
+  let inherited = false;
+  try {
+    const message = await bootstrap(child) as { kind: string; code?: string; message?: string };
+    if (message.kind === 'startupFailed') {
+      // #1739: Only the child's ownership failure authorizes a single contender probe.
+      if (message.code === 'EADDRINUSE') return (await probe(endpoint, local, client)) ?? busy();
+      return fail({ kind: 'failed', message: message.message ?? 'The test host failed during startup.' });
+    }
+    let remote: Hello;
+    try {
+      remote = validateHello(message, local);
+    } catch {
+      return unavailable('The started host did not provide a compatible hello.');
+    }
+    if (client === 'desktop') {
+      const connection = privateBridge(child, remote);
+      try {
+        await send(child, local);
+        inherited = true;
+        return ok(connection);
+      } catch (error) {
+        await connection.close();
+        throw error;
+      }
+    }
+    return (await probe(endpoint, local, client)) ?? unavailable('The started host is no longer available.');
+  } finally {
+    // #1739: Only a successful private connection keeps the inherited channel.
+    if (!inherited && child.connected) child.disconnect();
+  }
+}
+
+export async function connectOrStart(install: Install, client: Client): Promise<Result<HostConnection>> {
+  if (client === 'outside' && !control.desktop.outsideAccess) return unavailable('Outside access is disabled.');
+  try {
+    const endpoint = await ownershipEndpoint(install);
+    const local: Hello = {
+      kind: 'hello', version: WIRE_VERSION, installId: await installIdentity(install), epoch: null,
+    };
+    const attached = await probe(endpoint, local, client);
+    if (attached) return attached;
+    const args = await launchArgs(install);
+    if (!args) return unavailable('Saved settings, a shared folder and LibreOffice are required.');
+    return await launch(args, endpoint, local, client);
+  } catch (error) {
+    return failedWith('Could not start the test host', error);
+  }
+}
