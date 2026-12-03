@@ -56,6 +56,7 @@ import { WORKSTREAMS, CHECK_REASON, type Provenance, type Question, type Source 
 import { replyOfCall, withJoinedShared, type ConverseInput, type Conversed, type ModelService } from './service';
 import type { ToolMode } from './agent';
 import { withSignInCap } from './signInToken';
+import { addToTally } from './usageCount';
 import type { StoreKeeper } from './storeKeeper';
 import type { DocRecord, Review } from './documents';
 import type { Folder } from './logRepository';
@@ -814,14 +815,7 @@ export function nodeAi(o: AiOptions) {
   const total: Tally = new Map(); const runs = new AsyncLocalStorage<Tally>();
   const count = (kind: string, input: Parameters<ModelService['complete']>[0], reply: string) => {
     for (const tally of [total, runs.getStore()]) {
-      if (!tally) continue;
-      const key = `${kind}|${input.model}`;
-      const line = tally.get(key) ?? { kind, model: input.model, calls: 0, docs: 0, sent: 0, received: 0 };
-      line.calls++;
-      line.docs += input.files?.length ?? 0;
-      line.sent += input.prompt.length + (input.shared?.length ?? 0);
-      line.received += reply.length;
-      tally.set(key, line);
+      if (tally) addToTally(tally, kind, input, reply);
     }
   };
   /** Run something as one run for the usage log. */
