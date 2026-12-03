@@ -1,9 +1,9 @@
-import { fork, type ChildProcess } from 'node:child_process';
+import { execFileSync, fork, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdtemp, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, win32 } from 'node:path';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 // @ts-expect-error The fixture builder is a standalone JavaScript script.
 import { buildSocketFixture } from '../../scripts/socket-test-build.mjs';
@@ -114,3 +114,27 @@ test('local socket supports two processes, rejects a competing listener and reco
   const reconnected = start('client', endpoint);
   expect(await message(reconnected)).toBe('exchanged');
 }, 30_000);
+
+function windowsPipeCheck(script: string) {
+  return async () => {
+    const endpoint = `\\\\.\\pipe\\punchlist-access-${randomUUID()}`;
+    const host = start('host', endpoint);
+    try {
+      expect(await message(host)).toBe('listening');
+      execFileSync('powershell.exe', [
+        '-NoProfile', '-NonInteractive', '-File', script, win32.basename(endpoint),
+      ], { stdio: 'inherit', timeout: 25_000 });
+    } finally {
+      await stop(host);
+    }
+  };
+}
+
+if (process.platform === 'win32') {
+  test('live Windows pipe explicitly allows only the current user',
+    windowsPipeCheck('tests/desktop/localSocketAcl.ps1'), 30_000);
+  if (process.env.PUNCHLIST_SOCKET_ALT_USER === '1') {
+    test('live Windows pipe denies a different local user',
+      windowsPipeCheck('tests/desktop/localSocketOtherUser.ps1'), 30_000);
+  }
+}
