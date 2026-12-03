@@ -1,0 +1,18 @@
+import { z } from 'zod';
+
+/** The thread the model service keeps for a chat, as the last answer left it. */
+export const modelThreadSchema = z.object({
+  id: z.string().describe('The conversation’s id in the model service'),
+  model: z.string().describe('The model the conversation was held with'),
+  tokens: z.number().describe('How many tokens the conversation holds'),
+  opened: z.array(z.object({
+    dealId: z.string().describe('The deal the document is in'),
+    docId: z.string().describe('The document'),
+  })).describe('The documents it has opened'),
+  // The questions this thread may name in its answers (#1665).
+  questions: z.array(z.string()).optional().describe('The questions it has shown the model, by id'),
+  transcript: z.string().optional().describe('The file that holds the conversation as it was last compacted'),
+  call: z.string().optional().describe('The tool call the last answer was given by'),
+});
+
+export type ModelThread = z.infer<typeof modelThreadSchema>;
