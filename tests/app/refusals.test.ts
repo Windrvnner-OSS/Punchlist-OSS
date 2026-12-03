@@ -19,6 +19,8 @@ import { OpenGaps } from '../../src/app/actions/openGaps';
 import {
   ApplyChecklistImport, PreviewChecklistImport, UndoChecklistImport,
 } from '../../src/app/actions/checklistImport';
+import { ReadChecklistImport } from '../../src/app/actions/checklistRead';
+import { ReviewChecklistImport } from '../../src/app/actions/checklistReview';
 import { NOT_IN_PREVIEW } from '../../src/app/actions/importParts';
 import { ApplyIssuesList, PreviewIssuesList } from '../../src/app/actions/issuesList';
 import { ApplyQaImport, PreviewQaImport } from '../../src/app/actions/qaImport';
@@ -195,6 +197,13 @@ const rows = (): Row[] => {
     onDeal(PreviewChecklistImport, 'reading a list is not offered', NOT_OFFERED, async ({ made }) =>
       refusal(await PreviewChecklistImport.run(made.store, { layer: 'broad', text: 'Audited accounts' })),
       { readList: undefined }),
+    onDeal(ReadChecklistImport, 'reading a list is not offered', NOT_OFFERED, async ({ made }) =>
+      refusal(await ReadChecklistImport.run(made.store, { text: 'Audited accounts' })), { readList: undefined }),
+    onDeal(ReviewChecklistImport, 'a selection of an already placed item', NOT_OFFERED, async ({ made }) =>
+      refusal(await ReviewChecklistImport.run(made.store, {
+        layer: 'broad', reading: { source: { kind: 'paste', text: 'Audited accounts' }, reads: [{ n: 1, k: 'item' }] },
+        bringIn: [1], askSame: true, askReword: true,
+      }))),
     onDeal(ApplyChecklistImport, 'a position the preview did not return', NOT_OFFERED, async ({ made }) => {
       const refused = refusal(await ApplyChecklistImport.run(made.store, {
         layer: 'broad', items: [{ text: 'Audited accounts' }], file: '', remove: [3], revisions: REVIEWED,

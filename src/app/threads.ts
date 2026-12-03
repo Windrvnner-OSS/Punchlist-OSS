@@ -8,6 +8,7 @@ import { z } from 'zod';
 import type { Message } from './state';
 import { Source } from '../domain/model';
 import type { ConversationStore, KeptMessage, LocalStore } from '../ports';
+import { modelThreadSchema } from '../ports/modelThread';
 import { ok } from '../domain/result';
 
 /** The exchanges in thread order, including a final question whose answer has yet to appear. */
@@ -73,19 +74,19 @@ const Research = z.object({ steps: z.array(z.object({ kind: z.enum(['search', 'r
  * opened documents (it named them by label, as `tags`) still loads, without `opened`: the app then carries on from
  * the history text instead (`carriedThread`), so no saved conversation is lost (#1162)
  */
-const Thread = z.object({
+const Thread = modelThreadSchema.extend({
   id: z.string().min(1),
-  model: z.string(),
-  tokens: z.number(),
-  opened: z.array(z.object({ dealId: z.string(), docId: z.string() })).optional(),
-  questions: z.array(z.string()).optional(),
-  transcript: z.string().optional(),
-  call: z.string().optional(),
+  opened: modelThreadSchema.shape.opened.optional(),
+  listedHandles: modelThreadSchema.shape.listedHandles.catch(undefined),
 });
 /** the thread to carry on: the last answer's, unless it was kept without `opened`, which is no thread (#1162) */
 export function carriedThread(prior: readonly Pick<KeptMessage, 'role' | 'state' | 'thread'>[]) {
   const last = [...prior].reverse().find((m) => m.role === 'ai' && m.state === 'done' && m.thread)?.thread;
-  return last && Array.isArray(last.opened) ? last : undefined;
+  if (!last || !Array.isArray(last.opened)) return undefined;
+  // The shared conversation log can supply a thread that bypassed the local schema.
+  const { listedHandles, ...thread } = last;
+  const handles = Thread.shape.listedHandles.parse(listedHandles);
+  return handles ? { ...thread, listedHandles: handles } : thread;
 }
 /** the action offered under an answer (#1054), as it is kept with the answer */
 const Offer = z.discriminatedUnion('kind', [

@@ -141,6 +141,7 @@ export class KeptConversation {
   thread(): ModelThread | undefined {
     if (!this.id) return undefined;
     const { opened, gone, question } = this.run;
+    const listedHandles = this.run.keptListedHandles();
     const kept = [...opened.map((s) => ({ dealId: s.dealId, docId: s.rec.docId })), ...gone];
     return {
       id: this.id,
@@ -148,6 +149,7 @@ export class KeptConversation {
       tokens: this.tokens,
       opened: kept,
       questions: [...this.run.questionsShown],
+      ...(listedHandles ? { listedHandles } : {}),
       ...(this.transcript ? { transcript: this.transcript } : {}),
       ...(this.calls[0] ? { call: this.calls[0] } : {}),
     };

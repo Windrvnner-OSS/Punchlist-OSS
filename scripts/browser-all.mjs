@@ -144,6 +144,10 @@ function suiteResult(name, code, out, started, reason = '') {
   };
 }
 
+function reportMissingSummary(result) {
+  if (!result.total) console.log(`     ${result.fails.at(-1) ?? 'no result'}`);
+}
+
 const run = async (name) => {
   if (!(await appIsReady())) return null;
   return new Promise((done) => {
@@ -184,7 +188,7 @@ await Promise.all(Array.from({ length: Math.min(jobs, queue.length) }, async () 
     console.log(`${result.code === 0 ? 'ok  ' : 'FAIL'} ${name.padEnd(14)}`
       + ` ${result.passed}/${result.total}  ${result.secs}s`);
     // a suite with no summary says why at once, even if the server is gone before it could run again
-    if (!result.total) console.log(`     ${result.fails.at(-1) ?? 'no result'}`);
+    reportMissingSummary(result);
   }
 }));
 const passedAlongside = results.filter((result) => result.code === 0).map(({ name, secs }) => ({ name, secs }));
@@ -196,6 +200,7 @@ for (const result of results.filter((entry) => entry.code !== 0)) {
   const first = result.fails.map((failure) => failure.split(' ')[1]).join(', ') || 'no result';
   console.log(`${again.code === 0 ? 'ok  ' : 'FAIL'} ${again.name.padEnd(14)} ${again.passed}/${again.total}`
     + `  ${again.secs}s  (on its own, after failing alongside others: ${first})`);
+  reportMissingSummary(again);
   Object.assign(result, again, { rerun: true, firstFails: result.fails });
 }
 server?.kill();

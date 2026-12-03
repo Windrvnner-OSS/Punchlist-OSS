@@ -103,7 +103,7 @@ class CheckLoop {
         const tool = typeof reply.tool === 'string' ? reply.tool.trim().toLowerCase() : '';
         if (!tool) return await this.answered(reply);
         if (this.isLast(turnNumber)) return this.ended('capped');
-        this.run.done.push(this.usedTool(tool, reply));
+        this.run.addToolResult(this.usedTool(tool, reply));
       }
       return this.ended('capped');
     } catch (e) {
@@ -125,8 +125,10 @@ class CheckLoop {
   /** one turn's reply, the documents read so far attached as `share` leaves them */
   private async reply(turnNumber: number, share: ChangeShare): Promise<Record<string, unknown> | null> {
     const { kit, question, run } = this;
-    const { files, listing, got } = await kit.send(run.whole, false, share);
+    const { files, listing, got } = await kit.send(run.whole, false, share, (doc) => run.retryPath(doc));
+    run.noteListing(listing);
     if (got.length < run.whole.length) this.dropUnread(got);
+    run.confirmRead(got);
     for (const doc of run.whole) if (!this.attached.includes(doc)) this.attached.push(doc);
     const turn = this.turnOf(turnNumber, files, listing);
     this.turnNow = turn;
@@ -136,14 +138,9 @@ class CheckLoop {
   /** documents that could not be put in the store are told to the model, and kept: no item is called a gap for them */
   private dropUnread(got: Sent[]): void {
     const lost = this.run.whole.filter((doc) => !got.includes(doc));
-    for (const doc of lost) {
-      this.unread.add(doc.rec.docId);
-      this.run.opened.splice(this.run.opened.indexOf(doc), 1);   // never given to the model: not listed, not citable
-      this.run.touched.delete(doc);
-    }
-    const names = lost.map((d) => this.kit.where(d.rec)).join('; ');
-    this.run.done.push(`These could not be read just now, so nothing can be said from them: ${names}.`);
-    this.run.whole = got;
+    for (const doc of lost) this.unread.add(doc.rec.docId);
+    const names = lost.map((d) => this.run.retryPath(d)).join('; ');
+    this.run.addToolResult(`These could not be read just now, so nothing can be said from them: ${names}.`);
   }
 
   private turnOf(turnNumber: number, files: string[], listing: string): Turn {
@@ -169,7 +166,7 @@ class CheckLoop {
   /** a reply naming an item that is not in this batch, or an id or citation of a document it was not given */
   private unusable(text: string): string | false {
     const named = docsUnusable(this.attached, false, CHECK_KEYS, this.kit.where, this.question.items);
-    return named(text) || this.namesStrangeItem(text);
+    return named(this.run.textForIdCheck(text, CHECK_KEYS)) || this.namesStrangeItem(text);
   }
 
   private namesStrangeItem(text: string): string | false {

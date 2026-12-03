@@ -6,6 +6,7 @@
  */
 import type { DocRecord } from './documents';
 import type { DealDoc } from './agentKit';
+import { roomPath } from './roomPath';
 import { families } from './families';
 import { withFamilies, type DocLine } from './agentTree';
 
@@ -22,6 +23,7 @@ export interface TreeKitInput {
   rank(not: Set<string>, query: string): DocRecord[];
 }
 export interface TreeKit {
+  dealId: string;
   docs: DocLine[];
   /** the documents this person may open: what a read may name */
   records: DealDoc[];
@@ -47,10 +49,11 @@ export function treeKit(input: TreeKitInput): TreeKit {
     ...(r.words ? { words: r.words } : {}),
   }));
   const found = families(open.map((r) => ({
-    docId: r.docId, path: input.where(r), ...(r.seen ? { seen: r.seen } : {}),
+    docId: r.docId, path: roomPath(r), ...(r.seen ? { seen: r.seen } : {}),
   })));
   const everythingOpen = new Set(open.map((r) => r.docId));
   return {
+    dealId: input.dealId,
     docs: withFamilies(listed, found),
     records: open.map((rec) => ({ dealId: input.dealId, rec })),
     find: (query) => input.rank(hidden, query).map((rec) => ({ dealId: input.dealId, rec })),

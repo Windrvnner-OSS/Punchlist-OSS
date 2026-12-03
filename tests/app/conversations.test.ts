@@ -21,6 +21,7 @@ import { MAX_ATTACHED, attachFiles, addToSources } from '../../src/app/attachmen
 import { checkedOffer, runOffer } from '../../src/app/answerOffer';
 import { SetDealMember } from '../../src/app/commands/members';
 import { dealFindings } from '../../src/app/state';
+import { carriedThread } from '../../src/app/threads';
 import type { AiService, DocumentService, LocalStore } from '../../src/ports';
 import { ok, fail } from '../../src/domain/result';
 
@@ -95,18 +96,69 @@ describe('conversations', () => {
         given.push(i.thread);
         n++;
         const opened = [{ dealId: 'd', docId: 'x' }];
-        const thread = { id: 'conv_1', model: i.model, tokens: 100 * n, opened, questions: ['q_1'] };
+        const thread = {
+          id: 'conv_1', model: i.model, tokens: 100 * n, opened, questions: ['q_1'], listedHandles: ['doc_unread'],
+        };
         return ok({ text: `Answer ${n}`, sources: [], thread });
       },
     };
     const { store } = make({ kv, local, ai }); const dealId = await deal(store); const scope: Scope = { kind: 'deal', dealId };
     await ask(store, scope, 'first'); await ask(store, scope, 'second');
     expect(given[0]).toBeUndefined();
-    expect(given[1]).toMatchObject({ id: 'conv_1', tokens: 100, questions: ['q_1'] });
+    expect(given[1]).toMatchObject({ id: 'conv_1', tokens: 100, questions: ['q_1'], listedHandles: ['doc_unread'] });
     const again = make({ kv, local });
     await again.store.boot();
     const saved = again.store.get().threads[convKey(scope)][3].thread;
-    expect(saved).toMatchObject({ id: 'conv_1', tokens: 200, questions: ['q_1'] });
+    expect(saved).toMatchObject({ id: 'conv_1', tokens: 200, questions: ['q_1'], listedHandles: ['doc_unread'] });
+  });
+
+  it('loads every kept message when some threads have malformed listed handles', async () => {
+    const local = new MemoryLocal();
+    const thread = {
+      id: 'conv_1',
+      model: 'standard',
+      tokens: 150,
+      opened: [{ dealId: 'd', docId: 'credit-agreement' }],
+      questions: ['q_covenant'],
+      transcript: 'transcript_1',
+      call: 'call_answer',
+    };
+    const messages = Array.from({ length: 200 }, (_, index) => {
+      const at = new Date(Date.UTC(2026, 10, 9, 10, index)).toISOString();
+      const listedHandles = ['doc_schedule'];
+      return [
+        { id: `q${index}`, role: 'me', text: `What is the lock-up ratio in draft ${index + 1}?`, state: 'done', at },
+        {
+          id: `a${index}`, role: 'ai', text: 'The lock-up ratio is 1.25x.', state: 'done', at,
+          thread: { ...thread, tokens: thread.tokens + index * 100, listedHandles },
+        },
+      ];
+    }).flat();
+    const malformed = new Map<string, unknown>([['a42', null], ['a199', ['doc_schedule', 7]]]);
+    const stored = messages.map((message) => malformed.has(message.id)
+      ? { ...message, thread: { ...message.thread, listedHandles: malformed.get(message.id) } }
+      : message);
+    local.write('threads', { home: stored });
+    const { store } = make({ local });
+    await store.boot();
+    const loaded = store.get().threads.home;
+    const expected = messages.map((message) => {
+      if (!message.thread || !malformed.has(message.id)) return message;
+      const { listedHandles: _, ...keptThread } = message.thread;
+      return { ...message, thread: keptThread };
+    });
+    expect(loaded).toEqual(expected);
+  });
+
+  it('carries on a thread with malformed handles read from a shared conversation log', () => {
+    const thread = {
+      id: 'conv_shared',
+      model: 'standard',
+      tokens: 150,
+      opened: [{ dealId: 'd', docId: 'credit-agreement' }],
+    };
+    const logged = JSON.parse(JSON.stringify({ ...thread, listedHandles: ['doc_schedule', 7] }));
+    expect(carriedThread([{ role: 'ai', state: 'done', thread: logged }])).toEqual(thread);
   });
 
   describe('a conversation saved before threads named opened documents (#1162)', () => {

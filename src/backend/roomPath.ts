@@ -2,11 +2,11 @@ import { foldersOf, inside, matchFolders } from './folderList';
 
 /** where a file a person attached in the app is kept (documents.ts): in no deal folder, under its document's id */
 export const ATTACHED = '@attachments';
-/** the folder an attached file is shown in (#1678); the model's path to it keeps its marker, deal and install */
+/** the default folder the app and model see for attached files (#1678, #1685) */
 export const ATTACHED_ROOM = 'Attachments';
 /**
  * a document's path as the data room shows it: the data room's own folder name, then its path inside; an attached
- * file by the name it was attached under
+ * file by the name it was attached under, retaining its deal and install for grouping
  */
 export const roomPath = (r: { folder: string; rel: string; name?: string }) => {
   const attachedName = r.name?.replace(/[\\/]/g, '_');
@@ -63,9 +63,7 @@ export const shownFolder = (place: { folder: string; rel: string; name?: string 
   place.folder === ATTACHED ? room : dirOf(roomPath(place).replace(/\\/g, '/'));
 
 /**
- * where a document is in the folders a person names: as `roomPath`, except a file attached in the app, which is in the
- * deal's attached folder `room` (`attachedRoomFor`), not under its marker, deal and install (#1678). The model's
- * document paths stay `roomPath`.
+ * the path the app and model see, using the deal's displayed attachment folder for attached files (#1685)
  */
 export const shownPath = (r: { folder: string; rel: string; name?: string }, room: string) =>
   r.folder === ATTACHED ? `${shownFolder(r, room)}/${roomPath(r).split('/').pop()}` : roomPath(r);
