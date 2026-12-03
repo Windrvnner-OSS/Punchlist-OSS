@@ -8,7 +8,7 @@ import { commandParseFailure } from './command';
 import { resolveDealReference } from './dealReference';
 import type { Store } from './store';
 
-export type CatalogRequest = { name: string; input: unknown };
+export type CatalogRequest = { name: string; input: unknown; submissionId?: string };
 export type ActionOutcome =
   | { kind: 'command'; opId: string; unchanged?: boolean }
   | { kind: 'action'; data: unknown };
@@ -65,7 +65,7 @@ function prepareChecklistEdit(store: Store, input: ReturnType<typeof EditDeal.in
   return Promise.resolve(ok(undefined));
 }
 
-/** #1739: The context comes from the host. The request carries only a catalog name and its raw schema input. */
+/** #1739: The context comes from the host. Submission identity travels separately from schema input. */
 export async function dispatchCatalog(
   store: Store, request: CatalogRequest, context: CallContext,
 ): Promise<Result<ActionOutcome>> {
@@ -84,7 +84,7 @@ export async function dispatchCatalog(
     return outcome.ok ? ok({ kind: 'action', data: outcome.value }) : outcome;
   }
   const prepare = policy.loadRecords === 'checklistEdit' ? prepareChecklistEdit : prepareRecords;
-  const outcome = await store.dispatch(entry, input.value, {}, policy.loadRecords
+  const outcome = await store.dispatch(entry, input.value, { submissionId: request.submissionId }, policy.loadRecords
     ? (input) => prepare(store, input)
     : undefined);
   return outcome.ok ? ok({ kind: 'command', ...outcome.value }) : outcome;

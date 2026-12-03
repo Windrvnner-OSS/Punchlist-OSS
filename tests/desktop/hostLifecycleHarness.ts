@@ -29,6 +29,14 @@ afterEach(async () => {
   for (const clean of resources.splice(0).reverse()) await clean();
 });
 
+export function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
 export function fixture() {
   const home = mkdtempSync(path.join(tmpdir(), 'punchlist-lifetime-'));
   const install = resolveInstall({ appData: home, env: { PUNCHLIST_HOME: home } });

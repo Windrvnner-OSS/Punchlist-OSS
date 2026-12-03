@@ -2,7 +2,7 @@
 import { z } from 'zod';
 import { defineAction } from '../action';
 import { RequestDraft } from '../commands/drafts';
-import { fail, notFound, ok } from '../../domain/result';
+import { ok } from '../../domain/result';
 import type { Question } from '../../domain/model';
 import type { Store } from '../store';
 import { loadedDeal } from './loadedDeal';
@@ -50,21 +50,19 @@ export const RequestQuestionDraft = defineAction({
     const { dealId } = input;
     const state = store.get();
     // #1739: A hosted draft can be the first call that needs this deal's questions.
-    if (Object.hasOwn(state.deals, dealId) && state.dealLoad[dealId] !== 'loaded') {
-      const refused = store.commandAdmission(RequestDraft.name);
-      if (refused) return refused;
-      const loaded = await loadedDeal(store, dealId);
-      if (!loaded.ok) return loaded;
-    }
-    const question = ownQuestion(store, input.questionId);
-    // a question on another deal is not this deal's: the same pairing RequestDraft enforces
-    if (question && question.dealId !== input.dealId) return fail(notFound('Question not found', input.questionId));
-    const asked = question ?? { dealId: input.dealId, id: input.questionId };
-    // nothing comes back when a kept reply is written again: its own request is the one to wait for
-    const started = await requestQuestionDraft(store, asked);
-    if (started && !started.ok) return started;
-    const opId = started ? started.value.opId : question?.draft?.opId;
-    if (opId) await store.settled(opId);
+    const cold = Object.hasOwn(state.deals, dealId) && state.dealLoad[dealId] !== 'loaded';
+    const prepare = cold ? () => loadedDeal(store, dealId) : undefined;
+    const resume = () => {
+      const question = ownQuestion(store, input.questionId);
+      if (question?.dealId !== dealId) return;
+      const opId = question.draft?.opId;
+      if (retryKeptDraft(store, opId)) return opId;
+    };
+    const started = await store.dispatch(RequestDraft, input, {
+      idempotencyKey: draftRequestKey(input.questionId),
+    }, prepare, resume);
+    if (!started.ok) return started;
+    await store.settled(started.value.opId);
     return ok({ questionId: input.questionId, outcome: draftOutcome(ownQuestion(store, input.questionId)) });
   },
 });
