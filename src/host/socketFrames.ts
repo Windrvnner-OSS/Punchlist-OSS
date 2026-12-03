@@ -2,10 +2,18 @@ import { type Duplex } from 'node:stream';
 import { TextDecoder } from 'node:util';
 import { z } from 'zod';
 
-export const WIRE_VERSION = 2;
+export const WIRE_VERSION = 3;
+export const catalogMethods = ['catalog.describe', 'catalog.dispatch', 'catalog.confirm'] as const;
+export const requestMethods = ['describe', 'call', 'on', ...catalogMethods] as const;
+
+export function isCatalogMethod(method: string): method is typeof catalogMethods[number] {
+  return catalogMethods.some((name) => name === method);
+}
+
+export const wirePayload = z.json();
 
 const payloadFields = {
-  payload: z.json(),
+  payload: wirePayload,
   bytes: z.base64().optional(),
 };
 
@@ -22,7 +30,7 @@ const envelope = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal('request'),
     id: z.string().min(1),
-    method: z.enum(['describe', 'call', 'on']),
+    method: z.enum(requestMethods),
     ...payloadFields,
   }),
   z.strictObject({ kind: z.literal('response'), id: z.string().min(1), ...payloadFields }),

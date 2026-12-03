@@ -172,6 +172,11 @@ jobs:
           tests/desktop/hostOwnership.test.ts tests/desktop/hostConnect.test.ts
           tests/desktop/hostLifecycle.test.ts tests/desktop/hostWork.test.ts
           tests/desktop/folder.test.ts tests/desktop/windowClose.test.ts
+          tests/desktop/hostConfirmation.test.ts tests/app/actionConfirmation.test.ts
+        env:
+          PUNCHLIST_GATE_DIR: out/gate/ci-desktop-linux
+      - run: node scripts/check-skipped-tests.mjs out/gate/ci-desktop-linux/vitest.json --scope desktop
+      - run: node scripts/check-host-confirmation-tests.mjs out/gate/ci-desktop-linux/vitest.json
       - run: npm exec -- vite build
       - run: node scripts/desktop-build.mjs
       - run: xvfb-run -a node tests/desktop/smoke.spec.mjs
@@ -205,13 +210,15 @@ jobs:
         id: libreoffice
         run: ./scripts/ci-install-office-windows.ps1
       - if: ${{ !cancelled() }}
-        run: npx vitest run tests/desktop
+        run: npx vitest run tests/desktop tests/app/actionConfirmation.test.ts
         env:
           PUNCHLIST_GATE_DIR: out/gate/ci-desktop-windows
           PUNCHLIST_SOCKET_ALT_USER: '1'
       # the Windows entries of the skipped-test allowance are checked here, where they skip
       - if: ${{ !cancelled() }}
         run: node scripts/check-skipped-tests.mjs out/gate/ci-desktop-windows/vitest.json --scope desktop
+      - if: ${{ !cancelled() }}
+        run: node scripts/check-host-confirmation-tests.mjs out/gate/ci-desktop-windows/vitest.json
       - if: ${{ !cancelled() && steps.libreoffice.outcome == 'success' }}
         run: node tests/desktop/qaLogRecovery.spec.mjs
 

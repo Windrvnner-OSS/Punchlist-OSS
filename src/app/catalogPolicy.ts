@@ -8,6 +8,7 @@ interface EntryPolicy {
   reference?: ReferenceSlot;
   loadRecords?: true | 'checklistEdit';
   writeAction?: true;
+  hosted?: true;
 }
 
 function policyEntries(entry: EntryPolicy, names: string[]): [string, EntryPolicy][] {
@@ -25,20 +26,30 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
   ]),
   ...policyEntries({ disposition: 'private' }, ['RestoreList', 'UndoChecklistImport']),
 
-  // #1739: Confirmation and file workflows stay on the trusted desktop until the host owns those interactions.
+  // #1739: These operations share the same guarded policy across the two host transports.
+  ...policyEntries({ disposition: 'desktop', hosted: true }, ['CreateDeal']),
+  ...policyEntries({ disposition: 'desktop', hosted: true, reference: 'dealId' }, [
+    'RemoveFolder', 'DeleteDeal', 'SetDealMember',
+  ]),
+  ...policyEntries({ disposition: 'desktop', hosted: true, reference: 'dealId', writeAction: true }, ['DraftAll']),
+  ...policyEntries({ disposition: 'both', hosted: true }, ['Undo', 'DiscardOperation']),
+
+  // #1739: File workflows remain on the in-process path until selected-file intake is available.
   ...policyEntries({ disposition: 'desktop' }, [
-    'CreateDeal', 'ReadChecklistImport', 'ReviewChecklistImport', 'PreviewChecklistImport',
+    'ReadChecklistImport', 'ReviewChecklistImport', 'PreviewChecklistImport',
   ]),
   ...policyEntries({ disposition: 'desktop', reference: 'dealId' }, [
-    'RemoveFolder', 'DeleteDeal', 'SetDealMember', 'AddFolders', 'KeepQaLog', 'SetQaLogFolder',
+    'AddFolders', 'KeepQaLog', 'SetQaLogFolder',
     'ExportQuestions', 'ExportFindings', 'MakeDealMemo', 'ReadCitedPage', 'PreviewQaImport', 'PreviewIssuesList',
   ]),
-  ...policyEntries({ disposition: 'desktop', reference: 'dealId', loadRecords: 'checklistEdit' }, ['EditDeal']),
+  ...policyEntries({ disposition: 'desktop', hosted: true, reference: 'dealId', loadRecords: 'checklistEdit' }, [
+    'EditDeal',
+  ]),
   ...policyEntries({ disposition: 'desktop', writeAction: true }, ['ApplyChecklistImport']),
   ...policyEntries({ disposition: 'desktop', reference: 'dealId', writeAction: true }, [
-    'DraftAll', 'KeepImportedLog', 'UpdateQaLog', 'ApplyQaImport', 'ApplyIssuesList',
+    'KeepImportedLog', 'UpdateQaLog', 'ApplyQaImport', 'ApplyIssuesList',
   ]),
-  ...policyEntries({ disposition: 'desktop', reference: 'dealId', loadRecords: true }, [
+  ...policyEntries({ disposition: 'desktop', hosted: true, reference: 'dealId', loadRecords: true }, [
     'DeleteQuestion', 'DeleteFinding', 'RemoveIssuesList', 'UseAsResponse', 'AcceptDraft',
   ]),
   ...policyEntries({ disposition: 'both', reference: 'dealId', loadRecords: true }, [
@@ -67,4 +78,9 @@ if (policy.size !== catalogPolicy.length) throw new Error('Duplicate catalog pol
 export function admittedPolicy(name: string, client: ClientKind): EntryPolicy | undefined {
   const entry = policy.get(name);
   if (entry?.disposition === 'both' || (entry?.disposition === 'desktop' && client === 'desktop')) return entry;
+}
+
+export function hostedPolicy(name: string): EntryPolicy | undefined {
+  const entry = policy.get(name);
+  if (entry?.disposition === 'both' || entry?.hosted) return entry;
 }

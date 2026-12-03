@@ -320,6 +320,10 @@ to test starting and attaching to it. The desktop jobs run these builds and suit
 Run `npx vitest run tests/desktop/hostLifecycle.test.ts tests/desktop/hostWork.test.ts` to exercise retirement,
 unattended work, and recovery using temporary homes. These suites use a private host fixture with an injected clock
 and a separate control socket for service barriers. The desktop jobs install LibreOffice before running Vitest.
+Run `npx vitest run tests/app/actionConfirmation.test.ts tests/desktop/hostConfirmation.test.ts` for the hosted
+catalog policy, receipts, operation controls, and both transports. The connector suite builds its own enabled
+and default-off host and connector. Both desktop jobs check their Vitest JSON report for skips and require a
+passing discovery test, inherited receipt approval, the portfolio Undo, and all four detach cases.
 Run `npx vitest run tests/desktop/windowsPipeAccess.test.ts` to check the restriction script on any OS.
 The Windows job proves remote denial by checking that the live pipe has a protected DACL and that an explicit
 read/write deny for the Network SID (`S-1-5-2`) precedes the current-user allow. It checks that the DACL grants

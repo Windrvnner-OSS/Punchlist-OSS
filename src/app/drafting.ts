@@ -15,7 +15,7 @@ import { chooseVersion, type VersionPick } from './qaLog';
 import { hasTexts, keptDrafts } from './keptText';
 import type { handFieldText } from './fieldDrafts';
 import type { Question } from '../domain/model';
-import { fail, rejected } from '../domain/result';
+import { fail, rejected, type Result } from '../domain/result';
 import type { Services } from '../ports';
 
 export { canRequestDraft };
@@ -47,18 +47,31 @@ export async function useQuestionDraft(
   if (replacement.elsewhere) return { kind: 'responseChanged' };
 
   const current = store.get().questions[question.id];
-  if (current && replacement.typed !== current.response) {
-    const saved = await store.dispatch(SetResponse, { ...target, response: replacement.typed }, {
-      quiet: true, over: replacement.over,
-    });
-    if (!saved.ok) return { kind: isChangedElsewhere(saved.error) ? 'responseChanged' : 'textNotSaved' };
-  }
-  const result = await store.dispatch(AcceptDraft, { ...target, replace: true, over: replacement.typed }, {
-    quiet: true,
-  });
+  const result = await saveThenAcceptDraft({
+    save: current && replacement.typed !== current.response
+      ? () => store.dispatch(SetResponse, { ...target, response: replacement.typed }, {
+        quiet: true, over: replacement.over,
+      })
+      : undefined,
+    accept: () => store.dispatch(AcceptDraft, { ...target, replace: true, over: replacement.typed }, {
+      quiet: true,
+    }),
+  }, (saved) => ({ ...saved, saveFailed: true }));
+  if ('saveFailed' in result) return { kind: isChangedElsewhere(result.error) ? 'responseChanged' : 'textNotSaved' };
   if (result.ok) return { kind: 'accepted', opId: result.value.opId };
   if (isChangedElsewhere(result.error)) return { kind: 'responseChanged' };
   return { kind: 'refused', message: result.error.message };
+}
+
+// #1739: The acceptance uses only editor text that the first write successfully saved.
+export async function saveThenAcceptDraft<S, A, F = Extract<Result<never>, { ok: false }>>(
+  steps: { save?: () => Promise<Result<S>>; accept(saved: S | undefined): Promise<Result<A>> },
+  saveFailure?: (failure: Extract<Result<never>, { ok: false }>) => F,
+): Promise<Result<A> | F> {
+  if (!steps.save) return steps.accept(undefined);
+  const saved = await steps.save();
+  if (!saved.ok) return saveFailure ? saveFailure(saved) : saved;
+  return steps.accept(saved.value);
 }
 
 /** Draft all in the window: the batch runs as the action does, then one toast says how the questions ended. */

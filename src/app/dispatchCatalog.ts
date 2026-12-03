@@ -1,22 +1,34 @@
+import type { z } from 'zod';
 import { fail, invalid, notFound, ok, type Failure, type Result } from '../domain/result';
+import { confirmationRegistry, type ConfirmationPreview, type ConfirmationRegistry } from './actionConfirmation';
+import {
+  prepareCreation, prepareMembership, prepareEdit, prepareFolderRemoval, prepareQuestionDelete,
+  prepareFindingDelete, prepareChatResponse, prepareListRemoval, prepareConflict, previewDealDeletion,
+  previewDraftBatch, prepareDraftAcceptance,
+} from './confirmationPolicy';
 import { actionParseFailure } from './action';
 import { loadedDeal } from './actions/loadedDeal';
-import { CATALOG, type CallContext, type CatalogEntry } from './catalog';
-import { admittedPolicy, type ReferenceSlot } from './catalogPolicy';
+import { CATALOG, describeCatalog, hostedEntry, hostedInput, type CallContext, type CatalogEntry } from './catalog';
+import { admittedPolicy, hostedPolicy, type ReferenceSlot } from './catalogPolicy';
 import { EditDeal } from './commands/deals';
 import { commandParseFailure } from './command';
 import { resolveDealReference } from './dealReference';
+import { previewDiscard, undoOperation } from './operationControls';
 import type { Store } from './store';
 
 export type CatalogRequest = { name: string; input: unknown; submissionId?: string };
 export type ActionOutcome =
   | { kind: 'command'; opId: string; unchanged?: boolean }
-  | { kind: 'action'; data: unknown };
+  | { kind: 'action'; data: unknown }
+  | { kind: 'canceled' }
+  | ConfirmationPreview;
 
 // #1739: A syntactically valid value for sibling validation when lookup failed. It never reaches execution.
 const validationDealId = 'd_00000000000000000000000000';
 
-function lookupRefusal(entry: CatalogEntry, input: unknown, slot: ReferenceSlot, refusal: Failure) {
+type InputEntry = { kind: CatalogEntry['kind']; name: string; input: z.ZodType };
+
+function lookupRefusal(entry: InputEntry, input: unknown, slot: ReferenceSlot, refusal: Failure) {
   const parsed = entry.input.safeParse(input);
   if (!parsed.success) {
     return entry.kind === 'command' ? commandParseFailure(parsed.error) : actionParseFailure(parsed.error);
@@ -27,16 +39,18 @@ function lookupRefusal(entry: CatalogEntry, input: unknown, slot: ReferenceSlot,
   return fail(refusal);
 }
 
-function adaptInput(store: Store, entry: CatalogEntry, raw: unknown, slot?: ReferenceSlot): Result<unknown> {
+function adaptInput(
+  store: Store, entry: InputEntry, raw: unknown, slot?: ReferenceSlot, hosted = false,
+): Result<unknown> {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return ok(raw);
   const input = raw as Record<string, unknown>;
   // #1739: The deal creation follow-up owns the flag that suppresses Undo.
-  if (entry.name === 'AddDealItems' && Object.hasOwn(input, 'fresh')) {
+  if (!hosted && entry.name === 'AddDealItems' && Object.hasOwn(input, 'fresh')) {
     const message = 'The creation flag is supplied by the deal creation follow-up';
     return fail(invalid(message, { fresh: message }));
   }
   // #1739: A caller's request cannot supply the observed deletion snapshot.
-  if (entry.name === 'DeleteDeal' && Object.hasOwn(input, 'seen')) {
+  if (!hosted && entry.name === 'DeleteDeal' && Object.hasOwn(input, 'seen')) {
     const message = 'The deletion snapshot is supplied by the host';
     return fail(invalid(message, { seen: message }));
   }
@@ -47,6 +61,35 @@ function adaptInput(store: Store, entry: CatalogEntry, raw: unknown, slot?: Refe
   const resolved = resolveDealReference(store.get(), reference);
   if (resolved.ok) return ok({ ...input, [slot]: resolved.value });
   return lookupRefusal(entry, { ...input, [slot]: validationDealId }, slot, resolved.error);
+}
+
+export function parseHostedRequest(store: Store, request: CatalogRequest) {
+  const entry = hostedEntry(request.name);
+  const policy = hostedPolicy(request.name);
+  if (!entry || !policy) return fail(notFound('Catalog entry not found', request.name));
+  // #1739: Folder selection belongs to the separate file intake workflow.
+  const creation = entry.name === 'CreateDeal' ? { input: request.input } : undefined;
+  if (creation && isFolderCreation(creation.input)) {
+    return fail(notFound('Catalog entry not found', request.name));
+  }
+  if (entry.kind === 'command' || policy.writeAction || entry.name === 'DiscardOperation') {
+    const refused = store.commandAdmission(entry.name);
+    if (refused) return refused;
+  }
+  const input = creation ? creation.input : request.input;
+  const schema = hostedInput(entry);
+  const adapted = adaptInput(store, { ...entry, input: schema }, input, policy.reference, true);
+  if (!adapted.ok) return adapted;
+  const parsed = schema.safeParse(adapted.value);
+  if (!parsed.success) {
+    return entry.kind === 'command' ? commandParseFailure(parsed.error) : actionParseFailure(parsed.error);
+  }
+  return ok({ entry, policy, input: structuredClone(parsed.data), submissionId: request.submissionId });
+}
+
+function isFolderCreation(input: unknown): boolean {
+  const folders = (input as { folders?: unknown } | undefined)?.folders;
+  return Array.isArray(folders) && folders.length > 0;
 }
 
 function prepareRecords(store: Store, { dealId }: { dealId: string }): Promise<Result<void>> {
@@ -89,3 +132,90 @@ export async function dispatchCatalog(
     : undefined);
   return outcome.ok ? ok({ kind: 'command', ...outcome.value }) : outcome;
 }
+
+/** #1739: Both hosted transports keep a catalog session for each peer on its current Store. */
+export function createCatalogSession(store: Store, context: CallContext, signal?: AbortSignal) {
+  const confirmations = confirmationRegistry(signal);
+  async function dispatch(request: CatalogRequest): Promise<Result<ActionOutcome>> {
+    if (!confirmations.live()) return fail(notFound('Catalog session is no longer available'));
+    const parsed = parseHostedRequest(store, request);
+    if (!parsed.ok) return parsed;
+    return runHostedRequest(store, parsed.value, confirmations);
+  }
+
+  return {
+    describe: () => describeCatalog(context.kind),
+    dispatch, confirm: confirmations.confirm, dispose: confirmations.dispose,
+  };
+}
+
+type ParsedRequest = Extract<ReturnType<typeof parseHostedRequest>, { ok: true }>['value'];
+
+function runHostedRequest(
+  store: Store, request: ParsedRequest, confirmations: ConfirmationRegistry,
+): Promise<Result<ActionOutcome>> {
+  const { entry, input, submissionId } = request;
+  if (entry.name === 'Undo') {
+    return undoOperation(store, input as { opId: string }, confirmations.live, submissionId);
+  }
+  if (entry.name === 'DiscardOperation') return previewDiscard(store, (input as { opId: string }).opId, confirmations);
+  if (entry.name === 'DeleteDeal') {
+    return previewDealDeletion(store, (input as { dealId: string }).dealId, confirmations, submissionId);
+  }
+  if (entry.confirms || entry.name === 'ResolveConflict') return guardHostedRequest(store, request, confirmations);
+  return executeHostedRequest(store, request);
+}
+
+async function guardHostedRequest(
+  store: Store, request: ParsedRequest, confirmations: ConfirmationRegistry,
+): Promise<Result<ActionOutcome>> {
+  const { entry, policy, input, submissionId } = request;
+  const actor = store.get().user?.name;
+  if (policy.loadRecords || entry.name === 'DraftAll') {
+    const load = policy.loadRecords === 'checklistEdit' ? prepareChecklistEdit : prepareRecords;
+    const ready = await load(store, input as Parameters<typeof prepareChecklistEdit>[1]);
+    if (!ready.ok) return ready;
+  }
+  if (!confirmations.live()) return fail(notFound('Catalog session is no longer available'));
+  if (store.get().user?.name !== actor) return fail({ kind: 'conflict', message: 'Sign-in changed' });
+  const refused = store.commandAdmission(entry.name);
+  if (refused) return refused;
+  if (entry.name === 'DraftAll') return previewDraftBatch(store, (input as { dealId: string }).dealId, confirmations);
+  const handler = guardedWorkflows.get(entry.name);
+  if (!handler) return fail(notFound('Catalog entry not found', entry.name));
+  const prepared = await handler(store, input, submissionId);
+  if (!prepared.ok) return prepared;
+  if (!confirmations.live()) return fail(notFound('Catalog session is no longer available'));
+  if (store.get().user?.name !== actor) return fail({ kind: 'conflict', message: 'Sign-in changed' });
+  const { confirms, affected, impact, run } = prepared.value;
+  if (!confirms) return run();
+  return confirmations.publish('approve', affected, run, impact);
+}
+
+async function executeHostedRequest(store: Store, { entry, policy, input, submissionId }: ParsedRequest) {
+  if (entry.kind === 'action' && 'runParsed' in entry) {
+    const result = await entry.runParsed(store, input, 'hosted');
+    return result.ok ? ok({ kind: 'action' as const, data: result.value }) : result;
+  }
+  if (entry.kind !== 'command') return fail(notFound('Catalog entry not found'));
+  const prepare = policy.loadRecords === 'checklistEdit' ? prepareChecklistEdit : prepareRecords;
+  const result = await store.dispatchParsed(entry, input, { submissionId }, policy.loadRecords
+    ? (input) => prepare(store, input)
+    : undefined);
+  return result.ok ? ok({ kind: 'command' as const, ...result.value }) : result;
+}
+
+const guardedWorkflows = new Map<string, (
+  store: Store, input: any, submissionId?: string,
+) => ReturnType<typeof prepareMembership> | Promise<ReturnType<typeof prepareMembership>>>([
+  ['CreateDeal', prepareCreation],
+  ['SetDealMember', prepareMembership],
+  ['EditDeal', prepareEdit],
+  ['RemoveFolder', prepareFolderRemoval],
+  ['DeleteQuestion', prepareQuestionDelete],
+  ['DeleteFinding', prepareFindingDelete],
+  ['UseAsResponse', prepareChatResponse],
+  ['RemoveIssuesList', prepareListRemoval],
+  ['ResolveConflict', prepareConflict],
+  ['AcceptDraft', prepareDraftAcceptance],
+]);

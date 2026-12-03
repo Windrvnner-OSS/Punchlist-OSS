@@ -22,10 +22,10 @@ import './hostLifecycleStore';
 import './dispatchCatalog';
 import './dispatchCatalogConflicts';
 import './dispatchCatalogAdmission';
+import './dispatchCatalogConfirmation';
 
-beforeAll(buildFixture, processTimeout);
-afterAll(cleanFixture);
-
+beforeAll(() => buildFixture(), processTimeout);
+afterAll(() => cleanFixture());
 test('instruments host source with CRLF line endings', () => {
   const source = readFileSync('src/host/main.ts', 'utf8').replace(/\r?\n/g, '\r\n');
   const { transform } = instrumentHostLifecycle();

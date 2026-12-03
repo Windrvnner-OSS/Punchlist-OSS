@@ -20,6 +20,10 @@ import { askOnce, listDealRecords, settled as settleResult } from './settled';
 import { SharedFolderConnection, SignInConnection } from './connection';
 import { changedElsewhere } from './changedElsewhere';
 import { checkRecordAfter } from './checkRecord';
+import {
+  discardApproved, discardCandidate, discardWithNotice, interruptedOperations, isInterrupted, journalInput,
+  journalTargets, needsNewConfirmation, pendingInLiveWindow, readJournalOperation, runningRefusal, writeDiscard,
+} from './operationControls';
 import { planContextOf } from './planContext';
 import { overLimit, TOO_LONG } from '../domain/importExport';
 import { commandParseFailure, type Command, type Plan, type PlanCtx } from './command';
@@ -86,6 +90,8 @@ type ExecuteOptions = DispatchOptions & {
   opId?: string;
   landed?: number;
   watch?: FieldWait;
+  /** #1739: Retain the request for recovery without retaining the interactive approval. */
+  hostedRequest?: unknown;
 };
 
 
@@ -406,7 +412,14 @@ export class Store {
     if (refused) return refused;
     const parsed = command.input.safeParse(rawInput);
     if (!parsed.success) return commandParseFailure(parsed.error);
-    const input = parsed.data;
+    return this.dispatchParsed(command, parsed.data, opts, beforePlanning, resume);
+  }
+
+  // #1739: A hosted request has already passed its narrower input schema.
+  dispatchParsed<I, In>(
+    command: Command<I, In>, input: I, opts: ExecuteOptions = {}, beforePlanning?: BeforePlanning<I>,
+    resume?: (input: I) => string | undefined,
+  ): Promise<Result<{ opId: string; unchanged?: boolean }>> {
     return this.actionKeys.run(command.name, input, opts, async (queued) => {
       const prepared = beforePlanning && await prepareHostedCommand(input, beforePlanning,
         () => this.commandAdmission(command.name, opts));
@@ -1138,7 +1151,7 @@ export class Store {
       ...(plan.expectsMembers ? { expectsMembers: plan.expectsMembers } : {}),
       index: plan.index,
       purgeDeal: plan.purgeDeal,
-      ...(plan.seen ? { seen: plan.seen } : {}),
+      ...(plan.seen ? { seen: plan.seen, checkLocalSeen: plan.checkLocalSeen } : {}),
       ...(plan.reopen ? { reopen: plan.reopen } : {}),
       audit: plan.audit.map((a) => AuditEntry.parse({ ...a, at, actor, opId: op.id })),
     };
@@ -1302,15 +1315,13 @@ export class Store {
     const ops = { ...this.state.ops }; delete ops[opId]; this.set({ ...this.state, ops });
   }
   /** Settle a waiting or interrupted operation as discarded: it is not offered again. */
-  private async dropOp(opId: string, revision: number | 'any' = 'any') {
-    const operation = this.state.ops[opId];
+  private async dropOp(
+    opId: string, revision: number | 'any' = 'any', operation = this.state.ops[opId],
+  ) {
     if (operation) {
-      const next = { ...operation, state: 'discarded' as const, settledAt: this.services.clock.now() };
-      const saved = await settleResult(() => this.services.repo.transaction({
-        writes: [{ kind: 'op', id: opId, data: next, expectedRev: revision }],
-      }));
+      const saved = await writeDiscard(this.services, operation, revision);
       if (!saved.ok) return saved;
-      this.set({ ...this.state, ops: { ...this.state.ops, [opId]: next } });
+      this.set({ ...this.state, ops: { ...this.state.ops, [opId]: saved.value } });
     }
     this.unwritten.delete(opId);
     this.pulse();
@@ -1394,7 +1405,10 @@ export class Store {
   /** Hydrate from Home without dropping the durable action before Retry. */
   async retryOp(opId: string, opts: Pick<DispatchOptions, 'quietRefusal'> = {}) {
     const operation = this.state.ops[opId];
-    if (!operation || this.rerun.has(opId) || !['interrupted', 'failed'].includes(operation.state)) return;
+    if (!isInterrupted(operation) || this.rerun.has(opId)) return;
+    if (needsNewConfirmation(operation.input)) {
+      return this.refuse({ kind: 'rejected', message: 'This action needs a new confirmation' }, opts);
+    }
     const command = this.commands.get(operation.command);
     if (!command) return;
     const readOnly = this.readOnly();
@@ -1428,8 +1442,10 @@ export class Store {
     command: Command<I, In>, input: I, plan: Plan, opId: string, opts: ExecuteOptions,
     at: string, previousRev: number | null,
   ): Promise<Result<{ opId: string; unchanged: true }>> {
-    if (plan.expects?.length) {
-      const checked = await settleResult(() => this.services.repo.transaction({ writes: [], expects: plan.expects }));
+    if (plan.expects?.length || plan.expectsMembers) {
+      const checked = await settleResult(() => this.services.repo.transaction({
+        writes: [], expects: plan.expects, expectsMembers: plan.expectsMembers,
+      }));
       if (!checked.ok) return this.refuse(checked.error, opts);
     }
     if (command.name === 'ImportQuestions' && opts.idempotencyKey?.startsWith('qa-import:')) {
@@ -1459,16 +1475,15 @@ export class Store {
     command: Command<I, In>, input: I, opId: string, targets: string[], plan: Plan,
     opts: ExecuteOptions, startedAt: string, previousRev: number | null,
   ): Promise<Result<{ operation: Operation; baseRevs: Record<string, number>; pendingRev: number }>> {
-    const opTargets = [...new Set([
-      ...targets, ...plan.upserts.map((upsert) => upsert.record.id), ...(plan.removes ?? []).map((remove) => remove.id),
-    ])];
+    const opTargets = journalTargets(plan, targets);
     const baseRevs: Record<string, number> = {};
     for (const id of opTargets) {
       const revision = this.revOf(id);
       if (revision !== undefined) baseRevs[id] = revision;
     }
     const operation: Operation = {
-      id: opId, command: command.name, input, targets: opTargets, baseRevs, dealId: plan.dealId,
+      id: opId, command: command.name, input: journalInput(input, opts.hostedRequest, plan),
+      targets: opTargets, baseRevs, dealId: plan.dealId,
       state: 'pending', window: this.windowId, startedAt, idempotencyKey: opts.idempotencyKey,
     };
     const result = await settleResult(() => this.services.repo.transaction({
@@ -1535,14 +1550,12 @@ export class Store {
 
   /** the rev of any record this window holds, by id */
   private revOf(id: string): number | undefined { const s = this.state; return (s.deals[id] ?? s.questions[id] ?? s.findings[id] ?? s.items[id] ?? s.firmList[id] ?? s.members[id])?.rev; }
-  private async readJournalOperation(opId: string): Promise<Result<{ operation: Operation; revision: number } | null>> {
-    const read = await settleResult(() => this.services.repo.get('op', opId));
-    if (!read.ok) return read;
-    if (!read.value) return ok(null);
-    const operation = this.parse('op', read.value) as Operation | null;
-    return operation ? ok({ operation, revision: read.value.rev })
-      : fail({ kind: 'rejected', message: 'The saved action could not be read' });
-  }
+  private readJournalOperation = (opId: string) => readJournalOperation(this.services.repo, opId);
+  private pendingInLiveWindow = (op: Operation) => pendingInLiveWindow(op, this.windowId, (op) => this.isLive(op));
+  discardCandidate = (opId: string, revision?: number) =>
+    discardCandidate(this, opId, this.pendingInLiveWindow, revision);
+  discardApproved = (opId: string, revision: number, actor: string | undefined) =>
+    discardApproved(this, opId, revision, actor, this.rerun, this.dropOp.bind(this));
 
   /** A displayed interruption can have settled in another window before Discard (#565). */
   private async discardRetained(opId: string): Promise<Result<void> | undefined> {
@@ -1558,26 +1571,12 @@ export class Store {
       this.pulse();
       return;
     }
-    if (recorded.state === 'pending' && recorded.window !== this.windowId && this.isLive(recorded)) {
-      return fail({ kind: 'rejected', message: 'This action is still running in another window' });
-    }
-    return this.dropOp(opId, read.value!.revision);
+    if (this.pendingInLiveWindow(recorded)) return runningRefusal();
+    return this.dropOp(opId, read.value!.revision, recorded);
   }
 
-  async discardOp(opId: string) {
-    if (this.rerun.has(opId)) return;
-    this.rerun.add(opId);
-    try {
-      const discarded = await this.discardRetained(opId);
-      if (discarded && !discarded.ok) this.toast(`Couldn’t discard · ${discarded.error.message}`, 'warn');
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      this.toast(`Couldn’t discard · ${message}`, 'warn');
-    } finally {
-      this.rerun.delete(opId);
-    }
-  }
-  interruptedOps(): Operation[] { return Object.values(this.state.ops).filter((o) => o.state === 'interrupted' || o.state === 'failed').sort((a, b) => a.startedAt.localeCompare(b.startedAt)); }
+  discardOp = (opId: string) => discardWithNotice(this, this.rerun, opId, () => this.discardRetained(opId));
+  interruptedOps = () => interruptedOperations(this.state.ops);
 
   // ---- loading ------------------------------------------------------------
   /** records skipped because what is stored could not be read; reported once per load so they do not vanish silently */

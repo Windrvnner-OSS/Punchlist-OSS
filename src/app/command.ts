@@ -7,7 +7,7 @@ import type { z } from 'zod';
 import type { State } from './state';
 import { fail, invalid, type Result } from '../domain/result';
 import type { RecordKind, AuditKind } from '../domain/model';
-import type { Seen, Services } from '../ports';
+import type { Seen, Services, Transaction } from '../ports';
 import type { Store } from './store';
 
 export interface PlanCtx {
@@ -40,6 +40,7 @@ export interface Plan {
   purgeDeal?: string;
   /** with `purgeDeal`: what this PC had taken in when the person began deleting (see Transaction.seen) */
   seen?: Seen;
+  checkLocalSeen?: true;
   /** index membership changes for records filed under a deal; see Transaction.index.
    * `remove` accompanies deletion and takes nothing off by itself.
    */
@@ -49,7 +50,7 @@ export interface Plan {
   /** the records of a kind under a deal that the plan read: refused at commit if the set changed
    * (see Transaction.expectsMembers)
    */
-  expectsMembers?: { dealId: string; kind: RecordKind; ids: string[] };
+  expectsMembers?: Transaction['expectsMembers'];
   audit: AuditDraft[];
   /** Undo of a choice between versions: they stand again, unchosen (see Transaction.reopen) */
   reopen?: { kind: RecordKind; id: string; versions: { id: string; by: string; from: string; at: string; data: unknown; here?: boolean }[] }[];
@@ -96,6 +97,12 @@ export const define = <I, In>(c: Omit<Command<I, In>, 'kind'>): Command<I, In> =
 
 export function commandParseFailure(error: z.ZodError): Result<never> {
   const fields: Record<string, string> = {};
-  for (const issue of error.issues) fields[issue.path.join('.')] = issue.message;
+  for (const issue of error.issues) {
+    if (issue.code === 'unrecognized_keys') {
+      for (const key of issue.keys) fields[[...issue.path, key].join('.')] = 'Unexpected input field';
+    } else {
+      fields[issue.path.join('.')] = issue.message;
+    }
+  }
   return fail(invalid(error.issues[0]?.message ?? 'Invalid input', fields));
 }

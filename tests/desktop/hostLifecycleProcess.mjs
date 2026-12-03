@@ -214,9 +214,16 @@ async function caller() {
   if (!connected.ok) return process.disconnect();
   for (;;) {
     const { kind, value, id } = await channel.next('command');
-    const result = kind === 'describe'
-      ? connected.value.describe() : connected.value.call('fixture', 'store', [kind, value]);
-    void result.then((answer) => channel.send(id, answer));
+    const connection = connected.value;
+    let result;
+    if (kind === 'catalog.describe') result = connection.catalog?.describe() ?? { ok: false };
+    else if (kind === 'catalog.dispatch') result = connection.catalog.dispatch(value);
+    else if (kind === 'catalog.confirm') result = connection.catalog.confirm(value.receipt, value.answer);
+    else if (kind === 'catalog.close') result = connection.close();
+    else if (kind === 'describe') result = connection.describe();
+    else result = connection.call('fixture', 'store', [kind, value]);
+    result = Promise.resolve(result);
+    void result.then((answer) => channel.send(id, answer ?? null));
   }
 }
 

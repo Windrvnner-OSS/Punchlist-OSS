@@ -1,6 +1,6 @@
 import { duplexPair, PassThrough } from 'node:stream';
 import { expect, test } from 'vitest';
-import { handshake, readFrames, WIRE_VERSION } from '../../src/host/socketFrames';
+import { handshake, readFrames, WIRE_VERSION, writeFrame } from '../../src/host/socketFrames';
 
 const client = { kind: 'hello', version: WIRE_VERSION, installId: 'install', epoch: null } as const;
 const host = { ...client, epoch: 'epoch' };
@@ -66,4 +66,16 @@ test.each([
   const peer = new PassThrough();
   peer.end(encoded);
   await expect(readFrames(peer).next()).rejects.toThrow(error);
+});
+
+test.each([
+  ['catalog.describe', null],
+  ['catalog.dispatch', { name: 'DeleteQuestion', input: { dealId: 'Project Oak', questionId: 'question' } }],
+  ['catalog.confirm', { receipt: 'receipt', answer: { kind: 'cancel' } }],
+] as const)('correlates %s requests in socket frames', async (method, payload) => {
+  const peer = new PassThrough();
+  const request = { kind: 'request', method, payload, id: 'catalog request' } as const;
+  await writeFrame(peer, request);
+  peer.end();
+  expect(await readFrames(peer).next()).toEqual({ value: request, done: false });
 });

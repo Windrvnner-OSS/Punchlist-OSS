@@ -5,13 +5,16 @@ import { opendir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { control } from '../control';
-import { fail, failedWith, ok, unavailable, type Result } from '../domain/result';
+import { fail, failedWith, invalid, ok, unavailable, type Result } from '../domain/result';
+import type { ConfirmationAnswer } from '../app/actionConfirmation';
+import type { CatalogDescription } from '../app/catalog';
+import type { CatalogRequest, ActionOutcome } from '../app/dispatchCatalog';
 import type { Available, BridgeApi } from '../shell/bridge';
 import type { Install } from './install';
 import { connectLocal } from './localSocket';
 import { installIdentity, ownershipEndpoint } from './ownership';
 import {
-  handshake, readFrames, validateHello, WIRE_VERSION, writeFrame, type Hello, type WireFrame,
+  handshake, readFrames, validateHello, wirePayload, WIRE_VERSION, writeFrame, type Hello, type WireFrame,
 } from './socketFrames';
 
 type Client = 'desktop' | 'outside';
@@ -22,6 +25,11 @@ export interface HostConnection {
   epoch: string;
   describe(): Promise<Result<Available>>;
   call: BridgeApi['call'];
+  catalog: {
+    describe(): Promise<Result<CatalogDescription[]>>;
+    dispatch(request: CatalogRequest): Promise<Result<ActionOutcome>>;
+    confirm(receipt: string, answer: ConfirmationAnswer): Promise<Result<ActionOutcome>>;
+  };
   close(): Promise<void>;
 }
 
@@ -52,6 +60,9 @@ function bridge(remote: Hello, channel: Channel): HostConnection {
   }, close);
   const request = (method: Request['method'], payload: unknown): Promise<unknown> => {
     if (closed) return Promise.resolve(unreachable());
+    if (method.startsWith('catalog.') && !wirePayload.safeParse(payload).success) {
+      return Promise.resolve(fail(invalid('Invalid catalog payload')));
+    }
     const id = randomUUID();
     return new Promise((resolve) => {
       pending.set(id, resolve);
@@ -63,6 +74,11 @@ function bridge(remote: Hello, channel: Channel): HostConnection {
     epoch: remote.epoch!,
     describe: () => request('describe', null) as Promise<Result<Available>>,
     call: (service, method, args) => request('call', { service, method, args }),
+    catalog: {
+      describe: () => request('catalog.describe', null) as Promise<Result<CatalogDescription[]>>,
+      dispatch: (input) => request('catalog.dispatch', input) as Promise<Result<ActionOutcome>>,
+      confirm: (receipt, answer) => request('catalog.confirm', { receipt, answer }) as Promise<Result<ActionOutcome>>,
+    },
     close: async () => close(),
   };
 }
@@ -87,7 +103,9 @@ async function probe(endpoint: string, local: Hello, client: Client): Promise<Re
     }
     return ok(bridge(remote, {
       // #1739: The public endpoint refuses these methods without needing any private arguments.
-      send: async (request) => writeFrame(peer, { ...request, payload: null }),
+      send: async (request) => writeFrame(peer, {
+        ...request, payload: request.method.startsWith('catalog.') ? wirePayload.parse(request.payload) : null,
+      }),
       receive(response, lost) {
         void (async () => {
           for await (const frame of frames) response(frame);

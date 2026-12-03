@@ -19,6 +19,7 @@ import type { Capabilities } from './capabilities';
 import type { checklistRequests } from './listRead';
 import { ok, fail, type Result } from '../domain/result';
 import { Undo } from './commands/undo';
+import type { Plan } from './command';
 import { EditDeal } from './commands/deals';
 import type { ListTarget } from './checklistReview';
 import type { State } from './state';
@@ -90,6 +91,12 @@ function heldNow(store: Store, deal: { id: string; product?: string; sector?: st
   return itemsFor(usableFirm(store.get()), deal).map((w) => itemId(deal.id, w.text));
 }
 
+/** The inverse names all checklist writes, including newly added items (#1739). */
+export function editChecklistImpact(plan: Plan): { off: number; on: number } {
+  const inverse = plan.inverse?.input as { itemsOff?: string[]; itemsOn?: string[] } | undefined;
+  return { off: inverse?.itemsOn?.length ?? 0, on: inverse?.itemsOff?.length ?? 0 };
+}
+
 /**
  * What picking another list for a deal's structure, sector or technology would do: how many of its checklist items would
  * go off and how many would come on, worked out by the change itself, so the ask says what the notice will
@@ -102,9 +109,7 @@ export function previewSwap(store: Store, dealId: string, field: 'product' | 'se
   const context = store.planContext('preview');
   const planned = EditDeal.plan(s, input.data, context);
   if (!planned.ok || !planned.value.inverse) return null;
-  // the inverse turns back on what this turns off, and off what it adds or turns on
-  const back = planned.value.inverse.input as { itemsOff?: string[]; itemsOn?: string[] };
-  return { off: back.itemsOn?.length ?? 0, on: back.itemsOff?.length ?? 0 };
+  return editChecklistImpact(planned.value);
 }
 
 /**

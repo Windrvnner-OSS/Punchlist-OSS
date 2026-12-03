@@ -207,12 +207,12 @@ stays active through the backend drain, then the host closes the backend and rel
 change waits for the old pair to close and the candidate to boot before saving the setting. If startup or
 saving fails, the keeper disposes the candidate and reopens the previous folder.
 
-The hosted catalog is exercised in-process with host-assigned desktop and outside contexts (#1739).
-Discovery describes the entries available in that context and shows that each reference field accepts a deal ID or name.
-It hides DeleteDeal's `seen` and AddDealItems' `fresh`. Dispatch refuses either field when supplied by a caller.
-Confirmation-bearing and file workflows are limited to the trusted desktop context. File exports include
-`ExportQuestions`, `ExportFindings`, and `MakeDealMemo`, which uses a native save dialog. Follow-ups, inverses, and
-Undo controls remain behind their Store entry points. Neither host transport exposes catalog dispatch.
+The hosted catalog uses the same discovery, dispatch, and confirmation methods over inherited IPC and the
+enabled public socket (#1739). Correlated replies carry the command's Store operation ID or the action's data.
+The public socket exposes the hosted catalog only. Inherited IPC also offers the separate private bridge.
+Hosted input schemas accept a deal ID or name and omit fields supplied by confirmation or internal follow-ups.
+File selection and native exports stay on their existing desktop paths. The hosted catalog offers Undo and
+Discard by operation ID. Retry stays on the window's Store path.
 
 Dispatch checks policy first, then the Store's sign-in guard for commands and actions that write. Canonical input
 validation takes precedence over a missing or ambiguous reference.
@@ -222,9 +222,18 @@ actions continue to match stored names exactly. Reference lookup uses deal heade
 loads them after validation and rechecks sign-in before planning. Deal edits that can change checklist items use
 that preparation, while a rename uses the header. Read actions load through their existing workflows. Commands return
 their Store operation ID and any unchanged marker. Actions return their own data, including any receipts they produce.
-DeleteDeal keeps its typed-name check. The existing window confirmation workflow supplies the observed repository
-snapshot. Hosted confirmation is deferred. Hosted checklist additions keep Undo. Hosted draft batches skip
-remaining turns on sign-out, while the window batch waits for sign-in or Stop.
+A preview holds a private copy of the parsed request, observed records, and proposed writes in the session
+for one peer and folder runtime. A valid answer consumes its receipt. Detach or runtime retirement invalidates
+open receipts. The Store reserves the affected targets at execution and checks the approved records and write set
+in its queue. Repository preconditions check read and write revisions at commit.
+Deal deletion captures the repository observation before asking for the exact name and a final approval.
+New work on that deal from the current install invalidates the approval, including work saved while the final
+transaction waits. Other installs can still recover their work that arrived after the observation. The journal
+keeps the request without its approval, so an interrupted approved write needs a fresh confirmation.
+Undo rereads the active journal in the queue and checks the original operation's revision in the inverse transaction.
+If the inverse lands before its journal write succeeds, receipt recovery marks the original operation undone at
+that same revision. Discard checks the durable revision under the lock it shares with Retry. Hosted checklist
+additions keep Undo. Hosted draft batches run the approved questions while sign-in and the question bases hold.
 
 The host reserves one pending intent per derived target key across callers. Question creation and import use an
 explicit `submissionId` to key a submission, and each deal allows one check at a time. A reservation lasts until
@@ -272,6 +281,7 @@ The shared store is a directory of files. OneDrive syncs those files between PCs
 can select a different folder manually. The Windows sync status still checks for the OneDrive process (#111).
 The code is in `src/backend/logRepository.ts` (files) and `src/backend/changeLog.ts` (turning lines into records),
 with a record's current versions in `changeLogHeads.ts` and the folding of drafts in `changeLogDrafts.ts`.
+The local Undo journal and its receipt recovery are in `operationJournal.ts`.
 
 - **Each PC appends only to its own files**, one line per transaction, in `changes-<install>-<deal>-<n>.jsonl` files that are split per deal and capped at 1 MB each. No file is written by two PCs, so OneDrive never has to reconcile one. A line read twice counts once.
 - **State depends on which lines are present, not on their order.** Each record is a graph of versions, and each version

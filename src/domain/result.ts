@@ -41,6 +41,8 @@ export type Failure =
   | {
     kind: 'conflict'; message: string; recordId?: string; expected?: number; actual?: number; reason?: Reason;
     stale?: StaleValues; versionConflict?: VersionConflict;
+    /** The current record read by a queued confirmation guard (#1739). */
+    current?: unknown;
   }
   | { kind: 'notFound'; message: string; recordId?: string }
   // a business rule said no; `versions`: it is because a choice between versions is open
