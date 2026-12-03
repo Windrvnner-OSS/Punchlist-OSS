@@ -143,6 +143,13 @@ export async function storable(file: { name: string; bytes: Uint8Array }, conver
   return { bytes: file.bytes, type: 'text/plain' };
 }
 
+/** the text calls repeat, as the first block of a message, marked so that the service caches it up to here */
+const sharedBlock = (shared?: string): Anthropic.TextBlockParam[] =>
+  (shared ? [{ type: 'text', text: shared, cache_control: { type: 'ephemeral' } }] : []);
+/** every input token of a reply, cache reads and writes included (the service reports them apart) */
+const inputTokensOf = (u: Anthropic.Usage) =>
+  u.input_tokens + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0);
+
 export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse } {
   // one client per key: a new key from a sign-in makes a new client, and a refused key asks for a sign-in and waits
   // the client's timeout is the control file's, as on the other connectors; set, it also lets the SDK send any limits.outputTokens
@@ -211,19 +218,17 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
       if (o.maxCalls !== undefined && use.calls >= o.maxCalls) throw Object.assign(new Error(`stopped at the limit of ${o.maxCalls} calls`), { code: 'maxcalls' });   // a guard on spend, never asked again
       const model = pick(input.model); use.calls++; use.byModel[model] = (use.byModel[model] ?? 0) + 1;
       const docs = documents(input.files);
-      const prefix: Anthropic.TextBlockParam[] = input.shared
-        ? [{ type: 'text', text: input.shared, cache_control: { type: 'ephemeral' } }]
-        : [];
       let r: Anthropic.Message;
       try {
         r = await send({
           model, max_tokens: MAX_TOKENS, ...(input.system ? { system: input.system } : {}),
-          messages: [{ role: 'user', content: [...prefix, ...docs, { type: 'text', text: input.prompt }] }],
+          messages: [{
+            role: 'user',
+            content: [...sharedBlock(input.shared), ...docs, { type: 'text', text: input.prompt }],
+          }],
         });
       } catch (e) { return failed(e); }
-      const { input_tokens, output_tokens, cache_read_input_tokens, cache_creation_input_tokens } = r.usage;
-      use.input += input_tokens + (cache_read_input_tokens ?? 0) + (cache_creation_input_tokens ?? 0);
-      use.output += output_tokens;
+      use.input += inputTokensOf(r.usage); use.output += r.usage.output_tokens;
       const text = r.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('');
       use.log.push({ ask: input.prompt.split('\n').find((l) => /\?|Reply as JSON/.test(l))?.slice(0, 160) ?? input.prompt.slice(0, 160), files: (input.files ?? []).map((id) => names.get(id) ?? id), reply: text.slice(0, 1500) });
       if (use.log.length > 200) use.log.shift();
