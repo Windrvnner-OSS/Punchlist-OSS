@@ -55,7 +55,9 @@ describe('covers: does an open question already ask for what a point lacks', () 
     const prompt = s.calls.find(isCovers)!.prompt;
     expect(prompt).toContain('Point: Q3 2027 DSCR certificate');
     expect(prompt).toContain('Question: Has the Q3 2027 DSCR certificate been sent?');
-    expect(prompt.replace(/Q3 2027/g, '')).not.toMatch(/\d/);
+    // the fence's code is a UUID, so its two marker lines are set aside
+    const shown = prompt.replace(/^(BEGIN|END) DOCUMENT TEXT .*$/gm, '').replace(/Q3 2027/g, '');
+    expect(shown).not.toMatch(/\d/);
   });
   it('makes no call when there is nothing to check', async () => {
     const { s, ask } = run(() => ({ items: [] }));

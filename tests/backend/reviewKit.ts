@@ -50,6 +50,7 @@ export const isAffectsAsk = (c: { prompt: string }) => c.prompt.includes('Which 
 /** the ids an affects prompt lists in its block headed by `head`, in order (#1162) */
 const affectsBlock = (c: { prompt: string }, head: string) =>
   (c.prompt.split('\n\n').find((b) => b.startsWith(head))?.split('\n').slice(1) ?? [])
+    .filter((line) => line.includes(': '))
     .map((line) => line.slice(0, line.indexOf(': ')));
 /** the ids an affects prompt shows: its new documents, findings and settled checklist items (#1162) */
 export const affectsShown = (c: { prompt: string }) => ({

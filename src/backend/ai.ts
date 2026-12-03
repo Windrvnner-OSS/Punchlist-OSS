@@ -110,7 +110,7 @@ import {
 } from './rounds';
 import { lookResult, lookSame, lookOf, lookBefore } from './roundsLook';
 import { retrier, type RetryOptions } from './retry';
-import { TRANSCRIPT_PREFIX, withDataRule } from './documentData';
+import { TRANSCRIPT_PREFIX, asData, withDataRule } from './documentData';
 
 /** One thing the first pass checks. `id` is the checklist's own and must stay the same from run to run. */
 export interface ChecklistItem { id: string; text: string; /** its section and subsection headings, where its list has them: they help match it to documents (core.ts) */ heads?: string }
@@ -422,7 +422,7 @@ function checkPrompt(listing: string, items: ChecklistItem[], quick: boolean, re
   const shape = `Reply as JSON: {"items": [{"id": "its id", "result": "ok"${okShape}}, `
     + '{"id": "its id", "result": "finding", "title": "…", "workstream": "…", "body": ["…"], "sources": [...]}, '
     + '{"id": "its id", "result": "more", "need": "…"}]}';
-  const asked = items.map(checkLine).join('\n');
+  const asked = asData(items.map(checkLine).join('\n'));
   return `Documents:\n${listing}\n\nCheck each of these checklist items, each with its id, against the documents:\n`
     + `${asked}\n\n`
     + `${LATEST_VERSION}\n\n`
@@ -454,7 +454,7 @@ type Seen =
   | { kind: 'finding'; title: string; workstream: string; body: string[]; sources: Source[] };
 const JSON_ONLY = 'Reply with one JSON object and nothing else.';
 /** the words the two answer judgements share: whether an answer addresses a question, and which one (#1120) */
-const answerFromDocs = (answer: string) => `This answer was written from the deal's documents:\n${answer}`;
+const answerFromDocs = (answer: string) => `This answer was written from the deal's documents:\n${asData(answer)}`;
 const GIVES_WHAT_ASKED = 'does it give what the question asks for?';
 /** the prompt showing open questions by their permanent ids, never their numbers, to match an answer to one (#1120) */
 function suggestPrompt(answer: string, questions: { id: string; text: string }[]) {
@@ -564,7 +564,7 @@ function readCorrection(
   const previous = JSON.stringify(reply);
   const said = typeof again.wrong === 'function' ? again.wrong(reply) : again.wrong;
   const wrong = `That cannot be used: ${said}. Send the whole reply again, put right.`;
-  return `${prompt}\n\nYou replied:\n${previous}\n\n${wrong}`;
+  return `${prompt}\n\nYou replied:\n${asData(previous)}\n\n${wrong}`;
 }
 
 /**
@@ -652,7 +652,7 @@ const modelTextCells = () => MODEL_TEXT_MAX.toLocaleString('en-US');
 /** what is asked of the model to group a deal's open findings into risks; `rows` list the findings */
 function riskGroupsPrompt(rows: string[]) {
   return 'These are the open findings on a deal, each with its workstream and risk rating:\n'
-    + `${rows.join('\n')}\n\nGroup them into the deal's risks for a memo to a senior banker. A risk is one `
+    + `${asData(rows.join('\n'))}\n\nGroup them into the deal's risks for a memo to a senior banker. A risk is one `
     + 'underlying problem for the deal; findings that are evidence of the same problem, or that bear on the '
     + 'same term, figure or approval, go together, even across workstreams. A finding unlike any other is a '
     + 'risk on its own. Put every finding in exactly one risk. Give each risk a short plain title of your own '
@@ -670,7 +670,7 @@ function riskWriteUpPrompt(rating: string | null, definitions: RiskDefinitions, 
   });
   const rated = rating === 'High' ? definitions.high : rating === 'Medium' ? definitions.medium : definitions.low;
   return 'Write up this risk on the deal for a deal memo read by a managing director at an investment bank. '
-    + `It is rated ${rating} (${rated}) and brings together these findings:\n${evidence.join('\n')}\n\n`
+    + `It is rated ${rating} (${rated}) and brings together these findings:\n${asData(evidence.join('\n'))}\n\n`
     + `Write one or two paragraphs, at most ${control.memo.riskWords} words in all, of plain banker's prose: `
     + 'what the issue is; the evidence, with the figures, terms and dates the documents give, '
     + 'each sentence cited; '
@@ -706,7 +706,7 @@ function memoSummaryPrompt(
   let riskInstructions = unratedCount ? 'state that there are open findings with unresolved ratings. ' : '';
   if (highs.length) {
     const lines = highs.map((risk) => `- ${risk.title}: ${risk.findings.map(describeFinding).join(' ')}`);
-    const highInstructions = `each of these High risks in one sentence:\n${lines.join('\n')}\n`;
+    const highInstructions = `each of these High risks in one sentence:\n${asData(lines.join('\n'))}\n`;
     riskInstructions = riskInstructions ? `${riskInstructions}Summarize ${highInstructions}` : highInstructions;
   } else if (!riskInstructions) {
     riskInstructions = openCount ? 'that no open risk is rated High. ' : 'that it has no open findings. ';
@@ -892,7 +892,7 @@ export function nodeAi(o: AiOptions) {
   const phrasePrompt = (points: PhrasePoint[]) => [
     'These are unresolved points in the due diligence of a project-finance deal: checklist items no document'
       + ' settles yet ("gap"), and open findings ("finding"). Each starts with its id.',
-    ...points.map(phrasePromptLine),
+    asData(points.map(phrasePromptLine).join('\n')),
     '',
     'Write one question for the counterparty for each point, asking plainly for the document or confirmation that'
       + ' would settle it. One or two sentences each, polite and specific, in the deal team\'s voice; keep every name'
@@ -1119,7 +1119,13 @@ export function nodeAi(o: AiOptions) {
     const read = await usableJson<T>(raw, keys, input.unusable);
     if (read.got || read.unusable || !fix || !String(raw ?? '').trim()) return read.got;
     let fixed: string;
-    try { fixed = await complete({ kind: 'fix', model: input.model, system: JSON_ONLY, prompt: `The reply below was meant to be one JSON object${shape ? ` in this shape: ${shape}` : ` with these fields: ${keys.join(', ')}`}. It cannot be read as written. Send it again as valid JSON, changing nothing else. If it is not an answer at all, reply {}.\n\n${raw}` }); }
+    try {
+      const fields = shape ? ` in this shape: ${shape}` : ` with these fields: ${keys.join(', ')}`;
+      const prompt = `The reply below was meant to be one JSON object${fields}. It cannot be read as written. `
+        + 'Send it again as valid JSON, changing nothing else. If it is not an answer at all, reply {}.\n\n'
+        + asData(raw);
+      fixed = await complete({ kind: 'fix', model: input.model, system: JSON_ONLY, prompt });
+    }
     catch (e) { if (isCutOff(e)) throw cutReply(e, keys); if (unreachable(e)) throw e; return null; }
     if (unfinished(fixed)) throw cutReply(cutOff('The repaired reply stopped before its end', fixed), keys);
     return (await usableJson<T>(fixed, keys, input.unusable)).got;
@@ -1643,12 +1649,14 @@ export function nodeAi(o: AiOptions) {
     const listed = Math.floor(passages.length / 2 ** share.halvings);
     share.listed += listed;
     const out = [`  The changes in ${id}, read from the file itself (these are fact, not a reading):`];
+    const lines: string[] = [];
     for (const p of passages.slice(0, listed)) {
       const who = p.changes.map((c) => `${c.kind}${c.text ? ` "${c.text.replace(/\s+/g, ' ').trim()}"` : ''}${c.by ? ` by ${c.by}` : ''}${c.at ? ` on ${c.at.slice(0, 10)}` : ''}`).join('; ');
       const was = p.before.replace(/\s+/g, ' ').trim();
       const now = p.after.replace(/\s+/g, ' ').trim();
-      out.push(`  - was: "${was}" / now: "${now}" (${who})`);
+      lines.push(`  - was: "${was}" / now: "${now}" (${who})`);
     }
+    if (lines.length) out.push(asData(lines.join('\n')));
     const left = passages.length - listed;
     if (left) out.push(`  - and ${left} more changed passage${left === 1 ? '' : 's'}, not listed here.`);
     if (!r.value.complete) out.push('  Some changes are in parts of the file this list does not reach.');
@@ -1837,6 +1845,7 @@ export function nodeAi(o: AiOptions) {
       ...(o.service.upload ? { keepTranscript: (text: string) => o.service.upload!({
         name: `${TRANSCRIPT_PREFIX}${Date.now().toString(36)}.txt`,
         bytes: new TextEncoder().encode(text),
+        transcript: true,
       }) } : {}),
       ...(o.service.remove ? { drop: (fileId: string) => o.service.remove!(fileId) } : {}),
     } : {}),
@@ -2023,7 +2032,8 @@ export function nodeAi(o: AiOptions) {
       const extras: { d: string; recs: DocRecord[] }[] = [];
       try {
         for (const d of deals) {
-          const still = `${lookFor}\nWhat has been read does not settle it. Still needed: ${need.join('; ')}`;
+          const still = `${asData(lookFor)}\nWhat has been read does not settle it. Still needed:\n`
+            + asData(need.join('; '));
           const asked = await findFor(d, still).catch(sameUnlessUnreachable);
           const found = recordsFor(d, [...asked, ...(leftOver.get(d) ?? [])], Infinity);
           const extra = found.filter((r) => !have.has(r.docId)).slice(0, room);
@@ -2434,7 +2444,8 @@ export function nodeAi(o: AiOptions) {
       + 'word for word, credited to whoever asked it. Earlier responses are named only by their ids. Do not '
       + 'repeat or restate one in "text": write there only what the documents add, with [n] markers, or nothing. '
       + 'Use none that answers a different question, however alike the words.';
-    return `\nResponses already given on this deal to questions that read like it:\n${shown.join('\n')}\n${use}`;
+    return '\nResponses already given on this deal to questions that read like it:\n'
+      + `${asData(shown.join('\n'))}\n${use}`;
   }
   /**
    * A draft's reply that can be used: its text fits one Excel cell, and it names only earlier responses it was shown,
@@ -2461,13 +2472,21 @@ export function nodeAi(o: AiOptions) {
       if (!i.dealId && i.files) { deals.push(i.files); must[i.files] = (i.attachments ?? []).map((a) => a.docId).filter((x): x is string => !!x); }
       if (i.dealId) {
         must[i.dealId] = (i.attachments ?? []).map((a) => a.docId).filter((x): x is string => !!x);
-        if (i.findingId) { const f = await record<{ title: string; body: string[]; sources: Source[] }>('finding', i.findingId); if (f) { about = `This is about the finding "${f.title}": ${f.body.join(' ')}`; must[i.dealId].push(...f.sources.map((s) => s.docId).filter((x): x is string => !!x)); } }
+        if (i.findingId) {
+          const f = await record<{ title: string; body: string[]; sources: Source[] }>('finding', i.findingId);
+          if (f) {
+            const details = `Title: ${f.title}\n${f.body.join(' ')}`;
+            about = `This is about the finding below.\n${asData(details)}`;
+            must[i.dealId].push(...f.sources.map((source) => source.docId).filter((id): id is string => !!id));
+          }
+        }
         if (i.questionId) { const q = await record<{ text: string }>('question', i.questionId); if (q) about = `This is about the question "${q.text}".`; }
       }
       const adding = pastedQuestionsSetup(i, about, !deals.some((d) => o.docs.records(d).length));
       if (adding.reply) return ok({ text: adding.reply, sources: [] });
       about = adding.about;
-      const said = (list: typeof i.history) => list.map((m) => `${m.role === 'me' ? 'Person' : 'You'}: ${m.text}`).join('\n');
+      const said = (list: typeof i.history) => list.map((message) =>
+        message.role === 'me' ? `Person: ${message.text}` : `You:\n${asData(message.text)}`).join('\n');
       const history = said(i.history.slice(-control.limits.historyTurns));
       // the chat agent works it out in turns, with search and read (agent.ts); how much was read goes back with the answer, so that "none" is never taken to mean none in the whole data room
       return agent.answer({
@@ -2550,8 +2569,9 @@ export function nodeAi(o: AiOptions) {
       const parasOf = (reply: Record<string, unknown>) => prose(reply.body)
         .flatMap((p) => p.split(/\n\s*\n/)).filter((p) => p.trim());
       const said = await respondedOn(i.dealId, i.findingId);
+      const details = `Title: ${f.title}\nAs written: ${f.body.join(' ')}`;
       const ask = 'Reassess this finding against the documents as they stand now.\n'
-        + `Title: ${f.title}\nAs written: ${f.body.join(' ')}${responsesText(said)}`;
+        + `${asData(details)}${responsesText(said)}`;
       const shape = '{"body": ["one paragraph per string, with [n] markers"], "sources": [...]}';
       // a reply that names a question id it was not shown is a failed reply, asked again (#1105)
       const shown = said.map((q) => q.id);
@@ -2608,14 +2628,19 @@ export function nodeAi(o: AiOptions) {
         .map((p) => unid(p, ids));
       let paragraphs: string[];
       try {
-        const m = await models(); const prompt = `These are the open findings on a deal:\n${open.map((f) => `${f.id} (${f.workstream}): ${f.title}. ${withoutMarks(f.body.join(' '))}`).join('\n')}\n\nWrite two short paragraphs for someone opening the deal: what matters most and why. To point at a finding, write {a few of your own words|its id}. Never write an id anywhere else.\nReply as JSON: {"paragraphs": ["…", "…"]}`;
+        const m = await models();
+        const evidence = open.map((f) => `${f.id} (${f.workstream}): ${f.title}. ${withoutMarks(f.body.join(' '))}`);
+        const prompt = `These are the open findings on a deal:\n${asData(evidence.join('\n'))}\n\n`
+          + 'Write two short paragraphs for someone opening the deal: what matters most and why. '
+          + 'To point at a finding, write {a few of your own words|its id}. Never write an id anywhere else.\n'
+          + 'Reply as JSON: {"paragraphs": ["…", "…"]}';
         // a link naming a finding by an id it was not shown is a failed reply, asked again (#1162)
         const unusable = memoUnusable([...ids], linkedIds);
         const brief = (model: string, text: string, fix = false) => askJson<{ paragraphs?: unknown }>(
           { kind: 'brief', model, system: JSON_ONLY, prompt: text, unusable }, ['paragraphs'], undefined, fix);
         const firstTry = await brief(m.standard, prompt, true);
         paragraphs = parasOf(firstTry);
-        const putRight = `${prompt}\n\nYou replied:\n${JSON.stringify(firstTry)}\n\nThat cannot be used: `
+        const putRight = `${prompt}\n\nYou replied:\n${asData(JSON.stringify(firstTry))}\n\nThat cannot be used: `
           + '"paragraphs" has no paragraphs in it. Send the whole reply again, put right.';
         if (!paragraphs.length) paragraphs = parasOf(await brief(m.standard, firstTry ? putRight : prompt));
         if (!paragraphs.length) paragraphs = parasOf(await brief(m.thorough, prompt));
@@ -2655,7 +2680,7 @@ export function nodeAi(o: AiOptions) {
         const rateLine = (f: (typeof open)[number]) => `${f.id} (${f.workstream}): ${plain(f)}`;
         const ratePrompt = (fs: typeof open) => 'Rate each of these open findings on a deal as High, Medium or Low '
           + `risk, by these definitions and nothing else:\nHigh: ${d.high}.\nMedium: ${d.medium}.\nLow: ${d.low}.\n\n`
-          + `${fs.map(rateLine).join('\n')}\n\n`
+          + `${asData(fs.map(rateLine).join('\n'))}\n\n`
           + 'Reply as JSON, with every finding above once: '
           + '{"ratings": [{"id": "its id", "rating": "High" | "Medium" | "Low"}]}';
         const ask = (model: string, fs: typeof open) => askJson<{ ratings?: unknown }>({ kind: 'memoRatings',
@@ -2753,7 +2778,7 @@ export function nodeAi(o: AiOptions) {
      */
     async addresses(i) {
       const prompt = [
-        `This question was asked on a project-finance deal:\n${i.question}\n\n`,
+        `This question was asked on a project-finance deal:\n${asData(i.question)}\n\n`,
         `${answerFromDocs(i.answer)}\n\n`,
         `Does the answer address the question: ${GIVES_WHAT_ASKED} `,
         'Say "yes" if it does, "partly" if it gives some of it, "no" if it does not. ',
@@ -2836,8 +2861,9 @@ export function nodeAi(o: AiOptions) {
     /** One answer from two versions. An empty reply is sent back once (#1058). */
     async merge(i) {
       const prompt = [
-        `This question was asked on a project-finance deal:\n${i.question}\n\n`,
-        `Two people answered it differently.\nFirst version:\n${i.app}\n\nSecond version:\n${i.log}\n\n`,
+        `This question was asked on a project-finance deal:\n${asData(i.question)}\n\n`,
+        'Two people answered it differently.\n',
+        `First version:\n${asData(i.app)}\n\nSecond version:\n${asData(i.log)}\n\n`,
         'Write one answer that reconciles them: every fact from both, each said once, in plain sentences. ',
         'Where the two disagree, keep the more specific statement ',
         '(a date, a figure, a document reference) and leave the other out. ',
@@ -3076,7 +3102,8 @@ export function nodeAi(o: AiOptions) {
         const pointLines = range(0, upto)
           .map((k) => `P${k + 1}: ${level === 0 || own.has(k) ? points[k].text : opening(points[k].text)}`);
         const asked = mine.length === upto ? 'the points' : `points ${mine.map((k) => `P${k + 1}`).join(', ')}`;
-        return `${findingsHead}:\n${shown.join('\n') || '(none)'}\n\n${pointsHead}:\n${pointLines.join('\n')}\n\n`
+        return `${findingsHead}:\n${asData(shown.join('\n') || '(none)')}\n\n`
+          + `${pointsHead}:\n${asData(pointLines.join('\n'))}\n\n`
           + `For each of ${asked}: "workstream": one of ${i.workstreams.join(', ')}; `
           + '"same": the id of the finding, or the earlier point (P2), that raises the same issue, so that settling '
           + 'one settles the other, or "" when none does. Be strict: only when you are sure. Two points on the same '
@@ -3153,7 +3180,16 @@ export function nodeAi(o: AiOptions) {
         const done = await inParts(pairs, pairSize(pairs, tokensEach, outLimit(fast), inLimit(fast)), async (part) => {
           const reply = await tried(async () => {
             // a pair is not a saved record, so the pairs are numbered per prompt (#1162)
-            const r = await askJson<{ same?: unknown }>({ kind: 'issuesList', split: true, model: fast, system: JSON_ONLY, prompt: `Each pair below is a point of an issues list brought in on a deal (A), and a finding already raised on the deal or an earlier point of the same list (B), each in full.\n\n${part.map((p, n) => `Pair ${n + 1}\nA: ${p.a}\nB: ${p.b}`).join('\n\n')}\n\nWhich pairs raise the same issue, so that settling one settles the other? Be strict: only when you are sure. Two points on the same clause that ask for different things are not the same.\nReply as JSON: {"same": [1, 3]}` }, ['same']);
+            const shownPairs = part.map((pair, index) => `Pair ${index + 1}\nA: ${pair.a}\nB: ${pair.b}`);
+            const prompt = 'Each pair below is a point of an issues list brought in on a deal (A), and a finding '
+              + 'already raised on the deal or an earlier point of the same list (B), each in full.\n\n'
+              + `${asData(shownPairs.join('\n\n'))}\n\n`
+              + 'Which pairs raise the same issue, so that settling one settles the other? Be strict: only when you '
+              + 'are sure. Two points on the same clause that ask for different things are not the same.\n'
+              + 'Reply as JSON: {"same": [1, 3]}';
+            const r = await askJson<{ same?: unknown }>({
+              kind: 'issuesList', split: true, model: fast, system: JSON_ONLY, prompt,
+            }, ['same']);
             if (!r || !Array.isArray(r.same)) throw Object.assign(new Error(UNREAD_REPLY), { code: 'unread' });
             return r;
           });
@@ -3166,7 +3202,22 @@ export function nodeAi(o: AiOptions) {
     },
     async layout(i) {
       let reply: { sheet?: unknown; headerRow?: unknown; fields?: unknown } | null;
-      try { reply = await askJson({ kind: 'layout', model: (await models()).fast, system: JSON_ONLY, prompt: `A spreadsheet called ${i.fileName} holds a table of questions and answers somewhere. These are the first rows of each sheet, with their row numbers:\n${i.sheets.map((s) => `Sheet "${s.name}":\n${s.rows.map((r, n) => `${s.first + n}: ${r.map((c) => c.replace(/\s+/g, ' ')).join(' | ')}`).join('\n')}`).join('\n\n')}\n\nSay which sheet, which row holds the headings, and which heading is which of these fields: ${i.fields.join(', ')}. Use a heading's own text exactly, and leave out a field that has no heading.\nReply as JSON: {"sheet": "…", "headerRow": 6, "fields": {"text": "Question", …}}` }, ['sheet', 'headerRow', 'fields']); }
+      const sheets = i.sheets.map((sheet) => {
+        const rows = sheet.rows.map((row, index) =>
+          `${sheet.first + index}: ${row.map((cell) => cell.replace(/\s+/g, ' ')).join(' | ')}`);
+        return `Sheet "${sheet.name}":\n${rows.join('\n')}`;
+      });
+      const prompt = `A spreadsheet called ${i.fileName} holds a table of questions and answers somewhere. `
+        + 'These are the first rows of each sheet, with their row numbers:\n'
+        + `${asData(sheets.join('\n\n'))}\n\n`
+        + 'Say which sheet, which row holds the headings, and which heading is which of these fields: '
+        + `${i.fields.join(', ')}. `
+        + 'Use a heading\'s own text exactly, and leave out a field that has no heading.\n'
+        + 'Reply as JSON: {"sheet": "…", "headerRow": 6, "fields": {"text": "Question", …}}';
+      try {
+        const input = { kind: 'layout', model: (await models()).fast, system: JSON_ONLY, prompt } as const;
+        reply = await askJson(input, ['sheet', 'headerRow', 'fields']);
+      }
       catch (e) { return failure(e, 'The file could not be read'); }
       const headerRow = int(reply?.headerRow); const sheet = i.sheets.find((s) => s.name === reply?.sheet) ?? i.sheets.find((s) => typeof reply?.sheet === 'string' && s.name.trim().toLowerCase() === reply.sheet.trim().toLowerCase()); const row = sheet && headerRow !== null ? sheet.rows[headerRow - sheet.first] : undefined;
       if (!sheet || !row) return fail({ kind: 'failed', message: 'No table found' });
@@ -3216,7 +3267,7 @@ export function nodeAi(o: AiOptions) {
     const heading = '\n\nResponses received on the questions asked about this finding:';
     const named = 'A response is not a document: refer to it as "response <id>", with the id its question is shown '
       + 'by, and give it no [n] marker.';
-    return `${heading}\n${responseLines(said)}\nTake these into account. ${named}`;
+    return `${heading}\n${asData(responseLines(said))}\nTake these into account. ${named}`;
   }
   const sentOf = (dealId: string, docs: DocRecord[]): Sent[] => docs.map((rec) => ({ dealId, rec }));
   /** a finding as the checks see it; `closed`: a person closed it, and documents may bring that into question */
@@ -3969,8 +4020,8 @@ export function nodeAi(o: AiOptions) {
       });
     });
   }
-  /** the new documents an affects prompt lists, one line each, by docId */
-  const arrivalLines = (part: DocRecord[]) => part.map((r) => `${r.docId}: ${shown(r)}`);
+  /** The new documents in an affects prompt, grouped in one fence and listed by docId. */
+  const arrivalLines = (part: DocRecord[]) => asData(part.map((r) => `${r.docId}: ${shown(r)}`).join('\n'));
   /**
    * How many targets one affects call takes: as many as fit the input limit beside the arrivals it lists, and as
    * have a reply that fits the output limit when each is named with one arrival, as the ids are written (#1162). A
@@ -3978,7 +4029,8 @@ export function nodeAi(o: AiOptions) {
    */
   function affectsSize(part: DocRecord[], targets: Target[], model: string): number {
     const share = control.limits.partShare / 100;
-    const room = Math.max(1, inLimit(model) - Math.ceil(tokensOf(arrivalLines(part).join('\n')) / share));
+    const evidence = arrivalLines(part) + asData('');
+    const room = Math.max(1, inLimit(model) - Math.ceil(tokensOf(evidence) / share));
     return partSize({
       cap: targets.length, out: tokensEach(targets.map((t) => `"${t.id} ${part[0].docId}", `)),
       outLimit: outLimit(model), in: tokensEach(targets.map((t) => t.line)), inLimit: room,
@@ -3994,10 +4046,11 @@ export function nodeAi(o: AiOptions) {
   function affectsPrompt(part: DocRecord[], findings: Raised[], items: ChecklistItem[], attached?: Attached) {
     const closed = findings.some((f) => f.closed)
       ? ', and findings a person has closed, marked (closed), which new documents may bring into question' : '';
-    const arrivals = arrivalLines(part).join('\n');
+    const arrivals = arrivalLines(part);
+    const listedFindings = findings.map(findingLine).join('\n');
     const blocks = [
       `These documents have just arrived in the data room of a project-finance deal:\n${arrivals}`,
-      ...(findings.length ? [`These are the deal's open findings${closed}:\n${findings.map(findingLine).join('\n')}`]
+      ...(listedFindings ? [`These are the deal's open findings${closed}:\n${asData(listedFindings)}`]
         : []),
       ...(items.length ? [`These are the checklist items already settled:\n${items.map(itemLine).join('\n')}`] : []),
     ];
@@ -4319,7 +4372,8 @@ export function nodeAi(o: AiOptions) {
     const open = listed.map((f) => `${f.id}: ${f.title}`).join('\n');
     const question = 'Which findings could a response change? Think of knock-on effects, not only of matching words. '
       + 'Pair each finding with the question whose response bears on it; if no finding is touched, give an empty list.';
-    const prompt = `${intro}\n${responseLines(group)}\n\nThese are open findings on the deal:\n${open}\n\n${question}\n`
+    const prompt = `${intro}\n${asData(responseLines(group))}\n\n`
+      + `These are open findings on the deal:\n${asData(open)}\n\n${question}\n`
       + 'Reply as JSON: {"affected": ["<finding id> <question id>"]}';
     const model = (await models()).fast;
     // a reply naming a question or finding id it was not shown is a failed reply, asked again (#1105, #1162)
