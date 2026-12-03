@@ -241,7 +241,7 @@ async function ask(r: ReportRead, known: Known[]) {
   const sentBack = {
     usable: hasIssuesOrIsNotReport,
     wrong: NO_ISSUES,
-    problem: (reply: Record<string, unknown>) => reportProblem(r, reply, known),
+    citations: (reply: Record<string, unknown>) => checkReportCitations(r, reply, known),
   };
   try {
     return { reply: await k.ask(input, [...keys, 'advisor'], sentBack), cut: false, rows: [] as unknown[], unusable };
@@ -253,8 +253,9 @@ async function ask(r: ReportRead, known: Known[]) {
 }
 
 /** Covered and still-raised issues supply places only; new issues also supply a cited body. */
-async function reportProblem(r: ReportRead, reply: Record<string, unknown>, known: Known[]): Promise<string | null> {
+async function checkReportCitations(r: ReportRead, reply: Record<string, unknown>, known: Known[]) {
   const problems: string[] = [];
+  let supported = false;
   const rows = listOf(reply.issues) as (Record<string, unknown> | null)[];
   for (const [index, row] of rows.entries()) {
     if (!row) continue;
@@ -263,10 +264,15 @@ async function reportProblem(r: ReportRead, reply: Record<string, unknown>, know
     const written = !was?.finding && !was?.covered && (!covering || covering.closed) && titleOf(row);
     const text = written ? prose(row.body).join(PARAGRAPH_SEAM) : '';
     const fitted = await r.k.fit(text, row.sources as Cited[], r.s.sent);
+    const linked = was?.finding || was?.covered || (covering && (!covering.closed || covering.deleted));
+    if (fitted.sources.length && (written ? fitted.text : linked)) {
+      supported = true;
+    }
     const problem = await answerProblem(fitted.text, fitted.sources, fitted.unplaced);
     if (problem) problems.push(`Issue ${index + 1}: ${problem}`);
   }
-  return problems.join(' ') || null;
+  const noIssues = Array.isArray(reply.issues) && reply.issues.length === 0;
+  return { problem: problems.join(' ') || null, usable: supported || noIssues || notReport(reply) };
 }
 
 /** a reply that says the document is not a report by an outside advisor, and gives no issues */

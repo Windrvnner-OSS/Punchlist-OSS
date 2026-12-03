@@ -7,6 +7,7 @@ import type { Sent, Cited, FittedAnswer, Unusable } from './agentKit';
 import type { Source } from '../domain/model';
 import type { ChangeShare } from './limits';
 import { word } from './lenient';
+import type { CitationCheck } from './quoteCheck';
 
 /** a report read through, as written to the check log */
 export interface ReadLine {
@@ -51,7 +52,7 @@ export interface ReadIssue { title: string; finding?: string; covered?: string }
 export interface SendBack {
   usable: (reply: Record<string, unknown> | null) => boolean | Promise<boolean>;
   wrong: string;
-  problem?: (reply: Record<string, unknown>) => Promise<string | null>;
+  citations?: CitationCheck;
 }
 
 /** a finding on the deal, as a report's issues are compared with it */

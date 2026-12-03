@@ -78,7 +78,9 @@ import type { Compare } from './sameSplit';
 import { tokens, fold, indexWords } from './words';
 import type { WordIndex } from './wordIndex';
 import { SENTENCE_CITATIONS } from './agentPrompts';
-import { answerProblem, confirming, placesNamed, quoteFields } from './quoteCheck';
+import {
+  answerProblem, checkPassageCitations, confirming, placesNamed, quoteFields, type CitationCheck,
+} from './quoteCheck';
 import { families, type Draft } from './families';
 import { ATTACHED, folderReadDeals, foldersNamed, roomPath, shownPath } from './roomPath';
 import { cleanDrafts, againstOf, type Against } from './blacklines';
@@ -1352,7 +1354,7 @@ export function nodeAi(o: AiOptions) {
       release: async (keys) => { if (o.shared) await release(dealId, keys).catch(() => undefined); },
       again: () => reportsSoon(dealId),
       ask: (input, keys, back) => back
-        ? askSentBack(input, keys, back.usable, back.wrong, undefined, back.problem)
+        ? askSentBack(input, keys, back.usable, back.wrong, undefined, back.citations)
         : askJson(input, keys),
       unusable: (sent, keys, shown) => docsUnusable(sent, false, keys, where, shown),
       send: async (rec, share) => {
@@ -1807,8 +1809,8 @@ export function nodeAi(o: AiOptions) {
     },
     cleanDrafts: cleanDraftsOf, rules: RULES,
     now: () => Date.now(),
-    askJson: (input, keys, shape, problem) => problem
-      ? askSentBack(input, keys, () => true, '', shape, problem)
+    askJson: (input, keys, shape, citations) => citations
+      ? askSentBack(input, keys, () => true, '', shape, citations)
       : askJson(input, keys, shape),
     folder: (deals, said, what) => folderList(deals, said, what),
     // a chat is one conversation on a service that keeps them (decisions: Long conversations); its transcript, at a compaction, is a file of its own, which the store's upkeep never touches (storeKeeper.ts)
@@ -1869,23 +1871,32 @@ export function nodeAi(o: AiOptions) {
 
   /**
    * One JSON reply that `usable` accepts: one it rejects is sent back once with what is wrong, as `draft` does (#1058).
-   * The send-back is read as written, with no second reading; the caller decides what a reply still unusable means.
+   * A citation send-back keeps the readable first reply when the correction loses its usable content.
    */
   async function askSentBack<T extends Record<string, unknown>>(
     ask: Ask, keys: string[], usable: (reply: T | null) => boolean | Promise<boolean>, wrong: WrongWith,
-    shape?: string, problem?: (reply: T) => Promise<string | null>,
+    shape?: string, citations?: CitationCheck,
   ): Promise<T | null> {
     const reply = await askJson<T>(ask, keys, shape);
-    const citationProblem = reply && await problem?.(reply);
-    if (await usable(reply) && !citationProblem) return reply;
-    const prompt = await readCorrection(ask.prompt, reply, { wrong: citationProblem || wrong });
+    const checked = reply && await citations?.(reply);
+    const readable = await usable(reply);
+    if (readable && !checked?.problem) return reply;
+    const prompt = await readCorrection(ask.prompt, reply, { wrong: checked?.problem || wrong });
     try {
       const corrected = await askJson<T>({ ...ask, prompt }, keys, shape, false);
-      return corrected ?? (citationProblem ? reply : null);
+      if (corrected && checked?.problem && checked.usable && readable && citations
+        && !await usableCitationCorrection(corrected, usable, citations)) return reply;
+      return corrected ?? (checked?.problem ? reply : null);
     } catch (error) {
-      if (citationProblem && (isTooLong(error) || isCutOff(error) || codeOf(error) === 'spent')) return reply;
+      if (checked?.problem && (isTooLong(error) || isCutOff(error) || codeOf(error) === 'spent')) return reply;
       throw error;
     }
+  }
+
+  async function usableCitationCorrection<T extends Record<string, unknown>>(
+    corrected: T, usable: (reply: T | null) => boolean | Promise<boolean>, citations: CitationCheck,
+  ): Promise<boolean> {
+    return await usable(corrected) && (await citations(corrected)).usable;
   }
 
   function readCanRetry(model: string, again: { escalate: string; retrySharedModel?: boolean } | undefined): boolean {
@@ -1957,8 +1968,12 @@ export function nodeAi(o: AiOptions) {
     const { kind, again, keys, shape, unusable } = asking;
     const input = { kind, model: asking.using, system: RULES, files, prompt, unusable };
     if (kind === 'search') {
-      const problem = readCitationProblem((reply) => prose(reply.text), sent, asking.deals.length > 1);
-      return askSentBack(input, keys, () => true, '', shape, problem);
+      const citations: CitationCheck = async (reply) => {
+        const text = prose(reply.text).join(PARAGRAPH_SEAM);
+        const fitted = await fitConfirmed(text, reply.sources as Cited[], sent, asking.deals.length > 1);
+        return checkPassageCitations(reply, fitted);
+      };
+      return askSentBack(input, keys, () => true, '', shape, citations);
     }
     const reply = await askJson(input, keys, shape);
     if (!again || !asking.canRetry) return reply;

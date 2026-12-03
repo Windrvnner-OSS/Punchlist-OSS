@@ -128,6 +128,73 @@ it('sends back the memo write-up without adding a new retry path', async () => {
   expect(result.risks?.[0]).toMatchObject({ body: [good], sources: [{ quoteConfirmed: true }] });
 });
 
+it.each([
+  ['search', [source(invented)]],
+  ['folder', [source(invented)]],
+  ['search', []],
+  ['folder', []],
+] as const)('%s keeps the helper text after a correction without usable content (%j)', async (site, sources) => {
+  const folder = { ...CREDIT, rel: 'Debt/Credit Agreement.docx' };
+  const s = setup((call) => {
+    if (call.prompt.includes('Find what ')) {
+      return call.prompt.includes('Send the whole reply again')
+        ? { sources: [{ ...source(exact), page: 999 }] }
+        : { text: sources.length ? `${invented} [1]` : invented, sources };
+    }
+    if (call.prompt.includes('This is turn 1 of')) {
+      return site === 'search' ? { tool: 'search', what: 'documents', query: 'margin' }
+        : { tool: 'folder', folder: 'Debt', lookFor: 'margin' };
+    }
+    return { text: missing, sources: [] };
+  }, { d1: [folder, ...documents.slice(1)] }, { pageText });
+  await deal(s.repo);
+  val(await s.ai.answer(ask(message)));
+  expect(s.calls.filter(({ prompt }) => prompt.includes('Send the whole reply again'))).toHaveLength(1);
+  const turns = s.calls.filter(({ prompt }) => !prompt.includes('Find what '));
+  expect(turns.some(({ prompt }) => prompt.includes(invented) && (!sources.length || prompt.includes('p. 1'))))
+    .toBe(true);
+});
+
+it.each(['no issues list', 'no supported issue', 'no issue body'] as const)(
+  'first pass keeps the report finding when the citation correction has %s',
+  async (fault) => {
+    const report = doc(201, 'Independent Engineer Report.pdf');
+    const advisor = 'Independent engineer';
+    const issue = {
+      title: 'Unresolved construction consent',
+      body: ['The independent engineer flagged an unresolved construction consent. [1]'],
+      sources: [{ doc: report.docId, page: 1 }],
+    };
+    const s = setup(() => ({}), { d1: [report] }, {
+      checklist: () => ({ broad: [], product: [], sector: [] }),
+    });
+    const corrections: Call[] = [];
+    s.svc.reports = (call) => {
+      if (!call.prompt.includes('List every issue')) {
+        return JSON.stringify({ reports: [report.docId], unsure: [] });
+      }
+      if (!call.prompt.includes('Send the whole reply again')) return JSON.stringify({ advisor, issues: [issue] });
+      corrections.push(call);
+      if (fault === 'no issues list') return JSON.stringify({ advisor });
+      if (fault === 'no issue body') {
+        const incomplete = { title: issue.title, sources: [{ doc: report.docId, page: 1, quote: exact }] };
+        return JSON.stringify({ advisor, issues: [incomplete] });
+      }
+      const unsupported = { ...issue, sources: [{ doc: report.docId, page: 999, quote: exact }] };
+      return JSON.stringify({ advisor, issues: [unsupported] });
+    };
+    await deal(s.repo);
+    val(await s.ai.firstPass('d1'));
+    await s.ai.settled();
+    const rows = val(await s.repo.list('finding', 'd1'));
+    expect(rows.map((row) => row.envelope.data)).toMatchObject([{
+      title: issue.title,
+      body: issue.body,
+      sources: [{ docId: report.docId, loc: 'p. 1', quoteUnconfirmed: true }],
+    }]);
+    expect(corrections).toHaveLength(1);
+  },
+);
 
 it('sends back both written and covered issues from a report before filing them', async () => {
   const report = doc(201, 'Independent Engineer Report.pdf');

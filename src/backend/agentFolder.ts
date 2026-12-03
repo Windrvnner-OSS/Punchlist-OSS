@@ -3,7 +3,7 @@
  * time on the fast model, a few batches at once, the most important first. The whole folder is read, never part of it
  *, and a large one only once the person has agreed.
  */
-import { answerProblem } from './quoteCheck';
+import { checkPassageCitations } from './quoteCheck';
 import { withoutAbsentMarkers } from '../domain/cite';
 import { control } from '../control';
 import { prose } from './lenient';
@@ -352,11 +352,11 @@ class FolderPass {
     // given its documents and what its prompt says, which carries what the main model looked for
     const unusable = docsUnusable(got, this.run.spansDeals, BATCH_KEYS, kit.where, recordIdsIn(prompt));
     const ask = { kind: 'folder', model: this.fast, system: kit.rules, files, prompt, unusable };
-    const problem = async (reply: Record<string, unknown>) => {
+    const citations = async (reply: Record<string, unknown>) => {
       const fitted = await kit.fit(prose(reply.text).join(' '), reply.sources as Cited[], got, true);
-      return answerProblem(fitted.text, fitted.sources, fitted.unplaced);
+      return checkPassageCitations(reply, fitted);
     };
-    return { got, reply: await kit.askJson(ask, BATCH_KEYS, '{"text": "…", "sources": […]}', problem) };
+    return { got, reply: await kit.askJson(ask, BATCH_KEYS, '{"text": "…", "sources": […]}', citations) };
   }
 
   private startPart(batch: Batch, outcome: BatchOutcome): BatchReading {

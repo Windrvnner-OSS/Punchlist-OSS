@@ -40,6 +40,19 @@ export async function answerProblem(text: string, sources: Source[], unplaced: n
   return problems.join(' ') || null;
 }
 
+export type CitationCheck = (reply: Record<string, unknown>) => Promise<{
+  problem: string | null;
+  usable: boolean;
+}>;
+
+/** Search and folder helpers can return passages, or explicitly say they found nothing. */
+export async function checkPassageCitations(reply: Record<string, unknown>, fitted: FittedAnswer) {
+  const { text, sources, unplaced } = fitted;
+  const problem = await answerProblem(text, sources, unplaced);
+  const foundNothing = reply.text === '' && Array.isArray(reply.sources) && reply.sources.length === 0;
+  return { problem, usable: sources.length > 0 || !!text.trim() || foundNothing };
+}
+
 /** A satisfied item's stored places that are still among the deal's documents, each with its document's name. */
 export function placesNamed(
   where: Omit<Source, 'doc'>[],
