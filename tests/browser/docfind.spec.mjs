@@ -2,6 +2,7 @@
 // Enter between matches (wrapping, across pages), the current match marked, Esc closing only the pill.
 import { launchChrome } from './chrome.mjs';
 import { openOnFindings } from './landing.mjs';
+import { openDocumentFind } from './openDocumentFind.mjs';
 import { openSource } from './sourceDoc.mjs';
 import { textPdf } from './textpdf.mjs';
 const results = [];
@@ -30,6 +31,8 @@ const waitCount = (page, text) => page.waitForFunction(
   const focused = await page.waitForFunction(() => document.activeElement?.id === 'doc-find', null, { timeout: 3000 })
     .then(() => true, () => false);
   say('Ctrl F opens find with the cursor in its field', focused);
+  // later typing waits for focus itself, so a slow first focus is reported once and does not cascade
+  await page.waitForSelector('.docfind #doc-find:focus', { timeout: 45000 });
   await page.keyboard.type('cash');
   await waitCount(page, '1 of 3');
   say('every page is searched: three matches, the first on the page shown', (await count(page)) === '1 of 3');
@@ -62,8 +65,7 @@ const waitCount = (page, text) => page.waitForFunction(
   await page.keyboard.press('Escape');
   await page.waitForSelector('.docfind', { state: 'detached' });
   say('Escape from a pill button closes the pill, not the document', await page.locator('.docpanel').count() === 1);
-  await page.keyboard.press('Control+f');
-  await page.waitForSelector('.docfind #doc-find');
+  await openDocumentFind(page);
   await page.mouse.click(700, 400);
   await page.keyboard.press('Escape');
   await page.waitForSelector('.docfind', { state: 'detached' });
@@ -72,7 +74,7 @@ const waitCount = (page, text) => page.waitForFunction(
 }
 {
   const { ctx, page } = await openSource(browser, { bytes: THREE, quote: 'Cash sweep' });
-  await page.keyboard.press('Control+f');
+  await openDocumentFind(page);
   await page.keyboard.type('nothing');
   await waitCount(page, '1 of 1');
   await page.waitForFunction(() => /p\. 2/.test(document.querySelector('#doc-menu .loc')?.textContent ?? ''));
@@ -82,7 +84,14 @@ const waitCount = (page, text) => page.waitForFunction(
     return { scrollable: document.querySelector('.docbody').scrollHeight > box.height,
       inside: !!mark && mark.top >= box.top && mark.bottom <= box.bottom };
   });
-  await page.evaluate(() => { document.querySelector('.docbody').scrollTop = 100000; });
+  // scrolled away means the match is out of view; pages still laying out can leave it in view after one scroll
+  await page.waitForFunction(() => {
+    const body = document.querySelector('.docbody');
+    body.scrollTop = 100000;
+    const box = body.getBoundingClientRect();
+    const mark = [...(CSS.highlights.get('found-now') ?? [])][0]?.getBoundingClientRect();
+    return !!mark && (mark.top < box.top || mark.bottom > box.bottom);
+  }, null, { timeout: 15000 }).catch(() => {});
   const away = await visible();
   await page.keyboard.press('Enter');
   await page.waitForFunction(() => {
@@ -96,8 +105,7 @@ const waitCount = (page, text) => page.waitForFunction(
 }
 {
   const { ctx, page } = await openSource(browser, { bytes: THREE, quote: 'Cash sweep' });
-  await page.keyboard.press('Control+f');
-  await page.waitForSelector('.docfind #doc-find');
+  await openDocumentFind(page);
   const edges = await page.evaluate(() => ({
     pill: document.querySelector('.docfind').getBoundingClientRect().right,
     paper: document.querySelector('.docbody .page.pdf').getBoundingClientRect().right }));
@@ -108,7 +116,7 @@ const waitCount = (page, text) => page.waitForFunction(
   // a match on a page that is another citation of the document: the pill waits out the citation's loading, then
   // comes back with its query and the same match
   const { ctx, page } = await openSource(browser, { bytes: THREE, quote: 'Cash sweep', locs: ['p. 1', 'p. 3'] });
-  await page.keyboard.press('Control+f');
+  await openDocumentFind(page);
   await page.keyboard.type('cash');
   await waitCount(page, '1 of 3');
   await page.evaluate(() => {
@@ -138,7 +146,7 @@ const waitCount = (page, text) => page.waitForFunction(
 }
 {
   const { ctx, page } = await openSource(browser, { bytes: MANY, quote: 'Page 1 sweep' });
-  await page.keyboard.press('Control+f');
+  await openDocumentFind(page);
   await page.keyboard.type('sweep');
   await waitCount(page, '1 of 40');
   say('a 320-page document is searched through, 40 matches', (await count(page)) === '1 of 40');
