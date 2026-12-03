@@ -8,7 +8,10 @@ import {
 } from '../../src/app/checklistKept';
 import { importKey, initializeKeptImports, keepImport, keptImport, keptImportsReady } from '../../src/app/keptImports';
 import type { ImportTable } from '../../src/app/transfer';
+import { ok } from '../../src/domain/result';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
+import { proposeLayout, readImportBytes } from '../../src/app/transfer';
+import { recoveryApp } from './recoveryKit';
 
 const key = importKey.checklist();
 const items = portfolioQuestions().slice(0, 2_000);
@@ -43,41 +46,13 @@ describe('reading a kept checklist import', () => {
     ['bytes that are not bytes', { ...whole, table: { ...table, bytes: [1, 2] } }],
     ['a review without its lists', { ...whole, review: { items: [], rewords: [], asked: {} } }],
     ['a paste that is not text', { ...whole, paste: 42 }],
-    ['lines that are not a list', { ...whole, text: { name: 'list.docx', lines: 'Item' } }],
-    ['reads that are not a map', { ...whole, reads: [] }],
+    ['text without its accepted source', { ...whole, text: { name: 'list.txt', lines: ['Item'] } }],
+    ['lines that are not a list', { ...whole, text: { name: 'list.docx', raw: 'Item', lines: 'Item' } }],
+    ['reads that are not a reading', { ...whole, reads: [] }],
+    ['a bare map of classifications', { ...whole, reads: new Map([[1, { n: 1, k: 'item' }]]) }],
   ])('opens fresh past %s, saying it could not be shown', (_, damaged) => {
     keepImport(key, damaged);
     expect(readKeptChecklist(key, false)).toEqual({ left: null, unreadable: true });
-  });
-});
-
-describe('a checklist import kept with a bare Map of readings (#1073)', () => {
-  const rows = ['Item | Section', 'Audited accounts | Financial', 'Lease | Property'];
-  const oldReads = new Map([[2, { k: 'item', words: 'Audited accounts' }], [3, { k: 'item', words: 'Lease' }]]);
-
-  it('reads again text pasted from a spreadsheet, so no row is left out', () => {
-    const text = { name: 'list.txt', lines: rows };
-    keepImport(key, { ...whole, table: null, text, reads: oldReads });
-    const { left } = readKeptChecklist(key, false);
-    // before the app marked its cell rows, a line holding " | " was one
-    const cellRows = rows.flatMap((line, i) => (line.includes(' | ') ? [i + 1] : []));
-    expect(cellRows.length).toBeGreaterThan(0);
-    expect(left).toEqual({ ...whole, table: null, text: { ...text, cellRows }, reads: null });
-  });
-
-  it('keeps the cell rows of a text that has them, and marks none in plain text', () => {
-    const marked = { name: 'list.txt', lines: ['a | b', 'c | d'], cellRows: [2] };
-    keepImport(key, { ...whole, table: null, text: marked, reads: null });
-    expect(readKeptChecklist(key, false).left?.text).toEqual(marked);
-    const plain = { name: 'list.txt', lines: ['Audited accounts', 'Lease'] };
-    keepImport(key, { ...whole, table: null, text: plain, reads: oldReads });
-    expect(readKeptChecklist(key, false).left?.text?.cellRows).toEqual([]);
-  });
-
-  it('shows plain text with the Map as its reading', () => {
-    const text = { name: 'list.txt', lines: ['Audited accounts', 'Lease'] };
-    keepImport(key, { ...whole, table: null, text, reads: oldReads });
-    expect(readKeptChecklist(key, false).left?.reads).toEqual({ reads: oldReads });
   });
 });
 
@@ -109,5 +84,35 @@ describe('keeping the checklist import as it changes', () => {
     expect(keptImport(key)).toEqual({ paste: 'Corporate records' });
     expect(keepChecklistImport(key, blank, false)).toBe(false);
     expect(keptImport(key)).toEqual({ paste: '' });
+  });
+});
+
+describe('a kept checklist import written by the current code', () => {
+  it('is read back as readable, with its accepted source and reading, not set aside (#1657)', () => {
+    const lines = items.map((item) => `  ${item}  `);
+    const text = { name: 'list.txt', raw: lines.join('\n'), lines };
+    const reads = { reads: new Map(lines.map((_, i) => [i + 1, { n: i + 1, k: 'item' as const }])) };
+    keepChecklistImport(key, { ...whole, table: null, text, reads }, false);
+    const kept = readKeptChecklist(key, false);
+    expect(kept.unreadable).toBe(false);
+    expect(kept.left).toMatchObject({ text, reads });
+  });
+
+  it('reads back a table the importer built, before and after its layout is proposed (#1657)', async () => {
+    const app = recoveryApp();
+    const csv = ['Item', ...items].join('\n');
+    const read = await readImportBytes(app.store, 'list.csv', new TextEncoder().encode(csv));
+    if (!read.ok) throw new Error(read.error.message);
+    app.store.services.ai.layout = async () => ok({
+      sheet: read.value.sheet, headerRow: 1, fields: { text: 'Item' },
+    });
+    const proposed = await proposeLayout(app.store, read.value);
+    expect(proposed.ok, proposed.ok ? undefined : proposed.error.message).toBe(true);
+    if (!proposed.ok) throw new Error(proposed.error.message);
+    for (const built of [read.value, proposed.value]) {
+      keepChecklistImport(key, { ...whole, table: built }, false);
+      expect(readKeptChecklist(key, false).unreadable).toBe(false);
+      expect(readKeptChecklist(key, false).left?.table?.rows).toHaveLength(items.length);
+    }
   });
 });

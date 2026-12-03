@@ -79,9 +79,10 @@ export interface AgentKit {
   words(text: string, dealId?: string): Set<string>;
   /**
    * put documents in the store and list them for a prompt, each by its id (`spansDeals`: with its deal), a draft's
-   * tracked changes as `share` leaves them (#1381); `got` are those really there
+   * tracked changes as `share` leaves them (#1381); `got` are those really there. A model that can read more documents
+   * supplies `retryPath` to name a clean draft that was not attached.
    */
-  send(sent: Sent[], spansDeals: boolean, share: ChangeShare):
+  send(sent: Sent[], spansDeals: boolean, share: ChangeShare, retryPath?: (doc: DealDoc) => string):
     Promise<{ files: string[]; listing: string; got: Sent[] }>;
   /** keep the citations that can be stood behind, renumbering the markers in the text */
   fit(
@@ -91,7 +92,7 @@ export interface AgentKit {
     withDeal: boolean,
   ): Promise<{ text: string; sources: Source[] }>;
   /** a document's path from its deal's folder, as prompts show it */
-  where(rec: DocRecord): string;
+  where(rec: DocRecord, dealId: string): string;
   /** each blackline of a deal, by id, with its clean draft: a blackline is read with its clean draft */
   cleanDrafts?(dealId: string): Map<string, DocRecord>;
   /** null when the deal's records cannot be read just now: the agent is told so, never that the deal has none */

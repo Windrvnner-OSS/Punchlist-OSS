@@ -68,6 +68,11 @@ describe('two PCs on one data room at once', () => {
     // both PCs index at the same moment, each from its own copy of the folder
     await Promise.all([startIndexing(A.store, dealId, A.store.get().deals[dealId].folders), startIndexing(B.store, dealId, B.store.get().deals[dealId].folders)]);
     await until('both to finish indexing', async () => { const a = await A.backend.docs.poll(dealId), b = await B.backend.docs.poll(dealId); return a.ok && a.value.done && b.ok && b.value.done; });
+    // A PC can finish its share before the round watcher picks up a block released by the other PC.
+    await until('the shared first pass to finish', async () => {
+      const checked = await A.backend.ai.checked!(dealId);
+      return checked.ok && checked.value.at !== null;
+    });
     await Promise.all([A.backend.idle(), B.backend.idle()]);
     // one map: two documents, not three files and not two PCs' worth
     const map = (A.backend.docs as any).records(dealId) as { docId: string; name: string; copies?: unknown[] }[];

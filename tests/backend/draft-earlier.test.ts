@@ -6,6 +6,7 @@ import { describe, it, expect } from 'vitest';
 import { setup, earlierFinds, doc, val, deal, qid, type Call } from './reviewKit';
 import type { Repository } from '../../src/ports';
 import { control } from '../../src/control';
+import { ATTACHED } from '../../src/backend/roomPath';
 import { cutOff } from '../../src/backend/limits';
 
 const FA = doc(1, 'Credit Agreement.pdf', { summary: 'Senior credit agreement.', keywords: ['lock-up'] });
@@ -106,6 +107,21 @@ describe('a draft asks a model to search the Q&A log for earlier responses', () 
     await questions(s.repo, [answered(1, 'Which lock-up ratio applies?')]);
     expect(val(await draftOf(s)).status).toBe('none');
     expect(s.calls.filter(isDraft).length).toBe(1);
+  });
+
+  it('drafts from an attachment read and cited by its displayed path', async () => {
+    const path = 'Attachments/Credit Agreement.pdf';
+    const rec = { ...FA, folder: ATTACHED, rel: 'd1/install/credit.pdf' };
+    const text = `The ratio in ${path} is 1.20x. [1]`;
+    const s = setup(
+      (c) => isDraft(c) ? { status: 'found', text, sources: [{ doc: path, page: 1 }] } : {},
+      { d1: [rec] },
+      { agent: (c) => c.prompt.includes('This is turn 1 of') ? { tool: 'read', docs: [path] } : {} },
+    );
+    await deal(s.repo);
+    const draft = val(await draftOf(s));
+    expect(s.calls.find(isDraft)?.prompt).toContain(path);
+    expect(draft).toMatchObject({ status: 'found', text, sources: [{ docId: rec.docId }] });
   });
 
   it('fails the draft when the answer has words around the ids, instead of guessing which it meant', async () => {

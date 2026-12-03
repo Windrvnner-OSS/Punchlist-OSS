@@ -8,7 +8,7 @@
  *     each whole, with no model call (agentSearch.ts).
  *   - read: documents named by id or path, at most eight in one call, attached to the main session's next turn.
  *   - folder: a folder named as the person says it, and what to look for. The documents in it are put in the
- *     order to read them (ai.ts: a keyword and core-document ranking, then the fast model's order of its top), and the
+ *     order to read them (ai.ts: by keyword score and then by path, with earlier drafts after their newest), and the
  *     fast model reads them a batch at a time (`width` documents, the per-call cap), a few batches at once, most
  *     important first, each batch a step of its own. The whole folder is read, never part of it. A
  *     folder of more than `folderDocs` documents is not started until the person has said to: the main session is told
@@ -231,7 +231,7 @@ class Answering {
     const tool = typeof reply.tool === 'string' ? reply.tool.trim().toLowerCase() : '';
     if (strings(reply.notes).length) run.notes = strings(reply.notes).join(' ');
     if (!tool || last) return this.answered(reply, last);
-    run.done.push(await this.usedTool(tool, reply));
+    run.addToolResult(await this.usedTool(tool, reply));
     return null;
   }
 
@@ -241,9 +241,10 @@ class Answering {
    */
   private async reply(turnNumber: number, last: boolean, share: ChangeShare): Promise<Record<string, unknown> | null> {
     const { kit, question, run } = this;
-    const { files, listing, got } = await kit.send(run.whole, run.spansDeals, share);
+    const { files, listing, got } = await kit.send(run.whole, run.spansDeals, share, (doc) => run.retryPath(doc));
+    run.noteListing(listing);
     // a document that cannot be opened on this PC was not read
-    if (got.length < run.whole.length) run.whole = got;
+    run.confirmRead(got);
     const turn = this.turnOf(turnNumber, last, files, listing);
     this.turnNow = turn;
     return askTurn(kit, question, this.conversation, turn);
@@ -283,7 +284,8 @@ class Answering {
    */
   private namesUngiven(text: string): string | false {
     const { kit, run } = this;
-    return docsUnusable(run.opened, run.spansDeals, REPLY_KEYS, kit.where, [...run.questionsShown], run.gone)(text);
+    const check = docsUnusable(run.opened, run.spansDeals, REPLY_KEYS, kit.where, [...run.questionsShown], run.gone);
+    return check(run.textForIdCheck(text, REPLY_KEYS));
   }
 
   /** the turn's whole prompt; `history`: with the conversation's last messages and its transcript */

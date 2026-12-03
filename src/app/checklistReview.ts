@@ -1,4 +1,6 @@
-import { findList, key, listId, type FirmList, type Layer } from '../domain/checklist';
+import type { ChecklistChoices } from './checklistKept';
+import type { Store } from './store';
+import { firmOf, LAYER_NAMES, findList, key, listId, type FirmList, type Layer } from '../domain/checklist';
 import { alphabetical } from '../domain/order';
 import { sameContent } from '../domain/versions';
 import type { RemovalChoice, Review, WordingChoice } from './checklistImport';
@@ -130,4 +132,32 @@ export function reviewedListRevisions(
   const general = new Set(target.generalTexts);
   if (checked.some(({ b }) => !general.has(review.generalTexts[b]))) return null;
   return { destination, general: target.generalRevision };
+}
+
+/** Why a list cannot be brought in yet, shared by the preview, the review action and the window (#1657). */
+export function checklistDestinationRefusal(target: ListTarget) {
+  if (!target.named) return `Name the ${LAYER_NAMES[target.layer].one.toLowerCase()}, as deals will pick it`;
+  if (target.split) return `${target.splitSays}. Choose one first`;
+}
+
+export function whyNoNext(target: ListTarget, choices: ChecklistChoices) {
+  if (choices.readFailed && !choices.byColumns) return 'The list was not read';
+  return checklistDestinationRefusal(target);
+}
+
+/** The list an import lands in, found the same way for every caller (#1657). */
+export function checklistDestination(store: Store, input: { layer: Layer; name?: string }) {
+  const state = store.get();
+  return listTarget(state, firmOf(state.firmList), input.layer, input.name ?? '');
+}
+
+/** The destination as the review action returns it for the apply (#1657). */
+export function checklistReviewTarget(target: ListTarget) {
+  return { id: target.id, replaces: target.replaces?.items.length ?? null };
+}
+
+/** The revisions a headless apply is checked against, kept the same way the window keeps them (#1657). */
+export function checklistReviewRevisions(review: Review, target: ListTarget) {
+  const againstGeneral = new Set(review.pairs.filter(({ inAgainst }) => inAgainst).map(({ a }) => a));
+  return reviewedListRevisions(review, target, againstGeneral)!;
 }

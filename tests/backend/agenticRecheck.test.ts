@@ -60,7 +60,7 @@ describe('a reassessment picks nothing by shared words', () => {
   it('reads what the finding cites and what the agent chose, and asks for no pick', async () => {
     const recs = { d1: [CREDIT, NOTICE, WORDY] };
     const s = setup(() => ({ body: ['Still so. [1]'], sources: [] }), recs, {
-      library: [], agent: agentThatReads(recs, [NOTICE.name]),
+      agent: agentThatReads(recs, [NOTICE.name]),
     });
     await deal(s.repo);
     await finding(s.repo, 'f_1', TITLE, { sources: SOURCES });
@@ -73,7 +73,6 @@ describe('a reassessment picks nothing by shared words', () => {
     const recs = { d1: [CREDIT, NOTICE, WORDY] };
     const down = () => Object.assign(new Error('The service could not be reached'), { code: 'unreachable' });
     const s = setup(() => ({ body: ['x'], sources: [] }), recs, {
-      library: [],
       agent: (c: Call) => { if (isRecheck(c)) throw down(); return agentReads(recs)(c); },
     });
     await deal(s.repo);
@@ -87,7 +86,7 @@ describe('a reassessment picks nothing by shared words', () => {
     const extra = [4, 5, 6, 7].map((n) => doc(n, `Agent pick ${n}.pdf`, { summary: `Read by the agent ${n}.` }));
     const recs = { d1: [CREDIT, ...extra] };
     const s = setup(() => ({ body: ['x'], sources: [] }), recs, {
-      library: [], width: 3, agent: agentThatReads(recs, extra.map((r) => r.name)),
+      width: 3, agent: agentThatReads(recs, extra.map((r) => r.name)),
     });
     await deal(s.repo);
     await finding(s.repo, 'f_1', TITLE, { sources: SOURCES });
@@ -101,7 +100,7 @@ describe('a reassessment picks nothing by shared words', () => {
     const own = Array.from({ length: 5 }, (_, i) => doc(100 + i, `Cited ${i}.pdf`));
     const recs = { d1: [CREDIT, ...own] };
     const s = setup(() => ({ body: ['x'], sources: [] }), recs, {
-      library: [], width: 2, agent: agentThatReads(recs, []),
+      width: 2, agent: agentThatReads(recs, []),
     });
     await deal(s.repo);
     await finding(s.repo, 'f_1', TITLE, { sources: own.map((r) => ({ doc: r.name, loc: 'p. 1', docId: r.docId })) });
@@ -111,7 +110,7 @@ describe('a reassessment picks nothing by shared words', () => {
 
   it('says there is nothing to reassess it against when it cites nothing and the agent reads nothing', async () => {
     const recs = { d1: [NOTICE, WORDY] };
-    const s = setup(() => ({ body: ['x'], sources: [] }), recs, { library: [], agent: agentThatReads(recs, []) });
+    const s = setup(() => ({ body: ['x'], sources: [] }), recs, { agent: agentThatReads(recs, []) });
     await deal(s.repo);
     await finding(s.repo, 'f_1', TITLE, { sources: [] });
     const r = await s.ai.reassess({ dealId: 'd1', findingId: 'f_1' });

@@ -3,6 +3,8 @@ import { Ask } from './ask';
 import { CheckAnswer } from './checkAnswer';
 import { CheckEverything } from './checkEverything';
 import { ApplyChecklistImport, PreviewChecklistImport, UndoChecklistImport } from './checklistImport';
+import { ReadChecklistImport } from './checklistRead';
+import { ReviewChecklistImport } from './checklistReview';
 import { ChecklistStanding } from './checklistStanding';
 import { DealBrief } from './dealBrief';
 import { DraftAll } from './draftAll';
@@ -32,5 +34,5 @@ export const ACTIONS = [CheckEverything, MakeDealMemo, DealBrief, OpenGaps, Chec
   ListFindings, GetFinding, ListChecklistItems, GetChecklistItem, ListDocuments, GetDocument,
   ReadCitedPage, IndexingProgress, IndexDeal, LookForNewDocuments, SearchDeal,
   PreviewQaImport, ApplyQaImport, PreviewIssuesList, ApplyIssuesList, PreviewChecklistImport, ApplyChecklistImport,
-  UndoChecklistImport, PreviewUnresolved, ApplyUnresolved,
+  ReadChecklistImport, ReviewChecklistImport, UndoChecklistImport, PreviewUnresolved, ApplyUnresolved,
   ExportQuestions, ExportFindings, KeepImportedLog, UpdateQaLog];

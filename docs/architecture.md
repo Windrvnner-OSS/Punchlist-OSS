@@ -91,12 +91,15 @@ updates to the next animation frame (#359).
   `PreviewChecklistImport`/`ApplyChecklistImport` and `PreviewUnresolved`/`ApplyUnresolved`. A preview writes no
   operation and returns what would change. The three file previews accept a path. `ApplyQaImport` takes the
   reviewed rows and can check their source path against other deals' logs. `KeepImportedLog` uses the reviewed
-  worksheet and cells to associate the file with its deal. Each other apply takes back what its preview returned.
+  worksheet and cells to associate the file with its deal. `ReadChecklistImport` and `ReviewChecklistImport` offer
+  a checklist reading and a review that includes selected omissions, or that prepares a worksheet's manually
+  chosen columns. Apply takes the data from the corresponding
+  preview or review.
   An apply returns what it wrote with the id of its operation for **Undo**, or, for
   `ApplyChecklistImport`, the ids of its operations, which `UndoChecklistImport` takes back together through the
   window's own `undoBringIn`. An append leaves out a row that repeats a question (same text and sender): the
   preview lists it under `duplicates`, `ApplyQaImport` lists it under `leftOut`, and an `accepted` entry for its line
-  adds it (#1676). None of the nine import actions is marked as confirming; they leave confirmation to the caller. An
+  adds it (#1676). None of the eleven import actions is marked as confirming; they leave confirmation to the caller. An
   action has the same name, description, input schema and `confirms` as a command, and a `run(store, input)` that
   returns its result as data.
   `ACTIONS` (`src/app/actions/all.ts`) lists them, and `CATALOG` (`src/app/catalog.ts`) is the commands and actions
@@ -210,7 +213,8 @@ Some things are left out on purpose: a coordinator, edit leases, host handover, 
 
 ## Documents and indexing
 
-The code is in `src/backend/documents.ts`, `convert.ts`, `officeText.ts`, `wordIndex.ts`, `families.ts`, `blacklines.ts`, `core.ts`, and `storeKeeper.ts`.
+The code is in `src/backend/documents.ts`, `convert.ts`, `officeText.ts`, `wordIndex.ts`, `families.ts`, `blacklines.ts`,
+`shortNames.ts`, and `storeKeeper.ts`.
 
 - **Linked data room files are read in place.** The backend shares document records in per-PC
   `docs-<install>-<deal>.jsonl` files. Files attached directly to a deal can be copied into the shared folder under
@@ -226,7 +230,10 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `officeText.ts`, `wordI
 - **Drafts form families** (`families.ts`), grouped by name across dated sibling folders or by explicit version marks.
   Reports from distinct periods stay separate. The newest draft in each family is read first.
 - **Blacklines** (`blacklines.ts`) are always sent with their clean draft, and their citations are marked as the model's reading.
-- **Core documents** (`core.ts`) are each checklist item's top documents by name, path, and words. They are worked out in the same way on every PC, with no model. See [core-documents-design.md](core-documents-design.md).
+- **Search covers all indexed documents.** It expands abbreviations learned from document paths (`shortNames.ts`)
+  alongside the control file’s synonym library.
+- **Descriptions are queued when documents are read.** A check or search can continue while the descriptions
+  run in the background.
 - **Uploaded files have a retention limit.** On routes with a provider file store, the app uploads documents when
   first needed and removes its least recently used files when it exceeds `limits.storedFiles` (500 by default).
   Inline routes cache documents locally.
@@ -363,6 +370,14 @@ A deal's checklist is made up of its own item records, linked to the findings an
   **Undo** for all of them. The import session rebinds section metadata and refreshes recalled approvals.
   The retained review keeps checks inactive when a service failure leaves suggestions or matches unavailable. A
   check returns only when the same row offers the same wording or all the same duplicate matches.
+  `ReadChecklistImport` captures pasted or extracted file text and the model classifications as JSON. It makes its
+  model calls before a destination is supplied. `ReviewChecklistImport` replays the captured reading with selected
+  one-based omitted line numbers (or prepares a worksheet's chosen columns), then checks the resulting items for repeats and wording. Both actions write no
+  operations. `ApplyChecklistImport` takes the review's items and suggestions, zero-based removal and wording
+  positions, and reviewed list revisions. The review includes General's revision when it returns a General match.
+  The window shares the read worker, uses the review action for fresh reviews, and uses the apply action with the
+  revisions required for its checked removals. Worksheet readings capture their original columns and rows. For
+  manual column mapping, the review action uses the chosen columns to prepare items in code without a model read.
 - **An issues list** is attached or pasted as text, and read through `src/app/issuesList.ts`. The model reads the
   file once, then proposes titles and matches (`issuesList` in `src/backend/ai.ts`). The preview and import command
   resolve the same matches through `src/app/issuesListJoins.ts`.

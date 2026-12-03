@@ -11,6 +11,7 @@ import { oneLine } from './agentPrompts';
 import { questionIdsIn } from './qaRow';
 import { docHandle } from './recordIds';
 import { batchesOf, sameDoc } from './agentBatches';
+import { isObject, readJson } from './lenient';
 
 /** a document's key across deals, as a folder read keeps what it has read */
 export const dealDocKey = (doc: { dealId: string; rec: DocRecord }) => `${doc.dealId}|${doc.rec.docId}`;
@@ -41,6 +42,8 @@ export class AgentRun {
   readonly gone: ModelThread['opened'] = [];
   /** the documents attached to the main session's turns, until the next read */
   whole: Sent[] = [];
+  /** documents selected by read that have not yet reached a model */
+  private readonly pendingRead = new Set<Sent>();
   /** the document each "Reviewed" step is for, so that its cited places are paired by document, never by name */
   readonly stepDoc = new Map<ResearchStep, Sent>();
   /** what each tool found, in order: what the main session is told it has done so far */
@@ -57,6 +60,15 @@ export class AgentRun {
   private declined = false;
   /** the documents a read may name, when that is fewer than the deals' records (the check agent's) */
   readable: DealDoc[] | undefined;
+  /** displayed paths that match more than one readable document, ignoring case */
+  private sharedPaths: Set<string> | undefined;
+  /**
+   * handles shown to the model in a tool result or listing (#1685): a read may use one, a citation needs an opened
+   * document; kept with the conversation like the opened documents, so a follow-up question can still read them
+   */
+  private readonly listedHandles = new Set<string>();
+  /** formatted handles, including labels that may be left out when fitting a result */
+  private readonly formattedHandles = new Set<string>();
   /**
    * how many characters the model holds once the turn is sent again: the agent sets it, counting a kept conversation's
    * tokens (#480)
@@ -77,6 +89,17 @@ export class AgentRun {
     if (!kit.talk) return;
     this.keepOpened(question.thread?.opened ?? []);
     for (const id of question.thread?.questions ?? []) this.questionsShown.add(id);
+    this.restoreListedHandles(question.thread?.listedHandles ?? []);
+  }
+
+  /** the handles the thread kept from earlier questions, shown to the model again as listed */
+  private restoreListedHandles(handles: readonly string[]): void {
+    for (const handle of handles) this.listedHandles.add(handle);
+  }
+
+  /** The handles to keep for the next question, if any. */
+  keptListedHandles(): string[] | undefined {
+    return this.listedHandles.size ? [...this.listedHandles] : undefined;
   }
 
   /**
@@ -88,14 +111,75 @@ export class AgentRun {
   }
 
   /** the id a document is cited by in this run's prompts */
-  idOf(doc: DealDoc): string {
+  idOf(doc: { dealId: string; rec: { docId: string } }): string {
     return docHandle(doc, this.spansDeals);
+  }
+
+  /** show the handle when a document cannot be read by its displayed path alone (#1685) */
+  listedPath(path: string, doc: { dealId: string; rec: { docId: string } }): string {
+    this.sharedPaths ??= this.sharedDocumentPaths();
+    if (!this.sharedPaths.has(path.toLowerCase())) return path;
+    const handle = this.idOf(doc);
+    this.formattedHandles.add(handle);
+    return `${path} (id: ${handle})`;
+  }
+
+  /** the displayed path and, if shared, the handle a read can use */
+  retryPath(doc: DealDoc): string {
+    return this.listedPath(this.kit.where(doc.rec, doc.dealId), doc);
+  }
+
+  /** remember only formatted handles that survived into the text the model gets */
+  noteListing(text: string): void {
+    if (!this.formattedHandles.size) return;
+    for (const [, handle] of text.matchAll(/ \(id: ([^)]+)\)/g)) {
+      if (this.formattedHandles.has(handle)) this.listedHandles.add(handle);
+    }
+  }
+
+  addToolResult(text: string): void {
+    this.noteListing(text);
+    this.done.push(text);
+  }
+
+  /** handles shown in listings are valid read arguments before their documents can be cited */
+  textForIdCheck(text: string, keys: string[]): string {
+    if (!this.listedHandles.size) return text;
+    const reply = readJson(text, keys);
+    if (reply?.tool === 'read') return JSON.stringify(this.withoutListedReads(reply));
+    // Native tool calls reach the same check as a list of calls (ai.ts checkedText).
+    const calls = reply?.[keys[0]];
+    if (!Array.isArray(calls) || !text.trimStart().startsWith('[')) return text;
+    return JSON.stringify(calls.map((call) => isObject(call) && call.name === 'read' && isObject(call.args)
+      ? { ...call, args: this.withoutListedReads(call.args) } : call));
+  }
+
+  private withoutListedReads(args: Record<string, unknown>): Record<string, unknown> {
+    if (!Array.isArray(args.docs)) return args;
+    const docs = args.docs.filter((name) => typeof name !== 'string' || !this.listedHandles.has(name));
+    return { ...args, docs };
+  }
+
+  private sharedDocumentPaths(): Set<string> {
+    const seen = new Set<string>();
+    const shared = new Set<string>();
+    for (const { dealId, rec } of this.readRecords()) {
+      const path = this.kit.where(rec, dealId).toLowerCase();
+      if (seen.has(path)) shared.add(path);
+      seen.add(path);
+    }
+    return shared;
+  }
+
+  private readRecords(): DealDoc[] {
+    return this.readable ?? this.question.deals.flatMap((dealId) =>
+      this.kit.records(dealId).map((rec) => ({ dealId, rec })));
   }
 
   /** a document as listed to the main model, by the handle it cites */
   docLine(doc: Sent): string {
     const pages = doc.rec.pages ? ` (${doc.rec.pages} pages)` : '';
-    return `${this.idOf(doc)}: ${this.kit.where(doc.rec)}${pages}`;
+    return `${this.idOf(doc)}: ${this.kit.where(doc.rec, doc.dealId)}${pages}`;
   }
 
   get steps(): ResearchStep[] {
@@ -192,8 +276,7 @@ export class AgentRun {
 
   /** the read tool: attach documents to the main session from its next turn; what it found, for the prompt */
   read(named: string[], width: number): string {
-    const recs = this.readable ?? this.question.deals.flatMap((dealId) =>
-      this.kit.records(dealId).map((rec) => ({ dealId, rec })));
+    const recs = this.readRecords();
     const picked: DealDoc[] = [];
     const missing: string[] = [];
     for (const name of named) {
@@ -202,7 +285,7 @@ export class AgentRun {
       const said = name.trim();
       const unwrapped = said.replace(/^["'`[]+|["'`\]]+$/g, '');
       const found = this.opened.find((x) => this.idOf(x) === name) ?? recs.find((x) => this.idOf(x) === name)
-        ?? this.byPath(said, recs) ?? this.byPath(unwrapped, recs);
+        ?? this.byPath(said, unwrapped, recs);
       if (found && !picked.some((x) => sameDoc(x, found))) picked.push(found);
       else if (!found) missing.push(unwrapped);
     }
@@ -217,17 +300,19 @@ export class AgentRun {
    */
   readDocs(docs: DealDoc[], width: number, missing: string[] = []): string {
     const batch = batchesOf(docs, this.kit.cleanDrafts, width)[0]?.recs ?? [];
-    this.whole = batch.map((d) => this.open(d.dealId, d.rec));
+    this.whole = batch.map((d) => this.selectForRead(d));
     for (const s of this.whole) {
       const pages = s.rec.pages ? `${s.rec.pages} pages` : '';
       const step: ResearchStep = { kind: 'read', text: `Reviewed ${s.rec.name}`, result: pages, done: true };
       this.steps.push(step);
       this.stepDoc.set(step, s);
     }
-    const attached = this.whole.length
-      ? `You asked to read ${this.whole.map((s) => this.idOf(s)).join(', ')}: they are attached to this message.`
+    const selected = this.whole.map((doc) => this.idOf(doc));
+    const attached = selected.length
+      ? `You asked to read ${selected.join(', ')}: they are attached to this message.`
       : 'No document was attached.';
     const left = docs.filter((d) => !this.whole.some((s) => sameDoc(s, d))).map((d) => this.idOf(d));
+    for (const handle of [...selected, ...left]) this.listedHandles.add(handle);
     const notAttached = left.length
       ? ` Not attached: ${left.join('; ')}. Ask for them next, by id: ${width} at most at a time.`
       : '';
@@ -237,9 +322,36 @@ export class AgentRun {
     return `${attached}${notAttached}${notFound}`;
   }
 
+  private selectForRead(doc: DealDoc): Sent {
+    const alreadyOpened = this.opened.some((sent) => sameDoc(doc, sent));
+    const sent = this.open(doc.dealId, doc.rec);
+    if (!alreadyOpened) this.pendingRead.add(sent);
+    return sent;
+  }
+
+  /** keep a previously opened document citable if a later attachment fails */
+  confirmRead(got: Sent[]): void {
+    for (const doc of this.pendingRead) {
+      if (got.includes(doc)) continue;
+      this.opened.splice(this.opened.indexOf(doc), 1);
+      this.touched.delete(doc);
+    }
+    this.pendingRead.clear();
+    this.whole = got;
+  }
+
   /** a document named by its whole path, in any case; a bare file name, or anything else, is not found */
-  private byPath(said: string, recs: DealDoc[]): DealDoc | undefined {
+  private byPath(said: string, unwrapped: string, recs: DealDoc[]): DealDoc | undefined {
     const low = said.toLowerCase();
-    return recs.find((x) => this.kit.where(x.rec).toLowerCase() === low);
+    const bare = unwrapped.toLowerCase();
+    const named: DealDoc[] = [];
+    const wrapped: DealDoc[] = [];
+    for (const doc of recs) {
+      const path = this.kit.where(doc.rec, doc.dealId).toLowerCase();
+      if (path === low) named.push(doc);
+      else if (path === bare) wrapped.push(doc);
+    }
+    const matches = named.length ? named : wrapped;
+    return matches.length === 1 ? matches[0] : undefined;
   }
 }

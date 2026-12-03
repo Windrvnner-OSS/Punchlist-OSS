@@ -4,7 +4,8 @@ import { MemoryKeptImports } from '../../src/adapters/keptImports';
 import { MemoryLocal } from '../../src/adapters/local';
 import { prepareUnresolved, retryUnresolved, submitUnresolved } from '../../src/app/addUnresolved';
 import {
-  checklistReviewSession, checklistSelection, listTarget, submitChecklist, type ChecklistReviewChange,
+  bringInReviewed, checklistReviewSession, checklistSelection, listTarget, reviewChecklistPlan,
+  submitChecklist, type ChecklistReviewChange,
 } from '../../src/app/checklistImport';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { ImportIssuesList } from '../../src/app/commands/issuesList';
@@ -176,7 +177,7 @@ it('reads, reviews, and installs the master checklist with selected model sugges
   const session = checklistReviewSession(store, requests, { started: () => {}, settled: () => {} });
   const plan = session.plan(items, target, { askReword: true, askSame: true }, null, '')!;
   const show = vi.fn<(change: ChecklistReviewChange) => void>();
-  await session.next(plan, show);
+  await session.next(plan, show, reviewChecklistPlan.bind(null, store));
   expect(reword).toHaveBeenCalledExactlyOnceWith({ items: questions.map(norm) });
   expect(sameMeaning).toHaveBeenCalledExactlyOnceWith({ items: questions.map(norm), against: [] });
   const result = show.mock.lastCall?.[0];
@@ -186,7 +187,7 @@ it('reads, reviews, and installs the master checklist with selected model sugges
   expect(selected).toHaveLength(questions.length - 1);
   expect(selected[0]).toMatchObject({ text: clearer, was: items[0].text, section: 'Portfolio due diligence' });
   expect(selected.some(({ text }) => text === norm(alternate))).toBe(false);
-  val(await submitChecklist(store, key, target, selected, ''));
+  val(await submitChecklist(key, () => bringInReviewed(store, target, selected, '')));
   expect(store.get().firmList[listId('broad', '')].items).toEqual(selected);
 });
 
