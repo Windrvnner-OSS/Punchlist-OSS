@@ -83,6 +83,11 @@ describe('earlier responses keep literal brackets when quoted (#287)', () => {
       expected: legalReferences,
     },
     {
+      label: 'an accepted draft that only quoted an earlier response with literal absence brackets',
+      row: { response: 'See Schedule [absent].', provenance: { ...previousDraft, sources: [] } },
+      expected: 'See Schedule [absent].',
+    },
+    {
       label: 'an accepted draft with markers and an out-of-range bracket',
       row: { response: 'The lock-up ratio is 1.20x. [1] See Schedule [14]. [2]', provenance: previousDraft },
       expected: 'The lock-up ratio is 1.20x. See Schedule [14].',

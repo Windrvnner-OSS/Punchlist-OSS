@@ -48,8 +48,22 @@ export const withoutMarkers = (text: string, sourceCount: number): string => spl
 /** The marker spellings shared by cited text and draft sentence boundaries. */
 export const CITATION_MARKER = String.raw`\[(?:\d+|absent)\]`;
 
-export function withoutAbsentMarkers(text: string): string {
-  return text.replace(/\s*\[absent\]/g, '');
+/** A spacing-only edit can move the boundary without changing the quoted characters (#287). */
+export function draftCitationStart(response: string, prefixLength: number | undefined): number {
+  if (prefixLength === undefined) return 0;
+  let left = prefixLength;
+  for (const token of response.matchAll(/\S+/g)) {
+    if (left < token[0].length) return token.index + left;
+    left -= token[0].length;
+  }
+  return response.length;
+}
+
+/** A draft's cited text follows any verbatim responses. With no sources the draft only quotes earlier responses. */
+export function withoutAbsentMarkers(text: string, draftSources?: readonly Source[]): string {
+  if (draftSources?.length === 0) return text;
+  const start = draftCitationStart(text, draftSources?.[0]?.draftCitationPrefixLength);
+  return text.slice(0, start) + text.slice(start).replace(/\s*\[absent\]/g, '');
 }
 
 /** Finding history and search share their marker removal (#1482). */
@@ -163,10 +177,12 @@ export function pageOf(loc: string): number | null {
   return match ? +match[1] : null;
 }
 
-/** A whole answer or finding can cite its sources when none of its sentences cites a particular source. */
+/** A whole answer or finding can cite its sources when its sentences have no individual annotations. */
 export function restsOnAllSources(texts: string[], sourceCount: number, ownWords = false) {
   return sourceCount > 0 && !ownWords
-    && !texts.some((text) => splitCited(text, sourceCount).some((part) => part.refs.length));
+    && !texts.some((text) =>
+      text.includes('[absent]') || splitCited(text, sourceCount).some((part) => part.refs.length),
+    );
 }
 
 /**

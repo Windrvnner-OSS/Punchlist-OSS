@@ -5,6 +5,7 @@ import { useAppState, useStore, fmtDate } from './hooks';
 import type { Store } from '../app/store';
 import { Icon } from './icons';
 import { Ref } from './ref';
+import { withoutAbsentMarkers } from '../domain/cite';
 import { canAddToSources, fewDocuments } from '../app/citations';
 import { ConflictView } from './conflict';
 import { DocName } from './docName';
@@ -141,7 +142,7 @@ function Response({ question, onOpen }: { question: Question; onOpen: (src: Sour
       {/* its sources as chips above the text, as under an answer, up to four documents */}
       {sources && fewDocuments(sources) && <SourceChips sources={sources} onOpen={onOpen} dealId={question.dealId} />}
       <p class="dtxt" style="white-space:pre-line">
-        <Ref text={question.response || question.draft!.text}
+        <Ref text={answered ? question.response : withoutAbsentMarkers(question.draft!.text, question.draft!.sources)}
           sources={answered ? sources ?? [] : question.draft!.sources}
           onOpen={first ? () => onOpen(first) : undefined} />
       </p>

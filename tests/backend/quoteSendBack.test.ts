@@ -235,6 +235,21 @@ it('keeps a cited draft when the same-model correction is unusable', async () =>
   });
 });
 
+it.each([
+  ['names an unshown response', { status: 'found', text: '', sources: [], reused: ['unshown'] }],
+  ['drops document support', { status: 'found', text: missing, sources: [] }],
+] as const)('keeps a cited draft when the thorough model %s', async (_fault, unusableReply) => {
+  const s = setup((_call, attempt) => attempt === 1
+    ? { status: 'found', text: `${invented} [1]`, sources: [source(invented)] }
+    : unusableReply, room, { pageText });
+  await deal(s.repo);
+  const draft = val(await s.ai.draft({ dealId: 'd1', questionId: 'q_1', questionText: message }));
+  expect(s.calls.map(({ model }) => model)).toEqual(['standard', 'standard', 'thorough']);
+  expect(draft).toMatchObject({
+    status: 'found', text: `${invented} [1]`, sources: [{ quote: invented, quoteUnconfirmed: true }],
+  });
+});
+
 it('rejects a source-free reassessment', async () => {
   const s = setup(() => ({ body: [missing], sources: [] }), room, { pageText });
   await deal(s.repo);

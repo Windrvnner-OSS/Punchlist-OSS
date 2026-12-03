@@ -44,7 +44,7 @@ import { overlongText } from './overlongText';
 import { reasonedTries, unusableSaid } from './retryReason';
 import { rewordPrompt } from './rewordPrompt';
 import { verifyFindingPrompt } from './verifyFindingPrompt';
-import { withoutMarkers } from '../domain/cite';
+import { draftCitationStart, withoutMarkers } from '../domain/cite';
 import {
   errorText, failedWith, ok, fail, resultValue, settled, rejected, signedOut, type Failure, type Result,
 } from '../domain/result';
@@ -1980,6 +1980,9 @@ export function nodeAi(o: AiOptions) {
     asking.canRetry = false;
     asking.using = again.escalate;
     const final = await askJson({ ...input, model: asking.using }, keys, shape, false);
+    if (final && quoteProblem && (!(await again.usable(final)) || !supportsCitationCorrection(kind, final, sent))) {
+      return reply;
+    }
     return final ?? (correctedUsable ? corrected : quoteProblem ? reply : null);
   }
 
@@ -2383,20 +2386,11 @@ export function nodeAi(o: AiOptions) {
   type Alike = { id: string; n: number; text: string; response: string; by: string; ai: boolean };
   type AlikeQuestion = Pick<Question, 'id'> & Partial<Pick<Question,
     'n' | 'text' | 'response' | 'askedBy' | 'status' | 'provenance'>>;
-  /** A spacing-only edit can move the boundary without changing the quoted characters (#287). */
-  function draftCitationStart(response: string, prefixLength: number | undefined): number {
-    if (prefixLength === undefined) return 0;
-    let left = prefixLength;
-    for (const token of response.matchAll(/\S+/g)) {
-      if (left < token[0].length) return token.index + left;
-      left -= token[0].length;
-    }
-    return response.length;
-  }
   /** Only an accepted draft keeps markers for that question's sources (#287). */
   function priorResponse(response: string, provenance?: Provenance): string {
     if (provenance?.origin !== 'ai') return response;
     const sources = provenance.sources ?? [];
+    if (!sources.length) return response;
     const start = draftCitationStart(response, sources[0]?.draftCitationPrefixLength);
     const quoted = response.slice(0, start);
     return quoted + withoutMarkers(response.slice(start), sources.length);
