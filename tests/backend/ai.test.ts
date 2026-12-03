@@ -28,14 +28,10 @@ import { SERVICE } from '../../src/control';
 import {
   qid, LISTED_ID, listedIds, itemsIn, affectedAs, affectedMatching, clauseChanges, wasLines,
   agentReads, agentFinds, isAgentAsk, OK,
-  expectAskedAgainNaming,
+  expectAskedAgainNaming, namedUngiven,
 } from './reviewKit';
 
 import { wordIndex as makeIndex, countWords } from '../../src/backend/wordIndex';
-/** what a retry adds to the prompt when a reply named ids it was not given (#1665) */
-const NAMED_UNGIVEN = (...ids: string[]) =>
-  `\n\nYour last reply named ${ids.map((id) => `"${id}"`).join(', ')}, which you were not given. `
-  + 'Name only ids you were given.';
 /** the citations of documents the call listed: one it did not list would fail the reply (#1162) */
 const listedOnly = <T extends { doc: string }>(sources: T[]) => sources.filter((x) => x.doc !== 'doc_?');
 
@@ -764,7 +760,7 @@ describe('a kept conversation', () => {
     val(await question(s.repo, revenue, fell));
     expect(val(await s.ai.answer(ask('How did revenue move?'))).text).toBe('The response to Q3 says revenue fell.');
     expect(s.turns.length).toBe(3);
-    expect(s.turns[2].prompt).toBe(s.turns[1].prompt + NAMED_UNGIVEN(qid(99)));
+    expectAskedAgainNaming(s.turns[1].prompt, s.turns[2].prompt, qid(99));
     // still naming it when its tries run out: a failed answer, never shown with the id in it
     const still = setup(reader, undefined, { turn: (_c, n) => (n === 1 ? search : said(qid(99))) });
     await deal(still.repo);
@@ -804,7 +800,7 @@ describe('a kept conversation', () => {
     expect(s.turns.length).toBe(4);
     expect(s.svc.conversations.size).toBe(2);
     // the new conversation's turn says which id was wrong; the failed turn before it does not (#1665)
-    expect(s.turns[3].prompt).toContain(NAMED_UNGIVEN(qid(99)));
+    expect(s.turns[3].prompt).toMatch(namedUngiven(qid(99)));
     expect(s.turns[2].prompt).not.toContain('which you were not given');
   });
 
@@ -820,8 +816,8 @@ describe('a kept conversation', () => {
     const one = val(await s.ai.answer(ask('How did revenue move?')));
     const later = { history: said(['How did revenue move?']), thread: one.thread };
     val(await s.ai.answer(ask('And since?', later)));
-    expect(s.turns[3].prompt).toContain(NAMED_UNGIVEN(qid(99)));
-    expect(s.turns[4].prompt).toContain(NAMED_UNGIVEN(qid(98)));
+    expect(s.turns[3].prompt).toMatch(namedUngiven(qid(99)));
+    expect(s.turns[4].prompt).toMatch(namedUngiven(qid(98)));
     expect(s.turns[4].prompt).not.toContain(qid(99));
   });
 
@@ -2569,7 +2565,7 @@ describe('when something changes', () => {
     const reassessed = val(await s.ai.reassess({ dealId: 'd1', findingId: 'f_1' }));
     expect(reassessed.body).toEqual(['Revenue fell, per the response to Q3. [1]']);
     expect(s.calls.length).toBe(2);
-    expect(s.calls[1].prompt).toBe(s.calls[0].prompt + NAMED_UNGIVEN(qid(99)));
+    expectAskedAgainNaming(s.calls[0].prompt, s.calls[1].prompt, qid(99));
   });
 
   it.each([['its own thorough model', 'thorough'], ['the standard model as its thorough one', 'standard']])(

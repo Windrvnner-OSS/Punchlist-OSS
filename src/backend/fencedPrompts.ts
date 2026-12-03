@@ -136,8 +136,7 @@ export function trackedChangesPrompt(
 }
 
 export function remainingEvidencePrompt(lookFor: string, need: string[]): string {
-  return `${asData(lookFor)}\nWhat has been read does not settle it. Still needed:\n`
-    + asData(need.join('; '));
+  return `${lookFor}\nWhat has been read does not settle it. Still needed:\n${need.join('; ')}`;
 }
 
 type PriorResponse = { id: string; text: string; response: string; by: string; ai: boolean };

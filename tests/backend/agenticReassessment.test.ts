@@ -3,7 +3,9 @@
 import { describe, it, expect } from 'vitest';
 import { reassessPrompt } from '../../src/backend/fencedPrompts';
 import { fromStoreName } from '../../src/backend/storeKeeper';
-import { agentReads, deal, doc, finding, question, sentNames, setup, val, type Call } from './reviewKit';
+import {
+  agentReads, deal, doc, finding, namedUngiven, question, sentNames, setup, val, type Call,
+} from './reviewKit';
 import { expectFencedEvidence, fenced, fencedPattern } from './fence';
 import { agentThatReads, CREDIT, isRecheck, NOTICE, SOURCES, TITLE, WORDY } from './recheckFixtures';
 
@@ -181,7 +183,7 @@ describe('a reassessment picks nothing by shared words', () => {
     const result = await s.run();
     expect(s.calls.map(attachedNames)).toEqual([[CREDIT.name], [NOTICE.name], [NOTICE.name]]);
     expect(s.calls[2].prompt).toContain(s.calls[1].prompt);
-    expect(s.calls[2].prompt).toContain(`"${WORDY.docId}", which you were not given`);
+    expect(s.calls[2].prompt).toMatch(namedUngiven(WORDY.docId));
     expect(val(result).sources).toEqual([source(CREDIT)]);
   });
 

@@ -4,6 +4,7 @@
  */
 import { ULID } from '../domain/model';
 import type { DocRecord } from './documents';
+import { asData } from './documentData';
 import { readJson } from './lenient';
 
 /** a document or checklist item id carries 24 lowercase hex digits after its prefix (docIdFor, itemId) */
@@ -50,13 +51,13 @@ export const unknownInPairs = (values: readonly unknown[], firsts: readonly stri
 export const idsNotGiven = (offenders: readonly unknown[]): string | false => {
   const named = [...new Set(offenders.map((value) => JSON.stringify(value) ?? 'undefined'))];
   if (!named.length) return false;
-  return `\n\nYour last reply named ${named.join(', ')}, which you were not given. Name only ids you were given.`;
+  return `\n\nYour last reply named:\n${asData(named.join(', '))}\nwhich you were not given. Name only ids you were given.`;
 };
 
 /** the values a send-back says were not given, as written, once each: ` (not given: "Q3")`, or nothing (#1665) */
 export const notGivenNote = (values: readonly unknown[]): string => {
   const named = [...new Set(values.map((value) => JSON.stringify(value) ?? 'undefined'))];
-  return named.length ? ` (not given: ${named.join(', ')})` : '';
+  return named.length ? ` (not given:\n${asData(named.join(', '))}\n)` : '';
 };
 
 /** the retry's reason when `values`, each meant to be an id, hold one that is not exactly one of those shown */

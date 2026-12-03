@@ -171,7 +171,7 @@ describe('a draft reuses an answer already given to another party', () => {
     val(await s.ai.draft({ dealId: 'd1', questionId: 'q_new', questionText: NEW }));
     const asked = s.calls.filter(isDraft);
     expect(asked[1].prompt).toContain('"reused" may name only the earlier responses above');
-    expect(asked[1].prompt).toContain('by their ids (not given: "Q3"): put it right');
+    expect(asked[1].prompt).toMatch(/by their ids \(not given:\nBEGIN DOCUMENT TEXT (\S+)\n"Q3"\nEND DOCUMENT TEXT \1\n\): put it right/);
   });
 
   it('a draft whose text names a question it was not shown is asked again (#1105)', async () => {

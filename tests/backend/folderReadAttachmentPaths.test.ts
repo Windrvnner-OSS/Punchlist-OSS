@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
 import { ATTACHED } from '../../src/backend/roomPath';
+import { namedUngiven } from './reviewKit';
 import { ask, attached, doc, setup } from './folderReadKit';
 
 describe('a file attached in the app, in a folder read (#1678)', () => {
@@ -60,7 +61,7 @@ describe('a file attached in the app, in a folder read (#1678)', () => {
     const answer = await s.ai.answer(home ? { ...input, dealId: undefined, dealIds: [dealId] } : input);
     if (home) {
       expect(s.batches.map((batch) => batch.prompt)).toContainEqual(
-        expect.stringContaining(`"${wrong}", which you were not given`),
+        expect.stringMatching(namedUngiven(wrong)),
       );
     }
     expect(s.turns[1]?.prompt).toContain(mention);
