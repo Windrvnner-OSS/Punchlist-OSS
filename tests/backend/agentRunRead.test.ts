@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { AgentRun } from '../../src/backend/agentRun';
 import type { AgentKit } from '../../src/backend/agentKit';
 import type { DocRecord } from '../../src/backend/documents';
+import { docsUnusable } from '../../src/backend/recordIds';
+import { doc, NOT_GIVEN } from './reviewKit';
 
 /** a run over one deal whose documents have these names, with only what the read tool uses */
 function runOver(names: string[]) {
@@ -13,6 +15,51 @@ function runOver(names: string[]) {
 }
 
 describe('the read tool finds a document by the name it has', () => {
+  it.each([false, true])('keeps failed and deferred handles readable (with deal: %s)', (withDeal) => {
+    const selected = doc(1, 'Attachments/SPA.pdf');
+    const deferred = doc(2, 'Attachments/Letter.pdf');
+    const unseen = doc(3, 'Attachments/Unseen.pdf');
+    const where = (record: DocRecord) => record.name;
+    const kit = { records: () => [selected, deferred, unseen], where } as unknown as AgentKit;
+    const run = new AgentRun(kit, { deals: ['deal'], withDeal } as never, { steps: [] } as never,
+      { width: 8, searchPage: 25, chars: 375_000, limit: 750_000 });
+    const keys = ['tool', 'text'];
+    const handle = (record: DocRecord) => withDeal ? `deal/${record.docId}` : record.docId;
+    run.addToolResult(run.read([selected.name], 8));
+    run.confirmRead([]);
+    expect(run.opened).toEqual([]);
+    const check = docsUnusable(run.opened, withDeal, keys, where);
+    const retry = (name: string) => check(run.textForIdCheck(JSON.stringify({ tool: 'read', docs: [name] }), keys));
+    expect(run.done[0]).toContain(handle(selected));
+    expect(retry(handle(selected))).toBe(false);
+    const citation = JSON.stringify({ text: 'See [1]', sources: [{ doc: handle(selected), page: 1 }] });
+    expect(check(run.textForIdCheck(citation, keys))).toMatch(NOT_GIVEN);
+
+    run.addToolResult(run.read([handle(selected), deferred.name], 1));
+    expect(run.whole.map((sent) => sent.rec.docId)).toEqual([selected.docId]);
+    run.confirmRead([]);
+    expect(run.done[1]).toContain(`Not attached: ${handle(deferred)}`);
+    expect(retry(handle(deferred))).toBe(false);
+
+    const unknown = handle(unseen).replace(/.$/, 'f');
+    run.addToolResult(run.read([unknown], 8));
+    expect(run.done[2]).toContain(`Not found: ${unknown}`);
+    expect(retry(unknown)).toMatch(NOT_GIVEN);
+    expect(retry(handle(unseen))).toMatch(NOT_GIVEN);
+  });
+
+  it('accepts a formatted handle only after the tool result shows it', () => {
+    const path = 'Attachments/SPA.pdf';
+    const run = runOver([path, path]);
+    const label = run.listedPath(path, { dealId: 'deal', rec: { docId: 'd1' } });
+    const reply = JSON.stringify({ tool: 'read', docs: ['d1'] });
+    const keys = ['tool', 'text'];
+    run.addToolResult('Two files were unavailable.');
+    expect(run.textForIdCheck(reply, keys)).toBe(reply);
+    run.addToolResult(`Unavailable: ${label}`);
+    expect(JSON.parse(run.textForIdCheck(reply, keys))).toEqual({ tool: 'read', docs: [] });
+  });
+
   it('finds a document whose own name starts and ends with a bracket', () => {
     const run = runOver(['[Draft] SPA.docx', '[Draft]']);
     expect(run.read(['[Draft]'], 5)).toContain('attached');
@@ -123,4 +170,38 @@ describe('the read tool declines a call that attached nothing', () => {
     run.read(['SPA.docx'], 5);
     expect(run.takeRefused()).toBe(false);
   });
+});
+
+it('requires a handle to read one of two attachments with the same displayed path', () => {
+  const path = 'Attachments/Side letter.pdf';
+  const run = runOver([path, path, 'Room/Legal/Side letter.pdf']);
+  expect(run.read([path], 5)).toContain(`Not found: ${path}`);
+  expect(run.whole).toEqual([]);
+  run.read(['d1'], 5);
+  expect(run.whole.map((s) => s.rec.docId)).toEqual(['d1']);
+});
+
+it('does not unwrap an ambiguous path to a different attachment', () => {
+  const literal = 'Attachments/Side letter.pdf]';
+  const unwrapped = 'Attachments/Side letter.pdf';
+  const run = runOver([literal, literal, unwrapped]);
+  expect(run.read([literal], 5)).toContain('No document was attached');
+  expect(run.whole).toEqual([]);
+});
+
+it('requires a handle to read one of two data room documents that share a path', () => {
+  const path = 'Room/Legal/SPA.docx';
+  const run = runOver([path, path]);
+  expect(run.read([path], 5)).toContain(`Not found: ${path}`);
+  expect(run.whole).toEqual([]);
+});
+
+it('binds every unique path and no shared path across 2,000 documents', () => {
+  const unique = Array.from({ length: 1900 }, (_, i) => `Room/Folder ${i % 40}/Doc ${i}.pdf`);
+  const shared = Array.from({ length: 100 }, (_, i) => `Room/Shared/Copy ${i}.pdf`);
+  const run = runOver([...unique, ...shared, ...shared]);
+  const sample = [unique[0], unique[777], unique[1899]];
+  run.read(sample, 5);
+  expect(run.whole.map((s) => s.rec.name)).toEqual(sample);
+  expect(run.read(shared.slice(0, 5), 5)).toContain(`Not found: ${shared[0]}`);
 });

@@ -901,6 +901,24 @@ describe('third-party reports in the app’s checks', () => {
     sector: [],
   });
 
+  it('lists attached reports by their displayed path in the sort and read prompts', async () => {
+    const name = 'Independent Engineer Report.pdf';
+    const path = `Attachments/${name}`;
+    const report = { ...recs()[0], name, folder: '@attachments', rel: 'd1/report-install/report.pdf' };
+    const s = setupReports(script, { d1: [report] }, {
+      shared: new Mem(), installId: 'pc1', checklist, reports: script,
+    });
+    await deal(s.repo);
+    val(await s.ai.firstPass('d1'));
+    await s.ai.settled();
+    const sort = s.reportCalls.find((c) => c.prompt.includes('each by its id and path'));
+    const read = s.reportCalls.find((c) => c.prompt.includes('is a report by an outside advisor'));
+    for (const call of [sort, read]) {
+      expect(call?.prompt).toContain(path);
+      expect(call?.prompt).not.toMatch(/@attachments|d1\/report-install/);
+    }
+  });
+
   it('once the first pass gets to the end, each issue of every report is a finding on the deal, citing the '
     + 'newest draft; earlier drafts and blacklines are not read', async () => {
     const shared = new Mem();

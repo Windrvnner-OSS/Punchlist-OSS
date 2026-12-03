@@ -87,6 +87,14 @@ describe('documents by their permanent id (#1162)', () => {
     expect(sentAs('D1', [fa], where)).toBeUndefined();
   });
 
+  it('keeps a trailing apostrophe in a displayed attachment path', () => {
+    const path = "Attachments/Side letter.pdf'";
+    const attachment = { dealId: 'd_1', rec: rec(doc, path) };
+    const where = (r: { name: string }) => r.name;
+    expect(sentAs(path, [attachment], where)).toBe(attachment);
+    expect(citesUnsent({ sources: [{ doc: path }] }, [attachment], false, where)).toBe(false);
+  });
+
   it('never takes a citation by a bare file name, even when only one document has it', () => {
     expect(sentAs('Credit Agreement.pdf', [fa], where)).toBeUndefined();
     expect(sentAs('credit agreement.PDF', [fa], where)).toBeUndefined();

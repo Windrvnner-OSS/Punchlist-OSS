@@ -16,7 +16,7 @@ export interface TreeDoc {
   words?: string[];
 }
 /** a document line, with its draft family when `families()` groups it */
-export type DocLine = TreeDoc & { family?: { drafts: number; newest: boolean; newestPath: string } };
+export type DocLine = TreeDoc & { family?: { drafts: number; newest: boolean; newestPath: string; newestId: string } };
 export type FolderEntry = { name: string; path: string; docs: number };
 export type FolderView = { path: string; folders: Page<FolderEntry>; files: Page<DocLine> };
 /** a path that is no folder: the data room's top-level listing instead, never a guess at what was meant */
@@ -44,7 +44,10 @@ export function withFamilies(docs: TreeDoc[], found: Family[]): DocLine[] {
     const family = familyOf.get(doc.docId);
     const newest = family?.drafts[0].docId;
     if (!family || !newest) return doc;
-    const note = { drafts: family.drafts.length, newest: newest === doc.docId, newestPath: pathOf.get(newest) ?? '' };
+    const note = {
+      drafts: family.drafts.length, newest: newest === doc.docId,
+      newestPath: pathOf.get(newest) ?? '', newestId: newest,
+    };
     return { ...doc, family: note };
   });
 }

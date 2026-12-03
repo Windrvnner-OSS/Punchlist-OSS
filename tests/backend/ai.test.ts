@@ -3,7 +3,8 @@ import {
   ask, bare, BARE, clock, deal, describing, doc, FA, IM, isFirstTurn, isTurn, Mem, MINUTES, MODEL, OTHER,
   readOrder, searchFor, searching, searchRoomFiller, sentNames, setup, SIDE, TS, val, type Call,
 } from './aiKit';
-import { roomPath } from '../../src/backend/roomPath';
+import { ATTACHED, roomPath } from '../../src/backend/roomPath';
+import { modelThreadSchema } from '../../src/ports/modelThread';
 import { describe, it, expect, vi } from 'vitest';
 
 import { nodeAi, type AiDocs, type Checklist, type UsageEntry } from '../../src/backend/ai';
@@ -23,7 +24,7 @@ import type { DocRecord } from '../../src/backend/documents';
 import type { Folder } from '../../src/backend/logRepository';
 import { signedOut } from '../../src/backend/signInToken';
 import { SERVICE } from '../../src/control';
-import { tokensOf } from '../../src/backend/limits';
+import { tokensOf, tooLong } from '../../src/backend/limits';
 import {
   qid, LISTED_ID, listedIds, itemsIn, queriedIn, affectedAs, affectedMatching, clauseChanges, wasLines,
   agentReads, agentFinds, isAgentAsk, type Flags,
@@ -46,6 +47,65 @@ const listedOnly = <T extends { doc: string }>(sources: T[]) => sources.filter((
 async function finding(repo: Repository, id: string, title: string, extra: object = {}) { val(await repo.transaction({ writes: [{ kind: 'finding', id, data: { id, dealId: 'd1', title, workstream: 'Legal', status: 'open', body: ['As written. [1]'], sources: [], ...extra }, expectedRev: null }], index: { dealId: 'd1', add: [{ kind: 'finding', id }] } })); }
 
 describe('answers', () => {
+  it('can read an unavailable clean attachment by its shared-path handle', async () => {
+    const attachment = (id: number, name: string, install: string) =>
+      doc(id, name, { folder: ATTACHED, rel: `d1/${install}/file-${id}.pdf` });
+    const blackline = attachment(220, 'SPA (blackline).pdf', 'office');
+    const clean = attachment(221, 'SPA.pdf', 'office');
+    const recs = [blackline, clean, attachment(222, 'SPA.pdf', 'laptop')];
+    let available = false;
+    const s = setup(() => ({ text: '', sources: [] }), { d1: recs }, {
+      docs: {
+        records: () => recs,
+        attachedRoom: () => 'Attachments',
+        wanted: async (_deal, ids) => recs
+          .filter((record) => ids.includes(record.docId) && (available || record !== clean))
+          .map((record) => ({ docId: record.docId, name: record.name, read: () => new Uint8Array() })),
+      },
+      turn: (call, turn) => {
+        if (turn === 1) {
+          available = true;
+          const handle = /clean draft is Attachments\/SPA\.pdf \(id: ([^)]+)\)/.exec(call.prompt)?.[1];
+          return { tool: 'read', docs: [handle ?? 'Attachments/SPA.pdf'] };
+        }
+        return { text: 'Finished.', sources: [] };
+      },
+    });
+    const answer = await s.ai.answer(ask('Read the marked changes', {
+      attachments: [{ doc: blackline.name, docId: blackline.docId }],
+    }));
+    expect(s.turns[0].prompt).toContain(`its clean draft is Attachments/SPA.pdf (id: ${clean.docId})`);
+    expect(s.turns[0].prompt).not.toContain(`${clean.docId}: Attachments/SPA.pdf`);
+    expect(s.turns[1].prompt).toContain(`${clean.docId}: Attachments/SPA.pdf`);
+    expect(answer.ok).toBe(true);
+  });
+
+  it('retries a shared attachment path by handle after search halves its page', async () => {
+    const records = ['office', 'laptop'].map((install, index) =>
+      doc(220 + index, 'SPA.pdf', { folder: ATTACHED, rel: `d1/${install}/file.pdf` }));
+    const s = setup((call) => {
+      if (call.files.length > 1) throw tooLong('one document per call');
+      return { text: '', sources: [] };
+    }, { d1: records }, {
+      turn: (call, turn) => {
+        if (turn === 1) return searchFor('SPA');
+        if (turn === 2) {
+          const handle = /Not opened [^\n]+Attachments\/SPA\.pdf \(id: ([^)]+)\)/.exec(call.prompt)?.[1];
+          return { tool: 'read', docs: [handle ?? 'Attachments/SPA.pdf'] };
+        }
+        return { text: 'Finished.', sources: [] };
+      },
+    });
+    const answer = await s.ai.answer(ask('What does the SPA say?'));
+    expect(s.calls.slice(0, 2).map((call) => call.files.length)).toEqual([2, 1]);
+    const opened = tag(s.calls[1], records[0]);
+    const unread = records.find((record) => record.docId !== opened)!;
+    expect(s.turns[1].prompt).toContain(`Attachments/SPA.pdf (id: ${unread.docId})`);
+    expect(s.turns[2].prompt).toContain(`${unread.docId}: Attachments/SPA.pdf`);
+    expect(s.turns[2].files).toHaveLength(1);
+    expect(answer.ok).toBe(true);
+  });
+
   it('takes pasted questions in a deal with no documents indexed, and says so when a question needs documents', async () => {
     const pasted = ['Is the lock-up ratio 1.2x?', 'Is the lender’s consent needed?'];
     const turn = (c: Call): unknown => (c.prompt.includes('accepted 2') ? { text: 'Took 2.', sources: [] }
@@ -713,6 +773,41 @@ describe('the chat agent', () => {
 });
 
 describe('a kept conversation', () => {
+  it.each(['inline', 'native'] as const)('reuses an unread attachment handle on the next question in %s mode',
+    async (toolCalls) => {
+      const records = ['office', 'laptop'].map((install, index) =>
+        doc(220 + index, 'SPA.pdf', { folder: ATTACHED, rel: `d1/${install}/file.pdf` }));
+      let handle: string | undefined;
+      const s = setup((call) => {
+        if (call.files.length > 1) throw tooLong('one document per call');
+        return { text: '', sources: [] };
+      }, { d1: records }, {
+        talks: true,
+        toolCalls,
+        turn: (call, turn) => {
+          if (turn === 1) return searchFor('SPA');
+          if (turn === 2) {
+            handle = /Not opened [^\n]+Attachments\/SPA\.pdf \(id: ([^)]+)\)/.exec(call.prompt)?.[1];
+            return { text: 'One attachment remains unread.', sources: [] };
+          }
+          if (call.prompt.includes(`${handle}: Attachments/SPA.pdf`)) {
+            return { text: 'I read the other attachment. [1]', sources: [{ doc: handle, page: 1 }] };
+          }
+          return { tool: 'read', docs: [handle] };
+        },
+      });
+      const one = val(await s.ai.answer(ask('What does the SPA say?')));
+      expect(s.calls.slice(0, 2).map((call) => call.files.length)).toEqual([2, 1]);
+      expect(handle).toMatch(/^doc_/);
+      const thread = modelThreadSchema.parse(one.thread);
+      expect(thread.opened.map((doc) => doc.docId)).not.toContain(handle);
+      const reply = await s.ai.answer(ask('Now read the other attachment.', { thread }));
+      expect(s.turns.slice(2).some((call) => call.prompt.includes('which you were not given'))).toBe(false);
+      const two = val(reply);
+      expect(two.thread!.id).toBe(thread.id);
+      expect(two.sources.map((source) => source.docId)).toEqual([handle]);
+    });
+
   /** searches once, then answers; the answer names the turn it came on */
   const twoTurns = (c: Call) => (c.prompt.includes('You searched documents for “ratio”') ? { text: 'It is 1.25x.', sources: [] } : { tool: 'search', what: 'documents', query: 'ratio', notes: 'looking' });
   const reader = (c: Call) => ({
@@ -2464,6 +2559,22 @@ describe('when something changes', () => {
     val(await s.ai.firstPass('d1'));
     expect(s.affectCalls.length - before).toBe(Math.ceil(250 / arrivals));
     describing.arrivals = 100;
+  });
+
+  it('lists arrivals and their attached files by the same displayed path', async () => {
+    const recs = { d1: [FA, TS, IM, MODEL] };
+    const s = setup(twelve(), recs, {
+      flags: LOCKUP_FLAG, checklist: () => TWELVE,
+      describes: true, affects: () => ({ affected: [], descriptions: [] }),
+    });
+    await deal(s.repo);
+    val(await s.ai.firstPass('d1'));
+    const rec = doc(52, 'Side letter.pdf', { folder: ATTACHED, rel: 'd1/arrivals-install/letter.pdf' });
+    recs.d1.push(rec);
+    val(await s.ai.firstPass('d1'));
+    const prompt = s.affectCalls[0].prompt;
+    expect(prompt.match(/Attachments\/Side letter\.pdf/g)).toHaveLength(2);
+    expect(prompt).not.toMatch(/@attachments|d1\/arrivals-install/);
   });
 
   it('one batch of new documents is one question; everything it is said to affect is looked at, by the fast model first; and nothing written sets off more', async () => {

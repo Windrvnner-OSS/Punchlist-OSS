@@ -9,6 +9,7 @@ export const modelThreadSchema = z.object({
     dealId: z.string().describe('The deal the document is in'),
     docId: z.string().describe('The document'),
   })).describe('The documents it has opened'),
+  listedHandles: z.array(z.string()).optional().describe('Document handles shown for use in read calls'),
   // The questions this thread may name in its answers (#1665).
   questions: z.array(z.string()).optional().describe('The questions it has shown the model, by id'),
   transcript: z.string().optional().describe('The file that holds the conversation as it was last compacted'),
