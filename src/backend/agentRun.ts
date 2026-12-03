@@ -66,7 +66,7 @@ export class AgentRun {
    * handles shown to the model in a tool result or listing (#1685): a read may use one, a citation needs an opened
    * document; kept with the conversation like the opened documents, so a follow-up question can still read them
    */
-  readonly listedHandles = new Set<string>();
+  private readonly listedHandles = new Set<string>();
   /** formatted handles, including labels that may be left out when fitting a result */
   private readonly formattedHandles = new Set<string>();
   /**
@@ -89,7 +89,17 @@ export class AgentRun {
     if (!kit.talk) return;
     this.keepOpened(question.thread?.opened ?? []);
     for (const id of question.thread?.questions ?? []) this.questionsShown.add(id);
-    for (const handle of question.thread?.listedHandles ?? []) this.listedHandles.add(handle);
+    this.restoreListedHandles(question.thread?.listedHandles ?? []);
+  }
+
+  /** the handles the thread kept from earlier questions, shown to the model again as listed */
+  private restoreListedHandles(handles: readonly string[]): void {
+    for (const handle of handles) this.listedHandles.add(handle);
+  }
+
+  /** The handles to keep for the next question, if any. */
+  keptListedHandles(): string[] | undefined {
+    return this.listedHandles.size ? [...this.listedHandles] : undefined;
   }
 
   /**
