@@ -165,7 +165,10 @@ goes on to its next try where it has one (once more, then once to the thorough m
 check of which responses a change affects fails. A chat turn inside a kept conversation is not retried there: an
 unusable one fails and the chat asks it again in a new conversation, as it does an empty one.
 
-**Desktop shell.** The desktop app is an Electron app. The main process (`src/desktop/main.ts`) assembles the backend and serves it to a single window across a bridge. The window runs the same Store and UI as the browser demo.
+**Desktop shell.** The desktop app is an Electron app. The main process (`src/desktop/main.ts`) assembles the
+backend and serves it to a single window across a bridge. The window runs the same Store and UI as the browser demo.
+The desktop and Node test starter share `src/host/install.ts` to resolve the PC's app folder and look up the
+current folders and LibreOffice. Electron supplies its app-data path and the packaged resources path.
 
 - `src/shell/bridge.ts` lists every method the sandboxed window may call. The preload authenticates an import path
   through the selected file before the main process reads it. PDF pages are served by token.
