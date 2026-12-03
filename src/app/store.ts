@@ -24,7 +24,7 @@ import { noteWithCopies, resultsOf, schemaOfKind } from './storeRecords';
 import { settleChecklistFilter } from './checklistView';
 import {
   type State, type Message, type PageState, type Conflict,
-  initialState, FIRM, versionsWord, bucketOf, deleteWaits,
+  initialState, FIRM, versionsWord, bucketKey, bucketOf, deleteWaits,
 } from './state';
 import {
   aliveFrom, dismissedFrom, editLocal, localEditFailed, prefsFrom, removeWindow, stampWindow, updatedPrefs,
@@ -189,6 +189,16 @@ const isKeptNotice = (x: unknown): x is KeptNotice => {
 
 /** A patch that sets a document to read, listed (`doc`, index 0 included) or on its own (`docAside`), opens one. */
 const opensDocument = (patch: Partial<State['ui']>) => patch.doc != null || patch.docAside != null;
+
+/** Copy only the survivors when a reload finds the record gone. */
+function withoutRecord<T>(records: Record<string, T>, id: string): Record<string, T> {
+  if (!Object.hasOwn(records, id)) return records;
+  const kept: Record<string, T> = {};
+  for (const key of Object.keys(records)) {
+    if (key !== id) kept[key] = records[key];
+  }
+  return kept;
+}
 
 export class Store {
   private state: State;
@@ -1855,14 +1865,24 @@ export class Store {
       return false;
     }
     if (!r.ok) return false;
-    const s = { ...this.state, deals: { ...this.state.deals }, questions: { ...this.state.questions }, findings: { ...this.state.findings }, tombstones: { ...this.state.tombstones }, items: { ...this.state.items }, firmList: { ...this.state.firmList }, members: { ...this.state.members }, conflicts: { ...this.state.conflicts } };
-    const bucket = bucketOf(s, kind);
-    if (!bucket) return true;
-    if (!r.value) { delete bucket[id]; this.versionsRead.delete(`${kind}/${id}`); if (kind !== 'tombstone') delete s.conflicts[id]; }
-    else this.take(kind, r.value, s);
+    const key = bucketKey(kind);
+    if (!key) return true;
+    const records: Record<string, unknown> = this.state[key];
+    const s = {
+      ...this.state,
+      [key]: r.value ? { ...records } : withoutRecord(records, id),
+      conflicts: kind === 'tombstone' ? this.state.conflicts
+        : r.value ? { ...this.state.conflicts } : withoutRecord(this.state.conflicts, id),
+    };
+    if (r.value) this.take(kind, r.value, s);
+    else this.versionsRead.delete(`${kind}/${id}`);
     this.set(s, peer && this.findingListRender(kind));
-    if (kind === 'finding') this.touchCached();                  // the backend's agents just read documents to write this
-    if (kind === 'finding') { const f = (r.value && bucket[id]) as Finding | undefined; const dealId: string | undefined = f?.dealId ?? (this.state.ui.route as any).dealId; if (dealId && this.state.dealLoad[dealId] === 'loaded') void this.refreshGaps(dealId); }
+    if (kind === 'finding') {
+      this.touchCached(); // the backend's agents just read documents to write this
+      const route = this.state.ui.route;
+      const dealId = (r.value ? s.findings[id]?.dealId : undefined) ?? ('dealId' in route ? route.dealId : undefined);
+      if (dealId && this.state.dealLoad[dealId] === 'loaded') void this.refreshGaps(dealId);
+    }
     return true;
   }
   /** Only the read-only Findings list may skip intermediate peer renders (#359); editors see every revision. */
