@@ -287,9 +287,7 @@ let dealId;
 
 {
   await page.evaluate(() => { window.store.reloadMarker = true; });
-  const loaded = page.waitForEvent('load');
   await page.reload();
-  await loaded;
   await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
   const actual = await page.evaluate((id) => ({
     name: window.store.get().deals[id]?.name,

@@ -17,6 +17,7 @@ export interface HostOptions {
 export interface RunningHost {
   active(): FolderRuntime | null;
   accept<T>(work: (runtime: FolderRuntime) => Promise<Result<T>>, signal?: AbortSignal): Promise<Result<T>>;
+  /** Folder switches through this host are exercised only by the test harness (#1739). */
   changeFolder(path: string): Promise<Result<void>>;
   close(): Promise<void>;
 }

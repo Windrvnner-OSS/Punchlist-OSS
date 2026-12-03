@@ -64,10 +64,20 @@ const fixtureImports = `
               await fixture.control.next('release');
               request.payload.args[0] = 'edit';
             }
-            const admitted = host.accept((runtime) => storeRequest(runtime, request.payload.args), peer.signal);
+            const admitted = host.accept(async (runtime) => {
+              if (request.payload.args[0] === 'before Store') {
+                fixture.control.send('before Store');
+                await fixture.control.next('release before Store');
+                request.payload.args[0] = 'edit';
+              }
+              return storeRequest(runtime, request.payload.args);
+            }, peer.signal);
             fixture.control.send('private admitted');
             const result = await admitted;
             fixture.control.send('private result', { connected: process.connected, result });
+            if (fixture.responses) {
+              setImmediate(() => fixture.control.send('sent after abort', fixture.responses));
+            }
             return { ok: true, value: result };
           }
           return host.accept(async (runtime) => ok(await privateReply(runtime, request)), peer.signal);
@@ -131,6 +141,16 @@ function instrumentShutdown(source: string) {
           fixture.control.send('shutdown started', first === shutdown());
           continue;
         }
+        else if (kind === 'abort peer') {
+          // #1739: Retire the real peer while leaving IPC connected to expose late sends.
+          fixture.responses = [];
+          const send = process.send.bind(process);
+          process.send = (message, ...args) => {
+            if (message.kind === 'response') fixture.responses.push(message);
+            return send(message, ...args);
+          };
+          process.emit('disconnect');
+        }
         else if (kind === 'switch') fixture.control.send('fixture result', await host.changeFolder(value));
         else {
           const result = await host.accept((runtime) => storeRequest(runtime, [kind, value]));
@@ -184,9 +204,9 @@ export function cleanFixture() {
   if (output) rmSync(output, { recursive: true, force: true });
 }
 
-export async function processHost(
+async function launchFixtureCaller(
   options: ReturnType<typeof fixture>, time = base,
-  extra: NodeJS.ProcessEnv = {}, beforeHello?: (control: ReturnType<typeof socketMessages>) => Promise<void>,
+  extra: NodeJS.ProcessEnv = {},
 ) {
   const server = createServer();
   resources.push(() => { server.close(); });
@@ -208,6 +228,14 @@ export async function processHost(
     if (caller.exitCode === null && caller.signalCode === null) caller.kill('SIGKILL');
     await callerExit;
   });
+  return { server, connected, caller, ipc, callerExit };
+}
+
+export async function processHost(
+  options: ReturnType<typeof fixture>, time = base,
+  extra: NodeJS.ProcessEnv = {}, beforeHello?: (control: ReturnType<typeof socketMessages>) => Promise<void>,
+) {
+  const { server, connected, caller, ipc, callerExit } = await launchFixtureCaller(options, time, extra);
   const hostExit = ipc.next('host exit');
   const died = () => { throw new Error('Fixture host exited before opening its control channel'); };
   const pid = await Promise.race([ipc.next('host pid'), callerExit.then(died)]) as number;
@@ -240,6 +268,7 @@ export async function processHost(
     async close() {
       if (!socket.destroyed) {
         control.send('release');
+        control.send('release before Store');
         control.send('release cached');
         control.send('release public');
         await command('close');

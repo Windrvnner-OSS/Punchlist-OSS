@@ -144,6 +144,51 @@ test('peer loss while a request is held before accept leaves the repository unch
   }
 }, processTimeout);
 
+async function holdPrivateEdit(host: Awaited<ReturnType<typeof processHost>>, input: Awaited<ReturnType<typeof seed>>) {
+  await fixtureCall(host, 'load', input.dealId);
+  host.ipc.send('command', { kind: 'before Store', value: input, id: 'held edit' });
+  await host.control.next('before Store');
+}
+
+test('host close drains an accepted private edit that has not reached the Store (#1739)', async () => {
+  const options = fixture();
+  const input = await seed(options);
+  const host = await processHost(options);
+  try {
+    await holdPrivateEdit(host, input);
+    await host.command('close');
+    await host.control.next('shutdown started');
+    expect(await readDurable(options, input.questionId)).toMatchObject({ text: 'Original' });
+    host.control.send('release before Store');
+    expect(await Promise.race([
+      host.control.next('private result'),
+      host.eof.then(() => 'closed before the edit replied'),
+    ])).toMatchObject({ result: { ok: true } });
+    await host.eof;
+    expect(await readDurable(options, input.questionId)).toMatchObject({
+      text: input.value, operation: { state: 'succeeded' },
+    });
+  } finally {
+    await host.close();
+  }
+}, processTimeout);
+
+test('an aborted private peer receives no late reply while IPC is connected (#1739)', async () => {
+  const options = fixture();
+  const input = await seed(options);
+  const host = await processHost(options);
+  try {
+    await holdPrivateEdit(host, input);
+    await host.command('abort peer');
+    await host.control.next('detach');
+    host.control.send('release before Store');
+    expect(await host.control.next('private result')).toMatchObject({ connected: true, result: { ok: true } });
+    expect(await host.control.next('sent after abort')).toEqual([]);
+  } finally {
+    await host.close();
+  }
+}, processTimeout);
+
 test('host shutdown drains queued edits before retiring its heartbeat and endpoint', async () => {
   const options = fixture();
   const input = await seed(options);
@@ -249,6 +294,42 @@ test('failed folder switch restores the previous backend and saved setting', asy
   }
 }, processTimeout);
 
+async function expectPortfolioSnapshot(
+  host: Awaited<ReturnType<typeof processHost>>, expected: Awaited<ReturnType<typeof readPortfolio>>,
+  last: Pick<Question, 'id' | 'text'>, lastFinding: Awaited<ReturnType<typeof seedPortfolio>>['lastFinding'],
+) {
+  const state = await fixtureCall(host, 'snapshot') as {
+    questions: Record<string, Question>;
+    findings: Record<string, Finding>;
+    conflicts: Record<string, { versions: { id: string; raw: unknown; data: Question }[] }>;
+  };
+  const questions = Object.fromEntries(expected.questions.map((row) => [
+    row.id, Question.parse({ ...row.envelope.data as Question, rev: row.rev }),
+  ]));
+  const findings = Object.fromEntries(expected.findings.map((row) => [
+    row.id, Finding.parse({ ...row.envelope.data as Finding, rev: row.rev }),
+  ]));
+  expect(state.questions).toEqual(questions);
+  expect(state.questions[last.id].text).toBe(last.text);
+  expect(state.findings).toEqual(findings);
+  expect(state.findings[lastFinding.id].sources).toEqual(lastFinding.sources);
+  const conflicts = expected.questions.filter((row) => row.conflict);
+  expect(Object.keys(state.conflicts)).toHaveLength(101);
+  for (const { id, rev, conflict } of conflicts) {
+    const versions = conflict!.map(({ id, data }) => ({
+      id, raw: data, data: Question.parse({ ...data as Question, rev }),
+    }));
+    expect(state.conflicts[id].versions.map(({ id, raw, data }) => ({ id, raw, data }))).toEqual(versions);
+  }
+}
+
+async function readPortfolio(backend: ReturnType<typeof composeBackend>, dealId: string) {
+  return {
+    questions: resultValue(await backend.repo.list('question', dealId)),
+    findings: resultValue(await backend.repo.list('finding', dealId)),
+  };
+}
+
 test('deal-load recovery preserves the portfolio records, conflict versions and citations', async () => {
   const started = performance.now();
   const options = fixture();
@@ -256,15 +337,11 @@ test('deal-load recovery preserves the portfolio records, conflict versions and 
   const input = await seed(options);
   const office = composeBackend(options.backendOptions(options.folder));
   const home = composeBackend(other.backendOptions(other.folder));
-  const read = async (backend: ReturnType<typeof composeBackend>) => ({
-    questions: resultValue(await backend.repo.list('question', input.dealId)),
-    findings: resultValue(await backend.repo.list('finding', input.dealId)),
-  });
   try {
     const at = new Date(base - STALE_MS).toISOString();
     const { operation, last, lastFinding } =
       await seedPortfolio(office, home, options.folder, other.folder, input.dealId, input.questionId, at);
-    const expected = await read(office);
+    const expected = await readPortfolio(office, input.dealId);
     const pending = resultValue(await office.repo.get('op', operation.id))!;
     await Promise.all([office.close(), home.close()]);
     expect(expected.questions).toHaveLength(2376);
@@ -276,32 +353,10 @@ test('deal-load recovery preserves the portfolio records, conflict versions and 
       const repaired = resultValue(await reader.repo.get('op', operation.id))!;
       expect(repaired.envelope.data).toMatchObject({ ...operation, state: 'interrupted' });
       expect(repaired.rev).toBeGreaterThan(pending.rev);
-      expect(await read(reader)).toEqual(expected);
+      expect(await readPortfolio(reader, input.dealId)).toEqual(expected);
       expect(await fixtureCall(host, 'load', input.dealId)).toBe('loaded');
-      const state = await fixtureCall(host, 'snapshot') as {
-        questions: Record<string, Question>;
-        findings: Record<string, Finding>;
-        conflicts: Record<string, { versions: { id: string; raw: unknown; data: Question }[] }>;
-      };
-      const questions = Object.fromEntries(expected.questions.map((row) => [
-        row.id, Question.parse({ ...row.envelope.data as Question, rev: row.rev }),
-      ]));
-      const findings = Object.fromEntries(expected.findings.map((row) => [
-        row.id, Finding.parse({ ...row.envelope.data as Finding, rev: row.rev }),
-      ]));
-      expect(state.questions).toEqual(questions);
-      expect(state.questions[last.id].text).toBe(last.text);
-      expect(state.findings).toEqual(findings);
-      expect(state.findings[lastFinding.id].sources).toEqual(lastFinding.sources);
-      const conflicts = expected.questions.filter((row) => row.conflict);
-      expect(Object.keys(state.conflicts)).toHaveLength(101);
-      for (const { id, rev, conflict } of conflicts) {
-        const versions = conflict!.map(({ id, data }) => ({
-          id, raw: data, data: Question.parse({ ...data as Question, rev }),
-        }));
-        expect(state.conflicts[id].versions.map(({ id, raw, data }) => ({ id, raw, data }))).toEqual(versions);
-      }
-      expect(await read(reader)).toEqual(expected);
+      await expectPortfolioSnapshot(host, expected, last, lastFinding);
+      expect(await readPortfolio(reader, input.dealId)).toEqual(expected);
       expect(resultValue(await reader.repo.get('op', operation.id))).toEqual(repaired);
     } finally {
       await reader.close();

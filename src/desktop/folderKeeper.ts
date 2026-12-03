@@ -4,7 +4,12 @@ import path from 'node:path';
 import { temporaryFileName } from '../backend/temporaryFile.mjs';
 import { fail, ok, type Result } from '../domain/result';
 
-/** The desktop quit wait. Recovery restores a local change or offers Retry for an interrupted journal entry. */
+/**
+ * How long quitting waits for the backend's writes in flight (#1739). A write cut off at quit is recovered at next
+ * start if its line is in this PC's copy and missing from the shared folder (logRepository's restore). An unsettled
+ * journal entry is recognized as done if its line is found in this PC's copy. Otherwise it shows as interrupted
+ * with Retry.
+ */
 export const CLOSE_WAIT_MS = 10_000;
 /** Close a backend, waiting at most `ms`; resolves true when it closed in time, false when the wait ran out. */
 export function closeWithin(backend: { close(): Promise<void> }, ms = CLOSE_WAIT_MS): Promise<boolean> {
@@ -110,7 +115,16 @@ type KeeperOptions<B> = {
   retryEvery?: number;
 } & ({ start: Starter<B>; startReady?: never } | { start?: never; startReady: Starter<B, Promise<B>> });
 
-/** Keep the current backend and its saved folder together across startup, switch, and rollback. */
+/**
+ * This PC's Punchlist folder and its backend follow three rules (#1739):
+ * - `use` refuses a folder that cannot be listed or written to before changing anything. If the new backend fails
+ *   to start, the previous one is restarted. The setting is saved only once the new backend runs.
+ * - `reopen` never throws. An absent folder or failed backend leaves a reason in `state().missing` for the
+ *   connect page.
+ * - The connect page asks `reopen` on each check. A folder that returns is connected at once, and a failed start
+ *   is retried every 30 seconds.
+ * The starter creates the backend, and `changed` reports the running backend or null.
+ */
 export function folderKeeper<B extends ClosableBackend>(options: KeeperOptions<B>) {
   return new FolderKeeper(options);
 }

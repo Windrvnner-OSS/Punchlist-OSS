@@ -74,10 +74,16 @@ export function createFolderRuntime(
   }
 
   const { repo, ai, docs, sheets, qaLogs, session, conversations } = backend;
-  return {
-    folder, backend, store, accept,
-    bridge: serve({ repo, ai, docs, sheets, qaLogs, session, conversations }),
-    ready: () => readiness ??= boot(),
-    close: () => closing ??= teardown(),
-  };
+  try {
+    return {
+      folder, backend, store, accept,
+      bridge: serve({ repo, ai, docs, sheets, qaLogs, session, conversations }),
+      ready: () => readiness ??= boot(),
+      close: () => closing ??= teardown(),
+    };
+  } catch (error) {
+    // #1739: Store construction has already subscribed to repository changes.
+    store.dispose();
+    throw error;
+  }
 }
