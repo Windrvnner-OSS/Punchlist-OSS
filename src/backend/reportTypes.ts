@@ -88,7 +88,12 @@ export interface AskInput {
 }
 
 /** a document put in the service's store: its file id, listing line and what was sent */
-export interface SentDoc { files: string[]; listing: string; sent: Sent[] }
+export interface SentDoc {
+  files: string[];
+  listing: string;
+  sent: Sent[];
+  listedHandles: string[];
+}
 
 export interface ReportKit {
   dealId: string;
@@ -114,10 +119,10 @@ export interface ReportKit {
   /** asks for another sweep, for a report whose read did not finish and has tries left */
   again?: () => void;
   /**
-   * a reply naming an id it was not shown (the documents sent, and with `shown` those ids), or citing a document it
-   * was not given, as `ask` refuses it (#1162)
+   * A reply naming an id it was not shown or citing a document it was not given, as `ask` refuses it (#1162).
+   * `shown` are finding ids. `listed` are document handles a reply may mention without citing.
    */
-  unusable: (sent: Sent[], keys: string[], shown?: readonly string[]) => Unusable;
+  unusable: (sent: Sent[], keys: string[], shown: readonly string[], listed: readonly string[]) => Unusable;
   /**
    * put a document in the service's store, listed for a prompt with its tracked changes as `share` leaves them
    * (#1381); null when it cannot be sent from this PC
