@@ -91,7 +91,7 @@ reading.
 
 ## The check agent (part 4)
 
-A check does not choose documents beforehand. The check agent (`checkAgent`, src/backend/agentCheckLoop.ts) takes a
+When a check needs to search for documents, the check agent (`checkAgent`, src/backend/agentCheckLoop.ts) takes a
 few checklist items at a time (`limits.checkBatch`, 4) and works in turns on the fast model with three tools: `open_folder`
 shows what is directly in one folder (its subfolders with the number of documents under each, and its files with their
 summaries and draft families), `find` searches the whole data room by names, paths and summaries, a page at a time, and

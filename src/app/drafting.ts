@@ -64,7 +64,9 @@ export async function useQuestionDraft(
 
 /** Draft all in the window: the batch runs as the action does, then one toast says how the questions ended. */
 export async function draftAll(store: Store, dealId: string, held?: (q: Question) => boolean) {
-  const entries = await runDraftAll(store, dealId, held);
+  const result = await runDraftAll(store, dealId, held);
+  if (!result.ok) return;
+  const entries = result.value;
   if (!entries.length) {
     store.toast('Nothing left to draft', 'done');
     return entries;

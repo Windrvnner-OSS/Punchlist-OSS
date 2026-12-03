@@ -5,7 +5,7 @@ import { CATALOG } from '../../src/app/catalog';
 import { DraftAll } from '../../src/app/actions/draftAll';
 import { RequestQuestionDraft } from '../../src/app/actions/requestQuestionDraft';
 import { draftAll, stopDraftAll, typingIn } from '../../src/app/drafting';
-import { DiscardDraft } from '../../src/app/commands/drafts';
+import { DiscardDraft, RequestDraft } from '../../src/app/commands/drafts';
 import { CreateFinding } from '../../src/app/commands/findings';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { DeleteQuestion, SetResponse, SetQuestionStatus } from '../../src/app/commands/questions';
@@ -159,6 +159,24 @@ describe('the request a draft action', () => {
 });
 
 describe('the draft all action', { timeout: 60_000 }, () => {
+  it('refuses a concurrent batch and calls the model once per question on a 2,000-question deal', async () => {
+    const draft = vi.fn(standIn);
+    const store = make(draft);
+    const dealId = await largeDeal(store);
+    const input = { dealId };
+    const dispatch = vi.spyOn(store, 'dispatch');
+    const [first, second] = await Promise.all([DraftAll.run(store, input), DraftAll.run(store, input)]);
+    expect(first.ok && first.value).toHaveLength(QUESTIONS);
+    const requests = dispatch.mock.calls.filter(([command]) => command === RequestDraft);
+    expect(requests).toHaveLength(QUESTIONS);
+    for (const [, input, options] of requests) {
+      expect(options?.idempotencyKey).toBe('draft-' + (input as { questionId: string }).questionId);
+    }
+    const called = draft.mock.calls.map(([request]) => numberOf(request.questionText));
+    expect(called.sort((a, b) => a - b)).toEqual(questionRows(QUESTIONS).map((row) => row.n));
+    expect(refusal(second)).toEqual({ kind: 'rejected', message: 'A draft batch is already running for this deal' });
+  });
+
   it('returns all 1,900 eligible outcomes and shows one summary among 2,000 questions', async () => {
     const store = make();
     const dealId = await largeDeal(store);
@@ -167,6 +185,7 @@ describe('the draft all action', { timeout: 60_000 }, () => {
       await store.dispatch(SetResponse, { dealId, questionId: question.id, response: 'Sent.' }, { quiet: true });
     }
     const entries = await draftAll(store, dealId);
+    if (!entries) throw new Error('draft all was refused');
     expect(entries).toHaveLength(QUESTIONS - ANSWERED);
     expect(new Set(entries.map((entry) => entry.questionId)).size).toBe(entries.length);
     for (const entry of entries) {
@@ -277,6 +296,34 @@ describe('the draft all action', { timeout: 60_000 }, () => {
     vi.spyOn(store, 'dispatch').mockRejectedValue(new Error('boom'));
     expect(await DraftAll.run(store, { dealId })).toEqual({ ok: false, error: { kind: 'failed', message: 'boom' } });
     expect(store.get().ui.batch).toBeNull();
+  });
+
+  it('refuses another batch until workers finish after a sibling throws', async () => {
+    const store = make();
+    const dealId = await largeDeal(store, 40);
+    let releaseWorkers!: () => void;
+    const blocked = new Promise<void>((resolve) => {
+      releaseWorkers = resolve;
+    });
+    vi.spyOn(store, 'dispatch').mockImplementation(async () => {
+      await blocked;
+      return fail({ kind: 'rejected', message: 'Test refusal' });
+    }).mockRejectedValueOnce(new Error('boom'));
+    const first = DraftAll.run(store, { dealId });
+    await new Promise<void>((resolve) => { setImmediate(resolve); });
+    const second = DraftAll.run(store, { dealId });
+    releaseWorkers();
+    expect(refusal(await first)).toEqual({ kind: 'failed', message: 'boom' });
+    expect(refusal(await second)).toMatchObject({ kind: 'rejected' });
+    expect(store.get().ui.batch).toBeNull();
+  });
+
+  it('lets a batch run after a stop pressed while none was running', async () => {
+    const store = make();
+    const dealId = await largeDeal(store, 5);
+    stopDraftAll(store, dealId);
+    const result = await DraftAll.run(store, { dealId });
+    expect(result.ok).toBe(true);
   });
 
   it('skips a question whose response is being typed, and asks the model nothing for it', async () => {
