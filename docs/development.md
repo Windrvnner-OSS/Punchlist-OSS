@@ -68,7 +68,7 @@ On `main` itself the added text of past commits is not re-scanned for attributio
 the gate.
 Attribution still scans the latest 200 commit messages there.
 Attribution includes a role credited with a decision and an email address outside the allowed examples,
-GitHub no-reply addresses, and Dependabot's sign-off address (`support@github.com`).
+GitHub no-reply addresses, and Dependabot's address only on an exact `Signed-off-by` line in a commit message.
 Attribution refuses every AI co-author trailer, the repository's coding agent included; the agent may be a commit's
 author.
 Two squash commits already on `main` carry that trailer, and the commit message scan skips exactly those two
