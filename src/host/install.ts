@@ -1,0 +1,30 @@
+import path from 'node:path';
+import { findSoffice, placesFor, type Places } from '../desktop/host';
+
+export interface InstallOptions {
+  appData: string;
+  env?: NodeJS.ProcessEnv;
+  platform?: NodeJS.Platform;
+  resources?: string;
+  exists?: (path: string) => boolean;
+}
+
+export interface Install {
+  home: string;
+  windowPath: string;
+  places(): Places;
+  soffice(): string | null;
+}
+
+export function resolveInstall(options: InstallOptions): Install {
+  const { appData, env = process.env, platform = process.platform, resources, exists } = options;
+  const paths = platform === 'win32' ? path.win32 : path.posix;
+  const profile = platform === 'win32' && env.LOCALAPPDATA ? env.LOCALAPPDATA : appData;
+  const home = env.PUNCHLIST_HOME || paths.join(profile, 'Punchlist');
+  return {
+    home,
+    windowPath: paths.join(home, 'window'),
+    places: () => placesFor(home, env, exists),
+    soffice: () => findSoffice(resources, platform, exists),
+  };
+}
