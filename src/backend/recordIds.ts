@@ -67,7 +67,7 @@ export const unshownPairsReason = (text: string, shown: readonly string[], pairs
 type ShownDoc = { dealId: string; rec: DocRecord };
 
 /** how a prompt names a document: its docId, or `<deal id>/<doc id>` in a prompt that spans several deals (#1162) */
-export const docHandle = (doc: ShownDoc, spansDeals: boolean): string =>
+export const docHandle = (doc: { dealId: string; rec: { docId: string } }, spansDeals: boolean): string =>
   (spansDeals ? `${doc.dealId}/${doc.rec.docId}` : doc.rec.docId);
 
 /** the values a reply gives under "doc" or "document", at any depth: the documents its citations name */
@@ -79,14 +79,21 @@ export function citedDocs(reply: unknown): unknown[] {
 }
 
 /** the one document these that has this whole path, in any case, a wrapping quote taken off; never a bare name */
-function byPath<T extends ShownDoc>(said: string, sent: readonly T[], where: (rec: DocRecord) => string) {
-  const low = said.trim().replace(/^["'`]+|["'`]+$/g, '').toLowerCase();
-  const named = sent.filter((x) => where(x.rec).toLowerCase() === low);
-  return named.length === 1 ? named[0] : undefined;
+function byPath<T extends ShownDoc>(
+  said: string, sent: readonly T[], where: (rec: DocRecord, dealId: string) => string,
+) {
+  const low = said.trim().toLowerCase();
+  const bare = low.replace(/^["'`]+|["'`]+$/g, '');
+  const matches = (path: string) => sent.filter((x) => where(x.rec, x.dealId).toLowerCase() === path);
+  const named = matches(low);
+  const found = named.length || bare === low ? named : matches(bare);
+  return found.length === 1 ? found[0] : undefined;
 }
 
 /** which of the documents sent a citation names: by its id, exactly, in either form, or by its whole path */
-export function sentAs<T extends ShownDoc>(doc: unknown, sent: readonly T[], where: (rec: DocRecord) => string) {
+export function sentAs<T extends ShownDoc>(
+  doc: unknown, sent: readonly T[], where: (rec: DocRecord, dealId: string) => string,
+) {
   if (typeof doc !== 'string') return undefined;
   const byId = sent.filter((x) => doc === docHandle(x, false) || doc === docHandle(x, true));
   return byId.length === 1 ? byId[0] : byPath(doc, sent, where);
@@ -98,12 +105,12 @@ export function sentAs<T extends ShownDoc>(doc: unknown, sent: readonly T[], whe
  * which it may still cite (the citation is then dropped, not the reply)
  */
 export const citesUnsent = (reply: unknown, sent: readonly ShownDoc[], spansDeals: boolean,
-  where: (rec: DocRecord) => string, gone: readonly string[] = []): boolean =>
+  where: (rec: DocRecord, dealId: string) => string, gone: readonly string[] = []): boolean =>
   unsentCitations(reply, sent, spansDeals, where, gone).length > 0;
 
 /** the citations of a reply that name no document it was given (what `citesUnsent` looks for), as written */
 export function unsentCitations(reply: unknown, sent: readonly ShownDoc[], spansDeals: boolean,
-  where: (rec: DocRecord) => string, gone: readonly string[] = []): unknown[] {
+  where: (rec: DocRecord, dealId: string) => string, gone: readonly string[] = []): unknown[] {
   const ids = [...sent.map((x) => docHandle(x, spansDeals)), ...gone];
   return citedDocs(reply).filter((doc) =>
     typeof doc !== 'string' || (!ids.includes(doc) && !byPath(doc, sent, where)));
@@ -123,7 +130,7 @@ type GoneDoc = { dealId: string; docId: string };
  * there, which it may still name.
  */
 export const docsUnusable = (sent: readonly ShownDoc[], spansDeals: boolean, keys: string[],
-  where: (rec: DocRecord) => string, shown?: readonly string[], gone: readonly GoneDoc[] = []) =>
+  where: (rec: DocRecord, dealId: string) => string, shown?: readonly string[], gone: readonly GoneDoc[] = []) =>
   (text: string): string | false => {
     const docIds = [...sent.map((x) => x.rec.docId), ...gone.map((g) => g.docId)];
     const allowed = shown ? [...shown, ...docIds] : docIds;

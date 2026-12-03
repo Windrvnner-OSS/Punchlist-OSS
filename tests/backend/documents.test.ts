@@ -1414,7 +1414,9 @@ fs.appendFileSync(${JSON.stringify(seen)}, src + '\\t' + fs.readFileSync(src).le
     const { root } = room(); const a = pc(root, 'office'); const name = LONG.replace(/\.docx$/, '.pdf'); const bytes = pdf('redline', 2);
     const r = val(await a.docs.attach('d1', { name, bytes })); expect(r.doc).toBe(name);
     expect(fs.readdirSync(path.join(root, 'shared', 'attachments', 'd1', 'office'))).toEqual([`${r.docId}.pdf`]);
-    const rec = a.docs.records('d1')[0]; expect(rec.name).toBe(name); expect(roomPath(rec)).toBe(`@attachments/d1/office/${name}`);      // the model is shown its name, not its id
+    const rec = a.docs.records('d1')[0];
+    expect(rec.name).toBe(name);
+    expect(roomPath(rec)).toBe(`@attachments/d1/office/${name}`);
     const usd = val(await a.docs.attach('d1', { name: "Revenue US$'000.pdf", bytes: pdf('revenue', 1) })); expect(roomPath(a.docs.records('d1').find((x) => x.docId === usd.docId)!)).toBe("@attachments/d1/office/Revenue US$'000.pdf");   // a $ in a name is only a $
     // a name with no extension a file could have is kept under its id alone
     const odd = val(await a.docs.attach('d1', { name: 'Notes.v12 final', bytes: MODEL })); expect(a.docs.records('d1').find((x) => x.docId === odd.docId)!.rel).toBe(`d1/office/${odd.docId}`);

@@ -4,30 +4,28 @@
  */
 import { z } from 'zod';
 import { defineAction } from '../action';
-import { LIST_HAS_NO_ITEMS, ListReviewRevisions } from '../commands/checklist';
+import { ListReviewRevisions } from '../commands/checklist';
 import {
-  bringInReviewed, checklistReviewPlan, checklistSelection, listTarget, makeReview, requestChecklistReview,
-  undoBringIn,
+  bringInReviewed, checklistReviewPlan, checklistSelection, reviewChecklistPlan, undoBringIn,
 } from '../checklistImport';
-import { initialChoices, whyNoNext } from '../checklistImportSession';
-import { reviewedListRevisions } from '../checklistReview';
+import { initialChoices } from '../checklistKept';
 import {
-  checklistAsWritten, checklistCellRows, checklistPaste, loadChecklistSource, readList, type ChecklistText,
-} from '../listRead';
-import { settled } from '../settled';
+  checklistDestination, checklistDestinationRefusal, checklistReviewRevisions, checklistReviewTarget,
+} from '../checklistReview';
+import { omittedChecklistLines } from '../checklistReadingData';
+import { checklistAsWritten, checklistCellRows, readChecklistSource, type ChecklistText } from '../listRead';
 import type { Store } from '../store';
-import { firmOf, FirmLayerList, ListItem, type Layer } from '../../domain/checklist';
+import { FirmLayerList, ListItem } from '../../domain/checklist';
 import { fail, ok, rejected } from '../../domain/result';
-import { ImportPath, isPosition, NOT_IN_PREVIEW } from './importParts';
+import { isPosition, NOT_IN_PREVIEW } from './importParts';
+import { ChecklistTextInput, checklistSource } from './checklistRead';
 
 const { layer, name, file } = FirmLayerList.shape;
-
-const PreviewTarget = z.object({ layer, name: name.optional() });
+export const ChecklistDestinationInput = z.object({ layer, name: name.optional() });
+const [PathInput, TextInput] = ChecklistTextInput.options;
 const PreviewInput = z.union([
-  PreviewTarget.extend({ path: ImportPath }),
-  PreviewTarget.extend({
-    text: z.string().describe('The checklist, pasted as text'),
-  }),
+  ChecklistDestinationInput.extend(PathInput.shape),
+  ChecklistDestinationInput.extend(TextInput.shape),
 ]);
 
 const RewordingInput = z.object({
@@ -58,18 +56,10 @@ function inPreview(input: z.infer<typeof ApplyInput>) {
   return (input.remove ?? []).every(isItem) && (input.useReword ?? []).every(isReworded);
 }
 
-/** The list the import lands in, refused before any model call when it is unnamed or in two versions. */
-function destination(store: Store, input: { layer: Layer; name?: string }) {
-  const state = store.get();
-  const target = listTarget(state, firmOf(state.firmList), input.layer, input.name ?? '');
-  const choices = initialChoices(input, state.can.reword);
-  return { target, choices, refused: whyNoNext(target, choices) };
-}
-
 /** The items and every line left out, as written. */
 async function readSource(store: Store, source: ChecklistText) {
   const cells = checklistCellRows(source, null);
-  const read = await settled(() => readList(store.services.ai, source.lines, cells));
+  const read = await readChecklistSource(store, source.lines, cells);
   if (!read.ok) return read;
   const mapping = { item: null, section: null };
   const asWritten = {
@@ -77,14 +67,8 @@ async function readSource(store: Store, source: ChecklistText) {
   };
   // a reading of the lines always ties out, so neither part gives null
   const { tied, prepared } = checklistAsWritten({ ...asWritten, mapping, byColumns: false });
-  const left = tied!.left.map((line, at) => ({ line, text: tied!.leftText[at] }));
+  const left = omittedChecklistLines(tied!);
   return ok({ items: prepared!.items, left });
-}
-
-async function checklistSource(store: Store, input: z.infer<typeof PreviewInput>) {
-  if ('path' in input) return loadChecklistSource(store, input.path);
-  const source = checklistPaste(input.text);
-  return source ? ok(source) : fail(rejected(LIST_HAS_NO_ITEMS));
 }
 
 export const PreviewChecklistImport = defineAction({
@@ -95,26 +79,22 @@ export const PreviewChecklistImport = defineAction({
   async run(store, input) {
     const source = await checklistSource(store, input);
     if (!source.ok) return source;
-    const { target, choices, refused } = destination(store, input);
+    const target = checklistDestination(store, input);
+    const refused = checklistDestinationRefusal(target);
     if (refused) return fail(rejected(refused));
     const read = await readSource(store, source.value);
     if (!read.ok) return read;
-    const plan = checklistReviewPlan(store.get().can, read.value.items, target, choices, null, '');
-    const replies = plan.needsCall
-      ? await settled(async () => ok(await requestChecklistReview(store, plan.texts, choices, target.generalTexts)))
-      : ok([null, null] as const);
-    if (!replies.ok) return replies;
-    const [rewordReply, sameReply] = replies.value;
-    const { review, checked } = makeReview({ ...plan, ...choices, rewordReply, sameReply });
-    // a removal of a row the general list repeats relies on the general list as reviewed, so its revision is kept;
-    // the review was made against this same target, so the revisions are never refused here
-    const againstGeneral = new Set(review.pairs.filter((pair) => pair.inAgainst).map((pair) => pair.a));
+    const { can } = store.get();
+    const plan = checklistReviewPlan(can, read.value.items, target, initialChoices(input, can.reword), null, '');
+    const result = await reviewChecklistPlan(store, plan);
+    if (!result.ok) return result;
+    const { review, checked } = result.value;
     return ok({
       layer: target.layer, name: target.name, file: source.value.name, ...read.value,
-      target: { id: target.id, replaces: target.replaces?.items.length ?? null },
+      target: checklistReviewTarget(target),
       duplicates: review.pairs, generalTexts: review.generalTexts, rewords: review.rewords, asked: review.asked,
       missed: review.sameMissed?.at ?? [],
-      useReword: [...checked], revisions: reviewedListRevisions(review, target, againstGeneral)!,
+      useReword: [...checked], revisions: checklistReviewRevisions(review, target),
     });
   },
 });

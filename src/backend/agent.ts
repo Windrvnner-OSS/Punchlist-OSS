@@ -232,7 +232,7 @@ class Answering {
     const tool = typeof reply.tool === 'string' ? reply.tool.trim().toLowerCase() : '';
     if (strings(reply.notes).length) run.notes = strings(reply.notes).join(' ');
     if (!tool || last) return this.answered(reply, last);
-    run.done.push(await this.usedTool(tool, reply));
+    run.addToolResult(await this.usedTool(tool, reply));
     return null;
   }
 
@@ -242,9 +242,10 @@ class Answering {
    */
   private async reply(turnNumber: number, last: boolean, share: ChangeShare): Promise<Record<string, unknown> | null> {
     const { kit, question, run } = this;
-    const { files, listing, got } = await kit.send(run.whole, run.spansDeals, share);
+    const { files, listing, got } = await kit.send(run.whole, run.spansDeals, share, (doc) => run.retryPath(doc));
+    run.noteListing(listing);
     // a document that cannot be opened on this PC was not read
-    if (got.length < run.whole.length) run.whole = got;
+    run.confirmRead(got);
     const turn = this.turnOf(turnNumber, last, files, listing);
     this.turnNow = turn;
     return askTurn(kit, question, this.conversation, turn);
@@ -284,7 +285,8 @@ class Answering {
    */
   private namesUngiven(text: string): string | false {
     const { kit, run } = this;
-    return docsUnusable(run.opened, run.spansDeals, REPLY_KEYS, kit.where, [...run.questionsShown], run.gone)(text);
+    const check = docsUnusable(run.opened, run.spansDeals, REPLY_KEYS, kit.where, [...run.questionsShown], run.gone);
+    return check(run.textForIdCheck(text, REPLY_KEYS));
   }
 
   /** the turn's whole prompt; `history`: with the conversation's last messages and its transcript */

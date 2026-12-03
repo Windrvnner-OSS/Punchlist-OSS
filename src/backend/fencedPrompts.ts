@@ -291,7 +291,8 @@ export function documentImpactPrompt(
     + 'document that could change it.';
   const impact = '"affected": ["<finding or item id> <document id>"]';
   if (!attached) return { shared, prompt: `${documents}\n\n${question}\nReply as JSON: {${impact}}` };
-  const describe = `Describe each attached document, by its document id, in the same reply.\n${attached.descriptionFields}`;
+  const describe = 'Describe each attached document, by its document id, in the same reply.\n'
+    + attached.descriptionFields;
   const row = '{"docId": "<document id>", "summary": "…", "keywords": ["…"]}';
   const prompt = [
     documents, `Attached documents:\n${attached.listing}`, describe, question,

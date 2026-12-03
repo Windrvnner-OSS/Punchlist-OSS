@@ -5,7 +5,8 @@
 import { it, expect } from 'vitest';
 import { setup, doc, val, deal, Mem, LISTED_ID, type Call } from './reviewKit';
 import { dealList } from './dealList';
-import { roomPath } from '../../src/backend/roomPath';
+import type { Finding } from '../../src/domain/model';
+import { ATTACHED, roomPath } from '../../src/backend/roomPath';
 
 const { items: texts } = dealList();
 const SUBJECT = /the (.+?)(?: has| is| may| runs| needs| was| does| survives| counterparty| co| matches| permit|$)/i;
@@ -16,8 +17,12 @@ const MISSING = [
 const subjects = [...new Set(texts.map(subjectOf))].filter(Boolean);
 const present = subjects.filter((s) => !MISSING.some((m) => s.includes(m)));
 const nameOf = (subject: string) => `${subject}.pdf`;
+const attachedNames = new Set(['power purchase agreement', 'easement', 'legal opinion'].map(nameOf));
 /** a subject's document, by its whole path in the data room: a document is read by id or path, never by name */
-const pathOf = (subject: string) => roomPath(room.find((r) => r.name === nameOf(subject))!);
+const pathOf = (subject: string) => {
+  const rec = room.find((r) => r.name === nameOf(subject))!;
+  return rec.folder === ATTACHED ? `Attachments/${rec.name}` : roomPath(rec);
+};
 /** a document per subject four folders down, a second draft for every fourth, and filler documents around them */
 const room = present.flatMap((s, i) => {
   const folder = `Deal/${String(i % 12).padStart(2, '0')} Section/Group ${i % 7}/${s}`;
@@ -25,7 +30,10 @@ const room = present.flatMap((s, i) => {
   return [nameOf(s), ...drafts].map((name) => ({ name, folder }));
 }).concat(Array.from({ length: 930 }, (_, i) => ({ name: `Filler ${i}.pdf`, folder: `Deal/Filler/Box ${i % 40}` })))
   .map((d, i) => doc(i + 1, d.name, {
-    rel: `${d.folder}/${d.name}`, words: d.name.toLowerCase().split(/\W+/).filter(Boolean),
+    ...(attachedNames.has(d.name)
+      ? { folder: ATTACHED, rel: `d1/scale-install/file-${i}.pdf` }
+      : { rel: `${d.folder}/${d.name}` }),
+    words: d.name.toLowerCase().split(/\W+/).filter(Boolean),
   }));
 const items = texts.map((text, i) => ({ id: `c${i + 1}`, text }));
 const hasDoc = (text: string) => present.includes(subjectOf(text));
@@ -41,7 +49,13 @@ function agent() {
   return (c: Call) => {
     const turn = +/This is turn (\d+) of/.exec(c.prompt)![1];
     if (turn === 1) batch = [...c.prompt.matchAll(/^(c\d+): (.*)$/gm)].map((m) => ({ id: m[1], text: m[2] }));
-    if (turn <= batch.length) return { tool: 'find', query: subjectOf(batch[turn - 1].text) };
+    if (turn <= batch.length) {
+      const subject = subjectOf(batch[turn - 1].text);
+      if (turn === 1 && hasDoc(batch[0].text) && pathOf(subject).startsWith('Attachments/')) {
+        return { tool: 'open_folder', folder: 'Attachments' };
+      }
+      return { tool: 'find', query: subject };
+    }
     const wanted = [...new Set(batch.filter((it) => hasDoc(it.text)).map((it) => pathOf(subjectOf(it.text))))];
     if (turn === batch.length + 1 && wanted.length) return { tool: 'read', docs: wanted };
     const listed = new RegExp(`^(${LISTED_ID}): (?:.*/)?([^/\\n]*?)(?: \\(\\d+ pages\\))?$`, 'gm');
@@ -61,10 +75,11 @@ const standard = (c: Call) => ({ items: [...c.prompt.matchAll(/^(c\d+): (.*)$/gm
   const subject = subjectOf(m[2]).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const doc = new RegExp(`^(${LISTED_ID}): (?:.*/)?${subject}\\.pdf`, 'm')
     .exec(c.prompt)?.[1];
-  const where = [{ doc, page: 2, quote: 'As the item requires.' }];
+  const path = pathOf(subjectOf(m[2]));
+  const where = [{ doc: path.startsWith('Attachments/') ? path : doc, page: 2, quote: 'As the item requires.' }];
   return planted.has(m[1])
     ? {
-      id: m[1], result: 'finding', title: `${m[2]} differs`, workstream: 'Legal', body: ['It differs. [1]'],
+      id: m[1], result: 'finding', title: `${m[2]} differs`, workstream: 'Legal', body: [`It differs in ${path}. [1]`],
       sources: where,
     }
     : { id: m[1], result: 'ok', where };
@@ -79,6 +94,13 @@ it('2,400 items, 1,000 documents: one outcome per item, conflicts are findings, 
   val(await s.ai.firstPass('d1'));
   const ms = performance.now() - t;
   const rows = val(await s.ai.checklist('d1'));
+  const prompts = s.agentCalls.map((call) => call.prompt).join('\n');
+  const attachments = room.filter((r) => r.folder === ATTACHED);
+  for (const rec of attachments) {
+    expect(prompts.includes(`${rec.docId}: Attachments/${rec.name}`), rec.name).toBe(true);
+  }
+  expect(/Folder “Attachments”\.\nFiles:\nBEGIN DOCUMENT TEXT \S+\n  Attachments\//.test(prompts)).toBe(true);
+  expect(/@attachments|d1\/scale-install/.test(prompts)).toBe(false);
   expect(rows).toHaveLength(items.length);
   expect(new Set(rows.map((r) => r.id)).size).toBe(items.length);
   expect(planted.size).toBeGreaterThan(100);
@@ -92,5 +114,20 @@ it('2,400 items, 1,000 documents: one outcome per item, conflicts are findings, 
     if (r.result === 'satisfied') expect(r.sources?.length).toBeGreaterThan(0);
   }
   expect(rows.filter((r) => r.result === 'finding')).toHaveLength(planted.size);
+  await expectAttachmentFindings(s.repo, attachments);
   expect(ms).toBeLessThan(180_000);
 }, 300_000);
+
+async function expectAttachmentFindings(repo: ReturnType<typeof setup>['repo'], attachments: typeof room) {
+  const findings = val(await repo.list('finding', 'd1')).map((row) => row.envelope.data as Finding);
+  const byTitle = new Map(findings.map((finding) => [finding.title, finding]));
+  const expected = items.filter((item) => planted.has(item.id)
+    && attachments.some((rec) => rec.name === nameOf(subjectOf(item.text))));
+  expect(expected.length).toBeGreaterThan(0);
+  for (const item of expected) {
+    const rec = attachments.find((doc) => doc.name === nameOf(subjectOf(item.text)))!;
+    const finding = byTitle.get(`${item.text} differs`);
+    expect(finding?.body).toEqual([`It differs in Attachments/${rec.name}. [1]`]);
+    expect(finding?.sources.map((source) => source.docId)).toEqual([rec.docId]);
+  }
+}

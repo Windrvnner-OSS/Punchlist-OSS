@@ -81,7 +81,7 @@ import { tokens, fold, indexWords } from './words';
 import type { WordIndex } from './wordIndex';
 import { confirming, placesNamed, quoteFields } from './quoteCheck';
 import { families, type Draft } from './families';
-import { folderReadDeals, foldersNamed, roomPath } from './roomPath';
+import { ATTACHED, folderReadDeals, foldersNamed, roomPath, shownPath } from './roomPath';
 import { cleanDrafts, againstOf, type Against } from './blacklines';
 import { coreSet, shortNamesIn } from './core';
 import { sweep as sweepReports, ADVISOR_REPORTS, NOT_ADVISOR_REPORTS, type ReportLine } from './reports';
@@ -271,8 +271,6 @@ const libraryShort: Record<string, string> = Object.fromEntries((control.lists.s
 const SHEET = /\.(xlsx|xlsm|xlsb|xls|ods|csv)$/i;
 /** the whole numbers from `from` up to, not including, `to` */
 const range = (from: number, to: number) => Array.from({ length: Math.max(0, to - from) }, (_, k) => from + k);
-/** where a document is in the data room: its folder by the folder's own name (not the path to it on this PC), then its path inside */
-const where = roomPath;
 /** the object in a reply, however loosely the model wrote it: see lenient.ts. `keys` are the fields that were asked for. */
 const json = <T = Record<string, unknown>>(reply: string, ...keys: string[]): T | null => readJson(reply, keys) as T | null;
 /**
@@ -706,6 +704,12 @@ function unreadChecks<Args extends unknown[], Value>(read: (...args: Args) => Pr
 }
 
 export function nodeAi(o: AiOptions) {
+  function whereIn(dealId: string): (rec: DocRecord) => string {
+    let room: string | undefined;
+    return (rec) => rec.folder === ATTACHED ? shownPath(rec, room ??= o.docs.attachedRoom(dealId)) : roomPath(rec);
+  }
+
+  const where = (rec: DocRecord, dealId: string) => whereIn(dealId)(rec);
   const clock = o.clock ?? (() => new Date().toISOString());
   const L = control.limits;
   const width = o.width ?? L.docsPerCall;
@@ -1262,10 +1266,10 @@ export function nodeAi(o: AiOptions) {
     if (!all.length) return;
     let shut = new Map<string, string>();
     try { shut = o.docs.shut?.(dealId, all.map((r) => r.docId)) ?? shut; } catch { /* none known */ }
-    const { docs, earlier } = reportCandidates(all, { where, shut, blacklines: cleanOf(dealId) });
+    const { docs, earlier } = reportCandidates(all, { where: roomPath, shut, blacklines: cleanOf(dealId) });
     const m = await models();
     await sweepReports({
-      dealId, docs, earlier, where, system: BASE_RULES, models: { fast: m.fast, standard: m.standard },
+      dealId, docs, earlier, where: whereIn(dealId), system: BASE_RULES, models: { fast: m.fast, standard: m.standard },
       workstreams: WORKSTREAMS, workstreamOf,
       lines: async () => (await lines(dealId)).flatMap((l) => (l.report ? [l.report] : [])),
       say: async (report) => { await say(dealId, { report }); },
@@ -1291,23 +1295,30 @@ export function nodeAi(o: AiOptions) {
   const described = (dealId: string): Promise<void> => waiting.get(dealId)?.run ?? Promise.resolve();
 
   /** how well a document's record answers to these words: its folder and name, the words it uses most, and what the fast model said of it if it has been described */
-  const score = (d: DocRecord, q: Set<string>, dealId: string) => { const have = words(`${where(d)} ${d.name} ${(d.words ?? []).join(' ')} ${d.summary ?? ''} ${(d.keywords ?? []).join(' ')}`, dealId); let n = 0; for (const w of q) if (have.has(w)) n++; return n; };
+  function score(d: DocRecord, path: string, q: Set<string>, dealId: string): number {
+    const terms = [path, d.name, ...(d.words ?? []), d.summary ?? '', ...(d.keywords ?? [])];
+    const have = words(terms.join(' '), dealId);
+    let count = 0;
+    for (const word of q) if (have.has(word)) count++;
+    return count;
+  }
   /**
    * How well each of a deal's documents answers to these words, by document id. With this PC's word index: name and folder
    * path 10, title 4, body by BM25, each word by how rare it is; what the fast model said of a document
    * (summary and search terms) counts as its title does. Without the index, the count of words its record answers to.
    */
   const scores = (dealId: string, recs: DocRecord[], q: Set<string>): Map<string, number> => {
-    const ix = o.docs.wordIndex; if (!ix) return new Map(recs.map((r) => [r.docId, score(r, q, dealId)]));
-    const by = ix.score(dealId, q, recs.map((r) => ({ docId: r.docId, named: words(`${where(r)} ${r.name}`, dealId) })));
+    const path = whereIn(dealId);
+    const ix = o.docs.wordIndex;
+    if (!ix) return new Map(recs.map((r) => [r.docId, score(r, path(r), q, dealId)]));
+    const by = ix.score(dealId, q, recs.map((r) => ({
+      docId: r.docId, named: words(`${path(r)} ${r.name}`, dealId),
+    })));
     const told = ix.score(dealId, q, recs.filter((r) => r.summary || r.keywords?.length || !ix.has(dealId, r.docId)).map((r) => ({ docId: r.docId, named: words(`${r.summary ?? ''} ${(r.keywords ?? []).join(' ')} ${ix.has(dealId, r.docId) ? '' : (r.words ?? []).join(' ')}`, dealId) })), true);
     // `told` is scored on those words alone (not the index's title and body again), as if they were the name (10); the summary and search terms count as the title (4). A document this PC has not read yet is found by its shared most-used words too.
     for (const [id, n] of told) by.set(id, (by.get(id) ?? 0) + (n * 4) / 10);
     return by;
   };
-  /** a document as a list shows it: its full path, whether it is an earlier draft (with `dealId`), then its summary, or failing that the words it uses most */
-  const shown = (r: DocRecord, most = 12, dealId?: string) => { const newest = dealId ? earlier.get(dealId)?.get(r.docId) : undefined; return `${where(r)}${newest ? ` (an earlier draft; the newest is ${newest})` : ''}${r.summary ? ` — ${r.summary.replace(/\s+/g, ' ')}` : r.words?.length ? ` — words: ${r.words.slice(0, most).join(', ')}` : ''}`; };
-
   /**
    * A deal's core documents, most important first, worked out on this PC with no model and no cap (core.ts):
    * each checklist item's best matches by file name, folder and most-used words, with its headings and the searches
@@ -1340,7 +1351,12 @@ export function nodeAi(o: AiOptions) {
     let latest = new Map<string, CheckLine>(); try { for (const l of await lines(dealId)) if (l.item && l.result) latest.set(l.item, l); } catch { /* no kept searches */ }
     const searchesOf = (it: ChecklistItem) => { const l = latest.get(it.id); return l && l.text === it.text ? (l.trail ?? []).map((t) => t.q) : []; };
     const input = items.map((it) => ({ id: it.id, text: it.text, ...(it.heads ? { heads: it.heads } : {}), searches: searchesOf(it) }));
-    const docs = all.map((r) => ({ docId: r.docId, path: where(r), ...(r.words ? { words: r.words } : {}), ...(r.seen ? { seen: r.seen } : {}) }));
+    const docs = all.map((r) => ({
+      docId: r.docId,
+      path: roomPath(r),
+      ...(r.words ? { words: r.words } : {}),
+      ...(r.seen ? { seen: r.seen } : {}),
+    }));
     const pairs = cleanOf(dealId); const clean = [...pairs].filter(([, c]) => c !== false).sort();
     const key = createHash('sha256').update(JSON.stringify([docs.slice().sort((x, y) => (x.docId < y.docId ? -1 : x.docId > y.docId ? 1 : 0)), input, clean, [...shut.keys()].sort()])).digest('hex').slice(0, 24);
     if (had?.key === key) { if (!quiet) describeSoon(dealId, had.ids.slice(0, had.best)); return had.ids; }
@@ -1368,22 +1384,17 @@ export function nodeAi(o: AiOptions) {
    * summary and search terms answer to; then core documents, the more important first; then by path. Nothing here asks a model.
    */
   /**
-   * each deal's earlier drafts, by id, with where the newest draft is: said beside them when a list is shown to the fast model.
-   * One map per deal, replaced whole by each ranking, so rankings of several deals side by side keep each other's marks.
-   */
-  const earlier = new Map<string, Map<string, string>>();
-  /**
    * Drafts of one document (families.ts): the newest is read first, and the earlier drafts come straight after it, newest
    * first, never hidden. An earlier draft whose newest is not in the list keeps its own place.
    */
-  function draftsInOrder(dealId: string, all: DocRecord[], order: DocRecord[]): DocRecord[] {
-    const marks = new Map<string, string>();
-    earlier.set(dealId, marks);
-    const fams = families(all.map((r) => ({ docId: r.docId, path: where(r), ...(r.seen ? { seen: r.seen } : {}) })));
+  function draftsInOrder(all: DocRecord[], order: DocRecord[]): DocRecord[] {
+    const fams = families(all.map((r) => ({ docId: r.docId, path: roomPath(r), ...(r.seen ? { seen: r.seen } : {}) })));
     if (!fams.length) return order;
-    const byId = new Map(order.map((r) => [r.docId, r])); const after = new Map<string, DocRecord[]>(); const moved = new Set<string>(); const at = new Map(all.map((r) => [r.docId, r]));
+    const byId = new Map(order.map((r) => [r.docId, r]));
+    const after = new Map<string, DocRecord[]>();
+    const moved = new Set<string>();
     for (const f of fams) {
-      const [newest, ...rest] = f.drafts; for (const d of rest) marks.set(d.docId, where(at.get(newest.docId)!));
+      const [newest, ...rest] = f.drafts;
       if (!byId.has(newest.docId)) continue;
       const kept = rest.map((d) => byId.get(d.docId)).filter((r): r is DocRecord => !!r); after.set(newest.docId, kept); for (const r of kept) moved.add(r.docId);
     }
@@ -1449,9 +1460,11 @@ export function nodeAi(o: AiOptions) {
   function ranked(dealId: string, what: string, not: Set<string>, core: string[], hits = false, pre?: { all: DocRecord[]; bl: ReturnType<typeof cleanOf> }): DocRecord[] {
     // a blackline whose clean draft is unclear is not read for its changes; a standalone one is
     const q = words(what, dealId); const rank = new Map(core.map((id, i) => [id, i])); const all = pre?.all ?? o.docs.records(dealId); const bl = pre?.bl ?? cleanOf(dealId); const recs = all.filter((r) => !not.has(r.docId) && bl.get(r.docId) !== null); const s = scores(dealId, recs, q);
-    const order = recs.map((r) => ({ r, n: s.get(r.docId) ?? 0, at: where(r) })).filter((x) => !hits || x.n > 0)
+    const path = whereIn(dealId);
+    const order = recs.map((r) => ({ r, n: s.get(r.docId) ?? 0, at: path(r) }))
+      .filter((x) => !hits || x.n > 0)
       .sort((x, y) => y.n - x.n || (rank.get(x.r.docId) ?? Infinity) - (rank.get(y.r.docId) ?? Infinity) || (x.at < y.at ? -1 : x.at > y.at ? 1 : 0)).map((x) => x.r);
-    return draftsInOrder(dealId, all, aside(dealId, order, all));
+    return draftsInOrder(all, aside(dealId, order, all));
   }
   /**
    * Sources that are never a main one take at most `SECONDARY_AHEAD` places among this deal's own documents: the rest
@@ -1502,7 +1515,8 @@ export function nodeAi(o: AiOptions) {
       const recs = all.filter((r) => includes(r) && bl.get(r.docId) !== null);
       if (!recs.length) continue;
       const core = await coreOf(dealId); const rank = new Map(core.map((id, i) => [id, i])); const s = scores(dealId, recs, q);
-      const order = draftsInOrder(dealId, all, recs.map((r) => ({ r, n: s.get(r.docId) ?? 0, at: where(r) }))
+      const path = whereIn(dealId);
+      const order = draftsInOrder(all, recs.map((r) => ({ r, n: s.get(r.docId) ?? 0, at: path(r) }))
         .sort((x, y) => y.n - x.n || (rank.get(x.r.docId) ?? Infinity) - (rank.get(y.r.docId) ?? Infinity) || (x.at < y.at ? -1 : x.at > y.at ? 1 : 0)).map((x) => x.r));
       per.push(order.map((rec) => ({ dealId, rec })));                                         // the ranking is the order (#286)
     }
@@ -1568,15 +1582,17 @@ export function nodeAi(o: AiOptions) {
    * and a change it reports from the blackline is its reading of the markup, cited to the blackline's page. With
    * pipeline A the markup's strike-through and colors may not reach it, so deleted words can read as kept ones.
    */
-  function blacklineLine(s: Sent, mine: Sent[], cleanId: string | null | false, against: Against,
-    idOf: (x: Sent) => string): string {
+  function blacklineLine(s: Sent, attached: Sent[], cleanId: string | null | false, against: Against,
+    idOf: (x: Sent) => string, retryPath: (doc: DealDoc) => string): string {
     const id = idOf(s);
-    const clean = cleanId ? mine.find((x) => x.rec.docId === cleanId) : undefined; const rec = cleanId ? o.docs.records(s.dealId).find((r) => r.docId === cleanId) : undefined;
+    const clean = cleanId ? attached.find((x) => x.rec.docId === cleanId) : undefined;
+    const rec = cleanId && !clean ? o.docs.records(s.dealId).find((r) => r.docId === cleanId) : undefined;
     // a standalone blackline: no clean draft is in the data room, so what it shows is never taken as the deal's terms
     const of = clean
       ? `its clean draft is ${idOf(clean)}. ${idOf(clean)} is what the deal's terms are`
       : rec
-        ? `its clean draft is ${where(rec)}, which is not given here. The terms are what that clean draft says`
+        ? `its clean draft is ${retryPath({ dealId: s.dealId, rec })}, which is not given here. `
+          + 'The terms are what that clean draft says'
       : cleanId === false
         ? 'no clean draft of it was found by name. '
           + 'What it shows is not confirmed as the deal\'s terms: say so wherever you rely on it'
@@ -1599,19 +1615,24 @@ export function nodeAi(o: AiOptions) {
    * draft's tracked changes are listed as `share` leaves them (#1381). `spansDeals`: the prompt spans several deals,
    * so each document is named with its deal (#1162).
    */
-  async function send(sent: Sent[], spansDeals: boolean, share: ChangeShare):
-    Promise<{ files: string[]; listing: string; got: Sent[] }> {
+  async function send(
+    sent: Sent[], spansDeals: boolean, share: ChangeShare,
+    retryPath = ({ rec, dealId }: DealDoc) => where(rec, dealId),
+  ): Promise<{ files: string[]; listing: string; got: Sent[] }> {
     const files: string[] = []; const lines: string[] = []; const got: Sent[] = [];
     const idOf = (s: Sent) => docHandle(s, spansDeals);
     // the passages this request lists are counted afresh (#1381)
     share.listed = 0;
     for (const dealId of new Set(sent.map((s) => s.dealId))) {
+      const path = whereIn(dealId);
       const mine = sent.filter((s) => s.dealId === dealId); const ids = await o.keeper.ensure(await o.docs.wanted(dealId, mine.map((s) => s.rec.docId)));
       describeSoon(dealId, mine.map((s) => s.rec.docId));                          // a document that is read is worth describing: once, and not waited for
-      for (const s of mine) {
-        const id = ids[s.rec.docId]; if (!id) continue; files.push(id); got.push(s);
+      const attached = mine.filter((s) => ids[s.rec.docId]);
+      for (const s of attached) {
+        files.push(ids[s.rec.docId]);
+        got.push(s);
         const rec = o.docs.records(dealId).find((r) => r.docId === s.rec.docId) ?? s.rec;          // a Word file's pages are counted when it is first sent, just now
-        lines.push(`${idOf(s)}: ${where(rec)}${rec.pages ? ` (${rec.pages} pages)` : ''}`);
+        lines.push(`${idOf(s)}: ${path(rec)}${rec.pages ? ` (${rec.pages} pages)` : ''}`);
         // a draft's pages show its tracked changes as markup: say so, and send the changes themselves, read from the
         // file, which are fact
         if (rec.tracked) {
@@ -1621,7 +1642,9 @@ export function nodeAi(o: AiOptions) {
         }
         const k = kindsOf(dealId);
         const against = k.against.get(rec.docId) ?? 'own';
-        if (k.pairs.has(rec.docId)) lines.push(blacklineLine(s, mine, k.pairs.get(rec.docId) ?? null, against, idOf));
+        if (k.pairs.has(rec.docId)) {
+          lines.push(blacklineLine(s, attached, k.pairs.get(rec.docId) ?? null, against, idOf, retryPath));
+        }
       }
     }
     return { files, listing: lines.join('\n'), got };
@@ -1751,7 +1774,10 @@ export function nodeAi(o: AiOptions) {
       ...(o.service.remove ? { drop: (fileId: string) => o.service.remove!(fileId) } : {}),
     } : {}),
     ranking: searchRanking,
-    tree: (d) => treeKit({ dealId: d, records: o.docs.records(d), shut: shutOf(d), clean: cleanOf(d), where, rank: (not, q) => ranked(d, q, not, [], true) }),
+    tree: (d) => treeKit({
+      dealId: d, records: o.docs.records(d), shut: shutOf(d), clean: cleanOf(d),
+      where: whereIn(d), rank: (not, q) => ranked(d, q, not, [], true),
+    }),
     readPage: (deals, model, ask, docs) =>
       readSearchPage({ left: o.searchCalls ?? control.limits.searchCalls }, deals, model, ask, docs),
     findings: async (d) => (await live<{ title?: string; body?: string[]; status?: string }>('finding', d))?.map((f) => ({ title: String(f.title ?? ''), body: strings(f.body), status: String(f.status ?? 'open') })) ?? null,
@@ -3848,23 +3874,31 @@ export function nodeAi(o: AiOptions) {
   function askArrivals(dealId: string, part: DocRecord[], targets: Target[], model: string) {
     return withDescribed(dealId, part, (attached) => {
       let files = attached;
-      return inParts(targets, affectsSize(part, targets, model), (these) => {
+      return inParts(targets, affectsSize(dealId, part, targets, model), (these) => {
         const sent = files;
         files = undefined;
-        return askAffected(currentOf(dealId, part), these, model, sent);
+        return askAffected(dealId, currentOf(dealId, part), these, model, sent);
       });
     });
   }
-  /** The new documents in an affects prompt, grouped in one fence and listed by docId. */
-  const arrivalLines = (part: DocRecord[]) => fencedArrivals(part.map((r) => `${r.docId}: ${shown(r)}`));
+  /** the new documents an affects prompt lists, one line each, by docId */
+  function arrivalLines(dealId: string, part: DocRecord[]): string[] {
+    const path = whereIn(dealId);
+    return part.map((rec) => {
+      const detail = rec.summary ? ` — ${rec.summary.replace(/\s+/g, ' ')}`
+        : rec.words?.length ? ` — words: ${rec.words.slice(0, 12).join(', ')}` : '';
+      return `${rec.docId}: ${path(rec)}${detail}`;
+    });
+  }
   /**
    * How many targets one affects call takes: as many as fit the input limit beside the arrivals it lists, and as
    * have a reply that fits the output limit when each is named with one arrival, as the ids are written (#1162). A
    * target named with more is a longer reply: cut off, it is asked again in smaller parts, keeping what came whole.
    */
-  function affectsSize(part: DocRecord[], targets: Target[], model: string): number {
+  function affectsSize(dealId: string, part: DocRecord[], targets: Target[], model: string): number {
     const share = control.limits.partShare / 100;
-    const room = Math.max(1, inLimit(model) - Math.ceil(tokensOf(arrivalLines(part) + fencedArrivals([])) / share));
+    const room = Math.max(1, inLimit(model)
+      - Math.ceil(tokensOf(fencedArrivals(arrivalLines(dealId, part)) + fencedArrivals([])) / share));
     return partSize({
       cap: targets.length, out: tokensEach(targets.map((t) => `"${t.id} ${part[0].docId}", `)),
       outLimit: outLimit(model), in: tokensEach(targets.map((t) => t.line)), inLimit: room,
@@ -3877,10 +3911,12 @@ export function nodeAi(o: AiOptions) {
   /** a settled checklist item as the affects prompt lists it: by its id, with its words */
   const itemLine = (it: ChecklistItem) => `${it.id}: ${it.text}`;
   /** the affects prompt for some arrivals, findings and items, each listed by its permanent id (#1162) */
-  function affectsPrompt(part: DocRecord[], findings: Raised[], items: ChecklistItem[], attached?: Attached) {
+  function affectsPrompt(
+    dealId: string, part: DocRecord[], findings: Raised[], items: ChecklistItem[], attached?: Attached,
+  ) {
     return documentImpactPrompt(
-      arrivalLines(part), findings.map(findingLine), findings.some((f) => f.closed), items.map(itemLine),
-      attached && { listing: attached.listing, descriptionFields: describeFields() },
+      fencedArrivals(arrivalLines(dealId, part)), findings.map(findingLine), findings.some((f) => f.closed),
+      items.map(itemLine), attached && { listing: attached.listing, descriptionFields: describeFields() },
     );
   }
   /**
@@ -3891,7 +3927,7 @@ export function nodeAi(o: AiOptions) {
    * target a cut reply does not name is not known to be unaffected.
    */
   async function askAffected(
-    part: DocRecord[], these: Target[], model: string, attached?: Attached,
+    dealId: string, part: DocRecord[], these: Target[], model: string, attached?: Attached,
   ): Promise<PartReply<DocRecord[] | null>> {
     // with the documents attached the reply carries their descriptions too; what it cannot give is asked as before
     const combined = attached && await askWithDescriptions(part, these, model, attached);
@@ -3902,7 +3938,7 @@ export function nodeAi(o: AiOptions) {
       unshownPairsReason(text, [...ids, ...docIds], affectedIn(text), ids, docIds);
     const findings = these.flatMap((t) => (t.finding ? [t.finding] : []));
     const items = these.flatMap((t) => (t.item ? [t.item] : []));
-    const text = affectsPrompt(part, findings, items);
+    const text = affectsPrompt(dealId, part, findings, items);
     const input: Ask = { kind: 'affects', split: true, model, system: JSON_ONLY, ...text, unusable };
     let reply: { affected?: unknown } | null;
     let cut = false;
@@ -3951,7 +3987,7 @@ export function nodeAi(o: AiOptions) {
   ): Promise<PartReply<DocRecord[] | null> | undefined> {
     const findings = these.flatMap((t) => (t.finding ? [t.finding] : []));
     const items = these.flatMap((t) => (t.item ? [t.item] : []));
-    const text = affectsPrompt(part, findings, items, attached);
+    const text = affectsPrompt(attached.dealId, part, findings, items, attached);
     const input = { kind: 'affects', split: true, model, system: JSON_ONLY, ...text, files: attached.files };
     const asked = await askCombined(input, attached);
     if (!asked?.reply) return undefined;
@@ -4016,7 +4052,7 @@ export function nodeAi(o: AiOptions) {
     if (!due.length) return [];
     let shut = new Map<string, string>();
     try { shut = o.docs.shut?.(dealId, due.map((r) => r.docId)) ?? shut; } catch { /* none known */ }
-    const candidates = reportCandidates(o.docs.records(dealId), { where, shut, blacklines: cleanOf(dealId) });
+    const candidates = reportCandidates(o.docs.records(dealId), { where: roomPath, shut, blacklines: cleanOf(dealId) });
     const readable = new Set(candidates.docs.map((r) => r.docId));
     const wanted = due.filter((r) => readable.has(r.docId)).slice(0, width);
     // held before the claim is awaited, so that a read of the same document meanwhile does not describe it too
