@@ -148,3 +148,13 @@ it('requires a handle to read one of two data room documents that share a path',
   expect(run.read([path], 5)).toContain(`Not found: ${path}`);
   expect(run.whole).toEqual([]);
 });
+
+it('binds every unique path and no shared path across 2,000 documents', () => {
+  const unique = Array.from({ length: 1900 }, (_, i) => `Room/Folder ${i % 40}/Doc ${i}.pdf`);
+  const shared = Array.from({ length: 100 }, (_, i) => `Room/Shared/Copy ${i}.pdf`);
+  const run = runOver([...unique, ...shared, ...shared]);
+  const sample = [unique[0], unique[777], unique[1899]];
+  run.read(sample, 5);
+  expect(run.whole.map((s) => s.rec.name)).toEqual(sample);
+  expect(run.read(shared.slice(0, 5), 5)).toContain(`Not found: ${shared[0]}`);
+});
