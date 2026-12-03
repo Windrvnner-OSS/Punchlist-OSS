@@ -1,7 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test } from 'vitest';
-import { hasOffice } from '../backend/officePrerequisites';
 import { SetQaLogFolder } from '../../src/app/commands/qaLogs';
 import { exportQaLog, logOf, updateQaLog } from '../../src/app/qaLog';
 import { editXlsx } from '../../src/backend/xlsxEdit';
@@ -10,7 +9,7 @@ import { startHost } from '../../src/host/lifecycle';
 import { hostServices } from '../../src/host/runtime';
 import { asideFixtureName } from '../backend/qaLogWorkingFiles';
 import { fixture, gate, processTimeout } from './hostLifecycleHarness';
-import { durableQuestion, seedWorkbook } from './hostWorkData';
+import { durableQuestion, hasHostOffice, seedWorkbook } from './hostWorkData';
 
 function replacementWorkbook(home: string, log: Awaited<ReturnType<typeof seedWorkbook>>['log']) {
   const original = readFileSync(path.join(log.folder, log.file));
@@ -34,7 +33,9 @@ function expectOriginalArchive(folder: string, original: Buffer, edited: Uint8Ar
   expect(readFileSync(path.join(archive, previous))).toEqual(original);
 }
 
-test.skipIf(!hasOffice).each(['update', 'export'])('%s settles the original workbook after reassociation', async (kind) => {
+const workbookCases = test.skipIf(!hasHostOffice);
+
+workbookCases.each(['update', 'export'])('%s settles the original workbook after reassociation', async (kind) => {
   const options = fixture();
   const { input, log, logs, lenderQuestion, read } = await seedWorkbook(options);
   const { dealId, questionId } = input;

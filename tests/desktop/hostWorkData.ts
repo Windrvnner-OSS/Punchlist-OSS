@@ -1,4 +1,5 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import type { Question } from '../../src/domain/model';
 import { ok, resultValue } from '../../src/domain/result';
@@ -7,6 +8,7 @@ import { libreOfficeConverter } from '../../src/backend/convert';
 import { nodeQaLogs } from '../../src/backend/qaLogs';
 import { libreOfficeSheets } from '../../src/backend/spreadsheets';
 import { startHost } from '../../src/host/lifecycle';
+import { resolveInstall } from '../../src/host/install';
 import { hostServices } from '../../src/host/runtime';
 import { pdf } from '../backend/docsKit';
 import type { Backend } from '../../src/backend/compose';
@@ -43,6 +45,11 @@ export async function durableQuestions(options: ReturnType<typeof fixture>, deal
     await backend.close();
   }
 }
+
+// #1739: The host fixtures find LibreOffice the way the app does, on Windows too. A plain run skips the workbook
+// cases when it is missing; check:all requires it, so they run there (docs/development.md).
+export const hasHostOffice = process.env.PUNCHLIST_OFFICE === 'required'
+  || resolveInstall({ appData: os.tmpdir() }).soffice() !== null;
 
 export async function seedWorkbook(options: ReturnType<typeof fixture>) {
   const input = await seed(options, undefined, undefined, ['What obligations remain outstanding?']);

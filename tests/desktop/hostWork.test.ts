@@ -2,7 +2,6 @@ import { rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { setImmediate } from 'node:timers/promises';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
-import { hasOffice } from '../backend/officePrerequisites';
 import { ok, resultValue } from '../../src/domain/result';
 import { startHost } from '../../src/host/lifecycle';
 import { hostServices } from '../../src/host/runtime';
@@ -18,7 +17,8 @@ import {
 } from './hostLifecycleHarness';
 
 import {
-  draftRecoveryHost, durableQuestion, durableQuestions, gatedRecoveryHost, seedChatAttachment, seedWorkbook,
+  draftRecoveryHost, durableQuestion, durableQuestions, gatedRecoveryHost, hasHostOffice, seedChatAttachment,
+  seedWorkbook,
 } from './hostWorkData';
 import './hostWorkStartup';
 import './hostWorkReassociation';
@@ -318,7 +318,9 @@ test('restart exposes Retry for an orphaned draft request without opening its de
   }
 }, processTimeout);
 
-test.skipIf(!hasOffice)('busy log retry after detach saves the original workbook and preserves file edits', async () => {
+const workbookTest = test.skipIf(!hasHostOffice);
+
+workbookTest('busy log retry after detach saves the original workbook and preserves file edits', async () => {
   const options = fixture();
   const { input, log, env, read, lenderQuestion } = await seedWorkbook(options);
   const lock = path.join(log.folder, `.~lock.${log.file}#`);
@@ -350,7 +352,7 @@ test.skipIf(!hasOffice)('busy log retry after detach saves the original workbook
   }
 }, processTimeout);
 
-test.skipIf(!hasOffice)('restart leaves a busy workbook update for explicit retry', async () => {
+workbookTest('restart leaves a busy workbook update for explicit retry', async () => {
   const options = fixture();
   const { input, log, env, read } = await seedWorkbook(options);
   const lock = path.join(log.folder, `.~lock.${log.file}#`);
