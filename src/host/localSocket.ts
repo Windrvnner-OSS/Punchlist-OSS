@@ -3,6 +3,7 @@ import { chmod, lstat, mkdir, realpath, unlink } from 'node:fs/promises';
 import { createConnection, createServer, type Server } from 'node:net';
 import { basename, dirname, join } from 'node:path';
 import type { Duplex } from 'node:stream';
+import { restrictPipeToCurrentUser } from './windowsPipeAccess';
 
 export interface LocalListener {
   close(): Promise<void>;
@@ -61,12 +62,24 @@ async function removeStaleSocket(endpoint: string): Promise<void> {
   }
 }
 
-export async function listenLocal(endpoint: string, accept: (peer: Duplex) => void): Promise<LocalListener> {
-  const server = createServer(accept);
-  if (process.platform === 'win32') {
-    await openServer(server, endpoint);
-    return { close: () => closeServer(server) };
+// #1739: A connection made before the pipe is restricted to the current user is dropped, never served.
+async function listenWindowsPipe(endpoint: string, accept: (peer: Duplex) => void): Promise<LocalListener> {
+  let restricted = false;
+  const server = createServer((peer) => (restricted ? accept(peer) : peer.destroy()));
+  await openServer(server, endpoint);
+  try {
+    await restrictPipeToCurrentUser(endpoint);
+  } catch (error) {
+    await closeServer(server);
+    throw error;
   }
+  restricted = true;
+  return { close: () => closeServer(server) };
+}
+
+export async function listenLocal(endpoint: string, accept: (peer: Duplex) => void): Promise<LocalListener> {
+  if (process.platform === 'win32') return listenWindowsPipe(endpoint, accept);
+  const server = createServer(accept);
   await privateDirectory(endpoint);
 
   // #1739: The kernel releases the abstract address on death, so stale cleanup has only one owner.

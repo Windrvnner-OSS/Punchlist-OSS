@@ -316,7 +316,7 @@ These rules hold for every batch, in addition:
 Run `node scripts/socket-test-build.mjs` and
 `npx vitest run tests/desktop/localSocket.test.ts tests/desktop/socketFrames.test.ts`. The desktop jobs run the
 process test. The Windows job inspects the live DACL and attempts a connection from a temporary local account.
-The Windows listener in this probe uses plain Node.
+On Windows the host restricts the pipe to the current user right after it listens (`src/host/windowsPipeAccess.ts`, Windows PowerShell and .NET); it drops any connection made before that finishes.
 
 For the Windows access checks, run these in separate PowerShell terminals on the target and keep both listeners open.
 
