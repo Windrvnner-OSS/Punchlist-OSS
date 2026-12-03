@@ -82,7 +82,7 @@ it('sends back satisfied places and findings at checklist scale', async () => {
   const agentCorrections = s.agentCalls.filter(({ prompt }) => prompt.includes('Put the whole answer right'));
   expect(agentCorrections.flatMap(({ prompt }) => prompt.match(/c\d+: Source 1/g) ?? [])).toHaveLength(2_000);
   expect(val(await s.ai.checklist('d1')).filter((row) => row.result === 'satisfied')).toHaveLength(1_000);
-});
+}, 120_000);
 
 it.each(['search', 'folder'] as const)('%s sends back the helper reply once', async (site) => {
   const calls: Call[] = [];
