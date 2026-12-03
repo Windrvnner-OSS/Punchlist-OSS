@@ -5,8 +5,10 @@ import { deal, doc, setup, val, type Call } from './reviewKit';
 it.each([
   [2, 'empty'],
   [2, 'partial'],
+  [2, 'hollow'],
   [2, 'complete'],
   [120, 'partial'],
+  [120, 'hollow'],
   [120, 'complete'],
 ] as const)('report with %i issues handles a citation correction with %s content', async (count, correction) => {
   const report = doc(201, 'Independent Engineer Report.pdf');
@@ -30,7 +32,12 @@ it.each([
       return JSON.stringify({ reports: [report.docId], unsure: [] });
     }
     reads.push(call);
-    const retry = { empty: [], partial: [corrected], complete: [corrected, ...issues.slice(1)] }[correction];
+    const retry = {
+      empty: [],
+      partial: [corrected],
+      hollow: [corrected, { sources: issues[1].sources }, ...issues.slice(2)],
+      complete: [corrected, ...issues.slice(1)],
+    }[correction];
     return JSON.stringify({ advisor: 'Independent engineer', issues: reads.length === 1 ? issues : retry });
   };
   await deal(s.repo);

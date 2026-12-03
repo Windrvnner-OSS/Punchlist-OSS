@@ -131,20 +131,39 @@ class ReportRead {
 
   /** One row of a reply. False when a finding could not be written: the read is not done, and is asked again. */
   async take(row: Record<string, unknown>, known: Known[]): Promise<boolean> {
+    const issue = this.issueOf(row, known);
+    switch (issue.kind) {
+      case 'still':
+        await this.cite(issue.id, await this.placed(row));
+        return true;
+      case 'covered':
+        await this.covered(row, issue.finding);
+        return true;
+      case 'unplaced':
+        this.unplaced++;
+        return true;
+      case 'written':
+        return this.raise(row, issue.title, known, issue.covering);
+      case 'ignored':
+        return true;
+    }
+  }
+
+  /** Classify a reply row before fitting its sources or writing any changes. */
+  issueOf(row: Record<string, unknown>, known: Known[]) {
     // an issue the earlier draft raised and this one still does: the report's page is added to its finding
     const was = this.before?.issues[(tagNumber(row.still, 'E') ?? 0) - 1];
     const stillAt = was?.finding ?? was?.covered;
     if (stillAt) {
-      await this.cite(stillAt, await this.placed(row));
-      return true;
+      return { kind: 'still', id: stillAt } as const;
     }
     const covering = known.find((f) => f.id === row.covered);
     const title = titleOf(row);
     // one only a closed finding covers is raised again, so it must come written out: as covered only, it has no page
-    if (covering?.closed && !covering.deleted && !title) { this.unplaced++; return true; }
-    if (covering && !(covering.closed && title)) { await this.covered(row, covering); return true; }
-    if (!title) return true;
-    return this.raise(row, title, known, covering);
+    if (covering?.closed && !covering.deleted && !title) return { kind: 'unplaced' } as const;
+    if (covering && !(covering.closed && title)) return { kind: 'covered', finding: covering } as const;
+    if (!title) return { kind: 'ignored' } as const;
+    return { kind: 'written', title, covering } as const;
   }
 
   /** an issue a finding already covers raises none, whatever else the reply gives with it */
@@ -226,8 +245,14 @@ export const knownUnusable = (known: Known[], keys: string[]) => (text: string) 
 };
 
 /** A citation correction must return at least as many issues as the readable report reply. */
-function completeIssues(original: Record<string, unknown>, corrected: Record<string, unknown>): boolean {
-  return listOf(corrected.issues).length >= listOf(original.issues).length;
+function completeIssues(r: ReportRead, known: Known[]) {
+  return (original: Record<string, unknown>, corrected: Record<string, unknown>): boolean => {
+    const count = (reply: Record<string, unknown>) => listOf(reply.issues).filter(isObject).filter((row) => {
+      const { kind } = r.issueOf(row, known);
+      return kind !== 'ignored' && kind !== 'unplaced';
+    }).length;
+    return count(corrected) >= count(original);
+  };
 }
 
 /** the report's issues from the model in one call; a reply cut off at the length limit comes back with `cut` */
@@ -247,7 +272,7 @@ async function ask(r: ReportRead, known: Known[]) {
   const sentBack = {
     usable: hasIssuesOrIsNotReport,
     wrong: NO_ISSUES,
-    complete: completeIssues,
+    complete: completeIssues(r, known),
     citations: (reply: Record<string, unknown>) => checkReportCitations(r, reply, known),
   };
   try {

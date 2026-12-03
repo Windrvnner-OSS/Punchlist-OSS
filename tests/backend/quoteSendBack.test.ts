@@ -180,8 +180,10 @@ const listCorrections = [
 it.each([
   ['memo', 'empty', 'send-back'] as const,
   ['memo', 'empty', 'escalation'] as const,
+  ['memo', 'id-only paragraph', 'send-back'] as const,
   ['reassess', 'empty', 'send-back'] as const,
   ['reassess', 'empty', 'escalation'] as const,
+  ['reassess', 'blank paragraph', 'send-back'] as const,
   ...listCorrections.map(([size, path]) => ['memo', size, path] as const),
   ...listCorrections.map(([size, path]) => ['reassess', size, path] as const),
 ])('%s paragraphs handle a citation correction with %s content on %s', async (site, size, path) => {
@@ -195,7 +197,11 @@ it.each([
     const correcting = path === 'escalation' ? call.model === 'thorough' : reads.length > 1;
     const paragraphs = [correcting ? good : bad, retained];
     const sources = [source(correcting ? exact : invented), { ...source(exact), page: 2 }];
-    const count = correcting ? { empty: 0, partial: 1, complete: 2 }[size] : 2;
+    if (!correcting) return { [field]: paragraphs, sources };
+    if (size === 'id-only paragraph' || size === 'blank paragraph') {
+      return { [field]: [good, size === 'id-only paragraph' ? '(f_1)' : '   '], sources: sources.slice(0, 1) };
+    }
+    const count = { empty: 0, partial: 1, complete: 2 }[size];
     return { [field]: paragraphs.slice(0, count), sources: sources.slice(0, count) };
   }, { d1: [CREDIT] }, { pageText });
   if (path === 'send-back') s.svc.offered.thorough = s.svc.offered.standard;
@@ -219,15 +225,19 @@ it.each([
   expect(reads[1].prompt).toContain('Send the whole reply again');
 });
 
-it.each(listCorrections)('draft reused responses handle a %s citation correction on %s', async (size, path) => {
+it.each([
+  ...listCorrections,
+  ['duplicate response', 'send-back'],
+] as const)('draft reused responses handle a %s citation correction on %s', async (size, path) => {
   const ids = [qid(1), qid(2)];
+  const correctedIds = { partial: ids.slice(0, 1), complete: ids, 'duplicate response': [ids[0], ids[0]] }[size];
   const s = setup((call, attempt) => {
     const correcting = path === 'escalation' ? call.model === 'thorough' : attempt > 1;
     return {
       status: 'found',
       text: correcting ? good : bad,
       sources: [source(correcting ? exact : invented)],
-      reused: correcting && size === 'partial' ? ids.slice(0, 1) : ids,
+      reused: correcting ? correctedIds : ids,
     };
   }, { d1: [CREDIT] }, { pageText, earlier: earlierFinds('credit margin', /Credit margin/) });
   if (path === 'send-back') s.svc.offered.thorough = s.svc.offered.standard;

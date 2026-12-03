@@ -507,13 +507,29 @@ function memoRiskKept(reply: Record<string, unknown>): boolean {
 }
 
 /** A citation correction keeps every paragraph of the readable memo write-up. */
-function completeMemoRisk(original: Record<string, unknown>, corrected: Record<string, unknown>): boolean {
-  return memoRiskParagraphs(corrected.paragraphs).length >= memoRiskParagraphs(original.paragraphs).length;
+function completeMemoRisk(ids: Set<string>) {
+  return (original: Record<string, unknown>, corrected: Record<string, unknown>): boolean =>
+    writtenMemoRisk(corrected, ids).length >= writtenMemoRisk(original, ids).length;
 }
 
+/** The memo paragraphs that remain after removing bare parenthetical finding references. */
+function writtenMemoRisk(reply: Record<string, unknown>, ids: Set<string>): string[] {
+  return memoRiskParagraphs(reply.paragraphs).map((p) => unid(p, ids)).filter((p) => p.trim());
+}
+
+type Alike = { id: string; n: number; text: string; response: string; by: string; ai: boolean };
+
 /** A citation correction keeps every earlier response the readable draft reused. */
-function completeDraft(original: Record<string, unknown>, corrected: Record<string, unknown>): boolean {
-  return listOf(corrected.reused).length >= listOf(original.reused).length;
+function completeDraft(earlier: Alike[]) {
+  return (original: Record<string, unknown>, corrected: Record<string, unknown>): boolean =>
+    reusedResponses(corrected, earlier).length >= reusedResponses(original, earlier).length;
+}
+
+/** The distinct earlier responses the reply names, in reply order. */
+function reusedResponses(reply: Record<string, unknown>, earlier: Alike[]): Alike[] {
+  return [...new Set(listOf(reply.reused).map((x) => String(x).trim()))]
+    .map((id) => earlier.find((q) => q.id === id))
+    .filter((q): q is Alike => !!q);
 }
 
 /** Send unusable write-ups through the document reader's retry policy (#659). */
@@ -522,7 +538,7 @@ function memoRiskReadOptions(escalate: string, ids: Set<string>) {
   const wrong = 'it is empty, has characters a document cannot hold, or is longer than '
     + `two paragraphs and ${control.memo.riskWords} words: shorten it to fit`;
   return {
-    escalate, usable, wrong, retrySharedModel: true, complete: completeMemoRisk,
+    escalate, usable, wrong, retrySharedModel: true, complete: completeMemoRisk(ids),
     cited: (reply: Record<string, unknown>) => memoRiskParagraphs(reply.paragraphs),
   };
 }
@@ -2322,7 +2338,6 @@ export function nodeAi(o: AiOptions) {
   }
 
   /** a response already given on the deal, to a question that reads like the one being drafted for */
-  type Alike = { id: string; n: number; text: string; response: string; by: string; ai: boolean };
   type AlikeQuestion = Pick<Question, 'id'> & Partial<Pick<Question,
     'n' | 'text' | 'response' | 'askedBy' | 'status' | 'provenance'>>;
   /** Only an accepted draft keeps markers for that question's sources (#287). */
@@ -2425,7 +2440,7 @@ export function nodeAi(o: AiOptions) {
       + `${notGivenNote(unshownReused(reply))}: put it right`;
     const unusable = (text: string) => unshownIdsReason(text, ids);
     return {
-      escalate, usable, wrong, shown: ids, unusable, complete: completeDraft,
+      escalate, usable, wrong, shown: ids, unusable, complete: completeDraft(earlier),
       cited: (reply: Record<string, unknown>) => word(reply.status) === 'found' ? prose(reply.text) : [],
     };
   }
@@ -2517,9 +2532,7 @@ export function nodeAi(o: AiOptions) {
       const { reply, sent } = r.value;
       const out = await fitConfirmed(prose(reply.text).join('\n\n'), reply.sources as Cited[], sent, false);
       // in the order the model named them; a reply escalated past its retry may still name one never shown: not reused
-      const reused = [...new Set(listOf(r.value.reply.reused).map((x) => String(x).trim()))]
-        .map((id) => earlier.find((q) => q.id === id))
-        .filter((q): q is Alike => !!q);
+      const reused = reusedResponses(reply, earlier);
       if (word(r.value.reply.status) !== 'found') return ok({ status: 'none', text: '', sources: [] });
       // the earlier responses the model chose go in word for word, each credited: nothing is added to another party's answer, or turned round.
       // What the documents add follows, as the model wrote it, with any credit of its own taken out, so a difference between the two stays in sight.
@@ -2711,7 +2724,7 @@ export function nodeAi(o: AiOptions) {
           MEMO_RISK_SHAPE, options);
         if (!r.ok) { if (r.error.kind === 'unreachable') throw Object.assign(new Error(r.error.message), { code: 'unreachable' }); return g; }
         if (!memoRiskKept(r.value.reply) || !r.value.sent.length) return g;
-        const paras = memoRiskParagraphs(r.value.reply.paragraphs).map((p) => unid(p, ids)).filter((p) => p.trim());
+        const paras = writtenMemoRisk(r.value.reply, ids);
         const { reply, sent } = r.value;
         const out = await fitConfirmed(paras.join(PARAGRAPH_SEAM), reply.sources as Cited[], sent, false, true);
         return { ...g, body: out.text.split(PARAGRAPH_SEAM).filter((p) => p.trim()), sources: out.sources };
