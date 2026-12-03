@@ -199,7 +199,8 @@ Some things are left out on purpose: a coordinator, edit leases, host handover, 
 
 ## Documents and indexing
 
-The code is in `src/backend/documents.ts`, `convert.ts`, `officeText.ts`, `wordIndex.ts`, `families.ts`, `blacklines.ts`, `core.ts`, and `storeKeeper.ts`.
+The code is in `src/backend/documents.ts`, `convert.ts`, `officeText.ts`, `wordIndex.ts`, `families.ts`, `blacklines.ts`,
+`shortNames.ts`, and `storeKeeper.ts`.
 
 - **Linked data room files are read in place.** The backend shares document records in per-PC
   `docs-<install>-<deal>.jsonl` files. Files attached directly to a deal can be copied into the shared folder under
@@ -215,7 +216,10 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `officeText.ts`, `wordI
 - **Drafts form families** (`families.ts`), grouped by name across dated sibling folders or by explicit version marks.
   Reports from distinct periods stay separate. The newest draft in each family is read first.
 - **Blacklines** (`blacklines.ts`) are always sent with their clean draft, and their citations are marked as the model's reading.
-- **Core documents** (`core.ts`) are each checklist item's top documents by name, path, and words. They are worked out in the same way on every PC, with no model. See [core-documents-design.md](core-documents-design.md).
+- **Search covers all indexed documents.** It expands abbreviations learned from document paths (`shortNames.ts`)
+  alongside the control file’s synonym library.
+- **Descriptions are queued when documents are read.** A check or search can continue while the descriptions
+  run in the background.
 - **Uploaded files have a retention limit.** On routes with a provider file store, the app uploads documents when
   first needed and removes its least recently used files when it exceeds `limits.storedFiles` (500 by default).
   Inline routes cache documents locally.
@@ -256,6 +260,7 @@ The first pass checks a deal's documents against the checklist once the deal's f
 The fast model leads every check but a deep one: each item of a first pass, a quick check and a check of what was left out starts at a look by the check agent. A look is a `looked` line in the round (`looked` in `rounds.ts`, read through `roundsLook.ts`) with the documents it cited, so any PC can settle a flagged item from the log alone. A new item the look passes is written as a result; a finding or a look that could not tell is flagged, and the standard model settles it on the documents the look cited, once every look in the round is in. The standard model also settles a sample of the passes again: a share of them (a tenth, at least five, as shipped, by the `limits.samplePercent` and `limits.sampleLeast` values in the control file, written into the round's plan so every PC draws with the ones it started with), drawn by hash of the round id and the item so every PC draws the same, and a sampled item's later line replaces its pass. A deep check skips the look and has the standard model judge every item.
 
 Results go into per-PC `checks-<install>-<deal>.jsonl` files, ordered by a running number rather than by the clock, so every PC shows the same results. Each check runs as a round (`src/backend/rounds.ts`): one shared run of checks on one deal, which every PC with the deal can take part in. The PC that starts a round writes the list of pieces of work. Each PC works out its own share from the same lines, using rendezvous hashing over the members that are active. Work that costs a model call is claimed first, and a member that is quiet for 15 minutes has its work taken over. If every member leaves a round, any PC that has the deal open and holds its documents finishes it. Two PCs that open a round of the same kind while out of sync merge them into the round with the lower id; a batch still running in the merged round writes its results for the kept round, even once that has ended, unless a later round has begun.
+New round plans omit `core`. Readers ignore that optional field in older plans (#1585).
 
 New documents or responses go to the fast model, which says what they could change (and, for the latest drafts among
 new documents, describes them in the same reply), with the standard model confirming any doubts, before a finding is

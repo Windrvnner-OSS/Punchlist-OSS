@@ -19,10 +19,6 @@ by the pull request that builds the first step that needs them, and until then t
 A call that departs from a recorded decision or rule, or that no recorded decision asks for, is labelled **Proposal**:
 it goes to a person first and is built only if they agree. The rule on what the app may change is the one below.
 
-- Replaced, in place and by their quoted text: "Core documents are worked out on each PC without a model", the
-  core-family and core-series lines, and the core-set clause of the line that splits the core set and a document's
-  most-used words as the word index does (the word-index part stays). The core set becomes the model's survey
-  (section 8).
 - The rule on what the app may change is already recorded (decisions.md, CLAUDE.md, AGENTS.md, architecture.md and
   linking-design.md): the app may update its own AI-written content when documents change and keeps the earlier text,
   and a person decides anything that resolves or closes a record and anything that changes a person's own edits or
@@ -43,9 +39,7 @@ it goes to a person first and is built only if they agree. The rule on what the 
   description" (decisions.md; the survey reads documents so that it can describe them); "the standard model confirming
   any doubts, before a finding is marked to reassess" (architecture.md; a fact change follows it, section 7);
   item 8 of linking-design.md's section 1 (reviews run only on demand: a
-  fact-driven look of an item records a result and the badge, and never resolves or closes an item); the core-set
-  material that #1585 removes (decisions.md, the Core documents row and `coreBest`; architecture.md, `core.ts`;
-  core-documents-design.md; core-families-design.md).
+  fact-driven look of an item records a result and the badge, and never resolves or closes an item).
 
 What #67 asked for and this design does not carry: a firm's list of fact names in Settings (facts are found by the
 model, with no fixed list), the memo's summary as the first source of values, and "as of [date]" shown beside a value
@@ -305,10 +299,7 @@ Core   id        k_ derived from the deal (derivedId('k', ['core', dealId])), so
   Code writes the new member and takes an 'ai' entry out of `docs` when a link replaces it; the replaced document stays
   searchable. A person's added entry is not taken out by a link. A new core document starts a fact reading of that
   document alone.
-- **What the old core set did is not passed on.** The code-computed core set and its jobs today (breaking ties in
-  ranking, a round's `core`, the progress counts, the Overview Core documents row) are removed by #1585 before this
-  record is built, and the fact reading does not depend on the old set. The new set is read only by the fact
-  reading.
+- The fact reading is the only consumer of the survey’s document set.
 - **The first run** is a piece of the first pass, after the room is indexed, and its facts reading follows it.
 - **Recovered copy.** A copy is indexed and gets a first pass, so its first reading lists the copied facts by id, as any
   reading lists a deal's facts, and does not make them again. The copy's core record takes the copy's own derived id
