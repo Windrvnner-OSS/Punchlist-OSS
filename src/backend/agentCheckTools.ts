@@ -9,6 +9,7 @@ import type { AgentRun } from './agentRun';
 import type { DealDoc } from './agentKit';
 import type { TreeKit } from './agentTreeKit';
 import { openFolder, type DocLine, type FolderView } from './agentTree';
+import { ATTACHED } from './roomPath';
 import { findPage } from './agentBatches';
 import { noun, oneLine, quoted } from './agentPrompts';
 
@@ -113,11 +114,12 @@ export const checkToolSpecs = (width: number): ToolSpec[] => [
 ];
 
 /** a document as a listing shows it: its path, what is said of it, and its draft family */
-function lineOf(doc: DocLine): string {
+function lineOf(doc: DocLine, handle?: string): string {
   const said = doc.summary ?? doc.words?.join(' ');
   const newest = doc.family?.newest ? ', the newest' : `; the newest is ${doc.family?.newestPath}`;
   const family = doc.family ? ` [one of ${doc.family.drafts} drafts${newest}]` : '';
-  return `${doc.path}${said ? ` — ${oneLine(said)}` : ''}${family}`;
+  const id = handle ? ` (id: ${handle})` : '';
+  return `${doc.path}${id}${said ? ` — ${oneLine(said)}` : ''}${family}`;
 }
 
 const documents = (count: number) => `${count} ${noun(count, 'document')}`;
@@ -128,13 +130,15 @@ const pageNote = (shown: { page: number; pages: number }) => {
 };
 
 /** a folder view as the model reads it */
-function folderText(view: FolderView): string {
+function folderText(view: FolderView, handles: Map<string, string>): string {
   const where = view.path ? quoted(view.path) : 'the data room\'s top level';
   const out = [`Folder ${where}.${pageNote(view.files.pages >= view.folders.pages ? view.files : view.folders)}`];
   if (view.folders.items.length) {
     out.push('Subfolders:', ...view.folders.items.map((f) => `  ${f.path} — ${documents(f.docs)}`));
   }
-  if (view.files.items.length) out.push('Files:', ...view.files.items.map((d) => `  ${lineOf(d)}`));
+  if (view.files.items.length) {
+    out.push('Files:', ...view.files.items.map((d) => `  ${lineOf(d, handles.get(d.docId))}`));
+  }
   if (!view.folders.items.length && !view.files.items.length) out.push('Nothing is directly in it.');
   return out.join('\n');
 }
@@ -152,9 +156,12 @@ export function openFolderTool(run: AgentRun, tree: TreeKit, path: string, pageA
   const step = run.step({ kind: 'search', text: `Opened ${wanted ? quoted(wanted) : 'the top level'}` });
   const view = 'root' in shown ? shown.root : shown;
   Object.assign(step, { result: `${documents(view.files.total)} directly in it`, done: true });
-  if ('root' in shown) return declined(run, key, `No folder ${quoted(shown.notFound)}. ${folderText(view)}`);
+  const handles = new Map(tree.records.filter(({ rec }) => rec.folder === ATTACHED)
+    .map((doc) => [doc.rec.docId, run.idOf(doc)]));
+  const listing = folderText(view, handles);
+  if ('root' in shown) return declined(run, key, `No folder ${quoted(shown.notFound)}. ${listing}`);
   const pastTheEnd = pageAsked > 1 && !view.files.items.length && !view.folders.items.length;
-  return pastTheEnd ? declined(run, key, folderText(view)) : folderText(view);
+  return pastTheEnd ? declined(run, key, listing) : listing;
 }
 
 /** a call to a folder or page that is not there: declined, and not kept as made, so asked again it is declined again */
@@ -181,7 +188,7 @@ export function findTool(run: AgentRun, tree: TreeKit, query: string, pageAsked:
   Object.assign(step, { result: `${documents(shown.total)} found`, done: true });
   const lineFor = (d: DealDoc) => lineOf(byId.get(d.rec.docId) ?? {
     docId: d.rec.docId, path: run.kit.where(d.rec, d.dealId),
-  });
+  }, d.rec.folder === ATTACHED ? run.idOf(d) : undefined);
   const lines = shown.items.map((d) => `  ${lineFor(d)}`);
   const out = [`You searched for ${quoted(query)}: ${documents(shown.total)}.${pageNote(shown)}`, ...lines];
   if (!shown.total) out.push('No document answers to these words.');

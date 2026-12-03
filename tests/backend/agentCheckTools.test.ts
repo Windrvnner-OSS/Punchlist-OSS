@@ -9,6 +9,7 @@ import { checkAgent, type CheckQuestion } from '../../src/backend/agentCheckLoop
 import { inlineCheckTools, checkToolSpecs } from '../../src/backend/agentCheckTools';
 import { inlineTools, toolSpecs } from '../../src/backend/agentPrompts';
 import { treeKit } from '../../src/backend/agentTreeKit';
+import { ATTACHED, shownPath } from '../../src/backend/roomPath';
 import type { AgentKit, Ask } from '../../src/backend/agentKit';
 import type { DocRecord } from '../../src/backend/documents';
 import { NOT_GIVEN } from './reviewKit';
@@ -108,6 +109,40 @@ describe('the check agent offers its own tools', () => {
 });
 
 describe('a check run', () => {
+  it.each([
+    { tool: 'open_folder', withDeal: false },
+    { tool: 'open_folder', withDeal: true },
+    { tool: 'find', withDeal: false },
+    { tool: 'find', withDeal: true },
+  ])('$tool lists readable handles for duplicate attachment paths (with deal: $withDeal)',
+    async ({ tool, withDeal }) => {
+      const attachments = ['office', 'laptop'].map((install, index) => ({
+        ...rec(10 + index, `d1/${install}/file.pdf`), folder: ATTACHED, name: 'SPA.pdf',
+      }));
+      const where = (record: DocRecord) => shownPath(record, 'Attachments');
+      const listingTool = tool === 'find' ? find('SPA') : folder('Attachments');
+      const { kit, seen } = kitWith((turn, seen) => {
+        if (turn === 1) return listingTool;
+        if (turn === 2) {
+          const handles = [...resultOf(seen, 2).matchAll(/Attachments\/SPA\.pdf \(id: ([^)]+)\)/g)];
+          const handle = handles[1]?.[1];
+          return { tool: 'read', docs: handle ? [handle] : [] };
+        }
+        return answerOf({ id: ITEM, result: 'gap' });
+      }, {
+        where,
+        tree: () => treeKit({
+          dealId: 'd1', records: attachments, shut: new Map(), clean: new Map(), where, rank: () => attachments,
+        }),
+      });
+      const done = await agent(kit).check(question({ withDeal, deals: withDeal ? ['d1', 'd2'] : ['d1'] }));
+      for (const attachment of attachments) {
+        const handle = withDeal ? `d1/${attachment.docId}` : attachment.docId;
+        expect(resultOf(seen, 2)).toContain(`Attachments/SPA.pdf (id: ${handle})`);
+      }
+      expect(done.docs).toEqual([attachments[1].docId]);
+    });
+
   it('searches nothing before the first turn', async () => {
     const { kit, seen } = kitWith(() => answerOf({ id: ITEM, result: 'gap', need: 'x' }));
     await agent(kit).check(question());
