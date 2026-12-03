@@ -1931,27 +1931,60 @@ describe('what a document is', () => {
     expect(val(await s.ai.progress('d1')).folders).toMatchObject([{ files: 3, core: 1 }]);
   });
 
-  it('nothing is described at indexing: the core documents are described once they are chosen, by the fast model from the document itself, and no other until it is read', async () => {
-    const query = (c: Call) => c.prompt.includes('And the margin?') ? 'margin' : 'lock-up ratio';
-    const s = searching(() => ({ text: 'ok', sources: [] }), query, BARE(), { describes: true });
-    val(await s.ai.answer(ask('What is the lock-up ratio?'))); await s.ai.described('d1');
-    // core was worked out from paths and most-used words alone, with no model
-    expect(s.coreCalls.length).toBe(0);
-    expect(s.describeCalls.map((c) => [c.model, sentNames(c)]).sort()).toEqual([['fast', ['Credit Agreement.pdf']], ['fast', ['Information memorandum.pdf']], ['fast', ['Model v12.xlsx']], ['fast', ['Term sheet (signed).pdf']]]);
-    const by = (n: string) => s.recs.d1.find((r) => r.name === n)!;
-    expect(by('Credit Agreement.pdf')).toMatchObject({ summary: 'This is Credit Agreement.pdf.', keywords: ['described'], words: ['lender', 'borrower', 'lock-up'] }); expect(by('Side letter.pdf').summary).toBeUndefined(); expect(by('Board minutes March.pdf').summary).toBeUndefined();
-    expect(s.svc.uploads).toBe(4);                                                                                                         // the side letter and the minutes were never sent anywhere
-    // asked again, nothing is described twice; and the listing now shows the description
-    val(await s.ai.answer(ask('And the margin?'))); await s.ai.described('d1'); expect(s.describeCalls.length).toBe(4);   // describing a document does not change which are core
-    // a document outside the core is described the first time a call reads it
-    const t = searching(() => ({ text: 'ok', sources: [] }), 'step-in rights', BARE(), { describes: true });
-    val(await t.ai.answer(ask('Who has step-in rights?'))); await t.ai.described('d1');
-    expect(t.describeCalls.map((c) => sentNames(c)[0]).sort()).toEqual(['Credit Agreement.pdf', 'Information memorandum.pdf', 'Model v12.xlsx', 'Side letter.pdf', 'Term sheet (signed).pdf']); expect(t.recs.d1.find((r) => r.name === 'Side letter.pdf')!.summary).toBe('This is Side letter.pdf.');
-    // without somewhere to keep a description, none is asked for
-    const off = searching(() => ({ text: 'ok', sources: [] }), 'lock-up ratio', BARE());
-    val(await off.ai.answer(ask('What is the lock-up ratio?')));
-    await off.ai.described('d1');
-    expect(off.describeCalls).toEqual([]);
+  it.each(['check', 'chat search'] as const)('describes only documents read in a %s', async (workflow) => {
+    const target = bare(FA, 'subordination');
+    const room = () => ({
+      d1: [{ ...target }, ...Array.from({ length: 119 }, (_, index) =>
+        doc(1000 + index, `Credit Agreement ${index + 1}.pdf`)), ...searchRoomFiller(480)],
+    });
+    const reply = () => ({ text: 'ok', sources: [] });
+    let descriptionsBeforeRead: number | undefined;
+    const chat = searching(reply, 'subordination', room(), { describes: true });
+    const check = setup((call) => ({ items: itemsIn(call).map((it) => ({ id: it.tag, ...OK(call) })) }), room(), {
+      describes: true,
+      checklist: () => ({ broad: [LIST.broad[0]], product: [], sector: [] }),
+      agent: (call) => {
+        if (isFirstTurn(call)) {
+          descriptionsBeforeRead ??= check.describeCalls.length;
+          return { tool: 'read', docs: [`vdr/${target.rel}`] };
+        }
+        return { items: [{ id: 'b1', result: 'ok', where: [{ doc: target.docId, page: 1 }] }] };
+      },
+    });
+    const standIn = workflow === 'check' ? check : chat;
+    await deal(standIn.repo);
+    expect(standIn.recs.d1).toHaveLength(600);
+    val(await standIn.ai.progress('d1'));
+    await standIn.ai.described('d1');
+    expect(standIn.describeCalls).toEqual([]);
+
+    const read = async () => {
+      if (workflow === 'check') {
+        val(await check.ai.checkAll({ dealId: 'd1', deep: true }));
+        expect(check.affectCalls).toEqual([]);
+        expect(descriptionsBeforeRead).toBe(0);
+        expect(sentNames(check.agentCalls.at(-1)!)).toEqual([target.name]);
+      } else {
+        val(await chat.ai.answer(ask('What does the subordination clause say?')));
+        expect(sentNames(chat.calls.at(-1)!)).toEqual([target.name]);
+      }
+      await standIn.ai.described('d1');
+    };
+
+    await read();
+    expect(standIn.describeCalls.map((call) => [call.model, sentNames(call)])).toEqual([['fast', [target.name]]]);
+    expect(standIn.recs.d1[0]).toMatchObject({ summary: 'This is Credit Agreement.pdf.', words: ['subordination'] });
+    expect(standIn.recs.d1.slice(1).every((record) => record.summary === undefined)).toBe(true);
+    expect(standIn.svc.uploads).toBe(1);
+    await read();
+    expect(standIn.describeCalls).toHaveLength(1);
+  });
+
+  it('does not ask for descriptions without somewhere to keep them', async () => {
+    const standIn = searching(() => ({ text: 'ok', sources: [] }), 'lock-up ratio', BARE());
+    val(await standIn.ai.answer(ask('What is the lock-up ratio?')));
+    await standIn.ai.described('d1');
+    expect(standIn.describeCalls).toEqual([]);
   });
 
   it('a search by words finds a document by the words it uses most, described or not', async () => {
@@ -1985,7 +2018,7 @@ describe('what a document is', () => {
     await u.ai.described('d1');
     expect(u.recs.d1[0].summary).toBeUndefined();
     expect(u.recs.d1[0].undescribed).toBeUndefined();
-    // asked when it was chosen as core, and again when the answer read it unless that ask was still under way
+    // The next read can retry a description interrupted by an unreachable service.
     const asked = u.describeCalls.length;
     expect(asked).toBeGreaterThan(0);
     down = false;
@@ -2085,12 +2118,41 @@ describe('what a document is', () => {
       { ...opts, describes: 'here', library: [], },
     );
     await read(lone); await read(lone); expect(sideAsks(lone)).toBe(1); now += MIN; await read(lone); expect(sideAsks(lone)).toBe(2); now += 5 * MIN; await read(lone); expect(sideAsks(lone)).toBe(3); now += 60 * MIN; await read(lone); expect(sideAsks(lone)).toBe(3);
-    // a document that cannot be sent at all is a failed try too, and costs no call
-    const lost = { d1: [bare(SIDE, 'step-in')] };
-    const gone = searching(() => ({ text: 'ok', sources: [] }), 'lender step-in', lost, {
-      ...opts, library: [['side letter', 'letter agreement']],   // the side letter is core here
-    });
-    gone.svc.upload = async () => { throw new Error('too large'); }; await gone.ai.answer(ask('Lender step-in?')); await gone.ai.described('d1'); expect(gone.describeCalls.length).toBe(0); expect(lost.d1[0].undescribed).toMatchObject({ tries: 1 });
+  });
+
+  it('does not count a refused search upload as a description attempt', async () => {
+    const recs = { d1: [bare(SIDE, 'step-in')] };
+    const standIn = searching(() => ({ text: 'ok', sources: [] }), 'step-in', recs, { describes: true });
+    let uploads = 0;
+    standIn.svc.upload = async () => {
+      uploads++;
+      throw new Error('too large');
+    };
+    val(await standIn.ai.answer(ask('Lender step-in?')));
+    await standIn.ai.described('d1');
+    expect(uploads).toBe(1);
+    expect(standIn.calls).toEqual([]);
+    expect(standIn.describeCalls).toEqual([]);
+    expect(recs.d1[0].undescribed).toBeUndefined();
+  });
+
+  it('counts an upload refused by the description queue as a failed attempt', async () => {
+    const recs = { d1: [bare(SIDE, 'step-in')] };
+    const standIn = searching(() => ({ text: 'ok', sources: [] }), 'step-in', recs, { describes: true });
+    const upload = standIn.svc.upload.bind(standIn.svc);
+    let uploads = 0;
+    standIn.svc.list = async () => [];  // the copy sent for the read is no longer listed when the queue checks
+    standIn.svc.upload = async (file) => {
+      uploads++;
+      if (uploads > 1) throw new Error('too large');
+      return upload(file);
+    };
+    val(await standIn.ai.answer(ask('Lender step-in?')));
+    await standIn.ai.described('d1');
+    expect(sentNames(standIn.calls[0])).toEqual([SIDE.name]);
+    expect(uploads).toBe(2);
+    expect(standIn.describeCalls).toEqual([]);
+    expect(recs.d1[0].undescribed).toMatchObject({ tries: 1 });
   });
 
   it('every call is counted by what it was for and which model took it, and each run reports its own', async () => {
@@ -2106,17 +2168,19 @@ describe('what a document is', () => {
     // the search helper reads the documents on the fast model; both main-session turns have no attached documents
     expect(line(run('answer')))
       .toEqual(['answer/thorough ×2 docs 0', 'fix/fast ×1 docs 0', 'search/fast ×1 docs 2']);
-    expect(line(run('describe'))).toEqual(['describe/fast ×4 docs 4']);
+    expect(line(run('describe'))).toEqual(['describe/fast ×2 docs 2']);
     const search = run('answer').calls.find((l) => l.kind === 'search')!; expect(search.sent).toBe(s.calls[0].prompt.length); expect(search.received).toBe('not json at all'.length);
     const turn = run('answer').calls.find((l) => l.kind === 'answer')!;
     expect(turn.sent).toBe(s.turns.reduce((sum, c) => sum + c.prompt.length, 0));
     // the same run, again
     val(await s.ai.answer(ask('And the margin?')));
+    await s.ai.described('d1');
     expect(line(run('answer', 1))).toEqual(['answer/thorough ×2 docs 0', 'search/fast ×1 docs 1']);
     // and the whole, since the app started
     expect(s.ai.usage().map((l) => `${l.kind}/${l.model} ×${l.calls}`).sort())
-      .toEqual(['answer/thorough ×4', 'describe/fast ×4', 'fix/fast ×1', 'search/fast ×2']);
-    val(await s.ai.gaps('d1')); expect(s.usage.length).toBe(3);                                                                              // a run that asks no model reports nothing
+      .toEqual(['answer/thorough ×4', 'describe/fast ×3', 'fix/fast ×1', 'search/fast ×2']);
+    val(await s.ai.gaps('d1'));
+    expect(s.usage.length).toBe(4);  // a run that asks no model reports nothing
   });
 });
 
@@ -2364,15 +2428,22 @@ describe('the first pass', () => {
     expect(asked).toEqual([{ id: 'd1', name: 'Project Proseware', product: '', sector: '' }]);                                                        // a deal with no product or sector set says so, as empty words
   });
 
-  it('on a data room nothing has described, the documents the agent reads are described as it reads them, and what the run cost is reported as one run', async () => {
-    let described = 0; const agent = [{ tool: 'read', docs: ['Credit Agreement.pdf', 'Term sheet (signed).pdf'] }, { items: [{ id: 'b1', result: 'ok', where: [{ doc: FA.docId, page: 1 }] }] }];
-    const s = setup((c) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, ...OK(c) })) }), BARE(), { describes: true, checklist: () => ({ broad: [LIST.broad[0]], product: [], sector: [] }),
-      agent: (_c, n) => agent[n - 1], describe: (c) => { described++;
-        return { summary: `This is ${/Describe the document (.*)\.\n/.exec(c.prompt)![1]}.`, keywords: [] }; } }); await deal(s.repo);
-    val(await s.ai.firstPass('d1'));
-    expect(described).toBe(2); expect(s.svc.uploads).toBe(2);                                                                                          // the two documents read; nothing else left this PC
-    expect(s.usage.map((e) => e.run).sort()).toEqual(['describe', 'firstPass']);
-    expect(s.usage.find((e) => e.run === 'describe')!.calls.map((l) => `${l.kind}/${l.model} ×${l.calls} docs ${l.docs}`)).toEqual(['describe/fast ×2 docs 2']);
+  it('reports the cost of descriptions of documents read by the check agent as one run', async () => {
+    const standIn = setup((call) => ({ items: itemsIn(call).map((item) => ({ id: item.tag, ...OK(call) })) }), BARE(), {
+      describes: true,
+      checklist: () => ({ broad: [LIST.broad[0]], product: [], sector: [] }),
+      agent: (call) => isFirstTurn(call)
+        ? { tool: 'read', docs: [`vdr/${FA.rel}`, `vdr/${TS.rel}`] }
+        : { items: [{ id: 'b1', result: 'ok', where: [{ doc: FA.docId, page: 1 }] }] },
+    });
+    await deal(standIn.repo);
+    val(await standIn.ai.firstPass('d1'));
+    await standIn.ai.described('d1');
+    expect(standIn.describeCalls.flatMap(sentNames).sort()).toEqual([FA.name, TS.name]);
+    expect(standIn.svc.uploads).toBe(2);
+    expect(standIn.usage.map((entry) => entry.run).sort()).toEqual(['describe', 'firstPass']);
+    expect(standIn.usage.find((entry) => entry.run === 'describe')!.calls)
+      .toEqual([expect.objectContaining({ kind: 'describe', model: 'fast', calls: 2, docs: 2 })]);
   });
 
   it('a run changes nothing that has not changed: only what was left unsettled is tried again, and an item with a finding is never checked twice', async () => {

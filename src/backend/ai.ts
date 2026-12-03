@@ -21,9 +21,7 @@
  *     which the document service counts on the PC;
  *   - `core.ts` works out a deal's core documents on each PC without a model or cap. Deal-specific short names are
  *     learned from paths without a model. The expectation is that core documents settle most of what is asked;
- *   - the best `limits.coreBest` core documents are described up front; other documents are described the first time
- *     a call is given
- *     them. A description is a summary and search terms, written once and kept;
+ *   - documents are described when read. A description is a summary and search terms, written once and kept;
  *   - one call is given a handful of documents, eight unless set otherwise: more than about ten and answers get worse.
  *     More documents means more calls, not bigger ones;
  *   - a draft, a memo summary and a memo risk settle which handful by the check agent's reads (`findFor`), with what
@@ -1403,22 +1401,17 @@ export function nodeAi(o: AiOptions) {
   const shown = (r: DocRecord, most = 12, dealId?: string) => { const newest = dealId ? earlier.get(dealId)?.get(r.docId) : undefined; return `${where(r)}${newest ? ` (an earlier draft; the newest is ${newest})` : ''}${r.summary ? ` — ${r.summary.replace(/\s+/g, ' ')}` : r.words?.length ? ` — words: ${r.words.slice(0, most).join(', ')}` : ''}`; };
 
   /**
-   * A deal's core documents, most important first, worked out on this PC with no model and no cap (core.ts):
-   * each checklist item's best matches by file name, folder and most-used words, with its headings and the searches
-   * already kept for it, and the synonyms library; the best `limits.coreBest` first, described up front. Every PC works
-   * the same set from the same shared records. Only the newest draft is core, and a blackline counts through its
+   * The core document count shown in Overview uses matches from the checklist, document paths and indexed words,
+   * saved searches, and the synonyms library. Only the newest draft is core, and a blackline counts through its
    * clean draft.
    */
-  let cores = new Map<string, { key: string; ids: string[]; best: number }>();
-  async function coreOf(dealId: string, quiet = false): Promise<string[]> {
-    const all = o.docs.records(dealId); if (!all.length) return [];
-    if (o.coreFor) {
-      const ids = o.coreFor(dealId);
-      if (!quiet) describeSoon(dealId, ids.slice(0, control.limits.coreBest));
-      return ids;
-    }
-    // Overview's figures go by the set already worked out, if any: the searches kept on items change with every result of a check, and the set is worked out again when a check or question next needs it
-    const had = cores.get(dealId); if (quiet && had) return had.ids;
+  let cores = new Map<string, string[]>();
+  async function coreOf(dealId: string): Promise<string[]> {
+    const all = o.docs.records(dealId);
+    if (!all.length) return [];
+    if (o.coreFor) return o.coreFor(dealId);
+    const had = cores.get(dealId);
+    if (had) return had;
     // a document in a folder this person may not open is never core: core documents are kept out of every choice there, so an item that names one waits for it as its own.
     // It stays among the documents the set is worked out from, giving its place to none, so the rest of the set is the same as for a person who can open the folder.
     let shut = new Map<string, string>(); try { shut = o.docs.shut?.(dealId, all.map((r) => r.docId)) ?? shut; } catch { /* none known */ }
@@ -1434,20 +1427,19 @@ export function nodeAi(o: AiOptions) {
     const searchesOf = (it: ChecklistItem) => { const l = latest.get(it.id); return l && l.text === it.text ? (l.trail ?? []).map((t) => t.q) : []; };
     const input = items.map((it) => ({ id: it.id, text: it.text, ...(it.heads ? { heads: it.heads } : {}), searches: searchesOf(it) }));
     const docs = all.map((r) => ({ docId: r.docId, path: where(r), ...(r.words ? { words: r.words } : {}), ...(r.seen ? { seen: r.seen } : {}) }));
-    const pairs = cleanOf(dealId); const clean = [...pairs].filter(([, c]) => c !== false).sort();
-    const key = createHash('sha256').update(JSON.stringify([docs.slice().sort((x, y) => (x.docId < y.docId ? -1 : x.docId > y.docId ? 1 : 0)), input, clean, [...shut.keys()].sort()])).digest('hex').slice(0, 24);
-    if (had?.key === key) { if (!quiet) describeSoon(dealId, had.ids.slice(0, had.best)); return had.ids; }
+    const pairs = cleanOf(dealId);
+    const clean = [...pairs].filter(([, c]) => c !== false).sort();
     const learned = shortNamesFor(dealId);
     const library = o.library ?? (control.lists.synonyms as string[][]); const known = new Set(library.flat());
     const groups = [...library, ...Object.entries(learned).filter(([k]) => !known.has(k)).map(([k, v]) => [k, v])];
     const { fams, standIn } = coreFamilies(docs, groups, pairs.keys());
     for (const [id, c] of clean) standIn.set(id, c as string | null);
     // a blackline with no clean draft here (standalone) takes no place; one with a clean draft stands in for it above
-    for (const [id, c] of cleanOf(dealId)) if (c === false) standIn.set(id, null);
+    for (const [id, c] of pairs) if (c === false) standIn.set(id, null);
     for (const id of shut.keys()) standIn.set(id, null);
     const set = coreSet({ docs, items: input, standIn, library: groups, filler: CORE_FILLER, ask: ASK_WORDS, families: fams });
-    cores.set(dealId, { key, ids: set.ids, best: set.best }); if (cores.size > 200) cores = new Map([...cores].slice(-100));
-    if (!quiet) describeSoon(dealId, set.ids.slice(0, set.best));
+    cores.set(dealId, set.ids);
+    if (cores.size > 200) cores = new Map([...cores].slice(-100));
     return set.ids;
   }
   /**
@@ -4272,7 +4264,7 @@ export function nodeAi(o: AiOptions) {
         const all = await lines(dealId); const read = new Set<string>(); const latest = new Map<string, CheckLine>(); let done: string[] | undefined; let core: string[] = [];
         const group = resultGroups(all);
         for (const l of all) { if (l.item) { keep(latest, l, group); if (l.result && l.result !== 'unsettled') for (const id of l.docs ?? []) read.add(id); } else if (l.done) done = l.done.items; }
-        core = await coreOf(dealId, true);   // worked out as a check would, with nothing described for it
+        core = await coreOf(dealId);
         const isCore = new Set(core); const folders = new Map<string, { folder: string; files: number; read: number; core: number; coreRead: number; copies?: number }>();
         const entry = (folder: string) => { const f = folders.get(folder) ?? { folder, files: 0, read: 0, core: 0, coreRead: 0 }; folders.set(folder, f); return f; };
         for (const r of o.docs.records(dealId)) {
@@ -4950,10 +4942,6 @@ export function nodeAi(o: AiOptions) {
       const c = given ? ok(given.x) : await open(dealId); if (!c.ok) throw Object.assign(new Error(c.error.message), { code: c.error.kind === 'unreachable' ? 'unreachable' : undefined, kind: c.error.kind });
       const x = c.value; const marked: string[] = [];
       const pieces = await prepare(dealId, kind, x, marked);
-      if (pieces.length) {
-        await coreOf(dealId);
-        await described(dealId);
-      }
       const { v, ob } = await look(dealId);
       // An opening can outlive close while its model call is in flight (#1609).
       if (closing) throw STALE;
