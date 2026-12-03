@@ -26,20 +26,7 @@ import {
   type Known,
 } from '../../src/backend/reports';
 import {
-  room,
-  where,
-  ISSUES,
-  SCOPE,
-  reportId,
-  sortReply,
-  readReply,
-  kit,
-  raisedTitles,
-  all,
-  checklist,
-  recs,
-  script,
-  setupReports,
+  room, where, ISSUES, SCOPE, reportId, sortReply, readReply, kit, raisedTitles, all, checklist, recs, script, setupReports,
 } from './reportsFixtures';
 import { deal, val, Mem, clauseChanges, wasLines, NOT_GIVEN, type Call } from './reviewKit';
 import { reportCandidates } from '../../src/backend/reportsKit';

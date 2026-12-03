@@ -4,6 +4,7 @@ import { ATTACHED } from '../../src/backend/roomPath';
 import { modelThreadSchema } from '../../src/ports/modelThread';
 import { describe, it, expect } from 'vitest';
 import { tooLong } from '../../src/backend/limits';
+import { itemsIn } from './reviewKit';
 
 describe('answers', () => {
   it.each([
@@ -32,7 +33,7 @@ describe('answers', () => {
           const handle = /clean draft is Attachments\/SPA\.pdf \(id: ([^)]+)\)/.exec(call.prompt)?.[1];
           return { tool: 'read', docs: [handle ?? 'Attachments/SPA.pdf'] };
         }
-        return { text: 'Finished.', sources: [] };
+        return { text: 'The clean draft confirms signing. [1]', sources: [{ doc: clean.docId, page: 1 }] };
       },
     });
     const answer = await s.ai.answer(ask('Read the marked changes', {
@@ -42,7 +43,7 @@ describe('answers', () => {
     expect(s.turns[0].prompt).not.toContain(`${clean.docId}: Attachments/SPA.pdf`);
     if (readClean) {
       expect(s.turns[1].prompt).toContain(`${clean.docId}: Attachments/SPA.pdf`);
-      expect(answer.ok).toBe(true);
+      expect(val(answer).sources.map((source) => source.docId)).toEqual([clean.docId]);
     } else {
       expect(val(answer).text).toBe(missing);
     }
@@ -83,7 +84,7 @@ describe('a kept conversation', () => {
     });
     const answer = val(await s.ai.answer(ask('Is the room ready?')));
     expect(answer.thread).toBeDefined();
-    expect(answer.thread?.listedHandles).toBeUndefined();
+    expect(answer.thread).not.toHaveProperty('listedHandles');
   });
 
   it.each(['inline', 'native'] as const)('reuses an unread attachment handle on the next question in %s mode',
@@ -101,7 +102,7 @@ describe('a kept conversation', () => {
           if (turn === 1) return searchFor('SPA');
           if (turn === 2) {
             handle = /Not opened [^\n]+Attachments\/SPA\.pdf \(id: ([^)]+)\)/.exec(call.prompt)?.[1];
-            return { text: 'One attachment remains unread.', sources: [] };
+            return { text: `The attachment ${handle} remains unread.`, sources: [] };
           }
           if (call.prompt.includes(`${handle}: Attachments/SPA.pdf`)) {
             return { text: 'I read the other attachment. [1]', sources: [{ doc: handle, page: 1 }] };
@@ -112,6 +113,7 @@ describe('a kept conversation', () => {
       const one = val(await s.ai.answer(ask('What does the SPA say?')));
       expect(s.calls.slice(0, 2).map((call) => call.files.length)).toEqual([2, 1]);
       expect(handle).toMatch(/^doc_/);
+      expect(one.text).toBe(`The attachment ${handle} remains unread.`);
       expect(one.thread?.listedHandles).toEqual([handle]);
       const thread = modelThreadSchema.parse(one.thread);
       expect(thread.opened.map((doc) => doc.docId)).not.toContain(handle);
@@ -156,6 +158,39 @@ describe('draft answers', () => {
     } else {
       expect(answer).toMatchObject({ ok: true, value: { status: 'found', sources: [{ docId: source.docId }] } });
     }
+  });
+});
+
+describe('direct checklist reads', () => {
+  it('accepts a mention of an unavailable clean draft in the standard check', async () => {
+    const marked = doc(220, 'SPA (blackline).pdf', { folder: ATTACHED, rel: 'd1/office/marked.pdf' });
+    const clean = doc(221, 'SPA.pdf', { folder: ATTACHED, rel: 'd1/office/clean.pdf' });
+    const copy = doc(222, 'SPA.pdf', { folder: ATTACHED, rel: 'd1/laptop/copy.pdf' });
+    const notice = doc(223, 'Execution notice.pdf');
+    const records = [marked, clean, copy, notice];
+    const item = { id: 'i1', text: 'The execution notice confirms signing' };
+    const sources = [marked, notice].map((record) => ({ doc: record.docId, page: 1 }));
+    const s = setup((call) => ({
+      items: itemsIn(call).map(({ tag }) => ({
+        id: tag, result: 'ok', where: sources, need: `The clean draft ${clean.docId} is unavailable.`,
+      })),
+    }), { d1: records }, {
+      checklist: () => ({ broad: [item], product: [], sector: [] }),
+      agent: (call) => /This is turn 1 of/.test(call.prompt)
+        ? { tool: 'read', docs: ['Attachments/SPA (blackline).pdf', 'vdr/Execution notice.pdf'] }
+        : { items: [{ id: item.id, result: 'ok', where: sources }] },
+      docs: {
+        attachedRoom: () => 'Attachments',
+        records: () => records,
+        wanted: async (_deal, ids) => [marked, copy, notice]
+          .filter((record) => ids.includes(record.docId))
+          .map((record) => ({ docId: record.docId, name: record.name, read: () => new Uint8Array() })),
+      },
+    });
+    await deal(s.repo);
+    val(await s.ai.firstPass('d1'));
+    expect(s.calls[0]?.prompt).toContain(`its clean draft is Attachments/SPA.pdf (id: ${clean.docId})`);
+    expect(s.calls.map((call) => call.model)).toEqual(['standard']);
   });
 });
 

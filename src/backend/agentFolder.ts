@@ -439,6 +439,7 @@ class FolderPass {
     const paths = [...missing.values()].map((doc) => this.run.retryPath(doc));
     const listing = { before: this.before, line: (doc: Sent) => this.run.docLine(doc) };
     const { names, found } = fitFolderPresentation(findings, paths, listing, room);
+    this.run.noteExcerptHandles(found.lines.join('\n'));
     for (const doc of found.over.flat()) if (!found.shown.has(doc)) this.run.quiet.add(doc);
     const reasons = failures.length ? `\nNot read: ${failures.join('; ')}.` : '';
     const details = reasons.length <= room - names.length - found.used ? reasons : '';

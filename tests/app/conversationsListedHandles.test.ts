@@ -16,7 +16,7 @@ describe('conversations', () => {
     };
     const messages = Array.from({ length: 200 }, (_, index) => {
       const at = new Date(Date.UTC(2026, 10, 9, 10, index)).toISOString();
-      const listedHandles = ['doc_schedule'];
+      const listedHandles = [`doc_schedule_${index}`];
       return [
         { id: `q${index}`, role: 'me', text: `What is the lock-up ratio in draft ${index + 1}?`, state: 'done', at },
         {

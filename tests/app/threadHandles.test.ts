@@ -29,11 +29,7 @@ describe('shared conversation log thread handles', () => {
       { role: 'ai', state: 'done', thread: earlier },
       { role: 'ai', state: 'done', thread: logged },
     ]);
-    expect(carried).toEqual({ ...sharedThread, ...expected });
-    if (expected.listedHandles === undefined) {
-      const handles = carried && 'listedHandles' in carried ? carried.listedHandles : undefined;
-      expect(handles).toBeUndefined();
-    }
+    expect(carried).toStrictEqual({ ...sharedThread, ...expected });
   });
 
   it('starts fresh when the latest saved thread has no opened field', () => {

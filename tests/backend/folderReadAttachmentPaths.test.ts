@@ -26,6 +26,37 @@ describe('a file attached in the app, in a folder read (#1678)', () => {
     expect(s.batches[0]?.prompt).toContain(`its clean draft is Attachments/SPA.pdf (id: ${clean.docId})`);
   });
 
+  it('accepts a clean draft handle shown in a fitted folder excerpt', async () => {
+    const name = 'Financing terms '.repeat(13).trim();
+    const marked = doc('d1/office/marked.pdf', { folder: ATTACHED, name: `${name} (blackline).pdf` });
+    const clean = doc('d1/office/clean.pdf', { folder: ATTACHED, name: `${name}.pdf` });
+    const copy = doc('d1/laptop/copy.pdf', { folder: ATTACHED, name: clean.name });
+    const notice = doc('d1/office/notice.pdf', { folder: ATTACHED, name: 'Notice.pdf' });
+    const records = [marked, clean, copy, notice];
+    const mention = `See the clean draft ${clean.docId}.`;
+    const reply = { text: `${mention} [1]`, sources: [{ doc: notice.docId, page: 1 }] };
+    const s = setup(records, (call, turn) => turn === 1
+      ? { tool: 'folder', folder: 'Attachments' }
+      : turn === 2 && call.prompt.includes(mention) ? reply : { text: 'Finished.', sources: [] }, {
+      // Fit the excerpt and its citation, but leave out the longer path for the unavailable file.
+      compactAt: 330,
+      reads: () => reply,
+      docs: {
+        attachedRoom: () => 'Attachments',
+        records: () => records,
+        wanted: async (_deal, ids) => [marked, copy, notice]
+          .filter((rec) => ids.includes(rec.docId))
+          .map((rec) => ({ docId: rec.docId, name: rec.name, read: () => new Uint8Array() })),
+      },
+    });
+    const answer = await s.ai.answer(ask('Review the attached draft marks'));
+    expect(s.turns[1]?.prompt).toContain(mention);
+    expect(s.turns[1]?.prompt).not.toContain(`(id: ${clean.docId})`);
+    expect(answer).toMatchObject({
+      ok: true, value: { text: expect.stringContaining(mention), sources: [{ docId: notice.docId }] },
+    });
+  });
+
   it('retries an unavailable attachment by handle when its displayed path is shared', async () => {
     const recs = ['office', 'laptop'].map((install) =>
       doc(`d1/${install}/file.pdf`, { folder: ATTACHED, name: 'SPA.pdf' }));

@@ -9,7 +9,7 @@ import type { DocRecord } from './documents';
 import type { AgentKit, AgentQuestion, DealDoc, Run, Sent } from './agentKit';
 import { oneLine } from './agentPrompts';
 import { questionIdsIn } from './qaRow';
-import { docHandle, listedDocumentPath } from './recordIds';
+import { docHandle, listedDocumentPath, recordIdsIn } from './recordIds';
 import { batchesOf, sameDoc } from './agentBatches';
 import { isObject, readJson } from './lenient';
 
@@ -129,6 +129,16 @@ export class AgentRun {
     if (!this.formattedHandles.size) return;
     for (const [, handle] of text.matchAll(/ \(id: ([^)]+)\)/g)) {
       if (this.formattedHandles.has(handle)) this.listedHandles.add(handle);
+    }
+  }
+
+  /** A fitted folder excerpt may mention a batch's listed handle without its path (#1685). */
+  noteExcerptHandles(text: string): void {
+    if (!this.formattedHandles.size) return;
+    const mentioned = new Set(recordIdsIn(text));
+    for (const handle of this.formattedHandles) {
+      const docId = handle.slice(handle.lastIndexOf('/') + 1);
+      if (mentioned.has(docId) && (!this.spansDeals || text.includes(handle))) this.listedHandles.add(handle);
     }
   }
 
