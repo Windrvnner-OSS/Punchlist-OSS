@@ -1,3 +1,4 @@
+import { asData } from './documentData';
 /** What `reword` asks for a part of a checklist, its items numbered per prompt as they carry no ids (#1162). */
 export function rewordPrompt(part: string[]): string {
   const intro = ['These are items of a due diligence checklist for project-finance deals. Each will be checked',
@@ -7,5 +8,5 @@ export function rewordPrompt(part: string[]): string {
     'one plain sentence saying what must be true. Leave out every item that reads well already.'].join(' ');
   const items = part.map((t, n) => `${n + 1}: ${t.replace(/\s+/g, ' ')}`).join('\n');
   const shape = 'Reply as JSON: {"items": [{"n": 3, "text": "…"}]}';
-  return `${intro}\n${items}\n\n${asking}\n${shape}`;
+  return `${intro}\n${asData(items)}\n\n${asking}\n${shape}`;
 }

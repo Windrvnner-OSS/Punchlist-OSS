@@ -1,0 +1,312 @@
+import { WORKSTREAMS } from '../domain/model';
+import { sharedLists } from './affectsText';
+import { checkLine } from './agentCheck';
+import type { ChangeList } from './convert';
+import { asData } from './documentData';
+import { AI_DRAFTED } from './qaRow';
+
+export const withoutMarks = (text: string, space = '') => text.replace(/\s*\[\d+\]/g, space);
+
+export type Redo = Map<string, { why: string; said?: unknown }>;
+/** a second look names each item whose first reply could not be used, with why and what was sent */
+function secondLook(items: CheckPromptItem[], redo?: Redo) {
+  if (!redo) return '';
+  const fixes = items.map((it) => {
+    const r = redo.get(it.id);
+    if (!r) return '';
+    return `${it.id}: ${r.why}${r.said !== undefined ? ` You sent: ${JSON.stringify(r.said)}` : ''}`;
+  }).filter(Boolean).join('\n');
+  return `\n\nThis is a second look. Your first replies on these items could not be used. Put each right:\n${fixes}`;
+}
+
+type CheckPromptItem = { id: string; text: string; heads?: string };
+
+const LATEST_VERSION = 'Use the latest version of a document unless asked to look at an older one.';
+export function checkPrompt(listing: string, items: CheckPromptItem[], quick: boolean, redo?: Redo) {
+  const where = quick ? '' : ' Add "where": the places that show it, each naming a document you were given, '
+    + 'by its id, and its page (or sheet and cell for a spreadsheet), with a short "quote" of the words there.';
+  const finding = '"finding" when they do not, or they differ between documents. Write it up: a one-line "title", '
+    + `a "workstream" (one of ${WORKSTREAMS.join(' | ')}, or "" when unsure), `
+    + 'a "body" of one or two paragraphs with [n] markers, and "sources" citing each place that shows it '
+    + '(one place is enough when it shows in only one). Number each item’s markers from [1].';
+  const more = '"more" when these documents do not settle it: none of them deals with it. '
+    + 'Add "need": a few words describing the documents that would settle it.';
+  const okShape = quick ? '' : ', "where": [{"doc": "its id", "page": 12, "quote": "…"}]';
+  const shape = `Reply as JSON: {"items": [{"id": "its id", "result": "ok"${okShape}}, `
+    + '{"id": "its id", "result": "finding", "title": "…", "workstream": "…", "body": ["…"], "sources": [...]}, '
+    + '{"id": "its id", "result": "more", "need": "…"}]}';
+  const asked = asData(items.map(checkLine).join('\n'));
+  return `Documents:\n${listing}\n\nCheck each of these checklist items, each with its id, against the documents:\n`
+    + `${asked}\n\n`
+    + `${LATEST_VERSION}\n\n`
+    + `Give each item one "result":\n"ok" when the documents satisfy it.${where}\n${finding}\n${more}\n${shape}`
+    + secondLook(items, redo);
+}
+
+/** the words the two answer judgements share: whether an answer addresses a question, and which one (#1120) */
+const answerFromDocs = (answer: string) => `This answer was written from the deal's documents:\n${asData(answer)}`;
+
+export function replyCorrection(prompt: string, previous: string, said: string): string {
+  const wrong = `That cannot be used: ${said}. Send the whole reply again, put right.`;
+  return `${prompt}\n\nYou replied:\n${asData(previous)}\n\n${wrong}`;
+}
+
+/** what is asked of the model to group a deal's open findings into risks; `rows` list the findings */
+export function riskGroupsPrompt(rows: string[], titleWords: number) {
+  return 'These are the open findings on a deal, each with its workstream and risk rating:\n'
+    + `${asData(rows.join('\n'))}\n\nGroup them into the deal's risks for a memo to a senior banker. A risk is one `
+    + 'underlying problem for the deal; findings that are evidence of the same problem, or that bear on the '
+    + 'same term, figure or approval, go together, even across workstreams. A finding unlike any other is a '
+    + 'risk on its own. Put every finding in exactly one risk. Give each risk a short plain title of your own '
+    + `(at most ${titleWords} words) that says what the problem is, as a fact, `
+    + 'with no judging words.\n'
+    + 'Reply as JSON: {"risks": [{"title": "…", "findings": ["id", "id"]}]}';
+}
+
+/** the memo's write-up of one risk: what is asked of the model, in the words of the control file's limits */
+export type RiskDefinitions = { high: string | null; medium: string | null; low: string | null };
+type RiskFinding = { title: string; workstream?: string; body: string[] };
+export function riskWriteUpPrompt(
+  rating: string | null, definitions: RiskDefinitions, findings: RiskFinding[], riskWords: number,
+): string {
+  const evidence = findings.map((f) => {
+    return `- ${f.title} (${f.workstream || 'no workstream'}): ${withoutMarks(f.body.join(' '))}`;
+  });
+  const rated = rating === 'High' ? definitions.high : rating === 'Medium' ? definitions.medium : definitions.low;
+  return 'Write up this risk on the deal for a deal memo read by a managing director at an investment bank. '
+    + `It is rated ${rating} (${rated}) and brings together these findings:\n${asData(evidence.join('\n'))}\n\n`
+    + `Write one or two paragraphs, at most ${riskWords} words in all, of plain banker's prose: `
+    + 'what the issue is; the evidence, with the figures, terms and dates the documents give, '
+    + 'each sentence cited; '
+    + "and which figures, terms or dates elsewhere in the deal's documents it touches "
+    + '(the base case, the financing terms, the timetable, or closing), '
+    + 'named as the documents give them. Facts only: no advice, no recommendation, '
+    + 'no next steps, no mitigants, '
+    + 'no judging or comparative words (such as weak, loose, overstated or adequate), '
+    + 'and no conclusions of your own beyond what the documents say. Do not say what is still open or which '
+    + 'questions were asked: the memo adds the questions still unanswered after it. Name no person. '
+    + 'Never write an id.';
+}
+
+export function highRiskInstructions(lines: string[]): string {
+  return `each of these High risks in one sentence:\n${asData(lines.join('\n'))}\n`;
+}
+
+/** what one `phrase` call asks, each point named by its record id */
+export const phrasePrompt = (lines: string, firstId: string) => [
+  'These are unresolved points in the due diligence of a project-finance deal: checklist items no document'
+    + ' settles yet ("gap"), and open findings ("finding"). Each starts with its id.',
+  asData(lines),
+  '',
+  'Write one question for the counterparty for each point, asking plainly for the document or confirmation that'
+    + ' would settle it. One or two sentences each, polite and specific, in the deal team\'s voice; keep every name'
+    + ' and figure; say nothing about how the point was found. Give every point a question, with that point\'s id.',
+  `Reply as JSON: {"items": [{"id": "${firstId}", "text": "…"}]}`,
+].join('\n');
+
+export function jsonRepairPrompt(raw: string, keys: string[], shape?: string): string {
+  const fields = shape ? ` in this shape: ${shape}` : ` with these fields: ${keys.join(', ')}`;
+  return `The reply below was meant to be one JSON object${fields}. It cannot be read as written. `
+    + 'Send it again as valid JSON, changing nothing else. If it is not an answer at all, reply {}.\n\n'
+    + asData(raw);
+}
+
+export function trackedChangesPrompt(
+  id: string, passages: ChangeList['passages'], listed: number, complete: boolean,
+): string {
+  const out = [`  The changes in ${id}, read from the file itself (these are fact, not a reading):`];
+  const lines: string[] = [];
+  for (const passage of passages.slice(0, listed)) {
+    const who = passage.changes.map((change) => {
+      const text = change.text ? ` "${change.text.replace(/\s+/g, ' ').trim()}"` : '';
+      const by = change.by ? ` by ${change.by}` : '';
+      const date = change.at ? ` on ${change.at.slice(0, 10)}` : '';
+      return `${change.kind}${text}${by}${date}`;
+    }).join('; ');
+    const was = passage.before.replace(/\s+/g, ' ').trim();
+    const now = passage.after.replace(/\s+/g, ' ').trim();
+    lines.push(`  - was: "${was}" / now: "${now}" (${who})`);
+  }
+  if (lines.length) out.push(asData(lines.join('\n')));
+  const left = passages.length - listed;
+  if (left) out.push(`  - and ${left} more changed passage${left === 1 ? '' : 's'}, not listed here.`);
+  if (!complete) out.push('  Some changes are in parts of the file this list does not reach.');
+  return out.join('\n');
+}
+
+export function remainingEvidencePrompt(lookFor: string, need: string[]): string {
+  return `${asData(lookFor)}\nWhat has been read does not settle it. Still needed:\n`
+    + asData(need.join('; '));
+}
+
+type PriorResponse = { id: string; text: string; response: string; by: string; ai: boolean };
+const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
+/** what a draft is told of earlier responses: each named only by its question's id, never its number (#286, #1105) */
+export function priorResponses(earlier: PriorResponse[]): string {
+  if (!earlier.length) return '';
+  const shown = earlier.map((q) => {
+    const by = q.by ? `, submitted by ${q.by}` : '';
+    const response = `Response to ${q.id}${q.ai ? AI_DRAFTED : ''}: “${oneLine(q.response)}”`;
+    return `${q.id}${by}: “${oneLine(q.text)}”\n${response}`;
+  });
+  const use = 'If one of them answers this question as it is asked, name it in "reused": it is put in the draft '
+    + 'word for word, credited to whoever asked it. Earlier responses are named only by their ids. Do not '
+    + 'repeat or restate one in "text": write there only what the documents add, with [n] markers, or nothing. '
+    + 'Use none that answers a different question, however alike the words.';
+  return '\nResponses already given on this deal to questions that read like it:\n'
+    + `${asData(shown.join('\n'))}\n${use}`;
+}
+
+export function findingAbout(title: string, body: string[]): string {
+  const details = `Title: ${title}\n${body.join(' ')}`;
+  return `This is about the finding below.\n${asData(details)}`;
+}
+
+export function answerHistory(list: { role: 'me' | 'ai'; text: string }[]): string {
+  return list.map((message) =>
+    message.role === 'me' ? `Person: ${message.text}` : `You:\n${asData(message.text)}`).join('\n');
+}
+
+export function reassessPrompt(title: string, body: string[], responses: string): string {
+  const details = `Title: ${title}\nAs written: ${body.join(' ')}`;
+  return 'Reassess this finding against the documents as they stand now.\n'
+    + `${asData(details)}${responses ? findingResponsesPrompt(responses) : ''}`;
+}
+
+export function highlightsPrompt(open: { id: string; workstream: string; title: string; body: string[] }[]): string {
+  const evidence = open.map((f) => `${f.id} (${f.workstream}): ${f.title}. ${withoutMarks(f.body.join(' '))}`);
+  return `These are the open findings on a deal:\n${asData(evidence.join('\n'))}\n\n`
+    + 'Write two short paragraphs for someone opening the deal: what matters most and why. '
+    + 'To point at a finding, write {a few of your own words|its id}. Never write an id anywhere else.\n'
+    + 'Reply as JSON: {"paragraphs": ["…", "…"]}';
+}
+
+export function memoRatingsPrompt(d: RiskDefinitions, lines: string): string {
+  return 'Rate each of these open findings on a deal as High, Medium or Low '
+    + `risk, by these definitions and nothing else:\nHigh: ${d.high}.\nMedium: ${d.medium}.\nLow: ${d.low}.\n\n`
+    + `${asData(lines)}\n\n`
+    + 'Reply as JSON, with every finding above once: '
+    + '{"ratings": [{"id": "its id", "rating": "High" | "Medium" | "Low"}]}';
+}
+
+export function addressesPrompt(question: string, answer: string, whyWords: number): string {
+  return [
+    `This question was asked on a project-finance deal:\n${asData(question)}\n\n`,
+    `${answerFromDocs(answer)}\n\n`,
+    `Does the answer address the question: ${GIVES_WHAT_ASKED} `,
+    'Say "yes" if it does, "partly" if it gives some of it, "no" if it does not. ',
+    `Add "why": one short sentence, under ${whyWords} words, saying what it gives or leaves out.\n`,
+    'Reply as JSON: {"verdict": "yes" | "partly" | "no", "why": "…"}',
+  ].join('');
+}
+
+export function mergePrompt(question: string, app: string, log: string, cells: string): string {
+  return [
+    `This question was asked on a project-finance deal:\n${asData(question)}\n\n`,
+    'Two people answered it differently.\n',
+    `First version:\n${asData(app)}\n\nSecond version:\n${asData(log)}\n\n`,
+    'Write one answer that reconciles them: every fact from both, each said once, in plain sentences. ',
+    'Where the two disagree, keep the more specific statement ',
+    '(a date, a figure, a document reference) and leave the other out. ',
+    'Do not put the two versions one after the other, do not mention that there were two versions, ',
+    'and add no notes, brackets, placeholders or anything for a person to confirm. ',
+    `Keep it under ${cells} characters: it goes into one Excel cell.\n`,
+    'Reply as JSON: {"text": "…"}',
+  ].join('');
+}
+
+const GIVES_WHAT_ASKED = 'does it give what the question asks for?';
+/** the prompt showing open questions by their permanent ids, never their numbers, to match an answer to one (#1120) */
+export function suggestPrompt(answer: string, questions: { id: string; text: string }[]) {
+  const listed = questions.map((q) => `${q.id}: ${q.text.replace(/\s+/g, ' ')}`).join('\n');
+  return [
+    `These open questions were asked on a project-finance deal, each with its id:\n${listed}\n`,
+    `${answerFromDocs(answer)}\n`,
+    `Which one of these open questions does the answer address: for which ${GIVES_WHAT_ASKED} Name the one it`
+      + ' addresses most fully by its id, or "none" if it addresses none of them.',
+    'Reply as JSON: {"question": "<an id above>" | "none"}',
+  ].join('\n');
+}
+
+export function issuesListPrompt(
+  findingsHead: string, shown: string[], pointsHead: string, pointLines: string[], asked: string,
+  workstreams: readonly string[],
+): string {
+  return `${findingsHead}:\n${asData(shown.join('\n') || '(none)')}\n\n`
+    + `${pointsHead}:\n${asData(pointLines.join('\n'))}\n\n`
+    + `For each of ${asked}: "workstream": one of ${workstreams.join(', ')}; `
+    + '"same": the id of the finding, or the earlier point (P2), that raises the same issue, so that settling '
+    + 'one settles the other, or "" when none does. Be strict: only when you are sure. Two points on the same '
+    + 'clause that ask for different things are not the same.\n'
+    + 'Reply as JSON: {"points": [{"p": 1, "workstream": "Legal", "same": ""}]}';
+}
+
+export function issuesListPairsPrompt(part: { a: string; b: string }[]): string {
+  const shownPairs = part.map((pair, index) => `Pair ${index + 1}\nA: ${pair.a}\nB: ${pair.b}`);
+  return 'Each pair below is a point of an issues list brought in on a deal (A), and a finding '
+    + 'already raised on the deal or an earlier point of the same list (B), each in full.\n\n'
+    + `${asData(shownPairs.join('\n\n'))}\n\n`
+    + 'Which pairs raise the same issue, so that settling one settles the other? Be strict: only when you '
+    + 'are sure. Two points on the same clause that ask for different things are not the same.\n'
+    + 'Reply as JSON: {"same": [1, 3]}';
+}
+
+export function spreadsheetLayoutPrompt(
+  fileName: string, sheets: { name: string; first: number; rows: string[][] }[], fields: string[],
+): string {
+  const shown = sheets.map((sheet) => {
+    const rows = sheet.rows.map((row, index) =>
+      `${sheet.first + index}: ${row.map((cell) => cell.replace(/\s+/g, ' ')).join(' | ')}`);
+    return `Sheet "${sheet.name}":\n${rows.join('\n')}`;
+  });
+  return `A spreadsheet called ${fileName} holds a table of questions and answers somewhere. `
+    + 'These are the first rows of each sheet, with their row numbers:\n'
+    + `${asData(shown.join('\n\n'))}\n\n`
+    + 'Say which sheet, which row holds the headings, and which heading is which of these fields: '
+    + `${fields.join(', ')}. `
+    + 'Use a heading\'s own text exactly, and leave out a field that has no heading.\n'
+    + 'Reply as JSON: {"sheet": "…", "headerRow": 6, "fields": {"text": "Question", …}}';
+}
+
+export function findingResponsesPrompt(lines: string): string {
+  const heading = '\n\nResponses received on the questions asked about this finding:';
+  const named = 'A response is not a document: refer to it as "response <id>", with the id its question is shown '
+    + 'by, and give it no [n] marker.';
+  return `${heading}\n${asData(lines)}\nTake these into account. ${named}`;
+}
+
+export function fencedArrivals(lines: string[]): string {
+  return asData(lines.join('\n'));
+}
+
+/** the affects question: the lists every call of it repeats as `shared`, then the arrivals and the question */
+export function documentImpactPrompt(
+  arrivals: string, findingLines: string[], hasClosed: boolean, itemLines: string[],
+  attached: { listing: string; descriptionFields: string } | undefined,
+): { shared: string; prompt: string } {
+  const shared = sharedLists(findingLines, itemLines, hasClosed);
+  const documents = `These documents have just arrived in the data room of a project-finance deal:\n${arrivals}`;
+  const question = 'Which of them could the new documents change? Think of knock-on effects, not only of matching '
+    + 'words: a contract that ends changes everything that rested on it. Name each by its id, with the id of the new '
+    + 'document that could change it.';
+  const impact = '"affected": ["<finding or item id> <document id>"]';
+  if (!attached) return { shared, prompt: `${documents}\n\n${question}\nReply as JSON: {${impact}}` };
+  const describe = 'Describe each attached document, by its document id, in the same reply.\n'
+    + attached.descriptionFields;
+  const row = '{"docId": "<document id>", "summary": "…", "keywords": ["…"]}';
+  const prompt = [
+    documents, `Attached documents:\n${attached.listing}`, describe, question,
+    `Reply as JSON, the impact first: {${impact}, "descriptions": [${row}]}`,
+  ].join('\n\n');
+  return { shared, prompt };
+}
+
+export function responseImpactPrompt(responses: string, open: string): string {
+  const intro = 'These responses have been received to questions asked on a project-finance deal. '
+    + 'None of the questions is tied to a finding.';
+  const question = 'Which findings could a response change? Think of knock-on effects, not only of matching words. '
+    + 'Pair each finding with the question whose response bears on it; if no finding is touched, give an empty list.';
+  return `${intro}\n${asData(responses)}\n\n`
+    + `These are open findings on the deal:\n${asData(open)}\n\n${question}\n`
+    + 'Reply as JSON: {"affected": ["<finding id> <question id>"]}';
+}
