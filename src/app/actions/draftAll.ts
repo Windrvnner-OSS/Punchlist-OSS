@@ -54,8 +54,8 @@ type Tally = { refused: Set<string>; skipped: Set<string> };
 /** The question as it is now when its turn comes, or nothing when a draft would no longer be right for it. */
 function stillToDraft(store: Store, dealId: string, question: Question, held: Held): Question | undefined {
   // a response typed or saved since the batch began is never replaced by a draft
-  const now = dealQuestions(store.get(), dealId).find((other) => other.id === question.id);
-  if (!now || !eligibleForDraft(now) || typingIn.has(question.id) || held(now)) return undefined;
+  const now = store.get().questions[question.id];
+  if (now?.dealId !== dealId || !eligibleForDraft(now) || typingIn.has(question.id) || held(now)) return undefined;
   return now;
 }
 
