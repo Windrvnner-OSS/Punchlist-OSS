@@ -202,6 +202,24 @@ and in-flight Store work, retires the heartbeat, closes the backend, and then re
 change waits for the old pair to close and the candidate to boot before saving the setting. If startup or
 saving fails, the keeper disposes the candidate and reopens the previous folder.
 
+The hosted catalog is exercised in-process with host-assigned desktop and outside contexts (#1739).
+Discovery describes the entries available in that context and shows that each reference field accepts a deal ID or name.
+It hides DeleteDeal's `seen` and AddDealItems' `fresh`. Dispatch refuses either field when supplied by a caller.
+Confirmation-bearing and file workflows are limited to the trusted desktop context. Follow-ups, inverses, and Undo
+controls remain behind their Store entry points. Neither host transport exposes catalog dispatch.
+
+Dispatch checks policy first, then the Store's sign-in guard for commands and actions that write. Canonical input
+validation takes precedence over a missing or ambiguous reference.
+An exact deal ID can select any loaded header. A name searches the person's deal list using the existing Project prefix
+and whitespace matching rules, and an ambiguous refusal lists every matching ID and original stored name. Direct read
+actions continue to match stored names exactly. Reference lookup uses deal headers. A command that needs deal records
+loads them after validation and rechecks sign-in before planning. Deal edits that can change checklist items use
+that preparation, while a rename uses the header. Read actions load through their existing workflows. Commands return
+their Store operation ID and any unchanged marker. Actions return their own data, including any receipts they produce.
+DeleteDeal keeps its typed-name check. The existing window confirmation workflow supplies the observed repository
+snapshot. Hosted confirmation is deferred. Hosted checklist additions keep Undo. Hosted draft batches skip
+remaining turns on sign-out, while the window batch waits for sign-in or Stop.
+
 Electron main and the renderer Store continue to start and reload through the existing desktop path.
 
 - `src/shell/bridge.ts` lists every method the sandboxed window may call. The preload authenticates an import path
