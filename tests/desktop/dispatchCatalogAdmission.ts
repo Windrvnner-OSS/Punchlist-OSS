@@ -7,6 +7,7 @@ import type { Item } from '../../src/domain/checklist';
 import type { Operation, Question } from '../../src/domain/model';
 import { resultValue } from '../../src/domain/result';
 import { id, noCatalogEffects, seedHeaders, withCatalogHost } from './dispatchCatalogFixture';
+import { processTimeout } from './hostLifecycleHarness';
 import { seed } from './hostLifecycleHarness';
 
 const desktop = { kind: 'desktop' } as const;
@@ -41,7 +42,7 @@ test('catalog cold edit rechecks sign-in before writing', async () => {
       vi.restoreAllMocks();
     }
   }, async (options) => { input = await seed(options); });
-});
+}, processTimeout);
 
 test('catalog cold technology swap writes both checklist changes with the deal edit', async () => {
   let dealId: string;
@@ -75,7 +76,7 @@ test('catalog cold technology swap writes both checklist changes with the deal e
       }
     }));
   });
-});
+}, processTimeout);
 
 const qaRow = {
   n: 7, text: 'Who signs?', askedBy: 'Counsel', workstream: 'Legal', priority: '', status: '',
@@ -105,7 +106,7 @@ test('catalog signed-out actions refuse before loads and writes', async () => {
       readOnly.mockRestore();
     }
   }), (options) => seedHeaders(options, ['Project Original'], 1));
-});
+}, processTimeout);
 
 test('catalog batch lets the host close after sign-out during the batch', async () => {
   let dealId: string;
@@ -138,7 +139,7 @@ test('catalog batch lets the host close after sign-out during the batch', async 
       await batch;
     }
   }, async (options) => { ({ dealId } = await seed(options)); });
-});
+}, processTimeout);
 
 test.each([outside, desktop])('catalog $kind addition keeps Undo', async (context) => {
   let dealId: string;
@@ -155,7 +156,7 @@ test.each([outside, desktop])('catalog $kind addition keeps Undo', async (contex
     const items = resultValue(await backend.repo.list('item', dealId));
     expect(items.map(({ envelope }) => envelope.data)).toMatchObject([{ text: input.items[0].text, off: true }]);
   }, async (options) => { ({ dealId } = await seed(options)); });
-});
+}, processTimeout);
 
 test.each([outside, desktop])('catalog $kind addition refuses the creation flag', async (context) => {
   let dealId: string;
@@ -166,4 +167,4 @@ test.each([outside, desktop])('catalog $kind addition refuses the creation flag'
       ok: false, error: { kind: 'invalid', fields: { fresh: expect.any(String) } },
     });
   }, async (options) => { ({ dealId } = await seed(options)); });
-});
+}, processTimeout);

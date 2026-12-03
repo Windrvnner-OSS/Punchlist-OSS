@@ -11,7 +11,7 @@ import * as lifecycle from '../../src/host/lifecycle';
 import * as runtime from '../../src/host/runtime';
 import type { RecordKind } from '../../src/domain/model';
 import { actor, id, noCatalogEffects, seedHeaders, seedWithDocument, withCatalogHost } from './dispatchCatalogFixture';
-import { seed } from './hostLifecycleHarness';
+import { processTimeout, seed } from './hostLifecycleHarness';
 
 const outside = { kind: 'outside' } as const;
 const desktop = { kind: 'desktop' } as const;
@@ -58,7 +58,7 @@ describe.each(cases)('catalog policy $name', ({ name, clients }) => {
         await expectCatalogPolicy(store, name, context, admitted);
       }
     }));
-  });
+  }, processTimeout);
 });
 
 async function expectCatalogPolicy(store: Store, name: string, context: catalog.CallContext, admitted: boolean) {
@@ -83,7 +83,7 @@ test('catalog policy lists each entry once and keeps confirming calls away from 
   expect(catalog.CATALOG.filter(({ confirms }) => confirms).map(({ name }) => name).sort())
     .toEqual([...confirming, 'UndoLastImport'].sort());
   for (const module of [runtime, lifecycle]) expect(module).not.toHaveProperty('dispatchCatalog');
-});
+}, processTimeout);
 
 test('catalog policy selects exactly the commands that prepare deal records', () => {
   const required = [
@@ -96,7 +96,7 @@ test('catalog policy selects exactly the commands that prepare deal records', ()
   const actual = [...catalogPolicy].filter(([, policy]) => policy.loadRecords);
   expect(actual.map(([name, policy]) => [name, policy.loadRecords]).sort())
     .toEqual([...required.map((name) => [name, true]), ['EditDeal', 'checklistEdit']].sort());
-});
+}, processTimeout);
 
 test('catalog policy refuses unknown, inherited, internal and Undo names without reading input', async () => {
   const request = {
@@ -111,7 +111,7 @@ test('catalog policy refuses unknown, inherited, internal and Undo names without
       });
     }
   }
-});
+}, processTimeout);
 
 test('catalog lookup reports every original spelling among 200 deals without loading records', async () => {
   const names = ['Project Kestrel Ridge', 'Project Kestrel  Ridge', 'Project Kestrel\u00a0Ridge'];
@@ -132,7 +132,7 @@ test('catalog lookup reports every original spelling among 200 deals without loa
     }),
     (options) => seedHeaders(options, [...onList, names[0]], 200),
   );
-});
+}, processTimeout);
 
 test('catalog lookup honors own IDs, membership and original name spelling', async () => {
   const names = ['Project  Unique', 'Project', `Project ${id(3)}`, 'Project Off list'];
@@ -154,7 +154,7 @@ test('catalog lookup honors own IDs, membership and original name spelling', asy
     }),
     (options) => seedHeaders(options, names, 3),
   );
-});
+}, processTimeout);
 
 type Schema = {
   properties?: Record<string, Record<string, unknown>>;
@@ -193,7 +193,7 @@ test('catalog discovery widens exactly the reference slots and omits internal fi
       expect(inputSchema, name).toEqual(expectedSchema(inputSchemaOf(entry), name));
     }
   }
-});
+}, processTimeout);
 
 test('catalog admission reports canonical validation failures ahead of unresolved references', async () => {
   await withCatalogHost(
@@ -209,7 +209,7 @@ test('catalog admission reports canonical validation failures ahead of unresolve
     }),
     (options) => seedHeaders(options, ['Project Shared', 'Project Shared'], 2),
   );
-});
+}, processTimeout);
 
 async function expectCanonicalFailures(store: Store) {
   const failures = [
@@ -243,7 +243,7 @@ test('catalog admission keeps missing and non-string input and the literal firm-
       expect(await dispatchCatalog(store, { name: 'GetDeal', input: invalid }, outside)).toEqual(direct);
     }
   }));
-});
+}, processTimeout);
 
 test('catalog Ask with no deal reference uses the signed-in person’s deal list', async () => {
   await withCatalogHost(async (host) => {
@@ -260,7 +260,7 @@ test('catalog Ask with no deal reference uses the signed-in person’s deal list
       answer.mockRestore();
     }
   }, (options) => seedHeaders(options, ['Project Mine', 'Project Off List'], 1));
-});
+}, processTimeout);
 
 test('catalog admission checks sign-in after policy and before validation or lookup', async () => {
   await withCatalogHost((host, _options, service) => noCatalogEffects(host, async (store) => {
@@ -283,7 +283,7 @@ test('catalog admission checks sign-in after policy and before validation or loo
       readOnly.mockRestore();
     }
   }));
-});
+}, processTimeout);
 
 function refuseDealRecords(backend: Parameters<typeof runtime.hostServices>[0]) {
   const list = backend.repo.list.bind(backend.repo);
@@ -312,7 +312,7 @@ test('catalog admission refuses a cold command before planning when its records 
       transaction.mockRestore();
     }
   }, async (options) => { edit = await seed(options); }, refuseDealRecords);
-});
+}, processTimeout);
 
 test.each([
   { name: 'DeleteDeal', fields: { typedName: ' Project   Original ' }, resultKind: 'tombstone' as const },
@@ -327,7 +327,7 @@ test.each([
     ? { name: 'Project Revised' }
     : { title: 'Project Original', kind: 'deal' });
   expect(await run(true)).toEqual(direct);
-});
+}, processTimeout);
 
 async function withHeaderCommand(viaCatalog: boolean, name: string, input: object, kind: RecordKind) {
   return withCatalogHost(async (host) => {
@@ -368,7 +368,7 @@ test('catalog DeleteDeal requires the typed prefix and case and refuses a suppli
     }),
     (options) => seedHeaders(options, ['Project Original'], 1),
   );
-});
+}, processTimeout);
 
 test.each([
   { name: 'UseAsResponse', context: desktop, fields: { text: '  From chat.  ' } },
@@ -393,7 +393,7 @@ test.each([
     expect(audit.find((entry) => entry.opId === result.opId)?.actor).toBe(actor);
     if (name === 'EditQuestionField') await unchangedAndUndo(host, { name, input }, result.opId, questionId);
   }, async (options) => { seedInput = await seed(options); });
-});
+}, processTimeout);
 
 async function unchangedAndUndo(
   host: lifecycle.RunningHost, request: { name: string; input: unknown }, opId: string, questionId: string,
@@ -442,7 +442,7 @@ test.each([
         .toMatchObject({ ok: false, error: { kind: 'notFound' } });
     }, questionId);
   }, async (options) => { input = await seedWithDocument(options); });
-});
+}, processTimeout);
 
 test('catalog ApplyQaImport returns its operation and audits the signed-in actor', async () => {
   await withCatalogHost(async (host) => {
@@ -462,4 +462,4 @@ test('catalog ApplyQaImport returns its operation and audits the signed-in actor
       actor, kind: 'created', opId: data.opId, recordId: created.id,
     }));
   }, (options) => seedHeaders(options, ['Project Original'], 1));
-});
+}, processTimeout);
