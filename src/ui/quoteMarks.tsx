@@ -1,4 +1,3 @@
-import type { ComponentChildren } from 'preact';
 import { showTip, hideTip } from './tip';
 
 /**
@@ -12,12 +11,12 @@ export function UnconfirmedMark() {
     onMouseLeave={(e) => hideTip(e.currentTarget as HTMLElement)} />;
 }
 
-/** A sentence the documents do not support, in the faintest ink; hovering says so. */
-export function AbsentText({ text, children }: { text: string; children?: ComponentChildren }) {
+/** Text the documents do not support, in the faintest ink; hovering says so. */
+export function AbsentText({ text }: { text: string }) {
   const words = 'Not found in the documents read';
   return <span class="absent" tabIndex={0} aria-label={`${text} ${words}`}
     onFocus={(e) => showTip(e.currentTarget as HTMLElement, words, 200)}
     onBlur={(e) => hideTip(e.currentTarget as HTMLElement)}
     onMouseEnter={(e) => showTip(e.currentTarget as HTMLElement, words, 200)}
-    onMouseLeave={(e) => hideTip(e.currentTarget as HTMLElement)}>{children ?? text}</span>;
+    onMouseLeave={(e) => hideTip(e.currentTarget as HTMLElement)}>{text}</span>;
 }

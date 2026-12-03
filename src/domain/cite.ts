@@ -33,12 +33,21 @@ function* sentenceCuts(body: string, boundary: RegExp, numberedClauses = false):
   }
 }
 
+/** A finding link in a brief, "{phrase|f_…}": the phrase is group 1 and the finding's id group 2. */
+export const FINDING_LINKS = /\{([^|}]+)\|(f_[0-9A-Z]{26})\}/g;
+
 /** Leading space belongs to the text before the last sentence, so a link never starts with a gap. */
 function lastSentence(text: string): [string, string] {
   const lead = /^\s*/.exec(text)![0];
   const body = text.trim();
+  const links = body.matchAll(FINDING_LINKS);
+  let link = links.next().value;
   let cut = 0;
-  for (const end of sentenceCuts(body, /[.;!?]["’”)\]]?\s+/g)) cut = end;
+  for (const end of sentenceCuts(body, /[.;!?]["’”)\]]?\s+/g)) {
+    // The whole link must stay together for the brief renderer.
+    while (link && link.index + link[0].length <= end) link = links.next().value;
+    if (!link || end <= link.index) cut = end;
+  }
   return [body ? lead + body.slice(0, cut) : '', body.slice(cut)];
 }
 

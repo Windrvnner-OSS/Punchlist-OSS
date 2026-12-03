@@ -1,4 +1,4 @@
-import { briefParts, scopeHash, withoutFindingLinks } from '../app/conversations';
+import { briefParts, scopeHash } from '../app/conversations';
 import { Fragment, type ComponentChildren } from 'preact';
 import { onListText, OnListMark } from './issuesList';
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
@@ -53,19 +53,15 @@ export const findingHref = (f: { dealId: string; id: string }) =>
 /** Render the annotations on each sentence of an answer or finding. */
 export function Cited({ text, sources, onOpen, whole, onMore, renderText }: {
   text: string; sources: Source[]; onOpen?: (s: Source) => void; whole?: boolean; onMore?: () => void;
-  renderText?: (text: string) => ComponentChildren;
+  renderText?: (text: string, absent?: true) => ComponentChildren;
 }) {
   // Text with sources but no markers is supported by all of them.
   if (whole && sources.length) {
     return <Ref text={text} sources={sources} onOpen={onOpen ? () => onOpen(sources[0]) : undefined} onMore={onMore} />;
   }
   return <>{citedPassages(text, sources).map(({ text: phrase, sources: cited, absent }, i) => {
-    if (absent) {
-      return <AbsentText key={i} text={renderText ? withoutFindingLinks(phrase) : phrase}>
-        {renderText?.(phrase)}
-      </AbsentText>;
-    }
-    if (!cited.length) return <span key={i}>{renderText ? renderText(phrase) : phrase}</span>;
+    if (absent && !renderText) return <AbsentText key={i} text={phrase} />;
+    if (!cited.length) return <span key={i}>{renderText ? renderText(phrase, absent) : phrase}</span>;
     return <Ref key={i} text={phrase} sources={cited}
       onOpen={onOpen ? () => onOpen(cited[0]) : undefined} onMore={onMore} />;
   })}</>;
@@ -111,11 +107,11 @@ export function Brief({ paragraphs, onFinding, marked }: {
   paragraphs: string[]; onFinding?: (finding: Finding) => void; marked?: string;
 }) {
   const { findings } = useAppState();
-  const renderText = (text: string) => briefParts(text).map((part, index) => {
-    if (typeof part === 'string') return <span key={index}>{part}</span>;
-    const finding = findings[part[2]];
-    if (!finding) return <span key={index}>{part[1]}</span>;
-    return <BriefLink key={index} text={part[1]} finding={finding} marked={marked} onFinding={onFinding} />;
+  const renderText = (text: string, absent?: true) => briefParts(text).map((part, index) => {
+    const words = typeof part === 'string' ? part : part[1];
+    const finding = typeof part === 'string' ? undefined : findings[part[2]];
+    if (finding) return <BriefLink key={index} text={words} finding={finding} marked={marked} onFinding={onFinding} />;
+    return absent ? <AbsentText key={index} text={words} /> : <span key={index}>{words}</span>;
   });
   return <>{paragraphs.map((paragraph, index) => (
     <p key={index}><Cited text={paragraph} sources={[]} renderText={renderText} /></p>

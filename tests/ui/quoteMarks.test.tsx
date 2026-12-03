@@ -53,11 +53,16 @@ const dealId = 'd1';
 const at = '2026-01-01T00:00:00.000Z';
 const finding = { id: findingId, title: 'The margin', sources: [] };
 
-function shownAnswer(text: string, scope: Scope) {
+function shownAnswer(text: string, scope: Scope, findingSources: ReturnType<typeof source>[] = []) {
   const host = document.createElement('div');
   const answerStore = {
     ...store,
-    get: () => ({ deals: { [dealId]: { id: dealId } }, ui: {}, findings: { [findingId]: finding } }),
+    get: () => ({
+      cached: {},
+      deals: { [dealId]: { id: dealId } },
+      ui: {},
+      findings: { [findingId]: { ...finding, sources: findingSources } },
+    }),
   } as unknown as Store;
   render(
     <StoreContext.Provider value={answerStore}>
@@ -86,11 +91,26 @@ it('shows the absence tooltip on a source-free answer across deals', () => {
   }
 });
 
-it('shows absence and keeps finding links in a source-free deal answer', () => {
-  const text = `See the finding. The reset date in {the margin|${findingId}} is unknown. [absent]`;
+it('renders a finding link that spans a sentence break before an absence marker', () => {
+  const text = `See {Revenue fell. Margins too|${findingId}} here. [absent] Next.`;
   const host = shownAnswer(text, { kind: 'deal', dealId });
-  expect(host.querySelector('.absent')?.textContent?.trim()).toBe('The reset date in the margin is unknown.');
-  expect(host.querySelector('.absent .rb')?.textContent).toBe('the margin');
+  expect(host.querySelector('[role="button"].rb')?.textContent).toBe('Revenue fell. Margins too');
+  expect(host.querySelector('p')?.textContent).toBe('See Revenue fell. Margins too here. Next.');
+});
+
+it('gives absent text and a finding link separate tooltip triggers in a deal answer', () => {
+  const text = `See the finding. The reset date in {the margin|${findingId}} is unknown. [absent]`;
+  const host = shownAnswer(text, { kind: 'deal', dealId }, [source()]);
+  const link = host.querySelector('.ref .rb[role="button"][tabindex="0"]');
+  expect(link?.textContent).toBe('the margin');
+  expect(link?.closest('.absent')).toBeNull();
+  expect(link?.parentElement?.querySelector('.pop[role="tooltip"]')).toBeTruthy();
+  const absent = [...host.querySelectorAll('.absent[tabindex="0"]')];
+  expect(absent.map((part) => part.textContent)).toEqual(['The reset date in ', ' is unknown.']);
+  expect(absent.map((part) => part.getAttribute('aria-label'))).toEqual([
+    'The reset date in  Not found in the documents read',
+    ' is unknown. Not found in the documents read',
+  ]);
   expect(host.textContent).not.toContain('[absent]');
 });
 

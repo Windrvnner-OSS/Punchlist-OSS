@@ -134,6 +134,15 @@ describe('required sentence citations', () => {
     expect(withoutMarkers(text, 0)).toBe('The reset date is unknown.');
   });
 
+  it('keeps a finding link intact when splitting out an absent sentence', () => {
+    const phrase = 'See {Revenue fell. Margins too|f_01HZZZZZZZZZZZZZZZZZZZZZZZ} here.';
+    expect(splitCited(`Earlier. ${phrase} [absent] Next.`, 0)).toEqual([
+      { text: 'Earlier. ', refs: [] },
+      { text: phrase, refs: [], absent: true },
+      { text: ' Next.', refs: [] },
+    ]);
+  });
+
   it.each([undefined, '   '])('reports a source with a missing or blank quote (%s)', (quote) => {
     expect(sentenceProblems('The margin is 3.5%. [1][2]', [source, { ...source, quote }])).toEqual([
       expect.stringMatching(/Sentence 1.*The margin is.*source 2.*quote/),
