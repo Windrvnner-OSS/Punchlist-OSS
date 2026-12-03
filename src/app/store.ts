@@ -20,7 +20,8 @@ import { changedElsewhere } from './changedElsewhere';
 import { checkRecordAfter } from './checkRecord';
 import { planContextOf } from './planContext';
 import { overLimit, TOO_LONG } from '../domain/importExport';
-import type { Command, Plan, PlanCtx } from './command';
+import { commandParseFailure, type Command, type Plan, type PlanCtx } from './command';
+import { admissionFailure, prepareHostedCommand, type BeforePlanning } from './hostAdmission';
 import { firstReadableVersionData } from '../domain/versions';
 import { noteWithCopies, resultsOf, schemaOfKind } from './storeRecords';
 import { settleChecklistFilter } from './checklistView';
@@ -128,8 +129,6 @@ const fieldRecord = (input: unknown) => { const i = (input ?? {}) as { questionI
 const jumped = (was: number | undefined, now: number | undefined) => was !== undefined && now !== undefined && now !== was && now !== was + 1;
 /** failures in which nothing was wrong with the change itself: it could not be written, and can be once what was in the way is gone */
 const UNWRITTEN = new Set<Failure['kind']>(['unreachable', 'failed', 'storageFull']);
-/** what the app records for itself, which goes on while read-only: indexing progress and the Q&A log's file and exports */
-const SIGNED_OUT_OK = new Set(['RecordIndexingProgress', 'RecordQaLogExport', 'KeepQaLog', 'SetQaLogFolder']);
 /** commands a field on screen saves through: when one fails, the field itself is marked "Not saved" */
 const FIELD_SAVES = new Set(['EditQuestionField', 'SetResponse', 'EditDeal', 'EditFinding']);
 /**
@@ -384,26 +383,26 @@ export class Store {
   releaseToasts() { if (!this.toastsHeld) return; this.toastsHeld = false; for (const t of this.state.ui.toasts) if (!t.sticky) this.armToast(t.id); }
 
   // ---- dispatch -----------------------------------------------------------
-  dispatch<I, In>(command: Command<I, In>, rawInput: In, opts: DispatchOptions = {}) {
-    return this.dispatchAction(command, rawInput, opts);
+  dispatch<I, In>(command: Command<I, In>, rawInput: In, opts?: DispatchOptions, beforePlanning?: BeforePlanning<I>) {
+    return this.dispatchAction(command, rawInput, opts, beforePlanning);
+  }
+
+  commandAdmission(name: string, opts: DispatchOptions = {}) {
+    const failure = admissionFailure(this.readOnly(), name, opts.system);
+    if (failure) return this.refuse(failure, opts);
   }
 
   private async dispatchAction<I, In>(
-    command: Command<I, In>, rawInput: In, opts: ExecuteOptions = {},
+    command: Command<I, In>, rawInput: In, opts: ExecuteOptions = {}, beforePlanning?: BeforePlanning<I>,
   ): Promise<Result<{ opId: string; unchanged?: boolean }>> {
-    // read-only while nobody is signed in to Intelligence: no new change is made. The screens show what cannot be used as
-    // off; this is the one place that holds for all of them. The app's own record keeping goes on (SIGNED_OUT_OK).
-    const ro = this.readOnly();
-    if (ro && !opts.system && !SIGNED_OUT_OK.has(command.name)) {
-      return this.refuse(signedOut(ro), opts);
-    }
+    const refused = this.commandAdmission(command.name, opts);
+    if (refused) return refused;
     const parsed = command.input.safeParse(rawInput);
-    if (!parsed.success) {
-      const fields: Record<string, string> = {};
-      for (const i of parsed.error.issues) fields[i.path.join('.')] = i.message;
-      return fail({ kind: 'invalid', message: parsed.error.issues[0]?.message ?? 'Invalid input', fields });
-    }
+    if (!parsed.success) return commandParseFailure(parsed.error);
     const input = parsed.data;
+    const prepared = beforePlanning && await prepareHostedCommand(input, beforePlanning,
+      () => this.commandAdmission(command.name, opts));
+    if (prepared) return prepared;
     // A change that gives a question its number waits for the deal's questions to be loaded: numbered before then,
     // it would take a number an existing question already holds. This comes before the in-progress check,
     // so a second press while the deal loads is still turned away.

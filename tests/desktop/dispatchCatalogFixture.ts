@@ -1,0 +1,95 @@
+import { expect, vi } from 'vitest';
+import type { Store } from '../../src/app/store';
+import { composeBackend } from '../../src/backend/compose';
+import { StandInService } from '../../src/backend/service';
+import { Deal, firstMember } from '../../src/domain/model';
+import { ok, resultValue } from '../../src/domain/result';
+import { startHost, type RunningHost } from '../../src/host/lifecycle';
+import { hostServices, type StoreServices } from '../../src/host/runtime';
+import { FA } from '../backend/docsKit';
+import { base, fixture, seed } from './hostLifecycleHarness';
+
+export const actor = 'Catalog analyst';
+export const id = (index: number) => `d_${String(index).padStart(26, '0')}`;
+const at = new Date(base).toISOString();
+
+export async function withCatalogHost<T>(
+  work: (host: RunningHost, options: ReturnType<typeof fixture>, service: StandInService) => Promise<T>,
+  prepare?: (options: ReturnType<typeof fixture>) => Promise<unknown>,
+  services: (backend: ReturnType<typeof composeBackend>) => StoreServices = hostServices,
+) {
+  const options = fixture();
+  const service = new StandInService(() => '', actor);
+  const originalOptions = options.backendOptions.getMockImplementation()!;
+  options.backendOptions.mockImplementation((folder) => ({ ...originalOptions(folder), service }));
+  try {
+    await prepare?.(options);
+    const host = resultValue(await startHost({ ...options, storeServices: services }));
+    try {
+      return await work(host, options, service);
+    } finally {
+      await host.close();
+    }
+  } finally {
+    options.clean();
+  }
+}
+
+export async function seedHeaders(options: ReturnType<typeof fixture>, names: string[], onList: number) {
+  const backend = composeBackend(options.backendOptions(options.folder));
+  try {
+    const deals = names.map((name, index) => Deal.parse({ id: id(index), name, rev: 0, createdAt: at, updatedAt: at }));
+    const members = deals.slice(0, onList).map((deal) => firstMember(deal.id, actor, at));
+    const writes = [
+      ...deals.map((deal) => ({ kind: 'deal' as const, id: deal.id, data: deal, expectedRev: null })),
+      ...members.map((member) => ({ kind: 'member' as const, id: member.id, data: member, expectedRev: null })),
+    ];
+    resultValue(await backend.repo.transaction({
+      writes,
+      index: { dealId: '_', add: writes.map(({ kind, id }) => ({ kind, id })) },
+      audit: [],
+    }));
+  } finally {
+    await backend.close();
+  }
+}
+
+export async function noCatalogEffects(
+  host: RunningHost,
+  work: (store: Store) => Promise<void>,
+  recordId?: string,
+) {
+  const { backend, store } = host.active()!;
+  const repo = backend.repo;
+  const snapshot = async () => ({
+    journal: resultValue(await repo.list('op')),
+    audit: resultValue(await repo.audit(recordId ?? id(0))),
+    versions: recordId ? resultValue(await repo.get('question', recordId)) : undefined,
+  });
+  const before = await snapshot();
+  const load = vi.spyOn(store, 'loadDeal');
+  const transaction = vi.spyOn(repo, 'transaction');
+  try {
+    resultValue(await host.accept(async ({ store }) => {
+      await work(store);
+      return ok(undefined);
+    }));
+    expect(load).not.toHaveBeenCalled();
+    expect(transaction).not.toHaveBeenCalled();
+    expect(await snapshot()).toEqual(before);
+  } finally {
+    load.mockRestore();
+    transaction.mockRestore();
+  }
+}
+
+export async function seedWithDocument(options: ReturnType<typeof fixture>) {
+  const input = await seed(options);
+  const backend = composeBackend(options.backendOptions(options.folder));
+  try {
+    const ref = resultValue(await backend.docs.attach(input.dealId, { name: 'Credit.pdf', bytes: FA }));
+    return { ...input, ref };
+  } finally {
+    await backend.close();
+  }
+}

@@ -16,7 +16,10 @@ export type Failure =
   | { kind: 'conflict'; message: string; recordId?: string; expected?: number; actual?: number; reason?: Reason }
   | { kind: 'notFound'; message: string; recordId?: string }
   // a business rule said no; `versions`: it is because a choice between versions is open
-  | { kind: 'rejected'; message: string; versions?: true; reason?: Reason }
+  | {
+    kind: 'rejected'; message: string; versions?: true; reason?: Reason;
+    matches?: { id: string; name: string }[];
+  }
   | { kind: 'storageFull'; message: string }
   | { kind: 'unreachable'; message: string }
   | { kind: 'failed'; message: string; reason?: Reason }; // service failed for this one call

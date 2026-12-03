@@ -18,23 +18,25 @@ export interface Action<I = unknown, In = I, D = unknown> {
   confirms: boolean;
   /** every field of the schema carries a `.describe(...)`, which `inputSchemaOf` hands on */
   input: z.ZodType<I, In>;
-  run(store: Store, input: I): Promise<Result<D>>;
+  run(store: Store, input: I, mode?: 'hosted'): Promise<Result<D>>;
 }
 
 export const defineAction = <I, In, D>(action: Omit<Action<I, In, D>, 'kind'>): Action<I, In, D> =>
   ({
     ...action,
     kind: 'action',
-    run: (store, input) => settled(async () => {
+    run: (store, input, mode) => settled(async () => {
       const parsed = action.input.safeParse(input);
-      if (!parsed.success) {
-        const issue = parsed.error.issues[0];
-        const kind = issue?.code === 'custom' ? 'rejected' : 'invalid';
-        return fail({ kind, message: issue?.message ?? 'Invalid action input' });
-      }
-      return action.run(store, parsed.data);
+      if (!parsed.success) return actionParseFailure(parsed.error);
+      return action.run(store, parsed.data, mode);
     }),
   });
+
+export function actionParseFailure(error: z.ZodError): Result<never> {
+  const issue = error.issues[0];
+  const kind = issue?.code === 'custom' ? 'rejected' : 'invalid';
+  return fail({ kind, message: issue?.message ?? 'Invalid action input' });
+}
 
 /** The refusal for a deal that is not in the store, or nothing when it is: no action starts work on it (#1642). */
 export const dealMissing = (store: Store, dealId: string): Result<never> | undefined =>

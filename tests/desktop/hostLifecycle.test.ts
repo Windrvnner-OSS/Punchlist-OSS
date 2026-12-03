@@ -15,6 +15,8 @@ import {
 } from './hostLifecycleHarness';
 import { seedPortfolio } from './hostLifecyclePortfolio';
 import './hostLifecycleStore';
+import './dispatchCatalog';
+import './dispatchCatalogAdmission';
 
 beforeAll(buildFixture, processTimeout);
 afterAll(cleanFixture);
