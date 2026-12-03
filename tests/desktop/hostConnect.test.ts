@@ -17,7 +17,6 @@ import { readFrames, WIRE_VERSION, writeFrame } from '../../src/host/socketFrame
 import { resultValue } from '../../src/domain/result';
 import type { connectOrStart } from '../../src/host/connect';
 import { normalizeFixtureSource } from './fixtureSource';
-import { processTimeout } from './hostLifecycleHarness';
 
 // @ts-expect-error The builder is a standalone JavaScript script.
 import { buildHost } from '../../scripts/host-build.mjs';
@@ -462,7 +461,7 @@ test('incompatible desktop bootstrap refuses and detaches', async () => {
   expect(children[0].connected).toBe(false);
   await vi.waitFor(() => {
     expect(children[0].signalCode ?? children[0].exitCode).not.toBeNull();
-  }, { timeout: processTimeout, interval: 50 });
+  }, { timeout: HOST_PROCESS_TEST_TIMEOUT_MS, interval: 50 });
   badBootstrap = false;
   await resultValue(await disabled(install, 'desktop')).close();
   expect(spawn).toHaveBeenCalledTimes(2);
