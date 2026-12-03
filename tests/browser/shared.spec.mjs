@@ -1,5 +1,6 @@
 // Shared work between PCs, as a person meets it: a record changed in two places, a deal whose changes cannot be read,
 // and how current the other PCs are. window.__peer stands in for the other PC (see shell/main.tsx).
+import { savedVersion, waitForSavedRetraction } from './savedState.mjs';
 import { launchChrome } from './chrome.mjs';
 import { openDealMenu } from './dealMenu.mjs';
 import { openOnFindings } from './landing.mjs';
@@ -121,7 +122,10 @@ for (const scheme of ['dark', 'light']) {
   await page.waitForFunction((q) => !store.get().conflicts[q], qs[0]); await page.waitForSelector('#toast .ttext', { timeout: 3000 }).catch(() => {});   // said once the journal has the choice
   const kept = await page.evaluate((q) => ({ response: store.get().questions[q].response, status: store.get().questions[q].status, toast: document.querySelector('#toast .ttext')?.textContent, undo: document.querySelector('#toast .tundo')?.textContent, marked: document.querySelectorAll('.md .li[data-conflict]').length }), qs[0]);
   say(`${scheme}:keeping-a-version-ends-the-clash`, kept.response === 'Lock-up is 1.30x, as in the signed term sheet.' && kept.status === 'answered' && kept.toast === 'Kept the version from PC B' && kept.undo === 'Undo' && kept.marked === 0, JSON.stringify(kept));
-  await page.click('#toast .tundo'); await page.waitForFunction((q) => !!store.get().conflicts[q], qs[0]);
+  const chosenVersion = await savedVersion(page, 'question', qs[0]);
+  await page.click('#toast .tundo');
+  await waitForSavedRetraction(page, chosenVersion);
+  await page.waitForFunction((q) => !!store.get().conflicts[q], qs[0]);
   const back = await page.evaluate((q) => ({ versions: store.get().conflicts[q].versions.map((v) => v.from), marked: document.querySelectorAll('.md .li[data-conflict]').length }), qs[0]);
   say(`${scheme}:undo-brings-both-versions-back`, back.versions.join() === 'PC B,This PC' && back.marked === 1, JSON.stringify(back));
   await page.reload(); await page.waitForSelector('.md .li[data-conflict]');

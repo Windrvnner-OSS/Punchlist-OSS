@@ -1,18 +1,18 @@
 // A reload while the master checklist is written keeps the paste and its review (#931). The write is held before it
 // starts, so the reload lands while it is pending, as a closed window or a crash would.
 
+import { waitForKeptImport } from './savedState.mjs';
+
 /** Holds every repository transaction that writes a record of `kind`, so it never finishes in this window. */
 async function holdWrites(page, kind) {
   await page.evaluate((held) => {
     const repo = store.services.repo;
     const original = repo.transaction.bind(repo);
     repo.transaction = (transaction) => transaction.writes.some((write) => write.kind === held)
-      ? new Promise(() => {}) : original(transaction);
+      ? new Promise(() => { window.checklistWriteHeld = true; })
+      : original(transaction);
   }, kind);
 }
-
-/** Long enough for the kept imports' queued writes to reach IndexedDB, as they would before a person reloads. */
-const settle = (page) => page.waitForTimeout(800);
 
 async function openChecklistImport(page) {
   await page.click('#u-menu');
@@ -43,7 +43,8 @@ export async function checkChecklistPasteReload(page, say) {
     return `${request} for ${SITES[at % SITES.length]}, phase ${Math.floor(at / 100) + 1}`;
   });
   await openChecklistImport(page);
-  await page.fill('#cl-paste', ['Facility checklist', ...lines].join('\n'));
+  const paste = ['Facility checklist', ...lines].join('\n');
+  await page.fill('#cl-paste', paste);
   await page.click('#cl-paste-next');
   await page.waitForSelector('#cl-line');
   await page.waitForFunction(() => !/^Asking/.test(document.querySelector('#cl-line')?.textContent ?? 'Asking'), null,
@@ -54,7 +55,8 @@ export async function checkChecklistPasteReload(page, say) {
   const before = await page.textContent('#cl-line');
   await holdWrites(page, 'firmList');
   await page.click('#cl-go');
-  await settle(page);
+  await page.waitForFunction(() => window.checklistWriteHeld);
+  await waitForKeptImport(page, 'checklist', { text: { raw: paste }, choices: { shown: true, layer: 'broad' } });
   await page.reload();
   await page.waitForSelector('#u-menu');
   await openChecklistImport(page);
