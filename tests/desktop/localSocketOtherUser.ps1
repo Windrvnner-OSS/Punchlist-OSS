@@ -14,7 +14,8 @@ $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command)
 net user $user $plain /add | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'Could not create the alternate local user.' }
 try {
-        $child = Start-Process -FilePath "$PSHOME\powershell.exe" -Credential $credential -PassThru -ArgumentList @(
+        $child = Start-Process -FilePath "$PSHOME\powershell.exe" -Credential $credential -PassThru -LoadUserProfile `
+        -WorkingDirectory $env:SystemRoot -ArgumentList @(
         '-NoProfile', '-NonInteractive', '-EncodedCommand', $encoded
     )
     if (-not $child.WaitForExit(12000)) {
