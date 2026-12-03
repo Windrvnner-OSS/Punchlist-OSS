@@ -52,10 +52,27 @@ if (PUNCHLIST_APT_STALL && command.startsWith(PUNCHLIST_APT_STALL)) {
 `;
 
 /** The real tools a script step needs to copy files; everything else on the path is a stand-in. */
-const copyTools = { cp: '/bin/cp', mkdir: '/bin/mkdir', chown: '/bin/chown', id: '/usr/bin/id' };
+const copyTools = {
+  mkdir: '/bin/mkdir',
+  chown: '/bin/chown',
+  id: '/usr/bin/id',
+};
+
+// Simulate an older cp and allow a copy to fail at the selected cache boundary.
+const portableCopy = `#!/bin/sh
+[ "$1" = -n ] || exit 2
+if [ -n "$PUNCHLIST_APT_FAIL_COPY_TO" ]; then
+  case "$3" in
+    */"$PUNCHLIST_APT_FAIL_COPY_TO"/)
+      exit 1
+      ;;
+  esac
+fi
+exec /bin/cp "$@"
+`;
 
 /** A run of the installer: `cache` and `archives` hold package files by name; `status` is the exit code expected. */
-function runInstaller(context, { stall = '', status = 1, cache, archives } = {}) {
+function runInstaller(context, { stall = '', status = 1, cache, archives, failCopyTo = '' } = {}) {
   const room = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-apt-'));
   context.after(() => fs.rmSync(room, { recursive: true, force: true }));
   const calls = path.join(room, 'calls');
@@ -73,6 +90,7 @@ function runInstaller(context, { stall = '', status = 1, cache, archives } = {})
   fs.writeFileSync(path.join(bin, 'sudo'), '#!/bin/sh\nexec "$@"\n', { mode: 0o755 });
   fs.writeFileSync(path.join(bin, 'timeout'), scaledTimeout, { mode: 0o755 });
   for (const [name, real] of Object.entries(copyTools)) fs.symlinkSync(real, path.join(bin, name));
+  fs.writeFileSync(path.join(bin, 'cp'), portableCopy, { mode: 0o755 });
   for (const name of ['apt-get', 'dpkg']) {
     const command = `#!/bin/sh\nexec "$PUNCHLIST_APT_NODE" "$PUNCHLIST_APT_STUB" ${name} "$@"\n`;
     fs.writeFileSync(path.join(bin, name), command, { mode: 0o755 });
@@ -88,6 +106,7 @@ function runInstaller(context, { stall = '', status = 1, cache, archives } = {})
       PUNCHLIST_APT_STUB: stub,
       PUNCHLIST_APT_CALLS: calls,
       PUNCHLIST_APT_STALL: stall,
+      PUNCHLIST_APT_FAIL_COPY_TO: failCopyTo,
       PUNCHLIST_APT_ARCHIVES: archiveDir,
       PUNCHLIST_APT_CACHE_DIR: cacheDir,
       ...(cache ? { PUNCHLIST_APT_CACHE: cacheDir } : {}),
@@ -158,4 +177,16 @@ test('runs with no cache directory set', (context) => {
 test('leaves the cache unchanged when the download is cut off', (context) => {
   const run = runInstaller(context, { stall: download, cache: { 'old.deb': '' }, archives: { 'half.deb': '' } });
   assert.deepEqual(run.cached, ['old.deb']);
+});
+
+test('retries without downloading when a cached package cannot be restored', (context) => {
+  const run = runInstaller(context, { cache: { 'old.deb': '' }, failCopyTo: 'archives' });
+  assert.deepEqual(run.calls, [update, recover, update, recover, update]);
+  assert.deepEqual(run.archived, []);
+});
+
+test('retries without installing when a downloaded package cannot be cached', (context) => {
+  const run = runInstaller(context, { cache: {}, failCopyTo: 'cache' });
+  assert.deepEqual(run.calls, retried(download));
+  assert.deepEqual(run.cached, []);
 });

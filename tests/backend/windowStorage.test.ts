@@ -279,6 +279,8 @@ it('leaves parts staged during another manifest publish alone', () => {
   const staged = 'window-import-00000000-0000-0000-0000-000000000001.data';
   const storage = windowStorage({
     ...folder,
+    // A part written during the publish is newer than it, however coarse the file system's clock (#1716).
+    modifiedAt: () => Date.now() + 10_000,
     write(name, text) {
       if (name === 'window-imports.data') folder.write(staged, 'Staged by another writer');
       folder.write(name, text);
