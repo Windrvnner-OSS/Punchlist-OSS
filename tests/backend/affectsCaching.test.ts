@@ -9,6 +9,8 @@ import {
   arrivals, assetAt, assets, base, evidence, findings, items, keywordArrival, keywords, risks, targetArrivals,
 } from './arrivalEvidenceKit';
 
+const findingTitle = (index: number) => `${assetAt(index)}: ${risks[Math.floor(index / assets.length) % risks.length]}`;
+
 function firstPair(call: Call) {
   const targets = affectsShown({ prompt: call.shared ?? call.prompt });
   const [arrival] = affectsShown(call).docs;
@@ -28,7 +30,7 @@ async function run(caches: boolean, count: number, affects = (call: Call, _attem
   await deal(result.repo);
   val(await result.ai.firstPass('d1'));
   for (const [index, id] of findings.entries()) {
-    await finding(result.repo, id, `${assetAt(index)}: ${risks[Math.floor(index / assets.length) % risks.length]}`);
+    await finding(result.repo, id, findingTitle(index));
   }
   result.recs.d1.push(...arrivals.slice(0, count));
   const pass = val(await result.ai.firstPass('d1'));
@@ -58,12 +60,22 @@ it('repeats the same two shared prefixes across the ten questions', () => {
 it('fences the settled checklist items in each shared prefix', () => {
   const prefixes = new Set(cached.calls.map((call) => call.shared ?? ''));
   for (const prefix of prefixes) {
-    const shown = new Set(affectsShown({ prompt: prefix }).items);
+    const targets = affectsShown({ prompt: prefix });
+    const shown = new Set(targets.items);
     const lines = items.filter((item) => shown.has(item.id)).map((item) => `${item.id}: ${item.text}`);
     const itemBlock = prefix.split('These are the checklist items already settled:\n')[1] ?? '';
     const match = fencedPattern('([\\s\\S]+)').exec(itemBlock);
     expect(match).not.toBeNull();
     expect(match?.[2]).toBe(lines.join('\n'));
+    if (targets.findings.length) {
+      const findingIds = new Set(targets.findings);
+      const findingLines = findings.map((id, index) => ({ id, index }))
+        .filter(({ id }) => findingIds.has(id)).map(({ id, index }) => `${id}: ${findingTitle(index)}`);
+      const findingBlock = prefix.split(/These are the deal's open findings[^\n]*:\n/)[1] ?? '';
+      const findingMatch = fencedPattern('([\\s\\S]+)').exec(findingBlock);
+      expect(findingMatch?.index).toBe(0);
+      expect(findingMatch?.[2]).toBe(findingLines.join('\n'));
+    }
   }
 });
 

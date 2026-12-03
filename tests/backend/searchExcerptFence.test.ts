@@ -18,5 +18,6 @@ it('fences a document search excerpt from a ranking of 2,000 documents', async (
   const s = setup(records, turn, { helps: () => ({ text: excerpt, sources: [] }) });
   await s.ai.answer(ask('What is the credit agreement lock-up ratio?'));
   expect(s.turns.length).toBeGreaterThan(1);
+  expect(s.turns[1].prompt).toContain('Page 1 of 252.');
   expect(s.turns[1].prompt).toMatch(fenced(excerpt));
 });

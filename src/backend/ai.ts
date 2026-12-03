@@ -3946,9 +3946,9 @@ export function nodeAi(o: AiOptions) {
    */
   function affectsSize(dealId: string, part: DocRecord[], targets: Target[], model: string): number {
     const share = control.limits.partShare / 100;
-    // The empty block reserves room for the findings' fence.
+    // Two empty blocks reserve room for the fences around the findings and the settled items.
     const room = Math.max(1, inLimit(model)
-      - Math.ceil(tokensOf(fencedArrivals(arrivalLines(dealId, part)) + fencedArrivals([])) / share));
+      - Math.ceil(tokensOf(fencedArrivals(arrivalLines(dealId, part)) + fencedArrivals([]).repeat(2)) / share));
     return partSize({
       cap: targets.length, out: tokensEach(targets.map((t) => `"${t.id} ${part[0].docId}", `)),
       outLimit: outLimit(model), in: tokensEach(targets.map((t) => t.line)), inLimit: room,

@@ -33,7 +33,7 @@ describe('one batch of checklist items', () => {
     await checkBatch(run, items);
     expect(asked).toHaveLength(1);
     expect(asked[0]).toMatchObject({ deals: ['d1'], model: 'fast', items: ids, withDeal: false });
-    expect(asked[0].message).toMatch(fenced(items.map((item) => `${item.id}: ${item.text}`).join('\n')));
+    expect(asked[0].message).toMatch(fenced(items.map(checkLine).join('\n')));
   });
 
   it('gives each item its own result, with its opened places and the documents the run was given', async () => {
@@ -100,8 +100,9 @@ describe('finding the documents a request is answered from', () => {
   const request = { id: 'read', text: 'The lock-up ratio' };
 
   it('gives the documents the agent read', async () => {
-    const { run } = agentOf({ docs: ['doc_1', 'doc_2'] });
+    const { run, asked } = agentOf({ docs: ['doc_1', 'doc_2'] });
     expect(await findDocuments(run, request)).toEqual(['doc_1', 'doc_2']);
+    expect(asked[0].message).toMatch(fenced(checkLine(request)));
   });
 
   const keepsUnreadTitle = 'keeps a document the agent chose but could not open, '
