@@ -21,7 +21,8 @@ import { normalizeFixtureSource } from './fixtureSource';
 // @ts-expect-error The builder is a standalone JavaScript script.
 import { buildHost } from '../../scripts/host-build.mjs';
 // @ts-expect-error The caller and control fixture run as standalone JavaScript.
-import { messages, socketMessages } from './hostLifecycleProcess.mjs';
+import { messages, socketMessages } from './hostFixturePeers.mjs';
+import { replaceFixtureSource as replace } from './fixtureSource';
 
 const resources: (() => void | Promise<unknown>)[] = [];
 
@@ -50,13 +51,11 @@ export const base = Date.UTC(2026, 11, 3);
 export const processTimeout = 30_000;
 export let output: string;
 
-function replace(source: string, anchor: string, replacement: string) {
-  expect(source.split(anchor)).toHaveLength(2);
-  return source.replace(anchor, replacement);
-}
-
 const fixtureImports = `
-        import { setup, instrumentBackend, storeRequest } from '../../tests/desktop/hostLifecycleProcess.mjs';
+        import {
+          setup, instrumentBackend, storeRequest, setupEchoPeer, holdViewReply,
+        } from '../../tests/desktop/hostLifecycleProcess.mjs';
+        import { createPrivateViewPeer as createEchoPeer } from './privateView';
         let fixture;
         const pendingGate = async (request, peer, host) => {
           if (request.payload?.service === 'fixture') {
@@ -99,6 +98,12 @@ function instrumentRequests(source: string) {
   }
   }`);
   source = replace(source, 'peer.abort();', "peer.abort(); fixture.control.send('detach');");
+  source = replace(source, '    send: (frame) => new Promise<void>((resolve, reject) => {', `
+    send: async (frame) => {
+      await holdViewReply(fixture, frame);
+      return new Promise<void>((resolve, reject) => {
+  `);
+  source = replace(source, '    }),\n  });\n  const stopRuntime', '    });\n    },\n  });\n  const stopRuntime');
   source = replace(source, 'backendOptions: (sharedPath, person) => ({', `
     backendOptions(sharedPath, person) {
       fixture.folder = sharedPath;
@@ -130,6 +135,7 @@ function instrumentShutdown(source: string) {
   source = replace(source, 'await owner.close();', 'await owner.close(); fixture.control.stream.end();');
   source = replace(source, '    privatePeer(local, host, shutdown);', `
     const receive = privatePeer(local, host, shutdown);
+    setupEchoPeer(fixture.control, host, createEchoPeer);
     fixture.control.send('ready', local.epoch);
     (async () => {
       for (;;) {
@@ -155,6 +161,10 @@ function instrumentShutdown(source: string) {
           }));
           else process.emit('disconnect');
         }
+        else if (kind === 'hold view response') {
+          fixture.holdViewResponse = true;
+          fixture.control.send('fixture result', { ok: true, value: true });
+        }
         else if (kind === 'switch') fixture.control.send('fixture result', await host.changeFolder(value));
         else {
           const result = await host.accept((runtime) => storeRequest(runtime, [kind, value]));
@@ -167,6 +177,32 @@ function instrumentShutdown(source: string) {
   return source;
 }
 
+function instrumentConnector(source: string) {
+  source = replace(source, 'child.unref();', `
+    child.unref();
+    if (process.env.PUNCHLIST_FIXTURE_PORT && process.send) {
+      process.send({ kind: 'host pid', value: child.pid });
+      child.once('exit', (code, signal) => process.send({ kind: 'host exit', value: { code, signal } }));
+    }
+  `);
+  source = replace(source, '  return bridge(remote, {\n    send: (request) => send(child, request),', `
+    const fixtureView = fixtureViewBridge((request) => {
+      void send(child, request).catch((error) => fixtureView.lost(error));
+    });
+    child.on('message', (frame) => fixtureView.frame(frame));
+    child.once('disconnect', () => fixtureView.lost(new Error('Fixture host IPC closed.')));
+    child.once('error', (error) => fixtureView.lost(error));
+    return { fixtureView, ...bridge(remote, {
+      send: (request) => send(child, request),
+  `);
+  source = replace(source, 'if (child.connected) child.disconnect();\n    },\n  });',
+    'if (child.connected) child.disconnect();\n    },\n  }) };');
+  return `
+    import { fixtureViewBridge } from '../../tests/desktop/hostFixturePeers.mjs';
+    export { connectHostView } from '../shell/hostBridge';
+  ` + source;
+}
+
 export function instrumentHostLifecycle() {
   return {
     name: 'host-lifecycle-fixture',
@@ -176,13 +212,13 @@ export function instrumentHostLifecycle() {
         return replace(source, 'outsideAccess = flag(false', 'outsideAccess = flag(true');
       }
       if (id.endsWith('/src/host/connect.ts')) {
-        return replace(source, 'child.unref();', `
-          child.unref();
-          if (process.env.PUNCHLIST_FIXTURE_PORT && process.send) {
-            process.send({ kind: 'host pid', value: child.pid });
-            child.once('exit', (code, signal) => process.send({ kind: 'host exit', value: { code, signal } }));
-          }
+        return instrumentConnector(source);
+      }
+      if (id.endsWith('/src/host/runtime.ts')) {
+        const instrumented = replace(source, 'attachView: view.attachView,', `
+          attachView: (send) => countAttachment(store, view.attachView, send),
         `);
+        return `import { countAttachment } from '../../tests/desktop/hostLifecycleProcess.mjs';\n` + instrumented;
       }
       if (!id.endsWith('/src/host/main.ts')) return;
       return fixtureImports + instrumentShutdown(instrumentRequests(normalizeFixtureSource(source)));
@@ -220,6 +256,7 @@ async function launchFixtureCaller(
   const port = (server.address() as { port: number }).port;
   const caller = fork(fixtureModule, [path.join(output, 'connect.mjs'), options.home], {
     execArgv: [],
+    serialization: 'advanced',
     env: {
       ...process.env, PUNCHLIST_FIXTURE_PORT: String(port), PUNCHLIST_FIXTURE_TIME: String(time),
       PUNCHLIST_FIXTURE_SHARED: options.folder, ...extra,

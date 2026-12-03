@@ -7,7 +7,7 @@ import { resultValue } from '../../src/domain/result';
 import type { Transaction } from '../../src/ports';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 
-function exchange(from: string, to: string) {
+export function exchange(from: string, to: string) {
   for (const file of readdirSync(from).filter((name) => name.startsWith('changes-'))) {
     copyFileSync(path.join(from, file), path.join(to, file));
   }
