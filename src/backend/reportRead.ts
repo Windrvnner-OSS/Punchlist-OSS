@@ -280,36 +280,35 @@ async function usableIssues(r: ReportRead, known: Known[], reply: Record<string,
   return kept;
 }
 
-/**
- * The correction entry that carries an original one: the same finding, or a written one with its body, or with its
- * title when that title names no other original issue (shared titles cannot tell two issues apart).
- */
-function carries(was: KeptIssue, now: KeptIssue, titleIsUnique: boolean): boolean {
-  const sameIssue = was.link ? was.link === now.link
-    : !now.link && (was.body === now.body || (titleIsUnique && was.title === now.title));
+/** a written issue is carried by one with its body, or with its title when no other original issue shares it */
+function carriesWritten(was: KeptIssue, now: KeptIssue, titleIsUnique: boolean): boolean {
+  const sameIssue = !now.link && (was.body === now.body || (titleIsUnique && was.title === now.title));
   return sameIssue && keepsSourcePlaces(was.sources, now.sources);
 }
 
-/** Match each original to a distinct correction, moving a prior match when an issue has several candidates. */
+/** The places of a finding's covered or still-raised rows together: a correction may merge or split such rows. */
+function placesByLink(issues: KeptIssue[]): Map<string, Source[]> {
+  const byLink = new Map<string, Source[]>();
+  for (const issue of issues.filter(({ link }) => link)) {
+    byLink.set(issue.link!, [...(byLink.get(issue.link!) ?? []), ...issue.sources]);
+  }
+  return byLink;
+}
+
+/** Each original finding row keeps its finding and places; each written issue is carried by its own entry. */
 function allIssuesCarried(original: KeptIssue[], corrected: KeptIssue[]): boolean {
-  const candidates = original.map((issue) => {
-    const unique = original.filter(({ title }) => title === issue.title).length === 1;
-    return corrected.flatMap((now, index) => carries(issue, now, unique) ? [index] : []);
+  const nowPlaces = placesByLink(corrected);
+  const linkKept = [...placesByLink(original)].every(([link, places]) =>
+    nowPlaces.has(link) && keepsSourcePlaces(places, nowPlaces.get(link)!));
+  const spare = corrected.filter(({ link }) => !link);
+  const written = original.filter(({ link }) => !link);
+  return linkKept && written.every((issue) => {
+    const unique = written.filter(({ title }) => title === issue.title).length === 1;
+    const at = spare.findIndex((now) => carriesWritten(issue, now, unique));
+    if (at < 0) return false;
+    spare.splice(at, 1);
+    return true;
   });
-  const matched = new Map<number, number>();
-  const assign = (issue: number, visited: Set<number>): boolean => {
-    for (const candidate of candidates[issue]) {
-      if (visited.has(candidate)) continue;
-      visited.add(candidate);
-      const previous = matched.get(candidate);
-      if (previous === undefined || assign(previous, visited)) {
-        matched.set(candidate, issue);
-        return true;
-      }
-    }
-    return false;
-  };
-  return candidates.every((_options, issue) => assign(issue, new Set()));
 }
 
 /**

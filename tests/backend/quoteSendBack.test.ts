@@ -390,6 +390,8 @@ it.each([
   ['retained', 120],
   ['dropped', 1],
   ['expanded', 2],
+  ['merged', 2],
+  ['split', 2],
 ] as const)('sends back written and covered report issues with a covered row %s', async (coveredRow, count) => {
   const report = doc(201, 'Independent Engineer Report.pdf');
   const calls: Call[] = [];
@@ -408,8 +410,13 @@ it.each([
       body: [first ? bad : good],
       sources: cite(first ? '' : exact),
     }));
-    const pages = coveredRow === 'expanded' ? (first ? [[3], [30]] : [[3, 30], [3]])
-      : first ? [[3], [30]] : [[3]];
+    const pages = {
+      expanded: first ? [[3], [30]] : [[3, 30], [3]],
+      merged: first ? [[3], [30]] : [[3, 30]],
+      split: first ? [[3, 30]] : [[3], [30]],
+      retained: [[3]],
+      dropped: first ? [[3], [30]] : [[3]],
+    }[coveredRow];
     const covered = coveredRow === 'retained'
       ? [{ covered: 'f_1', sources: [...cite(''), { doc: report.docId, page: 999, quote: exact }] }]
       : pages.map((locations) => ({
