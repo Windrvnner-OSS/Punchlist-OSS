@@ -1,5 +1,6 @@
 // @vitest-environment node
-import { beforeAll, describe, expect, it } from 'vitest';
+import { docsHash } from '../../src/backend/rounds';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   affectsShown, checkLines, deal, doc, finding, isAffectsAsk, itemsIn, listedIds, Mem, OK, sentNames, setup, val,
   type Call,
@@ -122,8 +123,9 @@ it('keeps whole pairs from a cut-off reply and asks for the rest', async () => {
   expect(pass.marked.sort()).toEqual(findings.slice(0, 3));
 }, 60_000);
 
-const namedForFinding = arrivals.slice(97, 107);
-const namedForItem = arrivals.slice(197, 207);
+const baseline = [base, ...Array.from({ length: 8 }, (_, index) => doc(2 + index, `Reserve Schedule ${index}.pdf`))];
+const namedForFinding = arrivals.slice(97, 127);
+const namedForItem = arrivals.slice(197, 209);
 const gapArrival = arrivals[300];
 const missingArrival = arrivals[400];
 const keywords = Array.from({ length: 30 }, (_, index) => `keyword-${index}`);
@@ -147,16 +149,20 @@ const allNames = (calls: Call[]) => [...new Set(calls.flatMap(sentNames))].sort(
 const namesOf = (records: typeof arrivals) => records.map((record) => record.name).sort();
 
 function evidenceCheck(call: Call) {
-  const unchanged = !sentNames(call).includes(namedForItem.at(-1)!.name);
+  const contradiction = namedForItem.at(-1)!;
+  const changed = sentNames(call).includes(contradiction.name);
   return { items: itemsIn(call).map(({ tag }) => {
-    const result = call.model === 'fast' && tag === items[0].id && !unchanged ? { result: 'more' } : OK(call);
+    const result = tag === items[0].id && changed ? {
+      result: 'finding', title: 'Reserve requirement breached', body: ['The reserve falls short. [1]'],
+      sources: [{ doc: contradiction.docId, page: 1 }],
+    } : OK(call);
     return { id: tag, ...result };
   }) };
 }
 
 async function evidence() {
   const shared = new Mem();
-  const recs = { d1: [base] };
+  const recs = { d1: [...baseline] };
   const s = setup(evidenceCheck, recs, {
     shared, installId: 'pc', checklist: () => ({ broad: items, product: [], sector: [] }),
     flags: (item) => item.id === items[1].id ? 'gap' : undefined,
@@ -172,6 +178,14 @@ async function evidence() {
   s.svc.outputLimit = () => 48_000;
   await deal(s.repo);
   val(await s.ai.firstPass('d1'));
+  const log = 'checks-pc-d1.jsonl';
+  const seeded = shared.read(log)!.trimEnd().split('\n').map((line) => {
+    const row = JSON.parse(line);
+    if (row.item !== items[0].id || row.result !== 'ok') return line;
+    row.where = baseline.map((record) => ({ docId: record.docId, loc: 'p. 1' }));
+    return JSON.stringify(row);
+  });
+  shared.write(log, seeded.join('\n') + '\n');
   for (const [index, id] of findings.entries()) {
     const risk = risks[Math.floor(index / assets.length) % risks.length];
     await finding(s.repo, id, `${assetAt(index)}: ${risk}`, {
@@ -195,7 +209,7 @@ describe('arrival evidence at deal scale', () => {
     for (const model of ['fast', 'standard']) {
       const calls = result.verifyCalls.filter((call) => call.model === model);
       expect(calls.every((call) => sentNames(call).length <= 8)).toBe(true);
-      expect(allNames(calls)).toEqual(namesOf([base, ...namedForFinding]));
+      expect(calls.flatMap(sentNames).sort()).toEqual(namesOf([base, ...namedForFinding]));
     }
     expect(result.pass.marked).toEqual([findings[0]]);
   });
@@ -203,11 +217,17 @@ describe('arrival evidence at deal scale', () => {
   it('sends a settled item’s baseline and every arrival to both looks', () => {
     for (const model of ['fast', 'standard']) {
       const calls = itemCalls(0, model);
-      expect(allNames(calls)).toEqual(namesOf([base, ...namedForItem]));
+      expect(calls.map((call) => sentNames(call).length)).toEqual([8, 8, 5]);
+      expect(calls.flatMap(sentNames).sort()).toEqual(namesOf([...baseline, ...namedForItem]));
     }
     const looks = checkLines(result.shared).flatMap((line) => line.looked?.items ?? []);
-    expect(looks.filter((look) => look.item === items[0].id).at(-1)?.docs.sort())
-      .toEqual([base, ...namedForItem].map((record) => record.docId).sort());
+    const expected = [...baseline, ...namedForItem].map((record) => record.docId).sort();
+    const look = looks.filter((entry) => entry.item === items[0].id).at(-1);
+    expect(look).toMatchObject({ result: 'finding', same: false });
+    expect(look?.docs.sort()).toEqual(expected);
+    const check = checkLines(result.shared).filter((line) => line.item === items[0].id).at(-1);
+    expect(check).toMatchObject({ result: 'finding', finding: expect.any(String) });
+    expect(check?.docs?.sort()).toEqual(expected);
   });
 
   it('saves each target’s ordered arrival IDs on its own round piece', () => {
@@ -239,21 +259,36 @@ const sourceItem = items[0];
 const places = nineSources.map((record) => ({ doc: record.docId, page: 1, quote: 'As the item requires.' }));
 const sourceChecklist = () => ({ broad: [sourceItem], product: [], sector: [] });
 
-it('reads all nine sources of a legacy item piece without arrival IDs', async () => {
+function seedWideBaseline(shared: Mem, settled = [sourceItem], sources = nineSources) {
+  const rows = settled.map((item, index) => ({
+    v: 1, at: '2026-01-01T00:00:00Z', n: index + 1, pc: 'pc',
+    item: item.id, text: item.text, result: 'ok',
+    where: sources.map((record) => ({ docId: record.docId, loc: 'p. 1' })),
+  }));
+  shared.write('checks-pc-d1.jsonl', rows.map((row) => JSON.stringify(row)).join('\n') + '\n');
+}
+
+it.each(['ok', 'weak'])('reads nine legacy sources with a final %s reply', async (last) => {
   const shared = new Mem();
-  shared.write('checks-pc-d1.jsonl', JSON.stringify({
-    v: 1, at: '2026-01-01T00:00:00Z', n: 1, pc: 'pc',
-    item: sourceItem.id, text: sourceItem.text, result: 'ok',
-    where: nineSources.map((record) => ({ doc: record.name, docId: record.docId, loc: 'p. 1' })),
-  }) + '\n');
-  const s = setup(evidenceCheck, { d1: nineSources }, { shared, installId: 'pc', checklist: sourceChecklist });
+  seedWideBaseline(shared);
+  const reply = (call: Call) => last === 'weak' && sentNames(call).includes(nineSources[8].name)
+    ? { items: [] }
+    : evidenceCheck(call);
+  const s = setup(reply, { d1: nineSources }, { shared, installId: 'pc', checklist: sourceChecklist });
   await deal(s.repo);
   val(await s.ai.checkAll({ dealId: 'd1' }));
   const fast = s.calls.filter((call) => call.model === 'fast' && itemsIn(call).length);
-  expect(allNames(fast)).toEqual(namesOf(nineSources));
+  expect(fast.map((call) => sentNames(call).length)).toEqual([8, 1]);
+  expect(fast.flatMap(sentNames).sort()).toEqual(namesOf(nineSources));
   const pieces = checkLines(shared).flatMap((line) => line.plan?.pieces ?? []);
   expect(pieces.find((piece) => piece.key === `item:${sourceItem.id}`)).toBeDefined();
   expect(pieces.find((piece) => piece.key === `item:${sourceItem.id}`)?.also).toBeUndefined();
+  if (last === 'weak') {
+    const look = checkLines(shared).flatMap((line) => line.looked?.items ?? []).at(-1);
+    expect(look).toMatchObject({ result: 'weak', same: false });
+    const check = checkLines(shared).filter((line) => line.item === sourceItem.id).at(-1);
+    expect(check?.result).toBe('unsettled');
+  }
 });
 
 it('sends all nine agent citations to Standard', async () => {
@@ -279,7 +314,8 @@ it('sends all nine agent citations to Standard', async () => {
   await deal(s.repo);
   val(await s.ai.checkAll({ dealId: 'd1', deep: true }));
   const standard = s.calls.filter((call) => call.model === 'standard' && itemsIn(call).length);
-  expect(allNames(standard)).toEqual(namesOf(nineSources));
+  expect(standard.map((call) => sentNames(call).length)).toEqual([8, 1]);
+  expect(standard.flatMap(sentNames).sort()).toEqual(namesOf(nineSources));
   const checks = checkLines(shared).filter((line) => line.item === sourceItem.id);
   expect(checks.at(-1)?.where?.map((source: { docId: string }) => source.docId).sort())
     .toEqual(nineSources.map((record) => record.docId).sort());
@@ -378,4 +414,151 @@ it('does not credit an arrival from an unusable standard reply to a baseline-onl
   expect(standard.map(sentNames)).toEqual([namesOf([base, retryArrival]), [base.name]]);
   const check = checkLines(s.shared).filter((line) => line.item === sourceItem.id).at(-1);
   expect(check?.result).toBe('unsettled');
+});
+
+it('starts a first-pass piece without a look at the agent despite a wide earlier baseline', async () => {
+  const shared = new Mem();
+  seedWideBaseline(shared);
+  const docList = nineSources.map((record) => record.docId);
+  const id = 'r_00000000000000000000000000_ghost';
+  const plan = {
+    id, kind: 'first', by: 'ghost', label: 'Old laptop', docs: docsHash(docList), docList, block: 20,
+    pieces: [{ key: `item:${sourceItem.id}`, text: sourceItem.text, reason: 'new', stage: 'check' }],
+  };
+  const rows = [{ plan }, { left: { round: id, pc: 'ghost' } }].map((row, index) =>
+    JSON.stringify({ v: 1, at: '2026-11-01T09:00:00Z', pc: 'ghost', n: 9000 + index, ...row }));
+  shared.write('checks-ghost-d1.jsonl', rows.join('\n') + '\n');
+  const s = setup(okItems, { d1: nineSources }, { shared, installId: 'pc', checklist: sourceChecklist });
+  await deal(s.repo);
+  val(await s.ai.firstPass('d1'));
+  expect(s.agentCalls.length).toBeGreaterThan(0);
+});
+
+it('shares each of three fast chunks of 21 documents within each round block across 105 items', async () => {
+  const shared = new Mem();
+  const settled = items.slice(0, 105);
+  seedWideBaseline(shared, settled, baseline);
+  const log = 'checks-pc-d1.jsonl';
+  shared.append(log, JSON.stringify({
+    v: 1, at: '2026-01-01T00:00:00Z', n: 106, pc: 'pc',
+    done: { items: settled.map((item) => item.id), docs: baseline.map((record) => record.docId) },
+  }) + '\n');
+  const s = setup(okItems, { d1: [...baseline, ...namedForItem] }, {
+    shared, installId: 'pc', checklist: () => ({ broad: settled, product: [], sector: [] }),
+    affects: (call) => {
+      const shown = affectsShown(call);
+      return { affected: shown.items.flatMap((id) => shown.docs.map((docId) => `${id} ${docId}`)) };
+    },
+  });
+  s.svc.inputLimit = () => 200_000;
+  s.svc.outputLimit = () => 200_000;
+  await deal(s.repo);
+  val(await s.ai.firstPass('d1'));
+  const fast = s.calls.filter((call) => call.model === 'fast');
+  // The round takes blocks of 20 items. Each block should read each chunk once.
+  expect(fast.map((call) => sentNames(call).length)).toEqual(Array.from({ length: 6 }, () => [8, 8, 5]).flat());
+  for (const item of settled) {
+    const calls = fast.filter((call) => itemsIn(call).some(({ tag }) => tag === item.id));
+    expect(calls.flatMap(sentNames).sort()).toEqual(namesOf([...baseline, ...namedForItem]));
+  }
+});
+
+const citedItems = (call: Call) => ({
+  items: itemsIn(call).map(({ tag }) => ({
+    id: tag, result: 'ok', where: listedIds(call).map((docId) => ({ doc: docId, page: 1 })),
+  })),
+});
+
+it('uses code-unit document order for wide chunks under a different collation', async () => {
+  const shared = new Mem();
+  seedWideBaseline(shared);
+  const s = setup(citedItems, { d1: nineSources }, { shared, installId: 'pc', checklist: sourceChecklist });
+  await deal(s.repo);
+  const compare = String.prototype.localeCompare;
+  const collation = vi.spyOn(String.prototype, 'localeCompare').mockImplementation(function (
+    this: string, ...args: Parameters<typeof compare>
+  ) {
+    const order = compare.apply(this, args);
+    return this.startsWith('doc_') && args[0].startsWith('doc_') ? -order : order;
+  });
+  try {
+    val(await s.ai.checkAll({ dealId: 'd1' }));
+  } finally {
+    collation.mockRestore();
+  }
+  const fast = s.calls.filter((call) => call.model === 'fast' && itemsIn(call).length);
+  expect(fast.map(sentNames)).toEqual([namesOf(nineSources.slice(0, 8)), namesOf(nineSources.slice(8))]);
+});
+
+it('keeps narrow own-document calls separated by a wide item', async () => {
+  const shared = new Mem();
+  const [before, wide, after] = items;
+  seedWideBaseline(shared, [wide]);
+  const narrowRows = [before, after].map((item, index) => ({
+    v: 1, at: '2026-01-01T00:00:00Z', n: index + 2, pc: 'pc',
+    item: item.id, text: item.text, result: 'ok',
+    where: [{ docId: nineSources[index].docId, loc: 'p. 1' }],
+  }));
+  shared.append('checks-pc-d1.jsonl', narrowRows.map((row) => JSON.stringify(row)).join('\n') + '\n');
+  const s = setup(citedItems, { d1: nineSources }, {
+    shared, installId: 'pc', checklist: () => ({ broad: [before, wide, after], product: [], sector: [] }),
+    flags: () => 'gap',
+  });
+  await deal(s.repo);
+  val(await s.ai.checkAll({ dealId: 'd1' }));
+  for (const model of ['fast', 'standard']) {
+    const calls = s.calls.filter((call) => call.model === model && itemsIn(call).some(({ tag }) => tag !== wide.id));
+    expect(calls.map((call) => [itemsIn(call).map(({ tag }) => tag), sentNames(call)])).toEqual([
+      [[before.id], [nineSources[0].name]],
+      [[after.id], [nineSources[1].name]],
+    ]);
+  }
+});
+
+it.each(['ok', 'halved', 'none', 'unsendable', 'refused'])('combines a wide look with %s batches', async (mode) => {
+  const shared = new Mem();
+  seedWideBaseline(shared);
+  const missing = nineSources.at(-1)!;
+  const s = setup((call) => {
+    const tooLong = mode === 'halved' && sentNames(call).length > 4;
+    if (tooLong || (mode === 'refused' && sentNames(call).includes(nineSources[0].name))) {
+      throw Object.assign(new Error('Request too long'), { code: 'toolong' });
+    }
+    if (mode === 'none') {
+      return { items: itemsIn(call).map(({ tag }) => ({ id: tag, result: 'more', need: 'the reserve' })) };
+    }
+    return citedItems(call);
+  }, { d1: nineSources }, {
+    shared, installId: 'pc', checklist: sourceChecklist,
+    wanted: async (_dealId, ids) => nineSources
+      .filter((record) => ids.includes(record.docId) && (mode !== 'unsendable' || record !== missing))
+      .map((record) => ({ docId: record.docId, name: record.name, read: () => Buffer.from(record.name) })),
+    flags: () => 'gap',
+  });
+  await deal(s.repo);
+  val(await s.ai.checkAll({ dealId: 'd1' }));
+  const lines = checkLines(shared);
+  const look = lines.flatMap((line) => line.looked?.items ?? []).at(-1);
+  const check = lines.filter((line) => line.item === sourceItem.id).at(-1);
+  if (mode === 'none') {
+    expect(look).toMatchObject({ result: 'gap', same: false });
+    expect(s.agentCalls.length).toBeGreaterThan(0);
+    expect(check?.result).toBe('gap');
+    return;
+  }
+  if (mode === 'refused') {
+    expect(check).toMatchObject({ result: 'unsettled', why: expect.stringMatching(/too long to send/i) });
+    return;
+  }
+  if (mode === 'unsendable') {
+    expect(check).toMatchObject({ result: 'unsettled', why: expect.stringMatching(/document.*could not be read/i) });
+    return;
+  }
+  expect(look).toMatchObject({ result: 'ok', same: true });
+  const cited = look?.where?.map((source: { docId: string }) => source.docId).sort();
+  expect(cited).toEqual(nineSources.map(({ docId }) => docId).sort());
+  if (mode === 'halved') {
+    expect(s.calls.filter((call) => call.model === 'fast').map((call) => sentNames(call).length))
+      .toEqual([8, 4, 4, 1]);
+  }
 });

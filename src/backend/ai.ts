@@ -429,6 +429,17 @@ type Seen =
     unasked?: boolean;
   }
   | { kind: 'finding'; title: string; workstream: string; body: string[]; sources: Source[] };
+/** A finding decides the look. Otherwise a weak batch prevents a pass. */
+function combineOwnLooks(previous: Seen | undefined, reply: Seen): Seen {
+  if (previous?.kind === 'finding') return previous;
+  if (!previous || reply.kind === 'finding') return reply;
+  if (previous.kind === 'weak') return previous;
+  if (reply.kind === 'weak') return reply;
+  if (previous.kind === 'ok' && reply.kind === 'ok') {
+    return { kind: 'ok', where: [...previous.where, ...reply.where] };
+  }
+  return reply.kind === 'ok' ? reply : previous;
+}
 const JSON_ONLY = 'Reply with one JSON object and nothing else.';
 /** the words the two answer judgements share: whether an answer addresses a question, and which one (#1120) */
 const answerFromDocs = (answer: string) => `This answer was written from the deal's documents:\n${answer}`;
@@ -3243,10 +3254,10 @@ export function nodeAi(o: AiOptions) {
     dealId: string, f: Raised, model: string, responses: string, named: string[], read: string[],
   ): Promise<{ stands: boolean } | null> {
     const own = f.sources.map((x) => x.docId).filter((x): x is string => !!x);
-    const all = recordsFor(dealId, [...named, ...own, ...read], Infinity);
+    const all = withClean(dealId, recordsFor(dealId, [...named, ...own, ...read], Infinity));
     const looks: ({ stands: boolean } | null)[] = [];
     for (let at = 0; at < all.length; at += width) {
-      const docs = await sendable(dealId, withClean(dealId, all.slice(at, at + width)));
+      const docs = await sendable(dealId, all.slice(at, at + width));
       // a call whose documents cannot be sent was not read: no answer from it, never a skipped call
       looks.push(docs.length ? await verifyLook(dealId, f, model, docs, responses) : null);
     }
@@ -3575,11 +3586,44 @@ export function nodeAi(o: AiOptions) {
       named.get(it.id)?.some((id) => !sent?.has(id));
     const leaveForArrival = (it: ChecklistItem) =>
       note(it, 'unsettled', undefined, { why: 'A named arrival was not read.' });
-    /** Record the files sent on each handful of a check with named arrivals (#1162). */
-    const rememberSentDocs = (items: ChecklistItem[], docs: string[]) => {
+    /** Record actual files for named arrivals (#1162) and items read across batches. */
+    const rememberSentDocs = (items: ChecklistItem[], docs: string[], track: boolean) => {
       for (const it of items) {
-        if (!named.get(it.id)?.length) continue;
+        if (!track && !named.get(it.id)?.length) continue;
         readFor.set(it.id, new Set([...(readFor.get(it.id) ?? []), ...docs]));
+      }
+    };
+    type HandfulOptions = { redo?: CheckHow['redo']; fix?: boolean; quick?: boolean; track?: boolean };
+    const finishHandfuls = (
+      items: ChecklistItem[], out: Map<string, Seen>, open: Map<string, Seen>, unsent: number, total: number,
+    ) => {
+      const weakLong: Seen = {
+        kind: 'weak', last: true, why: 'A document for it was too long to send.',
+        reason: `A document it was to be checked against was too long to send to ${SERVICE}.`,
+      };
+      for (const it of items) {
+        if (out.has(it.id)) continue;
+        const reply = open.get(it.id);
+        if (unsent === total || (unsent && reply)) out.set(it.id, weakLong);
+        else if (reply) out.set(it.id, reply);
+      }
+      return out;
+    };
+    const markCutItems = (
+      items: ChecklistItem[], cut: { left: number[]; unasked: number[] },
+      out: Map<string, Seen>, open: Map<string, Seen>,
+    ) => {
+      for (const index of cut.left) {
+        const id = items[index].id;
+        open.delete(id);
+        out.set(id, { kind: 'weak', last: true, why: 'Your reply on it was cut off at the length limit.',
+          reason: CUT_ON_IT });
+      }
+      // Items never reached can be asked afresh.
+      for (const index of cut.unasked) {
+        const id = items[index].id;
+        open.delete(id);
+        out.set(id, { kind: 'weak', unasked: true, why: 'It was not asked yet.', reason: CUT_BEFORE_IT });
       }
     };
     /**
@@ -3594,7 +3638,8 @@ export function nodeAi(o: AiOptions) {
      * the rest of the run, and an item still open that was given one is left weak, saying so, rather than called a gap.
      */
     const askHandfuls = async (
-      items: ChecklistItem[], docs: DocRecord[], model: string, redo?: CheckHow['redo'], fix = true, quick = false,
+      items: ChecklistItem[], docs: DocRecord[], model: string,
+      { redo, fix = true, quick = false, track = false }: HandfulOptions,
     ): Promise<Map<string, Seen>> => {
       const out = new Map<string, Seen>(); const r = room.get(model) ?? { items: Infinity, docs: Infinity, stuck: 0 }; room.set(model, r);
       const tooLongAlone = tooLong.get(model) ?? new Set<string>(); tooLong.set(model, tooLongAlone);
@@ -3611,7 +3656,7 @@ export function nodeAi(o: AiOptions) {
           for (;;) {
             try {
               const seen = await checkHandful(part, sentOf(dealId, using), model, quick, redo, fix);
-              if (seen?.docs) rememberSentDocs(part, seen.docs);
+              if (seen?.docs) rememberSentDocs(part, seen.docs, track);
               return { got: new Map(part.flatMap((it, k) => (seen?.has(it.id) ? [[k, seen.get(it.id)!] as const] : []))), ...(seen?.cut ? { cut: seen.cut.map((it) => part.indexOf(it)) } : {}) };
             } catch (e) {
               if (!isTooLong(e)) throw e;
@@ -3633,72 +3678,94 @@ export function nodeAi(o: AiOptions) {
           tooLongAlone.add(using[0].docId); rest = docs.filter((d) => !tooLongAlone.has(d.docId)); r.docs = Infinity; pending = [...next, ...done.left.map((k) => todo[k])]; continue;
         }
         if (isCutOff(done.stopped)) {
-          for (const k of done.left) {
-            open.delete(todo[k].id);
-            out.set(todo[k].id, {
-              kind: 'weak',
-              last: true,
-              why: 'Your reply on it was cut off at the length limit.',
-              reason: CUT_ON_IT,
-            });
-          }
-          // items not asked because the replies before them kept being cut off: weak, not last, so they are asked again (`settle`), with no reason that is not theirs
-          for (const k of done.unasked) {
-            open.delete(todo[k].id);
-            out.set(todo[k].id, { kind: 'weak', unasked: true, why: 'It was not asked yet.', reason: CUT_BEFORE_IT });
-          }
-        } else if (done.stopped !== undefined) { for (const it of todo) if (!out.has(it.id)) open.delete(it.id); break; }   // a call that failed: its items are left out, as before, not held to what an earlier handful said
+          markCutItems(todo, done, out, open);
+        } else if (done.stopped !== undefined) {
+          for (const it of todo) if (!out.has(it.id)) open.delete(it.id);
+          break;
+        }
         const used = new Set(using.map((d) => d.docId)); rest = rest.filter((d) => !used.has(d.docId)); pending = next;
       }
-      // open after every handful it could be shown: it needs other documents, unless one it was given could not be sent at all
-      const unsent = docs.filter((d) => tooLongAlone.has(d.docId)).length; const weakLong: Seen = { kind: 'weak', last: true, why: 'A document for it was too long to send.', reason: `A document it was to be checked against was too long to send to ${SERVICE}.` };
-      for (const it of items) { const o2 = open.get(it.id); if (out.has(it.id)) continue; if (unsent === docs.length || (unsent && o2)) out.set(it.id, weakLong); else if (o2) out.set(it.id, o2); }
-      return out;
+      const unsent = docs.filter((doc) => tooLongAlone.has(doc.docId)).length;
+      return finishHandfuls(items, out, open, unsent, docs.length);
     };
-    const ask = (...args: Parameters<typeof askHandfuls>) => {
+    const ask = (items: ChecklistItem[], docs: DocRecord[], model: string, options: HandfulOptions = {}) => {
       // A reply asked again must stand on the files sent in its own attempt (#1162).
-      for (const it of args[0]) if (named.get(it.id)?.length) readFor.delete(it.id);
-      return askHandfuls(...args);
-    };
-    /**
-     * Put some items to the standard model against a handful of documents. Those whose reply cannot be used are sent
-     * back to it with what was wrong, to be put right; and those it fails twice go once to the thorough model. Returns
-     * the items that say other documents would settle them, unless this is their last look.
-     */
-    const settle = async (items: ChecklistItem[], docs: DocRecord[], last: boolean): Promise<{ it: ChecklistItem; need: string }[]> => {
-      const docIds = docs.map((doc) => doc.docId);
       for (const it of items) {
-        if (!named.get(it.id)?.length) readFor.set(it.id, new Set([...(readFor.get(it.id) ?? []), ...docIds]));
+        if (options.track || named.get(it.id)?.length) readFor.delete(it.id);
       }
-      const weakOne: Extract<Seen, { kind: 'weak' }> = { kind: 'weak', why: 'Your reply could not be read.' }; const seen = await ask(items, docs, m.standard);
+      return askHandfuls(items, docs, model, options);
+    };
+    const weakOne: Extract<Seen, { kind: 'weak' }> = { kind: 'weak', why: 'Your reply could not be read.' };
+    /** Retry unusable replies on Standard, then Thorough, for this handful. */
+    const settleReplies = async (items: ChecklistItem[], docs: DocRecord[], track = false) => {
+      const seen = await ask(items, docs, m.standard, { track });
       const lost = (x: Seen) => x.kind === 'weak' && isAway(x.reason);        // its documents' folder stopped answering: not the model's doing, so it is not asked again
       const again = (x: Seen) => x.kind === 'weak' && !x.last && !lost(x);         // cut off or too long even alone: asking again would be too
       const weak = items.filter((it) => again(seen?.get(it.id) ?? weakOne));
       // an item never asked is asked as a first look, with repair on; one whose reply could not be used is told what was wrong
-      const unasked = weak.filter((it) => (seen?.get(it.id) as { unasked?: boolean } | undefined)?.unasked); const worn = weak.filter((it) => !unasked.includes(it));
+      const unasked = weak.filter((it) => (seen.get(it.id) as { unasked?: boolean } | undefined)?.unasked);
+      const worn = weak.filter((it) => !unasked.includes(it));
       // asked afresh: when the model's replies were coming back whole before it stopped, a run of long items stopped it, and
       // that must not stop this look before it reaches the items after them; when a probe has since found nothing whole,
       // every reply is being cut, and the count stands, so this look costs one probe
-      const std = room.get(m.standard); if (unasked.length && std?.whole) std.stuck = 0;
-      const second = new Map<string, Seen>([...(unasked.length ? await ask(unasked, docs, m.standard) : []), ...(worn.length ? await ask(worn, docs, m.standard, new Map(worn.map((it) => { const w = (seen?.get(it.id) ?? weakOne) as Extract<Seen, { kind: 'weak' }>; return [it.id, { why: w.why, said: w.said }]; }))) : [])]);
-      const weaker = weak.filter((it) => again(second?.get(it.id) ?? weakOne)); const third = weaker.length ? await ask(weaker, docs, m.thorough, undefined, false) : null;
-      const wanting: { it: ChecklistItem; need: string }[] = [];
+      const std = room.get(m.standard);
+      if (unasked.length && std?.whole) std.stuck = 0;
+      const redo: NonNullable<CheckHow['redo']> = new Map(worn.map((it) => {
+        const reply = (seen.get(it.id) ?? weakOne) as Extract<Seen, { kind: 'weak' }>;
+        return [it.id, { why: reply.why, said: reply.said }];
+      }));
+      const second = new Map([
+        ...(unasked.length ? await ask(unasked, docs, m.standard, { track }) : []),
+        ...(worn.length ? await ask(worn, docs, m.standard, { redo, track }) : []),
+      ]);
+      const weaker = weak.filter((it) => again(second.get(it.id) ?? weakOne));
+      const third = weaker.length ? await ask(weaker, docs, m.thorough, { fix: false, track }) : null;
+      return new Map(items.map((it) => {
+        let reply = seen.get(it.id) ?? weakOne;
+        if (again(reply)) reply = second.get(it.id) ?? weakOne;
+        if (again(reply)) reply = third?.get(it.id) ?? weakOne;
+        return [it.id, reply];
+      }));
+    };
+    const settleReply = async (it: ChecklistItem, reply: Seen, last: boolean): Promise<boolean> => {
+      if (reply.kind !== 'weak' && missingArrival(it, readFor.get(it.id))) {
+        await leaveForArrival(it);
+      } else if (reply.kind === 'ok') {
+        await note(it, 'ok', undefined, { where: reply.where });
+      } else if (reply.kind === 'finding') {
+        await raise(it, reply);
+      } else if (reply.kind === 'none') {
+        needOf.set(it.id, reply.need);
+        if (!last) return true;
+        await note(it, 'gap');
+      } else {
+        await note(it, 'unsettled', undefined, { why: reply.reason ?? UNUSABLE_ON_IT });
+      }
+      return false;
+    };
+    const settle = async (items: ChecklistItem[], docs: DocRecord[], last: boolean): Promise<ChecklistItem[]> => {
+      const docIds = docs.map((doc) => doc.docId);
       for (const it of items) {
-        let s: Seen = seen?.get(it.id) ?? weakOne; if (again(s)) s = second?.get(it.id) ?? weakOne; if (again(s)) s = third?.get(it.id) ?? weakOne;
-        if (s.kind !== 'weak' && missingArrival(it, readFor.get(it.id))) {
-          await leaveForArrival(it);
-          continue;
-        }
-        if (s.kind === 'ok') await note(it, 'ok', undefined, { where: s.where }); else if (s.kind === 'finding') await raise(it, s);
-        else if (s.kind === 'none') { needOf.set(it.id, s.need); if (last) await note(it, 'gap'); else wanting.push({ it, need: s.need }); }
-        else await note(it, 'unsettled', undefined, { why: s.reason ?? UNUSABLE_ON_IT });
+        if (!named.get(it.id)?.length) readFor.set(it.id, new Set([...(readFor.get(it.id) ?? []), ...docIds]));
+      }
+      const seen = await settleReplies(items, docs);
+      const wanting: ChecklistItem[] = [];
+      for (const it of items) {
+        if (await settleReply(it, seen.get(it.id) ?? weakOne, last)) wanting.push(it);
       }
       return wanting;
     };
+    const wideOwn = (it: ChecklistItem, own: Map<string, DocRecord[]>) => (own.get(it.id)?.length ?? 0) > width;
     /** items in rounds whose own documents together fit in one handful */
     const pack = (items: ChecklistItem[], own: Map<string, DocRecord[]>) => {
       const rounds: { items: ChecklistItem[]; docs: DocRecord[] }[] = []; let cur: { items: ChecklistItem[]; docs: DocRecord[] } = { items: [], docs: [] };
       for (const it of items) {
+        // Wide items are read separately and still end the current narrow round.
+        if (wideOwn(it, own)) {
+          if (cur.items.length) rounds.push(cur);
+          cur = { items: [], docs: [] };
+          continue;
+        }
         const mine = own.get(it.id) ?? []; const more = mine.filter((r) => !cur.docs.includes(r));
         if (cur.items.length && cur.docs.length + more.length > width) { rounds.push(cur); cur = { items: [], docs: [] }; }
         cur.items.push(it); cur.docs.push(...more);
@@ -3722,6 +3789,65 @@ export function nodeAi(o: AiOptions) {
         for (const r2 of pack(rest, own)) { const u2: string[] = []; const d2 = await sendable(dealId, r2.docs, u2); if (r2.docs.length && !d2.length) { for (const it of r2.items) lost.push([it, u2]); } else rounds.push({ items: r2.items, chosen: r2.docs, docs: d2, unsent: u2 }); }
       }
       return { rounds, lost };
+    };
+    type OwnGroup = { items: ChecklistItem[]; docs: DocRecord[] };
+    type OwnReader = (items: ChecklistItem[], docs: DocRecord[]) => Promise<Map<string, Seen> | null>;
+    const addOwnGroup = (groups: Map<string, OwnGroup>, it: ChecklistItem, docs: DocRecord[]) => {
+      const key = JSON.stringify(docs.map((doc) => doc.docId));
+      const group = groups.get(key);
+      if (group) group.items.push(it);
+      else groups.set(key, { items: [it], docs });
+    };
+    /** A service refusal can shrink this handful. Read any remainder even after it gives an answer. */
+    const readOwnBatch = async (
+      group: OwnGroup, read: OwnReader, seen: Map<string, Seen>, sent: Map<string, Set<string>>,
+    ) => {
+      const docs = await sendable(dealId, group.docs);
+      let pending = docs.length ? [{ items: group.items, docs }] : [];
+      for (const it of group.items) readFor.delete(it.id);
+      while (pending.length) {
+        const next = new Map<string, OwnGroup>();
+        for (const part of pending) {
+          const replies = await read(part.items, part.docs);
+          for (const it of part.items) {
+            const readIds = readFor.get(it.id);
+            const all = sent.get(it.id)!;
+            for (const id of readIds ?? []) all.add(id);
+            seen.set(it.id, combineOwnLooks(seen.get(it.id), replies?.get(it.id) ?? weakOne));
+            const unread = part.docs.filter((doc) => !readIds?.has(doc.docId));
+            if (unread.length && unread.length < part.docs.length) addOwnGroup(next, it, unread);
+          }
+        }
+        pending = [...next.values()];
+      }
+      for (const it of group.items) {
+        const absent = group.docs.filter((doc) => !sent.get(it.id)!.has(doc.docId)).map((doc) => doc.docId);
+        if (!absent.length) continue;
+        const reason = awayAmong(dealId, absent) ? awayWhy(dealId, absent)
+          : 'A document it was to be checked against could not be read.';
+        const previous = seen.get(it.id);
+        // Keep a specific failure reported by the model path, such as a file refused as too long.
+        if (previous?.kind === 'weak') {
+          if (!previous.reason) seen.set(it.id, { ...previous, reason });
+        } else {
+          seen.set(it.id, combineOwnLooks(previous, { ...weakOne, reason }));
+        }
+      }
+    };
+    /** Share identical chunks and collect each item's replies before deciding its result. */
+    const readWideOwn = async (items: ChecklistItem[], own: Map<string, DocRecord[]>, read: OwnReader) => {
+      const groups = new Map<string, OwnGroup>();
+      const sent = new Map(items.map((it) => [it.id, new Set<string>()]));
+      const seen = new Map<string, Seen>();
+      for (const it of items) {
+        const docs = [...own.get(it.id)!].sort((left, right) =>
+          left.docId < right.docId ? -1 : left.docId > right.docId ? 1 : 0);
+        for (let at = 0; at < docs.length; at += width) addOwnGroup(groups, it, docs.slice(at, at + width));
+      }
+      // Read each item's chunks in sorted order even when it shares a chunk with an earlier item.
+      for (const key of [...groups.keys()].sort()) await readOwnBatch(groups.get(key)!, read, seen, sent);
+      for (const [id, docs] of sent) readFor.set(id, docs);
+      return seen;
     };
     const byId = new Map(recs.map((r) => [r.docId, r]));
     const indexed = (ids: Iterable<string>) => [...ids].map((id) => byId.get(id))
@@ -3760,7 +3886,13 @@ export function nodeAi(o: AiOptions) {
     const settleOwn = async (
       items: ChecklistItem[], own: Map<string, DocRecord[]>, last: boolean,
     ): Promise<ChecklistItem[]> => {
-      const { rounds, lost } = await sendOwn(items, own); const back: ChecklistItem[] = [];
+      const back: ChecklistItem[] = [];
+      const wide = items.filter((it) => wideOwn(it, own));
+      const wideReplies = await readWideOwn(wide, own, (part, docs) => settleReplies(part, docs, true));
+      for (const it of wide) {
+        if (await settleReply(it, wideReplies.get(it.id) ?? weakOne, last)) back.push(it);
+      }
+      const { rounds, lost } = await sendOwn(items, own);
       for (const [it, ids] of lost) await note(it, 'unsettled', undefined, { why: awayWhy(dealId, ids) });
       for (const r of rounds) {
         if (r.chosen.length && !r.docs.length) {
@@ -3774,7 +3906,7 @@ export function nodeAi(o: AiOptions) {
           for (const it of r.items) await note(it, 'unsettled', undefined, { why: awayWhy(dealId, r.unsent) });
           continue;
         }
-        back.push(...(await settle(r.items, r.docs, last)).map((w) => w.it));
+        back.push(...await settle(r.items, r.docs, last));
       }
       return back;
     };
@@ -3840,16 +3972,20 @@ export function nodeAi(o: AiOptions) {
      * the settled-on documents leave open, are searched for by the agent. An item with nothing left to read it against
      * is left unsettled: it is not satisfied and it is not a gap.
      */
-    const work = async (todo: ChecklistItem[], recorded = false, from = new Map<string, string[]>()) => {
+    const work = async (todo: ChecklistItem[], recorded = false, from = new Map<string, string[] | null>()) => {
       // a flagged or sampled item starts from the documents its look cited, all of them or none (#1553)
       const cited = (it: ChecklistItem) => {
         const ids = from.get(it.id) ?? [];
         return ids.length && ids.every((id) => byId.has(id)) ? ids.map((id) => byId.get(id)!) : [];
       };
-      const start0 = (it: ChecklistItem) => (from.has(it.id) ? cited(it) : recorded ? settledOn(it) : []);
       const own = new Map(todo.map((it) => {
-        const baseline = named.get(it.id)?.length ? settledOn(it) : [];
-        return [it.id, ownWithArrivals(it, [...start0(it), ...baseline])] as const;
+        const baseline = settledOn(it);
+        // A wide weak look can flag the item without supplying a full list of evidence.
+        const keepBaseline = named.get(it.id)?.length
+          || (from.has(it.id) && withClean(dealId, baseline).length > width);
+        const first = from.get(it.id) ? cited(it) : recorded ? baseline : [];
+        const docs = keepBaseline ? [...first, ...baseline] : first;
+        return [it.id, ownWithArrivals(it, docs)] as const;
       }));
       const start = todo.filter((it) => own.get(it.id)!.length || named.get(it.id)?.length);
       const back = start.length ? await settleOwn(start, own, false) : [];
@@ -3871,6 +4007,17 @@ export function nodeAi(o: AiOptions) {
       if (result === 'gap') { await note(it, 'gap', undefined, { pass: true }); return; }
       await note(it, 'ok', undefined, { where: base ? l?.where : where, pass: true });
     };
+    const glanceOwn = async (items: ChecklistItem[], docs: DocRecord[], track = false) => {
+      // Clear a pause from whole replies followed by cutoffs before starting the next handful.
+      const fast = room.get(m.fast);
+      if (fast?.whole) fast.stuck = 0;
+      return docs.length ? ask(items, docs, m.fast, { quick: true, track }) : null;
+    };
+    /** Read the baseline and named arrivals together before searching for other documents. */
+    const glanceDocuments = (items: ChecklistItem[]) => new Map(items.map((it) => {
+      const baseline = named.get(it.id)?.length || baselineOf(it) ? settledOn(it) : [];
+      return [it.id, ownWithArrivals(it, baseline)] as const;
+    }));
     /**
      * The quick look at settled items by the fast model: does each still come out as recorded? Those that do are
      * `passed`; the rest are `flagged` for the standard model. With `record`, a pass is written down with the
@@ -3879,31 +4026,34 @@ export function nodeAi(o: AiOptions) {
     const glance = async (items: ChecklistItem[], record = false) => {
       const passed: ChecklistItem[] = []; const flagged: ChecklistItem[] = []; const looks: LookedItem[] = [];
       const writes: (() => Promise<void>)[] = [];
+      const own = glanceDocuments(items);
+      const open = items.filter((it) => !own.get(it.id)!.length);
+      const wideItems = items.filter((it) => wideOwn(it, own));
+      const wide = new Set(wideItems.map((it) => it.id));
       /** one item looked at: `now` is what the look said ('none' for a gap, undefined when it could not be had) */
       const judge = (it: ChecklistItem, now: string | undefined, docs: string[], where?: Source[]) => {
         const l = prior.get(it.id);
         const base = baselineOf(it);
         const result = lookResult(missingArrival(it, new Set(docs)) ? 'held' : now);
-        const same = lookSame(base?.result, !l?.result, result);
+        const same = (!wide.has(it.id) || result !== 'weak') && lookSame(base?.result, !l?.result, result);
         (same ? passed : flagged).push(it);
         const was = base ? { was: base.result } : {};
         looks.push({ item: it.id, result, same, docs, ...(where ? { where } : {}), ...was });
         const pass = result === 'ok' || result === 'gap';
         if (same && (record || !base) && pass) writes.push(() => passWritten(it, result, docs, where));
       };
-      // Read the baseline and named arrivals together before searching for other documents.
-      const own = new Map(items.map((it) => {
-        const baseline = named.get(it.id)?.length || baselineOf(it) ? settledOn(it) : [];
-        return [it.id, ownWithArrivals(it, baseline)] as const;
-      }));
-      const open = items.filter((it) => !own.get(it.id)!.length);
+      const wideReplies = await readWideOwn(wideItems, own, (part, docs) => glanceOwn(part, docs, true));
+      for (const it of wideItems) {
+        const reply = wideReplies.get(it.id) ?? weakOne;
+        const docs = [...(readFor.get(it.id) ?? [])];
+        const now = reply.kind === 'weak' && isAway(reply.reason) ? 'held' : reply.kind;
+        judge(it, now, docs, reply.kind === 'ok' ? reply.where : undefined);
+      }
       const { rounds, lost } = await sendOwn(items.filter((it) => own.get(it.id)!.length), own);
       for (const [it] of lost) judge(it, named.get(it.id)?.length ? 'held' : undefined, []);
       for (const r of rounds) {
         if (r.chosen.length && !r.docs.length && !awayAmong(dealId, r.unsent)) { open.push(...r.items); continue; }   // as in `settleOwn`
-        // a pause that a run of long items caused, while replies were coming back whole, is cleared for each new handful, as in `settle`
-        const fast = room.get(m.fast); if (fast?.whole) fast.stuck = 0;
-        const seen = r.docs.length ? await ask(r.items, r.docs, m.fast, undefined, true, true) : null;
+        const seen = await glanceOwn(r.items, r.docs);
         for (const it of r.items) {
           const hasArrivals = !!named.get(it.id)?.length;
           const docs = hasArrivals ? [...(readFor.get(it.id) ?? [])] : r.docs.map((x) => x.docId);
@@ -4566,14 +4716,16 @@ export function nodeAi(o: AiOptions) {
   }
   /** Documents from the fast look and named arrivals held for Standard (#1162, #1553). */
   const citedByLooks = (on: ChecklistItem[], facts: Map<string, PieceFacts>, R: RoundState) => {
-    const out = new Map<string, string[]>();
+    const out = new Map<string, string[] | null>();
     for (const it of on) {
       const key = `item:${it.id}`;
       const look = lookOf(facts.get(key) ?? {});
-      if (look?.result === 'held') {
+      if (!look) continue;
+      out.set(it.id, null);
+      if (look.result === 'held') {
         const arrivals = R.pieces.find((piece) => piece.key === key)?.also;
         if (arrivals?.length) out.set(it.id, [...new Set([...look.docs, ...arrivals])]);
-      } else if (look && (look.result === 'ok' || look.result === 'finding') && look.docs.length) {
+      } else if ((look.result === 'ok' || look.result === 'finding') && look.docs.length) {
         out.set(it.id, look.docs);
       }
     }

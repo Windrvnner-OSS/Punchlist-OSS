@@ -282,8 +282,9 @@ The first pass checks a deal's documents against the checklist once the deal's f
 The fast model leads every check but a deep one.
 In a first pass, a quick check, or a check of what was left out, the fast model looks at a settled item against
 the documents it was settled on when they can be sent. The fast model reads named arrivals with the item's own
-documents, including for an item with no baseline. An item's evidence has no per-target cap. The existing checklist
-read tries the item's documents together and halves the batch on a service refusal.
+documents, including for an item with no baseline. An item's evidence has no per-target cap. Each checklist read
+call carries at most `limits.docsPerCall` documents. Items with identical chunks share calls, and the item's
+replies are combined in code.
 The check agent can search for items with no baseline or whose settled documents cannot be sent.
 A look is a `looked` line in the round (`looked` in `rounds.ts`, read through `roundsLook.ts`) with the documents it
 cited or was sent directly, so any PC can settle a flagged item from the log alone.
