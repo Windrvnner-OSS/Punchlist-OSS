@@ -60,6 +60,7 @@ export class StoreLifetime {
 
   /** #1739: Waking a retired watcher lets it finish without waiting for its next timer. */
   wait(ms: number, register?: (wake: () => void) => void): Promise<void> {
+    if (this.stopping) return Promise.resolve();
     return new Promise((resolve) => {
       const finish = this.own(resolve);
       const cancel = this.after(ms, finish);

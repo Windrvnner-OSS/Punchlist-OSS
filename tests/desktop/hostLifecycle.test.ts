@@ -2,15 +2,17 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { afterAll, beforeAll, expect, test } from 'vitest';
+import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { STALE_MS } from '../../src/app/store';
 import { composeBackend } from '../../src/backend/compose';
 import { Finding, Question, type Operation } from '../../src/domain/model';
-import { resultValue } from '../../src/domain/result';
+import { ok, resultValue } from '../../src/domain/result';
+import { startHost } from '../../src/host/lifecycle';
+import { hostServices } from '../../src/host/runtime';
 import { listenLocal } from '../../src/host/localSocket';
 import { ownershipEndpoint } from '../../src/host/ownership';
 import {
-  base, beginEdit, buildFixture, cleanFixture, fixture, fixtureCall, instrumentHostLifecycle, output, processHost,
+  base, beginEdit, buildFixture, cleanFixture, fixture, gate, fixtureCall, instrumentHostLifecycle, output, processHost,
   processTimeout, readDurable, seed, undo,
 } from './hostLifecycleHarness';
 import { seedPortfolio } from './hostLifecyclePortfolio';
@@ -409,3 +411,64 @@ test('the endpoint refuses services while the owning Store scans its journal', a
   }
 }, processTimeout);
 
+
+test.each(['shutdown', 'switch', 'rollback'] as const)(
+  'a write queued after the first Store drain finishes on its original backend during %s',
+  async (mode) => {
+    const options = fixture();
+    const replacement = fixture();
+    const input = await seed(options);
+    const other = await seed(replacement);
+    const host = resultValue(await startHost({
+      ...options,
+      backendOptions(folder) {
+        if (mode === 'rollback' && folder === replacement.folder) throw new Error('Refused candidate');
+        return options.backendOptions(folder);
+      },
+      storeServices: hostServices,
+    }));
+    const runtime = host.active()!;
+    const firstDrain = gate<void>();
+    const releaseWrite = gate<void>();
+    const quiesce = runtime.store.quiesce.bind(runtime.store);
+    const drain = runtime.backend.drain.bind(runtime.backend);
+    let write: Promise<unknown> | undefined;
+    let first = true;
+    let writeFinished = false;
+    let finishedAtBackendDrain = false;
+    vi.spyOn(runtime.store, 'quiesce').mockImplementation(() => {
+      const pending = quiesce();
+      if (first) {
+        first = false;
+        void pending.then(firstDrain.resolve);
+      } else releaseWrite.resolve();
+      return pending;
+    });
+    vi.spyOn(runtime.backend, 'drain').mockImplementation(async () => {
+      finishedAtBackendDrain = writeFinished;
+      releaseWrite.resolve();
+      await write;
+      await drain();
+    });
+    try {
+      await runtime.store.loadDeal(input.dealId, { gaps: false });
+      const admitted = host.accept(async ({ store }) => {
+        await firstDrain.promise;
+        write = store.track(releaseWrite.promise.then(async () => {
+          resultValue(await store.dispatch(store.commandNamed('EditQuestionField')!, input));
+          writeFinished = true;
+        }));
+        return ok(undefined);
+      });
+      const result = mode === 'shutdown' ? await host.close() : await host.changeFolder(replacement.folder);
+      await admitted;
+      expect(finishedAtBackendDrain).toBe(true);
+      expect((await readDurable(options, input.questionId)).text).toBe(input.value);
+      expect((await readDurable(replacement, other.questionId)).text).toBe('Original');
+      if (mode === 'rollback') expect(result).toMatchObject({ ok: false });
+      if (mode === 'switch') expect(result).toMatchObject({ ok: true });
+    } finally {
+      await host.close();
+    }
+  },
+);

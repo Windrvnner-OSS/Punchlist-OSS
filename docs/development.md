@@ -317,6 +317,9 @@ Run `node scripts/socket-test-build.mjs` and
 `npx vitest run tests/desktop/localSocket.test.ts tests/desktop/socketFrames.test.ts`.
 Run `node scripts/host-build.mjs` to build the test host and `npx vitest run tests/desktop/hostConnect.test.ts`
 to test starting and attaching to it. The desktop jobs run these builds and suites.
+Run `npx vitest run tests/desktop/hostLifecycle.test.ts tests/desktop/hostWork.test.ts` to exercise retirement,
+unattended work, and recovery using temporary homes. These suites use a private host fixture with an injected clock
+and a separate control socket for service barriers. The desktop jobs install LibreOffice before running Vitest.
 Run `npx vitest run tests/desktop/windowsPipeAccess.test.ts` to check the restriction script on any OS.
 The Windows job proves remote denial by checking that the live pipe has a protected DACL and that an explicit
 read/write deny for the Network SID (`S-1-5-2`) precedes the current-user allow. It checks that the DACL grants
