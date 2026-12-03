@@ -321,10 +321,6 @@ export const deleteWaits = (s: Pick<State, 'sync' | 'deals'>, dealId: string): s
 /** Is a document open beside the conversation? */
 export const isReading = (ui: UiState): boolean => ui.doc != null || ui.docAside != null;
 
-/** The window's records of one kind, by id, or null for a kind it does not keep (the journal, history). The one table of kinds. */
-export function bucketOf(s: Pick<State, 'deals' | 'questions' | 'findings' | 'tombstones' | 'items' | 'firmList' | 'members'>, kind: string): Record<string, any> | null {
-  return kind === 'deal' ? s.deals : kind === 'question' ? s.questions : kind === 'finding' ? s.findings : kind === 'tombstone' ? s.tombstones : kind === 'item' ? s.items : kind === 'firmList' ? s.firmList : kind === 'member' ? s.members : null;
-}
 export type BucketKind = Exclude<RecordKind, 'op' | 'audit'>;
 
 export const versionsWord = (n: number) => (n === 2 ? 'Two versions' : `${n} versions`);

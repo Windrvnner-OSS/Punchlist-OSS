@@ -5,6 +5,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { render } from 'preact';
 import { act } from 'preact/test-utils';
 import './keptTextSession';
+import { clickAndWaitForImportIdle } from './qaImportTestActions';
 import { StoreContext } from '../../src/ui/hooks';
 import { ImportDialog } from '../../src/ui/qaImport';
 import { keepImport, importKey, keptImportsReady } from '../../src/app/keptImports';
@@ -89,8 +90,8 @@ async function failFirstImport(app: RecoveryApp, dealId: string) {
   await vi.waitFor(() => expect(screen.querySelector<HTMLButtonElement>('#im-go')?.disabled).toBe(false));
   const pending = (transaction: Transaction) => operationWrite(transaction, 'ImportQuestions', 'pending');
   const restore = failRecoveryWrite(app, pending, 'Journal busy');
-  await act(() => screen.querySelector<HTMLButtonElement>('#im-go')!.click());
-  await vi.waitFor(() => expect(screen.textContent).toContain('Journal busy'));
+  await clickAndWaitForImportIdle(screen, '#im-go');
+  expect(screen.textContent).toContain('Journal busy');
   restore();
   return screen;
 }
@@ -115,8 +116,8 @@ describe('another deal\'s Q&A log (#38)', () => {
     await keepImportOf(app, second);
     const screen = await openImport(app, second);
     await vi.waitFor(() => expect(screen.querySelector<HTMLButtonElement>('#im-go')?.disabled).toBe(false));
-    await act(() => screen.querySelector<HTMLButtonElement>('#im-go')!.click());
-    await vi.waitFor(() => expect(screen.textContent).toContain(SAID));
+    await clickAndWaitForImportIdle(screen, '#im-go');
+    expect(screen.textContent).toContain(SAID);
     expect([dealQuestions(app.store.get(), second).length, app.store.get().deals[first].qaLogs]).toEqual([0, had]);
     await app.repo.close();
   });
@@ -129,8 +130,8 @@ describe('another deal\'s Q&A log (#38)', () => {
       await claimLog(app, first);
       const had = app.store.get().deals[first].qaLogs;
       if (mode) await act(() => screen.querySelector<HTMLButtonElement>(`[data-immode="${mode}"]`)!.click());
-      await act(() => screen.querySelector<HTMLButtonElement>('#im-go')!.click());
-      await vi.waitFor(() => expect(screen.textContent).toContain(SAID));
+      await clickAndWaitForImportIdle(screen, '#im-go');
+      expect(screen.textContent).toContain(SAID);
       expect([dealQuestions(app.store.get(), second).length, app.store.get().deals[first].qaLogs]).toEqual([0, had]);
       expect(app.store.get().deals[second].qaLogs).toEqual([]);
       await app.repo.close();
@@ -140,8 +141,8 @@ describe('another deal\'s Q&A log (#38)', () => {
   it('a retry after a failed first Import still imports when no other deal has the file', async () => {
     const { app, second } = await twoDeals(false);
     const screen = await failFirstImport(app, second);
-    await act(() => screen.querySelector<HTMLButtonElement>('#im-go')!.click());
-    await vi.waitFor(() => expect(dealQuestions(app.store.get(), second)).toHaveLength(2000));
+    await clickAndWaitForImportIdle(screen, '#im-go');
+    expect(dealQuestions(app.store.get(), second)).toHaveLength(2000);
     expect(app.store.get().deals[second].qaLogs[0]).toMatchObject({ file: 'Lender Q&A.csv' });
     await app.repo.close();
   });
