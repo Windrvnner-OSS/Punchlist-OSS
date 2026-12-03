@@ -1881,13 +1881,13 @@ export class Store {
       // LogRepository announces a change set synchronously.
       await Promise.resolve();
       while (this.peerReloads.size) {
-        const batch = this.peerReloads;
-        this.peerReloads = new Map();
-        const before = this.state;
-        const reads = await Promise.all([...batch.values()].map(({ kind, id }) => this.readRecord(kind, id)));
-        const current = reads.filter((read): read is RecordRead => read !== null
-          && this.peerReadStillCurrent(read, before));
         try {
+          const batch = this.peerReloads;
+          this.peerReloads = new Map();
+          const before = this.state;
+          const reads = await Promise.all([...batch.values()].map(({ kind, id }) => this.readRecord(kind, id)));
+          const current = reads.filter((read): read is RecordRead => read !== null
+            && this.peerReadStillCurrent(read, before));
           this.applyReloads(current, true);
         } catch (error) {
           console.error('Peer reload batch failed', error);
@@ -1928,6 +1928,7 @@ export class Store {
     return true;
   }
 
+  /** Copy each touched bucket at most once per batch. */
   private prepareReloadBucket(
     state: State, key: NonNullable<ReturnType<typeof bucketKey>> | 'conflicts', id: string, present: boolean,
   ): void {
@@ -1941,6 +1942,7 @@ export class Store {
     Object.assign(state, { [key]: next });
   }
 
+  /** Build one working copy of the state and publish it for the whole batch. */
   private applyReloads(reads: RecordRead[], peer: boolean): void {
     const state = { ...this.state };
     const applied: RecordRead[] = [];
@@ -1962,6 +1964,7 @@ export class Store {
     }
   }
 
+  /** Touch the cache once and refresh gaps once per distinct loaded deal. */
   private refreshAfterFindingReloads(applied: RecordRead[], state: State): void {
     const findings = applied.filter(({ kind }) => kind === 'finding');
     if (!findings.length) return;

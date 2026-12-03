@@ -338,6 +338,27 @@ it.each([false, true])('continues after a peer subscriber throws (explicit sync:
   }
 });
 
+it('applies the next queued record when the previous batch fails during filtering', async () => {
+  const { store, backend, dealId, questionId } = await ready();
+  const repo = backend.repo as LogRepository;
+  const deal = store.get().deals[dealId];
+  expect((await repo.transaction({
+    writes: [{ kind: 'deal', id: dealId, data: { ...deal, name: 'Later peer deal' }, expectedRev: deal.rev }],
+  })).ok).toBe(true);
+  const filter = vi.spyOn(store as unknown as { peerReadStillCurrent(): boolean }, 'peerReadStillCurrent')
+    .mockImplementationOnce(() => {
+      repo.announce('deal', dealId);
+      throw new Error('Peer filter failed');
+    });
+  try {
+    repo.announce('question', questionId);
+    await store.refreshSync();
+    expect(store.get().deals[dealId].name).toBe('Later peer deal');
+  } finally {
+    filter.mockRestore();
+  }
+});
+
 it('refreshes the cache once and gaps once per loaded deal with 120 findings in one deal', async () => {
   const { store, backend, dealId, findingId } = await list();
   expect((await store.dispatch(CreateDeal, { name: 'Another loaded deal', folders: [] })).ok).toBe(true);
