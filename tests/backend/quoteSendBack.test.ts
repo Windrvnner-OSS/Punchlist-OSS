@@ -603,7 +603,7 @@ it('fences the chat agent’s reply when asking for a citation correction', asyn
   expectFencedEvidence(correction!.prompt, invented, JSON.stringify(reply));
 });
 
-it('keeps a written report issue when a citation correction swaps it for another row of a covered finding', async () => {
+it('keeps a written report issue when a correction swaps it for another row of a covered finding', async () => {
   const report = doc(201, 'Independent Engineer Report.pdf');
   const calls: Call[] = [];
   const written = (index: number, quote: string) => ({
