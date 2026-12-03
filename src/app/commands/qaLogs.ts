@@ -3,7 +3,7 @@
  * and what the last update wrote. The file itself is the team's, on their drive (QaLogFiles).
  */
 import { z } from 'zod';
-import { define, type Upsert } from '../command';
+import { define, type Plan, type Upsert } from '../command';
 import { DealId, QaLog, Question, QuestionId, QuestionStatus, Finding, type Deal } from '../../domain/model';
 import { setResponse, editQuestionField, checkQuestion } from '../../domain/transitions';
 import { ok, fail, notFound, rejected, type Result } from '../../domain/result';
@@ -87,6 +87,8 @@ export const RecordQaLogExport = define({
     dealId: DealId,
     name: z.string().min(1).describe('The name of the log'),
     last: QaLog.shape.last.unwrap().describe('What the update wrote to the log\'s file'),
+    dealRev: z.number().int().optional()
+      .describe('The deal revision when the linked Q&A log was checked for this write'),
     source: z.object({
       dealRev: z.number().int().describe('The revision of the deal that the update was made from'),
       questions: z.record(QuestionId, z.number().int())
@@ -98,7 +100,12 @@ export const RecordQaLogExport = define({
     const deal = state.deals[input.dealId];
     if (!deal) return fail(notFound('Deal not found', input.dealId));
     const logs = deal.qaLogs.map((log) => (log.name === input.name ? { ...log, last: input.last } : log));
-    const expectedRev = input.source?.dealRev ?? deal.rev;
+    const expectedRev = input.source?.dealRev ?? input.dealRev ?? deal.rev;
+    // #1739: A queued export must still be updating the association it read.
+    if (input.dealRev !== undefined
+      && (deal.rev !== input.dealRev || !deal.qaLogs.some((log) => log.name === input.name))) {
+      return fail(rejected('The linked Q&A log changed'));
+    }
     const expects = input.source && Object.entries(input.source.questions)
       .map(([id, rev]) => ({ kind: 'question' as const, id, rev }));
     return ok({
@@ -265,6 +272,18 @@ function stillAsCompared(q: Question, set: Record<string, string>, expected: Rec
   return Object.fromEntries(Object.entries(set).filter(([k]) => !changedSince(k)));
 }
 
+function logTakeRevision(dealId: string, dealRev: number | undefined): Plan['expects'] {
+  return dealRev === undefined ? undefined : [{ kind: 'deal', id: dealId, rev: dealRev }];
+}
+
+function logTakeLinkChanged(currentRev: number | undefined, checkedRev: number | undefined): boolean {
+  return checkedRev !== undefined && currentRev !== checkedRev;
+}
+
+function findingForLogTake(question: Question, findings: Record<string, Finding>): Finding | undefined {
+  return question.linkedFinding ? findings[question.linkedFinding] : undefined;
+}
+
 /**
  * An update takes in the cells only the Q&A log changed (an edit in the log is the latest), in one step:
  * `set` by question id, each field in the app's terms. The questions are marked Changed by the log's record (`changed`),
@@ -277,6 +296,8 @@ export const TakeFromQaLog = define({
   confirms: false,
   input: z.object({
     dealId: DealId,
+    dealRev: z.number().int().optional()
+      .describe('The deal revision when the linked Q&A log was checked for this write'),
     set: z.record(z.string(), z.record(z.string(), z.string()))
       .describe('By question id and field, the values the log holds'),
     /** the app's values by question and field as the update compared them */
@@ -285,6 +306,9 @@ export const TakeFromQaLog = define({
   }),
   targets: (s, i) => [...Object.keys(i.set), ...Object.keys(i.set).map((id) => s.questions[id]?.linkedFinding).filter((x): x is string => !!x)],
   plan(state, input, ctx) {
+    if (logTakeLinkChanged(state.deals[input.dealId]?.rev, input.dealRev)) {
+      return fail(rejected('The linked Q&A log changed'));
+    }
     const upserts: Upsert[] = [];
     const snapshots: Question[] = [];
     // Apply responses to the same finding in order, then write one revision for the entire update (#336).
@@ -294,7 +318,7 @@ export const TakeFromQaLog = define({
       if (!question || question.dealId !== input.dealId) continue;
       const set = stillAsCompared(question, all, input.expect?.[id]);
       if (!Object.keys(set).length) continue;
-      const original = question.linkedFinding ? state.findings[question.linkedFinding] : undefined;
+      const original = findingForLogTake(question, state.findings);
       const linked = original && (findingEdits.get(original.id)?.latest ?? original);
       const applied = applyVersion(question, set, ctx, linked);
       if (!applied.ok || applied.value.next === question) continue;
@@ -312,6 +336,7 @@ export const TakeFromQaLog = define({
     return ok({
       dealId: input.dealId,
       upserts,
+      expects: logTakeRevision(input.dealId, input.dealRev),
       audit: snapshots.map((q) => ({
         kind: 'edited', recordId: q.id, dealId: input.dealId, text: 'Changed in the Q&A log',
       })),
