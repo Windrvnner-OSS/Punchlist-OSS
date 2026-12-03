@@ -2,6 +2,7 @@
 // versions, 207 changed in the log). A row opens it; 1 and 2 pick; the main button names the choice, steps on, and has
 // Undo; Merge Both Versions is a third choice card and drafts one answer; a Status that differs goes with the version
 // picked.
+import { waitForKeptDraft } from './savedState.mjs';
 import { launchChrome } from './chrome.mjs';
 const URL = `http://127.0.0.1:${process.env.PUNCHLIST_PORT || 4178}/`;
 const results = []; const say = (id, ok, note = '') => { results.push([id, ok]); console.log(ok ? 'PASS' : 'FAIL', id, note); };
@@ -94,7 +95,9 @@ async function keepTypedMergeResolvedElsewhere(page, dealId, tag) {
   say(tag + 'a-typed-merge-resolved-elsewhere-waits-in-the-response-box',
     shown.text === TYPED && /^Changed elsewhere/.test(shown.note) && !!tip && !again, JSON.stringify({ shown, tip, again: !!again }));
 
-  await page.reload(); await page.waitForSelector('.dtabs', { state: 'attached' });
+  await waitForKeptDraft(page, 'edit-field', [{ key: `${questionId}:response`, need: { text: TYPED } }]);
+  await page.reload();
+  await page.waitForSelector('.dtabs', { state: 'attached' });
   await page.evaluate((id) => store.ui({ selectedQuestion: id }), questionId);
   await showsTyped();
   const reloaded = await box();

@@ -5,6 +5,8 @@ import type { DocRecord } from '../../src/backend/documents';
 import type { Sent, Cited } from '../../src/backend/agent';
 import type { Unusable } from '../../src/backend/agentKit';
 import { paths } from './fixtures/relecloudRoom';
+import { fromStoreName } from '../../src/backend/storeKeeper';
+import { itemsIn, OK, setup, type Call } from './reviewKit';
 
 /** the Relecloud room as the document service lists it: the room's own folder, then the path inside it */
 export const room = (): DocRecord[] =>
@@ -170,6 +172,7 @@ export function kit(
       files: [`file:${rec.docId}`],
       listing: `${rec.docId}: ${where(rec)} (${rec.pages} pages)`,
       sent: [{ dealId: 'd1', rec }] as Sent[],
+      listedHandles: [],
     }),
     fit: async (text, cited: Cited[] | undefined, sent) => ({
       text,
@@ -202,3 +205,61 @@ export function kit(
 export const raisedTitles = (f: Map<string, Known & { issue?: Issue }>) =>
   [...f.values()].filter((x) => x.issue).map((x) => x.title);
 export const all = Object.values(ISSUES).flat();
+
+/**
+ * The app's backend on stand-in services, with the reports sweep's calls answered by `reports` (the stand-in service
+ * keeps them from the check's script) and kept in `reportCalls`.
+ */
+export function setupReports(
+  script: (c: Call) => unknown,
+  recs: Record<string, DocRecord[]>,
+  more: Parameters<typeof setup>[2] & { reports: (c: Call) => unknown },
+) {
+  const { reports, ...rest } = more;
+  const s = setup(script, recs, rest);
+  const reportCalls: Call[] = [];
+  s.svc.reports = (c) => {
+    reportCalls.push(c as Call);
+    const r = reports(c as Call);
+    return typeof r === 'string' ? r : JSON.stringify(r);
+  };
+  return { ...s, reportCalls };
+}
+
+/**
+ * the room's reports, two dated drafts of the IE report with a blackline, and a second IE report in a Precedents
+ * folder, which is an ordinary folder
+ */
+export const recs = () => {
+  const base = room().filter(
+    (d) =>
+      d.rel.startsWith('06 Reports/') &&
+      !d.rel.includes('/Geotechnical/') &&
+      d.name !== 'Independent Engineer Report.pdf',
+  );
+  const extra = (n: number, rel: string) => ({
+    ...base[0],
+    docId: `doc_${'f'.repeat(22)}0${n}`,
+    name: rel.split('/').pop()!,
+    rel,
+  });
+  return [
+    ...base,
+    extra(1, '06 Reports/IE/2025-01-10/Independent Engineer Report.pdf'),
+    extra(2, '06 Reports/IE/2025-03-02/Independent Engineer Report.pdf'),
+    extra(3, '06 Reports/IE/2025-03-02/Independent Engineer Report (blackline).pdf'),
+    extra(4, '05 Financing/Precedents/Project Coho Independent Engineer Report.pdf'),
+  ];
+};
+export const script = (c: Call) => {
+  if (c.prompt.includes('Which of them are reports by a third-party advisor'))
+    return c.files.length ? { report: false } : sortReply(c.prompt);
+  if (c.prompt.includes('is a report by an outside advisor'))
+    return readReply(c.prompt, fromStoreName(c.files[0].name)!.name);
+  return { items: itemsIn(c).map((it) => ({ id: it.tag, ...OK(c) })) };
+};
+export const checklist = () => ({
+  broad: [{ id: 'x1', text: 'The independent engineer confirms the energy yield' }],
+  product: [],
+  sector: [],
+});

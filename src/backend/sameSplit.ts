@@ -5,6 +5,7 @@
  * it, since the whole rest is still shown, so a call is cut into calls that between them compare each of its pairs
  * once: the pairs inside `mine`, and the pairs between `mine` and `rest`, which a call asks for alone (`cross`).
  */
+import { asData } from './documentData';
 
 /** the places, in the whole list and the general list after it, of what one call asks about and shows beside it */
 export interface Compare {
@@ -60,7 +61,7 @@ export function samePrompt(count: number, texts: string[], cross: boolean): stri
   const only = cross ? ` Only a pair of one item from 1 to ${count} and one from outside that range counts.` : '';
   return 'These are items of a due diligence checklist for project-finance deals. '
     + `Items 1 to ${count} are being brought in; the others are already listed.\n`
-    + `${texts.map((text, k) => `${k + 1}: ${text}`).join('\n')}\n\n`
+    + `${asData(texts.map((text, k) => `${k + 1}: ${text}`).join('\n'))}\n\n`
     + `Which of items 1 to ${count} ask for exactly the same thing as another item, so that checking one settles the `
     + 'other? Be strict: only pairs you are sure of, each named once. Two items on the same subject that ask for '
     + 'different things are not a pair (an executed agreement and its terms are different things). '

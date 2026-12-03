@@ -1,5 +1,6 @@
 // Going back in the browser while an import is open (#267). Only the browser build can do this: the desktop app has
 // no Back. The import closes as Escape closes it, and what was read and chosen is kept on this PC.
+import { waitForKeptImport } from './savedState.mjs';
 import { launchChrome } from './chrome.mjs';
 
 const URL = `http://127.0.0.1:${process.env.PUNCHLIST_PORT || 4178}/`;
@@ -62,6 +63,9 @@ await page.evaluate(async ({ dealId, title }) => {
   await page.selectOption('[data-immap="askedBy"]', '');
   await page.click('[data-immode="append"]');
   const was = await chosen();
+  await waitForKeptImport(page, `qa:${dealId}`, {
+    choices: { mode: 'append', 'mapping.workstream': null, 'mapping.askedBy': null },
+  });
   await back();
   const closed = await shows('.imdlg', 'detached');
   await forward();
@@ -96,6 +100,7 @@ await page.evaluate(async ({ dealId, title }) => {
   await page.waitForSelector('#il-raised');
   await page.click('#il-raised .keep input');
   const before = await page.isChecked('#il-raised .keep input');
+  await waitForKeptImport(page, `issues:${dealId}`, { kept: { size: 1 } });
   await back();
   const closed = await shows('#il-raised', 'detached');
   await forward();

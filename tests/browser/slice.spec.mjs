@@ -1,7 +1,9 @@
 // Browser workflow tests for slice 1. Run: node tests/browser/slice.spec.mjs (expects the static server on :4178)
+import { addQuestion } from './addQuestion.mjs';
 import { launchChrome } from './chrome.mjs';
 import { openOnFindings } from './landing.mjs';
 import { followUp } from './followUp.mjs';
+import { savedCount, waitForNoSavedChange, waitForSavedRecord } from './savedState.mjs';
 const URL = `http://127.0.0.1:${process.env.PUNCHLIST_PORT || 4178}/`;
 const results = [];
 const say = (id, ok, note = '') => { results.push([id, ok]); console.log(ok ? 'PASS' : 'FAIL', id, note); };
@@ -21,19 +23,27 @@ const newDeal = async (page, name, folder = 'reports') => {
   await page.click('#nd-create'); await page.waitForSelector('#nd-create', { state: 'detached' }); await page.waitForSelector('.dtabs');
   return page.evaluate(() => Object.values(store.get().deals)[0].id);
 };
-const addQuestion = async (page, text) => { await page.evaluate(() => { window.__prevQ = store.get().ui.selectedQuestion; }); await page.click('#qa-add'); await page.waitForFunction(() => { const q = store.get().ui.selectedQuestion; return !!q && q !== window.__prevQ && !document.querySelector('.det[inert]') && !!document.querySelector('.det textarea.qtext'); }); await page.fill('.det textarea.qtext', text); await page.press('.det textarea.qtext', 'Tab'); await page.waitForTimeout(700); return page.evaluate(() => store.get().ui.selectedQuestion); };
 
+try {
 // 1 create → question → edit → save → reload
 { const { ctx, page } = await fresh();
   const dealId = await newDeal(page, 'Datum QA');
   await page.goto(URL + '#qa-' + dealId); await page.waitForSelector('#qa-add');
   const qid = await addQuestion(page, 'First line\nSecond line');
-  await page.click('.det #q-ws'); await page.click('#q-ws-legal'); await page.waitForTimeout(600);   // Workstream is a button with its own list, as Status is
+  await page.click('.det #q-ws');
+  await page.click('#q-ws-legal');
+  await waitForSavedRecord(page, 'question', qid, { workstream: 'Legal' });
   await page.reload(); await page.waitForSelector('.md .li');
   const q = await page.evaluate((id) => store.get().questions[id], qid);
   say('create-edit-reload', q && q.text === 'First line\nSecond line' && q.workstream === 'Legal' && q.rev === 3, JSON.stringify({ text: q?.text, ws: q?.workstream, rev: q?.rev }));
   // reversal: undo the delete
-  await page.click('.det .del'); await page.click('#ask-go'); await page.waitForSelector('#toast .tundo'); await page.click('#toast .tundo'); await page.waitForTimeout(400);
+  await page.click('.det .del');
+  await page.click('#ask-go');
+  await page.waitForSelector('#toast .tundo');
+  await waitForSavedRecord(page, 'question', qid, null);
+  await page.click('#toast .tundo');
+  await waitForSavedRecord(page, 'question', qid, { text: 'First line\nSecond line' });
+  await page.waitForFunction((id) => !!store.get().questions[id], qid);
   const back = await page.evaluate((id) => !!store.get().questions[id], qid);
   say('undo-delete', back);
   await ctx.close(); }
@@ -44,13 +54,22 @@ const addQuestion = async (page, text) => { await page.evaluate(() => { window._
   await page.goto(URL + '#qa-' + dealId); await page.waitForSelector('#qa-add');
   const q1 = await addQuestion(page, 'one'); const q2 = await addQuestion(page, 'two');
   const page2 = await ctx.newPage(); await page2.goto(URL + '#qa-' + dealId); await page2.waitForSelector('.md .li');
-  await page.click(`.md .li >> nth=0`); await page.fill('.det textarea.qtext', 'TAB A edit'); await page.press('.det textarea.qtext', 'Tab'); await page.waitForTimeout(700);
-  await page2.click(`.md .li >> nth=1`); await page2.fill('.det textarea.qtext', 'TAB B edit'); await page2.press('.det textarea.qtext', 'Tab'); await page2.waitForTimeout(700);
+  await page.click('.md .li >> nth=0');
+  await page.fill('.det textarea.qtext', 'TAB A edit');
+  await page.press('.det textarea.qtext', 'Tab');
+  await waitForSavedRecord(page, 'question', q1, { text: 'TAB A edit' });
+  await page2.click('.md .li >> nth=1');
+  await page2.fill('.det textarea.qtext', 'TAB B edit');
+  await page2.press('.det textarea.qtext', 'Tab');
+  await waitForSavedRecord(page2, 'question', q2, { text: 'TAB B edit' });
   await page.reload(); await page.waitForSelector('.md .li');
   const r = await page.evaluate(([a, b]) => [store.get().questions[a].text, store.get().questions[b].text], [q1, q2]);
   say('two-tabs', r[0] === 'TAB A edit' && r[1] === 'TAB B edit', JSON.stringify(r));
   // and tab A sees B's change arrive without reload
-  await page2.fill('.det textarea.qtext', 'TAB B again'); await page2.press('.det textarea.qtext', 'Tab'); await page2.waitForTimeout(800);
+  await page2.fill('.det textarea.qtext', 'TAB B again');
+  await page2.press('.det textarea.qtext', 'Tab');
+  await waitForSavedRecord(page2, 'question', q2, { text: 'TAB B again' });
+  await page.waitForFunction((id) => store.get().questions[id]?.text === 'TAB B again', q2);
   const live = await page.evaluate((b) => store.get().questions[b].text, q2);
   say('two-tabs-live-sync', live === 'TAB B again', live);
   await ctx.close(); }
@@ -59,14 +78,16 @@ const addQuestion = async (page, text) => { await page.evaluate(() => { window._
 { const { ctx, page } = await fresh();
   const dealId = await newDeal(page, 'Quota QA', '');
   await page.goto(URL + '#qa-' + dealId); await page.waitForSelector('#qa-add');
-  await addQuestion(page, 'before');
+  const qid = await addQuestion(page, 'before');
   // fill the origin's storage until a 512-byte write fails, leaving no headroom for the app's next transaction
   await page.evaluate(() => { let i = 0; for (const size of [262144, 16384, 512]) { for (;;) { try { localStorage.setItem('qaQuotaFixture' + (i++), 'x'.repeat(size)); } catch { break; } } } });
   await page.fill('.det textarea.qtext', 'QA real browser quota failure'); await page.press('.det textarea.qtext', 'Tab'); await page.waitForTimeout(900);
   const shown = await page.evaluate(() => ({ field: document.querySelector('.det textarea.qtext').value, state: !!document.querySelector('.efstate.fail'), toast: document.getElementById('toast')?.textContent || '', stored: Object.values(store.get().questions)[0].text }));
   say('storage-full-surfaced', shown.state && /storage is full/.test(shown.toast) && shown.field === 'QA real browser quota failure' && shown.stored === 'before', JSON.stringify(shown));
   await page.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.startsWith('qaQuotaFixture')) localStorage.removeItem(k); });
-  await page.click('.efstate.fail'); await page.waitForTimeout(600);
+  await page.click('.efstate.fail');
+  await waitForSavedRecord(page, 'question', qid, { text: 'QA real browser quota failure' });
+  await page.waitForFunction((id) => store.get().questions[id]?.text === 'QA real browser quota failure', qid);
   const after = await page.evaluate(() => Object.values(store.get().questions)[0].text);
   say('storage-full-retry', after === 'QA real browser quota failure', after);
   await ctx.close(); }
@@ -97,7 +118,14 @@ const addQuestion = async (page, text) => { await page.evaluate(() => { window._
   await page.click('.det #q-status'); await page.click('#q-st-closed');   // Status is a button with its own list
   await page.waitForTimeout(50);
   // the toast only appears after commit; undo must still be the final word
-  await page.waitForFunction(() => /marked closed/.test(document.getElementById('toast')?.textContent || ''), null, { timeout: 4000 }); await page.click('#toast .tundo'); await page.waitForTimeout(1500);
+  await page.waitForFunction(() => /marked closed/.test(document.getElementById('toast')?.textContent || ''),
+    null, { timeout: 4000 });
+  await waitForSavedRecord(page, 'question', qid, { status: 'closed' });
+  const closedCount = await savedCount(page, 'question', qid);
+  await page.click('#toast .tundo');
+  await waitForSavedRecord(page, 'question', qid, { status: 'open' }, closedCount);
+  const undoCount = await savedCount(page, 'question', qid);
+  await waitForNoSavedChange(page, 'question', qid, undoCount, 1500);
   await page.reload(); await page.waitForSelector('.md .li, .emptyline');
   const st = await page.evaluate((id) => store.get().questions[id].status, qid);
   say('delayed-save-vs-undo', st === 'open', st);
@@ -113,7 +141,9 @@ const addQuestion = async (page, text) => { await page.evaluate(() => { window._
   await page.goto(URL + '#qa-' + dealA); await page.waitForSelector('.md .li');
   await page.evaluate(() => { const repo = store.services.repo; const orig = repo.transaction.bind(repo); let n = 0; repo.transaction = async (tx) => { if (tx.writes.some((w) => w.kind === 'question') && ++n === 1) await new Promise((r) => setTimeout(r, 700)); return orig(tx); }; });
   await page.fill('.det textarea.qtext', 'edited while leaving'); await page.press('.det textarea.qtext', 'Tab');
-  await page.waitForTimeout(50); await page.goto(URL + '#qa-' + dealB); await page.waitForTimeout(1200);
+  await page.waitForTimeout(50);
+  await page.goto(URL + '#qa-' + dealB);
+  await waitForSavedRecord(page, 'question', qid, { text: 'edited while leaving' });
   await page.reload(); await page.waitForSelector('#qa-add');
   const r = await page.evaluate(async ([a, id]) => { await store.loadDeal(a); const q = store.get().questions[id]; return { deal: q.dealId === a, text: q.text }; }, [dealA, qid]);
   say('navigate-during-save', r.deal && r.text === 'edited while leaving', JSON.stringify(r));
@@ -125,7 +155,9 @@ const addQuestion = async (page, text) => { await page.evaluate(() => { window._
   await page.evaluate(async () => { await store.services.repo.transaction({ writes: [{ kind: 'op', id: 'op_01HZZZZZZZZZZZZZZZZZZZZZZZ', data: { id: 'op_01HZZZZZZZZZZZZZZZZZZZZZZZ', command: 'CreateQuestion', input: { dealId: Object.keys(store.get().deals)[0], text: 'interrupted one' }, targets: [], state: 'pending', startedAt: new Date().toISOString() }, expectedRev: null }] }); });
   await page.reload(); await page.waitForSelector('.intbar');
   const txt = await page.textContent('.intbar');
-  await page.click('.intbar .intop button'); await page.waitForTimeout(500);
+  await page.click('.intbar .intop button');
+  await waitForSavedRecord(page, 'question', null, { dealId, text: 'interrupted one' });
+  await page.waitForFunction(() => Object.values(store.get().questions).some((q) => q.text === 'interrupted one'));
   const made = await page.evaluate(() => Object.values(store.get().questions).some((q) => q.text === 'interrupted one'));
   say('interrupted-retry', /interrupted/.test(txt) && made, txt.trim());
   await ctx.close(); }
@@ -234,13 +266,16 @@ const addQuestion = async (page, text) => { await page.evaluate(() => { window._
 { const { ctx, page } = await fresh();
   const dealId = await newDeal(page, 'Focus QA', '');
   await page.goto(URL + '#qa-' + dealId); await page.waitForSelector('#qa-add');
-  await addQuestion(page, 'a'); await addQuestion(page, 'b');
+  await addQuestion(page, 'a');
+  const qid = await addQuestion(page, 'b');
   await page.click('.md .li >> nth=0'); await page.keyboard.press('ArrowDown'); await page.waitForTimeout(100);
   const idx = await page.evaluate(() => [...document.querySelectorAll('.md .li')].findIndex((x) => x.classList.contains('on')));
   await page.click('.det textarea.qtext'); await page.keyboard.press('Control+a'); await page.keyboard.type('QA words with spaces'); await page.keyboard.press('Enter'); await page.keyboard.type('next paragraph');
   await page.click('.det #q-ws'); await page.waitForTimeout(300);
   const focusOnSelect = await page.evaluate(() => document.activeElement.matches('#q-ws'));
-  await page.waitForTimeout(600);
+  const text = 'QA words with spaces\nnext paragraph';
+  await waitForSavedRecord(page, 'question', qid, { text });
+  await page.waitForFunction(([id, text]) => store.get().questions[id]?.text === text, [qid, text]);
   const txt = await page.evaluate(() => Object.values(store.get().questions).find((q) => /QA words/.test(q.text))?.text);
   say('focus-and-text', idx === 1 && focusOnSelect && txt === 'QA words with spaces\nnext paragraph', JSON.stringify({ idx, focusOnSelect, txt }));
   say('no-page-errors', page.errors.length === 0, JSON.stringify(page.errors));
@@ -324,7 +359,9 @@ const addQuestion = async (page, text) => { await page.evaluate(() => { window._
   await ctx.close();
 }
 
-await browser.close();
+} finally {
+  await browser.close();
+}
 const failed = results.filter(([, ok]) => !ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);

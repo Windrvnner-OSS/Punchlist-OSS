@@ -1,3 +1,4 @@
+import { waitForLocalSetting, waitForSavedRecord } from './savedState.mjs';
 import { launchChrome } from './chrome.mjs';
 import { openOnFindings } from './landing.mjs';
 const URL = `http://127.0.0.1:${process.env.PUNCHLIST_PORT || 4178}/`;
@@ -18,7 +19,10 @@ const answered = (page) => page.waitForSelector('.msgs .ai:not(.pending):not(.fa
   await page.fill('#hask', 'What are the three biggest issues?'); await page.press('#hask', 'Enter');
   await page.waitForSelector('.msgs .me'); const pending = await page.evaluate(() => !!document.querySelector('.msgs .ai.pending')); await answered(page);
   const hash1 = await page.evaluate(() => location.hash);
-  await page.reload(); await page.waitForSelector('.msgs .ai');
+  const conversation = `deal:${id}:${hash1.split('-').at(-1)}`;
+  await waitForLocalSetting(page, 'threads', [conversation, 1, 'state'], 'done');
+  await page.reload();
+  await page.waitForSelector('.msgs .ai');
   const kept = await page.evaluate(() => document.querySelectorAll('.msgs .me').length);
   await page.click('.msgs .ai .ref .rb'); await page.waitForSelector('#sidepane .opening');
   const pane = await page.evaluate((h) => ({ same: location.hash === h, marked: document.querySelectorAll('.msgs .rb.on').length, chat: !!document.querySelector('.msgs .me') }), hash1);
@@ -99,7 +103,13 @@ const answered = (page) => page.waitForSelector('.msgs .ai:not(.pending):not(.fa
   const fupd = await page.evaluate((fid) => store.get().findings[fid].updated, q.linkedFinding);
   say('linked-finding-marked', fupd === true);
   // 6 deleted finding: its URL is safe after reload
-  const fid = q.linkedFinding; await page.goto(URL + `#finding-${id}-${fid}`); await page.waitForSelector('#f-delete'); await page.click('#f-delete'); await page.click('#ask-go'); await page.waitForSelector('.flagsl');
+  const fid = q.linkedFinding;
+  await page.goto(URL + `#finding-${id}-${fid}`);
+  await page.waitForSelector('#f-delete');
+  await page.click('#f-delete');
+  await page.click('#ask-go');
+  await waitForSavedRecord(page, 'finding', fid, null);
+  await page.waitForSelector('.flagsl');
   await page.goto(URL + `#finding-${id}-${fid}`); await page.reload(); await page.waitForSelector('.chathead');
   say('deleted-finding-safe', /was deleted/.test(await page.textContent('.chat')) && !(await page.$('#pcomposer')));
   say('no-page-errors-1', page.errors.length === 0, JSON.stringify(page.errors));

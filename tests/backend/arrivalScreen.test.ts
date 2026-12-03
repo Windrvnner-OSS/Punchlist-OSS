@@ -123,10 +123,10 @@ describe('descriptions during arrival screening (#1442)', () => {
     expect(s.affectCalls.slice(1).some((c) => affectsShown(c).items.includes(cutPairTarget))).toBe(true);
     const later = s.affectCalls.slice(1);
     expect(later.every((c) => !c.files.length && !c.prompt.includes('Attached documents'))).toBe(true);
-    expect(summaryOf(recs, 30)).toBeUndefined();
+    expect(summaryOf(recs, 30)).toBe('This is Notice 30.pdf.');
   });
 
-  it('asks without the files when the service refuses them as too long; the arrival waits for a read', async () => {
+  it('uses text-only screening after a refusal and describes the arrival during the check', async () => {
     const { s, recs } = await settledDeal({
       affects: (c) => {
         if (c.files.length) throw tooLong('Too long');
@@ -136,8 +136,8 @@ describe('descriptions during arrival screening (#1442)', () => {
     recs.d1.push(arrival(30));
     val(await s.ai.firstPass('d1'));
     expect(s.affectCalls.map((c) => c.files.length)).toEqual([1, 0]);
-    expect(summaryOf(recs, 30)).toBeUndefined();
-    expect(s.describeCalls).toHaveLength(0);
+    expect(summaryOf(recs, 30)).toBe('This is Notice 30.pdf.');
+    expect(s.describeCalls.map((call) => sentNames(call))).toEqual([['Notice 30.pdf']]);
   });
 
   it('leaves a document another PC is describing out of the call, and lets go of its own claims', async () => {
@@ -173,7 +173,7 @@ describe('descriptions during arrival screening (#1442)', () => {
     recs.d1.push(draft(40, 3), draft(41, 4));
     val(await s.ai.firstPass('d1'));
     expect(s.affectCalls.map((c) => sentNames(c))).toEqual([['Merger Agreement v4.pdf']]);
-    expect(recs.d1.find((r) => r.name === 'Merger Agreement v3.pdf')?.summary).toBeUndefined();
+    expect(recs.d1.find((r) => r.name === 'Merger Agreement v3.pdf')?.summary).toBe('This is Merger Agreement v3.pdf.');
   });
 
   it('does not count a failed try against a document when the service could not be reached', async () => {

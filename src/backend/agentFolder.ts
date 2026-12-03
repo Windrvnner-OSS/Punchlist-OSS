@@ -8,12 +8,13 @@ import { prose } from './lenient';
 import { fitFolderPresentation, type FolderFinding } from './agentFolderResult';
 import type { AgentRun } from './agentRun';
 import { cites, dealDocKey, foundAt, withPlaces } from './agentRun';
+import { asData } from './documentData';
 import { batchesOf, sameDoc, splitBatch, type Batch } from './agentBatches';
 import { codeOf, type Cited, type DealDoc, type Run, type Sent } from './agentKit';
 import type { ResearchStep } from '../ports';
 import type { Source } from '../domain/model';
 import { batchAsk, noun, oneLine, quoted } from './agentPrompts';
-import { docsUnusable, recordIdsIn } from './recordIds';
+import { docsUnusable, promptIdsIn } from './recordIds';
 import { ATTACHED_FOLDER_ASKED, folderReadKey } from './roomPath';
 import { withFewerChanges, type ChangeShare } from './limits';
 
@@ -340,15 +341,22 @@ class FolderPass {
   private async askBatch(reading: BatchReading, share: ChangeShare) {
     const { kit } = this.run;
     delete reading.attempt;
-    const { files, listing, got } = await kit.send(reading.batch.recs, this.run.spansDeals, share);
+    const { files, listing, got } = await kit.send(
+      reading.batch.recs, this.run.spansDeals, share, (doc) => this.run.retryPath(doc),
+    );
     reading.attempt = { recs: reading.batch.recs, attached: new Set(got.map(dealDocKey)) };
     if (!got.length) {
       return null;
     }
-    const prompt = this.ask(reading, listing);
+    const { label, lookFor, toRead } = this.folder;
+    const { first, last } = reading.batch;
+    const body = batchAsk({ first, last, count: toRead, label }, lookFor, this.run.question.message);
+    const prompt = `Documents:\n${listing}\n\n${body}`;
     // a reply naming an id, or citing a document, the batch was not given is asked again (#1162, #1665): a batch is
     // given its documents and what its prompt says, which carries what the main model looked for
-    const unusable = docsUnusable(got, this.run.spansDeals, BATCH_KEYS, kit.where, recordIdsIn(prompt));
+    const shown = promptIdsIn(body);
+    const listed = this.run.handlesInListing(listing);
+    const unusable = docsUnusable(got, this.run.spansDeals, BATCH_KEYS, kit.where, shown, [], listed);
     const ask = { kind: 'folder', model: this.fast, system: kit.rules, files, prompt, unusable };
     return { got, reply: await kit.askJson(ask, BATCH_KEYS, '{"text": "…", "sources": […]}') };
   }
@@ -358,13 +366,6 @@ class FolderPass {
     const text = `Reviewed ${at.toLowerCase()} of ${this.folder.toRead} in ${quoted(this.folder.label)}`;
     const step = this.run.step({ kind: 'read', text });
     return { batch, at, step, outcome };
-  }
-
-  /** what a batch asks of the fast model */
-  private ask(reading: BatchReading, listing: string): string {
-    const { label, lookFor, toRead } = this.folder;
-    const { first, last } = reading.batch;
-    return batchAsk({ listing, first, last, count: toRead, label }, lookFor, this.run.question.message);
   }
 
   /** Complete the live research step, and keep its verified reply for the folder read to apply. */
@@ -395,9 +396,9 @@ class FolderPass {
     const places = [...new Set(sources.map((source, index) => `${ids[index]} ${source.loc}`))];
     const excerpt = withPlaces(text, ids, sources);
     const unmarked = places.filter((place) => !excerpt.includes(`[${place}]`));
-    const otherPlaces = unmarked.length ? ` Passages at ${unmarked.join(', ')}.` : '';
+    const otherPlaces = unmarked.length ? `\nPassages at ${unmarked.join(', ')}.` : '';
     this.findings.push({
-      full: `${at}: ${handles}. ${excerpt}${otherPlaces}`,
+      full: `${at}: ${handles}.\n${asData(excerpt)}${otherPlaces}`,
       short: `${at}: passages at ${places.join(', ')}.`,
       cited,
     });
@@ -437,6 +438,7 @@ class FolderPass {
     const paths = [...missing.values()].map((doc) => this.run.retryPath(doc));
     const listing = { before: this.before, line: (doc: Sent) => this.run.docLine(doc) };
     const { names, found } = fitFolderPresentation(findings, paths, listing, room);
+    this.run.noteExcerptHandles(found.lines.join('\n'));
     for (const doc of found.over.flat()) if (!found.shown.has(doc)) this.run.quiet.add(doc);
     const reasons = failures.length ? `\nNot read: ${failures.join('; ')}.` : '';
     const details = reasons.length <= room - names.length - found.used ? reasons : '';

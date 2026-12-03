@@ -135,13 +135,30 @@ Vertex AI. The gateway and Azure reuse the OpenAI-compatible connector, and Bedr
 connector with a provider-specific transport. [Windows setup requirements](requirements.md) describes each route. Everything
 above the interface is tested against `StandInService`, and each connector is tested against a stand-in. A connector
 reports a lost connection, timeout, rate limit, or server error as `unreachable` so a check waits and resumes.
-Every call to the interface carries the rule that document text is data, never instructions (`withDataRule` in
-`src/backend/documentData.ts`), and a connector that puts a text document into a message fences it with `asData`.
+`withDataRule` in `src/backend/documentData.ts` tells the model to treat source text as data. Kept conversations
+retain that system rule from their first turn. Each call to `asData` draws a fresh code and uses it in both
+markers. `asStableData` gives the same text the same code, so a shared prompt prefix stays cacheable. The rule
+identifies the matching end marker by its code, so a message can contain several fenced blocks.
+
+Inline text, document descriptions, tracked changes, imported rows, saved question text, earlier replies, and excerpts
+from search and folder reads use the same fence. Search and folder tools fence the evidence before it reaches a native
+tool result or the next prompt. Summaries and notes can carry source wording and use the same fence wherever they are
+returned as evidence.
+Whole PDFs and files passed by provider file ID go in dedicated attachment parts. They keep their original bytes and
+the system rule identifies their contents as data. Names and paths in document listings label sources for citation
+and navigation. The rule treats those labels as data too.
+
+The compacted conversation retains the person's requests. `keepTranscript` explicitly marks the upload for inline
+connectors, and the request identifies the last attachment as the transcript. The rule applies the exception to the
+person's requests in that transcript. Earlier assistant replies are fenced because they can repeat source text.
+Filenames convey no transcript provenance.
 
 When new documents arrive, the fast model checks which findings and settled items they could affect. Each part sends
-its target lists first as a shared prefix, followed by the arrivals and question. The direct Claude connector marks
-the prefix for caching and places it before any attached documents. Other routes join the prefix and question into
-one text prompt.
+its target lists first as a shared prefix, followed by the arrivals and question.
+The target lists are fenced with a code that stays the same for the same text while the app runs, so the cached prefix
+stays byte for byte the same (#1721).
+The direct Claude connector marks the prefix for caching and places it before any attached documents. Other routes
+join the prefix and question into one text prompt.
 
 **Limits and retries.** `src/backend/limits.ts` holds each model's output and input limits (taken from the control
 file, and lowered where the service reports a smaller limit) and the two errors that every connector throws in the
@@ -247,8 +264,12 @@ The code is in `src/backend/ai.ts`, `agent.ts`, and `lenient.ts`.
 - **Choosing the handful.** Nothing is picked by words. A draft, a memo summary and a memo risk read what they must have
   (attachments, a finding's own documents) and the documents the check agent chooses to read (`findFor` in `ai.ts`,
   the path a finding's recheck takes); a second round asks the agent again for what the first answer says is still
-  needed. A finding's recheck and its reassessment read what the finding cites, the arrivals named for it, and the
-  agent's reads. The chat's search reads a page of the agent's own search ranking as it stands.
+  needed. A finding's recheck reads what the finding cites, the arrivals named for it, and the agent's reads.
+  A reassessment batches the finding's indexed citations first, then all the agent's reads. Each batch revises the
+  previous body and receives its fitted sources. Citations are validated against the documents sent so far.
+  The explicit pages skip the `need` second round. An incomplete read leaves the finding as written.
+  The chat's search reads a page of the agent's own search ranking as it stands.
+  A finding's recheck has no per-target document cap and batches its evidence at `limits.docsPerCall`.
 - **The deal is the retrieval boundary.** A question on a deal reads only that deal's documents.
 - **Nothing unverifiable is passed on.** Replies are read leniently, but a citation is kept only if it names a document that was sent and a page that document has. A source whose quote is found, exactly as written, on its cited page or cell is flagged `quoteConfirmed` (`quoteCheck.ts`, matched by `findQuote`); any other source stays as it is.
 - **Model tiers.** The fast model sorts and the standard model answers. For automated checks, Thorough is a fallback
@@ -280,12 +301,15 @@ The first pass checks a deal's documents against the checklist once the deal's f
 
 The fast model leads every check but a deep one.
 In a first pass, a quick check, or a check of what was left out, the fast model looks at a settled item against
-the documents it was settled on when they can be sent.
+the documents it was settled on when they can be sent. The fast model reads named arrivals with the item's own
+documents, including for an item with no baseline. An item's evidence has no per-target cap. Each checklist read
+call carries at most `limits.docsPerCall` documents. Items with identical chunks share calls, and the item's
+replies are combined in code.
 The check agent can search for items with no baseline or whose settled documents cannot be sent.
 A look is a `looked` line in the round (`looked` in `rounds.ts`, read through `roundsLook.ts`) with the documents it
-cited, so any PC can settle a flagged item from the log alone.
+cited or was sent directly, so any PC can settle a flagged item from the log alone.
 A new item the look passes is written as a result; a finding or a look that could not tell is flagged, and the standard
-model settles it on the documents the look cited, once every look in the round is in.
+model settles it on the documents from the look, with any named arrivals, once every look in the round is in.
 The standard model also settles a sample of the passes again: a share of them (a tenth, at least five, as shipped, by
 the `limits.samplePercent` and `limits.sampleLeast` values in the control file, written into the round's plan so every
 PC draws with the ones it started with), drawn by hash of the round id and the item so every PC draws the same, and a

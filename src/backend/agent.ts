@@ -55,6 +55,7 @@
  * keeps the step for the rest of the app's run; a refusal of tool results that could be a passing error (a 500) only
  * once it comes twice with no tool results taken between.
  */
+import { asData } from './documentData';
 import { ok, fail, type Result } from '../domain/result';
 import type { ModelThread, Research } from '../ports';
 import type { Source } from '../domain/model';
@@ -278,13 +279,14 @@ class Answering {
 
   /**
    * The reason a reply that names an id the conversation did not show the model gives for asking again (#1105, #1162,
-   * #1665), or false: a document id it has not opened, a citation of a document it has not opened, or a question it
-   * was not shown (the search rows, kept with the conversation). One it opened that is gone since counts as opened:
-   * `fit` drops its citation.
+   * #1665), or false: a document or question id it was not shown, or a citation of a document it did not open.
+   * One it opened that is gone since counts as opened: `fit` drops its citation.
    */
   private namesUngiven(text: string): string | false {
     const { kit, run } = this;
-    const check = docsUnusable(run.opened, run.spansDeals, REPLY_KEYS, kit.where, [...run.questionsShown], run.gone);
+    const check = docsUnusable(
+      run.opened, run.spansDeals, REPLY_KEYS, kit.where, [...run.questionsShown], run.gone, run.keptListedHandles(),
+    );
     return check(run.textForIdCheck(text, REPLY_KEYS));
   }
 
@@ -306,7 +308,7 @@ class Answering {
       shown.length ? `Documents opened so far (cite them by id):\n${shown.map(docLine).join('\n')}\n\n` : '',
       run.whole.length ? `Given to you whole with this message:\n${listing}\n\n` : '',
       doneSoFar ? `What you have done so far:\n${doneSoFar}` : '',
-      run.notes ? `\n\nYour notes so far: ${run.notes}` : '',
+      run.notes ? `\n\nYour notes so far:\n${asData(run.notes)}` : '',
       `\n\n${turnLine}`,
     ].join('');
   }
