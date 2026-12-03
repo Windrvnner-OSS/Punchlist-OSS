@@ -310,3 +310,34 @@ These rules hold for every batch, in addition:
   understanding the call needs that code cannot supply.
 - Limit work in flight. When reviews keep finding the same kind of failure, open no new pull requests until the open
   ones are finished.
+
+### Local socket transport probe (#1739)
+
+Run `node scripts/socket-test-build.mjs` and
+`npx vitest run tests/desktop/localSocket.test.ts tests/desktop/socketFrames.test.ts`. The desktop jobs run the
+process test. The Windows job inspects the live DACL and attempts a connection from a temporary local account.
+The Windows listener in this probe uses plain Node.
+
+For the Windows access checks, run these in separate PowerShell terminals on the target and keep both listeners open.
+
+```powershell
+node out/socket-test/localSocketProcess.mjs host '\\.\pipe\punchlist-probe'
+.\tests\desktop\localSocketAccess.ps1 -Name punchlist-control -Control
+```
+
+On the target, run the access probe as the listener's user and then in a terminal signed in as a different local user.
+
+```powershell
+.\tests\desktop\localSocketAccess.ps1 -Name punchlist-probe
+.\tests\desktop\localSocketAccess.ps1 -Name punchlist-probe -ExpectDenied
+```
+
+On a second Windows PC, use the same credentials for both probes. Replace `TARGET` with the target hostname.
+
+```powershell
+.\tests\desktop\localSocketAccess.ps1 -ComputerName TARGET -Name punchlist-control
+.\tests\desktop\localSocketAccess.ps1 -ComputerName TARGET -Name punchlist-probe -ExpectDenied
+```
+
+The remote control must connect and the candidate must return access denied. A timeout or connection failure provides
+no denial evidence. Capture both remote results and the successful same-user local result for the merge review.
