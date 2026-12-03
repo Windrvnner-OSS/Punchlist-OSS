@@ -7,7 +7,7 @@ const run = promisify(execFile);
 // #1739: Node creates a pipe with the default descriptor, which lets Everyone and anonymous callers connect. Replace it
 // with one explicit entry for the current user and a denial for network logons. Windows PowerShell and .NET ship with
 // Windows, so nothing is added.
-const RESTRICT_SCRIPT = `
+export const RESTRICT_SCRIPT = `
 $ErrorActionPreference = 'Stop'
 $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
 $rights = [System.IO.Pipes.PipeAccessRights]'ReadData, WriteData, ChangePermissions, ReadPermissions'

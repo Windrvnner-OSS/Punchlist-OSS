@@ -279,7 +279,7 @@ function windowsPipeCheck(script: string) {
 }
 
 if (process.platform === 'win32') {
-  test('live Windows pipe explicitly allows only the current user',
+  test('live Windows pipe has a protected DACL that denies network logons and allows only the current user',
     windowsPipeCheck('tests/desktop/localSocketAcl.ps1'), 30_000);
   if (process.env.PUNCHLIST_SOCKET_ALT_USER === '1') {
     test('live Windows pipe denies a different local user',
