@@ -273,11 +273,13 @@ The code is in `src/backend/ai.ts`, `agent.ts`, and `lenient.ts`.
 - **The deal is the retrieval boundary.** A question on a deal reads only that deal's documents.
 - **Citations are checked against the documents sent.** Code checks that each sentence of a cited answer ends in
   a citation with a document, an existing page or a spreadsheet cell, and a quote, or in `[absent]`
-  (`sentenceProblems`). The quote check (`quoteCheck.ts`) matches Word (.docx, .docm) quotes word for word
+  (`sentenceProblems`). The quote check (`quoteCheck.ts`) matches Word (.docx, .docm, .doc, .rtf) quotes word for word
   against the file's own text, or against the shown page when the control-file switch `quotes.wordText` is `pdf`.
-  Spreadsheet quotes are matched against the cell. PDF and PowerPoint citations require a quote and an existing page.
-  Their quotes are never matched because both use PDF text extraction. Quotes from .doc and .rtf are checked against
-  the shown page. A match gets `quoteConfirmed`, and a mismatch in those two formats leaves the quote unchecked.
+  For .doc and .rtf, the converter supplies the document text and omits headers, footers, and footnotes. These formats
+  are confirm-only. A match gets `quoteConfirmed` and a miss leaves the quote untouched. If the converter cannot read
+  the file or cannot supply document text, the quote stays untouched. Spreadsheet quotes are matched against the cell.
+  PDF and PowerPoint citations require a quote and an existing page. Their quotes are never matched because both use
+  PDF text extraction.
   A blackline reading also requires a quote and is exempt from matching.
   A reply that fails the citation checks goes through the existing send-back (`answerProblem`). If it still fails,
   its text is kept and a missing quote or a flagged mismatch gets `quoteUnconfirmed`.

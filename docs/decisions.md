@@ -186,8 +186,10 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   (#43).
 - Code checks that every sentence of a cited answer has a citation with a document, a page or cell, and a quote,
   or is labelled `[absent]`.
-- Word (.docx, .docm) quotes are matched word for word against the file's own text. The control-file switch
-  `quotes.wordText` can use the shown page instead. Spreadsheet quotes are matched against the cell.
+- Word (.docx, .docm, .doc, .rtf) quotes are matched word for word against the file's own text. The converter supplies
+  .doc and .rtf text. These formats are confirm-only. A match confirms the quote and a miss leaves it untouched.
+  The control-file switch `quotes.wordText` can use the shown page instead. Spreadsheet quotes match against the
+  cell (#1743).
 - PDF and PowerPoint citations require a quote and an existing page. Their quotes are never matched because both
   use PDF text extraction.
 - A blackline reading requires a quote. A missing quote is marked unconfirmed, and a present quote is exempt

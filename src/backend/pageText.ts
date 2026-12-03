@@ -7,7 +7,7 @@ import { cellPlace, cellText, type Sheet } from '../domain/sheets';
 import { control } from '../control';
 import { pdfPageTexts } from './pdfText';
 import { csvCellAt } from './csvFile';
-import { officeText, usesWordQuoteText } from './officeText';
+import { officeText, usesWordQuoteText, WORD_OLD } from './officeText';
 import fs from 'node:fs';
 
 /** what the reader needs of the document service: where a document is, and how to read it */
@@ -22,6 +22,8 @@ export interface PageTextSource<Doc extends { docId: string; name: string }> {
   /** drop a converted copy that is no longer needed */
   discard(docId: string): void;
   sheetsOf(at: string): Promise<Sheet[]>;
+  /** the converter's text export of a .doc or .rtf file */
+  wordTextOf?(at: string): Promise<string>;
 }
 
 /**
@@ -45,6 +47,14 @@ async function csvCell(at: string, loc: string): Promise<string | null> {
   return place && place.sheet.toLowerCase() === 'sheet1' ? csvCellAt(at, place.row, place.column) : null;
 }
 
+/** Word quote text comes from the XML parts or the converter, depending on the format. */
+async function readWordText(
+  at: string, name: string, convertText?: (at: string) => Promise<string>,
+): Promise<string | null> {
+  if (WORD_OLD.test(name)) return convertText?.(at) ?? null;
+  return officeText(fs.readFileSync(at), name, true).text;
+}
+
 /**
  * Read the document, page ("p. 12"), or cell ("Debt!B3") used to check a quote. Null means the place is missing
  * or its text is temporarily unavailable.
@@ -52,7 +62,7 @@ async function csvCell(at: string, loc: string): Promise<string | null> {
 export function pageTextReader<Doc extends { docId: string; name: string }>(from: PageTextSource<Doc>) {
   const pagesKept = new Map<string, Promise<string[]>>();
   const sheetsKept = new Map<string, Promise<Sheet[]>>();
-  const wordsKept = new Map<string, Promise<string>>();
+  const wordsKept = new Map<string, Promise<string | null>>();
   const pagesOf = (dealId: string, doc: Doc, at: string) => keptRead(pagesKept, doc.docId, async () => {
     const pdf = await from.pdfOf(dealId, doc, at);
     try {
@@ -71,8 +81,7 @@ export function pageTextReader<Doc extends { docId: string; name: string }>(from
       const page = pageOf(loc);
       if (page === null) return null;
       if (usesWordQuoteText(doc.name)) {
-        return await keptRead(wordsKept, docId, async () =>
-          officeText(fs.readFileSync(at), doc.name, true).text);
+        return await keptRead(wordsKept, docId, () => readWordText(at, doc.name, from.wordTextOf));
       }
       return (await pagesOf(dealId, doc, at))[page - 1] ?? null;
     } catch {

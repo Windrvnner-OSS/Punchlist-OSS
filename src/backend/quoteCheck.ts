@@ -67,7 +67,7 @@ export function placesNamed(
     .map((x) => ({ doc: names.get(x.docId)!, docId: x.docId, loc: x.loc, ...quoteFields(x) }));
 }
 
-/** A readable Word document or spreadsheet cell can establish that a quote is missing. */
+/** Under the Word quote decision, .doc and .rtf are confirm-only because the converter omits text. */
 function marksQuoteMiss(source: Source): boolean {
   return WORD_XML.test(source.doc) || cellPlace(source.loc) !== null;
 }

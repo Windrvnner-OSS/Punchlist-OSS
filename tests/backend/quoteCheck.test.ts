@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { confirmQuotes } from '../../src/backend/quoteCheck';
 import { Source } from '../../src/domain/model';
 
@@ -61,14 +61,18 @@ describe('confirmQuotes', () => {
       expect(asked).toEqual([]);
     },
   );
-  it.each(['doc', 'rtf'])('keeps the converted page match for .%s', async (extension) => {
-    const { pageText } = reads();
-    const present = source(1, 2, { doc: `Agreement.${extension}` });
-    const absent = { ...present, quote: 'not there' };
-    expect(await confirmQuotes([present, absent], 'd1', pageText)).toEqual([
-      { ...present, quoteConfirmed: true },
-      absent,
-    ]);
+  it.each(['doc', 'rtf'])('reads one .%s once for 2,000 quotes across different pages', async (extension) => {
+    const sources = Array.from({ length: 2000 }, (_, index) =>
+      source(1, index + 1, {
+        doc: `Agreement.${extension}`,
+        quote: `Facility ${index + 1} accrues interest at SOFR + ${(index % 9) + 1}%.`,
+      }));
+    const documentText = sources.map((source) => source.quote).join('\n');
+    const pageText = vi.fn(async () => documentText);
+    const checked = await confirmQuotes(sources, 'd1', pageText);
+    expect(checked).toEqual(sources.map((source) => ({ ...source, quoteConfirmed: true })));
+    expect(pageText).toHaveBeenCalledTimes(1);
+    expect(pageText).toHaveBeenCalledWith('d1', 'doc_1', 'p. 1');
   });
   it('reads a document of another deal from that deal', async () => {
     const { asked, pageText } = reads();

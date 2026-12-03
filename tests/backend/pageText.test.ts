@@ -1,7 +1,7 @@
 // @vitest-environment node
 // The text of a cited page or cell, for confirming a quote.
 import { describe, it, expect, vi } from 'vitest';
-import { FA, MODEL, NOTES, folder, idOf, pc, put, tmp, val } from './docsKit';
+import { FA, MODEL, NOTES, folder, idOf, pc, put, standInConverter, tmp, val } from './docsKit';
 import fs from 'node:fs';
 import path from 'node:path';
 import { control } from '../../src/control';
@@ -20,6 +20,22 @@ const indexAll = async (x: ReturnType<typeof pc>, vdr: string) => {
   val(await x.docs.index('d1', [folder(vdr)]));
   await x.docs.settled('d1');
 };
+
+async function legacyRoom(extension: string, withText = true) {
+  const root = tmp();
+  const vdr = path.join(root, 'vdr');
+  const doc = `Agreement.${extension}`;
+  const bytes = Buffer.from('The margin is SOFR + 2.5%.');
+  put(vdr, doc, bytes);
+  const text = vi.fn(async (at: string) => fs.readFileSync(at, 'utf8'));
+  const { convert } = standInConverter();
+  if (withText) convert.text = text;
+  const { docs } = pc(root, 'office', undefined, { convert });
+  val(await docs.index('d1', [folder(vdr)]));
+  await docs.settled('d1');
+  const locateQuote = (quote: string) => ({ doc, docId: idOf(bytes), loc: 'p. 2', quote });
+  return { docs, locateQuote, text };
+}
 
 describe('the text of a cited page or cell', () => {
   const room = async () => {
@@ -58,10 +74,33 @@ describe('the text of a cited page or cell', () => {
       quotes.wordText = 'document';
     }
   });
-  it.each(['doc', 'rtf', 'pptx'])('keeps converted page text for .%s under both Word settings', async (extension) => {
+  it.each(['doc', 'rtf'])('uses the document text for .%s and can switch to its PDF page', async (extension) => {
+    const { docs, locateQuote, text } = await legacyRoom(extension);
+    const exact = locateQuote('The margin is SOFR + 2.5%.');
+    const changed = locateQuote('The margin is SOFR + 3%.');
+    const shown = locateQuote(`converted from Agreement.${extension}, page 2`);
+    expect(await confirmQuotes([exact, changed, shown], 'd1', docs.pageText)).toEqual([
+      { ...exact, quoteConfirmed: true },
+      changed,
+      shown,
+    ]);
+    expect(text).toHaveBeenCalledTimes(1);
+    const quotes = control.quotes as { wordText: 'document' | 'pdf' };
+    quotes.wordText = 'pdf';
+    try {
+      expect(await confirmQuotes([exact, shown], 'd1', docs.pageText)).toEqual([
+        exact,
+        { ...shown, quoteConfirmed: true },
+      ]);
+      expect(text).toHaveBeenCalledTimes(1);
+    } finally {
+      quotes.wordText = 'document';
+    }
+  });
+  it('keeps converted PowerPoint page text under both Word settings', async () => {
     const root = tmp();
     const converted = put(root, 'converted.pdf', FA);
-    const doc = `Agreement.${extension}`;
+    const doc = 'Agreement.pptx';
     const original = put(root, doc, 'original file');
     const read = pageTextReader({
       record: (_dealId, docId) => ({ docId, name: doc }),
@@ -137,6 +176,21 @@ function wordReader(root: string) {
 }
 
 describe('Word quote checks through the file reader', () => {
+  it.each(['doc', 'rtf'])('leaves a .%s quote untouched on failure and retries the read', async (extension) => {
+    const { docs, locateQuote, text } = await legacyRoom(extension);
+    const source = locateQuote('The margin is SOFR + 2.5%.');
+    text.mockRejectedValueOnce(new Error('the file could not be read'));
+    expect(await confirmQuotes([source], 'd1', docs.pageText)).toEqual([source]);
+    expect(await confirmQuotes([source], 'd1', docs.pageText)).toEqual([{ ...source, quoteConfirmed: true }]);
+    expect(text).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['doc', 'rtf'])('leaves a .%s quote untouched without a converter text reader', async (extension) => {
+    const { docs, locateQuote } = await legacyRoom(extension, false);
+    const source = locateQuote(`converted from Agreement.${extension}, page 2`);
+    expect(await confirmQuotes([source], 'd1', docs.pageText)).toEqual([source]);
+  });
+
   it.each(['non-ZIP bytes', 'truncated Word XML'])('retries a .docm with %s when it can be read', async (damage) => {
     const root = tmp();
     const damaged = damage === 'non-ZIP bytes'

@@ -174,7 +174,8 @@ const SPEC = {
   quotes: {
     wordText: choice<'document' | 'pdf'>(
       'document',
-      "Where to match quotes for .docx and .docm files: 'document' uses the Word text, 'pdf' uses the shown page.",
+      "Where to match quotes for .docx, .docm, .doc, and .rtf files. " +
+        "'document' uses the Word text and 'pdf' uses the shown page.",
       ['document', 'pdf'],
     ),
   },

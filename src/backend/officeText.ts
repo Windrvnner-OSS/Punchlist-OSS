@@ -2,6 +2,7 @@
  * The text of a Word (.docx, .docm) or PowerPoint (.pptx, .pptm) file, read straight from the file with no converter.
  * Such a file is a zip of XML parts: Word's text is in word/document.xml and its header, footer, footnote and endnote
  * parts, PowerPoint's in one part per slide. Indexing uses this text, and Word quote checks can use it too.
+ * Quotes from .doc and .rtf use the converter's text when Word quotes are checked against the document.
  * The converter still makes the pages sent to the model service and shown in the viewer.
  *
  * Word's tracked changes are read as accepted: inserted text counts, deleted text does not. Its pages show them as
@@ -11,10 +12,11 @@ import { control } from '../control';
 import { UnzipTooLarge, endOfDirectory, inflateWithin, unzipLimitBytes } from './zipParts';
 
 export const WORD_XML = /\.doc[xm]$/i;
+export const WORD_OLD = /\.(doc|rtf)$/i;
 
 /** Word quotes can be matched against the file itself or its converted page. */
 export const usesWordQuoteText = (name: string): boolean =>
-  WORD_XML.test(name) && control.quotes.wordText === 'document';
+  (WORD_XML.test(name) || WORD_OLD.test(name)) && control.quotes.wordText === 'document';
 
 /** the files whose text is read this way; older formats (.doc, .ppt, .rtf) are still converted at indexing */
 export const DIRECT = /\.(docx|docm|pptx|pptm)$/i;
