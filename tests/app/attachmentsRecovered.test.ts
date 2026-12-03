@@ -169,8 +169,23 @@ it('keeps every imported question and the offline edit when recovering a deal at
 });
 
 describe('files attached and not yet sent on a deal another PC deletes (#117)', () => {
-  it('follow their conversations to the copy and go with the next message there', async () => {
+  it('follow their conversations to the copy, at deal scale, and go with the next message there', async () => {
     const { A, B, dealId, qid, fid } = await twoPcs();
+    okd(await A.store.dispatch(ImportQuestions, { dealId, mode: 'append', rows: ROWS }));
+    const original = B.store.get().questions[qid].text;
+    let publications = 0;
+    const unsubscribe = B.store.subscribe(() => {
+      publications++;
+    });
+    try {
+      await syncAll(A, B);
+      const loaded = dealQuestions(B.store.get(), dealId).map((question) => question.text);
+      expect(loaded.sort()).toEqual([original, ...ROWS.map((row) => row.text)].sort());
+      expect(publications).toBeLessThan(20);
+    } finally {
+      unsubscribe();
+    }
+    await B.store.loadDeal(dealId, { gaps: false });
     const stop = followCopies(B.store);
     const { carried, sent } = watch(B);
     const onDeal: Scope = { kind: 'deal', dealId };
