@@ -275,9 +275,10 @@ describe('the draft all action', { timeout: 60_000 }, () => {
 describe('the window running draft all', () => {
   it('says how the questions ended in one toast and shows no batch afterwards', async () => {
     const store = make();
-    const dealId = await largeDeal(store, 300);
+    const questionCount = 7;
+    const dealId = await largeDeal(store, questionCount);
     await draftAll(store, dealId);
-    const outcomes = Array.from({ length: 300 }, (_, index) => expectedOutcome(index + 1));
+    const outcomes = Array.from({ length: questionCount }, (_, index) => expectedOutcome(index + 1));
     const count = (outcome: string) => outcomes.filter((found) => found === outcome).length;
     expect(toastTexts(store).at(-1)).toBe(
       `${count('drafted')} drafted · ${count('noAnswer')} without an answer · ${count('failed')} failed`

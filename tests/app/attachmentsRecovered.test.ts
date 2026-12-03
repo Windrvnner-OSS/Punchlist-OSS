@@ -9,6 +9,7 @@ import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { attachFiles, filesSendable, followCopies, MAX_ATTACHED } from '../../src/app/attachments';
 import { ask, convKey, type Scope } from '../../src/app/conversations';
 import { Store } from '../../src/app/store';
+import { dealQuestions } from '../../src/app/state';
 import { MemoryLocal } from '../../src/adapters/local';
 import type { AiService, DocumentService } from '../../src/ports';
 import { fail, ok } from '../../src/domain/result';
@@ -42,7 +43,16 @@ async function deleteUnseen(A: PC, B: PC, dealId: string, qid: string) {
   okd(await A.store.dispatch(DeleteDeal, { dealId, typedName: 'Project Proseware' }));
   await syncAll(A, B);
 }
-const settleFiles = () => new Promise((resolve) => setTimeout(resolve, 30));
+async function waitForAttachments(store: Store, count: number) {
+  await expect.poll(() => store.get().ui.attachments.filter((attachment) => attachment.state === 'done'))
+    .toHaveLength(count);
+}
+
+async function recoveredCopyId(store: Store) {
+  const copy = () => Object.values(store.get().deals).find((deal) => deal.name.endsWith('(recovered)'));
+  await expect.poll(copy).toBeDefined();
+  return copy()!.id;
+}
 
 function standInDocumentFolders(B: PC, dealId: string, delayUpload: boolean) {
   const doc = 'Executed facility agreement.pdf';
@@ -128,24 +138,48 @@ describe('attachment carry after a restart (#744)', () => {
   });
 });
 
-describe('files attached and not yet sent on a deal another PC deletes (#117)', () => {
-  it('follow their conversations to the copy, at deal scale, and go with the next message there', async () => {
-    const { A, B, dealId, qid, fid } = await twoPcs();
+it('keeps every imported question and the offline edit when recovering a deal at scale', async () => {
+  const { A, B, dealId, qid } = await twoPcs();
+  let previous = B.store.get();
+  const reusedFirmList: boolean[] = [];
+  const stopWatching = B.store.subscribe((next) => {
+    if (previous.questions[qid] && !next.questions[qid]) {
+      reusedFirmList.push(next.firmList === previous.firmList);
+    }
+    previous = next;
+  });
+  try {
     okd(await A.store.dispatch(ImportQuestions, { dealId, mode: 'append', rows: ROWS }));
-    await syncAll(A, B);
-    await B.store.loadDeal(dealId, { gaps: false });
+    // B catches up to the import and deletion together after editing its original question offline.
+    await deleteUnseen(A, B, dealId, qid);
+    expect(B.store.get().questions[qid]).toBeUndefined();
+    expect(reusedFirmList).toEqual([true]);
+
+    const copyId = await recoveredCopyId(B.store);
+    await B.store.loadDeal(copyId, { gaps: false });
+    const copied = dealQuestions(B.store.get(), copyId).map((question) => question.text);
+    expect(copied.sort()).toEqual(['Asked offline on B', ...ROWS.map((row) => row.text)].sort());
+  } finally {
+    stopWatching();
+    A.store.closing();
+    B.store.closing();
+    await A.repo.close();
+    await B.repo.close();
+  }
+});
+
+describe('files attached and not yet sent on a deal another PC deletes (#117)', () => {
+  it('follow their conversations to the copy and go with the next message there', async () => {
+    const { A, B, dealId, qid, fid } = await twoPcs();
     const stop = followCopies(B.store);
     const { carried, sent } = watch(B);
     const onDeal: Scope = { kind: 'deal', dealId };
     const onFinding: Scope = { kind: 'finding', dealId, findingId: fid };
     await attachFiles(B.store, { dealId, conv: convKey(onDeal) }, pdfs('Lender consent', MAX_ATTACHED));
     await attachFiles(B.store, { dealId, findingId: fid, conv: convKey(onFinding) }, pdfs('Side letter', 3));
-    await settleFiles();
-    expect(B.store.get().ui.attachments.filter((a) => a.state === 'done')).toHaveLength(MAX_ATTACHED + 3);
+    await waitForAttachments(B.store, MAX_ATTACHED + 3);
     await deleteUnseen(A, B, dealId, qid);
-    const copy = () => Object.values(B.store.get().deals).find((deal) => deal.name.endsWith('(recovered)'));
-    await expect.poll(copy).toBeDefined();
-    const copyId = copy()!.id;
+    const copyId = await recoveredCopyId(B.store);
     await expect.poll(() => carried).toEqual([[dealId, copyId]]);
     await B.store.loadDeal(copyId, { gaps: false });
     const copiedFinding = Object.values(B.store.get().findings).find((f) => f.dealId === copyId)!;
@@ -171,7 +205,7 @@ describe('files attached and not yet sent on a deal another PC deletes (#117)', 
     watch(B);
     await attachFiles(B.store, { dealId: 'me_0123456789abcdef', conv: 'all:c1' }, pdfs('Board minutes', 2));
     await attachFiles(B.store, { dealId, conv: convKey({ kind: 'deal', dealId }) }, pdfs('Term sheet', 1));
-    await settleFiles();
+    await waitForAttachments(B.store, 3);
     await deleteUnseen(A, B, dealId, qid);
     const termSheet = () => B.store.get().ui.attachments.find((a) => a.name === 'Term sheet 1.pdf');
     await expect.poll(() => termSheet()?.dealId).not.toBe(dealId);
