@@ -3697,7 +3697,7 @@ export function nodeAi(o: AiOptions) {
       return out;
     };
     const ask = (...args: Parameters<typeof askHandfuls>) => {
-      // A repaired reply must stand on the files sent in its own attempt (#1162).
+      // A reply asked again must stand on the files sent in its own attempt (#1162).
       for (const it of args[0]) if (named.get(it.id)?.length) readFor.delete(it.id);
       return askHandfuls(...args);
     };
