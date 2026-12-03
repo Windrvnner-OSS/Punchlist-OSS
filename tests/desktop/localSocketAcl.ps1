@@ -25,7 +25,7 @@ try {
     if (-not $acl.AreAccessRulesProtected) {
         throw 'The live pipe DACL must be protected from inheritance.'
     }
-    # A network logon by the current user matches both rules, so the deny must be evaluated first.
+    # Confirm that the deny entries precede the allow entries.
     if (-not $acl.AreAccessRulesCanonical) {
         throw 'The live pipe DACL must place explicit deny rules before explicit allow rules.'
     }

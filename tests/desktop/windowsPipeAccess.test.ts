@@ -19,4 +19,8 @@ describe('Windows pipe restriction script', () => {
   it('protects the DACL from inheritance', () => {
     expect(RESTRICT_SCRIPT).toMatch(/^\s*\$security\.SetAccessRuleProtection\(\$true, \$false\)$/m);
   });
+
+  it('applies the security descriptor to the pipe', () => {
+    expect(RESTRICT_SCRIPT).toMatch(/^\s*\$pipe\.SetAccessControl\(\$security\)$/m);
+  });
 });
