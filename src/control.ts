@@ -171,6 +171,13 @@ const SPEC = {
     service: label('Intelligence', 'What screens, messages and exports call the model service ("Intelligence sign-in", "Intelligence could not be reached"). Never a vendor\'s name. Empty or unusable: "Intelligence".'),
     aiContent: label('AI', 'What marks text the model wrote ("Drafted by AI", "AI draft, accepted by …", the AI tag, and the same in exports). Empty or unusable: "AI".'),
   },
+  quotes: {
+    wordText: choice<'document' | 'pdf'>(
+      'document',
+      "Where to match quotes for .docx and .docm files: 'document' uses the Word text, 'pdf' uses the shown page.",
+      ['document', 'pdf'],
+    ),
+  },
   memo: {
     high: text(
       'Affects price, structure or whether the deal can close',
