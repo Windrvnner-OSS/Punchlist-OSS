@@ -1677,6 +1677,12 @@ export class Store {
   }
 
   private inFlight = 0;
+
+  /** The active heartbeat cancellation handle, or null once saves have settled. */
+  private get beat(): (() => void) | null {
+    return this.lifetime.activeHeartbeat;
+  }
+
   /** Run one operation, stamping `alive` for as long as any is in flight here, so a window that starts meanwhile leaves it alone. */
   private async live<T>(work: () => Promise<T>): Promise<T> {
     this.inFlight++;
@@ -1709,7 +1715,7 @@ export class Store {
   }
   /** Closing stops this window counting as alive, so the next can resume its work. */
   closing() {
-    this.lifetime.stopBeat();
+    // Leave the pulse cadence intact on pagehide. Hosted teardown cancels it in dispose().
     editLocal(this.services.local, 'alive', (value) => removeWindow(value, this.windowId));
   }
   /** Whether the window that started this operation was heard from lately. */
