@@ -1,4 +1,4 @@
-import { execFileSync, fork, type ChildProcess } from 'node:child_process';
+import { execFileSync, fork, spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { chmod, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
@@ -260,7 +260,39 @@ function windowsPipeCheck(script: string) {
   };
 }
 
+// #1739: Connecting through the computer's own name goes through the SMB server, as a remote client does. A control
+// pipe that accepts remote clients must connect that way, so a denial for the host pipe is not an unreachable path.
+async function remoteAccessCheck() {
+  const computer = process.env.COMPUTERNAME ?? '';
+  const control = `punchlist-control-${randomUUID()}`;
+  const probe = (name: string, ...flags: string[]) => execFileSync('powershell.exe', [
+    '-NoProfile', '-NonInteractive', '-File', 'tests/desktop/localSocketAccess.ps1',
+    '-ComputerName', computer, '-Name', name, ...flags,
+  ], { stdio: 'inherit', timeout: 25_000, env: windowsPowerShellEnv() });
+  const listener = spawn('powershell.exe', [
+    '-NoProfile', '-NonInteractive', '-File', 'tests/desktop/localSocketAccess.ps1', '-Name', control, '-Control',
+  ], { env: windowsPowerShellEnv(), stdio: ['pipe', 'pipe', 'inherit'] });
+  try {
+    await new Promise((listening) => listener.stdout.once('data', listening));
+    probe(control);
+    const endpoint = `\\\\.\\pipe\\punchlist-remote-${randomUUID()}`;
+    const host = start('host', endpoint);
+    try {
+      expect(await message(host)).toBe('listening');
+      probe(win32.basename(endpoint), '-ExpectDenied');
+    } finally {
+      await stop(host);
+    }
+  } finally {
+    listener.stdin.write('\n');
+    listener.kill();
+  }
+}
+
 if (process.platform === 'win32') {
+  if (process.env.PUNCHLIST_SOCKET_SMB_LOOPBACK === '1') {
+    test('live Windows pipe refuses a remote client that a control pipe accepts', remoteAccessCheck, 60_000);
+  }
   test('live Windows pipe explicitly allows only the current user',
     windowsPipeCheck('tests/desktop/localSocketAcl.ps1'), 30_000);
   if (process.env.PUNCHLIST_SOCKET_ALT_USER === '1') {
