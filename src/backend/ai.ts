@@ -19,11 +19,8 @@
  * Reading as little as possible:
  *   - indexing asks no model and uploads nothing. Each document is known by its path and by the words it uses most,
  *     which the document service counts on the PC;
- *   - `core.ts` works out a deal's core documents on each PC without a model or cap. Deal-specific short names are
- *     learned from paths without a model. The expectation is that core documents settle most of what is asked;
- *   - the best `limits.coreBest` core documents are described up front; other documents are described the first time
- *     a call is given
- *     them. A description is a summary and search terms, written once and kept;
+ *   - deal-specific short names are learned from paths;
+ *   - documents are described when read. A description is a summary and search terms, written once and kept;
  *   - one call is given a handful of documents, eight unless set otherwise: more than about ten and answers get worse.
  *     More documents means more calls, not bigger ones;
  *   - a draft, a memo summary and a memo risk settle which handful by the check agent's reads (`findFor`), with what
@@ -84,12 +81,11 @@ import { confirming, placesNamed, quoteFields } from './quoteCheck';
 import { families, type Draft } from './families';
 import { ATTACHED, folderReadDeals, foldersNamed, roomPath, shownPath } from './roomPath';
 import { cleanDrafts, againstOf, type Against } from './blacklines';
-import { coreSet, shortNamesIn } from './core';
+import { shortNamesIn } from './shortNames';
 import { sweep as sweepReports, ADVISOR_REPORTS, NOT_ADVISOR_REPORTS, type ReportLine } from './reports';
 import {
   ReportSweeps, knownFindings, raiseFinding, citeFinding, reportCandidates,
 } from './reportsKit';
-import { docFamilies } from './related';
 import type { ChangeList } from './convert';
 import { chatAgent, type AgentKit, type Sent, type Cited } from './agent';
 import { AI_DRAFTED, questionIdsIn, questionsForIds, responseHeader } from './qaRow';
@@ -115,7 +111,12 @@ import { retrier, type RetryOptions } from './retry';
 import { TRANSCRIPT_PREFIX, withDataRule } from './documentData';
 
 /** One thing the first pass checks. `id` is the checklist's own and must stay the same from run to run. */
-export interface ChecklistItem { id: string; text: string; /** its section and subsection headings, where its list has them: they help match it to documents (core.ts) */ heads?: string }
+export interface ChecklistItem {
+  id: string;
+  text: string;
+  /** The item's section and subsection headings, when present. */
+  heads?: string;
+}
 /**
  * What a deal is checked against. It is written by the firm and supplied from outside this code, in four layers: one
  * broad list for every deal, and one each for the deal's structure (`product`), sector and technology.
@@ -154,15 +155,10 @@ export interface AiDocs {
 export interface UsageLine { kind: string; model: string; calls: number; docs: number; sent: number; received: number }
 /**
  * One run's calls. `run` is what was run: firstPass, checkAll, responses, describe, reports (third-party reports read
- * for their issues), core (a large core choice, in the background), answer, draft, reassess, dealBrief, memo, layout,
- * issuesList.
+ * for their issues), answer, draft, reassess, dealBrief, memo, layout, issuesList.
  */
 export interface UsageEntry { run: string; dealId?: string; at: string; calls: UsageLine[] }
 export interface AiOptions {
-  /** a deal's core documents, given instead of worked out (tests that are about something else) */
-  coreFor?: (dealId: string) => string[];
-  /** the synonyms library the core set is worked out with (default: control.lists.synonyms); with no checklist, its groups stand in for items (core.ts) */
-  library?: string[][];
   /** `converse`, where the service has it, makes a chat one conversation there; `upload` and `remove` then keep its transcript at a compaction */
   service: Pick<ModelService, 'complete' | 'models'> &
     Partial<Pick<ModelService, 'converse' | 'upload' | 'remove' | 'outputLimit' | 'inputLimit' | 'cachesPrefix'>>;
@@ -171,7 +167,7 @@ export interface AiOptions {
   announce?: (kind: 'finding', id: string) => void;
   /** what each run cost in calls, told when the run ends; a run that made no call tells nothing */
   usage?: (entry: UsageEntry) => void;
-  /** why a document outside the core set was read: called once per branch-out */
+  /** why a document was read: called once per branch-out */
   trace?: (entry: { dealId: string; reason: string; docs: string[] }) => void;
   /** The deal's checklist, in its four layers. Without it the first pass checks nothing and there are no gaps. */
   checklist?: (deal: { id: string; name: string; product: string; sector: string } & Record<string, unknown>) => Checklist | Promise<Checklist>;
@@ -241,24 +237,6 @@ export const TIMING: Timing = {
 
 /** filler words left out when a question is matched to documents (the control file's list) */
 const STOP = new Set(control.lists.searchFiller.map((w) => w.toLowerCase()));   // matched against words in lower case
-/** words never matched when the core set is worked out: both filler lists (core.ts) */
-const CORE_FILLER = new Set([...control.lists.searchFiller, ...control.lists.indexFiller].map((w) => w.toLowerCase()));
-const ASK_WORDS = new Set(control.lists.askWords.map((w) => w.toLowerCase()));
-
-/** Drafts and series each take one core place, held by their newest member. */
-function coreFamilies(docs: Draft[], library: string[][], blacklines: Iterable<string>) {
-  const standIn = new Map<string, string | null>();
-  for (const family of families(docs)) {
-    for (const draft of family.drafts.slice(1)) standIn.set(draft.docId, family.drafts[0].docId);
-  }
-  const lists = control.lists;
-  const fams = docFamilies({
-    docs, skip: new Set(blacklines), draftReplacements: standIn, library, filler: CORE_FILLER,
-    relation: lists.relationWords, instrument: lists.instrumentWords, series: lists.seriesWords, part: lists.partWords,
-  });
-  for (const series of fams.series) for (const id of series.slice(1)) standIn.set(id, series[0]);
-  return { fams, standIn };
-}
 
 /** the library's abbreviations, each with the first long name in its group: searched as their long forms too, as a deal's own short names are */
 const libraryShort: Record<string, string> = Object.fromEntries((control.lists.synonyms as string[][]).flatMap((g) => { const long = g.find((m) => /\s/.test(m) || !/^[A-Z][A-Z0-9&]*[A-Z0-9]s?$/.test(m)); return long ? g.filter((m) => m !== long && /^[A-Z][A-Z0-9&]*[A-Z0-9]s?$/.test(m)).map((m) => [m, long]) : []; }));
@@ -337,7 +315,6 @@ const isAway = (why: string | undefined) => !!why && (why.startsWith(AWAY.slice(
 /**
  * `run` names the deal's set of documents when the item was checked, `docs` are the ones it was checked against, and
  * `need` is what a gap said would settle it. A `done` line lists the checklist and the deal's documents as they were.
- * Older builds wrote a `core` line with the fast model's choice of core documents; it is no longer read (core.ts).
  * `n` puts the lines in order: each is one more than the highest this PC had read, so a later line comes later
  * whatever the clock on the PC that wrote it says.
  */
@@ -360,7 +337,6 @@ interface CheckLine extends RLine {
   /** `done` is when the round finished, the same whichever PC writes it. */
   full?: FullCheck & { round?: string; done?: string };
   heard?: Heard;
-  core?: unknown;
   /** Work this PC has taken on. The claim lapses at `until` unless renewed. */
   claim?: Claim;
   release?: { keys: string[]; pc: string };
@@ -799,8 +775,20 @@ export function nodeAi(o: AiOptions) {
   const kept = (t: string) => tokens(t).filter((w) => !STOP.has(w)).map(fold);
   /** a short name as a search compares it: "O&M" and "PPAs" as "om" and "ppa" */
   const shortKey = (k: string) => fold(tokens(k).join(''));
-  /** each deal's short names, as the fast model saw them in its file paths (see `coreOf`), read from its latest core line by `lines` */
-  const shorts = new Map<string, { from: unknown; map: Map<string, string[]> }>();
+  /** Short names are learned from paths, so edits to indexed words and descriptions leave the cache valid. */
+  const shorts = new Map<string, { from: string; map: Map<string, string[]> }>();
+
+  function shortNamesFor(dealId: string): void {
+    const path = whereIn(dealId);
+    const paths = o.docs.records(dealId).map((rec) => path(rec));
+    const from = JSON.stringify(paths);
+    const cached = shorts.get(dealId);
+    if (cached?.from === from) return;
+    const learned = shortNamesIn(paths);
+    const entries = Object.entries({ ...learned, ...libraryShort });
+    const map = new Map(entries.map(([key, value]) => [shortKey(key), kept(value)]));
+    shorts.set(dealId, { from, map });
+  }
   /**
    * The words of a text as they are compared: the word index's split (`indexWords`), with the search's filler words
    * left out, and, with `dealId`, every short name the deal's files use given its long form as well.
@@ -835,15 +823,9 @@ export function nodeAi(o: AiOptions) {
   /** the most tokens one reply from this model may hold, and one call to it may send, as the service says (limits.ts) */
   const outLimit = (model: string) => o.service.outputLimit?.(model) ?? control.limits.outputTokens;
   const inLimit = (model: string) => o.service.inputLimit?.(model) ?? control.limits.inputTokens;
-  /**
-   * The calls a search run may still make (control.limits.searchCalls): a call past them is refused, and the run returns what
-   * it has. Describing a document and
-   * choosing a deal's core documents are not part of the search (the one goes on in the background, the other is done
-   * once per deal and kept), so neither is counted.
-   */
   /** about how many tokens each of some texts adds to a request: their average, for sizing a part to the input limit (parts.ts) */
   const tokensEach = (texts: readonly string[]) => (texts.length ? Math.ceil(texts.reduce((n, t) => n + tokensOf(t), 0) / texts.length) + 4 : 0);
-  /** calls a search may still make (control.limits.searchCalls), each try counted */
+  /** The search call budget counts each try. Read-time descriptions run in the background. */
   const budget = new AsyncLocalStorage<{ left: number }>();
   /** counts one call against a search's calls; refuses it when they are spent (a search in a budget only) */
   const spend = (b: { left: number } | undefined) => {
@@ -1407,70 +1389,6 @@ export function nodeAi(o: AiOptions) {
     return by;
   };
   /**
-   * A deal's core documents, most important first, worked out on this PC with no model and no cap (core.ts):
-   * each checklist item's best matches by file name, folder and most-used words, with its headings and the searches
-   * already kept for it, and the synonyms library; the best `limits.coreBest` first, described up front. Every PC works
-   * the same set from the same shared records, so nothing is written; a check keeps the set it started with
-   * (`RoundDef.core`). Of the drafts of one document only the newest is core, and a blackline counts through its clean
-   * draft. The deal's short names (the library's abbreviations, and those its own paths spell out) are taken in here too.
-   */
-  let cores = new Map<string, { key: string; ids: string[]; best: number }>();
-  async function coreOf(dealId: string, quiet = false): Promise<string[]> {
-    const all = o.docs.records(dealId); if (!all.length) return [];
-    if (o.coreFor) {
-      const ids = o.coreFor(dealId);
-      if (!quiet) describeSoon(dealId, ids.slice(0, control.limits.coreBest));
-      return ids;
-    }
-    // Overview's figures go by the set already worked out, if any: the searches kept on items change with every result of a check, and the set is worked out again when a check or question next needs it
-    const had = cores.get(dealId); if (quiet && had) return had.ids;
-    // a document in a folder this person may not open is never core: core documents are kept out of every choice there, so an item that names one waits for it as its own.
-    // It stays among the documents the set is worked out from, giving its place to none, so the rest of the set is the same as for a person who can open the folder.
-    let shut = new Map<string, string>(); try { shut = o.docs.shut?.(dealId, all.map((r) => r.docId)) ?? shut; } catch { /* none known */ }
-    let items: ChecklistItem[] = [];
-    try {
-      const checklist = o.checklist;
-      items = runList.get(dealId) ?? await readDealItems(o.repo, dealId)
-        ?? (checklist ? merge(await checklist({ id: dealId, name: '', product: '', sector: '' })) : []);
-    } catch {
-      // The library provides ranking hints while the checklist is unreadable. All documents remain searchable.
-    }
-    let latest = new Map<string, CheckLine>(); try { for (const l of await lines(dealId)) if (l.item && l.result) latest.set(l.item, l); } catch { /* no kept searches */ }
-    const searchesOf = (it: ChecklistItem) => { const l = latest.get(it.id); return l && l.text === it.text ? (l.trail ?? []).map((t) => t.q) : []; };
-    const input = items.map((it) => ({ id: it.id, text: it.text, ...(it.heads ? { heads: it.heads } : {}), searches: searchesOf(it) }));
-    const docs = all.map((r) => ({
-      docId: r.docId,
-      path: roomPath(r),
-      ...(r.words ? { words: r.words } : {}),
-      ...(r.seen ? { seen: r.seen } : {}),
-    }));
-    const pairs = cleanOf(dealId); const clean = [...pairs].filter(([, c]) => c !== false).sort();
-    const key = createHash('sha256').update(JSON.stringify([docs.slice().sort((x, y) => (x.docId < y.docId ? -1 : x.docId > y.docId ? 1 : 0)), input, clean, [...shut.keys()].sort()])).digest('hex').slice(0, 24);
-    if (had?.key === key) { if (!quiet) describeSoon(dealId, had.ids.slice(0, had.best)); return had.ids; }
-    // the deal's own short names sit beside the library and never replace one of its names
-    const learned = shortNamesIn(docs.map((d) => d.path)); learnShort(dealId, { ...learned, ...libraryShort }, key);
-    const library = o.library ?? (control.lists.synonyms as string[][]); const known = new Set(library.flat());
-    const groups = [...library, ...Object.entries(learned).filter(([k]) => !known.has(k)).map(([k, v]) => [k, v])];
-    const { fams, standIn } = coreFamilies(docs, groups, pairs.keys());
-    for (const [id, c] of clean) standIn.set(id, c as string | null);
-    // a blackline with no clean draft here (standalone) takes no place; one with a clean draft stands in for it above
-    for (const [id, c] of cleanOf(dealId)) if (c === false) standIn.set(id, null);
-    for (const id of shut.keys()) standIn.set(id, null);
-    const set = coreSet({ docs, items: input, standIn, library: groups, filler: CORE_FILLER, ask: ASK_WORDS, families: fams });
-    cores.set(dealId, { key, ids: set.ids, best: set.best }); if (cores.size > 200) cores = new Map([...cores].slice(-100));
-    if (!quiet) describeSoon(dealId, set.ids.slice(0, set.best));
-    return set.ids;
-  }
-  /** take in a deal's short names, as `words` reads them */
-  function learnShort(dealId: string, short: Record<string, string>, from: unknown = short) {
-    if (shorts.get(dealId)?.from === from) return;
-    shorts.set(dealId, { from, map: new Map(Object.entries(short).map(([k, v]) => [shortKey(k), kept(v)])) });
-  }
-  /**
-   * The deal's files ranked against some words, best first: by how many of the words a file's path, most-used words,
-   * summary and search terms answer to; then core documents, the more important first; then by path. Nothing here asks a model.
-   */
-  /**
    * Drafts of one document (families.ts): the newest is read first, and the earlier drafts come straight after it, newest
    * first, never hidden. An earlier draft whose newest is not in the list keeps its own place.
    */
@@ -1542,15 +1460,27 @@ export function nodeAi(o: AiOptions) {
     }
     return out;
   }
-  /** `hits`: only the documents that answer to the words at all, so a search sorts its hits, not the whole data room */
-  /** `pre`: the deal's records and blackline pairs, when a caller ranking many searches at once has them already */
-  function ranked(dealId: string, what: string, not: Set<string>, core: string[], hits = false, pre?: { all: DocRecord[]; bl: ReturnType<typeof cleanOf> }): DocRecord[] {
+  function byScoreAndPath(left: { n: number; at: string }, right: { n: number; at: string }): number {
+    return right.n - left.n || (left.at < right.at ? -1 : left.at > right.at ? 1 : 0);
+  }
+
+  /** With `hits`, rank only documents that answer to the words. */
+  function ranked(
+    dealId: string,
+    what: string,
+    not: Set<string>,
+    hits = false,
+    pre?: { all: DocRecord[]; bl: ReturnType<typeof cleanOf> },
+  ): DocRecord[] {
+    const q = words(what, dealId);
+    const all = pre?.all ?? o.docs.records(dealId);
+    const bl = pre?.bl ?? cleanOf(dealId);
     // a blackline whose clean draft is unclear is not read for its changes; a standalone one is
-    const q = words(what, dealId); const rank = new Map(core.map((id, i) => [id, i])); const all = pre?.all ?? o.docs.records(dealId); const bl = pre?.bl ?? cleanOf(dealId); const recs = all.filter((r) => !not.has(r.docId) && bl.get(r.docId) !== null); const s = scores(dealId, recs, q);
+    const recs = all.filter((r) => !not.has(r.docId) && bl.get(r.docId) !== null);
+    const s = scores(dealId, recs, q);
     const path = whereIn(dealId);
-    const order = recs.map((r) => ({ r, n: s.get(r.docId) ?? 0, at: path(r) }))
-      .filter((x) => !hits || x.n > 0)
-      .sort((x, y) => y.n - x.n || (rank.get(x.r.docId) ?? Infinity) - (rank.get(y.r.docId) ?? Infinity) || (x.at < y.at ? -1 : x.at > y.at ? 1 : 0)).map((x) => x.r);
+    const order = recs.map((r) => ({ r, n: s.get(r.docId) ?? 0, at: path(r) })).filter((x) => !hits || x.n > 0)
+      .sort(byScoreAndPath).map((x) => x.r);
     return draftsInOrder(all, aside(dealId, order, all));
   }
   /**
@@ -1570,8 +1500,10 @@ export function nodeAi(o: AiOptions) {
    * of it is cut as a folder read's batches are (agentBatches.ts `batchesOf`).
    */
   async function searchRanking(deals: string[], query: string): Promise<DealDoc[]> {
-    const per = await Promise.all(deals.map(async (dealId) =>
-      top(dealId, query, new Set(), Infinity, await coreOf(dealId)).map((rec) => ({ dealId, rec }))));
+    const per = deals.map((dealId) => {
+      shortNamesFor(dealId);
+      return top(dealId, query, new Set(), Infinity).map((rec) => ({ dealId, rec }));
+    });
     return interleave(per);
   }
   /** one page of the chat's document search, read by the helper under a search's budget of calls (`budgetOf`) */
@@ -1582,8 +1514,7 @@ export function nodeAi(o: AiOptions) {
   }
   /**
    * The documents in a folder a person named, in the order to read them for something, across the deals asked
-   * about, ranked by code alone: by how many of the words a file answers to; then the deal's core documents, the more
-   * important first; then by path; each document's earlier drafts straight after it. No model is asked (#286). A
+   * about, ranked by word score and then by path, with each document's earlier drafts straight after it (#286). A
    * blackline whose clean draft is unclear is left out, as everywhere else. `near` are the data room's folders a level
    * or two down, when the name matches none, so that the model can name one that is there.
    */
@@ -1601,10 +1532,11 @@ export function nodeAi(o: AiOptions) {
       const bl = cleanOf(dealId);
       const recs = all.filter((r) => includes(r) && bl.get(r.docId) !== null);
       if (!recs.length) continue;
-      const core = await coreOf(dealId); const rank = new Map(core.map((id, i) => [id, i])); const s = scores(dealId, recs, q);
+      shortNamesFor(dealId);
+      const s = scores(dealId, recs, q);
       const path = whereIn(dealId);
-      const order = draftsInOrder(all, recs.map((r) => ({ r, n: s.get(r.docId) ?? 0, at: path(r) }))
-        .sort((x, y) => y.n - x.n || (rank.get(x.r.docId) ?? Infinity) - (rank.get(y.r.docId) ?? Infinity) || (x.at < y.at ? -1 : x.at > y.at ? 1 : 0)).map((x) => x.r));
+      const scored = recs.map((r) => ({ r, n: s.get(r.docId) ?? 0, at: path(r) })).sort(byScoreAndPath);
+      const order = draftsInOrder(all, scored.map((x) => x.r));
       per.push(order.map((rec) => ({ dealId, rec })));                                         // the ranking is the order (#286)
     }
     // across deals, in turn: each deal's first, then each deal's second, and so on
@@ -1613,9 +1545,9 @@ export function nodeAi(o: AiOptions) {
     return { folders, docs, asked, near: folders.length ? [] : [...near].sort().slice(0, 40) };
   }
   /** The agent's search: the top of the ranking by the words the agent chose, only files that answer to them. */
-  function top(dealId: string, what: string, not: Set<string>, room: number, core: string[]): DocRecord[] {
+  function top(dealId: string, what: string, not: Set<string>, room: number): DocRecord[] {
     const q = words(what, dealId);
-    const list = ranked(dealId, what, not, core);
+    const list = ranked(dealId, what, not);
     const s = scores(dealId, list, q);
     return list.filter((r) => (s.get(r.docId) ?? 0) > 0).slice(0, Math.max(0, room));
   }
@@ -1851,7 +1783,11 @@ export function nodeAi(o: AiOptions) {
   }
   /** what the chat agent is made of: the main session's turns, with search (the helper below reads on the fast model) and read */
   const agentKit: AgentKit = {
-    models, records: (d) => o.docs.records(d), words, send, fit: fitConfirmed, where,
+    models, records: (d) => o.docs.records(d), send, fit: fitConfirmed, where,
+    words: (text, dealId) => {
+      if (dealId) shortNamesFor(dealId);
+      return words(text, dealId);
+    },
     cleanDrafts: cleanDraftsOf, rules: RULES,
     now: () => Date.now(),
     askJson: (input, keys, shape) => askJson(input, keys, shape),
@@ -1870,9 +1806,12 @@ export function nodeAi(o: AiOptions) {
       ...(o.service.remove ? { drop: (fileId: string) => o.service.remove!(fileId) } : {}),
     } : {}),
     ranking: searchRanking,
-    tree: (d) => treeKit({
-      dealId: d, records: o.docs.records(d), shut: shutOf(d), clean: cleanOf(d),
-      where: whereIn(d), rank: (not, q) => ranked(d, q, not, [], true),
+    tree: (dealId) => treeKit({
+      dealId, records: o.docs.records(dealId), shut: shutOf(dealId), clean: cleanOf(dealId), where: whereIn(dealId),
+      rank: (not, query) => {
+        shortNamesFor(dealId);
+        return ranked(dealId, query, not, true);
+      },
     }),
     readPage: (deals, model, ask, docs) =>
       readSearchPage({ left: o.searchCalls ?? control.limits.searchCalls }, deals, model, ask, docs),
@@ -2662,7 +2601,7 @@ export function nodeAi(o: AiOptions) {
      * change, so two memos agree. The summary is facts only, as its prompt says; an empty reply is sent back once,
      * then to the thorough model, and a summary that cannot be written fails the memo (#1065).
      * The open findings are then grouped into risks, and each key risk is written up from its findings' documents;
-     * the summary says what the project is, read from the core documents.
+     * the summary describes the project from documents found by the check agent.
      */
     async memo(dealId) {
       const got = await o.repo.get('deal', dealId);
@@ -4274,20 +4213,40 @@ export function nodeAi(o: AiOptions) {
      *
      * A document counts as read when it was given to the model in a check of a checklist item that came to a result
      * (satisfied, a finding or a gap). Being indexed is not being read, and neither is being described by the fast
-     * model. For each of the deal's folders: its documents, how many of them have been read, how many are core, and
-     * how many of the core ones have been read, and how many of its files are copies of a document counted elsewhere. For the checklist: how its items stand.
+     * model. For each folder, report distinct documents, how many were read, and copies counted elsewhere.
+     * For the checklist, report how its items stand.
      */
     progress: unreadChecks(async (dealId: string): Promise<Result<DealProgress>> => {
-        const all = await lines(dealId); const read = new Set<string>(); const latest = new Map<string, CheckLine>(); let done: string[] | undefined; let core: string[] = [];
+        const all = await lines(dealId);
+        const read = new Set<string>();
+        const latest = new Map<string, CheckLine>();
+        let done: string[] | undefined;
         const group = resultGroups(all);
-        for (const l of all) { if (l.item) { keep(latest, l, group); if (l.result && l.result !== 'unsettled') for (const id of l.docs ?? []) read.add(id); } else if (l.done) done = l.done.items; }
-        core = await coreOf(dealId, true);   // worked out as a check would, with nothing described for it
-        const isCore = new Set(core); const folders = new Map<string, { folder: string; files: number; read: number; core: number; coreRead: number; copies?: number }>();
-        const entry = (folder: string) => { const f = folders.get(folder) ?? { folder, files: 0, read: 0, core: 0, coreRead: 0 }; folders.set(folder, f); return f; };
-        for (const r of o.docs.records(dealId)) {
-          const f = entry(r.folder); f.files++; if (read.has(r.docId)) f.read++; if (isCore.has(r.docId)) { f.core++; if (read.has(r.docId)) f.coreRead++; }
-          // a document's other places are copies: each is counted where it sits, and the document itself only at its first place
-          for (const c of r.copies ?? []) { const g = entry(c.folder); g.copies = (g.copies ?? 0) + 1; }
+        for (const line of all) {
+          if (line.item) {
+            keep(latest, line, group);
+            if (line.result && line.result !== 'unsettled') {
+              for (const id of line.docs ?? []) read.add(id);
+            }
+          } else if (line.done) {
+            done = line.done.items;
+          }
+        }
+        const folders = new Map<string, DealProgress['folders'][number]>();
+        const entry = (folder: string) => {
+          const counts = folders.get(folder) ?? { folder, files: 0, read: 0 };
+          folders.set(folder, counts);
+          return counts;
+        };
+        for (const record of o.docs.records(dealId)) {
+          const counts = entry(record.folder);
+          counts.files++;
+          if (read.has(record.docId)) counts.read++;
+          // Count each copy where it sits, and the document itself at its first place.
+          for (const copy of record.copies ?? []) {
+            const copyCounts = entry(copy.folder);
+            copyCounts.copies = (copyCounts.copies ?? 0) + 1;
+          }
         }
         const has = new Set(o.docs.records(dealId).map((r) => r.docId)); const items = (await shownItems(dealId, latest, done)).map(({ id }) => { const l = latest.get(id); return unmoored(l, (d) => has.has(d)) ? 'unsettled' : l?.result; }); const count = (r: Outcome) => items.filter((x) => x === r).length;
         const also = await alsoIn(dealId, o.docs.records(dealId));
@@ -4418,7 +4377,7 @@ export function nodeAi(o: AiOptions) {
   // ── two or more PCs sharing a deal's checks: rounds (docs/architecture.md, Checks, and how PCs share them) ──────────────────────────────────────────
   //
   // A first pass or a check of everything is a round. The PC that starts it writes `opening`, prepares (the marks that
-  // need no model, the `affects` call, the core), and writes the round's pieces once (`plan`). Every PC on the deal that
+  // need no model and the `affects` call), and writes the round's pieces once (`plan`). Every PC on the deal that
   // has the work to do joins it (`member`) and works the pieces it owns: blocks of items and single findings, shared out
   // by rendezvous over the live members, worked out afresh before every batch. A PC's run returns when it owns nothing
   // undone; a watcher keeps it a member, takes over the pieces of a member that has gone, and retries its own. Whoever
@@ -4652,7 +4611,8 @@ export function nodeAi(o: AiOptions) {
   async function renew(dealId: string, R: RoundState) {
     const st = mine.get(dealId); if (!st) return;
     if (nowMs() - st.lastRenew > T.lapse) st.epoch++;
-    const have = new Set(o.docs.records(dealId).map((r) => r.docId)); const needs = [...R.def.core.ids, ...R.pieces.flatMap((p) => p.also ?? [])];
+    const have = new Set(o.docs.records(dealId).map((r) => r.docId));
+    const needs = R.pieces.flatMap((p) => p.also ?? []);
     st.lastRenew = nowMs(); st.rejoin = false;
     await say(dealId, { member: { round: R.def.id, pc: me, ...whoAmI(), epoch: st.epoch, ok: needs.every((id) => have.has(id)) } });
   }
@@ -4958,7 +4918,6 @@ export function nodeAi(o: AiOptions) {
       const c = given ? ok(given.x) : await open(dealId); if (!c.ok) throw Object.assign(new Error(c.error.message), { code: c.error.kind === 'unreachable' ? 'unreachable' : undefined, kind: c.error.kind });
       const x = c.value; const marked: string[] = [];
       const pieces = await prepare(dealId, kind, x, marked);
-      const core = pieces.length ? await coreOf(dealId) : []; if (pieces.length) await described(dealId);
       const { v, ob } = await look(dealId);
       // An opening can outlive close while its model call is in flight (#1609).
       if (closing) throw STALE;
@@ -4973,7 +4932,6 @@ export function nodeAi(o: AiOptions) {
         ...whoAmI(),
         docs: docsHash(x.here),
         docList: x.here,
-        core: { key: docsHash(core), ids: core },
         block: batch,
         pieces,
         sample: sampleSetting(),

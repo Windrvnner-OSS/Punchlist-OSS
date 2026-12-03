@@ -40,4 +40,27 @@ describe('document families', () => {
     ]);
     expect(f.map((x) => [x.name, x.drafts.map((d) => d.docId)])).toEqual([['Base Case Model v10.xlsx', ['m10', 'm9', 'm2', 'm1']], ['EPC Contract Rev B.pdf', ['rb', 'ra']]]);
   });
+  it('keeps reports of different periods or assets apart and joins one period filed twice (#432)', () => {
+    const named = (paths: string[]) => families(paths.map((path, i) => ({ docId: `d${i}`, path })));
+    expect(named([
+      'Reports/2025-02-03/Monthly Operating Report.pdf',
+      'Reports/2025-03-03/Monthly Operating Report.pdf',
+      'Reports/2025-04-02/Monthly Operating Report.pdf',
+    ])).toEqual([]);
+    expect(named([
+      'Reports/2025-04-03/Quarterly Operating Report Q1 2025.pdf',
+      'Reports/2025-07-09/Quarterly Operating Report Q2 2025.pdf',
+    ])).toEqual([]);
+    expect(named([
+      'Ops/2025-04-03/Monthly Operating Report Plant No. 1.pdf',
+      'Ops/2025-04-20/Monthly Operating Report Plant No. 2.pdf',
+    ])).toEqual([]);
+    expect(named([
+      'Reports/2025-04-03/Quarterly Operating Report First Quarter 2025.pdf',
+      'Reports/2025-04-20/Quarterly Operating Report First Quarter 2025.pdf',
+    ])).toEqual([{
+      name: 'Quarterly Operating Report First Quarter 2025.pdf',
+      drafts: [{ docId: 'd1', date: '2025-04-20' }, { docId: 'd0', date: '2025-04-03' }],
+    }]);
+  });
 });

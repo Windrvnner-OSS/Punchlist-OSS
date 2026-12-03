@@ -51,7 +51,7 @@ const COUNTED = `  - and ${PASSAGES - LISTED} more changed passages, not listed 
 describe("a draft's tracked changes in a request refused as too long", () => {
   it('an answer\'s read lists half the changes, then half again, and sends every document it chose', async () => {
     const s = setup(answerAfterSearch, { d1: [DRAFT, FA, TS] },
-      { changes: clauseChanges(PASSAGES), library: [] });
+      { changes: clauseChanges(PASSAGES) });
     await deal(s.repo); const refused = refusing(s);
     val(await s.ai.answer(ask('What ratio does the facility agreement markup set?')));
     const reads = s.calls.filter((c) => c.prompt.startsWith('Documents:'));
@@ -97,7 +97,7 @@ describe("a draft's tracked changes in a request refused as too long", () => {
 
   it('the main session, given the draft, lists fewer changes in its turn rather than fail', async () => {
     const s = setup(() => ({ text: 'The ratio is 1.20x.', sources: [] }), { d1: [DRAFT, FA, TS] },
-      { changes: clauseChanges(PASSAGES), library: [] });
+      { changes: clauseChanges(PASSAGES) });
     await deal(s.repo); const refused = refusing(s);
     const attachments = [{ doc: DRAFT.name, docId: DRAFT.docId }];
     val(await s.ai.answer(ask('What ratio does the facility agreement markup set?', { attachments })));
@@ -116,7 +116,7 @@ describe("a draft's tracked changes in a request refused as too long", () => {
       turn++;
       return turn === 1 ? { tool: 'folder', folder: 'Drafts', lookFor: 'the ratio' } : { text: 'ok', sources: [] };
     };
-    const s = setup(answer, { d1: [draft, other, TS] }, { changes: clauseChanges(PASSAGES), library: [] });
+    const s = setup(answer, { d1: [draft, other, TS] }, { changes: clauseChanges(PASSAGES) });
     await deal(s.repo); const refused = refusing(s);
     val(await s.ai.answer(ask('What ratio do the drafts set?')));
     const batches = s.calls.filter((c) => c.prompt.includes('which is being read a batch at a time'));
@@ -128,7 +128,7 @@ describe("a draft's tracked changes in a request refused as too long", () => {
 
   it('a request refused for its documents, not its changes, lists every change again once it sends fewer', async () => {
     const s = setup(answerAfterSearch, { d1: [DRAFT, FA, TS] },
-      { changes: clauseChanges(PASSAGES), library: [] });
+      { changes: clauseChanges(PASSAGES) });
     await deal(s.repo);
     const orig = s.svc.complete.bind(s.svc);
     s.svc.complete = async (input) => {
@@ -150,7 +150,7 @@ describe('a draft whose request is refused as too long later in a run', () => {
       turn++;
       return turn === 1 ? { tool: 'read', docs: [`vdr/${DRAFT.rel}`] } : { text: 'The ratio is 1.20x.', sources: [] };
     };
-    const s = setup(answer, { d1: [DRAFT, FA, TS] }, { changes: clauseChanges(PASSAGES), library: [] });
+    const s = setup(answer, { d1: [DRAFT, FA, TS] }, { changes: clauseChanges(PASSAGES) });
     await deal(s.repo);
     const talked: { conversation?: string; lines: number; refused: boolean }[] = [];
     const converse = s.svc.converse.bind(s.svc);
@@ -185,7 +185,7 @@ describe('a draft whose request is refused as too long later in a run', () => {
       return { items: [{ id, result: 'ok' }] };
     };
     const s = setup(reads, { d1: [DRAFT, FA, memo, letter] },
-      { changes: clauseChanges(PASSAGES), library: [], width: 3, agent });
+      { changes: clauseChanges(PASSAGES), width: 3, agent });
     await deal(s.repo); const refused = refusing(s);
     const question = 'What ratio does the facility markup set?';
     val(await s.ai.draft({ dealId: 'd1', questionId: 'q_1', questionText: question }));
@@ -220,7 +220,7 @@ describe('a draft beside a document that cannot be opened on this PC', () => {
     const wanted = async (_d: string, ids: string[]) => [DRAFT, FA].filter((r) => ids.includes(r.docId))
       .map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) }));
     const s = setup(answerAfterSearch, { d1: [DRAFT, FA, TS] },
-      { changes: clauseChanges(PASSAGES), library: [], wanted });
+      { changes: clauseChanges(PASSAGES), wanted });
     await deal(s.repo); const refused = refusing(s);
     val(await s.ai.answer(ask('What ratio does the facility agreement markup set?')));
     const last = s.calls.filter((c) => c.prompt.startsWith('Documents:')).at(-1)!;

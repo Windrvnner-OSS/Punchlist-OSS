@@ -278,9 +278,9 @@ function folderDeal() {
     Folder.parse({ path: unlinked, label: 'Banking', files: 400, indexed: 391, size: '9 MB' }),
   ], log: [] };
   state.progress[dealId].folders = [
-    { folder: legal, files: 115, read: 59, core: 12, coreRead: 8, copies: 5 },
-    { folder: finance, files: 36, read: 23, core: 8, coreRead: 5, copies: 4 },
-    { folder: permits, files: 25, read: 10, core: 3, coreRead: 2 },
+    { folder: legal, files: 115, read: 59, copies: 5 },
+    { folder: finance, files: 36, read: 23, copies: 4 },
+    { folder: permits, files: 25, read: 10 },
   ];
   return { state, deal };
 }
@@ -300,7 +300,7 @@ it('overlays live indexing totals and counts distinct documents once the folders
   expect(progress.total).toEqual({
     files: 185, indexed: 185, indexing: false, read: 92, docs: 176, copies: 0, notice: undefined,
   });
-  expect(progress.core).toEqual({ files: 23, read: 15, unavailable: 0 });
+  expect(progress).not.toHaveProperty('core');
 
   delete state.indexing[dealId];
   expect(indexingTotals(state, deal)).toEqual({ folders: 3, files: 177, indexed: 145 });
@@ -336,7 +336,7 @@ it('merges missing folders for this deal and preserves the first two reported ma
     { key: finance, notice: { kind: 'empty', label: { count: 1, all: true } } },
     { key: permits, notice: undefined },
   ]);
-  expect(progress.core.unavailable).toBe(20);
+  expect(progress).not.toHaveProperty('core');
   expect(progress.alsoIn).toEqual([{ deal: otherDeal, docs: 140, of: 140 }]);
 });
 

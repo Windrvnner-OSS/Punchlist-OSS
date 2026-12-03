@@ -36,7 +36,8 @@ describe('reading a reply that is nearly JSON', () => {
   });
 
   it('a reply that is nothing but a list is the list that was asked for; a list in passing is not', () => {
-    expect(readJson('[3, 1, 12]', ['read'])).toEqual({ read: [3, 1, 12] }); expect(readJson('```json\n[3, 1]\n```', ['core'])).toEqual({ core: [3, 1] });
+    expect(readJson('[3, 1, 12]', ['read'])).toEqual({ read: [3, 1, 12] });
+    expect(readJson('```json\n[3, 1]\n```', ['read'])).toEqual({ read: [3, 1] });
     expect(readJson('[{"id": "I1", "result": "ok"}]', ['items'])).toEqual({ items: [{ id: 'I1', result: 'ok' }] });
     expect(readJson('I would read the term sheet [1] first.', ['read'])).toBeNull();
   });

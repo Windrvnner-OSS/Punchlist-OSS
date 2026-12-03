@@ -40,7 +40,6 @@ const BATCHES: Limit[] = [
   ['limits.heardBatch', 50, 5, null],
   ['limits.arrivals', 100, 10, null],
   ['limits.sortPaths', 150, 10, null],
-  ['limits.coreBest', 100, 10, null],
   ['limits.titleWords', 40, 5, null],
   ['limits.keywordsKept', 30, 5, null],
 ];
