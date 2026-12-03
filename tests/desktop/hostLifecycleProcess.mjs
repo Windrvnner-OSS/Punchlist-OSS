@@ -31,6 +31,8 @@ export function messages(stream, send) {
 
 export function socketMessages(socket) {
   const channel = messages(socket, (message) => socket.write(JSON.stringify(message) + '\n'));
+  // #1739: A force-killed peer resets the connection on Windows; 'close' already reports the end.
+  socket.on('error', () => undefined);
   createInterface({ input: socket }).on('line', (line) => channel.receive(JSON.parse(line)));
   return channel;
 }
