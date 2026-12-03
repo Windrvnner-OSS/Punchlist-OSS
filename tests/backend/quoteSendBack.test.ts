@@ -589,3 +589,36 @@ it('fences the chat agent’s reply when asking for a citation correction', asyn
   const correction = s.calls.find((call) => call.prompt.includes('Put the whole answer right'));
   expectFencedEvidence(correction!.prompt, invented, JSON.stringify(reply));
 });
+
+it('keeps a written report issue when a citation correction swaps it for another row of a covered finding', async () => {
+  const report = doc(201, 'Independent Engineer Report.pdf');
+  const calls: Call[] = [];
+  const written = (index: number, quote: string) => ({
+    title: `Unresolved consent for parcel ${index}`,
+    body: [good],
+    sources: [{ doc: report.docId, page: 1, quote }],
+  });
+  const covered = (page: number) => ({ covered: 'f_1', sources: [{ doc: report.docId, page, quote: exact }] });
+  const s = setup(() => ({}), { d1: [...documents, report] }, {
+    checklist: () => ({ broad: [], product: [], sector: [] }),
+  });
+  s.svc.reports = (call) => {
+    if (!call.prompt.includes('List every issue')) {
+      return JSON.stringify({ reports: call.prompt.includes(report.docId) ? [report.docId] : [], unsure: [] });
+    }
+    calls.push(call);
+    const issues = calls.length === 1
+      ? [written(1, ''), written(2, exact), covered(2)]
+      : [written(2, exact), covered(2), covered(3)];
+    return JSON.stringify({ advisor: 'Independent engineer', issues });
+  };
+  await deal(s.repo);
+  await finding(s.repo, 'f_1', 'Existing construction permit issue', {
+    sources: [{ doc: report.name, docId: report.docId, loc: 'p. 1', quote: exact }],
+  });
+  val(await s.ai.firstPass('d1'));
+  await s.ai.settled();
+  const titles = val(await s.repo.list('finding', 'd1')).map((row) => (row.envelope.data as { title: string }).title);
+  expect(titles).toContain('Unresolved consent for parcel 1');
+  expect(titles).toContain('Unresolved consent for parcel 2');
+});

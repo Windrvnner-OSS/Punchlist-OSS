@@ -9,12 +9,14 @@ it.each([
   [2, 'duplicate issue'],
   [2, 'title without body'],
   [2, 'unopenable page'],
+  [2, 'reworded copy of another issue'],
   [2, 'complete'],
   [120, 'partial'],
   [120, 'hollow'],
   [120, 'duplicate issue'],
   [120, 'title without body'],
   [120, 'unopenable page'],
+  [120, 'reworded copy of another issue'],
   [120, 'complete'],
 ] as const)('report with %i issues handles a citation correction with %s content', async (count, correction) => {
   const report = doc(201, 'Independent Engineer Report.pdf');
@@ -47,6 +49,11 @@ it.each([
       'unopenable page': [
         corrected,
         { ...issues[1], sources: [{ doc: report.docId, page: 999, quote: exact }] },
+        ...issues.slice(2),
+      ],
+      'reworded copy of another issue': [
+        issues[1],
+        { ...issues[1], body: [`${issues[1].body[0]} Reworded.`] },
         ...issues.slice(2),
       ],
       complete: [corrected, ...issues.slice(1)],

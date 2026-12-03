@@ -258,25 +258,44 @@ export const knownUnusable = (known: Known[], keys: string[]) => (text: string) 
   return unknownValuesReason(named, ids);
 };
 
-/** Each linked row can add its own citations. Repeated written text counts once. */
-async function usableIssueCount(r: ReportRead, known: Known[], reply: Record<string, unknown>) {
-  let linked = 0;
-  const written = new Set<string>();
+type KeptIssue = { link?: string; title?: string; body?: string };
+
+/**
+ * The usable issues of a reply: a covered or still-raised one is named by its finding, a written one by its title and
+ * body, and counts only if its sources open.
+ */
+async function usableIssues(r: ReportRead, known: Known[], reply: Record<string, unknown>) {
+  const kept: KeptIssue[] = [];
   for (const row of listOf(reply.issues).filter(isObject)) {
     const issue = r.issueOf(row, known);
-    if (issue.kind === 'still' || issue.kind === 'covered') {
-      linked++;
-    } else if (issue.kind === 'written' && await r.fitWritten(row, issue.body)) {
-      written.add(JSON.stringify([issue.title, issue.body]));
+    if (issue.kind === 'still') kept.push({ link: `still:${issue.id}` });
+    else if (issue.kind === 'covered') kept.push({ link: `covered:${issue.finding.id}` });
+    else if (issue.kind === 'written' && (await r.fitWritten(row, issue.body))) {
+      kept.push({ title: issue.title, body: issue.body });
     }
   }
-  return linked + written.size;
+  return kept;
 }
 
-/** A citation correction must return at least as many usable issues as the readable report reply. */
+/** The correction entry that carries an original one: the same finding, or a written one with its title or body. */
+const carries = (was: KeptIssue, now: KeptIssue) =>
+  was.link ? was.link === now.link : !now.link && (was.title === now.title || was.body === now.body);
+
+/**
+ * A citation correction replaces the readable report reply only if each usable issue of that reply is carried by its
+ * own entry of the correction. A correction may retitle or reword an issue to fix its citations, but never swaps one
+ * issue for a copy of another.
+ */
 function completeIssues(r: ReportRead, known: Known[]) {
-  return async (original: Record<string, unknown>, corrected: Record<string, unknown>): Promise<boolean> =>
-    (await usableIssueCount(r, known, corrected)) >= (await usableIssueCount(r, known, original));
+  return async (original: Record<string, unknown>, corrected: Record<string, unknown>): Promise<boolean> => {
+    const spare = await usableIssues(r, known, corrected);
+    for (const was of await usableIssues(r, known, original)) {
+      const at = spare.findIndex((now) => carries(was, now));
+      if (at < 0) return false;
+      spare.splice(at, 1);
+    }
+    return true;
+  };
 }
 
 /** the report's issues from the model in one call; a reply cut off at the length limit comes back with `cut` */
