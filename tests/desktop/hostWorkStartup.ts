@@ -76,7 +76,7 @@ test('unattached host finishes indexing and discovers moved and new documents', 
       expect(runtime.store.get().deals[known.id].stage).toBe('ready');
       expect(runtime.store.get().ui.indexStalled).toContain(newDeal.id);
       expect(readFileSync(path.join(local, 'folders.json'), 'utf8')).toContain(JSON.stringify(moved));
-    });
+    }, { timeout: processTimeout, interval: 50 });
     const recorded = resultValue(await runtime.backend.repo.get('deal', known.id));
     expect(recorded?.envelope.data).toMatchObject({ folders: [{ indexed: 1, path: room }] });
     expect(resultValue(await runtime.backend.docs.poll(newDeal.id))).toMatchObject({ folders: [] });
@@ -86,7 +86,7 @@ test('unattached host finishes indexing and discovers moved and new documents', 
       time.advance(FOLDER_CHECK.poll);
       const row = resultValue(await runtime.backend.repo.get('deal', known.id));
       expect(row?.envelope.data).toMatchObject({ folders: [{ indexed: 2, path: room }] });
-    });
+    }, { timeout: processTimeout, interval: 50 });
     expect(resultValue(await runtime.backend.docs.list!(known.id)).map((doc) => doc.name).sort())
       .toEqual(['Credit agreement.pdf', 'Side letter.pdf']);
     await runtime.backend.drain();

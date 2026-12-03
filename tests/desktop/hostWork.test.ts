@@ -18,7 +18,7 @@ import {
 
 import {
   draftRecoveryHost, durableQuestion, durableQuestions, gatedRecoveryHost, hasHostOffice, seedChatAttachment,
-  seedWorkbook,
+  seedWorkbook, workbookTimeout,
 } from './hostWorkData';
 import './hostWorkStartup';
 import './hostWorkReassociation';
@@ -350,7 +350,7 @@ workbookTest('busy log retry after detach saves the original workbook and preser
   } finally {
     await host.close();
   }
-}, processTimeout);
+}, workbookTimeout);
 
 workbookTest('restart leaves a busy workbook update for explicit retry', async () => {
   const options = fixture();
@@ -378,7 +378,7 @@ workbookTest('restart leaves a busy workbook update for explicit retry', async (
   } finally {
     await restarted.close();
   }
-}, processTimeout);
+}, workbookTimeout);
 
 test('draft all skips a response held after its request joins the question queue', async () => {
   const options = fixture();

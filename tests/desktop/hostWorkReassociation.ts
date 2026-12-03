@@ -8,8 +8,8 @@ import { resultValue } from '../../src/domain/result';
 import { startHost } from '../../src/host/lifecycle';
 import { hostServices } from '../../src/host/runtime';
 import { asideFixtureName } from '../backend/qaLogWorkingFiles';
-import { fixture, gate, processTimeout } from './hostLifecycleHarness';
-import { durableQuestion, hasHostOffice, seedWorkbook } from './hostWorkData';
+import { fixture, gate } from './hostLifecycleHarness';
+import { durableQuestion, hasHostOffice, seedWorkbook, workbookTimeout } from './hostWorkData';
 
 function replacementWorkbook(home: string, log: Awaited<ReturnType<typeof seedWorkbook>>['log']) {
   const original = readFileSync(path.join(log.folder, log.file));
@@ -79,4 +79,4 @@ workbookCases.each(['update', 'export'])('%s settles the original workbook after
     release.resolve();
     await host.close();
   }
-}, processTimeout);
+}, workbookTimeout);

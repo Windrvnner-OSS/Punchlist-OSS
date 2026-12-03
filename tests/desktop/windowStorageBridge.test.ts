@@ -20,6 +20,10 @@ import type { BridgeApi } from '../../src/shell/bridge';
 import type { LocalChange } from '../../src/ports/localState';
 import { memRepo } from '../adapters/memRepo';
 
+// Each folder write can spend up to 1,075 ms retrying on Windows (BUSY_WAITS in src/backend/nodeFolder.ts).
+// Several writes on a stalled disk can exceed the default 5 s.
+vi.setConfig({ testTimeout: 30_000 });
+
 let root: string;
 beforeEach(() => { root = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-clients-')); });
 afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
