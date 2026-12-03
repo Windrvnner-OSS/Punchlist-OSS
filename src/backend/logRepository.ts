@@ -23,7 +23,7 @@ import { errorText, failedAs, failedWith, ok, fail, versionsOpen, type Result, t
 import { Combined, isLine, recKey, type Line, type RecChange, type RecState } from './changeLog';
 import { lineSchema, type Ver } from './changeLines';
 import { shareOwn, wholeLines } from './ownFile';
-import { LocalChanges } from './localChanges';
+import { LocalChanges, type Attempt } from './localChanges';
 import { recoveredWriteClashes } from './recoveredWrite';
 import {
   changedOnto, recoveredDeal, recoveredId, recoveredIds, remap, removedFields, type Had,
@@ -1144,15 +1144,22 @@ export class LogRepository implements Repository {
       ? fail<void>({ kind: 'storageFull', message: 'The disk is full' })
       : failedWith('This PC’s own copy of the changes cannot be written to', error));
     this.seq = seq;
-    try { this.changes.append(file, text); }
-    catch (error) { return localFailure(error); }
+    let attempt: Attempt;
+    try {
+      attempt = this.changes.append(file, text);
+    } catch (error) {
+      return localFailure(error);
+    }
     try { shareOwn(this.o.shared, this.o.local, file, text, true); }
     catch (error) {
       return full(error) ? fail({ kind: 'storageFull', message: 'The disk is full' })
         : failedAs('unreachable', 'The Punchlist folder cannot be written to', error);
     }
-    try { this.changes.finish(text); }
-    catch (error) { return localFailure(error); }
+    try {
+      this.changes.finish(attempt);
+    } catch (error) {
+      return localFailure(error);
+    }
     return ok(undefined);
   }
 

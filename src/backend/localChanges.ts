@@ -3,7 +3,14 @@ import { sha256Hex } from '../domain/checklist';
 import type { Folder } from './logRepository';
 import { wholeLines } from './ownFile';
 
-interface Attempt { file: string; sidecar: string; pc: string; seq: number; sha256: string; operation: string | null }
+export interface Attempt {
+  readonly file: string;
+  readonly sidecar: string;
+  readonly pc: string;
+  readonly seq: number;
+  readonly sha256: string;
+  readonly operation: string | null;
+}
 const UNREADABLE = 'Pending change ownership could not be read';
 class OwnershipError extends Error {}
 
@@ -157,20 +164,22 @@ export class LocalChanges {
     this.attempts = next;
   }
 
-  append(file: string, text: string): void {
+  append(file: string, text: string): Attempt {
     const attempt = attemptOfLine(file, text, this.sidecar);
     const next = new Map(this.attempts);
     next.set(`${attempt.pc}:${attempt.seq}`, attempt);
     this.save(next, this.sidecar);
     this.repair(file);
     this.local.append(file, text);
+    return attempt;
   }
 
-  finish(text: string): void {
-    const attempt = this.find(text.slice(0, -1));
-    if (!attempt) return;
+  /** Clear only the exact attempt returned by append or verified by find. */
+  finish(attempt: Attempt): void {
+    const key = `${attempt.pc}:${attempt.seq}`;
+    if (this.attempts.get(key) !== attempt) return;
     const next = new Map(this.attempts);
-    next.delete(`${attempt.pc}:${attempt.seq}`);
+    next.delete(key);
     this.save(next, attempt.sidecar);
   }
 
@@ -180,7 +189,7 @@ export class LocalChanges {
     if (!attempt) return false;
     try {
       if (!wholeLines(this.repair(attempt.file)).includes(line)) this.local.append(attempt.file, line + '\n');
-      this.finish(line + '\n');
+      this.finish(attempt);
       return true;
     } catch { return false; }
   }

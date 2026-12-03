@@ -1,8 +1,9 @@
 // @vitest-environment node
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { LocalChanges } from '../../src/backend/localChanges';
 import { COPIED, LogRepository } from '../../src/backend/logRepository';
 import { isLine, type Line } from '../../src/backend/changeLines';
+import * as checklist from '../../src/domain/checklist';
 import { sha256Hex } from '../../src/domain/checklist';
 import { Question } from '../../src/domain/model';
 import { Mem, quota, refuse } from '../adapters/memRepo';
@@ -50,6 +51,41 @@ class Limited extends Mem {
 }
 
 describe('compact pending ownership (#503)', () => {
+  it('hashes the transaction line once when both copies acknowledge the write', async () => {
+    const local = new Mem();
+    const repo = new LogRepository({
+      local,
+      shared: new Mem(),
+      label: 'Office',
+      user: () => 'office',
+      newId: () => 'office',
+    });
+    const { id, data } = recordLine(7).recs[0];
+    const hash = vi.spyOn(checklist, 'sha256Hex');
+    try {
+      expect((await repo.transaction({ writes: [{ kind: 'question', id, data, expectedRev: null }] })).ok)
+        .toBe(true);
+      expect(hash).toHaveBeenCalledTimes(1);
+      expect(local.read(sidecar)).toBe('[]');
+    } finally {
+      hash.mockRestore();
+      await repo.close();
+    }
+  });
+
+  it('verifies the bytes of a pending line when recovering after a restart', () => {
+    const local = new Mem();
+    const changes = new LocalChanges(local, 'office');
+    changes.append(file, raw + '\n');
+    const restarted = new LocalChanges(local, 'office');
+    const copied = JSON.stringify({ ...recordLine(7), by: 'different' });
+    expect(() => restarted.confirm(copied)).toThrow('Pending change ownership could not be read');
+    expect(restarted.sharedIsPending(copied)).toBe(false);
+    expect(restarted.hasPending).toBe(true);
+    expect(restarted.confirm(raw)).toBe(true);
+    expect(restarted.hasPending).toBe(false);
+  });
+
   it('returns only the receipt file for the requested operation (#565)', () => {
     const local = new Mem();
     const old = JSON.stringify({ proof: 1, pc: 'office', seq: 5, sha256: sha256Hex(raw) });
