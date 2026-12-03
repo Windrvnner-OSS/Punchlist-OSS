@@ -226,6 +226,10 @@ DeleteDeal keeps its typed-name check. The existing window confirmation workflow
 snapshot. Hosted confirmation is deferred. Hosted checklist additions keep Undo. Hosted draft batches skip
 remaining turns on sign-out, while the window batch waits for sign-in or Stop.
 
+The host reserves one pending intent per derived target key across callers. Question creation and import use an
+explicit `submissionId` to key a submission, and each deal allows one check at a time. A reservation lasts until
+the write finishes or, for model work, until the effect settles. Discarding a draft releases its reservation.
+
 Draft all checks live edits and kept response text before requesting each draft. A busy Q&A log retry stays bound
 to the linked workbook and layout captured by its update. Each attempt reads the current merge baseline. If the
 link changes, the update stops and shows a notice. After a host restart, a fresh Update can pick up the remaining

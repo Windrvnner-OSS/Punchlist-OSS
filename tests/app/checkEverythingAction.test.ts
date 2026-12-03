@@ -148,7 +148,7 @@ describe('the check everything action', () => {
     const dealId = await largeDeal(made);
     const first = CheckEverything.run(made.store, { dealId });
     const second = await CheckEverything.run(made.store, { dealId });
-    expect(refusal(second)).toEqual({ kind: 'rejected', message: CHECK_RUNNING });
+    expect(refusal(second)).toEqual({ kind: 'rejected', reason: 'busy', message: CHECK_RUNNING });
     expect((await first).ok).toBe(true);
     expect(seen).toHaveLength(1);
   });
@@ -163,7 +163,9 @@ describe('the check everything action', () => {
   it('refuses when the backend has no check', async () => {
     const made = make({ checkAll: undefined });
     const dealId = await largeDeal(made);
-    expect(refusal(await CheckEverything.run(made.store, { dealId }))).toMatchObject({ kind: 'rejected' });
+    expect(refusal(await CheckEverything.run(made.store, { dealId }))).toMatchObject({
+      kind: 'rejected', reason: 'unavailable',
+    });
     expect(made.store.get().checks[dealId]?.busy).toBeUndefined();
   });
 

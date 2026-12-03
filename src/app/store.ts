@@ -14,6 +14,7 @@ import { applyTarget, itemDealsTouched, settledTarget, targetTransaction } from 
 import { activityKeys, type HostActivity } from './hostActivity';
 import { preferredModel } from './preferredModel';
 import { control, SERVICE } from '../control';
+import { ActionKeys, commandBusy } from './actionKeys';
 import { commandLabel } from './commandLabels';
 import { DEAL_LOAD_FAILED } from './dealLoadFailed';
 import { capabilities } from './capabilities';
@@ -73,6 +74,7 @@ type Listener = (s: State) => void;
 
 type DispatchOptions = {
   idempotencyKey?: string;
+  submissionId?: string;
   quiet?: boolean;
   /** The caller reports this failure itself. Success and recovery still use the normal paths. */
   quietRefusal?: (error: Failure) => boolean;
@@ -218,7 +220,7 @@ export class Store {
    * (the same idempotency key) settles the one it repeats. The value is that key, if any.
    */
   private unwritten = new Map<string, string | undefined>();
-  private pendingKeys = new Map<string, string>(); // idempotencyKey → opId
+  private readonly actionKeys = new ActionKeys();
   private probe: (() => void) | null = null;
   private toastSeq = 0;
   /** this window, as recorded on the operations it starts */
@@ -401,8 +403,12 @@ export class Store {
   releaseToasts() { if (!this.toastsHeld) return; this.toastsHeld = false; for (const t of this.state.ui.toasts) if (!t.sticky) this.armToast(t.id); }
 
   // ---- dispatch -----------------------------------------------------------
-  dispatch<I, In>(command: Command<I, In>, rawInput: In, opts?: DispatchOptions, beforePlanning?: BeforePlanning<I>) {
-    return this.dispatchAction(command, rawInput, opts, beforePlanning);
+  /** #1739: A trusted draft action can resume a kept reply after admission and preparation. */
+  dispatch<I, In>(
+    command: Command<I, In>, rawInput: In, opts?: DispatchOptions, beforePlanning?: BeforePlanning<I>,
+    resume?: (input: I) => string | undefined,
+  ) {
+    return this.dispatchAction(command, rawInput, opts, beforePlanning, resume);
   }
 
   commandAdmission(name: string, opts: DispatchOptions = {}) {
@@ -412,53 +418,111 @@ export class Store {
 
   private async dispatchAction<I, In>(
     command: Command<I, In>, rawInput: In, opts: ExecuteOptions = {}, beforePlanning?: BeforePlanning<I>,
+    resume?: (input: I) => string | undefined,
   ): Promise<Result<{ opId: string; unchanged?: boolean }>> {
     const refused = this.commandAdmission(command.name, opts);
     if (refused) return refused;
     const parsed = command.input.safeParse(rawInput);
     if (!parsed.success) return commandParseFailure(parsed.error);
     const input = parsed.data;
-    const prepared = beforePlanning && await prepareHostedCommand(input, beforePlanning,
-      () => this.commandAdmission(command.name, opts));
-    if (prepared) return prepared;
-    // A change that gives a question its number waits for the deal's questions to be loaded: numbered before then,
-    // it would take a number an existing question already holds. This comes before the in-progress check,
-    // so a second press while the deal loads is still turned away.
-    let first: string[] = [];
-    try { first = command.targets(this.state, input); } catch { /* reported below, where the targets are taken again */ }
-    const numbered = first.filter((t) => t.startsWith('numbers:')).map((t) => t.slice('numbers:'.length)).filter((d) => !!this.state.deals[d]);
-    if (numbered.length) {
-      await Promise.all(numbered.map((d) => this.loadDeal(d, { gaps: false })));
-      if (numbered.some((d) => this.state.dealLoad[d] !== 'loaded')) {
+    return this.actionKeys.run(command.name, input, opts, async (queued) => {
+      const prepared = beforePlanning && await prepareHostedCommand(input, beforePlanning,
+        () => this.commandAdmission(command.name, opts));
+      if (prepared) return prepared;
+      if (this.draftReplyIsWaiting(command.name, input)) return commandBusy();
+      const resumed = resume?.(input);
+      if (resumed) return ok({ opId: resumed });
+      const numbered = this.prepareNumberedCommand(command, input, opts);
+      if (numbered) {
+        const refused = await numbered;
+        if (refused) return refused;
+      }
+      return this.queueCommand(command, input, opts, queued);
+    }, (opId) => this.settled(opId));
+  }
+
+  /** #1739: A kept draft being written again occupies its question after the original model effect ends. */
+  private draftReplyIsWaiting(name: string, input: unknown): boolean {
+    if (name !== 'RequestDraft') return false;
+    const { dealId, questionId } = input as { dealId: string; questionId: string };
+    const question = this.state.questions[questionId];
+    const opId = question?.draft?.opId;
+    return question?.dealId === dealId && opId !== undefined && this.waitingReplies.has(opId);
+  }
+
+  /** A question gets its number only after the deal's existing questions are loaded. */
+  private prepareNumberedCommand<I, In>(command: Command<I, In>, input: I, opts: ExecuteOptions) {
+    let targets: string[] = [];
+    try {
+      targets = command.targets(this.state, input);
+    } catch {
+      // Target errors are reported when the queue takes the targets again.
+    }
+    const numbered = targets.filter((target) => target.startsWith('numbers:'))
+      .map((target) => target.slice('numbers:'.length)).filter((dealId) => !!this.state.deals[dealId]);
+    if (!numbered.length) return;
+    return Promise.all(numbered.map((dealId) => this.loadDeal(dealId, { gaps: false }))).then(() => {
+      if (numbered.some((dealId) => this.state.dealLoad[dealId] !== 'loaded')) {
         const message = 'The deal’s questions could not be loaded, so no number can be given yet. Try again in a moment.';
         return this.refuse({ kind: 'rejected', message }, opts);
       }
-    }
-    if (opts.idempotencyKey && this.pendingKeys.has(opts.idempotencyKey)) return fail({ kind: 'rejected', message: 'Already in progress' });
+    });
+  }
 
+  private async queueCommand<I, In>(
+    command: Command<I, In>, input: I, opts: ExecuteOptions, queued?: (opId: string) => void,
+  ) {
     let targets: string[];
-    try { targets = command.targets(this.state, input); } catch (e) { return this.crashed(e, command.name, null, [], opts); }
+    try {
+      targets = command.targets(this.state, input);
+    } catch (error) {
+      return this.crashed(error, command.name, null, [], opts);
+    }
     const opId = opts.opId ?? this.services.ids.next('op');
-    if (opts.idempotencyKey) this.pendingKeys.set(opts.idempotencyKey, opId);
+    queued?.(opId);
 
     // Sequence on every target: wait for whatever is in flight on those records.
     const prior = Promise.all(targets.map((t) => this.queues.get(t) ?? Promise.resolve()));
-    // A command that throws is a fault in the app or the backend adapter, not a refusal: it is caught here so the person is told and the caller still gets a Result.
-    // a field's save: how many of this window's saves of the field had landed when it was sent (see execute). If the record
-    // holds this window's last save of the field, that is what the text was typed over, even where the field could not tell
-    // (a save the Store trimmed does not come back as the text sent)
-    const fk = opts.over !== undefined ? fieldKey(command.name, input) : null;
-    const watch = fk ? { command: command.name, input, last: fieldValue(this.state, command.name, input), rev: this.revOf(fieldRecord(input)), clash: !!this.state.conflicts[fieldRecord(input)], moved: !!this.state.conflicts[fieldRecord(input)] } : undefined;   // sent during a clash: whatever settles it may put back the value shown
-    if (watch) this.fieldWaits.add(watch);
-    const sent = fk ? { ...opts, landed: this.fieldLanded.get(fk) ?? 0, over: this.fieldWrote.get(fk)?.value ?? opts.over, watch } : opts;
+    const sent = this.watchField(command.name, input, opts);
     const run = prior.then(() => this.live(() => this.executeRetained(command, input, opId, targets, sent)))
       .catch((error) => this.crashed(error, command.name, opId, targets, opts));
     for (const t of targets) this.queues.set(t, run.catch(() => undefined));
     try {
       const r = await run;
-      if (r.ok && this.heldShown.size) for (const v of [...this.heldShown.keys()]) this.sayHeldCount(v);   // a held draft discarded, say: the held notice's count follows
+      if (r.ok) {
+        for (const version of [...this.heldShown.keys()]) this.sayHeldCount(version);
+      }
       return r;
-    } finally { if (opts.idempotencyKey) this.pendingKeys.delete(opts.idempotencyKey); if (watch) this.fieldWaits.delete(watch); }   // also when the command threw before its turn
+    } finally {
+      if (sent.watch) this.fieldWaits.delete(sent.watch);
+    }
+  }
+
+  /** #1739: Use the committed discard's Undo snapshot to release only the request it removed. */
+  private releaseDiscardedDraft(operation: Operation) {
+    if (operation.command !== 'DiscardDraft') return;
+    const undo = operation.inverse?.input as { snapshot?: Question } | undefined;
+    const snapshot = undo?.snapshot;
+    if (snapshot?.draft?.opId) {
+      this.actionKeys.discardDraft({ dealId: snapshot.dealId, questionId: snapshot.id }, snapshot.draft.opId);
+    }
+  }
+
+  /** Remember the field's base and how many of this window's saves had landed when it was sent. */
+  private watchField(command: string, input: unknown, opts: ExecuteOptions): ExecuteOptions {
+    const key = opts.over !== undefined ? fieldKey(command, input) : null;
+    if (!key) return opts;
+    const recordId = fieldRecord(input);
+    const clash = !!this.state.conflicts[recordId];
+    // A save sent during a clash can see its old value come back when the clash settles.
+    const watch = {
+      command, input, last: fieldValue(this.state, command, input),
+      rev: this.revOf(recordId), clash, moved: clash,
+    };
+    this.fieldWaits.add(watch);
+    return {
+      ...opts, landed: this.fieldLanded.get(key) ?? 0, over: this.fieldWrote.get(key)?.value ?? opts.over, watch,
+    };
   }
 
   private async execute<I, In>(
@@ -1099,6 +1163,7 @@ export class Store {
 
   private applyReceipt(plan: Plan, revs: Record<string, number>, op: Operation, audit: AuditEntry[]): Operation {
     const settled = settledTarget(plan, revs, op, this.services.clock.now());
+    this.releaseDiscardedDraft(settled);
     const next = applyTarget(this.state, plan, revs, settled, audit, {
       conflictOf: (kind, id, rev, versions) => this.conflictOf(kind, id, rev, versions),
       shownQuestion: (question) => this.shownQuestion(question),
@@ -1328,15 +1393,16 @@ export class Store {
     if (readOnly) return this.refuse(signedOut(readOnly), opts);
     this.rerun.add(opId);
     try {
-      if (operation.dealId) {
-        await this.loadDeal(operation.dealId, { gaps: false });
-        if (this.state.dealLoad[operation.dealId] !== 'loaded') {
-          return this.refuse({ kind: 'unreachable', message: DEAL_LOAD_FAILED }, opts);
-        }
-      }
+      const dealId = operation.dealId;
       const result = await this.dispatchAction(command, operation.input as any, {
         ...opts, opId, idempotencyKey: operation.idempotencyKey,
-      });
+      }, dealId ? async () => {
+        await this.loadDeal(dealId, { gaps: false });
+        if (this.state.dealLoad[dealId] !== 'loaded') {
+          return this.refuse({ kind: 'unreachable', message: DEAL_LOAD_FAILED }, opts);
+        }
+        return ok(undefined);
+      } : undefined);
       // A retry that leaves the journal pending must still have its Retry and Discard notices (#565).
       const current = this.state.ops[opId];
       if (operation.state === 'interrupted' && current?.state === 'failed' && this.unwritten.has(opId)) {
@@ -1873,7 +1939,12 @@ export class Store {
     // a check asked for on this PC that ended while it was out of sync with the shared folder: told now, as it would have been then
     // asked for while out of sync and taken up by no round: started now, as the person asked
     if (ended?.restart) { void this.checkEverything(dealId, ended.restart === 'deep', ended.restart === 'rest'); return; }
-    if (ended) this.checkEnded(dealId, ended.summary ? { ok: true, value: ended.summary } : { ok: false, error: { kind: 'failed', message: ended.failed ?? '' } }, this.state.checks[dealId] ?? { at: null, offerDeep: null });
+    if (ended) {
+      const result: Result<CheckSummary> = ended.summary
+        ? ok(ended.summary)
+        : fail({ kind: 'failed', message: ended.failed ?? '' });
+      this.checkEnded(dealId, result, 'recovered');
+    }
   }
   /**
    * A person asks for everything on the deal to be checked again. It changes nothing a person set: findings that may no
@@ -1882,25 +1953,26 @@ export class Store {
   async checkEverything(dealId: string, deep = false, onlyLeft = false) {
     // the window starts nothing, and says nothing, when there is no check or one is running; the action says why
     if (!this.services.ai.checkAll || checkIsRunning(this.state, dealId)) return;
-    const was = this.state.checks[dealId] ?? { at: null, offerDeep: null };
     // the running mark ends in the state change that shows the result (`checkEnded`), so no state shows neither
     const r = await runCheck(this, { dealId, deep, onlyLeft });
-    this.checkEnded(dealId, r, was);
+    this.checkEnded(dealId, r);
   }
   /** The window shows the deal's check as running; the check says so before it starts. */
   markCheckRunning(dealId: string, busy: 'quick' | 'deep') {
     const was = this.state.checks[dealId] ?? { at: null, offerDeep: null };
     this.set({ ...this.state, checks: { ...this.state.checks, [dealId]: { ...was, busy } } });
   }
-  /** Record the result and clear the running mark in the same state change. */
-  recordCheckResult(dealId: string, result: Result<CheckSummary>, was?: State['checks'][string]) {
-    const before = this.state.checks[dealId] ?? was ?? { at: null, offerDeep: null };
+  /** Record the result and release the reservation if this is the check that owns it. */
+  recordCheckResult(dealId: string, result: Result<CheckSummary>, source?: 'recovered') {
+    const before = this.state.checks[dealId] ?? { at: null, offerDeep: null };
     const check = checkRecordAfter(before, result, this.services.clock.now());
+    // #1739: Recovery can report an earlier round while a new check holds the reservation.
+    if (source === 'recovered' && before.busy) check.busy = before.busy;
     this.set({ ...this.state, checks: { ...this.state.checks, [dealId]: check } });
   }
   /** The window records the check and tells the person what happened. */
-  private checkEnded(dealId: string, r: Result<CheckSummary>, was: State['checks'][string]) {
-    this.recordCheckResult(dealId, r, was);
+  private checkEnded(dealId: string, r: Result<CheckSummary>, source?: 'recovered') {
+    this.recordCheckResult(dealId, r, source);
     if (!r.ok) {
       if (r.error.kind === 'unreachable') this.netDown();
       else this.toast(r.error.kind === 'rejected' ? r.error.message : CHECK_UNFINISHED, 'warn');
