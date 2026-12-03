@@ -79,7 +79,8 @@ export function setup(
   const priorities: Call[] = [];
   const batches: Call[] = [];
   const others: Call[] = [];
-  const { reads = () => ({ text: '', sources: [] }), helps = () => ({ text: '', sources: [] }), talks = false, ...options } = more;
+  const nothing = () => ({ text: '', sources: [] });
+  const { reads = nothing, helps = nothing, talks = false, ...options } = more;
   const svc = new StandInService(async (c) => {
     const call = c as Call;
     const r = isTurn(call)

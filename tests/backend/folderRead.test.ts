@@ -263,7 +263,8 @@ describe('reading a whole folder from the chat', () => {
     expect(order[0]).toBe('VDR/07. Permits/Interconnection permit.pdf');
     expect(s.turns[3].prompt).toContain('You had all 400 documents in VDR/07. Permits read for “expiry dates”, the most important first; 400 were read.');
     expect(s.turns[3].prompt).toContain(`What they say:\nDocuments 1–8: ${seen.tag}.\nBEGIN DOCUMENT TEXT `);
-    expect(s.turns[3].prompt).toMatch(fenced(`It expires on March 1, 2031. [${seen.tag} p. 1]`)); expect(s.turns[3].prompt).toContain('49 batches said nothing about it');
+    expect(s.turns[3].prompt).toMatch(fenced(`It expires on March 1, 2031. [${seen.tag} p. 1]`));
+    expect(s.turns[3].prompt).toContain('49 batches said nothing about it');
     // only the document that said something is listed to cite; the 399 that said nothing are not
     expect(s.turns[3].prompt).toContain(`${seen.tag}: VDR/07. Permits/Interconnection permit.pdf`); expect(s.turns[3].prompt).not.toContain('Local/Permit 001.pdf');
     // the same folder for the same thing, however written, is not read again
