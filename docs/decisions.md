@@ -159,7 +159,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - An abandoned first pass over fewer documents than the deal now holds is finished like any left round,
   not started afresh.
 - The master checklist has four layers: general, structure, sector, and technology. There is always a general list.
-- The app ships with default checklists.
+- The app ships with default checklists (#1754).
 - The Checklist page is a list grouped by list, section, and subsection, with the open item in a pane beside it and a
   filter for each status. The filters sit on the line of the list's first heading, with no label beside them; the
   seldom-used ones move into a menu when the row runs short of space.
