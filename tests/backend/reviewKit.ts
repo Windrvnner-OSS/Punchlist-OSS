@@ -184,7 +184,8 @@ export const agentWalks = (flags?: Flags) => {
       return { tool: 'open_folder' };
     }
     if (reading) return citeEach(c, items, flags);
-    const blocks = (heading: string) => [...c.prompt.matchAll(new RegExp(`${heading}:\\n((?:  .*\\n?)+)`, 'g'))]
+    const listing = c.prompt.replace(/^(BEGIN|END) DOCUMENT TEXT .*\n/gm, '');   // the fence around a listing (#1709)
+    const blocks = (heading: string) => [...listing.matchAll(new RegExp(`${heading}:\\n((?:  .*\\n?)+)`, 'g'))]
       .flatMap((m) => m[1].split('\n').filter(Boolean).map((l) => l.trim().split(' — ')[0]));
     const files = blocks('Files');
     if (files.length) {
