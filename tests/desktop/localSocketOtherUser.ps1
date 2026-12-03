@@ -2,16 +2,18 @@ param([Parameter(Mandatory = $true)][ValidatePattern('^[a-zA-Z0-9-]+$')][string]
 
 $ErrorActionPreference = 'Stop'
 $user = "pl-" + [Guid]::NewGuid().ToString('N').Substring(0, 12)
-$password = ConvertTo-SecureString ("aA1!" + [Guid]::NewGuid().ToString('N')) -AsPlainText -Force
+$plain = "aA1!" + [Guid]::NewGuid().ToString('N')
+$password = [System.Security.SecureString]::new()
+foreach ($character in $plain.ToCharArray()) { $password.AppendChar($character) }
 $credential = [PSCredential]::new("$env:COMPUTERNAME\$user", $password)
 $probe = Get-Content -Raw (Join-Path $PSScriptRoot 'localSocketAccess.ps1')
 # Send the probe as code so the second account needs no workspace access.
 $command = "try { & {`n$probe`n} -Name '$Name' -ExpectDenied; exit 0 } catch { Write-Error `$_; exit 1 }"
 $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
-New-LocalUser -Name $user -Password $password | Out-Null
+net user $user $plain /add | Out-Null
+if ($LASTEXITCODE -ne 0) { throw 'Could not create the alternate local user.' }
 try {
-    Add-LocalGroupMember -SID 'S-1-5-32-545' -Member $user
-    $child = Start-Process -FilePath "$PSHOME\powershell.exe" -Credential $credential -PassThru -ArgumentList @(
+        $child = Start-Process -FilePath "$PSHOME\powershell.exe" -Credential $credential -PassThru -ArgumentList @(
         '-NoProfile', '-NonInteractive', '-EncodedCommand', $encoded
     )
     if (-not $child.WaitForExit(12000)) {
@@ -23,5 +25,5 @@ try {
     }
     Write-Output 'Access denied for a different local user.'
 } finally {
-    Remove-LocalUser -Name $user
+    net user $user /delete | Out-Null
 }

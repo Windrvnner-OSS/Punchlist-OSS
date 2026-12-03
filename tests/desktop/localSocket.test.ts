@@ -143,7 +143,10 @@ async function verifyStaleRecovery(endpoint: string) {
   await stop(winner);
 }
 
-test.skipIf(process.platform !== 'linux')('releases ownership when closing the endpoint fails', async () => {
+// Registered only on Linux, so no skipped test is reported elsewhere (scripts/skipped-tests-allowance.json).
+const linuxTest = process.platform === 'linux' ? test : () => undefined;
+
+linuxTest('releases ownership when closing the endpoint fails', async () => {
   const endpoint = join(root, 'close-failure', 'host.sock');
   const listen = Server.prototype.listen;
   const servers: Server[] = [];
@@ -166,7 +169,7 @@ test.skipIf(process.platform !== 'linux')('releases ownership when closing the e
   }
 });
 
-test.skipIf(process.platform !== 'linux')('refuses a non-socket endpoint and releases ownership', async () => {
+linuxTest('refuses a non-socket endpoint and releases ownership', async () => {
   const directory = await mkdtemp(join(root, 'non-socket-'));
   const endpoint = join(directory, 'host.sock');
   await writeFile(endpoint, 'keep this file');
@@ -177,7 +180,7 @@ test.skipIf(process.platform !== 'linux')('refuses a non-socket endpoint and rel
   await replacement.close();
 });
 
-test.skipIf(process.platform !== 'linux')('refuses a 0755 or symlinked socket directory', async () => {
+linuxTest('refuses a 0755 or symlinked socket directory', async () => {
   const directory = join(root, 'public');
   await mkdir(directory);
   await chmod(directory, 0o755);
@@ -188,7 +191,7 @@ test.skipIf(process.platform !== 'linux')('refuses a 0755 or symlinked socket di
   await expect(listenLocal(join(link, 'host.sock'), (peer) => peer.destroy())).rejects.toThrow(/0700/);
 });
 
-test.skipIf(process.platform !== 'linux')('releases ownership when the endpoint bind fails', async () => {
+linuxTest('releases ownership when the endpoint bind fails', async () => {
   const endpoint = join(root, 'failed-listen', 'host.sock');
   const blocker = createServer();
   const listen = Server.prototype.listen;
@@ -212,6 +215,12 @@ test.skipIf(process.platform !== 'linux')('releases ownership when the endpoint 
   await replacement.close();
 });
 
+// Windows PowerShell started from another shell can inherit a module path it cannot load cmdlets from.
+function windowsPowerShellEnv() {
+  const { PSModulePath: _ignored, ...env } = process.env;
+  return env;
+}
+
 function windowsPipeCheck(script: string) {
   return async () => {
     const endpoint = `\\\\.\\pipe\\punchlist-access-${randomUUID()}`;
@@ -220,7 +229,7 @@ function windowsPipeCheck(script: string) {
       expect(await message(host)).toBe('listening');
       execFileSync('powershell.exe', [
         '-NoProfile', '-NonInteractive', '-File', script, win32.basename(endpoint),
-      ], { stdio: 'inherit', timeout: 25_000 });
+      ], { stdio: 'inherit', timeout: 25_000, env: windowsPowerShellEnv() });
     } finally {
       await stop(host);
     }

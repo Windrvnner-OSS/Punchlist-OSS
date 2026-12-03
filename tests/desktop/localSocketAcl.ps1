@@ -2,12 +2,8 @@ param([Parameter(Mandatory = $true)][string]$Name)
 
 $ErrorActionPreference = 'Stop'
 $userSid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
-$rights = [System.IO.Pipes.PipeAccessRights]::ReadPermissions
-$pipe = [System.IO.Pipes.NamedPipeClientStream]::new(
-    '.', $Name, $rights, [System.IO.Pipes.PipeOptions]::None,
-    [System.Security.Principal.TokenImpersonationLevel]::Identification,
-    [System.IO.HandleInheritability]::None
-)
+# Default access (generic read and write) includes READ_CONTROL, which GetAccessControl needs.
+$pipe = [System.IO.Pipes.NamedPipeClientStream]::new('.', $Name, [System.IO.Pipes.PipeDirection]::InOut)
 try {
     $pipe.Connect(5000)
     $acl = $pipe.GetAccessControl()
