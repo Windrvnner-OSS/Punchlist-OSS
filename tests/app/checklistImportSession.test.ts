@@ -1,6 +1,8 @@
 // @vitest-environment node
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { MemoryKeptImports } from '../../src/adapters/keptImports';
+import { ApplyChecklistImport } from '../../src/app/actions/checklistImport';
+import { ReviewChecklistImport } from '../../src/app/actions/checklistReview';
 import { ChecklistImportSession } from '../../src/app/checklistImportSession';
 import { importKey, initializeKeptImports, keptImport, keptImportsReady, saveImport } from '../../src/app/keptImports';
 import { readImportBytes } from '../../src/app/transfer';
@@ -302,4 +304,124 @@ it.each(['xlsx', 'csv'])('reopens a kept .%s worksheet and rereads its columns',
   await session.chooseColumns();
   expect(session.view.step).toBe('columns');
   expect(session.view.source.table?.rows).toEqual(rows);
+});
+
+it('reviews the accepted paste through the action after reopening a draft', async () => {
+  const questions = portfolioQuestions().slice(0, 2_000);
+  const omitted = '  3. Confirm retention | escrow\\schedule  ';
+  const paste = ['Diligence', ...questions, omitted].join('\r\n');
+  const readList = vi.fn<NonNullable<typeof app.store.services.ai.readList>>(async () => ok({
+    lines: [{ n: 1, k: 'section' }, ...questions.map((_, i) => ({ n: i + 2, k: 'item' as const }))],
+  }));
+  app.store.services.ai.readList = readList;
+  const review = vi.spyOn(ReviewChecklistImport, 'run');
+  const session = open();
+  session.setAskSame(false);
+  session.setAskReword(false);
+  session.setPaste(paste);
+  await session.pasted();
+  session.flipBringIn(2002);
+  session.close();
+
+  const reopened = open();
+  reopened.setPaste('A draft edit that was never read');
+  const prepared = reopened.view.source.prepared?.items;
+  await reopened.next();
+  expect(review).toHaveBeenCalledOnce();
+  expect(review.mock.calls[0][1].reading.source).toEqual({ kind: 'paste', text: paste });
+  const expected = [...questions, omitted].map((text) => ({ text, section: 'Diligence' }));
+  expect(prepared).toEqual(expected);
+  expect(reopened.view.listReview.review?.items).toEqual(expected);
+  expect(readList).toHaveBeenCalledTimes(2);
+  review.mockRestore();
+});
+
+it.each([false, true])('applies original items with a blank suggestion (removed: %s)', async (removeBlank) => {
+  const apply = vi.spyOn(ApplyChecklistImport, 'run');
+  const session = open();
+  const original = 'Provide the operating agreement';
+  app.store.services.ai.readList = async () => ok({ lines: [{ n: 1, k: 'item' }, { n: 2, k: 'item' }] });
+  app.store.services.ai.reword = async () => ok([{ at: 0, text: '' }, { at: 1, text: 'Provide the signed consent' }]);
+  session.setAskSame(false);
+  session.setAskReword(true);
+  session.setPaste(`${original}\nProvide the consent`);
+  await session.pasted();
+  await session.next();
+  if (removeBlank) {
+    session.flipReword(0);
+    session.flipRemove(0);
+  }
+  session.flipReword(1);
+  await session.bringIn();
+  expect(apply).toHaveBeenCalledOnce();
+  expect(apply.mock.calls[0][1]).toMatchObject({
+    items: [{ text: original }, { text: 'Provide the consent' }],
+    rewords: [{ at: 0, text: '' }, { at: 1, text: 'Provide the signed consent' }],
+    remove: removeBlank ? [0] : [],
+    useReword: removeBlank ? [0, 1] : [1],
+  });
+  expect(app.store.get().firmList[listId('broad', '')].items).toEqual([
+    ...(removeBlank ? [] : [{ text: original }]),
+    { text: 'Provide the signed consent', was: 'Provide the consent' },
+  ]);
+  apply.mockRestore();
+});
+
+it('replays an omitted worksheet row with embedded cell whitespace', async () => {
+  app.store.services.sheets = checklistSpreadsheet;
+  const questions = portfolioQuestions().slice(0, 2_000);
+  const omitted = ['  Counsel\tLead  ', '1. Check the executed lease\nand the amendment  '];
+  const rows = [...questions.map((text) => ['Operations', text]), omitted];
+  const encoded = await checklistSpreadsheet.write('Sheet1', [['Workstream', 'Item'], ...rows]);
+  if (!encoded.ok) throw new Error(encoded.error.message);
+  app.store.services.ai.readList = async () => ok({ cells: { item: 2 }, lines: [
+    { n: 1, k: 'columns' },
+    ...questions.map((_, i) => ({ n: i + 2, k: 'item' as const })),
+    { n: 2002, k: 'left' },
+  ] });
+  const file = new File([encoded.value.bytes.slice().buffer], 'Operations.xlsx');
+  await keepChecklistTable(app.store, file);
+  const session = open();
+  session.setAskSame(false);
+  session.setAskReword(false);
+  await vi.waitFor(() => expect(session.view.source.reads).toBeTruthy());
+  session.flipBringIn(2002);
+  const prepared = session.view.source.prepared?.items;
+  await session.next();
+  expect(session.view.listReview.review?.items).toEqual(prepared);
+  expect(session.view.listReview.review?.items).toHaveLength(2001);
+  expect(session.view.listReview.review?.items.at(-1)).toEqual({ text: omitted.join('\t') });
+});
+
+it('keeps a local review open when the model replies after Back', async () => {
+  const questions = portfolioQuestions().slice(0, 2_000);
+  const omitted = '  * Check the signed assignment  ';
+  const ai = app.store.services.ai;
+  ai.readList = async () => ok({ lines: questions.map((_, i) => ({ n: i + 1, k: 'item' })) });
+  type Compare = NonNullable<typeof ai.sameMeaning>;
+  let finish!: (reply: Awaited<ReturnType<Compare>>) => void;
+  const pending = new Promise<Awaited<ReturnType<Compare>>>((resolve) => { finish = resolve; });
+  const compare = vi.fn<Compare>(() => pending);
+  ai.sameMeaning = compare;
+  const session = open();
+  session.setAskReword(false);
+  session.setAskSame(true);
+  session.setPaste([...questions, omitted].join('\n'));
+  await session.pasted();
+
+  const earlier = session.next();
+  expect(compare).toHaveBeenCalledOnce();
+  session.backToList();
+  session.flipBringIn(2001);
+  session.setAskSame(false);
+  await session.next();
+  const review = session.view.listReview.review;
+  expect(review?.items).toEqual([...questions, omitted].map((text) => ({ text })));
+  expect(review?.asked).toEqual({ same: 'off', reword: 'off' });
+
+  finish(ok({ pairs: [{ a: 0, b: 1, inAgainst: false, why: 'Earlier match' }] }));
+  await earlier;
+  expect(session.view.listReview.review).toBe(review);
+  expect(session.view.listReview.remove.size).toBe(0);
+  expect(compare).toHaveBeenCalledOnce();
 });

@@ -4,7 +4,7 @@ import { MemoryKeptImports } from '../../src/adapters/keptImports';
 import { MemoryLocal } from '../../src/adapters/local';
 import { prepareUnresolved, retryUnresolved, submitUnresolved } from '../../src/app/addUnresolved';
 import {
-  checklistReviewSession, checklistSelection, listTarget, submitChecklist, type ChecklistReviewChange,
+  bringInReviewed, checklistReviewSession, checklistSelection, listTarget, submitChecklist, type ChecklistReviewChange,
 } from '../../src/app/checklistImport';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { ImportIssuesList } from '../../src/app/commands/issuesList';
@@ -186,7 +186,7 @@ it('reads, reviews, and installs the master checklist with selected model sugges
   expect(selected).toHaveLength(questions.length - 1);
   expect(selected[0]).toMatchObject({ text: clearer, was: items[0].text, section: 'Portfolio due diligence' });
   expect(selected.some(({ text }) => text === norm(alternate))).toBe(false);
-  val(await submitChecklist(store, key, target, selected, ''));
+  val(await submitChecklist(key, () => bringInReviewed(store, target, selected, '')));
   expect(store.get().firmList[listId('broad', '')].items).toEqual(selected);
 });
 

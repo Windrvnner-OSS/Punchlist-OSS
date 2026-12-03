@@ -1,14 +1,16 @@
-import { firmOf, LAYER_NAMES, type Layer } from '../domain/checklist';
+import type { Layer } from '../domain/checklist';
 import type { ChecklistMapping } from '../domain/checklistImport';
 import type { ListReading } from '../domain/listRead';
 import { sameContent } from '../domain/versions';
 import {
-  checklistReviewSession, checklistSelection, checklistWordingChoices, failedAs, listTarget, submitChecklist,
+  checklistReviewSession, checklistSelection, checklistWordingChoices, failedAs, submitChecklist,
   type ChecklistReviewChange, type ListTarget, type Review,
 } from './checklistImport';
-import { keepChecklistImport, readKeptChecklist, type ChecklistChoices } from './checklistKept';
+import { ApplyChecklistImport } from './actions/checklistImport';
+import { checklistApplyInput, checklistReviewCall } from './checklistImportPayload';
+import { initialChoices, keepChecklistImport, readKeptChecklist, type ChecklistChoices } from './checklistKept';
 import { NOT_DONE, showChecklistOutcome } from './checklistOutcome';
-import { keepChecklistReviewChoices, reviewedListRevisions } from './checklistReview';
+import { checklistDestination, keepChecklistReviewChoices, whyNoNext } from './checklistReview';
 import { LIST_CHANGED_SINCE_REVIEW } from './commands/checklist';
 import { dropImport, importKey } from './keptImports';
 import {
@@ -29,20 +31,6 @@ function toggled(set: Set<number>, at: number): Set<number> {
   if (next.has(at)) next.delete(at);
   else next.add(at);
   return next;
-}
-
-export function initialChoices(initial: Initial, reword: boolean): ChecklistChoices {
-  return {
-    layer: initial.layer ?? 'broad', name: initial.name ?? '', mapping: { item: null, section: null, subsection: null },
-    askReword: reword, askSame: true, shown: false, askedFor: '', byColumns: false, readFailed: '',
-    bringIn: new Set(), useReword: new Set(), remove: new Set(),
-  };
-}
-
-export function whyNoNext(target: ListTarget, choices: ChecklistChoices) {
-  if (choices.readFailed && !choices.byColumns) return 'The list was not read';
-  if (!target.named) return `Name the ${LAYER_NAMES[target.layer].one.toLowerCase()}, as deals will pick it`;
-  if (target.split) return `${target.splitSays}. Choose one first`;
 }
 
 // Keep the large source and its selection stable across unrelated field, activity and store changes.
@@ -110,6 +98,7 @@ export class ChecklistImportSession {
     this.reader = checklistReading(store, this.requests, { reads: this.reads, readFailed: this.choices.readFailed });
     this.reviewer = checklistReviewSession(store, this.requests, {
       started: () => this.activity('reviewing'),
+      failed: (message) => this.activity('', message),
       settled: (current) => {
         if (current) this.busy = '';
         this.notify();
@@ -154,8 +143,7 @@ export class ChecklistImportSession {
   }
 
   private get target() {
-    const state = this.store.get();
-    return listTarget(state, firmOf(state.firmList), this.choices.layer, this.choices.name);
+    return checklistDestination(this.store, this.choices);
   }
 
   private get source() {
@@ -414,7 +402,9 @@ export class ChecklistImportSession {
   next = async (): Promise<void> => {
     if (!this.live || !this.view.canNext) return;
     const plan = this.plan(this.source, this.target);
-    if (plan) await this.reviewer.next(plan, this.showReview);
+    if (!plan) return;
+    const call = plan.cached ? undefined : checklistReviewCall(this.store, this.source, plan.target, this.choices);
+    await this.reviewer.next(plan, this.showReview, call);
   };
 
   retry = () => {
@@ -487,15 +477,13 @@ export class ChecklistImportSession {
     if (!this.live || !this.view.canBringIn) return;
     const review = this.review;
     if (!review) return;
-    const { remove, useReword } = this.choices;
-    const { items } = this.selection(review, remove, useReword);
-    const file = this.table?.name ?? this.text?.name ?? '';
     const target = this.target;
-    const reviewed = reviewedListRevisions(review, target, remove);
-    if (!reviewed) return this.activity('', LIST_CHANGED_SINCE_REVIEW);
+    const file = this.table?.name ?? this.text?.name ?? '';
+    const input = checklistApplyInput(review, target, file, this.choices);
+    if (!input) return this.activity('', LIST_CHANGED_SINCE_REVIEW);
     this.activity('importing');
     try {
-      const result = await submitChecklist(this.store, this.key, target, items, file, reviewed);
+      const result = await submitChecklist(this.key, () => ApplyChecklistImport.run(this.store, input));
       if (!result.ok) return this.activity('', `Couldn’t import: ${result.error.message}`);
       // Once written, the dialog goes back to the lists, even if this session was closed during the write.
       this.dispose();
