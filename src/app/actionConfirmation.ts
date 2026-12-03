@@ -1,0 +1,242 @@
+import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
+import { z } from 'zod';
+import { fail, invalid, notFound, ok, type Result } from '../domain/result';
+import type { AffectedRecord } from './confirmationPolicy';
+import type { Command, Plan } from './command';
+import { bucketOf } from './recordBuckets';
+import { storedConflict, type State } from './state';
+import type { Store } from './store';
+import type { ActionOutcome } from './dispatchCatalog';
+
+export type ConfirmationPreview = {
+  kind: 'confirmation';
+  receipt: string;
+  stage: 'approve' | 'typeDealName' | 'deleteFinal';
+  affected: AffectedRecord[];
+  impact?: unknown;
+};
+
+export const ConfirmationAnswer = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('approve') }),
+  z.strictObject({ kind: z.literal('cancel') }),
+  z.strictObject({ kind: z.literal('typeName'), name: z.string() }),
+]);
+export type ConfirmationAnswer = z.infer<typeof ConfirmationAnswer>;
+
+type Continuation = {
+  stage: ConfirmationPreview['stage'];
+  perform(): Promise<Result<ActionOutcome>>;
+  check?(answer: ConfirmationAnswer): Result<void>;
+};
+
+const missingReceipt = () => fail(notFound('Confirmation is no longer available'));
+
+// #1739: Each catalog peer keeps its own receipts and discards them with the peer or folder runtime.
+export function confirmationRegistry(signal?: AbortSignal) {
+  const pending = new Map<string, Continuation>();
+  let disposed = false;
+  const live = () => !disposed && !signal?.aborted;
+  function dispose() {
+    disposed = true;
+    pending.clear();
+    signal?.removeEventListener('abort', dispose);
+  }
+  signal?.addEventListener('abort', dispose, { once: true });
+
+  function publish(
+    stage: ConfirmationPreview['stage'], affected: AffectedRecord[], perform: Continuation['perform'], impact?: unknown,
+    check?: Continuation['check'],
+  ): Result<ConfirmationPreview> {
+    if (!live()) return missingReceipt();
+    const receipt = randomUUID();
+    pending.set(receipt, { stage, perform, check });
+    return ok(structuredClone<ConfirmationPreview>({ kind: 'confirmation', receipt, stage, affected, impact }));
+  }
+
+  async function confirm(receipt: string, rawAnswer: unknown): Promise<Result<ActionOutcome>> {
+    const continuation = live() ? pending.get(receipt) : undefined;
+    if (!continuation) return missingReceipt();
+    const parsed = ConfirmationAnswer.safeParse(rawAnswer);
+    if (!parsed.success) return fail(invalid('Invalid confirmation answer'));
+    const answer = parsed.data;
+    if (answer.kind === 'cancel') {
+      pending.delete(receipt);
+      return ok({ kind: 'canceled' });
+    }
+    const expected = continuation.stage === 'typeDealName' ? 'typeName' : 'approve';
+    if (answer.kind !== expected) return fail(invalid('That answer does not match this confirmation stage'));
+    const checked = continuation.check?.(answer);
+    if (checked && !checked.ok) return checked;
+    pending.delete(receipt);
+    return continuation.perform();
+  }
+
+  return { live, publish, confirm, dispose };
+}
+
+export type Observation = {
+  affected: AffectedRecord[];
+  expects?: Plan['expects'];
+  expectsMembers?: Plan['expectsMembers'];
+  impact?: unknown;
+  tombstoneRevisions?: ReadonlyMap<string, number>;
+};
+
+type GuardedRequest<I> = {
+  command: Command<I, any>;
+  input: I;
+  observe(state: State): Result<Observation>;
+  shouldConfirm(observed: Observation, plan: Plan): boolean;
+  impact?(plan: Plan): unknown;
+  affected?(observation: Observation, plan: Plan): AffectedRecord[];
+  submissionId?: string;
+  hostedRequest?: unknown;
+};
+
+function writeSet(plan: Plan) {
+  return {
+    upserts: plan.upserts.map(({ kind, record, expectedRev, resolves }) =>
+      ({ kind, id: record.id, expectedRev, resolves })),
+    removes: plan.removes,
+    expects: plan.expects,
+    expectsMembers: plan.expectsMembers,
+  };
+}
+
+// #1739: Conflict choice can rewrite a kept deletion note. Bind its actual journal-independent revision.
+function guardTombstones(plan: Plan, revisions: ReadonlyMap<string, number> | undefined): Plan {
+  if (!revisions) return plan;
+  return {
+    ...plan,
+    upserts: plan.upserts.map((write) => write.kind === 'tombstone' && write.expectedRev === 'any'
+      ? { ...write, expectedRev: revisions.get(write.record.id) ?? null } : write),
+    removes: plan.removes?.map((remove) => remove.kind === 'tombstone' && remove.rev === null
+      ? { ...remove, rev: revisions.get(remove.id) ?? 0 } : remove),
+  };
+}
+
+function withObservedReads(plan: Plan, observation: Observation): Plan {
+  const writes = new Set([
+    ...plan.upserts.map(({ kind, record }) => `${kind}/${record.id}`),
+    ...(plan.removes ?? []).map(({ kind, id }) => `${kind}/${id}`),
+  ]);
+  const expects = new Map<string, NonNullable<Plan['expects']>[number]>();
+  for (const dependency of [...observation.expects ?? [], ...plan.expects ?? []]) {
+    const key = `${dependency.kind}/${dependency.id}`;
+    if (!writes.has(key)) expects.set(key, dependency);
+  }
+  const membership = [observation.expectsMembers ?? [], plan.expectsMembers ?? []].flat();
+  return {
+    ...guardTombstones(plan, observation.tombstoneRevisions),
+    expects: [...expects.values()],
+    expectsMembers: membership.length ? membership : undefined,
+  };
+}
+
+type Base = Pick<AffectedRecord, 'kind' | 'id' | 'rev'>;
+
+function observedBases(observation: Observation, plan?: Plan): Base[] {
+  return [
+    ...(observation.expects ?? []),
+    ...observation.affected,
+    ...(plan?.upserts ?? []).flatMap(({ kind, record, expectedRev }) =>
+      expectedRev === 'any' ? [] : [{ kind, id: record.id, rev: expectedRev }]),
+    ...(plan?.removes ?? []).map(({ kind, id, rev }) => ({ kind, id, rev })),
+  ];
+}
+
+function currentRecord(state: State, { kind, id }: Base): { rev?: number } | undefined {
+  return bucketOf(state, kind)?.[id];
+}
+
+function observedConflict(state: State, before: Observation, plan?: Plan, after?: Observation) {
+  const bases = observedBases(before, plan);
+  const base = bases.find((record) => (currentRecord(state, record)?.rev ?? 0) !== (record.rev ?? 0))
+    ?? after?.affected.find(({ id }) => !bases.some((record) => record.id === id))
+    ?? before.affected[0];
+  const message = 'Records changed since this request was prepared';
+  if (!base) return fail({ kind: 'conflict', message });
+  const current = currentRecord(state, base);
+  const conflict = state.conflicts[base.id];
+  return fail({
+    kind: 'conflict', message, recordId: base.id, expected: base.rev ?? undefined, actual: current?.rev,
+    current: structuredClone(current ?? null),
+    versionConflict: conflict ? structuredClone(storedConflict(conflict)) : undefined,
+  });
+}
+
+// #1739: Allocate IDs once, then compare the same plan inside the Store queue before journaling.
+export function prepareGuardedCommand<I>(store: Store, request: GuardedRequest<I>) {
+  const { command, input, observe, shouldConfirm, submissionId } = request;
+  const state = store.get();
+  const actor = state.user?.name;
+  const observation = observe(state);
+  if (!observation.ok) return observation;
+  const observed = structuredClone(observation.value);
+  const context = store.planContext('');
+  const ids: string[] = [];
+  const preview = command.plan(state, input, {
+    ...context, ids: { next(prefix) {
+      const id = context.ids.next(prefix);
+      ids.push(id);
+      return id;
+    } },
+  });
+  if (!preview.ok) return preview;
+  const targets = new Set(targetsOf(state, command, input, preview.value, observed));
+  const guarded: typeof command = {
+    ...command,
+    targets: () => [...targets],
+    plan(current, canonical, actual) {
+      const refused = store.commandAdmission(command.name, { quiet: true });
+      if (refused) return refused;
+      if (current.user?.name !== actor) return fail({ kind: 'conflict', message: 'Sign-in changed' });
+      const latest = observe(current);
+      if (!latest.ok || !isDeepStrictEqual(latest.value, observed)) {
+        return observedConflict(current, observed, preview.value, latest.ok ? latest.value : undefined);
+      }
+      let next = 0;
+      const planned = command.plan(current, canonical, {
+        ...actual, ids: { next: (prefix) => ids[next++] ?? actual.ids.next(prefix) },
+      });
+      if (!planned.ok) return planned;
+      const keys = targetsOf(current, command, canonical, planned.value, latest.value);
+      if (!matchesWriteSet(preview.value, planned.value, targets, keys)) {
+        return observedConflict(current, observed, preview.value);
+      }
+      return ok(withObservedReads(planned.value, observed));
+    },
+  };
+  const confirms = shouldConfirm(observed, preview.value);
+  return ok({
+    affected: request.affected?.(observed, preview.value) ?? observed.affected,
+    impact: request.impact?.(preview.value) ?? observed.impact,
+    confirms,
+    validate: () => guarded.plan(store.get(), input, context),
+    async run(): Promise<Result<ActionOutcome>> {
+      const result = await store.dispatchParsed(guarded, input, {
+        submissionId, ...(confirms ? { noRetry: true, hostedRequest: request.hostedRequest ?? input } : {}),
+      });
+      return result.ok ? ok({ kind: 'command', ...result.value }) : result;
+    },
+  });
+}
+
+function matchesWriteSet(before: Plan, after: Plan, reserved: Set<string>, keys: string[]): boolean {
+  return keys.every((key) => reserved.has(key)) && isDeepStrictEqual(writeSet(before), writeSet(after));
+}
+
+function targetsOf<I>(
+  state: State, command: Command<I, any>, input: I, plan: Plan, observation: Observation,
+): string[] {
+  return [
+    ...command.targets(state, input),
+    ...plan.upserts.map(({ record }) => record.id),
+    ...(plan.removes ?? []).map(({ id }) => id),
+    ...(observation.expects ?? []).map(({ id }) => id),
+    ...(plan.expects ?? []).map(({ id }) => id),
+  ];
+}
+
+export type ConfirmationRegistry = ReturnType<typeof confirmationRegistry>;

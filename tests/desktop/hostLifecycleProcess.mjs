@@ -231,6 +231,16 @@ export async function storeRequest(runtime, [action, value]) {
   return { ok: true, value: store.get().ops };
 }
 
+function callerRequest(connectHostView, connection, kind, value) {
+  if (kind.startsWith('echo ')) return echoRequest(connectHostView, connection.fixtureView, kind, value);
+  if (kind === 'catalog.describe') return connection.catalog?.describe() ?? { ok: false };
+  if (kind === 'catalog.dispatch') return connection.catalog.dispatch(value);
+  if (kind === 'catalog.confirm') return connection.catalog.confirm(value.receipt, value.answer);
+  if (kind === 'catalog.close') return connection.close();
+  if (kind === 'describe') return connection.describe();
+  return connection.call('fixture', 'store', [kind, value]);
+}
+
 async function caller() {
   const [, , connector, home] = process.argv;
   const channel = messages(process, (message) => process.send(message));
@@ -247,13 +257,11 @@ async function caller() {
   if (!connected.ok) return process.disconnect();
   for (;;) {
     const { kind, value, id } = await channel.next('command');
-    const result = kind.startsWith('echo ')
-      ? echoRequest(connectHostView, connected.value.fixtureView, kind, value)
-      : kind === 'describe' ? connected.value.describe() : connected.value.call('fixture', 'store', [kind, value]);
-    void result.then((answer) => {
+    const result = callerRequest(connectHostView, connected.value, kind, value);
+    void Promise.resolve(result).then((answer) => {
       if (kind === 'delete' && answer.ok) echoRequest(connectHostView, connected.value.fixtureView, 'echo notice',
         { label: 'Undo', opId: answer.value.opId });
-      channel.send(id, answer);
+      channel.send(id, answer ?? null);
     }, (error) =>
       channel.send(id, { ok: false, error: { kind: 'failed', message: String(error) } }));
   }

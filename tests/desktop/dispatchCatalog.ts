@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, test, vi } from 'vitest';
 import { GetDeal } from '../../src/app/actions/readDeals';
 import * as catalog from '../../src/app/catalog';
@@ -7,7 +6,7 @@ import { inputSchemaOf } from '../../src/app/commandSchema';
 import { type ActionOutcome, dispatchCatalog } from '../../src/app/dispatchCatalog';
 import type { Store } from '../../src/app/store';
 import { fail, ok, resultValue } from '../../src/domain/result';
-import * as lifecycle from '../../src/host/lifecycle';
+import type { RunningHost } from '../../src/host/lifecycle';
 import * as runtime from '../../src/host/runtime';
 import type { RecordKind } from '../../src/domain/model';
 import { actor, id, noCatalogEffects, seedHeaders, seedWithDocument, withCatalogHost } from './dispatchCatalogFixture';
@@ -62,7 +61,7 @@ describe.each(cases)('catalog policy $name', ({ name, clients }) => {
 });
 
 async function expectCatalogPolicy(store: Store, name: string, context: catalog.CallContext, admitted: boolean) {
-  const descriptions = catalog.describeCatalog(context.kind).filter((entry) => entry.name === name);
+  const descriptions = catalog.describeCatalog(context.kind, 'inProcess').filter((entry) => entry.name === name);
   expect(descriptions).toHaveLength(admitted ? 1 : 0);
   const request = {
     name,
@@ -75,14 +74,13 @@ async function expectCatalogPolicy(store: Store, name: string, context: catalog.
   expect(result).toMatchObject({ ok: false, error: { kind: admitted ? 'invalid' : 'notFound' } });
 }
 
-test('catalog policy lists each entry once and keeps confirming calls away from outside peers', () => {
+test('the in-process catalog and hosted control policy list each entry once', () => {
   expect(catalog.CATALOG.map(({ name }) => name).sort()).toEqual(cases.map(({ name }) => name).sort());
   expect(new Set(cases.map(({ name }) => name)).size).toBe(cases.length);
-  expect(catalogPolicy.map(([name]) => name).sort()).toEqual(cases.map(({ name }) => name).sort());
-  expect(readFileSync('src/host/main.ts', 'utf8')).not.toContain('dispatchCatalog');
+  expect(catalogPolicy.map(([name]) => name).sort())
+    .toEqual([...cases.map(({ name }) => name), 'Undo', 'DiscardOperation'].sort());
   expect(catalog.CATALOG.filter(({ confirms }) => confirms).map(({ name }) => name).sort())
     .toEqual([...confirming, 'UndoLastImport'].sort());
-  for (const module of [runtime, lifecycle]) expect(module).not.toHaveProperty('dispatchCatalog');
 }, processTimeout);
 
 test('catalog policy selects exactly the commands that prepare deal records', () => {
@@ -183,7 +181,7 @@ function widenExpectedField(field: Record<string, unknown> | undefined) {
 
 test('catalog discovery widens exactly the reference slots and omits internal fields', () => {
   for (const context of [desktop, outside]) {
-    const described = catalog.describeCatalog(context.kind);
+    const described = catalog.describeCatalog(context.kind, 'inProcess');
     expect(new Set(described.map(({ name }) => name)).size).toBe(described.length);
     for (const { name, kind, description, confirms, inputSchema } of described) {
       const entry = catalog.CATALOG.find((entry) => entry.name === name)!;
@@ -396,7 +394,7 @@ test.each([
 }, processTimeout);
 
 async function unchangedAndUndo(
-  host: lifecycle.RunningHost, request: { name: string; input: unknown }, opId: string, questionId: string,
+  host: RunningHost, request: { name: string; input: unknown }, opId: string, questionId: string,
 ) {
   await noCatalogEffects(host, async (store) => {
     const repeated = resultValue(await dispatchCatalog(store, request, outside));

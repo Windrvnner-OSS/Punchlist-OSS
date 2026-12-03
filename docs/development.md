@@ -320,10 +320,14 @@ to test starting and attaching to it. The desktop jobs run these builds and suit
 Run `npx vitest run tests/desktop/hostLifecycle.test.ts tests/desktop/hostWork.test.ts` to exercise retirement,
 unattended work, and recovery using temporary homes. These suites use a private host fixture with an injected clock
 and a separate control socket for service barriers. The desktop jobs install LibreOffice before running Vitest.
+Run `npx vitest run tests/app/actionConfirmation.test.ts tests/desktop/hostConfirmation.test.ts` for the hosted
+catalog policy, receipts, operation controls, and both transports. The connector suite builds its own enabled
+and default-off host and connector. Both desktop jobs check their Vitest JSON report for skips and require a
+passing discovery test, inherited receipt approval, the portfolio Undo, and all four detach cases.
+
 Run
 `npx vitest run tests/app/hostReplica.test.ts tests/app/hostReplicaValidation.test.ts tests/desktop/hostEcho.test.ts`
-to verify the view publisher, replica, and two private test peers. The Linux desktop job checks its Vitest
-report for skips.
+to verify the view publisher, replica, and two private test peers.
 
 After `npm run desktop:build`, run `node tests/desktop/hostPaint.spec.mjs` for deterministic compositor and
 editor checks. The fixture requires Node.js 22.18 or later on the Node 22 release line for direct TypeScript imports.

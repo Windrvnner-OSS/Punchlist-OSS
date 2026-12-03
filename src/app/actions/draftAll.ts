@@ -78,20 +78,39 @@ function stillToDraft(store: Store, dealId: string, question: Question, held: He
 }
 
 /** Ask the model for one question's draft and wait for it; false when signed out just now, so its turn comes again. */
-async function askOne(store: Store, dealId: string, question: Question, tally: Tally): Promise<boolean> {
+async function askOne(
+  store: Store, dealId: string, question: Question, tally: Tally, approved?: Held,
+): Promise<boolean> {
   const request = { dealId, questionId: question.id, empty: true };
-  const requested = await store.dispatch(RequestDraft, request, {
+  const command = approved ? guardedBatchDraft(store, question, approved) : RequestDraft;
+  const requested = await store.dispatch(command, request, {
     quiet: true, idempotencyKey: draftRequestKey(question.id),
   });
   if (!requested.ok && store.readOnly()) return false;
   if (requested.ok) {
     await store.settled(requested.value.opId);
-  } else if (requested.error === draftEditRefusal) {
+  } else if (requested.error === draftEditRefusal || requested.error === worklistChanged) {
     tally.skipped.add(question.id);
   } else {
     tally.refused.add(question.id);   // refused (a paused deal, say): counted as failed, not lost
   }
   return true;
+}
+
+const worklistChanged = rejected('This question changed after the batch was approved');
+
+// #1739: A worker can wait behind another write on the same question before its plan runs.
+function guardedBatchDraft(store: Store, question: Question, approved: Held): typeof RequestDraft {
+  return {
+    ...RequestDraft,
+    plan(state, input, context) {
+      const denied = store.commandAdmission(RequestDraft.name, { quiet: true });
+      if (denied) return denied;
+      const current = stillToDraft(store, input.dealId, question, approved);
+      if (!current) return fail(worklistChanged);
+      return RequestDraft.plan(state, input, context);
+    },
+  };
 }
 
 // #1739: Hosted batches report skipped turns on sign-out so the host can drain its admitted work.
@@ -102,6 +121,7 @@ function batchStopped(store: Store, dealId: string, pauseForSignIn: boolean) {
 /** A worker: takes questions off the queue until it is empty or the batch is stopped. */
 async function work(
   store: Store, dealId: string, queue: Question[], held: Held, tally: Tally, pauseForSignIn: boolean,
+  approved?: Held,
 ) {
   while (queue.length) {
     if (batchStopped(store, dealId, pauseForSignIn)) {
@@ -122,7 +142,7 @@ async function work(
     }
     // a draft whose text came back but could not be saved is written from that text, not asked of the model again
     const kept = retryKeptDraft(store, now.draft?.opId);
-    if (!kept && !(await askOne(store, dealId, question, tally))) {
+    if (!kept && !(await askOne(store, dealId, question, tally, approved))) {
       queue.unshift(question);
       continue;
     }
@@ -145,25 +165,26 @@ function entriesOf(store: Store, todo: Question[], tally: Tally): DraftAllEntry[
  * is left alone too. The batch the window shows ends here, however the run ends.
  */
 export function runDraftAll(
-  store: Store, dealId: string, held: Held = () => false, pauseForSignIn = true,
+  store: Store, dealId: string, held: Held = () => false, pauseForSignIn = true, approved?: Question[],
 ): Promise<Result<DraftAllEntry[]>> {
-  return store.track(draftBatch(store, dealId, held, pauseForSignIn));
+  return store.track(draftBatch(store, dealId, held, pauseForSignIn, approved));
 }
 
 async function draftBatch(
-  store: Store, dealId: string, held: Held, pauseForSignIn: boolean,
+  store: Store, dealId: string, held: Held, pauseForSignIn: boolean, approved?: Question[],
 ): Promise<Result<DraftAllEntry[]>> {
   const stops = stopsOf(store);
   if (stops.has(dealId)) return fail(rejected('A draft batch is already running for this deal'));
   stops.set(dealId, false);
   try {
-    const todo = dealQuestions(store.get(), dealId).filter((q) => eligibleForDraft(q) && !held(q));
+    const todo = approved ?? dealQuestions(store.get(), dealId).filter((q) => eligibleForDraft(q) && !held(q));
     if (!todo.length) return ok([]);
     store.activity({ batch: { dealId, total: todo.length, done: 0, stopping: false } });
     const tally: Tally = { refused: new Set(), skipped: new Set() };
     const queue = todo.slice();
     // Keep the deal reserved until every worker has stopped, even if one throws (#1708).
-    const runWorker = () => work(store, dealId, queue, held, tally, pauseForSignIn).catch((error) => {
+    const guard = approved ? held : undefined;
+    const runWorker = () => work(store, dealId, queue, held, tally, pauseForSignIn, guard).catch((error) => {
       stops.set(dealId, true);
       throw error;
     });
@@ -174,7 +195,7 @@ async function draftBatch(
     return ok(entriesOf(store, todo, tally));
   } finally {
     stops.delete(dealId);
-    if (store.get().ui.batch?.dealId === dealId) store.activity({ batch: null });
+    if (store.get().activity.batch?.dealId === dealId) store.activity({ batch: null });
   }
 }
 

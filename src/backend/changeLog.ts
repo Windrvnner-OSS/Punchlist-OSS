@@ -31,7 +31,7 @@ import {
   tombstoneHeads,
   type VersionGraph,
 } from './changeLogHeads';
-import type { IndexChange, Line, RecChange, RecState, Ver } from './changeLines';
+import { runsOf, sawWork, type IndexChange, type Line, type RecChange, type RecState, type Ver } from './changeLines';
 
 export { isLine, type IndexChange, type Line, type RecChange, type RecState, type Ver } from './changeLines';
 
@@ -45,17 +45,6 @@ const entries = (list: unknown): { kind: RecordKind; id: string }[] => {
   if (!Array.isArray(list)) return [];
   return list.filter((e) => !!e && typeof e.kind === 'string' && typeof e.id === 'string');
 };
-
-/** one line number per run of numbers that follow on: [first, last] */
-function runsOf(numbers: Iterable<number>): [number, number][] {
-  const runs: [number, number][] = [];
-  for (const n of [...numbers].sort((a, b) => a - b)) {
-    const last = runs[runs.length - 1];
-    if (last && n === last[1] + 1) last[1] = n;
-    else runs.push([n, n]);
-  }
-  return runs;
-}
 
 /** add `value` to the set kept under `key`, making the set if there is none yet */
 function addTo<K, V>(map: Map<K, Set<V>>, key: K, value: V) {
@@ -307,6 +296,12 @@ export class Combined {
     for (const [pc, numbers] of this.taken) out[pc] = runsOf(numbers);
     return out;
   }
+  // #1739: The host checks only its own new work while the deletion is awaiting confirmation.
+  changedLocallySince(dealId: string, pc: string, seen: Record<string, [number, number][]>): boolean {
+    const observed = seen[pc] ?? [];
+    return [...this.work.get(dealId)?.get(pc) ?? []].some((number) => !sawWork(observed, number));
+  }
+
   /** the deals that have been deleted */
   purgedDeals(): string[] {
     return [...this.purges.keys()];
@@ -319,7 +314,7 @@ export class Combined {
   unseenWork(dealId: string, pc: string): { line: Line; lines: number } | null {
     const deletes = this.purges.get(dealId);
     if (!deletes?.length || deletes.some((l) => l.pc === pc)) return null;
-    const saw = (l: Line, n: number) => (l.seen?.[pc] ?? []).some(([first, last]) => n >= first && n <= last);
+    const saw = (l: Line, n: number) => sawWork(l.seen?.[pc] ?? [], n);
     const unseen = [...(this.work.get(dealId)?.get(pc) ?? [])].filter((n) => !deletes.some((l) => saw(l, n)));
     if (!unseen.length) return null;
     const first = [...deletes].sort((a, b) => (stampOf(a) < stampOf(b) ? -1 : 1))[0];

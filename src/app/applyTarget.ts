@@ -189,7 +189,7 @@ export function targetTransaction(
     ...(plan.expectsMembers ? { expectsMembers: plan.expectsMembers } : {}),
     index: plan.index,
     purgeDeal: plan.purgeDeal,
-    ...(plan.seen ? { seen: plan.seen } : {}),
+    ...(plan.seen ? { seen: plan.seen, checkLocalSeen: plan.checkLocalSeen } : {}),
     ...(plan.reopen ? { reopen: plan.reopen } : {}),
     audit: plan.audit.map((entry) => AuditEntry.parse({ ...entry, at, actor, opId: op.id })),
   };

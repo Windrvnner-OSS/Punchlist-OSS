@@ -112,8 +112,8 @@ it('installs the snapshot before notifying once and delivering buffered progress
   client.close();
 });
 
-beforeAll(buildFixture, processTimeout);
-afterAll(cleanFixture);
+beforeAll(() => buildFixture(), processTimeout);
+afterAll(() => cleanFixture());
 
 async function portfolio() {
   const options = fixture();

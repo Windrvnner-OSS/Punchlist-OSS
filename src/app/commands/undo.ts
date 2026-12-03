@@ -1,9 +1,10 @@
 import { z } from 'zod';
 import { commandLabel } from '../commandLabels';
-import { define, type Plan } from '../command';
+import { define, type Plan, type PlanCtx } from '../command';
 import { OpId, type Operation } from '../../domain/model';
 import { fingerprint } from '../../domain/versions';
 import { ok, fail, notFound, rejected, type Result } from '../../domain/result';
+import type { State } from '../state';
 import { bucketOf } from '../recordBuckets';
 
 /**
@@ -37,33 +38,55 @@ export const Undo = define({
   targets: (s, i) => s.ops[i.opId]?.targets ?? [],
   plan(state, input, ctx): Result<Plan> {
     const op = state.ops[input.opId];
-    if (!op) return fail(notFound('That action is no longer available to undo'));
-    if (op.state !== 'succeeded') return fail(rejected('Only a completed action can be undone'));
-    if (op.undoneBy) return fail(rejected('Already undone'));
-    if (!op.inverse) return fail(rejected('This action cannot be undone'));
-    if (op.results) {
-      const moved = changedSince(state, op.results);
-      if (moved === null) return fail(rejected('This action cannot be undone on this version of Punchlist'));   // a kind this build does not keep: it cannot tell whether it has changed since
-      if (moved.length) return fail(rejected('Changed since — undo refused'));
-    } else if (!op.resultRevs) return fail(rejected('This action cannot be undone any more: Punchlist can no longer tell whether it has changed since'));
-    else for (const [id, rev] of Object.entries(op.resultRevs)) {                               // an operation recorded before `results`
-      const cur: any = state.questions[id] ?? state.findings[id] ?? state.deals[id];
-      if (cur && (cur.rev !== rev || (op.resultAt?.[id] !== undefined && cur.updatedAt !== op.resultAt[id]))) return fail(rejected('Changed since — undo refused'));
-    }
-    const inv = ctx.commands.get(op.inverse.command);
-    if (!inv) return fail(rejected(`Unknown inverse ${op.inverse.command}`));
-    const parsed = inv.input.safeParse(op.inverse.input);
-    if (!parsed.success) return fail(rejected('Inverse input invalid'));
-    const r = inv.plan(state, parsed.data, ctx);
-    if (!r.ok) return r;
-    const p = r.value;
-    return ok({
-      ...p,
-      // the original is marked undone in the same transaction
-      upserts: [...p.upserts, { kind: 'op', record: { ...op, undoneBy: ctx.opId }, expectedRev: 'any' }],
-      audit: p.audit.map((a) => ({ ...a, kind: 'undone' as const, text: a.text ?? `Undid ${commandLabel(op.command, op.input)}`, undoes: op.id })),
-      inverse: undefined,
-      message: p.message ? `Undone · ${p.message}` : 'Undone',
-    });
+    return planUndo(state, op, ctx);
   },
 });
+
+function undoBaseRefusal(state: State, op: Operation) {
+  if (op.results) {
+    const moved = changedSince(state, op.results);
+    if (moved === null) return rejected('This action cannot be undone on this version of Punchlist');
+    if (moved.length) return rejected('Changed since — undo refused');
+    return;
+  }
+  if (!op.resultRevs) {
+    return rejected('This action cannot be undone any more: Punchlist can no longer tell whether it has changed since');
+  }
+  // Operations recorded before the journal kept per-kind result identities.
+  for (const [id, rev] of Object.entries(op.resultRevs)) {
+    const current = state.questions[id] ?? state.findings[id] ?? state.deals[id];
+    const time = op.resultAt?.[id];
+    if (current && (current.rev !== rev || (time !== undefined && current.updatedAt !== time))) {
+      return rejected('Changed since — undo refused');
+    }
+  }
+}
+
+export function planUndo(
+  state: State, op: Operation | undefined, ctx: PlanCtx, revision: number | 'any' = 'any',
+): Result<Plan> {
+  if (!op) return fail(notFound('That action is no longer available to undo'));
+  if (op.state !== 'succeeded') return fail(rejected('Only a completed action can be undone'));
+  if (op.undoneBy) return fail(rejected('Already undone'));
+  if (!op.inverse) return fail(rejected('This action cannot be undone'));
+  const stale = undoBaseRefusal(state, op);
+  if (stale) return fail(stale);
+  const command = ctx.commands.get(op.inverse.command);
+  if (!command) return fail(rejected(`Unknown inverse ${op.inverse.command}`));
+  const input = command.input.safeParse(op.inverse.input);
+  if (!input.success) return fail(rejected('Inverse input invalid'));
+  const planned = command.plan(state, input.data, ctx);
+  if (!planned.ok) return planned;
+  const plan = planned.value;
+  const label = commandLabel(op.command, op.input);
+  return ok({
+    ...plan,
+    // #1739: A hosted Undo marks the exact journal revision as undone in the inverse transaction.
+    upserts: [...plan.upserts, { kind: 'op', record: { ...op, undoneBy: ctx.opId }, expectedRev: revision }],
+    audit: plan.audit.map((entry) => ({
+      ...entry, kind: 'undone' as const, text: entry.text ?? `Undid ${label}`, undoes: op.id,
+    })),
+    inverse: undefined,
+    message: plan.message ? `Undone · ${plan.message}` : 'Undone',
+  });
+}

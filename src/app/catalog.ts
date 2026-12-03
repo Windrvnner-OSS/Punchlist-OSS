@@ -1,15 +1,55 @@
+import { z } from 'zod';
+
 /** Everything a caller can ask the app to do: the commands that change records and the actions that return data. */
 import type { Action } from './action';
 import { ACTIONS } from './actions/all';
-import { admittedPolicy, type ReferenceSlot } from './catalogPolicy';
+import { admittedPolicy, hostedPolicy, type ReferenceSlot } from './catalogPolicy';
 import { inputSchemaOf } from './commandSchema';
 import { nonblankDealReference } from './dealReference';
 import type { Command } from './command';
 import { COMMANDS } from './commands/all';
+import { Undo } from './commands/undo';
+import { DiscardOperation } from './operationControls';
 
 export type CatalogEntry = Command<any, any> | Action<any, any, any>;
 
 export const CATALOG: CatalogEntry[] = [...COMMANDS, ...ACTIONS];
+
+type HostedEntry = CatalogEntry | typeof DiscardOperation;
+
+const hostedEntries: HostedEntry[] = [...CATALOG, Undo, DiscardOperation];
+
+export function hostedEntry(name: string): HostedEntry | undefined {
+  if (hostedPolicy(name)) return hostedEntries.find((entry) => entry.name === name);
+}
+
+// #1739: The hosted caller supplies intent. Authority and internal follow-up fields come from the host.
+const internalFields: Record<string, string[]> = {
+  CreateDeal: ['indexHere'],
+  DeleteDeal: ['seen', 'typedName'],
+  UseAsResponse: ['over'],
+  AcceptDraft: ['replace', 'over'],
+  RemoveIssuesList: ['approvedImpact'],
+  AddDealItems: ['fresh'],
+  EditDeal: ['offBySwap'],
+  SetItemsOff: ['offBySwap'],
+};
+
+const replacement = z.strictObject({
+  over: z.string().describe('The saved response the editor started from'),
+  typed: z.string().describe('The exact text currently in the editor'),
+}).optional().describe('The saved base and typed response when replacing editor text');
+
+export function hostedInput(entry: HostedEntry): z.ZodType {
+  if (!(entry.input instanceof z.ZodObject)) return entry.input;
+  const omitted = internalFields[entry.name];
+  if (!omitted) return entry.input.strict();
+  const shape: Record<string, z.ZodType> = { ...entry.input.shape };
+  for (const field of omitted) delete shape[field];
+  if (entry.name === 'CreateDeal' && shape.folders instanceof z.ZodArray) shape.folders = shape.folders.length(0);
+  if (entry.name === 'AcceptDraft') shape.replacement = replacement;
+  return z.strictObject(shape);
+}
 
 export type CallContext = { kind: 'desktop' | 'outside' };
 export type ClientKind = CallContext['kind'];
@@ -41,17 +81,25 @@ function widenReference(schema: Schema, slot: ReferenceSlot) {
   for (const alternative of schema.anyOf ?? []) widenReference(alternative, slot);
 }
 
-export function describeCatalog(client: ClientKind): CatalogDescription[] {
-  return CATALOG.flatMap((entry) => {
-    const { name, kind, description, confirms } = entry;
-    const policy = admittedPolicy(name, client);
+function legacySchema(entry: HostedEntry): Schema {
+  const schema: Schema = inputSchemaOf(entry);
+  // #1739: In-process discovery still hides authority supplied by the window.
+  if (entry.name === 'DeleteDeal') delete schema.properties?.seen;
+  if (entry.name === 'AddDealItems') delete schema.properties?.fresh;
+  return schema;
+}
+
+export function describeCatalog(client: ClientKind, mode: 'hosted' | 'inProcess' = 'hosted'): CatalogDescription[] {
+  const hosted = mode === 'hosted';
+  const entries = hosted ? hostedEntries : CATALOG;
+  return entries.flatMap((entry) => {
+    const { name, kind, description } = entry;
+    const policy = hosted ? hostedPolicy(name) : admittedPolicy(name, client);
     if (!policy) return [];
-    const schema: Schema = inputSchemaOf(entry);
+    const schema: Schema = hosted ? inputSchemaOf({ input: hostedInput(entry) }) : legacySchema(entry);
     if (policy.reference) widenReference(schema, policy.reference);
-    // #1739: Only the existing confirmation flow may supply the deletion snapshot.
-    if (name === 'DeleteDeal') delete schema.properties?.seen;
-    // #1739: The creation follow-up owns the flag that suppresses Undo.
-    if (name === 'AddDealItems') delete schema.properties?.fresh;
+    // #1739: The host presents the conflict alternatives before accepting a selection.
+    const confirms = entry.confirms || (hosted && name === 'ResolveConflict');
     return [{ name, kind, description, confirms, inputSchema: schema }];
   });
 }

@@ -18,13 +18,15 @@ export interface Action<I = unknown, In = I, D = unknown> {
   confirms: boolean;
   /** every field of the schema carries a `.describe(...)`, which `inputSchemaOf` hands on */
   input: z.ZodType<I, In>;
+  runParsed(store: Store, input: I, mode?: 'hosted'): Promise<Result<D>>;
   run(store: Store, input: I, mode?: 'hosted'): Promise<Result<D>>;
 }
 
-export const defineAction = <I, In, D>(action: Omit<Action<I, In, D>, 'kind'>): Action<I, In, D> =>
+export const defineAction = <I, In, D>(action: Omit<Action<I, In, D>, 'kind' | 'runParsed'>): Action<I, In, D> =>
   ({
     ...action,
     kind: 'action',
+    runParsed: (store, input, mode) => settled(() => action.run(store, input, mode)),
     run: (store, input, mode) => settled(async () => {
       const parsed = action.input.safeParse(input);
       if (!parsed.success) return actionParseFailure(parsed.error);

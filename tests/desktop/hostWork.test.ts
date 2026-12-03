@@ -23,8 +23,8 @@ import {
 import './hostWorkStartup';
 import './hostWorkReassociation';
 
-beforeAll(buildFixture, processTimeout);
-afterAll(cleanFixture);
+beforeAll(() => buildFixture(), processTimeout);
+afterAll(() => cleanFixture());
 
 test('an unattached host starts folder discovery for its deals', async () => {
   const options = fixture();

@@ -17,13 +17,15 @@
 import { control } from '../control';
 import type { Repository, Transaction, Loaded, Version, SyncState, Recovered, Write, Delete, Seen } from '../ports';
 import {
-  CURRENT_SCHEMA, CLASH_KINDS, Envelope, schemaOf, type AuditEntry, type ClashKind, type Operation, type RecordKind,
+  CURRENT_SCHEMA, CLASH_KINDS, schemaOf, type AuditEntry, type ClashKind, type Operation, type RecordKind,
 } from '../domain/model';
 import { errorText, failedAs, ok, fail, versionsOpen, type Result, type Failure } from '../domain/result';
 import { Combined, isLine, recKey, type Line, type RecChange, type RecState } from './changeLog';
 import { lineSchema, type Ver } from './changeLines';
 import { wholeLines } from './ownFile';
 import { LocalChanges } from './localChanges';
+import { Journal } from './operationJournal';
+import { CHANGED, full, NEWER } from './repositoryFailures';
 import { recoveredWriteClashes } from './recoveredWrite';
 import {
   changedOnto, recoveredDeal, recoveredId, recoveredIds, remap, removedFields, type Had,
@@ -133,206 +135,39 @@ const bytes = (text: string) => new TextEncoder().encode(text).length;
 /** the part of the files that holds the deals themselves and the list of them */
 const GLOBAL = '_';
 
-const full = (e: any) => e?.code === 'ENOSPC' || e?.name === 'QuotaExceededError' || /ENOSPC|no space|quota/i.test(String(e?.message));
+type HadRecord = (kind: RecordKind, id: string) => boolean;
+type PreparedChange = Extract<ReturnType<LogRepository['toCopy']>, { ok: true }>['value'];
 
-/** what a read or write of the undo journal is told while the file has not been read yet and will not open */
-const UNOPENED = { kind: 'failed' as const, message: 'The undo journal can’t be opened just now. Try again in a moment.' };
-/**
- * The undo journal: a few hundred small entries (kind `op`) in one local file, `ops.json`, rewritten whole when one changes,
- * so a transaction on it is all-or-nothing. Each entry has a rev, and a write names the rev it read or is refused, as a
- * record's is. The file is looked at again for every call, so windows that share it (the browser demo's tabs) see each
- * other's entries. Each entry is kept under `dil/1/op/<id>`.
- */
-class Journal {
-  constructor(private folder: Pick<Folder, 'read' | 'write'>, private clock: () => string, private file = 'ops.json') {}
-  /** the file as last read or written, and its entries with each one's text: read again only when the file has changed. `damaged`: it did not read whole */
-  private last: { text: string | null; map: Map<string, { env: Envelope; json: string }>; damaged?: boolean } | null = null;
-  /** the damaged text last kept aside (see keepAside) */
-  private aside: string | null = null;
-  private all() {
-    // A read refused for a moment (another program holding the file) is not an empty journal: what was last read or written
-    // stands, and with nothing read yet the journal is not written over at all (see `transaction`), so no entry is lost.
-    let text: string | null = null; this.unread = false;
-    try { text = this.folder.read(this.file); } catch { this.unread = true; if (this.last) return this.withOwed(new Map(this.last.map)); }
-    if (this.last?.text !== text || this.unread) {
-      const { map, damaged } = readJournal(text);
-      if (this.unread) return map;                                     // nothing read yet: empty for now, and not kept
-      this.last = { text, map, damaged };
-      if (damaged) this.keepAside();                                   // tried again before the next write if it fails now
-    }
-    return this.withOwed(new Map(this.last.map));
-  }
-  /**
-   * A journal that does not read whole (cut off by a crash or a full disk, or written over in part by another program) is
-   * read for every entry in it that is whole, and a copy of it as it was is kept beside it before the journal is written
-   * again (`ops-<id>.damaged-<when>.json`), so nothing in it is lost to the next write. Returns why the copy could
-   * not be kept, or null once it is (or there is nothing to keep).
-   */
-  private keepAside(): unknown {
-    const text = this.last?.text;
-    if (text == null || !this.last?.damaged || this.aside === text) return null;
-    try {
-      if (text.trim()) {                                               // an empty file has nothing in it to keep
-        const stem = `${this.file.replace(/\.json$/, '')}.damaged-${this.clock().replace(/[:.]/g, '-')}`;
-        let name = `${stem}.json`; for (let n = 2; this.folder.read(name) != null; n++) name = `${stem}-${n}.json`;
-        this.folder.write(name, text);
-      }
-      this.aside = text; return null;
-    } catch (e) { return e; }
-  }
-  /** set while the file could not be read just now */
-  private unread = false;
-  static needsReceipt(data: unknown): boolean {
-    const state = (data as { state?: unknown } | null)?.state;
-    return state === 'pending' || state === 'interrupted';
-  }
-
-  /** an entry found settled at start whose write has not gone through yet reads as settled, until the file says so itself */
-  private withOwed(map: Map<string, { env: Envelope; json: string }>) {
-    for (const [id, env] of this.owed) {
-      const current = map.get(id)?.env;
-      if (current && current.rev === env.rev - 1 && Journal.needsReceipt(current.data)) {
-        map.set(id, { env, json: JSON.stringify(env) });
-      } else this.owed.delete(id);
-    }
-    return map;
-  }
-  /**
-   * Entries found settled at start (`landed`) whose journal could not be written then (busy, disk full). They are read as
-   * succeeded meanwhile, so the window does not mark them interrupted and offer a Retry that would do them twice, and are
-   * written with the next write of the journal that goes through.
-   */
-  private owed = new Map<string, Envelope>();
-  private loaded(id: string, env: Envelope): Loaded { return { kind: 'op', id, rev: env.rev, envelope: env }; }
-  /** the entries still marked pending: actions that had not settled when the journal was last written */
-  pending(): string[] {
-    return [...this.all()].filter(([, entry]) => Journal.needsReceipt(entry.env.data)).map(([id]) => id);
-  }
-  /** Mark these pending entries as succeeded: their change is in this PC's change file. A journal that cannot be written now writes them later (see owed). */
-  landed(ids: string[], writeNow = true) {
-    const map = this.all(); const now = this.clock();
-    for (const id of ids) {
-      const e = map.get(id)?.env;
-      if (!e || !Journal.needsReceipt(e.data)) continue;
-      const data = { ...(e.data as object), state: 'succeeded', settledAt: now };
-      this.owed.set(id, { schema: schemaOf('op', data), kind: 'op', rev: e.rev + 1, updatedAt: now, data });
-    }
-    if (writeNow && this.owed.size) void this.transaction({ writes: [] }, true);
-  }
-  /** whether the journal can be read, now or as last read: false while it has not been read yet and is refused */
-  readable() { this.all(); return !(this.unread && !this.last); }
-  async get(id: string): Promise<Result<Loaded | null>> { const m = this.all(); if (this.unread && !this.last) return fail(UNOPENED); const e = m.get(id); return ok(e ? this.loaded(id, e.env) : null); }
-  async list(): Promise<Result<Loaded[]>> { const m = this.all(); if (this.unread && !this.last) return fail(UNOPENED); return ok([...m].map(([id, e]) => this.loaded(id, e.env))); }
-  /** Why the journal would refuse `tx` as it stands, or null: the checks of `transaction`, with nothing written. */
-  refusal(tx: Pick<Transaction, 'writes' | 'deletes'>, map = this.all()): Failure | null {
-    if (this.unread && tx.writes.some(({ expectedRev }) => typeof expectedRev === 'number')) return UNOPENED;
-    for (const w of tx.writes) {
-      const cur = map.get(w.id)?.env;
-      if (cur && cur.schema > CURRENT_SCHEMA && !w.keepsSchema) return { kind: 'rejected', message: NEWER };
-      if (w.expectedRev === null && cur) return { kind: 'conflict', message: CHANGED, recordId: w.id, actual: cur.rev };
-      if (typeof w.expectedRev === 'number' && (cur?.rev ?? 0) !== w.expectedRev) return { kind: 'conflict', message: CHANGED, recordId: w.id, expected: w.expectedRev, actual: cur?.rev ?? 0 };
-    }
-    for (const d of tx.deletes ?? []) {
-      const cur = map.get(d.id)?.env;
-      if (cur && cur.schema > CURRENT_SCHEMA) return { kind: 'rejected', message: NEWER };
-      if (d.expectedRev !== null && (cur?.rev ?? 0) !== d.expectedRev) return { kind: 'conflict', message: CHANGED, recordId: d.id, expected: d.expectedRev, actual: cur?.rev ?? 0 };
-    }
-    return null;
-  }
-  async transaction(
-    tx: Pick<Transaction, 'writes' | 'deletes'>, fresh = false,
-  ): Promise<Result<Record<string, number>>> {
-    const map = this.all(); const revs: Record<string, number> = {};
-    // Recovering one receipt must never replace another window's newer journal entries with this cache (#565).
-    if (this.unread && (fresh || !this.last)) return fail(UNOPENED);
-    const no = this.refusal(tx, map); if (no) return fail(no);
-    // a damaged journal is written over only once a copy of it is kept aside
-    const notKept = this.keepAside(); if (notKept) return fail(full(notKept) ? { kind: 'storageFull', message: 'The disk is full' } : UNOPENED);
-    const now = this.clock();
-    for (const w of tx.writes) {
-      const cur = map.get(w.id)?.env; const rev = (cur?.rev ?? 0) + 1; revs[w.id] = rev;
-      const env: Envelope = { schema: Math.max(w.keepsSchema ? cur?.schema ?? 0 : 0, schemaOf('op', w.data)), kind: 'op', rev, updatedAt: now, data: w.data };
-      map.set(w.id, { env, json: JSON.stringify(env) });
-    }
-    for (const d of tx.deletes ?? []) map.delete(d.id);
-    const saved = this.writeEntries(map);
-    return saved.ok ? ok(revs) : saved;
-  }
-
-  private writeEntries(map: Map<string, { env: Envelope; json: string }>): Result<void> {
-    // put together from each entry's text, so a write costs the entries it changes, not all of them
-    const text = `{${[...map].map(([id, e]) => `${JSON.stringify(OP + id)}:${e.json}`).join(',')}}`;
-    try {
-      this.folder.write(this.file, text);
-    } catch (error) {
-      return fail(full(error) ? { kind: 'storageFull', message: 'The disk is full' }
-        : { kind: 'failed', message: error instanceof Error ? error.message : String(error) });
-    }
-    this.last = { text, map };
-    return ok(undefined);
-  }
-}
-const OP = 'dil/1/op/';
-
-/**
- * The entries of a journal file's text, and whether any part of it could not be read. A file that does not parse (cut off
- * part way, or with bytes written over) is searched for each `"dil/1/op/<id>":{…}` that is whole, so a damaged entry costs
- * only itself. An entry that is there twice reads as its last, as a parse would.
- */
-function readJournal(text: string | null): { map: Map<string, { env: Envelope; json: string }>; damaged: boolean } {
-  const map = new Map<string, { env: Envelope; json: string }>(); let damaged = false;
-  const take = (k: string, v: unknown) => { try { const env = Envelope.parse(v); map.set(k.slice(OP.length), { env, json: JSON.stringify(env) }); return true; } catch { return false; } };
-  if (text == null) return { map, damaged };
-  let raw: unknown; try { raw = JSON.parse(text); } catch { raw = undefined; }
-  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
-    for (const [k, v] of Object.entries(raw)) if (!k.startsWith(OP) || !take(k, v)) damaged = true;    // a damaged entry is left out, and the file kept aside
-    return { map, damaged };
-  }
-  const key = `"${OP}`;
-  for (let at = text.indexOf(key); at >= 0;) {
-    let next = at + key.length;
-    const k = stringEnd(text, at);
-    if (k > 0) {
-      let i = k; while (/\s/.test(text[i] ?? '')) i++;
-      if (text[i] === ':') {
-        i++; while (/\s/.test(text[i] ?? '')) i++;
-        const end = objectEnd(text, i);
-        // an entry that lost a closing brace runs on into the entries after it: it is left out, so they are read for themselves
-        if (end > 0 && !keyAt(text, text.indexOf(key, i), end)) { try { if (take(JSON.parse(text.slice(at, k)), JSON.parse(text.slice(i, end)))) next = end; } catch { /* not a whole entry */ } }
-      }
-    }
-    at = text.indexOf(key, next);
-  }
-  return { map, damaged: true };
-}
-/** whether an entry's key (`"dil/1/op/…":`) starts at or after `at`, before `end`. A key of that shape inside an entry's own data would count too; no action's data has one. */
-function keyAt(text: string, at: number, end: number) {
-  for (; at >= 0 && at < end; at = text.indexOf(`"${OP}`, at + 1)) {
-    let i = stringEnd(text, at); if (i < 0) continue;
-    while (/\s/.test(text[i] ?? '')) i++;
-    if (text[i] === ':') return true;
-  }
-  return false;
-}
-/** the index just past the end of the JSON string that opens at `at`, or -1 when it does not end */
-function stringEnd(text: string, at: number) {
-  for (let i = at + 1; i < text.length; i++) { if (text[i] === '\\') i++; else if (text[i] === '"') return i + 1; else if (text[i] === '\n') return -1; }
-  return -1;
-}
-/** the index just past the end of the JSON object that opens at `at`, or -1 when there is none or it does not end */
-function objectEnd(text: string, at: number) {
-  if (text[at] !== '{') return -1;
-  let depth = 0;
-  for (let i = at; i < text.length; i++) {
-    const c = text[i];
-    if (c === '"') { i = stringEnd(text, i) - 1; if (i < 0) return -1; }
-    else if (c === '{' || c === '[') depth++;
-    else if ((c === '}' || c === ']') && --depth === 0) return i + 1;
-  }
-  return -1;
+function revisionRefusal(id: string, expected: number, actual: number): Failure | undefined {
+  if (expected !== actual) return { kind: 'conflict', message: CHANGED, recordId: id, expected, actual };
 }
 
-/** A record last written by a newer build of the app is not changed by this one: it would drop or contradict what the newer build knows. */
+function expectedMemberSets({ expectsMembers }: Transaction) {
+  return expectsMembers ? [expectsMembers].flat() : [];
+}
+
+function dealScopes(tx: Transaction, writes: Write[]): Set<string> {
+  const deals = new Set(expectedMemberSets(tx).map(({ dealId }) => dealId));
+  if (tx.index?.dealId) deals.add(tx.index.dealId);
+  if (tx.purgeDeal) deals.add(tx.purgeDeal);
+  for (const entry of tx.audit ?? []) {
+    if (entry.dealId) deals.add(entry.dealId);
+  }
+  for (const write of writes) {
+    const data = write.data as { dealId?: unknown } | null | undefined;
+    if (typeof data?.dealId === 'string') deals.add(data.dealId);
+  }
+  return deals;
+}
+
+function hasSharedChanges(tx: Transaction, writes: Write[], deletes: Delete[]): boolean {
+  return !!(writes.length || deletes.length || tx.audit?.length || tx.index || tx.purgeDeal || tx.reopen?.length);
+}
+
+function hasReadPreconditions(tx: Transaction): boolean {
+  return !!(tx.expects?.length || tx.expectsMembers);
+}
+
 /** what a read or write is told when a deal's files are needed and the shared folder cannot be listed just now */
 const UNREADABLE = { kind: 'unreachable' as const, message: 'The Punchlist folder cannot be read' };
 /**
@@ -345,11 +180,9 @@ const unreadable = (error: unknown): Failure => ({
   ...UNREADABLE,
   message: `${UNREADABLE.message}: ${errorText(error)}`,
 });
-const NEWER = 'This was last changed on a newer version of Punchlist. Update this PC to change it.';
 // Said on screen as they are (an Undo's refusal, say), so they name no record id: the failure carries it as `recordId`.
 // A held draft's notice tells this refusal apart by its type (`versionsOpen`), not by its words.
 const TWO_VERSIONS = 'Another PC changed this at the same time, and nobody has chosen between the two versions yet, so nothing was changed';
-const CHANGED = 'Changed on another PC since it was read, so nothing was changed';
 /**
  * Is this a kind whose versions a person is asked to choose between? Only those refuse a write while the choice is open.
  * A deletion note or a person's own list of deals can have two versions too (a record deleted on two PCs writes two
@@ -1028,19 +861,47 @@ export class LogRepository implements Repository {
     return this.view.filedUnder(dealId).map(({ kind, id }) => ({ kind, id, versions: this.view.state(kind, id, true).heads.map((v) => (v.del ? null : v.data)) }));
   }
   async sync(): Promise<Result<SyncState>> { this.refresh(); return ok(this.syncNow()); }
-  async seen(): Promise<Result<Seen>> { return ok(this.view.seenNow()); }
+  async seen(dealId?: string): Promise<Result<Seen>> {
+    const observed = this.view.seenNow();
+    if (!dealId) return ok(observed);
+    // #1739: Load this install's earlier work on a cold deal without counting newly read peer work as seen.
+    if (!this.readScope(this.scopeName(dealId))) return fail(this.miss);
+    return ok({ ...observed, [this.id]: this.view.seenNow()[this.id] ?? [] });
+  }
+
+  async checkLocalSeen(dealId: string, seen: Seen): Promise<Result<void>> {
+    const scope = this.scopeName(dealId);
+    const unread = this.refresh(true, scope);
+    if (unread) return fail(unread);
+    if (!this.readScope(scope)) return fail(this.miss);
+    const changed = this.deletionChangedLocally(dealId, seen);
+    return changed ? fail(changed) : ok(undefined);
+  }
+
+  private deletionChangedLocally(dealId: string, seen: Seen): Failure | undefined {
+    if (!this.view.changedLocallySince(dealId, this.id, seen)) return;
+    return { kind: 'conflict', message: 'Work on this deal changed during confirmation', recordId: dealId };
+  }
 
   /**
    * The id of a record that breaks the set precondition (#410): one that now exists under the deal and is not among the
    * ids the plan read, or one the plan read that is gone.
    */
   private unexpectedMember(tx: Transaction, had: (kind: RecordKind, id: string) => boolean): string | undefined {
-    const set = tx.expectsMembers;
-    if (!set) return undefined;
+    // #1739: An edit can observe the deal's items and the firm's lists in one transaction.
+    for (const set of expectedMemberSets(tx)) {
+      const unexpected = this.unexpectedMemberIn(set, had);
+      if (unexpected) return unexpected;
+    }
+  }
+
+  private unexpectedMemberIn(
+    set: NonNullable<ReturnType<typeof expectedMemberSets>>[number], had: (kind: RecordKind, id: string) => boolean,
+  ): string | undefined {
     const planned = new Set(set.ids);
-    const live = this.view.filedUnder(set.dealId)
-      .filter(({ kind, id }) => kind === set.kind && this.loaded(kind, id, had(kind, id)))
-      .map(({ id }) => id);
+    const ids = set.dealId === GLOBAL ? this.view.ids(set.kind)
+      : this.view.filedUnder(set.dealId).filter(({ kind }) => kind === set.kind).map(({ id }) => id);
+    const live = ids.filter((id) => this.loaded(set.kind, id, had(set.kind, id)));
     const liveIds = new Set(live);
     return live.find((id) => !planned.has(id)) ?? set.ids.find((id) => !liveIds.has(id));
   }
@@ -1155,124 +1016,233 @@ export class LogRepository implements Repository {
     return this.changes.appendShared(this.o.shared, file, text, full);
   }
 
+  // #1739: Check the local deletion observation after refreshing, before forwarding or writing any records.
+  private purgeRefusal(tx: Transaction, seen: Seen | undefined): Failure | undefined {
+    const dealId = tx.purgeDeal;
+    if (!dealId) return;
+    if (tx.checkLocalSeen && seen) {
+      const changed = this.deletionChangedLocally(dealId, seen);
+      if (changed) return changed;
+    }
+    // A whole deal cannot be removed while changes from another PC are held back.
+    if (this.view.waiting().some(({ line }) => this.view.dealsOfLine(line).includes(dealId))) {
+      return { kind: 'rejected', message: WAITING_DELETE };
+    }
+  }
+
   /** Read-only preconditions require the revisions the plan read (#88). */
   private changedRead(expects: Transaction['expects'], asHad: Set<string>): Failure | undefined {
     for (const expected of expects ?? []) {
       const had = asHad.has(recKey(expected.kind, expected.id));
       const rev = this.loaded(expected.kind, expected.id, had)?.rev ?? 0;
-      if (rev !== expected.rev) {
-        return { kind: 'conflict', message: CHANGED, recordId: expected.id, expected: expected.rev, actual: rev };
-      }
+      const refused = revisionRefusal(expected.id, expected.rev, rev);
+      if (refused) return refused;
     }
   }
 
   private async commit(asked: Transaction): Promise<Result<Record<string, number>>> {
-    let tx = asked;
     this.settleNow();
-    // the undo journal stays on this PC: its entries are written to the local store and never to the change file
-    const opTx: Transaction = { writes: tx.writes.filter((w) => w.kind === 'op'), deletes: (tx.deletes ?? []).filter((d) => d.kind === 'op') };
-    let writes = tx.writes.filter((w) => w.kind !== 'op'); let deletes = (tx.deletes ?? []).filter((d) => d.kind !== 'op');
-    const local = opTx.writes.length + opTx.deletes!.length > 0;
-    const shared = writes.length || deletes.length || tx.audit?.length || tx.index || tx.purgeDeal || tx.reopen?.length;
-    if (!shared && !tx.expects?.length) return this.saveJournal(opTx);
-    // a deal deleted says what this PC had taken in when the person began deleting it (the window asked then: `seen`), or else
-    // before this change: never lines that arrived since, which the person never saw
-    const seen = tx.purgeDeal ? tx.seen ?? this.view.seenNow() : undefined;
+    // The journal stays on this PC. Its records never go into the change file.
+    const allDeletes = asked.deletes ?? [];
+    const opDeletes = allDeletes.filter(({ kind }) => kind === 'op');
+    const opTx = { writes: asked.writes.filter(({ kind }) => kind === 'op'), deletes: opDeletes };
+    const writes = asked.writes.filter(({ kind }) => kind !== 'op');
+    const deletes = allDeletes.filter(({ kind }) => kind !== 'op');
+    const local = opTx.writes.length + opDeletes.length > 0;
+    const shared = hasSharedChanges(asked, writes, deletes);
+    if (!shared && !hasReadPreconditions(asked)) return this.saveJournal(opTx);
+
+    // Without a window observation, use what this PC had seen before refreshing.
+    const seen = asked.purgeDeal ? asked.seen ?? this.view.seenNow() : undefined;
+    const ready = this.prepareCommit(asked, writes, deletes, seen);
+    if (!ready.ok) return ready;
+    if (!shared) return local ? this.saveJournal(opTx) : ok({});
+
+    const change = ready.value;
+    const had: HadRecord = (kind, id) => change.asHad.has(recKey(kind, id));
+    const built = this.transactionLine(change, had, seen, opTx.writes.at(-1)?.id);
+    if (!built.ok) return built;
+    const refused = local ? this.ops.refusal(opTx) : null;
+    if (refused) return fail(refused);
+    const line = built.value;
+    const appended = this.appendLine(this.transactionScope(change), line);
+    if (!appended.ok) return appended;
+
+    const revs = this.committedRevs(writes, change.moved, had);
+    if (local) await this.noteAppendedOperation(opTx, line.op, revs);
+    this.lastSync = JSON.stringify(this.syncNow());
+    this.tellForwarded(change);
+    return ok(revs);
+  }
+
+  private prepareCommit(tx: Transaction, writes: Write[], deletes: Delete[], seen?: Seen): Result<PreparedChange> {
     const readsFirmLists = [...writes, ...(tx.expects ?? [])].some(({ kind }) => kind === 'firmList');
     const unread = this.refresh(true, readsFirmLists ? GLOBAL : undefined);
     if (unread) return fail(unread);
-    if (!this.readForChange(writes, deletes, tx)) return fail(this.miss);   // including every deal it touches, read now if it has not been
+    if (!this.readForChange(writes, deletes, tx)) return fail(this.miss);
     if (this.cloned) return fail({ kind: 'rejected', message: COPIED });
-    // a whole deal is not removed while changes to it from another PC are still held back: they would be lost unseen
-    if (tx.purgeDeal && this.view.waiting().some(({ line }) => this.view.dealsOfLine(line).includes(tx.purgeDeal!))) return fail({ kind: 'rejected', message: WAITING_DELETE });
-    // a change to a deal deleted on another PC would go with it, unseen: it goes to this PC's copy of the deal instead
-    const toCopy = this.toCopy(tx, writes, deletes); if (!toCopy.ok) return toCopy;
-    const { asHad, moved } = toCopy.value; ({ writes, deletes, tx } = toCopy.value);
-    const had = (kind: RecordKind, id: string) => asHad.has(recKey(kind, id));
-    const reopen = new Map((tx.reopen ?? []).map((r) => [recKey(r.kind, r.id), r]));
-    // 1. the same checks, in the same order, as the store this replaces
-    for (const w of writes) {
-      if (reopen.has(recKey(w.kind, w.id))) continue;                // undo of a choice: checked where the choice is withdrawn, below
-      const cur = this.loaded(w.kind, w.id, had(w.kind, w.id));
-      if (cur && cur.envelope.schema > CURRENT_SCHEMA && !w.keepsSchema) return fail({ kind: 'rejected', message: NEWER });
-      const refused = cur?.conflict && refusedHeads(w, cur.conflict);
-      if (refused) return fail(refused);
-      if (w.expectedRev === null && cur) return fail({ kind: 'conflict', message: CHANGED, recordId: w.id, actual: cur.rev });
-      // the deal itself, as this PC had it, is deleted underneath (its delete is one of its versions): its rev is not judged
-      if (typeof w.expectedRev === 'number' && !(w.kind === 'deal' && had(w.kind, w.id)) && (cur?.rev ?? 0) !== w.expectedRev) return fail({ kind: 'conflict', message: CHANGED, recordId: w.id, expected: w.expectedRev, actual: cur?.rev ?? 0 });
+    const purgeRefusal = this.purgeRefusal(tx, seen);
+    if (purgeRefusal) return fail(purgeRefusal);
+    // Work that arrived after a peer deleted the deal belongs in this PC's recovered copy.
+    const copied = this.toCopy(tx, writes, deletes);
+    if (!copied.ok) return copied;
+    const refused = this.changedCommit(copied.value);
+    return refused ? fail(refused) : copied;
+  }
+
+  private changedCommit({ writes, deletes, tx, asHad }: PreparedChange): Failure | undefined {
+    const had: HadRecord = (kind, id) => asHad.has(recKey(kind, id));
+    const reopening = new Set(tx.reopen?.map(({ kind, id }) => recKey(kind, id)));
+    for (const write of writes) {
+      // Withdrawing a conflict choice is checked against its original heads while building the line.
+      if (reopening.has(recKey(write.kind, write.id))) continue;
+      const refused = this.changedWrite(write, had(write.kind, write.id));
+      if (refused) return refused;
     }
-    for (const d of deletes) {
-      const cur = this.loaded(d.kind, d.id, had(d.kind, d.id));
-      if (cur && cur.envelope.schema > CURRENT_SCHEMA) return fail({ kind: 'rejected', message: NEWER });
-      const refused = cur?.conflict && refusedHeads(d, cur.conflict);
-      if (refused) return fail(refused);
-      if (d.expectedRev !== null && (cur?.rev ?? 0) !== d.expectedRev) return fail({ kind: 'conflict', message: CHANGED, recordId: d.id, expected: d.expectedRev, actual: cur?.rev ?? 0 });
+    for (const deletion of deletes) {
+      const refused = this.changedDeletion(deletion, had(deletion.kind, deletion.id));
+      if (refused) return refused;
     }
-    const changedRead = this.changedRead(tx.expects, asHad);
-    if (changedRead) return fail(changedRead);
-    const added = this.unexpectedMember(tx, had);
-    if (added) return fail({ kind: 'conflict', message: CHANGED, recordId: added });
-    if (!shared) return local ? this.saveJournal(opTx) : ok({});
-    // 2. one line for the whole transaction
-    const seq = this.seq + 1; const recs: RecChange[] = []; const retract: string[] = [];
-    // A version's id names this install and line, plus a random part: a copied install that has not been found out yet writes
-    // under the same id and line number, and two versions sharing an id would leave every PC keeping whichever it read first.
-    const tag = globalThis.crypto.randomUUID().slice(0, 8); const ver = () => `${this.id}.${seq}.${recs.length}.${tag}`;
-    for (const w of writes) {
-      const again = reopen.get(recKey(w.kind, w.id));
-      if (again) {                                                     // undo of a choice: withdraw the version that made it, so the versions it chose between stand again
-        const st = this.view.state(w.kind, w.id); const chosen = st.heads.length === 1 ? st.heads[0] : null;
-        if (!chosen || !again.versions.every((v) => chosen.base.includes(v.id))) return fail({ kind: 'conflict', message: CHANGED, recordId: w.id });
-        retract.push(chosen.ver); continue;
-      }
-      const was = w.keepsSchema ? this.loaded(w.kind, w.id, had(w.kind, w.id))?.envelope.schema : undefined;
-      const base = w.beside
-        ? this.view.basesBeside(w.kind, w.id, had(w.kind, w.id))
-        : this.view.bases(w.kind, w.id, had(w.kind, w.id));
-      recs.push({
-        kind: w.kind, id: w.id, ver: ver(), base, data: w.data,
-        schema: Math.max(was ?? 0, schemaOf(w.kind, w.data)),
-      });
-      // more versions of a new record, made with no knowledge of each other: they stand beside it as a choice (a copy of a clash)
-      if (w.expectedRev === null) for (const data of w.alongside ?? []) recs.push({ kind: w.kind, id: w.id, ver: ver(), base: [], data, schema: schemaOf(w.kind, data) });
-      if (w.expectedRev === null && w.deletedAlongside) recs.push({ kind: w.kind, id: w.id, ver: ver(), base: [], del: true });
+    const read = this.changedRead(tx.expects, asHad);
+    if (read) return read;
+    const member = this.unexpectedMember(tx, had);
+    if (member) return { kind: 'conflict', message: CHANGED, recordId: member };
+  }
+
+  private changedWrite(write: Write, had: boolean): Failure | undefined {
+    const { kind, id, expectedRev } = write;
+    const current = this.loaded(kind, id, had);
+    if (current && current.envelope.schema > CURRENT_SCHEMA && !write.keepsSchema) {
+      return { kind: 'rejected', message: NEWER };
+    }
+    const refused = current?.conflict && refusedHeads(write, current.conflict);
+    if (refused) return refused;
+    if (expectedRev === null && current) {
+      return { kind: 'conflict', message: CHANGED, recordId: id, actual: current.rev };
+    }
+    // The deletion is one of the original deal's versions when this PC had it.
+    if (kind === 'deal' && had) return;
+    if (typeof expectedRev === 'number') return revisionRefusal(id, expectedRev, current?.rev ?? 0);
+  }
+
+  private changedDeletion(deletion: Delete, had: boolean): Failure | undefined {
+    const { kind, id, expectedRev } = deletion;
+    const current = this.loaded(kind, id, had);
+    if (current && current.envelope.schema > CURRENT_SCHEMA) return { kind: 'rejected', message: NEWER };
+    const refused = current?.conflict && refusedHeads(deletion, current.conflict);
+    if (refused) return refused;
+    if (expectedRev !== null) return revisionRefusal(id, expectedRev, current?.rev ?? 0);
+  }
+
+  private transactionLine(
+    { tx, writes, deletes, moved }: PreparedChange, had: HadRecord, seen: Seen | undefined, op?: string,
+  ): Result<Line> {
+    const seq = this.seq + 1;
+    const recs: RecChange[] = [];
+    const retract: string[] = [];
+    // The tag keeps version IDs distinct even if a copied install writes under the same ID and line number.
+    const tag = globalThis.crypto.randomUUID().slice(0, 8);
+    const nextVersion = () => `${this.id}.${seq}.${recs.length}.${tag}`;
+    const reopen = new Map(tx.reopen?.map((record) => [recKey(record.kind, record.id), record]));
+    for (const write of writes) {
+      const again = reopen.get(recKey(write.kind, write.id));
+      if (again) {
+        const chosen = this.reopenedVersion(write, again.versions);
+        if (!chosen.ok) return chosen;
+        retract.push(chosen.value);
+      } else this.addWrite(recs, write, had(write.kind, write.id), nextVersion);
     }
     this.markForwardedChanges(recs, moved);
-    for (const d of deletes) recs.push({ kind: d.kind, id: d.id, ver: ver(), base: this.view.bases(d.kind, d.id, had(d.kind, d.id)), del: true, ...(d.undoesImport ? { undoesImport: true as const } : {}) });
-    const line: Line = { v: 1, schema: lineSchema(recs), pc: this.id, seq, at: this.clock(), by: tx.by ?? tx.audit?.[0]?.actor ?? this.o.user(), from: this.o.label, recs,
-      ...(tx.audit?.length ? { audit: tx.audit } : {}), ...(tx.index ? { index: tx.index } : {}), ...(retract.length ? { retract } : {}),
-      // a deal deleted says what this PC had seen of everyone's changes, so a PC with changes it had not seen keeps them
+    for (const { kind, id, undoesImport } of deletes) {
+      recs.push({
+        kind, id, ver: nextVersion(), base: this.view.bases(kind, id, had(kind, id)), del: true,
+        ...(undoesImport ? { undoesImport: true } : {}),
+      });
+    }
+    return ok({
+      v: 1, schema: lineSchema(recs), pc: this.id, seq, at: this.clock(),
+      by: tx.by ?? tx.audit?.[0]?.actor ?? this.o.user(), from: this.o.label, recs,
+      ...(tx.audit?.length ? { audit: tx.audit } : {}),
+      ...(tx.index ? { index: tx.index } : {}),
+      ...(retract.length ? { retract } : {}),
       ...(tx.purgeDeal ? { purge: tx.purgeDeal, seen } : {}),
-      ...(opTx.writes.length ? { op: opTx.writes[opTx.writes.length - 1].id } : {}) };   // the Store puts the entry it settles last (an Undo also writes the entry it undoes, first)
-    // 3. The journal entry that travels with it stays on this PC. It is checked before anything shared is written and written
-    // after: it says the action succeeded, which is not so until the line is in both copies. A save that fails, or is cut off,
-    // leaves the entry as it was (pending), and the next start offers the action for Retry.
-    const revs: Record<string, number> = {};
-    if (local) { const no = this.ops.refusal(opTx); if (no) return fail(no); }
-    const text = JSON.stringify(line) + '\n'; const size = bytes(text);
-    // which file: the deal's own, unless the change is to a deal itself or to the list of deals
-    const dealOf = (kind: RecordKind, id: string, data: unknown) => (data as { dealId?: string } | null | undefined)?.dealId ?? (this.view.state(kind, id).heads[0]?.data as { dealId?: string } | undefined)?.dealId;
-    const aboutDeals = tx.index?.dealId === GLOBAL || !!tx.purgeDeal || [...writes, ...deletes].some((r) => r.kind === 'deal');
-    const deal = aboutDeals ? GLOBAL : tx.index?.dealId ?? writes.map((w) => dealOf(w.kind, w.id, w.data)).find(Boolean) ?? deletes.map((d) => dealOf(d.kind, d.id, null)).find(Boolean) ?? tx.audit?.[0]?.dealId ?? GLOBAL;
-    const scope = /^[A-Za-z0-9][A-Za-z0-9_]*$/.test(deal) ? deal : GLOBAL;        // the id goes into a file name; anything unexpected is kept with the general changes
-    const limit = this.o.segmentBytes ?? 1_000_000; let seg = this.segment.get(scope) ?? { n: 1, size: 0 };
-    if (seg.size > 0 && seg.size + size > limit) seg = { n: seg.n + 1, size: 0 };          // this file is finished with; it will never change again
-    const file = `changes-${this.id}-${scope}-${String(seg.n).padStart(4, '0')}.jsonl`;
-    // The copy kept on this PC is written first: a line that is in the shared file is always in it too, so it can be put back if the
-    // sync client loses it. A line this PC cannot keep is not written at all. (The look at the shared folder at the top of
-    // every write has already put back anything lost, so the new line goes after the lines it follows.)
-    const appended = this.appendChange(file, text, seq);
+      // The Store puts the operation being settled last, after the original operation for Undo.
+      op,
+    });
+  }
+
+  private reopenedVersion(write: Write, versions: Version[]): Result<string> {
+    const { heads } = this.view.state(write.kind, write.id);
+    const chosen = heads.length === 1 ? heads[0] : null;
+    if (!chosen || !versions.every(({ id }) => chosen.base.includes(id))) {
+      return fail({ kind: 'conflict', message: CHANGED, recordId: write.id });
+    }
+    return ok(chosen.ver);
+  }
+
+  private addWrite(recs: RecChange[], write: Write, had: boolean, nextVersion: () => string) {
+    const { kind, id, data } = write;
+    const was = write.keepsSchema ? this.loaded(kind, id, had)?.envelope.schema : undefined;
+    const base = write.beside ? this.view.basesBeside(kind, id, had) : this.view.bases(kind, id, had);
+    recs.push({ kind, id, ver: nextVersion(), base, data, schema: Math.max(was ?? 0, schemaOf(kind, data)) });
+    if (write.expectedRev !== null) return;
+    // When a clash is copied, its versions stand beside the new record.
+    for (const other of write.alongside ?? []) {
+      recs.push({ kind, id, ver: nextVersion(), base: [], data: other, schema: schemaOf(kind, other) });
+    }
+    if (write.deletedAlongside) recs.push({ kind, id, ver: nextVersion(), base: [], del: true });
+  }
+
+  private transactionScope({ tx, writes, deletes }: PreparedChange): string {
+    if (tx.index?.dealId === GLOBAL || tx.purgeDeal || [...writes, ...deletes].some(({ kind }) => kind === 'deal')) {
+      return GLOBAL;
+    }
+    const deal = tx.index?.dealId
+      ?? writes.map(({ kind, id, data }) => this.dealOfChange(kind, id, data)).find(Boolean)
+      ?? deletes.map(({ kind, id }) => this.dealOfChange(kind, id, null)).find(Boolean)
+      ?? tx.audit?.[0]?.dealId ?? GLOBAL;
+    // The scope is used in a file name.
+    return /^[A-Za-z0-9][A-Za-z0-9_]*$/.test(deal) ? deal : GLOBAL;
+  }
+
+  private dealOfChange(kind: RecordKind, id: string, data: unknown): string | undefined {
+    const dealId = (data as { dealId?: string } | null)?.dealId;
+    if (dealId !== undefined && dealId !== null) return dealId;
+    const head = this.view.state(kind, id).heads[0]?.data as { dealId?: string } | undefined;
+    return head?.dealId;
+  }
+
+  private appendLine(scope: string, line: Line): Result<void> {
+    const text = JSON.stringify(line) + '\n';
+    const size = bytes(text);
+    const limit = this.o.segmentBytes ?? 1_000_000;
+    let segment = this.segment.get(scope) ?? { n: 1, size: 0 };
+    if (segment.size > 0 && segment.size + size > limit) segment = { n: segment.n + 1, size: 0 };
+    const file = `changes-${this.id}-${scope}-${String(segment.n).padStart(4, '0')}.jsonl`;
+    // Append to this PC's copy first so a line lost during sync can be restored.
+    const appended = this.appendChange(file, text, line.seq);
     if (!appended.ok) return appended;
-    this.segment.set(scope, { n: seg.n, size: seg.size + size });
-    this.seq = seq; this.view.add(line, true); this.read.set(file, (this.read.get(file) ?? 0) + size); this.ownLines.add(text.slice(0, -1));
-    // each record's rev under the id it was asked by: as this PC had it, or its copy's
-    for (const w of asked.writes) if (w.kind !== 'op') { const to = moved.get(w.id) ?? w.id; revs[w.id] = this.view.state(w.kind, to, had(w.kind, w.id)).rev; }
-    if (local) await this.noteAppendedOperation(opTx, line.op, revs);
-    this.lastSync = JSON.stringify(this.syncNow());
-    // a change to a deal deleted elsewhere is work the deleting PC never saw: the window is told, so it keeps the copy
-    if (asHad.size) for (const w of this.watchers) w({ kind: 'sync', id: '' });
-    if (moved.size) this.tell([...writes, ...deletes].map((r) => recKey(r.kind, r.id)));   // the copy's records changed: a window showing them reads them again
-    return ok(revs);
+    this.segment.set(scope, { n: segment.n, size: segment.size + size });
+    this.view.add(line, true);
+    this.read.set(file, (this.read.get(file) ?? 0) + size);
+    this.ownLines.add(text.slice(0, -1));
+    return ok(undefined);
+  }
+
+  private committedRevs(writes: Write[], moved: Map<string, string>, had: HadRecord): Record<string, number> {
+    const revs: Record<string, number> = {};
+    for (const { kind, id } of writes) {
+      revs[id] = this.view.state(kind, moved.get(id) ?? id, had(kind, id)).rev;
+    }
+    return revs;
+  }
+
+  private tellForwarded({ asHad, moved, writes, deletes }: PreparedChange) {
+    // The window needs the recovered copy and the records that changed in it.
+    if (asHad.size) {
+      for (const watcher of this.watchers) watcher({ kind: 'sync', id: '' });
+    }
+    if (moved.size) this.tell([...writes, ...deletes].map(({ kind, id }) => recKey(kind, id)));
   }
 
   /** Use the confirmed change line if the journal cannot take its receipt yet (#565). */
@@ -1392,25 +1362,31 @@ export class LogRepository implements Repository {
    * and built on its latest versions (a change built on part of a record's history would stand as a needless choice beside
    * it). A record with no deal known (one not found, with no `dealId` of its own) may be in a deal not read yet: every deal is.
    */
-  private readForChange(writes: Transaction['writes'], deletes: NonNullable<Transaction['deletes']>, tx: Transaction): boolean {
+  private readForChange(
+    writes: Transaction['writes'], deletes: NonNullable<Transaction['deletes']>, tx: Transaction,
+  ): boolean {
     if (this.allRead) return true;
-    if (!this.readScope(GLOBAL)) return false;                         // every change may be judged against the deals, or written with them
-    const deals = new Set<string>();
-    if (tx.index?.dealId) deals.add(tx.index.dealId);
-    if (tx.purgeDeal) deals.add(tx.purgeDeal);
-    for (const a of tx.audit ?? []) if (a.dealId) deals.add(a.dealId);
-    for (const w of writes) { const d = (w.data as { dealId?: unknown } | null | undefined)?.dealId; if (typeof d === 'string') deals.add(d); }
-    for (const d of deals) if (!this.readScope(this.scopeName(d))) return false;
-    for (const r of [...writes, ...deletes, ...(tx.expects ?? [])]) {
-      // a deal, or who has it, is in `_`, but a change to it may be held back on that deal's own lines (an edit to the deal
-      // that also changed its checklist items): the deal is read, so the change is built on its latest version
-      if (r.kind === 'deal' && !this.readScope(this.scopeName(r.id))) return false;
-      if (ONLY_IN_DEALS.has(r.kind)) { for (const d of this.dealsOfRecord(r.kind, r.id)) if (!this.readScope(this.scopeName(d))) return false; continue; }
-      const known = this.dealsOfRecord(r.kind, r.id);
-      if (!known.length && !this.view.state(r.kind, r.id).heads.length && typeof (('data' in r ? r.data : null) as { dealId?: unknown } | null)?.dealId !== 'string') return this.readAll();
-      for (const d of known) if (!this.readScope(this.scopeName(d))) return false;
+    if (!this.readScope(GLOBAL)) return false;
+    for (const dealId of dealScopes(tx, writes)) {
+      if (!this.readScope(this.scopeName(dealId))) return false;
+    }
+    for (const record of [...writes, ...deletes, ...(tx.expects ?? [])]) {
+      if (!this.readRecordScope(record)) return false;
+      if (this.allRead) return true;
     }
     return true;
+  }
+
+  private readRecordScope(record: { kind: RecordKind; id: string; data?: unknown }): boolean {
+    const { kind, id } = record;
+    // A deal change that also changed checklist items can be written in the deal's own files.
+    if (kind === 'deal' && !this.readScope(this.scopeName(id))) return false;
+    const known = this.dealsOfRecord(kind, id);
+    if (known.length || ONLY_IN_DEALS.has(kind)) {
+      return known.every((dealId) => this.readScope(this.scopeName(dealId)));
+    }
+    const data = record.data as { dealId?: unknown } | null | undefined;
+    return typeof data?.dealId === 'string' || this.view.state(kind, id).heads.length > 0 || this.readAll();
   }
 
   /** Changes made on other PCs are found by looking: sync clients do not reliably say when a file has changed. */

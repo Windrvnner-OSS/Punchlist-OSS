@@ -108,3 +108,18 @@ export function isLine(x: any): x is Line {
 export function lineSchema(recs: { schema?: number }[]): number {
   return Math.max(1, ...recs.map((rec) => rec.schema ?? 1));
 }
+
+/** one line number per run of numbers that follow on: [first, last] */
+export function runsOf(numbers: Iterable<number>): [number, number][] {
+  const runs: [number, number][] = [];
+  for (const n of [...numbers].sort((a, b) => a - b)) {
+    const last = runs[runs.length - 1];
+    if (last && n === last[1] + 1) last[1] = n;
+    else runs.push([n, n]);
+  }
+  return runs;
+}
+
+export function sawWork(ranges: [number, number][], line: number): boolean {
+  return ranges.some(([first, last]) => line >= first && line <= last);
+}

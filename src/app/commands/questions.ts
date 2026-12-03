@@ -1,6 +1,8 @@
 import { z } from 'zod';
-import { define } from '../command';
-import { Question, QuestionId, DealId, FindingId, QuestionStatus, Priority, Tombstone, Source, isRealDate } from '../../domain/model';
+import { define, type Plan } from '../command';
+import {
+  Question, QuestionId, DealId, FindingId, QuestionStatus, Priority, Tombstone, Source, isRealDate, type Finding,
+} from '../../domain/model';
 import { editQuestionField, setQuestionStatus, setResponse, checkQuestion, type QuestionField } from '../../domain/transitions';
 import { ok, fail, notFound, rejected } from '../../domain/result';
 import { nextQuestionNumber, sharedNumbers, type State } from '../state';
@@ -198,6 +200,9 @@ export const SetQuestionsStatus = define({
   },
 });
 
+/** Use the existing response field's empty-value rule while keeping exact nonblank text (#1739). */
+export const responseText = (text: string): string => text.trim() ? text : '';
+
 /** A person types or clears a response. Linked finding is marked/unmarked in the same transaction. */
 export const SetResponse = define({
   name: 'SetResponse',
@@ -212,33 +217,43 @@ export const SetResponse = define({
   plan(state, input, ctx) {
     const q = state.questions[input.questionId];
     if (!q || q.dealId !== input.dealId) return fail(notFound('Question not found', input.questionId));
-    const text = input.response.trim() ? input.response : '';       // only spaces is no response, not a response that wipes the old one's origin
+    const text = responseText(input.response);
     if (q.response === text) return ok({ upserts: [], audit: [] });
     const linked = q.linkedFinding ? state.findings[q.linkedFinding] : undefined;
     // a drafted or quoted response stays so only while its words do: once a person changes them it is theirs, and the
     // draft's label and sources go, as an import already does with a changed response
     const kept = q.provenance && q.provenance.origin !== 'human' && sameWords(text, q.response);
-    const prov = text ? (kept ? q.provenance : { origin: 'human' as const, sources: [], actor: ctx.actor, at: ctx.at }) : undefined;
+    const human = { origin: 'human' as const, sources: [], actor: ctx.actor, at: ctx.at };
+    const prov = text ? (kept ? q.provenance : human) : undefined;
     const r = setResponse(q, text, prov, linked, { at: ctx.at, actor: ctx.actor });
     if (!r.ok) return r;
-    if (!checkQuestion(r.value.question.record).ok) return fail(rejected('This question is marked Answered. Change its status before clearing the response'));
-    const upserts: any[] = [{ kind: 'question', record: r.value.question.record, expectedRev: q.rev }];
+    if (!checkQuestion(r.value.question.record).ok) {
+      return fail(rejected('This question is marked Answered. Change its status before clearing the response'));
+    }
+    const upserts: Plan['upserts'] = [{ kind: 'question', record: r.value.question.record, expectedRev: q.rev }];
     const audit: any[] = r.value.question.audit.map((a) => ({ ...a, recordId: q.id, dealId: q.dealId }));
+    const changedFinding = r.value.finding && linked ? linked : null;
     if (r.value.finding && linked) {
       upserts.push({ kind: 'finding', record: r.value.finding.record, expectedRev: linked.rev });
-      audit.push(...r.value.finding.audit.map((a) => ({ ...a, recordId: linked.id, dealId: q.dealId, ref: { questionId: q.id } })));
+      audit.push(...r.value.finding.audit.map((a) => ({
+        ...a, recordId: linked.id, dealId: q.dealId, ref: { questionId: q.id },
+      })));
     }
-    // A response taken away is said, with Undo, however the field asked for the save; Undo puts the whole question back
-    // (the response, who it came from and when) and the finding's mark with it.
-    // The finding goes back exactly as it was if the withdrawal changed it, and is left alone if it did not: a mark is never worked out again on Undo.
-    if (!text) return ok({ dealId: q.dealId, upserts, audit, inverse: { command: 'RestoreQuestionSnapshot', input: { dealId: q.dealId, questionId: q.id, snapshot: q, finding: r.value.finding && linked ? linked : null } }, message: `Response removed from Q${q.n}`, alwaysSay: true });
-    // a reworded response that marked the finding is undone whole, the finding put back as it was: a mark is never worked out again on Undo
-    if (r.value.finding && linked) return ok({ dealId: q.dealId, upserts, audit, inverse: { command: 'RestoreQuestionSnapshot', input: { dealId: q.dealId, questionId: q.id, snapshot: q, finding: linked } } });
-    // Undo of the first edit to a drafted response puts the whole question back, the draft's origin and sources with it
-    const dropped = q.provenance && q.provenance.origin !== 'human' && !kept;
-    return ok({ dealId: q.dealId, upserts, audit, inverse: dropped ? { command: 'RestoreQuestionSnapshot', input: { dealId: q.dealId, questionId: q.id, snapshot: q, finding: r.value.finding && linked ? linked : null } } : { command: 'SetResponse', input: { ...input, response: q.response } } });
+    return ok({ dealId: q.dealId, upserts, audit, ...responseUndo(q, text, changedFinding, kept) });
   },
 });
+
+function responseUndo(
+  question: Question, text: string, finding: Finding | null, keptOrigin: boolean | undefined,
+): Pick<Plan, 'inverse' | 'message' | 'alwaysSay'> {
+  const { dealId, id: questionId, response, provenance, n } = question;
+  const lostOrigin = provenance && provenance.origin !== 'human' && !keptOrigin;
+  // Undo restores the whole snapshot when removing a response, changing a mark, or dropping a draft's origin.
+  const inverse = !text || finding || lostOrigin
+    ? { command: 'RestoreQuestionSnapshot', input: { dealId, questionId, snapshot: question, finding } }
+    : { command: 'SetResponse', input: { dealId, questionId, response } };
+  return text ? { inverse } : { inverse, message: `Response removed from Q${n}`, alwaysSay: true };
+}
 
 export const DeleteQuestion = define({
   name: 'DeleteQuestion',
@@ -313,7 +328,7 @@ export const UseAsResponse = define({
     const q = state.questions[input.questionId];
     if (!q || q.dealId !== input.dealId) return fail(notFound('Question not found', input.questionId));
     // A response changed after the confirmation is a different response, including on Retry.
-    const current = q.response.trim() ? q.response : '';
+    const current = responseText(q.response);
     if (input.over !== undefined && input.over !== current) {
       return fail(changedElsewhere('rejected', {
         recordId: q.id, intent: input.text, base: input.over, current,

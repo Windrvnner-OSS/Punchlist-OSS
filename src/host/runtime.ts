@@ -32,6 +32,7 @@ export interface FolderRuntime {
   folder: string;
   backend: Backend;
   store: Store;
+  retired: AbortSignal;
   bridge: ReturnType<typeof serve>;
   attachView(send: (change: ViewChange) => void): { snapshot: ViewSnapshot; dispose(): void };
   snapshot(): ViewSnapshot;
@@ -46,6 +47,7 @@ export function createFolderRuntime(
   const store = new Store({ ...services }, undefined, { time });
   const view = createHostChanges(store, randomUUID());
   const work = new StoreLifetime(time);
+  const retirement = new AbortController();
   let readiness: Promise<Result<void>> | undefined;
   let closing: Promise<void> | undefined;
   const stopUnattended = startUnattended(store);
@@ -63,6 +65,7 @@ export function createFolderRuntime(
   }
 
   async function teardown() {
+    retirement.abort();
     view.dispose();
     store.retainHeartbeat();
     try {
@@ -88,7 +91,8 @@ export function createFolderRuntime(
   const { repo, ai, docs, sheets, qaLogs, session, conversations } = backend;
   try {
     return {
-      folder, backend, store, accept, attachView: view.attachView, snapshot: view.snapshot,
+      folder, backend, store, accept, retired: retirement.signal,
+      attachView: view.attachView, snapshot: view.snapshot,
       bridge: serve({ repo, ai, docs, sheets, qaLogs, session, conversations }),
       ready: () => readiness ??= boot(),
       close: () => closing ??= teardown(),
