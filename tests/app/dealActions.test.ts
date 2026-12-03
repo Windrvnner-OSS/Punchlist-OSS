@@ -4,6 +4,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { CATALOG } from '../../src/app/catalog';
 import { Ask } from '../../src/app/actions/ask';
+import { CheckEverything } from '../../src/app/actions/checkEverything';
 import { CheckAnswer } from '../../src/app/actions/checkAnswer';
 import { ChecklistStanding } from '../../src/app/actions/checklistStanding';
 import { DealBrief } from '../../src/app/actions/dealBrief';
@@ -11,6 +12,7 @@ import { MakeDealMemo } from '../../src/app/actions/dealMemo';
 import { OpenGaps } from '../../src/app/actions/openGaps';
 import { MEMO_RUNNING, runMemo } from '../../src/app/memo';
 import { dealFindings, dealQuestions } from '../../src/app/state';
+import { ownFilesId } from '../../src/domain/model';
 import type { Failure } from '../../src/domain/result';
 import { ok } from '../../src/domain/result';
 import { emptyDeal, FINDINGS, largeDeal, make, QUESTIONS, refusal } from './dealKit';
@@ -232,6 +234,28 @@ describe('the checklist standing action', () => {
   });
 });
 
+describe('the check everything action', () => {
+  it('records the check result and a later failure in Store state without a toast', async () => {
+    const at = '2026-11-09T16:00:00.000Z';
+    const sample = { size: 10, overturned: 2 };
+    const unchecked = { items: 3, findings: 1 };
+    const summary = { at, sample, unchecked, offerDeep: true, items: 20, findings: 12, toReassess: 2, newFindings: 0 };
+    const made = make({ ai: { checkAll: async () => ok(summary) } });
+    const { store } = made;
+    const dealId = await emptyDeal(made);
+    const toasts = store.get().ui.toasts;
+    expect(await CheckEverything.run(store, { dealId })).toEqual(ok(summary));
+    const checked = store.get().checks[dealId];
+    expect(checked).toEqual({
+      at, offerDeep: sample, left: { ...unchecked, changed: false, at: expect.any(String) }, failedAt: null,
+    });
+    store.services.ai.checkAll = down;
+    expect(refusal(await CheckEverything.run(store, { dealId }))).toEqual(LOST);
+    expect(store.get().checks[dealId]).toEqual({ ...checked, failedAt: expect.any(String) });
+    expect(store.get().ui.toasts).toEqual(toasts);
+  });
+});
+
 describe('the ask action', () => {
   it('answers a question on a deal with 2,000 questions and 150 findings, with its sources', async () => {
     const made = make();
@@ -253,14 +277,18 @@ describe('the ask action', () => {
     expect(seen[0].dealIds).toBeUndefined();
   });
 
-  it('across deals searches every one of the person’s deals and names no deal', async () => {
+  it('across deals searches only the person’s deals, with their files and default tier', async () => {
     const seen: any[] = [];
     const made = make({ ai: { answer: recordingAnswer(seen) } });
-    const first = await largeDeal(made, 'Proseware');
-    const second = await largeDeal(made, 'Contoso');
+    const first = await emptyDeal(made);
+    const state = made.store.get();
+    const foreign = { ...state.deals[first], id: 'foreign', name: 'Contoso' };
+    state.deals[foreign.id] = foreign;
+    made.store.setPrefs({ model: 'deep' });
     await Ask.run(made.store, { message: 'Which deal has the larger reserve?' });
+    expect(seen).toHaveLength(1);
     expect(seen[0].dealId).toBeUndefined();
-    expect([...seen[0].dealIds].sort()).toEqual([first, second].sort());
+    expect(seen[0]).toMatchObject({ dealIds: [first], files: ownFilesId(state.user!.name), model: 'deep' });
   });
 
   it('refreshes the cached documents after an answer, and not when the answer throws', async () => {
@@ -279,7 +307,12 @@ describe('the ask action', () => {
     const made = make({ ai: { answer: recordingAnswer(seen) } });
     const dealId = await largeDeal(made);
     const history = [{ role: 'me' as const, text: 'Earlier' }, { role: 'ai' as const, text: 'Reply' }];
-    const input = { dealId, message: 'Q', history, model: 'deep', findingId: 'f1', runId: 'run1', conversation: 'c1' };
+    const thread = {
+      id: 'thread', model: 'deep', tokens: 100, opened: [{ dealId, docId: 'doc1' }],
+      questions: ['q1'], transcript: 'chat.json', call: 'call1',
+    };
+    const input = { dealId, message: 'Q', history, model: 'deep', findingId: 'f1', runId: 'run1', conversation: 'c1',
+      thread };
     await Ask.run(made.store, input);
     expect(seen[0]).toMatchObject(input);
   });

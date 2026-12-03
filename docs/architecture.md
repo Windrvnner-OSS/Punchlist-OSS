@@ -169,6 +169,8 @@ unusable one fails and the chat asks it again in a new conversation, as it does 
   files on this PC. It flushes each write before acknowledging it and publishes committed local values to clients.
   The window flushes the latest fields and import choices before closing or reloading (#825, #1618).
   Heartbeats have their own file. Kept imports write changed parts first and publish their manifest atomically.
+  Writers in different processes take a short exclusive claim file (`window-imports.lock-<pid>-...`) for the manifest
+  check and write, reclaim claims left by dead processes, and merge their changes into any newer manifest they find.
   The app sets damaged window files aside and shows a warning when it finds them. If a kept import part is missing or
   unreadable, the app sets aside the manifest, preserves its parts, and starts with empty saved imports.
   While a damaged manifest backup exists, cleanup preserves all complete import part files for recovery.

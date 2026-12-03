@@ -9,12 +9,24 @@ const tmp = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'dil-busy-')
 const held = (code: string, call: string) => Object.assign(new Error(`${code}: resource busy or locked, ${call}`), { code });
 afterEach(() => { vi.restoreAllMocks(); for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true }); });
 
-/** Make `call` on a path ending in `name` throw `code` while `locked()` says so; returns how often it was refused. */
-function lock(call: 'openSync' | 'renameSync' | 'writeFileSync' | 'writeSync', name: string, code: string, locked: () => boolean) {
+/** Make a filesystem call on a matching path throw while the test holds it. */
+function lock(
+  call: 'openSync' | 'renameSync' | 'writeFileSync' | 'writeSync',
+  name: string | RegExp,
+  code: string,
+  locked: () => boolean,
+) {
   const real = (fs as any)[call].bind(fs); const count = { refused: 0, tried: 0 };
   vi.spyOn(fs, call as any).mockImplementation((...a: any[]) => {
     const on = call === 'renameSync' ? a[1] : a[0];
-    if (call === 'writeSync' || String(on).endsWith(name)) { count.tried++; if (locked()) { count.refused++; throw held(code, call); } }
+    const matches = typeof name === 'string' ? String(on).endsWith(name) : name.test(String(on));
+    if (call === 'writeSync' || matches) {
+      count.tried++;
+      if (locked()) {
+        count.refused++;
+        throw held(code, call);
+      }
+    }
     return real(...a);
   });
   return count;
@@ -56,7 +68,7 @@ describe('a folder on disk, when a file is held by another program', () => {
     const f = nodeFolder(dir, [20, 21, 22]);
     f.write('ops.json', '{"old":1}');
     let left = 2;
-    const w = lock('writeFileSync', 'ops.json.tmp', 'EBUSY', () => left-- > 0);
+    const w = lock('writeFileSync', /ops\.json\..+\.tmp$/, 'EBUSY', () => left-- > 0);
     const r = lock('renameSync', 'ops.json', 'EPERM', () => true);
     // count the waits themselves rather than the time they took, which a busy machine stretches (#693)
     const waited: number[] = [];
@@ -100,7 +112,8 @@ describe('a folder on disk, when a file is held by another program', () => {
     expect(() => folder.write('ops.json', '{"new":2}')).toThrow('EPERM: resource busy or locked, renameSync');
     expect(remove).toHaveBeenCalledOnce();
     expect(folder.read('ops.json')).toBe('{"old":1}');
-    expect(folder.read('ops.json.tmp')).toBe('{"new":2}');
+    const [workingCopy] = folder.list().filter((name) => name.endsWith('.tmp'));
+    expect(folder.read(workingCopy)).toBe('{"new":2}');
   });
 
   it('leaves an earlier working copy when staging its own write fails (#213)', () => {
@@ -108,15 +121,21 @@ describe('a folder on disk, when a file is held by another program', () => {
     const folder = nodeFolder(dir, [1]);
     folder.write('ops.json', '{"old":1}');
     fs.writeFileSync(path.join(dir, 'ops.json.tmp'), 'earlier working text');
-    lock('writeFileSync', 'ops.json.tmp', 'EBUSY', () => true);
-    expect(() => folder.write('ops.json', '{"new":2}')).toThrow(/EBUSY/);
+    const writeFile = fs.writeFileSync.bind(fs);
+    const diskFull = Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+    vi.spyOn(fs, 'writeFileSync').mockImplementationOnce((file) => {
+      writeFile(file, '{"new"');
+      throw diskFull;
+    });
+    expect(() => folder.write('ops.json', '{"new":2}')).toThrow(diskFull);
     expect(folder.read('ops.json')).toBe('{"old":1}');
     expect(folder.read('ops.json.tmp')).toBe('earlier working text');
+    expect(folder.list().sort()).toEqual(['ops.json', 'ops.json.tmp']);
   });
 
   it('the working copy beside the journal held (a scanner on the .tmp) is also waited for', () => {
     const dir = tmp(); const f = nodeFolder(dir, [1, 1]); let left = 2;
-    lock('writeFileSync', 'ops.json.tmp', 'EBUSY', () => left-- > 0);
+    lock('writeFileSync', /ops\.json\..+\.tmp$/, 'EBUSY', () => left-- > 0);
     f.write('ops.json', '{"new":2}'); expect(f.read('ops.json')).toBe('{"new":2}');
   });
 

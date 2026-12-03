@@ -9,7 +9,7 @@ import { settled } from './settled';
 import type { SheetPreview } from '../ports';
 import { IMPORT_FIELDS } from '../domain/importExport';
 import {
-  type State, dealQuestions, dealFindings, findingWorkstreams, FIRM,
+  type State, dealQuestions, dealFindings, findingWorkstreams,
   workstreamHead, qaStatusOnly, qaWorkstream, qaWorkstreamChoices,
 } from './state';
 import type { Question, Finding } from '../domain/model';
@@ -17,7 +17,7 @@ import { questionsSheet, findingsSheet, safeFileName, fitCells, suggestMapping, 
 import { ImportQuestions, duplicateRows, importMatches } from './commands/importQuestions';
 import { lineOf, suggestMatches, type AcceptedMatch, type Suggestion } from '../domain/qaMatch';
 import { importSourceName, openImportFile, type ImportSource } from './importFile';
-import { failedWith, ok, fail, type Result } from '../domain/result';
+import { ok, fail, type Result } from '../domain/result';
 
 const MIME = { xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', csv: 'text/csv' } as const;
 
@@ -236,10 +236,7 @@ export function previewImport(
   const s = store.get();
   if (!rows.length) return ok({ created: 0, updated: 0, restored: 0, changes: [], suggestions: [], duplicates: [] });
   const input = { dealId, mode, rows, answerResponded, accepted };
-  const context = {
-    at: store.services.clock.now(), actor: s.user?.name ?? 'Unknown', firm: FIRM, opId: 'preview',
-    ids: store.services.ids, commands: store.commands,
-  };
+  const context = store.planContext('preview');
   const planned = ImportQuestions.plan(s, input, context);
   if (!planned.ok) return planned;
   let created = 0, updated = 0, restored = 0; const changes: ImportChange[] = [];
