@@ -1472,10 +1472,10 @@ export function nodeAi(o: AiOptions) {
     hits = false,
     pre?: { all: DocRecord[]; bl: ReturnType<typeof cleanOf> },
   ): DocRecord[] {
-    // a blackline whose clean draft is unclear is not read for its changes; a standalone one is
     const q = words(what, dealId);
     const all = pre?.all ?? o.docs.records(dealId);
     const bl = pre?.bl ?? cleanOf(dealId);
+    // a blackline whose clean draft is unclear is not read for its changes; a standalone one is
     const recs = all.filter((r) => !not.has(r.docId) && bl.get(r.docId) !== null);
     const s = scores(dealId, recs, q);
     const path = whereIn(dealId);
@@ -1535,8 +1535,8 @@ export function nodeAi(o: AiOptions) {
       shortNamesFor(dealId);
       const s = scores(dealId, recs, q);
       const path = whereIn(dealId);
-      const ranked = recs.map((r) => ({ r, n: s.get(r.docId) ?? 0, at: path(r) })).sort(byScoreAndPath);
-      const order = draftsInOrder(all, ranked.map((x) => x.r));
+      const scored = recs.map((r) => ({ r, n: s.get(r.docId) ?? 0, at: path(r) })).sort(byScoreAndPath);
+      const order = draftsInOrder(all, scored.map((x) => x.r));
       per.push(order.map((rec) => ({ dealId, rec })));                                         // the ranking is the order (#286)
     }
     // across deals, in turn: each deal's first, then each deal's second, and so on
