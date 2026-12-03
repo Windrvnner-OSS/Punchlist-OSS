@@ -283,7 +283,8 @@ class Answering {
    */
   private namesUngiven(text: string): string | false {
     const { kit, run } = this;
-    return docsUnusable(run.opened, run.spansDeals, REPLY_KEYS, kit.where, [...run.questionsShown], run.gone)(text);
+    const check = docsUnusable(run.opened, run.spansDeals, REPLY_KEYS, kit.where, [...run.questionsShown], run.gone);
+    return check(run.textForIdCheck(text, REPLY_KEYS));
   }
 
   /** the turn's whole prompt; `history`: with the conversation's last messages and its transcript */

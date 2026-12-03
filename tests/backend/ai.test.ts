@@ -44,7 +44,7 @@ import type { DocRecord } from '../../src/backend/documents';
 import type { Folder } from '../../src/backend/logRepository';
 import { signedOut } from '../../src/backend/signInToken';
 import { SERVICE } from '../../src/control';
-import { tokensOf } from '../../src/backend/limits';
+import { tokensOf, tooLong } from '../../src/backend/limits';
 import {
   qid, LISTED_ID, listedIds, itemsIn, queriedIn, affectedAs, affectedMatching, clauseChanges, wasLines,
   agentReads, agentFinds, isAgentAsk, type Flags,
@@ -245,6 +245,32 @@ async function deal(repo: Repository, id = 'd1', name = 'Project Proseware') { v
 async function finding(repo: Repository, id: string, title: string, extra: object = {}) { val(await repo.transaction({ writes: [{ kind: 'finding', id, data: { id, dealId: 'd1', title, workstream: 'Legal', status: 'open', body: ['As written. [1]'], sources: [], ...extra }, expectedRev: null }], index: { dealId: 'd1', add: [{ kind: 'finding', id }] } })); }
 
 describe('answers', () => {
+  it('retries a shared attachment path by handle after search halves its page', async () => {
+    const records = ['office', 'laptop'].map((install, index) =>
+      doc(220 + index, 'SPA.pdf', { folder: ATTACHED, rel: `d1/${install}/file.pdf` }));
+    const s = setup((call) => {
+      if (call.files.length > 1) throw tooLong('one document per call');
+      return { text: '', sources: [] };
+    }, { d1: records }, {
+      turn: (call, turn) => {
+        if (turn === 1) return searchFor('SPA');
+        if (turn === 2) {
+          const handle = /Not opened [^\n]+Attachments\/SPA\.pdf \(id: ([^)]+)\)/.exec(call.prompt)?.[1];
+          return { tool: 'read', docs: [handle ?? 'Attachments/SPA.pdf'] };
+        }
+        return { text: 'Finished.', sources: [] };
+      },
+    });
+    const answer = await s.ai.answer(ask('What does the SPA say?'));
+    expect(s.calls.slice(0, 2).map((call) => call.files.length)).toEqual([2, 1]);
+    const opened = tag(s.calls[1], records[0]);
+    const unread = records.find((record) => record.docId !== opened)!;
+    expect(s.turns[1].prompt).toContain(`Attachments/SPA.pdf (id: ${unread.docId})`);
+    expect(s.turns[2].prompt).toContain(`${unread.docId}: Attachments/SPA.pdf`);
+    expect(s.turns[2].files).toHaveLength(1);
+    expect(answer.ok).toBe(true);
+  });
+
   it('takes pasted questions in a deal with no documents indexed, and says so when a question needs documents', async () => {
     const pasted = ['Is the lock-up ratio 1.2x?', 'Is the lender’s consent needed?'];
     const turn = (c: Call): unknown => (c.prompt.includes('accepted 2') ? { text: 'Took 2.', sources: [] }

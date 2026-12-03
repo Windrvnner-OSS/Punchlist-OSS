@@ -342,6 +342,38 @@ describe('a check run', () => {
     await agent(kit).check(question());
     expect(resultOf(seen, 2)).toContain('Not found: Permits/Permit.pdf');
   });
+
+  it('retries an unread document by handle when its path is shared', async () => {
+    const records = ['office', 'laptop'].map((install, index) => ({
+      ...rec(10 + index, `d1/${install}/file.pdf`), folder: ATTACHED, name: 'SPA.pdf',
+    }));
+    const away = records[1].docId;
+    const where = (record: DocRecord) => shownPath(record, 'Attachments');
+    const { kit, seen } = kitWith((turn, seen) => {
+      if (turn === 1) return { tool: 'read', docs: [away] };
+      if (turn === 2) {
+        const handle = /Attachments\/SPA\.pdf \(id: ([^)]+)\)/.exec(resultOf(seen, 2))?.[1];
+        const check = seen.asks[1].unusable!;
+        expect(check(JSON.stringify([{ name: 'read', args: { docs: [handle] } }]))).toBe(false);
+        expect(check(JSON.stringify({ tool: 'read', docs: [records[0].docId] }))).toMatch(NOT_GIVEN);
+        const cited = answerOf({ id: ITEM, result: 'ok', where: [{ doc: handle, page: 1 }] });
+        expect(check(JSON.stringify(cited))).toMatch(NOT_GIVEN);
+        return { tool: 'read', docs: [handle ?? 'Attachments/SPA.pdf'] };
+      }
+      return answerOf({ id: ITEM, result: 'gap' });
+    }, {
+      where,
+      tree: () => treeKit({
+        dealId: 'd1', records, shut: new Map(), clean: new Map(), where, rank: () => records,
+      }),
+      send: async (sent) => ({
+        files: [], listing: '', got: seen.prompts.length === 1 ? [] : sent,
+      }),
+    });
+    const done = await agent(kit).check(question());
+    expect(resultOf(seen, 2)).toContain(`Attachments/SPA.pdf (id: ${away})`);
+    expect(done.docs).toEqual([away]);
+  });
 });
 
 describe('with no limits from its caller, the check agent reads the control file', () => {

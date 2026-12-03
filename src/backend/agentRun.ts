@@ -11,6 +11,7 @@ import { oneLine } from './agentPrompts';
 import { questionIdsIn } from './qaRow';
 import { docHandle } from './recordIds';
 import { batchesOf, sameDoc } from './agentBatches';
+import { isObject, readJson } from './lenient';
 
 /** a document's key across deals, as a folder read keeps what it has read */
 export const dealDocKey = (doc: { dealId: string; rec: DocRecord }) => `${doc.dealId}|${doc.rec.docId}`;
@@ -57,6 +58,8 @@ export class AgentRun {
   private declined = false;
   /** the documents a read may name, when that is fewer than the deals' records (the check agent's) */
   readable: DealDoc[] | undefined;
+  private sharedPaths: Set<string> | undefined;
+  private readonly listedHandles = new Set<string>();
   /**
    * how many characters the model holds once the turn is sent again: the agent sets it, counting a kept conversation's
    * tokens (#480)
@@ -88,8 +91,56 @@ export class AgentRun {
   }
 
   /** the id a document is cited by in this run's prompts */
-  idOf(doc: DealDoc): string {
+  idOf(doc: { dealId: string; rec: { docId: string } }): string {
     return docHandle(doc, this.spansDeals);
+  }
+
+  /** show the handle when a document cannot be read by its displayed path alone (#1685) */
+  listedPath(path: string, doc: { dealId: string; rec: { docId: string } }): string {
+    this.sharedPaths ??= this.sharedDocumentPaths();
+    if (!this.sharedPaths.has(path.toLowerCase())) return path;
+    const handle = this.idOf(doc);
+    this.listedHandles.add(handle);
+    return `${path} (id: ${handle})`;
+  }
+
+  retryPath(doc: DealDoc): string {
+    return this.listedPath(this.kit.where(doc.rec, doc.dealId), doc);
+  }
+
+  /** handles shown in listings are valid read arguments before their documents can be cited */
+  textForIdCheck(text: string, keys: string[]): string {
+    if (!this.listedHandles.size) return text;
+    const reply = readJson(text, keys);
+    if (reply?.tool === 'read') return JSON.stringify(this.withoutListedReads(reply));
+    // Native tool calls reach the same check as a list of calls (ai.ts checkedText).
+    const calls = reply?.[keys[0]];
+    if (!Array.isArray(calls) || !text.trimStart().startsWith('[')) return text;
+    return JSON.stringify(calls.map((call) => isObject(call) && call.name === 'read' && isObject(call.args)
+      ? { ...call, args: this.withoutListedReads(call.args) } : call));
+  }
+
+  private withoutListedReads(args: Record<string, unknown>): Record<string, unknown> {
+    if (!Array.isArray(args.docs)) return args;
+    const docs = args.docs.filter((name) => typeof name !== 'string' || !this.listedHandles.has(name)
+      || !this.done.some((result) => result.includes(` (id: ${name})`)));
+    return { ...args, docs };
+  }
+
+  private sharedDocumentPaths(): Set<string> {
+    const seen = new Set<string>();
+    const shared = new Set<string>();
+    for (const { dealId, rec } of this.readRecords()) {
+      const path = this.kit.where(rec, dealId).toLowerCase();
+      if (seen.has(path)) shared.add(path);
+      seen.add(path);
+    }
+    return shared;
+  }
+
+  private readRecords(): DealDoc[] {
+    return this.readable ?? this.question.deals.flatMap((dealId) =>
+      this.kit.records(dealId).map((rec) => ({ dealId, rec })));
   }
 
   /** a document as listed to the main model, by the handle it cites */
@@ -192,8 +243,7 @@ export class AgentRun {
 
   /** the read tool: attach documents to the main session from its next turn; what it found, for the prompt */
   read(named: string[], width: number): string {
-    const recs = this.readable ?? this.question.deals.flatMap((dealId) =>
-      this.kit.records(dealId).map((rec) => ({ dealId, rec })));
+    const recs = this.readRecords();
     const picked: DealDoc[] = [];
     const missing: string[] = [];
     for (const name of named) {

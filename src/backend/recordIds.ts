@@ -67,7 +67,7 @@ export const unshownPairsReason = (text: string, shown: readonly string[], pairs
 type ShownDoc = { dealId: string; rec: DocRecord };
 
 /** how a prompt names a document: its docId, or `<deal id>/<doc id>` in a prompt that spans several deals (#1162) */
-export const docHandle = (doc: ShownDoc, spansDeals: boolean): string =>
+export const docHandle = (doc: { dealId: string; rec: { docId: string } }, spansDeals: boolean): string =>
   (spansDeals ? `${doc.dealId}/${doc.rec.docId}` : doc.rec.docId);
 
 /** the values a reply gives under "doc" or "document", at any depth: the documents its citations name */

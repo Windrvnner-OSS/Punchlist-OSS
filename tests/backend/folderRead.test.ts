@@ -70,6 +70,34 @@ describe('a number set aside from a folder name', () => {
 });
 
 describe('a file attached in the app, in a folder read (#1678)', () => {
+  it('retries an unavailable attachment by handle when its displayed path is shared', async () => {
+    const recs = ['office', 'laptop'].map((install) =>
+      doc(`d1/${install}/file.pdf`, { folder: ATTACHED, name: 'SPA.pdf' }));
+    const away = recs[1].docId;
+    let available = false;
+    const s = setup(recs, (call, turn) => {
+      if (turn === 1) return { tool: 'folder', folder: 'Attachments' };
+      if (turn === 2) {
+        available = true;
+        const handle = /Attachments\/SPA\.pdf \(id: ([^)]+)\)/.exec(call.prompt)?.[1];
+        return { tool: 'read', docs: [handle ?? 'Attachments/SPA.pdf'] };
+      }
+      return { text: 'Finished.', sources: [] };
+    }, {
+      docs: {
+        attachedRoom: () => 'Attachments',
+        records: () => recs,
+        wanted: async (_deal, ids) => recs
+          .filter((rec) => ids.includes(rec.docId) && (available || rec.docId !== away))
+          .map((rec) => ({ docId: rec.docId, name: rec.name, read: () => new Uint8Array() })),
+      },
+    });
+    const answer = await s.ai.answer(ask('Review the attachments folder'));
+    expect(s.turns[1].prompt).toContain(`Unavailable files:\n- Attachments/SPA.pdf (id: ${away})`);
+    expect(s.turns[2].prompt).toContain(`${away}: Attachments/SPA.pdf`);
+    expect(answer.ok).toBe(true);
+  });
+
   const attached = () => doc('d1/office/doc_attached.pdf', { folder: ATTACHED, name: 'Side letter.pdf' });
   const asked = async (named = 'the attachments folder') => {
     const recs = [attached(), doc('Exhibits/Cover.pdf'), doc('Finance/Report.pdf')];
