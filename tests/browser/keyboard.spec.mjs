@@ -94,7 +94,18 @@ for (const scheme of ['dark', 'light']) {
   say(`${scheme}:escape-in-the-composer-closes-the-document-and-keeps-the-text`, (await page.inputValue('#pask')) === 'half a thought');
   await page.fill('#pask', '');
   // ---- search beside the folded rail: Tab and Shift Tab go on from where the rail's own field would be (the stop before it here is Skip) ----
-  const tabbed = []; for (const key of ['Tab', 'Shift+Tab']) { await page.focus('#f-status'); await page.keyboard.press('Control+k'); await page.waitForSelector('#pal-in'); await page.keyboard.type('lock'); await page.waitForSelector('#pal-drop'); await page.keyboard.press(key); await page.waitForSelector('#pal-in', { state: 'detached' }); await page.waitForTimeout(80); tabbed.push(await active(page)); }
+  const tabbed = [];
+  for (const key of ['Tab', 'Shift+Tab']) {
+    await page.focus('#f-status');
+    await page.keyboard.press('Control+k');
+    await page.waitForSelector('#pal-in:focus');
+    await page.keyboard.type('lock');
+    await page.waitForSelector('#pal-drop');
+    await page.keyboard.press(key);
+    await page.waitForSelector('#pal-in', { state: 'detached' });
+    await page.waitForTimeout(80);
+    tabbed.push(await active(page));
+  }
   say(`${scheme}:tab-out-of-search-beside-the-folded-rail-goes-on-from-its-place`, tabbed.join() === '#rt-search,#skip', JSON.stringify(tabbed));
 
   // ---- the queue strip opens for the keyboard as it does for the pointer -----------------------------------------------
