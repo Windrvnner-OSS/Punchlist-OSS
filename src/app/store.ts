@@ -9,6 +9,10 @@
  * while pending) are dropped. Every successful operation keeps its inverse so
  * Undo is itself an ordinary operation.
  */
+import { AuditHistory } from './auditHistory';
+import { applyTarget, itemDealsTouched, settledTarget, targetTransaction } from './applyTarget';
+import { activityKeys, type HostActivity } from './hostActivity';
+import { preferredModel } from './preferredModel';
 import { control, SERVICE } from '../control';
 import { commandLabel } from './commandLabels';
 import { DEAL_LOAD_FAILED } from './dealLoadFailed';
@@ -23,7 +27,7 @@ import { overLimit, TOO_LONG } from '../domain/importExport';
 import { commandParseFailure, type Command, type Plan, type PlanCtx } from './command';
 import { admissionFailure, prepareHostedCommand, type BeforePlanning } from './hostAdmission';
 import { firstReadableVersionData } from '../domain/versions';
-import { noteWithCopies, resultsOf, schemaOfKind } from './storeRecords';
+import { noteWithCopies, schemaOfKind } from './storeRecords';
 import { settleChecklistFilter } from './checklistView';
 import { bucketOf } from './recordBuckets';
 import { PeerReloads } from './peerReloads';
@@ -43,7 +47,10 @@ import { conflictLabel, findingName } from './recordLabel';
 import type { Services, ConversationStore } from '../ports';
 import type { Transaction, Loaded, Version, CheckSummary } from '../ports';
 import { ok, fail, errorText, rejected, versionsOpen, signedOut, type Result, type Failure } from '../domain/result';
-import { Operation, AuditEntry, Deal, Question, Finding, Tombstone, Member, CURRENT_SCHEMA, CLASH_KINDS, memberId, type RecordKind, type Folder } from '../domain/model';
+import {
+  Operation, type AuditEntry, Deal, Question, Finding, Tombstone, Member, CURRENT_SCHEMA, CLASH_KINDS,
+  memberId, type RecordKind, type Folder,
+} from '../domain/model';
 import { keepUnseen, movedRouteHash } from './recovered';
 import { scopeOfKey } from './conversations';
 import { Item, ListRecord } from '../domain/checklist';
@@ -57,7 +64,7 @@ import { ChecklistStanding } from './actions/checklistStanding';
 import { OpenGaps } from './actions/openGaps';
 import { reassess } from './findings';
 import { indexCommittedFolders } from './indexing';
-import { keepUntilSignedIn } from './undoNotice';
+import { keepUntilSignedIn, withdrawRemovedUndo } from './undoNotice';
 
 type Listener = (s: State) => void;
 
@@ -248,8 +255,12 @@ export class Store {
   }
   readonly now = () => this.time.now();
 
+  private readonly auditHistory: AuditHistory;
   constructor(public readonly services: Services, commands: Command<any>[] = COMMANDS,
     options: { schedule?: Schedule; time?: Time } = {}) {
+    this.auditHistory = new AuditHistory(services.repo, () => this.state.audit, (audit) => {
+      this.set({ ...this.state, audit });
+    });
     this.time = options.time ?? realTime;
     this.lifetime = new StoreLifetime(this.time);
     this.peerRender = new PeerRender((render) => this.lifetime.once(options.schedule ?? timerSchedule, render));
@@ -308,11 +319,18 @@ export class Store {
       for (const [listener, deferPeer] of this.listeners) if (deferPeer) listener(this.state);
     });
   }
+  activity(patch: Partial<HostActivity> | ((activity: HostActivity) => Partial<HostActivity>)) {
+    this.ui(typeof patch === 'function' ? patch(this.state.activity) : patch);
+  }
   /** UI-only state (route, selection, filters, toasts). Never touches records. */
   ui(patch: Partial<State['ui']> | ((ui: State['ui']) => Partial<State['ui']>)) {
     const p = typeof patch === 'function' ? patch(this.state.ui) : patch;
     const docOpens = this.state.ui.docOpens + (opensDocument(p) ? 1 : 0);
-    this.set({ ...this.state, ui: { ...this.state.ui, ...p, docOpens } });
+    const activityPatch = Object.fromEntries(activityKeys.flatMap((key) =>
+      Object.hasOwn(p, key) ? [[key, p[key]]] : []));
+    const activity = Object.keys(activityPatch).length ? { ...this.state.activity, ...activityPatch }
+      : this.state.activity;
+    this.set({ ...this.state, activity, ui: { ...this.state.ui, ...p, docOpens } });
   }
   /** How long a toast stays. Long enough to read it and reach Undo; the count stops while the pointer or focus is on it. */
   static readonly TOAST_MS = 8000;
@@ -447,24 +465,8 @@ export class Store {
     command: Command<I, In>, input: I, opId: string, targets: string[], opts: ExecuteOptions,
     previousRev: number | null = null,
   ): Promise<Result<{ opId: string; unchanged?: boolean }>> {
-    // A field's save is planned from the record as it is now, when its turn in the queue comes. A change from another PC
-    // that synced in since the person typed would be its base and be written over without a word. So the field
-    // says what it typed over; anything else there, other than what this window's own last save of the field put there
-    // (an earlier save of the same typing, queued ahead of this one), is another person's change: nothing is written,
-    // and the field offers Keep mine / Take theirs.
     const key = opts.over !== undefined ? fieldKey(command.name, input) : null;
-    if (key) {
-      const now = fieldValue(this.state, command.name, input);
-      // once a save of the field this window made after this one was sent has landed, what it was typed over is no base
-      // any more: that value there again is a change from elsewhere (another PC taking our save back)
-      // and a field that moved while the save waited, with no save of this window's landing, was changed elsewhere, even if
-      // it is back to what the text was typed over (one PC's change, then another's putting it back)
-      const own = this.fieldWrote.get(key)?.value; const since = (this.fieldLanded.get(key) ?? 0) > (opts.landed ?? 0);
-      const moved = !!opts.watch?.moved; if (opts.watch) this.fieldWaits.delete(opts.watch);
-      if (now !== undefined && now !== own && (since || moved || now !== opts.over)) {
-        return fail(changedElsewhere('conflict'));
-      }
-    }
+    if (key && this.fieldMovedBeforeWrite(key, command.name, input, opts)) return fail(changedElsewhere('conflict'));
     const context = this.planContext(opId);
     const { at, actor } = context;
     const planned = command.plan(this.state, input, context);
@@ -481,42 +483,76 @@ export class Store {
     const pending = await this.journalPending(command, input, opId, targets, plan, opts, at, previousRev);
     if (!pending.ok) return pending;
     const { operation: op, baseRevs, pendingRev } = pending.value;
-    const tx = this.toTransaction(plan, op, at, actor, pendingRev);
-    const receipt = await settleResult(async () => ok(await this.services.repo.transaction(tx)));
-    if (!receipt.ok) return this.crashed(receipt.error.message, command.name, opId, targets, opts);
-    const res = receipt.value;
-    if (!res.ok) {
-      await this.recordFailedWrite(op, res.error, pendingRev, opts);
-      this.onFailure(res.error, command, input, opId, opts, baseRevs);
-      return res;
+    const tx = targetTransaction(plan, op, at, actor, pendingRev, (kind, id) => this.seenOf(kind, id));
+    const finishAudit = this.auditHistory.holdReceipt(opId, tx.audit);
+    let settled: Operation;
+    try {
+      const receipt = await settleResult(async () => ok(await this.services.repo.transaction(tx)));
+      if (!receipt.ok) return await this.crashed(receipt.error.message, command.name, opId, targets, opts);
+      const res = receipt.value;
+      if (!res.ok) {
+        await this.recordFailedWrite(op, res.error, pendingRev, opts);
+        this.onFailure(res.error, command, input, opId, opts, baseRevs);
+        return res;
+      }
+      settled = this.applyReceipt(plan, res.value, op, tx.audit ?? []);
+      if (key) this.noteFieldReceipt(key, command.name, input);
+    } finally {
+      finishAudit?.();
     }
-    const revs = res.value;
-    const settled: Operation = { ...op, ...(plan.settledInput !== undefined ? { input: plan.settledInput } : {}), state: 'succeeded', settledAt: this.services.clock.now(), inverse: plan.inverse, resultRevs: Object.fromEntries(plan.upserts.map((u) => [u.record.id, revs[u.record.id]])), resultAt: Object.fromEntries(plan.upserts.flatMap((u) => { const at = (u.record as { updatedAt?: unknown }).updatedAt; return typeof at === 'string' ? [[u.record.id, at]] : []; })), results: plan.undoesSafely ? {} : resultsOf(plan, revs) };
-    this.apply(plan, revs, settled);
-    if (key) { const v = fieldValue(this.state, command.name, input); if (v !== undefined) this.fieldWrote.set(key, { command: command.name, input, value: v, rev: this.revOf(fieldRecord(input)) }); this.fieldLanded.set(key, (this.fieldLanded.get(key) ?? 0) + 1); }
-    // a version brought back beside the record's own: read the record again, so the two show as two versions to choose between
-    for (const u of plan.upserts) if (u.beside) await this.reloadRecord(u.kind, u.record.id);
+    await this.finishTarget(plan, settled, command.name, input, opts);
+    return ok({ opId });
+  }
+
+  /** Compare what a field was typed over when its save reaches the head of the queue. */
+  private fieldMovedBeforeWrite(key: string, command: string, input: unknown, opts: ExecuteOptions): boolean {
+    const now = fieldValue(this.state, command, input);
+    const own = this.fieldWrote.get(key)?.value;
+    const since = (this.fieldLanded.get(key) ?? 0) > (opts.landed ?? 0);
+    const moved = !!opts.watch?.moved;
+    if (opts.watch) this.fieldWaits.delete(opts.watch);
+    // A field changed while queued still needs a choice when a peer changed it back to the typed-over value.
+    return now !== undefined && now !== own && (since || moved || now !== opts.over);
+  }
+
+  private async finishTarget(plan: Plan, settled: Operation, command: string, input: unknown, opts: ExecuteOptions) {
+    const opId = settled.id;
+    // An upsert brought back beside the record's own version is reloaded to show both.
+    for (const write of plan.upserts) {
+      if (write.beside) await this.reloadRecord(write.kind, write.record.id);
+    }
     await this.writeCompletedOperation(opId, settled);
-    if (FIELD_SAVES.has(command.name)) await this.settleField(command.name, input);
-    // the same action sent again from where its caller kept it: a key is shared by a caller's actions (one per deal), so the input must match too
-    if (opts.idempotencyKey) for (const [id, key] of [...this.unwritten]) { const o = this.state.ops[id]; if (key === opts.idempotencyKey && o?.command === command.name && JSON.stringify(o.input) === JSON.stringify(input)) await this.dropOp(id); }
-    this.appendAudit(tx.audit ?? []);
+    if (FIELD_SAVES.has(command)) await this.settleField(command, input);
+    await this.dropDuplicateReply(command, input, opts.idempotencyKey);
     this.scheduleRefreshesAfterCommit(plan);
-    if (this.state.ui.toasts.some((t) => t.sticky && !t.stays)) this.ui((ui) => ({ toasts: ui.toasts.filter((t) => !t.sticky || t.stays) }));
-    if (plan.message) { this.lastMessage.set(opId, plan.message); if (this.lastMessage.size > 50) this.lastMessage.delete(this.lastMessage.keys().next().value!); }
-    // An Undo offered earlier for a record this change has just removed, or for anything on a deal it has removed, can no
-    // longer apply: it is withdrawn, and its notice stays.
-    const removed = new Set((plan.removes ?? []).map((r) => r.id));
-    if (removed.size) this.ui((ui) => ({ toasts: ui.toasts.map((t) => { const o = t.action?.opId ? this.state.ops[t.action.opId] : undefined; return o && ([...o.targets, ...Object.keys(o.resultRevs ?? {})].some((id) => removed.has(id)) || removed.has((o.input as { dealId?: string } | undefined)?.dealId ?? '')) ? { ...t, action: undefined } : t; }) }));   // a deal deleted takes the Undos of everything done on it
-    if (plan.message && (!opts.quiet || plan.alwaysSay)) {
-      const action = plan.inverse ? { label: 'Undo', opId } : undefined;
-      // a command's message is completed work
-      this.toast(plan.message, 'done', action, false, undefined, plan.messageCut, plan.dealIds);
-    }
+    this.notifyTarget(plan, opId, opts);
     if (plan.effect) this.startEffect(plan.effect, opId);
     if (plan.dealId && plan.indexFolders?.length) indexCommittedFolders(this, plan.dealId, plan.indexFolders);
     this.track(this.pruneJournal());
-    return ok({ opId });
+  }
+
+  private async dropDuplicateReply(command: string, input: unknown, idempotencyKey: string | undefined) {
+    // A caller's key can be shared by its actions on a deal, so verify the command and input as well.
+    if (idempotencyKey) {
+      for (const [id, key] of [...this.unwritten]) {
+        const previous = this.state.ops[id];
+        if (key === idempotencyKey && previous?.command === command
+          && JSON.stringify(previous.input) === JSON.stringify(input)) await this.dropOp(id);
+      }
+    }
+  }
+
+  private notifyTarget(plan: Plan, opId: string, opts: ExecuteOptions) {
+    if (this.state.ui.toasts.some((toast) => toast.sticky && !toast.stays)) {
+      this.ui((ui) => ({ toasts: ui.toasts.filter((toast) => !toast.sticky || toast.stays) }));
+    }
+    if (plan.message) this.rememberMessage(opId, plan.message);
+    const toasts = withdrawRemovedUndo(this.state, plan.removes);
+    if (toasts) this.ui({ toasts });
+    if (plan.message && (!opts.quiet || plan.alwaysSay)) {
+      const action = plan.inverse ? { label: 'Undo', opId } : undefined;
+      this.toast(plan.message, 'done', action, false, undefined, plan.messageCut, plan.dealIds);
+    }
   }
 
   /** Schedule follow-up checks once the command has committed. */
@@ -638,8 +674,7 @@ export class Store {
     if (command !== 'ImportQuestions' || !inverse || !results || undoneBy || this.lastMessage.has(id)) return;
     if (changedSince(this.state, results)?.length !== 0) return;
     const message = 'Import saved';
-    this.lastMessage.set(id, message);
-    if (this.lastMessage.size > 50) this.lastMessage.delete(this.lastMessage.keys().next().value!);
+    this.rememberMessage(id, message);
     this.toast(message, 'done', { label: 'Undo', opId: id });
   }
 
@@ -1078,6 +1113,10 @@ export class Store {
     }
   }
   private lastMessage = new Map<string, string>();
+  private rememberMessage(id: string, message: string) {
+    this.lastMessage.set(id, message);
+    if (this.lastMessage.size > 50) this.lastMessage.delete(this.lastMessage.keys().next().value!);
+  }
   /**
    * Retry, on the notice of a model call that failed once its own quiet retries were used up (decisions: Retries). Only for
    * a call that failed: an update refused because the finding changed or closed meanwhile says so, and is run again from the finding.
@@ -1116,65 +1155,26 @@ export class Store {
     return kind === 'op' || (CLASH_KINDS as readonly string[]).includes(kind) ? {} : { seen: this.versionsRead.get(`${kind}/${id}`) ?? [] };
   }
 
-  private toTransaction(plan: Plan, op: Operation, at: string, actor: string, pendingRev: number): Transaction {
-    const settled: Operation = { ...op, ...(plan.settledInput !== undefined ? { input: plan.settledInput } : {}), state: 'succeeded', settledAt: at, inverse: plan.inverse };
-    // Keep result identities in the first receipt, so losing its reply cannot lose Import Undo.
-    if (op.command === 'ImportQuestions' && op.idempotencyKey?.startsWith('qa-import:')) {
-      settled.results = resultsOf(plan, {});
-    }
-    return {
-      writes: [
-        ...plan.upserts.map((u) => ({ kind: u.kind, id: u.record.id, data: u.record, expectedRev: u.expectedRev, ...(u.resolves ? { resolves: u.resolves } : {}), ...(u.beside ? { beside: true } : {}), ...this.seenOf(u.kind, u.record.id) })),
-        { kind: 'op' as RecordKind, id: op.id, data: settled, expectedRev: pendingRev },
-      ],
-      deletes: (plan.removes ?? []).map((r) => ({ kind: r.kind, id: r.id, expectedRev: r.rev, ...(r.resolves ? { resolves: r.resolves } : {}), ...(r.undoesImport ? { undoesImport: true as const } : {}), ...this.seenOf(r.kind, r.id) })),
-      ...(plan.expects ? { expects: plan.expects } : {}),
-      ...(plan.expectsMembers ? { expectsMembers: plan.expectsMembers } : {}),
-      index: plan.index,
-      purgeDeal: plan.purgeDeal,
-      ...(plan.seen ? { seen: plan.seen } : {}),
-      ...(plan.reopen ? { reopen: plan.reopen } : {}),
-      audit: plan.audit.map((a) => AuditEntry.parse({ ...a, at, actor, opId: op.id })),
-    };
-  }
-
-  private apply(plan: Plan, revs: Record<string, number>, op: Operation) {
-    const s = { ...this.state, deals: { ...this.state.deals }, questions: { ...this.state.questions }, findings: { ...this.state.findings }, tombstones: { ...this.state.tombstones }, items: { ...this.state.items }, firmList: { ...this.state.firmList }, members: { ...this.state.members }, conflicts: { ...this.state.conflicts }, ops: { ...this.state.ops, [op.id]: op } };
-    if (plan.purgeDeal) {
-      for (const bucket of [s.questions, s.findings, s.tombstones, s.items] as Record<string, { dealId: string; id: string }>[]) for (const [id, r] of Object.entries(bucket)) if (r.dealId === plan.purgeDeal && id !== plan.purgeDeal) delete bucket[id];
-      for (const [id, c] of Object.entries(s.conflicts)) if (c.dealId === plan.purgeDeal) delete s.conflicts[id];
-    }
-    for (const u of [...plan.upserts.map((x) => ({ id: x.record.id, resolves: x.resolves })), ...(plan.removes ?? [])]) if (u.resolves) delete s.conflicts[u.id];                 // a person chose: the clash is over
-    for (const r of plan.reopen ?? []) { const c = this.conflictOf(r.kind, r.id, revs[r.id] ?? 0, r.versions); if (c) s.conflicts[r.id] = c; }
-    for (const u of plan.upserts) {
-      const rec: any = { ...u.record };
-      if ('rev' in rec) rec.rev = revs[u.record.id];
-      if (u.kind === 'deal') s.deals[rec.id] = rec as Deal;
-      else if (u.kind === 'question') s.questions[rec.id] = this.shownQuestion(rec as Question);
-      else if (u.kind === 'finding') s.findings[rec.id] = rec as Finding;
-      else if (u.kind === 'tombstone') s.tombstones[rec.id] = rec as Tombstone;
-      else if (u.kind === 'item') s.items[rec.id] = rec as Item;
-      else if (u.kind === 'firmList') s.firmList[rec.id] = rec as ListRecord;
-      else if (u.kind === 'member') s.members[rec.id] = rec as Member;
-      else if (u.kind === 'op') s.ops[rec.id] = rec as Operation;
-    }
-    for (const r of plan.removes ?? []) {
-      if (r.kind === 'deal') delete s.deals[r.id];
-      else if (r.kind === 'question') { delete s.questions[r.id]; if (s.ui.selectedQuestion === r.id) s.ui = { ...s.ui, selectedQuestion: null }; }
-      else if (r.kind === 'finding') delete s.findings[r.id];
-      else if (r.kind === 'tombstone') delete s.tombstones[r.id];
-      else if (r.kind === 'item') delete s.items[r.id];
-      else if (r.kind === 'firmList') delete s.firmList[r.id];
-      else if (r.kind === 'member') delete s.members[r.id];
-    }
-    // a deal whose items changed (a list swap, an item turned off or on, and their Undo) lists and counts them afresh, with no check
-    const itemDeals = new Set([...plan.upserts.filter((u) => u.kind === 'item').map((u) => (u.record as Item).dealId), ...(plan.removes ?? []).filter((r) => r.kind === 'item').map((r) => this.state.items[r.id]?.dealId)]);
-    this.set(s);
+  private applyReceipt(plan: Plan, revs: Record<string, number>, op: Operation, audit: AuditEntry[]): Operation {
+    const settled = settledTarget(plan, revs, op, this.services.clock.now());
+    const next = applyTarget(this.state, plan, revs, settled, audit, {
+      conflictOf: (kind, id, rev, versions) => this.conflictOf(kind, id, rev, versions),
+      shownQuestion: (question) => this.shownQuestion(question),
+    });
+    const itemDeals = itemDealsTouched(this.state, plan);
+    this.set(next);
     for (const dealId of itemDeals) {
       if (!dealId) continue;
       this.track(this.refreshProgress(dealId));
       this.refreshOpenChecklist(dealId);
     }
+    return settled;
+  }
+
+  private noteFieldReceipt(key: string, command: string, input: unknown) {
+    const value = fieldValue(this.state, command, input);
+    if (value !== undefined) this.fieldWrote.set(key, { command, input, value, rev: this.revOf(fieldRecord(input)) });
+    this.fieldLanded.set(key, (this.fieldLanded.get(key) ?? 0) + 1);
   }
 
   /**
@@ -1191,9 +1191,15 @@ export class Store {
     const ids = [...new Set([...targets, ...op.targets])];
     const error = { kind: 'failed' as const, message: 'That didn’t finish. Reload to see what was saved.' };
     if (!opts.quiet && !opts.quietRefusal?.(error)) {
-      this.toast('That didn’t finish ·', 'warn', { label: 'Reload', run: () => void this.reloadTargets(ids) });
+      this.toast('That didn’t finish ·', 'warn', { label: 'Reload', run: () => this.reloadCrashedTargets(ids) });
     }
     return fail(error);
+  }
+
+  // #1739: A lost receipt can leave history loaded before the committed edit reached the Store.
+  private async reloadCrashedTargets(ids: string[]) {
+    await this.reloadTargets(ids);
+    await Promise.all(ids.filter((id) => this.state.audit[id]).map((id) => this.auditHistory.load(id, true)));
   }
 
   /** A thrown write may have committed before the adapter could return its receipt. */
@@ -1363,18 +1369,8 @@ export class Store {
     this.toast(text, 'warn', { label, run });
   }
 
-  private appendAudit(entries: AuditEntry[]) {
-    if (!entries.length) return;
-    const audit = { ...this.state.audit }; let changed = false;
-    for (const e of entries) if (audit[e.recordId]) { audit[e.recordId] = [...audit[e.recordId], e]; changed = true; }
-    if (changed) this.set({ ...this.state, audit });
-  }
-  /** History for one record, loaded on demand and kept current by appendAudit. */
-  async loadAudit(recordId: string) {
-    if (this.state.audit[recordId]) return;
-    const history = await settleResult(() => this.services.repo.audit(recordId));
-    if (history.ok) this.set({ ...this.state, audit: { ...this.state.audit, [recordId]: history.value } });
-  }
+  /** History for one record, loaded on demand. */
+  loadAudit(recordId: string) { return this.auditHistory.load(recordId); }
 
   /** Undo the operation named, as its own operation. */
   undo(opId: string) { return this.dispatch(Undo, { opId }); }
@@ -1631,8 +1627,12 @@ export class Store {
       if (!sess.ok) return this.bootFailed(sess.error);
       const prefs = this.readPrefs();
       this.lifetime.own(this.services.local.watch?.((key) => this.localChanged(key)));
-      const model = prefs.model && sess.value.models.some((m) => m.id === prefs.model) ? prefs.model : sess.value.defaultModel;
-      this.set({ ...this.state, user: sess.value.user, models: sess.value.models, model, prefs, ui: { ...this.state.ui, notThese: this.readNotThese() }, boot: { stage: 'deals' } });
+      const sessionDefaultModel = sess.value.defaultModel;
+      const model = preferredModel(prefs, sess.value.models, sessionDefaultModel);
+      this.set({
+        ...this.state, user: sess.value.user, models: sess.value.models, model, sessionDefaultModel, prefs,
+        ui: { ...this.state.ui, notThese: this.readNotThese() }, boot: { stage: 'deals' },
+      });
       // the person's conversations, shown when they arrive, and again whenever another window or PC adds to them
       this.track(this.loadConversations(true));
       this.lifetime.own(this.conversations.watch?.(() => this.lifetime.run(() => this.loadConversations())));
@@ -1984,23 +1984,18 @@ export class Store {
   private effects = new Map<string, Promise<void>>();
   /** resolves when the operation's effect (and its follow-up) has settled; immediately if there is none */
   settled(opId: string): Promise<void> { return this.effects.get(opId) ?? Promise.resolve(); }
-  retryDeal(dealId: string) { this.set({ ...this.state, dealLoad: { ...this.state.dealLoad, [dealId]: undefined as any } }); return this.loadDeal(dealId); }
+  retryDeal(dealId: string) {
+    const dealLoad = { ...this.state.dealLoad };
+    delete dealLoad[dealId];
+    this.set({ ...this.state, dealLoad });
+    return this.loadDeal(dealId);
+  }
 
   private reloadRecord(kind: RecordKind, id: string): Promise<boolean> {
     return this.peerReloads.reloadRecord(kind, id);
   }
 
-  /** Read these records again; false when any could not be read. */
-  private async reloadTargets(ids: string[]): Promise<boolean> {
-    let all = true;
-    for (const id of ids) {
-      const kind: RecordKind = id.startsWith('q_') ? 'question' : id.startsWith('f_') ? 'finding' : id.startsWith('i_') ? 'item' : id.startsWith('m_') ? 'member' : /^l_[0-9a-f]{24}$/.test(id) ? 'firmList' : 'deal';
-      if (!(await this.reloadRecord(kind, id))) all = false;
-      // its deletion note, which shares its id: only where one is listed or the record has gone, so a long list of targets is not read twice
-      if ((kind === 'question' || kind === 'finding' || kind === 'deal') && (this.state.tombstones[id] || !bucketOf(this.state, kind)?.[id]) && !(await this.reloadRecord('tombstone', id))) all = false;
-    }
-    return all;
-  }
+  private reloadTargets(ids: string[]) { return this.peerReloads.reloadTargets(ids); }
 
   // ---- per-person data: conversations and preferences (never part of a record transaction) ----
   /** where the person's conversations are kept: the ConversationStore given, or else this window's local store */
@@ -2234,8 +2229,9 @@ export class Store {
     const sess = await settleResult(() => this.services.session.load());
     if (!sess.ok || !sess.value.models.length) return;
     const prefs = this.state.prefs;
-    const model = prefs.model && sess.value.models.some((m) => m.id === prefs.model) ? prefs.model : sess.value.defaultModel;
-    this.set({ ...this.state, user: sess.value.user, models: sess.value.models, model });
+    const sessionDefaultModel = sess.value.defaultModel;
+    const model = preferredModel(prefs, sess.value.models, sessionDefaultModel);
+    this.set({ ...this.state, user: sess.value.user, models: sess.value.models, model, sessionDefaultModel });
   }
   /** why nothing can be changed just now, if it cannot: nobody is signed in to Intelligence */
   readOnly(): string | null { return this.state.signin?.out ? `Sign in to ${SERVICE} to make changes` : null; }

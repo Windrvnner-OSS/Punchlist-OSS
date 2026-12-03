@@ -13,6 +13,15 @@ function withoutRecord<T>(records: Record<string, T>, id: string): Record<string
   return kept;
 }
 
+function targetKind(id: string): RecordKind {
+  if (id.startsWith('q_')) return 'question';
+  if (id.startsWith('f_')) return 'finding';
+  if (id.startsWith('i_')) return 'item';
+  if (id.startsWith('m_')) return 'member';
+  if (/^l_[0-9a-f]{24}$/.test(id)) return 'firmList';
+  return 'deal';
+}
+
 type RecordRead = {
   kind: RecordKind;
   id: string;
@@ -101,6 +110,24 @@ export class PeerReloads {
     if (!read) return false;
     this.applyReloads([read], false);
     return true;
+  }
+
+  /** Read these records again; false when any could not be read. */
+  async reloadTargets(ids: string[]): Promise<boolean> {
+    let all = true;
+    for (const id of ids) {
+      const kind = targetKind(id);
+      if (!(await this.reloadRecord(kind, id))) all = false;
+      if (this.needsTombstone(kind, id) && !(await this.reloadRecord('tombstone', id))) all = false;
+    }
+    return all;
+  }
+
+  private needsTombstone(kind: RecordKind, id: string) {
+    const state = this.context.getState();
+    if (kind !== 'question' && kind !== 'finding' && kind !== 'deal') return false;
+    // A deletion note shares the record's ID. Read only when one is listed or the record has gone.
+    return !!state.tombstones[id] || !state[bucketKey(kind)!][id];
   }
 
   /** Copy each touched bucket at most once per batch. */

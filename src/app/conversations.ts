@@ -9,7 +9,7 @@ import { Ask } from './actions/ask';
 import { CheckAnswer } from './actions/checkAnswer';
 import { checkedOffer } from './answerOffer';
 import type { Store } from './store';
-import { followResearch } from './chatResearch';
+import { followResearch, setResearchSteps } from './chatResearch';
 export { stopAnswer } from './chatResearch';
 import { settled } from './settled';
 import { readPage } from './actions/readCitedPage';
@@ -21,7 +21,6 @@ import { findQuestions } from '../domain/suggest';
 import { wordStartMatcher } from '../domain/words';
 import { proposeQuestion, suggestedFor } from './suggestedQuestion';
 import { FINDING_LINKS, pageOf, withoutMarkers } from '../domain/cite';
-import type { Research } from '../ports';
 import { TITLE_MAX } from './commands/findings';
 import { chipsSendable, dealCopied, filesSendable } from './attachments';
 import { isText, keptDrafts } from './keptText';
@@ -287,10 +286,10 @@ export async function retry(store: Store, scope: Scope, messageId: string) {
 
 async function answer(store: Store, scope: Scope, messageId: string, text: string, prior: Message[], attachments: { doc: string; docId: string }[]) {
   const key = convKey(scope); const ai = store.services.ai;
-  // While the chat agent works, its steps so far are asked for and kept for the "Researching" view (option D), by the pending message.
-  const setSteps = (r: Research | null) => store.ui((ui) => { const { [messageId]: _was, ...rest } = ui.researching; return { researching: r ? { ...rest, [messageId]: r } : rest }; });
+  // Keep the chat agent's steps by pending message for the Researching view (option D).
   let following = !!ai.research;
-  if (following) void followResearch((id) => ai.research!(id), messageId, () => following, setSteps);
+  if (following) void followResearch((id) => ai.research!(id), messageId, () => following,
+    (research) => setResearchSteps(store, messageId, research));
   const r = await settled(() => Ask.run(store, {
     dealId: dealIdOf(scope),
     findingId: scope.kind === 'finding' ? scope.findingId : undefined,
@@ -301,7 +300,7 @@ async function answer(store: Store, scope: Scope, messageId: string, text: strin
     ...((t) => (t ? { thread: t } : {}))(carriedThread(prior)),
   })).finally(() => {
     following = false;
-    setSteps(null);
+    setResearchSteps(store, messageId, null);
   });
   // apply only to the message this request was made for, if it is still pending
   const stillPending = () => (store.get().threads[key] ?? []).some((m) => m.id === messageId && m.state === 'pending');

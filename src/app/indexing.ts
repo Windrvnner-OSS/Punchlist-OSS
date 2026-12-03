@@ -163,11 +163,21 @@ export function folderProgress(
 type Why = 'away' | 'retry';
 const waiting = (store: Store, dealId: string, why: Why | null) => {
   if ((store.get().ui.indexWaiting[dealId] ?? null) === why) return;
-  store.ui((ui) => { const next = { ...ui.indexWaiting }; if (why) next[dealId] = why; else delete next[dealId]; return { indexWaiting: next }; });
+  store.activity(({ indexWaiting }) => {
+    const next = { ...indexWaiting };
+    if (why) next[dealId] = why;
+    else delete next[dealId];
+    return { indexWaiting: next };
+  });
 };
 const said = (store: Store, dealId: string, why: string | null) => {
   if ((store.get().ui.indexWhy[dealId] ?? null) === why) return;
-  store.ui((ui) => { const next = { ...ui.indexWhy }; if (why) next[dealId] = why; else delete next[dealId]; return { indexWhy: next }; });
+  store.activity(({ indexWhy }) => {
+    const next = { ...indexWhy };
+    if (why) next[dealId] = why;
+    else delete next[dealId];
+    return { indexWhy: next };
+  });
 };
 /** How long to wait before trying again: indexRetryFirst in the control file, then twice as long each time, up to indexRetryMax. */
 export const RETRY = { first: control.timings.indexRetryFirst, max: control.timings.indexRetryMax };   // a copy tests may shorten
@@ -182,7 +192,9 @@ async function sleep(store: Store, dealId: string, ms: number) {
 const away = (kind: string) => kind === 'notFound';
 /** the "Couldn't start indexing" notice showing for each deal, so a second failure replaces it rather than adding another */
 const noticesOf = new WeakMap<Store, Map<string, number>>();
-const stalled = (store: Store, dealId: string, on: boolean) => store.ui((ui) => ({ indexStalled: on ? [...new Set([...ui.indexStalled, dealId])] : ui.indexStalled.filter((x) => x !== dealId) }));
+const stalled = (store: Store, dealId: string, on: boolean) => store.activity(({ indexStalled }) => ({
+  indexStalled: on ? [...new Set([...indexStalled, dealId])] : indexStalled.filter((id) => id !== dealId),
+}));
 
 /** A re-added folder can return to its old row, so select the committed paths by identity. */
 export function indexCommittedFolders(store: Store, dealId: string, paths: string[]) {
