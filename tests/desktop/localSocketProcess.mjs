@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { measureLock } from './localSocketLockProbe.mjs';
 import { connectLocal, listenLocal } from '../../src/host/localSocket';
 import { readFrames, writeFrame, WIRE_VERSION } from '../../src/host/socketFrames';
 
@@ -72,10 +73,14 @@ async function runHost() {
   }
 }
 
-if (barrier) {
-  process.send('paused');
-  await once(process, 'message');
+if (role.startsWith('lock-')) {
+  await measureLock(role, endpoint, barrier);
+} else {
+  if (barrier) {
+    process.send('paused');
+    await once(process, 'message');
+  }
+  if (role === 'host') await runHost();
+  else await runClient();
 }
-if (role === 'host') await runHost();
-else await runClient();
 process.disconnect?.();

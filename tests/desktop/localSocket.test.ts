@@ -53,6 +53,32 @@ function resume(child: ChildProcess): Promise<unknown> {
   return next;
 }
 
+test('a plain Node connect probe and lockfile cannot safely choose a stale owner', async () => {
+  const endpoint = process.platform === 'win32'
+    ? `\\\\.\\pipe\\punchlist-probe-${randomUUID()}`
+    : join(root, 'probe.sock');
+  const lock = join(root, 'probe.lock');
+  const owner = start('lock-owner', endpoint, lock);
+  expect(await message(owner)).toBe('lock held');
+
+  const paused = start('lock-probe', endpoint, lock);
+  expect(await message(paused)).toBe('absent');
+  await stop(paused);
+  expect(await resume(owner)).toBe('listening');
+
+  const live = start('lock-probe', endpoint, lock);
+  expect(await message(live)).toBe('live');
+  await stop(live);
+  await stop(owner);
+
+  const recoverers = [start('lock-probe', endpoint, lock), start('lock-probe', endpoint, lock)];
+  expect(await Promise.all(recoverers.map(message))).toEqual(['absent', 'absent']);
+  for (const recoverer of recoverers) {
+    expect(await resume(recoverer)).toBe('replaced lock');
+  }
+  await Promise.all(recoverers.map(stop));
+}, 20_000);
+
 test('local socket supports two processes, rejects a competing listener and reconnects', async () => {
   const endpoint = process.platform === 'win32'
     ? `\\\\.\\pipe\\punchlist-test-${randomUUID()}`
