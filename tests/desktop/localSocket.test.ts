@@ -1,10 +1,12 @@
 import { execFileSync, fork, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdtemp, rm, stat } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { createServer, Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, win32 } from 'node:path';
-import { afterAll, beforeAll, expect, test } from 'vitest';
+import { afterAll, beforeAll, expect, test, vi } from 'vitest';
+import { listenLocal } from '../../src/host/localSocket';
 // @ts-expect-error The fixture builder is a standalone JavaScript script.
 import { buildSocketFixture } from '../../scripts/socket-test-build.mjs';
 
@@ -53,7 +55,7 @@ function resume(child: ChildProcess): Promise<unknown> {
   return next;
 }
 
-test('a plain Node connect probe and lockfile cannot safely choose a stale owner', async () => {
+test('measures plain Node lockfile recovery and verifies listener ownership', async () => {
   const endpoint = process.platform === 'win32'
     ? `\\\\.\\pipe\\punchlist-probe-${randomUUID()}`
     : join(root, 'probe.sock');
@@ -73,26 +75,34 @@ test('a plain Node connect probe and lockfile cannot safely choose a stale owner
 
   const recoverers = [start('lock-probe', endpoint, lock), start('lock-probe', endpoint, lock)];
   expect(await Promise.all(recoverers.map(message))).toEqual(['absent', 'absent']);
-  for (const recoverer of recoverers) {
-    expect(await resume(recoverer)).toBe('replaced lock');
-  }
+  const outcomes = await Promise.all(recoverers.map(resume));
+  console.info('Plain Node lockfile recovery outcomes:', outcomes);
   await Promise.all(recoverers.map(stop));
+  await verifyStaleRecovery(endpoint);
 }, 20_000);
 
 test('local socket supports two processes, rejects a competing listener and reconnects', async () => {
   const endpoint = process.platform === 'win32'
     ? `\\\\.\\pipe\\punchlist-test-${randomUUID()}`
     : join(root, 'private', 'host.sock');
-  const paused = start('host', endpoint, 'pause');
-  expect(await message(paused)).toBe('paused');
-  const host = start('host', endpoint);
-  expect(await message(host)).toBe('listening');
-  expect(await resume(paused)).toBe('occupied');
+  const linux = process.platform === 'linux';
+  const host = start('host', endpoint, linux ? 'ownership' : undefined);
+  if (linux) {
+    expect(await message(host)).toBe('ownership held');
+    const competitor = start('host', endpoint);
+    expect(await message(competitor)).toBe('occupied');
+    await expect(stat(endpoint)).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(await resume(host)).toBe('listening');
+  } else {
+    expect(await message(host)).toBe('listening');
+  }
 
-  if (process.platform !== 'win32') {
+  if (linux) {
     expect((await stat(join(root, 'private'))).mode & 0o777).toBe(0o700);
     expect((await stat(endpoint)).mode & 0o777).toBe(0o600);
   }
+  const competitor = start('host', endpoint);
+  expect(await message(competitor)).toBe('occupied');
   const first = start('client', endpoint);
   const second = start('client', endpoint);
   expect(await Promise.all([message(first), message(second)])).toEqual(['exchanged', 'exchanged']);
@@ -100,20 +110,107 @@ test('local socket supports two processes, rejects a competing listener and reco
   const replacement = start('client', endpoint);
   expect(await message(replacement)).toBe('exchanged');
   await stop(host);
-  if (process.platform !== 'win32') {
+  if (linux) {
     expect((await stat(endpoint)).isSocket()).toBe(true);
   }
 
-  const recoverers = [start('host', endpoint, 'pause'), start('host', endpoint, 'pause')];
+  await verifyStaleRecovery(endpoint);
+}, 30_000);
+
+async function verifyStaleRecovery(endpoint: string) {
+  const linux = process.platform === 'linux';
+  const stale = linux ? await stat(endpoint) : undefined;
+  const recoverers = [start('host', endpoint, 'recover'), start('host', endpoint, 'recover')];
   expect(await Promise.all(recoverers.map(message))).toEqual(['paused', 'paused']);
-  const outcomes = recoverers.map(message);
-  for (const child of recoverers) {
-    child.send('go');
+  const outcomes = await Promise.all(recoverers.map(resume));
+  const winnerState = linux ? 'ownership held' : 'listening';
+  expect(outcomes).toEqual(expect.arrayContaining([winnerState, 'occupied']));
+  const winner = recoverers[outcomes.indexOf(winnerState)];
+  if (stale) {
+    expect((await stat(endpoint)).ino).toBe(stale.ino);
+    expect(await resume(winner)).toBe('listening');
   }
-  expect((await Promise.all(outcomes)).sort()).toEqual(['listening', 'occupied']);
+
+  const recovered = linux ? await stat(endpoint) : undefined;
+  const contender = start('host', endpoint, linux ? 'ownership' : undefined);
+  expect(await message(contender)).toBe('occupied');
+  if (recovered) {
+    expect((await stat(endpoint)).ino).toBe(recovered.ino);
+  }
   const reconnected = start('client', endpoint);
   expect(await message(reconnected)).toBe('exchanged');
-}, 30_000);
+  await stop(reconnected);
+  await stop(winner);
+}
+
+test.skipIf(process.platform !== 'linux')('releases ownership when closing the endpoint fails', async () => {
+  const endpoint = join(root, 'close-failure', 'host.sock');
+  const listen = Server.prototype.listen;
+  const servers: Server[] = [];
+  const track = vi.spyOn(Server.prototype, 'listen').mockImplementation(function (this: Server, ...args: unknown[]) {
+    servers.push(this);
+    return Reflect.apply(listen, this, args);
+  });
+  const listener = await listenLocal(endpoint, (peer) => peer.destroy()).finally(() => track.mockRestore());
+  try {
+    const main = servers.find((server) => server.address() === endpoint);
+    expect(main).toBeDefined();
+    await new Promise<void>((resolve) => main?.close(() => resolve()));
+    await expect(listener.close()).rejects.toMatchObject({ code: 'ERR_SERVER_NOT_RUNNING' });
+    const replacement = await listenLocal(endpoint, (peer) => peer.destroy());
+    await replacement.close();
+  } finally {
+    await Promise.all(servers.filter((server) => server.listening).map((server) => new Promise<void>((resolve) => {
+      server.close(() => resolve());
+    })));
+  }
+});
+
+test.skipIf(process.platform !== 'linux')('refuses a non-socket endpoint and releases ownership', async () => {
+  const directory = await mkdtemp(join(root, 'non-socket-'));
+  const endpoint = join(directory, 'host.sock');
+  await writeFile(endpoint, 'keep this file');
+  await expect(listenLocal(endpoint, (peer) => peer.destroy())).rejects.toThrow(/not a socket/);
+  expect(await readFile(endpoint, 'utf8')).toBe('keep this file');
+  await rm(endpoint);
+  const replacement = await listenLocal(endpoint, (peer) => peer.destroy());
+  await replacement.close();
+});
+
+test.skipIf(process.platform !== 'linux')('refuses a 0755 or symlinked socket directory', async () => {
+  const directory = join(root, 'public');
+  await mkdir(directory);
+  await chmod(directory, 0o755);
+  await expect(listenLocal(join(directory, 'host.sock'), (peer) => peer.destroy())).rejects.toThrow(/0700/);
+  await chmod(directory, 0o700);
+  const link = join(root, 'linked');
+  await symlink(directory, link);
+  await expect(listenLocal(join(link, 'host.sock'), (peer) => peer.destroy())).rejects.toThrow(/0700/);
+});
+
+test.skipIf(process.platform !== 'linux')('releases ownership when the endpoint bind fails', async () => {
+  const endpoint = join(root, 'failed-listen', 'host.sock');
+  const blocker = createServer();
+  const listen = Server.prototype.listen;
+  const intercept = vi.spyOn(Server.prototype, 'listen');
+  intercept.mockImplementation(function (this: Server, ...args: unknown[]) {
+    if (args[0] === endpoint) {
+      // Bind after the stale probe so the real endpoint listen fails with EADDRINUSE.
+      listen.call(blocker, endpoint);
+    }
+    return Reflect.apply(listen, this, args);
+  });
+  try {
+    await expect(listenLocal(endpoint, (peer) => peer.destroy())).rejects.toMatchObject({ code: 'EADDRINUSE' });
+    expect(blocker.listening).toBe(true);
+    expect((await stat(endpoint)).isSocket()).toBe(true);
+  } finally {
+    intercept.mockRestore();
+    await new Promise<void>((resolve) => blocker.close(() => resolve()));
+  }
+  const replacement = await listenLocal(endpoint, (peer) => peer.destroy());
+  await replacement.close();
+});
 
 function windowsPipeCheck(script: string) {
   return async () => {

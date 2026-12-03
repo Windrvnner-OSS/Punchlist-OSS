@@ -1,6 +1,17 @@
-import { PassThrough } from 'node:stream';
+import { duplexPair, PassThrough } from 'node:stream';
 import { expect, test } from 'vitest';
-import { readFrames, WIRE_VERSION } from '../../src/host/socketFrames';
+import { handshake, readFrames, WIRE_VERSION, writeFrame } from '../../src/host/socketFrames';
+
+test('handshake rejects a different wire version', async () => {
+  const [peer, remote] = duplexPair();
+  try {
+    await writeFrame(remote, { kind: 'hello', version: WIRE_VERSION + 1 });
+    await expect(handshake(peer, readFrames(peer))).rejects.toThrow(/wire version/i);
+  } finally {
+    peer.destroy();
+    remote.destroy();
+  }
+});
 
 test('reads split UTF-8 and coalesced envelopes', async () => {
   const peer = new PassThrough();

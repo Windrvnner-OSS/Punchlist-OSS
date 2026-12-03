@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { Server } from 'node:net';
 import { measureLock } from './localSocketLockProbe.mjs';
 import { connectLocal, listenLocal } from '../../src/host/localSocket';
-import { readFrames, writeFrame, WIRE_VERSION } from '../../src/host/socketFrames';
+import { handshake, readFrames, writeFrame } from '../../src/host/socketFrames';
 
 const [role, endpoint, barrier] = process.argv.slice(2);
-const hello = { kind: 'hello', version: WIRE_VERSION };
 const text = 'é漢🙂'.repeat(162_000);
 assert.ok(Buffer.byteLength(text) >= 1_452_495);
 const storage = Buffer.alloc(10 * 1024 * 1024 + 2);
@@ -14,9 +14,18 @@ for (let index = 0; index < storage.length; index++) {
 }
 const bytes = storage.subarray(1, -1);
 
-async function handshake(peer, frames) {
-  await writeFrame(peer, hello);
-  assert.deepEqual((await frames.next()).value, hello);
+function pauseAfterOwnership() {
+  const listen = Server.prototype.listen;
+  // Delay the callback after the real abstract socket binds, before listenLocal can remove a stale endpoint.
+  Server.prototype.listen = function (address, ready) {
+    if (!address.startsWith('\0')) return listen.call(this, address, ready);
+    Server.prototype.listen = listen;
+    return listen.call(this, address, () => {
+      const resumed = once(process, 'message');
+      process.send('ownership held');
+      void resumed.then(() => ready());
+    });
+  };
 }
 
 async function servePeer(peer) {
@@ -76,9 +85,13 @@ async function runHost() {
 if (role.startsWith('lock-')) {
   await measureLock(role, endpoint, barrier);
 } else {
-  if (barrier) {
+  if (barrier === 'ownership' || (barrier === 'recover' && process.platform === 'linux')) {
+    pauseAfterOwnership();
+  }
+  if (barrier === 'recover') {
+    const resumed = once(process, 'message');
     process.send('paused');
-    await once(process, 'message');
+    await resumed;
   }
   if (role === 'host') await runHost();
   else await runClient();

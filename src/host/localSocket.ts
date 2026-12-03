@@ -70,6 +70,7 @@ export async function listenLocal(endpoint: string, accept: (peer: Duplex) => vo
   await privateDirectory(endpoint);
 
   // #1739: The kernel releases the abstract address on death, so stale cleanup has only one owner.
+  // Another local user can reserve the name first and deny host startup.
   const ownership = createServer((peer) => peer.destroy());
   const path = join(await realpath(dirname(endpoint)), basename(endpoint));
   const key = createHash('sha256').update(path).digest('hex');
@@ -85,8 +86,11 @@ export async function listenLocal(endpoint: string, accept: (peer: Duplex) => vo
   }
   return {
     async close() {
-      await closeServer(server);
-      await closeServer(ownership);
+      try {
+        await closeServer(server);
+      } finally {
+        await closeServer(ownership);
+      }
     },
   };
 }

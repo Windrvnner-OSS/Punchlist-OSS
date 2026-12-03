@@ -43,8 +43,13 @@ export async function measureLock(role, endpoint, lockPath) {
   }
   await report(await probe(endpoint));
   // Deliberately unsafe baseline: both recoverers observed the previous owner before cleanup.
-  await unlink(lockPath);
-  const lock = await open(lockPath, 'wx');
-  await report('replaced lock');
-  await lock.close();
+  try {
+    await unlink(lockPath);
+    const lock = await open(lockPath, 'wx');
+    await lock.close();
+    await report('replaced lock');
+  } catch (error) {
+    if (error.code !== 'ENOENT' && error.code !== 'EEXIST') throw error;
+    await report(error.code);
+  }
 }

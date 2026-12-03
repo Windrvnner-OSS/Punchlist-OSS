@@ -40,6 +40,14 @@ export function writeFrame(peer: Duplex, frame: WireFrame): Promise<void> {
   });
 }
 
+export async function handshake(peer: Duplex, frames: AsyncIterator<WireFrame>): Promise<void> {
+  await writeFrame(peer, { kind: 'hello', version: WIRE_VERSION });
+  const { value, done } = await frames.next();
+  if (done || value.kind !== 'hello' || value.version !== WIRE_VERSION) {
+    throw new Error('Incompatible socket wire version');
+  }
+}
+
 const utf8 = new TextDecoder('utf-8', { fatal: true });
 
 function decode(parts: Buffer[]): WireFrame {
