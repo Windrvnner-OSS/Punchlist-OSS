@@ -502,15 +502,7 @@ export class Store {
     // the same action sent again from where its caller kept it: a key is shared by a caller's actions (one per deal), so the input must match too
     if (opts.idempotencyKey) for (const [id, key] of [...this.unwritten]) { const o = this.state.ops[id]; if (key === opts.idempotencyKey && o?.command === command.name && JSON.stringify(o.input) === JSON.stringify(input)) await this.dropOp(id); }
     this.appendAudit(tx.audit ?? []);
-    if (plan.dealId && (plan.upserts.some((u) => u.kind === 'finding')
-      || plan.removes?.some((r) => r.kind === 'finding'))) {
-      this.track(this.refreshGaps(plan.dealId));
-    }
-    // a response on a question tied to no finding: the backend is told, and works out for itself whether it is new and which findings it could change
-    if (plan.dealId && plan.upserts.some((u) =>
-      u.kind === 'question' && !!(u.record as Question).response?.trim() && !(u.record as Question).linkedFinding)) {
-      this.refreshResponses(plan.dealId);
-    }
+    this.scheduleRefreshesAfterCommit(plan);
     if (this.state.ui.toasts.some((t) => t.sticky && !t.stays)) this.ui((ui) => ({ toasts: ui.toasts.filter((t) => !t.sticky || t.stays) }));
     if (plan.message) { this.lastMessage.set(opId, plan.message); if (this.lastMessage.size > 50) this.lastMessage.delete(this.lastMessage.keys().next().value!); }
     // An Undo offered earlier for a record this change has just removed, or for anything on a deal it has removed, can no
@@ -526,6 +518,19 @@ export class Store {
     if (plan.dealId && plan.indexFolders?.length) indexCommittedFolders(this, plan.dealId, plan.indexFolders);
     this.track(this.pruneJournal());
     return ok({ opId });
+  }
+
+  /** Schedule follow-up checks once the command has committed. */
+  private scheduleRefreshesAfterCommit(plan: Plan) {
+    if (plan.dealId && (plan.upserts.some((u) => u.kind === 'finding')
+      || plan.removes?.some((r) => r.kind === 'finding'))) {
+      this.track(this.refreshGaps(plan.dealId));
+    }
+    // The backend checks whether an unlinked response is new and which findings it could change.
+    if (plan.dealId && plan.upserts.some((u) =>
+      u.kind === 'question' && !!(u.record as Question).response?.trim() && !(u.record as Question).linkedFinding)) {
+      this.refreshResponses(plan.dealId);
+    }
   }
 
   /** Save Undo results for restart. If refused, keep stamping alive until the journal entry is settled. */
