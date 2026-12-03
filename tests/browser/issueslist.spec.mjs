@@ -1,6 +1,7 @@
 // Import an issues list into Findings, at deal scale: 126 findings on the deal and a 164-point list, 23 points
 // repeating a finding and 4 an earlier point. Only those 27 are listed; the rest become findings, and every finding a
 // point is on says "#N on issues list". A list the stand-in reads from a text file is checked end to end too.
+import { waitForKeptImport } from './savedState.mjs';
 import { launchChrome } from './chrome.mjs';
 import { checkRemovalApproval } from './issueslistRemoval.mjs';
 import { checkPastedList } from './issueslistPaste.mjs';
@@ -145,7 +146,9 @@ for (const [w, h, scheme] of [[1280, 736, 'dark'], [1024, 640, 'light']]) {
   say(`with a check mark, choosing another list asks first and the check mark stays (${w})`, swap.ask === 'Choose another list?' && swap.go === 'Choose' && (await page.isChecked('#il-raised .ilr:nth-child(2) input')) && (await page.textContent('#il-line')) === '138 new findings', JSON.stringify(swap));
   // a reload keeps the 164 points as read and the check mark, with no second read
   const model = await page.evaluate(() => window.__issues);   // the stand-in's reading, which the checks after use again
-  await page.reload(); await page.waitForSelector('.flagrow');
+  await waitForKeptImport(page, `issues:${dealId}`, { kept: { size: 1 } });
+  await page.reload();
+  await page.waitForSelector('.flagrow');
   await page.evaluate((x) => { window.__issues = x; }, model); await page.click('#f-more');
   await page.click('#f-import'); await page.waitForSelector('#il-raised');
   const reloaded = { count: await page.textContent('#il-count'), checked: await page.isChecked('#il-raised .ilr:nth-child(2) input'), line: await page.textContent('#il-line') };
