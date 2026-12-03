@@ -7,13 +7,12 @@ vi.mock('../../src/control', async (original) => {
 });
 import { control } from '../../src/control';
 import { Store } from '../../src/app/store';
-import { memRepo, disk, type Disk, type MemRepo } from '../adapters/memRepo';
+import { disk } from '../adapters/memRepo';
 import { MemoryLocal } from '../../src/adapters/local';
-import { mockAi, mockDocuments, mockSession, mockFirstPass , mockAttachedId } from '../../src/adapters/mocks';
+import { mockAi, mockFirstPass, mockAttachedId } from '../../src/adapters/mocks';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateQuestion, SetResponse, UseAsResponse } from '../../src/app/commands/questions';
 import { CreateFinding } from '../../src/app/commands/findings';
-import { csvCodec } from '../../src/adapters/spreadsheet';
 import {
   ask, retry, convKey, conversationDocs, docIndex, suggestions, useAnswer, answerText, askVerdict, type Scope,
 } from '../../src/app/conversations';
@@ -21,30 +20,12 @@ import { MAX_ATTACHED, attachFiles, addToSources } from '../../src/app/attachmen
 import { checkedOffer, runOffer } from '../../src/app/answerOffer';
 import { SetDealMember } from '../../src/app/commands/members';
 import { dealFindings } from '../../src/app/state';
-import { carriedThread } from '../../src/app/threads';
 import type { AiService, DocumentService, LocalStore } from '../../src/ports';
 import { ok, fail } from '../../src/domain/result';
+import { make } from './conversationsKit';
 
-let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 9, 10, 0, 0, t++)).toISOString() };
-let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(seq++).padStart(7, '0')}` };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-function make(over: { ai?: Partial<AiService>; docs?: Partial<DocumentService>; kv?: Disk; local?: LocalStore; repo?: MemRepo } = {}) {
-  const opts = { latency: [0, 0] as [number, number] }; const kv = over.kv ?? disk(); const local = over.local ?? new MemoryLocal();
-  const repo = over.repo ?? memRepo(clock.now, kv);                     // a second window of the same PC shares its store
-  const store = new Store({
-    repo,
-    ai: { ...mockAi(opts, repo), ...over.ai },
-    docs: { ...mockDocuments(opts), ...over.docs },
-    fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) },
-    sheets: csvCodec,
-    session: mockSession(opts),
-    local,
-    clock,
-    ids,
-  });
-  return { store, kv, repo, local };
-}
 async function deal(store: Store, name = 'Datum') { await store.boot(); await store.dispatch(CreateDeal, { name, folders: [] }); const id = Object.values(store.get().deals).find((d) => d.name === `Project ${name}`)!.id; await store.loadDeal(id); return id; }
 
 /** the operating question, and a stand-in model that proposes it under every answer while it is open (#1120) */
@@ -110,55 +91,6 @@ describe('conversations', () => {
     await again.store.boot();
     const saved = again.store.get().threads[convKey(scope)][3].thread;
     expect(saved).toMatchObject({ id: 'conv_1', tokens: 200, questions: ['q_1'], listedHandles: ['doc_unread'] });
-  });
-
-  it('loads every kept message when some threads have malformed listed handles', async () => {
-    const local = new MemoryLocal();
-    const thread = {
-      id: 'conv_1',
-      model: 'standard',
-      tokens: 150,
-      opened: [{ dealId: 'd', docId: 'credit-agreement' }],
-      questions: ['q_covenant'],
-      transcript: 'transcript_1',
-      call: 'call_answer',
-    };
-    const messages = Array.from({ length: 200 }, (_, index) => {
-      const at = new Date(Date.UTC(2026, 10, 9, 10, index)).toISOString();
-      const listedHandles = ['doc_schedule'];
-      return [
-        { id: `q${index}`, role: 'me', text: `What is the lock-up ratio in draft ${index + 1}?`, state: 'done', at },
-        {
-          id: `a${index}`, role: 'ai', text: 'The lock-up ratio is 1.25x.', state: 'done', at,
-          thread: { ...thread, tokens: thread.tokens + index * 100, listedHandles },
-        },
-      ];
-    }).flat();
-    const malformed = new Map<string, unknown>([['a42', null], ['a199', ['doc_schedule', 7]]]);
-    const stored = messages.map((message) => malformed.has(message.id)
-      ? { ...message, thread: { ...message.thread, listedHandles: malformed.get(message.id) } }
-      : message);
-    local.write('threads', { home: stored });
-    const { store } = make({ local });
-    await store.boot();
-    const loaded = store.get().threads.home;
-    const expected = messages.map((message) => {
-      if (!message.thread || !malformed.has(message.id)) return message;
-      const { listedHandles: _, ...keptThread } = message.thread;
-      return { ...message, thread: keptThread };
-    });
-    expect(loaded).toEqual(expected);
-  });
-
-  it('carries on a thread with malformed handles read from a shared conversation log', () => {
-    const thread = {
-      id: 'conv_shared',
-      model: 'standard',
-      tokens: 150,
-      opened: [{ dealId: 'd', docId: 'credit-agreement' }],
-    };
-    const logged = JSON.parse(JSON.stringify({ ...thread, listedHandles: ['doc_schedule', 7] }));
-    expect(carriedThread([{ role: 'ai', state: 'done', thread: logged }])).toEqual(thread);
   });
 
   describe('a conversation saved before threads named opened documents (#1162)', () => {

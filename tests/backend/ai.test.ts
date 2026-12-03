@@ -2,10 +2,10 @@
 import {
   ask, bare, BARE, clock, deal, describing, doc, FA, IM, isFirstTurn, isTurn, Mem, MINUTES, MODEL, OTHER,
   readOrder, searchFor, searching, searchRoomFiller, sentNames, setup, SIDE, TS, val, type Call,
+  flagIds, LOCKUP, LOCKUP_FLAG, numOf, tag, TWELVE, twelve,
 } from './aiKit';
-import { ATTACHED, roomPath } from '../../src/backend/roomPath';
-import { modelThreadSchema } from '../../src/ports/modelThread';
-import { describe, it, expect, vi } from 'vitest';
+import { roomPath } from '../../src/backend/roomPath';
+import { describe, it, expect } from 'vitest';
 
 import { nodeAi, type AiDocs, type Checklist, type UsageEntry } from '../../src/backend/ai';
 import { StandInService, type ConverseInput } from '../../src/backend/service';
@@ -21,22 +21,15 @@ import { hasOffice, soffice } from './officePrerequisites';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { scaleMemoInput } from '../fixtures/memoScale';
 import type { DocRecord } from '../../src/backend/documents';
-import type { Folder } from '../../src/backend/logRepository';
 import { signedOut } from '../../src/backend/signInToken';
 import { SERVICE } from '../../src/control';
-import { tokensOf, tooLong } from '../../src/backend/limits';
 import {
-  qid, LISTED_ID, listedIds, itemsIn, queriedIn, affectedAs, affectedMatching, clauseChanges, wasLines,
-  agentReads, agentFinds, isAgentAsk, type Flags,
+  qid, LISTED_ID, listedIds, itemsIn, affectedAs, affectedMatching, clauseChanges, wasLines,
+  agentReads, agentFinds, isAgentAsk, OK,
   expectAskedAgainNaming,
 } from './reviewKit';
 
 import { wordIndex as makeIndex, countWords } from '../../src/backend/wordIndex';
-/** the id a prompt gave a document, 'doc_?' for one it did not list */
-const tag = (c: Call, d: DocRecord) => {
-  const name = d.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return new RegExp(`^(${LISTED_ID}): (?:.*/)?${name}`, 'm').exec(c.prompt)?.[1] ?? 'doc_?';
-};
 /** what a retry adds to the prompt when a reply named ids it was not given (#1665) */
 const NAMED_UNGIVEN = (...ids: string[]) =>
   `\n\nYour last reply named ${ids.map((id) => `"${id}"`).join(', ')}, which you were not given. `
@@ -47,65 +40,6 @@ const listedOnly = <T extends { doc: string }>(sources: T[]) => sources.filter((
 async function finding(repo: Repository, id: string, title: string, extra: object = {}) { val(await repo.transaction({ writes: [{ kind: 'finding', id, data: { id, dealId: 'd1', title, workstream: 'Legal', status: 'open', body: ['As written. [1]'], sources: [], ...extra }, expectedRev: null }], index: { dealId: 'd1', add: [{ kind: 'finding', id }] } })); }
 
 describe('answers', () => {
-  it('can read an unavailable clean attachment by its shared-path handle', async () => {
-    const attachment = (id: number, name: string, install: string) =>
-      doc(id, name, { folder: ATTACHED, rel: `d1/${install}/file-${id}.pdf` });
-    const blackline = attachment(220, 'SPA (blackline).pdf', 'office');
-    const clean = attachment(221, 'SPA.pdf', 'office');
-    const recs = [blackline, clean, attachment(222, 'SPA.pdf', 'laptop')];
-    let available = false;
-    const s = setup(() => ({ text: '', sources: [] }), { d1: recs }, {
-      docs: {
-        records: () => recs,
-        attachedRoom: () => 'Attachments',
-        wanted: async (_deal, ids) => recs
-          .filter((record) => ids.includes(record.docId) && (available || record !== clean))
-          .map((record) => ({ docId: record.docId, name: record.name, read: () => new Uint8Array() })),
-      },
-      turn: (call, turn) => {
-        if (turn === 1) {
-          available = true;
-          const handle = /clean draft is Attachments\/SPA\.pdf \(id: ([^)]+)\)/.exec(call.prompt)?.[1];
-          return { tool: 'read', docs: [handle ?? 'Attachments/SPA.pdf'] };
-        }
-        return { text: 'Finished.', sources: [] };
-      },
-    });
-    const answer = await s.ai.answer(ask('Read the marked changes', {
-      attachments: [{ doc: blackline.name, docId: blackline.docId }],
-    }));
-    expect(s.turns[0].prompt).toContain(`its clean draft is Attachments/SPA.pdf (id: ${clean.docId})`);
-    expect(s.turns[0].prompt).not.toContain(`${clean.docId}: Attachments/SPA.pdf`);
-    expect(s.turns[1].prompt).toContain(`${clean.docId}: Attachments/SPA.pdf`);
-    expect(answer.ok).toBe(true);
-  });
-
-  it('retries a shared attachment path by handle after search halves its page', async () => {
-    const records = ['office', 'laptop'].map((install, index) =>
-      doc(220 + index, 'SPA.pdf', { folder: ATTACHED, rel: `d1/${install}/file.pdf` }));
-    const s = setup((call) => {
-      if (call.files.length > 1) throw tooLong('one document per call');
-      return { text: '', sources: [] };
-    }, { d1: records }, {
-      turn: (call, turn) => {
-        if (turn === 1) return searchFor('SPA');
-        if (turn === 2) {
-          const handle = /Not opened [^\n]+Attachments\/SPA\.pdf \(id: ([^)]+)\)/.exec(call.prompt)?.[1];
-          return { tool: 'read', docs: [handle ?? 'Attachments/SPA.pdf'] };
-        }
-        return { text: 'Finished.', sources: [] };
-      },
-    });
-    const answer = await s.ai.answer(ask('What does the SPA say?'));
-    expect(s.calls.slice(0, 2).map((call) => call.files.length)).toEqual([2, 1]);
-    const opened = tag(s.calls[1], records[0]);
-    const unread = records.find((record) => record.docId !== opened)!;
-    expect(s.turns[1].prompt).toContain(`Attachments/SPA.pdf (id: ${unread.docId})`);
-    expect(s.turns[2].prompt).toContain(`${unread.docId}: Attachments/SPA.pdf`);
-    expect(s.turns[2].files).toHaveLength(1);
-    expect(answer.ok).toBe(true);
-  });
-
   it('takes pasted questions in a deal with no documents indexed, and says so when a question needs documents', async () => {
     const pasted = ['Is the lock-up ratio 1.2x?', 'Is the lender’s consent needed?'];
     const turn = (c: Call): unknown => (c.prompt.includes('accepted 2') ? { text: 'Took 2.', sources: [] }
@@ -773,41 +707,6 @@ describe('the chat agent', () => {
 });
 
 describe('a kept conversation', () => {
-  it.each(['inline', 'native'] as const)('reuses an unread attachment handle on the next question in %s mode',
-    async (toolCalls) => {
-      const records = ['office', 'laptop'].map((install, index) =>
-        doc(220 + index, 'SPA.pdf', { folder: ATTACHED, rel: `d1/${install}/file.pdf` }));
-      let handle: string | undefined;
-      const s = setup((call) => {
-        if (call.files.length > 1) throw tooLong('one document per call');
-        return { text: '', sources: [] };
-      }, { d1: records }, {
-        talks: true,
-        toolCalls,
-        turn: (call, turn) => {
-          if (turn === 1) return searchFor('SPA');
-          if (turn === 2) {
-            handle = /Not opened [^\n]+Attachments\/SPA\.pdf \(id: ([^)]+)\)/.exec(call.prompt)?.[1];
-            return { text: 'One attachment remains unread.', sources: [] };
-          }
-          if (call.prompt.includes(`${handle}: Attachments/SPA.pdf`)) {
-            return { text: 'I read the other attachment. [1]', sources: [{ doc: handle, page: 1 }] };
-          }
-          return { tool: 'read', docs: [handle] };
-        },
-      });
-      const one = val(await s.ai.answer(ask('What does the SPA say?')));
-      expect(s.calls.slice(0, 2).map((call) => call.files.length)).toEqual([2, 1]);
-      expect(handle).toMatch(/^doc_/);
-      const thread = modelThreadSchema.parse(one.thread);
-      expect(thread.opened.map((doc) => doc.docId)).not.toContain(handle);
-      const reply = await s.ai.answer(ask('Now read the other attachment.', { thread }));
-      expect(s.turns.slice(2).some((call) => call.prompt.includes('which you were not given'))).toBe(false);
-      const two = val(reply);
-      expect(two.thread!.id).toBe(thread.id);
-      expect(two.sources.map((source) => source.docId)).toEqual([handle]);
-    });
-
   /** searches once, then answers; the answer names the turn it came on */
   const twoTurns = (c: Call) => (c.prompt.includes('You searched documents for “ratio”') ? { text: 'It is 1.25x.', sources: [] } : { tool: 'search', what: 'documents', query: 'ratio', notes: 'looking' });
   const reader = (c: Call) => ({
@@ -1387,25 +1286,12 @@ const LIST: Checklist = {
   product: [{ id: 'p1', text: 'Derivatives have been signed off by the directors' }, { id: 'p2', text: ' the lock-up ratio is the same in the  credit agreement and the term sheet ' }, { id: 'b2', text: 'Same id as an earlier item' }, { id: '', text: 'No id' }, { id: 'p3', text: ' ' }],
   sector: [{ id: 's1', text: 'The interconnection permit is in place' }, { id: 's2', text: 'The debt sizing in the model follows the term sheet' }, { id: 's3', text: 'Decommissioning is provided for' }],
 };
-/** A satisfied result that says where, as a real reply must: the first document in the call that has pages, at page 1 (a cell of the first, with only spreadsheets). The fast model's quick look is not asked for a place and gives none. */
-const OK = (c: Call): { result: string; where?: object[] } => {
-  if (!c.prompt.includes('Add "where"')) return { result: 'ok' };
-  const docs = [
-    ...c.prompt.split('\n\nCheck each of these')[0].matchAll(new RegExp(`^(${LISTED_ID}): ([^\\n]*)$`, 'gm')),
-  ];
-  const paged = docs.find((m) => !/\.(xlsx|xlsm|xlsb|xls|ods|csv)\b/i.test(m[2]));
-  return paged ? { result: 'ok', where: [{ doc: paged[1], page: 1, quote: 'As the item requires.' }] } : docs[0] ? { result: 'ok', where: [{ doc: docs[0][1], sheet: 'Sheet1', cell: 'A1' }] } : { result: 'ok' };
-};
 const idOf = (text: string) => [...LIST.broad, ...LIST.product, ...LIST.sector].find((it) => it.text === text)?.id ?? '?';
 /** answer a first-pass call item by item */
 const itemReply = (c: Call, each: (id: string, c: Call) => object | undefined) => ({ items: itemsIn(c).map((it) => { const r = each(idOf(it.text), c); return r ? { id: it.tag, ...r } : null; }).filter(Boolean) });
-/** the stand-in fast agent flags these items (by id) as findings, or gaps, so the standard model settles them */
-const flagIds = (ids: string[], kind: 'finding' | 'gap' = 'finding'): Flags =>
-  (it) => (ids.includes(it.id) ? kind : undefined);
 /** the items `usual` does not answer with a plain ok: the fast agent flags them, the standard model decides */
 const USUAL_FLAGS = flagIds(['b1', 'b3', 'b4', 'p1', 's1', 's2', 's3']);
 const has = (c: Call, d: DocRecord) => tag(c, d) !== 'doc_?';
-const LOCKUP = (c: Call) => ({ result: 'finding', title: 'Lock-up ratio differs between the credit agreement and the term sheet', workstream: 'Legal', body: ['The draft sets it at 1.25x. [1]', 'The term sheet has 1.30x. [2]'], next: 'Confirm with counsel which was agreed.', sources: [{ doc: tag(c, FA), page: 14 }, { doc: tag(c, TS), page: 3 }] });
 const SIZING = (c: Call) => ({ result: 'finding', title: 'Debt sizing in the model departs from the term sheet', workstream: 'Financial', body: ['The model sizes to 1.20x. [1] The term sheet says 1.30x. [2]'], next: '', sources: [{ doc: tag(c, MODEL), cell: 'Debt!B2' }, { doc: tag(c, TS), page: 4 }] });
 /** how the stand-in model reads the standard deal: one clear finding, one that is thin the first time, two gaps, one item that needs a minor document */
 /** the asks to fix a reply of a given kind (the stand-in's unreadable picks are sent back to be fixed too) */
@@ -2446,12 +2332,6 @@ describe('the first pass', () => {
 });
 
 // ── following a change through, and checking everything again ─────────────────────────────────────────────────────────
-const TWELVE: Checklist = { broad: Array.from({ length: 12 }, (_, i) => ({ id: `i${i + 1}`, text: i === 0 ? 'The lock-up ratio is the same in the credit agreement and the term sheet' : `Point ${i + 1} of the finance documents is in order` })), product: [], sector: [] };
-/** the fast agent flags item 1, the lock-up item, so that the standard model raises its finding; the rest pass */
-const LOCKUP_FLAG = flagIds(['i1']);
-const numOf = (text: string) => (/lock-up/.test(text) ? 1 : +/Point (\d+)/.exec(text)![1]);
-/** a first pass that raises the lock-up finding on item 1 and is satisfied on the rest; `say` changes what later calls answer for an item */
-const twelve = (say: (n: number, c: Call) => object | undefined = () => undefined) => (c: Call) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, ...(say(numOf(it.text), c) ?? (numOf(it.text) === 1 ? LOCKUP(c) : OK(c))) })) });
 const question = (repo: Repository, id: string, data: object) => repo.transaction({ writes: [{ kind: 'question', id, data: { id, dealId: 'd1', ...data }, expectedRev: null }], index: { dealId: 'd1', add: [{ kind: 'question', id }] } });
 const findingData = async (repo: Repository, id: string) => (val(await repo.get('finding', id))!.envelope.data as { updated?: boolean; updatedWhy?: string; body: string[]; title: string; status: string; reviewed: unknown });
 
@@ -2559,22 +2439,6 @@ describe('when something changes', () => {
     val(await s.ai.firstPass('d1'));
     expect(s.affectCalls.length - before).toBe(Math.ceil(250 / arrivals));
     describing.arrivals = 100;
-  });
-
-  it('lists arrivals and their attached files by the same displayed path', async () => {
-    const recs = { d1: [FA, TS, IM, MODEL] };
-    const s = setup(twelve(), recs, {
-      flags: LOCKUP_FLAG, checklist: () => TWELVE,
-      describes: true, affects: () => ({ affected: [], descriptions: [] }),
-    });
-    await deal(s.repo);
-    val(await s.ai.firstPass('d1'));
-    const rec = doc(52, 'Side letter.pdf', { folder: ATTACHED, rel: 'd1/arrivals-install/letter.pdf' });
-    recs.d1.push(rec);
-    val(await s.ai.firstPass('d1'));
-    const prompt = s.affectCalls[0].prompt;
-    expect(prompt.match(/Attachments\/Side letter\.pdf/g)).toHaveLength(2);
-    expect(prompt).not.toMatch(/@attachments|d1\/arrivals-install/);
   });
 
   it('one batch of new documents is one question; everything it is said to affect is looked at, by the fast model first; and nothing written sets off more', async () => {
