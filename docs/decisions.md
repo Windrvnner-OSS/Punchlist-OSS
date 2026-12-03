@@ -396,7 +396,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A part of items sent to a model is sized with every id counted as it is written, the documents listed beside it
   included. When new documents arrive, each part of findings and checklist items is sized by the arrivals it lists and
   by a reply naming each item with one arrival; the answers of the parts that came whole are kept when another part
-  cannot be read (#1162).
+  cannot be read (#1162). A recheck includes every arrival named for its target alongside the target’s documents.
 - The agent chooses which documents to read for a finding's recheck, a draft, and the deal memo; no document is picked
   for them by shared words, a shortlist, or a model's pick from a ranking (#1442).
 - The agent uses the latest version of a document unless it is asked for an older one.

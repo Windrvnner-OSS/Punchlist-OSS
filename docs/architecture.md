@@ -242,6 +242,7 @@ The code is in `src/backend/ai.ts`, `agent.ts`, and `lenient.ts`.
   the path a finding's recheck takes); a second round asks the agent again for what the first answer says is still
   needed. A finding's recheck and its reassessment read what the finding cites, the arrivals named for it, and the
   agent's reads. The chat's search reads a page of the agent's own search ranking as it stands.
+  A finding's recheck has no per-target document cap and batches its evidence at `limits.docsPerCall`.
 - **The deal is the retrieval boundary.** A question on a deal reads only that deal's documents.
 - **Nothing unverifiable is passed on.** Replies are read leniently, but a citation is kept only if it names a document that was sent and a page that document has. A source whose quote is found, exactly as written, on its cited page or cell is flagged `quoteConfirmed` (`quoteCheck.ts`, matched by `findQuote`); any other source stays as it is.
 - **Model tiers.** The fast model sorts and the standard model answers. For automated checks, Thorough is a fallback
@@ -273,12 +274,14 @@ The first pass checks a deal's documents against the checklist once the deal's f
 
 The fast model leads every check but a deep one.
 In a first pass, a quick check, or a check of what was left out, the fast model looks at a settled item against
-the documents it was settled on when they can be sent.
+the documents it was settled on when they can be sent. The fast model reads named arrivals with the item's own
+documents, including for an item with no baseline. An item's evidence has no per-target cap. The existing checklist
+read tries the item's documents together and halves the batch on a service refusal.
 The check agent can search for items with no baseline or whose settled documents cannot be sent.
 A look is a `looked` line in the round (`looked` in `rounds.ts`, read through `roundsLook.ts`) with the documents it
-cited, so any PC can settle a flagged item from the log alone.
+cited or was sent directly, so any PC can settle a flagged item from the log alone.
 A new item the look passes is written as a result; a finding or a look that could not tell is flagged, and the standard
-model settles it on the documents the look cited, once every look in the round is in.
+model settles it on the documents from the look, with any named arrivals, once every look in the round is in.
 The standard model also settles a sample of the passes again: a share of them (a tenth, at least five, as shipped, by
 the `limits.samplePercent` and `limits.sampleLeast` values in the control file, written into the round's plan so every
 PC draws with the ones it started with), drawn by hash of the round id and the item so every PC draws the same, and a
