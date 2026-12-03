@@ -26,13 +26,13 @@ import {
   type Known,
 } from '../../src/backend/reports';
 import {
-  room, where, ISSUES, SCOPE, reportId, sortReply, readReply, kit, raisedTitles, all, checklist, recs, script, setupReports,
+  room, where, ISSUES, SCOPE, reportId, sortReply, readReply, kit, raisedTitles, all, checklist, recs, script,
+  setupReports,
 } from './reportsFixtures';
 import { deal, val, Mem, clauseChanges, wasLines, NOT_GIVEN, type Call } from './reviewKit';
 import { reportCandidates } from '../../src/backend/reportsKit';
 import { fromStoreName } from '../../src/backend/storeKeeper';
 import type { Finding } from '../../src/domain/model';
-
 
 describe('reported periods in the findings sweep (#432)', () => {
   const dates = ['2025-01-31', '2025-02-28'];
