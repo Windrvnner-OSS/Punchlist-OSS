@@ -9,6 +9,7 @@ it.each([
   [2, 'duplicate issue'],
   [2, 'title without body'],
   [2, 'unopenable page'],
+  [2, 'moved page'],
   [2, 'reworded copy of another issue'],
   [2, 'complete'],
   [120, 'partial'],
@@ -16,6 +17,7 @@ it.each([
   [120, 'duplicate issue'],
   [120, 'title without body'],
   [120, 'unopenable page'],
+  [120, 'moved page'],
   [120, 'reworded copy of another issue'],
   [120, 'complete'],
 ] as const)('report with %i issues handles a citation correction with %s content', async (count, correction) => {
@@ -51,6 +53,11 @@ it.each([
         { ...issues[1], sources: [{ doc: report.docId, page: 999, quote: exact }] },
         ...issues.slice(2),
       ],
+      'moved page': [
+        corrected,
+        { ...issues[1], sources: [{ doc: report.docId, page: 3, quote: exact }] },
+        ...issues.slice(2),
+      ],
       'reworded copy of another issue': [
         issues[1],
         { ...issues[1], body: [`${issues[1].body[0]} Reworded.`] },
@@ -73,7 +80,7 @@ it.each([
       sources: [expect.objectContaining(correction === 'complete' ? { quote: exact } : { quoteUnconfirmed: true })],
     }),
     ...issues.slice(1).map(({ title, body }) => expect.objectContaining({
-      title, body, sources: [expect.objectContaining({ quote: exact })],
+      title, body, sources: [expect.objectContaining({ quote: exact, loc: 'p. 2' })],
     })),
   ]));
   expect(reads).toHaveLength(2);

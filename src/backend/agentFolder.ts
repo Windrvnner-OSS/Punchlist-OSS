@@ -3,10 +3,10 @@
  * time on the fast model, a few batches at once, the most important first. The whole folder is read, never part of it
  *, and a large one only once the person has agreed.
  */
-import { checkPassageCitations } from './quoteCheck';
+import { checkPassageCitations, completePassages } from './quoteCheck';
 import { withoutAbsentMarkers } from '../domain/cite';
 import { control } from '../control';
-import { prose } from './lenient';
+import { PARAGRAPH_SEAM, prose } from './lenient';
 import { fitFolderPresentation, type FolderFinding } from './agentFolderResult';
 import type { AgentRun } from './agentRun';
 import { cites, dealDocKey, foundAt, withPlaces } from './agentRun';
@@ -360,11 +360,12 @@ class FolderPass {
     const listed = this.run.handlesInListing(listing);
     const unusable = docsUnusable(got, this.run.spansDeals, BATCH_KEYS, kit.where, shown, [], listed);
     const ask = { kind: 'folder', model: this.fast, system: kit.rules, files, prompt, unusable };
-    const citations = async (reply: Record<string, unknown>) => {
-      const fitted = await kit.fit(prose(reply.text).join(' '), reply.sources as Cited[], got, true);
-      return checkPassageCitations(reply, fitted);
-    };
-    return { got, reply: await kit.askJson(ask, BATCH_KEYS, '{"text": "…", "sources": […]}', citations) };
+    const fitted = (reply: Record<string, unknown>) =>
+      kit.fit(prose(reply.text).join(PARAGRAPH_SEAM), reply.sources as Cited[], got, true);
+    const citations = async (reply: Record<string, unknown>) => checkPassageCitations(reply, await fitted(reply));
+    const complete = completePassages(fitted);
+    const reply = await kit.askJson(ask, BATCH_KEYS, '{"text": "…", "sources": […]}', citations, complete);
+    return { got, reply };
   }
 
   private startPart(batch: Batch, outcome: BatchOutcome): BatchReading {

@@ -283,11 +283,11 @@ The code is in `src/backend/ai.ts`, `agent.ts`, and `lenient.ts`.
   A blackline reading also requires a quote and is exempt from matching.
   A reply that fails the citation checks goes through the existing send-back (`answerProblem`). If it still fails,
   its text is kept and a missing quote or a flagged mismatch gets `quoteUnconfirmed`.
-  A correction to a memo, reassessment, or chat answer keeps each paragraph's placed citations at the same position.
-  A checklist correction keeps each item's placed citations by item ID. A correction may add places. If a correction
-  loses a place, the readable paragraph reply or checklist item is kept with its failing sources flagged.
-  Report issue corrections retain issues by finding ID, matching body, or unique title. Draft corrections retain
-  reused responses by ID.
+  A correction to a memo, reassessment, chat answer, or search or folder helper reply keeps each paragraph's placed
+  citations at the same position. A checklist correction keeps each item's placed citations by item ID.
+  Report corrections match written, covered, and still-raised issues by finding ID, matching body, or unique title,
+  and keep each matched issue's placed citations. A correction may add places. If a correction loses a place, the
+  readable original is kept with its failing sources flagged. Draft corrections retain reused responses by ID.
 - **Model tiers.** The fast model sorts and the standard model answers. For automated checks, Thorough is a fallback
   after Standard fails twice. Chat can use Thorough if it is enabled in the picker.
 - **Earlier responses for a draft** are found by the chat agent's own loop (below), run on the fast model with a kit that holds only the questions a draft may reuse (Answered or Closed, with a response, not the one being drafted) and no documents. It searches the Q&A log with its own words and answers with the ids of the questions that already ask what this one asks, one to a line, or "None.". An answer given before a completed search, or in any other form (words around the ids, a question number, an id of a question it was not given), is asked again like an empty reply, and fails the draft when every try does the same; the ids it names are kept as written, never read back from their numbers. A draft with no such question makes no call, and a run that fails or runs out of turns fails the draft, so a draft is never made without a search that could not be completed (#1571).

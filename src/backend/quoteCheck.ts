@@ -1,10 +1,10 @@
 /** Check citations by document kind while preserving their original quoted text. */
-import { findQuote, sentenceProblems } from '../domain/cite';
+import { findQuote, keepsPlaces, sentenceProblems } from '../domain/cite';
 import { cellPlace } from '../domain/sheets';
 import type { Source } from '../domain/model';
 import { asData } from './documentData';
 import type { Cited, FittedAnswer, Sent } from './agentKit';
-import { PARAGRAPH_SEAM } from './lenient';
+import { PARAGRAPH_SEAM, prose } from './lenient';
 import { usesWordQuoteText, WORD_XML } from './officeText';
 
 /** How a citation’s document, page, or cell text is read (`AiDocs.pageText`). */
@@ -55,6 +55,17 @@ export async function checkPassageCitations(reply: Record<string, unknown>, fitt
   const problem = await answerProblem(text, sources, unplaced);
   const foundNothing = reply.text === '' && Array.isArray(reply.sources) && reply.sources.length === 0;
   return { problem, usable: !!text.trim() || foundNothing };
+}
+
+/** A helper correction keeps each fitted passage and the places it cites. */
+export function completePassages(fit: (reply: Record<string, unknown>) => Promise<FittedAnswer>) {
+  const fitted = async (reply: Record<string, unknown>) => {
+    const { text, sources } = await fit(reply);
+    const paragraphs = prose(text.split(PARAGRAPH_SEAM).flatMap((passage) => passage.split(/\n\s*\n/)));
+    return { paragraphs, sources };
+  };
+  return async (original: Record<string, unknown>, corrected: Record<string, unknown>) =>
+    keepsPlaces(await fitted(original), await fitted(corrected));
 }
 
 /** A satisfied item's stored places that are still among the deal's documents, each with its document's name. */

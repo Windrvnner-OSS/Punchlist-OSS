@@ -149,6 +149,45 @@ it.each([
   expect(turns.at(-1)?.prompt).toContain('p. 1');
 });
 
+const helperCorrections = (['search', 'folder'] as const).flatMap((site) =>
+  [2, 120].flatMap((count) => (['omitted passage', 'dropped place'] as const).map((change) => ({
+    site, count, change,
+  }))));
+
+it.each(helperCorrections)('$site keeps $count passages after a correction with $change', async ({
+  site, count, change,
+}) => {
+  const folder = { ...CREDIT, rel: 'Debt/Credit Agreement.docx' };
+  const text = Array.from({ length: count }, (_, index) => `Passage ${index + 1} describes the margin. [1]`);
+  text[1] = `${invented} [1] [2]`;
+  const original = {
+    text: text.join('\n\n'),
+    sources: [source(invented), { ...source(exact), page: 2 }],
+  };
+  const correctedText = [...text];
+  if (change === 'omitted passage') correctedText.shift();
+  else correctedText[1] = `${invented} [1]`;
+  const corrected = {
+    text: correctedText.join('\n\n'),
+    sources: change === 'omitted passage' ? [source(exact), { ...source(exact), page: 2 }] : [source(exact)],
+  };
+  let reads = 0;
+  const s = setup((call) => {
+    if (call.prompt.includes('Find what ')) return ++reads === 1 ? original : corrected;
+    if (call.prompt.includes('This is turn 1 of')) {
+      return site === 'search' ? { tool: 'search', what: 'documents', query: 'margin' }
+        : { tool: 'folder', folder: 'Debt', lookFor: 'margin' };
+    }
+    return { text: missing, sources: [] };
+  }, { d1: [folder] }, { pageText });
+  await deal(s.repo);
+  val(await s.ai.answer(ask(message)));
+  expect(reads).toBe(2);
+  const lastTurn = s.calls.filter(({ prompt }) => !prompt.includes('Find what ')).at(-1)?.prompt;
+  expect(lastTurn).toContain('Passage 1 describes the margin.');
+  expect(lastTurn).toContain('p. 2');
+});
+
 it('sends back the memo write-up without adding a new retry path', async () => {
   const calls: Call[] = [];
   const s = setup((call) => {
@@ -350,6 +389,7 @@ it.each(['no issues list', 'no supported issue', 'no issue body'] as const)(
 it.each([
   ['retained', 120],
   ['dropped', 1],
+  ['expanded', 2],
 ] as const)('sends back written and covered report issues with a covered row %s', async (coveredRow, count) => {
   const report = doc(201, 'Independent Engineer Report.pdf');
   const calls: Call[] = [];
@@ -368,10 +408,13 @@ it.each([
       body: [first ? bad : good],
       sources: cite(first ? '' : exact),
     }));
+    const pages = coveredRow === 'expanded' ? (first ? [[3], [30]] : [[3, 30], [3]])
+      : first ? [[3], [30]] : [[3]];
     const covered = coveredRow === 'retained'
       ? [{ covered: 'f_1', sources: [...cite(''), { doc: report.docId, page: 999, quote: exact }] }]
-      : (first ? [3, 30] : [3]).map((page) => ({
-        covered: 'f_1', sources: [{ doc: report.docId, page, quote: exact }],
+      : pages.map((locations) => ({
+        covered: 'f_1',
+        sources: locations.map((page) => ({ doc: report.docId, page, quote: exact })),
       }));
     return JSON.stringify({ advisor: 'Independent engineer', issues: [...issues, ...covered] });
   };
@@ -393,10 +436,12 @@ it.each([
     ] });
     return;
   }
-  expect(calls[1].prompt).toContain('Issue 121: Source 1');
-  expect(calls[1].prompt).toContain('Source 2 needs a valid document and page or cell.');
   expect(rows.filter((row) => (row.envelope.data as { body: string[] }).body[0] === good)).toHaveLength(count);
-  expect(existing?.envelope.data).toMatchObject({ sources: [{ quote: exact }, { quoteUnconfirmed: true }] });
+  if (coveredRow === 'retained') {
+    expect(calls[1].prompt).toContain('Issue 121: Source 1');
+    expect(calls[1].prompt).toContain('Source 2 needs a valid document and page or cell.');
+    expect(existing?.envelope.data).toMatchObject({ sources: [{ quote: exact }, { quoteUnconfirmed: true }] });
+  }
 });
 
 

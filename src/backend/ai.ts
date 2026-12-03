@@ -78,7 +78,7 @@ import { tokens, fold, indexWords } from './words';
 import type { WordIndex } from './wordIndex';
 import { SENTENCE_CITATIONS } from './agentPrompts';
 import {
-  answerProblem, checkPassageCitations, confirming, placesNamed, quoteFields, type CitationCheck,
+  answerProblem, checkPassageCitations, completePassages, confirming, placesNamed, quoteFields, type CitationCheck,
 } from './quoteCheck';
 import { families, type Draft } from './families';
 import { ATTACHED, folderReadDeals, foldersNamed, roomPath, shownPath } from './roomPath';
@@ -1735,8 +1735,8 @@ export function nodeAi(o: AiOptions) {
     },
     cleanDrafts: cleanDraftsOf, rules: RULES,
     now: () => Date.now(),
-    askJson: (input, keys, shape, citations) => citations
-      ? askSentBack(input, keys, () => true, '', shape, citations)
+    askJson: (input, keys, shape, citations, complete) => citations
+      ? askSentBack(input, keys, () => true, '', shape, citations, complete)
       : askJson(input, keys, shape),
     folder: (deals, said, what) => folderList(deals, said, what),
     // a chat is one conversation on a service that keeps them (decisions: Long conversations); its transcript, at a compaction, is a file of its own, which the store's upkeep never touches (storeKeeper.ts)
@@ -1909,12 +1909,10 @@ export function nodeAi(o: AiOptions) {
     const { kind, again, keys, shape } = asking;
     const input = { kind, model: asking.using, system: RULES, files, prompt, unusable };
     if (kind === 'search') {
-      const citations: CitationCheck = async (reply) => {
-        const text = prose(reply.text).join(PARAGRAPH_SEAM);
-        const fitted = await fitConfirmed(text, reply.sources as Cited[], sent, asking.deals.length > 1);
-        return checkPassageCitations(reply, fitted);
-      };
-      return askSentBack(input, keys, () => true, '', shape, citations);
+      const fitted = (reply: Record<string, unknown>) =>
+        fitConfirmed(prose(reply.text).join(PARAGRAPH_SEAM), reply.sources as Cited[], sent, asking.deals.length > 1);
+      const citations: CitationCheck = async (reply) => checkPassageCitations(reply, await fitted(reply));
+      return askSentBack(input, keys, () => true, '', shape, citations, completePassages(fitted));
     }
     const reply = await askJson(input, keys, shape);
     if (!again || !asking.canRetry) return reply;

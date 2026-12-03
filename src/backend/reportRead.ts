@@ -6,6 +6,7 @@ import { SENTENCE_CITATIONS } from './agentPrompts';
 import { answerProblem } from './quoteCheck';
 import type { DocRecord } from './documents';
 import type { Cited } from './agent';
+import { keepsSourcePlaces } from '../domain/cite';
 import type { Source } from '../domain/model';
 import { asData } from './documentData';
 import { overlongText } from './overlongText';
@@ -258,7 +259,7 @@ export const knownUnusable = (known: Known[], keys: string[]) => (text: string) 
   return unknownValuesReason(named, ids);
 };
 
-type KeptIssue = { link?: string; title?: string; body?: string };
+type KeptIssue = { link?: string; title?: string; body?: string; sources: Source[] };
 
 /**
  * The usable issues of a reply: a covered or still-raised one is named by its finding, a written one by its title and
@@ -268,10 +269,12 @@ async function usableIssues(r: ReportRead, known: Known[], reply: Record<string,
   const kept: KeptIssue[] = [];
   for (const row of listOf(reply.issues).filter(isObject)) {
     const issue = r.issueOf(row, known);
-    if (issue.kind === 'still') kept.push({ link: `still:${issue.id}` });
-    else if (issue.kind === 'covered') kept.push({ link: `covered:${issue.finding.id}` });
-    else if (issue.kind === 'written' && (await r.fitWritten(row, issue.body))) {
-      kept.push({ title: issue.title, body: issue.body });
+    if (issue.kind === 'still') kept.push({ link: `still:${issue.id}`, sources: await r.placed(row) });
+    else if (issue.kind === 'covered') {
+      kept.push({ link: `covered:${issue.finding.id}`, sources: await r.placed(row) });
+    } else if (issue.kind === 'written') {
+      const fitted = await r.fitWritten(row, issue.body);
+      if (fitted) kept.push({ title: issue.title, body: issue.body, sources: fitted.sources });
     }
   }
   return kept;
@@ -281,8 +284,33 @@ async function usableIssues(r: ReportRead, known: Known[], reply: Record<string,
  * The correction entry that carries an original one: the same finding, or a written one with its body, or with its
  * title when that title names no other original issue (shared titles cannot tell two issues apart).
  */
-const carries = (was: KeptIssue, now: KeptIssue, titleIsUnique: boolean) =>
-  was.link ? was.link === now.link : !now.link && (was.body === now.body || (titleIsUnique && was.title === now.title));
+function carries(was: KeptIssue, now: KeptIssue, titleIsUnique: boolean): boolean {
+  const sameIssue = was.link ? was.link === now.link
+    : !now.link && (was.body === now.body || (titleIsUnique && was.title === now.title));
+  return sameIssue && keepsSourcePlaces(was.sources, now.sources);
+}
+
+/** Match each original to a distinct correction, moving a prior match when an issue has several candidates. */
+function allIssuesCarried(original: KeptIssue[], corrected: KeptIssue[]): boolean {
+  const candidates = original.map((issue) => {
+    const unique = original.filter(({ title }) => title === issue.title).length === 1;
+    return corrected.flatMap((now, index) => carries(issue, now, unique) ? [index] : []);
+  });
+  const matched = new Map<number, number>();
+  const assign = (issue: number, visited: Set<number>): boolean => {
+    for (const candidate of candidates[issue]) {
+      if (visited.has(candidate)) continue;
+      visited.add(candidate);
+      const previous = matched.get(candidate);
+      if (previous === undefined || assign(previous, visited)) {
+        matched.set(candidate, issue);
+        return true;
+      }
+    }
+    return false;
+  };
+  return candidates.every((_options, issue) => assign(issue, new Set()));
+}
 
 /**
  * A citation correction replaces the readable report reply only if each usable issue of that reply is carried by its
@@ -291,16 +319,9 @@ const carries = (was: KeptIssue, now: KeptIssue, titleIsUnique: boolean) =>
  */
 function completeIssues(r: ReportRead, known: Known[]) {
   return async (original: Record<string, unknown>, corrected: Record<string, unknown>): Promise<boolean> => {
-    const spare = await usableIssues(r, known, corrected);
     const was = await usableIssues(r, known, original);
-    const titles = was.map((issue) => issue.title);
-    for (const issue of was) {
-      const unique = titles.filter((title) => title === issue.title).length === 1;
-      const at = spare.findIndex((now) => carries(issue, now, unique));
-      if (at < 0) return false;
-      spare.splice(at, 1);
-    }
-    return true;
+    const now = await usableIssues(r, known, corrected);
+    return allIssuesCarried(was, now);
   };
 }
 

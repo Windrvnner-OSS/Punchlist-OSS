@@ -8,6 +8,7 @@ import type { QaRecord } from './qaRow';
 import type { ChangeShare } from './limits';
 import type { TreeKit } from './agentTreeKit';
 import type { CitationCheck } from './quoteCheck';
+import type { SendBack } from './reportTypes';
 
 /** a document a model was given, cited by its id (recordIds.ts `docHandle`, #1162) */
 export interface Sent { dealId: string; rec: DocRecord }
@@ -64,7 +65,7 @@ export interface AgentKit {
    * fails.
    */
   askJson(
-    input: Ask, keys: string[], shape: string, citations?: CitationCheck,
+    input: Ask, keys: string[], shape: string, citations?: CitationCheck, complete?: SendBack['complete'],
   ): Promise<Record<string, unknown> | null>;
   records(dealId: string): DocRecord[];
   /**
