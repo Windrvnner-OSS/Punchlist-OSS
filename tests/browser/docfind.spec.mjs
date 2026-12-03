@@ -28,8 +28,11 @@ const waitCount = (page, text) => page.waitForFunction(
   const { ctx, page } = await openSource(browser, { bytes: THREE, quote: 'Cash sweep' });
   await page.keyboard.press('Control+f');
   await page.waitForSelector('.docfind #doc-find');
-  const focused = await page.waitForSelector('#doc-find:focus', { timeout: 15000 }).then(() => true, () => false);
+  const focused = await page.waitForFunction(() => document.activeElement?.id === 'doc-find', null, { timeout: 3000 })
+    .then(() => true, () => false);
   say('Ctrl F opens find with the cursor in its field', focused);
+  // later typing waits for focus itself, so a slow first focus is reported once and does not cascade
+  await page.waitForSelector('.docfind #doc-find:focus', { timeout: 45000 });
   await page.keyboard.type('cash');
   await waitCount(page, '1 of 3');
   say('every page is searched: three matches, the first on the page shown', (await count(page)) === '1 of 3');
