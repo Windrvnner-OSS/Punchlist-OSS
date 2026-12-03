@@ -12,6 +12,8 @@ import { buildSocketFixture } from '../../scripts/socket-test-build.mjs';
 
 let root: string;
 const children = new Set<ChildProcess>();
+// A fixture's standard error, so a failed process explains itself in the test report.
+const errors = new WeakMap<ChildProcess, string>();
 
 beforeAll(async () => {
   root = await mkdtemp(join(tmpdir(), 'pl-socket-'));
@@ -25,7 +27,9 @@ afterAll(async () => {
 
 function start(role: string, endpoint: string, barrier?: string) {
   const args = barrier ? [role, endpoint, barrier] : [role, endpoint];
-  const child = fork(join(root, 'build', 'localSocketProcess.mjs'), args, { execArgv: [] });
+  const child = fork(join(root, 'build', 'localSocketProcess.mjs'), args, { execArgv: [], silent: true });
+  errors.set(child, '');
+  child.stderr?.on('data', (chunk) => errors.set(child, errors.get(child) + String(chunk)));
   children.add(child);
   child.once('exit', () => children.delete(child));
   return child;
@@ -33,7 +37,9 @@ function start(role: string, endpoint: string, barrier?: string) {
 
 function message(child: ChildProcess): Promise<unknown> {
   return new Promise((resolve, reject) => {
-    const exited = (code: number | null) => reject(new Error(`Socket fixture exited: ${code}`));
+    const exited = (code: number | null) => {
+      reject(new Error(`Socket fixture exited: ${code}\n${errors.get(child) ?? ''}`));
+    };
     child.once('exit', exited);
     child.once('message', (value: unknown) => {
       child.off('exit', exited);

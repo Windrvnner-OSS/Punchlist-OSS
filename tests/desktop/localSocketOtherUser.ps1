@@ -2,7 +2,8 @@ param([Parameter(Mandatory = $true)][ValidatePattern('^[a-zA-Z0-9-]+$')][string]
 
 $ErrorActionPreference = 'Stop'
 $user = "pl-" + [Guid]::NewGuid().ToString('N').Substring(0, 12)
-$plain = "aA1!" + [Guid]::NewGuid().ToString('N')
+# net user asks for confirmation of a password longer than 14 characters.
+$plain = "aA1!" + [Guid]::NewGuid().ToString('N').Substring(0, 10)
 $password = [System.Security.SecureString]::new()
 foreach ($character in $plain.ToCharArray()) { $password.AppendChar($character) }
 $credential = [PSCredential]::new("$env:COMPUTERNAME\$user", $password)
