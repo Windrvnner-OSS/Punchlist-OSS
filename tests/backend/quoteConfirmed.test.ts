@@ -78,9 +78,11 @@ describe('an answer citing a quote', () => {
   });
 });
 
-it.each(['ppt', 'pptx'])('leaves a present PowerPoint quote unchecked on a miss in .%s', async (extension) => {
+it.each(['ppt', 'pptx'])('keeps present PowerPoint quotes unchecked in .%s', async (extension) => {
   const rows = await run('The margin is SOFR + 2.5%.', 'not there', async () => PAGE, doc(1, `Deck.${extension}`));
-  expect(rows[0].sources?.[0].quoteConfirmed).toBe(true);
-  expect(rows[1].sources?.[0]).toMatchObject({ quote: 'not there' });
+  expect(rows[0].sources?.[0].quoteConfirmed).toBeUndefined();
+  expect(rows[0].sources?.[0].quoteUnconfirmed).toBeUndefined();
+  expect(rows[1].sources?.[0]).toMatchObject({ quote: 'not there', loc: 'p. 1' });
+  expect(rows[1].sources?.[0].quoteConfirmed).toBeUndefined();
   expect(rows[1].sources?.[0].quoteUnconfirmed).toBeUndefined();
 });

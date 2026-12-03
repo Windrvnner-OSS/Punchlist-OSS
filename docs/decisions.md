@@ -188,7 +188,10 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   or is labelled `[absent]`.
 - Word (.docx, .docm) quotes are matched word for word against the file's own text. The control-file switch
   `quotes.wordText` can use the shown page instead. Spreadsheet quotes are matched against the cell.
-- PDF quotes are never matched because text extraction from a PDF is unreliable.
+- PDF and PowerPoint citations require a quote and an existing page. Their quotes are never matched because both
+  use PDF text extraction.
+- A blackline reading requires a quote. A missing quote is marked unconfirmed, and a present quote is exempt
+  from matching.
 - A reply that fails these checks goes through the existing send-back. If it still fails, its text is kept and
   the source is marked unconfirmed.
 - A question can be linked to a checklist item, and **Add All Unresolved to Q&A…** offers one for each gap or open finding that has none. Closing settled questions is offered (**Close This Question**) but never done by the app (#2).

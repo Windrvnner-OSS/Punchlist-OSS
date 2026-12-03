@@ -270,11 +270,12 @@ The code is in `src/backend/ai.ts`, `agent.ts`, and `lenient.ts`.
   a citation with a document, an existing page or a spreadsheet cell, and a quote, or in `[absent]`
   (`sentenceProblems`). The quote check (`quoteCheck.ts`) matches Word (.docx, .docm) quotes word for word
   against the file's own text, or against the shown page when the control-file switch `quotes.wordText` is `pdf`.
-  Spreadsheet quotes are matched against the cell. PDF quotes are never matched because PDF text extraction is
-  unreliable. PowerPoint, .doc and .rtf quotes are checked against the shown page. A match gets `quoteConfirmed`,
-  and a mismatch in those formats leaves the quote unchecked. A reply that fails the citation checks goes through
-  the existing send-back (`answerProblem`). If it still fails, its text is kept and the source gets
-  `quoteUnconfirmed`.
+  Spreadsheet quotes are matched against the cell. PDF and PowerPoint citations require a quote and an existing page.
+  Their quotes are never matched because both use PDF text extraction. Quotes from .doc and .rtf are checked against
+  the shown page. A match gets `quoteConfirmed`, and a mismatch in those two formats leaves the quote unchecked.
+  A blackline reading also requires a quote and is exempt from matching.
+  A reply that fails the citation checks goes through the existing send-back (`answerProblem`). If it still fails,
+  its text is kept and a missing quote or a flagged mismatch gets `quoteUnconfirmed`.
 - **Model tiers.** The fast model sorts and the standard model answers. For automated checks, Thorough is a fallback
   after Standard fails twice. Chat can use Thorough if it is enabled in the picker.
 - **Earlier responses for a draft** are found by the chat agent's own loop (below), run on the fast model with a kit that holds only the questions a draft may reuse (Answered or Closed, with a response, not the one being drafted) and no documents. It searches the Q&A log with its own words and answers with the ids of the questions that already ask what this one asks, one to a line, or "None.". An answer given before a completed search, or in any other form (words around the ids, a question number, an id of a question it was not given), is asked again like an empty reply, and fails the draft when every try does the same; the ids it names are kept as written, never read back from their numbers. A draft with no such question makes no call, and a run that fails or runs out of turns fails the draft, so a draft is never made without a search that could not be completed (#1571).

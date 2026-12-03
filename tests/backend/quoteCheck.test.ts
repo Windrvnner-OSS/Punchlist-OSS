@@ -5,7 +5,7 @@ import { Source } from '../../src/domain/model';
 
 const page = (doc: number, n: number) => `Document ${doc}, page ${n}: the lender may accrue interest at SOFR + ${n}%.`;
 const source = (doc: number, n: number, extra: Partial<Source> = {}): Source =>
-  ({ doc: `Doc ${doc}.pptx`, docId: `doc_${doc}`, loc: `p. ${n}`, quote: `interest at SOFR + ${n}%`, ...extra });
+  ({ doc: `Doc ${doc}.doc`, docId: `doc_${doc}`, loc: `p. ${n}`, quote: `interest at SOFR + ${n}%`, ...extra });
 const reads = () => {
   const asked: string[] = [];
   const pageText = async (dealId: string, docId: string, loc: string) => {
@@ -22,11 +22,6 @@ describe('confirmQuotes', () => {
     const [found] = await confirmQuotes([source(1, 2)], 'd1', pageText);
     expect(found).toEqual({ ...source(1, 2), quoteConfirmed: true });
   });
-  it('keeps a PowerPoint citation unchanged when its quote is missing from the cited page', async () => {
-    const { pageText } = reads();
-    const citation = source(1, 2, { loc: 'p. 3' });
-    expect(await confirmQuotes([citation], 'd1', pageText)).toEqual([citation]);
-  });
   it('flags missing and blank quotes, leaving blackline readings and unreadable pages unchecked', async () => {
     const { pageText } = reads();
     const none = await confirmQuotes([
@@ -37,18 +32,35 @@ describe('confirmQuotes', () => {
     ], 'd1', pageText);
     expect(none.map((s) => s.quoteUnconfirmed)).toEqual([true, true, undefined, undefined]);
   });
-  it('checks only quote presence for a PDF without reading its text', async () => {
+  it('flags a blackline reading with no quote without reading its text', async () => {
     const { asked, pageText } = reads();
-    const present = source(1, 2, { doc: 'Agreement.PDF' });
-    const missing = { ...present, quote: undefined };
+    const present = source(1, 2, { doc: 'Blackline.docx', reading: true });
     const blank = { ...present, quote: '  ' };
-    expect(await confirmQuotes([present, missing, blank], 'd1', pageText)).toEqual([
+    const missing = { ...present, quote: undefined };
+    expect(await confirmQuotes([present, blank, missing], 'd1', pageText)).toEqual([
       present,
-      { ...missing, quoteUnconfirmed: true },
       { ...blank, quoteUnconfirmed: true },
+      { ...missing, quoteUnconfirmed: true },
     ]);
     expect(asked).toEqual([]);
   });
+  it.each(['PDF', 'ppt', 'pptx', 'pptm', 'pps', 'ppsx'])(
+    'checks only quote presence for .%s without reading its text',
+    async (extension) => {
+      const { asked, pageText } = reads();
+      const present = source(1, 2, { doc: `Agreement.${extension}` });
+      const mismatch = { ...present, quote: 'not there' };
+      const missing = { ...present, quote: undefined };
+      const blank = { ...present, quote: '  ' };
+      expect(await confirmQuotes([present, mismatch, missing, blank], 'd1', pageText)).toEqual([
+        present,
+        mismatch,
+        { ...missing, quoteUnconfirmed: true },
+        { ...blank, quoteUnconfirmed: true },
+      ]);
+      expect(asked).toEqual([]);
+    },
+  );
   it.each(['doc', 'rtf'])('keeps the converted page match for .%s', async (extension) => {
     const { pageText } = reads();
     const present = source(1, 2, { doc: `Agreement.${extension}` });

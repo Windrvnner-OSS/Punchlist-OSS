@@ -73,7 +73,7 @@ function withQuoteResult(source: Source, confirmed: boolean): Source {
   return confirmed ? { ...citation, quoteConfirmed: true } : { ...citation, quoteUnconfirmed: true };
 }
 
-/** Match readable Word, converted pages, or cells. PDF citations need only the presence of a quote. */
+/** Check quote presence before matching the formats whose text is checked. */
 export async function confirmQuotes(sources: Source[], dealId: string, pageText?: PageText): Promise<Source[]> {
   const texts = new Map<string, Promise<string | null>>();
   const textOf = (source: Source, read: PageText) => {
@@ -85,9 +85,8 @@ export async function confirmQuotes(sources: Source[], dealId: string, pageText?
     return texts.get(key)!;
   };
   const check = async (source: Source): Promise<Source> => {
-    if (source.reading) return source;
     if (!source.quote?.trim()) return withQuoteResult(source, false);
-    if (!pageText || /\.pdf$/i.test(source.doc)) return source;
+    if (source.reading || !pageText || /\.(pdf|ppt[xm]?|ppsx?)$/i.test(source.doc)) return source;
     const text = await textOf(source, pageText);
     if (text === null) return source;
     const found = findQuote(text, source.quote);
