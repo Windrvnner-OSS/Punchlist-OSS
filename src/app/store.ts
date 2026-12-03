@@ -17,6 +17,8 @@ import { releaseImportJournal, retireImportOperation } from './qaImportJournal';
 import { askOnce, listDealRecords, settled as settleResult } from './settled';
 import { SharedFolderConnection, SignInConnection } from './connection';
 import { changedElsewhere } from './changedElsewhere';
+import { checkRecordAfter } from './checkRecord';
+import { planContextOf } from './planContext';
 import { overLimit, TOO_LONG } from '../domain/importExport';
 import type { Command, Plan, PlanCtx } from './command';
 import { firstReadableVersionData } from '../domain/versions';
@@ -232,17 +234,7 @@ export class Store {
       ? this.refreshSync() : this.reloadRecord(ch.kind, ch.id, true)));
   }
 
-  planContext(opId: string): PlanCtx {
-    return {
-      at: this.services.clock.now(),
-      actor: this.state.user?.name ?? 'Unknown',
-      firm: FIRM,
-      opId,
-      ids: this.services.ids,
-      commands: this.commands,
-    };
-  }
-
+  planContext = (opId: string): PlanCtx => planContextOf(this.services, this.state.user, opId, this.commands);
   // ---- state access -------------------------------------------------------
   get(): State { return this.state; }
   /** Only view renders opt in; indexing and kept text still see each peer change (#359). */
@@ -1809,23 +1801,10 @@ export class Store {
   }
   /** Record the result and clear the running mark in the same state change. */
   recordCheckResult(dealId: string, result: Result<CheckSummary>, was?: State['checks'][string]) {
-    const now = this.state.checks[dealId] ?? was ?? { at: null, offerDeep: null };
-    const ran = this.services.clock.now();
-    const unchecked = result.ok ? result.value.unchecked : undefined;
-    const left = unchecked && (unchecked.items || unchecked.findings)
-      ? { items: unchecked.items ?? 0, findings: unchecked.findings ?? 0, at: ran, changed: false }
-      : null;
-    const failedAt = !result.ok && (result.error.kind === 'failed' || result.error.kind === 'unreachable')
-      ? ran
-      : now.failedAt ?? null;
-    // An incomplete check keeps the last complete check's date.
-    const check = result.ok
-      ? { at: result.value.at ?? now.at, offerDeep: result.value.offerDeep ? result.value.sample : null,
-        left, failedAt: null }
-      : { at: now.at, offerDeep: now.offerDeep, left: now.left ?? null, failedAt };
+    const before = this.state.checks[dealId] ?? was ?? { at: null, offerDeep: null };
+    const check = checkRecordAfter(before, result, this.services.clock.now());
     this.set({ ...this.state, checks: { ...this.state.checks, [dealId]: check } });
   }
-
   /** The window records the check and tells the person what happened. */
   private checkEnded(dealId: string, r: Result<CheckSummary>, was: State['checks'][string]) {
     this.recordCheckResult(dealId, r, was);
