@@ -33,7 +33,10 @@ export function socketMessages(socket) {
   const channel = messages(socket, (message) => socket.write(JSON.stringify(message) + '\n'));
   // #1739: A force-killed peer resets the connection on Windows; 'close' already reports the end.
   socket.on('error', () => undefined);
-  createInterface({ input: socket }).on('line', (line) => channel.receive(JSON.parse(line)));
+  const lines = createInterface({ input: socket });
+  // readline re-emits its input's errors on itself, so it needs the same quiet handler
+  lines.on('error', () => undefined);
+  lines.on('line', (line) => channel.receive(JSON.parse(line)));
   return channel;
 }
 
