@@ -1,6 +1,6 @@
-# Blackline provenance (core documents, part 3)
+# Blackline provenance
 
-Status: built. This is part 3 of the [core-documents design](core-documents-design.md) (section "Parts"). It is the design behind that document's section "Blackline provenance".
+Status: built.
 
 ## The rule
 

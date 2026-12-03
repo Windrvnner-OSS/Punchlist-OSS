@@ -33,7 +33,7 @@ export const doc = (n: number, name: string, extra: Partial<DocRecord> = {}): Do
 export const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** a listed document's id in a prompt: its docId, or `<deal id>/<doc id>` across deals (#1162) */
 export const LISTED_ID = String.raw`(?:\w+/)?doc_[0-9a-f]{24}`;
-/** the ids a prompt's listing gives its documents, in order, a pick's core documents (starred) among them */
+/** the ids a prompt's listing gives its documents, in order */
 export const listedIds = (c: { prompt: string }) =>
   [...c.prompt.matchAll(new RegExp(`^(${LISTED_ID})(?: \\*)?: `, 'gm'))].map((m) => m[1]);
 /** the id of the `n`th document a call lists, counting from 1; 'doc_?' when it lists fewer */
@@ -48,7 +48,6 @@ export type Call = {
 export const sentNames = (c: Call) => c.files.map((f) => fromStoreName(f.name)!.name).sort();
 let t = 0; export const clock = () => new Date(Date.UTC(2026, 10, 10, 9, 0, 0, t++)).toISOString();
 
-export const isCoreAsk = (c: { prompt: string }) => c.prompt.includes('Which are the core documents');
 /** the chat agent's call for earlier responses to a question being drafted: a model looking through the Q&A log */
 export const isEarlierAsk = (c: { system?: string }) => !!c.system?.includes('looking through a deal\'s Q&A log');
 export const isFixAsk = (c: { prompt: string }) => c.prompt.includes('It cannot be read as written');
@@ -219,7 +218,6 @@ type SetupMore = Partial<AiOptions> & {
 };
 export function setup(script: Hook, recs: Record<string, DocRecord[]>, more: SetupMore = {}) {
   const calls: Call[] = [];
-  const coreCalls: Call[] = [];
   const fixCalls: Call[] = [];
   const affectCalls: Call[] = [];
   const verifyCalls: Call[] = [];
@@ -257,7 +255,6 @@ export function setup(script: Hook, recs: Record<string, DocRecord[]>, more: Set
     if (isHearAsk(call)) return hooked(hearCalls, hears);
     if (isAffectsAsk(call)) return hooked(affectCalls, affects);
     if (isVerifyAsk(call)) return hooked(verifyCalls, verify);
-    if (isCoreAsk(call)) return hooked(coreCalls, () => ({}));
     return hooked(calls, script);
   };
   const svc = new StandInService((c) => {
@@ -283,7 +280,7 @@ export function setup(script: Hook, recs: Record<string, DocRecord[]>, more: Set
   const repo = options.repo ?? memRepo(clock); let n = 0;
   const ai = nodeAi({ service: svc, docs, keeper, usage: (e) => usage.push(e), clock, newId: () => `01HZZZZZZZZZZZZZZZZ${String(n++).padStart(7, '0')}`, retry: { sleep: async () => {} }, ...options, repo });
   return {
-    ai, svc, all, calls, agentCalls, earlierCalls, coreCalls, fixCalls, affectCalls, verifyCalls, hearCalls,
+    ai, svc, all, calls, agentCalls, earlierCalls, fixCalls, affectCalls, verifyCalls, hearCalls,
     describeCalls, usage, repo, recs,
   };
 }

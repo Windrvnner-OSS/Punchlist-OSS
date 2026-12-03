@@ -1777,7 +1777,7 @@ export class Store {
     const checklists = { ...this.state.checklists, [dealId]: c.ok ? c.value : ('failed' as const) };
     this.set({ ...this.state, checklists, checklistFailures: failures });
   }
-  /** How far the review of the deal has got: documents read, core documents read. Read-only; nothing is shown for a backend that does not say. */
+  /** Refreshes the deal’s read-only review progress when the backend reports it. */
   async refreshProgress(dealId: string) {
     const progress = this.services.ai.progress;
     if (!progress) return;

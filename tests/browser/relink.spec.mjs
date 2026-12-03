@@ -60,15 +60,26 @@ async function renameDeals(page, names) {
   const rows = await page.$$eval('#ov-docs .dcrow[data-away]', (r) => r.map((x) => x.querySelector('.rd')?.textContent ?? ''));
   say('overview-says-once', rows.length === 7 && rows[0] === 'Not on this PC' && rows.slice(1).every((t) => t === '') && !(await page.$('#f-folders')), JSON.stringify(rows));
 
-  // the deal's core documents are in those folders too: their line says no count read, and "Not on this PC" stays said once
-  await page.evaluate(async ([id, fs]) => { const p0 = store.services.ai.progress; store.services.ai.progress = async (d) => { const x = await p0?.(d); const v = x?.ok ? x.value : {};
-    const list = fs.map((folder) => ({ folder, files: 120, read: 0, core: 5, coreRead: 2 }));
-    return d === id ? { ok: true, value: { ...v, folders: list } } : x; };
+  // A progress refresh keeps the unavailable folder notices and hides the read bars.
+  const paths = folders.filter((folder) => folder.dealId === ids.Proseware).map((folder) => folder.folder);
+  await page.evaluate(async ([id, paths]) => {
+    const progress = store.services.ai.progress;
+    store.services.ai.progress = async (dealId) => {
+      const result = await progress(dealId);
+      if (dealId !== id || !result.ok) return result;
+      const counts = paths.map((folder) => ({ folder, files: 120, read: 0 }));
+      return { ok: true, value: { ...result.value, folders: counts } };
+    };
     await store.refreshProgress(id);
-  }, [ids.Proseware, folders.filter((f) => f.dealId === ids.Proseware).map((f) => f.folder)]);
-  await page.waitForSelector('#ov-core');
-  const core = await page.$eval('#ov-core', (r) => ({ away: r.hasAttribute('data-away'), rd: r.querySelector('.rd').textContent, bar: !!r.querySelector('.fbar') }));
-  say('core-documents-not-read', core.away && core.rd === '' && !core.bar, JSON.stringify(core));
+  }, [ids.Proseware, paths]);
+  await page.waitForFunction((id) => store.get().progress[id]?.folders.some((folder) => folder.files === 120),
+    ids.Proseware);
+  const refreshed = await page.$$eval('#ov-docs .dcrow[data-away]', (rows) => rows.map((row) => ({
+    text: row.querySelector('.rd').textContent, bar: !!row.querySelector('.fbar'),
+  })));
+  say('unavailable-folders-keep-one-notice-after-progress-refresh',
+    refreshed.length === rows.length && refreshed.every(({ text, bar }, index) => text === rows[index] && !bar)
+    && !(await page.$('#ov-core')), JSON.stringify(refreshed));
 
   // 2 the dialog asks for two top folders, not 46
   await page.click('#f-locate'); await page.waitForSelector('.lfdlg');

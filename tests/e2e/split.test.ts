@@ -8,6 +8,7 @@ import {
   pair, aiOf, stallFreeClock, roots, checks, turns, looked, verifies, logOf, roundsOf, allEnded, until, FAST, type Pair,
 } from './splitKit';
 import { SetFindingStatus, DeleteFinding } from '../../src/app/commands/findings';
+import { expectFirstPassLog, expectOpenRound } from './splitRoundLog';
 import { view } from '../../src/backend/rounds';
 import { roundOfWork } from '../../src/backend/roundsObserver';
 import { isAgentAsk, itemsIn } from '../backend/reviewKit';
@@ -147,31 +148,7 @@ describe('two PCs share a deal\'s checks', () => {
       expect(new Set(settled).size).toBe(settled.length);
       expect(settled).toContain(3);
       expect(r.written.length).toBe(1); expect(checks(p.svcB).length).toBe(0);
-      // the third-party reports sweep claims its own work and writes its own lines (reports.ts): left out here, as it
-      // runs beside the round
-      const sweepKeys = (l: { claim?: unknown; release?: unknown }) =>
-        ((l.claim ?? l.release) as { keys?: string[] } | undefined)?.keys;
-      const isSweeps = (l: { claim?: unknown; release?: unknown; report?: unknown }) =>
-        !!l.report || sweepKeys(l)?.every((k) => k.startsWith('reports:'));
-      const kindOf = (l: object) => Object.keys(l).find((k) => !['v', 'at', 'n', 'pc'].includes(k));
-      const roundLines = logOf(p.sync.A, p.dealId).filter((l) => !isSweeps(l));
-      // a line for each item, and a later one for each item of the sample, which replaces its pass (#1553)
-      expect(roundLines.filter((l) => kindOf(l) === 'item').length).toBe(25 + sampleOf(24));
-      // a slow machine may renew its membership, or its opening while it prepares, on the way: renewals are by the
-      // clock, so only the first of each is pinned (#131)
-      const firstMember = roundLines.findIndex((x) => x.member);
-      const renewal = (l: (typeof roundLines)[number], i: number) => (!!l.member && firstMember < i)
-        || (!!l.opening && roundLines.findIndex((x) => x.opening?.id === l.opening!.id) < i);
-      const kinds = roundLines.filter((l, i) => kindOf(l) !== 'item' && !renewal(l, i)).map(kindOf);
-      // no 'core' line: the core set is worked out on each PC. After the plan: a claim, a `looked` line and a release
-      // for each of the three blocks of the agent's looks; a claim and release for the flagged item; a claim for the
-      // sample, a `sample` line for each of its items, and its release (#1553). The last two: hearing the responses,
-      // claimed, because the round raised a finding
-      const block = ['claim', 'looked', 'release'];
-      expect(kinds).toEqual([
-        'opening', 'claim', 'release', 'plan', 'member', ...block, ...block, ...block, 'claim', 'release',
-        'claim', ...Array(sampleOf(24)).fill('sample'), 'release', 'done', 'full', 'claim', 'release',
-      ]);
+      expectFirstPassLog(logOf(p.sync.A, p.dealId), sampleOf(24));
     } finally { await p.close(); }
   }, 60000);
   it('3. a PC that drops off half-way with no `left`: the other takes its pieces over after the lapse; every piece is done once, apart from the batch in flight', async () => {
@@ -304,7 +281,11 @@ describe('two PCs share a deal\'s checks', () => {
     try {
       // a PC that crashed long ago left a check round open, over documents that are not the ones there now
       const ghost = { v: 1, at: '2026-11-01T09:00:00.000Z', pc: 'ghost' };
-      const plan = { id: 'r_00000000000000000000000000_ghost', kind: 'quick', by: 'ghost', label: 'Old laptop', docs: 'x', docList: ['doc_gone'], core: { key: 'c', ids: [] }, codeBase: 0, sample: SAMPLE, block: 10, pieces: [{ key: 'item:c1', text: 'x', reason: 'settled', stage: 'glance' }] };
+      const plan = {
+        id: 'r_00000000000000000000000000_ghost', kind: 'quick', by: 'ghost', label: 'Old laptop', docs: 'x',
+        docList: ['doc_gone'], codeBase: 0, sample: SAMPLE, block: 10,
+        pieces: [{ key: 'item:c1', text: 'x', reason: 'settled', stage: 'glance' }],
+      };
       fs.writeFileSync(`${p.sync.A}/checks-ghost-${p.dealId}.jsonl`, [{ ...ghost, n: 1, plan }, { ...ghost, n: 2, member: { round: plan.id, pc: 'ghost', label: 'Old laptop', epoch: 1, ok: true } }].map((l) => JSON.stringify(l)).join('\n') + '\n');
       // first seen now, it is given a lapse; then the PCs with the deal open write it off (that it is written off at once after a restart is pinned in tests/backend/rounds.test.ts)
       await until('the ghost round to be written off', () => { p.net.now(); return roundsOf(p.sync.A, p.dealId).get(plan.id)?.end?.kind === 'abandoned'; }, 10000);
@@ -539,9 +520,10 @@ describe('two PCs share a deal\'s checks', () => {
       stuck = true; p.net.pause('ab'); down = true; await b;                                               // the office stops; the laptop's model service is away
       await new Promise((r) => setTimeout(r, FAST.lapse! + FAST.giveUp!));                                // longer than both: the laptop has given up waiting, and the office has gone
       expect(val(await p.B.backend.ai.checked!(p.dealId)).checking).toMatchObject({ away: true });
-      expect([...roundsOf(p.sync.B, p.dealId).values()].every((r) => !r.end)).toBe(true);                  // not given up: the round stays open
-      down = false;                                                                                          // the service is back
-      await until('the laptop to finish the round', () => [...roundsOf(p.sync.B, p.dealId).values()].some((r) => r.end?.kind === 'done'), 30000);
+      const roundId = expectOpenRound(roundsOf(p.sync.B, p.dealId));
+      down = false;
+      await until('the laptop to finish the round',
+        () => roundsOf(p.sync.B, p.dealId).get(roundId)?.end?.kind === 'done', 30000);
       // the office stopped at its first look, so the laptop looked at every item and its standard model settled
       // the sample
       expect(tally(p).size).toBe(settledOf(100, 0));
@@ -594,7 +576,14 @@ describe('two PCs share a deal\'s checks', () => {
     const p = await pair({ items: 10 });
     try {
       const { docsHash } = await import('../../src/backend/rounds');
-      const by = p.A.backend.installId; const plan = { id: `r_00000000000000000000000000_${by}`, kind: 'first', by, label: 'Office', docs: docsHash(['doc_gone']), docList: ['doc_gone'], core: { key: 'c', ids: ['doc_gone'] }, codeBase: 0, sample: SAMPLE, block: 10, pieces: [{ key: 'item:c1', text: 'Clause 1 of the finance documents is in order', reason: 'new', stage: 'check' }] };
+      const by = p.A.backend.installId;
+      const plan = {
+        id: `r_00000000000000000000000000_${by}`, kind: 'first', by, label: 'Office',
+        docs: docsHash(['doc_gone']), docList: ['doc_gone'], codeBase: 0, sample: SAMPLE, block: 10,
+        pieces: [{
+          key: 'item:c1', text: 'Clause 1 of the finance documents is in order', reason: 'new', stage: 'check',
+        }],
+      };
       fs.appendFileSync(`${p.sync.A}/checks-${by}-${p.dealId}.jsonl`, [{ v: 1, at: new Date().toISOString(), n: 900, pc: by, plan }, { v: 1, at: new Date().toISOString(), n: 901, pc: by, left: { round: plan.id, pc: by } }].map((l) => JSON.stringify(l)).join('\n') + '\n');
       p.net.now();
       const started = aiOf(p.B).firstPass(p.dealId);
@@ -783,7 +772,11 @@ describe('two PCs share a deal\'s checks', () => {
       // a PC that has gone left a deep check open over one of the two documents there are now
       const [d1] = (p.A.backend.docs as any).records(p.dealId).map((r: { docId: string }) => r.docId).sort();
       const ghost = { v: 1, at: '2026-11-01T09:00:00.000Z', pc: 'ghost' };
-      const plan = { id: 'r_00000000000000000000000000_ghost', kind: 'deep', by: 'ghost', label: 'Old laptop', docs: 'x', docList: [d1], core: { key: 'c', ids: [] }, sample: SAMPLE, block: 10, pieces: p.list.items.map((it) => ({ key: `item:${it.id}`, text: it.text, reason: 'new', stage: 'check' })) };
+      const plan = {
+        id: 'r_00000000000000000000000000_ghost', kind: 'deep', by: 'ghost', label: 'Old laptop', docs: 'x',
+        docList: [d1], sample: SAMPLE, block: 10,
+        pieces: p.list.items.map((it) => ({ key: `item:${it.id}`, text: it.text, reason: 'new', stage: 'check' })),
+      };
       fs.writeFileSync(`${p.sync.A}/checks-ghost-${p.dealId}.jsonl`, [{ ...ghost, n: 1, plan }, { ...ghost, n: 2, member: { round: plan.id, pc: 'ghost', label: 'Old laptop', epoch: 1, ok: true } }].map((l) => JSON.stringify(l)).join('\n') + '\n');
       await until('the left round to be finished', () => { p.net.now(); return roundsOf(p.sync.A, p.dealId).get(plan.id)?.end?.kind === 'done'; }, 15000);
       expect(logOf(p.sync.A, p.dealId).some((l) => l.due?.round === plan.id)).toBe(true);
@@ -795,7 +788,11 @@ describe('two PCs share a deal\'s checks', () => {
     try {
       const me = p.A.backend.installId; const [d1] = (p.A.backend.docs as any).records(p.dealId).map((r: { docId: string }) => r.docId).sort();
       const was = { v: 1, at: '2026-11-01T09:00:00.000Z', pc: me }; const n = Math.max(0, ...logOf(p.sync.A, p.dealId).map((l) => l.n ?? 0)) + 1;
-      const plan = { id: 'r_00000000000000000000000000_again', kind: 'deep', by: me, label: 'Office', docs: 'x', docList: [d1], core: { key: 'c', ids: [] }, sample: SAMPLE, block: 10, pieces: p.list.items.map((it) => ({ key: `item:${it.id}`, text: it.text, reason: 'new', stage: 'check' })) };
+      const plan = {
+        id: 'r_00000000000000000000000000_again', kind: 'deep', by: me, label: 'Office', docs: 'x',
+        docList: [d1], sample: SAMPLE, block: 10,
+        pieces: p.list.items.map((it) => ({ key: `item:${it.id}`, text: it.text, reason: 'new', stage: 'check' })),
+      };
       fs.appendFileSync(`${p.sync.A}/checks-${me}-${p.dealId}.jsonl`, [{ ...was, n, plan }, { ...was, n: n + 1, member: { round: plan.id, pc: me, label: 'Office', epoch: 1, ok: true } }].map((l) => JSON.stringify(l)).join('\n') + '\n');
       val(await aiOf(p.A).firstPass(p.dealId));
       await until('the round to be finished', () => { p.net.now(); return roundsOf(p.sync.A, p.dealId).get(plan.id)?.end?.kind === 'done'; }, 15000);
@@ -814,7 +811,7 @@ describe('two PCs share a deal\'s checks', () => {
       const pieces = p.list.items.map((it) => ({ key: `item:${it.id}`, text: it.text, reason: 'new', stage: 'check' }));
       const plan = {
         id: 'r_00000000000000000000000000_first', kind: 'first', by: 'ghost', label: 'Old laptop', docs: 'x',
-        docList: [d1], core: { key: 'c', ids: [] }, sample: SAMPLE, block: 10, pieces,
+        docList: [d1], sample: SAMPLE, block: 10, pieces,
       };
       const member = { round: plan.id, pc: 'ghost', label: 'Old laptop', epoch: 1, ok: true };
       const lines = [{ ...ghost, n: 1, plan }, { ...ghost, n: 2, member }];

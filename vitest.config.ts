@@ -13,7 +13,6 @@ const serialScaleFiles = [
   'tests/app/checklistItems.test.ts',
   'tests/backend/checklistImportAi.test.ts',
   'tests/backend/cut-off.test.ts',
-  'tests/backend/related.test.ts',
 ];
 export default defineConfig({ plugins: [preact()], test: { environment: 'jsdom',
   ...(gateDir ? { cache: false, projects: [
