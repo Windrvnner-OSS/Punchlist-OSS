@@ -226,7 +226,7 @@ export async function connectOrStart(install: Install, client: Client): Promise<
     const attached = await probe(endpoint, local, client);
     if (attached) return attached;
     const args = await launchArgs(install);
-    if (!args) return unavailable('Saved settings, a shared folder and LibreOffice are required.');
+    if (!args) return unavailable('Saved settings, a Punchlist folder and LibreOffice are required.');
     return await launch(args, endpoint, local, client);
   } catch (error) {
     return failedWith('Could not start the test host', error);

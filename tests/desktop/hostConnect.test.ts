@@ -186,6 +186,9 @@ async function fixture() {
   return { install, endpoint, shared, localPath };
 }
 
+// Starting and stopping real host processes can exceed five seconds on loaded Windows runners (#1739).
+const HOST_PROCESS_TEST_TIMEOUT_MS = 30_000;
+
 test('attaches before reading prerequisites and keeps one epoch', async () => {
   const spawn = observeLaunch();
   const { install, shared, localPath } = await fixture();
@@ -210,9 +213,9 @@ test('attaches before reading prerequisites and keeps one epoch', async () => {
   expect(replacement.installId).toBe(first.installId);
   expect(replacement.epoch).not.toBe(first.epoch);
   await replacement.close();
-});
+}, HOST_PROCESS_TEST_TIMEOUT_MS);
 
-test('missing settings, shared folder or Office refuses before backend open', async () => {
+test('missing settings, Punchlist folder or Office refuses before backend open', async () => {
   const spawn = observeLaunch();
   const { install, shared, localPath } = await fixture();
   const settings = path.join(localPath, 'settings.json');
@@ -236,7 +239,7 @@ test('missing settings, shared folder or Office refuses before backend open', as
   expect(opened.size).toBe(0);
   expect(install.places().sharedPath).toBe(shared);
   await resultValue(await enabled(install, 'outside')).close();
-});
+}, HOST_PROCESS_TEST_TIMEOUT_MS);
 
 test.each(['version', 'install ID'])('incompatible live peer blocks another start (%s)', async (field) => {
   const spawn = observeLaunch();
@@ -282,7 +285,7 @@ test('racing starters compose one backend', async () => {
   expect([...opened.values()]).toEqual([1]);
   await first.close();
   await second.close();
-});
+}, HOST_PROCESS_TEST_TIMEOUT_MS);
 
 test('clean EOF before hello reports busy without starting a host', async () => {
   const spawn = observeLaunch();
@@ -329,7 +332,7 @@ test('a spawned contender loses ownership without composing', async () => {
   expect(spawn).toHaveBeenCalledTimes(2);
   expect([...opened.values()]).toEqual([1]);
   for (const connection of connections) await connection.close();
-});
+}, HOST_PROCESS_TEST_TIMEOUT_MS);
 
 test('fatal startup releases ownership for a new start', async () => {
   observeLaunch();
@@ -340,7 +343,7 @@ test('fatal startup releases ownership for a new start', async () => {
   const broken = { ...install, places: () => ({ ...install.places(), localPath: blocked }) };
   expect(await enabled(broken, 'outside')).toMatchObject({ ok: false, error: { kind: 'failed' } });
   await resultValue(await enabled(install, 'outside')).close();
-});
+}, HOST_PROCESS_TEST_TIMEOUT_MS);
 
 test('outside access off blocks attach and start without blocking desktop', async () => {
   const spawn = observeLaunch();
@@ -357,7 +360,7 @@ test('outside access off blocks attach and start without blocking desktop', asyn
   expect(await enabled(install, 'outside')).toMatchObject(busy);
   await desktop.close();
   expect(await disabled(install, 'desktop')).toMatchObject(busy);
-});
+}, HOST_PROCESS_TEST_TIMEOUT_MS);
 
 test('post-ownership setup failure releases ownership before reporting failure', async () => {
   const spawn = observeLaunch();
@@ -374,7 +377,7 @@ test('post-ownership setup failure releases ownership before reporting failure',
   expect(spawn).toHaveBeenCalledTimes(2);
   await reap(children[0]);
   expect(children[0].exitCode).toBe(1);
-});
+}, HOST_PROCESS_TEST_TIMEOUT_MS);
 
 test('public peers cannot describe or call private services even with outside access on', async () => {
   observeLaunch();
@@ -413,7 +416,7 @@ test('public peers cannot describe or call private services even with outside ac
   expect(await desktop.call('repo', 'get', ['question', 'q_public'])).toEqual({ ok: true, value: null });
   await outside.close();
   await desktop.close();
-});
+}, HOST_PROCESS_TEST_TIMEOUT_MS);
 
 test('private allowlist and dropped requests settle at the bridge', async () => {
   observeLaunch();
@@ -431,7 +434,7 @@ test('private allowlist and dropped requests settle at the bridge', async () => 
   await reap(children[0], 'SIGKILL');
   expect(await waiting).toMatchObject({ ok: false, error: { kind: 'unreachable' } });
   expect(send).toHaveBeenCalledTimes(1);
-});
+}, HOST_PROCESS_TEST_TIMEOUT_MS);
 
 test('incompatible desktop bootstrap refuses and detaches', async () => {
   const spawn = observeLaunch();
@@ -444,7 +447,7 @@ test('incompatible desktop bootstrap refuses and detaches', async () => {
   badBootstrap = false;
   await resultValue(await disabled(install, 'desktop')).close();
   expect(spawn).toHaveBeenCalledTimes(2);
-});
+}, HOST_PROCESS_TEST_TIMEOUT_MS);
 
 test('outside starter handles a child error after bootstrap', async () => {
   observeLaunch();
@@ -456,7 +459,7 @@ test('outside starter handles a child error after bootstrap', async () => {
   } finally {
     await outside.close();
   }
-});
+}, HOST_PROCESS_TEST_TIMEOUT_MS);
 
 test('explicit test shutdown releases the reservation', async () => {
   observeLaunch();
@@ -475,4 +478,4 @@ test('explicit test shutdown releases the reservation', async () => {
   expect(child.exitCode).toBe(0);
   expect(await desktop.describe()).toMatchObject({ ok: false, error: { kind: 'unreachable' } });
   await resultValue(await disabled(install, 'desktop')).close();
-});
+}, HOST_PROCESS_TEST_TIMEOUT_MS);
