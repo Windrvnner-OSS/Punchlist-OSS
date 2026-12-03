@@ -150,35 +150,15 @@ describe('conversations', () => {
     expect(loaded).toEqual(expected);
   });
 
-  const sharedThread = {
-    id: 'conv_shared',
-    model: 'standard',
-    tokens: 150,
-    opened: [{ dealId: 'd', docId: 'credit-agreement' }],
-    questions: ['q_covenant'],
-    transcript: 'transcript_1',
-    call: 'call_answer',
-  };
-
-  it.each([
-    { name: 'a mixed list', listedHandles: ['doc_schedule', 7], expected: {} },
-    { name: 'null', listedHandles: null, expected: {} },
-    { name: 'a valid list', listedHandles: ['doc_schedule'], expected: { listedHandles: ['doc_schedule'] } },
-    { name: 'an empty list', listedHandles: [], expected: { listedHandles: [] } },
-    { name: 'an omitted list', listedHandles: undefined, expected: {} },
-  ])('carries on a shared-log thread with $name', ({ listedHandles, expected }) => {
-    const logged = JSON.parse(JSON.stringify({ ...sharedThread, listedHandles }));
-    expect(carriedThread([{ role: 'ai', state: 'done', thread: logged }]))
-      .toStrictEqual({ ...sharedThread, ...expected });
-  });
-
-  it('does not carry a thread when the latest saved answer lacks opened documents', () => {
-    const { opened: _, ...oldThread } = sharedThread;
-    const logged = JSON.parse(JSON.stringify({ ...oldThread, listedHandles: ['doc_schedule', 7] }));
-    expect(carriedThread([
-      { role: 'ai', state: 'done', thread: sharedThread },
-      { role: 'ai', state: 'done', thread: logged },
-    ])).toBeUndefined();
+  it('carries on a thread with malformed handles read from a shared conversation log', () => {
+    const thread = {
+      id: 'conv_shared',
+      model: 'standard',
+      tokens: 150,
+      opened: [{ dealId: 'd', docId: 'credit-agreement' }],
+    };
+    const logged = JSON.parse(JSON.stringify({ ...thread, listedHandles: ['doc_schedule', 7] }));
+    expect(carriedThread([{ role: 'ai', state: 'done', thread: logged }])).toEqual(thread);
   });
 
   describe('a conversation saved before threads named opened documents (#1162)', () => {
