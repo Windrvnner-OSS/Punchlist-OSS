@@ -5,7 +5,7 @@
  */
 import type { z } from 'zod';
 import type { State } from './state';
-import type { Result } from '../domain/result';
+import { fail, invalid, type Result } from '../domain/result';
 import type { RecordKind, AuditKind } from '../domain/model';
 import type { Seen, Services } from '../ports';
 import type { Store } from './store';
@@ -93,3 +93,9 @@ export interface Command<I = unknown, In = I> {
 }
 
 export const define = <I, In>(c: Omit<Command<I, In>, 'kind'>): Command<I, In> => ({ ...c, kind: 'command' });
+
+export function commandParseFailure(error: z.ZodError): Result<never> {
+  const fields: Record<string, string> = {};
+  for (const issue of error.issues) fields[issue.path.join('.')] = issue.message;
+  return fail(invalid(error.issues[0]?.message ?? 'Invalid input', fields));
+}
