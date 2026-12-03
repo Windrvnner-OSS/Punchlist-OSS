@@ -1,11 +1,12 @@
 // @vitest-environment node
 // The desktop bridge: the window's services (src/shell/bridge.ts) over the main process's end (src/desktop/host.ts),
 // on the real backend. The channel copies every value with structuredClone, as Electron's IPC does.
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { composeBackend, type Backend } from '../../src/backend/compose';
 import { StandInService } from '../../src/backend/service';
 import { Store } from '../../src/app/store';
+import { submitConversation } from '../../src/app/conversations';
 import { MemoryLocal } from '../../src/adapters/local';
 import { ulidIds, mockAi } from '../../src/adapters/mocks';
 import { csvCodec } from '../../src/adapters/spreadsheet';
@@ -120,6 +121,30 @@ describe('desktop bridge', () => {
     expect(await s.repo.list('deal')).toEqual({ ok: false, error: { kind: 'unreachable', message } });
     expect(await s.session.load()).toEqual({ ok: false, error: { kind: 'unreachable', message } });
     down = false; expect((await s.repo.list('deal')).ok).toBe(true);
+  });
+
+  it('refuses chat intake when the conversation save could not reach the backend', async () => {
+    const backend = backendAt(tmp());
+    const answer = vi.fn(async () => ok({ text: 'Answer', sources: [] }));
+    let down = false;
+    const { api } = channel({
+      repo: backend.repo, ai: { ...backend.ai, answer }, docs: backend.docs,
+      session: backend.session, conversations: backend.conversations,
+    }, { down: () => down });
+    const store = storeOn(bridged(api, await api.describe()));
+    try {
+      await store.boot();
+      await store.conversationsRestored();
+      down = true;
+      const submitted = await submitConversation(store, { scope: { kind: 'all' }, text: 'Where is the agreement?' });
+      expect(submitted.ok).toBe(false);
+      expect(store.get().threads.all).toBeUndefined();
+      expect(answer).not.toHaveBeenCalled();
+    } finally {
+      await store.quiesce();
+      store.closing();
+      store.dispose();
+    }
   });
 
   it('turns a method that throws, and an answer that is not a Result, into failures', async () => {

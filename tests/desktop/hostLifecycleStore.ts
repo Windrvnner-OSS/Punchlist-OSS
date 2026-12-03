@@ -392,3 +392,64 @@ test('failed bridge setup releases the Store repository watch (#1739)', async ()
     await backend.close();
   }
 });
+
+test.each(['shutdown', 'switch', 'rollback'])('retirement drains late Store work during %s (#1739)', async (mode) => {
+  const options = fixture();
+  const input = await seed(options);
+  const candidate = path.join(options.home, 'candidate');
+  mkdirSync(candidate);
+  const held = latch();
+  const late = latch();
+  const finished = latch();
+  const closed = vi.fn();
+  const host = resultValue(await startHost({
+    ...options,
+    storeServices(backend) {
+      const folder = options.backendOptions.mock.lastCall![0];
+      const close = backend.close.bind(backend);
+      backend.close = async () => {
+        closed(folder);
+        await close();
+      };
+      if (mode === 'rollback' && folder === candidate) {
+        const list = backend.repo.list.bind(backend.repo);
+        backend.repo.list = (...args) => args[0] === 'op'
+          ? Promise.resolve(fail({ kind: 'failed', message: 'Candidate journal refused' }))
+          : list(...args);
+      }
+      return hostServices(backend);
+    },
+  }));
+  try {
+    const store = host.active()!.store;
+    await store.loadDeal(input.dealId, { gaps: false });
+    const quiesce = store.quiesce.bind(store);
+    vi.spyOn(store, 'quiesce').mockImplementation(() => quiesce().then(finished.release));
+    const admitted = host.accept(async ({ store: original }) => {
+      await held.promise;
+      original.track(late.promise.then(() => editHostedQuestion(original, input)));
+      return ok(undefined);
+    });
+    const retirement = mode === 'shutdown' ? host.close() : host.changeFolder(candidate);
+    await finished.promise;
+    held.release();
+    await admitted;
+    expect(closed).not.toHaveBeenCalled();
+    late.release();
+    const outcome = await retirement;
+    if (outcome) expect(outcome.ok).toBe(mode === 'switch');
+    expect(closed.mock.calls[0]).toEqual([options.folder]);
+    expect((await readDurable(options, input.questionId)).text).toBe(input.value);
+    if (mode === 'switch') expect(resultValue(await host.active()!.backend.repo.list('question'))).toEqual([]);
+  } finally {
+    held.release();
+    late.release();
+    await host.close();
+  }
+}, processTimeout);
+
+function latch() {
+  let release!: () => void;
+  const promise = new Promise<void>((resolve) => { release = resolve; });
+  return { promise, release };
+}

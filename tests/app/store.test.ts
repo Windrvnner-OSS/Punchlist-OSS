@@ -163,7 +163,9 @@ describe('Store', () => {
     const b = store.dispatch(CreateDeal, { name: 'Double', folders: [] }, { idempotencyKey: 'nd-create' });
     const [ra, rb] = await Promise.all([a, b]);
     expect(ra.ok).toBe(true);
-    expect(!rb.ok && rb.error.message).toMatch(/Already in progress/);
+    expect(rb).toMatchObject({
+      ok: false, error: { kind: 'rejected', reason: 'busy', message: 'Already in progress' },
+    });
     expect(Object.keys(store.get().deals).length).toBe(1);
   });
 

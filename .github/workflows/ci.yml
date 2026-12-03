@@ -155,10 +155,6 @@ jobs:
       - run: npm ci
       - run: node scripts/socket-test-build.mjs
       - run: node scripts/host-build.mjs
-      - run: >-
-          npx vitest run tests/desktop/localSocket.test.ts tests/desktop/socketFrames.test.ts
-          tests/desktop/hostOwnership.test.ts tests/desktop/hostConnect.test.ts
-          tests/desktop/hostLifecycle.test.ts tests/desktop/folder.test.ts tests/desktop/windowClose.test.ts
       # the packages the install step downloads, kept between runs so a slow mirror is not waited on every time; a new
       # key each week (and each change to the script) saves the packages the mirror has published since
       - id: wk
@@ -171,6 +167,11 @@ jobs:
       - run: sh scripts/ci-apt-install.sh libreoffice-calc
         env:
           PUNCHLIST_APT_CACHE: ${{ runner.temp }}/punchlist-apt
+      - run: >-
+          npx vitest run tests/desktop/localSocket.test.ts tests/desktop/socketFrames.test.ts
+          tests/desktop/hostOwnership.test.ts tests/desktop/hostConnect.test.ts
+          tests/desktop/hostLifecycle.test.ts tests/desktop/hostWork.test.ts
+          tests/desktop/folder.test.ts tests/desktop/windowClose.test.ts
       - run: npm exec -- vite build
       - run: node scripts/desktop-build.mjs
       - run: xvfb-run -a node tests/desktop/smoke.spec.mjs
@@ -197,6 +198,12 @@ jobs:
       - run: node tests/desktop/smoke.spec.mjs
       - if: ${{ !cancelled() }}
         run: node tests/desktop/signin.spec.mjs
+      # The desktop suites use LibreOffice for linked workbook fixtures.
+      - if: ${{ !cancelled() }}
+        run: node --test tests/desktop/ciInstallOffice.spec.mjs
+      - if: ${{ !cancelled() }}
+        id: libreoffice
+        run: ./scripts/ci-install-office-windows.ps1
       - if: ${{ !cancelled() }}
         run: npx vitest run tests/desktop
         env:
@@ -205,12 +212,6 @@ jobs:
       # the Windows entries of the skipped-test allowance are checked here, where they skip
       - if: ${{ !cancelled() }}
         run: node scripts/check-skipped-tests.mjs out/gate/ci-desktop-windows/vitest.json --scope desktop
-      # the Q&A log recovery test, where Windows file locks matter most; LibreOffice writes its workbook fixture
-      - if: ${{ !cancelled() }}
-        run: node --test tests/desktop/ciInstallOffice.spec.mjs
-      - if: ${{ !cancelled() }}
-        id: libreoffice
-        run: ./scripts/ci-install-office-windows.ps1
       - if: ${{ !cancelled() && steps.libreoffice.outcome == 'success' }}
         run: node tests/desktop/qaLogRecovery.spec.mjs
 

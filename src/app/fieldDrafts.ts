@@ -1,15 +1,15 @@
-import { hasTexts, keptDrafts, flushKeptDrafts } from './keptText';
+import { keptDrafts, flushKeptDrafts } from './keptText';
+import { differsFromResponse, isFieldDraft, type FieldDraft } from './fieldDraftValue';
 import type { Question } from '../domain/model';
 import type { State } from './state';
 
+export type { FieldDraft } from './fieldDraftValue';
+
 export type FieldValue = { value: string; rev: number };
-export type FieldDraft = { text: string; base: string; rev: number };
 export type ReadField = (state: State) => FieldValue | undefined;
 type Watchable = { get(): State; subscribe(fn: () => void): () => void };
 
-const isKept = (value: unknown): value is FieldDraft =>
-  hasTexts('text', 'base')(value) && Number.isInteger((value as Partial<FieldDraft>).rev);
-export const unsavedFields = keptDrafts('edit-field', isKept);
+export const unsavedFields = keptDrafts('edit-field', isFieldDraft);
 
 const fieldExits = new Set<() => void>();
 
@@ -25,7 +25,7 @@ export function flushFieldDrafts() {
 }
 
 /** A field's draft moved to a recovered copy must ask before saving there. */
-export const staleKept = (value: unknown) => (isKept(value) ? { ...value, rev: -1 } : value);
+export const staleKept = (value: unknown) => (isFieldDraft(value) ? { ...value, rev: -1 } : value);
 export const keepsUnsaved = (keep: string) => unsavedFields.has(keep);
 export const unsavedText = (keep: string) => unsavedFields.get(keep)?.text;
 export const unsavedBase = (keep: string) => unsavedFields.get(keep)?.base;
@@ -33,7 +33,7 @@ export const unsavedBase = (keep: string) => unsavedFields.get(keep)?.base;
 /** Text typed into a question's response box that still differs from the saved response. */
 export function typedResponse(question: Question): boolean {
   const text = unsavedText(`${question.id}:response`);
-  return text !== undefined && text !== question.response && !!text.trim();
+  return differsFromResponse(question, text);
 }
 
 /** A save may have landed after the field went away. Restore just the text the record still does not hold. */

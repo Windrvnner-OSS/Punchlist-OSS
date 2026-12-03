@@ -41,6 +41,11 @@ function draftEntries(value: unknown) {
     Array.isArray(entry) && entry.length === 2 && typeof entry[0] === 'string'));
 }
 
+export function readKeptDraft(value: unknown, name: string, key: string): unknown {
+  if (!value || typeof value !== 'object' || !Object.hasOwn(value, name)) return undefined;
+  return draftEntries((value as Record<string, unknown>)[name]).get(key);
+}
+
 function mergeDrafts(value: unknown) {
   const merged: Record<string, unknown> = Object.create(null);
   if (value && typeof value === 'object' && !Array.isArray(value)) Object.assign(merged, value);

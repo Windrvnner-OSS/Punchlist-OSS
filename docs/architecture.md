@@ -192,13 +192,18 @@ current folders and LibreOffice. Electron supplies its app-data path and the pac
 The separate Node test host reserves the install's local endpoint before composing one backend and one Store
 for the saved folder (#1739). It boots the Store before sending the private hello, including journal recovery.
 The Store uses the install's `window/window-alive.json` heartbeat so journal recovery can distinguish pending
-work in a live process from interrupted work. Opening a deal still loads and recovers its drafts on demand.
+work in a live process from interrupted work. The host and browser shell register indexing, folder discovery,
+and periodic document refresh before boot. When the journal is ready, the Store loads deals with pending or
+interrupted work or retained draft requests. Opening a deal joins any active recovery load, requests page data,
+and shares document refresh with the periodic check.
 The test connector probes before reading saved settings, checking the shared directory, or finding LibreOffice.
 Peers exchange the wire version and canonical install ID before requesting services. The host supplies an epoch
 that stays the same until that process exits. The public socket admits peers only when outside access is enabled
 and refuses bridge requests. The launcher uses inherited IPC for the private bridge allowlist. A detached peer
-loses its replies while admitted work continues in the host. Explicit shutdown stops intake, drains admitted
-and in-flight Store work, retires the heartbeat, closes the backend, and then releases the endpoint. A folder
+loses its replies while admitted work continues in the host. Shutdown stops intake and wakes retired Store waits
+before draining admitted work. An unjournaled draft reply keeps the old Store draining until its text is in the
+journal. A second Store drain waits for writes tracked by admitted continuations. The heartbeat
+stays active through the backend drain, then the host closes the backend and releases the endpoint. A folder
 change waits for the old pair to close and the candidate to boot before saving the setting. If startup or
 saving fails, the keeper disposes the candidate and reopens the previous folder.
 
@@ -220,6 +225,17 @@ their Store operation ID and any unchanged marker. Actions return their own data
 DeleteDeal keeps its typed-name check. The existing window confirmation workflow supplies the observed repository
 snapshot. Hosted confirmation is deferred. Hosted checklist additions keep Undo. Hosted draft batches skip
 remaining turns on sign-out, while the window batch waits for sign-in or Stop.
+
+The host reserves one pending intent per derived target key across callers. Question creation and import use an
+explicit `submissionId` to key a submission, and each deal allows one check at a time. A reservation lasts until
+the write finishes or, for model work, until the effect settles. Discarding a draft releases its reservation.
+
+Draft all checks live edits and kept response text before requesting each draft. A busy Q&A log retry stays bound
+to the linked workbook and layout captured by its update. Each attempt reads the current merge baseline. If the
+link changes, the update stops and shows a notice. After a host restart, a fresh Update can pick up the remaining
+workbook edits. Conversation intake waits for the submitting account’s restored history and acknowledges the
+question after it is kept on this PC. If history is unavailable, the composer keeps the question for another
+attempt. A question left without an answer by a host exit returns with Retry when its conversation is restored.
 
 A stale response replacement returns the record ID, intended text, confirmed base, and the current value compared
 by UseAsResponse or AcceptDraft. A planning guard, or the commit-time edit and delete guards, that refuses competing
