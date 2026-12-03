@@ -15,6 +15,8 @@ export function connectLocal(endpoint: string): Promise<Duplex> {
     peer.once('error', reject);
     peer.once('connect', () => {
       peer.off('error', reject);
+      // #1739: A host dropping the connection mid-handshake must fail the caller's read or write, not the process.
+      peer.on('error', () => undefined);
       resolvePeer(peer);
     });
   });

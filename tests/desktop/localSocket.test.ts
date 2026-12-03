@@ -6,7 +6,8 @@ import { createConnection, createServer, Server, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, win32 } from 'node:path';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
-import { listenLocal } from '../../src/host/localSocket';
+import { connectLocal, listenLocal } from '../../src/host/localSocket';
+import { handshake, readFrames } from '../../src/host/socketFrames';
 // @ts-expect-error The fixture builder is a standalone JavaScript script.
 import { buildSocketFixture } from '../../scripts/socket-test-build.mjs';
 
@@ -103,6 +104,23 @@ test('a host survives clients that disconnect the moment they connect', async ()
   expect(host.exitCode).toBeNull();
   await stop(survivor);
   await stop(host);
+}, 30_000);
+
+test('a client survives a host that drops it while the handshake is written', async () => {
+  const endpoint = process.platform === 'win32'
+    ? `\\\\.\\pipe\\punchlist-dropping-${randomUUID()}`
+    : join(root, 'dropping.sock');
+  const dropping = createServer((peer) => peer.destroy());
+  await once(dropping.listen(endpoint), 'listening');
+  try {
+    for (let attempt = 0; attempt < 300; attempt += 1) {
+      const peer = await connectLocal(endpoint);
+      await handshake(peer, readFrames(peer)).catch(() => undefined);
+      peer.destroy();
+    }
+  } finally {
+    dropping.close();
+  }
 }, 30_000);
 
 test('local socket supports two processes, rejects a competing listener and reconnects', async () => {
