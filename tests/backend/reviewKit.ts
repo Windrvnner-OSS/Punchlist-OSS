@@ -38,7 +38,13 @@ export const listedIds = (c: { prompt: string }) =>
   [...c.prompt.matchAll(new RegExp(`^(${LISTED_ID})(?: \\*)?: `, 'gm'))].map((m) => m[1]);
 /** the id of the `n`th document a call lists, counting from 1; 'doc_?' when it lists fewer */
 export const nth = (c: { prompt: string }, n: number) => listedIds(c)[n - 1] ?? 'doc_?';
-export type Call = { model: string; system?: string; prompt: string; files: { id: string; name: string; text: string }[] };
+export type Call = {
+  model: string;
+  system?: string;
+  prompt: string;
+  shared?: string;
+  files: { id: string; name: string; text: string }[];
+};
 export const sentNames = (c: Call) => c.files.map((f) => fromStoreName(f.name)!.name).sort();
 let t = 0; export const clock = () => new Date(Date.UTC(2026, 10, 10, 9, 0, 0, t++)).toISOString();
 

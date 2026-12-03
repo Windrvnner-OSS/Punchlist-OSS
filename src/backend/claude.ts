@@ -191,6 +191,7 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
   };
   return {
     use,
+    ...(o.transport ? {} : { cachesPrefix: true }),
     // listing one model needs the key and runs nothing
     async checkSignIn() {
       try {
@@ -210,14 +211,19 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
       if (o.maxCalls !== undefined && use.calls >= o.maxCalls) throw Object.assign(new Error(`stopped at the limit of ${o.maxCalls} calls`), { code: 'maxcalls' });   // a guard on spend, never asked again
       const model = pick(input.model); use.calls++; use.byModel[model] = (use.byModel[model] ?? 0) + 1;
       const docs = documents(input.files);
+      const prefix: Anthropic.TextBlockParam[] = input.shared
+        ? [{ type: 'text', text: input.shared, cache_control: { type: 'ephemeral' } }]
+        : [];
       let r: Anthropic.Message;
       try {
         r = await send({
           model, max_tokens: MAX_TOKENS, ...(input.system ? { system: input.system } : {}),
-          messages: [{ role: 'user', content: [...docs, { type: 'text', text: input.prompt }] }],
+          messages: [{ role: 'user', content: [...prefix, ...docs, { type: 'text', text: input.prompt }] }],
         });
       } catch (e) { return failed(e); }
-      use.input += r.usage.input_tokens; use.output += r.usage.output_tokens;
+      const { input_tokens, output_tokens, cache_read_input_tokens, cache_creation_input_tokens } = r.usage;
+      use.input += input_tokens + (cache_read_input_tokens ?? 0) + (cache_creation_input_tokens ?? 0);
+      use.output += output_tokens;
       const text = r.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('');
       use.log.push({ ask: input.prompt.split('\n').find((l) => /\?|Reply as JSON/.test(l))?.slice(0, 160) ?? input.prompt.slice(0, 160), files: (input.files ?? []).map((id) => names.get(id) ?? id), reply: text.slice(0, 1500) });
       if (use.log.length > 200) use.log.shift();
