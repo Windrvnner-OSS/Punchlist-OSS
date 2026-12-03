@@ -6,7 +6,7 @@ import { ask, deal, doc, setup } from './reviewKit';
 it.each([
   ['document search', findAsk('these documents', 'margin', 'What is the margin?')],
   ['folder reading',
-    batchAsk({ listing: '', first: 1, last: 8, count: 200, label: 'Debt' }, 'margin', 'What changed?')],
+    batchAsk({ first: 1, last: 8, count: 200, label: 'Debt' }, 'margin', 'What changed?')],
   ['inline chat', inlineTools(8)],
   ['native chat', nativeTools()],
   ['answer tool', JSON.stringify(toolSpecs(8).find((tool) => tool.name === 'answer'))],

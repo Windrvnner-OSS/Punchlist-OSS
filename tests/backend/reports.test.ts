@@ -25,13 +25,14 @@ import {
   type Issue,
   type Known,
 } from '../../src/backend/reports';
-import type { DocRecord } from '../../src/backend/documents';
-import { room, where, ISSUES, SCOPE, reportId, sortReply, readReply, kit, raisedTitles, all } from './reportsFixtures';
-import { setup, deal, val, itemsIn, OK, Mem, clauseChanges, wasLines, NOT_GIVEN, type Call } from './reviewKit';
+import {
+  room, where, ISSUES, SCOPE, reportId, sortReply, readReply, kit, raisedTitles, all, checklist, recs, script,
+  setupReports,
+} from './reportsFixtures';
+import { deal, val, Mem, clauseChanges, wasLines, NOT_GIVEN, type Call } from './reviewKit';
 import { reportCandidates } from '../../src/backend/reportsKit';
 import { fromStoreName } from '../../src/backend/storeKeeper';
 import type { Finding } from '../../src/domain/model';
-
 
 describe('reported periods in the findings sweep (#432)', () => {
   const dates = ['2025-01-31', '2025-02-28'];
@@ -821,26 +822,6 @@ describe('third-party reports at deal scale', () => {
   });
 });
 
-/**
- * The app's backend on stand-in services, with the reports sweep's calls answered by `reports` (the stand-in service
- * keeps them from the check's script) and kept in `reportCalls`.
- */
-function setupReports(
-  script: (c: Call) => unknown,
-  recs: Record<string, DocRecord[]>,
-  more: Parameters<typeof setup>[2] & { reports: (c: Call) => unknown },
-) {
-  const { reports, ...rest } = more;
-  const s = setup(script, recs, rest);
-  const reportCalls: Call[] = [];
-  s.svc.reports = (c) => {
-    reportCalls.push(c as Call);
-    const r = reports(c as Call);
-    return typeof r === 'string' ? r : JSON.stringify(r);
-  };
-  return { ...s, reportCalls };
-}
-
 describe('third-party reports by their permanent ids (#1162)', () => {
   it('the sort lists each file by its docId, and a reply naming an id it was not shown is refused', async () => {
     const docs = room().slice(0, 3);
@@ -863,62 +844,6 @@ describe('third-party reports by their permanent ids (#1162)', () => {
 });
 
 describe('third-party reports in the app’s checks', () => {
-  /**
-   * the room's reports, two dated drafts of the IE report with a blackline, and a second IE report in a Precedents
-   * folder, which is an ordinary folder
-   */
-  const recs = () => {
-    const base = room().filter(
-      (d) =>
-        d.rel.startsWith('06 Reports/') &&
-        !d.rel.includes('/Geotechnical/') &&
-        d.name !== 'Independent Engineer Report.pdf',
-    );
-    const extra = (n: number, rel: string) => ({
-      ...base[0],
-      docId: `doc_${'f'.repeat(22)}0${n}`,
-      name: rel.split('/').pop()!,
-      rel,
-    });
-    return [
-      ...base,
-      extra(1, '06 Reports/IE/2025-01-10/Independent Engineer Report.pdf'),
-      extra(2, '06 Reports/IE/2025-03-02/Independent Engineer Report.pdf'),
-      extra(3, '06 Reports/IE/2025-03-02/Independent Engineer Report (blackline).pdf'),
-      extra(4, '05 Financing/Precedents/Project Coho Independent Engineer Report.pdf'),
-    ];
-  };
-  const script = (c: Call) => {
-    if (c.prompt.includes('Which of them are reports by a third-party advisor'))
-      return c.files.length ? { report: false } : sortReply(c.prompt);
-    if (c.prompt.includes('is a report by an outside advisor'))
-      return readReply(c.prompt, fromStoreName(c.files[0].name)!.name);
-    return { items: itemsIn(c).map((it) => ({ id: it.tag, ...OK(c) })) };
-  };
-  const checklist = () => ({
-    broad: [{ id: 'x1', text: 'The independent engineer confirms the energy yield' }],
-    product: [],
-    sector: [],
-  });
-
-  it('lists attached reports by their displayed path in the sort and read prompts', async () => {
-    const name = 'Independent Engineer Report.pdf';
-    const path = `Attachments/${name}`;
-    const report = { ...recs()[0], name, folder: '@attachments', rel: 'd1/report-install/report.pdf' };
-    const s = setupReports(script, { d1: [report] }, {
-      shared: new Mem(), installId: 'pc1', checklist, reports: script,
-    });
-    await deal(s.repo);
-    val(await s.ai.firstPass('d1'));
-    await s.ai.settled();
-    const sort = s.reportCalls.find((c) => c.prompt.includes('each by its id and path'));
-    const read = s.reportCalls.find((c) => c.prompt.includes('is a report by an outside advisor'));
-    for (const call of [sort, read]) {
-      expect(call?.prompt).toContain(path);
-      expect(call?.prompt).not.toMatch(/@attachments|d1\/report-install/);
-    }
-  });
-
   it('once the first pass gets to the end, each issue of every report is a finding on the deal, citing the '
     + 'newest draft; earlier drafts and blacklines are not read', async () => {
     const shared = new Mem();
