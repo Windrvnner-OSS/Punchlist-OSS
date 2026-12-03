@@ -37,3 +37,9 @@ it('normalizes line endings before fitting and requests one trailing browser bre
   expect(planCitedInsert('a\r\nb', 2, 0)).toEqual({ words: 'a', trailingBreak: true });
   expect(planCitedInsert('\r\n\r', 2, 0)).toEqual({ words: '', trailingBreak: true });
 });
+
+it('omits absence markers when fitting a passage for insertion', () => {
+  const passage = 'Unknown. [absent] Agreed. [1]';
+  expect(fitTo(passage, 60, 1)).toBe('Unknown. Agreed. [1]');
+  expect(fitTo(passage, 18, 1)).toBe('Unknown. Agreed. ');
+});

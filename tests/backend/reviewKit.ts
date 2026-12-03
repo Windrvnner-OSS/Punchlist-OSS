@@ -1,4 +1,5 @@
 // The stand-ins for the review-*.test.ts files: the same ones ai.test.ts uses, cut down.
+import { quotedCell, quotedPage } from './citedReplyKit';
 import { expect } from 'vitest';
 import { nodeAi, type AiDocs, type AiOptions, type UsageEntry } from '../../src/backend/ai';
 import { StandInService } from '../../src/backend/service';
@@ -99,7 +100,10 @@ export const OK = (c: Call): { result: string; where?: object[] } => {
     ...c.prompt.split('\n\nCheck each of these')[0].matchAll(new RegExp(`^(${LISTED_ID}): ([^\\n]*)$`, 'gm')),
   ];
   const paged = docs.find((m) => !/\.(xlsx|xlsm|xlsb|xls|ods|csv)\b/i.test(m[2]));
-  return paged ? { result: 'ok', where: [{ doc: paged[1], page: 1, quote: 'As the item requires.' }] } : docs[0] ? { result: 'ok', where: [{ doc: docs[0][1], sheet: 'Sheet1', cell: 'A1' }] } : { result: 'ok' };
+  const passage = 'As the item requires.';
+  if (paged) return { result: 'ok', where: [quotedPage(paged[1], 1, passage)] };
+  if (docs[0]) return { result: 'ok', where: [quotedCell(docs[0][1], 'Sheet1', 'A1', passage)] };
+  return { result: 'ok' };
 };
 /** the items a check asks about, each by the id it is shown by (#1162), and its words */
 export const itemsIn = (c: Call) => {
@@ -168,7 +172,7 @@ export type Flags = (item: AskedItem) => 'finding' | 'gap' | undefined;
 const citeEach = (c: Call, items: AskedItem[], flags?: Flags) => {
   const opened = new Map([...c.prompt.matchAll(new RegExp(`^(${LISTED_ID}): ([^\\n]*)$`, 'gm'))].map((m) => [m[1], m[2]]));
   const place = (id: string, name: string) => (/\.(xlsx|xlsm|xlsb|xls|ods|csv)\b/i.test(name)
-    ? { doc: id, sheet: 'Sheet1', cell: 'A1' } : { doc: id, page: 1, quote: 'As the item requires.' });
+    ? quotedCell(id, 'Sheet1', 'A1', 'As the item requires.') : quotedPage(id, 1, 'As the item requires.'));
   const where = [...opened].map(([id, name]) => place(id, name));
   return { items: items.map((it) => ({ id: it.id, result: where.length ? flags?.(it) ?? 'ok' : 'gap', where })) };
 };

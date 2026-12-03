@@ -55,6 +55,7 @@
  * keeps the step for the rest of the app's run; a refusal of tool results that could be a passing error (a 500) only
  * once it comes twice with no tool results taken between.
  */
+import { answerProblem } from './quoteCheck';
 import { ok, fail, type Result } from '../domain/result';
 import type { ModelThread, Research } from '../ports';
 import type { Source } from '../domain/model';
@@ -187,6 +188,8 @@ class Answering {
     return this.conversation.held(this.turnNow, control.limits.charsPerToken);
   }
 
+  private answerBeforeCorrection?: Record<string, unknown>;
+
   /** whether the person has stopped the answer: read afresh each time, since they can stop it at any moment */
   private get stopped(): boolean {
     return this.run.progress.stopped;
@@ -201,8 +204,12 @@ class Answering {
       }
       return fail({ kind: 'failed', message: UNREAD_REPLY });      // not reached: the last turn always ends above
     } catch (e) {
-      return failure(e);
+      return await this.keepAnswerBeforeCorrection() ?? failure(e);
     }
+  }
+
+  private keepAnswerBeforeCorrection(): Promise<Result<Answered> | null> | null {
+    return this.answerBeforeCorrection ? this.answered(this.answerBeforeCorrection, true) : null;
   }
 
   /** Attach the person's files and a finding's own documents for the first turn. */
@@ -226,9 +233,12 @@ class Answering {
     // a turn refused as too long lists fewer tracked changes, while it lists any (#1381)
     const reply = await withFewerChanges((share) => this.reply(turnNumber, last, share));
     if (!reply) {
-      return fail({ kind: 'failed', message: UNREAD_REPLY });
+      return await this.keepAnswerBeforeCorrection() ?? fail({ kind: 'failed', message: UNREAD_REPLY });
     }
     const tool = typeof reply.tool === 'string' ? reply.tool.trim().toLowerCase() : '';
+    if (this.answerBeforeCorrection && (tool || !prose(reply.text).join('').trim())) {
+      return this.keepAnswerBeforeCorrection();
+    }
     if (strings(reply.notes).length) run.notes = strings(reply.notes).join(' ');
     if (!tool || last) return this.answered(reply, last);
     run.addToolResult(await this.usedTool(tool, reply));
@@ -374,7 +384,7 @@ class Answering {
   }
 
   /** the main session's answer, with the citations that can be stood behind; on the last turn, its notes if no text */
-  private async answered(reply: Record<string, unknown>, last: boolean): Promise<Result<Answered>> {
+  private async answered(reply: Record<string, unknown>, last: boolean): Promise<Result<Answered> | null> {
     const { kit, question, run } = this;
     // the questions it names by id are named by their numbers now before the answer is shown or kept (#1105)
     const said = prose(reply.text).join('\n\n') || (last ? run.notes : '');
@@ -382,13 +392,22 @@ class Answering {
     const text = questionsForIds(said, numbers);
     if (!text) return fail({ kind: 'failed', message: UNREAD_REPLY });
     const fitted = await kit.fit(text, reply.sources as Cited[], run.opened, question.withDeal);
+    if (!last && !this.answerBeforeCorrection && run.opened.length) {
+      const problem = await answerProblem(fitted.text, fitted.sources, fitted.unplaced);
+      if (problem) {
+        this.answerBeforeCorrection = reply;
+        run.addToolResult(`Put the whole answer right. ${problem}\nYour reply: ${JSON.stringify(reply)}`);
+        return null;
+      }
+    }
     this.showCitedPlaces(fitted.sources);
     const read = { docs: run.touched.size, of: question.deals.reduce((sum, d) => sum + kit.records(d).length, 0) };
     const thread = this.conversation.thread();
     const research = { steps: run.steps.map((s) => ({ ...s })), ms: kit.now() - run.progress.t0, read };
     const offer = reply.offer === undefined ? {} : { offer: offerOf(reply.offer, numbers) };
     return ok({
-      ...fitted, read, research, named: idsOnTheirOwn(said), ...(thread ? { thread } : {}), ...offer,
+      text: fitted.text, sources: fitted.sources, read, research, named: idsOnTheirOwn(said),
+      ...(thread ? { thread } : {}), ...offer,
       ...this.takenQuestions(),
     });
   }

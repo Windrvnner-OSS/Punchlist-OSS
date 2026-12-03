@@ -7,6 +7,7 @@
 import { SERVICE, control } from '../../src/control';
 import { describe, it, expect } from 'vitest';
 import { setup, doc, deal, finding, itemsIn, OK, Mem, val, type Call, nth } from './reviewKit';
+import { quotedPage } from './citedReplyKit';
 import { cutOff, tooLong, TOO_LONG_REPLY } from '../../src/backend/limits';
 
 const FA = doc(1, 'Credit Agreement.pdf', { words: ['facility', 'agreement', 'borrower', 'lender', 'margin'] });
@@ -391,11 +392,12 @@ describe('limits the service sets', () => {
 describe('faults found in the first build', () => {
   it('a whole reply with a stray quote (36" for inches) is read as whole, not as cut off', async () => {
     const isDraft = (p: string) => p.includes('Draft a response to this question');
+    const passage = 'The pipeline is 36" in diameter.';
     const s = setup(
       (c: Call) =>
         isDraft(c.prompt)
-          ? '{"status": "found", "text": "The pipeline is 36" in diameter. [1]", '
-            + `"sources": [{"doc": "${nth(c, 1)}", "page": 3}], "reused": []}`
+          ? `{"status": "found", "text": "${passage} [1]", `
+            + `"sources": ${JSON.stringify([quotedPage(nth(c, 1), 3, passage)])}, "reused": []}`
           : {},
       room(),
     );

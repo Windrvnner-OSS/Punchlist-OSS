@@ -10,7 +10,7 @@ import { CreateFinding } from '../../src/app/commands/findings';
 import { SetDealMember } from '../../src/app/commands/members';
 import { allHits, GROUP_PAGE } from '../../src/app/search';
 import { mockDocId } from '../../src/adapters/mocks';
-import { FINDINGS, largeDeal, make, refusal } from './dealKit';
+import { emptyDeal, FINDINGS, largeDeal, make, refusal } from './dealKit';
 
 /** Two large deals that repeat each other's words: the second must never answer a search of the first. */
 async function twoDeals() {
@@ -187,4 +187,17 @@ describe('the search deal action', () => {
     const notMine = await search(made, { query: 'finding' }, made.second);
     expect(refusal(notMine)).toMatchObject({ kind: 'notFound', message: 'This deal is not in your deals' });
   });
+});
+
+it('does not index an absence marker as a finding word', async () => {
+  const made = make();
+  const dealId = await emptyDeal(made);
+  const added = await made.store.dispatch(CreateFinding, {
+    dealId, workstream: 'Legal', title: 'Undated permit', body: ['Date unknown. [absent]'],
+  });
+  expect(added.ok).toBe(true);
+  const words = await SearchDeal.run(made.store, { dealId, query: 'date unknown' });
+  expect(words.ok && words.value.hits.map((hit) => hit.title)).toContain('Undated permit');
+  const marker = await SearchDeal.run(made.store, { dealId, query: 'absent' });
+  expect(marker.ok && marker.value.hits.map((hit) => hit.title)).not.toContain('Undated permit');
 });

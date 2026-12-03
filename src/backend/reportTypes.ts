@@ -3,7 +3,7 @@
  * findings it compares a report with, and the kit of services the backend gives it.
  */
 import type { DocRecord } from './documents';
-import type { Sent, Cited, Unusable } from './agentKit';
+import type { Sent, Cited, FittedAnswer, Unusable } from './agentKit';
 import type { Source } from '../domain/model';
 import type { ChangeShare } from './limits';
 import { word } from './lenient';
@@ -49,8 +49,9 @@ export interface ReadIssue { title: string; finding?: string; covered?: string }
 
 /** a reply the sweep does not accept is sent back once, with what is wrong */
 export interface SendBack {
-  usable: (reply: Record<string, unknown> | null) => boolean;
+  usable: (reply: Record<string, unknown> | null) => boolean | Promise<boolean>;
   wrong: string;
+  problem?: (reply: Record<string, unknown>) => Promise<string | null>;
 }
 
 /** a finding on the deal, as a report's issues are compared with it */
@@ -124,7 +125,7 @@ export interface ReportKit {
    */
   send: (rec: DocRecord, share: ChangeShare) => Promise<SentDoc | null>;
   /** keep the citations that name the document sent and a page it has, and renumber the markers to match */
-  fit: (text: string, cited: Cited[] | undefined, sent: Sent[]) => Promise<{ text: string; sources: Source[] }>;
+  fit: (text: string, cited: Cited[] | undefined, sent: Sent[]) => Promise<FittedAnswer>;
   workstreams: readonly string[];
   workstreamOf: (w: unknown) => string;
   /** the deal's findings, open, closed and deleted */

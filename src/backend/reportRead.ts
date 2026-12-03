@@ -2,6 +2,8 @@
  * Step 3 of the third-party reports sweep (reports.ts): the standard model reads one report through for the issues it
  * raises, in one call, and each issue becomes a finding, unless a finding on the deal already covers it.
  */
+import { SENTENCE_CITATIONS } from './agentPrompts';
+import { answerProblem } from './quoteCheck';
 import type { DocRecord } from './documents';
 import type { Cited } from './agent';
 import type { Source } from '../domain/model';
@@ -34,6 +36,8 @@ function issuesAsk(k: ReportKit, id: string) {
     'a "body" of one or two paragraphs with [n] markers that names the advisor and says what they raised,',
     `and "sources" citing the page of ${id} where it is raised.`,
     'Number each issue’s markers from [1].',
+    SENTENCE_CITATIONS,
+    'Give a verbatim quote for each source, including covered and still-raised issues.',
   );
   return `${what}\n${how}`;
 }
@@ -234,7 +238,11 @@ async function ask(r: ReportRead, known: Known[]) {
     unusable };
   // a reply with no issues list is sent back with what is wrong, once (#1212); "advisor" is a key too, so a reply with
   // only it is such a reply, not one that cannot be read
-  const sentBack = { usable: hasIssuesOrIsNotReport, wrong: NO_ISSUES };
+  const sentBack = {
+    usable: hasIssuesOrIsNotReport,
+    wrong: NO_ISSUES,
+    problem: (reply: Record<string, unknown>) => reportProblem(r, reply, known),
+  };
   try {
     return { reply: await k.ask(input, [...keys, 'advisor'], sentBack), cut: false, rows: [] as unknown[], unusable };
   } catch (e) {
@@ -242,6 +250,23 @@ async function ask(r: ReportRead, known: Known[]) {
     const partial = (e as { partial?: { issues?: unknown } | null }).partial;
     return { reply: null, cut: true, rows: listOf(partial?.issues), unusable };
   }
+}
+
+/** Covered and still-raised issues supply places only; new issues also supply a cited body. */
+async function reportProblem(r: ReportRead, reply: Record<string, unknown>, known: Known[]): Promise<string | null> {
+  const problems: string[] = [];
+  const rows = listOf(reply.issues) as (Record<string, unknown> | null)[];
+  for (const [index, row] of rows.entries()) {
+    if (!row) continue;
+    const was = r.before?.issues[(tagNumber(row.still, 'E') ?? 0) - 1];
+    const covering = known.find((finding) => finding.id === row.covered);
+    const written = !was?.finding && !was?.covered && (!covering || covering.closed) && titleOf(row);
+    const text = written ? prose(row.body).join(PARAGRAPH_SEAM) : '';
+    const fitted = await r.k.fit(text, row.sources as Cited[], r.s.sent);
+    const problem = await answerProblem(fitted.text, fitted.sources, fitted.unplaced);
+    if (problem) problems.push(`Issue ${index + 1}: ${problem}`);
+  }
+  return problems.join(' ') || null;
 }
 
 /** a reply that says the document is not a report by an outside advisor, and gives no issues */

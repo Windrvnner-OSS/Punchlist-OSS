@@ -2,6 +2,7 @@
 // Reusing answers across parties: "Draft response" first searches the deal's Q&A log for questions that read like
 // this one and, where an earlier response suits, the draft uses it and names it ("As answered to Lender B (Q12)"),
 // alongside the documents. Tested at the scale of a real log: 2,500 questions from many parties.
+import { quotedPage } from './citedReplyKit';
 import { describe, it, expect } from 'vitest';
 import {
   setup as kitSetup, earlierFinds, doc, val, deal, qid, type Call, nth, expectAskedAgainNaming,
@@ -177,7 +178,7 @@ describe('a draft reuses an answer already given to another party', () => {
     let drafts = 0;
     const said = () => (++drafts > 1 ? 'The ratio is 1.20x. [1]' : `The ratio is 1.20x, as answered in ${qid(9)}. [1]`);
     const s = setup((c) => (isDraft(c)
-      ? { status: 'found', text: said(), sources: [{ doc: nth(c, 1), page: 14 }] } : {}), {
+      ? { status: 'found', text: said(), sources: [quotedPage(nth(c, 1), 14, 'The ratio is 1.20x.')] } : {}), {
       d1: [FA],
     });
     await deal(s.repo); await questions(s.repo, [Q12]);

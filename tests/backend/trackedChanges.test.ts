@@ -2,6 +2,7 @@
 // A Word draft's tracked changes go whole with it. A request refused as too long lists half of each draft's changes,
 // the rest counted, and again, until none is listed, before any document is left out (#1381). Tested at deal scale:
 // a 150-page facility agreement draft with 1,000 changed passages beside the deal's other documents.
+import { quotedPage } from './citedReplyKit';
 import { describe, it, expect } from 'vitest';
 import { roomPath } from '../../src/backend/roomPath';
 import { tooLong, withFewerChanges, type ChangeShare } from '../../src/backend/limits';
@@ -148,7 +149,8 @@ describe('a draft whose request is refused as too long later in a run', () => {
     const answer = (c: Call) => {
       if (!isTurn(c)) return { text: '', sources: [] };
       turn++;
-      return turn === 1 ? { tool: 'read', docs: [`vdr/${DRAFT.rel}`] } : { text: 'The ratio is 1.20x.', sources: [] };
+      return turn === 1 ? { tool: 'read', docs: [`vdr/${DRAFT.rel}`] }
+        : { text: 'The ratio is 1.20x. [1]', sources: [quotedPage(DRAFT.docId, 1, '1.20x')] };
     };
     const s = setup(answer, { d1: [DRAFT, FA, TS] }, { changes: clauseChanges(PASSAGES) });
     await deal(s.repo);
@@ -173,7 +175,7 @@ describe('a draft whose request is refused as too long later in a run', () => {
     const letter = doc(3, 'Pricing letter.pdf', { words: ['pricing', 'letter', 'fees'] });
     const memo = doc(4, 'Facility memo.pdf', { words: ['facility', 'agreement', 'ratio', 'margin'] });
     const reads = (_c: Call, n: number) => (n === 1 ? { status: 'none', need: ['the pricing letter fees'] }
-      : { status: 'found', text: 'The ratio is 1.20x.', sources: [] });
+      : { status: 'found', text: 'The ratio is 1.20x. [1]', sources: [quotedPage(FA.docId, 1, '1.20x')] });
     // the agent chooses the draft, the credit agreement and the memo first, then the letter for what is still needed
     let finds = 0;
     const agent = (c: Call) => {
