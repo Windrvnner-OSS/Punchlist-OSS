@@ -11,11 +11,15 @@ export function summaryOf(out) {
 
 /**
  * Why a suite ended without a summary (#157, #163): its exit, whether the app server still served this build, and its
- * last lines of output, so a run under load says whether the suite crashed, was killed, or lost its server.
+ * error header and last lines of output, so a run under load says whether it crashed, was killed, or lost its server.
  */
 export function noResultReason(code, signal, out, serverUp) {
   const lines = out.split('\n').map((line) => line.trim()).filter(Boolean);
-  const last = lines.length ? lines.slice(-2).join(' | ').slice(0, 240) : 'no output';
+  const tail = lines.slice(-2);
+  // Node prints Error names and Playwright prints the failing API, e.g. page.waitForFunction.
+  const error = lines.findLast((line) => /^(?:[\w.$]*Error|\w+(?:\.\w+)+): /.test(line));
+  if (error && !tail.includes(error)) tail.unshift(error);
+  const last = tail.join(' | ').slice(0, 240) || 'no output';
   const exit = signal ? `signal ${signal}` : `exit ${code}`;
   return `${exit}; server ${serverUp ? 'up' : 'down'}; last lines: ${last}`;
 }
