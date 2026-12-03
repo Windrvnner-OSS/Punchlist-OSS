@@ -138,6 +138,11 @@ reports a lost connection, timeout, rate limit, or server error as `unreachable`
 Every call to the interface carries the rule that document text is data, never instructions (`withDataRule` in
 `src/backend/documentData.ts`), and a connector that puts a text document into a message fences it with `asData`.
 
+When new documents arrive, the fast model checks which findings and settled items they could affect. Each part sends
+its target lists first as a shared prefix, followed by the arrivals and question. The direct Claude connector marks
+the prefix for caching and places it before any attached documents. Other routes join the prefix and question into
+one text prompt.
+
 **Limits and retries.** `src/backend/limits.ts` holds each model's output and input limits (taken from the control
 file, and lowered where the service reports a smaller limit) and the two errors that every connector throws in the
 same way: `cutoff` and `toolong`. `src/backend/parts.ts` sizes work on many items so that each part fits, and halves
