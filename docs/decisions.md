@@ -502,6 +502,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Command-line sign-in accepts a pasted API key (#1739).
 - Command-line deal deletion requires interactive confirmation (#1739).
 - The window and command line share one backend per PC install (#1739).
+- The host view candidate passes when its p95 update-to-first-changed-frame time is at most the current window's p95
+  plus one display frame in both ordinary and focused-editor runs (#1739).
 - Outside access is off by default (#1739).
 - On Linux, an OS-held abstract socket reserves ownership while the host opens or recovers its private
   filesystem socket (#1739).

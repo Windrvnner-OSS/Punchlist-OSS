@@ -316,7 +316,22 @@ These rules hold for every batch, in addition:
 Run `node scripts/socket-test-build.mjs` and
 `npx vitest run tests/desktop/localSocket.test.ts tests/desktop/socketFrames.test.ts`.
 Run `node scripts/host-build.mjs` to build the test host and `npx vitest run tests/desktop/hostConnect.test.ts`
-to test starting and attaching to it. The desktop jobs run these builds and suites.
+to test starting and attaching to it. Run
+`npx vitest run tests/app/hostReplica.test.ts tests/app/hostReplicaValidation.test.ts tests/desktop/hostEcho.test.ts`
+to verify the view publisher, replica, and two private test peers. The desktop jobs run the host suites and
+check their Vitest reports for skips.
+
+After `npm run desktop:build`, run `node tests/desktop/hostPaint.spec.mjs` for deterministic compositor and
+editor checks. The fixture requires Node.js 22.18 or later on the Node 22 release line for direct TypeScript imports.
+On Linux without a display, prefix the command with `xvfb-run -a`. Use `--suppress-delivery` to verify the
+missing-update failure or `--hide-glyphs` to verify the invisible-text failure. Use `--timing` for the paired
+ordinary and focused comparison on matched hardware. Use `--trace-dir <folder>` to save the User Timing marks
+and compositor screenshots for inspection.
+The probe times cold deal-open to the first compositor screenshot containing the Q1 text. Each run measures
+40 warmed updates and a burst of eight, using screenshots of the actual text span as glyph references. The
+display frame interval is the median of the measured renderer's compositor BeginFrame intervals from the same
+run. Use the baseline interval for each matched ordinary or focused comparison. The optional `--app-dir`
+supplies the desktop bundle and package for the fixture. Both fixture renderers are built from this checkout.
 Run `npx vitest run tests/desktop/windowsPipeAccess.test.ts` to check the restriction script on any OS.
 The Windows job proves remote denial by checking that the live pipe has a protected DACL and that an explicit
 read/write deny for the Network SID (`S-1-5-2`) precedes the current-user allow. It checks that the DACL grants
