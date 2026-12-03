@@ -125,6 +125,11 @@ async function keptOnlyWhileFilled() {
   const { ctx, page } = await open();
   await reopen(page);
   await page.fill('#nd-name', 'Fabrikam');
+  // the draft must reach storage before clearing the field can be seen to remove it
+  await page.waitForFunction((key) => {
+    const kept = JSON.parse(localStorage.getItem(key) ?? '{}');
+    return new Map(kept['new-deal']).get('new')?.name === 'Fabrikam';
+  }, KEPT, { timeout: 30_000 });
   await page.fill('#nd-name', '');
   await page.waitForFunction((key) => !JSON.parse(localStorage.getItem(key) ?? '{}')['new-deal'], KEPT,
     { timeout: 30_000 });
