@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { resolveInstall } from '../../src/host/install';
-import { ownershipEndpoint, startOwned } from '../../src/host/ownership';
+import { Server } from 'node:net';
 import { join } from 'node:path';
 import { folderKeeper } from '../../src/desktop/host';
-import { Server } from 'node:net';
-import { measureLock } from './localSocketLockProbe.mjs';
+import { resolveInstall } from '../../src/host/install';
 import { connectLocal, listenLocal } from '../../src/host/localSocket';
+import { ownershipEndpoint, startOwned } from '../../src/host/ownership';
 import { handshake, readFrames, writeFrame } from '../../src/host/socketFrames';
+import { measureLock } from './localSocketLockProbe.mjs';
 
 const [role, endpoint, barrier] = process.argv.slice(2);
 const text = 'é漢🙂'.repeat(162_000);

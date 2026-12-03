@@ -6,9 +6,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { saveSharedFolder, SHARED_FOLDER } from '../../src/desktop/host';
-import * as localSocket from '../../src/host/localSocket';
-import { startOwned } from '../../src/host/ownership';
 import { resolveInstall } from '../../src/host/install';
+import * as localSocket from '../../src/host/localSocket';
+import { ownershipEndpoint, startOwned } from '../../src/host/ownership';
 
 // @ts-expect-error The fixture builder is a standalone JavaScript script.
 import { buildSocketFixture } from '../../scripts/socket-test-build.mjs';
@@ -79,6 +79,16 @@ it('resolves the existing desktop home without reading settings', () => {
   }
 });
 
+it.each([
+  ['win32', /^\\\\\.\\pipe\\punchlist-[0-9a-f]{64}$/],
+  ['linux', linuxEndpointPattern],
+] as const)('uses the install platform for the ownership endpoint (%s)', async (platform, expected) => {
+  const root = temporaryProfile();
+  const home = path.join(root, 'Punchlist');
+  const install = resolveInstall({ appData: root, env: { PUNCHLIST_HOME: home }, platform });
+  expect(await ownershipEndpoint(install)).toMatch(expected);
+});
+
 it('reuses saved places and discovers Office in existing order', () => {
   const root = temporaryProfile();
   const localPath = path.join(root, 'local');
@@ -106,7 +116,6 @@ it('reuses saved places and discovers Office in existing order', () => {
   available.clear();
   expect(install.soffice()).toBeNull();
 });
-
 
 async function starter(profile: string, style: 'desktop' | 'node', barrier = 'before acquire', home?: string) {
   const env = style === 'desktop'
@@ -218,7 +227,6 @@ it('ownership follows the canonical home rather than the shared folder', async (
   await closeStarter(owner);
 }, 30_000);
 
-
 async function expectRefused(profile: string, endpoint: string) {
   const rival = await starter(profile, 'node');
   expect(rival.endpoint).toBe(endpoint);
@@ -251,7 +259,6 @@ it('ownership survives folder switches with outside access off', async () => {
   expect(await host.send()).toBe('started');
   expect(await host.send()).toBe('closed');
 }, 30_000);
-
 
 it('preserves the startup error if closing the listener also fails', async () => {
   const install = resolveInstall({ appData: temporaryProfile(), env: {} });
