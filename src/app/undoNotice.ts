@@ -5,6 +5,7 @@
  * is room. A refusal for good leaves it gone. The UI shows the notice and its button; this file decides. The
  * signed-out rule, `keepUntilSignedIn`, is shared with a failed save's Retry in the store.
  */
+import type { Plan } from './command';
 import type { Store } from './store';
 import type { State } from './state';
 
@@ -72,4 +73,17 @@ export async function undoFromNotice(store: Store, notice: UndoNotice): Promise<
   if (!result.ok && CAN_CLEAR.has(result.error.kind)) {
     store.toast(notice.text, notice.glyph, notice.action, false, undefined, notice.cut, notice.dealIds);
   }
+}
+
+/** Withdraw earlier Undo actions for deleted records or deals while leaving their notices visible. */
+export function withdrawRemovedUndo(state: State, removes: Plan['removes']): Notice[] | undefined {
+  const removed = new Set((removes ?? []).map(({ id }) => id));
+  if (!removed.size) return;
+  return state.ui.toasts.map((toast) => {
+    const op = toast.action?.opId ? state.ops[toast.action.opId] : undefined;
+    if (!op) return toast;
+    const targets = [...op.targets, ...Object.keys(op.resultRevs ?? {})];
+    const dealId = (op.input as { dealId?: string } | undefined)?.dealId ?? '';
+    return targets.some((id) => removed.has(id)) || removed.has(dealId) ? { ...toast, action: undefined } : toast;
+  });
 }

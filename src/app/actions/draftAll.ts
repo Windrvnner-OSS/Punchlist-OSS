@@ -39,12 +39,16 @@ export function stopDraftAll(store: Store, dealId: string) {
   const stops = stopsOf(store);
   if (!stops.has(dealId)) return;
   stops.set(dealId, true);
-  store.ui((ui) => ({ batch: ui.batch && ui.batch.dealId === dealId ? { ...ui.batch, stopping: true } : ui.batch }));
+  store.activity(({ batch }) => ({
+    batch: batch?.dealId === dealId ? { ...batch, stopping: true } : batch,
+  }));
 }
 
 /** One more question dealt with: the batch the window shows moves on. */
 function countDone(store: Store, dealId: string) {
-  store.ui((ui) => ({ batch: ui.batch?.dealId === dealId ? { ...ui.batch, done: ui.batch.done + 1 } : ui.batch }));
+  store.activity(({ batch }) => ({
+    batch: batch?.dealId === dealId ? { ...batch, done: batch.done + 1 } : batch,
+  }));
 }
 
 /**
@@ -155,7 +159,7 @@ async function draftBatch(
   try {
     const todo = dealQuestions(store.get(), dealId).filter((q) => eligibleForDraft(q) && !held(q));
     if (!todo.length) return ok([]);
-    store.ui({ batch: { dealId, total: todo.length, done: 0, stopping: false } });
+    store.activity({ batch: { dealId, total: todo.length, done: 0, stopping: false } });
     const tally: Tally = { refused: new Set(), skipped: new Set() };
     const queue = todo.slice();
     // Keep the deal reserved until every worker has stopped, even if one throws (#1708).
@@ -170,7 +174,7 @@ async function draftBatch(
     return ok(entriesOf(store, todo, tally));
   } finally {
     stops.delete(dealId);
-    if (store.get().ui.batch?.dealId === dealId) store.ui({ batch: null });
+    if (store.get().ui.batch?.dealId === dealId) store.activity({ batch: null });
   }
 }
 

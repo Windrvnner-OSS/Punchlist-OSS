@@ -7,6 +7,7 @@ import { assertControl, control } from '../control';
 import { errorText, failedWith, ok, resultValue, unavailable } from '../domain/result';
 import { startHost, type RunningHost } from './lifecycle';
 import { hostServices, type FolderRuntime } from './runtime';
+import { createPrivateViewPeer } from './privateView';
 import { resolveInstall } from './install';
 import { installIdentity, startOwned } from './ownership';
 import { handshake, readFrames, validateHello, WIRE_VERSION, writeFrame, type Hello } from './socketFrames';
@@ -55,6 +56,27 @@ function detachOnPrivateIpcError(detach: () => void) {
   process.on('error', detach);
 }
 
+function bindIpcView(host: RunningHost, signal: AbortSignal, disconnect: () => void) {
+  const view = createPrivateViewPeer({
+    active: host.active,
+    signal,
+    disconnect,
+    send: (frame) => new Promise<void>((resolve, reject) => {
+      if (!process.send || !process.connected) {
+        reject(new Error('Private host IPC is disconnected.'));
+        return;
+      }
+      process.send(frame, (error: Error | null) => {
+        if (error) reject(error);
+        else resolve();
+      });
+    }),
+  });
+  const stopRuntime = host.onRuntime(view.runtimeChanged);
+  signal.addEventListener('abort', stopRuntime, { once: true });
+  return view;
+}
+
 function privatePeer(local: Hello, host: RunningHost, shutdown: () => Promise<void>) {
   const peer = new AbortController();
   const detach = () => {
@@ -87,7 +109,11 @@ function privatePeer(local: Hello, host: RunningHost, shutdown: () => Promise<vo
       disconnect();
       return;
     }
-    const { id } = request.data;
+    const { id, method, payload } = request.data;
+    if (method === 'on') {
+      view.request(id, payload);
+      return;
+    }
     const reply = host.accept(async (runtime) => ok(await privateReply(runtime, request.data)), peer.signal)
       .catch((error) => failedWith('The test host request failed', error));
     void reply.then((result) => {
@@ -97,6 +123,7 @@ function privatePeer(local: Hello, host: RunningHost, shutdown: () => Promise<vo
       });
     }).catch(disconnect);
   };
+  const view = bindIpcView(host, peer.signal, disconnect);
   process.on('message', receive);
   detachOnPrivateIpcError(detach);
   process.once('disconnect', detach);

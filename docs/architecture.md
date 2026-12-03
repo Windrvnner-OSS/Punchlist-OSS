@@ -246,7 +246,16 @@ leave the target and its audit history untouched and offer no Undo. The Store ma
 If that write fails and the journal has no terminal state, the Store keeps the operation interrupted for Retry or
 Discard.
 
+Each folder runtime publishes an atomic view snapshot and ordered record changes over the private test bridge.
+The snapshot has a folder epoch and revision. A client repairs a revision gap with a fresh attachment.
+The host publishes record writes, successful operations, and loaded audit history together at target receipt.
+Window state such as navigation, unsent edits, and local preferences stays with each window.
+The publisher observes Store updates before deferred renderer notifications. A slow peer can catch up with a
+current snapshot and the effects that occurred while delivery was blocked.
+
 Electron main and the renderer Store continue to start and reload through the existing desktop path.
+The Electron paint fixture runs that shell from isolated app directories. It compares the renderer Store with
+a fixture adapter that applies snapshots and patches at the Store seam and sends editor commands to its authority.
 
 - `src/shell/bridge.ts` lists every method the sandboxed window may call. The preload authenticates an import path
   through the selected file before the main process reads it. PDF pages are served by token.
