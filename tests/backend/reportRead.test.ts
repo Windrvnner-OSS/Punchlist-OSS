@@ -79,3 +79,32 @@ it.each([
   expect(reads).toHaveLength(2);
   expect(reads[1].prompt).toContain('Send the whole reply again');
 });
+
+it('keeps both issues that share a title when a citation correction repeats one of them reworded', async () => {
+  const report = doc(201, 'Independent Engineer Report.pdf');
+  const exact = 'The report flags a missing consent.';
+  const issue = (body: string, quote?: string) => ({
+    title: 'Missing consent',
+    body: [body],
+    sources: [{ doc: report.docId, page: 1, ...(quote ? { quote } : {}) }],
+  });
+  const s = setup(() => ({}), { d1: [report] }, { checklist: () => ({ broad: [], product: [], sector: [] }) });
+  let reads = 0;
+  s.svc.reports = (call) => {
+    if (!call.prompt.includes('List every issue')) return JSON.stringify({ reports: [report.docId], unsure: [] });
+    reads++;
+    const issues = reads === 1
+      ? [issue('Parcel 1 consent is missing. [1]'), issue('Parcel 2 zoning consent is missing. [1]', exact)]
+      : [
+        issue('Parcel 1 consent is missing, reworded. [1]', exact),
+        issue('Parcel 1 consent is missing, again. [1]', exact),
+      ];
+    return JSON.stringify({ advisor: 'Independent engineer', issues });
+  };
+  await deal(s.repo);
+  val(await s.ai.firstPass('d1'));
+  await s.ai.settled();
+  const rows = val(await s.repo.list('finding', 'd1'));
+  const bodies = rows.map(({ envelope }) => (envelope.data as { body: string[] }).body[0]);
+  expect(bodies).toContain('Parcel 2 zoning consent is missing. [1]');
+});

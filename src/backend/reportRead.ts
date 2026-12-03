@@ -277,9 +277,12 @@ async function usableIssues(r: ReportRead, known: Known[], reply: Record<string,
   return kept;
 }
 
-/** The correction entry that carries an original one: the same finding, or a written one with its title or body. */
-const carries = (was: KeptIssue, now: KeptIssue) =>
-  was.link ? was.link === now.link : !now.link && (was.title === now.title || was.body === now.body);
+/**
+ * The correction entry that carries an original one: the same finding, or a written one with its body, or with its
+ * title when that title names no other original issue (shared titles cannot tell two issues apart).
+ */
+const carries = (was: KeptIssue, now: KeptIssue, titleIsUnique: boolean) =>
+  was.link ? was.link === now.link : !now.link && (was.body === now.body || (titleIsUnique && was.title === now.title));
 
 /**
  * A citation correction replaces the readable report reply only if each usable issue of that reply is carried by its
@@ -289,8 +292,11 @@ const carries = (was: KeptIssue, now: KeptIssue) =>
 function completeIssues(r: ReportRead, known: Known[]) {
   return async (original: Record<string, unknown>, corrected: Record<string, unknown>): Promise<boolean> => {
     const spare = await usableIssues(r, known, corrected);
-    for (const was of await usableIssues(r, known, original)) {
-      const at = spare.findIndex((now) => carries(was, now));
+    const was = await usableIssues(r, known, original);
+    const titles = was.map((issue) => issue.title);
+    for (const issue of was) {
+      const unique = titles.filter((title) => title === issue.title).length === 1;
+      const at = spare.findIndex((now) => carries(issue, now, unique));
       if (at < 0) return false;
       spare.splice(at, 1);
     }
