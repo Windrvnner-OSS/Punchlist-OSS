@@ -184,10 +184,15 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   loop under AI and models).
 - The caller sets whether a check is a quick look, so a full check asks for a citation whatever the tier models are
   (#43).
-- A cited quote is confirmed when it appears, character for character, in the text of the cited page (as the PDF the
-  app shows has it) or in the cited cell; any other quote cannot be confirmed. There is no case, spacing or line-break
-  matching. Nothing is dropped, changed or shown for an unconfirmed quote, and a source with no quote or a blackline's
-  reading is not checked.
+- Every sentence of a cited answer is cited, with a document, a page or cell, and a quote, or labelled `[absent]`.
+  Code checks this.
+- A Word (.docx, .docm) quote is confirmed when it appears exactly in the file's text. `quotes.wordText` can switch
+  the check to the shown page. A spreadsheet or CSV quote is checked against the cell as the file shows it.
+- A PDF needs a quote and an existing page. PowerPoint, .doc and .rtf quotes can be confirmed on the shown page,
+  and their flags stay unset when a quoted passage fails to match.
+- Missing quotes on non-blackline sources, missing end citations, and unmatched quotes in readable Word or
+  spreadsheet text go through the existing send-back. A usable reply can keep an unconfirmed source after
+  correction. A draft needs a cited deal document or an earlier response. A reassessment needs a cited deal document.
 - A question can be linked to a checklist item, and **Add All Unresolved to Q&A…** offers one for each gap or open finding that has none. Closing settled questions is offered (**Close This Question**) but never done by the app (#2).
 - An item that is no longer in the current master checklist lists gets an icon, for information only (#2).
 - Linking the Checklist, Findings, and Q&A follows docs/linking-design.md, which covers only what is not yet built (#2). The next step is letting a person mark a gap resolved, with its source and with Undo. The rest waits until it is requested.
