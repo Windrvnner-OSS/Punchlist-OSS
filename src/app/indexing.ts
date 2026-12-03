@@ -174,7 +174,10 @@ export const RETRY = { first: control.timings.indexRetryFirst, max: control.timi
 export const retryWait = (n: number) => Math.min(RETRY.max, RETRY.first * 2 ** Math.min(n, 20));
 /** a wait between tries ends early when a person starts indexing themselves */
 const wakers = new Map<string, () => void>();
-const sleep = (dealId: string, ms: number) => new Promise<void>((res) => { const t = setTimeout(() => { wakers.delete(dealId); res(); }, ms); wakers.set(dealId, () => { clearTimeout(t); wakers.delete(dealId); res(); }); });
+async function sleep(store: Store, dealId: string, ms: number) {
+  await store.wait(ms, (wake) => { wakers.set(dealId, wake); });
+  wakers.delete(dealId);
+}
 // only a folder that cannot be opened is the data room; an unreachable service is not, so it is not worded as one
 const away = (kind: string) => kind === 'notFound';
 /** the "Couldn't start indexing" notice showing for each deal, so a second failure replaces it rather than adding another */
@@ -263,14 +266,21 @@ export function foldersToResume(store: Store, deal: Deal): Folder[] {
  * never started here) is not started from here: the page offers to start it. `wanted` lifts that for the session in which a
  * person asked for these folders and the start was refused.
  */
-export async function watchIndexing(store: Store, dealId: string, opts: { wanted?: Folder[]; why?: Why } = {}) {
+export function watchIndexing(store: Store, dealId: string, opts: { wanted?: Folder[]; why?: Why } = {}) {
+  return store.track(followIndexing(store, dealId, opts));
+}
+
+async function followIndexing(store: Store, dealId: string, opts: { wanted?: Folder[]; why?: Why }) {
   if (active.has(dealId)) return; active.add(dealId);
   let tries = 0; let lastGot = -1; let waitFirst = !!opts.wanted; let why: Why = opts.why ?? 'retry';
   try {
-    while (store.get().deals[dealId]) {
+    while (!store.quiescing && store.get().deals[dealId]) {
       const p = await settled(() => store.services.docs.poll(dealId));
-      if (!store.get().deals[dealId]) return;
-      if (!p.ok) { await new Promise((r) => setTimeout(r, 2000)); continue; }
+      if (store.quiescing || !store.get().deals[dealId]) return;
+      if (!p.ok) {
+        await store.wait(2000);
+        continue;
+      }
       const d = store.get().deals[dealId];
       const unknown = !p.value.folders.length;               // the backend here has no run for this deal and remembers none
       if (unknown && !opts.wanted) { if (d.stage === 'indexing') stalled(store, dealId, true); return; }
@@ -281,7 +291,13 @@ export async function watchIndexing(store: Store, dealId: string, opts: { wanted
         const got = p.value.folders.reduce((a, f) => a + f.indexed, 0);
         if (lastGot >= 0 && got > lastGot) tries = 0;         // the last run got further: the waits start short again
         lastGot = got;
-        if (waitFirst) { waitFirst = false; stalled(store, dealId, true); waiting(store, dealId, why); await sleep(dealId, retryWait(tries++)); continue; }
+        if (waitFirst) {
+          waitFirst = false;
+          stalled(store, dealId, true);
+          waiting(store, dealId, why);
+          await sleep(store, dealId, retryWait(tries++));
+          continue;
+        }
         const left = liveFolders(store.get(), d).filter((f) => f.indexed < f.files);
         const folders = unknown ? opts.wanted! : left.length ? left : d.folders;
         const r = await settled(() => store.services.docs.index(dealId, folders));
@@ -296,9 +312,10 @@ export async function watchIndexing(store: Store, dealId: string, opts: { wanted
         // finished: this is the one write. If it cannot be made now (the deal has two versions, or changed elsewhere), try again shortly.
         const r = await store.dispatch(RecordIndexingProgress, { dealId, folders: withProgress(d.folders, p.value.folders), log, done: true }, { quiet: true });
         if (r.ok) { store.setIndexing(dealId, undefined); store.forgetDrafts(dealId); void store.refreshProgress(dealId); return; }
-        await new Promise((r2) => setTimeout(r2, 2000)); continue;
+        await store.wait(2000);
+        continue;
       }
-      await new Promise((r) => setTimeout(r, 600));
+      await store.wait(600);
     }
   } finally { active.delete(dealId); wakers.delete(dealId); waiting(store, dealId, null); said(store, dealId, null); }
 }

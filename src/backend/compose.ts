@@ -88,6 +88,8 @@ export interface Backend {
   trim(): Promise<number>;
   /** Wait until every first pass started by indexing has ended (for tests and an orderly close). */
   idle(): Promise<void>;
+  /** Wait for accepted document jobs and their first passes before a hosted backend retires (#1739). */
+  drain(): Promise<void>;
   /** stop, and resolve once the writes already started (changes, and this PC leaving its checks) have landed, so another backend can open the same files */
   close(): Promise<void>;
 }
@@ -164,10 +166,19 @@ export function composeBackend(o: BackendOptions): Backend {
   let left: unknown = []; try { left = JSON.parse(local.read('owed.json') ?? '[]'); } catch { /* none */ }
   if (Array.isArray(left) && left.length) { try { local.write('owed.json', '[]'); } catch { /* run again next time */ } for (const id of left) if (typeof id === 'string') track(ai.firstPass(id)); }
   ai.watchDeals();                                                                 // a checklist round a PC left unfinished is picked up by another that has the deal open
+  async function idle() {
+    while (running.size) await Promise.allSettled([...running]);
+    await ai.settled();
+  }
+
   return {
     repo, ai, docs, session, conversations, installId, person: () => person, fileFor: docs.fileFor, trim: () => keeper.trim(), ...(o.convert ? { sheets: libreOfficeSheets(o.convert) } : {}),
     qaLogs: nodeQaLogs({ convert: o.convert }),
-    async idle() { while (running.size) await Promise.allSettled([...running]); await ai.settled(); },
+    idle,
+    async drain() {
+      await docs.drainIndexing();
+      await idle();
+    },
     async close() { for (const w of owed.values()) clearTimeout(w.timer); conversations.close(); await Promise.all([ai.close(), repo.close()]); },
   };
 }

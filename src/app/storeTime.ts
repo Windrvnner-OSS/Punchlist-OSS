@@ -4,20 +4,22 @@
  */
 
 /** Runs a function once after `ms`; the returned function cancels it. */
-export type After = (ms: number, fn: () => void) => () => void;
+export type After = (ms: number, fn: () => void, unref?: boolean) => () => void;
 
 /** Runs a function every `ms` until the returned function cancels it. */
-export type Repeat = (ms: number, fn: () => void) => () => void;
+export type Repeat = (ms: number, fn: () => void, unref?: boolean) => () => void;
 
 export type Time = { after: After; repeat: Repeat; now: () => number };
 
 export const realTime: Time = {
-  after: (ms, fn) => {
+  after: (ms, fn, unref) => {
     const timer = setTimeout(fn, ms);
+    if (unref) (timer as { unref?: () => void }).unref?.();
     return () => clearTimeout(timer);
   },
-  repeat: (ms, fn) => {
+  repeat: (ms, fn, unref) => {
     const timer = setInterval(fn, ms);
+    if (unref) (timer as { unref?: () => void }).unref?.();
     return () => clearInterval(timer);
   },
   now: () => Date.now(),

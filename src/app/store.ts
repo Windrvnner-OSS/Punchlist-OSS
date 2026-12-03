@@ -36,6 +36,7 @@ import {
 } from './localSettings';
 import { PageBeforeFinding } from './findingBack';
 import { PeerRender, Subscribers, timerSchedule, type Schedule } from './storeSeams';
+import { StoreLifetime } from './storeLifetime';
 import { realTime, type Time } from './storeTime';
 import { conflictLabel, findingName } from './recordLabel';
 import type { Services, ConversationStore } from '../ports';
@@ -215,21 +216,44 @@ export class Store {
    */
   private unwritten = new Map<string, string | undefined>();
   private pendingKeys = new Map<string, string>(); // idempotencyKey → opId
-  private probe: ReturnType<typeof setInterval> | null = null;
+  private probe: (() => void) | null = null;
   private toastSeq = 0;
   /** this window, as recorded on the operations it starts */
   private readonly windowId = globalThis.crypto.randomUUID();
 
   /** the timers and the clock screens use (#1407) */
   private readonly time: Time;
-  readonly after: Time['after'] = (ms, fn) => this.time.after(ms, fn);
-  readonly repeat: Time['repeat'] = (ms, fn) => this.time.repeat(ms, fn);
+  private readonly lifetime: StoreLifetime;
+  readonly after = (ms: number, fn: () => unknown, unref?: boolean) =>
+    this.lifetime.after(ms, fn, unref);
+  readonly repeat = (ms: number, fn: () => unknown) => this.lifetime.repeat(ms, fn);
+  track<T>(work: Promise<T>): Promise<T> { return this.lifetime.track(work); }
+  get quiescing(): boolean { return this.lifetime.quiescing; }
+  wait(ms: number, register?: (wake: () => void) => void): Promise<void> {
+    return this.lifetime.wait(ms, register);
+  }
+
+  retainHeartbeat() {
+    this.lifetime.retainHeartbeat();
+  }
+
+  quiesce(): Promise<void> {
+    this.retainHeartbeat();
+    return this.lifetime.drain();
+  }
+
+  dispose() {
+    this.lifetime.dispose();
+    this.peerRender.cancel();
+    this.listeners.clear();
+  }
   readonly now = () => this.time.now();
 
   constructor(public readonly services: Services, commands: Command<any>[] = COMMANDS,
     options: { schedule?: Schedule; time?: Time } = {}) {
     this.time = options.time ?? realTime;
-    this.peerRender = new PeerRender(options.schedule ?? timerSchedule);
+    this.lifetime = new StoreLifetime(this.time);
+    this.peerRender = new PeerRender((render) => this.lifetime.once(options.schedule ?? timerSchedule, render));
     this.state = initialState(capabilities(services));
     settleChecklistFilter(this);
     this.conversations = services.conversations ?? localConversations(services.local);
@@ -245,10 +269,13 @@ export class Store {
       refreshGaps: (dealId) => this.refreshGaps(dealId),
       isCurrent: (read, before) => this.peerReadStillCurrent(read, before),
     });
-    services.repo.watch((change) => {
-      if (change.kind === 'sync') void this.refreshSync();
-      else this.peerReloads.queuePeerReload(change.kind, change.id);
-    });
+    this.lifetime.own(services.repo.watch((change) => {
+      if (change.kind === 'sync') this.lifetime.run(() => this.refreshSync());
+      else {
+        this.peerReloads.queuePeerReload(change.kind, change.id);
+        if (this.peerReloads.pending) this.track(this.peerReloads.pending);
+      }
+    }));
   }
 
   planContext = (opId: string): PlanCtx => planContextOf(this.services, this.state.user, opId, this.commands);
@@ -290,11 +317,14 @@ export class Store {
   }
   /** How long a toast stays. Long enough to read it and reach Undo; the count stops while the pointer or focus is on it. */
   static readonly TOAST_MS = 8000;
-  private toastTimers = new Map<number, ReturnType<typeof setTimeout>>();
+  private toastTimers = new Map<number, () => void>();
   private toastsHeld = false;
   private armToast(id: number) {
-    clearTimeout(this.toastTimers.get(id));
-    this.toastTimers.set(id, setTimeout(() => { this.toastTimers.delete(id); this.ui((ui) => ({ toasts: ui.toasts.filter((t) => t.id !== id) })); }, Store.TOAST_MS));
+    this.toastTimers.get(id)?.();
+    this.toastTimers.set(id, this.after(Store.TOAST_MS, () => {
+      this.toastTimers.delete(id);
+      this.ui((ui) => ({ toasts: ui.toasts.filter((t) => t.id !== id) }));
+    }));
   }
   /**
    * `sticky`: the notice stays until the person closes it or, unless it `'stays'`, until the next change is made. A `'kept'`
@@ -312,7 +342,12 @@ export class Store {
       ...(sticky === 'kept' ? { kept: true } : {}),
     }];
     // at most three notices: a fourth pushes out the oldest, so no Undo waits off screen for Ctrl Z to reach
-    while (list.length > 3) { const i = list.findIndex((t) => !t.sticky); if (i < 0 || i === list.length - 1) break; const [old] = list.splice(i, 1); clearTimeout(this.toastTimers.get(old.id)); this.toastTimers.delete(old.id); }
+    while (list.length > 3) {
+      const index = list.findIndex((toast) => !toast.sticky);
+      if (index < 0 || index === list.length - 1) break;
+      const [old] = list.splice(index, 1);
+      this.stopToastTimer(old.id);
+    }
     this.ui({ toasts: list });
     if (!sticky && !this.toastsHeld) this.armToast(id);
     return id;
@@ -323,7 +358,8 @@ export class Store {
       editLocal(this.services.local, KEPT_NOTICES, (stored) =>
         this.keptNotices(stored).filter((notice) => notice.text !== t.text));
     }
-    clearTimeout(this.toastTimers.get(id)); this.toastTimers.delete(id); this.ui((ui) => ({ toasts: ui.toasts.filter((t) => t.id !== id) }));
+    this.stopToastTimer(id);
+    this.ui((ui) => ({ toasts: ui.toasts.filter((t) => t.id !== id) }));
   }
   private keptNotices(stored = this.services.local.read(KEPT_NOTICES)): KeptNotice[] {
     return Array.isArray(stored) ? stored.filter(isKeptNotice) : [];
@@ -335,7 +371,16 @@ export class Store {
     });
   }
   /** The pointer or keyboard focus is on the toasts: stop the clock so an Undo cannot vanish while someone is reaching for it. */
-  holdToasts() { this.toastsHeld = true; for (const t of this.toastTimers.values()) clearTimeout(t); this.toastTimers.clear(); }
+  holdToasts() {
+    this.toastsHeld = true;
+    for (const cancel of this.toastTimers.values()) cancel();
+    this.toastTimers.clear();
+  }
+
+  private stopToastTimer(id: number) {
+    this.toastTimers.get(id)?.();
+    this.toastTimers.delete(id);
+  }
   releaseToasts() { if (!this.toastsHeld) return; this.toastsHeld = false; for (const t of this.state.ui.toasts) if (!t.sticky) this.armToast(t.id); }
 
   // ---- dispatch -----------------------------------------------------------
@@ -457,9 +502,15 @@ export class Store {
     // the same action sent again from where its caller kept it: a key is shared by a caller's actions (one per deal), so the input must match too
     if (opts.idempotencyKey) for (const [id, key] of [...this.unwritten]) { const o = this.state.ops[id]; if (key === opts.idempotencyKey && o?.command === command.name && JSON.stringify(o.input) === JSON.stringify(input)) await this.dropOp(id); }
     this.appendAudit(tx.audit ?? []);
-    if (plan.dealId && (plan.upserts.some((u) => u.kind === 'finding') || plan.removes?.some((r) => r.kind === 'finding'))) void this.refreshGaps(plan.dealId);
+    if (plan.dealId && (plan.upserts.some((u) => u.kind === 'finding')
+      || plan.removes?.some((r) => r.kind === 'finding'))) {
+      this.track(this.refreshGaps(plan.dealId));
+    }
     // a response on a question tied to no finding: the backend is told, and works out for itself whether it is new and which findings it could change
-    if (plan.dealId && plan.upserts.some((u) => u.kind === 'question' && !!(u.record as Question).response?.trim() && !(u.record as Question).linkedFinding)) void this.services.ai.responses?.(plan.dealId).catch(() => undefined);
+    if (plan.dealId && plan.upserts.some((u) =>
+      u.kind === 'question' && !!(u.record as Question).response?.trim() && !(u.record as Question).linkedFinding)) {
+      this.refreshResponses(plan.dealId);
+    }
     if (this.state.ui.toasts.some((t) => t.sticky && !t.stays)) this.ui((ui) => ({ toasts: ui.toasts.filter((t) => !t.sticky || t.stays) }));
     if (plan.message) { this.lastMessage.set(opId, plan.message); if (this.lastMessage.size > 50) this.lastMessage.delete(this.lastMessage.keys().next().value!); }
     // An Undo offered earlier for a record this change has just removed, or for anything on a deal it has removed, can no
@@ -473,7 +524,7 @@ export class Store {
     }
     if (plan.effect) this.startEffect(plan.effect, opId);
     if (plan.dealId && plan.indexFolders?.length) indexCommittedFolders(this, plan.dealId, plan.indexFolders);
-    void this.pruneJournal();
+    this.track(this.pruneJournal());
     return ok({ opId });
   }
 
@@ -676,8 +727,17 @@ export class Store {
     this.liveRequests.add(opId);
     // run as live work, so another window of this PC that opens the deal meanwhile sees this one is still at it
     let waits = false;
-    const p = this.live(async () => { waits = await this.runEffect(effect, opId).catch(() => false); }).finally(() => { this.effects.delete(opId); if (!waits) { this.liveRequests.delete(opId); this.endRequest(opId); } this.touchCached(); });
-    this.effects.set(opId, p);
+    const pending = this.live(async () => {
+      waits = await this.runEffect(effect, opId).catch(() => false);
+    }).finally(() => {
+      this.effects.delete(opId);
+      if (!waits) {
+        this.liveRequests.delete(opId);
+        this.endRequest(opId);
+      }
+      this.touchCached();
+    });
+    this.effects.set(opId, this.track(pending));
   }
 
   /** Run a request's effect and write what it brings back; true when that is a kept reply still waiting to be written. */
@@ -732,9 +792,15 @@ export class Store {
     return r;
   }
   /** a notice's button for replies that are already tried again on their own (a held reply is left: only choosing a version helps it) */
-  private readonly retryNow = { label: 'Retry Now', run: () =>
-    { for (const [req, w] of [...this.stoppedReplies]) if (w.last !== 'rejected') this.retryKeptReply(req);
-    void this.tryWaiting(true); } };
+  private readonly retryNow = {
+    label: 'Retry Now',
+    run: () => {
+      for (const [requestId, reply] of [...this.stoppedReplies]) {
+        if (reply.last !== 'rejected') this.retryKeptReply(requestId);
+      }
+      this.track(this.tryWaiting(true));
+    },
+  };
   /** how long a kept reply waits between tries (tests shorten it) */
   readonly replyWait = { first: control.timings.replyRetryFirst, max: control.timings.replyRetryMax };
   /** kept replies waiting to be written, by the request they answer, oldest first */
@@ -756,7 +822,9 @@ export class Store {
     if (shown.length) this.set({ ...this.state, questions: { ...this.state.questions, ...Object.fromEntries(shown.map((q) => [q.id, { ...q, draft: { ...q.draft!, status: 'pending' as const } }])) } });
     this.waitReply(requestOpId, w.cmd, w.input, w.last, 0);                          // its five tries start again, the first at once
   }
-  private replyRound: { timer: ReturnType<typeof setTimeout> | null; busy: boolean; soon: boolean } = { timer: null, busy: false, soon: false };
+  private replyRound: { timer: (() => void) | null; busy: boolean; soon: boolean } = {
+    timer: null, busy: false, soon: false,
+  };
   /**
    * A kept reply that could not be written waits here, and its request stays live, so its draft keeps showing as being written
    * rather than failed (Retry there would pay for the model again) and is not given up on (`draftsNotEnded`). Its latest try
@@ -768,7 +836,9 @@ export class Store {
     // each reply keeps its own count and gaps (5, 10, 20, 40 seconds after its first try), whatever else is waiting;
     // one not tried yet (after a restart, or Retry) is due at once
     const first = this.replyWait.first;
-    this.waitingReplies.set(requestOpId, { cmd, input, last, tries, due: Date.now() + (tries ? first : 0), gap: tries ? Math.min(first * 2, this.replyWait.max) : first });
+    const due = this.now() + (tries ? first : 0);
+    const gap = tries ? Math.min(first * 2, this.replyWait.max) : first;
+    this.waitingReplies.set(requestOpId, { cmd, input, last, tries, due, gap });
     this.liveRequests.add(requestOpId); this.pulse();
     // a budget of one try is spent by the try that just failed: no second attempt is scheduled
     if (tries >= control.limits.replyTries) {
@@ -777,13 +847,21 @@ export class Store {
     }
     this.nextRound();
   }
+  private cancelReplyTimer() {
+    this.replyRound.timer?.();
+    this.replyRound.timer = null;
+  }
+
   /** the round's timer is set for the reply due first (a round under way sets it when it ends) */
   private nextRound() {
     const round = this.replyRound; if (round.busy) return;
-    if (round.timer) { clearTimeout(round.timer); round.timer = null; }
+    this.cancelReplyTimer();
     let due = Infinity; for (const w of this.waitingReplies.values()) if (w.due < due) due = w.due;
     if (due === Infinity) return;
-    round.timer = setTimeout(() => { round.timer = null; void this.tryWaiting(); }, Math.max(0, due - Date.now())); (round.timer as any).unref?.();
+    round.timer = this.after(Math.max(0, due - this.now()), () => {
+      round.timer = null;
+      return this.tryWaiting();
+    }, true);
   }
   /** A reply's tries ran out: it stops waiting, and its draft shows as failed, with Retry writing the kept text. */
   private stopReply(requestOpId: string) {
@@ -808,8 +886,12 @@ export class Store {
   private async tryWaiting(all = false): Promise<void> {
     const round = this.replyRound;
     if (round.busy) { if (all) round.soon = true; return; }                          // a reply falling due meanwhile is caught by `nextRound`
-    round.busy = true; round.soon = false; if (round.timer) { clearTimeout(round.timer); round.timer = null; }
-    const now = Date.now(), gather = this.replyWait.first / 5;                       // replies due within a moment share this round
+    round.busy = true;
+    round.soon = false;
+    this.cancelReplyTimer();
+    const now = this.now();
+    // Replies due within a moment share this round.
+    const gather = this.replyWait.first / 5;
     const counted: string[] = [];
     let open = all, blocked = false;
     try {
@@ -833,7 +915,7 @@ export class Store {
         blocked = true;
       }
     } finally { round.busy = false; }
-    const at = Date.now();
+    const at = this.now();
     for (const req of counted) {
       const w = this.waitingReplies.get(req); if (!w) continue;
       if (++w.tries >= control.limits.replyTries) {
@@ -850,7 +932,7 @@ export class Store {
   private heldToSay = new Map<string, { n?: number; versions: boolean; message: string }>();
   /** held replies already said in this window: said again only after the person tries one again (Retry, Draft all) */
   private heldSaid = new Set<string>();
-  private heldTimer: ReturnType<typeof setTimeout> | null = null;
+  private heldTimer: (() => void) | null = null;
   /** the held notice of each cause last shown, and the drafts it counts */
   private heldShown = new Map<boolean, { id: number; drafts: Map<string, { n?: number; versions: boolean; message: string }> }>();
   /**
@@ -865,7 +947,7 @@ export class Store {
     const versions = error.kind === 'rejected' && !!error.versions;
     this.heldToSay.set(requestOpId, { n: q?.n, versions, message: error.message });
     if (this.heldTimer) return;
-    this.heldTimer = setTimeout(() => {
+    this.heldTimer = this.after(HELD_GATHER, () => {
       this.heldTimer = null; const now = [...this.heldToSay]; this.heldToSay.clear();
       for (const versions of [true, false]) {
         const group = now.filter(([, h]) => h.versions === versions); if (!group.length) continue;
@@ -878,8 +960,7 @@ export class Store {
         const held = this.stillHeld(all); if (!held.size) continue;
         this.heldShown.set(versions, { id: this.toast(this.heldText(versions, held), 'warn'), drafts: held });
       }
-    }, HELD_GATHER);
-    (this.heldTimer as any).unref?.();
+    }, true);
   }
   /** of these held drafts, those still held: one written since (Retry once a version was chosen) is no longer counted */
   private stillHeld(drafts: Map<string, { n?: number; versions: boolean; message: string }>) {
@@ -952,7 +1033,8 @@ export class Store {
     }
     if (!mine.length) return;
     this.set({ ...this.state, ops: { ...this.state.ops, ...Object.fromEntries(mine.map((o) => [o.id, o])) } });
-    void this.services.repo.transaction({ writes: mine.map((o) => ({ kind: 'op' as const, id: o.id, data: o, expectedRev: 'any' as const })) }).catch(() => undefined);   // one write for them all
+    const writes = mine.map((op) => ({ kind: 'op' as const, id: op.id, data: op, expectedRev: 'any' as const }));
+    this.track(this.services.repo.transaction({ writes }));
     this.pulse();
   }
   /**
@@ -1084,7 +1166,11 @@ export class Store {
     // a deal whose items changed (a list swap, an item turned off or on, and their Undo) lists and counts them afresh, with no check
     const itemDeals = new Set([...plan.upserts.filter((u) => u.kind === 'item').map((u) => (u.record as Item).dealId), ...(plan.removes ?? []).filter((r) => r.kind === 'item').map((r) => this.state.items[r.id]?.dealId)]);
     this.set(s);
-    for (const dealId of itemDeals) if (dealId) { void this.refreshProgress(dealId); if (this.state.checklists[dealId] !== undefined) void this.refreshChecklist(dealId); }
+    for (const dealId of itemDeals) {
+      if (!dealId) continue;
+      this.track(this.refreshProgress(dealId));
+      this.refreshOpenChecklist(dealId);
+    }
   }
 
   /**
@@ -1540,11 +1626,12 @@ export class Store {
       if (this.state.boot.stage !== 'session' && this.state.user) return;
       if (!sess.ok) return this.bootFailed(sess.error);
       const prefs = this.readPrefs();
-      this.services.local.watch?.((key) => this.localChanged(key));
+      this.lifetime.own(this.services.local.watch?.((key) => this.localChanged(key)));
       const model = prefs.model && sess.value.models.some((m) => m.id === prefs.model) ? prefs.model : sess.value.defaultModel;
       this.set({ ...this.state, user: sess.value.user, models: sess.value.models, model, prefs, ui: { ...this.state.ui, notThese: this.readNotThese() }, boot: { stage: 'deals' } });
       // the person's conversations, shown when they arrive, and again whenever another window or PC adds to them
-      void this.loadConversations(true); this.conversations.watch?.(() => void this.loadConversations());
+      this.track(this.loadConversations(true));
+      this.lifetime.own(this.conversations.watch?.(() => this.lifetime.run(() => this.loadConversations())));
     }
     if (this.state.boot.stage === 'deals') {
       const [ds, fl, ms] = await Promise.all([
@@ -1582,18 +1669,24 @@ export class Store {
       for (const id of held) this.recheck(id);
       this.resumeReplies(Object.values(recovered));
       this.reportUnreadable();
-      void this.pruneJournal();
+      this.track(this.pruneJournal());
       this.touchCached();
-      void this.refreshSync();
+      this.track(this.refreshSync());
     }
     this.netUp();
   }
 
-  private inFlight = 0; private beat: ReturnType<typeof setInterval> | null = null;
+  private inFlight = 0;
   /** Run one operation, stamping `alive` for as long as any is in flight here, so a window that starts meanwhile leaves it alone. */
   private async live<T>(work: () => Promise<T>): Promise<T> {
-    this.inFlight++; this.pulse();
-    try { return await work(); } finally { this.inFlight--; this.pulse(); }
+    this.inFlight++;
+    this.pulse();
+    try {
+      return await work();
+    } finally {
+      this.inFlight--;
+      this.pulse();
+    }
   }
   /**
    * Stamp `alive` while an operation is in flight here or a save waits here (its entry is pending in the shared journal): a
@@ -1601,9 +1694,9 @@ export class Store {
    */
   private pulse() {
     const on = this.inFlight > 0 || this.unwritten.size > 0 || this.unsettledHere.size > 0 || this.waitingReplies.size > 0;
-    if (on && !this.beat) { this.stamp(); this.beat = setInterval(() => this.stamp(), ALIVE_MS); (this.beat as any).unref?.(); }
-    if (!on && this.beat) { clearInterval(this.beat); this.beat = null; }
+    this.lifetime.pulse(on, ALIVE_MS, () => this.stamp());
   }
+
   private heartbeatFailed = false;
   private stamp() {
     const now = this.services.clock.now();
@@ -1615,7 +1708,10 @@ export class Store {
     }
   }
   /** Closing stops this window counting as alive, so the next can resume its work. */
-  closing() { editLocal(this.services.local, 'alive', (value) => removeWindow(value, this.windowId)); }
+  closing() {
+    this.lifetime.stopBeat();
+    editLocal(this.services.local, 'alive', (value) => removeWindow(value, this.windowId));
+  }
   /** Whether the window that started this operation was heard from lately. */
   private isLive(op: Operation): boolean {
     const at = op.window ? aliveFrom(this.services.local.read('alive'))[op.window] : undefined;
@@ -1623,7 +1719,7 @@ export class Store {
   }
   /** Another window's operation that was in flight when this one started: looked at again until it settles, or is interrupted once that window is gone. */
   private recheck(opId: string, delay = STALE_MS) {
-    setTimeout(async () => {
+    this.after(delay, async () => {
       const watched = this.state.ops[opId];
       const r = await settleResult(() => this.services.repo.get('op', opId));
       if (!r.ok) return this.recheck(opId);
@@ -1641,7 +1737,7 @@ export class Store {
       this.set({ ...this.state, ops });
       if (next && op?.state === 'pending') this.resumeReplies([next]);        // a reply that window was still waiting to write is written here
       else if ((!next || next.state === 'discarded') && watched && keepsWork(watched.command, watched.input)) await this.followReply(watched);   // replaced by a later try
-    }, delay);
+    });
   }
 
   private bootFailed(err: Failure) {
@@ -1652,12 +1748,15 @@ export class Store {
     // message stays on screen while it tries (unlike Retry, which shows the start screen), so the screen does not flicker.
     const waits = this.state.boot.stage === 'deals' || this.state.boot.stage === 'journal';          // or the undo journal will not open just now
     if (waits && err.kind === 'failed' && !this.bootRetry) {
-      this.bootRetry = setTimeout(() => { this.bootRetry = null; const st = this.state.boot.stage; if ((st === 'deals' || st === 'journal') && this.state.boot.error) void this.boot(); }, BOOT_RETRY_MS);
-      (this.bootRetry as { unref?: () => void }).unref?.();
+      this.bootRetry = this.after(BOOT_RETRY_MS, () => {
+        this.bootRetry = null;
+        const stage = this.state.boot.stage;
+        if ((stage === 'deals' || stage === 'journal') && this.state.boot.error) return this.boot();
+      }, true);
     }
   }
   /** the next try at starting, after the deals could not all be read */
-  private bootRetry: ReturnType<typeof setTimeout> | null = null;
+  private bootRetry: (() => void) | null = null;
 
   private dealLoads = new Map<string, Promise<void>>();
   private gapsAsked = new Set<string>();             // deals whose gaps and unread responses this session has asked for, so callers that come together ask once
@@ -1678,10 +1777,15 @@ export class Store {
     }
     if (opts.gaps !== false && this.state.dealLoad[dealId] === 'loaded' && !this.gapsAsked.has(dealId)) {
       this.gapsAsked.add(dealId);
-      void this.refreshGaps(dealId);
-      void this.services.ai.responses?.(dealId).catch(() => undefined);      // responses the backend could not look at when they were saved (it was unreachable) are looked at now; with none, this costs nothing
+      this.track(this.refreshGaps(dealId));
+      this.refreshResponses(dealId);
     }
   }
+  private refreshResponses(dealId: string) {
+    const work = this.services.ai.responses?.(dealId);
+    if (work) this.track(work);
+  }
+
   private async loadDealRecords(dealId: string): Promise<void> {
     this.set({ ...this.state, dealLoad: { ...this.state.dealLoad, [dealId]: 'loading' } });
     const [qs, fs, ts, is] = await listDealRecords(this.services.repo, dealId);
@@ -1718,19 +1822,24 @@ export class Store {
     const live = this.draftsNotEnded(dealId);
     await this.dispatch(recover, { dealId, liveRequestIds: [...live.ids, ...held] }, { quiet: true, system: true });
     // another window of this PC was still at a draft: looked at again once it could have gone quiet, in case it closed mid-way
-    if (live.otherWindow || held.length) setTimeout(() => { if (this.state.deals[dealId]) void this.recoverDrafts(dealId); }, STALE_MS);
+    if (live.otherWindow || held.length) {
+      this.after(STALE_MS, () => this.recoverIfLoaded(dealId));
+    }
     this.giveUpLater(dealId, live.otherPcDue);
   }
+  private recoverIfLoaded(dealId: string) {
+    if (this.state.deals[dealId]) return this.recoverDrafts(dealId);
+  }
+
   /** One look per deal, when the first draft from another PC that is still pending here is due to be given up (#24). */
-  private giveUpTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private giveUpTimers = new Map<string, () => void>();
   private giveUpLater(dealId: string, due: number | undefined) {
     // a look already set is due no later than this one: each look sets the next
     if (due === undefined || this.giveUpTimers.has(dealId)) return;
-    const timer = setTimeout(() => {
+    const timer = this.after(due, () => {
       this.giveUpTimers.delete(dealId);
-      if (this.state.deals[dealId]) void this.recoverDrafts(dealId);
-    }, due);
-    (timer as any).unref?.();
+      return this.recoverIfLoaded(dealId);
+    }, true);
     this.giveUpTimers.set(dealId, timer);
   }
   /** the drafts not to give up yet, and how soon the first of another PC's could be (`otherPcDue`, in ms) */
@@ -1764,8 +1873,9 @@ export class Store {
     if (this.gapsSeq.get(dealId) !== n) return;
     if (!g.ok && g.error.kind === 'unreachable') this.netDown();
     if (g.ok) this.set({ ...this.state, gaps: { ...this.state.gaps, [dealId]: g.value } });
-    void this.refreshChecked(dealId); void this.refreshProgress(dealId);
-    if (this.state.checklists[dealId] !== undefined) void this.refreshChecklist(dealId);      // only once the Checklist page has asked for it
+    this.track(this.refreshChecked(dealId));
+    this.track(this.refreshProgress(dealId));
+    this.refreshOpenChecklist(dealId);
   }
   /** Every checklist item of the deal and how it stands. Read-only; a backend that does not say leaves the page to say so. */
   async refreshChecklist(dealId: string) {
@@ -1777,6 +1887,11 @@ export class Store {
     const checklists = { ...this.state.checklists, [dealId]: c.ok ? c.value : ('failed' as const) };
     this.set({ ...this.state, checklists, checklistFailures: failures });
   }
+  /** Refresh the checklist only after its page has requested it. */
+  private refreshOpenChecklist(dealId: string) {
+    if (this.state.checklists[dealId] !== undefined) this.track(this.refreshChecklist(dealId));
+  }
+
   /** Refreshes the deal’s read-only review progress when the backend reports it. */
   async refreshProgress(dealId: string) {
     const progress = this.services.ai.progress;
@@ -1852,7 +1967,7 @@ export class Store {
         : `Checklist and findings checked: ${bitsText}`;
       this.toast(text, out.length ? 'warn' : 'done');
     }
-    void this.refreshGaps(dealId);
+    this.track(this.refreshGaps(dealId));
   }
   /** request operation ids whose effect is still running in this session */
   readonly liveRequests = new Set<string>();
@@ -1889,7 +2004,7 @@ export class Store {
    */
   setThread(key: string, messages: Message[]) {
     this.set({ ...this.state, threads: { ...this.state.threads, [key]: messages } });
-    void this.keep(key, messages);
+    this.track(this.keep(key, messages));
   }
   /**
    * Keep a conversation. A message the shared folder refused is in this PC's own copy, which shares it at its next look at
@@ -1935,7 +2050,7 @@ export class Store {
       if (m.unkept) unkept.push(key);
     }
     this.set({ ...this.state, threads });
-    for (const key of unkept) void this.keep(key, threads[key]);
+    for (const key of unkept) this.track(this.keep(key, threads[key]));
   }
   setPrefs(change: PrefsChange) {
     const saved = editLocal(this.services.local, 'prefs', (value) => updatedPrefs(value, change));
@@ -1965,11 +2080,15 @@ export class Store {
       this.set({ ...this.state, prefs, model });
     } else if (key === 'notThese') this.set({ ...this.state, ui: { ...this.state.ui, notThese: this.readNotThese() } });
   }
-  private cachedSeq = 0; private cachedTimer: ReturnType<typeof setTimeout> | null = null;
+  private cachedSeq = 0;
+  private cachedTimer: (() => void) | null = null;
   /** Ask again which documents are loaded, shortly; calls made close together become one request. */
   touchCached() {
     if (this.cachedTimer) return;
-    this.cachedTimer = setTimeout(() => { this.cachedTimer = null; void this.refreshCached(); }, 150);
+    this.cachedTimer = this.after(150, () => {
+      this.cachedTimer = null;
+      return this.refreshCached();
+    });
   }
   /** Read-only view of the backend's store; a newer request supersedes an older one, and a failure keeps what was known. */
   async refreshCached() {
@@ -2011,7 +2130,7 @@ export class Store {
     this.set({ ...this.state, sync: r.value });
     // said once, and it stays until the person dismisses it: nothing more can be saved here
     if (note && note !== had) this.toast(note, 'warn', undefined, true);
-    if (r.value.unseen?.length) void keepUnseen(this, r.value.unseen);   // a deal deleted elsewhere with changes here it had not seen
+    if (r.value.unseen?.length) this.track(keepUnseen(this, r.value.unseen));
   }
   /**
    * A deal deleted on another PC has been kept here as a copy (app/recovered.ts): the copy joins the list, a page left
@@ -2026,7 +2145,7 @@ export class Store {
     if ('dealId' in route && route.dealId === dealId) {
       const sel = this.state.ui.selectedQuestion; this.ui({ selectedQuestion: sel ? ids[sel] ?? null : null });
       this.navigated.notify(movedRouteHash(route, ids));
-      void this.loadDeal(copyId);
+      this.track(this.loadDeal(copyId));
     }
     const open = this.state.prefs.qaOpen[dealId];
     if (open && ids[open]) this.setPrefs(({ qaOpen }) => ({ qaOpen: { ...qaOpen, [copyId]: ids[open] } }));
@@ -2097,8 +2216,8 @@ export class Store {
         if (!next.out && this.state.user && !this.state.models.length && !reloading) { reloading = true; void this.reloadSession().catch(() => undefined).finally(() => { reloading = false; }); }
       } catch { /* looked at again on the next round */ } finally { busy = false; }
     };
-    void look(); const t = setInterval(() => void look(), every);
-    return () => clearInterval(t);
+    this.lifetime.run(look);
+    return this.repeat(every, look);
   }
   /** the session again after a sign-in: the models on offer, and the person as the service names them */
   private async reloadSession() {
@@ -2113,10 +2232,15 @@ export class Store {
   private netDown() {
     if (this.state.net.down) return;
     this.set({ ...this.state, net: { ...this.state.net, down: true } });
-    if (!this.probe) this.probe = setInterval(() => void this.probeOnce(), 10000);
+    if (!this.probe) this.probe = this.repeat(10000, () => this.probeOnce());
   }
+  private cancelProbe() {
+    this.probe?.();
+    this.probe = null;
+  }
+
   private stopProbe() {
-    if (this.probe) { clearInterval(this.probe); this.probe = null; }
+    this.cancelProbe();
     if (this.state.net.down) this.set({ ...this.state, net: { ...this.state.net, down: false } });
   }
   /** told the address to show when a kept copy of a deal moves the page, and when the app is connected again */
@@ -2130,14 +2254,14 @@ export class Store {
   private readonly connected = new Subscribers<[]>();
   readonly onConnected = this.connected.subscribe;
   private netUp() {
-    if (this.probe) { clearInterval(this.probe); this.probe = null; }
+    this.cancelProbe();
     if (this.state.net.down) {
       this.set({ ...this.state, net: { ...this.state.net, down: false } });
       this.toast('Connected again', 'done');
       this.connected.notify();
     }
     for (const [req, w] of [...this.stoppedReplies]) if (w.last === 'unreachable') this.retryKeptReply(req);   // replies that ran out of tries while the folder was away get theirs again
-    if (this.waitingReplies.size) void this.tryWaiting(true);   // replies waiting for the folder are written at once
+    if (this.waitingReplies.size) this.track(this.tryWaiting(true));
   }
   async probeOnce() {
     // past the session step start-up needs only the shared folder, not the model service: it carries on from there, signed in or not
