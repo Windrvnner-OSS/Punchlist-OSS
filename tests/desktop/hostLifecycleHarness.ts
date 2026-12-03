@@ -71,6 +71,9 @@ const fixtureImports = `
         const fixtureRequest = (runtime, args) => unattendedRequest(runtime, args) ?? storeRequest(runtime, args);
         let fixture;
         const catalogGate = async (method, payload, accept) => {
+          if (method === 'catalog.dispatch' && process.env.PUNCHLIST_FIXTURE_CATALOG_BARRIER === 'throw') {
+            throw new Error('Fixture catalog failure');
+          }
           if (method !== 'catalog.dispatch' || payload?.name !== 'EditQuestionField'
             || process.env.PUNCHLIST_FIXTURE_CATALOG_BARRIER !== 'before') {
             return accept();

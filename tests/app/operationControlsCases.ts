@@ -315,3 +315,79 @@ function refuseUndoReceipts(file: string, originalId: string, persistent: boolea
   });
   return { refusals: () => refused, restore: () => spy.mockRestore() };
 }
+
+test('Discard refuses a pending operation still running in another live window', async () => {
+  const opId = ulidIds.next('op');
+  const window = 'other-window';
+  const operation = Operation.parse({
+    id: opId, state: 'failed', command: 'EditQuestionField', input: {}, targets: [],
+    startedAt: new Date(base).toISOString(),
+  });
+  await withCatalogHost(async (host) => {
+    const { store, backend } = host.active()!;
+    const peer = createCatalogSession(store, { kind: 'outside' });
+    const request = { name: 'DiscardOperation', input: { opId } };
+    expect(await peer.dispatch(request)).toMatchObject({ ok: true, value: { kind: 'confirmation' } });
+    const row = resultValue(await backend.repo.get('op', opId))!;
+    const pending = { ...operation, state: 'pending', window };
+    resultValue(store.services.local.write('alive', { [window]: store.services.clock.now() }));
+    resultValue(await backend.repo.transaction({
+      writes: [{ kind: 'op', id: opId, data: pending, expectedRev: row.rev }],
+    }));
+    expect(store.interruptedOps()).toContainEqual(expect.objectContaining({ id: opId, state: 'failed' }));
+    await expect(peer.dispatch(request)).resolves.toMatchObject({
+      ok: false, error: { kind: 'rejected', message: 'This action is still running in another window' },
+    });
+    expect(resultValue(await backend.repo.get('op', opId))?.envelope.data).toMatchObject(pending);
+  }, async (options) => {
+    const backend = composeBackend(options.backendOptions(options.folder));
+    try {
+      resultValue(await backend.repo.transaction({
+        writes: [{ kind: 'op', id: opId, data: operation, expectedRev: null }],
+      }));
+    } finally {
+      await backend.close();
+    }
+  });
+});
+
+test('Undo refuses an inverse whose target changed in the queue', async () => {
+  let input!: Awaited<ReturnType<typeof seed>>;
+  await withCatalogHost(async (host) => {
+    const { store, backend } = host.active()!;
+    const { dealId, questionId } = input;
+    const peer = createCatalogSession(store, { kind: 'outside' });
+    const edited = resultValue(await peer.dispatch({ name: 'EditQuestionField', input }));
+    if (edited.kind !== 'command') throw new Error('Expected edit');
+    resultValue(await store.dispatch(store.commandNamed('CreateQuestion')!, { dealId, text: 'Other question' }));
+    const other = Object.values(store.get().questions).find(({ id }) => id !== questionId)!;
+    const repo = backend.repo;
+    const get = repo.get.bind(repo);
+    let reads = 0;
+    const replaceInverse = vi.spyOn(repo, 'get').mockImplementation(async (kind, id) => {
+      const row = await get(kind, id);
+      if (kind !== 'op' || id !== edited.opId || ++reads !== 2) return row;
+      const saved = resultValue(row)!;
+      const original = Operation.parse(saved.envelope.data);
+      const inverse = {
+        command: 'EditQuestionField', input: { ...input, questionId: other.id, value: 'Unreserved write' },
+      };
+      resultValue(await repo.transaction({
+        writes: [{ kind, id, expectedRev: saved.rev, data: { ...original, inverse } }],
+      }));
+      return get(kind, id);
+    });
+    try {
+      await expect(peer.dispatch({ name: 'Undo', input: { opId: edited.opId } })).resolves.toMatchObject({
+        ok: false, error: { kind: 'conflict', recordId: edited.opId, message: 'The saved action changed' },
+      });
+      expect(resultValue(await get('question', other.id))?.envelope.data).toMatchObject({ text: 'Other question' });
+      expect(resultValue(await get('question', questionId))?.envelope.data).toMatchObject({ text: input.value });
+      expect(Operation.parse(resultValue(await get('op', edited.opId))?.envelope.data).undoneBy).toBeUndefined();
+    } finally {
+      replaceInverse.mockRestore();
+    }
+  }, async (options) => {
+    input = await seed(options);
+  });
+});

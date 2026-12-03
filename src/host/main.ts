@@ -27,6 +27,8 @@ const call = z.strictObject({ service: z.string(), method: z.string(), args: z.a
 
 const unsupportedService = 'This transport does not offer the requested service.';
 
+const requestFailed = (error: unknown) => failedWith('The test host request failed', error);
+
 async function publicPeer(socket: Duplex, local: Hello, host: RunningHost) {
   const peer = new AbortController();
   const detach = () => peer.abort();
@@ -39,6 +41,7 @@ async function publicPeer(socket: Duplex, local: Hello, host: RunningHost) {
     const { id, method, payload, bytes } = frame;
     const result = isCatalogMethod(method)
       ? await host.accept(async (runtime) => ok(await catalog(runtime, { method, payload, bytes })), peer.signal)
+        .catch(requestFailed)
       : ok(unavailable(unsupportedService));
     if (!peer.signal.aborted) {
       await writeFrame(socket, { kind: 'response', id, payload: catalogJson(result.ok ? result.value : result) });
@@ -144,7 +147,7 @@ function privatePeer(local: Hello, host: RunningHost, shutdown: () => Promise<vo
       return;
     }
     const reply = host.accept(async (runtime) => ok(await respond(runtime, request.data)), peer.signal)
-      .catch((error) => failedWith('The test host request failed', error));
+      .catch(requestFailed);
     void reply.then((result) => {
       const value = result.ok ? result.value : result;
       const payload = isCatalogMethod(request.data.method) ? catalogJson(value) : value;

@@ -3,6 +3,7 @@ import './actionConfirmationRaces';
 import './operationControlsCases';
 import './dealDeleteConfirmationCases';
 import './confirmationWriteRaces';
+import './confirmationPortfolioCases';
 import { expect, test, vi } from 'vitest';
 import { EditDeal } from '../../src/app/commands/deals';
 import * as catalog from '../../src/app/catalog';

@@ -185,6 +185,26 @@ test('a default-off host allows inherited catalog requests only', async () => {
   }
 }, processTimeout);
 
+test('both transports reply when catalog admission throws', async () => {
+  const options = fixture();
+  const { dealId } = await seed(options);
+  const host = await processHost(options, base, { PUNCHLIST_FIXTURE_CATALOG_BARRIER: 'throw' });
+  const connect = await connector();
+  const outside = resultValue(await connect(options.install, 'outside'));
+  try {
+    const request = { name: 'GetDeal', input: { deal: dealId } };
+    const inherited = await callerRequest(host, 'catalog.dispatch', request);
+    expect(inherited).toMatchObject({
+      ok: false, error: { kind: 'failed', message: expect.stringContaining('Fixture catalog failure') },
+    });
+    await expect(outside.catalog.dispatch(request)).resolves.toEqual(inherited);
+    await expect(outside.catalog.describe()).resolves.toMatchObject({ ok: true });
+  } finally {
+    await outside.close();
+    await host.close();
+  }
+}, processTimeout);
+
 test('catalog transport validates payloads and correlates concurrent responses', async () => {
   const options = fixture();
   const { dealId } = await seed(options);

@@ -1,8 +1,11 @@
 import { expect, test, vi } from 'vitest';
+import { ulidIds } from '../../src/adapters/mocks';
+import { prepareGuardedCommand } from '../../src/app/actionConfirmation';
+import { EditQuestionField } from '../../src/app/commands/questions';
 import { entryId } from '../../src/app/commands/keptVersions';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { Finding, Operation, Question, Tombstone } from '../../src/domain/model';
-import { resultValue } from '../../src/domain/result';
+import { ok, resultValue } from '../../src/domain/result';
 import type { Repository, Transaction } from '../../src/ports';
 import { seedCatalogPortfolio, withCatalogHost } from '../desktop/dispatchCatalogFixture';
 import { deferred, seed } from '../desktop/hostLifecycleHarness';
@@ -27,9 +30,12 @@ function beforeCommit(repo: Repository, command: string, inject: (write: Reposit
   });
 }
 
-test.each(['DeleteFinding', 'RemoveIssuesList'] as const)(
-  '$name preserves a concurrently edited finding',
-  async (name) => {
+test.each([
+  ['finding delete preserves a concurrent edit', 'DeleteFinding'],
+  ['list removal preserves a concurrently edited finding', 'RemoveIssuesList'],
+] as const)(
+  '%s',
+  async (_scenario, name) => {
     let input!: Awaited<ReturnType<typeof seed>>;
     await withCatalogHost(async (host) => {
       const { store, backend } = host.active()!;
@@ -66,7 +72,9 @@ test.each(['DeleteFinding', 'RemoveIssuesList'] as const)(
         });
         expect(resultValue(await repo.list('finding', dealId))).toHaveLength(2);
         expect(resultValue(await repo.get('finding', finding.id))?.envelope.data)
-          .toMatchObject({ title: 'Concurrent edit' });
+          .toMatchObject({ title: 'Concurrent edit', onLists: [expect.objectContaining({ doc: 'list' })] });
+        const journal = resultValue(await repo.list('op')).map(({ envelope }) => Operation.parse(envelope.data));
+        expect(journal.filter(({ command }) => command === name)).toMatchObject([{ state: 'failed' }]);
       } finally {
         race.mockRestore();
       }
@@ -138,17 +146,23 @@ test.each(['retained note edit', 'unrelated question delete'] as const)(
       const peer = createCatalogSession(store, { kind: 'outside' });
       const request = { name: 'ResolveConflict', input: { dealId, recordId: question.id, keep: kept.id } };
       if (change === 'retained note edit') {
+        const approval = await receipt(peer, request.name, request.input);
         const updated = { ...note, snapshot: { ...question, text: '  Exact newer note text  ' } };
-        const current = resultValue(await repo.get('tombstone', id))!;
-        resultValue(await repo.transaction({
-          writes: [{ kind: 'tombstone', id, data: updated, expectedRev: current.rev }],
-        }));
-        const outcome = await peer.dispatch(request);
-        const answer = outcome.ok && outcome.value.kind === 'confirmation'
-          ? await peer.confirm(outcome.value.receipt, { kind: 'approve' })
-          : outcome;
-        expect(resultValue(await repo.get('tombstone', id))?.envelope.data).toMatchObject(updated);
-        expect(answer).toMatchObject({ ok: false, error: { kind: 'conflict' } });
+        const race = beforeCommit(repo, 'ResolveConflict', async (write) => {
+          const current = resultValue(await repo.get('tombstone', id))!;
+          resultValue(await write({
+            writes: [{ kind: 'tombstone', id, data: updated, expectedRev: current.rev }],
+          }));
+        });
+        try {
+          await expect(peer.confirm(approval, { kind: 'approve' })).resolves.toMatchObject({
+            ok: false, error: { kind: 'conflict', recordId: id },
+          });
+          expect(resultValue(await repo.get('tombstone', id))?.envelope.data).toMatchObject(updated);
+          expect(resultValue(await repo.get('question', question.id))?.conflict).toHaveLength(2);
+        } finally {
+          race.mockRestore();
+        }
       } else {
         const approval = await receipt(peer, request.name, request.input);
         const other = Object.values(state.questions).find((row) => !state.conflicts[row.id])!;
@@ -219,3 +233,128 @@ test.each(['parent', 'unrelated'] as const)('queued approval after a %s deal edi
   });
 });
 
+
+test('list removal refuses a question linked during the write', async () => {
+  let seeded!: Awaited<ReturnType<typeof seed>>;
+  await withCatalogHost(async (host) => {
+    const { dealId, questionId } = seeded;
+    const { store, backend } = host.active()!;
+    resultValue(await store.dispatch(store.commandNamed('ImportIssuesList')!, {
+      dealId, doc: 'list', list: 'Issues.xlsx',
+      points: [{ n: '1', text: 'Review the covenant', title: 'Covenant', workstream: 'Legal' }],
+    }));
+    const [finding] = Object.values(store.get().findings);
+    const peer = createCatalogSession(store, { kind: 'outside' });
+    const approval = await receipt(peer, 'RemoveIssuesList', { dealId, doc: 'list' });
+    const repo = backend.repo;
+    const race = beforeCommit(repo, 'RemoveIssuesList', async (write) => {
+      const row = resultValue(await repo.get('question', questionId))!;
+      const data = { ...Question.parse(row.envelope.data), linkedFinding: finding.id };
+      resultValue(await write({ writes: [{ kind: 'question', id: questionId, data, expectedRev: row.rev }] }));
+    });
+    try {
+      await expect(peer.confirm(approval, { kind: 'approve' })).resolves.toMatchObject({
+        ok: false, error: { kind: 'conflict', recordId: questionId },
+      });
+      expect(resultValue(await repo.get('finding', finding.id))?.envelope.data).toMatchObject({ title: 'Covenant' });
+      expect(resultValue(await repo.get('question', questionId))?.envelope.data)
+        .toMatchObject({ linkedFinding: finding.id });
+    } finally {
+      race.mockRestore();
+    }
+  }, async (options) => {
+    seeded = await seed(options);
+  });
+});
+
+test('guarded approval refuses a different signed-in person before the write', async () => {
+  let seeded!: Awaited<ReturnType<typeof seed>>;
+  await withCatalogHost(async (host) => {
+    const { store, backend } = host.active()!;
+    const { dealId, questionId } = seeded;
+    const peer = createCatalogSession(store, { kind: 'outside' });
+    const approval = await receipt(peer, 'DeleteQuestion', { dealId, questionId });
+    const journal = resultValue(await backend.repo.list('op'));
+    const session = resultValue(await store.services.session.load());
+    const account = vi.spyOn(store.services.session, 'load').mockResolvedValue(
+      ok({ ...session, user: { ...session.user, name: 'Second analyst' } }),
+    );
+    const dispatch = store.dispatchParsed.bind(store);
+    const switchAccount = vi.spyOn(store, 'dispatchParsed').mockImplementationOnce(async (...args) => {
+      await store['reloadSession']();
+      return dispatch(...args);
+    });
+    try {
+      await expect(peer.confirm(approval, { kind: 'approve' })).resolves.toMatchObject({
+        ok: false, error: { kind: 'conflict', message: 'Sign-in changed' },
+      });
+      expect(store.get().user?.name).toBe('Second analyst');
+      expect(resultValue(await backend.repo.get('question', questionId))?.envelope.data)
+        .toMatchObject({ text: 'Original' });
+      expect(resultValue(await backend.repo.list('op'))).toEqual(journal);
+    } finally {
+      switchAccount.mockRestore();
+      account.mockRestore();
+    }
+  }, async (options) => {
+    seeded = await seed(options);
+  });
+});
+
+test('queued approval refuses a changed write set after an unrelated edit', async () => {
+  let seeded!: Awaited<ReturnType<typeof seed>>;
+  await withCatalogHost(async (host) => {
+    const { store, backend } = host.active()!;
+    const { dealId, questionId } = seeded;
+    const otherId = ulidIds.next('q');
+    await store.loadDeal(dealId);
+    const original = store.get().questions[questionId];
+    const repo = backend.repo;
+    resultValue(await repo.transaction({
+      writes: [{
+        kind: 'question', id: otherId, data: { ...original, id: otherId, n: 2, text: 'Unrelated' }, expectedRev: null,
+      }],
+      index: { dealId, add: [{ kind: 'question', id: otherId }] },
+    }));
+    await store.retryDeal(dealId);
+    const command: typeof EditQuestionField = {
+      ...EditQuestionField,
+      targets: () => [questionId, otherId],
+      // Keep the observation and reserved targets fixed while changing which record the plan writes.
+      plan(state, input, context) {
+        const target = state.questions[otherId].text === 'Unrelated' ? questionId : otherId;
+        return EditQuestionField.plan(state, { ...input, questionId: target }, context);
+      },
+    };
+    const guarded = resultValue(prepareGuardedCommand(store, {
+      command, input: { ...seeded, value: 'Approved edit' },
+      observe: (state) => ok({ affected: [{
+        kind: 'question', id: questionId, rev: state.questions[questionId].rev, label: 'Original',
+      }] }),
+      shouldConfirm: () => true,
+    }));
+    const entered = deferred<void>();
+    const release = deferred<void>();
+    const blocked = beforeCommit(repo, 'EditQuestionField', async () => {
+      entered.resolve();
+      await release.promise;
+    });
+    try {
+      const edit = store.dispatch(EditQuestionField, {
+        dealId, questionId: otherId, field: 'text', value: 'Unrelated edit',
+      });
+      await entered.promise;
+      const approval = guarded.run();
+      release.resolve();
+      resultValue(await edit);
+      await expect(approval).resolves.toMatchObject({ ok: false, error: { kind: 'conflict' } });
+      expect(resultValue(await repo.get('question', questionId))?.envelope.data).toMatchObject({ text: 'Original' });
+      expect(resultValue(await repo.get('question', otherId))?.envelope.data).toMatchObject({ text: 'Unrelated edit' });
+    } finally {
+      release.resolve();
+      blocked.mockRestore();
+    }
+  }, async (options) => {
+    seeded = await seed(options);
+  });
+});

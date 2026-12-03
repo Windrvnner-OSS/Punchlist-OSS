@@ -5,13 +5,16 @@ import type { AuditEntry, RecordKind } from '../domain/model';
  * `resolves` is set when a person chose between versions of this record: the ids of every version the write replaces.
  */
 /**
- * `keepsSchema` updates known fields on the stored record, even on records from a newer build.
- * The record keeps the newer schema.
+ * `keepsSchema`: the write is the stored record as it is, with known fields added or changed (the backend's
+ * `updated` mark). It is allowed on a record from a newer build, and the record keeps that build's schema.
  */
 /**
- * `seen` names the versions the writer saw for a kind whose conflicts have no chooser, such as deletion notes.
- * A new version the writer has not seen causes a conflict refusal.
- * `alongside` and `deletedAlongside` copy existing alternatives beside the `data` of a new record.
+ * `seen`: for a kind nobody is shown a choice for (a deletion note, a person's own list of deals), the versions the
+ * writer had in front of it when the record had more than one. A write to such a record that has gained a version
+ * the writer did not see is refused as a conflict, so a window that had not yet read another PC's deletion note
+ * cannot set it aside.
+ * `alongside`, `deletedAlongside`: on a new record only, more versions of it that stand beside `data` as a choice
+ * (other data, or the record deleted): a copy of a record that had two
  */
 /** the lines taken in, by PC, as runs of line numbers */
 export type Seen = Record<string, [number, number][]>;
@@ -25,27 +28,37 @@ export interface Write {
   seen?: string[];
   alongside?: unknown[];
   deletedAlongside?: boolean;
-  /** Write a second version beside the current one, as when restoring from Deleted while the record is live. */
+  /**
+   * written beside the record's current version, not after it: the two stand as two versions for a person to choose
+   * between (a version brought back from Deleted while the record is there)
+   */
   beside?: boolean;
 }
-/** A choice to keep a record deleted names every version it replaces in `resolves`. */
+/**
+ * `resolves` as on Write: a person chose the deleted version of a record that had two; the ids of every version it
+ * replaces.
+ */
 export interface Delete {
   kind: RecordKind;
   id: string;
   expectedRev: number | null;
   resolves?: string[];
-  /** As on Write. */
+  /** as on Write */
   seen?: string[];
-  /** Keep the same question if another PC independently imported it. */
+  /**
+   * `undoesImport`: the delete takes back a question an import made, so the same question imported on another PC
+   * still stands
+   */
   undoesImport?: true;
 }
 
 /**
  * One of two or more versions of a record that were written on different PCs, neither knowing of the other.
- * `by` is the person, `from` the PC's name, and `at` the time. `here` marks a version written on this PC.
+ * `by` is the person, `from` the PC's name, `at` when it was written, and `here` is true for the one written on
+ * this PC.
  * The backend never chooses between them.
  */
-/** A deleted version carries its snapshot in `held` when available. */
+/** `deleted`: this version is the record deleted, by someone who had not seen the other version; it has no data. */
 export interface Version {
   id: string;
   by: string;
@@ -54,7 +67,10 @@ export interface Version {
   data: unknown;
   here?: boolean;
   deleted?: boolean;
-  /** For a delete, the record as the deleting PC had it, from the deletion note written with the delete. */
+  /**
+   * of a deleted version: the record as the deleting PC had it (the copy in the deletion note written with the
+   * delete), so a person sees what was deleted
+   */
   held?: unknown;
   /** of a question's version: every draft request its history held, so a choice can tell a draft it never saw (#22) */
   drafts?: string[];
@@ -76,16 +92,31 @@ export interface Transaction {
    */
   expectsMembers?: ExpectedMembers | ExpectedMembers[];
   audit?: AuditEntry[];
-  /** Index membership changes. Removing an ID from the index requires deleting that record in this transaction. */
+  /**
+   * index membership changes: record ids filed under a deal. `remove` goes with a delete of the same record in the
+   * same transaction; on its own it takes nothing off, since a filed record is listed until it is deleted
+   */
   index?: { dealId: string; add?: { kind: RecordKind; id: string }[]; remove?: { kind: RecordKind; id: string }[] };
-  /** Remove everything filed under this deal, including its history and index. */
+  /**
+   * remove everything filed under this deal in the same transaction: its questions, findings and tombstones, their
+   * history, and its index
+   */
   purgeDeal?: string;
-  /** With `purgeDeal`, what this PC had seen when deletion began, so other PCs can recover later work. */
+  /**
+   * with `purgeDeal`: what this PC had taken in when the person began deleting the deal (`Repository.seen`), so work
+   * that arrives while they confirm is kept on the PC that made it
+   */
   seen?: Seen;
   /** #1739: Refuse a hosted purge if this install wrote to the deal after its observation. */
   checkLocalSeen?: true;
-  /** Undo a choice by putting these versions of the record back into conflict in the same transaction. */
+  /**
+   * Undo of a choice between versions: these versions stand again, unchosen. The record is written in the same
+   * transaction.
+   */
   reopen?: { kind: RecordKind; id: string; versions: Version[] }[];
-  /** Who made the change when its audit entries cannot identify the actor, as when copying another deal's history. */
+  /**
+   * who made the change, where its history entries do not say (they are a copy of others' history, say); else the
+   * first entry's actor
+   */
   by?: string;
 }

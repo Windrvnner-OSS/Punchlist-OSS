@@ -92,6 +92,10 @@ function isFolderCreation(input: unknown): boolean {
   return Array.isArray(folders) && folders.length > 0;
 }
 
+function recordsLoader(selection: 'checklistEdit' | true | undefined) {
+  return selection === 'checklistEdit' ? prepareChecklistEdit : prepareRecords;
+}
+
 function prepareRecords(store: Store, { dealId }: { dealId: string }): Promise<Result<void>> {
   // #1739: The firm list has no deal records, and loaded records are already ready for planning.
   if (dealId === '' || store.get().dealLoad[dealId] === 'loaded') return Promise.resolve(ok(undefined));
@@ -126,7 +130,7 @@ export async function dispatchCatalog(
     const outcome = await entry.run(store, input.value, 'hosted');
     return outcome.ok ? ok({ kind: 'action', data: outcome.value }) : outcome;
   }
-  const prepare = policy.loadRecords === 'checklistEdit' ? prepareChecklistEdit : prepareRecords;
+  const prepare = recordsLoader(policy.loadRecords);
   const outcome = await store.dispatch(entry, input.value, { submissionId: request.submissionId }, policy.loadRecords
     ? (input) => prepare(store, input)
     : undefined);
@@ -172,7 +176,7 @@ async function guardHostedRequest(
   const { entry, policy, input, submissionId } = request;
   const actor = store.get().user?.name;
   if (policy.loadRecords || entry.name === 'DraftAll') {
-    const load = policy.loadRecords === 'checklistEdit' ? prepareChecklistEdit : prepareRecords;
+    const load = recordsLoader(policy.loadRecords);
     const ready = await load(store, input as Parameters<typeof prepareChecklistEdit>[1]);
     if (!ready.ok) return ready;
   }
@@ -198,7 +202,7 @@ async function executeHostedRequest(store: Store, { entry, policy, input, submis
     return result.ok ? ok({ kind: 'action' as const, data: result.value }) : result;
   }
   if (entry.kind !== 'command') return fail(notFound('Catalog entry not found'));
-  const prepare = policy.loadRecords === 'checklistEdit' ? prepareChecklistEdit : prepareRecords;
+  const prepare = recordsLoader(policy.loadRecords);
   const result = await store.dispatchParsed(entry, input, { submissionId }, policy.loadRecords
     ? (input) => prepare(store, input)
     : undefined);
