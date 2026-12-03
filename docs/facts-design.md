@@ -63,7 +63,8 @@ draft is covered by new-document screening (section 7). A reader of a fact (`bri
 - **Undo of a change:** the command's `inverse`, as `RestoreFindingSnapshot` does for a finding
 - **A deal deleted elsewhere:** `recoveredDeal` and `COPIED` (`src/domain/recovered.ts`)
 - **Work one PC does for the deal:** a piece of a round, claimed and taken over by `src/backend/rounds.ts`
-- **What new documents affect:** `affects` (`src/backend/ai.ts`), the one fast call for new documents
+- **What new documents affect:** `affects` (`src/backend/ai.ts`), the fast check for new documents. Each part lists
+  its findings and settled items in a shared prefix.
 - **A write a round makes on a record in two versions:** the backend writes with `repo.transaction`, with no command,
   journal or inverse (`tryMark`, `src/backend/ai.ts`). A finding in two versions returns `waits`; `owe` writes an
   `owed` line in the deal's shared check log and `payOwed` writes it on the next run on any PC (`CheckLine.owed` and
