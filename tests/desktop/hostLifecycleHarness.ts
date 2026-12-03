@@ -21,7 +21,9 @@ import { normalizeFixtureSource } from './fixtureSource';
 // @ts-expect-error The builder is a standalone JavaScript script.
 import { buildHost } from '../../scripts/host-build.mjs';
 // @ts-expect-error The caller and control fixture run as standalone JavaScript.
-import { messages, socketMessages } from './hostLifecycleProcess.mjs';
+import { fakeTime, messages, socketMessages } from './hostLifecycleProcess.mjs';
+
+export { fakeTime };
 
 const resources: (() => void | Promise<unknown>)[] = [];
 
@@ -50,6 +52,8 @@ export const base = Date.UTC(2026, 11, 3);
 export const processTimeout = 30_000;
 export let output: string;
 
+export { gate } from '../fixtures/gate';
+
 function replace(source: string, anchor: string, replacement: string) {
   expect(source.split(anchor)).toHaveLength(2);
   return source.replace(anchor, replacement);
@@ -57,6 +61,8 @@ function replace(source: string, anchor: string, replacement: string) {
 
 const fixtureImports = `
         import { setup, instrumentBackend, storeRequest } from '../../tests/desktop/hostLifecycleProcess.mjs';
+        import { unattendedRequest } from '../../tests/desktop/hostWorkActions.ts';
+        const fixtureRequest = (runtime, args) => unattendedRequest(runtime, args) ?? storeRequest(runtime, args);
         let fixture;
         const pendingGate = async (request, peer, host) => {
           if (request.payload?.service === 'fixture') {
@@ -71,7 +77,7 @@ const fixtureImports = `
                 await fixture.control.next('release before Store');
                 request.payload.args[0] = 'edit';
               }
-              return storeRequest(runtime, request.payload.args);
+              return fixtureRequest(runtime, request.payload.args);
             }, peer.signal);
             fixture.control.send('private admitted');
             const result = await admitted;
@@ -156,8 +162,9 @@ function instrumentShutdown(source: string) {
           else process.emit('disconnect');
         }
         else if (kind === 'switch') fixture.control.send('fixture result', await host.changeFolder(value));
+        else if (kind === 'work calls') fixture.control.send('fixture result', ok(fixture.workCalls));
         else {
-          const result = await host.accept((runtime) => storeRequest(runtime, [kind, value]));
+          const result = await host.accept((runtime) => fixtureRequest(runtime, [kind, value]));
           fixture.control.send('fixture result', result);
         }
         fixture.control.send('ack');
@@ -173,10 +180,10 @@ export function instrumentHostLifecycle() {
     enforce: 'pre',
     transform(this: void, source, id) {
       if (id.endsWith('/src/control.ts')) {
-        return replace(source, 'outsideAccess = flag(false', 'outsideAccess = flag(true');
+        return replace(normalizeFixtureSource(source), 'outsideAccess = flag(false', 'outsideAccess = flag(true');
       }
       if (id.endsWith('/src/host/connect.ts')) {
-        return replace(source, 'child.unref();', `
+        return replace(normalizeFixtureSource(source), 'child.unref();', `
           child.unref();
           if (process.env.PUNCHLIST_FIXTURE_PORT && process.send) {
             process.send({ kind: 'host pid', value: child.pid });
@@ -276,6 +283,10 @@ export async function processHost(
         control.send('release before Store');
         control.send('release cached');
         control.send('release public');
+        control.send('release answer');
+        control.send('release suggestion');
+        control.send('release all drafts');
+        control.send('release busy log');
         await command('close');
         await eof;
       }
@@ -289,6 +300,7 @@ export async function seed(
   options: ReturnType<typeof fixture>,
   dealFields: { technology?: string } = {},
   beforeCreate?: (store: Store) => Promise<void>,
+  moreQuestions: string[] = [],
 ) {
   const backend = composeBackend(options.backendOptions(options.folder));
   const local = windowLocal(nodeFolder(options.install.windowPath), () => undefined);
@@ -302,6 +314,9 @@ export async function seed(
     const dealId = Object.keys(store.get().deals)[0];
     resultValue(await store.dispatch(store.commandNamed('CreateQuestion')!, { dealId, text: 'Original' }));
     const questionId = Object.keys(store.get().questions)[0];
+    for (const text of moreQuestions) {
+      resultValue(await store.dispatch(store.commandNamed('CreateQuestion')!, { dealId, text }));
+    }
     return { dealId, questionId, field: 'text', value: 'Edited' };
   } finally {
     await store.quiesce();
