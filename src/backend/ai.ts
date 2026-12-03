@@ -1792,7 +1792,11 @@ export function nodeAi(o: AiOptions) {
     try {
       const corrected = await askJson<T>({ ...ask, prompt }, keys, shape, false);
       if (reply && corrected && checked?.problem && checked.usable && readable && citations
-        && (complete?.(reply, corrected) === false || !await usableCitationCorrection(corrected, usable, citations))) {
+        && (
+          ((ask.kind === 'search' || ask.kind === 'folder') && corrected.text === '')
+          || complete?.(reply, corrected) === false
+          || !await usableCitationCorrection(corrected, usable, citations)
+        )) {
         return reply;
       }
       return corrected ?? (checked?.problem ? reply : null);

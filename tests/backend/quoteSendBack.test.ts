@@ -123,6 +123,8 @@ it.each([
   ['folder', 'with corrected text', { text: good, sources: [source(exact)] }, exact],
   ['search', 'with a sources-only correction', { sources: [source(exact)] }, uncited],
   ['folder', 'with a sources-only correction', { sources: [source(exact)] }, uncited],
+  ['search', 'and keeps the passage after an empty correction', { text: '', sources: [] }, invented],
+  ['folder', 'and keeps the passage after an empty correction', { text: '', sources: [] }, invented],
 ] as const)('%s sends back the helper reply once %s', async (site, _case, correction, expectedText) => {
   const calls: Call[] = [];
   const folder = { ...CREDIT, rel: 'Debt/Credit Agreement.docx' };
