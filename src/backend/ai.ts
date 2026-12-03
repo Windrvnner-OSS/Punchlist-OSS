@@ -91,7 +91,7 @@ import { chatAgent, type AgentKit, type Sent, type Cited } from './agent';
 import { AI_DRAFTED, questionIdsIn, questionsForIds, responseHeader } from './qaRow';
 import {
   citesUnsent, docHandle, docsUnusable, idsNotGiven, namesOnlyShown, notGivenNote, recordIdsIn, sentAs, unknownIds,
-  unknownInPairs, unknownValuesReason, unshownIdsReason, unshownPairsReason,
+  unknownInPairs, unknownValuesReason, unshownIdsReason, unshownPairsReason, listedDocumentPath,
 } from './recordIds';
 import type { DealDoc, FolderFound, Looked, QuestionRecord, Unusable } from './agentKit';
 import { checkBatch, checkLine, findDocuments, FIND_FOR, type BatchResult } from './agentCheck';
@@ -1346,10 +1346,10 @@ export function nodeAi(o: AiOptions) {
       release: async (keys) => { if (o.shared) await release(dealId, keys).catch(() => undefined); },
       again: () => reportsSoon(dealId),
       ask: (input, keys, back) => (back ? askSentBack(input, keys, back.usable, back.wrong) : askJson(input, keys)),
-      unusable: (sent, keys, shown) => docsUnusable(sent, false, keys, where, shown),
+      unusable: (sent, keys, shown, listed) => docsUnusable(sent, false, keys, where, shown, [], listed),
       send: async (rec, share) => {
-        const r = await send(sentOf(dealId, [rec]), false, share);
-        return r.got.length ? { files: r.files, listing: r.listing, sent: r.got } : null;
+        const { files, listing, got, listedHandles } = await sendForDeals(sentOf(dealId, [rec]), false, share);
+        return got.length ? { files, listing, sent: got, listedHandles } : null;
       },
       fit: (text, cited, sent) => fitConfirmed(text, cited, sent, false, true),
       findings: () => knownFindings(o.repo, dealId),
@@ -1646,7 +1646,7 @@ export function nodeAi(o: AiOptions) {
    */
   async function send(
     sent: Sent[], spansDeals: boolean, share: ChangeShare,
-    retryPath = ({ rec, dealId }: DealDoc) => where(rec, dealId),
+    retryPath: (doc: DealDoc) => string,
   ): Promise<{ files: string[]; listing: string; got: Sent[] }> {
     const files: string[] = []; const lines: string[] = []; const got: Sent[] = [];
     const idOf = (s: Sent) => docHandle(s, spansDeals);
@@ -1678,6 +1678,24 @@ export function nodeAi(o: AiOptions) {
     }
     return { files, listing: lines.join('\n'), got };
   }
+  /** List clean drafts in direct model calls with the same path disambiguation as the agents. */
+  async function sendForDeals(
+    sent: Sent[], spansDeals: boolean, share: ChangeShare, deals = sent.map((doc) => doc.dealId),
+  ) {
+    const listedHandles: string[] = [];
+    const listed = listedDocumentPath(
+      () => [...new Set(deals)].flatMap((dealId) => o.docs.records(dealId).map((rec) => ({ dealId, rec }))),
+      where,
+      (doc) => {
+        const handle = docHandle(doc, spansDeals);
+        listedHandles.push(handle);
+        return handle;
+      },
+    );
+    const result = await send(sent, spansDeals, share, (doc) => listed(where(doc.rec, doc.dealId), doc));
+    return { ...result, listedHandles };
+  }
+
   /** those of some documents that can be put in the store from this PC. A store that cannot take them is none of them; only a service that cannot be reached throws. */
   /** `unsent`, when given, is filled with the ids of those that could not be put in the store, so a reason names only them */
   async function sendable(dealId: string, docs: DocRecord[], unsent?: string[]): Promise<DocRecord[]> {
@@ -1888,7 +1906,7 @@ export function nodeAi(o: AiOptions) {
   };
   type ReadAsking = {
     kind: string; ask: string; shape: string; keys: string[]; deals: string[]; again?: ReadAgain;
-    unusable: Unusable; using: string; canRetry: boolean;
+    shown?: string[]; using: string; canRetry: boolean;
   };
   /**
    * One round of an answer's read: `sent` is sent and the question asked. A request refused as too long lists fewer
@@ -1899,12 +1917,14 @@ export function nodeAi(o: AiOptions) {
     Promise<Result<Record<string, unknown> | null>> {
     const unopened = { kind: 'failed', message: 'The documents for this could not be opened on this PC' } as const;
     return withFewerChanges(async (share) => {
-      const { files, listing, got } = await send(sent, asking.deals.length > 1, share);
+      const spansDeals = asking.deals.length > 1;
+      const { files, listing, got, listedHandles } = await sendForDeals(sent, spansDeals, share, asking.deals);
       // a finding is not reassessed on part of what was chosen while the rest is out of reach
       if (asking.kind === 'reassess' && lostSome(sent, got)) return fail(unopened);
       if (got.length < sent.length) sent.splice(0, sent.length, ...got);
       if (!sent.length) return fail(unopened);
-      return ok(await askRead(asking, files, readPrompt(listing, sent.length, round, asking)));
+      const unusable = docsUnusable(sent, spansDeals, asking.keys, where, asking.shown, [], listedHandles);
+      return ok(await askRead(asking, files, readPrompt(listing, sent.length, round, asking), unusable));
     });
   }
   /** the prompt of an answer's read: in the first round the model may say what else it needs */
@@ -1922,8 +1942,10 @@ export function nodeAi(o: AiOptions) {
    * Ask an answer's read: a reply that cannot be used is sent back once to the same model, and only if that fails too
    * the question goes once to the `escalate` model.
    */
-  async function askRead(asking: ReadAsking, files: string[], prompt: string): Promise<Record<string, unknown> | null> {
-    const { kind, again, keys, shape, unusable } = asking;
+  async function askRead(
+    asking: ReadAsking, files: string[], prompt: string, unusable: Unusable,
+  ): Promise<Record<string, unknown> | null> {
+    const { kind, again, keys, shape } = asking;
     const reply = await askJson({ kind, model: asking.using, system: RULES, files, prompt, unusable }, keys, shape);
     if (!again || !asking.canRetry || (reply && again.usable(reply))) return reply;
     const correction = readCorrection(prompt, reply, again);
@@ -1964,9 +1986,9 @@ export function nodeAi(o: AiOptions) {
     let pool: Sent[] | undefined;
     // checked on every reply, whether or not it can be sent back: it names only the ids it was shown, and cites only
     // the documents it was given (#1105, #1162)
-    const unusable = docsUnusable(sent, deals.length > 1, keys, where, again?.shown ?? idsOfPage(page, ask));
+    const shown = again?.shown ?? idsOfPage(page, ask);
     const asking: ReadAsking = {
-      kind, ask, shape, keys, deals, again, unusable, using: model, canRetry: readCanRetry(model, again),
+      kind, ask, shape, keys, deals, again, shown, using: model, canRetry: readCanRetry(model, again),
     };
     for (let round = 1; ; round++) {
       let reply: Record<string, unknown> | null;
@@ -2194,9 +2216,9 @@ export function nodeAi(o: AiOptions) {
    * A check reply its caller cannot use (retry.ts): it cites a document it was not given, or names an item, in its
    * words or as a row's id, by an id it was not shown (#1162)
    */
-  const checkUnusable = (sent: Sent[], items: ChecklistItem[]) => {
+  const checkUnusable = (sent: Sent[], items: ChecklistItem[], listedHandles: string[]) => {
     const ids = items.map((it) => it.id);
-    const docs = docsUnusable(sent, false, ['items'], where, ids);
+    const docs = docsUnusable(sent, false, ['items'], where, ids, [], listedHandles);
     return (text: string) => {
       const said = readJson(text, ['items'])?.items;
       const rows = isObject(said) || Array.isArray(said) ? checkRows(said) : [];
@@ -2224,7 +2246,7 @@ export function nodeAi(o: AiOptions) {
   async function check(
     items: ChecklistItem[], sent: Sent[], { model, share, quick, redo, fix }: CheckHow,
   ): Promise<Checked> {
-    const { files, listing, got } = await send(sent, false, share);
+    const { files, listing, got, listedHandles } = await sendForDeals(sent, false, share);
     // the folder of one of them stopped answering since they were chosen: the items are not settled on the rest
     if (lostSome(sent, got)) { const why = awayWhy(sent[0].dealId, sent.filter((x) => !got.includes(x)).map((x) => x.rec.docId)); return new Map(items.map((it) => [it.id, { kind: 'weak' as const, why, reason: why }])); }
     if (!got.length) return null; sent = got;
@@ -2233,7 +2255,7 @@ export function nodeAi(o: AiOptions) {
     try {
       // a reply naming a document it was not given, or an item it was not shown, is asked again (#1162)
       const asked: Ask = { kind: quick ? 'glance' : 'check', split: true, model, system: RULES, files,
-        prompt: checkPrompt(listing, items, quick, redo), unusable: checkUnusable(sent, items) };
+        prompt: checkPrompt(listing, items, quick, redo), unusable: checkUnusable(sent, items, listedHandles) };
       reply = await askJson<{ items?: unknown }>(asked, ['items'], undefined, fix && !redo);
     }
     catch (e) { if (!isCutOff(e)) throw e; cut = true; reply = (e as { partial?: { items?: unknown } | null }).partial ?? null; }
@@ -3198,7 +3220,7 @@ export function nodeAi(o: AiOptions) {
    */
   async function verifyAsk(sent: Sent[], model: string, ask: string) {
     return withFewerChanges(async (share) => {
-      const { files, listing, got } = await send(sent, false, share);
+      const { files, listing, got } = await sendForDeals(sent, false, share);
       if (!got.length || lostSome(sent, got)) {
         return undefined;
       }
@@ -4161,7 +4183,7 @@ export function nodeAi(o: AiOptions) {
   }
   /** the files of `docs` put in the store, or undefined when none could be (their descriptions wait for a read) */
   async function attach(dealId: string, docs: DocRecord[], share: ChangeShare): Promise<Attached | undefined> {
-    const sent = await send(sentOf(dealId, docs), false, share).catch((e) => {
+    const sent = await sendForDeals(sentOf(dealId, docs), false, share).catch((e) => {
       if (unreachable(e)) throw e;
       return undefined;
     });

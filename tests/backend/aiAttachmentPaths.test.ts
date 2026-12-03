@@ -6,13 +6,17 @@ import { describe, it, expect } from 'vitest';
 import { tooLong } from '../../src/backend/limits';
 
 describe('answers', () => {
-  it('can read an unavailable clean attachment by its shared-path handle', async () => {
+  it.each([
+    { readClean: true, action: 'read' },
+    { readClean: false, action: 'mention' },
+  ])('can $action an unavailable clean attachment by its shared-path handle', async ({ readClean }) => {
     const attachment = (id: number, name: string, install: string) =>
       doc(id, name, { folder: ATTACHED, rel: `d1/${install}/file-${id}.pdf` });
     const blackline = attachment(220, 'SPA (blackline).pdf', 'office');
     const clean = attachment(221, 'SPA.pdf', 'office');
     const recs = [blackline, clean, attachment(222, 'SPA.pdf', 'laptop')];
     let available = false;
+    const missing = `The clean draft ${clean.docId} is unavailable.`;
     const s = setup(() => ({ text: '', sources: [] }), { d1: recs }, {
       docs: {
         records: () => recs,
@@ -22,6 +26,7 @@ describe('answers', () => {
           .map((record) => ({ docId: record.docId, name: record.name, read: () => new Uint8Array() })),
       },
       turn: (call, turn) => {
+        if (!readClean) return { text: missing, sources: [] };
         if (turn === 1) {
           available = true;
           const handle = /clean draft is Attachments\/SPA\.pdf \(id: ([^)]+)\)/.exec(call.prompt)?.[1];
@@ -35,8 +40,12 @@ describe('answers', () => {
     }));
     expect(s.turns[0].prompt).toContain(`its clean draft is Attachments/SPA.pdf (id: ${clean.docId})`);
     expect(s.turns[0].prompt).not.toContain(`${clean.docId}: Attachments/SPA.pdf`);
-    expect(s.turns[1].prompt).toContain(`${clean.docId}: Attachments/SPA.pdf`);
-    expect(answer.ok).toBe(true);
+    if (readClean) {
+      expect(s.turns[1].prompt).toContain(`${clean.docId}: Attachments/SPA.pdf`);
+      expect(answer.ok).toBe(true);
+    } else {
+      expect(val(answer).text).toBe(missing);
+    }
   });
 
   it('retries a shared attachment path by handle after search halves its page', async () => {
@@ -67,6 +76,16 @@ describe('answers', () => {
 });
 
 describe('a kept conversation', () => {
+  it('returns no listed handles when none were shown', async () => {
+    const s = setup(() => ({ text: 'Ready.', sources: [] }), {}, {
+      talks: true,
+      turn: () => ({ text: 'Ready.', sources: [] }),
+    });
+    const answer = val(await s.ai.answer(ask('Is the room ready?')));
+    expect(answer.thread).toBeDefined();
+    expect(answer.thread?.listedHandles).toBeUndefined();
+  });
+
   it.each(['inline', 'native'] as const)('reuses an unread attachment handle on the next question in %s mode',
     async (toolCalls) => {
       const records = ['office', 'laptop'].map((install, index) =>
@@ -93,6 +112,7 @@ describe('a kept conversation', () => {
       const one = val(await s.ai.answer(ask('What does the SPA say?')));
       expect(s.calls.slice(0, 2).map((call) => call.files.length)).toEqual([2, 1]);
       expect(handle).toMatch(/^doc_/);
+      expect(one.thread?.listedHandles).toEqual([handle]);
       const thread = modelThreadSchema.parse(one.thread);
       expect(thread.opened.map((doc) => doc.docId)).not.toContain(handle);
       const reply = await s.ai.answer(ask('Now read the other attachment.', { thread }));
@@ -101,6 +121,42 @@ describe('a kept conversation', () => {
       expect(two.thread!.id).toBe(thread.id);
       expect(two.sources.map((source) => source.docId)).toEqual([handle]);
     });
+});
+
+describe('draft answers', () => {
+  it.each([
+    { citeClean: false, outcome: 'accepts a mention of' },
+    { citeClean: true, outcome: 'rejects a citation of' },
+  ])('$outcome an unavailable clean draft with a shown handle', async ({ citeClean }) => {
+    const marked = doc(220, 'SPA (blackline).pdf', { folder: ATTACHED, rel: 'd1/office/marked.pdf' });
+    const clean = doc(221, 'SPA.pdf', { folder: ATTACHED, rel: 'd1/office/clean.pdf' });
+    const other = doc(222, 'SPA.pdf', { folder: ATTACHED, rel: 'd1/laptop/other.pdf' });
+    const source = doc(223, 'Execution notice.pdf');
+    const permits = Array.from({ length: 2_000 }, (_, index) => doc(300 + index, `Local permit ${index + 1}.pdf`));
+    const records = [marked, clean, other, source, ...permits];
+    const text = `The execution notice confirms signing. [1] The clean draft ${clean.docId} was unavailable.`;
+    const s = setup(() => ({
+      status: 'found', text, sources: [{ doc: citeClean ? clean.docId : source.docId, page: 1 }],
+    }), { d1: records }, {
+      agent: (call) => /This is turn 1 of/.test(call.prompt)
+        ? { tool: 'read', docs: ['Attachments/SPA (blackline).pdf', 'vdr/Execution notice.pdf'] }
+        : { items: [] },
+      docs: {
+        attachedRoom: () => 'Attachments',
+        records: () => records,
+        wanted: async (_deal, ids) => [marked, other, source]
+          .filter((record) => ids.includes(record.docId))
+          .map((record) => ({ docId: record.docId, name: record.name, read: () => new Uint8Array() })),
+      },
+    });
+    const answer = await s.ai.draft({ dealId: 'd1', questionId: 'q_new', questionText: 'What did the draft show?' });
+    expect(s.calls[0]?.prompt).toContain(`its clean draft is Attachments/SPA.pdf (id: ${clean.docId})`);
+    if (citeClean) {
+      expect(answer).toMatchObject({ ok: false });
+    } else {
+      expect(answer).toMatchObject({ ok: true, value: { status: 'found', sources: [{ docId: source.docId }] } });
+    }
+  });
 });
 
 describe('when something changes', () => {

@@ -150,6 +150,8 @@ describe('a check run', () => {
         const check = seen.asks[1].unusable!;
         expect(check(JSON.stringify([{ name: 'read', args: { docs: [handle] } }]))).toBe(false);
         expect(check(JSON.stringify({ tool: 'read', docs: [records[0].docId] }))).toMatch(NOT_GIVEN);
+        const mention = answerOf({ id: ITEM, result: 'gap', need: `The listed draft ${handle} could not be opened.` });
+        expect(check(JSON.stringify(mention))).toBe(false);
         const cited = answerOf({ id: ITEM, result: 'ok', where: [{ doc: handle, page: 1 }] });
         expect(check(JSON.stringify(cited))).toMatch(NOT_GIVEN);
         return { tool: 'read', docs: [handle ?? 'Attachments/SPA.pdf'] };

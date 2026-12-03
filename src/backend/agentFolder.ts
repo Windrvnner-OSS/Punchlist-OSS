@@ -340,7 +340,9 @@ class FolderPass {
   private async askBatch(reading: BatchReading, share: ChangeShare) {
     const { kit } = this.run;
     delete reading.attempt;
-    const { files, listing, got } = await kit.send(reading.batch.recs, this.run.spansDeals, share);
+    const { files, listing, got } = await kit.send(
+      reading.batch.recs, this.run.spansDeals, share, (doc) => this.run.retryPath(doc),
+    );
     reading.attempt = { recs: reading.batch.recs, attached: new Set(got.map(dealDocKey)) };
     if (!got.length) {
       return null;

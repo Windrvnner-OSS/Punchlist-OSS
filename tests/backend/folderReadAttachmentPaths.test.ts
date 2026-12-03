@@ -4,6 +4,28 @@ import { ATTACHED } from '../../src/backend/roomPath';
 import { ask, attached, doc, setup } from './folderReadKit';
 
 describe('a file attached in the app, in a folder read (#1678)', () => {
+  it('names an unavailable clean draft by handle in the batch prompt when its path is shared', async () => {
+    const marked = doc('d1/office/marked.pdf', { folder: ATTACHED, name: 'SPA (blackline).pdf' });
+    const clean = doc('d1/office/clean.pdf', { folder: ATTACHED, name: 'SPA.pdf' });
+    const other = doc('d1/laptop/other.pdf', { folder: ATTACHED, name: 'SPA.pdf' });
+    const room = Array.from({ length: 2_000 }, (_, index) => doc(`Permits/Local permit ${index + 1}.pdf`));
+    const recs = [marked, clean, other, ...room];
+    const s = setup(recs, (_call, turn) => turn === 1
+      ? { tool: 'folder', folder: 'Attachments' }
+      : { text: 'Finished.', sources: [] }, {
+      docs: {
+        attachedRoom: () => 'Attachments',
+        records: () => recs,
+        wanted: async (_deal, ids) => [marked, other]
+          .filter((rec) => ids.includes(rec.docId))
+          .map((rec) => ({ docId: rec.docId, name: rec.name, read: () => new Uint8Array() })),
+      },
+    });
+    const answer = await s.ai.answer(ask('Review the attached draft marks'));
+    expect(answer.ok).toBe(true);
+    expect(s.batches[0]?.prompt).toContain(`its clean draft is Attachments/SPA.pdf (id: ${clean.docId})`);
+  });
+
   it('retries an unavailable attachment by handle when its displayed path is shared', async () => {
     const recs = ['office', 'laptop'].map((install) =>
       doc(`d1/${install}/file.pdf`, { folder: ATTACHED, name: 'SPA.pdf' }));

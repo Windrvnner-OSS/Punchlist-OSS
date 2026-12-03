@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest';
 import { MemoryLocal } from '../../src/adapters/local';
-import { carriedThread } from '../../src/app/threads';
 import { make } from './conversationsKit';
 
 describe('conversations', () => {
@@ -40,16 +39,8 @@ describe('conversations', () => {
       return { ...message, thread: keptThread };
     });
     expect(loaded).toEqual(expected);
-  });
-
-  it('carries on a thread with malformed handles read from a shared conversation log', () => {
-    const thread = {
-      id: 'conv_shared',
-      model: 'standard',
-      tokens: 150,
-      opened: [{ dealId: 'd', docId: 'credit-agreement' }],
-    };
-    const logged = JSON.parse(JSON.stringify({ ...thread, listedHandles: ['doc_schedule', 7] }));
-    expect(carriedThread([{ role: 'ai', state: 'done', thread: logged }])).toEqual(thread);
+    for (const message of loaded) {
+      if (malformed.has(message.id)) expect(message.thread?.listedHandles).toBeUndefined();
+    }
   });
 });

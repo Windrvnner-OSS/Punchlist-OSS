@@ -14,16 +14,29 @@ describe('shared conversation log thread handles', () => {
 
   it.each([
     { name: 'null', listedHandles: null, expected: {} },
-    { name: 'a valid list', listedHandles: ['doc_schedule'], expected: { listedHandles: ['doc_schedule'] } },
+    { name: 'a mixed-type list', listedHandles: ['doc_schedule', 7], expected: {} },
+    {
+      name: 'a valid list',
+      listedHandles: ['doc_schedule', 'doc_terms'],
+      expected: { listedHandles: ['doc_schedule', 'doc_terms'] },
+    },
     { name: 'an empty list', listedHandles: [], expected: { listedHandles: [] } },
     { name: 'an omitted list', listedHandles: undefined, expected: {} },
   ])('carries on a shared-log thread with $name', ({ listedHandles, expected }) => {
     const logged = JSON.parse(JSON.stringify({ ...sharedThread, listedHandles }));
-    expect(carriedThread([{ role: 'ai', state: 'done', thread: logged }]))
-      .toStrictEqual({ ...sharedThread, ...expected });
+    const earlier = { ...sharedThread, id: 'conv_earlier', listedHandles: ['doc_earlier'] };
+    const carried = carriedThread([
+      { role: 'ai', state: 'done', thread: earlier },
+      { role: 'ai', state: 'done', thread: logged },
+    ]);
+    expect(carried).toEqual({ ...sharedThread, ...expected });
+    if (expected.listedHandles === undefined) {
+      const handles = carried && 'listedHandles' in carried ? carried.listedHandles : undefined;
+      expect(handles).toBeUndefined();
+    }
   });
 
-  it('does not carry a thread when the latest saved answer lacks opened documents', () => {
+  it('starts fresh when the latest saved thread has no opened field', () => {
     const { opened: _, ...oldThread } = sharedThread;
     const logged = JSON.parse(JSON.stringify({ ...oldThread, listedHandles: ['doc_schedule', 7] }));
     expect(carriedThread([
