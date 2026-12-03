@@ -60,8 +60,6 @@ export interface RoundDef {
   /** a hash of the documents the starter had, and the list itself (the finisher writes it on `done`) */
   docs: string;
   docList: string[];
-  /** historical metadata on earlier round plans */
-  core?: { key: string; ids: string[] };
   /** how many item pieces make one block; blocks are what members own */
   block: number;
   pieces: Piece[];

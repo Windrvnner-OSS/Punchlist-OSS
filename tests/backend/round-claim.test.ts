@@ -1,6 +1,6 @@
 // @vitest-environment node
-import { expect, it, vi } from 'vitest';
-import { docsHash, type RLine, type RoundDef } from '../../src/backend/rounds';
+import { expect, expectTypeOf, it, vi } from 'vitest';
+import { docsHash, type RLine, type RoundDef, view } from '../../src/backend/rounds';
 import { checkLines, deal, doc, itemsIn, Mem, nth, OK, setup, val } from './reviewKit';
 
 const OFFICE = 'office';
@@ -51,29 +51,35 @@ async function sharedRoom() {
     timing: { watch: WATCH, renew: WATCH, lapse: LAPSE },
   });
   await deal(backend.repo);
-  return { ...backend, agreement, attachment, docList, item, log, plan: plan(SOURCE, PEER), say };
+  return { ...backend, agreement, attachment, docList, item, log, plan: plan(SOURCE, PEER), say, shared };
 }
 
-it.each(['omitted', 'obsolete'] as const)(
-  'claims the same round with omitted or obsolete core metadata: %s',
-  async (metadata) => {
-    const { ai, docList, log, plan, say } = await sharedRoom();
+it('folds, joins and claims the same round with or without an extra core key', async () => {
+  expectTypeOf<Extract<keyof RoundDef, 'core'>>().toBeNever();
+
+  for (const extra of ['', ',"core":{"key":"old","ids":["doc_phantom"]}']) {
+    const { ai, docList, log, plan, say, shared } = await sharedRoom();
     try {
       const snapshot = [...docList, 'doc_missing_snapshot'];
-      const core = metadata === 'obsolete' ? { key: 'old', ids: ['doc_phantom'] } : undefined;
-      say(PEER, { plan: { ...plan, docs: docsHash(snapshot), docList: snapshot, core } });
+      const serializedPlan = JSON.stringify({ ...plan, docs: docsHash(snapshot), docList: snapshot });
+      const planJson = serializedPlan.slice(0, -1) + extra + '}';
+      const line = `{"v":1,"at":"${AT}","pc":"${PEER}","n":1,"plan":${planJson}}`;
+      shared.append(`checks-${PEER}-d1.jsonl`, `${line}\n`);
       say(PEER, { member: { round: SOURCE, pc: PEER, epoch: 1, ok: false } });
-      const result = await ai.firstPass('d1');
-      expect(result.ok, JSON.stringify(result)).toBe(true);
+
+      const round = view(log()).rounds.get(SOURCE);
+      expect(round?.def.docList).toEqual(snapshot);
+      expect(round?.pieces).toEqual(plan.pieces);
+      val(await ai.firstPass('d1'));
       expect(log().find((line) => line.member?.pc === OFFICE)?.member).toMatchObject({ round: SOURCE, ok: true });
-      expect(log().some((line) => line.pc === OFFICE && line.claim?.keys.some((key) => key.startsWith(`${SOURCE}:`))))
-        .toBe(true);
+      expect(log().find((line) => line.pc === OFFICE && line.claim)?.claim?.keys)
+        .toEqual([`${SOURCE}:block:check:0`]);
       expect(log().find((line) => line.done?.round === SOURCE)?.done?.docs).toEqual(snapshot);
     } finally {
       await ai.close();
     }
-  },
-);
+  }
+});
 
 it('waits for the named attachment before claiming a shared round', async () => {
   const { ai, attachment, log, plan, recs, say } = await sharedRoom();
@@ -116,7 +122,7 @@ it('searches again when a peer’s item look cites a document missing locally', 
   }
 });
 
-it('writes round plans without core metadata', async () => {
+it('writes the document snapshot in new round plans', async () => {
   const { ai, docList, log } = await sharedRoom();
   try {
     val(await ai.firstPass('d1'));
