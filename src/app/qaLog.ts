@@ -8,23 +8,27 @@
  * Submitted by, not a write into their file.
  */
 import { control } from '../control';
+import { readCells } from './qaLogCells';
+import { changedLog, finishLogWrite, type ExportOutcome, type ExportResult } from './qaLogCommit';
 import { dialogReportsFailure, resumeQaImportStep } from './qaImportJournal';
 import { settled } from './settled';
 import { loadedDeal } from './actions/loadedDeal';
 import type { Store } from './store';
-import { localYmd, type QaLog, type Question } from '../domain/model';
+import { sameContent } from '../domain/versions';
+import { type QaLog, type Question } from '../domain/model';
 import { dealQuestions, dealTwin, qaChanged, qaKept } from './state';
-import { logHolds, matchRows, cellValue, readLogCells, holds, type LogWrite } from '../domain/logWrite';
+import { logHolds } from '../domain/logWrite';
 import {
-  KeepQaLog, SetQaLogFolder, RecordQaLogExport, ChooseQaVersion, TakeFromQaLog, fileTaken,
+  KeepQaLog, SetQaLogFolder, RecordQaLogExport, ChooseQaVersion, fileTaken,
 } from './commands/qaLogs';
 import { CSV_SHEET, windowsPath } from '../domain/sheets';
-import { qaLogFolderKey, qaLogPath, qaLogPlace } from '../domain/qaLogPath';
-import { questionsSheet, suggestMapping, type Mapping, type ImportField } from '../domain/importExport';
+import { qaLogFolderKey, qaLogPlace } from '../domain/qaLogPath';
+import { questionsSheet, suggestMapping, type Mapping } from '../domain/importExport';
 import { errorText, ok, fail, rejected, type Failure, type Result } from '../domain/result';
 import { logHeaders } from '../domain/qaLogLayout';
-import { readLinkedLog, settleKeptLogEdits, writeLinkedLog, type PlaceKept } from './qaLogFile';
+import { readLinkedLog, writeLinkedLog, type PlaceKept } from './qaLogFile';
 
+export type { ExportOutcome } from './qaLogCommit';
 export { keptRowTaken, NEW_KEPT_ROW, LEAVE_KEPT_OUT, type PlaceKept } from './qaLogFile';
 
 /** a log's name: its file's name without the extension, and without " - vCurrent" */
@@ -144,9 +148,6 @@ export function withPicks(log: QaLog, qs: Question[]): { sent: Record<string, Re
   return { sent, kept };
 }
 
-/** a question's cells as the log writes them, in the app's terms (readLogCells), dated by the app's clock */
-const readCells = (store: Store, q: Question, cells: Record<string, string>) => readLogCells(q, cells, localYmd(store.services.clock.now()));
-
 /** which of a question's cells in two versions the person picked: the app's, the log's, or a merged response (with the app's other cells) */
 export type VersionPick = 'app' | 'log' | 'merged';
 
@@ -210,168 +211,76 @@ async function startLog(store: Store, dealId: string): Promise<Result<QaLog | nu
     mapping: suggestMapping(columns), headers: logHeaders({ columns }),
   };
   const r = await store.dispatch(KeepQaLog, { dealId, log }, { quiet: true });
-  return r.ok ? ok(logOf(store, dealId)!) : r;
+  if (!r.ok) return r;
+  return ok(log);
 }
 
-export type ExportOutcome =
-  | {
-      status: 'written';
-      path: string;
-      archive: string;
-      added: number;
-      answered: number;
-      updated: number;
-      /** questions that took in cells changed in the log */
-      changed: number;
-      /** questions in two versions */
-      kept: number[];
-      keptText: Record<string, Record<string, string>>;
-      /**
-       * questions where an edit kept aside and the log each changed a cell, the log's value kept,
-       * and not in two versions
-       */
-      clashed: number[];
-      /**
-       * edits kept aside filed in the archive with some of their changes not in the log,
-       * nor reported in `kept` or `clashed`
-       */
-      unmerged: number;
-      created?: true;
-    }
-  | { status: 'later'; by?: string }
-  | { status: 'canceled' };
+type WriteResult = ExportResult & { retryLink?: QaLog };
 
-/** what the update compared for each question it takes cells for, so a later edit is never replaced (#40) */
-function comparedValues(qs: Question[], taken: Record<string, Record<string, string>>) {
-  const byId = new Map(qs.map((q) => [q.id, q] as const));
-  return Object.fromEntries(Object.entries(taken).flatMap(([id, cells]) => {
-    const q = byId.get(id);
-    return q ? [[id, Object.fromEntries(Object.keys(cells).map((k) => [k, cellValue(q, k as ImportField)]))]] : [];
-  }));
+function sameLogLink(current: QaLog | undefined, captured: QaLog): boolean {
+  if (!current) return false;
+  const { last: _currentLast, ...currentLink } = current;
+  const { last: _capturedLast, ...capturedLink } = captured;
+  return sameContent(currentLink, capturedLink);
 }
-
-/** Take against the same questions used to plan the update, even if one was deleted during the save (#1392). */
-async function takeLogEdits(
-  store: Store,
-  dealId: string,
-  questions: Question[],
-  taken: LogWrite['taken'],
-  tracking: Record<'held' | 'now' | 'kept' | 'changed', LogWrite['sent']>,
-) {
-  const before = questions.filter((question) => taken[question.id]);
-  const set = Object.fromEntries(before.map((question) => [
-    question.id, readCells(store, question, taken[question.id]),
-  ]));
-  const expect = comparedValues(questions, taken);
-  const result = await store.dispatch(TakeFromQaLog, { dealId, set, expect }, { quiet: true });
-  if (!result.ok) return result;
-
-  const { held, now, kept, changed } = tracking;
-  for (const previous of before) {
-    const id = previous.id;
-    const question = store.get().questions[id];
-    for (const [field, value] of Object.entries(taken[id])) {
-      if (question && holds(question, field, set[id][field])) {
-        (changed[id] ??= {})[field] = cellValue(previous, field as ImportField);
-        continue;
-      }
-      if (question) (kept[id] ??= {})[field] = value;
-      // Only applied takes become the last-written value. A deleted question can be restored later.
-      const prior = held[id]?.[field];
-      now[id] = { ...now[id] };
-      if (prior === undefined) delete now[id][field];
-      else now[id][field] = prior;
-    }
-  }
-  return result;
-}
-
-/**
- * Bring the deal's log up to date with everything the app holds (logWrite), in the file itself. A failure after the log was
- * saved still says how many kept edits it filed not fully merged.
- */
-type ExportResult = Result<ExportOutcome> & { unmerged?: number };
 
 export function exportQaLog(store: Store, dealId: string, place?: PlaceKept): Promise<ExportResult> {
   return runLogUpdate(store, dealId, fail(rejected('Q&A log is being updated')),
-    () => writeQaLogSettled(store, dealId, place));
+    async () => {
+      const { retryLink: _, ...result } = await writeQaLogSettled(store, dealId, place, logOf(store, dealId));
+      return result;
+    });
 }
 
 /** A log file, folder or workbook call that rejects is a failed result with its own text (#1643). */
-async function writeQaLogSettled(store: Store, dealId: string, place?: PlaceKept): Promise<ExportResult> {
+async function writeQaLogSettled(
+  store: Store, dealId: string, place: PlaceKept | undefined, linked: QaLog | undefined,
+): Promise<WriteResult> {
   try {
-    return await writeQaLog(store, dealId, place);
+    return await writeQaLog(store, dealId, place, linked);
   } catch (error) {
     return fail({ kind: 'failed', message: errorText(error) });
   }
 }
 
-async function writeQaLog(store: Store, dealId: string, place?: PlaceKept): Promise<ExportResult> {
-  const files = store.services.qaLogs; if (!files) return fail({ kind: 'rejected', message: 'Q&A logs are updated from the desktop app' });
+async function writeQaLog(
+  store: Store, dealId: string, place: PlaceKept | undefined, linked: QaLog | undefined,
+): Promise<WriteResult> {
+  const files = store.services.qaLogs;
+  if (!files) return fail(rejected('Q&A logs are updated from the desktop app'));
   const loaded = await loadedDeal(store, dealId);
   if (!loaded.ok) return loaded;
-  let log = logOf(store, dealId); let created = false;
-  if (!log) {
-    const s = await startLog(store, dealId);
-    if (!s.ok) return s;
-    if (!s.value) return ok({ status: 'canceled' });
-    log = s.value;
+  let created = false;
+  if (!linked) {
+    if (logOf(store, dealId)) return ok({ status: 'canceled' });
+    const started = await startLog(store, dealId);
+    if (!started.ok) return started;
+    if (!started.value) return ok({ status: 'canceled' });
+    linked = started.value;
     created = true;
   }
-  // an edit a save kept aside comes in with the log: the table read has it, and its steps are saved with the update's
+  // Read a fresh baseline on each retry, including any export recorded while the workbook was busy.
+  const log = logOf(store, dealId);
+  if (!log || !sameLogLink(log, linked)) return ok(changedLog);
+  return writeLogFile(store, dealId, place, files, log, created);
+}
+
+async function writeLogFile(
+  store: Store, dealId: string, place: PlaceKept | undefined,
+  files: NonNullable<Store['services']['qaLogs']>, log: QaLog, created: boolean,
+): Promise<WriteResult> {
   const read = await readLinkedLog(files, log, true);
   if (!read.ok) return read;
   const qs = dealQuestions(store.get(), dealId);
-  // what the log holds of ours: the last update's record, with each choice made since in Resolve (kept on its question)
-  const held = withPicks(log, qs).sent; const chosen = new Set(qs.filter((q) => q.logPick && q.logPick.of === log.last?.at).map((q) => q.id));
+  const held = withPicks(log, qs).sent;
   const sent = new Map(Object.entries(held));
-  const written = await writeLinkedLog(files, log, read.value, qs, sent, place);
+  const current = () => sameContent(logOf(store, dealId), log);
+  const written = await writeLinkedLog(files, log, read.value, qs, sent, place, current);
   if (!written.ok) return written;
-  if (written.value.status !== 'written') return ok(written.value);
-  const { table, mapping, plan, kept, archive } = written.value;
-  // a row where they and the log each changed a cell is reported as kept as in the file: the log's value stayed
-  const asked = new Set<number>(); const clash: number[] = [];                    // clash rows with a question in the app, and their numbers
-  if (kept?.clashes.length) {
-    const at = new Map([...matchRows(table, mapping, qs, sent)].map(([id, i]) => [i, id]));
-    const byId = new Map(qs.map((q) => [q.id, q.n]));
-    for (const i of kept.clashes) { const n = byId.get(at.get(i) ?? ''); if (n === undefined) continue; asked.add(i); if (!clash.includes(n)) clash.push(n); }
-    clash.sort((a, b) => a - b);
-  }
-  let filed: Promise<number> | undefined;
-  const settle = () => (filed ??= settleKeptLogEdits(files, log, kept, asked));
-  const settleThen = async <E extends object>(r: E): Promise<E & { unmerged?: number }> => { const unmerged = await settle(); return unmerged ? { ...r, unmerged } : (r as E & { unmerged?: number }); };
-  // what the log now holds of ours, for the next update; a question the log has no row for keeps what was sent before
-  const now: Record<string, Record<string, string>> = { ...held, ...plan.sent };
-  // the cells only the log changed are the latest: the app takes them, in one step, and marks the questions Changed with
-  // what each cell held before. One the app cannot take as it is (an Answered status with no response,
-  // say) is left in two versions, its cell recorded as before, so the next update never writes over it.
-  const keptText = { ...plan.keptText }; const changed: Record<string, Record<string, string>> = {};
-  if (Object.keys(plan.taken).length) {
-    const took = await takeLogEdits(store, dealId, qs, plan.taken, { held, now, kept: keptText, changed });
-    if (!took.ok) return settleThen(took);
-  }
-  // a choice that reached this PC while the file was being saved (made here, or on another PC) answers the update this one
-  // replaces: it is counted now, as the next update writes it, rather than asked again
-  for (const q of dealQuestions(store.get(), dealId)) {
-    if (chosen.has(q.id) || !q.logPick || q.logPick.of !== log.last?.at) continue;
-    for (const [k, v] of Object.entries(q.logPick.sent)) {
-      if (keptText[q.id]?.[k] !== undefined && keptText[q.id][k] !== v) continue;   // changed in the file again since the person saw it: still theirs
-      now[q.id] = { ...now[q.id], [k]: v }; if (keptText[q.id]) { delete keptText[q.id][k]; if (!Object.keys(keptText[q.id]).length) delete keptText[q.id]; }
-    }
-  }
-  // the cells the update left as the log has them are in two versions until a person chooses (Resolve); this update's
-  // reading replaces the last one's, so a cell settled in the file since is no longer listed
-  const rec = await store.dispatch(RecordQaLogExport, { dealId, name: log.name, last: { archive, at: store.services.clock.now(), by: store.get().user?.name ?? '', sent: now, kept: keptText, changed } }, { quiet: true });
-  const unmerged = await settle();
-  if (!rec.ok) return unmerged ? { ...rec, unmerged } : rec;                       // filed all the same, so still said
-  const versions = dealQuestions(store.get(), dealId).filter((q) => keptText[q.id]).map((q) => q.n);
-  // a question where an edit kept aside clashed with the log is said as kept as in the file, unless it is in two versions
-  const clashed = clash.filter((n) => !versions.includes(n));
-  const { added, answered, updated } = plan;
-  return ok({
-    status: 'written', path: qaLogPath(log), archive, added, answered, updated, changed: Object.keys(changed).length,
-    kept: versions, keptText, clashed, unmerged, ...(created ? { created: true as const } : {}),
-  });
+  // #1739: A busy save retries the association it used, including one created by this update.
+  if (written.value.status === 'later') return { ...ok(written.value), retryLink: log };
+  if (written.value.status === 'canceled') return ok(current() ? written.value : changedLog);
+  return finishLogWrite(store, dealId, files, log, qs, held, written.value, created);
 }
 
 type WrittenLog = Extract<ExportOutcome, { status: 'written' }>;
@@ -379,7 +288,8 @@ type UpdateCounts = Pick<WrittenLog, 'added' | 'answered' | 'updated' | 'changed
 type RetryLog = () => Promise<QaLogUpdateOutcome>;
 
 export type QaLogUpdateOutcome =
-  | { kind: 'busy' | 'canceled' }
+  | { kind: 'busy' }
+  | { kind: 'canceled'; unmerged?: number; logChanged?: true }
   | { kind: 'failed'; error: Failure; unmerged: number }
   | { kind: 'retrying'; by?: string; retry: RetryLog }
   | { kind: 'retryLimit'; minutes: number; retry: RetryLog }
@@ -392,7 +302,7 @@ type UpdateOptions = {
   /** Offers the outcome to the caller, also for background attempts. A waiting notice may supply its dismissal. */
   announce?: (outcome: QaLogUpdateOutcome) => (() => void) | undefined;
 };
-type WaitingUpdate = { timer: ReturnType<typeof setTimeout>; tries: number; dismiss?: () => void };
+type WaitingUpdate = { cancel: () => void; linked: QaLog; tries: number; dismiss?: () => void };
 type LogUpdates = { running: Map<string, Promise<void>>; waiting: Map<string, WaitingUpdate> };
 const logUpdates = new WeakMap<Store, LogUpdates>();
 
@@ -406,7 +316,7 @@ async function runLogUpdate<T>(store: Store, dealId: string, busy: T, run: (upda
   let finished!: () => void;
   updates.running.set(dealId, new Promise((resolve) => { finished = resolve; }));
   try {
-    return await run(updates);
+    return await store.track(run(updates));
   } finally {
     updates.running.delete(dealId);
     finished();
@@ -431,14 +341,17 @@ export function updateQaLog(store: Store, dealId: string, options: UpdateOptions
 }
 
 function waitForLog(store: Store, dealId: string, options: UpdateOptions,
-  updates: LogUpdates, tries: number, by?: string): QaLogUpdateOutcome {
-  const retry = () => updateQaLog(store, dealId, options);
+  updates: LogUpdates, linked: QaLog, tries: number, by?: string): QaLogUpdateOutcome {
+  if (store.quiescing) return { kind: 'canceled' };
+  if (!sameLogLink(logOf(store, dealId), linked)) return { kind: 'canceled', logChanged: true };
+  const retry = () => attemptQaLog(store, dealId, options, false, linked);
   const { logRetries } = control.limits;
   const { logRetryEvery } = control.timings;
   const minutes = Math.max(1, Math.round(logRetryEvery * logRetries / 60_000));
   if (tries >= logRetries) return { kind: 'retryLimit', minutes, retry };
   const queued: WaitingUpdate = {
-    timer: setTimeout(() => void retryWhenIdle(store, dealId, options, updates, queued), logRetryEvery),
+    cancel: store.after(logRetryEvery, () => retryWhenIdle(store, dealId, options, updates, queued)),
+    linked,
     tries: tries + 1,
   };
   updates.waiting.set(dealId, queued);
@@ -448,37 +361,63 @@ function waitForLog(store: Store, dealId: string, options: UpdateOptions,
 /** A direct export can still be writing when a retry is due. Keep the retry and its notice until the write finishes. */
 async function retryWhenIdle(store: Store, dealId: string, options: UpdateOptions,
   updates: LogUpdates, queued: WaitingUpdate) {
-  while (updates.waiting.get(dealId) === queued) {
+  while (!store.quiescing && updates.waiting.get(dealId) === queued) {
     const running = updates.running.get(dealId);
     if (!running) {
-      await attemptQaLog(store, dealId, options, true);
+      await attemptQaLog(store, dealId, options, true, queued.linked);
       return;
     }
     await running;
   }
 }
 
-async function attemptQaLog(store: Store, dealId: string, options: UpdateOptions, automatic: boolean) {
+async function attemptQaLog(
+  store: Store, dealId: string, options: UpdateOptions, automatic: boolean, original?: QaLog,
+) {
   const result = await runLogUpdate<QaLogUpdateOutcome>(store, dealId, { kind: 'busy' }, async (updates) => {
     const queued = updates.waiting.get(dealId);
-    if (queued) {
-      clearTimeout(queued.timer);
+    // #1739: A stale notice cannot cancel the replacement association's queued update.
+    const stale = original && !sameLogLink(logOf(store, dealId), original);
+    if (queued && (!stale || queued.linked === original)) {
+      queued.cancel();
       updates.waiting.delete(dealId);
       queued.dismiss?.();
     }
-    // A background retry never starts a replacement log if the deal or its log has since gone.
-    if (automatic && !logOf(store, dealId)) return { kind: 'canceled' };
-    const result = await writeQaLogSettled(store, dealId, options.place);
-    let outcome: QaLogUpdateOutcome;
-    if (!result.ok) outcome = { kind: 'failed', error: result.error, unmerged: result.unmerged ?? 0 };
-    else if (result.value.status === 'written') outcome = writtenOutcome(store, dealId, result.value);
-    else if (result.value.status === 'canceled') outcome = { kind: 'canceled' };
-    else outcome = waitForLog(store, dealId, options, updates, queued?.tries ?? 0, result.value.by);
+    const linked = original ?? logOf(store, dealId);
+    const result = await writeUpdate(store, dealId, options.place, linked, stale);
+    const outcome = updateOutcome(store, dealId, options, updates, result, queued?.tries ?? 0);
     const dismiss = options.announce?.(outcome);
     const next = updates.waiting.get(dealId);
-    if (next) next.dismiss = dismiss;
+    if (next && outcome.kind === 'retrying') next.dismiss = dismiss;
     return outcome;
   });
   if (result.kind === 'busy' && !automatic) options.announce?.(result);
   return result;
+}
+
+function writeUpdate(store: Store, dealId: string, place: PlaceKept | undefined, linked: QaLog | undefined,
+  stale: boolean | undefined): Promise<WriteResult> {
+  if (stale) return Promise.resolve(ok(changedLog));
+  if (store.quiescing) return Promise.resolve(ok({ status: 'canceled' }));
+  return writeQaLogSettled(store, dealId, place, linked);
+}
+
+function updateOutcome(
+  store: Store, dealId: string, options: UpdateOptions, updates: LogUpdates, result: WriteResult, tries: number,
+): QaLogUpdateOutcome {
+  if (!result.ok) return { kind: 'failed', error: result.error, unmerged: result.unmerged ?? 0 };
+  if (result.value.status === 'written') return writtenOutcome(store, dealId, result.value);
+  if (result.value.status === 'later' && result.retryLink) {
+    return waitForLog(store, dealId, options, updates, result.retryLink, tries, result.value.by);
+  }
+  return canceledOutcome(result.value, result.unmerged);
+}
+
+// #1739: The original file can still have filed edits after the deal moved to a replacement.
+function canceledOutcome(outcome: ExportOutcome, unmerged?: number): QaLogUpdateOutcome {
+  return {
+    kind: 'canceled',
+    ...(outcome.status === 'canceled' && outcome.logChanged ? { logChanged: true } : {}),
+    ...(unmerged ? { unmerged } : {}),
+  };
 }

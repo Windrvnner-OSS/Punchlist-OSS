@@ -27,6 +27,12 @@ function showUpdated(store: Store, dealId: string, outcome: Extract<QaLogUpdateO
   else store.toast(did ? `Q&A log updated · ${did}` : 'Q&A log is up to date', 'done');
 }
 
+function showCanceled(store: Store, outcome: Extract<QaLogUpdateOutcome, { kind: 'canceled' }>) {
+  const changed = outcome.logChanged ? 'Q&A log update stopped · the linked log changed' : '';
+  const text = summary(changed, filed(outcome.unmerged ?? 0));
+  if (text) store.toast(text, 'warn', undefined, true);
+}
+
 export function showQaLogUpdate(store: Store, dealId: string) {
   return updateQaLog(store, dealId, {
     place: placeKept(store, dealId),
@@ -59,6 +65,7 @@ export function showQaLogUpdate(store: Store, dealId: string) {
           showUpdated(store, dealId, outcome);
           break;
         case 'canceled':
+          showCanceled(store, outcome);
           break;
       }
       return undefined;

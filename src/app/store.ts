@@ -14,6 +14,7 @@ import { ActionKeys, commandBusy } from './actionKeys';
 import { commandLabel } from './commandLabels';
 import { DEAL_LOAD_FAILED } from './dealLoadFailed';
 import { capabilities } from './capabilities';
+import { draftEditRefusal, queuedDraftEdit } from './draftEditPresence';
 import { releaseImportJournal, retireImportOperation } from './qaImportJournal';
 import { askOnce, listDealRecords, settled as settleResult } from './settled';
 import { SharedFolderConnection, SignInConnection } from './connection';
@@ -38,10 +39,12 @@ import {
 } from './localSettings';
 import { PageBeforeFinding } from './findingBack';
 import { PeerRender, Subscribers, timerSchedule, type Schedule } from './storeSeams';
+import { keepReplyInJournal, NOT_YET, ReplyRound, replyKey, type WaitingReply } from './storeReplies';
+import { pendingDealLoad, takeQuestionSnapshot } from './storeDealLoading';
 import { StoreLifetime } from './storeLifetime';
 import { realTime, type Time } from './storeTime';
 import { conflictLabel, findingName } from './recordLabel';
-import type { Services, ConversationStore } from '../ports';
+import type { Services } from '../ports';
 import type { Transaction, Loaded, Version, CheckSummary } from '../ports';
 import { ok, fail, errorText, rejected, versionsOpen, signedOut, type Result, type Failure } from '../domain/result';
 import { Operation, AuditEntry, Deal, Question, Finding, Tombstone, Member, CURRENT_SCHEMA, CLASH_KINDS, memberId, type RecordKind, type Folder } from '../domain/model';
@@ -51,7 +54,7 @@ import { Item, ListRecord } from '../domain/checklist';
 import { Undo, changedSince } from './commands/undo';
 import { COMMANDS } from './commands/all';
 import { lastImport } from './commands/importQuestions';
-import { merged, localConversations } from './threads';
+import { ConversationThreads } from './storeConversations';
 import { seenSince } from './draftsSeen';
 import { checkIsRunning, runCheck } from './actions/checkEverything';
 import { ChecklistStanding } from './actions/checklistStanding';
@@ -166,20 +169,14 @@ const MODEL_CALLS = new Set<PropertyKey>([
 const KEPT_REPLIES = new Set(['ApplyDraft']);
 /** a reply that carries work: a draft whose model call failed carries none, and shows as failed whether it is written or not */
 function keepsWork(command: string, input: unknown): boolean { return KEPT_REPLIES.has(command) && (input as { result?: { status?: unknown } } | null)?.result?.status !== 'failed'; }
-/** the key a kept reply's tries share, so the one that goes through settles every earlier one still waiting */
-const replyKey = (input: unknown) => `reply:${(input as { requestOpId?: unknown } | null)?.requestOpId}`;
 /** the deal a refused plan is for, which a refusal naming a deal names (#27) */
 const namedDeals = (plan: Plan): string[] | undefined => {
   const id = plan.purgeDeal ?? plan.dealId;
   return id ? [id] : undefined;
 };
 
-/** what keeps a reply from being written for now; any other refusal (the question deleted, in two versions) is the record's to settle */
-const NOT_YET = new Set<Failure['kind']>(['conflict', 'unreachable', 'failed', 'storageFull']);
 /** held replies said in one notice: those held within this long of the first */
 const HELD_GATHER = 300;
-/** a kept reply waiting to be written: its tries so far, when it is next due, and the gap after that */
-type WaitingReply = { cmd: Command<any>; input: unknown; last?: Failure['kind']; tries: number; due: number; gap: number };
 
 const CHECK_UNFINISHED = 'The check did not finish. Findings already marked stay marked';
 /** the notices kept on this PC until they are closed (Store.toast, 'kept') */
@@ -240,6 +237,9 @@ export class Store {
 
   quiesce(): Promise<void> {
     this.retainHeartbeat();
+    this.lifetime.stop();
+    // #1739: A canceled retry leaves its reply pending in the journal for the next host.
+    this.replyRound.deferWhenIdle();
     return this.lifetime.drain();
   }
 
@@ -257,7 +257,7 @@ export class Store {
     this.peerRender = new PeerRender((render) => this.lifetime.once(options.schedule ?? timerSchedule, render));
     this.state = initialState(capabilities(services));
     settleChecklistFilter(this);
-    this.conversations = services.conversations ?? localConversations(services.local);
+    this.conversationThreads = new ConversationThreads(this);
     this.byName = new Map([...commands, Undo].map((command) => [command.name, command]));
     services.ai = this.watchModel(services.ai);
     this.peerReloads = new PeerReloads({
@@ -890,9 +890,16 @@ export class Store {
     if (shown.length) this.set({ ...this.state, questions: { ...this.state.questions, ...Object.fromEntries(shown.map((q) => [q.id, { ...q, draft: { ...q.draft!, status: 'pending' as const } }])) } });
     this.waitReply(requestOpId, w.cmd, w.input, w.last, 0);                          // its five tries start again, the first at once
   }
-  private replyRound: { timer: (() => void) | null; busy: boolean; soon: boolean } = {
-    timer: null, busy: false, soon: false,
-  };
+  private readonly replyRound = new ReplyRound(this, {
+    waiting: this.waitingReplies,
+    attempt: (reply) => this.tryReply(reply.cmd, reply.input, { keep: true, again: reply.last }),
+    hold: (id, reply, error) => this.holdWaitingReply(id, reply, error),
+    end: (id) => this.endWait(id),
+    stop: (id) => this.stopReply(id),
+    keep: (cmd, input) => this.keepReply(cmd, input),
+    delay: (gap, resolve) => { this.time.after(gap, resolve); },
+  });
+
   /**
    * A kept reply that could not be written waits here, and its request stays live, so its draft keeps showing as being written
    * rather than failed (Retry there would pay for the model again) and is not given up on (`draftsNotEnded`). Its latest try
@@ -909,27 +916,14 @@ export class Store {
     this.waitingReplies.set(requestOpId, { cmd, input, last, tries, due, gap });
     this.liveRequests.add(requestOpId); this.pulse();
     // a budget of one try is spent by the try that just failed: no second attempt is scheduled
-    if (tries >= control.limits.replyTries) {
+    if (!this.quiescing && tries >= control.limits.replyTries) {
       this.stopReply(requestOpId);
       return;
     }
-    this.nextRound();
+    this.replyRound.schedule();
   }
-  private cancelReplyTimer() {
-    this.replyRound.timer?.();
-    this.replyRound.timer = null;
-  }
-
-  /** the round's timer is set for the reply due first (a round under way sets it when it ends) */
-  private nextRound() {
-    const round = this.replyRound; if (round.busy) return;
-    this.cancelReplyTimer();
-    let due = Infinity; for (const w of this.waitingReplies.values()) if (w.due < due) due = w.due;
-    if (due === Infinity) return;
-    round.timer = this.after(Math.max(0, due - this.now()), () => {
-      round.timer = null;
-      return this.tryWaiting();
-    }, true);
+  private tryWaiting(all = false): Promise<void> {
+    return this.replyRound.run(all);
   }
   /** A reply's tries ran out: it stops waiting, and its draft shows as failed, with Retry writing the kept text. */
   private stopReply(requestOpId: string) {
@@ -943,58 +937,6 @@ export class Store {
     this.waitingReplies.delete(requestOpId); this.pulse();
     if (this.heldShown.size && this.stoppedReplies.get(requestOpId)?.last !== 'rejected') for (const v of [...this.heldShown.keys()]) this.sayHeldCount(v);   // written or ended: no longer counted as held
     this.liveRequests.delete(requestOpId); this.endRequest(requestOpId); this.touchCached();
-  }
-  /**
-   * One round over the waiting replies that are due, one at a time (with `all`, every waiting reply: the app connected again, or
-   * Retry now). When the folder itself refuses one (out of reach, full, or failing), the rest wait rather than each paying a
-   * refused write, so thousands of waiting replies cost one try a round; that one goes to the back, so the next round starts with
-   * another. A reply due in the round counts a try whether it was tried or held back by that refusal; once a write goes
-   * through, the folder is taking writes again, and every waiting reply is tried in the same round.
-   */
-  private async tryWaiting(all = false): Promise<void> {
-    const round = this.replyRound;
-    if (round.busy) { if (all) round.soon = true; return; }                          // a reply falling due meanwhile is caught by `nextRound`
-    round.busy = true;
-    round.soon = false;
-    this.cancelReplyTimer();
-    const now = this.now();
-    // Replies due within a moment share this round.
-    const gather = this.replyWait.first / 5;
-    const counted: string[] = [];
-    let open = all, blocked = false;
-    try {
-      for (const [req, w] of [...this.waitingReplies]) {
-        if (!this.waitingReplies.has(req)) continue;
-        const due = w.due <= now + gather;
-        if (blocked) { if (due) counted.push(req); continue; }
-        if (!open && !due) continue;
-        counted.push(req);
-        const r = await this.tryReply(w.cmd, w.input, { keep: true, again: w.last }).catch(() => fail({ kind: 'failed' as const, message: 'threw' }));
-        if (r.ok) { open = true; this.endWait(req); continue; }
-        if (r.error.kind === 'rejected') {
-          await this.holdReply(req, w.cmd, w.input, r.error.kind);
-          this.sayHeld(req, w.input, r.error);
-          continue;
-        }
-        if (!NOT_YET.has(r.error.kind)) { this.endWait(req); continue; }
-        w.last = r.error.kind;
-        if (r.error.kind === 'conflict') continue;                                  // this question only: the others are tried
-        this.waitingReplies.delete(req); this.waitingReplies.set(req, w);            // to the back
-        blocked = true;
-      }
-    } finally { round.busy = false; }
-    const at = this.now();
-    for (const req of counted) {
-      const w = this.waitingReplies.get(req); if (!w) continue;
-      if (++w.tries >= control.limits.replyTries) {
-        this.stopReply(req);
-        continue;
-      }
-      w.due = at + w.gap; w.gap = Math.min(w.gap * 2, this.replyWait.max);
-    }
-    if (!this.waitingReplies.size) return;
-    if (round.soon) return this.tryWaiting(true);                                    // connected again during that round: once more now
-    this.nextRound();
   }
   /** held replies to be said in the next notice, by request: the question's number, and whether the cause is its versions */
   private heldToSay = new Map<string, { n?: number; versions: boolean; message: string }>();
@@ -1064,22 +1006,22 @@ export class Store {
    * (written here if no try of it got one).
    */
   private async holdReply(requestOpId: string, cmd: Command<any>, input: unknown, last: Failure['kind']) {
-    const key = replyKey(input);
-    if (![...this.unwritten.values()].includes(key)) {
-      const opId = this.services.ids.next('op'); const at = this.services.clock.now();
-      const op: Operation = { id: opId, command: cmd.name, input, targets: cmd.targets(this.state, input as any), baseRevs: {}, dealId: (input as { dealId?: string }).dealId, state: 'pending', window: this.windowId, startedAt: at };
-      const j = await settleResult(() => this.services.repo.transaction({
-        writes: [{ kind: 'op', id: opId, data: op, expectedRev: null }],
-      }));
-      if (j.ok) {
-        this.set({ ...this.state, ops: { ...this.state.ops, [opId]: op } });
-        this.unwritten.set(opId, key);
-      }
-    }
+    await this.keepReply(cmd, input);
     if (!this.waitingReplies.has(requestOpId)) this.waitingReplies.set(requestOpId, { cmd, input, last, tries: 0, due: Infinity, gap: 0 });
     else this.waitingReplies.get(requestOpId)!.last = last;
     this.stopReply(requestOpId);
   }
+  private async holdWaitingReply(id: string, reply: WaitingReply, error: Failure) {
+    await this.holdReply(id, reply.cmd, reply.input, error.kind);
+    this.sayHeld(id, reply.input, error);
+  }
+
+  private keepReply(cmd: Command<any>, input: unknown) {
+    return keepReplyInJournal(this, this.windowId, this.unwritten, cmd, input, (op) => {
+      this.set({ ...this.state, ops: { ...this.state.ops, [op.id]: op } });
+    });
+  }
+
   /**
    * Kept replies whose try was still pending in the journal when the window that made it went away (the app closed while it
    * waited): written now, from the entry's own input. The entry is settled by the try that goes through, or by a later one
@@ -1566,24 +1508,31 @@ export class Store {
       if (operation.state === 'pending' && operation.window !== this.windowId && this.isLive(operation)) {
         return fail({ kind: 'rejected', message: 'This action is still running in another window' });
       }
-      const bases = operation.baseRevs ?? {};
-      if (!(await this.reloadTargets(Object.keys(bases)))) {
-        const message = 'The saved records could not be loaded. Nothing was written.';
-        return this.refuse({ kind: 'unreachable', message }, opts);
-      }
-      if (Object.entries(bases).some(([id, rev]) => this.revOf(id) !== rev)) {
-        const message = `${CHANGED_SINCE}; Discard it, then make the change again`;
-        return this.refuse({ kind: 'rejected', message: opts.quietRefusal ? message : 'Changed since' }, opts, message);
-      }
+      const bases = await this.checkRetainedBases(operation, opts);
+      if (!bases.ok) return bases;
       revision = loaded.value!.revision;
     }
     if (command.prepare) await command.prepare(this, input, { retained: revision !== null });
+    if (queuedDraftEdit(this, command.name, input)) return fail(draftEditRefusal);
     const result = await this.execute(command, input, opId, targets, opts, revision);
     if (result.ok && result.value.unchanged && revision !== null && this.state.ops[opId]?.state !== 'succeeded') {
       await this.dropOp(opId);
     }
     return result;
   }
+  private async checkRetainedBases(operation: Operation, opts: ExecuteOptions): Promise<Result<void>> {
+    const bases = operation.baseRevs ?? {};
+    if (!(await this.reloadTargets(Object.keys(bases)))) {
+      const message = 'The saved records could not be loaded. Nothing was written.';
+      return this.refuse({ kind: 'unreachable', message }, opts);
+    }
+    if (Object.entries(bases).some(([id, rev]) => this.revOf(id) !== rev)) {
+      const message = `${CHANGED_SINCE}; Discard it, then make the change again`;
+      return this.refuse({ kind: 'rejected', message: opts.quietRefusal ? message : 'Changed since' }, opts, message);
+    }
+    return ok(undefined);
+  }
+
   /** the rev of any record this window holds, by id */
   private revOf(id: string): number | undefined { const s = this.state; return (s.deals[id] ?? s.questions[id] ?? s.findings[id] ?? s.items[id] ?? s.firmList[id] ?? s.members[id])?.rev; }
   private async readJournalOperation(opId: string): Promise<Result<{ operation: Operation; revision: number } | null>> {
@@ -1704,8 +1653,7 @@ export class Store {
       const model = prefs.model && sess.value.models.some((m) => m.id === prefs.model) ? prefs.model : sess.value.defaultModel;
       this.set({ ...this.state, user: sess.value.user, models: sess.value.models, model, prefs, ui: { ...this.state.ui, notThese: this.readNotThese() }, boot: { stage: 'deals' } });
       // the person's conversations, shown when they arrive, and again whenever another window or PC adds to them
-      this.track(this.loadConversations(true));
-      this.lifetime.own(this.conversations.watch?.(() => this.lifetime.run(() => this.loadConversations())));
+      this.watchConversations();
     }
     if (this.state.boot.stage === 'deals') {
       const [ds, fl, ms] = await Promise.all([
@@ -1748,6 +1696,11 @@ export class Store {
       this.track(this.refreshSync());
     }
     this.netUp();
+  }
+
+  private watchConversations() {
+    this.conversationThreads.startRestore();
+    this.lifetime.own(this.conversationThreads.watch(() => this.lifetime.run(() => this.loadConversations())));
   }
 
   private inFlight = 0;
@@ -1850,11 +1803,9 @@ export class Store {
    * for callers that show them (the deal pages), not for search across deals; asked once even when callers come together.
    */
   async loadDeal(dealId: string, opts: { gaps?: boolean } = {}): Promise<void> {
-    if (this.state.dealLoad[dealId] !== 'loaded') {
-      let p = this.dealLoads.get(dealId);
-      if (!p) { p = this.loadDealRecords(dealId).finally(() => this.dealLoads.delete(dealId)); this.dealLoads.set(dealId, p); }
-      await p;
-    }
+    const loading = pendingDealLoad(this.dealLoads, dealId, this.state.dealLoad[dealId],
+      () => this.loadDealRecords(dealId));
+    if (loading) await loading;
     if (opts.gaps !== false && this.state.dealLoad[dealId] === 'loaded' && !this.gapsAsked.has(dealId)) {
       this.gapsAsked.add(dealId);
       this.track(this.refreshGaps(dealId));
@@ -1877,7 +1828,7 @@ export class Store {
     }
     const into = { deals: this.state.deals, questions: { ...this.state.questions }, findings: { ...this.state.findings }, tombstones: { ...this.state.tombstones }, items: { ...this.state.items }, firmList: this.state.firmList, members: this.state.members, conflicts: { ...this.state.conflicts } };
     try {
-      for (const row of qs.value) this.take('question', row, into);
+      takeQuestionSnapshot(this, qs.value, (row) => this.take('question', row, into));
       for (const row of fs.value) this.take('finding', row, into);
       for (const row of ts.value) this.take('tombstone', row, into);
       for (const row of is.value) this.take('item', row, into);
@@ -2080,7 +2031,7 @@ export class Store {
 
   // ---- per-person data: conversations and preferences (never part of a record transaction) ----
   /** where the person's conversations are kept: the ConversationStore given, or else this window's local store */
-  private readonly conversations: ConversationStore;
+  private readonly conversationThreads: ConversationThreads;
   private readPrefs() { return prefsFrom(this.services.local.read('prefs')); }
   private readNotThese() { return dismissedFrom(this.services.local.read('notThese')); }
   /**
@@ -2089,55 +2040,30 @@ export class Store {
    * changes the others make.
    */
   setThread(key: string, messages: Message[]) {
-    this.set({ ...this.state, threads: { ...this.state.threads, [key]: messages } });
-    this.track(this.keep(key, messages));
+    this.publishThread(key, messages);
+    this.track(this.conversationThreads.keep(key, messages));
   }
-  /**
-   * Keep a conversation. A message the shared folder refused is in this PC's own copy, which shares it at its next look at
-   * the folder: said once. One that could not be kept at all (the window's own storage, or this PC's copy, refused it) is
-   * only in this window: said every time, plainly, with Retry, and it stays on screen to copy; it is also kept again with
-   * the next change to that conversation.
-   */
-  private async keep(key: string, messages: Message[]) {
-    const r = await settleResult(() => this.conversations.save(key, messages));
-    if (r.ok) { this.keepFailed = false; return; }
-    const retry = { label: 'Retry', run: () => void this.keep(key, this.state.threads[key] ?? messages) };
-    if (!this.services.conversations) {
-      this.toast('Conversation not saved — browser storage is full.', 'warn', retry, true);
-      return;
-    }
-    if (r.error.kind === 'failed') {
-      const why = r.error.reason === 'diskFull' ? 'the disk is full' : 'this PC’s copy can’t be written';
-      const text = `Conversation not saved — ${why}. Your message is still here to copy or retry.`;
-      this.toast(text, 'warn', retry, true);
-      return;
-    }
-    if (!this.keepFailed) {
-      const where = r.error.kind === 'storageFull'
-        ? 'Conversation not saved for your other PCs — the disk is full. It is kept on this PC.'
-        : 'Conversation not saved for your other PCs — the Punchlist folder can’t be reached. '
-          + 'It is kept on this PC and saved when the folder is back.';
-      this.toast(where, 'warn', undefined, true);
-    }
-    this.keepFailed = true;
+
+  publishThread(key: string, messages: Message[]) {
+    this.publishThreads({ ...this.state.threads, [key]: messages });
   }
-  private keepFailed = false;
-  /**
-   * The person's conversations as kept, merged with what this window holds (see `merged`); what only this window holds
-   * is kept now. `resume` is for start-up only: an answer left waiting by a session that ended is shown as failed, to be retried.
-   */
-  async loadConversations(resume = false) {
-    const r = await settleResult(() => this.conversations.load());
-    if (!r.ok) return;
-    const threads: Record<string, Message[]> = {}; const unkept: string[] = [];
-    for (const key of new Set([...Object.keys(this.state.threads), ...Object.keys(r.value)])) {
-      const kept = (r.value[key] ?? []).map((m) => (resume && m.state === 'pending' ? { ...m, state: 'failed' as const } : m));
-      const m = merged(kept, this.state.threads[key] ?? []); threads[key] = m.list;
-      if (m.unkept) unkept.push(key);
-    }
+
+  publishThreads(threads: Record<string, Message[]>) {
     this.set({ ...this.state, threads });
-    for (const key of unkept) this.track(this.keep(key, threads[key]));
   }
+
+  conversationsRestored(): Promise<Result<void>> {
+    return this.conversationThreads.restored();
+  }
+
+  saveConversationIntake(key: string, messages: Message[]): Promise<Result<void>> {
+    return this.track(this.conversationThreads.keep(key, messages, true));
+  }
+
+  loadConversations() {
+    return this.conversationThreads.load();
+  }
+
   setPrefs(change: PrefsChange) {
     const saved = editLocal(this.services.local, 'prefs', (value) => updatedPrefs(value, change));
     if (!saved.ok) {
@@ -2311,7 +2237,11 @@ export class Store {
     if (!sess.ok || !sess.value.models.length) return;
     const prefs = this.state.prefs;
     const model = prefs.model && sess.value.models.some((m) => m.id === prefs.model) ? prefs.model : sess.value.defaultModel;
-    this.set({ ...this.state, user: sess.value.user, models: sess.value.models, model });
+    // #1739: Restored history and in-flight answers belong to the account that loaded them.
+    const changedPerson = sess.value.user.name !== this.state.user?.name;
+    const threads = changedPerson ? {} : this.state.threads;
+    this.set({ ...this.state, user: sess.value.user, models: sess.value.models, model, threads });
+    if (changedPerson) this.conversationThreads.startRestore();
   }
   /** why nothing can be changed just now, if it cannot: nobody is signed in to Intelligence */
   readOnly(): string | null { return this.state.signin?.out ? `Sign in to ${SERVICE} to make changes` : null; }

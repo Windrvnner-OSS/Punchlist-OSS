@@ -541,11 +541,10 @@ export interface ConversationStore {
   /** every conversation of the person signed in, by conversation key, oldest message first */
   load(): Promise<Result<Record<string, KeptMessage[]>>>;
   /**
-   * keep a conversation's messages: those not kept yet, or changed since (an answer retried); the synced folder leaves out any
-   * still waiting. `failed` means nothing was kept anywhere; `storageFull` or `unreachable` from the synced folder means they are
-   * kept on this PC and shared later.
+   * Keep new or changed messages. The synced folder leaves out any still waiting.
+   * A shared-folder refusal carries `keptLocally` when the PC copy committed.
    */
-  save(key: string, messages: KeptMessage[]): Promise<Result<void>>;
+  save(key: string, messages: KeptMessage[]): Promise<Result<void> & { keptLocally?: true }>;
   /** another PC added to the person's conversations; returns a function that stops listening */
   watch?(onChange: () => void): () => void;
 }

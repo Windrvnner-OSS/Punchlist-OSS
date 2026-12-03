@@ -1,4 +1,5 @@
 import { Store } from '../app/store';
+import { startUnattended } from '../app/unattended';
 import { StoreLifetime } from '../app/storeLifetime';
 import { realTime, type Time } from '../app/storeTime';
 import { systemClock, ulidIds } from '../adapters/mocks';
@@ -42,6 +43,7 @@ export function createFolderRuntime(
   const work = new StoreLifetime(time);
   let readiness: Promise<Result<void>> | undefined;
   let closing: Promise<void> | undefined;
+  const stopUnattended = startUnattended(store);
   let stopTrim: (() => void) | undefined;
 
   // #1739: Register admitted work before it can invoke a service or enter a Store queue.
@@ -60,7 +62,11 @@ export function createFolderRuntime(
     try {
       await readiness?.catch(() => undefined);
       stopTrim?.();
+      stopUnattended();
+      const quiescing = store.quiesce();
       await work.drain();
+      await quiescing;
+      // #1739: Admitted work can track a final write after the first Store drain completes.
       await store.quiesce();
       await backend.drain();
     } finally {
@@ -83,6 +89,7 @@ export function createFolderRuntime(
     };
   } catch (error) {
     // #1739: Store construction has already subscribed to repository changes.
+    stopUnattended();
     store.dispose();
     throw error;
   }
