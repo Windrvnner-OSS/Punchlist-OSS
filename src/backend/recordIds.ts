@@ -51,7 +51,8 @@ export const unknownInPairs = (values: readonly unknown[], firsts: readonly stri
 export const idsNotGiven = (offenders: readonly unknown[]): string | false => {
   const named = [...new Set(offenders.map((value) => JSON.stringify(value) ?? 'undefined'))];
   if (!named.length) return false;
-  return `\n\nYour last reply named:\n${asData(named.join(', '))}\nwhich you were not given. Name only ids you were given.`;
+  return `\n\nYour last reply named:\n${asData(named.join(', '))}\n`
+    + 'which you were not given. Name only ids you were given.';
 };
 
 /** the values a send-back says were not given, as written, once each: ` (not given: "Q3")`, or nothing (#1665) */
