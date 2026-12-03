@@ -71,7 +71,7 @@ import {
 import { listReadPrompt, listReply, readListInParts } from './listReadAi';
 import { cutOff, isCutOff, isTooLong, tokensOf, tooLong, TOO_LONG_REPLY, TOO_LONG_ASK,
   withFewerChanges, type ChangeShare } from './limits';
-import { UNREAD_REPLY, UNUSABLE_REPLY, UNREACHED, CUT_ON_IT, CUT_BEFORE_IT, UNUSABLE_ON_IT } from './limits';
+import { UNREAD_REPLY, UNUSABLE_REPLY, UNREACHED, UNUSABLE_ON_IT } from './limits';
 import { inParts, partSize, type PartReply, type PartsDone } from './parts';
 import { askAll, askCut, halveForCutOff, LostItems, Refusals, samePrompt, splitCompare } from './sameSplit';
 import type { Compare } from './sameSplit';
@@ -106,7 +106,12 @@ import {
   itemOf, findingOf, counts, keptRound, resultGroups, isLatestCheck, Observer,
   type View, type RoundState, type RoundKind, type RoundDef, type Piece, type RLine, type PieceFacts, type LookedItem,
 } from './rounds';
-import { lookResult, lookSame, lookOf, lookBefore } from './roundsLook';
+import { lookResult, lookSame, lookBefore } from './roundsLook';
+import {
+  citedByLooks, collectOwnBatch, finishHandfuls, groupOwnChunks, indexedOwnDocs, isWideOwn, markCutItems,
+  markMissingOwnReply, packOwn, unreadOwnIds, weakOne, type Checked, type CheckHow, type HandfulOptions, type OwnGroup,
+  type OwnReader, type Seen,
+} from './ownReads';
 import { retrier, type RetryOptions } from './retry';
 import { TRANSCRIPT_PREFIX, withDataRule } from './documentData';
 
@@ -418,28 +423,6 @@ function secondLook(items: ChecklistItem[], redo?: Redo) {
   return `\n\nThis is a second look. Your first replies on these items could not be used. Put each right:\n${fixes}`;
 }
 
-type Seen =
-  | { kind: 'ok'; where: Source[] }
-  | { kind: 'none'; need: string }
-  | {
-    kind: 'weak'; why: string; said?: unknown; reason?: string;
-    /** cut off or too long even alone: not asked again in this look */
-    last?: boolean;
-    /** not asked at all: asked again as a first look */
-    unasked?: boolean;
-  }
-  | { kind: 'finding'; title: string; workstream: string; body: string[]; sources: Source[] };
-/** A finding decides the look. Otherwise a weak batch prevents a pass. */
-function combineOwnLooks(previous: Seen | undefined, reply: Seen): Seen {
-  if (previous?.kind === 'finding') return previous;
-  if (!previous || reply.kind === 'finding') return reply;
-  if (previous.kind === 'weak') return previous;
-  if (reply.kind === 'weak') return reply;
-  if (previous.kind === 'ok' && reply.kind === 'ok') {
-    return { kind: 'ok', where: [...previous.where, ...reply.where] };
-  }
-  return reply.kind === 'ok' ? reply : previous;
-}
 const JSON_ONLY = 'Reply with one JSON object and nothing else.';
 /** the words the two answer judgements share: whether an answer addresses a question, and which one (#1120) */
 const answerFromDocs = (answer: string) => `This answer was written from the deal's documents:\n${answer}`;
@@ -2214,15 +2197,6 @@ export function nodeAi(o: AiOptions) {
       return docs(text) || unknownValuesReason(rows.map((r) => r?.id), ids) || overlongText(text);
     };
   };
-  /** how a handful of checklist items is checked: the tracked changes `share` leaves (#1381), and items sent back */
-  type CheckHow = {
-    model: string;
-    share: ChangeShare;
-    quick: boolean;
-    redo?: Map<string, { why: string; said?: unknown }>;
-    fix: boolean;
-  };
-  type Checked = (Map<string, Seen> & { cut?: ChecklistItem[]; docs?: string[] }) | null;
   /** `check`, listing fewer tracked changes while a refusal as too long can be met that way (#1381) */
   const checkHandful = (
     items: ChecklistItem[], sent: Sent[], model: string, quick: boolean, redo: CheckHow['redo'], fix: boolean,
@@ -3593,39 +3567,6 @@ export function nodeAi(o: AiOptions) {
         readFor.set(it.id, new Set([...(readFor.get(it.id) ?? []), ...docs]));
       }
     };
-    type HandfulOptions = { redo?: CheckHow['redo']; fix?: boolean; quick?: boolean; track?: boolean };
-    const finishHandfuls = (
-      items: ChecklistItem[], out: Map<string, Seen>, open: Map<string, Seen>, unsent: number, total: number,
-    ) => {
-      const weakLong: Seen = {
-        kind: 'weak', last: true, why: 'A document for it was too long to send.',
-        reason: `A document it was to be checked against was too long to send to ${SERVICE}.`,
-      };
-      for (const it of items) {
-        if (out.has(it.id)) continue;
-        const reply = open.get(it.id);
-        if (unsent === total || (unsent && reply)) out.set(it.id, weakLong);
-        else if (reply) out.set(it.id, reply);
-      }
-      return out;
-    };
-    const markCutItems = (
-      items: ChecklistItem[], cut: { left: number[]; unasked: number[] },
-      out: Map<string, Seen>, open: Map<string, Seen>,
-    ) => {
-      for (const index of cut.left) {
-        const id = items[index].id;
-        open.delete(id);
-        out.set(id, { kind: 'weak', last: true, why: 'Your reply on it was cut off at the length limit.',
-          reason: CUT_ON_IT });
-      }
-      // Items never reached can be asked afresh.
-      for (const index of cut.unasked) {
-        const id = items[index].id;
-        open.delete(id);
-        out.set(id, { kind: 'weak', unasked: true, why: 'It was not asked yet.', reason: CUT_BEFORE_IT });
-      }
-    };
     /**
      * What the model says of some items: an item left out had a reply that could not be read, or a call that failed. Only
      * a service that cannot be reached stops the run. The items go in parts that fit the service's limits (parts.ts): a
@@ -3695,7 +3636,6 @@ export function nodeAi(o: AiOptions) {
       }
       return askHandfuls(items, docs, model, options);
     };
-    const weakOne: Extract<Seen, { kind: 'weak' }> = { kind: 'weak', why: 'Your reply could not be read.' };
     /** Retry unusable replies on Standard, then Thorough, for this handful. */
     const settleReplies = async (items: ChecklistItem[], docs: DocRecord[], track = false) => {
       const seen = await ask(items, docs, m.standard, { track });
@@ -3755,24 +3695,8 @@ export function nodeAi(o: AiOptions) {
       }
       return wanting;
     };
-    const wideOwn = (it: ChecklistItem, own: Map<string, DocRecord[]>) => (own.get(it.id)?.length ?? 0) > width;
-    /** items in rounds whose own documents together fit in one handful */
-    const pack = (items: ChecklistItem[], own: Map<string, DocRecord[]>) => {
-      const rounds: { items: ChecklistItem[]; docs: DocRecord[] }[] = []; let cur: { items: ChecklistItem[]; docs: DocRecord[] } = { items: [], docs: [] };
-      for (const it of items) {
-        // Wide items are read separately and still end the current narrow round.
-        if (wideOwn(it, own)) {
-          if (cur.items.length) rounds.push(cur);
-          cur = { items: [], docs: [] };
-          continue;
-        }
-        const mine = own.get(it.id) ?? []; const more = mine.filter((r) => !cur.docs.includes(r));
-        if (cur.items.length && cur.docs.length + more.length > width) { rounds.push(cur); cur = { items: [], docs: [] }; }
-        cur.items.push(it); cur.docs.push(...more);
-      }
-      if (cur.items.length) rounds.push(cur);
-      return rounds;
-    };
+    const wideOwn = (it: ChecklistItem, own: Map<string, DocRecord[]>) => isWideOwn(it, own, width);
+    const pack = (items: ChecklistItem[], own: Map<string, DocRecord[]>) => packOwn(items, own, width);
     /**
      * These items in rounds on their own documents, put in the store. A document that cannot be reached now for another
      * reason (a drive that dropped) holds back only the items whose own include it (`lost`, with them); the rest of its
@@ -3790,68 +3714,46 @@ export function nodeAi(o: AiOptions) {
       }
       return { rounds, lost };
     };
-    type OwnGroup = { items: ChecklistItem[]; docs: DocRecord[] };
-    type OwnReader = (items: ChecklistItem[], docs: DocRecord[]) => Promise<Map<string, Seen> | null>;
-    const addOwnGroup = (groups: Map<string, OwnGroup>, it: ChecklistItem, docs: DocRecord[]) => {
-      const key = JSON.stringify(docs.map((doc) => doc.docId));
-      const group = groups.get(key);
-      if (group) group.items.push(it);
-      else groups.set(key, { items: [it], docs });
-    };
     /** A service refusal can shrink this handful. Read any remainder even after it gives an answer. */
-    const readOwnBatch = async (
-      group: OwnGroup, read: OwnReader, seen: Map<string, Seen>, sent: Map<string, Set<string>>,
+    const readOwnParts = async (
+      pending: OwnGroup[], read: OwnReader, seen: Map<string, Seen>, sent: Map<string, Set<string>>,
     ) => {
-      const docs = await sendable(dealId, group.docs);
-      let pending = docs.length ? [{ items: group.items, docs }] : [];
-      for (const it of group.items) readFor.delete(it.id);
       while (pending.length) {
         const next = new Map<string, OwnGroup>();
         for (const part of pending) {
           const replies = await read(part.items, part.docs);
-          for (const it of part.items) {
-            const readIds = readFor.get(it.id);
-            const all = sent.get(it.id)!;
-            for (const id of readIds ?? []) all.add(id);
-            seen.set(it.id, combineOwnLooks(seen.get(it.id), replies?.get(it.id) ?? weakOne));
-            const unread = part.docs.filter((doc) => !readIds?.has(doc.docId));
-            if (unread.length && unread.length < part.docs.length) addOwnGroup(next, it, unread);
-          }
+          collectOwnBatch(part, replies, readFor, seen, sent, next);
         }
         pending = [...next.values()];
       }
+    };
+    const markMissingOwnDocs = (docs: DocRecord[], sent: Set<string>, seen: Map<string, Seen>, id: string) => {
+      const absent = unreadOwnIds(docs, sent);
+      if (!absent.length) return;
+      const reason = awayAmong(dealId, absent) ? awayWhy(dealId, absent)
+        : 'A document it was to be checked against could not be read.';
+      markMissingOwnReply(seen, id, reason);
+    };
+    const readOwnBatch = async (
+      group: OwnGroup, read: OwnReader, seen: Map<string, Seen>, sent: Map<string, Set<string>>,
+    ) => {
+      const docs = await sendable(dealId, group.docs);
+      for (const it of group.items) readFor.delete(it.id);
+      if (docs.length) await readOwnParts([{ items: group.items, docs }], read, seen, sent);
       for (const it of group.items) {
-        const absent = group.docs.filter((doc) => !sent.get(it.id)!.has(doc.docId)).map((doc) => doc.docId);
-        if (!absent.length) continue;
-        const reason = awayAmong(dealId, absent) ? awayWhy(dealId, absent)
-          : 'A document it was to be checked against could not be read.';
-        const previous = seen.get(it.id);
-        // Keep a specific failure reported by the model path, such as a file refused as too long.
-        if (previous?.kind === 'weak') {
-          if (!previous.reason) seen.set(it.id, { ...previous, reason });
-        } else {
-          seen.set(it.id, combineOwnLooks(previous, { ...weakOne, reason }));
-        }
+        markMissingOwnDocs(group.docs, sent.get(it.id)!, seen, it.id);
       }
     };
     /** Share identical chunks and collect each item's replies before deciding its result. */
     const readWideOwn = async (items: ChecklistItem[], own: Map<string, DocRecord[]>, read: OwnReader) => {
-      const groups = new Map<string, OwnGroup>();
       const sent = new Map(items.map((it) => [it.id, new Set<string>()]));
       const seen = new Map<string, Seen>();
-      for (const it of items) {
-        const docs = [...own.get(it.id)!].sort((left, right) =>
-          left.docId < right.docId ? -1 : left.docId > right.docId ? 1 : 0);
-        for (let at = 0; at < docs.length; at += width) addOwnGroup(groups, it, docs.slice(at, at + width));
-      }
-      // Read each item's chunks in sorted order even when it shares a chunk with an earlier item.
-      for (const key of [...groups.keys()].sort()) await readOwnBatch(groups.get(key)!, read, seen, sent);
+      for (const group of groupOwnChunks(items, own, width)) await readOwnBatch(group, read, seen, sent);
       for (const [id, docs] of sent) readFor.set(id, docs);
       return seen;
     };
     const byId = new Map(recs.map((r) => [r.docId, r]));
-    const indexed = (ids: Iterable<string>) => [...ids].map((id) => byId.get(id))
-      .filter((record): record is DocRecord => !!record);
+    const indexed = (ids: Iterable<string>) => indexedOwnDocs(ids, byId);
     /** the documents a satisfied item, worded as it was, was settled on and that are here, the places it was settled on first */
     const settledOn = (it: ChecklistItem): DocRecord[] => {
       const line = prior.get(it.id);
@@ -4714,23 +4616,6 @@ export function nodeAi(o: AiOptions) {
     if (first.nd === 'check' || first.nd === 'sample') return sorted.filter((t) => rank(t) === r).slice(0, batch);
     return [first];
   }
-  /** Documents from the fast look and named arrivals held for Standard (#1162, #1553). */
-  const citedByLooks = (on: ChecklistItem[], facts: Map<string, PieceFacts>, R: RoundState) => {
-    const out = new Map<string, string[] | null>();
-    for (const it of on) {
-      const key = `item:${it.id}`;
-      const look = lookOf(facts.get(key) ?? {});
-      if (!look) continue;
-      out.set(it.id, null);
-      if (look.result === 'held') {
-        const arrivals = R.pieces.find((piece) => piece.key === key)?.also;
-        if (arrivals?.length) out.set(it.id, [...new Set([...look.docs, ...arrivals])]);
-      } else if ((look.result === 'ok' || look.result === 'finding') && look.docs.length) {
-        out.set(it.id, look.docs);
-      }
-    }
-    return out;
-  };
   /** the fast look at some items: its line first, then the passes it found as results (#1553) */
   async function lookAt(dealId: string, R: RoundState, on: ChecklistItem[], x: Ctx) {
     const g = await x.glance(on, R.def.kind === 'first');
