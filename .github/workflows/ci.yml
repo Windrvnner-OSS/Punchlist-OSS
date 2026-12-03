@@ -167,11 +167,14 @@ jobs:
       - run: sh scripts/ci-apt-install.sh libreoffice-calc
         env:
           PUNCHLIST_APT_CACHE: ${{ runner.temp }}/punchlist-apt
-      - run: >-
+      - env:
+          PUNCHLIST_GATE_DIR: out/gate/ci-desktop-linux
+        run: >-
           npx vitest run tests/desktop/localSocket.test.ts tests/desktop/socketFrames.test.ts
           tests/desktop/hostOwnership.test.ts tests/desktop/hostConnect.test.ts
           tests/desktop/hostLifecycle.test.ts tests/desktop/hostWork.test.ts tests/desktop/hostEcho.test.ts
           tests/desktop/folder.test.ts tests/desktop/windowClose.test.ts
+      - run: node scripts/check-skipped-tests.mjs out/gate/ci-desktop-linux/vitest.json
       - run: npm exec -- vite build
       - run: node scripts/desktop-build.mjs
       - run: xvfb-run -a node tests/desktop/hostPaint.spec.mjs

@@ -322,7 +322,8 @@ unattended work, and recovery using temporary homes. These suites use a private 
 and a separate control socket for service barriers. The desktop jobs install LibreOffice before running Vitest.
 Run
 `npx vitest run tests/app/hostReplica.test.ts tests/app/hostReplicaValidation.test.ts tests/desktop/hostEcho.test.ts`
-to verify the view publisher, replica, and two private test peers.
+to verify the view publisher, replica, and two private test peers. The Linux desktop job checks its Vitest
+report for skips.
 
 After `npm run desktop:build`, run `node tests/desktop/hostPaint.spec.mjs` for deterministic compositor and
 editor checks. The fixture requires Node.js 22.18 or later on the Node 22 release line for direct TypeScript imports.
