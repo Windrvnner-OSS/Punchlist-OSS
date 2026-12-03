@@ -25,6 +25,7 @@ env.PUNCHLIST_GATE_DIR = gateDir;
 const desktopSuites = process.platform === 'linux' ? ['signin', 'qaLogRecovery'] : ['signin'];
 const steps = [
   ['node', ['scripts/socket-test-build.mjs']],
+  ['node', ['scripts/host-build.mjs']],
   ['npm', ['run', 'check']],
   // reads the report the Vitest step above just wrote to PUNCHLIST_GATE_DIR
   ['node', ['scripts/check-skipped-tests.mjs', '--scope', 'platform']],

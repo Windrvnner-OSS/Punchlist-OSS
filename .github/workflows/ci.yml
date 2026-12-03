@@ -154,9 +154,10 @@ jobs:
           cache: npm
       - run: npm ci
       - run: node scripts/socket-test-build.mjs
+      - run: node scripts/host-build.mjs
       - run: >-
           npx vitest run tests/desktop/localSocket.test.ts tests/desktop/socketFrames.test.ts
-          tests/desktop/hostOwnership.test.ts
+          tests/desktop/hostOwnership.test.ts tests/desktop/hostConnect.test.ts
       # the packages the install step downloads, kept between runs so a slow mirror is not waited on every time; a new
       # key each week (and each change to the script) saves the packages the mirror has published since
       - id: wk
@@ -189,6 +190,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: node scripts/socket-test-build.mjs
+      - run: node scripts/host-build.mjs
       - run: npm exec -- vite build
       - run: node scripts/desktop-build.mjs
       - run: node tests/desktop/smoke.spec.mjs
