@@ -285,13 +285,20 @@ export async function processHost(
   };
 }
 
-export async function seed(options: ReturnType<typeof fixture>) {
+export async function seed(
+  options: ReturnType<typeof fixture>,
+  dealFields: { technology?: string } = {},
+  beforeCreate?: (store: Store) => Promise<void>,
+) {
   const backend = composeBackend(options.backendOptions(options.folder));
   const local = windowLocal(nodeFolder(options.install.windowPath), () => undefined);
   const store = new Store({ ...hostServices(backend), local });
   try {
     await store.boot();
-    resultValue(await store.dispatch(store.commandNamed('CreateDeal')!, { name: 'Journal fixture', folders: [] }));
+    await beforeCreate?.(store);
+    resultValue(await store.dispatch(store.commandNamed('CreateDeal')!, {
+      name: 'Journal fixture', folders: [], ...dealFields,
+    }));
     const dealId = Object.keys(store.get().deals)[0];
     resultValue(await store.dispatch(store.commandNamed('CreateQuestion')!, { dealId, text: 'Original' }));
     const questionId = Object.keys(store.get().questions)[0];
