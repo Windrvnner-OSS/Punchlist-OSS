@@ -6,16 +6,14 @@ $user = "pl-" + [Guid]::NewGuid().ToString('N').Substring(0, 12)
 $plain = "aA1!" + [Guid]::NewGuid().ToString('N').Substring(0, 10)
 $password = [System.Security.SecureString]::new()
 foreach ($character in $plain.ToCharArray()) { $password.AppendChar($character) }
-$probe = Get-Content -Raw (Join-Path $PSScriptRoot 'localSocketAccess.ps1')
-# Send the probe as code so the second account needs no workspace access.
-$command = "try { & {`n$probe`n} -Name '$Name' -ExpectDenied; exit 0 } catch { Write-Error `$_; exit 1 }"
-$encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
+# CreateProcessWithLogon limits the command line to 1024 characters, so the probe runs from its file.
+$probe = Join-Path $PSScriptRoot 'localSocketAccess.ps1'
 net user $user $plain /add | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'Could not create the alternate local user.' }
 try {
     # Start-Process -Credential fails from a non-interactive session; ProcessStartInfo logs the user on directly.
     $start = [System.Diagnostics.ProcessStartInfo]::new("$PSHOME\powershell.exe")
-    $start.Arguments = "-NoProfile -NonInteractive -EncodedCommand $encoded"
+    $start.Arguments = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$probe`" -Name $Name -ExpectDenied"
     $start.UserName = $user
     $start.Domain = $env:COMPUTERNAME
     $start.Password = $password
