@@ -10,7 +10,7 @@ import { resultValue } from '../../src/domain/result';
 import { listenLocal } from '../../src/host/localSocket';
 import { ownershipEndpoint } from '../../src/host/ownership';
 import {
-  base, beginEdit, buildFixture, cleanFixture, fixture, fixtureCall, output, processHost,
+  base, beginEdit, buildFixture, cleanFixture, fixture, fixtureCall, instrumentHostLifecycle, output, processHost,
   processTimeout, readDurable, seed, undo,
 } from './hostLifecycleHarness';
 import { seedPortfolio } from './hostLifecyclePortfolio';
@@ -18,6 +18,13 @@ import './hostLifecycleStore';
 
 beforeAll(buildFixture, processTimeout);
 afterAll(cleanFixture);
+
+test('instruments host source with CRLF line endings', () => {
+  const source = readFileSync('src/host/main.ts', 'utf8').replace(/\r?\n/g, '\r\n');
+  const { transform } = instrumentHostLifecycle();
+  const transformed = transform(source, '/src/host/main.ts');
+  expect(transformed).toContain("fixture.control.send('public retired');");
+});
 
 test('killing the caller after the journal barrier leaves one durable edit and one Undo', async () => {
   const options = fixture();

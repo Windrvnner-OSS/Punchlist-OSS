@@ -17,6 +17,7 @@ import type { Operation, Question } from '../../src/domain/model';
 import { resultValue } from '../../src/domain/result';
 import { resolveInstall } from '../../src/host/install';
 import { hostServices } from '../../src/host/runtime';
+import { normalizeFixtureSource } from './fixtureSource';
 // @ts-expect-error The builder is a standalone JavaScript script.
 import { buildHost } from '../../scripts/host-build.mjs';
 // @ts-expect-error The caller and control fixture run as standalone JavaScript.
@@ -163,11 +164,11 @@ function instrumentShutdown(source: string) {
   return source;
 }
 
-function instrument(): Plugin {
+export function instrumentHostLifecycle() {
   return {
     name: 'host-lifecycle-fixture',
     enforce: 'pre',
-    transform(source, id) {
+    transform(this: void, source, id) {
       if (id.endsWith('/src/control.ts')) {
         return replace(source, 'outsideAccess = flag(false', 'outsideAccess = flag(true');
       }
@@ -181,15 +182,15 @@ function instrument(): Plugin {
         `);
       }
       if (!id.endsWith('/src/host/main.ts')) return;
-      return fixtureImports + instrumentShutdown(instrumentRequests(source));
+      return fixtureImports + instrumentShutdown(instrumentRequests(normalizeFixtureSource(source)));
     },
-  };
+  } satisfies Plugin;
 }
 
 export async function buildFixture() {
   mkdirSync('out', { recursive: true });
   output = mkdtempSync(path.resolve('out/host-lifecycle-'));
-  const plugins = [instrument()];
+  const plugins = [instrumentHostLifecycle()];
   await buildHost(output, plugins);
   await build({
     configFile: false, envDir: false, logLevel: 'warn', publicDir: false, plugins,

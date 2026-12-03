@@ -16,6 +16,7 @@ import { ownershipEndpoint } from '../../src/host/ownership';
 import { readFrames, WIRE_VERSION, writeFrame } from '../../src/host/socketFrames';
 import { resultValue } from '../../src/domain/result';
 import type { connectOrStart } from '../../src/host/connect';
+import { normalizeFixtureSource } from './fixtureSource';
 
 // @ts-expect-error The builder is a standalone JavaScript script.
 import { buildHost } from '../../scripts/host-build.mjs';
@@ -56,6 +57,7 @@ function instrument(outside: boolean): Plugin {
         return source.replace('outsideAccess = flag(false', 'outsideAccess = flag(true');
       }
       if (id.endsWith('/src/host/main.ts')) {
+        source = normalizeFixtureSource(source);
         const anchors = [
           'const { value: host, owner }', 'await startOwned(install, async () => {',
           'if (control.desktop.outsideAccess) accept =', 'const reply =', 'process.send(local,',
