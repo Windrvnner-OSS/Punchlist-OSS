@@ -71,6 +71,10 @@ Everything that changes a record is a command (`src/app/command.ts`, `src/app/co
 
 There is no optimistic state: the screen never shows a change that the repository has not accepted.
 
+Peer record notifications are read and applied in batches. Each applied batch publishes once, so editors see the latest
+revision returned for each record in that burst. Only the read-only deal Findings list can defer intermediate view
+updates to the next animation frame (#359).
+
 - Work that needs a service after the commit, such as an AI call, is an effect whose only output is a follow-up command, for example `RequestDraft` followed by `ApplyDraft`. A late result is dropped when it is planned, because it names the request it answers. A draft that can't be written yet is kept and retried, never dropped (`Store.waitReply`).
 - **Undo** runs the stored inverse command as a normal operation, and is refused if the records have changed since.
 - Startup moves through stages (`session`, `deals`, `journal`, `ready`), and recovery re-enters at the stage that failed. Operations that a crash left pending are offered with **Retry** and **Discard**. **Retry** waits for other saves, loads its target records, and checks their original revisions. It then reuses the interrupted entry with its current journal revision until the result is durable.

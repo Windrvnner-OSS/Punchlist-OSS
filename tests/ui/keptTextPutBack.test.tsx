@@ -50,10 +50,10 @@ async function deal(store: Store) {
 }
 /** the shared folder refuses every write, as when it is out of reach; returns what puts it back */
 const away = (kv: Disk) => refuse(kv.shared, () => true, () => Object.assign(new Error('ENOENT'), { code: 'ENOENT' }));
-/** another PC changes a record from the latest version it can see, and this PC reads the change */
+/** another PC changes a record from its latest version; the store's own sync returns once this PC has applied it */
 async function other(m: ReturnType<typeof start>, who: typeof PC2, kind: 'deal' | 'question', id: string, patch: Record<string, unknown>) {
   const s = m.store.get(); const cur = kind === 'deal' ? s.deals[id] : s.questions[id];
-  m.repo.peer.change(kind, id, { ...cur, ...patch }, who); await m.repo.sync(); await tick();
+  m.repo.peer.change(kind, id, { ...cur, ...patch }, who); await m.store.refreshSync(); await tick();
 }
 
 // the field and the store's context come from one load of the modules, as in the app (a restart loads them again)
@@ -168,7 +168,7 @@ describe('kept text and a change put back while its field was off screen', () =>
       const cur = () => m.store.get().deals[dealId];
       m.repo.peer.change('deal', dealId, { ...cur(), counterparty: 'pc2 wording' }, PC2);              // both written before this PC looks again
       m.repo.peer.change('deal', dealId, { ...cur(), counterparty: 'orig' }, PC3);
-      await m.repo.sync(); await tick();
+      await m.store.refreshSync(); await tick();
       expect(cur().counterparty).toBe('orig');
       if (off) await f.shown(true);
       expect(f.el().value).toBe('mine'); expect(f.text()).toMatch(/Changed elsewhere/); expect(f.text()).not.toMatch(/Retry/);
@@ -188,7 +188,11 @@ describe('kept text and a change put back while its field was off screen', () =>
       await act(() => { f.el().dispatchEvent(new FocusEvent('focus')); f.el().value = 'Typed, not sent yet'; f.el().dispatchEvent(new Event('input', { bubbles: true })); });   // inside the debounce
       const cur = () => m.store.get().questions[q.id];
       if (route === 'the field itself') await other(m, PC2, 'question', q.id, { response: 'Their response' });
-      else { m.repo.peer.change('question', q.id, { ...cur(), askedBy: 'sroe' }, PC2); m.repo.peer.change('question', q.id, { ...cur(), askedBy: 'sroe', priority: 'High' }, PC3); await m.repo.sync(); await tick(); }
+      else {
+        m.repo.peer.change('question', q.id, { ...cur(), askedBy: 'sroe' }, PC2);
+        m.repo.peer.change('question', q.id, { ...cur(), askedBy: 'sroe', priority: 'High' }, PC3);
+        await m.store.refreshSync(); await tick();
+      }
       expect(f.text()).toMatch(/Changed elsewhere/);
       expect(stored()).toContain('Typed, not sent yet');                                              // a crash now would not lose it
       await act(() => { f.el().value = 'Typed, not sent yet, and more'; f.el().dispatchEvent(new Event('input', { bubbles: true })); }); await tick(60);
@@ -203,7 +207,7 @@ describe('kept text and a change put back while its field was off screen', () =>
     const f = screen(ui, m.store, { kind: 'counterparty', dealId }); await f.shown(true);
     const cur = () => m.store.get().deals[dealId];
     m.repo.peer.change('deal', dealId, { ...cur(), counterparty: 'pc2 wording' }, PC2); m.repo.peer.change('deal', dealId, { ...cur(), counterparty: 'pc2 wording', sector: 'Energy' }, PC3);
-    await m.repo.sync(); await tick();
+    await m.store.refreshSync(); await tick();
     expect(f.el().value).toBe('pc2 wording'); expect(f.text()).not.toMatch(/Changed elsewhere|Not saved/);
     await f.type('mine'); expect(cur().counterparty).toBe('mine');
     await f.shown(false);

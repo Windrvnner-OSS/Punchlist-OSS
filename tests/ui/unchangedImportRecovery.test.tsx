@@ -3,6 +3,7 @@ import { expect, it, vi } from 'vitest';
 import { render } from 'preact';
 import { act } from 'preact/test-utils';
 import './keptTextSession';
+import { clickAndWaitForImportIdle } from './qaImportTestActions';
 import { StoreContext } from '../../src/ui/hooks';
 import { ImportDialog } from '../../src/ui/qaImport';
 import { keptImport, keepImport, importKey, keptImportsReady } from '../../src/app/keptImports';
@@ -50,8 +51,8 @@ it('finishes an unchanged import without replaying rows over a later edit or hid
     const transact = app.repo.transaction.bind(app.repo);
     app.repo.transaction = async (transaction) => operationWrite(transaction, 'KeepQaLog', 'succeeded')
       ? { ok: false, error: { kind: 'unreachable', message: 'Log metadata unavailable' } } : transact(transaction);
-    await act(() => screen.querySelector<HTMLButtonElement>('#im-go')!.click());
-    await vi.waitFor(() => expect(screen.textContent).toContain('Log metadata unavailable'));
+    await clickAndWaitForImportIdle(screen, '#im-go');
+    expect(screen.textContent).toContain('Log metadata unavailable');
     expect(app.store.get().questions[question.id]).toEqual(question);
     expect(await app.repo.audit(question.id)).toEqual(audit);
     expect(lastImport(app.store.get(), dealId)?.id).toBe(undo);
@@ -59,8 +60,8 @@ it('finishes an unchanged import without replaying rows over a later edit or hid
     expect((await app.store.dispatch(SetResponse, {
       dealId, questionId: question.id, response: 'Newer person response after the unchanged import',
     })).ok).toBe(true);
-    await act(() => screen.querySelector<HTMLButtonElement>('#im-go')!.click());
-    await vi.waitFor(() => expect(keptImport(importKey.qa(dealId))).toBeUndefined());
+    await clickAndWaitForImportIdle(screen, '#im-go');
+    expect(keptImport(importKey.qa(dealId))).toBeUndefined();
     expect(app.store.get().questions[question.id].response)
       .toBe('Newer person response after the unchanged import');
   } finally {
@@ -166,16 +167,16 @@ it.each([
     const message = 'The Punchlist folder cannot be written to';
     app.repo.transaction = async (transaction) => operationWrite(transaction, phase.command, phase.state)
       ? { ok: false, error: { kind: phase.kind, message } } : transact(transaction);
-    const clickImport = () => act(() => screen.querySelector<HTMLButtonElement>('#im-go')!.click());
+    const clickImport = () => clickAndWaitForImportIdle(screen, '#im-go');
     await clickImport();
-    await vi.waitFor(() => expect(screen.textContent).toContain(message));
+    expect(screen.textContent).toContain(message);
     expect(Object.values(app.store.get().questions)).toHaveLength(phase.savedRows);
     const key = importKey.qa(dealId);
     const initial = keptImport(key)?.submission;
     expect(initial).toBeDefined();
     if (phase.savedRows === 0) {
       await clickImport();
-      await vi.waitFor(() => expect(screen.textContent).toContain(message));
+      expect(screen.textContent).toContain(message);
       expect(keptImport(key)?.submission).toEqual(initial);
     }
     const notices = app.store.get().ui.toasts;
@@ -184,7 +185,7 @@ it.each([
 
     app.repo.transaction = transact;
     await clickImport();
-    await vi.waitFor(() => expect(keptImport(key)).toBeUndefined());
+    expect(keptImport(key)).toBeUndefined();
     const result = Object.values(app.store.get().questions);
     expect(result).toHaveLength(2_000);
     expect(result.every(({ response, status }) => response === 'See the signed agreement' && status === 'answered'))
