@@ -167,18 +167,19 @@ jobs:
       - run: sh scripts/ci-apt-install.sh libreoffice-calc
         env:
           PUNCHLIST_APT_CACHE: ${{ runner.temp }}/punchlist-apt
-      - run: >-
+      - env:
+          PUNCHLIST_GATE_DIR: out/gate/ci-desktop-linux
+        run: >-
           npx vitest run tests/desktop/localSocket.test.ts tests/desktop/socketFrames.test.ts
           tests/desktop/hostOwnership.test.ts tests/desktop/hostConnect.test.ts
-          tests/desktop/hostLifecycle.test.ts tests/desktop/hostWork.test.ts
+          tests/desktop/hostLifecycle.test.ts tests/desktop/hostWork.test.ts tests/desktop/hostEcho.test.ts
           tests/desktop/folder.test.ts tests/desktop/windowClose.test.ts
           tests/desktop/hostConfirmation.test.ts tests/app/actionConfirmation.test.ts
-        env:
-          PUNCHLIST_GATE_DIR: out/gate/ci-desktop-linux
       - run: node scripts/check-skipped-tests.mjs out/gate/ci-desktop-linux/vitest.json --scope desktop
       - run: node scripts/check-host-confirmation-tests.mjs out/gate/ci-desktop-linux/vitest.json
       - run: npm exec -- vite build
       - run: node scripts/desktop-build.mjs
+      - run: xvfb-run -a node tests/desktop/hostPaint.spec.mjs
       - run: xvfb-run -a node tests/desktop/smoke.spec.mjs
       - run: xvfb-run -a node tests/desktop/signin.spec.mjs
       - run: xvfb-run -a node tests/desktop/qaLogRecovery.spec.mjs
@@ -200,6 +201,7 @@ jobs:
       - run: node scripts/host-build.mjs
       - run: npm exec -- vite build
       - run: node scripts/desktop-build.mjs
+      - run: node tests/desktop/hostPaint.spec.mjs
       - run: node tests/desktop/smoke.spec.mjs
       - if: ${{ !cancelled() }}
         run: node tests/desktop/signin.spec.mjs

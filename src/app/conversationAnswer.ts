@@ -1,8 +1,7 @@
 import { FINDING_LINKS, withoutMarkers } from '../domain/cite';
-import type { Research } from '../ports';
 import { Ask } from './actions/ask';
 import { checkedOffer } from './answerOffer';
-import { followResearch } from './chatResearch';
+import { followResearch, setResearchSteps } from './chatResearch';
 import { convKey, dealIdOf, type Scope } from './conversationScope';
 import { addTaken } from './pastedQuestions';
 import { settled } from './settled';
@@ -18,13 +17,10 @@ export async function answer(
   const key = convKey(scope);
   const ai = store.services.ai;
   // The Researching view shows these steps beside the message while the agent works.
-  const setSteps = (research: Research | null) => store.ui((ui) => {
-    const { [messageId]: _was, ...rest } = ui.researching;
-    return { researching: research ? { ...rest, [messageId]: research } : rest };
-  });
   let following = !!ai.research;
   if (following) {
-    store.track(followResearch(store, (id) => ai.research!(id), messageId, () => following, setSteps));
+    store.track(followResearch(store, (id) => ai.research!(id), messageId, () => following,
+      (research) => setResearchSteps(store, messageId, research)));
   }
   const r = await settled(() => Ask.run(store, {
     dealId: dealIdOf(scope),
@@ -36,7 +32,7 @@ export async function answer(
     ...((t) => (t ? { thread: t } : {}))(carriedThread(prior)),
   })).finally(() => {
     following = false;
-    setSteps(null);
+    setResearchSteps(store, messageId, null);
   });
   // apply only to the message this request was made for, if it is still pending
   const stillPending = () => (store.get().threads[key] ?? []).some((m) => m.id === messageId && m.state === 'pending');

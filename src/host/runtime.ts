@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+import { createHostChanges, type ViewChange, type ViewSnapshot } from '../app/hostChanges';
 import { Store } from '../app/store';
 import { startUnattended } from '../app/unattended';
 import { StoreLifetime } from '../app/storeLifetime';
@@ -32,6 +34,8 @@ export interface FolderRuntime {
   store: Store;
   retired: AbortSignal;
   bridge: ReturnType<typeof serve>;
+  attachView(send: (change: ViewChange) => void): { snapshot: ViewSnapshot; dispose(): void };
+  snapshot(): ViewSnapshot;
   ready(): Promise<Result<void>>;
   accept<T>(work: () => Promise<T>): Promise<T>;
   close(): Promise<void>;
@@ -41,6 +45,7 @@ export function createFolderRuntime(
   folder: string, backend: Backend, services: Services, time: Time = realTime,
 ): FolderRuntime {
   const store = new Store({ ...services }, undefined, { time });
+  const view = createHostChanges(store, randomUUID());
   const work = new StoreLifetime(time);
   const retirement = new AbortController();
   let readiness: Promise<Result<void>> | undefined;
@@ -61,6 +66,7 @@ export function createFolderRuntime(
 
   async function teardown() {
     retirement.abort();
+    view.dispose();
     store.retainHeartbeat();
     try {
       await readiness?.catch(() => undefined);
@@ -86,12 +92,14 @@ export function createFolderRuntime(
   try {
     return {
       folder, backend, store, accept, retired: retirement.signal,
+      attachView: view.attachView, snapshot: view.snapshot,
       bridge: serve({ repo, ai, docs, sheets, qaLogs, session, conversations }),
       ready: () => readiness ??= boot(),
       close: () => closing ??= teardown(),
     };
   } catch (error) {
     // #1739: Store construction has already subscribed to repository changes.
+    view.dispose();
     stopUnattended();
     store.dispose();
     throw error;

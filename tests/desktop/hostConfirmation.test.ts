@@ -12,8 +12,10 @@ import { ownershipEndpoint } from '../../src/host/ownership';
 import { readFrames, WIRE_VERSION, writeFrame } from '../../src/host/socketFrames';
 import type { connectOrStart } from '../../src/host/connect';
 import {
-  base, buildFixture, cleanFixture, fixture, processHost, processTimeout, readDurable, seed,
+  base, buildFixture, cleanFixture, fixture, fixtureCall, processHost, processTimeout, readDurable, seed,
 } from './hostLifecycleHarness';
+import type { ViewSnapshot } from '../../src/app/hostChanges';
+import { callerView } from './hostEchoHarness';
 import { checkUndoPortfolio, pastedRows, seedUndoPortfolio } from './hostConfirmationPortfolio';
 
 let enabled: string;
@@ -41,6 +43,8 @@ test('both transports share a hosted catalog and keep confirmation receipts priv
   const outside = resultValue(await connect(options.install, 'outside'));
   const other = resultValue(await connect(options.install, 'outside'));
   try {
+    const view = callerView(host);
+    await view.attach();
     expect(outside.epoch).toBe(host.hello.epoch);
     expect(other.epoch).toBe(host.hello.epoch);
     host.ipc.send('command', { kind: 'catalog.describe', id: 'discovery' });
@@ -57,7 +61,16 @@ test('both transports share a hosted catalog and keep confirmation receipts priv
     host.ipc.send('command', {
       kind: 'catalog.dispatch', value: { name: 'Undo', input: { opId: deleted.opId } }, id: 'undo',
     });
-    expect(await host.ipc.next('undo')).toMatchObject({ ok: true, value: { kind: 'command' } });
+    const undone = resultValue(await host.ipc.next('undo') as Result<ActionOutcome>);
+    if (undone.kind !== 'command') throw new Error('Expected Undo command');
+    const authority = await fixtureCall(host, 'host view') as ViewSnapshot;
+    const replica = await view.revision(authority.revision);
+    expect(replica.view.buckets.ops[deleted.opId]).toMatchObject({ state: 'succeeded', undoneBy: undone.opId });
+    expect(replica.view.buckets.questions[input.questionId]).toMatchObject({ text: 'Original' });
+    expect(await view.effects()).toEqual(expect.arrayContaining([deleted.opId, undone.opId].flatMap((id) => [
+      { kind: 'operation', id, state: 'pending' },
+      { kind: 'operation', id, state: 'succeeded' },
+    ])));
   } finally {
     await outside.close();
     await other.close();

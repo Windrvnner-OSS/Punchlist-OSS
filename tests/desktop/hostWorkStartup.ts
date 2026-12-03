@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test, vi } from 'vitest';
 import { FOLDER_CHECK, freshenOutcome } from '../../src/app/folderWatch';
@@ -57,6 +57,8 @@ test('unattached host finishes indexing and discovers moved and new documents', 
   let host: RunningHost | undefined;
   const time = fakeTime(base);
   const firstPass = vi.fn<(dealId: string) => void>();
+  const sideLetter = path.join(moved, 'Side letter.pdf');
+  const looked = gate<void>();
   try {
     host = resultValue(await startHost({
       ...options,
@@ -67,7 +69,15 @@ test('unattached host finishes indexing and discovers moved and new documents', 
           firstPass(dealId);
           return pass(dealId);
         };
-        return hostServices(backend);
+        const services = hostServices(backend);
+        const freshen = services.docs.freshen!.bind(services.docs);
+        // the folder check has looked at the new file and started indexing it
+        services.docs.freshen = async (...args) => {
+          const outcome = await freshen(...args);
+          if (existsSync(sideLetter)) looked.resolve();
+          return outcome;
+        };
+        return services;
       }, time,
       backendOptions: (folder) => ({ ...options.backendOptions(folder), settleMs: 0 }),
     }));
@@ -80,8 +90,11 @@ test('unattached host finishes indexing and discovers moved and new documents', 
     const recorded = resultValue(await runtime.backend.repo.get('deal', known.id));
     expect(recorded?.envelope.data).toMatchObject({ folders: [{ indexed: 1, path: room }] });
     expect(resultValue(await runtime.backend.docs.poll(newDeal.id))).toMatchObject({ folders: [] });
-    writeFileSync(path.join(moved, 'Side letter.pdf'), pdf('A newly filed side letter.'));
+    writeFileSync(sideLetter, pdf('A newly filed side letter.'));
     time.advance(FOLDER_CHECK.every);
+    await looked.promise;
+    // wait for the operation itself, not a fixed time: indexing the new file ends, then one poll records it
+    await runtime.backend.drain();
     await vi.waitFor(async () => {
       time.advance(FOLDER_CHECK.poll);
       const row = resultValue(await runtime.backend.repo.get('deal', known.id));

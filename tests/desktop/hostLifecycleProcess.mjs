@@ -1,44 +1,9 @@
 import { once } from 'node:events';
 import net from 'node:net';
-import { createInterface } from 'node:readline';
+import { messages, socketMessages } from './hostFixturePeers.mjs';
+import { echoRequest } from './hostEchoProcess.mjs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-
-export function messages(stream, send) {
-  const queued = new Map();
-  const waiting = new Map();
-  return {
-    receive({ kind, value }) {
-      const match = waiting.get(kind)?.shift();
-      if (match) match(value);
-      else {
-        if (!queued.has(kind)) queued.set(kind, []);
-        queued.get(kind).push(value);
-      }
-    },
-    next(kind) {
-      const queue = queued.get(kind);
-      if (queue?.length) return Promise.resolve(queue.shift());
-      return new Promise((resolve) => {
-        if (!waiting.has(kind)) waiting.set(kind, []);
-        waiting.get(kind).push(resolve);
-      });
-    },
-    send: (kind, value) => send({ kind, value }),
-    stream,
-  };
-}
-
-export function socketMessages(socket) {
-  const channel = messages(socket, (message) => socket.write(JSON.stringify(message) + '\n'));
-  // #1739: A force-killed peer resets the connection on Windows; 'close' already reports the end.
-  socket.on('error', () => undefined);
-  const lines = createInterface({ input: socket });
-  // readline re-emits its input's errors on itself, so it needs the same quiet handler
-  lines.on('error', () => undefined);
-  lines.on('line', (line) => channel.receive(JSON.parse(line)));
-  return channel;
-}
 
 export function fakeTime(start = Number(process.env.PUNCHLIST_FIXTURE_TIME)) {
   let now = start;
@@ -117,6 +82,39 @@ function instrumentWork({ control, workCalls }, backend) {
   }
 }
 
+export async function holdViewReply(fixture, frame) {
+  if (!fixture.holdViewResponse || frame.kind !== 'response' || frame.payload?.value?.version !== 1) return;
+  fixture.holdViewResponse = false;
+  fixture.control.send('held view revision', frame.payload.value.revision);
+  await fixture.control.next('release view response');
+}
+
+export function setupEchoPeer(control, host, createPeer) {
+  const echoAbort = new AbortController();
+  const echo = createPeer({
+    active: host.active,
+    signal: echoAbort.signal,
+    disconnect() {
+      echoAbort.abort();
+      control.send('echo lost');
+    },
+    send(frame) {
+      return new Promise((resolve, reject) => control.stream.write(
+        JSON.stringify({ kind: 'echo frame', value: frame }) + '\n', (error) => error ? reject(error) : resolve(),
+      ));
+    },
+  });
+  control.stream.once('close', () => echoAbort.abort());
+  const stopEchoRuntime = host.onRuntime(echo.runtimeChanged);
+  echoAbort.signal.addEventListener('abort', stopEchoRuntime, { once: true });
+  void (async () => {
+    for (;;) {
+      const frame = await control.next('echo request');
+      echo.request(frame.id, frame.payload);
+    }
+  })();
+}
+
 export function instrumentBackend(fixture, backend, fail) {
   const { control, time, folder } = fixture;
   instrumentWork(fixture, backend);
@@ -178,8 +176,43 @@ export function instrumentBackend(fixture, backend, fail) {
   return { now: () => new Date(time.now()).toISOString() };
 }
 
+const viewSubscriptions = new WeakMap();
+
+// #1739: Count live attachments in the real host without adding a public diagnostic.
+export function countAttachment(store, attach, send) {
+  const attachment = attach(send);
+  viewSubscriptions.set(store, (viewSubscriptions.get(store) ?? 0) + 1);
+  let disposed = false;
+  return {
+    ...attachment,
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      viewSubscriptions.set(store, viewSubscriptions.get(store) - 1);
+      attachment.dispose();
+    },
+  };
+}
+
 const storeIds = new WeakMap();
-export async function storeRequest({ store }, [action, value]) {
+export async function storeRequest(runtime, [action, value]) {
+  const { store } = runtime;
+  if (action === 'view subscriptions') return { ok: true, value: viewSubscriptions.get(store) ?? 0 };
+  if (action === 'host view') return { ok: true, value: runtime.snapshot() };
+  if (action === 'audit') {
+    await store.loadAudit(value);
+    return { ok: true, value: store.get().audit[value] };
+  }
+  if (action === 'seed echo thread') {
+    const message = { id: 'echo-message', role: 'ai', text: '', state: 'pending', at: store.services.clock.now() };
+    const key = `deal:${value}`;
+    const question = { ...message, id: 'echo-question', role: 'me', text: 'Summarize the portfolio', state: 'done' };
+    store.setThread(key, [question, message]);
+    store.setThread(key, [question, { ...message, text: 'Exact conversation response', state: 'done' }]);
+    return { ok: true, value: null };
+  }
+  if (action === 'sync') return { ok: true, value: await store.refreshSync() };
+  if (action === 'delete') return store.dispatch(store.commandNamed('DeleteQuestion'), value);
   if (action === 'identity') {
     if (!storeIds.has(store)) storeIds.set(store, globalThis.crypto.randomUUID());
     return { ok: true, value: storeIds.get(store) };
@@ -198,11 +231,21 @@ export async function storeRequest({ store }, [action, value]) {
   return { ok: true, value: store.get().ops };
 }
 
+function callerRequest(connectHostView, connection, kind, value) {
+  if (kind.startsWith('echo ')) return echoRequest(connectHostView, connection.fixtureView, kind, value);
+  if (kind === 'catalog.describe') return connection.catalog?.describe() ?? { ok: false };
+  if (kind === 'catalog.dispatch') return connection.catalog.dispatch(value);
+  if (kind === 'catalog.confirm') return connection.catalog.confirm(value.receipt, value.answer);
+  if (kind === 'catalog.close') return connection.close();
+  if (kind === 'describe') return connection.describe();
+  return connection.call('fixture', 'store', [kind, value]);
+}
+
 async function caller() {
   const [, , connector, home] = process.argv;
   const channel = messages(process, (message) => process.send(message));
   process.on('message', (message) => channel.receive(message));
-  const { connectOrStart } = await import(pathToFileURL(connector).href);
+  const { connectOrStart, connectHostView } = await import(pathToFileURL(connector).href);
   const install = {
     home,
     platform: process.platform,
@@ -214,16 +257,13 @@ async function caller() {
   if (!connected.ok) return process.disconnect();
   for (;;) {
     const { kind, value, id } = await channel.next('command');
-    const connection = connected.value;
-    let result;
-    if (kind === 'catalog.describe') result = connection.catalog?.describe() ?? { ok: false };
-    else if (kind === 'catalog.dispatch') result = connection.catalog.dispatch(value);
-    else if (kind === 'catalog.confirm') result = connection.catalog.confirm(value.receipt, value.answer);
-    else if (kind === 'catalog.close') result = connection.close();
-    else if (kind === 'describe') result = connection.describe();
-    else result = connection.call('fixture', 'store', [kind, value]);
-    result = Promise.resolve(result);
-    void result.then((answer) => channel.send(id, answer ?? null));
+    const result = callerRequest(connectHostView, connected.value, kind, value);
+    void Promise.resolve(result).then((answer) => {
+      if (kind === 'delete' && answer.ok) echoRequest(connectHostView, connected.value.fixtureView, 'echo notice',
+        { label: 'Undo', opId: answer.value.opId });
+      channel.send(id, answer ?? null);
+    }, (error) =>
+      channel.send(id, { ok: false, error: { kind: 'failed', message: String(error) } }));
   }
 }
 

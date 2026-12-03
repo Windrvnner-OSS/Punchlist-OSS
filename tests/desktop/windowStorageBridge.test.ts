@@ -1,8 +1,5 @@
 // @vitest-environment node
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { beforeEach, expect, it, vi } from 'vitest';
 import { keepOpenQuestion } from '../../src/app/qaView';
 import { localConversations } from '../../src/app/threads';
 import { seenSince } from '../../src/app/draftsSeen';
@@ -11,18 +8,19 @@ import { Store } from '../../src/app/store';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { mockAi, mockDocuments, mockSession, systemClock, ulidIds } from '../../src/adapters/mocks';
-import { nodeFolder } from '../../src/backend/nodeFolder';
 import { windowStorage } from '../../src/backend/windowStorage';
 import { serve, windowServices } from '../../src/desktop/host';
 import { connectWindowLocal } from '../../src/shell/windowLocal';
 import { bridgedKeptImports } from '../../src/shell/keptImportsBridge';
 import type { BridgeApi } from '../../src/shell/bridge';
 import type { LocalChange } from '../../src/ports/localState';
+import { memFolder } from '../adapters/memFolder';
 import { memRepo } from '../adapters/memRepo';
 
-let root: string;
-beforeEach(() => { root = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-clients-')); });
-afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
+// These cases check how clients share what is stored, so the folder is kept in memory: on the real disk every write is
+// flushed and may wait for a busy file on Windows, which made a stalled runner fail the first case at its 5 s limit.
+let folder: ReturnType<typeof memFolder>;
+beforeEach(() => { folder = memFolder(); });
 
 function client(storage: ReturnType<typeof windowStorage>, delivery: (event: () => void) => void = (event) => event()) {
   const end = serve(windowServices(storage));
@@ -58,7 +56,7 @@ async function storeFor(api: BridgeApi) {
 }
 
 it('refreshes a stale change without losing another client’s preference or dismissed suggestion', async () => {
-  const disk = windowStorage(nodeFolder(root));
+  const disk = windowStorage(folder);
   const delayed: (() => void)[] = [];
   const first = await storeFor(client(disk));
   const second = await storeFor(client(disk, (event) => { delayed.push(event); }));
@@ -78,7 +76,7 @@ it('refreshes a stale change without losing another client’s preference or dis
 });
 
 it('keeps open questions for different deals even when one client’s watch is delayed', async () => {
-  const disk = windowStorage(nodeFolder(root));
+  const disk = windowStorage(folder);
   const first = await storeFor(client(disk));
   const second = await storeFor(client(disk, () => {}));
   keepOpenQuestion(first, 'first', 'q_first');
@@ -90,7 +88,7 @@ it('keeps open questions for different deals even when one client’s watch is d
 
 it('shows the committed preference and dismissed choices when the disk refuses a write', async () => {
   const disk = windowStorage({
-    ...nodeFolder(root),
+    ...folder,
     write() { throw Object.assign(new Error('No space'), { code: 'ENOSPC' }); },
   });
   const store = await storeFor(client(disk));
@@ -105,7 +103,7 @@ it('shows the committed preference and dismissed choices when the disk refuses a
 });
 
 it('keeps other heartbeats when a stale client starts work and another closes', async () => {
-  const disk = windowStorage(nodeFolder(root));
+  const disk = windowStorage(folder);
   const first = await storeFor(client(disk));
   const second = await storeFor(client(disk, () => {}));
   expect((await first.dispatch(CreateDeal, { name: 'First', folders: [] })).ok).toBe(true);
@@ -118,7 +116,7 @@ it('keeps other heartbeats when a stale client starts work and another closes', 
 });
 
 it('does not reopen a stale value whose event arrived while reading the snapshot', async () => {
-  const disk = windowStorage(nodeFolder(root));
+  const disk = windowStorage(folder);
   const api = client(disk);
   const call = api.call;
   api.call = async (...args) => {
@@ -131,7 +129,7 @@ it('does not reopen a stale value whose event arrived while reading the snapshot
 });
 
 it('refuses startup when the snapshot is unavailable', async () => {
-  const disk = windowStorage({ ...nodeFolder(root), read() { throw new Error('Temporarily unreadable'); } });
+  const disk = windowStorage({ ...folder, read() { throw new Error('Temporarily unreadable'); } });
   expect(await connectWindowLocal(client(disk))).toMatchObject({ ok: false });
   expect(disk.local.write('prefs', { theme: 'light' }).ok).toBe(false);
 });
@@ -149,7 +147,7 @@ function delayedClients(disk: ReturnType<typeof windowStorage>) {
 }
 
 it('merges kept notices from clients even when their notifications arrive late', async () => {
-  const disk = windowStorage(nodeFolder(root));
+  const disk = windowStorage(folder);
   const clients = delayedClients(disk);
   const first = await storeFor(clients.first);
   const second = await storeFor(clients.second);
@@ -157,13 +155,12 @@ it('merges kept notices from clients even when their notifications arrive late',
   second.toast('An unsaved response was recovered.', 'warn', undefined, 'kept');
   first.dismissToast(firstNotice);
   clients.deliver();
-  const reopened = await storeFor(client(windowStorage(nodeFolder(root))));
+  const reopened = await storeFor(client(windowStorage(folder)));
   expect(reopened.get().ui.toasts.filter((notice) => notice.kept).map((notice) => notice.text))
     .toEqual(['An unsaved response was recovered.']);
 });
 
 it('delivers the recovery warning through the desktop bridge', async () => {
-  const folder = nodeFolder(root);
   folder.write('window-local.json', '{"prefs":');
   const api = client(windowStorage(folder));
   expect(await connectWindowLocal(api)).toMatchObject({ ok: true });
@@ -173,7 +170,7 @@ it('delivers the recovery warning through the desktop bridge', async () => {
 });
 
 it('keeps unsent draft text from two clients editing different fields', async () => {
-  const disk = windowStorage(nodeFolder(root));
+  const disk = windowStorage(folder);
   disk.local.write('kept-drafts', { 'test-fields': [['edit', 'Original'], ['delete', 'Delete this']] });
   const clients = delayedClients(disk);
   const first = await connectWindowLocal(clients.first);
@@ -194,7 +191,7 @@ it('keeps unsent draft text from two clients editing different fields', async ()
   expect(firstDrafts.flushKeptDrafts()).toBe(true);
   expect(secondDrafts.flushKeptDrafts()).toBe(true);
   clients.deliver();
-  expect(windowStorage(nodeFolder(root)).local.read('kept-drafts')).toMatchObject({
+  expect(windowStorage(folder).local.read('kept-drafts')).toMatchObject({
     'test-fields': [
       ['edit', 'Edited by the first window'], ['q1:response', 'First response'], ['q2:response', 'Second response'],
     ],
@@ -202,7 +199,7 @@ it('keeps unsent draft text from two clients editing different fields', async ()
 });
 
 it('keeps both clients’ messages in the same conversation', async () => {
-  const disk = windowStorage(nodeFolder(root));
+  const disk = windowStorage(folder);
   const clients = delayedClients(disk);
   const first = await storeFor(clients.first);
   const second = await storeFor(clients.second);
@@ -217,7 +214,7 @@ it('keeps both clients’ messages in the same conversation', async () => {
 });
 
 it('keeps newly seen drafts and retains the earlier first-seen time across clients', async () => {
-  const disk = windowStorage(nodeFolder(root));
+  const disk = windowStorage(folder);
   const clients = delayedClients(disk);
   const first = await storeFor(clients.first);
   const second = await storeFor(clients.second);
@@ -228,7 +225,7 @@ it('keeps newly seen drafts and retains the earlier first-seen time across clien
 });
 
 it('keeps the attachment carries queued by two clients', async () => {
-  const disk = windowStorage(nodeFolder(root));
+  const disk = windowStorage(folder);
   const clients = delayedClients(disk);
   const firstStore = await storeFor(clients.first);
   const first = new AttachmentRecovery(firstStore);
@@ -249,7 +246,7 @@ it('keeps the attachment carries queued by two clients', async () => {
 });
 
 it('returns a failed result when the local subscription cannot be opened', async () => {
-  const api = client(windowStorage(nodeFolder(root)));
+  const api = client(windowStorage(folder));
   api.on = () => { throw new Error('Subscription unavailable'); };
   await expect(connectWindowLocal(api)).resolves.toMatchObject({
     ok: false, error: { kind: 'unreachable', message: expect.stringContaining('Subscription unavailable') },
@@ -257,7 +254,7 @@ it('returns a failed result when the local subscription cannot be opened', async
 });
 
 it('preserves the snapshot failure when disconnecting the failed subscription throws', async () => {
-  const api = client(windowStorage(nodeFolder(root)));
+  const api = client(windowStorage(folder));
   api.call = async () => { throw new Error('Snapshot unavailable'); };
   const unsubscribe = vi.fn(() => { throw new Error('Unsubscribe unavailable'); });
   api.on = () => unsubscribe;
@@ -268,7 +265,6 @@ it('preserves the snapshot failure when disconnecting the failed subscription th
 });
 
 it('warns once per heartbeat failure streak, even when the refusal changes', async () => {
-  const folder = nodeFolder(root);
   let refusal = '';
   const disk = windowStorage({
     ...folder,
@@ -298,14 +294,13 @@ it('warns once per heartbeat failure streak, even when the refusal changes', asy
 });
 
 it('delivers a recovery warning immediately when a write discovers a missing import part', () => {
-  const folder = nodeFolder(root);
   const warning = vi.fn();
   const imports = bridgedKeptImports(client(windowStorage(folder)), warning);
   const first = { key: 'qa:deal', part: 'choices', value: { sheet: 'Log' } };
   expect(imports.write([first])).toBe(true);
   expect(warning).not.toHaveBeenCalled();
   const [part] = JSON.parse(folder.read('window-imports.data') ?? '[]') as string[];
-  folder.remove?.(part);
+  folder.remove(part);
   expect(imports.write([{ ...first, value: { sheet: 'Later' } }])).toBe(true);
   expect(warning).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('window-imports.data.damaged-'));
 });
