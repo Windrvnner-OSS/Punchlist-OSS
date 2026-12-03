@@ -1,39 +1,12 @@
 // @vitest-environment node
-import { beforeAll, expect, it } from 'vitest';
-import { affectsShown, deal, doc, finding, isAffectsAsk, itemsIn, Mem, OK, setup, val, type Call } from './reviewKit';
-
-const base = doc(1, 'Credit Agreement.pdf');
-const assets = ['North Ridge Wind', 'Pine Creek Solar', 'Cedar Lake Storage', 'Copper Valley Wind'];
-const records = [
-  ['Grid connection amendment', 'The grid operator revised the connection milestones.'],
-  ['Offtake termination notice', 'The buyer gave notice that the power purchase agreement will end.'],
-  ['Construction progress report', 'The contractor reported delays to commissioning and energization.'],
-  ['Insurance renewal certificate', 'The policy schedule confirms the renewed coverage and deductible.'],
-];
-const clauses = [
-  'The borrower has delivered evidence of the required debt service reserve.',
-  'The grid connection agreement sets a firm deadline for commercial operation.',
-  'The construction contract includes liquidated damages for missed milestones.',
-  'The offtake agreement permits assignment to the security trustee.',
-];
-const risks = [
-  'The grid operator can move the scheduled energization date.',
-  'The power buyer can terminate before commercial operation.',
-  'The construction guarantee expires before final acceptance.',
-  'The insurance deductible exceeds the permitted amount.',
-];
-const assetAt = (index: number) => assets[index % assets.length];
-const arrivals = Array.from({ length: 1_000 }, (_, index) => {
-  const [title, summary] = records[Math.floor(index / assets.length) % records.length];
-  const date = new Date(Date.UTC(2026, 0, 1 + Math.floor(index / (assets.length * records.length))));
-  return doc(1000 + index, `${assetAt(index)} - ${title} - ${date.toISOString().slice(0, 10)}.pdf`, { summary });
-});
-const items = Array.from({ length: 2_000 }, (_, index) => ({
-  id: `i_${String(index).padStart(24, '0')}`,
-  text: `${assetAt(index)} expansion, parcel ${Math.floor(index / (assets.length * clauses.length)) + 1}: `
-    + clauses[Math.floor(index / assets.length) % clauses.length],
-}));
-const findings = Array.from({ length: 100 }, (_, index) => `f_${String(index).padStart(24, '0')}`);
+import { beforeAll, describe, expect, it } from 'vitest';
+import {
+  affectsShown, checkLines, deal, finding, isAffectsAsk, itemsIn, Mem, OK, setup, val,
+  type Call,
+} from './reviewKit';
+import {
+  arrivals, assetAt, assets, base, evidence, findings, items, keywordArrival, keywords, risks, targetArrivals,
+} from './arrivalEvidenceKit';
 
 function firstPair(call: Call) {
   const targets = affectsShown({ prompt: call.shared ?? call.prompt });
@@ -118,3 +91,22 @@ it('keeps whole pairs from a cut-off reply and asks for the rest', async () => {
   expect(calls.slice(1).some((call) => call.shared?.includes(findings[2]))).toBe(true);
   expect(pass.marked.sort()).toEqual(findings.slice(0, 3));
 }, 60_000);
+
+describe('arrival screening at deal scale', () => {
+  let result: Awaited<ReturnType<typeof evidence>>;
+  beforeAll(async () => { result = await evidence(); }, 60_000);
+
+  it('saves each target’s ordered arrival IDs on its own round piece', () => {
+    const pieces = checkLines(result.shared).flatMap((line) => line.plan?.pieces ?? []);
+    for (const [target, named] of targetArrivals) {
+      const key = target === findings[0] ? `finding:${target}` : `item:${target}`;
+      expect(pieces.filter((piece) => piece.key === key).at(-1)?.also).toEqual(named.map((record) => record.docId));
+    }
+  });
+
+  it('shows the last stored keyword in the arrival line', () => {
+    const call = result.affectCalls.find((call) => affectsShown(call).docs.includes(keywordArrival.docId));
+    const line = call?.prompt.split('\n').find((line) => line.startsWith(keywordArrival.docId));
+    expect(line).toContain(keywords.at(-1));
+  });
+});

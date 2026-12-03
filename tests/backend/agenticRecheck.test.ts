@@ -333,3 +333,30 @@ describe('what a recheck reads, in order and across tries', () => {
     expect(looks.some((l) => l.stands === true)).toBe(false);
   });
 });
+
+describe('agent-selected finding evidence beyond one handful', () => {
+  const read = Array.from({ length: 10 }, (_, index) => doc(200 + index, `Selected agreement ${index}.pdf`));
+  const wanted = [CREDIT, ...read].map((record) => record.name).sort();
+
+  function readsAll(recs: Record<string, ReturnType<typeof doc>[]>) {
+    const first = agentThatReadsNow(recs, () => read.slice(0, 8).map((record) => record.name));
+    return (call: Call) => {
+      if (/This is turn 2 of/.test(call.prompt)) {
+        return { tool: 'read', docs: read.slice(8).map(roomPath) };
+      }
+      return first(call);
+    };
+  }
+
+  it('verifies against all documents the agent opened', async () => {
+    const recs = { d1: [CREDIT, ...read] };
+    const s = await roundDeal(recs, {
+      agent: readsAll(recs),
+    });
+    recs.d1.push(arrival(900));
+    val(await s.ai.firstPass('d1'));
+    expect(s.agentCalls.flatMap(sentNames)).toContain(read.at(-1)!.name);
+    expect(s.verifyCalls.every((call) => sentNames(call).length <= 8)).toBe(true);
+    expect([...new Set(s.verifyCalls.flatMap(sentNames))].sort()).toEqual(wanted);
+  });
+});
