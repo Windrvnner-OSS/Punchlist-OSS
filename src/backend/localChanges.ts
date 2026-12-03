@@ -1,7 +1,8 @@
 /** Record-file recovery: an uncertain append proves ownership, never permission to replay. */
 import { sha256Hex } from '../domain/checklist';
 import type { Folder } from './logRepository';
-import { wholeLines } from './ownFile';
+import { failedAs, failedWith, fail, ok, type Result } from '../domain/result';
+import { shareOwn, wholeLines } from './ownFile';
 
 export interface Attempt {
   readonly file: string;
@@ -162,6 +163,31 @@ export class LocalChanges {
       }));
     this.local.write(sidecar, JSON.stringify(values));
     this.attempts = next;
+  }
+
+  /** Durable ownership is kept before append; only observed shared lines may recover a failed save. */
+  appendShared(shared: Folder, file: string, text: string, full: (error: unknown) => boolean): Result<void> {
+    const localFailure = (error: unknown) => (full(error)
+      ? fail<void>({ kind: 'storageFull', message: 'The disk is full' })
+      : failedWith('This PC’s own copy of the changes cannot be written to', error));
+    let attempt: Attempt;
+    try {
+      attempt = this.append(file, text);
+    } catch (error) {
+      return localFailure(error);
+    }
+    try {
+      shareOwn(shared, this.local, file, text, true);
+    } catch (error) {
+      return full(error) ? fail({ kind: 'storageFull', message: 'The disk is full' })
+        : failedAs('unreachable', 'The Punchlist folder cannot be written to', error);
+    }
+    try {
+      this.finish(attempt);
+    } catch (error) {
+      return localFailure(error);
+    }
+    return ok(undefined);
   }
 
   append(file: string, text: string): Attempt {

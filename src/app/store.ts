@@ -22,9 +22,11 @@ import type { Command, Plan } from './command';
 import { firstReadableVersionData } from '../domain/versions';
 import { noteWithCopies, resultsOf, schemaOfKind } from './storeRecords';
 import { settleChecklistFilter } from './checklistView';
+import { bucketOf } from './recordBuckets';
+import { PeerReloads } from './peerReloads';
 import {
   type State, type Message, type PageState, type Conflict,
-  initialState, FIRM, versionsWord, bucketKey, bucketOf, deleteWaits,
+  initialState, FIRM, versionsWord, deleteWaits,
 } from './state';
 import {
   aliveFrom, dismissedFrom, editLocal, localEditFailed, prefsFrom, removeWindow, stampWindow, updatedPrefs,
@@ -190,26 +192,11 @@ const isKeptNotice = (x: unknown): x is KeptNotice => {
 /** A patch that sets a document to read, listed (`doc`, index 0 included) or on its own (`docAside`), opens one. */
 const opensDocument = (patch: Partial<State['ui']>) => patch.doc != null || patch.docAside != null;
 
-/** Copy only the survivors when a reload finds the record gone. */
-function withoutRecord<T>(records: Record<string, T>, id: string): Record<string, T> {
-  if (!Object.hasOwn(records, id)) return records;
-  const kept: Record<string, T> = {};
-  for (const key of Object.keys(records)) {
-    if (key !== id) kept[key] = records[key];
-  }
-  return kept;
-}
-
-type RecordRead = {
-  kind: RecordKind;
-  id: string;
-  value: Loaded | null;
-};
-
 export class Store {
   private state: State;
-  private peerReloads = new Map<string, { kind: RecordKind; id: string }>();
-  private peerReloadDrain: Promise<void> | undefined;
+  private readonly peerReloads: PeerReloads;
+  private peerReadStillCurrent: PeerReloads['peerReadStillCurrent'] =
+    (read, before) => this.peerReloads.peerReadStillCurrent(read, before);
   private listeners = new Map<Listener, boolean>();
   private readonly peerRender: PeerRender;
   private readonly byName = new Map<string, Command<any>>();
@@ -246,9 +233,19 @@ export class Store {
     this.conversations = services.conversations ?? localConversations(services.local);
     for (const c of [...commands, Undo]) this.byName.set(c.name, c);
     services.ai = this.watchModel(services.ai);
+    this.peerReloads = new PeerReloads({
+      getState: () => this.state,
+      setState: (state, peer) => this.set(state, peer),
+      read: (kind, id) => this.services.repo.get(kind, id),
+      take: (kind, value, state) => this.take(kind, value, state),
+      forgetVersions: (key) => this.versionsRead.delete(key),
+      touchCached: () => this.touchCached(),
+      refreshGaps: (dealId) => this.refreshGaps(dealId),
+      isCurrent: (read, before) => this.peerReadStillCurrent(read, before),
+    });
     services.repo.watch((change) => {
       if (change.kind === 'sync') void this.refreshSync();
-      else this.queuePeerReload(change.kind, change.id);
+      else this.peerReloads.queuePeerReload(change.kind, change.id);
     });
   }
 
@@ -1865,123 +1862,10 @@ export class Store {
   settled(opId: string): Promise<void> { return this.effects.get(opId) ?? Promise.resolve(); }
   retryDeal(dealId: string) { this.set({ ...this.state, dealLoad: { ...this.state.dealLoad, [dealId]: undefined as any } }); return this.loadDeal(dealId); }
 
-  /** Queue one read per record in the next peer batch. */
-  private queuePeerReload(kind: RecordKind, id: string): void {
-    this.peerReloads.set(`${kind}/${id}`, { kind, id });
-    if (!this.peerReloadDrain) {
-      this.peerReloadDrain = this.drainPeerReloads().catch((error: unknown) => {
-        console.error('Peer reload drain failed', error);
-      });
-    }
+  private reloadRecord(kind: RecordKind, id: string): Promise<boolean> {
+    return this.peerReloads.reloadRecord(kind, id);
   }
 
-  /** Read and publish successive peer batches in arrival order. */
-  private async drainPeerReloads(): Promise<void> {
-    try {
-      // LogRepository announces a change set synchronously.
-      await Promise.resolve();
-      while (this.peerReloads.size) {
-        try {
-          const batch = this.peerReloads;
-          this.peerReloads = new Map();
-          const before = this.state;
-          const reads = await Promise.all([...batch.values()].map(({ kind, id }) => this.readRecord(kind, id)));
-          const current = reads.filter((read): read is RecordRead => read !== null
-            && this.peerReadStillCurrent(read, before));
-          this.applyReloads(current, true);
-        } catch (error) {
-          console.error('Peer reload batch failed', error);
-        }
-      }
-    } finally {
-      this.peerReloadDrain = undefined;
-    }
-  }
-
-  /** Reread a record if its state changed while its batch was in flight. */
-  private peerReadStillCurrent({ kind, id }: RecordRead, before: State): boolean {
-    const key = bucketKey(kind);
-    if (!key) return false;
-    const sameRecord = before[key][id] === this.state[key][id];
-    const sameConflict = kind === 'tombstone' || before.conflicts[id] === this.state.conflicts[id];
-    if (sameRecord && sameConflict) return true;
-    // An edit or reload may have applied before the batch finished reading.
-    this.queuePeerReload(kind, id);
-    return false;
-  }
-
-  /** A failed read leaves the existing record in state. */
-  private async readRecord(kind: RecordKind, id: string): Promise<RecordRead | null> {
-    try {
-      const result = await this.services.repo.get(kind, id);
-      return result.ok ? { kind, id, value: result.value } : null;
-    } catch {
-      return null;
-    }
-  }
-
-  /** Read one record again; false when it could not be read. */
-  private async reloadRecord(kind: RecordKind, id: string): Promise<boolean> {
-    const read = await this.readRecord(kind, id);
-    if (!read) return false;
-    this.applyReloads([read], false);
-    return true;
-  }
-
-  /** Copy each touched bucket at most once per batch. */
-  private prepareReloadBucket(
-    state: State, key: NonNullable<ReturnType<typeof bucketKey>> | 'conflicts', id: string, present: boolean,
-  ): void {
-    const records: Record<string, unknown> = state[key];
-    // A different bucket reference means this batch already made its working copy.
-    if (records !== this.state[key]) {
-      if (!present) delete records[id];
-      return;
-    }
-    const next = present ? { ...records } : withoutRecord(records, id);
-    Object.assign(state, { [key]: next });
-  }
-
-  /** Build one working copy of the state and publish it for the whole batch. */
-  private applyReloads(reads: RecordRead[], peer: boolean): void {
-    const state = { ...this.state };
-    const applied: RecordRead[] = [];
-    for (const read of reads) {
-      const { kind, id, value } = read;
-      const key = bucketKey(kind);
-      if (!key) continue;
-      this.prepareReloadBucket(state, key, id, value !== null);
-      if (kind !== 'tombstone') this.prepareReloadBucket(state, 'conflicts', id, value !== null);
-      if (value) this.take(kind, value, state);
-      else this.versionsRead.delete(`${kind}/${id}`);
-      applied.push(read);
-    }
-    if (!applied.length) return;
-    try {
-      this.set(state, peer && applied.every(({ kind }) => this.findingListRender(kind)));
-    } finally {
-      this.refreshAfterFindingReloads(applied, state);
-    }
-  }
-
-  /** Touch the cache once and refresh gaps once per distinct loaded deal. */
-  private refreshAfterFindingReloads(applied: RecordRead[], state: State): void {
-    const findings = applied.filter(({ kind }) => kind === 'finding');
-    if (!findings.length) return;
-    this.touchCached();
-    const route = this.state.ui.route;
-    const routeDealId = 'dealId' in route ? route.dealId : undefined;
-    const dealIds = new Set(findings.map(({ id, value }) =>
-      (value ? state.findings[id]?.dealId : undefined) ?? routeDealId));
-    for (const dealId of dealIds) {
-      if (dealId && this.state.dealLoad[dealId] === 'loaded') void this.refreshGaps(dealId);
-    }
-  }
-
-  /** Editors see every applied batch. Only the read-only deal Findings list may skip intermediate renders (#359). */
-  private findingListRender(kind: RecordKind): boolean {
-    return kind === 'finding' && this.state.ui.route.name === 'deal';
-  }
   /** Read these records again; false when any could not be read. */
   private async reloadTargets(ids: string[]): Promise<boolean> {
     let all = true;
@@ -2122,7 +2006,7 @@ export class Store {
     const n = ++this.syncSeq;
     const r = this.services.repo.sync && await settleResult(() => this.services.repo.sync!());
     // Explicit sync callers also see the record changes announced by that sync.
-    if (this.peerReloadDrain) await this.peerReloadDrain;
+    if (this.peerReloads.pending) await this.peerReloads.pending;
     if (!r || n !== this.syncSeq || !r.ok) return;
     const note = r.value.self.note; const had = this.state.sync?.self.note;
     this.set({ ...this.state, sync: r.value });
