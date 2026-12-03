@@ -55,7 +55,9 @@ describe('arrival evidence at deal scale', () => {
 
 const nineSources = [base, ...arrivals.slice(0, 8)];
 const sourceItem = items[0];
-const places = nineSources.map((record) => ({ doc: record.docId, page: 1, quote: 'As the item requires.' }));
+/** a page-1 place with a quote the stand-in document is read to hold (#1678's fixtures need quotes to be confirmed) */
+const quotedPlace = (docId: string) => ({ doc: docId, page: 1, quote: 'As the item requires.' });
+const places = nineSources.map((record) => quotedPlace(record.docId));
 const sourceChecklist = () => ({ broad: [sourceItem], product: [], sector: [] });
 
 function seedBaseline(
@@ -115,7 +117,7 @@ it('sends all nine agent citations to Standard', async () => {
   const shared = new Mem();
   const s = setup((call) => ({
     items: itemsIn(call).map(({ tag }) => ({
-      id: tag, result: 'ok', where: listedIds(call).map((docId) => ({ doc: docId, page: 1 })),
+      id: tag, result: 'ok', where: listedIds(call).map(quotedPlace),
     })),
   }), { d1: nineSources }, {
     checklist: sourceChecklist, shared, installId: 'pc',
@@ -284,7 +286,7 @@ it('shares each of three fast chunks of 21 documents within each round block acr
 
 const citedItems = (call: Call) => ({
   items: itemsIn(call).map(({ tag }) => ({
-    id: tag, result: 'ok', where: listedIds(call).map((docId) => ({ doc: docId, page: 1 })),
+    id: tag, result: 'ok', where: listedIds(call).map(quotedPlace),
   })),
 });
 
