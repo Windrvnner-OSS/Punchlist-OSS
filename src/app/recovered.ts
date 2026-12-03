@@ -44,8 +44,9 @@ export async function keepUnseen(store: Store, unseen: NonNullable<SyncState['un
   const mine = busy.get(store) ?? new Set<string>(); busy.set(store, mine);
   const when = tried.get(store) ?? new Map<string, number>(); tried.set(store, when);
   for (const u of unseen) {
-    if (mine.has(u.dealId) || Date.now() - (when.get(u.dealId) ?? -Infinity) < AGAIN_MS) continue;
-    mine.add(u.dealId); when.set(u.dealId, Date.now());
+    if (mine.has(u.dealId) || store.now() - (when.get(u.dealId) ?? -Infinity) < AGAIN_MS) continue;
+    mine.add(u.dealId);
+    when.set(u.dealId, store.now());
     try {
       const name = recoveredName(u.name);
       const r = await recover(u.dealId, { name, person: s.user.name });
@@ -58,14 +59,14 @@ export async function keepUnseen(store: Store, unseen: NonNullable<SyncState['un
           const text = `Couldn’t keep your changes to ${u.name || 'a deleted deal'} yet · trying again`;
           notices.set(u.dealId, store.toast(text, 'warn', undefined, 'stays'));
         }
-        const again = setTimeout(() => void store.refreshSync(), AGAIN_MS); (again as { unref?: () => void }).unref?.();
+        store.after(AGAIN_MS, () => store.refreshSync(), true);
         continue;
       }
       await store.tookCopy(u.dealId, r.value.dealId, r.value.ids);
       const copy = store.get().deals[r.value.dealId];
       // back after a restart too, until it is closed
       store.toast(recoveredNotice(u, store.get().user?.name), 'warn', undefined, 'kept');
-      if (copy?.folders.length) void startIndexing(store, copy.id, copy.folders);
+      if (copy?.folders.length) store.track(startIndexing(store, copy.id, copy.folders));
     } finally { mine.delete(u.dealId); }
   }
 }

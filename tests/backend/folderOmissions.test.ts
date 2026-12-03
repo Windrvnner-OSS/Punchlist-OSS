@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { quotedPage } from './citedReplyKit';
 import { expect, it } from 'vitest';
 import { control } from '../../src/control';
 import { tooLong } from '../../src/backend/limits';
@@ -489,10 +490,9 @@ it('a folder batch whose reply names a record id it was not given is asked again
   const wanted: AiDocs['wanted'] = async () => records
     .map((record) => ({ docId: record.docId, name: record.name, read: () => new TextEncoder().encode(record.name) }));
   const finding = 'f_01HZX3K9Q4V7M2B5N8C1D6E0FG';
-  const reply = () => ({
-    text: s.batches.length === 1 ? `This is finding ${finding}.` : 'The permit is in force.',
-    sources: [],
-  });
+  const reply = (call: Call) => s.batches.length === 1
+    ? { text: `This is finding ${finding}.`, sources: [] }
+    : { text: 'The permit is in force. [1]', sources: [quotedPage(nth(call, 1), 1, 'in force')] };
   const s = readPermits(records, wanted, { reply });
   val(await s.ai.answer(ask('Anything to add?')));
   expect(s.batches).toHaveLength(2);

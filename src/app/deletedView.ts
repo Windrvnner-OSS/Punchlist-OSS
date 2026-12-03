@@ -1,3 +1,5 @@
+import { withoutAbsentMarkers } from '../domain/cite';
+import type { Finding, Question } from '../domain/model';
 import { fmtDateTime, formatDateTime } from '../domain/dateTime';
 import { issuesListTitle } from './issuesList';
 import { removable, removalImpact } from './commands/issuesList';
@@ -53,6 +55,12 @@ export interface DeletedRow {
   at: string;
   actor: string;
   from?: string;
+}
+
+/** The response or detail shown to distinguish versions of a deleted record. */
+export function deletedVersionText(row: DeletedRow): string {
+  if (row.t.kind === 'question') return (row.snapshot as Question | undefined)?.response ?? '';
+  return withoutAbsentMarkers(((row.snapshot as Finding | undefined)?.body ?? []).join('\n\n'));
 }
 
 export function deletedRows(notes: ShownNote[]): DeletedRow[] {

@@ -4,6 +4,7 @@
  * the app holds, with no model call.
  */
 import { int, prose } from './lenient';
+import { asData } from './documentData';
 import { pageOfList, type Page } from '../domain/page';
 import { rankRecords } from './recordSearch';
 import { findPage } from './agentBatches';
@@ -54,8 +55,9 @@ export async function search(run: AgentRun, what: What, query: string, page = 1)
   if (what === 'qa' || what === 'all') await searchQuestions(run, asked, report);
   const found = report.found.length ? { found: report.found } : {};
   Object.assign(step, { result: report.said.join(' · '), done: true }, found);
-  const result = `You searched ${LABEL[what]} for ${quoted(query)}.\n${report.out.join('\n')}`;
-  const noSuchPage = page > 1 && asked.shown === 0;   // a later page that lists nothing in any kind is not there
+  const noSuchPage = page > 1 && asked.shown === 0;
+  const searched = noSuchPage ? `\n${asData(query)}\n` : quoted(query);
+  const result = `You searched ${LABEL[what]} for ${searched}.\n${report.out.join('\n')}`;
   if (!noSuchPage) return result;
   run.searched.delete(key);   // a declined call is not "made already": asked again, it is declined again
   return run.refuse(result);
@@ -98,8 +100,8 @@ async function searchDocuments(run: AgentRun, asked: Asked, query: string, repor
   const lines = sources.map((s, i) => `${ids[i]} ${s.loc}${s.quote ? `: “${oneLine(s.quote)}”` : ''}`);
   for (const s of sources) report.found.push(foundAt(s));
   const opens = sent.map((s) => run.idOf(run.open(s.dealId, s.rec)));
-  const says = text ? ` It says: ${withPlaces(text, ids, sources)}` : ' They say nothing about it.';
-  const passages = lines.length ? `\nPassages:\n${lines.join('\n')}` : '';
+  const says = text ? ` It says:\n${asData(withPlaces(text, ids, sources))}` : ' They say nothing about it.';
+  const passages = lines.length ? `\nPassages:\n${asData(lines.join('\n'))}` : '';
   const page = pageLine('documents', asked, shown);
   const unread = notOpened(run, shown.items, sent);
   report.out.push(`Documents: the helper opened ${opens.join(', ')}.${says}${passages}${unread}\n${page}`);
@@ -182,7 +184,7 @@ const pagesThere = (pages: number) => (pages === 1 ? 'there is 1 page' : `there 
 function listed<T>(heading: string, kind: What, asked: Asked, shown: Page<T>, line: (x: T) => string): string {
   if (!shown.items.length) return noPage(heading, kind, asked, shown);
   asked.shown++;
-  return `${heading}:\n${shown.items.map(line).join('\n')}\n${pageLine(kind, asked, shown)}`;
+  return `${heading}:\n${asData(shown.items.map(line).join('\n'))}\n${pageLine(kind, asked, shown)}`;
 }
 
 /** how a search of everything names a kind, so that the next page is asked for by it */
@@ -211,13 +213,13 @@ export async function catchUp(run: AgentRun): Promise<string> {
   const parts: string[] = [];
   const said: string[] = [];
   for (const dealId of question.deals) {
-    const heading = multi ? `${await kit.dealName(dealId)}: ` : '';
+    const heading = multi ? `${await kit.dealName(dealId)}:` : '';
     // stopped by the person: no further deal is briefed (decisions: Stop answers from what was found)
     const { text, result } = run.progress.stopped
       ? { text: 'not briefed, since the person stopped the research.', result: 'stopped' }
       : await briefOf(run, dealId);
-    parts.push(heading + text);
-    said.push(heading + result);
+    parts.push(heading ? `${heading}\n${text}` : text);
+    said.push(heading ? `${heading} ${result}` : result);
   }
   Object.assign(step, { result: said.join(' · '), done: true });
   return `The catch-up on the open findings:\n${parts.join('\n\n')}`;
@@ -232,7 +234,7 @@ async function briefOf(run: AgentRun, dealId: string): Promise<{ text: string; r
   if (brief.ok) {
     const count = brief.value.length;
     const result = count ? `${count} ${noun(count, 'paragraph')}` : 'no open findings';
-    return { text: brief.value.join('\n') || 'no open findings.', result };
+    return { text: count ? asData(brief.value.join('\n')) : 'no open findings.', result };
   }
   if (brief.error.kind === 'unreachable') throw Object.assign(new Error(brief.error.message), { code: 'unreachable' });
   return { text: `the catch-up could not be written: ${brief.error.message}.`, result: 'could not be written' };

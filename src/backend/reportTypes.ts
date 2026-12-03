@@ -3,10 +3,11 @@
  * findings it compares a report with, and the kit of services the backend gives it.
  */
 import type { DocRecord } from './documents';
-import type { Sent, Cited, Unusable } from './agentKit';
+import type { Sent, Cited, FittedAnswer, Unusable } from './agentKit';
 import type { Source } from '../domain/model';
 import type { ChangeShare } from './limits';
 import { word } from './lenient';
+import type { CitationCheck } from './quoteCheck';
 
 /** a report read through, as written to the check log */
 export interface ReadLine {
@@ -49,8 +50,10 @@ export interface ReadIssue { title: string; finding?: string; covered?: string }
 
 /** a reply the sweep does not accept is sent back once, with what is wrong */
 export interface SendBack {
-  usable: (reply: Record<string, unknown> | null) => boolean;
+  usable: (reply: Record<string, unknown> | null) => boolean | Promise<boolean>;
   wrong: string;
+  citations?: CitationCheck;
+  complete?: (original: Record<string, unknown>, corrected: Record<string, unknown>) => boolean | Promise<boolean>;
 }
 
 /** a finding on the deal, as a report's issues are compared with it */
@@ -88,7 +91,12 @@ export interface AskInput {
 }
 
 /** a document put in the service's store: its file id, listing line and what was sent */
-export interface SentDoc { files: string[]; listing: string; sent: Sent[] }
+export interface SentDoc {
+  files: string[];
+  listing: string;
+  sent: Sent[];
+  listedHandles: string[];
+}
 
 export interface ReportKit {
   dealId: string;
@@ -114,17 +122,17 @@ export interface ReportKit {
   /** asks for another sweep, for a report whose read did not finish and has tries left */
   again?: () => void;
   /**
-   * a reply naming an id it was not shown (the documents sent, and with `shown` those ids), or citing a document it
-   * was not given, as `ask` refuses it (#1162)
+   * A reply naming an id it was not shown or citing a document it was not given, as `ask` refuses it (#1162).
+   * `shown` are finding ids. `listed` are document handles a reply may mention without citing.
    */
-  unusable: (sent: Sent[], keys: string[], shown?: readonly string[]) => Unusable;
+  unusable: (sent: Sent[], keys: string[], shown: readonly string[], listed: readonly string[]) => Unusable;
   /**
    * put a document in the service's store, listed for a prompt with its tracked changes as `share` leaves them
    * (#1381); null when it cannot be sent from this PC
    */
   send: (rec: DocRecord, share: ChangeShare) => Promise<SentDoc | null>;
   /** keep the citations that name the document sent and a page it has, and renumber the markers to match */
-  fit: (text: string, cited: Cited[] | undefined, sent: Sent[]) => Promise<{ text: string; sources: Source[] }>;
+  fit: (text: string, cited: Cited[] | undefined, sent: Sent[]) => Promise<FittedAnswer>;
   workstreams: readonly string[];
   workstreamOf: (w: unknown) => string;
   /** the deal's findings, open, closed and deleted */

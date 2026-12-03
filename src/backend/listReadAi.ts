@@ -3,6 +3,7 @@
  * reply read back into a reading the app ties out (domain/listRead). The model names each line's kind by line
  * numbers and ranges, and a table's columns; it gives no words, so every item is worded as its line in the file.
  */
+import { asData } from './documentData';
 import { int, isObject, list } from './lenient';
 import { UNREAD_REPLY } from './limits';
 import { inParts } from './parts';
@@ -28,7 +29,7 @@ export function listReadPrompt(lines: string[], span: ListSpan = { from: 0, to: 
     'A firm\'s due diligence checklist for project-finance deals was pasted or imported as the lines below.',
     'Each line starts with its handle in square brackets, such as [L12]; the handle is not part of the line.',
     'A table\'s row has its cells joined by " | ".',
-    shown,
+    asData(shown),
     '',
     'Say what kind each line is, naming every line under exactly one kind, by its handle (such as "L7") or by a range',
     'of two handles joined by a hyphen (such as "L4-L39"):',

@@ -3,17 +3,20 @@
  * time on the fast model, a few batches at once, the most important first. The whole folder is read, never part of it
  *, and a large one only once the person has agreed.
  */
+import { checkPassageCitations, completePassages } from './quoteCheck';
+import { withoutAbsentMarkers } from '../domain/cite';
 import { control } from '../control';
-import { prose } from './lenient';
+import { PARAGRAPH_SEAM, prose } from './lenient';
 import { fitFolderPresentation, type FolderFinding } from './agentFolderResult';
 import type { AgentRun } from './agentRun';
 import { cites, dealDocKey, foundAt, withPlaces } from './agentRun';
+import { asData } from './documentData';
 import { batchesOf, sameDoc, splitBatch, type Batch } from './agentBatches';
 import { codeOf, type Cited, type DealDoc, type Run, type Sent } from './agentKit';
 import type { ResearchStep } from '../ports';
 import type { Source } from '../domain/model';
 import { batchAsk, noun, oneLine, quoted } from './agentPrompts';
-import { docsUnusable, recordIdsIn } from './recordIds';
+import { docsUnusable, promptIdsIn } from './recordIds';
 import { ATTACHED_FOLDER_ASKED, folderReadKey } from './roomPath';
 import { withFewerChanges, type ChangeShare } from './limits';
 
@@ -163,7 +166,7 @@ export class FolderReader {
       }
       const near = got.near.length ? ` The data room's folders include: ${got.near.join('; ')}.` : '';
       return this.run.refuse(
-        `No folder answers to ${quoted(said)}.${near} Name a folder that is there, or search instead.`);
+        `No folder answers to:\n${asData(said)}\n${near} Name a folder that is there, or search instead.`);
     }
     const label = got.folders.join('; ');
     const key = folderReadKey(label, got.docs);
@@ -340,17 +343,29 @@ class FolderPass {
   private async askBatch(reading: BatchReading, share: ChangeShare) {
     const { kit } = this.run;
     delete reading.attempt;
-    const { files, listing, got } = await kit.send(reading.batch.recs, this.run.spansDeals, share);
+    const { files, listing, got } = await kit.send(
+      reading.batch.recs, this.run.spansDeals, share, (doc) => this.run.retryPath(doc),
+    );
     reading.attempt = { recs: reading.batch.recs, attached: new Set(got.map(dealDocKey)) };
     if (!got.length) {
       return null;
     }
-    const prompt = this.ask(reading, listing);
+    const { label, lookFor, toRead } = this.folder;
+    const { first, last } = reading.batch;
+    const body = batchAsk({ first, last, count: toRead, label }, lookFor, this.run.question.message);
+    const prompt = `Documents:\n${listing}\n\n${body}`;
     // a reply naming an id, or citing a document, the batch was not given is asked again (#1162, #1665): a batch is
     // given its documents and what its prompt says, which carries what the main model looked for
-    const unusable = docsUnusable(got, this.run.spansDeals, BATCH_KEYS, kit.where, recordIdsIn(prompt));
+    const shown = promptIdsIn(body);
+    const listed = this.run.handlesInListing(listing);
+    const unusable = docsUnusable(got, this.run.spansDeals, BATCH_KEYS, kit.where, shown, [], listed);
     const ask = { kind: 'folder', model: this.fast, system: kit.rules, files, prompt, unusable };
-    return { got, reply: await kit.askJson(ask, BATCH_KEYS, '{"text": "…", "sources": […]}') };
+    const fitted = (reply: Record<string, unknown>) =>
+      kit.fit(prose(reply.text).join(PARAGRAPH_SEAM), reply.sources as Cited[], got, true);
+    const citations = async (reply: Record<string, unknown>) => checkPassageCitations(reply, await fitted(reply));
+    const complete = completePassages(fitted);
+    const reply = await kit.askJson(ask, BATCH_KEYS, '{"text": "…", "sources": […]}', citations, complete);
+    return { got, reply };
   }
 
   private startPart(batch: Batch, outcome: BatchOutcome): BatchReading {
@@ -360,20 +375,16 @@ class FolderPass {
     return { batch, at, step, outcome };
   }
 
-  /** what a batch asks of the fast model */
-  private ask(reading: BatchReading, listing: string): string {
-    const { label, lookFor, toRead } = this.folder;
-    const { first, last } = reading.batch;
-    return batchAsk({ listing, first, last, count: toRead, label }, lookFor, this.run.question.message);
-  }
-
   /** Complete the live research step, and keep its verified reply for the folder read to apply. */
   private async accept(reading: BatchReading, got: Sent[], reply: Record<string, unknown>): Promise<void> {
     const { kit } = this.run;
-    const { text, sources } = await kit.fit(prose(reply.text).join(' '), reply.sources as Cited[], got, true);
+    const fitted = await kit.fit(prose(reply.text).join(' '), reply.sources as Cited[], got, true);
+    const { sources } = fitted;
+    const text = withoutAbsentMarkers(fitted.text);
     reading.outcome.answers.push({ at: reading.at, got, text, sources });
     if (sources.length) reading.step.found = sources.map(foundAt);
-    finish(reading.step, sources.length ? `${sources.length} ${noun(sources.length, 'passage')}` : 'nothing on this');
+    const result = sources.length ? `${sources.length} ${noun(sources.length, 'passage')}` : text;
+    finish(reading.step, result || 'nothing on this');
   }
 
   /** After the batch workers finish, put successful reads into the conversation in folder order. */
@@ -388,6 +399,7 @@ class FolderPass {
       else if (!wasListed) this.run.quiet.add(sent);
     }
     if (!sources.length) {
+      if (text) this.findings.push({ full: `${at}: ${text}`, short: `${at}: ${text}`, cited });
       return;
     }
     const ids = this.run.idsOf(sources);
@@ -395,9 +407,9 @@ class FolderPass {
     const places = [...new Set(sources.map((source, index) => `${ids[index]} ${source.loc}`))];
     const excerpt = withPlaces(text, ids, sources);
     const unmarked = places.filter((place) => !excerpt.includes(`[${place}]`));
-    const otherPlaces = unmarked.length ? ` Passages at ${unmarked.join(', ')}.` : '';
+    const otherPlaces = unmarked.length ? `\nPassages at ${unmarked.join(', ')}.` : '';
     this.findings.push({
-      full: `${at}: ${handles}. ${excerpt}${otherPlaces}`,
+      full: `${at}: ${handles}.\n${asData(excerpt)}${otherPlaces}`,
       short: `${at}: passages at ${places.join(', ')}.`,
       cited,
     });
@@ -437,6 +449,7 @@ class FolderPass {
     const paths = [...missing.values()].map((doc) => this.run.retryPath(doc));
     const listing = { before: this.before, line: (doc: Sent) => this.run.docLine(doc) };
     const { names, found } = fitFolderPresentation(findings, paths, listing, room);
+    this.run.noteExcerptHandles(found.lines.join('\n'));
     for (const doc of found.over.flat()) if (!found.shown.has(doc)) this.run.quiet.add(doc);
     const reasons = failures.length ? `\nNot read: ${failures.join('; ')}.` : '';
     const details = reasons.length <= room - names.length - found.used ? reasons : '';
@@ -460,9 +473,9 @@ function whyNotRead(code: string | undefined, records: number): string {
   return code === 'cutoff' ? 'the reply on them was cut off' : 'they could not be read';
 }
 
-/** whether a batch was read and found nothing: none of its parts cited anything */
+/** whether a batch was read and returned no text or sources */
 function quietOutcome({ answers }: BatchOutcome): boolean {
-  return answers.length > 0 && answers.every((answer) => answer.sources.length === 0);
+  return answers.length > 0 && answers.every((answer) => !answer.text && !answer.sources.length);
 }
 
 /** a batch's places in the folder, as its step and its failures name them */

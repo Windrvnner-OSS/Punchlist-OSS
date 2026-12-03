@@ -24,6 +24,19 @@ const edited = (change: (c: Record<string, Record<string, unknown>>) => void): C
 };
 
 describe('the control file', () => {
+  it('defaults to Word document text for quote matching', () => {
+    expect(control.quotes?.wordText).toBe('document');
+  });
+
+  it('accepts PDF page text for Word quote matching', () => {
+    expect(checkControl(edited((values) => { values.quotes = { wordText: 'pdf' }; }))).toEqual([]);
+  });
+
+  it('rejects other Word quote matching settings', () => {
+    expect(checkControl(edited((values) => { values.quotes = { wordText: 'other' }; })))
+      .toEqual(["quotes.wordText must be one of 'document', 'pdf'."]);
+  });
+
   it('ships with every value in range, so the app starts', () => {
     expect(checkControl()).toEqual([]);
     expect(() => assertControl()).not.toThrow();

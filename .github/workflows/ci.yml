@@ -153,6 +153,12 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
+      - run: node scripts/socket-test-build.mjs
+      - run: node scripts/host-build.mjs
+      - run: >-
+          npx vitest run tests/desktop/localSocket.test.ts tests/desktop/socketFrames.test.ts
+          tests/desktop/hostOwnership.test.ts tests/desktop/hostConnect.test.ts
+          tests/desktop/hostLifecycle.test.ts tests/desktop/folder.test.ts tests/desktop/windowClose.test.ts
       # the packages the install step downloads, kept between runs so a slow mirror is not waited on every time; a new
       # key each week (and each change to the script) saves the packages the mirror has published since
       - id: wk
@@ -184,6 +190,8 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
+      - run: node scripts/socket-test-build.mjs
+      - run: node scripts/host-build.mjs
       - run: npm exec -- vite build
       - run: node scripts/desktop-build.mjs
       - run: node tests/desktop/smoke.spec.mjs
@@ -193,6 +201,7 @@ jobs:
         run: npx vitest run tests/desktop
         env:
           PUNCHLIST_GATE_DIR: out/gate/ci-desktop-windows
+          PUNCHLIST_SOCKET_ALT_USER: '1'
       # the Windows entries of the skipped-test allowance are checked here, where they skip
       - if: ${{ !cancelled() }}
         run: node scripts/check-skipped-tests.mjs out/gate/ci-desktop-windows/vitest.json --scope desktop

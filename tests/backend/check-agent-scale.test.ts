@@ -5,6 +5,7 @@
 import { it, expect } from 'vitest';
 import { setup, doc, val, deal, Mem, LISTED_ID, type Call } from './reviewKit';
 import { dealList } from './dealList';
+import { fencedPattern } from './fence';
 import type { Finding } from '../../src/domain/model';
 import { ATTACHED, roomPath } from '../../src/backend/roomPath';
 
@@ -99,7 +100,8 @@ it('2,400 items, 1,000 documents: one outcome per item, conflicts are findings, 
   for (const rec of attachments) {
     expect(prompts.includes(`${rec.docId}: Attachments/${rec.name}`), rec.name).toBe(true);
   }
-  expect(prompts.includes('Folder “Attachments”.\nFiles:\n  Attachments/')).toBe(true);
+  const listing = fencedPattern('  Attachments/[^\\n]*(?:\\n  [^\\n]*)*');
+  expect(prompts).toMatch(new RegExp(`Folder “Attachments”\\.\\nFiles:\\n${listing.source}`));
   expect(/@attachments|d1\/scale-install/.test(prompts)).toBe(false);
   expect(rows).toHaveLength(items.length);
   expect(new Set(rows.map((r) => r.id)).size).toBe(items.length);

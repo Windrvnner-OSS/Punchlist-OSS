@@ -13,7 +13,7 @@ import {
   DeleteFinding,
   ApplyReassessment,
 } from '../../src/app/commands/findings';
-import { reassess } from '../../src/app/findings';
+import { findingHistory, reassess } from '../../src/app/findings';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { MemoryLocal } from '../../src/adapters/local';
 import { dealFindings } from '../../src/app/state';
@@ -307,4 +307,12 @@ describe('findings', () => {
     await store.dispatch(SetFindingStatus, { dealId, findingId: fs[0].id, status: 'closed' }); await sleep(40);
     expect(gaps).toBeGreaterThan(before); expect(store.get().gaps[dealId]).toBeDefined(); expect(briefs).toBe(0);
   });
+});
+
+it('hides absence markers from the previous version of a finding', () => {
+  const history = findingHistory({ audit: { finding: [{
+    opId: 'change', recordId: 'finding', dealId: 'deal', at: clock.now(), actor: 'reviewer', kind: 'reassessed',
+    from: ['Date unknown. [absent] Rate agreed. [1]'], to: ['Date agreed. [1]'],
+  }] } }, 'finding');
+  expect(history.previous?.text).toBe('Date unknown. Rate agreed.');
 });

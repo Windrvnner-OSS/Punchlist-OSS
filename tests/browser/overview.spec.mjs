@@ -1,5 +1,6 @@
 // The Overview page a deal opens on, the Checklist page behind its figures, and the Settings choice of which page a deal opens on.
 // This suite does not choose a page first: it tests what happens when nothing has been chosen.
+import { waitForLocalSetting } from './savedState.mjs';
 import { launchChrome } from './chrome.mjs';
 import { openDelete } from './dealMenu.mjs';
 const URL = `http://127.0.0.1:${process.env.PUNCHLIST_PORT || 4178}/`;
@@ -309,7 +310,13 @@ const blocksOf = (page) => page.evaluate(() => [...document.querySelectorAll('#o
   await page.click('#s-landing [data-landing="checklist"]'); await page.keyboard.press('Escape'); await page.waitForSelector('.sdlg', { state: 'detached' });
   await page.goto(URL + '#deals'); await page.waitForSelector('.dealrow'); const home = await page.getAttribute('.dealrow', 'href'); await page.click('.dealrow'); await page.waitForSelector('.ckpage #add-first-folder'); const landed = await page.evaluate(() => location.hash.replace(/-d_.*/, ''));
   say('every-link-that-opens-a-deal-follows-the-choice', seen.join() === 'Findings:#deal:true,Checklist:#checklist:true,Q&A:#qa:true' && home === `#checklist-${id}` && landed === '#checklist', JSON.stringify({ seen, home, landed }));
-  await page.reload(); await page.waitForSelector('.dealrow'); const kept = await page.evaluate(() => ({ row: document.querySelector('.dealrow').getAttribute('href').replace(/-d_.*/, ''), pref: store.get().prefs.landing }));
+  await waitForLocalSetting(page, 'prefs', ['landing'], 'checklist');
+  await page.reload();
+  await page.waitForSelector('.dealrow');
+  const kept = await page.evaluate(() => ({
+    row: document.querySelector('.dealrow').getAttribute('href').replace(/-d_.*/, ''),
+    pref: store.get().prefs.landing,
+  }));
   const id2 = await newDeal(page, 'Wingtip', ['reports'], '#new-deal'); await page.waitForSelector('#ck-none'); const made = await page.evaluate(() => location.hash);
   // the filter chosen on one deal's checklist does not follow the person to another deal
   await page.evaluate(() => store.ui({ checklistFilter: 'gap' })); await page.click('.dealrow:not(.on)'); await page.waitForFunction((i) => !location.hash.endsWith(i) && store.get().ui.route.dealId && store.get().ui.route.dealId !== i, id2); const carried = await page.evaluate(() => store.get().ui.checklistFilter);

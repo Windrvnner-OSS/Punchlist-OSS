@@ -4,6 +4,7 @@
  * a time and neither ever giving a document's text. `read` is the chat agent's (agentRun.ts), over the documents this
  * person may open.
  */
+import { asData } from './documentData';
 import type { ToolSpec } from './service';
 import type { AgentRun } from './agentRun';
 import type { DealDoc } from './agentKit';
@@ -142,7 +143,8 @@ function folderText(run: AgentRun, view: FolderView, dealId: string): string {
     out.push('Subfolders:', ...view.folders.items.map((f) => `  ${f.path} — ${documents(f.docs)}`));
   }
   if (view.files.items.length) {
-    out.push('Files:', ...view.files.items.map((d) => `  ${lineOf(run, d, dealId)}`));
+    const files = view.files.items.map((d) => `  ${lineOf(run, d, dealId)}`).join('\n');
+    out.push('Files:', asData(files));
   }
   if (!view.folders.items.length && !view.files.items.length) out.push('Nothing is directly in it.');
   return out.join('\n');
@@ -157,12 +159,13 @@ export function openFolderTool(run: AgentRun, tree: TreeKit, path: string, pageA
     return `You opened ${which} already: the listing is above. Open another folder, find, read a document, or answer.`;
   }
   run.searched.add(key);
-  const shown = openFolder(tree.docs, wanted, pageAsked, run.pages.searchPage, run.pages.chars);
+  const chars = Math.max(1, run.pages.chars - asData('').length);
+  const shown = openFolder(tree.docs, wanted, pageAsked, run.pages.searchPage, chars);
   const step = run.step({ kind: 'search', text: `Opened ${wanted ? quoted(wanted) : 'the top level'}` });
   const view = 'root' in shown ? shown.root : shown;
   Object.assign(step, { result: `${documents(view.files.total)} directly in it`, done: true });
   const listing = folderText(run, view, tree.dealId);
-  if ('root' in shown) return declined(run, key, `No folder ${quoted(shown.notFound)}. ${listing}`);
+  if ('root' in shown) return declined(run, key, `No folder:\n${asData(shown.notFound)}\n${listing}`);
   const pastTheEnd = pageAsked > 1 && !view.files.items.length && !view.folders.items.length;
   return pastTheEnd ? declined(run, key, listing) : listing;
 }
@@ -193,8 +196,11 @@ export function findTool(run: AgentRun, tree: TreeKit, query: string, pageAsked:
     docId: d.rec.docId, path: run.kit.where(d.rec, d.dealId),
   }, d.dealId);
   const lines = shown.items.map((d) => `  ${lineFor(d)}`);
-  const out = [`You searched for ${quoted(query)}: ${documents(shown.total)}.${pageNote(shown)}`, ...lines];
+  const noSuchPage = pageAsked > 1 && !shown.items.length;
+  const searched = noSuchPage ? `\n${asData(query)}\n` : quoted(query);
+  const out = [`You searched for ${searched}: ${documents(shown.total)}.${pageNote(shown)}`];
+  if (lines.length) out.push(asData(lines.join('\n')));
   if (!shown.total) out.push('No document answers to these words.');
   if (closed.length) out.push(`Folders you cannot open hold documents that answer to them: ${closed.join('; ')}.`);
-  return pageAsked > 1 && !shown.items.length ? declined(run, key, out.join('\n')) : out.join('\n');
+  return noSuchPage ? declined(run, key, out.join('\n')) : out.join('\n');
 }

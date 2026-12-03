@@ -20,7 +20,7 @@ import { CreateQuestion, UseAsResponse } from './commands/questions';
 import { findQuestions } from '../domain/suggest';
 import { wordStartMatcher } from '../domain/words';
 import { proposeQuestion, suggestedFor } from './suggestedQuestion';
-import { pageOf, withoutMarkers } from '../domain/cite';
+import { FINDING_LINKS, pageOf, withoutMarkers } from '../domain/cite';
 import type { Research } from '../ports';
 import { TITLE_MAX } from './commands/findings';
 import { chipsSendable, dealCopied, filesSendable } from './attachments';
@@ -345,9 +345,6 @@ function answered(store: Store, scope: Scope, pending: Message, replied: Replied
     ...(offer ? { offer } : {}), state: 'done',
   };
 }
-
-/** A finding link in a brief, "{phrase|f_…}": the phrase is group 1 and the finding's id group 2. */
-const FINDING_LINKS = /\{([^|}]+)\|(f_[0-9A-Z]{26})\}/g;
 
 /** A brief paragraph in order: its plain text as strings, and each finding link as its match. */
 export function briefParts(paragraph: string): (string | RegExpMatchArray)[] {

@@ -179,9 +179,10 @@ export class KeptConversation {
     const asResult = this.mode === 'native' && !fresh && this.calls.length > 0;
     const results = asResult ? this.results(found) : undefined;
     const rest = this.newSince(turn, now);
-    const prompt = fresh ? turn.full(true) : this.told < 0 ? turn.full(false) : asResult ? rest : `${found}\n\n${rest}`;
+    const body = fresh ? turn.full(true) : this.told < 0 ? turn.full(false) : asResult ? rest : `${found}\n\n${rest}`;
     const documents = fresh || now !== this.attached ? turn.files : [];
     const files = [...documents, ...(fresh && this.transcript ? [this.transcript] : [])];
+    const prompt = fresh && this.transcript ? `The final attachment is the earlier conversation.\n\n${body}` : body;
     return { prompt, files, ...(results ? { results } : {}) };
   }
 

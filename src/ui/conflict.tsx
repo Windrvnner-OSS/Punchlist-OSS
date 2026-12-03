@@ -10,7 +10,7 @@ import { type Conflict, type State, versionsWord } from '../app/state';
 import { conflictLabel } from '../app/recordLabel';
 import { ResolveConflict } from '../app/commands/conflicts';
 import { GROUP_LABEL } from '../app/commands/deals';
-import { withoutMarkers } from '../domain/cite';
+import { withoutAbsentMarkers, withoutMarkers } from '../domain/cite';
 import type { Deal, Finding, Question, Source } from '../domain/model';
 import {
   changedAndDeletedOn, compareChecklistVersion, comparedFields, conflictTitle, otherVersionsLabel, pickedVersion,
@@ -44,7 +44,10 @@ const FIELDS: Record<Conflict['kind'], [string, string, Fmt][]> = {
     ['provenance', 'Response Origin', (v: Question['provenance']) =>
       (!v ? '' : v.origin === 'ai' ? `${AI_LABEL} draft, accepted by ${v.actor}` : v.origin === 'chat'
       ? 'From a conversation' : `Typed by ${v.actor}`)],
-    ['draft', 'Draft', (v: Question['draft']) => (!v ? '' : v.status === 'found' ? v.text : v.status === 'pending' ? 'Drafting' : v.status === 'none' ? 'Not found' : 'Failed')],
+    ['draft', 'Draft', (v: Question['draft']) => (
+      !v ? '' : v.status === 'found' ? withoutAbsentMarkers(v.text, v.sources)
+        : v.status === 'pending' ? 'Drafting' : v.status === 'none' ? 'Not found' : 'Failed'
+    )],
     ['linkedFinding', 'Linked Finding', (v, _r, s) => (v ? s.findings[v]?.title ?? 'A finding' : '')],
     ['n', 'Number', (v) => (v ? `Q${v}` : '')],
   ],

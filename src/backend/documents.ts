@@ -710,6 +710,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     pdfOf,
     discard,
     sheetsOf: (at) => sheetsOf(at, true),
+    wordTextOf: o.convert?.text?.bind(o.convert),
   });
   /** a converted document's converter, and its tracked changes when the conversion counted any */
   const convertedBy = (info: ConvertInfo, tracked: number | undefined) =>
@@ -1417,6 +1418,19 @@ export function nodeDocuments(o: DocumentsOptions) {
     const m = compare(dealId, folder, candidate);
     return m.checked > 0 ? m.matched === m.checked : shown;
   }
+  /** #1739: A successful start can leave a job writing after its caller receives a reply. */
+  async function drainIndexing() {
+    for (;;) {
+      const pending = [
+        ...[...jobs.values()].filter((job) => !job.done).map((job) => job.run),
+        ...[...next.values()].map((entry) => entry.started),
+        ...looking.values(),
+      ];
+      if (!pending.length) return;
+      await Promise.allSettled(pending);
+    }
+  }
+
   return Object.assign(service, {
     /** every document known in a deal */
     records: (dealId: string) => [...records(dealId).values()].filter(onDeal(dealId)),
@@ -1491,6 +1505,7 @@ export function nodeDocuments(o: DocumentsOptions) {
       }
       return [...out].sort();
     },
+    drainIndexing,
     /** resolves when the deal's indexing job, if there is one, has finished */
     settled: (dealId: string) => jobs.get(dealId)?.run ?? Promise.resolve(),
     /** whether the deal's folders are being indexed now, or a run is waiting to start */

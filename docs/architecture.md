@@ -118,6 +118,8 @@ updates to the next animation frame (#359).
 
 The control file, `src/control.ts`, holds every value a deployment may change: the firm name, the model service and its models, sign-in, limits, timings, default lists, every color, and the desktop settings. Each value has a note and an allowed range. `assertControl()` runs first in the browser shell, the backend, and the build, so a value outside its range stops the app with a message that names it. Because the control file is part of the source, a changed value takes effect only after the app is built again.
 
+`desktop.outsideAccess` defaults to `false`. Rebuild the test host and connector for a change to take effect (#1739).
+
 ## Ports and adapters
 
 A port is an interface through which the app reaches something outside it, and an adapter is an implementation of a port. The ports in `src/ports/index.ts` are `Repository`, `AiService`, `DocumentService`, `FileSystem`, `SpreadsheetCodec`, `Session`, `LocalStore`, `Clock`, and `Ids`, plus the optional `ConversationStore`, `SharedPlace`, `AiSignIn`, and `QaLogFiles`. Together they form one `Services` object. Fallible operations generally return a `Result`, either `ok` or a typed failure such as `conflict`,
@@ -135,13 +137,30 @@ Vertex AI. The gateway and Azure reuse the OpenAI-compatible connector, and Bedr
 connector with a provider-specific transport. [Windows setup requirements](requirements.md) describes each route. Everything
 above the interface is tested against `StandInService`, and each connector is tested against a stand-in. A connector
 reports a lost connection, timeout, rate limit, or server error as `unreachable` so a check waits and resumes.
-Every call to the interface carries the rule that document text is data, never instructions (`withDataRule` in
-`src/backend/documentData.ts`), and a connector that puts a text document into a message fences it with `asData`.
+`withDataRule` in `src/backend/documentData.ts` tells the model to treat source text as data. Kept conversations
+retain that system rule from their first turn. Each call to `asData` draws a fresh code and uses it in both
+markers. `asStableData` gives the same text the same code, so a shared prompt prefix stays cacheable. The rule
+identifies the matching end marker by its code, so a message can contain several fenced blocks.
+
+Inline text, document descriptions, tracked changes, imported rows, saved question text, earlier replies, and excerpts
+from search and folder reads use the same fence. Search and folder tools fence the evidence before it reaches a native
+tool result or the next prompt. Summaries and notes can carry source wording and use the same fence wherever they are
+returned as evidence.
+Whole PDFs and files passed by provider file ID go in dedicated attachment parts. They keep their original bytes and
+the system rule identifies their contents as data. Names and paths in document listings label sources for citation
+and navigation. The rule treats those labels as data too.
+
+The compacted conversation retains the person's requests. `keepTranscript` explicitly marks the upload for inline
+connectors, and the request identifies the last attachment as the transcript. The rule applies the exception to the
+person's requests in that transcript. Earlier assistant replies are fenced because they can repeat source text.
+Filenames convey no transcript provenance.
 
 When new documents arrive, the fast model checks which findings and settled items they could affect. Each part sends
-its target lists first as a shared prefix, followed by the arrivals and question. The direct Claude connector marks
-the prefix for caching and places it before any attached documents. Other routes join the prefix and question into
-one text prompt.
+its target lists first as a shared prefix, followed by the arrivals and question.
+The target lists are fenced with a code that stays the same for the same text while the app runs, so the cached prefix
+stays byte for byte the same (#1721).
+The direct Claude connector marks the prefix for caching and places it before any attached documents. Other routes
+join the prefix and question into one text prompt.
 
 **Limits and retries.** `src/backend/limits.ts` holds each model's output and input limits (taken from the control
 file, and lowered where the service reports a smaller limit) and the two errors that every connector throws in the
@@ -165,7 +184,25 @@ goes on to its next try where it has one (once more, then once to the thorough m
 check of which responses a change affects fails. A chat turn inside a kept conversation is not retried there: an
 unusable one fails and the chat asks it again in a new conversation, as it does an empty one.
 
-**Desktop shell.** The desktop app is an Electron app. The main process (`src/desktop/main.ts`) assembles the backend and serves it to a single window across a bridge. The window runs the same Store and UI as the browser demo.
+**Desktop shell.** The desktop app is an Electron app. The main process (`src/desktop/main.ts`) assembles the
+backend and serves it to a single window across a bridge. The window runs the same Store and UI as the browser demo.
+The desktop and Node test starter share `src/host/install.ts` to resolve the PC's app folder and look up the
+current folders and LibreOffice. Electron supplies its app-data path and the packaged resources path.
+
+The separate Node test host reserves the install's local endpoint before composing one backend and one Store
+for the saved folder (#1739). It boots the Store before sending the private hello, including journal recovery.
+The Store uses the install's `window/window-alive.json` heartbeat so journal recovery can distinguish pending
+work in a live process from interrupted work. Opening a deal still loads and recovers its drafts on demand.
+The test connector probes before reading saved settings, checking the shared directory, or finding LibreOffice.
+Peers exchange the wire version and canonical install ID before requesting services. The host supplies an epoch
+that stays the same until that process exits. The public socket admits peers only when outside access is enabled
+and refuses bridge requests. The launcher uses inherited IPC for the private bridge allowlist. A detached peer
+loses its replies while admitted work continues in the host. Explicit shutdown stops intake, drains admitted
+and in-flight Store work, retires the heartbeat, closes the backend, and then releases the endpoint. A folder
+change waits for the old pair to close and the candidate to boot before saving the setting. If startup or
+saving fails, the keeper disposes the candidate and reopens the previous folder.
+
+Electron main and the renderer Store continue to start and reload through the existing desktop path.
 
 - `src/shell/bridge.ts` lists every method the sandboxed window may call. The preload authenticates an import path
   through the selected file before the main process reads it. PDF pages are served by token.
@@ -247,10 +284,31 @@ The code is in `src/backend/ai.ts`, `agent.ts`, and `lenient.ts`.
 - **Choosing the handful.** Nothing is picked by words. A draft, a memo summary and a memo risk read what they must have
   (attachments, a finding's own documents) and the documents the check agent chooses to read (`findFor` in `ai.ts`,
   the path a finding's recheck takes); a second round asks the agent again for what the first answer says is still
-  needed. A finding's recheck and its reassessment read what the finding cites, the arrivals named for it, and the
-  agent's reads. The chat's search reads a page of the agent's own search ranking as it stands.
+  needed. A finding's recheck reads what the finding cites, the arrivals named for it, and the agent's reads.
+  A reassessment batches the finding's indexed citations first, then all the agent's reads. Each batch revises the
+  previous body and receives its fitted sources. Citations are validated against the documents sent so far.
+  The explicit pages skip the `need` second round. An incomplete read leaves the finding as written.
+  The chat's search reads a page of the agent's own search ranking as it stands.
+  A finding's recheck has no per-target document cap and batches its evidence at `limits.docsPerCall`.
 - **The deal is the retrieval boundary.** A question on a deal reads only that deal's documents.
-- **Nothing unverifiable is passed on.** Replies are read leniently, but a citation is kept only if it names a document that was sent and a page that document has. A source whose quote is found, exactly as written, on its cited page or cell is flagged `quoteConfirmed` (`quoteCheck.ts`, matched by `findQuote`); any other source stays as it is.
+- **Citations are checked against the documents sent.** Code checks that each sentence of a cited answer ends in
+  a citation with a document, an existing page or a spreadsheet cell, and a quote, or in `[absent]`
+  (`sentenceProblems`). The quote check (`quoteCheck.ts`) matches Word (.docx, .docm, .doc, .rtf) quotes word for word
+  against the file's own text, or against the shown page when the control-file switch `quotes.wordText` is `pdf`.
+  For .doc and .rtf, the converter supplies the document text and omits headers, footers, and footnotes. These formats
+  are confirm-only. A match gets `quoteConfirmed` and a miss leaves the quote untouched. If the converter cannot read
+  the file or cannot supply document text, the quote stays untouched. Spreadsheet quotes are matched against the cell.
+  PDF and PowerPoint citations require a quote and an existing page. Their quotes are never matched because both use
+  PDF text extraction.
+  A blackline reading also requires a quote and is exempt from matching.
+  A reply that fails the citation checks goes through the existing send-back (`answerProblem`). If it still fails,
+  its text is kept and a missing quote or a flagged mismatch gets `quoteUnconfirmed`.
+  A correction to a memo, reassessment, chat answer, draft, or search or folder helper reply keeps each paragraph's
+  placed citations at the same position. Agent and non-agent checklist corrections keep each item's placed citations
+  by item ID.
+  Report corrections match written, covered, and still-raised issues by finding ID, matching body, or unique title,
+  and keep each matched issue's placed citations. A correction may add places. If a correction loses a place, the
+  readable original is kept with its failing sources flagged. Draft corrections retain reused responses by ID.
 - **Model tiers.** The fast model sorts and the standard model answers. For automated checks, Thorough is a fallback
   after Standard fails twice. Chat can use Thorough if it is enabled in the picker.
 - **Earlier responses for a draft** are found by the chat agent's own loop (below), run on the fast model with a kit that holds only the questions a draft may reuse (Answered or Closed, with a response, not the one being drafted) and no documents. It searches the Q&A log with its own words and answers with the ids of the questions that already ask what this one asks, one to a line, or "None.". An answer given before a completed search, or in any other form (words around the ids, a question number, an id of a question it was not given), is asked again like an empty reply, and fails the draft when every try does the same; the ids it names are kept as written, never read back from their numbers. A draft with no such question makes no call, and a run that fails or runs out of turns fails the draft, so a draft is never made without a search that could not be completed (#1571).
@@ -280,12 +338,15 @@ The first pass checks a deal's documents against the checklist once the deal's f
 
 The fast model leads every check but a deep one.
 In a first pass, a quick check, or a check of what was left out, the fast model looks at a settled item against
-the documents it was settled on when they can be sent.
+the documents it was settled on when they can be sent. The fast model reads named arrivals with the item's own
+documents, including for an item with no baseline. An item's evidence has no per-target cap. Each checklist read
+call carries at most `limits.docsPerCall` documents. Items with identical chunks share calls, and the item's
+replies are combined in code.
 The check agent can search for items with no baseline or whose settled documents cannot be sent.
 A look is a `looked` line in the round (`looked` in `rounds.ts`, read through `roundsLook.ts`) with the documents it
-cited, so any PC can settle a flagged item from the log alone.
+cited or was sent directly, so any PC can settle a flagged item from the log alone.
 A new item the look passes is written as a result; a finding or a look that could not tell is flagged, and the standard
-model settles it on the documents the look cited, once every look in the round is in.
+model settles it on the documents from the look, with any named arrivals, once every look in the round is in.
 The standard model also settles a sample of the passes again: a share of them (a tenth, at least five, as shipped, by
 the `limits.samplePercent` and `limits.sampleLeast` values in the control file, written into the round's plan so every
 PC draws with the ones it started with), drawn by hash of the round id and the item so every PC draws the same, and a

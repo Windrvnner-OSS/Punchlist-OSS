@@ -17,6 +17,7 @@ import {
   listed,
   nth,
 } from '../backend/reviewKit';
+import { quotedPage } from '../backend/citedReplyKit';
 import type { Timing, nodeAi } from '../../src/backend/ai';
 import { view, type RLine } from '../../src/backend/rounds';
 import { signedOut } from '../../src/backend/signInToken';
@@ -99,7 +100,16 @@ export function model(script: Script = {}) {
     if (items.length) return JSON.stringify({ items: items.map((it) => { const n = numOf(it.text);
       if (sc.weak?.(n, c.model)) return { id: it.tag, result: 'nonsense' };
       if (c.model === 'fast' && sc.doubt?.(n)) return { id: it.tag, result: 'more', need: 'another report' };
-      if (sc.finding?.(n, c.model)) return { id: it.tag, result: 'finding', title: `Clause ${n} differs between the documents`, workstream: 'Legal', body: ['One says this. [1] The other says that. [2]'], next: 'Ask.', sources: [{ doc: ref(1), page: 1 }, { doc: ref(1), page: 2 }] };
+      if (sc.finding?.(n, c.model)) return {
+        id: it.tag,
+        result: 'finding',
+        title: `Clause ${n} differs between the documents`,
+        workstream: 'Legal',
+        body: ['One says this. [1] The other says that. [2]'],
+        next: 'Ask.',
+        // The PDF fixture adds its page label to the text on each page.
+        sources: [quotedPage(ref(1), 1, 'page 1'), quotedPage(ref(1), 2, 'page 2')],
+      };
       return c.prompt.includes('Add "where"') ? { id: it.tag, result: 'ok', where: [{ doc: ref(1), page: 1, quote: 'in order' }] } : { id: it.tag, result: 'ok' }; }) });
     return JSON.stringify({ text: 'ok', sources: [] });
   });
@@ -132,60 +142,135 @@ export interface Pair {
   /** ends the work both PCs started, then the link; resolves before the case removes the folders */
   close(): Promise<void>;
 }
+interface PairOptions {
+  items?: number;
+  list?: { id: string; text: string }[];
+  room?: (dir: string) => void;
+  serviceA?: PcApp['service'];
+  serviceB?: PcApp['service'];
+  batch?: number;
+  /** the person signed in at each PC, as whoami gives it */
+  users?: [string, string];
+  /** the office waits for the laptop to join the round so their checks overlap */
+  meet?: boolean;
+  scriptA?: Script;
+  scriptB?: Script;
+  timing?: Partial<Timing>;
+  nowA?: () => number;
+  nowB?: () => number;
+  clockB?: () => string;
+  one?: boolean;
+}
+
+function pairFolders(root: string, room?: PairOptions['room']) {
+  const sync = { A: path.join(root, 'sync-A'), B: path.join(root, 'sync-B') };
+  for (const dir of Object.values(sync)) fs.mkdirSync(dir, { recursive: true });
+  const vdrA = path.join(root, 'vdr-A');
+  const vdrB = path.join(root, 'vdr-B');
+  for (const dir of [vdrA, vdrB]) {
+    if (room) room(dir);
+    else {
+      put(dir, 'Credit agreement.pdf', pdf('Credit agreement: the finance documents in full', 2));
+      put(dir, 'Term sheet.pdf', pdf('Term sheet: the finance documents in summary', 2));
+    }
+  }
+  return { sync, vdrA, vdrB };
+}
+
+async function indexPair(A: PcApp, B: PcApp, dealId: string, net: Pair['net'], one?: boolean) {
+  await until('the laptop to see the deal', async () => {
+    await B.backend.repo.sync!();
+    await B.store.boot();
+    return !!B.store.get().deals[dealId];
+  });
+  await indexPc(A, dealId, 'the office to index');
+  net.now();
+  if (!one) await indexPc(B, dealId, 'the laptop to index');
+  await A.backend.idle();
+  await B.backend.idle();
+  net.now();
+  const docsIn = (A.backend.docs as any).records(dealId).length;
+  await until('both PCs to have the same documents', () =>
+    docsIn >= 2 && (B.backend.docs as any).records(dealId).length === docsIn);
+}
+
+async function indexPc(pc: PcApp, dealId: string, what: string) {
+  await startIndexing(pc.store, dealId, pc.store.get().deals[dealId].folders);
+  await until(what, async () => {
+    const progress = await pc.backend.docs.poll(dealId);
+    return progress.ok && progress.value.done;
+  });
+}
+
+function waitForLaptop(svc: Model, script: Script | undefined, syncDir: string, dealId: string, laptopId: string) {
+  const met = () => {
+    const lines = logOf(syncDir, dealId);
+    return lines.some((line) =>
+      line.member?.pc === laptopId && lines.some((entry) => entry.plan?.id === line.member!.round));
+  };
+  // Every item starts at its look, before any call of the standard model (#1553).
+  const checking = (call: { model: string; prompt: string }) =>
+    itemsIn(call as any).length > 0 || isAgentAsk(call as any);
+  const joined = () => until('the laptop to join the round', met, 30000);
+  svc.set({ ...script, hold: (call) => script?.hold?.(call) ?? (checking(call) && !met() ? joined() : undefined) });
+}
+
 /**
  * Two PCs on one deal, each with its own copy of the data room, indexed; the checklist is held back while they index,
  * so no round starts until a test starts one.
  */
-export async function pair(o: { items?: number; list?: { id: string; text: string }[]; room?: (dir: string) => void; serviceA?: StandInService | import('../../src/backend/service').ModelService; serviceB?: StandInService | import('../../src/backend/service').ModelService; batch?: number; /** the person signed in at each PC, as whoami gives it */ users?: [string, string]; /** the office's checks wait, once a round is open, until the laptop is a member of it, so the two surely overlap however busy the machine is */ meet?: boolean; scriptA?: Script; scriptB?: Script; timing?: Partial<Timing>; nowA?: () => number; nowB?: () => number; clockB?: () => string; one?: boolean } = {}): Promise<Pair> {
-  const root = tmp(); roots.push(root);
-  const sync = { A: path.join(root, 'sync-A'), B: path.join(root, 'sync-B') }; for (const d of Object.values(sync)) fs.mkdirSync(d, { recursive: true });
-  const vdrA = path.join(root, 'vdr-A'), vdrB = path.join(root, 'vdr-B');
-  for (const v of [vdrA, vdrB]) { if (o.room) o.room(v); else { put(v, 'Credit agreement.pdf', pdf('Credit agreement: the finance documents in full', 2)); put(v, 'Term sheet.pdf', pdf('Term sheet: the finance documents in summary', 2)); } }
+export async function pair(o: PairOptions = {}): Promise<Pair> {
+  const root = tmp();
+  roots.push(root);
+  const { sync, vdrA, vdrB } = pairFolders(root, o.room);
   const list = { on: false, items: o.list ?? Array.from({ length: o.items ?? 40 }, (_, i) => ITEM(i + 1)) };
   const checklist = () => ({ broad: list.on ? list.items : [], product: [], sector: [] });
   const touch = { A: true, B: true };
-  const svcA = model(o.scriptA), svcB = model(o.scriptB);
+  const svcA = model(o.scriptA);
+  const svcB = model(o.scriptB);
   const net = link(sync.A, sync.B);
-  const A = await pcApp(root, 'Office', {
-    batch: o.batch,
-    service: (o.serviceA as any) ?? svcA,
-    checklist,
-    user: o.users?.[0] ?? 'adoe',
-    shared: sync.A,
-    timing: { ...FAST, ...o.timing },
-    inTouch: () => touch.A,
-    now: o.nowA,
-  });
-  const r = await A.store.dispatch(CreateDeal, { name: 'Wingtip', folders: [{ path: vdrA, label: 'Data room', files: 0, size: '' }] }); if (!r.ok) throw new Error(r.error.message);
-  const dealId = Object.keys(A.store.get().deals)[0];
-  fs.mkdirSync(path.join(root, 'local-Laptop'), { recursive: true }); fs.writeFileSync(path.join(root, 'local-Laptop', 'folders.json'), JSON.stringify({ [dealId]: { [vdrA]: vdrB } }));
-  net.now();
-  const B = await pcApp(root, 'Laptop', { batch: o.batch, service: (o.serviceB as any) ?? svcB, checklist, user: o.users?.[1] ?? 'sroe', shared: sync.B, timing: { ...FAST, ...o.timing }, inTouch: () => touch.B, now: o.nowB, clock: o.clockB });
-  await until('the laptop to see the deal', async () => { await B.backend.repo.sync!(); await B.store.boot(); return !!B.store.get().deals[dealId]; });
-  await startIndexing(A.store, dealId, A.store.get().deals[dealId].folders);
-  await until('the office to index', async () => { const p = await A.backend.docs.poll(dealId); return p.ok && p.value.done; });
-  net.now();
-  if (!o.one) { await startIndexing(B.store, dealId, B.store.get().deals[dealId].folders); await until('the laptop to index', async () => { const p = await B.backend.docs.poll(dealId); return p.ok && p.value.done; }); }
-  await A.backend.idle(); await B.backend.idle(); net.now();
-  const docsIn = (A.backend.docs as any).records(dealId).length;
-  await until('both PCs to have the same documents', () => docsIn >= 2 && (B.backend.docs as any).records(dealId).length === docsIn);
-  if (o.meet) {
-    const own = o.scriptA?.hold; const bId = B.backend.installId;
-    const met = () => logOf(sync.A, dealId).some((l) => l.member && l.member.pc === bId && logOf(sync.A, dealId).some((x) => x.plan?.id === l.member!.round));
-    // the agent's turns count: every item starts at its look, before any call of the standard model (#1553)
-    const checking = (c: { model: string; prompt: string }) => itemsIn(c as any).length > 0 || isAgentAsk(c as any);
-    const joined = () => until('the laptop to join the round', met, 30000);
-    svcA.set({ ...o.scriptA, hold: (c) => own?.(c) ?? (checking(c) && !met() ? joined() : undefined) });
-  }
-  svcA.calls.length = 0; svcB.calls.length = 0; list.on = true;
+  let office: PcApp | undefined;
+  let laptop: PcApp | undefined;
   const close = async () => {
-    // The work the PCs started ends while their folders still exist:
-    // a pass that outlives its case would list a removed folder (#870).
-    await Promise.all([A.backend.close(), B.backend.close()]);
-    await Promise.all([A.backend.idle(), B.backend.idle()]);
-    net.stop();
+    // End the work before the case removes the folders (#870).
+    try {
+      await Promise.all([office?.backend.close(), laptop?.backend.close()]);
+      await Promise.all([office?.backend.idle(), laptop?.backend.idle()]);
+    } finally {
+      net.stop();
+    }
   };
-  return { A, B, dealId, sync, net, svcA, svcB, list, touch, root, close };
+  try {
+    const common = { batch: o.batch, checklist, timing: { ...FAST, ...o.timing } };
+    const A = await pcApp(root, 'Office', {
+      ...common, service: o.serviceA ?? svcA, user: o.users?.[0] ?? 'adoe',
+      shared: sync.A, inTouch: () => touch.A, now: o.nowA,
+    });
+    office = A;
+    const result = await A.store.dispatch(CreateDeal, {
+      name: 'Wingtip', folders: [{ path: vdrA, label: 'Data room', files: 0, size: '' }],
+    });
+    if (!result.ok) throw new Error(result.error.message);
+    const dealId = Object.keys(A.store.get().deals)[0];
+    const laptopLocal = path.join(root, 'local-Laptop');
+    fs.mkdirSync(laptopLocal, { recursive: true });
+    fs.writeFileSync(path.join(laptopLocal, 'folders.json'), JSON.stringify({ [dealId]: { [vdrA]: vdrB } }));
+    net.now();
+    const B = await pcApp(root, 'Laptop', {
+      ...common, service: o.serviceB ?? svcB, user: o.users?.[1] ?? 'sroe',
+      shared: sync.B, inTouch: () => touch.B, now: o.nowB, clock: o.clockB,
+    });
+    laptop = B;
+    await indexPair(A, B, dealId, net, o.one);
+    if (o.meet) waitForLaptop(svcA, o.scriptA, sync.A, dealId, B.backend.installId);
+    svcA.calls.length = 0;
+    svcB.calls.length = 0;
+    list.on = true;
+    return { A, B, dealId, sync, net, svcA, svcB, list, touch, root, close };
+  } catch (error) {
+    await Promise.allSettled([close()]);
+    throw error;
+  }
 }
 
 /** every check-log line on the deal, as a PC's sync folder has them */

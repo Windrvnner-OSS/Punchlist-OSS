@@ -66,6 +66,8 @@ async function runGate({ browserFailed = false, smokeExit = 0, omitSmoke = false
   write('scripts/office-check.mjs', 'export const usableOffice = () => ({ soffice: "fixture", version: "fixture" });');
   write('scripts/check-skipped-tests.mjs', '');
   write('scripts/desktop-build.mjs', '');
+  write('scripts/socket-test-build.mjs', '');
+  write('scripts/host-build.mjs', '');
   const browserOutput = browserFailed ? 'FAIL inventory\n0/1 passed' : 'PASS inventory\n1/1 passed';
   const browserStart = verifyOverlap ? waitForOtherWorker('browser') : '';
   const smokeStart = verifyOverlap ? waitForOtherWorker('smoke') : '';
@@ -114,6 +116,9 @@ it('reports an Electron smoke exit 7 after the browser checks pass', async () =>
 it('continues to desktop sign-in after both browser and smoke pass', async () => {
   const { outcomes, status, stdout } = await runGate();
   expect([outcomes[browserCommand], outcomes[smokeCommand], outcomes[signinCommand], status]).toEqual([0, 0, 0, 0]);
+  const hostBuild = Object.keys(outcomes).indexOf('node scripts/host-build.mjs');
+  expect(hostBuild).toBeGreaterThanOrEqual(0);
+  expect(hostBuild).toBeLessThan(Object.keys(outcomes).indexOf('npm run check'));
   expect(stdout).toContain('check:all passed');
 }, 20_000);
 

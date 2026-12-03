@@ -1,6 +1,11 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
-import { findingTextWithoutNumericMarkers, findQuote, restsOnAllSources, splitCited } from '../../src/domain/cite';
+import type { Source } from '../../src/domain/model';
+import {
+  findingTextWithoutNumericMarkers, findQuote, keepsPlaces, keepsSourcePlaces, markerPieces, restsOnAllSources,
+  sentenceProblems,
+  splitCited, withoutMarkers,
+} from '../../src/domain/cite';
 
 const flat = (t: string, n = 3) => splitCited(t, n).map((p) => [p.text, p.refs]);
 describe('citation markers', () => {
@@ -77,6 +82,11 @@ it('cites the whole text only when sources are present and no paragraph already 
   expect(restsOnAllSources(['Reviewer’s own conclusion.'], 2, true)).toBe(false);
 });
 
+it('does not cite the whole answer when a sentence is explicitly absent', () => {
+  expect(restsOnAllSources(['The reset date is unknown. [absent]'], 2)).toBe(false);
+  expect(restsOnAllSources(['[absent]'], 2)).toBe(false);
+});
+
 it('joins finding paragraphs and removes numeric citation markers', () => {
   expect(findingTextWithoutNumericMarkers(['A 1.3x test [1].', 'Schedule [draft] applies.']))
     .toBe('A 1.3x test. Schedule [draft] applies.');
@@ -100,5 +110,103 @@ describe('findQuote', () => {
   });
   it('does not find a quote longer than the page', () => {
     expect(findQuote('short', 'short and more')).toBe(false);
+  });
+});
+
+describe('required sentence citations', () => {
+  const source = { doc: 'Facility agreement', docId: 'facility', loc: 'p. 3', quote: 'The margin is 3.5%.' };
+
+  it('accepts end citations around punctuation without breaking decimals or clause abbreviations', () => {
+    expect(sentenceProblems('Under cl. 4. The margin is 3.5%. [1] Interest accrues [1].', [source])).toEqual([]);
+  });
+
+  it('names the uncited sentence among 200 sentences, including before an absent sentence', () => {
+    const sentences = Array.from({ length: 200 }, () => 'The margin is 3.5%. [1]');
+    sentences[98] = 'The reset date is unknown.';
+    sentences[99] = 'The floor is unknown. [absent]';
+    expect(sentenceProblems(sentences.join(' '), [source])).toEqual([
+      expect.stringMatching(/Sentence 99.*The reset date/),
+    ]);
+  });
+
+  it('accepts an absent sentence without sources and strips the label on export', () => {
+    const text = 'The reset date is unknown. [absent]';
+    expect(sentenceProblems(text, [])).toEqual([]);
+    expect(splitCited(text, 0)).toEqual([{ text: 'The reset date is unknown.', refs: [], absent: true }]);
+    expect(withoutMarkers(text, 0)).toBe('The reset date is unknown.');
+  });
+
+  it('keeps a finding link intact when splitting out an absent sentence', () => {
+    const phrase = 'See {Revenue fell. Margins too|f_01HZZZZZZZZZZZZZZZZZZZZZZZ} here.';
+    expect(splitCited(`Earlier. ${phrase} [absent] Next.`, 0)).toEqual([
+      { text: 'Earlier. ', refs: [] },
+      { text: phrase, refs: [], absent: true },
+      { text: ' Next.', refs: [] },
+    ]);
+  });
+
+  it.each([undefined, '   '])('reports a source with a missing or blank quote (%s)', (quote) => {
+    expect(sentenceProblems('The margin is 3.5%. [1][2]', [source, { ...source, quote }])).toEqual([
+      expect.stringMatching(/Sentence 1.*The margin is.*source 2.*quote/),
+    ]);
+  });
+
+  it('counts an explicitly cited clause ending as its own sentence', () => {
+    expect(sentenceProblems('See cl. 4. [1] The reset date is unknown.', [source])).toEqual([
+      expect.stringMatching(/Sentence 2.*The reset date/),
+    ]);
+  });
+
+  it('reports all missing quotes across 2,000 citations to 200 documents', () => {
+    const subjects = ['The margin', 'The floor', 'The interest rate', 'The default rate'];
+    const sources = Array.from({ length: 2_000 }, (_, index) => ({
+      ...source,
+      docId: `facility-${index % 200}`,
+      loc: `p. ${Math.floor(index / 200) + 1}`,
+      quote: index % 10 === 0 ? undefined : source.quote,
+    }));
+    const text = sources.map((_, index) => `${subjects[index % 4]} is 3.5%. [${index + 1}]`).join(' ');
+    const problems = sentenceProblems(text, sources);
+    expect(problems).toHaveLength(200);
+    expect(problems[0]).toMatch(/Sentence 1.*source 1 needs a quote/);
+    expect(problems.at(-1)).toMatch(/Sentence 1991.*source 1991 needs a quote/);
+  });
+
+  it('requires an end marker even when a sentence has a mid-sentence citation', () => {
+    expect(sentenceProblems('The margin [1] is 3.5%. Next clause applies. [1]', [source])).toEqual([
+      expect.stringMatching(/Sentence 1.*The margin/),
+    ]);
+  });
+});
+
+it('omits absence markers from searchable finding text', () => {
+  expect(findingTextWithoutNumericMarkers(['Date unknown. [absent] Rate agreed. [1]']))
+    .toBe('Date unknown. Rate agreed.');
+});
+
+it('omits absence markers from editable marker pieces', () => {
+  const pieces = markerPieces('Date unknown. [absent] Rate agreed. [1]', 1);
+  expect(pieces.map(({ text }) => text).join('')).toBe('Date unknown. Rate agreed. [1]');
+  expect(pieces.flatMap(({ ref }) => ref ?? [])).toEqual([1]);
+});
+
+it.each([2, 120])('keeps places by position across %i paragraphs', (count) => {
+  const sources = [1, 2].map((page) => ({ doc: 'Credit Agreement', docId: 'credit', loc: `p. ${page}` }));
+  const paragraphs = Array.from({ length: count }, () => 'The rate applies. [1]');
+  paragraphs[0] = 'The rate applies. [1] [3]';
+  const original = { paragraphs, sources: [...sources, sources[0]] };
+  const renumbered = paragraphs.map(() => 'The rate is fixed. [2]');
+  const corrected = { paragraphs: renumbered, sources: [sources[1], sources[0]] };
+  expect(keepsPlaces(original, corrected)).toBe(true);
+  expect(keepsPlaces(original, { ...corrected, paragraphs: ['The rate is fixed. [1]', ...renumbered.slice(1)] }))
+    .toBe(false);
+  expect(keepsPlaces(original, { ...corrected, paragraphs: renumbered.slice(1) })).toBe(false);
+});
+
+describe('keeping places', () => {
+  const cell = (loc: string) => ({ doc: 'Model.xlsx', docId: 'd_1', loc }) as Source;
+  it('treats a cell reference with other $ signs or case as the same place', () => {
+    expect(keepsSourcePlaces([cell('Debt!$B$3')], [cell('debt!B3')])).toBe(true);
+    expect(keepsSourcePlaces([cell('Debt!B3')], [cell('Debt!B4')])).toBe(false);
   });
 });

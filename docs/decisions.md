@@ -184,12 +184,21 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   loop under AI and models).
 - The caller sets whether a check is a quick look, so a full check asks for a citation whatever the tier models are
   (#43).
-- A cited quote is confirmed when it appears, exactly as written, in the document's own text for a Word or PowerPoint
-  document (a control-file setting matches it against the text of the PDF the app shows for it instead), or in the
-  cited cell for a spreadsheet; any other quote cannot be confirmed. A cited PDF's quote is confirmed when the source
-  has a quote and names a page the PDF has; it is not matched against page text. There is no case, spacing or
-  line-break matching. Nothing is dropped, changed or shown for an unconfirmed quote, and a source with no quote or a
-  blackline's reading is not checked (#1735).
+- Code checks that every sentence of a cited answer has a citation with a document, a page or cell, and a quote,
+  or is labelled `[absent]`.
+- Word (.docx, .docm, .doc, .rtf) quotes are matched word for word against the file's own text. The converter supplies
+  .doc and .rtf text. These formats are confirm-only. A match confirms the quote and a miss leaves it untouched.
+  The control-file switch `quotes.wordText` can use the shown page instead. Spreadsheet quotes match against the
+  cell (#1743).
+- PDF and PowerPoint citations require a quote and an existing page. Their quotes are never matched because both
+  use PDF text extraction.
+- A blackline reading requires a quote. A missing quote is marked unconfirmed, and a present quote is exempt
+  from matching.
+- A reply that fails these checks goes through the existing send-back. If it still fails, its text is kept and
+  the source is marked unconfirmed.
+- A correction keeps each paragraph, including search and folder helper passages, and each item, including written,
+  covered, and still-raised report issues, with its placed citations. This includes a draft's own paragraphs and
+  checklist items in both check paths. Otherwise the readable reply is kept and its failing sources are flagged (#1743).
 - A question can be linked to a checklist item, and **Add All Unresolved to Q&A…** offers one for each gap or open finding that has none. Closing settled questions is offered (**Close This Question**) but never done by the app (#2).
 - An item that is no longer in the current master checklist lists gets an icon, for information only (#2).
 - Linking the Checklist, Findings, and Q&A follows docs/linking-design.md, which covers only what is not yet built (#2). The next step is letting a person mark a gap resolved, with its source and with Undo. The rest waits until it is requested.
@@ -396,7 +405,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A part of items sent to a model is sized with every id counted as it is written, the documents listed beside it
   included. When new documents arrive, each part of findings and checklist items is sized by the arrivals it lists and
   by a reply naming each item with one arrival; the answers of the parts that came whole are kept when another part
-  cannot be read (#1162).
+  cannot be read (#1162). A recheck includes every arrival named for its target alongside the target’s documents.
 - The agent chooses which documents to read for a finding's recheck, a draft, and the deal memo; no document is picked
   for them by shared words, a shortlist, or a model's pick from a ranking (#1442).
 - The agent uses the latest version of a document unless it is asked for an older one.
@@ -489,6 +498,14 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   display work stays in the window (#1619).
 - The current UI is being replaced; its code, its browser tests and the code that only serves it are removed once the
   CLI can do everything the current screens do (#1735).
+- Permanent IDs key command-line reads and writes. Ambiguous deal names are refused with the matches listed (#1739).
+- Command-line sign-in accepts a pasted API key (#1739).
+- Command-line deal deletion requires interactive confirmation (#1739).
+- The window and command line share one backend per PC install (#1739).
+- Outside access is off by default (#1739).
+- On Linux, an OS-held abstract socket reserves ownership while the host opens or recovers its private
+  filesystem socket (#1739).
+  Another local user can squat on the abstract name and only deny host startup. macOS is unsupported.
 
 ## Deal screen
 

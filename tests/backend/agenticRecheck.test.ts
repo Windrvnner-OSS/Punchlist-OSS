@@ -7,30 +7,7 @@ import {
   setup, deal, finding, question, val, doc, agentReads, itemsIn, OK, sentNames, Mem, checkLines, type Call,
 } from './reviewKit';
 import { roomPath } from '../../src/backend/roomPath';
-
-const CREDIT = doc(1, 'Credit Agreement.pdf', { summary: 'Senior credit agreement.', keywords: ['lock-up'] });
-const NOTICE = doc(2, 'Waiver letter.pdf', { summary: 'Letter about a waiver.' });
-/** shares the words "lock-up" and "differs" with the finding below, and the agent never opens it */
-const WORDY = doc(3, 'Lock-up differs memo.pdf', {
-  summary: 'Lock-up differs between drafts.', keywords: ['lock-up'],
-});
-const TITLE = 'Lock-up differs';
-const SOURCES = [{ doc: CREDIT.name, loc: 'p. 14', docId: CREDIT.docId }];
-const isRecheck = (c: Call) => c.prompt.includes('was raised on the deal earlier');
-
-/** a stand-in agent that reads `docs` for a finding's recheck and answers; for anything else, as usual */
-function agentThatReads(recs: Parameters<typeof agentReads>[0], docs: string[]) {
-  const usual = agentReads(recs);
-  return (c: Call) => {
-    if (!isRecheck(c)) return usual(c);
-    if (/This is turn 1 of/.test(c.prompt)) {
-      const rooms = Object.values(recs).flat();
-      return { tool: 'read', docs: docs.map((name) => roomPath(rooms.find((r) => r.name === name)!)) };
-    }
-    const [id] = [...c.prompt.matchAll(/^(f_\w+): /gm)].map((m) => m[1]);
-    return { items: [{ id, result: 'ok' }] };
-  };
-}
+import { agentThatReads, CREDIT, isRecheck, NOTICE, SOURCES, TITLE, WORDY } from './recheckFixtures';
 
 describe('a recheck of a finding picks nothing by shared words', () => {
   it('after a response: the agent chooses, and a document that only shares words is not read', async () => {
@@ -53,69 +30,6 @@ describe('a recheck of a finding picks nothing by shared words', () => {
     }
     // the agent ran once for the fast and the standard look together
     expect(s.agentCalls.filter(isRecheck).length).toBeGreaterThan(0);
-  });
-});
-
-describe('a reassessment picks nothing by shared words', () => {
-  it('reads what the finding cites and what the agent chose, and asks for no pick', async () => {
-    const recs = { d1: [CREDIT, NOTICE, WORDY] };
-    const s = setup(() => ({ body: ['Still so. [1]'], sources: [] }), recs, {
-      agent: agentThatReads(recs, [NOTICE.name]),
-    });
-    await deal(s.repo);
-    await finding(s.repo, 'f_1', TITLE, { sources: SOURCES });
-    await s.ai.reassess({ dealId: 'd1', findingId: 'f_1' });
-    expect(s.calls.length).toBeGreaterThan(0);
-    expect(sentNames(s.calls[0])).toEqual(['Credit Agreement.pdf', 'Waiver letter.pdf']);
-  });
-
-  it('says the service could not be reached when the agent cannot run', async () => {
-    const recs = { d1: [CREDIT, NOTICE, WORDY] };
-    const down = () => Object.assign(new Error('The service could not be reached'), { code: 'unreachable' });
-    const s = setup(() => ({ body: ['x'], sources: [] }), recs, {
-      agent: (c: Call) => { if (isRecheck(c)) throw down(); return agentReads(recs)(c); },
-    });
-    await deal(s.repo);
-    await finding(s.repo, 'f_1', TITLE, { sources: SOURCES });
-    const r = await s.ai.reassess({ dealId: 'd1', findingId: 'f_1' });
-    expect(r.ok).toBe(false);
-    expect(s.calls).toEqual([]);
-  });
-
-  it('keeps the finding’s own documents first and never sends more than the call holds', async () => {
-    const extra = [4, 5, 6, 7].map((n) => doc(n, `Agent pick ${n}.pdf`, { summary: `Read by the agent ${n}.` }));
-    const recs = { d1: [CREDIT, ...extra] };
-    const s = setup(() => ({ body: ['x'], sources: [] }), recs, {
-      width: 3, agent: agentThatReads(recs, extra.map((r) => r.name)),
-    });
-    await deal(s.repo);
-    await finding(s.repo, 'f_1', TITLE, { sources: SOURCES });
-    await s.ai.reassess({ dealId: 'd1', findingId: 'f_1' });
-    const sent = sentNames(s.calls[0]);
-    expect(sent.length).toBeLessThanOrEqual(3);
-    expect(sent).toContain('Credit Agreement.pdf');
-  });
-
-  it('reads every one of the finding’s own documents even when they exceed the call width', async () => {
-    const own = Array.from({ length: 5 }, (_, i) => doc(100 + i, `Cited ${i}.pdf`));
-    const recs = { d1: [CREDIT, ...own] };
-    const s = setup(() => ({ body: ['x'], sources: [] }), recs, {
-      width: 2, agent: agentThatReads(recs, []),
-    });
-    await deal(s.repo);
-    await finding(s.repo, 'f_1', TITLE, { sources: own.map((r) => ({ doc: r.name, loc: 'p. 1', docId: r.docId })) });
-    await s.ai.reassess({ dealId: 'd1', findingId: 'f_1' });
-    expect(sentNames(s.calls[0])).toEqual(own.map((r) => r.name).sort());
-  });
-
-  it('says there is nothing to reassess it against when it cites nothing and the agent reads nothing', async () => {
-    const recs = { d1: [NOTICE, WORDY] };
-    const s = setup(() => ({ body: ['x'], sources: [] }), recs, { agent: agentThatReads(recs, []) });
-    await deal(s.repo);
-    await finding(s.repo, 'f_1', TITLE, { sources: [] });
-    const r = await s.ai.reassess({ dealId: 'd1', findingId: 'f_1' });
-    expect(r.ok).toBe(false);
-    expect(s.calls).toEqual([]);
   });
 });
 
@@ -331,5 +245,32 @@ describe('what a recheck reads, in order and across tries', () => {
     const looks = checkLines(shared).filter((l) => l.verified).flatMap((l) => l.verified.findings);
     expect(looks.length).toBeGreaterThan(0);
     expect(looks.some((l) => l.stands === true)).toBe(false);
+  });
+});
+
+describe('agent-selected finding evidence beyond one handful', () => {
+  const read = Array.from({ length: 10 }, (_, index) => doc(200 + index, `Selected agreement ${index}.pdf`));
+  const wanted = [CREDIT, ...read].map((record) => record.name).sort();
+
+  function readsAll(recs: Record<string, ReturnType<typeof doc>[]>) {
+    const first = agentThatReadsNow(recs, () => read.slice(0, 8).map((record) => record.name));
+    return (call: Call) => {
+      if (/This is turn 2 of/.test(call.prompt)) {
+        return { tool: 'read', docs: read.slice(8).map(roomPath) };
+      }
+      return first(call);
+    };
+  }
+
+  it('verifies against all documents the agent opened', async () => {
+    const recs = { d1: [CREDIT, ...read] };
+    const s = await roundDeal(recs, {
+      agent: readsAll(recs),
+    });
+    recs.d1.push(arrival(900));
+    val(await s.ai.firstPass('d1'));
+    expect(s.agentCalls.flatMap(sentNames)).toContain(read.at(-1)!.name);
+    expect(s.verifyCalls.every((call) => sentNames(call).length <= 8)).toBe(true);
+    expect([...new Set(s.verifyCalls.flatMap(sentNames))].sort()).toEqual(wanted);
   });
 });

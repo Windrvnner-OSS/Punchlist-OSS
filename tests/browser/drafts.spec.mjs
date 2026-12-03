@@ -1,3 +1,4 @@
+import { waitForSavedRecord } from './savedState.mjs';
 import { launchChrome } from './chrome.mjs';
 import { openOnFindings } from './landing.mjs';
 const URL = `http://127.0.0.1:${process.env.PUNCHLIST_PORT || 4178}/`;
@@ -98,7 +99,7 @@ const word = (page) => page.evaluate(() => document.querySelector('.qpanel .qrig
   await page.click('#qa-draftall');
   const confirm = await page.textContent('#qa-draftall');
   await page.click('#qa-draftall');
-  await page.waitForFunction((id) => store.get().questions[id]?.draft?.status === 'pending', heldId);
+  await waitForSavedRecord(page, 'question', heldId, { 'draft.status': 'pending' });
   const progress = await page.textContent('#qa-draftall');
   await page.reload();
   await page.waitForFunction((id) => window.store?.get().questions[id]?.draft?.status === 'failed', heldId);

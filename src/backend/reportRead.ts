@@ -2,9 +2,13 @@
  * Step 3 of the third-party reports sweep (reports.ts): the standard model reads one report through for the issues it
  * raises, in one call, and each issue becomes a finding, unless a finding on the deal already covers it.
  */
+import { SENTENCE_CITATIONS } from './agentPrompts';
+import { answerProblem } from './quoteCheck';
 import type { DocRecord } from './documents';
 import type { Cited } from './agent';
+import { keepsSourcePlaces } from '../domain/cite';
 import type { Source } from '../domain/model';
+import { asData } from './documentData';
 import { overlongText } from './overlongText';
 import { list as listOf, readJson, isObject, strings, tagNumber, prose, PARAGRAPH_SEAM } from './lenient';
 import { unknownValuesReason } from './recordIds';
@@ -34,6 +38,8 @@ function issuesAsk(k: ReportKit, id: string) {
     'a "body" of one or two paragraphs with [n] markers that names the advisor and says what they raised,',
     `and "sources" citing the page of ${id} where it is raised.`,
     'Number each issue’s markers from [1].',
+    SENTENCE_CITATIONS,
+    'Give a verbatim quote for each source, including covered and still-raised issues.',
   );
   return `${what}\n${how}`;
 }
@@ -49,7 +55,7 @@ function knownAsk(id: string, known: Known[]) {
     'An issue only a finding marked (closed) covers is written up in full like any other,',
     'with "earlier": "<finding id>".',
   );
-  return `\n\nThese findings are already on the deal:\n${listed}\n${rule}`;
+  return `\n\nThese findings are already on the deal:\n${asData(listed)}\n${rule}`;
 }
 
 /** what an earlier draft of the report raised, so a new draft raises only what is new */
@@ -62,7 +68,7 @@ function earlierAsk(id: string, before: ReadIssue[] | undefined) {
     `with its "sources", the page of ${id} where it is raised now, and nothing else.`,
     'Put in "dropped" the E numbers of those this report no longer raises.',
   );
-  return `\n\nAn earlier draft of this report raised these issues:\n${listed}\n${rule}`;
+  return `\n\nAn earlier draft of this report raised these issues:\n${asData(listed)}\n${rule}`;
 }
 
 /** the reply's shape */
@@ -126,20 +132,41 @@ class ReportRead {
 
   /** One row of a reply. False when a finding could not be written: the read is not done, and is asked again. */
   async take(row: Record<string, unknown>, known: Known[]): Promise<boolean> {
+    const issue = this.issueOf(row, known);
+    switch (issue.kind) {
+      case 'still':
+        await this.cite(issue.id, await this.placed(row));
+        return true;
+      case 'covered':
+        await this.covered(row, issue.finding);
+        return true;
+      case 'unplaced':
+        this.unplaced++;
+        return true;
+      case 'written':
+        return this.raise(row, issue, known);
+      case 'ignored':
+        return true;
+    }
+  }
+
+  /** Classify a reply row before fitting its sources or writing any changes. */
+  issueOf(row: Record<string, unknown>, known: Known[]) {
     // an issue the earlier draft raised and this one still does: the report's page is added to its finding
     const was = this.before?.issues[(tagNumber(row.still, 'E') ?? 0) - 1];
     const stillAt = was?.finding ?? was?.covered;
     if (stillAt) {
-      await this.cite(stillAt, await this.placed(row));
-      return true;
+      return { kind: 'still', id: stillAt } as const;
     }
     const covering = known.find((f) => f.id === row.covered);
     const title = titleOf(row);
     // one only a closed finding covers is raised again, so it must come written out: as covered only, it has no page
-    if (covering?.closed && !covering.deleted && !title) { this.unplaced++; return true; }
-    if (covering && !(covering.closed && title)) { await this.covered(row, covering); return true; }
-    if (!title) return true;
-    return this.raise(row, title, known, covering);
+    if (covering?.closed && !covering.deleted && !title) return { kind: 'unplaced' } as const;
+    if (covering && !(covering.closed && title)) return { kind: 'covered', finding: covering } as const;
+    if (!title) return { kind: 'ignored' } as const;
+    const body = prose(row.body).join(PARAGRAPH_SEAM);
+    if (!body) return { kind: 'unplaced' } as const;
+    return { kind: 'written', title, body, covering } as const;
   }
 
   /** an issue a finding already covers raises none, whatever else the reply gives with it */
@@ -152,12 +179,24 @@ class ReportRead {
     this.issues.push(own ? { title: f.title, finding: f.id } : { title: f.title, covered: f.id });
   }
 
+  /** A written issue needs text and a page of the report a person can open. */
+  async fitWritten(row: Record<string, unknown>, body: string) {
+    const fitted = await this.k.fit(body, row.sources as Cited[], this.s.sent);
+    return fitted.text && fitted.sources.length ? fitted : null;
+  }
+
   /** a new issue: a finding of its own */
-  async raise(row: Record<string, unknown>, title: string, known: Known[], covering?: Known): Promise<boolean> {
+  async raise(
+    row: Record<string, unknown>,
+    { title, body, covering }: { title: string; body: string; covering?: Known },
+    known: Known[],
+  ): Promise<boolean> {
     const k = this.k;
-    const fitted = await k.fit(prose(row.body).join(PARAGRAPH_SEAM), row.sources as Cited[], this.s.sent);
-    // an issue stands on a page of the report a person can open, as any finding does
-    if (!fitted.text || !fitted.sources.length) { this.unplaced++; return true; }
+    const fitted = await this.fitWritten(row, body);
+    if (!fitted) {
+      this.unplaced++;
+      return true;
+    }
     // every issue is its own finding, with a plain unique id: two of one title never meet
     const id = k.newId();
     const issue: Issue = {
@@ -220,6 +259,71 @@ export const knownUnusable = (known: Known[], keys: string[]) => (text: string) 
   return unknownValuesReason(named, ids);
 };
 
+type KeptIssue = { link?: string; title?: string; body?: string; sources: Source[] };
+
+/**
+ * The usable issues of a reply: a covered or still-raised one is named by its finding, a written one by its title and
+ * body, and counts only if its sources open.
+ */
+async function usableIssues(r: ReportRead, known: Known[], reply: Record<string, unknown>) {
+  const kept: KeptIssue[] = [];
+  for (const row of listOf(reply.issues).filter(isObject)) {
+    const issue = r.issueOf(row, known);
+    if (issue.kind === 'still') kept.push({ link: `still:${issue.id}`, sources: await r.placed(row) });
+    else if (issue.kind === 'covered') {
+      kept.push({ link: `covered:${issue.finding.id}`, sources: await r.placed(row) });
+    } else if (issue.kind === 'written') {
+      const fitted = await r.fitWritten(row, issue.body);
+      if (fitted) kept.push({ title: issue.title, body: issue.body, sources: fitted.sources });
+    }
+  }
+  return kept;
+}
+
+/** a written issue is carried by one with its body, or with its title when no other original issue shares it */
+function carriesWritten(was: KeptIssue, now: KeptIssue, titleIsUnique: boolean): boolean {
+  const sameIssue = !now.link && (was.body === now.body || (titleIsUnique && was.title === now.title));
+  return sameIssue && keepsSourcePlaces(was.sources, now.sources);
+}
+
+/** The places of a finding's covered or still-raised rows together: a correction may merge or split such rows. */
+function placesByLink(issues: KeptIssue[]): Map<string, Source[]> {
+  const byLink = new Map<string, Source[]>();
+  for (const issue of issues.filter(({ link }) => link)) {
+    byLink.set(issue.link!, [...(byLink.get(issue.link!) ?? []), ...issue.sources]);
+  }
+  return byLink;
+}
+
+/** Each original finding row keeps its finding and places; each written issue is carried by its own entry. */
+function allIssuesCarried(original: KeptIssue[], corrected: KeptIssue[]): boolean {
+  const nowPlaces = placesByLink(corrected);
+  const linkKept = [...placesByLink(original)].every(([link, places]) =>
+    nowPlaces.has(link) && keepsSourcePlaces(places, nowPlaces.get(link)!));
+  const spare = corrected.filter(({ link }) => !link);
+  const written = original.filter(({ link }) => !link);
+  return linkKept && written.every((issue) => {
+    const unique = written.filter(({ title }) => title === issue.title).length === 1;
+    const at = spare.findIndex((now) => carriesWritten(issue, now, unique));
+    if (at < 0) return false;
+    spare.splice(at, 1);
+    return true;
+  });
+}
+
+/**
+ * A citation correction replaces the readable report reply only if each usable issue of that reply is carried by its
+ * own entry of the correction. A correction may retitle or reword an issue to fix its citations, but never swaps one
+ * issue for a copy of another.
+ */
+function completeIssues(r: ReportRead, known: Known[]) {
+  return async (original: Record<string, unknown>, corrected: Record<string, unknown>): Promise<boolean> => {
+    const was = await usableIssues(r, known, original);
+    const now = await usableIssues(r, known, corrected);
+    return allIssuesCarried(was, now);
+  };
+}
+
 /** the report's issues from the model in one call; a reply cut off at the length limit comes back with `cut` */
 async function ask(r: ReportRead, known: Known[]) {
   const k = r.k;
@@ -227,14 +331,19 @@ async function ask(r: ReportRead, known: Known[]) {
   const keys = ['issues', 'report'];
   // a reply citing a document other than the report, naming a finding it was not shown, or with a text over the
   // target for a cell, is asked again (#1162)
-  const cites = k.unusable(r.s.sent, keys, known.map((f) => f.id));
+  const cites = k.unusable(r.s.sent, keys, known.map((f) => f.id), r.s.listedHandles);
   const named = knownUnusable(known, keys);
   const unusable = async (text: string) => (await cites(text)) || named(text) || overlongText(text);
   const input = { kind: 'report', split: true, model: k.models.standard, system: k.system, files: r.s.files, prompt,
     unusable };
   // a reply with no issues list is sent back with what is wrong, once (#1212); "advisor" is a key too, so a reply with
   // only it is such a reply, not one that cannot be read
-  const sentBack = { usable: hasIssuesOrIsNotReport, wrong: NO_ISSUES };
+  const sentBack = {
+    usable: hasIssuesOrIsNotReport,
+    wrong: NO_ISSUES,
+    complete: completeIssues(r, known),
+    citations: (reply: Record<string, unknown>) => checkReportCitations(r, reply, known),
+  };
   try {
     return { reply: await k.ask(input, [...keys, 'advisor'], sentBack), cut: false, rows: [] as unknown[], unusable };
   } catch (e) {
@@ -242,6 +351,28 @@ async function ask(r: ReportRead, known: Known[]) {
     const partial = (e as { partial?: { issues?: unknown } | null }).partial;
     return { reply: null, cut: true, rows: listOf(partial?.issues), unusable };
   }
+}
+
+/** Covered and still-raised issues supply places only; new issues also supply a cited body. */
+async function checkReportCitations(r: ReportRead, reply: Record<string, unknown>, known: Known[]) {
+  const problems: string[] = [];
+  let supported = false;
+  const rows = listOf(reply.issues);
+  for (const [index, row] of rows.entries()) {
+    if (!isObject(row)) continue;
+    const issue = r.issueOf(row, known);
+    const written = issue.kind === 'written';
+    const text = written ? issue.body : '';
+    const fitted = await r.k.fit(text, row.sources as Cited[], r.s.sent);
+    const linked = issue.kind === 'still' || issue.kind === 'covered';
+    if (fitted.sources.length && (written ? fitted.text : linked)) {
+      supported = true;
+    }
+    const problem = await answerProblem(fitted.text, fitted.sources, fitted.unplaced);
+    if (problem) problems.push(`Issue ${index + 1}: ${problem}`);
+  }
+  const noIssues = Array.isArray(reply.issues) && reply.issues.length === 0;
+  return { problem: problems.join(' ') || null, usable: supported || noIssues || notReport(reply) };
 }
 
 /** a reply that says the document is not a report by an outside advisor, and gives no issues */

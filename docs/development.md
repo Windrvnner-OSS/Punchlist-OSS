@@ -310,3 +310,29 @@ These rules hold for every batch, in addition:
   understanding the call needs that code cannot supply.
 - Limit work in flight. When reviews keep finding the same kind of failure, open no new pull requests until the open
   ones are finished.
+
+### Local socket transport probe (#1739)
+
+Run `node scripts/socket-test-build.mjs` and
+`npx vitest run tests/desktop/localSocket.test.ts tests/desktop/socketFrames.test.ts`.
+Run `node scripts/host-build.mjs` to build the test host and `npx vitest run tests/desktop/hostConnect.test.ts`
+to test starting and attaching to it. The desktop jobs run these builds and suites.
+Run `npx vitest run tests/desktop/windowsPipeAccess.test.ts` to check the restriction script on any OS.
+The Windows job proves remote denial by checking that the live pipe has a protected DACL and that an explicit
+read/write deny for the Network SID (`S-1-5-2`) precedes the current-user allow. It checks that the DACL grants
+access only to the current user and attempts a connection from a temporary local account.
+On Windows the host restricts the pipe to the current user right after it listens
+(`src/host/windowsPipeAccess.ts`, Windows PowerShell and .NET). It drops any connection made before that finishes.
+
+For the Windows access checks, start the listener in PowerShell and keep it open.
+
+```powershell
+node out/socket-test/localSocketProcess.mjs host '\\.\pipe\punchlist-probe'
+```
+
+On the target, run the access probe as the listener's user and then in a terminal signed in as a different local user.
+
+```powershell
+.\tests\desktop\localSocketAccess.ps1 -Name punchlist-probe
+.\tests\desktop\localSocketAccess.ps1 -Name punchlist-probe -ExpectDenied
+```

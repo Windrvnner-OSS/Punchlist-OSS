@@ -1,0 +1,181 @@
+// Group checklist evidence into model calls and combine the replies from those calls.
+import { SERVICE } from '../control';
+import type { Source } from '../domain/model';
+import type { ChecklistItem } from './ai';
+import type { DocRecord } from './documents';
+import { CUT_BEFORE_IT, CUT_ON_IT, type ChangeShare } from './limits';
+import type { PieceFacts, RoundState } from './rounds';
+import { lookOf } from './roundsLook';
+
+export type Seen =
+  | { kind: 'ok'; where: Source[] }
+  | { kind: 'none'; need: string }
+  | {
+    kind: 'weak'; why: string; said?: unknown; reason?: string;
+    beforeCorrection?: Extract<Seen, { kind: 'ok' | 'finding' }>;
+    /** cut off or too long even alone: not asked again in this look */
+    last?: boolean;
+    /** not asked at all: asked again as a first look */
+    unasked?: boolean;
+  }
+  | { kind: 'finding'; title: string; workstream: string; body: string[]; sources: Source[] };
+/** A finding decides the look. Otherwise a weak batch prevents a pass. */
+export function combineOwnLooks(previous: Seen | undefined, reply: Seen): Seen {
+  if (previous?.kind === 'finding') return previous;
+  if (!previous || reply.kind === 'finding') return reply;
+  if (previous.kind === 'weak') return previous;
+  if (reply.kind === 'weak') return reply;
+  if (previous.kind === 'ok' && reply.kind === 'ok') {
+    return { kind: 'ok', where: [...previous.where, ...reply.where] };
+  }
+  return reply.kind === 'ok' ? reply : previous;
+}
+
+/** how a handful of checklist items is checked: the tracked changes `share` leaves (#1381), and items sent back */
+export type CheckHow = {
+  model: string;
+  share: ChangeShare;
+  quick: boolean;
+  redo?: Map<string, { why: string; said?: unknown }>;
+  fix: boolean;
+};
+export type Checked = (Map<string, Seen> & { cut?: ChecklistItem[]; docs?: string[] }) | null;
+
+export type HandfulOptions = { redo?: CheckHow['redo']; fix?: boolean; quick?: boolean; track?: boolean };
+export function finishHandfuls(
+  items: ChecklistItem[], out: Map<string, Seen>, open: Map<string, Seen>, unsent: number, total: number,
+) {
+  const weakLong: Seen = {
+    kind: 'weak', last: true, why: 'A document for it was too long to send.',
+    reason: `A document it was to be checked against was too long to send to ${SERVICE}.`,
+  };
+  for (const it of items) {
+    if (out.has(it.id)) continue;
+    const reply = open.get(it.id);
+    if (unsent === total || (unsent && reply)) out.set(it.id, weakLong);
+    else if (reply) out.set(it.id, reply);
+  }
+  return out;
+}
+export function markCutItems(
+  items: ChecklistItem[], cut: { left: number[]; unasked: number[] },
+  out: Map<string, Seen>, open: Map<string, Seen>,
+) {
+  for (const index of cut.left) {
+    const id = items[index].id;
+    open.delete(id);
+    out.set(id, {
+      kind: 'weak', last: true, why: 'Your reply on it was cut off at the length limit.', reason: CUT_ON_IT,
+    });
+  }
+  // Items never reached can be asked afresh.
+  for (const index of cut.unasked) {
+    const id = items[index].id;
+    open.delete(id);
+    out.set(id, { kind: 'weak', unasked: true, why: 'It was not asked yet.', reason: CUT_BEFORE_IT });
+  }
+}
+
+export type OwnGroup = { items: ChecklistItem[]; docs: DocRecord[] };
+export type OwnReader = (items: ChecklistItem[], docs: DocRecord[]) => Promise<Map<string, Seen> | null>;
+function addOwnGroup(groups: Map<string, OwnGroup>, it: ChecklistItem, docs: DocRecord[]) {
+  const key = JSON.stringify(docs.map((doc) => doc.docId));
+  const group = groups.get(key);
+  if (group) group.items.push(it);
+  else groups.set(key, { items: [it], docs });
+}
+
+export const weakOne: Extract<Seen, { kind: 'weak' }> = { kind: 'weak', why: 'Your reply could not be read.' };
+
+export function isWideOwn(item: ChecklistItem, own: Map<string, DocRecord[]>, width: number) {
+  return (own.get(item.id)?.length ?? 0) > width;
+}
+
+/** Pack narrow items in checklist order, with wide items ending the current round. */
+export function packOwn(items: ChecklistItem[], own: Map<string, DocRecord[]>, width: number): OwnGroup[] {
+  const rounds: OwnGroup[] = [];
+  let current: OwnGroup = { items: [], docs: [] };
+  const finishRound = () => {
+    if (current.items.length) rounds.push(current);
+    current = { items: [], docs: [] };
+  };
+  for (const item of items) {
+    if (isWideOwn(item, own, width)) {
+      finishRound();
+      continue;
+    }
+    const docs = own.get(item.id) ?? [];
+    const newDocs = () => docs.filter((doc) => !current.docs.includes(doc));
+    if (current.items.length && current.docs.length + newDocs().length > width) finishRound();
+    current.items.push(item);
+    current.docs.push(...newDocs());
+  }
+  finishRound();
+  return rounds;
+}
+
+/** Share identical chunks and read them in code-unit order, including across items. */
+export function groupOwnChunks(items: ChecklistItem[], own: Map<string, DocRecord[]>, width: number): OwnGroup[] {
+  const groups = new Map<string, OwnGroup>();
+  for (const item of items) {
+    const docs = [...own.get(item.id)!].sort((left, right) =>
+      left.docId < right.docId ? -1 : left.docId > right.docId ? 1 : 0);
+    for (let at = 0; at < docs.length; at += width) addOwnGroup(groups, item, docs.slice(at, at + width));
+  }
+  return [...groups.keys()].sort().map((key) => groups.get(key)!);
+}
+
+export function collectOwnBatch(
+  part: OwnGroup, replies: Map<string, Seen> | null, readFor: ReadonlyMap<string, Set<string>>,
+  seen: Map<string, Seen>, sent: Map<string, Set<string>>, next: Map<string, OwnGroup>,
+) {
+  for (const item of part.items) {
+    const readIds = readFor.get(item.id);
+    const all = sent.get(item.id)!;
+    for (const id of readIds ?? []) all.add(id);
+    seen.set(item.id, combineOwnLooks(seen.get(item.id), replies?.get(item.id) ?? weakOne));
+    const unread = part.docs.filter((doc) => !readIds?.has(doc.docId));
+    if (unread.length && unread.length < part.docs.length) addOwnGroup(next, item, unread);
+  }
+}
+
+export function unreadOwnIds(docs: DocRecord[], sent: ReadonlySet<string>): string[] {
+  return docs.filter((doc) => !sent.has(doc.docId)).map((doc) => doc.docId);
+}
+
+/** Keep a specific model-path failure, such as a file refused as too long. */
+export function markMissingOwnReply(seen: Map<string, Seen>, id: string, reason: string) {
+  const previous = seen.get(id);
+  if (previous?.kind === 'weak') {
+    if (!previous.reason) seen.set(id, { ...previous, reason });
+  } else {
+    seen.set(id, combineOwnLooks(previous, { ...weakOne, reason }));
+  }
+}
+
+export function indexedOwnDocs(ids: Iterable<string>, byId: ReadonlyMap<string, DocRecord>): DocRecord[] {
+  return [...ids].map((id) => byId.get(id)).filter((record): record is DocRecord => !!record);
+}
+
+function docsFromLook(look: NonNullable<ReturnType<typeof lookOf>>, round: RoundState, key: string) {
+  if (look.result === 'held') {
+    const arrivals = round.pieces.find((piece) => piece.key === key)?.also;
+    return arrivals?.length ? [...new Set([...look.docs, ...arrivals])] : undefined;
+  }
+  if ((look.result === 'ok' || look.result === 'finding') && look.docs.length) return look.docs;
+  return undefined;
+}
+
+/** Documents from the fast look and named arrivals held for Standard (#1162, #1553). */
+export function citedByLooks(on: ChecklistItem[], facts: Map<string, PieceFacts>, round: RoundState) {
+  const out = new Map<string, string[] | null>();
+  for (const it of on) {
+    const key = `item:${it.id}`;
+    const look = lookOf(facts.get(key) ?? {});
+    if (!look) continue;
+    out.set(it.id, null);
+    const docs = docsFromLook(look, round, key);
+    if (docs) out.set(it.id, docs);
+  }
+  return out;
+}

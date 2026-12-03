@@ -285,6 +285,17 @@ let dealId;
   say('kept-failed-response-after-forced-exit', saved === '' && await page.inputValue(responseBox) === draft);
 }
 
+{
+  await page.evaluate(() => { window.store.reloadMarker = true; });
+  await page.reload();
+  await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
+  const actual = await page.evaluate((id) => ({
+    name: window.store.get().deals[id]?.name,
+    fresh: window.store.reloadMarker === undefined,
+  }), dealId);
+  say('normal-launch-reload-keeps-renderer-store', actual.fresh && actual.name === 'Project Desktop');
+}
+
 // Settings shows the shared folder with Change
 {
   await page.evaluate(() => store.ui({ settings: true })); await page.waitForSelector('#s-shared .cf-now');

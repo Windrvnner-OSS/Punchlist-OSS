@@ -24,9 +24,10 @@ import { libreOfficeConverter } from '../backend/convert';
 import { nodeFolder } from '../backend/nodeFolder';
 import { windowStorage } from '../backend/windowStorage';
 import { ok, fail } from '../domain/result';
+import { resolveInstall } from '../host/install';
 import {
-  serve, placesFor, machineIdentity, inTouchWith, findSoffice, inOneDrive, folderKeeper,
-  teamFolders, syncedFolders, TRIM_EVERY_MS, windowServices, type Places,
+  serve, machineIdentity, inTouchWith, inOneDrive, folderKeeper,
+  teamFolders, syncedFolders, startTrim, windowServices, type Places,
 } from './host';
 import { envKey, modelService } from './model';
 import { aiSignIn } from './signin';
@@ -43,10 +44,11 @@ protocol.registerSchemesAsPrivileged([
   { scheme: 'punchlist-doc', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } },
 ]);
 
-// Everything the app keeps on this PC goes in LocalAppData, which never roams with a Windows profile. PUNCHLIST_HOME
-// moves it (the desktop tests use a temporary folder).
-const base = process.env.PUNCHLIST_HOME || (process.platform === 'win32' && process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'Punchlist') : path.join(app.getPath('appData'), 'Punchlist'));
-app.setPath('userData', path.join(base, 'window'));
+const install = resolveInstall({
+  appData: app.getPath('appData'),
+  resources: app.isPackaged ? process.resourcesPath : undefined,
+});
+app.setPath('userData', install.windowPath);
 
 let win: BrowserWindow | null = null;
 let backend: Backend | null = null;
@@ -76,7 +78,7 @@ function stop(e: unknown) {
 let bridge = serve({});
 let storage: ReturnType<typeof windowStorage>;
 const selectedImports = pickedImports();
-let trim: ReturnType<typeof setInterval> | undefined;
+let stopTrim: (() => void) | undefined;
 
 function installBridgeHandlers() {
   const ownWindow = () => win;
@@ -101,7 +103,7 @@ function sendChange(service: Watched, change?: unknown) {
 async function start() {
   try {
     assertControl();
-    storage = windowStorage(nodeFolder(placesFor(base).localPath));
+    storage = windowStorage(nodeFolder(install.places().localPath));
   } catch (error) {
     stop(error);
     return;
@@ -133,7 +135,9 @@ async function start() {
     apiKey: control.signIn.apiKey,
     browserSignIn: providerSignIn(),
     binding: signInBinding(control),
-    dir: placesFor(base).localPath, fallback: control.models.service === 'claude' ? envKey() : undefined, parent: () => win,
+    dir: install.places().localPath,
+    fallback: control.models.service === 'claude' ? envKey() : undefined,
+    parent: () => win,
     probe: (token) => modelService({ token }).service,
   });
   app.on('window-all-closed', () => app.quit());
@@ -147,7 +151,11 @@ async function start() {
  * This PC's Punchlist folder and the backend on it (folderKeeper in ./host.ts): started on the connected folder at launch
  * if it can be, and again when a person connects or changes one. A folder that cannot be used leaves the app as it was.
  */
-const keeper = folderKeeper<Backend>({ localPath: placesFor(base).localPath, start: (folder, from) => carryOver(compose(folder, placesFor(base), from?.person()), from, folder), changed: serveOn });
+const keeper = folderKeeper<Backend>({
+  localPath: install.places().localPath,
+  start: (folder, from) => carryOver(compose(folder, install.places(), from?.person()), from, folder),
+  changed: serveOn,
+});
 
 /**
  * A backend started in place of another goes on serving the pages the window was given links to: the window is not started
@@ -166,7 +174,8 @@ function carryOver(b: Backend, from: Backend | null, folder: string): Backend {
  * and the sign-in (sign-in comes first, decisions: "Intelligence sign-in"), and the window asks for a folder.
  */
 function serveOn(b: Backend | null) {
-  clearInterval(trim);
+  stopTrim?.();
+  stopTrim = undefined;
   backend = b;
   const local = { ...windowServices(storage), place, ...(signin ? { signin: signin.service } : {}) };
   if (!b) {
@@ -182,7 +191,7 @@ function serveOn(b: Backend | null) {
   };
   b.repo.watch(send('repo'));
   b.conversations.watch?.(send('conversations'));
-  trim = setInterval(() => { void b.trim().catch(() => undefined); }, TRIM_EVERY_MS);
+  stopTrim = startTrim(b);
 }
 
 /** the window starts again, on the app or on the connect page, after the answer under way has reached it */
@@ -196,11 +205,16 @@ const place = {
     if (keeper.reopen()) restart();
     const now = keeper.state();
     // the team's folders are looked for on each call: a shortcut a person has just added shows up when the connect page looks again
-    return ok({ path: now.path, found: now.path ? [] : await teamFolders(await syncedFolders()), suggested: placesFor(base).suggested, ...(now.missing ? { missing: now.missing } : {}) });
+    return ok({
+      path: now.path,
+      found: now.path ? [] : await teamFolders(await syncedFolders()),
+      suggested: install.places().suggested,
+      ...(now.missing ? { missing: now.missing } : {}),
+    });
   },
   async pick() {
     if (!win) return fail({ kind: 'failed', message: 'No window to show the folder picker in.' });
-    const suggested = placesFor(base).suggested;
+    const suggested = install.places().suggested;
     const r = await dialog.showOpenDialog(win, { title: 'Choose the Punchlist folder', properties: ['openDirectory', 'createDirectory'], ...(suggested ? { defaultPath: path.dirname(suggested) } : {}) });
     return ok(r.canceled || !r.filePaths[0] ? null : { path: r.filePaths[0], inOneDrive: inOneDrive(r.filePaths[0]) });
   },
@@ -218,7 +232,7 @@ const place = {
 /** The backend on this PC's folders and the chosen model service; `person` is who was signed in on the backend it replaces. */
 function compose(sharedPath: string, places: Places, person?: string | null): Backend {
   for (const dir of [places.localPath, places.workPath]) fs.mkdirSync(dir, { recursive: true });
-  const soffice = findSoffice(app.isPackaged ? process.resourcesPath : undefined);
+  const soffice = install.soffice();
   const convert = soffice ? libreOfficeConverter({ soffice, profile: places.libreOfficeProfile }) : undefined;
   const { service } = modelService({ convert, ...(signin ? { token: signin.holder } : {}) });
   const machine = machineIdentity();

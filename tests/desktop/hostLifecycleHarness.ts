@@ -1,0 +1,341 @@
+import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
+import { fork } from 'node:child_process';
+import { once } from 'node:events';
+import { createServer, type Socket } from 'node:net';
+import path from 'node:path';
+import { tmpdir } from 'node:os';
+import { afterEach, expect, vi } from 'vitest';
+import { build, type Plugin } from 'vite';
+import { Store } from '../../src/app/store';
+import { composeBackend } from '../../src/backend/compose';
+import { nodeFolder } from '../../src/backend/nodeFolder';
+import { StandInService } from '../../src/backend/service';
+import { windowLocal } from '../../src/backend/windowLocal';
+import { ownershipEndpoint } from '../../src/host/ownership';
+import { saveSharedFolder } from '../../src/desktop/host';
+import type { Operation, Question } from '../../src/domain/model';
+import { resultValue } from '../../src/domain/result';
+import { resolveInstall } from '../../src/host/install';
+import { hostServices } from '../../src/host/runtime';
+import { normalizeFixtureSource } from './fixtureSource';
+// @ts-expect-error The builder is a standalone JavaScript script.
+import { buildHost } from '../../scripts/host-build.mjs';
+// @ts-expect-error The caller and control fixture run as standalone JavaScript.
+import { messages, socketMessages } from './hostLifecycleProcess.mjs';
+
+const resources: (() => void | Promise<unknown>)[] = [];
+
+afterEach(async () => {
+  for (const clean of resources.splice(0).reverse()) await clean();
+});
+
+export function fixture() {
+  const home = mkdtempSync(path.join(tmpdir(), 'punchlist-lifetime-'));
+  const install = resolveInstall({ appData: home, env: { PUNCHLIST_HOME: home } });
+  const folder = path.join(home, 'shared');
+  mkdirSync(folder);
+  const { localPath, workPath } = install.places();
+  saveSharedFolder(localPath, folder);
+  const backendOptions = vi.fn((sharedPath: string) => ({
+    sharedPath, localPath, workPath, label: 'Test host', user: () => 'Test user',
+    service: new StandInService(() => '', 'Test user'),
+  }));
+  const clean = () => rmSync(home, { recursive: true, force: true });
+  resources.push(clean);
+  return { home, folder, install, backendOptions, clean };
+}
+
+const fixtureModule = path.resolve('tests/desktop/hostLifecycleProcess.mjs');
+export const base = Date.UTC(2026, 11, 3);
+export const processTimeout = 30_000;
+export let output: string;
+
+function replace(source: string, anchor: string, replacement: string) {
+  expect(source.split(anchor)).toHaveLength(2);
+  return source.replace(anchor, replacement);
+}
+
+const fixtureImports = `
+        import { setup, instrumentBackend, storeRequest } from '../../tests/desktop/hostLifecycleProcess.mjs';
+        let fixture;
+        const pendingGate = async (request, peer, host) => {
+          if (request.payload?.service === 'fixture') {
+            if (request.payload.args[0] === 'preaccept') {
+              fixture.control.send('preaccept');
+              await fixture.control.next('release');
+              request.payload.args[0] = 'edit';
+            }
+            const admitted = host.accept(async (runtime) => {
+              if (request.payload.args[0] === 'before Store') {
+                fixture.control.send('before Store');
+                await fixture.control.next('release before Store');
+                request.payload.args[0] = 'edit';
+              }
+              return storeRequest(runtime, request.payload.args);
+            }, peer.signal);
+            fixture.control.send('private admitted');
+            const result = await admitted;
+            fixture.control.send('private result', { connected: process.connected, result });
+            if (fixture.responses) {
+              setImmediate(() => fixture.control.send('sent after abort', fixture.responses));
+            }
+            return { ok: true, value: result };
+          }
+          return host.accept(async (runtime) => ok(await privateReply(runtime, request)), peer.signal);
+        };
+      `;
+
+function instrumentRequests(source: string) {
+  source = replace(source, 'assertControl();', 'assertControl(); fixture = await setup();');
+  source = replace(source, 'await writeFrame(peer, { kind:', `
+    if (process.env.PUNCHLIST_FIXTURE_HOLD_PUBLIC) {
+      fixture.control.send('public request');
+      await fixture.control.next('release public');
+    }
+    await writeFrame(peer, { kind:
+  `);
+  source = replace(source, 'peer.destroy();\n  }\n}', `peer.destroy();
+    fixture.control.send('public retired');
+  }
+  }`);
+  source = replace(source, 'peer.abort();', "peer.abort(); fixture.control.send('detach');");
+  source = replace(source, 'backendOptions: (sharedPath, person) => ({', `
+    backendOptions(sharedPath, person) {
+      fixture.folder = sharedPath;
+      fixture.control.send('composed', sharedPath);
+      return {
+  `);
+  source = replace(source, '      }),\n      storeServices: hostServices,', `
+      };
+    },
+    time: fixture.time,
+    storeServices(backend) {
+      const clock = instrumentBackend(fixture, backend, (error) => ({ ok: false, error }));
+      return { ...hostServices(backend), clock };
+    },
+  `);
+  const admit = 'const reply = host.accept(async (runtime) => ok(await privateReply(runtime, request.data)),';
+  source = replace(source, admit + ' peer.signal)', 'const reply = pendingGate(request.data, peer, host)');
+  return source;
+}
+
+function instrumentShutdown(source: string) {
+  source = replace(source, "process.once('disconnect', detach);", `
+    process.once('disconnect', detach);
+    return receive;
+  `);
+  source = replace(source, 'void shutdown().catch(reportFailure);', `
+    return shutdown().catch(reportFailure);
+  `);
+  source = replace(source, 'await owner.close();', 'await owner.close(); fixture.control.stream.end();');
+  source = replace(source, '    privatePeer(local, host, shutdown);', `
+    const receive = privatePeer(local, host, shutdown);
+    fixture.control.send('ready', local.epoch);
+    (async () => {
+      for (;;) {
+        const { kind, value } = await fixture.control.next('command');
+        if (kind === 'arm') fixture.control.arm(value);
+        else if (kind === 'advance') fixture.time.advance(value);
+        else if (kind === 'close') {
+          void receive('shutdown');
+          const first = shutdown();
+          fixture.control.send('shutdown started', first === shutdown());
+          continue;
+        }
+        else if (kind === 'abort peer') {
+          // #1739: Retire the real peer while leaving IPC connected to expose late sends.
+          fixture.responses = [];
+          const send = process.send.bind(process);
+          process.send = (message, ...args) => {
+            if (message.kind === 'response') fixture.responses.push(message);
+            return send(message, ...args);
+          };
+          if (value === 'error') process.emit('error', Object.assign(new Error('read ECONNRESET'), {
+            code: 'ECONNRESET',
+          }));
+          else process.emit('disconnect');
+        }
+        else if (kind === 'switch') fixture.control.send('fixture result', await host.changeFolder(value));
+        else {
+          const result = await host.accept((runtime) => storeRequest(runtime, [kind, value]));
+          fixture.control.send('fixture result', result);
+        }
+        fixture.control.send('ack');
+      }
+    })();
+  `);
+  return source;
+}
+
+export function instrumentHostLifecycle() {
+  return {
+    name: 'host-lifecycle-fixture',
+    enforce: 'pre',
+    transform(this: void, source, id) {
+      if (id.endsWith('/src/control.ts')) {
+        return replace(source, 'outsideAccess = flag(false', 'outsideAccess = flag(true');
+      }
+      if (id.endsWith('/src/host/connect.ts')) {
+        return replace(source, 'child.unref();', `
+          child.unref();
+          if (process.env.PUNCHLIST_FIXTURE_PORT && process.send) {
+            process.send({ kind: 'host pid', value: child.pid });
+            child.once('exit', (code, signal) => process.send({ kind: 'host exit', value: { code, signal } }));
+          }
+        `);
+      }
+      if (!id.endsWith('/src/host/main.ts')) return;
+      return fixtureImports + instrumentShutdown(instrumentRequests(normalizeFixtureSource(source)));
+    },
+  } satisfies Plugin;
+}
+
+export async function buildFixture() {
+  mkdirSync('out', { recursive: true });
+  output = mkdtempSync(path.resolve('out/host-lifecycle-'));
+  const plugins = [instrumentHostLifecycle()];
+  await buildHost(output, plugins);
+  await build({
+    configFile: false, envDir: false, logLevel: 'warn', publicDir: false, plugins,
+    build: {
+      outDir: output, emptyOutDir: false, target: 'node22', ssr: 'src/host/connect.ts',
+      rollupOptions: { output: { entryFileNames: 'connect.mjs' } },
+    },
+  });
+}
+
+export function cleanFixture() {
+  if (output) rmSync(output, { recursive: true, force: true });
+}
+
+async function launchFixtureCaller(
+  options: ReturnType<typeof fixture>, time = base,
+  extra: NodeJS.ProcessEnv = {},
+) {
+  const server = createServer();
+  resources.push(() => { server.close(); });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const connected = once(server, 'connection');
+  const port = (server.address() as { port: number }).port;
+  const caller = fork(fixtureModule, [path.join(output, 'connect.mjs'), options.home], {
+    execArgv: [],
+    env: {
+      ...process.env, PUNCHLIST_FIXTURE_PORT: String(port), PUNCHLIST_FIXTURE_TIME: String(time),
+      PUNCHLIST_FIXTURE_SHARED: options.folder, ...extra,
+    },
+  });
+  const ipc = messages(caller, (message: object) => caller.send(message));
+  caller.on('message', ipc.receive);
+  const callerExit = once(caller, 'exit');
+  resources.push(async () => {
+    if (caller.exitCode === null && caller.signalCode === null) caller.kill('SIGKILL');
+    await callerExit;
+  });
+  return { server, connected, caller, ipc, callerExit };
+}
+
+export async function processHost(
+  options: ReturnType<typeof fixture>, time = base,
+  extra: NodeJS.ProcessEnv = {}, beforeHello?: (control: ReturnType<typeof socketMessages>) => Promise<void>,
+) {
+  const { server, connected, caller, ipc, callerExit } = await launchFixtureCaller(options, time, extra);
+  const hostExit = ipc.next('host exit');
+  const died = () => { throw new Error('Fixture host exited before opening its control channel'); };
+  const pid = await Promise.race([ipc.next('host pid'), callerExit.then(died)]) as number;
+  const [socket] = await Promise.race([connected, hostExit.then(died), callerExit.then(died)]) as [Socket];
+  const control = socketMessages(socket);
+  // #1739: events.once rejects on a reset; a force-killed host resets the connection on Windows
+  const eof = new Promise<void>((resolve) => { socket.once('close', () => resolve()); });
+  const endpoint = await ownershipEndpoint(options.install);
+  resources.push(async () => {
+    if (!socket.destroyed) {
+      try {
+        process.kill(pid, 'SIGKILL');
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
+      }
+      socket.destroy();
+      await eof;
+    }
+    if (process.platform !== 'win32') rmSync(path.dirname(endpoint), { recursive: true, force: true });
+  });
+  server.close();
+  await beforeHello?.(control);
+  const hello = await Promise.race([ipc.next('bootstrap'), callerExit.then(died)]);
+  expect(hello).toMatchObject({ ok: true });
+  const command = async (kind: string, value?: unknown) => {
+    control.send('command', { kind, value });
+    if (kind !== 'close') await control.next('ack');
+  };
+  return {
+    control, ipc, caller, callerExit, hostExit, eof, pid, command, hello,
+    async close() {
+      if (!socket.destroyed) {
+        control.send('release');
+        control.send('release before Store');
+        control.send('release cached');
+        control.send('release public');
+        await command('close');
+        await eof;
+      }
+      if (caller.exitCode === null && caller.signalCode === null) caller.kill();
+      await callerExit;
+    },
+  };
+}
+
+export async function seed(options: ReturnType<typeof fixture>) {
+  const backend = composeBackend(options.backendOptions(options.folder));
+  const local = windowLocal(nodeFolder(options.install.windowPath), () => undefined);
+  const store = new Store({ ...hostServices(backend), local });
+  try {
+    await store.boot();
+    resultValue(await store.dispatch(store.commandNamed('CreateDeal')!, { name: 'Journal fixture', folders: [] }));
+    const dealId = Object.keys(store.get().deals)[0];
+    resultValue(await store.dispatch(store.commandNamed('CreateQuestion')!, { dealId, text: 'Original' }));
+    const questionId = Object.keys(store.get().questions)[0];
+    return { dealId, questionId, field: 'text', value: 'Edited' };
+  } finally {
+    await store.quiesce();
+    store.closing();
+    store.dispose();
+    await backend.close();
+  }
+}
+
+export async function readDurable(options: ReturnType<typeof fixture>, questionId: string) {
+  const backend = composeBackend(options.backendOptions(options.folder));
+  try {
+    const question = resultValue(await backend.repo.get('question', questionId));
+    const journal = resultValue(await backend.repo.list('op'));
+    const edit = journal.find((entry) => (entry.envelope.data as Operation).command === 'EditQuestionField');
+    if (!question) throw new Error(`Fixture question ${questionId} was not found`);
+    const audit = resultValue(await backend.repo.audit(questionId));
+    const text = (question.envelope.data as Question).text;
+    return { text, edit, operation: edit?.envelope.data as Operation, audit };
+  } finally {
+    await backend.close();
+  }
+}
+
+export async function beginEdit(
+  host: Awaited<ReturnType<typeof processHost>>, input: Awaited<ReturnType<typeof seed>>, mode: string,
+) {
+  await host.command('load', input.dealId);
+  await host.control.next('fixture result');
+  await host.command('arm', mode);
+  host.ipc.send('command', { kind: 'edit', value: input, id: 'edit' });
+  await host.control.next('pending');
+}
+
+export async function undo(host: Awaited<ReturnType<typeof processHost>>, id: string) {
+  await host.command('undo', id);
+  expect(await host.control.next('fixture result')).toMatchObject({ ok: true });
+}
+
+export async function fixtureCall(host: Awaited<ReturnType<typeof processHost>>, kind: string, value?: unknown) {
+  await host.command(kind, value);
+  return resultValue(await host.control.next('fixture result'));
+}
+

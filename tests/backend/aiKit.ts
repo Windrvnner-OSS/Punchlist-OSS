@@ -6,6 +6,7 @@ import type { Folder } from '../../src/backend/logRepository';
 import { StandInService } from '../../src/backend/service';
 import { StoreKeeper, fromStoreName } from '../../src/backend/storeKeeper';
 import type { WordIndex } from '../../src/backend/wordIndex';
+import { Finding } from '../../src/domain/model';
 import type { Repository } from '../../src/ports';
 import { memRepo, type MemRepo } from '../adapters/memRepo';
 import { paths as roomPaths } from './fixtures/relecloudRoom';
@@ -326,13 +327,16 @@ export const tag = (c: Call, d: DocRecord) => {
 /** the stand-in fast agent flags these items (by id) as findings, or gaps, so the standard model settles them */
 export const flagIds = (ids: string[], kind: 'finding' | 'gap' = 'finding'): Flags =>
   (it) => (ids.includes(it.id) ? kind : undefined);
+export const fixtureQuote = 'Words from the document.';
+/** Supply a quote when a fixture tests the citation's place or surrounding workflow. */
+export const quoted = <T extends object>(place: T) => ({ ...place, quote: fixtureQuote });
 export const LOCKUP = (c: Call) => ({
   result: 'finding',
   title: 'Lock-up ratio differs between the credit agreement and the term sheet',
   workstream: 'Legal',
   body: ['The draft sets it at 1.25x. [1]', 'The term sheet has 1.30x. [2]'],
   next: 'Confirm with counsel which was agreed.',
-  sources: [{ doc: tag(c, FA), page: 14 }, { doc: tag(c, TS), page: 3 }],
+  sources: [quoted({ doc: tag(c, FA), page: 14 }), quoted({ doc: tag(c, TS), page: 3 })],
 });
 
 export const TWELVE: Checklist = {
@@ -355,3 +359,31 @@ export const twelve = (say: (n: number, c: Call) => object | undefined = () => u
     ...(say(numOf(it.text), c) ?? (numOf(it.text) === 1 ? LOCKUP(c) : OK(c))),
   })),
 });
+
+export const longFindingDetail = 'It is set at 1.25x. '.repeat(2_000);
+export const fittingFindingBody = ['The draft sets it at 1.25x. [1]'];
+export const lockupChecklist: Checklist = {
+  broad: [{ id: 'x1', text: 'The lock-up ratio is agreed' }],
+  product: [],
+  sector: [],
+};
+
+export const findingsWith = (call: Call, body: string[]) => ({
+  items: itemsIn(call).map((item) => ({
+    id: item.tag,
+    result: 'finding',
+    title: 'The lock-up ratio is open',
+    workstream: 'Legal',
+    body,
+    next: '',
+    sources: [{ doc: tag(call, FA), page: 14 }],
+  })),
+});
+
+export const storedFindings = async (repo: Repository) =>
+  val(await repo.list('finding', 'd1')).map((line) => Finding.parse({
+    ...(line.envelope.data as object),
+    rev: line.rev,
+    // The fixture's short deal ID is replaced with one the schema accepts.
+    dealId: 'd_01HZZZZZZZZZZZZZZZZ0000000',
+  }));

@@ -2,6 +2,7 @@
 // "Draft from documents" is offered with part of a response typed, and the draft keeps those words; the draft goes under
 // the box, so both are in sight; "Use as response" asks before it replaces the text, and Undo puts the text back; Draft all
 // leaves a question whose typed text is not saved alone (decisions.md, Q&A).
+import { savedCount, waitForNoSavedChange, waitForSavedRecord } from './savedState.mjs';
 import { launchChrome } from './chrome.mjs';
 import { openOnFindings } from './landing.mjs';
 const URL = `http://127.0.0.1:${process.env.PUNCHLIST_PORT || 4178}/`;
@@ -27,10 +28,21 @@ const open = async (id) => {
     return state.ui.selectedQuestion === id && !!panel?.querySelector('[aria-label="Response"], .draft');
   }, id);
 };
-const responseSaved = (id, text) => page.waitForFunction(({ id, text }) => {
-  const field = document.querySelector('.qpanel [aria-label="Response"]');
-  return store.get().questions[id].response === text && field?.value === text;
-}, { id, text });
+const savedResponse = (id, response, after) => waitForSavedRecord(page, 'question', id, { response }, after);
+const responseSaved = async (id, text) => {
+  await savedResponse(id, text);
+  await page.waitForFunction(({ id, text }) => {
+    const field = document.querySelector('.qpanel [aria-label="Response"]');
+    return store.get().questions[id].response === text && field?.value === text;
+  }, { id, text });
+};
+const clearToasts = () => page.evaluate(() => {
+  for (const toast of store.get().ui.toasts) store.dismissToast(toast.id);
+});
+const refusedUse = async (id, before, message) => {
+  await page.locator('#toast').filter({ hasText: message }).waitFor();
+  await waitForNoSavedChange(page, 'question', id, before, 600);
+};
 const panel = () => page.evaluate(() => ({ draftBtn: !!document.querySelector('#q-draft'),
   box: document.querySelector('.qpanel [aria-label="Response"]')?.value ?? null,
   draftShown: !!document.querySelector('.qpanel .draft'),
@@ -47,9 +59,17 @@ const a = await qid(1), b = await qid(4), c = await qid(7);
 const typed = 'The sponsor confirms 1.25x, per the signed term sheet';
 
 { // "Draft from documents" stays while the box holds text, so part of an answer can be drafted on
-  await open(c); const before = await panel();
-  await page.focus('.qpanel [aria-label="Response"]'); await page.keyboard.type('Th', { delay: 0 }); const typing = await panel();
-  await page.keyboard.press('Backspace'); await page.keyboard.press('Backspace'); await page.waitForTimeout(800); const cleared = await panel();
+  await open(c);
+  const before = await panel();
+  await page.focus('.qpanel [aria-label="Response"]');
+  await page.keyboard.type('Th', { delay: 0 });
+  const typing = await panel();
+  // Save the intermediate text so an old empty record cannot satisfy the clear below.
+  await savedResponse(c, 'Th');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.press('Backspace');
+  await savedResponse(c, '');
+  const cleared = await panel();
   say('Draft from Documents is offered with the box empty or holding text', before.draftBtn && typing.draftBtn
     && cleared.draftBtn && cleared.box === '', JSON.stringify({ before, typing, cleared }));
 }
@@ -165,7 +185,10 @@ const h = await qid(1981); const start = 'The sponsor confirms';
 const shown = (id) => page.evaluate((id) => store.get().questions[id], id);
 
 { // part of an answer typed and saved: the draft, from the documents alone, goes under the box
-  await open(h); await page.focus('.qpanel [aria-label="Response"]'); await page.keyboard.type(start, { delay: 0 }); await page.waitForTimeout(900);
+  await open(h);
+  await page.focus('.qpanel [aria-label="Response"]');
+  await page.keyboard.type(start, { delay: 0 });
+  await savedResponse(h, start);
   await page.click('#q-draft');
   await page.waitForFunction((h) => ['found', 'none', 'failed'].includes(store.get().questions[h].draft?.status), h, { timeout: 8000 }); await page.waitForTimeout(150);
   const p = await panel(); const q = await shown(h);
@@ -186,18 +209,28 @@ const shown = (id) => page.evaluate((id) => store.get().questions[id], id);
 
 { // confirmed, the draft replaces the text; Undo brings the text and the draft back
   const draft = (await shown(h)).draft.text;
-  await page.click('.qpanel .qlbl2 button:has-text("Use as response")'); await page.click('#q-use-confirm'); await page.waitForTimeout(400);
+  await page.click('.qpanel .qlbl2 button:has-text("Use as response")');
+  await page.click('#q-use-confirm');
+  await waitForSavedRecord(page, 'question', h, { response: draft, status: 'answered' });
+  // the toast is read once it says the draft replaced the text, not while an earlier toast is still showing
+  const toastSaysReplaced = () => /replaced/.test(document.querySelector('#toast')?.textContent ?? '');
+  await page.waitForFunction(toastSaysReplaced, null, { timeout: 5000 }).catch(() => undefined);
   const used = await shown(h); const toast = await page.textContent('#toast');
   const usedMark = await page.evaluate((h) => !!document.querySelector(`.md .li[data-q="${h}"] .rs .aim`), h);
-  await page.click('#toast button:has-text("Undo")'); await page.waitForTimeout(500);
+  await page.click('#toast button:has-text("Undo")');
+  await waitForSavedRecord(page, 'question', h, { response: start, status: 'open', 'draft.status': 'found' });
   const back = await shown(h); const p = await panel();
   say('confirmed, the draft is the response; Undo puts the typed words and the draft back', used.response === draft && used.status === 'answered' && /replaced/.test(toast) && usedMark && back.response === start && back.status === 'open' && back.draft?.status === 'found' && p.box === start && p.under, JSON.stringify({ used: used.response, toast, back: back.response, p }));
 }
 
 { // text that cannot be saved is never replaced: the draft waits, and the text stays
+  await clearToasts();
   await refuse();
   await page.focus('.qpanel [aria-label="Response"]'); await page.keyboard.press('End'); await page.keyboard.type(' 1.25x', { delay: 0 });
-  await page.click('.qpanel .qlbl2 button:has-text("Use as response")'); await page.click('#q-use-confirm'); await page.waitForTimeout(600);
+  await page.click('.qpanel .qlbl2 button:has-text("Use as response")');
+  const before = await savedCount(page, 'question', h);
+  await page.click('#q-use-confirm');
+  await refusedUse(h, before, 'couldn’t be saved');
   const q = await shown(h); const p = await panel(); const toast = await page.evaluate(() => document.querySelector('#toast')?.textContent ?? '');
   say('Use as Response over text that cannot be saved changes nothing, and says so', q.response === start
     && q.draft?.status === 'found' && p.box === start + ' 1.25x' && p.under && /couldn’t be saved/.test(toast),
@@ -206,12 +239,19 @@ const shown = (id) => page.evaluate((id) => store.get().questions[id], id);
 }
 
 { // a coworker's change that synced in while the person typed is never written over by Use as response
+  await clearToasts();
   const k = await qid(1978); await open(k);
-  await page.focus('.qpanel [aria-label="Response"]'); await page.keyboard.type('Base', { delay: 0 }); await page.waitForTimeout(900);
+  await page.focus('.qpanel [aria-label="Response"]');
+  await page.keyboard.type('Base', { delay: 0 });
+  await savedResponse(k, 'Base');
   await page.click('#q-draft'); await page.waitForFunction((k) => store.get().questions[k].draft?.status === 'found', k, { timeout: 8000 });
   await page.focus('.qpanel [aria-label="Response"]'); await page.keyboard.press('End'); await page.keyboard.type(' mine', { delay: 0 });
-  await page.evaluate((k) => __peer.change(k, { response: 'Coworker answer' }, { by: 'jdoe', from: 'PC B' }), k); await page.waitForTimeout(900);
-  await page.click('.qpanel .qlbl2 button:has-text("Use as response")'); await page.click('#q-use-confirm'); await page.waitForTimeout(600);
+  await page.evaluate((id) => __peer.change(id, { response: 'Coworker answer' }, { by: 'jdoe', from: 'PC B' }), k);
+  await savedResponse(k, 'Coworker answer');
+  await page.click('.qpanel .qlbl2 button:has-text("Use as response")');
+  const before = await savedCount(page, 'question', k);
+  await page.click('#q-use-confirm');
+  await refusedUse(k, before, 'changed elsewhere');
   const q = await shown(k); const p = await panel(); const toast = await page.evaluate(() => document.querySelector('#toast')?.textContent ?? '');
   say('Use as Response never writes over a change made elsewhere meanwhile', q.response === 'Coworker answer'
     && q.draft?.status === 'found' && p.box === 'Base mine' && /changed elsewhere/.test(toast),
@@ -219,13 +259,29 @@ const shown = (id) => page.evaluate((id) => store.get().questions[id], id);
 }
 
 { // a change made elsewhere and put back while the person typed is caught by the box, and Use as response respects it
+  await clearToasts();
   const k = await qid(1972); await open(k);
-  await page.focus('.qpanel [aria-label="Response"]'); await page.keyboard.type('Base', { delay: 0 }); await page.waitForTimeout(900);
+  await page.focus('.qpanel [aria-label="Response"]');
+  await page.keyboard.type('Base', { delay: 0 });
+  await savedResponse(k, 'Base');
   await page.click('#q-draft'); await page.waitForFunction((k) => store.get().questions[k].draft?.status === 'found', k, { timeout: 8000 });
   await page.focus('.qpanel [aria-label="Response"]'); await page.keyboard.press('End'); await page.keyboard.type(' mine', { delay: 0 });
-  await page.evaluate((k) => { __peer.change(k, { response: 'Coworker answer' }, { by: 'jdoe', from: 'PC B' }); __peer.change(k, { response: 'Base' }, { by: 'jdoe', from: 'PC B' }); }, k); await page.waitForTimeout(900);
+  const beforePeer = await savedCount(page, 'question', k);
+  await page.evaluate((id) => Promise.all([
+    __peer.change(id, { response: 'Coworker answer' }, { by: 'jdoe', from: 'PC B' }),
+    __peer.change(id, { response: 'Base' }, { by: 'jdoe', from: 'PC B' }),
+  ]), k);
+  await savedResponse(k, 'Base', beforePeer + 1);
   const asks = await page.evaluate(() => /Changed elsewhere/.test(document.querySelector('.qpanel .qright')?.textContent ?? ''));
-  await page.click('.qpanel .qlbl2 button:has-text("Use as response")'); await page.click('#q-use-confirm'); await page.waitForTimeout(600);
+  await page.click('.qpanel .qlbl2 button:has-text("Use as response")');
+  const before = await savedCount(page, 'question', k);
+  await page.click('#q-use-confirm');
+  if (asks) {
+    await refusedUse(k, before, 'changed elsewhere');
+  } else {
+    // Let any write finish before reading the outcome when no conflict was shown.
+    await page.waitForTimeout(600);
+  }
   const q = await shown(k); const p = await panel(); const toast = await page.evaluate(() => document.querySelector('#toast')?.textContent ?? '');
   say('a change put back elsewhere is not written over by Use as Response', !asks
     || (q.response === 'Base' && q.draft?.status === 'found' && p.box === 'Base mine'
@@ -233,13 +289,24 @@ const shown = (id) => page.evaluate((id) => store.get().questions[id], id);
 }
 
 { // a coworker's change that syncs in while the confirm is waiting takes the ask back, and is never replaced
+  await clearToasts();
   const k = await qid(1969); await open(k);
-  await page.focus('.qpanel [aria-label="Response"]'); await page.keyboard.type('Base', { delay: 0 }); await page.waitForTimeout(900);
+  await page.focus('.qpanel [aria-label="Response"]');
+  await page.keyboard.type('Base', { delay: 0 });
+  await savedResponse(k, 'Base');
   await page.click('#q-draft'); await page.waitForFunction((k) => store.get().questions[k].draft?.status === 'found', k, { timeout: 8000 });
   await page.click('.qpanel .qlbl2 button:has-text("Use as response")'); await page.waitForSelector('#q-use-confirm');
-  await page.evaluate((k) => __peer.change(k, { response: 'Coworker answer' }, { by: 'jdoe', from: 'PC B' }), k); await page.waitForTimeout(600);
+  await page.evaluate((id) => __peer.change(id, { response: 'Coworker answer' }, { by: 'jdoe', from: 'PC B' }), k);
+  await savedResponse(k, 'Coworker answer');
+  const before = await savedCount(page, 'question', k);
+  await waitForNoSavedChange(page, 'question', k, before, 600);
   const still = await page.locator('#q-use-confirm').count();
-  if (still) { await page.click('#q-use-confirm'); await page.waitForTimeout(600); }
+  if (still) {
+    await page.click('#q-use-confirm');
+    await refusedUse(k, before, 'changed elsewhere');
+  } else {
+    await waitForNoSavedChange(page, 'question', k, before, 600);
+  }
   const q = await shown(k);
   say('a coworker\'s answer that syncs in while the confirm waits is never replaced', q.response === 'Coworker answer' && q.draft?.status === 'found', JSON.stringify({ still, response: q.response, status: q.status }));
 }

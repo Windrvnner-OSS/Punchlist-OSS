@@ -2,6 +2,7 @@
 // A list brought in is read by the model whole, in one call; a request the service refuses as too long, or a reply cut
 // off, is asked again in halves. These check that the model's line numbers and ranges come back as the right lines.
 import { describe, it, expect } from 'vitest';
+import { dealList } from './dealList';
 import { setup, val, Mem, type Call } from './reviewKit';
 import { TOO_LONG_REPLY, TOO_LONG_ASK } from '../../src/backend/limits';
 
@@ -13,7 +14,7 @@ describe('reading a list in, whole, in one call', () => {
     return handle ? [Number(handle[1])] : [];
   });
   const handles = (ns: number[]) => ns.map((n) => `L${n}`);
-  const many = Array.from({ length: 2000 }, (_, i) => `1.${i + 2} Item ${i + 2} is in place`);
+  const many = dealList().items.slice(0, 2000);
   const list = ['1. Site', '', '1.1 Title report', 'Page 2 of 6', ...many];
   const pc = { shared: new Mem(), installId: 'pc' };
   /** a model that replies to the list read with `reply`, and to nothing else */
@@ -24,6 +25,8 @@ describe('reading a list in, whole, in one call', () => {
     const calls = s.calls.filter(isRead);
     expect(calls.map((c) => c.model)).toEqual(['standard']);
     expect(shown(calls[0])).toEqual(list.flatMap((l, i) => (l.trim() ? [i + 1] : [])));
+    const fence = /^BEGIN DOCUMENT TEXT (\S+)\n([\s\S]+?)\nEND DOCUMENT TEXT \1$/m.exec(calls[0].prompt);
+    expect(fence?.[2]).toEqual(list.flatMap((line, index) => line ? [`[L${index + 1}] ${line}`] : []).join('\n'));
     expect(calls[0].prompt).not.toContain('context only');
     expect(out.lines.length).toBe(2003);
     expect(out.cells).toBeUndefined();
