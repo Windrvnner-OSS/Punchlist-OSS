@@ -95,7 +95,7 @@ it('keeps the target lists separate from the 100 arrivals and counts both in usa
   );
   const sent = cached.calls.reduce((sum, call) => sum + call.shared!.length + call.prompt.length, 0);
   expect(cached.sent).toBe(sent);
-  expect(joined.sent).toBe(sent);
+  expect(joined.sent).toBe(sent + 2 * cached.calls.length);   // the joined text adds a blank line
   expect(cached.pass).toEqual(joined.pass);
   expect(cached.pass.marked).toEqual([findings[0]]);
 }, 60_000);

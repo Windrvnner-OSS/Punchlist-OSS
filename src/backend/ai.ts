@@ -862,12 +862,13 @@ export function nodeAi(o: AiOptions) {
     return retried(async () => {
       spend(b);
       const asked = withDataRule(tries.prompted(input));
+      const sent = withJoinedShared(asked, o.service.cachesPrefix === true);
       let reply = '';
       try {
-        reply = await o.service.complete(withJoinedShared(asked, o.service.cachesPrefix === true));
+        reply = await o.service.complete(sent);
         return reply;
       } finally {
-        count(kind, asked, String(reply ?? ''));
+        count(kind, sent, String(reply ?? ''));
       }
     }, async (r) => {
       const text = String(r ?? '');
