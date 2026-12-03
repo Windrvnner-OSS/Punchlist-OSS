@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { render } from 'preact';
 import './keptTextSession';
 import type { Store } from '../../src/app/store';
@@ -19,8 +19,13 @@ const source = (quoteUnconfirmed?: true) => ({
   quote: 'The margin is 3.5%.',
   ...(quoteUnconfirmed ? { quoteUnconfirmed } : {}),
 });
+const shownHosts: HTMLElement[] = [];
+afterEach(() => {
+  for (const host of shownHosts.splice(0)) render(null, host);
+});
 const shown = (text: string, sources: ReturnType<typeof source>[]) => {
   const host = document.createElement('div');
+  shownHosts.push(host);
   render(<StoreContext.Provider value={store}><Cited text={text} sources={sources} /></StoreContext.Provider>, host);
   return host;
 };
