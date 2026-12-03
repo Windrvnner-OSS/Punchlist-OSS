@@ -40,6 +40,7 @@ import { libreOfficeSheets } from '../../src/backend/spreadsheets';
 import { hasOffice, soffice } from './officePrerequisites';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { scaleMemoInput } from '../fixtures/memoScale';
+import { paths as roomPaths } from './fixtures/relecloudRoom';
 import type { DocRecord } from '../../src/backend/documents';
 import type { Folder } from '../../src/backend/logRepository';
 import { signedOut } from '../../src/backend/signInToken';
@@ -243,6 +244,12 @@ const val = <T,>(r: { ok: boolean; value?: T }) => { expect(r.ok).toBe(true); re
 const ask = (message: string, extra: object = {}) => ({ dealId: 'd1', message, history: [], model: 'thorough', ...extra });
 async function deal(repo: Repository, id = 'd1', name = 'Project Proseware') { val(await repo.transaction({ writes: [{ kind: 'deal', id, data: { id, name }, expectedRev: null }], index: { dealId: '_', add: [{ kind: 'deal', id }] } })); }
 async function finding(repo: Repository, id: string, title: string, extra: object = {}) { val(await repo.transaction({ writes: [{ kind: 'finding', id, data: { id, dealId: 'd1', title, workstream: 'Legal', status: 'open', body: ['As written. [1]'], sources: [], ...extra }, expectedRev: null }], index: { dealId: 'd1', add: [{ kind: 'finding', id }] } })); }
+
+function searchRoomFiller(count: number): DocRecord[] {
+  const searchTerms = /permit|expiry|ELT|equipment|lease|transfer|export|license|terms|PPA|power|purchase/i;
+  return roomPaths.filter((path) => !searchTerms.test(path)).slice(0, count)
+    .map((rel, i) => doc(100 + i, path.basename(rel), { rel }));
+}
 
 describe('answers', () => {
   it('takes pasted questions in a deal with no documents indexed, and says so when a question needs documents', async () => {
@@ -486,6 +493,58 @@ describe('answers', () => {
     val(await two.ai.answer(ask('lock-up and hedging')));
     expect(readOrder(two.calls[0])).toHaveLength(2);
     expect(two.turns[1].prompt).toContain('Page 1 of 2. Ask for page 2 for more.');
+  });
+
+  it.each(['chat', 'folder'])('%s searches break equal document scores by path', async (route) => {
+    const earlier = doc(20, 'A permit.pdf', { rel: 'Permits/A permit.pdf' });
+    const later = doc(21, 'Z permit.pdf', { rel: 'Permits/Z permit.pdf' });
+    const stronger = doc(22, 'B permit expiry.pdf', { rel: 'Permits/B permit expiry.pdf' });
+    const filler = searchRoomFiller(597);
+    const query = 'permit expiry';
+    const reply = { text: 'Done.', sources: [] };
+    const s = setup(() => reply, { d1: [later, earlier, stronger, ...filler] }, {
+      coreFor: () => [later.docId],
+      turn: (c) => {
+        if (!isFirstTurn(c)) return reply;
+        return route === 'chat' ? searchFor(query) : { tool: 'folder', folder: 'Permits', lookFor: query };
+      },
+    });
+    val(await s.ai.answer(ask(query)));
+    expect(readOrder(s.calls[0])).toEqual([
+      'vdr/Permits/B permit expiry.pdf',
+      'vdr/Permits/A permit.pdf',
+      'vdr/Permits/Z permit.pdf',
+    ]);
+  });
+
+  it('searches with built-in and deal short names on a cold deal and after a rename', async () => {
+    const definition = doc(20, 'ELT - Export License Terms.pdf');
+    const recs = { d1: [
+      definition,
+      doc(21, 'Export License Terms.pdf'),
+      doc(22, 'Equipment Lease Transfer.pdf'),
+      doc(23, 'Power Purchase Agreement.pdf'),
+      doc(24, 'PPA - Project Planning Approval.pdf'),
+      doc(25, 'Project Planning Approval.pdf'),
+      ...searchRoomFiller(594),
+    ] };
+    let query = 'ELT';
+    const s = searching(() => ({ text: 'Done.', sources: [] }), () => query, recs, { coreFor: () => [] });
+    val(await s.ai.answer(ask(query)));
+    expect(readOrder(s.calls.at(-1)!)).toContain('vdr/Export License Terms.pdf');
+    expect(readOrder(s.calls.at(-1)!)).not.toContain('vdr/Equipment Lease Transfer.pdf');
+
+    query = 'PPA';
+    val(await s.ai.answer(ask(query)));
+    expect(readOrder(s.calls.at(-1)!)).toContain('vdr/Power Purchase Agreement.pdf');
+    expect(readOrder(s.calls.at(-1)!)).not.toContain('vdr/Project Planning Approval.pdf');
+
+    const name = 'ELT - Equipment Lease Transfer.pdf';
+    recs.d1[0] = { ...definition, name, rel: name };
+    query = 'ELT';
+    val(await s.ai.answer(ask(query)));
+    expect(readOrder(s.calls.at(-1)!)).toContain('vdr/Equipment Lease Transfer.pdf');
+    expect(readOrder(s.calls.at(-1)!)).not.toContain('vdr/Export License Terms.pdf');
   });
 
   it('a clause number, a page for a spreadsheet, or a cell for a PDF is not a citation', async () => {
