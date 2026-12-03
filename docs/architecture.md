@@ -91,12 +91,15 @@ updates to the next animation frame (#359).
   `PreviewChecklistImport`/`ApplyChecklistImport` and `PreviewUnresolved`/`ApplyUnresolved`. A preview writes no
   operation and returns what would change. The three file previews accept a path. `ApplyQaImport` takes the
   reviewed rows and can check their source path against other deals' logs. `KeepImportedLog` uses the reviewed
-  worksheet and cells to associate the file with its deal. Each other apply takes back what its preview returned.
+  worksheet and cells to associate the file with its deal. `ReadChecklistImport` and `ReviewChecklistImport` offer
+  a checklist reading and a review that includes selected omissions, or that prepares a worksheet's manually
+  chosen columns. Apply takes the data from the corresponding
+  preview or review.
   An apply returns what it wrote with the id of its operation for **Undo**, or, for
   `ApplyChecklistImport`, the ids of its operations, which `UndoChecklistImport` takes back together through the
   window's own `undoBringIn`. An append leaves out a row that repeats a question (same text and sender): the
   preview lists it under `duplicates`, `ApplyQaImport` lists it under `leftOut`, and an `accepted` entry for its line
-  adds it (#1676). None of the nine import actions is marked as confirming; they leave confirmation to the caller. An
+  adds it (#1676). None of the eleven import actions is marked as confirming; they leave confirmation to the caller. An
   action has the same name, description, input schema and `confirms` as a command, and a `run(store, input)` that
   returns its result as data.
   `ACTIONS` (`src/app/actions/all.ts`) lists them, and `CATALOG` (`src/app/catalog.ts`) is the commands and actions
@@ -360,6 +363,14 @@ A deal's checklist is made up of its own item records, linked to the findings an
   **Undo** for all of them. The import session rebinds section metadata and refreshes recalled approvals.
   The retained review keeps checks inactive when a service failure leaves suggestions or matches unavailable. A
   check returns only when the same row offers the same wording or all the same duplicate matches.
+  `ReadChecklistImport` captures pasted or extracted file text and the model classifications as JSON. It makes its
+  model calls before a destination is supplied. `ReviewChecklistImport` replays the captured reading with selected
+  one-based omitted line numbers (or prepares a worksheet's chosen columns), then checks the resulting items for repeats and wording. Both actions write no
+  operations. `ApplyChecklistImport` takes the review's items and suggestions, zero-based removal and wording
+  positions, and reviewed list revisions. The review includes General's revision when it returns a General match.
+  The window shares the read worker, uses the review action for fresh reviews, and uses the apply action with the
+  revisions required for its checked removals. Worksheet readings capture their original columns and rows. For
+  manual column mapping, the review action uses the chosen columns to prepare items in code without a model read.
 - **An issues list** is attached or pasted as text, and read through `src/app/issuesList.ts`. The model reads the
   file once, then proposes titles and matches (`issuesList` in `src/backend/ai.ts`). The preview and import command
   resolve the same matches through `src/app/issuesListJoins.ts`.
