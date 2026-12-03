@@ -38,7 +38,11 @@ for (const scheme of ['dark', 'light']) {
   say(`${scheme}:a-new-page-takes-the-focus`, afterNav === '#view' && nextStop, JSON.stringify({ afterNav, nextStop }));
   // ---- search: a second Ctrl K takes the cursor out of search and back to where it was ------------------------------------
   const wasAt = await page.evaluate(() => { window.__was = document.activeElement; return document.activeElement !== document.body; });
-  await page.keyboard.press('Control+k'); const kIn = await active(page); await page.keyboard.press('Control+k'); await page.waitForTimeout(80);
+  await page.keyboard.press('Control+k');
+  await page.waitForSelector('#pal-in:focus', { timeout: 15000 }).catch(() => {});
+  const kIn = await active(page);
+  await page.keyboard.press('Control+k');
+  await page.waitForTimeout(80);
   const kBack = await page.evaluate(() => document.activeElement === window.__was);
   say(`${scheme}:a-second-ctrl-k-gives-the-focus-back`, wasAt && kIn === '#pal-in' && kBack, JSON.stringify({ wasAt, kIn, kBack, now: await active(page) }));
 

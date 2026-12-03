@@ -26,8 +26,10 @@ const waitCount = (page, text) => page.waitForFunction(
 
 {
   const { ctx, page } = await openSource(browser, { bytes: THREE, quote: 'Cash sweep' });
-  await openDocumentFind(page);
-  say('Ctrl F opens find with the cursor in its field', await page.locator('#doc-find:focus').count() === 1);
+  await page.keyboard.press('Control+f');
+  await page.waitForSelector('.docfind #doc-find');
+  const focused = await page.waitForSelector('#doc-find:focus', { timeout: 15000 }).then(() => true, () => false);
+  say('Ctrl F opens find with the cursor in its field', focused);
   await page.keyboard.type('cash');
   await waitCount(page, '1 of 3');
   say('every page is searched: three matches, the first on the page shown', (await count(page)) === '1 of 3');
@@ -93,7 +95,7 @@ const waitCount = (page, text) => page.waitForFunction(
     const box = document.querySelector('.docbody').getBoundingClientRect();
     const mark = [...(CSS.highlights.get('found-now') ?? [])][0]?.getBoundingClientRect();
     return !!mark && mark.top >= box.top && mark.bottom <= box.bottom;
-  }, null, { timeout: 15000 }).catch(() => {});
+  }, null, { timeout: 3000 }).catch(() => {});
   say('Enter on the only match brings it back into view after the page was scrolled away',
     away.scrollable && !away.inside && (await visible()).inside, JSON.stringify(away));
   await ctx.close();
