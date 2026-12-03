@@ -3,11 +3,12 @@
  * what was kept (#381). The storage itself is in keptImports.ts.
  */
 import type { ImportTable } from './transfer';
+import type { Result } from '../domain/result';
 import type { ListReading } from '../domain/listRead';
 import type { ChecklistMapping } from '../domain/checklistImport';
 import { LAYERS, type Layer } from '../domain/checklist';
-import { keptImport, keepImport } from './keptImports';
-import type { Asked, Review } from './checklistImport';
+import { dropImport, keptImport, keepImport } from './keptImports';
+import type { Asked, BringInResult, Review } from './checklistImport';
 import type { ChecklistText } from './listRead';
 
 /** Every choice and check mark, kept beside the list */
@@ -60,36 +61,9 @@ function isChecklistKept(value: unknown): value is ChecklistKept {
   const kept = value as ChecklistKept | undefined;
   if (!kept || typeof kept !== 'object') return false;
   if (kept.paste !== undefined && typeof kept.paste !== 'string') return false;
-  if (kept.text && !Array.isArray(kept.text.lines)) return false;
-  if (kept.reads && !(kept.reads instanceof Map) && !(kept.reads.reads instanceof Map)) return false;
+  if (kept.text && (typeof kept.text.raw !== 'string' || !Array.isArray(kept.text.lines))) return false;
+  if (kept.reads && !(kept.reads.reads instanceof Map)) return false;
   return isKeptTable(kept.table) && isKeptReview(kept.review) && isKeptChoices(kept.choices);
-}
-
-/**
- * A kept import from before a reading carried its table's columns holds its lines' readings as a bare Map by line
- * number. A text's lines are shown with that Map as the reading. A table's rows, and the lines of text pasted from a
- * spreadsheet (cells joined with " | "), cannot be worded without the columns the reading named, so the reading is
- * dropped and the list is read again, keeping its pasted text, table and choices, and no row is silently left out
- * (#1073).
- */
-function inCurrentShape(kept: ChecklistKept): ChecklistKept {
-  const marked = withCellRows(kept);
-  const old: unknown = marked.reads;
-  if (!(old instanceof Map)) return marked;
-  const hasCells = marked.table || marked.text?.lines.some((line) => line.includes(' | '));
-  return hasCells ? { ...marked, reads: null } : { ...marked, reads: { reads: old } };
-}
-
-/**
- * A kept text from before the app marked the lines it built from cells (`cellRows`) took those lines to be the ones
- * that hold " | "; that is the one place a line is taken for a row of cells by its characters, for what was kept then
- * (#1227).
- */
-function withCellRows(kept: ChecklistKept): ChecklistKept {
-  const text = kept.text;
-  if (!text || text.cellRows) return kept;
-  const cellRows = text.lines.flatMap((line, i) => (line.includes(' | ') ? [i + 1] : []));
-  return { ...kept, text: { ...text, cellRows } };
 }
 
 /**
@@ -99,7 +73,7 @@ function withCellRows(kept: ChecklistKept): ChecklistKept {
 export function readKeptChecklist(key: string, fresh: boolean): { left: ChecklistKept | null; unreadable: boolean } {
   const kept = fresh ? undefined : keptImport(key);
   const readable = isChecklistKept(kept);
-  return { left: readable ? inCurrentShape(kept) : null, unreadable: kept !== undefined && !readable };
+  return { left: readable ? kept : null, unreadable: kept !== undefined && !readable };
 }
 
 /**
@@ -126,4 +100,31 @@ function keepPasteAlone(key: string, paste: string, setAside: boolean): boolean 
   }
   if (paste.trim() || keptImport(key)?.paste) keepImport(key, { paste });
   return false;
+}
+
+export function initialChoices(initial: { layer?: Layer; name?: string }, reword: boolean): ChecklistChoices {
+  return {
+    layer: initial.layer ?? 'broad', name: initial.name ?? '', mapping: { item: null, section: null, subsection: null },
+    askReword: reword, askSame: true, shown: false, askedFor: '', byColumns: false, readFailed: '',
+    bringIn: new Set(), useReword: new Set(), remove: new Set(),
+  };
+}
+
+export async function submitChecklist(
+  importKey: string, apply: () => Promise<Result<BringInResult>>,
+) {
+  const kept = keptImport(importKey);
+  // The draft stays kept until the list is written, so a reload or a failure mid-write loses nothing (#931).
+  // Kept after a write, it is offered again; bringing in the same list again writes nothing.
+  const result = await apply();
+  if (result.ok && kept && keptUnchanged(kept, keptImport(importKey))) dropImport(importKey);
+  return result;
+}
+
+/** Whether the kept draft is as it was: one written while the list was brought in is newer, and stays (#931). */
+function keptUnchanged(before: Readonly<Record<string, unknown>>, now: Readonly<Record<string, unknown>> | undefined) {
+  if (!now) return false;
+  const parts = Object.keys(before);
+  const same = (part: string) => part in now && Object.is(before[part], now[part]);
+  return parts.length === Object.keys(now).length && parts.every(same);
 }

@@ -2,8 +2,8 @@
 import { expect, it, vi } from 'vitest';
 import { MemoryKeptImports } from '../../src/adapters/keptImports';
 import {
-  checklistReviewCounts, checklistReviewSession, checklistSelection, checklistShelf, checklistWordingChoices,
-  listTarget, submitChecklist, type ChecklistReviewChange,
+  bringInReviewed, checklistReviewCounts, checklistReviewSession, checklistSelection, checklistShelf,
+  checklistWordingChoices, listTarget, reviewChecklistPlan, submitChecklist, type ChecklistReviewChange,
 } from '../../src/app/checklistImport';
 import { importKey, initializeKeptImports, keptImport, keptImportsReady, saveImport } from '../../src/app/keptImports';
 import {
@@ -102,7 +102,7 @@ it('ties out, reviews, and brings in a pasted portfolio checklist without a comp
     const show = vi.fn<(change: ChecklistReviewChange) => void>();
     const plan = session.plan(prepared.items, target, OPTIONS, null, '')!;
     expect(plan.needsCall).toBe(true);
-    await session.next(plan, show);
+    await session.next(plan, show, reviewChecklistPlan.bind(null, store));
     const { review } = shownReview(show.mock.lastCall?.[0], 'fresh');
     expect(checklistReviewCounts(review)).toEqual({ suggestions: 2, duplicates: 1, missed: 1 });
     expect(review.pairs).toEqual([{ a: 0, b: 2_376, inAgainst: false, why: 'Worded the same' }]);
@@ -134,7 +134,7 @@ it('ties out, reviews, and brings in a pasted portfolio checklist without a comp
     initializeKeptImports(port);
     await keptImportsReady;
     expect(keptImport(key)?.choices).toEqual({ remove, useReword });
-    value(await submitChecklist(store, key, target, selected.items, ''));
+    value(await submitChecklist(key, () => bringInReviewed(store, target, selected.items, '')));
     expect(store.get().firmList[listId('broad', '')].items).toEqual(selected.items);
     expect(checklistShelf(store.get()).totals).toEqual({ lists: 1, items: 2_376, general: true, others: 0 });
     expect(keptImport(key)).toBeUndefined();
@@ -176,12 +176,13 @@ it('re-reads a portfolio spreadsheet by hand after the model fails, preserving i
     const session = checklistReviewSession(store, checklistRequests(), REVIEW_EVENTS);
     const show = vi.fn<(change: ChecklistReviewChange) => void>();
     const plan = session.plan(prepared.items, target, options, null, '')!;
-    await session.next(plan, show);
+    await session.next(plan, show, reviewChecklistPlan.bind(null, store));
     const { review } = shownReview(show.mock.lastCall?.[0], 'fresh');
     expect(review.pairs).toEqual([{ a: 0, b: 2_376, inAgainst: false, why: 'Worded the same' }]);
     const selected = checklistSelection(review, new Set([2_376]), new Set());
     expect(selected.counts).toEqual({ items: 2_376, reworded: 0, removed: 1 });
-    value(await submitChecklist(store, importKey.checklist(), target, selected.items, table.name));
+    const apply = () => bringInReviewed(store, target, selected.items, table.name);
+    value(await submitChecklist(importKey.checklist(), apply));
     const saved = store.get().firmList[listId('technology', 'Renewables')];
     expect(saved).toMatchObject({ file: table.name, items: selected.items });
     expect(checklistShelf(store.get()).totals).toEqual({ lists: 1, items: 2_376, general: false, others: 1 });
@@ -296,7 +297,7 @@ it('holds Next, duplicates and wording while a worksheet read runs, whatever els
     const read = rereadChecklistTable(store, requests, table, { sheet: 'Supplement' }, false, events);
     requests.newToken();
     expect(requests.tableReadPending()).toBe(true);
-    await session.next(plan, show);
+    await session.next(plan, show, reviewChecklistPlan.bind(null, store));
     const review = { ...plan, destination: '', destinationItems: null, generalTexts: [], rewords: [], pairs: [] };
     await session.duplicates({ ...review, asked: { reword: 'off', same: 'failed' } }, [], show);
     await session.wording({ ...review, asked: { reword: 'failed', same: 'off' } }, show);
@@ -307,7 +308,7 @@ it('holds Next, duplicates and wording while a worksheet read runs, whatever els
     releases[0]();
     await read;
     expect(requests.tableReadPending()).toBe(false);
-    await session.next(plan, show);
+    await session.next(plan, show, reviewChecklistPlan.bind(null, store));
     expect(shownReview(show.mock.lastCall?.[0], 'fresh').review.items).toHaveLength(questions.length);
   } finally {
     app.store.services.sheets.read = originalRead;
@@ -328,13 +329,13 @@ it('makes a new review for the same wording in other sections, and not for the s
     const session = checklistReviewSession(store, checklistRequests(), REVIEW_EVENTS);
     const show = vi.fn<(change: ChecklistReviewChange) => void>();
     const inSection = (section: string) => questions.map((text) => ({ text, section }));
-    await session.next(session.plan(inSection('Old'), target, OPTIONS, null, '')!, show);
+    const runReview = reviewChecklistPlan.bind(null, store);
+    await session.next(session.plan(inSection('Old'), target, OPTIONS, null, '')!, show, runReview);
     const { review, signature } = shownReview(show.mock.lastCall?.[0], 'fresh');
     expect(session.plan(inSection('Old'), target, OPTIONS, review, signature)?.cached).toBe(review);
-
     const again = session.plan(inSection('New'), target, OPTIONS, review, signature)!;
     expect(again.cached).toBeNull();
-    await session.next(again, show);
+    await session.next(again, show, runReview);
     expect(reword).toHaveBeenCalledTimes(2);
     const made = shownReview(show.mock.lastCall?.[0], 'fresh');
     expect(made.review.items.every((item) => item.section === 'New')).toBe(true);
@@ -411,7 +412,7 @@ it('preserves the stored checklist and choices after a refused headless submissi
     const state = store.get();
     const target = listTarget(state, firmOf(state.firmList), 'technology', 'Renewables');
     const items = questions.map((text) => ({ text }));
-    const result = await submitChecklist(store, key, target, items, '');
+    const result = await submitChecklist(key, () => bringInReviewed(store, target, items, ''));
     expect(result).toMatchObject({ ok: false, error: { kind: 'storageFull' } });
     expect(store.get().firmList[listId('technology', 'Renewables')]).toBeUndefined();
     initializeKeptImports(port);
@@ -446,21 +447,21 @@ it('serializes model reviews across a changed portfolio source and opens local r
     const session = checklistReviewSession(store, requests, events);
     const show = vi.fn<(change: ChecklistReviewChange) => void>();
     const plan = session.plan(items, target, OPTIONS, null, '')!;
-    await session.next(plan, show);
+    await session.next(plan, show, reviewChecklistPlan.bind(null, store));
     const { review } = shownReview(show.mock.lastCall?.[0], 'fresh');
 
     const retry = session.duplicates(review, target.generalTexts, show);
     expect(compare.mock.lastCall?.[0].only).toEqual(failed.at);
     const pending = session.plan(revised, target, OPTIONS, review, plan.signature)!;
     expect(pending.waiting).toBe(true);
-    await session.next(pending, show);
+    await session.next(pending, show, reviewChecklistPlan.bind(null, store));
     await session.wording(review, show);
     expect(compare).toHaveBeenCalledTimes(2);
     expect(wording).toHaveBeenCalledTimes(1);
 
     const local = session.plan(revised, target, { askReword: false, askSame: false }, review, plan.signature)!;
     expect(local.waiting).toBe(false);
-    session.next(local, show);
+    await session.next(local, show, reviewChecklistPlan.bind(null, store));
     const { review: localReview } = shownReview(show.mock.lastCall?.[0], 'fresh');
     expect(localReview).toMatchObject({ items: revised, asked: { reword: 'off', same: 'off' } });
     finish(fail({ kind: 'failed', message: 'The held review failed' }));
@@ -469,7 +470,7 @@ it('serializes model reviews across a changed portfolio source and opens local r
 
     const next = session.plan(revised, target, OPTIONS, review, plan.signature)!;
     expect(next.waiting).toBe(false);
-    await session.next(next, show);
+    await session.next(next, show, reviewChecklistPlan.bind(null, store));
     expect(compare.mock.lastCall?.[0]).toEqual({ items: revised.map(({ text }) => text), against: [] });
     expect(show).toHaveBeenCalledTimes(3);
     expect(events.started).toHaveBeenCalledTimes(3);
@@ -499,11 +500,11 @@ it('keeps duplicate retry failures and cancels an older wording reply after Back
     const session = checklistReviewSession(store, requests, events);
     const show = vi.fn<(change: ChecklistReviewChange) => void>();
     const plan = session.plan(items, target, OPTIONS, null, '')!;
-    await session.next(plan, show);
+    await session.next(plan, show, reviewChecklistPlan.bind(null, store));
     const { review } = shownReview(show.mock.lastCall?.[0], 'fresh');
     expect(review.asked.reword).toBe('unreachable');
     const cached = session.plan(items, target, OPTIONS, review, plan.signature)!;
-    await session.next(cached, show);
+    await session.next(cached, show, reviewChecklistPlan.bind(null, store));
     const { review: retried, failure, open } = shownReview(show.mock.lastCall?.[0], 'retry');
     expect(retried).toMatchObject({ pairs: [pair], sameMissed: { at: partial.at, kind: 'failed' } });
     expect({ failure, open }).toEqual({ failure: 'failed', open: true });
@@ -533,21 +534,20 @@ it('holds the app review until both model requests settle when one throws', asyn
     store.services.ai.reword = vi.fn<NonNullable<typeof store.services.ai.reword>>().mockRejectedValue(failure);
     const state = store.get();
     const target = listTarget(state, firmOf(state.firmList), 'broad', '');
-    const events = { started: vi.fn(), settled: vi.fn() };
+    const events = { started: vi.fn(), settled: vi.fn(), failed: vi.fn() };
     const session = checklistReviewSession(store, checklistRequests(), events);
     const show = vi.fn<(change: ChecklistReviewChange) => void>();
     const plan = session.plan(items, target, OPTIONS, null, '')!;
-    const rejected = expect(session.next(plan, show)).rejects.toBe(failure);
+    const pending = session.next(plan, show, reviewChecklistPlan.bind(null, store));
     await new Promise<void>((tick) => { setImmediate(tick); });
-
     const waiting = session.plan(items, target, OPTIONS, null, '')!;
     expect(waiting.waiting).toBe(true);
-    await session.next(waiting, show);
+    await session.next(waiting, show, reviewChecklistPlan.bind(null, store));
     expect(compare).toHaveBeenCalledTimes(1);
     expect(events.settled).not.toHaveBeenCalled();
-
     finish(ok({ pairs: [] }));
-    await rejected;
+    await pending;
+    expect(events.failed).toHaveBeenCalledExactlyOnceWith(failure.message);
     expect(session.plan(items, target, OPTIONS, null, '')?.waiting).toBe(false);
     expect(events.settled).toHaveBeenCalledExactlyOnceWith(true);
     expect(show).not.toHaveBeenCalled();
@@ -580,7 +580,7 @@ it('keeps a wording retry through a General update and discards it for changed i
     const session = checklistReviewSession(store, checklistRequests(), REVIEW_EVENTS);
     const show = vi.fn<(change: ChecklistReviewChange) => void>();
     const plan = session.plan(items, target, options, null, '')!;
-    await session.next(plan, show);
+    await session.next(plan, show, reviewChecklistPlan.bind(null, store));
     const { review } = shownReview(show.mock.lastCall?.[0], 'fresh');
     const retry = session.wording(review, show);
     const updated = { ...target, generalTexts: [...target.generalTexts, 'Obtain current operating permits.'] };
