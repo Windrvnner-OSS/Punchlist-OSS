@@ -217,9 +217,11 @@ describe('reading a whole folder from the chat', () => {
     expect(order[0]).toBe('VDR/07. Permits/Interconnection permit.pdf');
     expect(s.turns[3].prompt).toContain('You had all 400 documents in VDR/07. Permits read for “expiry dates”, the most important first; 400 were read.');
     expect(s.turns[3].prompt).toContain(
-      `What they say:\nDocuments 1–8: ${seen.tag}. It expires on March 1, 2031. `
-        + `[${seen.tag} p. 1]\n49 batches said nothing about it`,
+      `What they say:\nDocuments 1–8: ${seen.tag}.\nBEGIN DOCUMENT TEXT `,
     );
+    const excerpt = 'It expires on March 1, 2031.';
+    expect(s.turns[3].prompt).toContain(`\n${excerpt} [${seen.tag} p. 1]\nEND DOCUMENT TEXT `);
+    expect(s.turns[3].prompt).toContain('49 batches said nothing about it');
     // only the document that said something is listed to cite; the 399 that said nothing are not
     expect(s.turns[3].prompt).toContain(`${seen.tag}: VDR/07. Permits/Interconnection permit.pdf`); expect(s.turns[3].prompt).not.toContain('Local/Permit 001.pdf');
     // the same folder for the same thing, however written, is not read again
@@ -450,8 +452,9 @@ describe('a folder read is bounded by the model\'s room (#480)', () => {
   it('a batch\'s findings longer than 1,200 characters reach the next turn whole (#480)', async () => {
     const s = everyBatchFinds(8, `${'x'.repeat(1500)} MARKLATE`);
     expect((await s.ai.answer(ask('Review the permits folder'))).ok).toBe(true);
-    const found = /Documents 1–8: .*$/m.exec(s.turns[1].prompt)![0];
-    expect(found.indexOf('MARKLATE')).toBeGreaterThan(1500);
+    const fence = /Documents 1–8: [^\n]*\nBEGIN DOCUMENT TEXT (\S+)\n([^\n]+)\nEND DOCUMENT TEXT \1/;
+    const excerpt = fence.exec(s.turns[1].prompt)?.[2];
+    expect(excerpt?.indexOf('MARKLATE')).toBeGreaterThanOrEqual(1500);
   });
 
   it('the findings and their listing fit the room; each batch is full, places, or counted (#480)', async () => {

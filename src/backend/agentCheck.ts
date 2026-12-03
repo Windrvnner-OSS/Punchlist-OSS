@@ -5,6 +5,7 @@
  * run that failed is weak, never a gap. The caller (ai.ts) settles what the agent cites and writes what comes out.
  */
 import type { Source } from '../domain/model';
+import { asData } from './documentData';
 import type { Checked, CheckQuestion } from './agentCheckLoop';
 
 /** a checklist item as the check lists it: by its permanent id, never a running number, and its words (#1162) */
@@ -83,7 +84,7 @@ export async function findDocuments(
   run: CheckRun, request: { id: string; text: string }, lead = RECHECK,
 ): Promise<string[]> {
   const question = questionFor(run, [request]);
-  const done = await run.agent.check({ ...question, message: `${lead}\n\n${checkLine(request)}` });
+  const done = await run.agent.check({ ...question, message: `${lead}\n\n${asData(checkLine(request))}` });
   if (done.outcome === 'failed' && !done.docs.length) throw new Error(FAILED);
   // a document it chose but could not open stays among them: the read that follows then fails on it, and a document
   // that is not there is never taken for one that says nothing
