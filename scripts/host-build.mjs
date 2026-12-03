@@ -6,7 +6,7 @@ import { build } from 'vite';
 export async function buildHost(outDir, plugins = []) {
   await build({
     configFile: false,
-    envFile: false,
+    envDir: false,
     logLevel: 'warn',
     publicDir: false,
     plugins,

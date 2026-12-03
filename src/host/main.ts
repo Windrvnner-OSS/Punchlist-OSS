@@ -5,7 +5,7 @@ import { composeBackend } from '../backend/compose';
 import { libreOfficeConverter } from '../backend/convert';
 import { StandInService } from '../backend/service';
 import { assertControl, control } from '../control';
-import { errorText, fail, ok } from '../domain/result';
+import { errorText, ok, unavailable } from '../domain/result';
 import { serve } from '../desktop/host';
 import { resolveInstall } from './install';
 import { installIdentity, startOwned } from './ownership';
@@ -20,9 +20,7 @@ const privateRequest = z.strictObject({
 
 const call = z.strictObject({ service: z.string(), method: z.string(), args: z.array(z.unknown()) });
 
-const unavailable = () => fail({
-  kind: 'rejected', reason: 'unavailable', message: 'This transport does not offer the requested service.',
-});
+const unsupportedService = 'This transport does not offer the requested service.';
 
 async function publicPeer(peer: Duplex, local: Hello) {
   try {
@@ -31,7 +29,7 @@ async function publicPeer(peer: Duplex, local: Hello) {
     for await (const frame of frames) {
       if (frame.kind !== 'request') break;
       // #1739: Request data carries no authority on the public endpoint.
-      await writeFrame(peer, { kind: 'response', id: frame.id, payload: unavailable() });
+      await writeFrame(peer, { kind: 'response', id: frame.id, payload: unavailable(unsupportedService) });
     }
   } catch {
     // #1739: Malformed frames and disconnected peers end only this connection.
@@ -49,7 +47,7 @@ async function privateReply(
     const args = call.safeParse(payload);
     if (args.success) return bridge.call(args.data.service, args.data.method, args.data.args);
   }
-  return unavailable();
+  return unavailable(unsupportedService);
 }
 
 function privatePeer(local: Hello, bridge: ReturnType<typeof serve>, shutdown: () => Promise<void>) {
@@ -116,24 +114,14 @@ async function main() {
   const rejectPeer = (peer: Duplex) => { peer.destroy(); };
   let accept = rejectPeer;
   const { value: backend, owner } = await startOwned(install, async () => {
-    const backend = composeBackend({
+    return composeBackend({
       sharedPath, localPath, workPath, label: 'Test host', user: () => 'Test user',
       service: new StandInService(() => '', ''),
       convert: libreOfficeConverter({ soffice, profile }),
     });
-    return backend;
   }, (peer) => accept(peer));
 
-  const bridge = serve({
-    repo: backend.repo, ai: backend.ai, docs: backend.docs, sheets: backend.sheets,
-    qaLogs: backend.qaLogs, session: backend.session, conversations: backend.conversations,
-  });
-  if (control.desktop.outsideAccess) accept = (peer) => {
-    peers.add(peer);
-    peer.once('close', () => peers.delete(peer));
-    void publicPeer(peer, local);
-  };
-  privatePeer(local, bridge, async () => {
+  const shutdown = async () => {
     accept = rejectPeer;
     for (const peer of peers) peer.destroy();
     try {
@@ -141,8 +129,24 @@ async function main() {
     } finally {
       await owner.close();
     }
-  });
-  if (process.connected) process.send(local, () => undefined);
+  };
+  try {
+    const bridge = serve({
+      repo: backend.repo, ai: backend.ai, docs: backend.docs, sheets: backend.sheets,
+      qaLogs: backend.qaLogs, session: backend.session, conversations: backend.conversations,
+    });
+    if (control.desktop.outsideAccess) accept = (peer) => {
+      peers.add(peer);
+      peer.once('close', () => peers.delete(peer));
+      void publicPeer(peer, local);
+    };
+    privatePeer(local, bridge, shutdown);
+    if (process.connected) process.send(local, () => undefined);
+  } catch (error) {
+    // #1739: Release ownership before reporting the original setup failure.
+    await shutdown().catch(() => undefined);
+    throw error;
+  }
 }
 
 void main().catch(reportFailure);

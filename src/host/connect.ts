@@ -1,10 +1,11 @@
 import childProcess, { type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
 import { opendir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { control } from '../control';
-import { fail, failedWith, ok, type Result } from '../domain/result';
+import { fail, failedWith, ok, unavailable, type Result } from '../domain/result';
 import type { Available, BridgeApi } from '../shell/bridge';
 import type { Install } from './install';
 import { connectLocal } from './localSocket';
@@ -31,7 +32,6 @@ type Channel = {
 };
 
 const unreachable = () => fail({ kind: 'unreachable', message: 'The test host connection closed.' });
-const unavailable = (message: string) => fail({ kind: 'rejected', reason: 'unavailable', message });
 const busy = () => fail({ kind: 'rejected', reason: 'busy', message: 'The host endpoint is occupied.' });
 
 function bridge(remote: Hello, channel: Channel): HostConnection {
@@ -127,7 +127,9 @@ function send(child: ChildProcess, message: Request | Hello): Promise<void> {
   });
 }
 
-function bootstrap(child: ChildProcess): Promise<unknown> {
+function bootstrap(child: ChildProcess, client: Client): Promise<unknown> {
+  // #1739: An outside connection uses the public socket after bootstrap and has no IPC bridge error handler.
+  if (client === 'outside') child.on('error', () => undefined);
   return new Promise((resolve, reject) => {
     const cleanup = () => {
       child.off('message', receive);
@@ -165,6 +167,14 @@ function privateBridge(child: ChildProcess, remote: Hello) {
   });
 }
 
+async function stopIncompatibleChild(child: ChildProcess): Promise<void> {
+  // #1739: Only the incompatible child we launched is stopped. Ownership remains with the host process.
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  const exited = once(child, 'exit');
+  child.kill();
+  await exited;
+}
+
 async function launch(args: string[], endpoint: string, local: Hello, client: Client): Promise<Result<HostConnection>> {
   const entry = fileURLToPath(new URL('./host.mjs', import.meta.url));
   const child = childProcess.fork(entry, args, {
@@ -175,7 +185,7 @@ async function launch(args: string[], endpoint: string, local: Hello, client: Cl
   child.unref();
   let inherited = false;
   try {
-    const message = await bootstrap(child) as { kind: string; code?: string; message?: string };
+    const message = await bootstrap(child, client) as { kind: string; code?: string; message?: string };
     if (message.kind === 'startupFailed') {
       // #1739: Only the child's ownership failure authorizes a single contender probe.
       if (message.code === 'EADDRINUSE') return (await probe(endpoint, local, client)) ?? busy();
@@ -185,6 +195,7 @@ async function launch(args: string[], endpoint: string, local: Hello, client: Cl
     try {
       remote = validateHello(message, local);
     } catch {
+      await stopIncompatibleChild(child);
       return unavailable('The started host did not provide a compatible hello.');
     }
     if (client === 'desktop') {

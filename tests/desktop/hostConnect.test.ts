@@ -55,20 +55,25 @@ function instrument(outside: boolean): Plugin {
       }
       if (id.endsWith('/src/host/main.ts')) {
         return source.replace('const { value: backend, owner }', `
+          let failSetup = false;
           if (process.env.PUNCHLIST_TEST_RACE) {
             const release = new Promise((resolve) => process.once('message', resolve));
             process.send('before ownership');
             await release;
           }
           const { value: backend, owner }
-        `).replace('const backend = composeBackend', `
+        `).replace('await startOwned(install, async () => {', `
+          await startOwned(install, async () => {
           if (process.env.PUNCHLIST_TEST_BARRIER) {
             const release = new Promise((resolve) => process.once('message', resolve));
             process.send('held');
-            await release;
+            failSetup = await release === 'fail setup';
           }
-          const backend = composeBackend
-        `).replace('const bridge = serve', "process.send('opened');\nconst bridge = serve")
+        `).replace('const bridge = serve', `
+          process.send('opened');
+          if (failSetup) throw new Error('Post-ownership setup failed');
+          const bridge = serve
+        `)
           .replace('const reply =', `
             if (process.env.PUNCHLIST_TEST_DROP && request.data.payload?.args?.includes('q_pending')) {
               process.send('request held');
@@ -89,7 +94,7 @@ async function buildPair(name: string, outside: boolean) {
   await buildHost(outDir, plugins);
   await build({
     configFile: false,
-    envFile: false,
+    envDir: false,
     logLevel: 'warn',
     publicDir: false,
     plugins,
@@ -279,6 +284,22 @@ test('racing starters compose one backend', async () => {
   await second.close();
 });
 
+test('clean EOF before hello reports busy without starting a host', async () => {
+  const spawn = observeLaunch();
+  const { install, endpoint, shared, localPath } = await fixture();
+  saveSharedFolder(localPath, shared);
+  const listener = await listenLocal(endpoint, (peer) => {
+    peer.resume();
+    peer.end();
+  });
+  try {
+    expect(await enabled(install, 'outside')).toMatchObject(busy);
+    expect(spawn).not.toHaveBeenCalled();
+  } finally {
+    await listener.close();
+  }
+});
+
 test('a spawned contender loses ownership without composing', async () => {
   const spawn = observeLaunch();
   const { install, shared, localPath } = await fixture();
@@ -336,6 +357,23 @@ test('outside access off blocks attach and start without blocking desktop', asyn
   expect(await enabled(install, 'outside')).toMatchObject(busy);
   await desktop.close();
   expect(await disabled(install, 'desktop')).toMatchObject(busy);
+});
+
+test('post-ownership setup failure releases ownership before reporting failure', async () => {
+  const spawn = observeLaunch();
+  const { install, shared, localPath } = await fixture();
+  saveSharedFolder(localPath, shared);
+  barrier = true;
+  onHeld = (child) => { child.send('fail setup'); };
+  expect(await enabled(install, 'desktop')).toMatchObject({
+    ok: false, error: { kind: 'failed', message: 'Post-ownership setup failed' },
+  });
+  expect(opened.get(children[0])).toBe(1);
+  barrier = false;
+  await resultValue(await enabled(install, 'desktop')).close();
+  expect(spawn).toHaveBeenCalledTimes(2);
+  await reap(children[0]);
+  expect(children[0].exitCode).toBe(1);
 });
 
 test('public peers cannot describe or call private services even with outside access on', async () => {
@@ -396,12 +434,28 @@ test('private allowlist and dropped requests settle at the bridge', async () => 
 });
 
 test('incompatible desktop bootstrap refuses and detaches', async () => {
-  observeLaunch();
+  const spawn = observeLaunch();
   const { install, shared, localPath } = await fixture();
   saveSharedFolder(localPath, shared);
   badBootstrap = true;
   expect(await disabled(install, 'desktop')).toMatchObject(unavailable);
   expect(children[0].connected).toBe(false);
+  await vi.waitFor(() => expect(children[0].signalCode ?? children[0].exitCode).not.toBeNull());
+  badBootstrap = false;
+  await resultValue(await disabled(install, 'desktop')).close();
+  expect(spawn).toHaveBeenCalledTimes(2);
+});
+
+test('outside starter handles a child error after bootstrap', async () => {
+  observeLaunch();
+  const { install, shared, localPath } = await fixture();
+  saveSharedFolder(localPath, shared);
+  const outside = resultValue(await enabled(install, 'outside'));
+  try {
+    expect(() => children[0].emit('error', new Error('Late child error'))).not.toThrow();
+  } finally {
+    await outside.close();
+  }
 });
 
 test('explicit test shutdown releases the reservation', async () => {
