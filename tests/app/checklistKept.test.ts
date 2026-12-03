@@ -9,6 +9,8 @@ import {
 import { importKey, initializeKeptImports, keepImport, keptImport, keptImportsReady } from '../../src/app/keptImports';
 import type { ImportTable } from '../../src/app/transfer';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
+import { proposeLayout, readImportBytes } from '../../src/app/transfer';
+import { recoveryApp } from './recoveryKit';
 
 const key = importKey.checklist();
 const items = portfolioQuestions().slice(0, 2_000);
@@ -93,5 +95,18 @@ describe('a kept checklist import written by the current code', () => {
     const kept = readKeptChecklist(key, false);
     expect(kept.unreadable).toBe(false);
     expect(kept.left).toMatchObject({ text, reads });
+  });
+
+  it('reads back a table the importer built, before and after its layout is proposed (#1657)', async () => {
+    const app = recoveryApp();
+    const csv = ['Item', ...items].join('\n');
+    const read = await readImportBytes(app.store, 'list.csv', new TextEncoder().encode(csv));
+    if (!read.ok) throw new Error(read.error.message);
+    const proposed = await proposeLayout(app.store, read.value);
+    for (const built of [read.value, proposed.ok ? proposed.value : read.value]) {
+      keepChecklistImport(key, { ...whole, table: built }, false);
+      expect(readKeptChecklist(key, false).unreadable).toBe(false);
+      expect(readKeptChecklist(key, false).left?.table?.rows).toHaveLength(items.length);
+    }
   });
 });
