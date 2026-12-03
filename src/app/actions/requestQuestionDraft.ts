@@ -5,6 +5,7 @@ import { RequestDraft } from '../commands/drafts';
 import { fail, notFound, ok } from '../../domain/result';
 import type { Question } from '../../domain/model';
 import type { Store } from '../store';
+import { loadedDeal } from './loadedDeal';
 
 /** How a question's draft ended: written, written with no answer found, not made, not finished, or gone. */
 export type DraftOutcome = 'drafted' | 'noAnswer' | 'failed' | 'stillDrafting' | 'skipped' | 'gone';
@@ -46,6 +47,15 @@ export const RequestQuestionDraft = defineAction({
   }),
   /** The window starts the request with `requestQuestionDraft` and shows it pending; a caller waits for its end. */
   async run(store, input) {
+    const { dealId } = input;
+    const state = store.get();
+    // #1739: A hosted draft can be the first call that needs this deal's questions.
+    if (Object.hasOwn(state.deals, dealId) && state.dealLoad[dealId] !== 'loaded') {
+      const refused = store.commandAdmission(RequestDraft.name);
+      if (refused) return refused;
+      const loaded = await loadedDeal(store, dealId);
+      if (!loaded.ok) return loaded;
+    }
     const question = ownQuestion(store, input.questionId);
     // a question on another deal is not this deal's: the same pairing RequestDraft enforces
     if (question && question.dealId !== input.dealId) return fail(notFound('Question not found', input.questionId));

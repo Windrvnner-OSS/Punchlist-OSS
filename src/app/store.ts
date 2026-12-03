@@ -20,7 +20,7 @@ import { changedElsewhere } from './changedElsewhere';
 import { checkRecordAfter } from './checkRecord';
 import { planContextOf } from './planContext';
 import { overLimit, TOO_LONG } from '../domain/importExport';
-import type { Command, Plan, PlanCtx } from './command';
+import { commandParseFailure, type Command, type Plan, type PlanCtx } from './command';
 import { firstReadableVersionData } from '../domain/versions';
 import { noteWithCopies, resultsOf, schemaOfKind } from './storeRecords';
 import { settleChecklistFilter } from './checklistView';
@@ -75,6 +75,9 @@ type DispatchOptions = {
   /** An existing effect's follow-up may finish while signed out. */
   system?: boolean;
 };
+/** #1739: Trusted host work after canonical validation and before the command targets are read. */
+type BeforePlanning<I> = (input: I) => Promise<Result<void>>;
+
 type ExecuteOptions = DispatchOptions & {
   /** Internal Retry keeps the original journal identity. */
   opId?: string;
@@ -384,26 +387,34 @@ export class Store {
   releaseToasts() { if (!this.toastsHeld) return; this.toastsHeld = false; for (const t of this.state.ui.toasts) if (!t.sticky) this.armToast(t.id); }
 
   // ---- dispatch -----------------------------------------------------------
-  dispatch<I, In>(command: Command<I, In>, rawInput: In, opts: DispatchOptions = {}) {
-    return this.dispatchAction(command, rawInput, opts);
+  dispatch<I, In>(
+    command: Command<I, In>, rawInput: In, opts: DispatchOptions = {}, beforePlanning?: BeforePlanning<I>,
+  ) {
+    return this.dispatchAction(command, rawInput, opts, beforePlanning);
   }
 
-  private async dispatchAction<I, In>(
-    command: Command<I, In>, rawInput: In, opts: ExecuteOptions = {},
-  ): Promise<Result<{ opId: string; unchanged?: boolean }>> {
+  /** #1739: Catalog admission and Store execution use the same read-only guard and notice. */
+  commandAdmission(name: string, opts: DispatchOptions = {}) {
     // read-only while nobody is signed in to Intelligence: no new change is made. The screens show what cannot be used as
     // off; this is the one place that holds for all of them. The app's own record keeping goes on (SIGNED_OUT_OK).
     const ro = this.readOnly();
-    if (ro && !opts.system && !SIGNED_OUT_OK.has(command.name)) {
+    if (ro && !opts.system && !SIGNED_OUT_OK.has(name)) {
       return this.refuse(signedOut(ro), opts);
     }
+  }
+
+  private async dispatchAction<I, In>(
+    command: Command<I, In>, rawInput: In, opts: ExecuteOptions = {}, beforePlanning?: BeforePlanning<I>,
+  ): Promise<Result<{ opId: string; unchanged?: boolean }>> {
+    const refused = this.commandAdmission(command.name, opts);
+    if (refused) return refused;
     const parsed = command.input.safeParse(rawInput);
-    if (!parsed.success) {
-      const fields: Record<string, string> = {};
-      for (const i of parsed.error.issues) fields[i.path.join('.')] = i.message;
-      return fail({ kind: 'invalid', message: parsed.error.issues[0]?.message ?? 'Invalid input', fields });
-    }
+    if (!parsed.success) return commandParseFailure(parsed.error);
     const input = parsed.data;
+    if (beforePlanning) {
+      const refusedAfterPreparation = await this.prepareHostedCommand(command.name, input, opts, beforePlanning);
+      if (refusedAfterPreparation) return refusedAfterPreparation;
+    }
     // A change that gives a question its number waits for the deal's questions to be loaded: numbered before then,
     // it would take a number an existing question already holds. This comes before the in-progress check,
     // so a second press while the deal loads is still turned away.
@@ -442,6 +453,14 @@ export class Store {
       if (r.ok && this.heldShown.size) for (const v of [...this.heldShown.keys()]) this.sayHeldCount(v);   // a held draft discarded, say: the held notice's count follows
       return r;
     } finally { if (opts.idempotencyKey) this.pendingKeys.delete(opts.idempotencyKey); if (watch) this.fieldWaits.delete(watch); }   // also when the command threw before its turn
+  }
+
+  // #1739: Loading a cold deal can yield to the sign-in watcher before a command is ready to plan.
+  private async prepareHostedCommand<I>(
+    name: string, input: I, opts: ExecuteOptions, prepare: BeforePlanning<I>,
+  ): Promise<Result<never> | undefined> {
+    const ready = await prepare(input);
+    return this.commandAdmission(name, opts) ?? (ready.ok ? undefined : ready);
   }
 
   private async execute<I, In>(

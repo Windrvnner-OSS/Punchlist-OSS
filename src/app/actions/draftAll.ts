@@ -11,6 +11,7 @@ import { isDraftStale } from '../../domain/transitions';
 import { fail, ok, rejected, type Result } from '../../domain/result';
 import type { Question } from '../../domain/model';
 import type { Store } from '../store';
+import { loadedDeal } from './loadedDeal';
 import { draftOutcome, draftRequestKey, retryKeptDraft, type DraftOutcome } from './requestQuestionDraft';
 
 export type DraftAllEntry = { questionId: string; outcome: DraftOutcome };
@@ -75,10 +76,17 @@ async function askOne(store: Store, dealId: string, question: Question, tally: T
   return true;
 }
 
+// #1739: Hosted batches report skipped turns on sign-out so the host can drain its admitted work.
+function batchStopped(store: Store, dealId: string, pauseForSignIn: boolean) {
+  return stops.get(dealId) || (!pauseForSignIn && !!store.readOnly());
+}
+
 /** A worker: takes questions off the queue until it is empty or the batch is stopped. */
-async function work(store: Store, dealId: string, queue: Question[], held: Held, tally: Tally) {
+async function work(
+  store: Store, dealId: string, queue: Question[], held: Held, tally: Tally, pauseForSignIn: boolean,
+) {
   while (queue.length) {
-    if (stops.get(dealId)) {
+    if (batchStopped(store, dealId, pauseForSignIn)) {
       for (const left of queue.splice(0)) tally.skipped.add(left.id);
       break;
     }
@@ -90,7 +98,7 @@ async function work(store: Store, dealId: string, queue: Question[], held: Held,
       continue;
     }
     // after a wait (hours, it may be), the question is looked at again: another PC may have answered or drafted it
-    if ((await waitForSignIn(store, dealId)) || stops.get(dealId)) {
+    if (pauseForSignIn && ((await waitForSignIn(store, dealId)) || stops.get(dealId))) {
       queue.unshift(question);
       continue;
     }
@@ -119,7 +127,7 @@ function entriesOf(store: Store, todo: Question[], tally: Tally): DraftAllEntry[
  * is left alone too. The batch the window shows ends here, however the run ends.
  */
 export async function runDraftAll(
-  store: Store, dealId: string, held: Held = () => false,
+  store: Store, dealId: string, held: Held = () => false, pauseForSignIn = true,
 ): Promise<Result<DraftAllEntry[]>> {
   if (stops.has(dealId)) return fail(rejected('A draft batch is already running for this deal'));
   stops.set(dealId, false);
@@ -130,10 +138,11 @@ export async function runDraftAll(
     const tally: Tally = { refused: new Set(), skipped: new Set() };
     const queue = todo.slice();
     // Keep the deal reserved until every worker has stopped, even if one throws (#1708).
-    const workers = Array.from({ length: WORKERS }, () => work(store, dealId, queue, held, tally).catch((error) => {
+    const runWorker = () => work(store, dealId, queue, held, tally, pauseForSignIn).catch((error) => {
       stops.set(dealId, true);
       throw error;
-    }));
+    });
+    const workers = Array.from({ length: WORKERS }, runWorker);
     const finished = await Promise.allSettled(workers);
     const failed = finished.find((worker) => worker.status === 'rejected');
     if (failed) throw failed.reason;
@@ -149,9 +158,14 @@ export const DraftAll = defineAction({
   description: 'Draft a response for every open question without one: how each ended, one entry per question',
   confirms: true,
   input: z.object({ dealId: z.string().min(1).describe('The deal whose open questions are drafted') }),
-  async run(store, input) {
+  async run(store, input, mode) {
     const missing = dealMissing(store, input.dealId);
     if (missing) return missing;
-    return runDraftAll(store, input.dealId);
+    // #1739: A cold host must read the deal's questions before counting eligible drafts.
+    if (store.get().dealLoad[input.dealId] !== 'loaded') {
+      const loaded = await loadedDeal(store, input.dealId);
+      if (!loaded.ok) return loaded;
+    }
+    return runDraftAll(store, input.dealId, undefined, mode !== 'hosted');
   },
 });
