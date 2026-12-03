@@ -116,14 +116,18 @@ it('records the readable checklist reply for a named arrival after correction fa
   });
 });
 
-it.each(['search', 'folder'] as const)('%s sends back the helper reply once', async (site) => {
+it.each([
+  ['search', 'with corrected text', { text: good, sources: [source(exact)] }, exact],
+  ['folder', 'with corrected text', { text: good, sources: [source(exact)] }, exact],
+  ['search', 'with a sources-only correction', { sources: [source(exact)] }, uncited],
+  ['folder', 'with a sources-only correction', { sources: [source(exact)] }, uncited],
+] as const)('%s sends back the helper reply once %s', async (site, _case, correction, expectedText) => {
   const calls: Call[] = [];
   const folder = { ...CREDIT, rel: 'Debt/Credit Agreement.docx' };
   const s = setup((call) => {
     if (call.prompt.includes('Find what ')) {
       calls.push(call);
-      return calls.length === 1 ? { text: bad, sources: [source(invented)] }
-        : { text: good, sources: [source(exact)] };
+      return calls.length === 1 ? { text: bad, sources: [source(invented)] } : correction;
     }
     if (call.prompt.includes('This is turn 1 of')) {
       return site === 'search' ? { tool: 'search', what: 'documents', query: 'margin' }
@@ -135,7 +139,9 @@ it.each(['search', 'folder'] as const)('%s sends back the helper reply once', as
   val(await s.ai.answer(ask(message)));
   expect(calls).toHaveLength(2);
   expect(calls[1].prompt).toContain(firstSentence);
-  expect(s.calls.some(({ prompt }) => prompt.includes(exact) && prompt.includes('p. 1'))).toBe(true);
+  const turns = s.calls.filter(({ prompt }) => !prompt.includes('Find what '));
+  expect(turns.at(-1)?.prompt).toContain(expectedText);
+  expect(turns.at(-1)?.prompt).toContain('p. 1');
 });
 
 it('sends back the memo write-up without adding a new retry path', async () => {

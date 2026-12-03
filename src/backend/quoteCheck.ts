@@ -50,7 +50,7 @@ export async function checkPassageCitations(reply: Record<string, unknown>, fitt
   const { text, sources, unplaced } = fitted;
   const problem = await answerProblem(text, sources, unplaced);
   const foundNothing = reply.text === '' && Array.isArray(reply.sources) && reply.sources.length === 0;
-  return { problem, usable: sources.length > 0 || !!text.trim() || foundNothing };
+  return { problem, usable: !!text.trim() || foundNothing };
 }
 
 /** A satisfied item's stored places that are still among the deal's documents, each with its document's name. */
