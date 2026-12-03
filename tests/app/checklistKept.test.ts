@@ -83,3 +83,15 @@ describe('keeping the checklist import as it changes', () => {
     expect(keptImport(key)).toEqual({ paste: '' });
   });
 });
+
+describe('a kept checklist import written by the current code', () => {
+  it('is read back as readable, with its accepted source and reading, not set aside (#1657)', () => {
+    const lines = items.map((item) => `  ${item}  `);
+    const text = { name: 'list.txt', raw: lines.join('\n'), lines };
+    const reads = { reads: new Map(lines.map((_, i) => [i + 1, { n: i + 1, k: 'item' as const }])) };
+    keepChecklistImport(key, { ...whole, table: null, text, reads }, false);
+    const kept = readKeptChecklist(key, false);
+    expect(kept.unreadable).toBe(false);
+    expect(kept.left).toMatchObject({ text, reads });
+  });
+});
