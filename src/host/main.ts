@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import type { Duplex } from 'node:stream';
 import { z } from 'zod';
-import { composeBackend } from '../backend/compose';
 import { libreOfficeConverter } from '../backend/convert';
 import { StandInService } from '../backend/service';
 import { assertControl, control } from '../control';
-import { errorText, ok, unavailable } from '../domain/result';
-import { serve } from '../desktop/host';
+import { errorText, failedWith, ok, resultValue, unavailable } from '../domain/result';
+import { startHost, type RunningHost } from './lifecycle';
+import { hostServices, type FolderRuntime } from './runtime';
 import { resolveInstall } from './install';
 import { installIdentity, startOwned } from './ownership';
 import { handshake, readFrames, validateHello, WIRE_VERSION, writeFrame, type Hello } from './socketFrames';
@@ -39,7 +39,7 @@ async function publicPeer(peer: Duplex, local: Hello) {
 }
 
 async function privateReply(
-  bridge: ReturnType<typeof serve>,
+  { bridge }: FolderRuntime,
   { method, payload }: z.infer<typeof privateRequest>,
 ): Promise<unknown> {
   if (method === 'describe' && payload === null) return ok(bridge.describe());
@@ -50,10 +50,21 @@ async function privateReply(
   return unavailable(unsupportedService);
 }
 
-function privatePeer(local: Hello, bridge: ReturnType<typeof serve>, shutdown: () => Promise<void>) {
+function detachOnPrivateIpcError(detach: () => void) {
+  // #1739: An inherited IPC error retires the private peer just like a disconnect.
+  process.on('error', detach);
+}
+
+function privatePeer(local: Hello, host: RunningHost, shutdown: () => Promise<void>) {
+  const peer = new AbortController();
+  const detach = () => {
+    if (peer.signal.aborted) return;
+    peer.abort();
+    process.off('message', receive);
+  };
   let validated = false;
   const disconnect = () => {
-    process.off('message', receive);
+    detach();
     if (process.connected) process.disconnect?.();
   };
   const receive = (message: unknown) => {
@@ -77,15 +88,18 @@ function privatePeer(local: Hello, bridge: ReturnType<typeof serve>, shutdown: (
       return;
     }
     const { id } = request.data;
-    const reply = privateReply(bridge, request.data);
-    void reply.then((payload) => {
-      if (process.connected) process.send?.({ kind: 'response', id, payload }, (error) => {
+    const reply = host.accept(async (runtime) => ok(await privateReply(runtime, request.data)), peer.signal)
+      .catch((error) => failedWith('The test host request failed', error));
+    void reply.then((result) => {
+      const payload = result.ok ? result.value : result;
+      if (!peer.signal.aborted && process.connected) process.send?.({ kind: 'response', id, payload }, (error) => {
         if (error) disconnect();
       });
-    });
+    }).catch(disconnect);
   };
   process.on('message', receive);
-  process.once('disconnect', () => process.off('message', receive));
+  detachOnPrivateIpcError(detach);
+  process.once('disconnect', detach);
 }
 
 function reportFailure(error: unknown) {
@@ -104,7 +118,7 @@ function reportFailure(error: unknown) {
 async function main() {
   assertControl();
   if (!process.send) throw new Error('The test host requires inherited bootstrap IPC.');
-  const [home, sharedPath, localPath, workPath, profile, soffice] = process.argv.slice(2);
+  const [home, soffice] = process.argv.slice(2);
   const install = resolveInstall({ appData: home, env: { PUNCHLIST_HOME: home } });
   const local: Hello = {
     kind: 'hello', version: WIRE_VERSION, installId: await installIdentity(install), epoch: randomUUID(),
@@ -113,34 +127,38 @@ async function main() {
   // #1739: Ownership can accept connections while the backend is still starting.
   const rejectPeer = (peer: Duplex) => { peer.destroy(); };
   let accept = rejectPeer;
-  const { value: backend, owner } = await startOwned(install, async () => {
-    return composeBackend({
-      sharedPath, localPath, workPath, label: 'Test host', user: () => 'Test user',
-      service: new StandInService(() => '', ''),
-      convert: libreOfficeConverter({ soffice, profile }),
-    });
+  const { value: host, owner } = await startOwned(install, async () => {
+    const { localPath, workPath, libreOfficeProfile } = install.places();
+    return resultValue(await startHost({
+      install,
+      backendOptions: (sharedPath, person) => ({
+        sharedPath, localPath, workPath, person, label: 'Test host', user: () => 'Test user',
+        service: new StandInService(() => '', ''),
+        convert: libreOfficeConverter({ soffice, profile: libreOfficeProfile }),
+      }),
+      storeServices: hostServices,
+    }));
   }, (peer) => accept(peer));
 
-  const shutdown = async () => {
+  let closing: Promise<void> | undefined;
+  const shutdown = () => closing ??= teardown();
+
+  async function teardown() {
     accept = rejectPeer;
     for (const peer of peers) peer.destroy();
     try {
-      await backend.close();
+      await host.close();
     } finally {
       await owner.close();
     }
-  };
+  }
   try {
-    const bridge = serve({
-      repo: backend.repo, ai: backend.ai, docs: backend.docs, sheets: backend.sheets,
-      qaLogs: backend.qaLogs, session: backend.session, conversations: backend.conversations,
-    });
     if (control.desktop.outsideAccess) accept = (peer) => {
       peers.add(peer);
       peer.once('close', () => peers.delete(peer));
       void publicPeer(peer, local);
     };
-    privatePeer(local, bridge, shutdown);
+    privatePeer(local, host, shutdown);
     if (process.connected) process.send(local, () => undefined);
   } catch (error) {
     // #1739: Release ownership before reporting the original setup failure.

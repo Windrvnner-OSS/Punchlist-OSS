@@ -105,14 +105,13 @@ async function probe(endpoint: string, local: Hello, client: Client): Promise<Re
 
 async function launchArgs(install: Install): Promise<string[] | null> {
   try {
-    const { sharedPath, localPath, workPath, libreOfficeProfile } = install.places();
+    const { sharedPath } = install.places();
     if (!sharedPath) return null;
     const directory = await opendir(sharedPath);
     await directory.close();
     const soffice = install.soffice();
     if (!soffice) return null;
-    return [install.home, sharedPath, localPath, workPath, libreOfficeProfile, soffice].map((value) =>
-      path.resolve(value));
+    return [path.resolve(install.home), path.resolve(soffice)];
   } catch {
     return null;
   }
@@ -127,9 +126,9 @@ function send(child: ChildProcess, message: Request | Hello): Promise<void> {
   });
 }
 
-function bootstrap(child: ChildProcess, client: Client): Promise<unknown> {
-  // #1739: An outside connection uses the public socket after bootstrap and has no IPC bridge error handler.
-  if (client === 'outside') child.on('error', () => undefined);
+function bootstrap(child: ChildProcess): Promise<unknown> {
+  // #1739: Keep late child IPC errors handled after bootstrap or the private bridge settles.
+  child.on('error', () => undefined);
   return new Promise((resolve, reject) => {
     const cleanup = () => {
       child.off('message', receive);
@@ -179,13 +178,16 @@ async function launch(args: string[], endpoint: string, local: Hello, client: Cl
   const entry = fileURLToPath(new URL('./host.mjs', import.meta.url));
   const child = childProcess.fork(entry, args, {
     execArgv: [],
+    // #1739: Keep the host alive when its Windows launcher exits.
+    detached: true,
+    windowsHide: true,
     stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
     serialization: 'advanced',
   });
   child.unref();
   let inherited = false;
   try {
-    const message = await bootstrap(child, client) as { kind: string; code?: string; message?: string };
+    const message = await bootstrap(child) as { kind: string; code?: string; message?: string };
     if (message.kind === 'startupFailed') {
       // #1739: Only the child's ownership failure authorizes a single contender probe.
       if (message.code === 'EADDRINUSE') return (await probe(endpoint, local, client)) ?? busy();

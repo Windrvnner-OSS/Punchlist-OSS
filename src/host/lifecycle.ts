@@ -1,0 +1,70 @@
+import type { Time } from '../app/storeTime';
+import { composeBackend, type Backend, type BackendOptions } from '../backend/compose';
+import { nodeFolder } from '../backend/nodeFolder';
+import { windowLocal } from '../backend/windowLocal';
+import { folderKeeper } from '../desktop/host';
+import { failedWith, ok, resultValue, unavailable, type Result } from '../domain/result';
+import type { Install } from './install';
+import { createFolderRuntime, type FolderRuntime, type StoreServices } from './runtime';
+
+export interface HostOptions {
+  install: Install;
+  backendOptions(folder: string, person: string | null): BackendOptions;
+  storeServices(backend: Backend): StoreServices;
+  time?: Time;
+}
+
+export interface RunningHost {
+  active(): FolderRuntime | null;
+  accept<T>(work: (runtime: FolderRuntime) => Promise<Result<T>>, signal?: AbortSignal): Promise<Result<T>>;
+  /** Folder switches through this host are exercised only by the test harness (#1739). */
+  changeFolder(path: string): Promise<Result<void>>;
+  close(): Promise<void>;
+}
+
+export async function startHost(options: HostOptions): Promise<Result<RunningHost>> {
+  const { install, backendOptions, storeServices, time } = options;
+  const local = windowLocal(nodeFolder(install.windowPath), (message) => process.stderr.write(`${message}\n`));
+  let startupError: unknown;
+  const keeper = folderKeeper<FolderRuntime>({
+    localPath: install.places().localPath,
+    async startReady(folder, from) {
+      const backend = composeBackend(backendOptions(folder, from?.backend.person() ?? null));
+      try {
+        return createFolderRuntime(folder, backend, { ...storeServices(backend), local }, time);
+      } catch (error) {
+        await backend.close().catch(() => undefined);
+        startupError = error;
+        throw error;
+      }
+    },
+    async ready(runtime) {
+      try {
+        resultValue(await runtime.ready());
+      } catch (error) {
+        startupError = error;
+        throw error;
+      }
+    },
+    changed: () => undefined,
+  });
+  if (!await keeper.openReady()) {
+    await keeper.drain();
+    return failedWith('Could not start the test host', startupError ?? keeper.state().missing ?? 'No saved folder');
+  }
+  let stopping = false;
+  const active = () => stopping ? null : keeper.backend();
+  return ok<RunningHost>({
+    active,
+    async accept(work, signal) {
+      const runtime = active();
+      if (!runtime || signal?.aborted) return unavailable('The test host cannot accept this request.');
+      return runtime.accept(() => work(runtime));
+    },
+    changeFolder: keeper.use,
+    close() {
+      stopping = true;
+      return keeper.drain();
+    },
+  });
+}

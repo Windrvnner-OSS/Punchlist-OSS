@@ -391,3 +391,93 @@ describe('saveSharedFolder with a settings file that cannot be read (#1118)', ()
     expect(fs.readFileSync(file, 'utf8')).toBe('{not json');
   });
 });
+
+it('awaits readiness before publishing and drains a candidate on close', async () => {
+  const root = tmp();
+  const folder = path.join(root, 'shared');
+  fs.mkdirSync(folder);
+  let entered!: () => void;
+  const started = new Promise<void>((resolve) => { entered = resolve; });
+  let release!: () => void;
+  const ready = new Promise<void>((resolve) => { release = resolve; });
+  const candidate = { close: vi.fn(async () => undefined) };
+  const changed = vi.fn();
+  const keeper = folderKeeper({
+    localPath: root,
+    start: () => candidate,
+    ready: () => {
+      entered();
+      return ready;
+    },
+    changed,
+  });
+  const switching = keeper.use(folder);
+  await started;
+  expect(changed).not.toHaveBeenCalled();
+  expect(fs.existsSync(path.join(root, 'settings.json'))).toBe(false);
+  const closing = keeper.drain();
+  release();
+  expect((await switching).ok).toBe(false);
+  await closing;
+  expect(candidate.close).toHaveBeenCalledTimes(1);
+  expect(changed).not.toHaveBeenCalled();
+});
+
+it('full drain waits for the old backend after an in-progress switch times out', async () => {
+  const root = tmp();
+  const before = path.join(root, 'before');
+  const next = path.join(root, 'next');
+  fs.mkdirSync(before);
+  saveSharedFolder(root, before);
+  let release!: () => void;
+  const oldClose = new Promise<void>((resolve) => { release = resolve; });
+  const start = vi.fn(() => ({ close: () => oldClose }));
+  const keeper = folderKeeper({ localPath: root, start, changed: () => undefined, changeWait: 1 });
+  expect(keeper.reopen()).toBe(true);
+  vi.useFakeTimers();
+  try {
+    const switching = keeper.use(next);
+    const closed = vi.fn();
+    const drain = keeper.drain().then(closed);
+    await vi.advanceTimersByTimeAsync(1);
+    expect((await switching).ok).toBe(false);
+    expect(closed).not.toHaveBeenCalled();
+    release();
+    await drain;
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    release();
+    vi.useRealTimers();
+    await keeper.drain();
+  }
+});
+
+it('closes an unready backend before restoring the saved folder', async () => {
+  const root = tmp();
+  const prior = path.join(root, 'prior');
+  const next = path.join(root, 'next');
+  fs.mkdirSync(prior);
+  saveSharedFolder(root, prior);
+  const events: string[] = [];
+  const keeper = folderKeeper({
+    localPath: root,
+    start(folder) {
+      events.push(`start ${path.basename(folder)}`);
+      return { folder, close: async () => { events.push(`close ${path.basename(folder)}`); } };
+    },
+    async ready({ folder }) {
+      if (folder === next) throw new Error('Fixture startup refused');
+    },
+    changed: () => undefined,
+  });
+  try {
+    expect(await keeper.openReady()).toBe(true);
+    expect((await keeper.use(next)).ok).toBe(false);
+    expect(events).toEqual(['start prior', 'close prior', 'start next', 'close next', 'start prior']);
+    expect(keeper.backend()?.folder).toBe(prior);
+    expect(JSON.parse(fs.readFileSync(path.join(root, 'settings.json'), 'utf8')).sharedFolder).toBe(prior);
+  } finally {
+    await keeper.drain();
+  }
+});

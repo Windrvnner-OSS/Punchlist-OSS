@@ -1,0 +1,89 @@
+import { Store } from '../app/store';
+import { StoreLifetime } from '../app/storeLifetime';
+import { realTime, type Time } from '../app/storeTime';
+import { systemClock, ulidIds } from '../adapters/mocks';
+import { csvCodec } from '../adapters/spreadsheet';
+import type { Backend } from '../backend/compose';
+import { fail, ok, unavailable, type Result } from '../domain/result';
+import { serve, startTrim } from '../desktop/host';
+import type { Services } from '../ports';
+
+export type StoreServices = Omit<Services, 'local'>;
+
+export function hostServices(backend: Backend): StoreServices {
+  return {
+    repo: backend.repo,
+    ai: backend.ai,
+    docs: backend.docs,
+    sheets: backend.sheets ?? csvCodec,
+    qaLogs: backend.qaLogs,
+    session: backend.session,
+    conversations: backend.conversations,
+    fs: { pickFolders: null, pathFor: null, save: async () => unavailable('Native file operations are unavailable.') },
+    clock: systemClock,
+    ids: ulidIds,
+  };
+}
+
+export interface FolderRuntime {
+  folder: string;
+  backend: Backend;
+  store: Store;
+  bridge: ReturnType<typeof serve>;
+  ready(): Promise<Result<void>>;
+  accept<T>(work: () => Promise<T>): Promise<T>;
+  close(): Promise<void>;
+}
+
+export function createFolderRuntime(
+  folder: string, backend: Backend, services: Services, time: Time = realTime,
+): FolderRuntime {
+  const store = new Store({ ...services }, undefined, { time });
+  const work = new StoreLifetime(time);
+  let readiness: Promise<Result<void>> | undefined;
+  let closing: Promise<void> | undefined;
+  let stopTrim: (() => void) | undefined;
+
+  // #1739: Register admitted work before it can invoke a service or enter a Store queue.
+  const accept = <T>(run: () => Promise<T>) => work.track(Promise.resolve().then(run));
+
+  async function boot(): Promise<Result<void>> {
+    await store.boot();
+    const { stage, error } = store.get().boot;
+    if (stage !== 'ready') return fail({ kind: 'failed', message: error ?? 'The Store could not start.' });
+    stopTrim = startTrim({ trim: () => accept(() => backend.trim()) });
+    return ok(undefined);
+  }
+
+  async function teardown() {
+    store.retainHeartbeat();
+    try {
+      await readiness?.catch(() => undefined);
+      stopTrim?.();
+      await work.drain();
+      await store.quiesce();
+      await backend.drain();
+    } finally {
+      try {
+        store.closing();
+      } finally {
+        store.dispose();
+        await backend.close();
+      }
+    }
+  }
+
+  const { repo, ai, docs, sheets, qaLogs, session, conversations } = backend;
+  try {
+    return {
+      folder, backend, store, accept,
+      bridge: serve({ repo, ai, docs, sheets, qaLogs, session, conversations }),
+      ready: () => readiness ??= boot(),
+      close: () => closing ??= teardown(),
+    };
+  } catch (error) {
+    // #1739: Store construction has already subscribed to repository changes.
+    store.dispose();
+    throw error;
+  }
+}
