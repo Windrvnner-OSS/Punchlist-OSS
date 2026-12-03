@@ -339,7 +339,11 @@ it('reviews 2,000 manually mapped worksheet rows through the action without anot
 
 it('refuses manual mappings without a valid item column or with unavailable heading columns', async () => {
   const source = { kind: 'file' as const, file: 'Portfolio.ods', columns: ['Item'], rows: [['Corporate records']] };
-  for (const mapping of [{ item: null, section: null }, { item: 1, section: null }, { item: 0, section: 1 }]) {
+  const mappings = [
+    { item: null, section: null }, { item: 1, section: null }, { item: 0, section: 1 },
+    { item: 0, section: null, subsection: 1 },
+  ];
+  for (const mapping of mappings) {
     const result = await ReviewChecklistImport.run(app.store, {
       layer: 'broad', reading: { source: { ...source, mapping } }, askSame: false, askReword: false,
     });

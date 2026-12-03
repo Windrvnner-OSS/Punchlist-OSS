@@ -88,7 +88,8 @@ There is no optimistic state: the screen never shows a change that the repositor
   operation and returns what would change. The three file previews accept a path. `ApplyQaImport` takes the
   reviewed rows and can check their source path against other deals' logs. `KeepImportedLog` uses the reviewed
   worksheet and cells to associate the file with its deal. `ReadChecklistImport` and `ReviewChecklistImport` offer
-  a checklist reading and a review that includes selected omissions. Apply takes the data from the corresponding
+  a checklist reading and a review that includes selected omissions, or that prepares a worksheet's manually
+  chosen columns. Apply takes the data from the corresponding
   preview or review.
   An apply returns what it wrote with the id of its operation for **Undo**, or, for
   `ApplyChecklistImport`, the ids of its operations, which `UndoChecklistImport` takes back together through the
@@ -355,7 +356,7 @@ A deal's checklist is made up of its own item records, linked to the findings an
   check returns only when the same row offers the same wording or all the same duplicate matches.
   `ReadChecklistImport` captures pasted or extracted file text and the model classifications as JSON. It makes its
   model calls before a destination is supplied. `ReviewChecklistImport` replays the captured reading with selected
-  one-based omitted line numbers, then checks the resulting items for repeats and wording. Both actions write no
+  one-based omitted line numbers (or prepares a worksheet's chosen columns), then checks the resulting items for repeats and wording. Both actions write no
   operations. `ApplyChecklistImport` takes the review's items and suggestions, zero-based removal and wording
   positions, and reviewed list revisions. The review includes General's revision when it returns a General match.
   The window shares the read worker, uses the review action for fresh reviews, and uses the apply action with the
