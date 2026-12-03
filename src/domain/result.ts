@@ -2,9 +2,13 @@
  * The cause of a failure where the kind alone does not tell it and the words must not be read for it:
  * `diskFull` (no room to write), `changedElsewhere` (a field no longer holds the value its text was typed over),
  * `linkChanged` (a chosen link changed), `checklistUnread` (the checklist could not be read),
- * `signedOut` (nobody is signed in to the model service, so nothing that needs it can run).
+ * `signedOut` (nobody is signed in to the model service, so nothing that needs it can run),
+ * `unavailable` (host access, compatibility, or startup prerequisites), `busy` (ownership is occupied),
+ * `ambiguous` (more than one match).
  */
-export type Reason = 'diskFull' | 'changedElsewhere' | 'linkChanged' | 'checklistUnread' | 'signedOut';
+export type Reason =
+  | 'diskFull' | 'changedElsewhere' | 'linkChanged' | 'checklistUnread' | 'signedOut'
+  | 'unavailable' | 'busy' | 'ambiguous';
 
 /** A typed outcome. Ports and commands return these instead of throwing. */
 export type Failure =
@@ -21,6 +25,7 @@ export type Result<T> = { ok: true; value: T } | { ok: false; error: Failure };
 
 export const ok = <T>(value: T): Result<T> => ({ ok: true, value });
 export const fail = <T = never>(error: Failure): Result<T> => ({ ok: false, error });
+export const unavailable = (message: string) => fail({ kind: 'rejected', reason: 'unavailable', message });
 export const invalid = (message: string, fields?: Record<string, string>): Failure => ({ kind: 'invalid', message, fields });
 export const rejected = (message: string): Failure => ({ kind: 'rejected', message });
 /** a write refused for versions nobody has chosen between: typed, so a caller never reads the words */

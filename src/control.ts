@@ -146,6 +146,8 @@ const modelTiers = {
 
 // ---- the values -----------------------------------------------------------------------------------------------------
 
+const outsideAccess = flag(false, 'Allow outside clients to connect to the test host after rebuilding (#1739).');
+
 const SPEC = {
   firm: {
     name: text(
@@ -657,6 +659,7 @@ page pages www http https com`.split(/\s+/),
     red: color('#a8392a', 'Needs you: open findings, flagged items, failures and warnings, worked out for each theme from this one color.'),
   },
   desktop: {
+    outsideAccess,
     sharedFolder: text('Punchlist', "The folder inside the person's OneDrive that holds the team's shared records; every PC must use the same name.", 1, 64, folderName),
     teamFolderLink: link('', "The share link of the team's Punchlist folder (Share > Copy link in OneDrive). When set, a PC with no Punchlist folder offers to open it, so the person can choose Add shortcut to My files. Empty until set."),
     trimEvery: time(

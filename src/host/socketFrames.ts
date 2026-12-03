@@ -2,15 +2,23 @@ import { type Duplex } from 'node:stream';
 import { TextDecoder } from 'node:util';
 import { z } from 'zod';
 
-export const WIRE_VERSION = 1;
+export const WIRE_VERSION = 2;
 
 const payloadFields = {
   payload: z.json(),
   bytes: z.base64().optional(),
 };
 
+const hello = z.strictObject({
+  kind: z.literal('hello'),
+  version: z.number().int().positive(),
+  installId: z.string().min(1),
+  epoch: z.string().min(1).nullable(),
+});
+export type Hello = z.infer<typeof hello>;
+
 const envelope = z.discriminatedUnion('kind', [
-  z.strictObject({ kind: z.literal('hello'), version: z.number().int().positive() }),
+  hello,
   z.strictObject({
     kind: z.literal('request'),
     id: z.string().min(1),
@@ -40,12 +48,24 @@ export function writeFrame(peer: Duplex, frame: WireFrame): Promise<void> {
   });
 }
 
-export async function handshake(peer: Duplex, frames: AsyncIterator<WireFrame>): Promise<void> {
-  await writeFrame(peer, { kind: 'hello', version: WIRE_VERSION });
-  const { value, done } = await frames.next();
-  if (done || value.kind !== 'hello' || value.version !== WIRE_VERSION) {
-    throw new Error('Incompatible socket wire version');
-  }
+export function validateHello(input: unknown, local: Hello): Hello {
+  const remote = hello.parse(input);
+  if (remote.version !== WIRE_VERSION) throw new Error('Incompatible socket wire version');
+  if (remote.installId !== local.installId) throw new Error('Incompatible install identity');
+  if ((local.epoch === null) === (remote.epoch === null)) throw new Error('Invalid hello epoch');
+  return remote;
+}
+
+export async function handshake(peer: Duplex, frames: AsyncIterator<WireFrame>, local: Hello): Promise<Hello> {
+  const incoming = frames.next();
+  const [{ value, done }, written] = await Promise.all([
+    incoming,
+    writeFrame(peer, local).then(() => null, (error: unknown) => error),
+  ]);
+  // #1739: An endpoint that closes before hello is occupied but has no authorized ready peer.
+  if (done) throw Object.assign(new Error('Peer closed before hello'), { code: 'EOF' });
+  if (written) throw written;
+  return validateHello(value, local);
 }
 
 const utf8 = new TextDecoder('utf-8', { fatal: true });

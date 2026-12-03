@@ -118,6 +118,8 @@ updates to the next animation frame (#359).
 
 The control file, `src/control.ts`, holds every value a deployment may change: the firm name, the model service and its models, sign-in, limits, timings, default lists, every color, and the desktop settings. Each value has a note and an allowed range. `assertControl()` runs first in the browser shell, the backend, and the build, so a value outside its range stops the app with a message that names it. Because the control file is part of the source, a changed value takes effect only after the app is built again.
 
+`desktop.outsideAccess` defaults to `false`. Rebuild the test host and connector for a change to take effect (#1739).
+
 ## Ports and adapters
 
 A port is an interface through which the app reaches something outside it, and an adapter is an implementation of a port. The ports in `src/ports/index.ts` are `Repository`, `AiService`, `DocumentService`, `FileSystem`, `SpreadsheetCodec`, `Session`, `LocalStore`, `Clock`, and `Ids`, plus the optional `ConversationStore`, `SharedPlace`, `AiSignIn`, and `QaLogFiles`. Together they form one `Services` object. Fallible operations generally return a `Result`, either `ok` or a typed failure such as `conflict`,
@@ -186,6 +188,13 @@ unusable one fails and the chat asks it again in a new conversation, as it does 
 backend and serves it to a single window across a bridge. The window runs the same Store and UI as the browser demo.
 The desktop and Node test starter share `src/host/install.ts` to resolve the PC's app folder and look up the
 current folders and LibreOffice. Electron supplies its app-data path and the packaged resources path.
+
+The separate Node test host reserves the install's local endpoint before composing the backend (#1739).
+The test connector probes before reading saved settings, checking the shared directory, or finding LibreOffice.
+Peers exchange the wire version and canonical install ID before requesting services. The host supplies an epoch
+that stays the same until that process exits. The public socket admits peers only when outside access is enabled
+and refuses bridge requests. The launcher uses inherited IPC for the private bridge allowlist. Electron main
+and the renderer Store continue to start through the existing desktop path.
 
 - `src/shell/bridge.ts` lists every method the sandboxed window may call. The preload authenticates an import path
   through the selected file before the main process reads it. PDF pages are served by token.

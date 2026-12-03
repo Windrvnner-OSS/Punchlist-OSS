@@ -1,12 +1,39 @@
 import { duplexPair, PassThrough } from 'node:stream';
 import { expect, test } from 'vitest';
-import { handshake, readFrames, WIRE_VERSION, writeFrame } from '../../src/host/socketFrames';
+import { handshake, readFrames, WIRE_VERSION } from '../../src/host/socketFrames';
 
-test('handshake rejects a different wire version', async () => {
+const client = { kind: 'hello', version: WIRE_VERSION, installId: 'install', epoch: null } as const;
+const host = { ...client, epoch: 'epoch' };
+
+test('handshake validates install identity and returns the host epoch', async () => {
   const [peer, remote] = duplexPair();
   try {
-    await writeFrame(remote, { kind: 'hello', version: WIRE_VERSION + 1 });
-    await expect(handshake(peer, readFrames(peer))).rejects.toThrow(/wire version/i);
+    const frames = readFrames(peer);
+    const next = { kind: 'event', topic: 'ready', payload: null } as const;
+    remote.write(`${JSON.stringify(host)}\n${JSON.stringify(next)}\n`);
+    await expect(handshake(peer, frames, client)).resolves.toEqual(host);
+    expect((await frames.next()).value).toEqual(next);
+  } finally {
+    peer.destroy();
+    remote.destroy();
+  }
+});
+
+test.each([
+  ['version', client, { ...host, version: WIRE_VERSION + 1 }],
+  ['install ID', client, { ...host, installId: 'other' }],
+  ['missing fields', client, { kind: 'hello', version: WIRE_VERSION }],
+  ['client epoch', host, host],
+  ['missing host epoch', client, client],
+  ['empty host epoch', client, { ...host, epoch: '' }],
+  ['EOF', client, null],
+  ['request before hello', client, { kind: 'request', id: '1', method: 'describe', payload: null }],
+] as const)('rejects handshake with %s', async (_label, local, incoming) => {
+  const [peer, remote] = duplexPair();
+  try {
+    if (incoming) remote.write(`${JSON.stringify(incoming)}\n`);
+    else remote.end();
+    await expect(handshake(peer, readFrames(peer), local)).rejects.toThrow();
   } finally {
     peer.destroy();
     remote.destroy();
@@ -15,7 +42,7 @@ test('handshake rejects a different wire version', async () => {
 
 test('reads split UTF-8 and coalesced envelopes', async () => {
   const peer = new PassThrough();
-  const hello = { kind: 'hello', version: WIRE_VERSION };
+  const hello = host;
   const event = { kind: 'event', topic: 'ready', payload: '🙂' };
   const encoded = Buffer.from(`${JSON.stringify(event)}\n${JSON.stringify(hello)}\n`);
   const split = encoded.indexOf(Buffer.from('🙂')) + 1;
