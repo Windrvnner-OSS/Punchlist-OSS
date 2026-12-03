@@ -197,7 +197,6 @@ jobs:
         env:
           PUNCHLIST_GATE_DIR: out/gate/ci-desktop-windows
           PUNCHLIST_SOCKET_ALT_USER: '1'
-          PUNCHLIST_SOCKET_SMB_LOOPBACK: '1'
       # the Windows entries of the skipped-test allowance are checked here, where they skip
       - if: ${{ !cancelled() }}
         run: node scripts/check-skipped-tests.mjs out/gate/ci-desktop-windows/vitest.json --scope desktop

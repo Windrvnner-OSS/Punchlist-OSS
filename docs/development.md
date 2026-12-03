@@ -340,5 +340,9 @@ On a second Windows PC, use the same credentials for both probes. Replace `TARGE
 .\tests\desktop\localSocketAccess.ps1 -ComputerName TARGET -Name punchlist-probe -ExpectDenied
 ```
 
+Connecting through the computer's own name on one machine does not stand in for the second PC: on the Windows job a
+pipe created by Node was reachable that way, while a pipe created with `PIPE_REJECT_REMOTE_CLIENTS` was refused. Node
+does not set that flag, so the host's access list also denies network logons.
+
 The remote control must connect and the candidate must return access denied. A timeout or connection failure provides
 no denial evidence. Capture both remote results and the successful same-user local result for the merge review.

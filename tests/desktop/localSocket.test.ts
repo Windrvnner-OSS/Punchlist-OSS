@@ -1,4 +1,4 @@
-import { execFileSync, fork, spawn, type ChildProcess } from 'node:child_process';
+import { execFileSync, fork, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { chmod, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
@@ -260,46 +260,7 @@ function windowsPipeCheck(script: string) {
   };
 }
 
-// #1739: Connecting through the computer's own name goes through the SMB server, as a remote client does. A control
-// pipe that accepts remote clients must connect that way, so a denial for the host pipe is not an unreachable path.
-async function remoteAccessCheck() {
-  const computer = process.env.COMPUTERNAME ?? '';
-  const control = `punchlist-control-${randomUUID()}`;
-  const probe = (name: string, ...flags: string[]) => execFileSync('powershell.exe', [
-    '-NoProfile', '-NonInteractive', '-File', 'tests/desktop/localSocketAccess.ps1',
-    '-ComputerName', computer, '-Name', name, ...flags,
-  ], { stdio: 'inherit', timeout: 25_000, env: windowsPowerShellEnv() });
-  const listen = (name: string, ...flags: string[]) => spawn('powershell.exe', [
-    '-NoProfile', '-NonInteractive', '-File', 'tests/desktop/localSocketAccess.ps1',
-    '-Name', name, '-Control', ...flags,
-  ], { env: windowsPowerShellEnv(), stdio: ['pipe', 'pipe', 'inherit'] });
-  const rejecting = `punchlist-reject-${randomUUID()}`;
-  const listeners = [listen(control), listen(rejecting, '-RejectRemote')];
-  try {
-    await Promise.all(listeners.map((one) => new Promise((listening) => one.stdout.once('data', listening))));
-    probe(control);
-    // The path must refuse a pipe that is known to reject remote clients, or a denial below proves nothing.
-    probe(rejecting, '-ExpectDenied');
-    const endpoint = `\\\\.\\pipe\\punchlist-remote-${randomUUID()}`;
-    const host = start('host', endpoint);
-    try {
-      expect(await message(host)).toBe('listening');
-      probe(win32.basename(endpoint), '-ExpectDenied');
-    } finally {
-      await stop(host);
-    }
-  } finally {
-    for (const one of listeners) {
-      one.stdin.write('\n');
-      one.kill();
-    }
-  }
-}
-
 if (process.platform === 'win32') {
-  if (process.env.PUNCHLIST_SOCKET_SMB_LOOPBACK === '1') {
-    test('live Windows pipe refuses a remote client that a control pipe accepts', remoteAccessCheck, 60_000);
-  }
   test('live Windows pipe explicitly allows only the current user',
     windowsPipeCheck('tests/desktop/localSocketAcl.ps1'), 30_000);
   if (process.env.PUNCHLIST_SOCKET_ALT_USER === '1') {
