@@ -338,8 +338,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   converter's own unpacking is not capped.
 - The app keeps at most `limits.storedFiles` of its own files per person, a control-file setting (default 500, at
   least 10), in the model service's file store and never touches other files.
-- The app and model use Attachments for attached files, or Attachments (in the app) when a data-room folder segment
-  exactly matches Attachments. A unique displayed path resolves to its document (#1678, #1685).
+- A file attached in the app shows in the folder Attachments wherever the app names a document's place and in a chat
+  folder read. When a data-room folder segment exactly matches Attachments, the attached folder shows as
+  Attachments (in the app) in that deal (#1678).
 - A chat folder read by an internal attachment path uses the deal ID in the path. The bare attachment marker names
   all attached folders in the deals asked about and any data-room folder named with the marker (#1694).
 
@@ -388,9 +389,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   document itself is sent unchanged. The one file the rule leaves out is a compacted chat's conversation file, which
   holds the person's own requests (#1667).
 - A model reply naming an id it was not shown, or one that must name a question and names none, is a failed
-  reply and is asked again, and the new request names the ids it was not given (#1105, #1162, #1665).
-- A chat keeps opened documents, shown question IDs, and document handles shown for reads with the conversation.
-  A shown handle permits a read. A citation requires an opened document (#1162, #1665, #1685).
+  reply and is asked again, and the new request names the ids it was not given (#1105, #1162, #1665). In a chat, the
+  documents it opened and the questions its searches showed, kept with the conversation, are the ones given.
 - A reply cut off at the output limit keeps the entries before its last; one of those entries naming an id the call
   did not show fails the reply as a whole reply naming one does, and none of it is kept (#1162).
 - A part of items sent to a model is sized with every id counted as it is written, the documents listed beside it

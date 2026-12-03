@@ -62,7 +62,10 @@ export class AgentRun {
   readable: DealDoc[] | undefined;
   /** displayed paths that match more than one readable document, ignoring case */
   private sharedPaths: Set<string> | undefined;
-  /** handles included in a tool result or attachment listing */
+  /**
+   * handles shown to the model in a tool result or listing (#1685): a read may use one, a citation needs an opened
+   * document; kept with the conversation like the opened documents, so a follow-up question can still read them
+   */
   readonly listedHandles = new Set<string>();
   /** formatted handles, including labels that may be left out when fitting a result */
   private readonly formattedHandles = new Set<string>();
