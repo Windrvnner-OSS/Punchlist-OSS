@@ -7,8 +7,8 @@ import type { Source } from '../domain/model';
 import { fail, ok, type Result } from '../domain/result';
 import { batchesOf, splitBatch } from './agentBatches';
 import type { Cited, DealDoc, Sent } from './agentKit';
-import { reassessPrompt } from './fencedPrompts';
 import type { DocRecord } from './documents';
+import { reassessPrompt } from './fencedPrompts';
 import { PARAGRAPH_SEAM, prose } from './lenient';
 import { isTooLong, UNREAD_REPLY } from './limits';
 
@@ -96,7 +96,7 @@ function reassessmentSources(sources: Source[]): string {
     const quote = source.quote ? ` — ${source.quote}` : '';
     return `[${index + 1}] ${source.docId}: ${source.doc}, ${source.loc}${quote}`;
   });
-  return `\nSources for the text above (cite by document id):\n${listed.join('\n')}`;
+  return listed.join('\n');
 }
 
 /** Each explicit page revises the preceding reply. Only attachments actually sent may support it. */
@@ -120,7 +120,7 @@ export async function readReassessment(
   let carried: { text: string; sources: Source[] } = { text: original, sources: [] };
   for (let batch = queue.shift(); batch; batch = queue.shift()) {
     const body = carried.text.split(PARAGRAPH_SEAM).join('\n\n');
-    const prompt = reassessPrompt(title, body, reassessmentSources(carried.sources), responses);
+    const prompt = reassessPrompt(title, [body], responses, reassessmentSources(carried.sources));
     const r = await read(prompt, shape, { ...again, earlier: [...earlier.values()] }, batch);
     if (!r.ok) return r;
     const { reply, sent } = r.value;

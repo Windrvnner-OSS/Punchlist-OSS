@@ -3,7 +3,7 @@ import { sharedLists } from './affectsText';
 import { checkLine } from './agentCheck';
 import { SENTENCE_CITATIONS } from './agentPrompts';
 import type { ChangeList } from './convert';
-import { asData } from './documentData';
+import { asData, asStableData } from './documentData';
 import { AI_DRAFTED } from './qaRow';
 
 export const withoutMarks = (text: string, space = '') => text.replace(/\s*\[(?:\d+|absent)\]/g, space);
@@ -15,7 +15,8 @@ function secondLook(items: CheckPromptItem[], redo?: Redo) {
   const fixes = items.map((it) => {
     const r = redo.get(it.id);
     if (!r) return '';
-    return `${it.id}: ${r.why}${r.said !== undefined ? ` You sent: ${JSON.stringify(r.said)}` : ''}`;
+    const previous = r.said !== undefined ? ` You sent: ${asData(JSON.stringify(r.said))}` : '';
+    return `${it.id}: ${r.why}${previous}`;
   }).filter(Boolean).join('\n');
   return `\n\nThis is a second look. Your first replies on these items could not be used. Put each right:\n${fixes}`;
 }
@@ -138,8 +139,7 @@ export function trackedChangesPrompt(
 }
 
 export function remainingEvidencePrompt(lookFor: string, need: string[]): string {
-  return `${asData(lookFor)}\nWhat has been read does not settle it. Still needed:\n`
-    + asData(need.join('; '));
+  return `${lookFor}\nWhat has been read does not settle it. Still needed:\n${need.join('; ')}`;
 }
 
 type PriorResponse = { id: string; text: string; response: string; by: string; ai: boolean };
@@ -165,15 +165,22 @@ export function findingAbout(title: string, body: string[]): string {
   return `This is about the finding below.\n${asData(details)}`;
 }
 
+export function questionAbout(text: string): string {
+  return `This is about the question below.\n${asData(text)}`;
+}
+
 export function answerHistory(list: { role: 'me' | 'ai'; text: string }[]): string {
   return list.map((message) =>
     message.role === 'me' ? `Person: ${message.text}` : `You:\n${asData(message.text)}`).join('\n');
 }
 
-export function reassessPrompt(title: string, body: string, sources: string, responses: string): string {
-  const details = `Title: ${title}\nAs written: ${body}${sources}`;
+export function reassessPrompt(title: string, body: string[], responses: string, sourceLines = ''): string {
+  const details = `Title: ${title}\nAs written: ${body.join(' ')}`;
+  const sources = sourceLines
+    ? `\nSources for the text above (cite by document id):\n${asData(sourceLines)}`
+    : '';
   return 'Reassess this finding against the documents as they stand now.\n'
-    + `${asData(details)}${responses}`;
+    + `${asData(details)}${sources}${responses ? findingResponsesPrompt(responses) : ''}`;
 }
 
 export function highlightsPrompt(open: { id: string; workstream: string; title: string; body: string[] }[]): string {
@@ -222,8 +229,9 @@ const GIVES_WHAT_ASKED = 'does it give what the question asks for?';
 /** the prompt showing open questions by their permanent ids, never their numbers, to match an answer to one (#1120) */
 export function suggestPrompt(answer: string, questions: { id: string; text: string }[]) {
   const listed = questions.map((q) => `${q.id}: ${q.text.replace(/\s+/g, ' ')}`).join('\n');
+  // the stable fence keeps this list's prefix identical from call to call, as it was before it was fenced (#1721)
   return [
-    `These open questions were asked on a project-finance deal, each with its id:\n${listed}\n`,
+    `These open questions were asked on a project-finance deal, each with its id:\n${asStableData(listed)}\n`,
     `${answerFromDocs(answer)}\n`,
     `Which one of these open questions does the answer address: for which ${GIVES_WHAT_ASKED} Name the one it`
       + ' addresses most fully by its id, or "none" if it addresses none of them.',

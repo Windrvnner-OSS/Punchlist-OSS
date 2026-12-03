@@ -5,6 +5,7 @@ import { describe, it, expect } from 'vitest';
 import { setup, val, doc, deal, finding, agentFinds, sentNames, type Call } from './reviewKit';
 import type { DocRecord } from '../../src/backend/documents';
 import { roomPath } from '../../src/backend/roomPath';
+import { fencedPattern } from './fence';
 
 const CREDIT = doc(1, 'Credit Agreement.pdf', { summary: 'Senior credit agreement.', keywords: ['lock-up'] });
 const NOTICE = doc(2, 'Waiver letter.pdf', { summary: 'Letter about a waiver.' });
@@ -48,6 +49,17 @@ describe('a draft picks nothing by shared words', () => {
     expect(s.agentCalls.filter(isFind).some((c) => c.prompt.includes('the waiver'))).toBe(true);
     expect(sentNames(s.calls[1])).toContain(NOTICE.name);
     expect(sentNames(s.calls[1])).not.toContain(WORDY.name);
+  });
+
+  it('puts the question and what is still needed in one fence of the second search, never fenced twice', async () => {
+    const recs = { d1: [CREDIT, NOTICE, WORDY] };
+    const reply = (_c: Call, n: number) => (n === 1 ? { status: 'none', need: ['the waiver'] } : { status: 'none' });
+    const s = setup(reply, recs, { agent: agentReading(recs, [[CREDIT.name], [NOTICE.name]]) });
+    val(await draft(s));
+    const second = s.agentCalls.filter(isFind).find((c) => c.prompt.includes('the waiver'))!;
+    const blocks = second.prompt.match(/BEGIN DOCUMENT TEXT/g) ?? [];
+    expect(blocks).toHaveLength(1);
+    expect(second.prompt).toMatch(fencedPattern(`[\\s\\S]*the waiver[\\s\\S]*`));
   });
 
   it('in a room of 3,000 files that all share the question\'s words, sends exactly what the agent chose', async () => {

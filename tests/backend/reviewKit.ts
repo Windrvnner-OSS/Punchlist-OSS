@@ -1,6 +1,7 @@
 // The stand-ins for the review-*.test.ts files: the same ones ai.test.ts uses, cut down.
 import { quotedCell, quotedPage } from './citedReplyKit';
 import { expect } from 'vitest';
+import { escaped, fencedPattern } from './fence';
 import { nodeAi, type AiDocs, type AiOptions, type UsageEntry } from '../../src/backend/ai';
 import { StandInService } from '../../src/backend/service';
 import { StoreKeeper, fromStoreName } from '../../src/backend/storeKeeper';
@@ -321,9 +322,19 @@ export const thingsIn = (c: Call) => thingsAsked(c).map((t) => t.tag);
 export function expectAskedAgainNaming(first: string, again: string, ...named: string[]): void {
   expect(again.startsWith(first)).toBe(true);
   const reason = again.slice(first.length);
-  expect(reason).toMatch(/^\n\nYour last reply named .+, which you were not given\. Name only ids you were given\.$/);
+  const fencedIds = fencedPattern('[\\s\\S]+').source;
+  const told = new RegExp(`^\\n\\nYour last reply named:\\n${fencedIds}\\nwhich you were not given\\. `
+    + 'Name only ids you were given\\.$');
+  expect(reason).toMatch(told);
   for (const id of named) expect(reason).toContain(id);
 }
+
+/** the retry reason naming exactly these ids, as written, in one fence (#1665) */
+export const namedUngiven = (...ids: string[]) => new RegExp(
+  'Your last reply named:\\nBEGIN DOCUMENT TEXT (\\S+)\\n'
+  + `${escaped(ids.map((id) => `"${id}"`).join(', '))}\\nEND DOCUMENT TEXT \\1\\n`
+  + 'which you were not given\\. Name only ids you were given\\.',
+);
 
 /** what a reply that names an id it was not given is told (#1665) */
 export const NOT_GIVEN = /which you were not given/;

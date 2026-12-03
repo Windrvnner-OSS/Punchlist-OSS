@@ -118,11 +118,11 @@ import {
   type OwnReader, type Seen,
 } from './ownReads';
 import { retrier, type RetryOptions } from './retry';
-import { TRANSCRIPT_PREFIX, withDataRule } from './documentData';
+import { asData, TRANSCRIPT_PREFIX, withDataRule } from './documentData';
 import {
   addressesPrompt, answerHistory, checkPrompt, documentImpactPrompt, fencedArrivals, findingAbout,
   findingResponsesPrompt, highlightsPrompt, highRiskInstructions, issuesListPairsPrompt, issuesListPrompt,
-  jsonRepairPrompt, memoRatingsPrompt, mergePrompt, phrasePrompt, priorResponses,
+  jsonRepairPrompt, memoRatingsPrompt, mergePrompt, phrasePrompt, priorResponses, questionAbout,
   remainingEvidencePrompt, replyCorrection, responseImpactPrompt, riskGroupsPrompt, riskWriteUpPrompt,
   spreadsheetLayoutPrompt, suggestPrompt, trackedChangesPrompt, withoutMarks, type Redo, type RiskDefinitions,
 } from './fencedPrompts';
@@ -596,7 +596,7 @@ const modelTextCells = () => MODEL_TEXT_MAX.toLocaleString('en-US');
 function draftPrompt(questionText: string, prior: string, hasEarlier: boolean) {
   const unanswered = hasEarlier ? 'neither the documents nor those responses answer' : 'the documents do not answer';
   const cells = modelTextCells();
-  return `Draft a response to this question from the documents: ${questionText}${prior}\n`
+  return `Draft a response to this question from the documents: ${asData(questionText)}${prior}\n`
     + `If ${unanswered} it, say so with "status": "none" and nothing else.\n`
     + `The response must be under ${cells} characters (it goes into one Excel cell); `
     + 'if it would be longer, cut it down to what matters.';
@@ -2386,8 +2386,10 @@ export function nodeAi(o: AiOptions) {
    */
   async function earlierOn(dealId: string, text: string, pool: Reusable[], model: string): Promise<Result<Alike[]>> {
     if (!pool.length) return ok([]);
-    const question = { deals: [dealId], withDeal: false, model, about: '', history: '', must: {},
-      message: `The question: ${text}` };
+    const question = {
+      deals: [dealId], withDeal: false, model, about: '', history: '', must: {},
+      message: `The question: ${asData(text)}`,
+    };
     // an answer given in another form, or before any search, is asked again like an empty reply (retry.ts)
     const tries = reasonedTries();
     const found = await retried(
@@ -2455,7 +2457,10 @@ export function nodeAi(o: AiOptions) {
       if (i.dealId) {
         must[i.dealId] = (i.attachments ?? []).map((a) => a.docId).filter((x): x is string => !!x);
         if (i.findingId) about = await findingChatAbout(i.findingId, must[i.dealId]);
-        if (i.questionId) { const q = await record<{ text: string }>('question', i.questionId); if (q) about = `This is about the question "${q.text}".`; }
+        if (i.questionId) {
+          const question = await record<{ text: string }>('question', i.questionId);
+          if (question) about = questionAbout(question.text);
+        }
       }
       const adding = pastedQuestionsSetup(i, about, !deals.some((d) => o.docs.records(d).length));
       if (adding.reply) return ok({ text: adding.reply, sources: [] });
@@ -2558,7 +2563,7 @@ export function nodeAi(o: AiOptions) {
       }
       const r = await readReassessment({
         page, title: f.title, original: f.body.join(' '),
-        responses: responsesText(said), escalate: m.thorough, shown: said.map((q) => q.id),
+        responses: responseLines(said), escalate: m.thorough, shown: said.map((q) => q.id),
       }, {
         clean: cleanDraftsOf(i.dealId), width,
         read: (prompt, shape, again, batch) =>
