@@ -497,6 +497,14 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   `src/ui` (#1384).
 - The window, a command-line program and an MCP server call one list of actions that runs in the backend, and only
   display work stays in the window (#1619).
+- Permanent IDs key command-line reads and writes. Ambiguous deal names are refused with the matches listed (#1739).
+- Command-line sign-in accepts a pasted API key (#1739).
+- Command-line deal deletion requires interactive confirmation (#1739).
+- The window and command line share one backend per PC install (#1739).
+- Outside access is off by default (#1739).
+- On Linux, an OS-held abstract socket reserves ownership while the host opens or recovers its private
+  filesystem socket (#1739).
+  Another local user can squat on the abstract name and only deny host startup. macOS is unsupported.
 
 ## Deal screen
 

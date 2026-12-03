@@ -66,6 +66,7 @@ async function runGate({ browserFailed = false, smokeExit = 0, omitSmoke = false
   write('scripts/office-check.mjs', 'export const usableOffice = () => ({ soffice: "fixture", version: "fixture" });');
   write('scripts/check-skipped-tests.mjs', '');
   write('scripts/desktop-build.mjs', '');
+  write('scripts/socket-test-build.mjs', '');
   const browserOutput = browserFailed ? 'FAIL inventory\n0/1 passed' : 'PASS inventory\n1/1 passed';
   const browserStart = verifyOverlap ? waitForOtherWorker('browser') : '';
   const smokeStart = verifyOverlap ? waitForOtherWorker('smoke') : '';
