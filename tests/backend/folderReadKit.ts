@@ -5,7 +5,7 @@ import { StoreKeeper } from '../../src/backend/storeKeeper';
 import { memRepo } from '../adapters/memRepo';
 import type { DocRecord } from '../../src/backend/documents';
 import type { Folder } from '../../src/backend/logRepository';
-import { attachedRoomFor } from '../../src/backend/roomPath';
+import { ATTACHED, attachedRoomFor } from '../../src/backend/roomPath';
 
 export class Mem implements Folder {
   files = new Map<string, string>();
@@ -116,3 +116,5 @@ export function setup(
   return { ai, svc, turns, priorities, batches, others };
 }
 export const ask = (message: string) => ({ dealId: 'd1', message, history: [], model: 'standard' });
+
+export const attached = () => doc('d1/office/doc_attached.pdf', { folder: ATTACHED, name: 'Side letter.pdf' });

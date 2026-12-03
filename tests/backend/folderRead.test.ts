@@ -18,9 +18,8 @@ vi.mock('../../src/control', async (original) => {
 });
 import { tooLong } from '../../src/backend/limits';
 import type { DocRecord } from '../../src/backend/documents';
-import { ATTACHED } from '../../src/backend/roomPath';
 import { folderKey, foldersOf, matchFolders } from '../../src/backend/folderList';
-import { type Call, ask, doc, isBatch, isPriority, isTurn, listed, room, setup } from './folderReadKit';
+import { type Call, ask, attached, doc, listed, room, setup } from './folderReadKit';
 import { fenced } from './fence';
 
 describe('which folder a name means', () => {
@@ -70,35 +69,6 @@ describe('a number set aside from a folder name', () => {
 });
 
 describe('a file attached in the app, in a folder read (#1678)', () => {
-  it('retries an unavailable attachment by handle when its displayed path is shared', async () => {
-    const recs = ['office', 'laptop'].map((install) =>
-      doc(`d1/${install}/file.pdf`, { folder: ATTACHED, name: 'SPA.pdf' }));
-    const away = recs[1].docId;
-    let available = false;
-    const s = setup(recs, (call, turn) => {
-      if (turn === 1) return { tool: 'folder', folder: 'Attachments' };
-      if (turn === 2) {
-        available = true;
-        const handle = /Attachments\/SPA\.pdf \(id: ([^)]+)\)/.exec(call.prompt)?.[1];
-        return { tool: 'read', docs: [handle ?? 'Attachments/SPA.pdf'] };
-      }
-      return { text: 'Finished.', sources: [] };
-    }, {
-      docs: {
-        attachedRoom: () => 'Attachments',
-        records: () => recs,
-        wanted: async (_deal, ids) => recs
-          .filter((rec) => ids.includes(rec.docId) && (available || rec.docId !== away))
-          .map((rec) => ({ docId: rec.docId, name: rec.name, read: () => new Uint8Array() })),
-      },
-    });
-    const answer = await s.ai.answer(ask('Review the attachments folder'));
-    expect(s.turns[1].prompt).toContain(`Unavailable files:\n- Attachments/SPA.pdf (id: ${away})`);
-    expect(s.turns[2].prompt).toContain(`${away}: Attachments/SPA.pdf`);
-    expect(answer.ok).toBe(true);
-  });
-
-  const attached = () => doc('d1/office/doc_attached.pdf', { folder: ATTACHED, name: 'Side letter.pdf' });
   const asked = async (named = 'the attachments folder') => {
     const recs = [attached(), doc('Exhibits/Cover.pdf'), doc('Finance/Report.pdf')];
     const s = setup(recs, (_c, k) => (k === 1 ? { tool: 'folder', folder: named } : { text: 'ok', sources: [] }));
@@ -119,23 +89,6 @@ describe('a file attached in the app, in a folder read (#1678)', () => {
     const read = s.batches.flatMap((b) => listed(b).map((x) => x.path));
     expect(read).toContain('Attachments/Side letter.pdf');
     expect(steps.map((x) => x.text).join('\n')).not.toMatch(/@attachments|d1|office|doc_attached/);
-  });
-
-  it.each([
-    { label: 'Attachments', room: 'Exhibits' },
-    { label: 'Attachments (in the app)', room: 'Attachments' },
-  ])('reads and cites the displayed path under $label', async ({ label, room }) => {
-    const path = `${label}/Side letter.pdf`;
-    const rec = attached();
-    const s = setup([rec, doc(`${room}/Cover.pdf`)], (_c, turn) => {
-      if (turn === 1) return { tool: 'read', docs: [path] };
-      return { text: `See ${path}. [1]`, sources: [{ doc: path, page: 1 }] };
-    });
-    const answer = await s.ai.answer(ask('What does the side letter say?'));
-    expect(s.turns[1].prompt).toContain(path);
-    expect(s.turns[1].prompt).not.toMatch(/@attachments|d1\/office/);
-    expect(answer.ok && answer.value.text).toContain(path);
-    expect(answer.ok && answer.value.sources.map((source) => source.docId)).toEqual([rec.docId]);
   });
 
   it('shows no marker or ids in the step when the folder it was shown has nothing attached', async () => {

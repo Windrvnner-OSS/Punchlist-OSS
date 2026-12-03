@@ -3,8 +3,9 @@
 // comes to counts in the round it was merged into (#795). End to end on the real backend, as in split.test.ts.
 import { describe, it, expect, afterAll } from 'vitest';
 import fs from 'node:fs';
-import { pair, aiOf, roots, checks, looked, logOf, roundsOf, allEnded, until, numOf, rowsOf as rows, FAST, type Pair }
-  from './splitKit';
+import {
+  pair, aiOf, roots, checks, looked, logOf, roundsOf, allEnded, until, numOf, turns, rowsOf as rows, FAST, type Pair,
+} from './splitKit';
 import { itemsIn, val } from '../backend/reviewKit';
 
 afterAll(() => { for (const r of roots) fs.rmSync(r, { recursive: true, force: true }); });
@@ -20,6 +21,12 @@ const settles = (c: { model: string; prompt: string }) => c.model === 'standard'
   && itemsIn(c as Parameters<typeof itemsIn>[0]).length > 0;
 
 type Release = 'merged' | 'done' | 'long' | 'later' | 'closed' | 'slept' | 'woke';
+interface SplitSetup {
+  merging: boolean;
+  failed: boolean;
+  /** How far the office clock has jumped, as after a sleep. */
+  asleep: number;
+}
 /**
  * The laptop opens its round first, so the office's round is the one merged away. The office's first block waits
  * until the office has written the merge (`merged`), or until the kept round has ended too (`done`) and then: more
@@ -30,38 +37,38 @@ type Release = 'merged' | 'done' | 'long' | 'later' | 'closed' | 'slept' | 'woke
  * look of a round is in, so the laptop's standard calls wait for the merge, to keep the kept round open until then).
  */
 async function mergeWhileOut(release: Release) {
-  let merging = false;
-  let asleep = 0;                                          // how far the office's clock has jumped, as after a sleep
+  const setup: SplitSetup = { merging: false, failed: false, asleep: 0 };
   let wakeWhenPlanned: (() => boolean) | undefined;
   let officeTime = Date.now();
   const p = await pair({
     items: ITEMS,
     nowA: () => {
-      if (release !== 'woke') return Date.now() + asleep;
+      if (release !== 'woke') return Date.now() + setup.asleep;
       if (wakeWhenPlanned?.()) {
-        asleep = 3 * LAPSE;
+        setup.asleep = 3 * LAPSE;
         wakeWhenPlanned = undefined;
       }
       // Distinguish the heartbeat and the batch timestamp even if both read the clock in the same millisecond.
-      officeTime = Math.max(officeTime + 1, Date.now() + asleep);
+      officeTime = Math.max(officeTime + 1, Date.now() + setup.asleep);
       return officeTime;
     },
     timing: { lapse: LAPSE },                              // a busy machine's pauses are not taken for a sleep (#131)
     scriptA: {
       delay: 20,
       finding: (n) => n === FOUND,
-      hold: (c) => (merging && checksFound(c) ? held() : undefined),
+      hold: (c) => (setup.merging && checksFound(c) ? held() : undefined),
     },
     // the laptop's standard model waits for the merge: the laptop passes every item at its look, but its round ends
     // only after the sample, so the office's round is merged away while the kept round is still open
     scriptB: { delay: 5, hold: (c) => (settles(c) ? mergedWait() : undefined) },
   });
   const aId = p.A.backend.installId;
-  const mergedWait = () => until('the office to merge its round away', mergedByOffice, 60000);
+  const mergedWait = () => until('the office to merge its round away', mergedOrFailed, 60000);
   if (release === 'woke') {
-    wakeWhenPlanned = () => merging && logOf(p.sync.A, p.dealId).some((line) => line.plan && line.pc === aId);
+    wakeWhenPlanned = () => setup.merging && logOf(p.sync.A, p.dealId).some((line) => line.plan && line.pc === aId);
   }
   const mergedByOffice = () => logOf(p.sync.A, p.dealId).some((l) => l.merged && l.pc === aId);
+  const mergedOrFailed = () => setup.failed || mergedByOffice();
   const keptDone = () => {
     p.net.now();
     return [...roundsOf(p.sync.A, p.dealId).values()].some((r) => r.end?.kind === 'done');
@@ -71,7 +78,8 @@ async function mergeWhileOut(release: Release) {
     return [...roundsOf(p.sync.A, p.dealId).values()].some((r) => r.def.kind !== 'first' && r.end?.kind === 'done');
   };
   const held = async () => {
-    await until('the office to merge its round away', mergedByOffice, 30000);
+    await until('the office to merge its round away', mergedOrFailed, 30000);
+    if (setup.failed) return;
     if (release !== 'merged') await until('the kept round to end', keptDone, 60000);
     if (release === 'long') await new Promise((r) => setTimeout(r, LAPSE + 1000));
     if (release === 'later') await until('the later check to end', laterDone, 60000);
@@ -79,25 +87,44 @@ async function mergeWhileOut(release: Release) {
     if (release === 'woke' || release === 'slept') {
       // Let the office's watcher observe the end before the call returns and consults the heartbeat.
       await new Promise((r) => setTimeout(r, 20 * FAST.watch!));
-      if (release === 'slept') asleep = 3 * LAPSE;
     }
+    if (release === 'slept') setup.asleep = 3 * LAPSE;
   };
-  p.net.pause('both');
-  const b = aiOf(p.B).firstPass(p.dealId);
-  await until('the laptop to open its round', () => logOf(p.sync.B, p.dealId).some((l) => l.plan));
-  await until('the laptop to pass item 3', () => looked(p.svcB).some((ns) => ns.includes(FOUND)));
-  merging = true;
-  const a = aiOf(p.A).firstPass(p.dealId);
-  // the agent flags item 3, and the standard model settles it once every look of the office's round is in (#1553)
-  const officeSettlesItem3 = () => checks(p.svcA).some(([m, ns]) => m === 'standard' && ns.includes(FOUND));
-  await until('the office to send item 3', officeSettlesItem3);
-  if (release === 'woke') expect(asleep).toBe(3 * LAPSE);
-  p.net.resume();
+  const [a, b] = await startSplitRounds(p, release, setup);
   const later = release === 'later'
     ? until('the kept round to end', keptDone, 60000).then(() => p.B.backend.ai.checkAll!({ dealId: p.dealId }))
     : undefined;
   return { p, both: Promise.all([a, b, later]) };
 }
+async function startSplitRounds(p: Pair, release: Release, setup: SplitSetup) {
+  type FirstPass = ReturnType<ReturnType<typeof aiOf>['firstPass']>;
+  let office: FirstPass | undefined;
+  let laptop: FirstPass | undefined;
+  try {
+    p.net.pause('both');
+    laptop = aiOf(p.B).firstPass(p.dealId);
+    void laptop.catch(() => undefined);
+    await until('the laptop to open its round', () => logOf(p.sync.B, p.dealId).some((line) => line.plan));
+    await until('the laptop to pass item 3', () => looked(p.svcB).some((items) => items.includes(FOUND)));
+    setup.merging = true;
+    office = aiOf(p.A).firstPass(p.dealId);
+    void office.catch(() => undefined);
+    // The standard model settles item 3 once every look of the office's round is in (#1553).
+    const officeSettlesItem3 = () =>
+      checks(p.svcA).some(([model, items]) => model === 'standard' && items.includes(FOUND));
+    await until('the office to send item 3', officeSettlesItem3, 20000, () => turns(p.svcA).length);
+    if (release === 'woke') expect(setup.asleep).toBe(3 * LAPSE);
+    p.net.resume();
+    return [office, laptop] as const;
+  } catch (error) {
+    // Release the scripted holds so the passes can drain even though setup never resumed sync.
+    setup.failed = true;
+    await Promise.allSettled([p.close()]);
+    await Promise.allSettled([office, laptop]);
+    throw error;
+  }
+}
+
 /** both PCs show the same rows once synced, and `ok` holds of them */
 async function settled(p: Pair, ok: (rows: string[]) => boolean) {
   await until('both PCs to show the same rows', async () => {
