@@ -2342,7 +2342,11 @@ export function nodeAi(o: AiOptions) {
         fallback = { item, attempt };
       }
     }
-    if (!fallback || (reply.kind !== 'weak' && keepsSourcePlaces(places(fallback.item), places(reply)))) return reply;
+    if (!fallback) return reply;
+    // a reply that changes the item's result (withdrawn, or turned into a finding) has no places to keep
+    const keeps = reply.kind !== 'weak' && (reply.kind !== fallback.item.kind
+      || keepsSourcePlaces(places(fallback.item), places(reply)));
+    if (keeps) return reply;
     const sent = correctionDocs.get(fallback.attempt);
     if (sent) readFor.set(id, sent);
     return fallback.item;

@@ -760,3 +760,22 @@ it('accepts a thorough checklist correction that keeps the original place after 
     { loc: 'p. 1', quote: exact, quoteConfirmed: true },
   ]);
 });
+
+it('lets a second look withdraw an item the first look satisfied', async () => {
+  const credit = { ...CREDIT, pages: 2 };
+  const broad = [{ id: 'c1', text: 'Credit margin is agreed' }, { id: 'c2', text: 'Interest is stated' }];
+  const s = setup((call) => ({
+    items: itemsIn(call).map(({ tag, text }) => {
+      const target = text === broad[0].text;
+      const second = call.prompt.includes('This is a second look');
+      if (target && second) return { id: tag, result: 'more', need: 'The margin is not in the documents.' };
+      return { id: tag, result: 'ok', where: [{ ...source(target ? invented : exact), page: 1 }] };
+    }),
+  }), { d1: [credit] }, { checklist: () => ({ broad, product: [], sector: [] }), pageText });
+  await deal(s.repo);
+  val(await s.ai.firstPass('d1'));
+  const rows = val(await s.ai.checklist('d1'));
+  const first = rows.find((row) => row.id === 'c1');
+  expect(first).toMatchObject({ need: 'The margin is not in the documents.' });
+  expect(first).not.toHaveProperty('sources');
+});
