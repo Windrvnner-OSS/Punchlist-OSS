@@ -34,7 +34,7 @@ Running work animates, so a new render can differ from a kept shot in a spinner'
 | 10 | [Other conversation](deal-screen/shots/10-other-conversation-tasks-kept-light-1280x736.jpg) | Another conversation, with a question left running elsewhere listed in Tasks |
 | 11 | [Diligence report](deal-screen/shots/11-diligence-report-light-1280x736.jpg) | The Diligence tab, with the Checklist's own marks |
 | 12 | [Finding](deal-screen/shots/12-finding-light-1280x736.jpg) | An opened finding as a tab after the three fixed tabs |
-| 13 | [Source document](deal-screen/shots/13-source-document-light-1280x736.jpg) | Reading mode's viewer in the pane (a cited quote is marked only where it matches the page text once) |
+| 13 | [Source document](deal-screen/shots/13-source-document-light-1280x736.jpg) | Reading mode's viewer in the pane (a cited quote in a Word document is marked only where it matches the page text once) |
 | 14 | [Source document, sidebar shown](deal-screen/shots/14-source-document-sidebar-shown-light-1280x736.jpg) | A pinned sidebar stays, and the conversation narrows |
 | 15 | [Q&A widened](deal-screen/shots/15-qa-widened-light-1280x736.jpg) | The Q&A table in a widened pane |
 | 16 | [Report rechecking](deal-screen/shots/16-report-rechecking-light-1280x736.jpg) | A running re-check, in the chat and on the Diligence tab |

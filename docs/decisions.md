@@ -184,10 +184,10 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   loop under AI and models).
 - The caller sets whether a check is a quick look, so a full check asks for a citation whatever the tier models are
   (#43).
-- A cited quote is confirmed when it appears, character for character, in the text of the cited page (as the PDF the
-  app shows has it) or in the cited cell; any other quote cannot be confirmed. There is no case, spacing or line-break
-  matching. Nothing is dropped, changed or shown for an unconfirmed quote, and a source with no quote or a blackline's
-  reading is not checked.
+- Only a cited quote from a Word document is matched: it is confirmed when it appears, character for character, in
+  the text of the cited page of the PDF the app shows for it, and otherwise cannot be confirmed. Quotes from other
+  documents, PDFs included, are not matched. There is no case, spacing or line-break matching. Nothing is dropped,
+  changed or shown for an unconfirmed quote, and a source with no quote or a blackline's reading is not checked.
 - A question can be linked to a checklist item, and **Add All Unresolved to Q&A…** offers one for each gap or open finding that has none. Closing settled questions is offered (**Close This Question**) but never done by the app (#2).
 - An item that is no longer in the current master checklist lists gets an icon, for information only (#2).
 - Linking the Checklist, Findings, and Q&A follows docs/linking-design.md, which covers only what is not yet built (#2). The next step is letting a person mark a gap resolved, with its source and with Undo. The rest waits until it is requested.
@@ -511,7 +511,9 @@ menu (Deal memo); and Check again's place and **Check the N Left Out** (Findings
 - A task's card in the chat has a fixed width and the same bar, and opens the task with **Open**. A finished task keeps its reply box.
 - Work in progress shows a small ring beside words naming the live step, never a spinner alone; on a tab, the ring sits beside the tab's name.
 - An opened question sits in a card with its question, response, sources, links, and status, beside the conversation, never covering it. A draft response is marked with a **Draft** badge.
-- A source document opens in the pane in reading mode's viewer, with page navigation and zoom. Its page text can be selected, copied, and found. A citation's quote is marked on the cited page only when it matches the page text exactly once; otherwise the page is not marked.
+- A source document opens in the pane in reading mode's viewer, with page navigation and zoom. Its page text can be
+  selected, copied, and found. Only a citation's quote in a Word document is marked, on the cited page and only when it
+  matches the page text exactly once; otherwise the page is not marked.
 - Ctrl or Cmd F in reading mode opens Find in the open document, searching every page: the match is as a native viewer's find (case ignored, not across a line end), the pill shows "3 of 17", Enter and Shift Enter step through the matches and wrap, the matches are marked on the page and the current one more strongly, and Esc closes only the pill.
 - Confirm dialogs say **Cancel**, not **Keep It** (#867).
 - The deal's name and counterparty in the breadcrumb are one button that opens **Deal Info**: name, counterparty,
