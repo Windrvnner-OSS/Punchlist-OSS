@@ -26,21 +26,28 @@ describe('a file attached in the app, in a folder read (#1678)', () => {
     expect(s.batches[0]?.prompt).toContain(`its clean draft is Attachments/SPA.pdf (id: ${clean.docId})`);
   });
 
-  it('accepts a clean draft handle shown in a fitted folder excerpt', async () => {
+  it.each([false, true])('accepts a listed handle in a fitted folder excerpt (home view: %s)', async (home) => {
     const name = 'Financing terms '.repeat(13).trim();
     const marked = doc('d1/office/marked.pdf', { folder: ATTACHED, name: `${name} (blackline).pdf` });
     const clean = doc('d1/office/clean.pdf', { folder: ATTACHED, name: `${name}.pdf` });
     const copy = doc('d1/laptop/copy.pdf', { folder: ATTACHED, name: clean.name });
     const notice = doc('d1/office/notice.pdf', { folder: ATTACHED, name: 'Notice.pdf' });
     const records = [marked, clean, copy, notice];
-    const mention = `See the clean draft ${clean.docId}.`;
-    const reply = { text: `${mention} [1]`, sources: [{ doc: notice.docId, page: 1 }] };
+    const dealId = 'd_01HZX3K9Q4V7M2B5N8C1D6E0FG';
+    const wrongDealId = 'd_01HZX3K9Q4V7M2B5N8C1D6E0FZ';
+    const handle = home ? `${dealId}/${clean.docId}` : clean.docId;
+    const noticeHandle = home ? `${dealId}/${notice.docId}` : notice.docId;
+    const wrong = `${wrongDealId}/${clean.docId}`;
+    const mention = `See the clean draft ${handle}.`;
+    const reply = { text: `${mention} [1]`, sources: [{ doc: noticeHandle, page: 1 }] };
     const s = setup(records, (call, turn) => turn === 1
       ? { tool: 'folder', folder: 'Attachments' }
       : turn === 2 && call.prompt.includes(mention) ? reply : { text: 'Finished.', sources: [] }, {
       // Fit the excerpt and its citation, but leave out the longer path for the unavailable file.
-      compactAt: 330,
-      reads: () => reply,
+      compactAt: home ? 450 : 330,
+      reads: (_call, turn) => home && turn === 1
+        ? { ...reply, text: reply.text.replace(handle, wrong) }
+        : reply,
       docs: {
         attachedRoom: () => 'Attachments',
         records: () => records,
@@ -49,12 +56,43 @@ describe('a file attached in the app, in a folder read (#1678)', () => {
           .map((rec) => ({ docId: rec.docId, name: rec.name, read: () => new Uint8Array() })),
       },
     });
-    const answer = await s.ai.answer(ask('Review the attached draft marks'));
+    const input = ask('Review the attached draft marks');
+    const answer = await s.ai.answer(home ? { ...input, dealId: undefined, dealIds: [dealId] } : input);
+    if (home) {
+      expect(s.batches.map((batch) => batch.prompt)).toContainEqual(
+        expect.stringContaining(`"${wrong}", which you were not given`),
+      );
+    }
     expect(s.turns[1]?.prompt).toContain(mention);
-    expect(s.turns[1]?.prompt).not.toContain(`(id: ${clean.docId})`);
+    expect(s.turns[1]?.prompt).not.toContain(`(id: ${handle})`);
     expect(answer).toMatchObject({
       ok: true, value: { text: expect.stringContaining(mention), sources: [{ docId: notice.docId }] },
     });
+  });
+
+  it('lets a batch mention a qualified handle present in the question', async () => {
+    const dealId = 'd_01HZX3K9Q4V7M2B5N8C1D6E0FG';
+    const notice = attached();
+    const elsewhere = doc('Elsewhere/Financing agreement.pdf');
+    const handle = `${dealId}/${elsewhere.docId}`;
+    const records = [notice];
+    const s = setup(records, (_call, turn) => turn === 1
+      ? { tool: 'folder', folder: 'Attachments' }
+      : { text: 'Finished.', sources: [] }, {
+      reads: (_call, turn) => turn === 1
+        ? { text: `No changes to ${handle}.`, sources: [] }
+        : { text: 'No changes.', sources: [] },
+      docs: {
+        attachedRoom: () => 'Attachments',
+        records: () => records,
+        wanted: async () => [{ docId: notice.docId, name: notice.name, read: () => new Uint8Array() }],
+      },
+    });
+    const input = ask(`Do these files change ${handle}?`);
+    const answer = await s.ai.answer({ ...input, dealId: undefined, dealIds: [dealId] });
+    expect(answer.ok).toBe(true);
+    expect(s.batches).toHaveLength(1);
+    expect(s.batches[0]?.prompt).toContain(input.message);
   });
 
   it('retries an unavailable attachment by handle when its displayed path is shared', async () => {

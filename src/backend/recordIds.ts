@@ -9,11 +9,20 @@ import { readJson } from './lenient';
 /** a document or checklist item id carries 24 lowercase hex digits after its prefix (docIdFor, itemId) */
 const HEX24 = '[0-9a-f]{24}';
 
+// A deal qualifier uses the persisted DealId format (domain/model.ts).
+const DOCUMENT_HANDLE = new RegExp(`(?:(?<![\\w-])d_${ULID}/)?\\bdoc_${HEX24}\\b`, 'g');
 /** a permanent id as a model may write it back: `q_` or `f_` and a ULID, or `doc_` or `i_` and 24 hex digits */
 const RECORD_ID = new RegExp(`\\b(?:(?:q|f)_${ULID}|(?:doc|i)_${HEX24})\\b`, 'g');
 
 /** the permanent ids a model's text names, each once */
 export const recordIdsIn = (text: string): string[] => [...new Set(text.match(RECORD_ID) ?? [])];
+
+/** Document IDs as written in prose, keeping the deal qualifier when present. */
+export const documentHandlesIn = (text: string): string[] => [...new Set(text.match(DOCUMENT_HANDLE) ?? [])];
+
+/** Record IDs shown in a helper's question, including exact qualified document handles. */
+export const promptIdsIn = (text: string): string[] =>
+  [...new Set([...recordIdsIn(text), ...documentHandlesIn(text)])];
 
 /** whether every permanent id in a model's text is one it was shown */
 export const namesOnlyShown = (text: string, shown: readonly string[]): boolean =>
@@ -126,25 +135,15 @@ export function sentAs<T extends ShownDoc>(
 }
 
 /**
- * Whether a reply cites a document it was not given: a citation must name one by the id the prompt showed it by,
- * exactly, or by its whole path (#1162). `gone`: the ids of documents it was shown that are no longer there,
- * which it may still cite (the citation is then dropped, not the reply)
+ * Citations naming no document the reply was given by exact handle or whole path (#1162).
+ * Citations to previously shown documents in `gone` are allowed here and dropped later.
  */
-export const citesUnsent = (reply: unknown, sent: readonly ShownDoc[], spansDeals: boolean,
-  where: (rec: DocRecord, dealId: string) => string, gone: readonly string[] = []): boolean =>
-  unsentCitations(reply, sent, spansDeals, where, gone).length > 0;
-
-/** the citations of a reply that name no document it was given (what `citesUnsent` looks for), as written */
 export function unsentCitations(reply: unknown, sent: readonly ShownDoc[], spansDeals: boolean,
   where: (rec: DocRecord, dealId: string) => string, gone: readonly string[] = []): unknown[] {
   const ids = [...sent.map((x) => docHandle(x, spansDeals)), ...gone];
   return citedDocs(reply).filter((doc) =>
     typeof doc !== 'string' || (!ids.includes(doc) && !byPath(doc, sent, where)));
 }
-
-/** the document ids in a model's text that are not one of these it was sent */
-const unsentDocIds = (text: string, docIds: readonly string[]): string[] =>
-  recordIdsIn(text).filter((id) => id.startsWith('doc_') && !docIds.includes(id));
 
 /** a document a conversation was shown that is no longer there: its deal and id (agentRun.ts `gone`) */
 type GoneDoc = { dealId: string; docId: string };
@@ -159,9 +158,13 @@ export const docsUnusable = (sent: readonly ShownDoc[], spansDeals: boolean, key
   where: (rec: DocRecord, dealId: string) => string, shown?: readonly string[], gone: readonly GoneDoc[] = [],
   listed: readonly string[] = []) =>
   (text: string): string | false => {
-    const docIds = [...sent.map((x) => x.rec.docId), ...gone.map((g) => g.docId), ...listed.flatMap(recordIdsIn)];
-    const allowed = shown ? [...shown, ...docIds] : docIds;
-    const said = shown ? recordIdsIn(text).filter((id) => !allowed.includes(id)) : unsentDocIds(text, docIds);
+    const docIds = [...sent.map((x) => x.rec.docId), ...gone.map((g) => g.docId)];
     const goneIds = gone.map((g) => (spansDeals ? `${g.dealId}/${g.docId}` : g.docId));
-    return idsNotGiven([...said, ...unsentCitations(readJson(text, keys), sent, spansDeals, where, goneIds)]);
+    const otherIds = shown ? recordIdsIn(text).filter((id) => !id.startsWith('doc_') && !shown.includes(id)) : [];
+    const handles = new Set([
+      ...(shown ?? []), ...docIds, ...sent.map((doc) => docHandle(doc, spansDeals)), ...goneIds, ...listed,
+    ]);
+    const unshownDocs = documentHandlesIn(text).filter((handle) => !handles.has(handle));
+    const citations = unsentCitations(readJson(text, keys), sent, spansDeals, where, goneIds);
+    return idsNotGiven([...otherIds, ...unshownDocs, ...citations]);
   };

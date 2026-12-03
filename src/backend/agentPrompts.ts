@@ -189,9 +189,9 @@ export function findAsk(whose: string, about: string, question: string): string 
 }
 
 /** what one batch of a folder read asks of the fast model; `first` and `last` are the batch's places in the folder */
-export function batchAsk(at: { listing: string; first: number; last: number; count: number; label: string },
+export function batchAsk(at: { first: number; last: number; count: number; label: string },
   lookFor: string, question: string): string {
-  return `Documents:\n${at.listing}\n\nThese are documents ${at.first} to ${at.last} of the ${at.count} in `
+  return `These are documents ${at.first} to ${at.last} of the ${at.count} in `
     + `${at.label}, which is being read a batch at a time, the most important first. `
     + `${findAsk('they', lookFor, question)}\n`
     + 'Reply as JSON: {"text": "what they say, with [n] markers", "sources": [{"doc": "its id", "page": 2, "quote": "a '

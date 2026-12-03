@@ -90,9 +90,10 @@ import type { ChangeList } from './convert';
 import { chatAgent, type AgentKit, type Sent, type Cited } from './agent';
 import { AI_DRAFTED, questionIdsIn, questionsForIds, responseHeader } from './qaRow';
 import {
-  citesUnsent, docHandle, docsUnusable, idsNotGiven, namesOnlyShown, notGivenNote, recordIdsIn, sentAs, unknownIds,
-  unknownInPairs, unknownValuesReason, unshownIdsReason, unshownPairsReason, listedDocumentPath,
+  docHandle, docsUnusable, idsNotGiven, namesOnlyShown, notGivenNote, promptIdsIn, sentAs, unknownIds,
+  unknownInPairs, unknownValuesReason, unshownIdsReason, unshownPairsReason,
 } from './recordIds';
+import { createListedSend } from './listedSend';
 import type { DealDoc, FolderFound, Looked, QuestionRecord, Unusable } from './agentKit';
 import { checkBatch, checkLine, findDocuments, FIND_FOR, type BatchResult } from './agentCheck';
 import { checkAgent } from './agentCheckLoop';
@@ -474,7 +475,7 @@ export function unid(text: string, ids: Set<string>): string {
  * which carries what the main model looked for (#1665); nothing for a read that is not a page, which says its own
  */
 const idsOfPage = (page: DealDoc[] | undefined, ask: string): string[] | undefined =>
-  (page ? recordIdsIn(ask) : undefined);
+  (page ? promptIdsIn(ask) : undefined);
 /** A memo reply naming a finding by any id but one it was shown, in its words or in `named`: asked again (#1162) */
 const memoUnusable = (shown: string[], named: (text: string) => unknown[]) => (text: string) =>
   unshownIdsReason(text, shown, named(text));
@@ -1638,12 +1639,6 @@ export function nodeAi(o: AiOptions) {
       + `tool; ${of}. Read ${id} only for what changed, and give each change as what ${id} appears to show, citing `
       + `its page.${sees}${vs}${alone}`;
   }
-  /**
-   * Put these documents in the store and describe them for the prompt. `got` are the ones that are really there: a
-   * document whose file cannot be found on this PC is left out, and nothing may be recorded as read from it. A
-   * draft's tracked changes are listed as `share` leaves them (#1381). `spansDeals`: the prompt spans several deals,
-   * so each document is named with its deal (#1162).
-   */
   async function send(
     sent: Sent[], spansDeals: boolean, share: ChangeShare,
     retryPath: (doc: DealDoc) => string,
@@ -1678,23 +1673,7 @@ export function nodeAi(o: AiOptions) {
     }
     return { files, listing: lines.join('\n'), got };
   }
-  /** List clean drafts in direct model calls with the same path disambiguation as the agents. */
-  async function sendForDeals(
-    sent: Sent[], spansDeals: boolean, share: ChangeShare, deals = sent.map((doc) => doc.dealId),
-  ) {
-    const listedHandles: string[] = [];
-    const listed = listedDocumentPath(
-      () => [...new Set(deals)].flatMap((dealId) => o.docs.records(dealId).map((rec) => ({ dealId, rec }))),
-      where,
-      (doc) => {
-        const handle = docHandle(doc, spansDeals);
-        listedHandles.push(handle);
-        return handle;
-      },
-    );
-    const result = await send(sent, spansDeals, share, (doc) => listed(where(doc.rec, doc.dealId), doc));
-    return { ...result, listedHandles };
-  }
+  const sendForDeals = createListedSend({ records: (dealId) => o.docs.records(dealId), where, send, docHandle });
 
   /** those of some documents that can be put in the store from this PC. A store that cannot take them is none of them; only a service that cannot be reached throws. */
   /** `unsent`, when given, is filled with the ids of those that could not be put in the store, so a reason names only them */
@@ -2252,10 +2231,11 @@ export function nodeAi(o: AiOptions) {
     if (!got.length) return null; sent = got;
     // a reply cut off at the length limit keeps the items that came back whole: the caller asks about the rest in smaller parts
     let reply: { items?: unknown } | null; let cut = false;
+    const unusable = checkUnusable(sent, items, listedHandles);
     try {
       // a reply naming a document it was not given, or an item it was not shown, is asked again (#1162)
       const asked: Ask = { kind: quick ? 'glance' : 'check', split: true, model, system: RULES, files,
-        prompt: checkPrompt(listing, items, quick, redo), unusable: checkUnusable(sent, items, listedHandles) };
+        prompt: checkPrompt(listing, items, quick, redo), unusable };
       reply = await askJson<{ items?: unknown }>(asked, ['items'], undefined, fix && !redo);
     }
     catch (e) { if (!isCutOff(e)) throw e; cut = true; reply = (e as { partial?: { items?: unknown } | null }).partial ?? null; }
@@ -2263,11 +2243,8 @@ export function nodeAi(o: AiOptions) {
     if (!reply || !reply.items || typeof reply.items !== 'object') return null;
     const all = checkRows(reply.items);
     const rows = cut ? all.slice(0, -1) : all;                                     // the last item before a cut may itself be cut short
-    // a whole item before the cut that cites a document it was not given makes the reply unusable, as it does a whole
-    // reply: the items are asked again, never kept without that citation (#1162)
-    if (cut && citesUnsent(rows, sent, false, where)) return null;
-    // likewise a whole item before the cut whose text runs over the target is asked for again, never stored
-    if (cut && overlongText(JSON.stringify(rows))) return null;
+    // Complete rows before a cut must meet the same reply checks as a whole response (#1162).
+    if (cut && unusable(JSON.stringify({ items: rows }))) return null;
     const out: Map<string, Seen> & { cut?: ChecklistItem[] } = new Map<string, Seen>();
     for (const r of rows) {
       const it = items.find((x) => x.id === r?.id);

@@ -1938,18 +1938,21 @@ describe('the first pass', () => {
       expect(r.written).toEqual([]);
       expect(r.unsettled).toEqual(['x1']);                                       // shown to the person as not settled
     });
-    it('a reply cut off after a whole finding with detail over the target does not store that finding', async () => {
-      let n = 0;
-      // the long finding is followed by a whole second entry, so dropping the last whole entry does not drop it
-      const cutOff = (c: Call) => {
-        const rows = itemsIn(c).map((it) => ({ id: it.tag, ...findingReply(c, [long]) }));
+    it.each([
+      ['overlong detail', [long]],
+      ['an unshown document ID', ['The draft doc_123456789012345678901234 requires a review. [1]']],
+    ])('a reply cut off after a whole finding with %s does not store that finding', async (_name, invalid) => {
+      let attempts = 0;
+      const cutOff = (call: Call) => {
+        const rows = itemsIn(call).map((item) => ({ id: item.tag, ...findingReply(call, invalid) }));
         const whole = JSON.stringify({ items: [...rows, { id: 'filler', result: 'more', need: 'n' }] });
         return `${whole.slice(0, -2)},{"id": "x`;
       };
-      const s = setup((c) => (++n === 1 ? cutOff(c) : findingsWith(c, fits)), undefined, { checklist: () => one });
+      const s = setup((call) => (++attempts === 1 ? cutOff(call) : findingsWith(call, fits)),
+        undefined, { checklist: () => one });
       await deal(s.repo);
       val(await s.ai.firstPass('d1'));
-      expect((await storedFindings(s.repo)).every((f) => f.body.join('\n\n').length <= 29_490)).toBe(true);
+      expect((await storedFindings(s.repo)).map((finding) => finding.body)).toEqual([fits]);
     });
     it('a reassessment whose detail runs over is asked for again, and fails if it always does', async () => {
       const good = (c: Call) => ({ body: fits, sources: [{ doc: tag(c, FA), page: 14 }] });

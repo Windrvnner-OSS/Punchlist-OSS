@@ -9,7 +9,7 @@ import type { DocRecord } from './documents';
 import type { AgentKit, AgentQuestion, DealDoc, Run, Sent } from './agentKit';
 import { oneLine } from './agentPrompts';
 import { questionIdsIn } from './qaRow';
-import { docHandle, listedDocumentPath, recordIdsIn } from './recordIds';
+import { docHandle, documentHandlesIn, listedDocumentPath } from './recordIds';
 import { batchesOf, sameDoc } from './agentBatches';
 import { isObject, readJson } from './lenient';
 
@@ -126,19 +126,21 @@ export class AgentRun {
 
   /** remember only formatted handles that survived into the text the model gets */
   noteListing(text: string): void {
-    if (!this.formattedHandles.size) return;
-    for (const [, handle] of text.matchAll(/ \(id: ([^)]+)\)/g)) {
-      if (this.formattedHandles.has(handle)) this.listedHandles.add(handle);
-    }
+    for (const handle of this.handlesInListing(text)) this.listedHandles.add(handle);
+  }
+
+  handlesInListing(text: string): string[] {
+    if (!this.formattedHandles.size) return [];
+    return [...text.matchAll(/ \(id: ([^)]+)\)/g)]
+      .map(([, handle]) => handle)
+      .filter((handle) => this.formattedHandles.has(handle));
   }
 
   /** A fitted folder excerpt may mention a batch's listed handle without its path (#1685). */
   noteExcerptHandles(text: string): void {
     if (!this.formattedHandles.size) return;
-    const mentioned = new Set(recordIdsIn(text));
-    for (const handle of this.formattedHandles) {
-      const docId = handle.slice(handle.lastIndexOf('/') + 1);
-      if (mentioned.has(docId) && (!this.spansDeals || text.includes(handle))) this.listedHandles.add(handle);
+    for (const handle of documentHandlesIn(text)) {
+      if (this.formattedHandles.has(handle)) this.listedHandles.add(handle);
     }
   }
 

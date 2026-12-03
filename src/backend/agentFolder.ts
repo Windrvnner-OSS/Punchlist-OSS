@@ -13,7 +13,7 @@ import { codeOf, type Cited, type DealDoc, type Run, type Sent } from './agentKi
 import type { ResearchStep } from '../ports';
 import type { Source } from '../domain/model';
 import { batchAsk, noun, oneLine, quoted } from './agentPrompts';
-import { docsUnusable, recordIdsIn } from './recordIds';
+import { docsUnusable, promptIdsIn } from './recordIds';
 import { ATTACHED_FOLDER_ASKED, folderReadKey } from './roomPath';
 import { withFewerChanges, type ChangeShare } from './limits';
 
@@ -347,10 +347,15 @@ class FolderPass {
     if (!got.length) {
       return null;
     }
-    const prompt = this.ask(reading, listing);
+    const { label, lookFor, toRead } = this.folder;
+    const { first, last } = reading.batch;
+    const body = batchAsk({ first, last, count: toRead, label }, lookFor, this.run.question.message);
+    const prompt = `Documents:\n${listing}\n\n${body}`;
     // a reply naming an id, or citing a document, the batch was not given is asked again (#1162, #1665): a batch is
     // given its documents and what its prompt says, which carries what the main model looked for
-    const unusable = docsUnusable(got, this.run.spansDeals, BATCH_KEYS, kit.where, recordIdsIn(prompt));
+    const shown = promptIdsIn(body);
+    const listed = this.run.handlesInListing(listing);
+    const unusable = docsUnusable(got, this.run.spansDeals, BATCH_KEYS, kit.where, shown, [], listed);
     const ask = { kind: 'folder', model: this.fast, system: kit.rules, files, prompt, unusable };
     return { got, reply: await kit.askJson(ask, BATCH_KEYS, '{"text": "…", "sources": […]}') };
   }
@@ -360,13 +365,6 @@ class FolderPass {
     const text = `Reviewed ${at.toLowerCase()} of ${this.folder.toRead} in ${quoted(this.folder.label)}`;
     const step = this.run.step({ kind: 'read', text });
     return { batch, at, step, outcome };
-  }
-
-  /** what a batch asks of the fast model */
-  private ask(reading: BatchReading, listing: string): string {
-    const { label, lookFor, toRead } = this.folder;
-    const { first, last } = reading.batch;
-    return batchAsk({ listing, first, last, count: toRead, label }, lookFor, this.run.question.message);
   }
 
   /** Complete the live research step, and keep its verified reply for the folder read to apply. */
