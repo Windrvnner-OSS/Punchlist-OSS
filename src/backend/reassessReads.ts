@@ -2,6 +2,7 @@
  * Reassessment reads evidence in batches and carries each revision and its confirmed sources into the next call.
  * Blacklines stay with their clean drafts when first batched and when a refused call is split.
  */
+import { distinctParagraphs } from '../domain/cite';
 import { MODEL_TEXT_MAX, overTarget } from '../domain/importExport';
 import type { Source } from '../domain/model';
 import { fail, ok, type Result } from '../domain/result';
@@ -87,8 +88,7 @@ const reassessedParas = (reply: Record<string, unknown>) => prose(reply.body)
 
 /** A citation correction keeps every paragraph of the readable reassessment. */
 function completeReassessment(original: ReadReply, corrected: ReadReply): boolean {
-  /** Count distinct written paragraphs while preserving their original text in the reassessment. */
-  const count = (reply: ReadReply) => new Set(strings(reassessedParas(reply))).size;
+  const count = (reply: ReadReply) => distinctParagraphs(strings(reassessedParas(reply)));
   return count(corrected) >= count(original);
 }
 

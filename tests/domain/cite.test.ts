@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
 import {
-  findingTextWithoutNumericMarkers, findQuote, markerPieces, restsOnAllSources, sentenceProblems,
+  distinctParagraphs, findingTextWithoutNumericMarkers, findQuote, markerPieces, restsOnAllSources, sentenceProblems,
   splitCited, withoutMarkers,
 } from '../../src/domain/cite';
 
@@ -186,4 +186,11 @@ it('omits absence markers from editable marker pieces', () => {
   const pieces = markerPieces('Date unknown. [absent] Rate agreed. [1]', 1);
   expect(pieces.map(({ text }) => text).join('')).toBe('Date unknown. Rate agreed. [1]');
   expect(pieces.flatMap(({ ref }) => ref ?? [])).toEqual([1]);
+});
+
+describe('distinct paragraphs', () => {
+  it('counts the same words with other markers or spacing once', () => {
+    const paragraphs = ['It matures in 2030. [1]', 'It matures in  2030. [2]', 'It is secured. [absent]'];
+    expect(distinctParagraphs(paragraphs)).toBe(2);
+  });
 });

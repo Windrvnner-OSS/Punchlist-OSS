@@ -182,10 +182,12 @@ it.each([
   ['memo', 'empty', 'escalation'] as const,
   ['memo', 'duplicate paragraph', 'send-back'] as const,
   ['memo', 'id-only paragraph', 'send-back'] as const,
+  ['memo', 'marker-only duplicate', 'send-back'] as const,
   ['reassess', 'empty', 'send-back'] as const,
   ['reassess', 'empty', 'escalation'] as const,
   ['reassess', 'duplicate paragraph', 'send-back'] as const,
   ['reassess', 'blank paragraph', 'send-back'] as const,
+  ['reassess', 'marker-only duplicate', 'send-back'] as const,
   ...listCorrections.map(([size, path]) => ['memo', size, path] as const),
   ...listCorrections.map(([size, path]) => ['reassess', size, path] as const),
 ])('%s paragraphs handle a citation correction with %s content on %s', async (site, size, path) => {
@@ -202,6 +204,9 @@ it.each([
     if (!correcting) return { [field]: paragraphs, sources };
     if (size === 'id-only paragraph' || size === 'blank paragraph') {
       return { [field]: [good, size === 'id-only paragraph' ? '(f_1)' : '   '], sources: sources.slice(0, 1) };
+    }
+    if (size === 'marker-only duplicate') {
+      return { [field]: [good, good.replace('[1]', '[2]')], sources: sources.slice(0, 2) };
     }
     if (size === 'duplicate paragraph') {
       return { [field]: [good, ` ${good} `], sources: sources.slice(0, 1) };
@@ -233,9 +238,15 @@ it.each([
 it.each([
   ...listCorrections,
   ['duplicate response', 'send-back'],
+  ['swapped response', 'send-back'],
 ] as const)('draft reused responses handle a %s citation correction on %s', async (size, path) => {
   const ids = [qid(1), qid(2)];
-  const correctedIds = { partial: ids.slice(0, 1), complete: ids, 'duplicate response': [ids[0], ids[0]] }[size];
+  const correctedIds = {
+    partial: ids.slice(0, 1),
+    complete: ids,
+    'duplicate response': [ids[0], ids[0]],
+    'swapped response': [ids[0], qid(4)],
+  }[size];
   const s = setup((call, attempt) => {
     const correcting = path === 'escalation' ? call.model === 'thorough' : attempt > 1;
     return {
@@ -251,6 +262,8 @@ it.each([
   for (const [index, id] of ids.entries()) {
     await question(s.repo, id, index + 1, 'Credit margin', written[index], { status: 'answered' });
   }
+  // a third earlier response the swapped correction names in place of the second
+  await question(s.repo, qid(4), 4, 'Credit margin', 'The margin ratchets down.', { status: 'answered' });
   const result = val(await s.ai.draft({ dealId: 'd1', questionId: qid(3), questionText: message }));
   expect(s.calls.map(({ model }) => model)).toEqual(
     path === 'escalation' ? ['standard', 'standard', 'thorough'] : ['standard', 'standard'],

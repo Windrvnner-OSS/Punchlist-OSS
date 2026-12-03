@@ -57,6 +57,10 @@ export const withoutMarkers = (text: string, sourceCount: number): string => spl
 /** The marker spellings shared by cited text and draft sentence boundaries. */
 export const CITATION_MARKER = String.raw`\[(?:\d+|absent)\]`;
 
+/** How many different paragraphs there are: the same words with other markers are one (a citation correction). */
+export const distinctParagraphs = (paragraphs: readonly string[]): number =>
+  new Set(paragraphs.map((p) => p.replace(new RegExp(CITATION_MARKER, 'g'), '').replace(/\s+/g, ' ').trim())).size;
+
 /** A spacing-only edit can move the boundary without changing the quoted characters (#287). */
 export function draftCitationStart(response: string, prefixLength: number | undefined): number {
   if (prefixLength === undefined) return 0;

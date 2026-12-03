@@ -44,7 +44,7 @@ import { overlongText } from './overlongText';
 import { reasonedTries, unusableSaid } from './retryReason';
 import { rewordPrompt } from './rewordPrompt';
 import { verifyFindingPrompt } from './verifyFindingPrompt';
-import { draftCitationStart, withoutMarkers } from '../domain/cite';
+import { distinctParagraphs, draftCitationStart, withoutMarkers } from '../domain/cite';
 import {
   errorText, failedWith, ok, fail, resultValue, settled, rejected, signedOut, type Failure, type Result,
 } from '../domain/result';
@@ -508,8 +508,7 @@ function memoRiskKept(reply: Record<string, unknown>): boolean {
 
 /** A citation correction keeps every paragraph of the readable memo write-up. */
 function completeMemoRisk(ids: Set<string>) {
-  /** Count distinct written paragraphs while preserving their original text in the memo. */
-  const count = (reply: Record<string, unknown>) => new Set(strings(writtenMemoRisk(reply, ids))).size;
+  const count = (reply: Record<string, unknown>) => distinctParagraphs(strings(writtenMemoRisk(reply, ids)));
   return (original: Record<string, unknown>, corrected: Record<string, unknown>): boolean =>
     count(corrected) >= count(original);
 }
@@ -521,10 +520,10 @@ function writtenMemoRisk(reply: Record<string, unknown>, ids: Set<string>): stri
 
 type Alike = { id: string; n: number; text: string; response: string; by: string; ai: boolean };
 
-/** A citation correction keeps every earlier response the readable draft reused. */
+/** A citation correction keeps each earlier response the readable draft reused, by id. */
 function completeDraft(earlier: Alike[]) {
   return (original: Record<string, unknown>, corrected: Record<string, unknown>): boolean =>
-    reusedResponses(corrected, earlier).length >= reusedResponses(original, earlier).length;
+    reusedResponses(original, earlier).every((was) => reusedResponses(corrected, earlier).includes(was));
 }
 
 /** The distinct earlier responses the reply names, in reply order. */
