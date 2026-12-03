@@ -12,23 +12,23 @@ cache=${PUNCHLIST_APT_CACHE:-}
 copy_packages() {
   [ -d "$1" ] || return 0
   for file in "$1"/*.deb; do
-    [ -e "$file" ] && sudo cp --update=none "$file" "$2"/
+    [ -e "$file" ] || continue
+    # -n has no coreutils version floor; a failed copy fails the step (#1710)
+    sudo cp -n "$file" "$2"/ || return 1
   done
-  return 0
 }
 
 restore_cache() {
-  [ -n "$cache" ] && copy_packages "$cache" "$archives"
-  return 0
+  [ -n "$cache" ] || return 0
+  copy_packages "$cache" "$archives"
 }
 
 # Only a finished download is kept, so the cache never holds a half-fetched file.
 save_cache() {
   [ -n "$cache" ] || return 0
-  mkdir -p "$cache"
-  copy_packages "$archives" "$cache"
-  sudo chown -R "$(id -u):$(id -g)" "$cache"
-  return 0
+  mkdir -p "$cache" &&
+    copy_packages "$archives" "$cache" &&
+    sudo chown -R "$(id -u):$(id -g)" "$cache"
 }
 
 for try in 1 2 3; do
