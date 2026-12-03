@@ -21,7 +21,10 @@
   "itemsoff": 62,
   "keyboard": 178,
   "longnames": 58,
-  "lostwork": 233,
+  "lostwork-drafts": 62,
+  "lostwork-editing": 78,
+  "lostwork-imports": 26,
+  "lostwork-questions": 67,
   "memo": 49,
   "newDealDraft": 30,
   "overview": 104,
@@ -50,7 +53,9 @@
   "sourcetext": 45,
   "surfaces": 45,
   "toolbars": 7,
-  "transfer": 41,
+  "transfer-findings": 14,
+  "transfer-import-review": 17,
+  "transfer-qa": 10,
   "twinNames": 30,
   "undoimport": 4
 }
