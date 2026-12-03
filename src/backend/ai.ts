@@ -53,9 +53,11 @@ import {
 } from '../domain/result';
 import type { AiService, Repository, CheckSummary, CheckState, DealProgress, ChecklistRow, PhraseItem } from '../ports';
 import { WORKSTREAMS, CHECK_REASON, type Provenance, type Question, type Source } from '../domain/model';
-import { replyOfCall, type ConverseInput, type Conversed, type ModelService } from './service';
+import { replyOfCall, withJoinedShared, type ConverseInput, type Conversed, type ModelService } from './service';
 import type { ToolMode } from './agent';
 import { withSignInCap } from './signInToken';
+import { addToTally } from './usageCount';
+import { sharedLists } from './affectsText';
 import type { StoreKeeper } from './storeKeeper';
 import type { DocRecord, Review } from './documents';
 import type { Folder } from './logRepository';
@@ -162,7 +164,8 @@ export interface AiOptions {
   /** the synonyms library the core set is worked out with (default: control.lists.synonyms); with no checklist, its groups stand in for items (core.ts) */
   library?: string[][];
   /** `converse`, where the service has it, makes a chat one conversation there; `upload` and `remove` then keep its transcript at a compaction */
-  service: Pick<ModelService, 'complete' | 'models'> & Partial<Pick<ModelService, 'converse' | 'upload' | 'remove' | 'outputLimit' | 'inputLimit'>>;
+  service: Pick<ModelService, 'complete' | 'models'> &
+    Partial<Pick<ModelService, 'converse' | 'upload' | 'remove' | 'outputLimit' | 'inputLimit' | 'cachesPrefix'>>;
   docs: AiDocs; keeper: Pick<StoreKeeper, 'ensure'>; repo: Repository;
   /** tell the window about a finding the first pass wrote */
   announce?: (kind: 'finding', id: string) => void;
@@ -815,8 +818,10 @@ export function nodeAi(o: AiOptions) {
   // ── what it costs ───────────────────────────────────────────────────────────────────────────────────────────────────
   type Tally = Map<string, UsageLine>;
   const total: Tally = new Map(); const runs = new AsyncLocalStorage<Tally>();
-  const count = (kind: string, input: { model: string; prompt: string; files?: string[] }, reply: string) => {
-    for (const t of [total, runs.getStore()]) { if (!t) continue; const k = `${kind}|${input.model}`; const l = t.get(k) ?? { kind, model: input.model, calls: 0, docs: 0, sent: 0, received: 0 }; l.calls++; l.docs += input.files?.length ?? 0; l.sent += input.prompt.length; l.received += reply.length; t.set(k, l); }
+  const count = (kind: string, input: Parameters<ModelService['complete']>[0], reply: string) => {
+    for (const tally of [total, runs.getStore()]) {
+      if (tally) addToTally(tally, kind, input, reply);
+    }
   };
   /** Run something as one run for the usage log. */
   async function logged<T>(run: string, dealId: string | undefined, go: () => Promise<T>): Promise<T> {
@@ -856,12 +861,13 @@ export function nodeAi(o: AiOptions) {
     return retried(async () => {
       spend(b);
       const asked = withDataRule(tries.prompted(input));
+      const sent = withJoinedShared(asked, o.service.cachesPrefix === true);
       let reply = '';
       try {
-        reply = await o.service.complete(asked);
+        reply = await o.service.complete(sent);
         return reply;
       } finally {
-        count(kind, asked, String(reply ?? ''));
+        count(kind, sent, String(reply ?? ''));
       }
     }, async (r) => {
       const text = String(r ?? '');
@@ -4027,26 +4033,21 @@ export function nodeAi(o: AiOptions) {
   function affectsPrompt(
     dealId: string, part: DocRecord[], findings: Raised[], items: ChecklistItem[], attached?: Attached,
   ) {
-    const closed = findings.some((f) => f.closed)
-      ? ', and findings a person has closed, marked (closed), which new documents may bring into question' : '';
     const arrivals = arrivalLines(dealId, part).join('\n');
-    const blocks = [
-      `These documents have just arrived in the data room of a project-finance deal:\n${arrivals}`,
-      ...(findings.length ? [`These are the deal's open findings${closed}:\n${findings.map(findingLine).join('\n')}`]
-        : []),
-      ...(items.length ? [`These are the checklist items already settled:\n${items.map(itemLine).join('\n')}`] : []),
-    ];
+    const documents = `These documents have just arrived in the data room of a project-finance deal:\n${arrivals}`;
+    const shared = sharedLists(findings.map(findingLine), items.map(itemLine), findings.some((f) => f.closed));
     const question = 'Which of them could the new documents change? Think of knock-on effects, not only of matching '
       + 'words: a contract that ends changes everything that rested on it. Name each by its id, with the id of the new '
       + 'document that could change it.';
     const impact = '"affected": ["<finding or item id> <document id>"]';
-    if (!attached) return `${blocks.join('\n\n')}\n\n${question}\nReply as JSON: {${impact}}`;
+    if (!attached) return { shared, prompt: `${documents}\n\n${question}\nReply as JSON: {${impact}}` };
     const describe = `Describe each attached document, by its document id, in the same reply.\n${describeFields()}`;
     const row = '{"docId": "<document id>", "summary": "…", "keywords": ["…"]}';
-    return [
-      ...blocks, `Attached documents:\n${attached.listing}`, describe, question,
+    const prompt = [
+      documents, `Attached documents:\n${attached.listing}`, describe, question,
       `Reply as JSON, the impact first: {${impact}, "descriptions": [${row}]}`,
     ].join('\n\n');
+    return { shared, prompt };
   }
   /**
    * The fast model's answer on some arrivals and targets, by place in `these`: for each target the answer covers, the
@@ -4067,8 +4068,8 @@ export function nodeAi(o: AiOptions) {
       unshownPairsReason(text, [...ids, ...docIds], affectedIn(text), ids, docIds);
     const findings = these.flatMap((t) => (t.finding ? [t.finding] : []));
     const items = these.flatMap((t) => (t.item ? [t.item] : []));
-    const prompt = affectsPrompt(dealId, part, findings, items);
-    const input: Ask = { kind: 'affects', split: true, model, system: JSON_ONLY, prompt, unusable };
+    const text = affectsPrompt(dealId, part, findings, items);
+    const input: Ask = { kind: 'affects', split: true, model, system: JSON_ONLY, ...text, unusable };
     let reply: { affected?: unknown } | null;
     let cut = false;
     try {
@@ -4116,8 +4117,8 @@ export function nodeAi(o: AiOptions) {
   ): Promise<PartReply<DocRecord[] | null> | undefined> {
     const findings = these.flatMap((t) => (t.finding ? [t.finding] : []));
     const items = these.flatMap((t) => (t.item ? [t.item] : []));
-    const prompt = affectsPrompt(attached.dealId, part, findings, items, attached);
-    const input = { kind: 'affects', split: true, model, system: JSON_ONLY, prompt, files: attached.files };
+    const text = affectsPrompt(attached.dealId, part, findings, items, attached);
+    const input = { kind: 'affects', split: true, model, system: JSON_ONLY, ...text, files: attached.files };
     const asked = await askCombined(input, attached);
     if (!asked?.reply) return undefined;
     const { reply, cut } = asked;

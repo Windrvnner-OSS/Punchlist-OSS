@@ -54,13 +54,15 @@ async function runGate({ browserFailed = false, smokeExit = 0, omitSmoke = false
   const cwd = fs.mkdtempSync(path.resolve('out/check-all-test-'));
   onTestFinished(() => fs.rmSync(cwd, { recursive: true, force: true }));
   const write = (file: string, content: string) => fs.writeFileSync(path.join(cwd, file), content);
-  for (const dir of ['scripts', 'tests/browser', 'tests/desktop', 'dist/assets']) {
+  for (const dir of ['scripts', 'src/backend', 'tests/browser', 'tests/desktop', 'dist/assets']) {
     fs.mkdirSync(path.join(cwd, dir), { recursive: true });
   }
   for (const name of ['check-all', 'browser-all', 'browser-reason', 'browser-shard', 'gate-dir', 'gate-desktop']) {
     const file = `scripts/${name}.mjs`;
     fs.copyFileSync(file, path.join(cwd, file));
   }
+  const temporaryFiles = 'src/backend/temporaryFile.mjs';
+  fs.copyFileSync(temporaryFiles, path.join(cwd, temporaryFiles));
   write('scripts/office-check.mjs', 'export const usableOffice = () => ({ soffice: "fixture", version: "fixture" });');
   write('scripts/check-skipped-tests.mjs', '');
   write('scripts/desktop-build.mjs', '');

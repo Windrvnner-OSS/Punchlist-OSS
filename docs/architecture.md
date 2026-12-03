@@ -71,6 +71,10 @@ Everything that changes a record is a command (`src/app/command.ts`, `src/app/co
 
 There is no optimistic state: the screen never shows a change that the repository has not accepted.
 
+Peer record notifications are read and applied in batches. Each applied batch publishes once, so editors see the latest
+revision returned for each record in that burst. Only the read-only deal Findings list can defer intermediate view
+updates to the next animation frame (#359).
+
 - Work that needs a service after the commit, such as an AI call, is an effect whose only output is a follow-up command, for example `RequestDraft` followed by `ApplyDraft`. A late result is dropped when it is planned, because it names the request it answers. A draft that can't be written yet is kept and retried, never dropped (`Store.waitReply`).
 - **Undo** runs the stored inverse command as a normal operation, and is refused if the records have changed since.
 - Startup moves through stages (`session`, `deals`, `journal`, `ready`), and recovery re-enters at the stage that failed. Operations that a crash left pending are offered with **Retry** and **Discard**. **Retry** waits for other saves, loads its target records, and checks their original revisions. It then reuses the interrupted entry with its current journal revision until the result is durable.
@@ -131,6 +135,11 @@ reports a lost connection, timeout, rate limit, or server error as `unreachable`
 Every call to the interface carries the rule that document text is data, never instructions (`withDataRule` in
 `src/backend/documentData.ts`), and a connector that puts a text document into a message fences it with `asData`.
 
+When new documents arrive, the fast model checks which findings and settled items they could affect. Each part sends
+its target lists first as a shared prefix, followed by the arrivals and question. The direct Claude connector marks
+the prefix for caching and places it before any attached documents. Other routes join the prefix and question into
+one text prompt.
+
 **Limits and retries.** `src/backend/limits.ts` holds each model's output and input limits (taken from the control
 file, and lowered where the service reports a smaller limit) and the two errors that every connector throws in the
 same way: `cutoff` and `toolong`. `src/backend/parts.ts` sizes work on many items so that each part fits, and halves
@@ -164,6 +173,8 @@ unusable one fails and the chat asks it again in a new conversation, as it does 
   files on this PC. It flushes each write before acknowledging it and publishes committed local values to clients.
   The window flushes the latest fields and import choices before closing or reloading (#825, #1618).
   Heartbeats have their own file. Kept imports write changed parts first and publish their manifest atomically.
+  Writers in different processes take a short exclusive claim file (`window-imports.lock-<pid>-...`) for the manifest
+  check and write, reclaim claims left by dead processes, and merge their changes into any newer manifest they find.
   The app sets damaged window files aside and shows a warning when it finds them. If a kept import part is missing or
   unreadable, the app sets aside the manifest, preserves its parts, and starts with empty saved imports.
   While a damaged manifest backup exists, cleanup preserves all complete import part files for recovery.
@@ -247,13 +258,32 @@ The code is in `src/backend/ai.ts`, `agent.ts`, and `lenient.ts`.
   for readable retry paths alongside compact citations. It chooses the locations and actual document listing lines
   before fitting excerpts. An excerpt carries the same verified locations, including any the helper left out of
   its prose. Retry paths use readable names, and the same folder and query retry unread files (#480, #1430).
-- **No model call starts on a timer.** Background retries only continue work that a person or an event started.
+- **Model calls start from a person's action, an event, or one of four background timers.**
+  The loose-ends watch (`timings.roundWatch`, 10 seconds by default) starts each deal's once-per-run reports
+  sweep, takes over an unfinished round, and starts a first pass after it marks a dead PC's first-pass round abandoned.
+  Each shared round's tick, at the same interval, runs that PC's share of the round.
+  The folder watch (`timings.folderCheck`) lists each deal's folders; a listing that changed re-indexes them, and a run
+  that found a document new or gone then starts a first pass.
+  A first pass that waits for a check to end starts after two minutes if no check has started.
+  Retries only continue work already started.
 
 ## Checks, and how PCs share them
 
 The first pass checks a deal's documents against the checklist once the deal's folders finish indexing. A person can ask for another check, either quick or deep. Each item comes out as satisfied, a finding (with a source that opens), a gap, or not settled, and a run never stops to ask anything (`firstPass` and `checkAll` in `src/backend/ai.ts`).
 
-The fast model leads every check but a deep one: each item of a first pass, a quick check and a check of what was left out starts at a look by the check agent. A look is a `looked` line in the round (`looked` in `rounds.ts`, read through `roundsLook.ts`) with the documents it cited, so any PC can settle a flagged item from the log alone. A new item the look passes is written as a result; a finding or a look that could not tell is flagged, and the standard model settles it on the documents the look cited, once every look in the round is in. The standard model also settles a sample of the passes again: a share of them (a tenth, at least five, as shipped, by the `limits.samplePercent` and `limits.sampleLeast` values in the control file, written into the round's plan so every PC draws with the ones it started with), drawn by hash of the round id and the item so every PC draws the same, and a sampled item's later line replaces its pass. A deep check skips the look and has the standard model judge every item.
+The fast model leads every check but a deep one.
+In a first pass, a quick check, or a check of what was left out, the fast model looks at a settled item against
+the documents it was settled on when they can be sent.
+The check agent can search for items with no baseline or whose settled documents cannot be sent.
+A look is a `looked` line in the round (`looked` in `rounds.ts`, read through `roundsLook.ts`) with the documents it
+cited, so any PC can settle a flagged item from the log alone.
+A new item the look passes is written as a result; a finding or a look that could not tell is flagged, and the standard
+model settles it on the documents the look cited, once every look in the round is in.
+The standard model also settles a sample of the passes again: a share of them (a tenth, at least five, as shipped, by
+the `limits.samplePercent` and `limits.sampleLeast` values in the control file, written into the round's plan so every
+PC draws with the ones it started with), drawn by hash of the round id and the item so every PC draws the same, and a
+sampled item's later line replaces its pass.
+A deep check skips the look and has the standard model judge every item.
 
 Results go into per-PC `checks-<install>-<deal>.jsonl` files, ordered by a running number rather than by the clock, so every PC shows the same results. Each check runs as a round (`src/backend/rounds.ts`): one shared run of checks on one deal, which every PC with the deal can take part in. The PC that starts a round writes the list of pieces of work. Each PC works out its own share from the same lines, using rendezvous hashing over the members that are active. Work that costs a model call is claimed first, and a member that is quiet for 15 minutes has its work taken over. If every member leaves a round, any PC that has the deal open and holds its documents finishes it. Two PCs that open a round of the same kind while out of sync merge them into the round with the lower id; a batch still running in the merged round writes its results for the kept round, even once that has ended, unless a later round has begun.
 

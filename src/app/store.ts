@@ -17,14 +17,18 @@ import { releaseImportJournal, retireImportOperation } from './qaImportJournal';
 import { askOnce, listDealRecords, settled as settleResult } from './settled';
 import { SharedFolderConnection, SignInConnection } from './connection';
 import { changedElsewhere } from './changedElsewhere';
+import { checkRecordAfter } from './checkRecord';
+import { planContextOf } from './planContext';
 import { overLimit, TOO_LONG } from '../domain/importExport';
-import type { Command, Plan } from './command';
+import type { Command, Plan, PlanCtx } from './command';
 import { firstReadableVersionData } from '../domain/versions';
 import { noteWithCopies, resultsOf, schemaOfKind } from './storeRecords';
 import { settleChecklistFilter } from './checklistView';
+import { bucketOf } from './recordBuckets';
+import { PeerReloads } from './peerReloads';
 import {
   type State, type Message, type PageState, type Conflict,
-  initialState, FIRM, versionsWord, bucketOf, deleteWaits,
+  initialState, FIRM, versionsWord, deleteWaits,
 } from './state';
 import {
   aliveFrom, dismissedFrom, editLocal, localEditFailed, prefsFrom, removeWindow, stampWindow, updatedPrefs,
@@ -192,9 +196,12 @@ const opensDocument = (patch: Partial<State['ui']>) => patch.doc != null || patc
 
 export class Store {
   private state: State;
+  private readonly peerReloads: PeerReloads;
+  private peerReadStillCurrent: PeerReloads['peerReadStillCurrent'] =
+    (read, before) => this.peerReloads.peerReadStillCurrent(read, before);
   private listeners = new Map<Listener, boolean>();
   private readonly peerRender: PeerRender;
-  private readonly byName = new Map<string, Command<any>>();
+  private readonly byName: Map<string, Command<any>>;
   /** every command by name; only the Store adds to it */
   get commands(): ReadonlyMap<string, Command<any>> { return this.byName; }
   private queues = new Map<string, Promise<unknown>>();
@@ -226,15 +233,28 @@ export class Store {
     this.state = initialState(capabilities(services));
     settleChecklistFilter(this);
     this.conversations = services.conversations ?? localConversations(services.local);
-    for (const c of [...commands, Undo]) this.byName.set(c.name, c);
+    this.byName = new Map([...commands, Undo].map((command) => [command.name, command]));
     services.ai = this.watchModel(services.ai);
-    services.repo.watch((ch) => void (ch.kind === 'sync'
-      ? this.refreshSync() : this.reloadRecord(ch.kind, ch.id, true)));
+    this.peerReloads = new PeerReloads({
+      getState: () => this.state,
+      setState: (state, peer) => this.set(state, peer),
+      read: (kind, id) => this.services.repo.get(kind, id),
+      take: (kind, value, state) => this.take(kind, value, state),
+      forgetVersions: (key) => this.versionsRead.delete(key),
+      touchCached: () => this.touchCached(),
+      refreshGaps: (dealId) => this.refreshGaps(dealId),
+      isCurrent: (read, before) => this.peerReadStillCurrent(read, before),
+    });
+    services.repo.watch((change) => {
+      if (change.kind === 'sync') void this.refreshSync();
+      else this.peerReloads.queuePeerReload(change.kind, change.id);
+    });
   }
 
+  planContext = (opId: string): PlanCtx => planContextOf(this.services, this.state.user, opId, this.commands);
   // ---- state access -------------------------------------------------------
   get(): State { return this.state; }
-  /** Only view renders opt in; indexing and kept text still see each peer change (#359). */
+  /** Only view renders opt in; indexing and kept text still see each peer batch (#359). */
   subscribe(fn: Listener, options: { peerFrame?: boolean } = {}): () => void {
     this.listeners.set(fn, !!options.peerFrame);
     return () => {
@@ -401,10 +421,8 @@ export class Store {
         return fail(changedElsewhere('conflict'));
       }
     }
-    const at = this.services.clock.now();
-    const actor = this.state.user?.name ?? 'Unknown';
-    const firm = FIRM;
-    const context = { at, actor, firm, opId, ids: this.services.ids, commands: this.commands };
+    const context = this.planContext(opId);
+    const { at, actor } = context;
     const planned = command.plan(this.state, input, context);
     if (!planned.ok) return this.refusePlanned(planned.error, input, opts);
     const plan = planned.value;
@@ -1798,17 +1816,15 @@ export class Store {
     const was = this.state.checks[dealId] ?? { at: null, offerDeep: null };
     this.set({ ...this.state, checks: { ...this.state.checks, [dealId]: { ...was, busy } } });
   }
-  clearCheckRunning(dealId: string) {
-    const { busy, ...rest } = this.state.checks[dealId] ?? { at: null, offerDeep: null };
-    this.set({ ...this.state, checks: { ...this.state.checks, [dealId]: rest } });
+  /** Record the result and clear the running mark in the same state change. */
+  recordCheckResult(dealId: string, result: Result<CheckSummary>, was?: State['checks'][string]) {
+    const before = this.state.checks[dealId] ?? was ?? { at: null, offerDeep: null };
+    const check = checkRecordAfter(before, result, this.services.clock.now());
+    this.set({ ...this.state, checks: { ...this.state.checks, [dealId]: check } });
   }
-  /** what a check of everything came to: the date it moves (or not), what it could not reach, and the message */
+  /** The window records the check and tells the person what happened. */
   private checkEnded(dealId: string, r: Result<CheckSummary>, was: State['checks'][string]) {
-    const now = this.state.checks[dealId] ?? was;
-    // a check that could not check everything does not move the date: the last complete check's stands
-    // what the check could not reach, or that it did not finish, stays on the page until a later check clears it: a notice that fades is not a record
-    const ran = this.services.clock.now(); const u = r.ok ? r.value.unchecked : undefined; const left = u && (u.items || u.findings) ? { items: u.items ?? 0, findings: u.findings ?? 0, at: ran, changed: false } : null;
-    this.set({ ...this.state, checks: { ...this.state.checks, [dealId]: r.ok ? { at: r.value.at ?? now.at, offerDeep: r.value.offerDeep ? r.value.sample : null, left, failedAt: null } : { at: now.at, offerDeep: now.offerDeep, left: now.left ?? null, failedAt: r.error.kind === 'failed' || r.error.kind === 'unreachable' ? ran : now.failedAt ?? null } } });   // cut off by a dropped connection: the line says it did not finish
+    this.recordCheckResult(dealId, r, was);
     if (!r.ok) {
       if (r.error.kind === 'unreachable') this.netDown();
       else this.toast(r.error.kind === 'rejected' ? r.error.message : CHECK_UNFINISHED, 'warn');
@@ -1845,30 +1861,10 @@ export class Store {
   settled(opId: string): Promise<void> { return this.effects.get(opId) ?? Promise.resolve(); }
   retryDeal(dealId: string) { this.set({ ...this.state, dealLoad: { ...this.state.dealLoad, [dealId]: undefined as any } }); return this.loadDeal(dealId); }
 
-  /** Read one record again; false when it could not be read. */
-  private async reloadRecord(kind: RecordKind, id: string, peer = false): Promise<boolean> {
-    let r: Result<Loaded | null>;
-    try {
-      // Apply a peer's read in the same turn as before so adjacent versions can be shown to the editor.
-      r = await this.services.repo.get(kind, id);
-    } catch {
-      return false;
-    }
-    if (!r.ok) return false;
-    const s = { ...this.state, deals: { ...this.state.deals }, questions: { ...this.state.questions }, findings: { ...this.state.findings }, tombstones: { ...this.state.tombstones }, items: { ...this.state.items }, firmList: { ...this.state.firmList }, members: { ...this.state.members }, conflicts: { ...this.state.conflicts } };
-    const bucket = bucketOf(s, kind);
-    if (!bucket) return true;
-    if (!r.value) { delete bucket[id]; this.versionsRead.delete(`${kind}/${id}`); if (kind !== 'tombstone') delete s.conflicts[id]; }
-    else this.take(kind, r.value, s);
-    this.set(s, peer && this.findingListRender(kind));
-    if (kind === 'finding') this.touchCached();                  // the backend's agents just read documents to write this
-    if (kind === 'finding') { const f = (r.value && bucket[id]) as Finding | undefined; const dealId: string | undefined = f?.dealId ?? (this.state.ui.route as any).dealId; if (dealId && this.state.dealLoad[dealId] === 'loaded') void this.refreshGaps(dealId); }
-    return true;
+  private reloadRecord(kind: RecordKind, id: string): Promise<boolean> {
+    return this.peerReloads.reloadRecord(kind, id);
   }
-  /** Only the read-only Findings list may skip intermediate peer renders (#359); editors see every revision. */
-  private findingListRender(kind: RecordKind): boolean {
-    return kind === 'finding' && this.state.ui.route.name === 'deal';
-  }
+
   /** Read these records again; false when any could not be read. */
   private async reloadTargets(ids: string[]): Promise<boolean> {
     let all = true;
@@ -2008,6 +2004,8 @@ export class Store {
   async refreshSync() {
     const n = ++this.syncSeq;
     const r = this.services.repo.sync && await settleResult(() => this.services.repo.sync!());
+    // Explicit sync callers also see the record changes announced by that sync.
+    if (this.peerReloads.pending) await this.peerReloads.pending;
     if (!r || n !== this.syncSeq || !r.ok) return;
     const note = r.value.self.note; const had = this.state.sync?.self.note;
     this.set({ ...this.state, sync: r.value });

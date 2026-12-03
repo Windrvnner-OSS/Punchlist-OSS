@@ -10,6 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { BRIDGED, type Available, type ServiceName } from '../shell/bridge';
 import { control } from '../control';
+import { temporaryFileName } from '../backend/temporaryFile.mjs';
 import type { windowStorage } from '../backend/windowStorage';
 import type { KeptImports } from '../ports';
 import { ok, fail, type Result } from '../domain/result';
@@ -170,12 +171,19 @@ function readSettings(file: string): Record<string, unknown> {
 /** Keep the shared folder a person connected in this PC's settings.json, leaving its other settings as they are. */
 export function saveSharedFolder(localPath: string, folder: string) {
   const file = path.join(localPath, 'settings.json');
-  const temporary = file + '.tmp';
+  const temporary = temporaryFileName(file);
   const now = readSettings(file);
   fs.mkdirSync(localPath, { recursive: true });
   // Force the working file to disk before it replaces the settings (#217).
-  fs.writeFileSync(temporary, JSON.stringify({ ...now, sharedFolder: folder }, null, 2), { flush: true });
-  fs.renameSync(temporary, file);
+  try {
+    fs.writeFileSync(temporary, JSON.stringify({ ...now, sharedFolder: folder }, null, 2), { flush: true });
+    fs.renameSync(temporary, file);
+  } catch (error) {
+    try {
+      fs.rmSync(temporary, { force: true });
+    } catch { /* Report the settings write failure even if the working file is held. */ }
+    throw error;
+  }
 }
 
 /**

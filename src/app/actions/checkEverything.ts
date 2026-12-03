@@ -60,7 +60,7 @@ export const CheckEverything = defineAction({
     if (missing) return missing;
     if (checkIsRunning(store.get(), input.dealId)) return fail(rejected(CHECK_RUNNING));
     const result = await runCheck(store, input);
-    store.clearCheckRunning(input.dealId);
+    store.recordCheckResult(input.dealId, result);
     return result;
   },
 });

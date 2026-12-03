@@ -10,6 +10,7 @@ import type { SheetReadOptions } from '../domain/sheets';
 import type { QaLogFiles } from './qaLogs';
 import type { LocalStore } from './local';
 import type { FileSystem } from './files';
+import type { ModelThread } from './modelThread';
 export type { QaLogFiles } from './qaLogs';
 
 /**
@@ -318,16 +319,7 @@ export interface AiService {
  * that holds the conversation as it was when it was last compacted. `call` is the tool call the answer was given by, when
  * the model called tools natively: the next question answers it first.
  */
-export interface ModelThread {
-  id: string;
-  model: string;
-  tokens: number;
-  opened: { dealId: string; docId: string }[];
-  /** the questions the conversation showed the model, by id: the ones its answers may name (#1665) */
-  questions?: string[];
-  transcript?: string;
-  call?: string;
-}
+export type { ModelThread };
 export interface ResearchStep { /** 'stop': the person stopped the answer */ kind: 'search' | 'read' | 'stop'; text: string; result: string; done: boolean; found?: { where: string; quote: string }[] }
 /** What the chat agent did for one answer: its steps, in order, how long it took in all (milliseconds), and how many of the deal's (or deals') documents a model was given (`read.docs` of `read.of`). */
 export interface Research { steps: ResearchStep[]; ms: number; read?: { docs: number; of: number } }

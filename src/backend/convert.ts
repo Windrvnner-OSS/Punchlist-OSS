@@ -13,6 +13,7 @@ import os from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { spawn } from 'node:child_process';
 import { refusal } from './refusal';
+import { publishStagedPdf } from './stagedPdf';
 import { parseCsv, type Sheet, type SheetEdit } from '../domain/sheets';
 
 /** `id` names the converter and its setting. It is recorded with a document's page count, so that a PC with a different one does not show pages that may break elsewhere. */
@@ -458,16 +459,11 @@ export function libreOfficeConverter(o: { soffice?: string; timeoutMs?: number; 
     if (!note.startsWith('ok')) throw new Error(note.replace(/^failed: /, '') || 'it did not finish');
     const [, had] = note.split(' '); return had === undefined ? {} : { had: Number(had) };
   }
-  const convert = (file: string, outDir: string, outName: string, info?: ConvertInfo, shownAs?: string) => one(async () => {
-    fs.mkdirSync(outDir, { recursive: true });
-    const out = path.join(outDir, outName); const part = `${out}.part`; fs.rmSync(part, { force: true });
-    try {
-      const r = await job(file, part, null, shownAs);
-      if (!fs.existsSync(part)) throw new Error('no PDF was produced');
-      if (info && r.had !== undefined) info.tracked = r.had;
-      fs.renameSync(part, out); return out;
-    } finally { fs.rmSync(part, { force: true }); }
-  });
+  const convert = (file: string, outDir: string, outName: string, info?: ConvertInfo, shownAs?: string) =>
+    one(() => {
+      fs.mkdirSync(outDir, { recursive: true });
+      return publishStagedPdf(path.join(outDir, outName), (part) => job(file, part, null, shownAs), info);
+    });
   const changes = (file: string) => one(async (): Promise<ChangeList> => {
     const list = path.join(user, 'punchlist-changes.txt'); fs.rmSync(list, { force: true });
     try { const r = await job(file, null, list); return r.had === undefined || !fs.existsSync(list) ? { passages: [], tracked: 0, complete: true } : readChangeList(fs.readFileSync(list, 'utf8')); } finally { fs.rmSync(list, { force: true }); }

@@ -4,6 +4,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { render } from 'preact';
 import { act } from 'preact/test-utils';
 import './keptTextSession';
+import { clickAndWaitForImportIdle } from './qaImportTestActions';
 import { StoreContext } from '../../src/ui/hooks';
 import { ImportDialog } from '../../src/ui/qaImport';
 import { keepImport, importKey, keptImportsReady } from '../../src/app/keptImports';
@@ -80,8 +81,8 @@ describe('an Append as New import of a file whose first rows are questions the d
     await act(() => get<HTMLButtonElement>('#im-duplicates [data-accept]').click());
     expect(screen.querySelectorAll('#im-duplicates tbody tr')).toHaveLength(REPEATED - 1);
     expect(get('#im-line').textContent).toContain(`${NEW + 1} new`);
-    await act(() => get<HTMLButtonElement>('#im-go').click());
-    await vi.waitFor(() => expect(dealQuestions(app.store.get(), dealId)).toHaveLength(EXISTING + NEW + 1));
+    await clickAndWaitForImportIdle(screen, '#im-go');
+    expect(dealQuestions(app.store.get(), dealId)).toHaveLength(EXISTING + NEW + 1);
   });
 
   it('shows no such list in a merge, which matches those rows to their questions', async () => {
