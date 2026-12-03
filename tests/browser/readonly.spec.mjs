@@ -1,6 +1,7 @@
 // Read-only while nobody is signed in to Intelligence (decisions: "Intelligence sign-in"), at deal scale
 // (2,000 questions): the bar says Read-only with Sign in, the account row says it too, every change and AI action is off with
 // the reason on hover, nothing typed is lost, and signing in from Settings brings everything back.
+import { savedCount, waitForNoSavedChange, waitForSavedRecord } from './savedState.mjs';
 import { launchChrome } from './chrome.mjs';
 import { openDealMenu, openRename } from './dealMenu.mjs';
 const URL = `http://127.0.0.1:${process.env.PUNCHLIST_PORT || 4178}/`;
@@ -53,7 +54,10 @@ say('a-refused-key-stays-in-the-field', (await page.inputValue('#s-key')) === 'n
 await page.fill('#s-key', 'good-key'); await page.click('#s-key-use'); await page.waitForSelector('#s-signin-change');
 await page.waitForSelector('#signin-bar', { state: 'detached', timeout: 6000 });
 await page.keyboard.press('Escape');
-await page.click('.toast:has-text("Question added") .tundo'); await page.waitForTimeout(300);
+const undoId = await page.evaluate(() => Object.values(store.get().questions)
+  .find((question) => question.text === 'Undo me later').id);
+await page.click('.toast:has-text("Question added") .tundo');
+await waitForSavedRecord(page, 'question', undoId, null);
 say('signed-in-the-undo-goes-through', await page.evaluate(() => !Object.values(store.get().questions).some((q) => q.text === 'Undo me later' && !q.deletedAt)));
 const back = await page.evaluate(() => ['#qa-add', '#new-deal', '.askbox .send'].map((s) => document.querySelector(s)?.disabled));
 say('signed-in-again-everything-is-back', back.every((d) => d === false) && !(await page.$('#u-ro')), JSON.stringify(back));
@@ -83,7 +87,9 @@ for (const keys of [['Z'], ['Backspace']]) {
 }
 await page.click('#deal-name-kept'); await page.waitForSelector('#deal-name');
 say('rename-not-saved-opens-the-name-as-typed', (await page.inputValue('#deal-name')) === 'Proseware Renamed Holdco');
-await page.keyboard.press('Enter'); await page.waitForTimeout(300);
+await page.keyboard.press('Enter');
+await waitForSavedRecord(page, 'deal', id, { name: 'Project Proseware Renamed Holdco' });
+await page.waitForSelector('#deal-name-kept', { state: 'detached' });
 say('signed-in-the-name-is-saved', await page.evaluate((d) => store.get().deals[d].name === 'Project Proseware Renamed Holdco', id) && !(await page.$('#deal-name-kept')), await page.evaluate((d) => store.get().deals[d].name, id));
 // a coworker renames the deal while this PC's name waits: nothing is written over, and the person chooses
 await openRename(page);
@@ -91,9 +97,16 @@ await page.keyboard.press('Control+A');
 await page.keyboard.type('Proseware Mine');
 await page.evaluate(() => { window.__signin.signedIn = false; }); await page.waitForSelector('#signin-bar', { timeout: 6000 });
 await page.keyboard.press('Enter'); await page.waitForTimeout(200);
-await page.evaluate((d) => window.__peer.change(d, { name: 'Project Proseware Coworker' }), id); await page.waitForTimeout(500);
+await page.evaluate((d) => window.__peer.change(d, { name: 'Project Proseware Coworker' }), id);
+await waitForSavedRecord(page, 'deal', id, { name: 'Project Proseware Coworker' });
+await page.waitForFunction((dealId) => store.get().deals[dealId].name === 'Project Proseware Coworker', id);
 await page.evaluate(() => { window.__signin.signedIn = true; }); await page.waitForSelector('#signin-bar', { state: 'detached', timeout: 6000 });
-await page.click('#deal-name-kept'); await page.waitForSelector('#deal-name'); await page.keyboard.press('Enter'); await page.waitForTimeout(300);
+await page.click('#deal-name-kept');
+await page.waitForSelector('#deal-name');
+const coworkerCount = await savedCount(page, 'deal', id);
+await page.keyboard.press('Enter');
+await page.waitForSelector('#deal-name-moved');
+await waitForNoSavedChange(page, 'deal', id, coworkerCount, 300);
 say('a-coworkers-rename-is-not-written-over', await page.evaluate((d) => store.get().deals[d].name === 'Project Proseware Coworker', id) && !!(await page.$('#deal-name-moved')), await page.evaluate((d) => store.get().deals[d].name, id));
 // Escape while Changed elsewhere shows is not Take theirs: the name stays kept, and asks again when opened
 await page.keyboard.press('Escape'); await page.waitForTimeout(200);
@@ -101,7 +114,8 @@ say('escape-on-changed-elsewhere-keeps-the-name', !!(await page.$('#deal-name-ke
 await page.click('#deal-name-kept'); await page.waitForSelector('#deal-name');
 say('reopened-it-is-the-name-as-typed', (await page.inputValue('#deal-name')) === 'Proseware Mine');
 await page.keyboard.press('Enter'); await page.waitForSelector('#deal-name-moved', { timeout: 3000 });
-await page.click('#deal-name-moved button:has-text("Keep mine")', { timeout: 3000 }); await page.waitForTimeout(300);
+await page.click('#deal-name-moved button:has-text("Keep mine")', { timeout: 3000 });
+await waitForSavedRecord(page, 'deal', id, { name: 'Project Proseware Mine' });
 say('keep-mine-saves-it', await page.evaluate((d) => store.get().deals[d].name === 'Project Proseware Mine', id), await page.evaluate((d) => store.get().deals[d].name, id));
 say('no-page-errors', !page.errors.length, page.errors.join(' | '));
 await browser.close();
