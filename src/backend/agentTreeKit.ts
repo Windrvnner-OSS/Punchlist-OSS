@@ -6,6 +6,7 @@
  */
 import type { DocRecord } from './documents';
 import type { DealDoc } from './agentKit';
+import { roomPath } from './roomPath';
 import { families } from './families';
 import { withFamilies, type DocLine } from './agentTree';
 
@@ -47,7 +48,7 @@ export function treeKit(input: TreeKitInput): TreeKit {
     ...(r.words ? { words: r.words } : {}),
   }));
   const found = families(open.map((r) => ({
-    docId: r.docId, path: input.where(r), ...(r.seen ? { seen: r.seen } : {}),
+    docId: r.docId, path: roomPath(r), ...(r.seen ? { seen: r.seen } : {}),
   })));
   const everythingOpen = new Set(open.map((r) => r.docId));
   return {

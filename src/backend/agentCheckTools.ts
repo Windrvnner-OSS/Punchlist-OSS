@@ -179,7 +179,9 @@ export function findTool(run: AgentRun, tree: TreeKit, query: string, pageAsked:
   const onPage = pageAsked > 1 ? ` · page ${pageAsked}` : '';
   const step = run.step({ kind: 'search', text: `Searched for ${quoted(query)}${onPage}` });
   Object.assign(step, { result: `${documents(shown.total)} found`, done: true });
-  const lineFor = (d: DealDoc) => lineOf(byId.get(d.rec.docId) ?? { docId: d.rec.docId, path: run.kit.where(d.rec) });
+  const lineFor = (d: DealDoc) => lineOf(byId.get(d.rec.docId) ?? {
+    docId: d.rec.docId, path: run.kit.where(d.rec, d.dealId),
+  });
   const lines = shown.items.map((d) => `  ${lineFor(d)}`);
   const out = [`You searched for ${quoted(query)}: ${documents(shown.total)}.${pageNote(shown)}`, ...lines];
   if (!shown.total) out.push('No document answers to these words.');

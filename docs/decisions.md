@@ -338,9 +338,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   converter's own unpacking is not capped.
 - The app keeps at most `limits.storedFiles` of its own files per person, a control-file setting (default 500, at
   least 10), in the model service's file store and never touches other files.
-- A file attached in the app shows in the folder Attachments wherever the app names a document's place and in a chat
-  folder read. When a data-room folder segment exactly matches Attachments, the attached folder shows as
-  Attachments (in the app) in that deal (#1678).
+- The app and model use Attachments for attached files, or Attachments (in the app) when a data-room folder segment
+  exactly matches Attachments. A unique displayed path resolves to its document (#1678, #1685).
 - A chat folder read by an internal attachment path uses the deal ID in the path. The bare attachment marker names
   all attached folders in the deals asked about and any data-room folder named with the marker (#1694).
 

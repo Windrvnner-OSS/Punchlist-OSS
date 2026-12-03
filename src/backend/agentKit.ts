@@ -91,7 +91,7 @@ export interface AgentKit {
     withDeal: boolean,
   ): Promise<{ text: string; sources: Source[] }>;
   /** a document's path from its deal's folder, as prompts show it */
-  where(rec: DocRecord): string;
+  where(rec: DocRecord, dealId: string): string;
   /** each blackline of a deal, by id, with its clean draft: a blackline is read with its clean draft */
   cleanDrafts?(dealId: string): Map<string, DocRecord>;
   /** null when the deal's records cannot be read just now: the agent is told so, never that the deal has none */

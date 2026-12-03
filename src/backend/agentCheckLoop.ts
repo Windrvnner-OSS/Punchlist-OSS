@@ -141,7 +141,7 @@ class CheckLoop {
       this.run.opened.splice(this.run.opened.indexOf(doc), 1);   // never given to the model: not listed, not citable
       this.run.touched.delete(doc);
     }
-    const names = lost.map((d) => this.kit.where(d.rec)).join('; ');
+    const names = lost.map((d) => this.kit.where(d.rec, d.dealId)).join('; ');
     this.run.done.push(`These could not be read just now, so nothing can be said from them: ${names}.`);
     this.run.whole = got;
   }

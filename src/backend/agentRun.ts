@@ -95,7 +95,7 @@ export class AgentRun {
   /** a document as listed to the main model, by the handle it cites */
   docLine(doc: Sent): string {
     const pages = doc.rec.pages ? ` (${doc.rec.pages} pages)` : '';
-    return `${this.idOf(doc)}: ${this.kit.where(doc.rec)}${pages}`;
+    return `${this.idOf(doc)}: ${this.kit.where(doc.rec, doc.dealId)}${pages}`;
   }
 
   get steps(): ResearchStep[] {
@@ -202,7 +202,7 @@ export class AgentRun {
       const said = name.trim();
       const unwrapped = said.replace(/^["'`[]+|["'`\]]+$/g, '');
       const found = this.opened.find((x) => this.idOf(x) === name) ?? recs.find((x) => this.idOf(x) === name)
-        ?? this.byPath(said, recs) ?? this.byPath(unwrapped, recs);
+        ?? this.byPath(said, unwrapped, recs);
       if (found && !picked.some((x) => sameDoc(x, found))) picked.push(found);
       else if (!found) missing.push(unwrapped);
     }
@@ -238,8 +238,17 @@ export class AgentRun {
   }
 
   /** a document named by its whole path, in any case; a bare file name, or anything else, is not found */
-  private byPath(said: string, recs: DealDoc[]): DealDoc | undefined {
+  private byPath(said: string, unwrapped: string, recs: DealDoc[]): DealDoc | undefined {
     const low = said.toLowerCase();
-    return recs.find((x) => this.kit.where(x.rec).toLowerCase() === low);
+    const bare = unwrapped.toLowerCase();
+    const named: DealDoc[] = [];
+    const wrapped: DealDoc[] = [];
+    for (const doc of recs) {
+      const path = this.kit.where(doc.rec, doc.dealId).toLowerCase();
+      if (path === low) named.push(doc);
+      else if (path === bare) wrapped.push(doc);
+    }
+    const matches = named.length ? named : wrapped;
+    return matches.length === 1 ? matches[0] : undefined;
   }
 }
