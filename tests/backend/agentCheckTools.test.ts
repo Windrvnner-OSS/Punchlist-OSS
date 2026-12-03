@@ -45,6 +45,34 @@ describe('the check agent offers its own tools', () => {
 });
 
 describe('a check run', () => {
+  it.each([2, 2_000])('keeps dropped places among %i corrected items', async (count) => {
+    const doc = RECORDS[0];
+    const ids = Array.from({ length: count }, (_, index) => `item-${index}`);
+    const item = (id: string, page: number, quote: string) => ({
+      id, result: 'ok', where: [{ doc: doc.docId, page, quote }],
+    });
+    const original = ids.slice(0, -1).map((id) => item(id, 1, 'Unconfirmed margin'));
+    const corrected = ids.map((id) => item(id, 1, 'Confirmed margin'));
+    if (count > 2) corrected[1] = item(ids[1], 2, 'Confirmed margin');
+    const reply = answerOf({ id: ids[0], result: 'finding' }, ...corrected.slice(1));
+    const read = { tool: 'read', docs: [doc.rel] };
+    const { kit, seen } = kitWith((turn) => [read, answerOf(...original), reply][turn - 1]);
+    const fitSources = kit.fit;
+    kit.fit = async (...args) => {
+      const fitted = await fitSources(...args);
+      for (const source of fitted.sources) {
+        if (source.quote === 'Unconfirmed margin') source.quoteUnconfirmed = true;
+      }
+      return fitted;
+    };
+    const result = await agent(kit, 3).check(question({ items: ids }));
+    expect(resultOf(seen, 3)).toContain('Put the whole answer right');
+    expect(result).toMatchObject({ outcome: 'answered', items: ids.map((id, index) => {
+      const quote = index < Math.min(2, count - 1) ? 'Unconfirmed margin' : 'Confirmed margin';
+      return { id, result: 'ok', where: [{ loc: 'p. 1', quote }] };
+    }) });
+  });
+
   it.each(['partial', 'failed', 'capped'] as const)('keeps item citations after a %s correction', async (end) => {
     const doc = RECORDS[0];
     const read = { tool: 'read', docs: [doc.rel] };

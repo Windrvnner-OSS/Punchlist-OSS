@@ -183,11 +183,13 @@ it.each([
   ['memo', 'duplicate paragraph', 'send-back'] as const,
   ['memo', 'id-only paragraph', 'send-back'] as const,
   ['memo', 'marker-only duplicate', 'send-back'] as const,
+  ['memo', 'marker-only duplicate at another place', 'send-back'] as const,
   ['reassess', 'empty', 'send-back'] as const,
   ['reassess', 'empty', 'escalation'] as const,
   ['reassess', 'duplicate paragraph', 'send-back'] as const,
   ['reassess', 'blank paragraph', 'send-back'] as const,
   ['reassess', 'marker-only duplicate', 'send-back'] as const,
+  ['reassess', 'marker-only duplicate at another place', 'send-back'] as const,
   ...listCorrections.map(([size, path]) => ['memo', size, path] as const),
   ...listCorrections.map(([size, path]) => ['reassess', size, path] as const),
 ])('%s paragraphs handle a citation correction with %s content on %s', async (site, size, path) => {
@@ -205,8 +207,9 @@ it.each([
     if (size === 'id-only paragraph' || size === 'blank paragraph') {
       return { [field]: [good, size === 'id-only paragraph' ? '(f_1)' : '   '], sources: sources.slice(0, 1) };
     }
-    if (size === 'marker-only duplicate') {
-      return { [field]: [good, good.replace('[1]', '[2]')], sources: sources.slice(0, 2) };
+    if (size === 'marker-only duplicate' || size === 'marker-only duplicate at another place') {
+      const second = size === 'marker-only duplicate' ? sources[1] : { ...sources[1], page: 3 };
+      return { [field]: [good, good.replace('[1]', '[2]')], sources: [sources[0], second] };
     }
     if (size === 'duplicate paragraph') {
       return { [field]: [good, ` ${good} `], sources: sources.slice(0, 1) };
@@ -221,15 +224,16 @@ it.each([
   });
   const result = site === 'memo' ? val(await s.ai.memo!('d1')).risks?.[0]
     : val(await s.ai.reassess({ dealId: 'd1', findingId: 'f_1' }));
+  const accepted = size === 'complete' || size === 'marker-only duplicate';
   expect(result).toMatchObject({
-    body: [size === 'complete' ? good : bad, retained],
+    body: [accepted ? good : bad, size === 'marker-only duplicate' ? good.replace('[1]', '[2]') : retained],
     sources: [
-      size === 'complete' ? { quote: exact, quoteConfirmed: true } : { quote: invented, quoteUnconfirmed: true },
+      accepted ? { quote: exact, quoteConfirmed: true } : { quote: invented, quoteUnconfirmed: true },
       { loc: 'p. 2', quote: exact, quoteConfirmed: true },
     ],
   });
   expect(reads.map(({ model }) => model)).toEqual(
-    path === 'escalation' || (site === 'memo' && size !== 'complete')
+    path === 'escalation' || (site === 'memo' && !accepted)
       ? ['standard', 'standard', s.svc.offered.thorough] : ['standard', 'standard'],
   );
   expect(reads[1].prompt).toContain('Send the whole reply again');

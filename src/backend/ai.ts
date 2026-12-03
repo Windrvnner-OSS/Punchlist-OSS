@@ -44,7 +44,7 @@ import { overlongText } from './overlongText';
 import { reasonedTries, unusableSaid } from './retryReason';
 import { rewordPrompt } from './rewordPrompt';
 import { verifyFindingPrompt } from './verifyFindingPrompt';
-import { distinctParagraphs, draftCitationStart, withoutMarkers } from '../domain/cite';
+import { keepsPlaces, draftCitationStart, withoutMarkers } from '../domain/cite';
 import {
   errorText, failedWith, ok, fail, resultValue, settled, rejected, signedOut, type Failure, type Result,
 } from '../domain/result';
@@ -96,7 +96,8 @@ import {
   unknownInPairs, unknownValuesReason, unshownIdsReason, unshownPairsReason,
 } from './recordIds';
 import { codeOf } from './agentKit';
-import { readReassessment, readReassessmentRound, type ReadAgain } from './reassessReads';
+import type { SendBack } from './reportTypes';
+import { fittedRead, readReassessment, readReassessmentRound, type ReadAgain } from './reassessReads';
 import { createListedSend } from './listedSend';
 import type { DealDoc, FittedAnswer, FolderFound, Looked, QuestionRecord, Unusable } from './agentKit';
 import { checkBatch, checkLine, findDocuments, FIND_FOR, type BatchResult } from './agentCheck';
@@ -506,11 +507,13 @@ function memoRiskKept(reply: Record<string, unknown>): boolean {
   return paragraphs.length > 0 && !hasUnwritableText(paragraphs);
 }
 
-/** A citation correction keeps every paragraph of the readable memo write-up. */
-function completeMemoRisk(ids: Set<string>) {
-  const count = (reply: Record<string, unknown>) => distinctParagraphs(strings(writtenMemoRisk(reply, ids)));
-  return (original: Record<string, unknown>, corrected: Record<string, unknown>): boolean =>
-    count(corrected) >= count(original);
+/** A citation correction keeps each memo paragraph's placed evidence. */
+export function completeMemoRisk(
+  ids: Set<string>, fit: Parameters<typeof fittedRead>[3],
+): NonNullable<ReadAgain['complete']> {
+  const fitted = (reply: Record<string, unknown>, sent: Sent[]) =>
+    fittedRead(writtenMemoRisk(reply, ids), reply, sent, fit);
+  return (original, corrected, sent) => keepsPlaces(fitted(original, sent), fitted(corrected, sent));
 }
 
 /** The memo paragraphs that remain after removing bare parenthetical finding references. */
@@ -534,12 +537,12 @@ function reusedResponses(reply: Record<string, unknown>, earlier: Alike[]): Alik
 }
 
 /** Send unusable write-ups through the document reader's retry policy (#659). */
-function memoRiskReadOptions(escalate: string, ids: Set<string>) {
+function memoRiskReadOptions(escalate: string, ids: Set<string>, fit: Parameters<typeof fittedRead>[3]) {
   const usable = (reply: Record<string, unknown>) => memoRiskFits(memoRiskParagraphs(reply.paragraphs), ids);
   const wrong = 'it is empty, has characters a document cannot hold, or is longer than '
     + `two paragraphs and ${control.memo.riskWords} words: shorten it to fit`;
   return {
-    escalate, usable, wrong, retrySharedModel: true, complete: completeMemoRisk(ids),
+    escalate, usable, wrong, retrySharedModel: true, complete: completeMemoRisk(ids, fit),
     cited: (reply: Record<string, unknown>) => memoRiskParagraphs(reply.paragraphs),
   };
 }
@@ -1672,7 +1675,12 @@ export function nodeAi(o: AiOptions) {
         ...(blacklines(s.dealId).has(s.rec.docId) ? { reading: true } : {}) } as Source);
     });
     const out = String(text ?? '')
-      .replace(/\s*\[(\d+)\]/g, (_m, n) => (renumber.has(+n) ? ` [${renumber.get(+n)}]` : ''))
+      .replace(/(\s*)\[(\d+)\]/g, (_marker, space: string, number: string) => {
+        const ref = renumber.get(Number(number));
+        // A chat marker at the start of a paragraph belongs to that paragraph.
+        if (/\n\s*\n/.test(space)) return space + (ref === undefined ? '' : `[${ref}]`);
+        return ref === undefined ? '' : ` [${ref}]`;
+      })
       .replace(/\{([^{}|]+)\|[^{}]*\}/g, '$1')
       .replace(/ \[(\d+)\](?: ?\[\1\])+/g, once ? ' [$1]' : '$&');
     const unplaced = citations.flatMap((_citation, index) => renumber.has(index + 1) ? [] : [index + 1]);
@@ -1799,7 +1807,7 @@ export function nodeAi(o: AiOptions) {
    */
   async function askSentBack<T extends Record<string, unknown>>(
     ask: Ask, keys: string[], usable: (reply: T | null) => boolean | Promise<boolean>,
-    wrong: ReadAgain['wrong'], shape?: string, citations?: CitationCheck, complete?: ReadAgain['complete'],
+    wrong: ReadAgain['wrong'], shape?: string, citations?: CitationCheck, complete?: SendBack['complete'],
   ): Promise<T | null> {
     const reply = await askJson<T>(ask, keys, shape);
     const checked = reply && await citations?.(reply);
@@ -1926,7 +1934,7 @@ export function nodeAi(o: AiOptions) {
       .catch((error) => readCorrectionLimit(error, quoteProblem));
     const usableCorrection = async (candidate: Record<string, unknown>) => await again.usable(candidate)
       && (!quoteProblem || (
-        (!reply || (await again.complete?.(reply, candidate)) !== false)
+        (!reply || (await again.complete?.(reply, candidate, sent)) !== false)
         && supportsCitationCorrection(kind, candidate, sent, reply)
       ));
     const correctedUsable = corrected && await usableCorrection(corrected);
@@ -2588,7 +2596,7 @@ export function nodeAi(o: AiOptions) {
         page, title: f.title, original: f.body.join(' '),
         responses: responseLines(said), escalate: m.thorough, shown: said.map((q) => q.id),
       }, {
-        clean: cleanDraftsOf(i.dealId), width,
+        clean: cleanDraftsOf(i.dealId), width, fit,
         read: (prompt, shape, again, batch) =>
           read('reassess', [i.dealId], m.standard, prompt, '', {}, shape, again, batch),
         fitConfirmed: (text, cited, sent) => fitConfirmed(text, cited, sent, false, true),
@@ -2728,7 +2736,7 @@ export function nodeAi(o: AiOptions) {
       const writeUp = async (g: (typeof key)[number]): Promise<RiskGroup> => {
         const fs = g.findings.map((id) => byId.get(id)!);
         const ask = riskWriteUpPrompt(g.rating, d, fs, control.memo.riskWords);
-        const options = memoRiskReadOptions(m.thorough, ids);
+        const options = memoRiskReadOptions(m.thorough, ids, fit);
         const sourceIds = fs.flatMap((f) => (f.sources ?? []).map((s) => s.docId)).filter((id): id is string => !!id);
         const r = await read('memoRisk', [dealId], m.standard, ask, fs.map(plain).join(' '), { [dealId]: sourceIds },
           MEMO_RISK_SHAPE, options);

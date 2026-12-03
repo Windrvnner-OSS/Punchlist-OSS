@@ -64,8 +64,9 @@ import type { DocRecord } from './documents';
 import { strings, prose, list as listOf } from './lenient';
 import { TOO_LONG_ASK, TOO_LONG_REPLY, UNREAD_REPLY, withFewerChanges, type ChangeShare } from './limits';
 import { control, SERVICE } from '../control';
+import { keepsPlaces, type Fitted } from '../domain/cite';
 import { codeOf, type AgentKit, type AgentOptions, type AgentQuestion } from './agentKit';
-import type { Cited, DealDoc, Run, Sent } from './agentKit';
+import type { Cited, DealDoc, FittedAnswer, Run, Sent } from './agentKit';
 import { AgentRun, UnreadQaLog } from './agentRun';
 import { catchUp, pageNumber, search, type What } from './agentSearch';
 import { FolderMemory, FolderReader } from './agentFolder';
@@ -189,7 +190,7 @@ class Answering {
     return this.conversation.held(this.turnNow, control.limits.charsPerToken);
   }
 
-  private answerBeforeCorrection?: Record<string, unknown>;
+  private answerBeforeCorrection?: { fitted: Fitted; finish: () => Result<Answered> };
 
   /** whether the person has stopped the answer: read afresh each time, since they can stop it at any moment */
   private get stopped(): boolean {
@@ -205,12 +206,8 @@ class Answering {
       }
       return fail({ kind: 'failed', message: UNREAD_REPLY });      // not reached: the last turn always ends above
     } catch (e) {
-      return await this.keepAnswerBeforeCorrection() ?? failure(e);
+      return this.answerBeforeCorrection?.finish() ?? failure(e);
     }
-  }
-
-  private keepAnswerBeforeCorrection(): Promise<Result<Answered> | null> | null {
-    return this.answerBeforeCorrection ? this.answered(this.answerBeforeCorrection, true) : null;
   }
 
   /** Attach the person's files and a finding's own documents for the first turn. */
@@ -234,14 +231,14 @@ class Answering {
     // a turn refused as too long lists fewer tracked changes, while it lists any (#1381)
     const reply = await withFewerChanges((share) => this.reply(turnNumber, last, share));
     if (!reply) {
-      return await this.keepAnswerBeforeCorrection() ?? fail({ kind: 'failed', message: UNREAD_REPLY });
+      return this.answerBeforeCorrection?.finish() ?? fail({ kind: 'failed', message: UNREAD_REPLY });
     }
     const tool = typeof reply.tool === 'string' ? reply.tool.trim().toLowerCase() : '';
     if (this.answerBeforeCorrection && (tool || !prose(reply.text).join('').trim())) {
-      return this.keepAnswerBeforeCorrection();
+      return this.answerBeforeCorrection.finish();
     }
-    if (strings(reply.notes).length) run.notes = strings(reply.notes).join(' ');
     if (!tool || last) return this.answered(reply, last);
+    if (strings(reply.notes).length) run.notes = strings(reply.notes).join(' ');
     run.addToolResult(await this.usedTool(tool, reply));
     return null;
   }
@@ -389,24 +386,39 @@ class Answering {
   private async answered(reply: Record<string, unknown>, last: boolean): Promise<Result<Answered> | null> {
     const { kit, question, run } = this;
     // the questions it names by id are named by their numbers now before the answer is shown or kept (#1105)
-    const said = prose(reply.text).join('\n\n') || (last ? run.notes : '');
+    const notes = strings(reply.notes).join(' ');
+    const said = prose(reply.text).join('\n\n') || (last ? notes || run.notes : '');
     const numbers = await run.questionNumbers([said, draftedQuestion(reply.offer) ?? '']);
     const text = questionsForIds(said, numbers);
     if (!text) return fail({ kind: 'failed', message: UNREAD_REPLY });
     const fitted = await kit.fit(text, reply.sources as Cited[], run.opened, question.withDeal);
-    if (!last && !this.answerBeforeCorrection && run.opened.length) {
+    const finish = () => this.finishAnswer(fitted, said, reply.offer, numbers, notes);
+    const places = { paragraphs: prose(fitted.text.split(/\n\s*\n/)), sources: fitted.sources };
+    const earlier = this.answerBeforeCorrection;
+    if (earlier && !keepsPlaces(earlier.fitted, places)) return earlier.finish();
+    if (!last && !earlier && run.opened.length) {
       const problem = await answerProblem(fitted.text, fitted.sources, fitted.unplaced);
       if (problem) {
-        this.answerBeforeCorrection = reply;
+        this.answerBeforeCorrection = { fitted: places, finish };
+        if (notes) run.notes = notes;
         run.addToolResult(`Put the whole answer right. ${problem}\nYour reply:\n${asData(JSON.stringify(reply))}`);
         return null;
       }
     }
+    return finish();
+  }
+
+  private finishAnswer(
+    fitted: FittedAnswer, said: string, offered: unknown,
+    numbers: ReadonlyMap<string, number>, notes: string,
+  ): Result<Answered> {
+    const { kit, question, run } = this;
+    if (notes) run.notes = notes;
     this.showCitedPlaces(fitted.sources);
     const read = { docs: run.touched.size, of: question.deals.reduce((sum, d) => sum + kit.records(d).length, 0) };
     const thread = this.conversation.thread();
     const research = { steps: run.steps.map((s) => ({ ...s })), ms: kit.now() - run.progress.t0, read };
-    const offer = reply.offer === undefined ? {} : { offer: offerOf(reply.offer, numbers) };
+    const offer = offered === undefined ? {} : { offer: offerOf(offered, numbers) };
     return ok({
       text: fitted.text, sources: fitted.sources, read, research, named: idsOnTheirOwn(said),
       ...(thread ? { thread } : {}), ...offer,

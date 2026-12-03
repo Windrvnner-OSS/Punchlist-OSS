@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
 import {
-  distinctParagraphs, findingTextWithoutNumericMarkers, findQuote, markerPieces, restsOnAllSources, sentenceProblems,
+  keepsPlaces, findingTextWithoutNumericMarkers, findQuote, markerPieces, restsOnAllSources, sentenceProblems,
   splitCited, withoutMarkers,
 } from '../../src/domain/cite';
 
@@ -188,9 +188,15 @@ it('omits absence markers from editable marker pieces', () => {
   expect(pieces.flatMap(({ ref }) => ref ?? [])).toEqual([1]);
 });
 
-describe('distinct paragraphs', () => {
-  it('counts the same words with other markers or spacing once', () => {
-    const paragraphs = ['It matures in 2030. [1]', 'It matures in  2030. [2]', 'It is secured. [absent]'];
-    expect(distinctParagraphs(paragraphs)).toBe(2);
-  });
+it.each([2, 120])('keeps places by position across %i paragraphs', (count) => {
+  const sources = [1, 2].map((page) => ({ doc: 'Credit Agreement', docId: 'credit', loc: `p. ${page}` }));
+  const paragraphs = Array.from({ length: count }, () => 'The rate applies. [1]');
+  paragraphs[0] = 'The rate applies. [1] [3]';
+  const original = { paragraphs, sources: [...sources, sources[0]] };
+  const renumbered = paragraphs.map(() => 'The rate is fixed. [2]');
+  const corrected = { paragraphs: renumbered, sources: [sources[1], sources[0]] };
+  expect(keepsPlaces(original, corrected)).toBe(true);
+  expect(keepsPlaces(original, { ...corrected, paragraphs: ['The rate is fixed. [1]', ...renumbered.slice(1)] }))
+    .toBe(false);
+  expect(keepsPlaces(original, { ...corrected, paragraphs: renumbered.slice(1) })).toBe(false);
 });

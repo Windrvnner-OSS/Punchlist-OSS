@@ -6,6 +6,7 @@
  * answer came; the caller (agentCheck.ts) turns each into what the person sees, and an item with no answer is never
  * dropped. A conversation is kept on the model service where it keeps one (agentTalk.ts), one run to a batch.
  */
+import { keepsSourcePlaces } from '../domain/cite';
 import { answerProblem } from './quoteCheck';
 import { asData } from './documentData';
 import type { Source } from '../domain/model';
@@ -262,11 +263,14 @@ class CheckLoop {
   }
 }
 
-/** A citation send-back can correct individual items. Keep the earlier answers for items it omits. */
+/** A citation send-back can correct individual items. Keep earlier items whose places are lost. */
 function mergeCorrection(before: CheckedItem[] | undefined, corrected: CheckedItem[]): CheckedItem[] {
   if (!before) return corrected;
   const byId = new Map(before.map((item) => [item.id, item]));
-  for (const item of corrected) byId.set(item.id, item);
+  for (const item of corrected) {
+    const earlier = byId.get(item.id);
+    if (!earlier || keepsSourcePlaces(earlier.where, item.where)) byId.set(item.id, item);
+  }
   return [...byId.values()];
 }
 

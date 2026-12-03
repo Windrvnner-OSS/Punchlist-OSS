@@ -2,15 +2,15 @@
  * Reassessment reads evidence in batches and carries each revision and its confirmed sources into the next call.
  * Blacklines stay with their clean drafts when first batched and when a refused call is split.
  */
-import { distinctParagraphs } from '../domain/cite';
+import { keepsPlaces, type Fitted } from '../domain/cite';
 import { MODEL_TEXT_MAX, overTarget } from '../domain/importExport';
 import type { Source } from '../domain/model';
 import { fail, ok, type Result } from '../domain/result';
 import { batchesOf, splitBatch } from './agentBatches';
-import type { Cited, DealDoc, Sent } from './agentKit';
+import type { Cited, DealDoc, FittedAnswer, Sent } from './agentKit';
 import type { DocRecord } from './documents';
 import { reassessPrompt } from './fencedPrompts';
-import { PARAGRAPH_SEAM, prose, strings } from './lenient';
+import { PARAGRAPH_SEAM, prose } from './lenient';
 import { isTooLong, UNREAD_REPLY } from './limits';
 
 export type ReadAgain = {
@@ -20,7 +20,7 @@ export type ReadAgain = {
   wrong: string | ((reply: Record<string, unknown>) => string | Promise<string>);
   shown?: string[];
   cited?: (reply: Record<string, unknown>) => string[];
-  complete?: (original: Record<string, unknown>, corrected: Record<string, unknown>) => boolean | Promise<boolean>;
+  complete?: (original: ReadReply, corrected: ReadReply, sent: Sent[]) => boolean | Promise<boolean>;
   earlier?: Sent[];
 };
 
@@ -36,7 +36,10 @@ type Reassessment = {
   shown: string[];
 };
 
+type FitRead = (text: string, cited: Cited[], sent: Sent[], withDeal: boolean) => FittedAnswer;
+
 type ReassessmentReads = {
+  fit: FitRead;
   clean: Map<string, DocRecord>;
   width: number;
   read: (prompt: string, shape: string, again: ReadAgain, batch: DealDoc[]) =>
@@ -86,10 +89,15 @@ export async function readReassessmentRound(
 const reassessedParas = (reply: Record<string, unknown>) => prose(reply.body)
   .flatMap((p) => p.split(/\n\s*\n/)).filter((p) => p.trim());
 
-/** A citation correction keeps every paragraph of the readable reassessment. */
-function completeReassessment(original: ReadReply, corrected: ReadReply): boolean {
-  const count = (reply: ReadReply) => distinctParagraphs(strings(reassessedParas(reply)));
-  return count(corrected) >= count(original);
+/** Fit markers without reading documents again when comparing citation corrections. */
+export function fittedRead(paragraphs: string[], reply: ReadReply, sent: Sent[], fit: FitRead): Fitted {
+  const { text, sources } = fit(paragraphs.join(PARAGRAPH_SEAM), reply.sources as Cited[], sent, false);
+  return { paragraphs: prose(text.split(PARAGRAPH_SEAM)), sources };
+}
+
+function completeReassessment(fit: FitRead): NonNullable<ReadAgain['complete']> {
+  const fitted = (reply: ReadReply, sent: Sent[]) => fittedRead(reassessedParas(reply), reply, sent, fit);
+  return (original, corrected, sent) => keepsPlaces(fitted(original, sent), fitted(corrected, sent));
 }
 
 function reassessmentSources(sources: Source[]): string {
@@ -106,10 +114,10 @@ export async function readReassessment(
   input: Reassessment, dependencies: ReassessmentReads,
 ): Promise<Result<{ text: string; sources: Source[]; sent: Sent[] }>> {
   const { page, title, original, responses, escalate, shown } = input;
-  const { clean, width, read, fitConfirmed } = dependencies;
+  const { clean, width, read, fit, fitConfirmed } = dependencies;
   // A reply naming a question id it was not shown is asked again (#1105).
   const again = {
-    escalate, shown, cited: reassessedParas, complete: completeReassessment,
+    escalate, shown, cited: reassessedParas, complete: completeReassessment(fit),
     usable: (reply: Record<string, unknown>) => {
       const paragraphs = reassessedParas(reply);
       return paragraphs.length > 0 && !overTarget(paragraphs);

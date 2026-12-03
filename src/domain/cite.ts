@@ -57,9 +57,24 @@ export const withoutMarkers = (text: string, sourceCount: number): string => spl
 /** The marker spellings shared by cited text and draft sentence boundaries. */
 export const CITATION_MARKER = String.raw`\[(?:\d+|absent)\]`;
 
-/** How many different paragraphs there are: the same words with other markers are one (a citation correction). */
-export const distinctParagraphs = (paragraphs: readonly string[]): number =>
-  new Set(paragraphs.map((p) => p.replace(new RegExp(CITATION_MARKER, 'g'), '').replace(/\s+/g, ' ').trim())).size;
+export type Fitted = { paragraphs: string[]; sources: Source[] };
+
+/** A correction can add evidence while keeping each place already cited. */
+export function keepsSourcePlaces(original: Source[], corrected: Source[]): boolean {
+  const place = (source: Source) => `${source.docId}|${source.loc}`;
+  const places = new Set(corrected.map(place));
+  return original.every((source) => places.has(place(source)));
+}
+
+/** Each paragraph keeps its placed citations at the same position, independent of marker numbers. */
+export function keepsPlaces(original: Fitted, corrected: Fitted): boolean {
+  const sourcesIn = (paragraph: string, sources: Source[]) =>
+    markerPieces(paragraph, sources.length).flatMap(({ ref }) => ref === undefined ? [] : [sources[ref - 1]]);
+  return corrected.paragraphs.length >= original.paragraphs.length
+    && original.paragraphs.every((paragraph, index) => keepsSourcePlaces(
+      sourcesIn(paragraph, original.sources), sourcesIn(corrected.paragraphs[index], corrected.sources),
+    ));
+}
 
 /** A spacing-only edit can move the boundary without changing the quoted characters (#287). */
 export function draftCitationStart(response: string, prefixLength: number | undefined): number {
