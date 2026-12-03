@@ -184,12 +184,12 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   loop under AI and models).
 - The caller sets whether a check is a quick look, so a full check asks for a citation whatever the tier models are
   (#43).
-- A cited quote is confirmed when it appears, word for word, in the document's own text for a Word or PowerPoint
-  document (a control-file setting falls back to the text of the PDF the app shows for it), or character for character
-  in the cited cell for a spreadsheet; any other quote cannot be confirmed. A cited PDF needs a quote and a page that
-  exists, and its quote is not matched against page text. There is no case, spacing or line-break matching. Nothing is
-  dropped, changed or shown for an unconfirmed quote, and a source with no quote or a blackline's reading is not
-  checked.
+- A cited quote is confirmed when it appears, exactly as written, in the document's own text for a Word or PowerPoint
+  document (a control-file setting matches it against the text of the PDF the app shows for it instead), or in the
+  cited cell for a spreadsheet; any other quote cannot be confirmed. A cited PDF's quote is confirmed when the source
+  has a quote and names a page the PDF has; it is not matched against page text. There is no case, spacing or
+  line-break matching. Nothing is dropped, changed or shown for an unconfirmed quote, and a source with no quote or a
+  blackline's reading is not checked (#1735).
 - A question can be linked to a checklist item, and **Add All Unresolved to Q&A…** offers one for each gap or open finding that has none. Closing settled questions is offered (**Close This Question**) but never done by the app (#2).
 - An item that is no longer in the current master checklist lists gets an icon, for information only (#2).
 - Linking the Checklist, Findings, and Q&A follows docs/linking-design.md, which covers only what is not yet built (#2). The next step is letting a person mark a gap resolved, with its source and with Undo. The rest waits until it is requested.
