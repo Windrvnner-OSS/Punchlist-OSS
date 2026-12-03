@@ -26,7 +26,8 @@ export function showTip(anchor: HTMLElement, text: string, delayMs = 350) {
     if (owner !== anchor || !anchor.isConnected) return;
     tip = document.createElement('div'); tip.className = 'tip'; tip.setAttribute('role', 'tooltip'); tip.textContent = text;
     document.body.appendChild(tip);
-    const a = anchor.getBoundingClientRect(), t = tip.getBoundingClientRect();
+    // an anchor that wraps hangs the tip from the line it starts on, as a source popover does (ref.tsx)
+    const a = anchor.getClientRects()[0] ?? anchor.getBoundingClientRect(), t = tip.getBoundingClientRect();
     const left = Math.max(12, Math.min(a.left, innerWidth - t.width - 12));
     const top = a.top - t.height - 8 >= 12 ? a.top - t.height - 8 : a.bottom + 8;
     tip.style.left = `${left}px`; tip.style.top = `${top}px`;
