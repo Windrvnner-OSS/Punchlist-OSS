@@ -1,15 +1,13 @@
 /**
- * The text of the page or cell a citation names, for confirming its quote (`confirmQuotes`). A paged document's pages
- * are read from the PDF it is shown as (a Word or PowerPoint file's converted copy), a spreadsheet's cell from its
- * sheets as the file shows them (a .csv is read a piece at a time, as indexing reads it, and the cell alone kept).
- * What was read of the last `openPdfsKept` documents is kept, so a check that cites many
- * places in one document reads it once; a read that throws keeps nothing and is tried again.
+ * The text used to check a citation: Word's own text when selected, a converted page, or a spreadsheet cell.
+ * Recent reads are kept so repeated citations share the same text. A failed read is tried again.
  */
 import { pageOf } from '../domain/cite';
 import { cellPlace, cellText, type Sheet } from '../domain/sheets';
 import { control } from '../control';
 import { pdfPageTexts } from './pdfText';
 import { csvCellAt } from './csvFile';
+import { officeText, usesWordQuoteText } from './officeText';
 import fs from 'node:fs';
 
 /** what the reader needs of the document service: where a document is, and how to read it */
@@ -48,12 +46,13 @@ async function csvCell(at: string, loc: string): Promise<string | null> {
 }
 
 /**
- * The text of the page ("p. 12") or cell ("Debt!B3") a citation names, as the file has it; null when there is no such
- * page or cell, or the document cannot be read just now (so a quote there cannot be confirmed, and is tried again).
+ * Read the document, page ("p. 12"), or cell ("Debt!B3") used to check a quote. Null means the place is missing
+ * or its text is temporarily unavailable.
  */
 export function pageTextReader<Doc extends { docId: string; name: string }>(from: PageTextSource<Doc>) {
   const pagesKept = new Map<string, Promise<string[]>>();
   const sheetsKept = new Map<string, Promise<Sheet[]>>();
+  const wordsKept = new Map<string, Promise<string>>();
   const pagesOf = (dealId: string, doc: Doc, at: string) => keptRead(pagesKept, doc.docId, async () => {
     const pdf = await from.pdfOf(dealId, doc, at);
     try {
@@ -70,7 +69,12 @@ export function pageTextReader<Doc extends { docId: string; name: string }>(from
       if (/\.csv$/i.test(at)) return csvCell(at, loc);
       if (!from.paged(doc.name)) return cellText(await keptRead(sheetsKept, doc.docId, () => from.sheetsOf(at)), loc);
       const page = pageOf(loc);
-      return page === null ? null : (await pagesOf(dealId, doc, at))[page - 1] ?? null;
+      if (page === null) return null;
+      if (usesWordQuoteText(doc.name)) {
+        return await keptRead(wordsKept, docId, async () =>
+          officeText(fs.readFileSync(at), doc.name, true).text);
+      }
+      return (await pagesOf(dealId, doc, at))[page - 1] ?? null;
     } catch {
       return null;
     }

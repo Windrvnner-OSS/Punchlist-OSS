@@ -1,36 +1,48 @@
-/**
- * Confirming the quotes of cited sources: a source's quote is confirmed when it appears, exactly as written, in the
- * text of the page or cell the source names (`findQuote`). A quote that is not found, a page that cannot be read just
- * now, a source with no quote and a blackline's reading all stay unflagged: nothing is dropped, changed or hidden.
- */
-import { findQuote } from '../domain/cite';
+/** Check citations by document kind while preserving their original quoted text. */
+import { findQuote, sentenceProblems } from '../domain/cite';
+import { cellPlace } from '../domain/sheets';
 import type { Source } from '../domain/model';
-import type { Cited, Sent } from './agentKit';
+import type { Cited, FittedAnswer, Sent } from './agentKit';
+import { PARAGRAPH_SEAM } from './lenient';
+import { usesWordQuoteText, WORD_XML } from './officeText';
 
-/** how a page's or cell's text is read (`AiDocs.pageText`) */
+/** How a citation’s document, page, or cell text is read (`AiDocs.pageText`). */
 export type PageText = (dealId: string, docId: string, loc: string) => Promise<string | null>;
 
 /** The quote of a stored place, and whether it was confirmed, as fields to spread into a copy of it. */
-export const quoteFields = (place: { quote?: string; quoteConfirmed?: true }) => ({
+export const quoteFields = (place: Pick<Source, 'quote' | 'quoteConfirmed' | 'quoteUnconfirmed'>) => ({
   ...(place.quote ? { quote: place.quote } : {}),
   ...(place.quoteConfirmed ? { quoteConfirmed: true as const } : {}),
+  ...(place.quoteUnconfirmed ? { quoteUnconfirmed: true as const } : {}),
 });
 
 /** a citation-keeping function (`fit` in ai.ts): the text and the sources it stands behind */
 type Fit = (text: string, cited: Cited[] | undefined, sent: Sent[], withDeal: boolean, once?: boolean) =>
-  { text: string; sources: Source[] };
+  FittedAnswer;
 
 /** `fit`, then each source's quote confirmed on its cited page or cell; the sources stay as `fit` kept them */
 export const confirming = (fit: Fit, pageText?: PageText) =>
   async (...args: Parameters<Fit>): Promise<ReturnType<Fit>> => {
     const fitted = fit(...args);
     const [, , sent] = args;
-    return { text: fitted.text, sources: await confirmQuotes(fitted.sources, sent[0]?.dealId ?? '', pageText) };
+    return { ...fitted, sources: await confirmQuotes(fitted.sources, sent[0]?.dealId ?? '', pageText) };
   };
+
+/** Explain what the model needs to correct, using the sources already checked by fit. */
+export async function answerProblem(text: string, sources: Source[], unplaced: number[] = []): Promise<string | null> {
+  const problems = sentenceProblems(text.replaceAll(PARAGRAPH_SEAM, '\n\n'), sources);
+  sources.forEach((source, index) => {
+    if (!source.quoteUnconfirmed) return;
+    const why = source.quote?.trim() ? 'has a quote that could not be matched' : 'needs a quote';
+    problems.push(`Source ${index + 1} (${source.doc}, ${source.loc}) ${why}.`);
+  });
+  for (const position of unplaced) problems.push(`Source ${position} needs a valid document and page or cell.`);
+  return problems.join(' ') || null;
+}
 
 /** A satisfied item's stored places that are still among the deal's documents, each with its document's name. */
 export function placesNamed(
-  where: { docId: string; loc: string; quote?: string; quoteConfirmed?: true }[],
+  where: Omit<Source, 'doc'>[],
   names: Map<string, string>,
 ) {
   return where
@@ -38,21 +50,37 @@ export function placesNamed(
     .map((x) => ({ doc: names.get(x.docId)!, docId: x.docId, loc: x.loc, ...quoteFields(x) }));
 }
 
-/** The sources, each whose quote is found on its cited page or cell flagged `quoteConfirmed`. A page is read once. */
+/** A readable Word document or spreadsheet cell can establish that a quote is missing. */
+function marksQuoteMiss(source: Source): boolean {
+  return WORD_XML.test(source.doc) || cellPlace(source.loc) !== null;
+}
+
+function withQuoteResult(source: Source, confirmed: boolean): Source {
+  const { quoteConfirmed: _confirmed, quoteUnconfirmed: _unconfirmed, ...citation } = source;
+  return confirmed ? { ...citation, quoteConfirmed: true } : { ...citation, quoteUnconfirmed: true };
+}
+
+/** Match readable Word, converted pages, or cells. PDF citations need only the presence of a quote. */
 export async function confirmQuotes(sources: Source[], dealId: string, pageText?: PageText): Promise<Source[]> {
-  if (!pageText) return sources;
   const texts = new Map<string, Promise<string | null>>();
-  const textOf = (source: Source) => {
+  const textOf = (source: Source, read: PageText) => {
     const deal = source.dealId ?? dealId;
-    const key = `${deal}|${source.docId}|${source.loc}`;
-    if (!texts.has(key)) texts.set(key, pageText(deal, source.docId, source.loc).catch(() => null));
+    // Keep a single read per Word document for this batch, even if its citations are interleaved.
+    const place = usesWordQuoteText(source.doc) ? '' : source.loc;
+    const key = `${deal}|${source.docId}|${place}`;
+    if (!texts.has(key)) texts.set(key, read(deal, source.docId, source.loc).catch(() => null));
     return texts.get(key)!;
   };
+  const check = async (source: Source): Promise<Source> => {
+    if (source.reading) return source;
+    if (!source.quote?.trim()) return withQuoteResult(source, false);
+    if (!pageText || /\.pdf$/i.test(source.doc)) return source;
+    const text = await textOf(source, pageText);
+    if (text === null) return source;
+    const found = findQuote(text, source.quote);
+    return found || marksQuoteMiss(source) ? withQuoteResult(source, found) : source;
+  };
   const checked: Source[] = [];
-  for (const source of sources) {
-    const text = source.quote && !source.reading ? await textOf(source) : null;
-    const found = text !== null && !!source.quote && findQuote(text, source.quote);
-    checked.push(found ? { ...source, quoteConfirmed: true } : source);
-  }
+  for (const source of sources) checked.push(await check(source));
   return checked;
 }
