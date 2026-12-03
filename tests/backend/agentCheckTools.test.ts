@@ -73,7 +73,7 @@ describe('a check run', () => {
     }) });
   });
 
-  it('takes a correction that withdraws an item as given', async () => {
+  it('keeps an item with its flagged places when a correction withdraws it', async () => {
     const doc = RECORDS[0];
     const read = { tool: 'read', docs: [doc.rel] };
     const ok = { id: ITEM, result: 'ok', where: [{ doc: doc.docId, page: 1, quote: 'Unconfirmed margin' }] };
@@ -86,7 +86,9 @@ describe('a check run', () => {
       return fitted;
     };
     const result = await agent(kit, 3).check(question());
-    expect(result).toMatchObject({ outcome: 'answered', items: [{ id: ITEM, result: 'gap' }] });
+    expect(result).toMatchObject({
+      outcome: 'answered', items: [{ id: ITEM, result: 'ok', where: [{ quoteUnconfirmed: true }] }],
+    });
   });
 
   it.each(['partial', 'failed', 'capped'] as const)('keeps item citations after a %s correction', async (end) => {

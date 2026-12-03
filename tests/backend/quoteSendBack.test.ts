@@ -761,7 +761,7 @@ it('accepts a thorough checklist correction that keeps the original place after 
   ]);
 });
 
-it('lets a second look withdraw an item the first look satisfied', async () => {
+it('keeps an item the first look satisfied when a second look withdraws it', async () => {
   const credit = { ...CREDIT, pages: 2 };
   const broad = [{ id: 'c1', text: 'Credit margin is agreed' }, { id: 'c2', text: 'Interest is stated' }];
   const s = setup((call) => ({
@@ -776,6 +776,7 @@ it('lets a second look withdraw an item the first look satisfied', async () => {
   val(await s.ai.firstPass('d1'));
   const rows = val(await s.ai.checklist('d1'));
   const first = rows.find((row) => row.id === 'c1');
-  expect(first).toMatchObject({ result: 'gap' });
-  expect(first).not.toHaveProperty('sources');
+  expect(first).toMatchObject({
+    result: 'satisfied', sources: [{ loc: 'p. 1', quote: invented, quoteUnconfirmed: true }],
+  });
 });
