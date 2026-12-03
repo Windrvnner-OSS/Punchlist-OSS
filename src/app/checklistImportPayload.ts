@@ -11,6 +11,7 @@ import type { Store } from './store';
 import type { ImportTable } from './transfer';
 import { isPosition } from './actions/importParts';
 
+/** What the window sends the review action and applies from it, so it shares the actions' path (#1657). */
 interface ReviewSource {
   text: ChecklistText | null;
   table: ImportTable | null;

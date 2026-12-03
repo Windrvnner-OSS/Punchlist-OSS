@@ -1,9 +1,9 @@
-import type { Result } from '../domain/result';
 /**
  * The checklist import kept on this PC as it changes: what can be shown again, and what a paste or a list writes over
  * what was kept (#381). The storage itself is in keptImports.ts.
  */
 import type { ImportTable } from './transfer';
+import type { Result } from '../domain/result';
 import type { ListReading } from '../domain/listRead';
 import type { ChecklistMapping } from '../domain/checklistImport';
 import { LAYERS, type Layer } from '../domain/checklist';

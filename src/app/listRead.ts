@@ -71,9 +71,7 @@ const pastedCellRows = (text: string): number[] =>
   textLines(text).flatMap((line, i) => (pastedCells(line) ? [i + 1] : []));
 
 /** The lines of a chosen document or text file, for the model. */
-export async function loadChecklistSource(
-  store: Store, file: ImportSource,
-): Promise<Result<ChecklistText>> {
+export async function loadChecklistSource(store: Store, file: ImportSource): Promise<Result<ChecklistText>> {
   const name = importSourceName(file).toLowerCase();
   if (!FILE_EXTENSIONS.some((extension) => name.endsWith(extension))) {
     const message = 'Choose a Word document, OpenDocument text document, RTF, or text file';
