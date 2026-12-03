@@ -212,6 +212,9 @@ const shown = (id) => page.evaluate((id) => store.get().questions[id], id);
   await page.click('.qpanel .qlbl2 button:has-text("Use as response")');
   await page.click('#q-use-confirm');
   await waitForSavedRecord(page, 'question', h, { response: draft, status: 'answered' });
+  // the toast is read once it says the draft replaced the text, not while an earlier toast is still showing
+  const toastSaysReplaced = () => /replaced/.test(document.querySelector('#toast')?.textContent ?? '');
+  await page.waitForFunction(toastSaysReplaced, null, { timeout: 5000 }).catch(() => undefined);
   const used = await shown(h); const toast = await page.textContent('#toast');
   const usedMark = await page.evaluate((h) => !!document.querySelector(`.md .li[data-q="${h}"] .rs .aim`), h);
   await page.click('#toast button:has-text("Undo")');
