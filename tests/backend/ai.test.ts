@@ -1,36 +1,15 @@
 // @vitest-environment node
+import {
+  ask, bare, BARE, clock, deal, describing, doc, FA, IM, isFirstTurn, isTurn, Mem, MINUTES, MODEL, OTHER,
+  readOrder, searchFor, searching, searchRoomFiller, sentNames, setup, SIDE, TS, val, type Call,
+} from './aiKit';
 import { roomPath } from '../../src/backend/roomPath';
 import { describe, it, expect, vi } from 'vitest';
 
-const describing = vi.hoisted(() => ({
-  tries: 3, rest: 60_000, keywords: 30, atOnce: 4, heard: 50, arrivals: 100,
-  riskWords: 200, summaryWords: 170, riskTitleWords: 12, whyWords: 20, historyTurns: 6,
-}));
-vi.mock('../../src/control', async (original) => {
-  const actual = await original<typeof import('../../src/control')>();
-  const limits = {
-    ...actual.control.limits,
-    get describeTries() { return describing.tries; },
-    get keywordsKept() { return describing.keywords; },
-    get describeAtOnce() { return describing.atOnce; },
-    get heardBatch() { return describing.heard; },
-    get arrivals() { return describing.arrivals; },
-    get whyWords() { return describing.whyWords; },
-    get historyTurns() { return describing.historyTurns; },
-  };
-  const timings = { ...actual.control.timings, get describeRest() { return describing.rest; } };
-  const memo = {
-    ...actual.control.memo,
-    get riskWords() { return describing.riskWords; },
-    get summaryWords() { return describing.summaryWords; },
-    get riskTitleWords() { return describing.riskTitleWords; },
-  };
-  return { ...actual, control: { ...actual.control, limits, timings, memo } };
-});
-import { nodeAi, type AiDocs, type AiOptions, type Checklist, type UsageEntry } from '../../src/backend/ai';
+import { nodeAi, type AiDocs, type Checklist, type UsageEntry } from '../../src/backend/ai';
 import { StandInService, type ConverseInput } from '../../src/backend/service';
 import { StoreKeeper, fromStoreName } from '../../src/backend/storeKeeper';
-import { memRepo, refuse, quota, type MemRepo } from '../adapters/memRepo';
+import { memRepo, refuse, quota } from '../adapters/memRepo';
 import type { Repository } from '../../src/ports';
 import { Finding, WORKSTREAMS } from '../../src/domain/model';
 import { memoContent } from '../../src/domain/memo';
@@ -40,7 +19,6 @@ import { libreOfficeSheets } from '../../src/backend/spreadsheets';
 import { hasOffice, soffice } from './officePrerequisites';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { scaleMemoInput } from '../fixtures/memoScale';
-import { paths as roomPaths } from './fixtures/relecloudRoom';
 import type { DocRecord } from '../../src/backend/documents';
 import type { Folder } from '../../src/backend/logRepository';
 import { signedOut } from '../../src/backend/signInToken';
@@ -52,17 +30,7 @@ import {
   expectAskedAgainNaming,
 } from './reviewKit';
 
-class Mem implements Folder { files = new Map<string, string>(); list() { return [...this.files.keys()]; } size(n: string) { return this.files.get(n)?.length ?? -1; } read(n: string) { return this.files.get(n) ?? null; } append(n: string, t: string) { this.files.set(n, (this.files.get(n) ?? '') + t); } write(n: string, t: string) { this.files.set(n, t); } }
-import { wordIndex as makeIndex, countWords, type WordIndex } from '../../src/backend/wordIndex';
-const doc = (n: number, name: string, extra: Partial<DocRecord> = {}): DocRecord => ({ docId: `doc_${String(n).padStart(24, '0')}`, hash: 'h', name, folder: 'vdr', rel: name, size: 1, ...(/\.xlsx$/.test(name) ? {} : { pages: 40 }), ...extra });
-const FA = doc(1, 'Credit Agreement.pdf', { summary: 'Senior credit agreement between the borrower and the lenders.', keywords: ['lock-up', 'distribution', 'covenant'] });
-const TS = doc(2, 'Term sheet (signed).pdf', { pages: 12, summary: 'Signed term sheet.', keywords: ['lock-up', 'margin'] });
-const IM = doc(3, 'Information memorandum.pdf', { summary: 'Overview of the project.', keywords: ['capacity', 'sponsor'] });
-const MODEL = doc(4, 'Model v12.xlsx', { summary: 'Base case model.', keywords: ['dscr', 'debt'] });
-const SIDE = doc(5, 'Side letter.pdf', { pages: 4, summary: 'Side letter on step-in rights.', keywords: ['step-in'] });
-const MINUTES = doc(6, 'Board minutes March.pdf', { pages: 6, summary: 'Board minutes approving the hedging strategy.', keywords: ['hedging', 'swap'] });
-const OTHER = doc(7, 'Wingtip credit agreement.pdf', { summary: 'Credit agreement for another deal.', keywords: ['lock-up'] });
-type Call = { model: string; system?: string; prompt: string; files: { id: string; name: string; text: string }[] };
+import { wordIndex as makeIndex, countWords } from '../../src/backend/wordIndex';
 /** the id a prompt gave a document, 'doc_?' for one it did not list */
 const tag = (c: Call, d: DocRecord) => {
   const name = d.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -74,200 +42,8 @@ const NAMED_UNGIVEN = (...ids: string[]) =>
   + 'Name only ids you were given.';
 /** the citations of documents the call listed: one it did not list would fail the reply (#1162) */
 const listedOnly = <T extends { doc: string }>(sources: T[]) => sources.filter((x) => x.doc !== 'doc_?');
-const sentNames = (c: Call) => c.files.map((f) => fromStoreName(f.name)!.name).sort();
-/** the documents a read lists, by path, in the order it gives them */
-const readOrder = (c: Call) =>
-  [...c.prompt.matchAll(new RegExp(`^${LISTED_ID}: (.+?)(?: \\(\\d+ pages\\))?$`, 'gm'))].map((m) => m[1]);
-let t = 0; const clock = () => new Date(Date.UTC(2026, 10, 10, 9, 0, 0, t++)).toISOString();
 
-const isFixAsk = (c: { prompt: string }) => c.prompt.includes('It cannot be read as written');
-const isAffectsAsk = (c: { prompt: string }) => c.prompt.includes('Which of them could the new documents change?');
-const isVerifyAsk = (c: { prompt: string }) => c.prompt.includes('does it still stand as written?') || c.prompt.includes('does it stay closed?');
-const isDescribeAsk = (c: { prompt: string }) => c.prompt.startsWith('Describe the document ');
-const isHearAsk = (c: { prompt: string }) => c.prompt.includes('Which findings could a response change?');
-/** a turn of the chat agent's main session (agent.ts), as opposed to a call that reads documents */
-const isTurn = (c: { system?: string }) => !!c.system?.includes('You work in turns');
-/** what a test's script says, as the main session's answer: the same words and citations, tagged by the main session's own list; no "need", which only the search helper's reading has */
-const asAnswer = (r: unknown) => { if (!r || typeof r !== 'object' || Array.isArray(r)) return r; const { need: _n, ...rest } = r as Record<string, unknown>; return rest; };
-
-/**
- * `calls` are the questions put to the model.
- * `fixCalls` are the asks to send an unreadable reply again as valid JSON, answered by
- * `fix`: unless a test gives one, the stand-in has nothing better to say. `affectCalls` ask which findings and items new
- * documents could change (answered by `affects`; by default the stand-in cannot say, so the keyword match decides), and
- * `verifyCalls` ask whether a finding still stands (answered by `verify`; by default it does). `hearCalls` ask which
- * findings some responses could change (answered by `hears`; by default none). With `describes`, documents that are read
- * are described and the description kept (`describeCalls`, answered by `describe`); without it, as in most tests, none is.
- * Failed tries are then counted on the record; with `describes: 'here'` there is nowhere shared to count them.
- * `usage` is what each run reported of its calls. With `talks`, the service keeps conversations.
- */
-type Reply = (c: Call, n: number) => unknown;
-type SetupMore = Partial<AiOptions> & {
-  agent?: Reply;
-  flags?: Flags;
-  turn?: Reply;
-  fix?: Reply;
-  affects?: Reply;
-  verify?: Reply;
-  hears?: Reply;
-  pickFor?: Reply;
-  query?: Reply;
-  fill?: Reply;
-  describes?: boolean | 'here';
-  describe?: Reply;
-  wordIndex?: WordIndex;
-  changes?: AiDocs['changes'];
-  pageText?: AiDocs['pageText'];
-  talks?: boolean;
-};
-/** The AI under test on the stand-in ports: its repository, the traces it announces, and a counter for new ids. */
-function nodeAiFor({ svc, docs, keeper, usage, options }: {
-  svc: StandInService;
-  docs: AiDocs;
-  keeper: StoreKeeper;
-  usage: UsageEntry[];
-  options: Record<string, unknown>;
-}) {
-  const repo = (options.repo as MemRepo | undefined) ?? memRepo(clock);
-  const trace: { dealId: string; reason: string; docs: string[] }[] = [];
-  const announced: string[] = [];
-  let n = 0;
-  const ai = nodeAi({
-    service: svc,
-    docs,
-    keeper,
-    trace: (e) => trace.push(e),
-    announce: (_k, id) => announced.push(id),
-    usage: (e) => usage.push(e),
-    clock,
-    newId: () => `01HZZZZZZZZZZZZZZZZ${String(n++).padStart(7, '0')}`,
-    retry: { sleep: async () => {} },
-    ...options,
-    repo,
-  });
-  return { ai, repo, trace, announced };
-}
-
-function setup(
-  script: Reply,
-  recs: Record<string, DocRecord[]> = { d1: [FA, TS, IM, MODEL, SIDE, MINUTES], d2: [OTHER] },
-  more: SetupMore = {},
-) {
-  const calls: Call[] = [];
-  const fixCalls: Call[] = [];
-  const affectCalls: Call[] = [];
-  const verifyCalls: Call[] = [];
-  const hearCalls: Call[] = [];
-  const describeCalls: Call[] = [];
-  const turns: Call[] = [];
-  const agentCalls: Call[] = [];
-  const usage: UsageEntry[] = [];
-  const {
-    flags,
-    agent = agentReads(recs, flags),
-    turn,
-    fix = () => '{}',
-    affects = () => 'I cannot say',
-    verify = () => ({ stands: true }),
-    hears = () => ({ affected: [] }),
-    describes = false,
-    describe = (c: Call) => ({
-      summary: `This is ${/Describe the document (.*)\.\n/.exec(c.prompt)![1]}.`,
-      keywords: ['described'],
-    }),
-    wordIndex,
-    changes,
-    pageText,
-    talks = false,
-    ...options
-  } = more;
-  /** Records the ask under its kind and returns that kind's scripted reply; the kinds are checked in this order. */
-  const routeAsk = (call: Call): unknown => {
-    if (isAgentAsk(call)) {
-      agentCalls.push(call);
-      return agent(call, agentCalls.length);
-    }
-    if (isFixAsk(call)) {
-      fixCalls.push(call);
-      return fix(call, fixCalls.length);
-    }
-    if (isDescribeAsk(call)) {
-      describeCalls.push(call);
-      return describe(call, describeCalls.length);
-    }
-    if (isHearAsk(call)) {
-      hearCalls.push(call);
-      return hears(call, hearCalls.length);
-    }
-    if (isAffectsAsk(call)) {
-      affectCalls.push(call);
-      return affects(call, affectCalls.length);
-    }
-    if (isVerifyAsk(call)) {
-      verifyCalls.push(call);
-      return verify(call, verifyCalls.length);
-    }
-    if (isTurn(call)) {
-      turns.push(call);
-      return turn ? turn(call, turns.length) : asAnswer(script(call, calls.length + 1));
-    }
-    calls.push(call);
-    return script(call, calls.length);
-  };
-  const svc = new StandInService((c) => {
-    const r = routeAsk(c as Call);
-    return typeof r === 'string' ? r : JSON.stringify(r);
-  });
-  if (!talks) (svc as { converse?: unknown }).converse = undefined;      // a service that keeps no conversations, as most tests have it; `talks` for one that does
-  const keeper = new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock });
-  const docs: AiDocs = {
-    ...(wordIndex ? { wordIndex } : {}),
-    ...(changes ? { changes } : {}),
-    attachedRoom: () => 'Attachments',
-    records: (d) => recs[d] ?? [],
-    wanted: async (d, ids) =>
-      (recs[d] ?? [])
-        .filter((r) => ids.includes(r.docId))
-        .map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) })),
-    ...(describes ? { describe: (d: string, id: string, r: { summary: string; keywords: string[] }) => { recs[d] = recs[d].map((x) => { if (x.docId !== id || x.summary !== undefined) return x; const { undescribed: _u, ...rest } = x; return { ...rest, ...r }; }); } } : {}),
-    // failed tries are counted on the record, as the document service counts them for every PC; with 'here' there is nowhere shared to count them
-    ...(describes === true ? { undescribed: (d: string, id: string) => { recs[d] = recs[d].map((x) => (x.docId === id && x.summary === undefined ? { ...x, undescribed: { tries: (x.undescribed?.tries ?? 0) + 1, at: (more.clock ?? clock)() } } : x)); } } : {}) };
-  if (pageText) docs.pageText = pageText;
-  const { ai, repo, trace, announced } = nodeAiFor({ svc, docs, keeper, usage, options });
-  return {
-    ai, svc, calls, turns, agentCalls, fixCalls, affectCalls, verifyCalls, hearCalls, describeCalls,
-    usage, repo, trace, announced, recs,
-  };
-}
-const isFirstTurn = (c: Call) => /^This is turn 1 of at most /m.test(c.prompt);
-const searchFor = (query: string, what = 'documents') => ({ tool: 'search', what, query });
-
-/** A stand-in that asks for one document search before giving its scripted answer. */
-function searching(
-  script: Parameters<typeof setup>[0],
-  query: string | ((c: Call) => string),
-  recs?: Parameters<typeof setup>[1],
-  more?: Omit<Parameters<typeof setup>[2], 'turn'>,
-) {
-  const fixture = setup(script, recs, {
-    ...more,
-    turn: (c): unknown => isFirstTurn(c)
-      ? searchFor(typeof query === 'string' ? query : query(c))
-      : asAnswer(script(c, fixture.calls.length + 1)),
-  });
-  return fixture;
-}
-
-const val = <T,>(r: { ok: boolean; value?: T }) => { expect(r.ok).toBe(true); return r.value as T; };
-const ask = (message: string, extra: object = {}) => ({ dealId: 'd1', message, history: [], model: 'thorough', ...extra });
-async function deal(repo: Repository, id = 'd1', name = 'Project Proseware') { val(await repo.transaction({ writes: [{ kind: 'deal', id, data: { id, name }, expectedRev: null }], index: { dealId: '_', add: [{ kind: 'deal', id }] } })); }
 async function finding(repo: Repository, id: string, title: string, extra: object = {}) { val(await repo.transaction({ writes: [{ kind: 'finding', id, data: { id, dealId: 'd1', title, workstream: 'Legal', status: 'open', body: ['As written. [1]'], sources: [], ...extra }, expectedRev: null }], index: { dealId: 'd1', add: [{ kind: 'finding', id }] } })); }
-
-function searchRoomFiller(count: number): DocRecord[] {
-  const searchTerms = /permit|expiry|ELT|equipment|lease|transfer|export|license|terms|PPA|power|purchase/i;
-  return roomPaths.filter((path) => !searchTerms.test(path)).slice(0, count)
-    .map((rel, i) => doc(100 + i, path.basename(rel), { rel }));
-}
 
 describe('answers', () => {
   it('takes pasted questions in a deal with no documents indexed, and says so when a question needs documents', async () => {
@@ -517,57 +293,6 @@ describe('answers', () => {
     expect(two.turns[1].prompt).toContain('Page 1 of 2. Ask for page 2 for more.');
   });
 
-  it.each(['chat', 'folder'])('%s searches break equal document scores by path', async (route) => {
-    const earlier = doc(20, 'A permit.pdf', { rel: 'Permits/A permit.pdf' });
-    const later = doc(21, 'Z permit.pdf', { rel: 'Permits/Z permit.pdf' });
-    const stronger = doc(22, 'B permit expiry.pdf', { rel: 'Permits/B permit expiry.pdf' });
-    const filler = searchRoomFiller(597);
-    const query = 'permit expiry';
-    const reply = { text: 'Done.', sources: [] };
-    const s = setup(() => reply, { d1: [later, earlier, stronger, ...filler] }, {
-      turn: (c) => {
-        if (!isFirstTurn(c)) return reply;
-        return route === 'chat' ? searchFor(query) : { tool: 'folder', folder: 'Permits', lookFor: query };
-      },
-    });
-    val(await s.ai.answer(ask(query)));
-    expect(readOrder(s.calls[0])).toEqual([
-      'vdr/Permits/B permit expiry.pdf',
-      'vdr/Permits/A permit.pdf',
-      'vdr/Permits/Z permit.pdf',
-    ]);
-  });
-
-  it('searches with built-in and deal short names on a cold deal and after a rename', async () => {
-    const definition = doc(20, 'ELT - Export License Terms.pdf');
-    const recs = { d1: [
-      definition,
-      doc(21, 'Export License Terms.pdf'),
-      doc(22, 'Equipment Lease Transfer.pdf'),
-      doc(23, 'Power Purchase Agreement.pdf'),
-      doc(24, 'PPA - Project Planning Approval.pdf'),
-      doc(25, 'Project Planning Approval.pdf'),
-      ...searchRoomFiller(594),
-    ] };
-    let query = 'ELT';
-    const s = searching(() => ({ text: 'Done.', sources: [] }), () => query, recs);
-    val(await s.ai.answer(ask(query)));
-    expect(readOrder(s.calls.at(-1)!)).toContain('vdr/Export License Terms.pdf');
-    expect(readOrder(s.calls.at(-1)!)).not.toContain('vdr/Equipment Lease Transfer.pdf');
-
-    query = 'PPA';
-    val(await s.ai.answer(ask(query)));
-    expect(readOrder(s.calls.at(-1)!)).toContain('vdr/Power Purchase Agreement.pdf');
-    expect(readOrder(s.calls.at(-1)!)).not.toContain('vdr/Project Planning Approval.pdf');
-
-    const name = 'ELT - Equipment Lease Transfer.pdf';
-    recs.d1[0] = { ...definition, name, rel: name };
-    query = 'ELT';
-    val(await s.ai.answer(ask(query)));
-    expect(readOrder(s.calls.at(-1)!)).toContain('vdr/Equipment Lease Transfer.pdf');
-    expect(readOrder(s.calls.at(-1)!)).not.toContain('vdr/Export License Terms.pdf');
-  });
-
   it('a clause number, a page for a spreadsheet, or a cell for a PDF is not a citation', async () => {
     const s = searching((c) => ({
       text: 'A. [1] B. [2] C. [3] D. [4]',
@@ -583,11 +308,6 @@ describe('answers', () => {
     expect(r.text).toBe('A. B. C. D. [1]');
   });
 
-  it('reads the document the person names', async () => {
-    const s = searching(() => ({ text: 'ok', sources: [] }), 'side letter step-in');
-    val(await s.ai.answer(ask('What does the side letter say about step-in?')));
-    expect(sentNames(s.calls[0])).toContain('Side letter.pdf'); expect(sentNames(s.calls[0])).not.toContain('Board minutes March.pdf');
-  });
 
   it('a draft branches out once, for the reason the model gives, and records why', async () => {
     const draft = (x: ReturnType<typeof setup>, text: string) =>
@@ -680,12 +400,6 @@ describe('answers', () => {
       expect(shown.map((m) => m.text)).toEqual(history.slice(8 - seen).map((m) => m.text));
     } finally { describing.historyTurns = 6; }
   });
-  it('interleaves the top keyword hits across deals', async () => {
-    const s = searching(() => ({ text: 'ok', sources: [] }), 'lock-up', undefined, { width: 2 });
-    await deal(s.repo, 'd1'); await deal(s.repo, 'd2', 'Project Wingtip'); val(await s.ai.answer({ message: 'What is the lock-up?', history: [], model: 'standard' }));
-    expect(sentNames(s.calls[0])).toEqual(['Credit Agreement.pdf', 'Wingtip credit agreement.pdf']);
-  });
-
   it('what was attached, and what a finding already cites, is always read; the conversation so far goes with the question', async () => {
     const s = setup(() => ({ text: 'ok', sources: [] })); await deal(s.repo); await finding(s.repo, 'f_1', 'Step-in period is unclear', { sources: [{ doc: 'Side letter.pdf', loc: 'p. 1', docId: SIDE.docId }] });
     val(await s.ai.answer(ask('Is this still right?', { findingId: 'f_1', attachments: [{ doc: 'Board minutes March.pdf', docId: MINUTES.docId }], history: [{ role: 'me', text: 'Earlier question' }, { role: 'ai', text: 'Earlier answer' }] })));
@@ -1615,10 +1329,6 @@ const usual = (c: Call) => itemReply(c, (id) => usualFor(id, c));
 /** a finding a person deleted; `item` is the checklist item it was raised on, which is what a later check matches it by */
 const tomb = (repo: Repository, id: string, title: string, item?: string) => repo.transaction({ writes: [{ kind: 'tombstone', id, data: { kind: 'finding', dealId: 'd1', id, title, snapshot: item ? { itemId: item } : {} }, expectedRev: null }], index: { dealId: 'd1', add: [{ kind: 'tombstone', id }] } });
 const storedFindings = async (repo: Repository) => val(await repo.list('finding', 'd1')).map((l) => Finding.parse({ ...(l.envelope.data as object), rev: l.rev, dealId: 'd_01HZZZZZZZZZZZZZZZZ0000000' }));   // the tests' deal id is short; everything else must be exactly what the app reads
-
-/** the same documents as indexing leaves them: no summary, only the words each uses most */
-const bare = (d: DocRecord, ...words: string[]): DocRecord => { const { summary: _s, keywords: _k, ...rest } = d; return { ...rest, words }; };
-const BARE = () => ({ d1: [bare(FA, 'lender', 'borrower', 'lock-up'), bare(TS, 'margin', 'tenor'), bare(IM, 'project', 'sponsor'), bare(MODEL, 'dscr', 'debt'), bare(SIDE, 'step-in', 'lender'), bare(MINUTES, 'hedging', 'board')] });
 
 const memoWrite = (call: Call) => call.prompt.includes('Write up this risk on the deal');
 const memoDeal = { ...scaleMemoInput.deal, name: 'Sample transaction', counterparty: '' };

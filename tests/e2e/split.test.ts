@@ -8,6 +8,7 @@ import {
   pair, aiOf, stallFreeClock, roots, checks, turns, looked, verifies, logOf, roundsOf, allEnded, until, FAST, type Pair,
 } from './splitKit';
 import { SetFindingStatus, DeleteFinding } from '../../src/app/commands/findings';
+import { expectFirstPassLog, expectOpenRound } from './splitRoundLog';
 import { view } from '../../src/backend/rounds';
 import { roundOfWork } from '../../src/backend/roundsObserver';
 import { isAgentAsk, itemsIn } from '../backend/reviewKit';
@@ -147,35 +148,7 @@ describe('two PCs share a deal\'s checks', () => {
       expect(new Set(settled).size).toBe(settled.length);
       expect(settled).toContain(3);
       expect(r.written.length).toBe(1); expect(checks(p.svcB).length).toBe(0);
-      // Reports and descriptions have their own claims and run alongside the round (#1585).
-      const claimKeys = (line: { claim?: unknown; release?: unknown }) =>
-        ((line.claim ?? line.release) as { keys?: string[] } | undefined)?.keys;
-      const isDescription = (line: { claim?: unknown; release?: unknown }) =>
-        claimKeys(line)?.every((key) => key.startsWith('describe:'));
-      const isReport = (line: { claim?: unknown; release?: unknown; report?: unknown }) =>
-        !!line.report || claimKeys(line)?.every((key) => key.startsWith('reports:'));
-      const kindOf = (l: object) => Object.keys(l).find((k) => !['v', 'at', 'n', 'pc'].includes(k));
-      const lines = logOf(p.sync.A, p.dealId);
-      const planIndex = lines.findIndex((line) => line.plan);
-      expect(lines.findIndex(isDescription)).toBeGreaterThan(planIndex);
-      const roundLines = lines.filter((line) => !isReport(line) && !isDescription(line));
-      // a line for each item, and a later one for each item of the sample, which replaces its pass (#1553)
-      expect(roundLines.filter((l) => kindOf(l) === 'item').length).toBe(25 + sampleOf(24));
-      // a slow machine may renew its membership, or its opening while it prepares, on the way: renewals are by the
-      // clock, so only the first of each is pinned (#131)
-      const firstMember = roundLines.findIndex((x) => x.member);
-      const renewal = (l: (typeof roundLines)[number], i: number) => (!!l.member && firstMember < i)
-        || (!!l.opening && roundLines.findIndex((x) => x.opening?.id === l.opening!.id) < i);
-      const kinds = roundLines.filter((l, i) => kindOf(l) !== 'item' && !renewal(l, i)).map(kindOf);
-      // After the plan: a claim, a `looked` line and a release for each block of the agent's looks; a claim and
-      // release for the flagged item; a claim for the
-      // sample, a `sample` line for each of its items, and its release (#1553). The last two: hearing the responses,
-      // claimed, because the round raised a finding
-      const block = ['claim', 'looked', 'release'];
-      expect(kinds).toEqual([
-        'opening', 'plan', 'member', ...block, ...block, ...block, 'claim', 'release',
-        'claim', ...Array(sampleOf(24)).fill('sample'), 'release', 'done', 'full', 'claim', 'release',
-      ]);
+      expectFirstPassLog(logOf(p.sync.A, p.dealId), sampleOf(24));
     } finally { await p.close(); }
   }, 60000);
   it('3. a PC that drops off half-way with no `left`: the other takes its pieces over after the lapse; every piece is done once, apart from the batch in flight', async () => {
@@ -547,12 +520,7 @@ describe('two PCs share a deal\'s checks', () => {
       stuck = true; p.net.pause('ab'); down = true; await b;                                               // the office stops; the laptop's model service is away
       await new Promise((r) => setTimeout(r, FAST.lapse! + FAST.giveUp!));                                // longer than both: the laptop has given up waiting, and the office has gone
       expect(val(await p.B.backend.ai.checked!(p.dealId)).checking).toMatchObject({ away: true });
-      const rounds = [...roundsOf(p.sync.B, p.dealId).values()];
-      // Both PCs can publish a plan before seeing each other's plans. A merged plan leaves one round to finish.
-      const remaining = rounds.filter((round) => round.end?.kind !== 'merged');
-      expect(remaining).toHaveLength(1);
-      expect(remaining[0].end).toBeNull();
-      const roundId = remaining[0].def.id;
+      const roundId = expectOpenRound(roundsOf(p.sync.B, p.dealId));
       down = false;
       await until('the laptop to finish the round',
         () => roundsOf(p.sync.B, p.dealId).get(roundId)?.end?.kind === 'done', 30000);

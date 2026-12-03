@@ -2,6 +2,7 @@
 import { launchChrome } from './chrome.mjs';
 import { openRename } from './dealMenu.mjs';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
+import { checkIndexingProgress } from './indexingProgress.mjs';
 import { openOnFindings } from './landing.mjs';
 import { followUp } from './followUp.mjs';
 import { noticeClock } from './noticeClock.mjs';
@@ -303,22 +304,7 @@ const apart = (a, b) => !a || !b || a.r <= b.l || b.r <= a.l || a.b <= b.t || b.
   await page.waitForFunction((n) => { const d = Object.values(store.get().deals)[0]; const f = store.get().indexing[d.id]?.folders[0]; return (f && f.indexed > n) || d.stage === 'ready'; }, gotTo, { timeout: 20000 });
   const auto = await page.evaluate(() => { const d = Object.values(store.get().deals)[0]; return { stalled: !!document.getElementById('ix-stalled'), marked: store.get().ui.indexStalled.includes(d.id), toasts: document.querySelectorAll('.toast').length }; });
   say('indexing-left-unfinished-resumes-by-itself-when-the-app-opens', !auto.stalled && !auto.marked && auto.toasts === 0, JSON.stringify(auto));
-  await page.waitForFunction(() => Object.keys(store.get().findings).length === 3, null, { timeout: 40000 });
-  await page.waitForFunction(() => document.querySelector('#ov-docs .dcrow .rd')?.textContent.endsWith(' read'));
-  const s2 = await page.evaluate(() => {
-    const deal = Object.values(store.get().deals)[0];
-    return {
-      stage: deal.stage,
-      done: deal.folders.every((folder) => folder.indexed === folder.files),
-      stalled: !!document.getElementById('ix-stalled'),
-      shown: document.querySelector('#ov-docs .dcrow .rd').textContent,
-      hasCore: !!document.getElementById('ov-core'),
-      live: !!document.querySelector('#ov-docs .fbar .live'),
-    };
-  });
-  say('resume-finishes-and-the-first-pass-runs',
-    s2.stage === 'ready' && s2.done && !s2.stalled && /^[\d,]+ of [\d,]+ read$/.test(s2.shown)
-    && !s2.hasCore && !s2.live, JSON.stringify(s2));
+  await checkIndexingProgress(page, say);
   say('no-page-errors-indexing', page.errors.length === 0, JSON.stringify(page.errors));
   await ctx.close(); }
 

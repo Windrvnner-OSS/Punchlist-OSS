@@ -353,16 +353,10 @@ export interface ChecklistRow {
 /**
  * `read` counts documents that were given to the model in a check of a checklist item that came to a result. Indexed
  * is not read, and described is not read. `folder` is the folder's path as the deal lists it. `unsettled` are checklist
- * items with no result yet.
+ * items with no result yet. `copies` counts documents already counted at their first place.
  */
 export interface DealProgress {
-  folders: {
-    folder: string;
-    files: number;
-    read: number;
-    /** Copies of documents already counted at their first place. */
-    copies?: number;
-  }[];
+  folders: { folder: string; files: number; read: number; copies?: number }[];
   checklist: { items: number; satisfied: number; findings: number; gaps: number; unsettled: number };
   /** other deals whose data rooms hold most of this deal's documents, the same files by content; `docs` of this deal's are there. Most first. */
   alsoIn?: { dealId: string; docs: number; of: number }[];
