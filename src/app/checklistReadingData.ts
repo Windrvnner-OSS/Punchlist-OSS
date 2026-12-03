@@ -1,0 +1,82 @@
+/** The accepted checklist source and the model's classifications, for replay without another read (#1657). */
+import { z } from 'zod';
+import { readingOf, tableLines, tableRowsAsWritten, textLines, type ListReading } from '../domain/listRead';
+import { checklistCellRows, checklistPaste, tieChecklistLines } from './listRead';
+
+const positive = z.number().int().positive();
+const text = z.string().describe('The original pasted or extracted text');
+const source = z.union([
+  z.object({ kind: z.literal('paste').describe('Pasted source'), text }),
+  z.object({ kind: z.literal('file').describe('File source'), file: z.string().describe('The file name'), text }),
+  z.object({
+    kind: z.literal('file').describe('Worksheet source'),
+    file: z.string().describe('The file name'),
+    columns: z.array(z.string()).describe('The worksheet column headers'),
+    rows: z.array(z.array(z.string())).describe('The worksheet rows as written'),
+  }),
+]).describe('The accepted checklist source');
+const cells = z.object({
+  item: positive.describe('The item column'),
+  section: positive.optional().describe('The section column'),
+  subsection: positive.optional().describe('The subsection column'),
+  heading: positive.optional().describe('The heading column'),
+  subheading: positive.optional().describe('The subheading column'),
+}).describe('The one-based columns named by the model');
+
+export const ChecklistReadingData = z.object({
+  source,
+  reads: z.array(z.object({
+    n: positive.describe('The one-based source line'),
+    k: z.enum(['section', 'subsection', 'item', 'more', 'columns', 'left']).describe('The line classification'),
+  })).describe('The model classifications by source line'),
+  cells: cells.optional(),
+}).superRefine(({ source, reads }, context) => {
+  const length = sourceLength(source);
+  const seen = new Set<number>();
+  for (const { n } of reads) {
+    if (n > length || seen.has(n)) {
+      context.addIssue({ code: 'custom', message: 'A classification repeats or names a line outside the source' });
+    }
+    seen.add(n);
+  }
+}).describe('The reading returned by ReadChecklistImport');
+
+export type ChecklistReadingData = z.infer<typeof ChecklistReadingData>;
+
+type Source = ChecklistReadingData['source'];
+
+function sourceLength(source: Source) {
+  return 'rows' in source ? source.rows.length + 1 : textLines(source.text).length;
+}
+
+export function checklistReadingData(source: Source, reading: ListReading): ChecklistReadingData {
+  const length = sourceLength(source);
+  const reads = [...reading.reads].flatMap(([n, value]) => Number.isInteger(n) && n > 0 && n <= length
+    ? [{ n, k: value.k }] : []);
+  return { source, reads, ...(reading.cells ? { cells: reading.cells } : {}) };
+}
+
+function sourceProjection(source: Source) {
+  if ('rows' in source) {
+    return {
+      lines: tableLines(source.columns, source.rows),
+      written: tableRowsAsWritten(source.columns, source.rows),
+      cellRows: checklistCellRows(null, source),
+    };
+  }
+  const paste = source.kind === 'paste' ? checklistPaste(source.text) : null;
+  return {
+    lines: paste?.lines ?? textLines(source.text),
+    written: paste?.written,
+    cellRows: checklistCellRows(paste, null),
+  };
+}
+
+export function tieChecklistReading(data: ChecklistReadingData, bringIn?: Set<number>) {
+  const { source, reads, cells } = data;
+  const { lines, written, cellRows } = sourceProjection(source);
+  return tieChecklistLines(lines, readingOf({ lines: reads, cells }, cellRows), bringIn, written)!;
+}
+
+export const omittedChecklistLines = (tied: ReturnType<typeof tieChecklistReading>) =>
+  tied.left.map((line, index) => ({ line, text: tied.leftText[index] }));

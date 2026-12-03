@@ -39,6 +39,10 @@ export async function readList(
   return ok(fillUnplaced(lines, reading, readingOf(again.value, cellRows)));
 }
 
+export function readChecklistSource(store: Store, lines: string[], cellRows: ReadonlySet<number>) {
+  return settled(() => readList(store.services.ai, lines, cellRows));
+}
+
 /** The files a list can be brought in from: documents and plain text. */
 const FILE_EXTENSIONS = ['.docx', '.docm', '.doc', '.odt', '.rtf', '.txt', '.text', '.md'];
 export const LIST_ACCEPT = FILE_EXTENSIONS.join(',');
@@ -67,7 +71,9 @@ const pastedCellRows = (text: string): number[] =>
   textLines(text).flatMap((line, i) => (pastedCells(line) ? [i + 1] : []));
 
 /** The lines of a chosen document or text file, for the model. */
-export async function loadChecklistSource(store: Store, file: ImportSource): Promise<Result<ChecklistText>> {
+export async function loadChecklistSource(
+  store: Store, file: ImportSource,
+): Promise<Result<ChecklistText>> {
   const name = importSourceName(file).toLowerCase();
   if (!FILE_EXTENSIONS.some((extension) => name.endsWith(extension))) {
     const message = 'Choose a Word document, OpenDocument text document, RTF, or text file';
@@ -77,9 +83,10 @@ export async function loadChecklistSource(store: Store, file: ImportSource): Pro
   if (!opened.ok) return opened;
   const read = await checklistText(store, opened.value);
   if (!read.ok) return read;
-  const lines = textLines(read.value.replace(/^\uFEFF/, ''));
+  const raw = read.value.replace(/^\uFEFF/, '');
+  const lines = textLines(raw);
   return lines.some((line) => line.trim())
-    ? ok({ name: opened.value.name, lines })
+    ? ok({ name: opened.value.name, lines, raw })
     : fail({ kind: 'invalid', message: 'The file has no text' });
 }
 
@@ -105,6 +112,7 @@ export async function readListFile(store: Store, file: ImportSource): Promise<Re
  */
 export interface ChecklistText {
   name: string;
+  raw: string;
   lines: string[];
   written?: string[];
   cellRows?: number[];
@@ -131,7 +139,8 @@ export function clearChecklistHeading(key: string) {
 
 export function checklistPaste(paste: string): ChecklistText | null {
   if (!paste.trim()) return null;
-  return { name: '', lines: pastedLines(paste), written: textLines(paste), cellRows: pastedCellRows(paste) };
+  return { name: '', raw: paste, lines: pastedLines(paste), written: textLines(paste),
+    cellRows: pastedCellRows(paste) };
 }
 
 /** The lines in a paste box, as the paste step counts them: none while it holds only spaces */
@@ -151,7 +160,9 @@ export function checklistWrittenLines(text: ChecklistText | null, table: ImportT
  * The numbers of the lines built from cells: a table of several columns has every row so, a table of one column none,
  * and a text its pasted lines that had tabs between cells (#1227).
  */
-export function checklistCellRows(text: ChecklistText | null, table: ImportTable | null): ReadonlySet<number> {
+export function checklistCellRows(
+  text: ChecklistText | null, table: Pick<ImportTable, 'rows' | 'columns'> | null,
+): ReadonlySet<number> {
   if (text) return new Set(text.cellRows ?? []);
   const rows = table && table.columns.length > 1 ? table.rows.length + 1 : 0;
   return new Set(Array.from({ length: rows }, (_, k) => k + 1));
@@ -225,7 +236,7 @@ export function checklistReading(store: Store, requests: ReturnType<typeof check
     const ticket = requests.newToken();
     events.started();
     const { lines, cellRows } = current;
-    const reply = await settled(() => readList(store.services.ai, lines, cellRows));
+    const reply = await readChecklistSource(store, lines, cellRows);
     if (source !== current || !requests.isLatest(ticket)) return;
     events.finished(reply);
     return reply;
