@@ -517,6 +517,12 @@ describe('two PCs share a deal\'s checks', () => {
     try {
       void aiOf(p.A).firstPass(p.dealId); const b = aiOf(p.B).firstPass(p.dealId);
       await until('both to be at work', () => turns(p.svcA).length >= 1 && turns(p.svcB).length >= 1);
+      await until('the plans to merge', () => {
+        const officeRounds = [...roundsOf(p.sync.A, p.dealId).values()].filter((round) => !round.end);
+        const laptopRounds = [...roundsOf(p.sync.B, p.dealId).values()].filter((round) => !round.end);
+        return officeRounds.length === 1 && laptopRounds.length === 1
+          && officeRounds[0].def.id === laptopRounds[0].def.id;
+      });
       stuck = true; p.net.pause('ab'); down = true; await b;                                               // the office stops; the laptop's model service is away
       await new Promise((r) => setTimeout(r, FAST.lapse! + FAST.giveUp!));                                // longer than both: the laptop has given up waiting, and the office has gone
       expect(val(await p.B.backend.ai.checked!(p.dealId)).checking).toMatchObject({ away: true });
@@ -524,8 +530,7 @@ describe('two PCs share a deal\'s checks', () => {
       down = false;
       await until('the laptop to finish the round',
         () => roundsOf(p.sync.B, p.dealId).get(roundId)?.end?.kind === 'done', 30000);
-      // the office stopped at its first look, so the laptop looked at every item and its standard model settled
-      // the sample
+      // The office stopped at a look, so the laptop looked at every item and its standard model settled the sample.
       expect(tally(p).size).toBe(settledOf(100, 0));
       expect(resulted(p)).toBe(100);
       expect(logOf(p.sync.B, p.dealId).some((l) => l.left && l.pc === p.B.backend.installId)).toBe(false);
