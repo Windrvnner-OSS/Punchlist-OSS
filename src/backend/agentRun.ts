@@ -293,10 +293,12 @@ export class AgentRun {
       this.steps.push(step);
       this.stepDoc.set(step, s);
     }
-    const attached = this.whole.length
-      ? `You asked to read ${this.whole.map((s) => this.idOf(s)).join(', ')}: they are attached to this message.`
+    const selected = this.whole.map((doc) => this.idOf(doc));
+    const attached = selected.length
+      ? `You asked to read ${selected.join(', ')}: they are attached to this message.`
       : 'No document was attached.';
     const left = docs.filter((d) => !this.whole.some((s) => sameDoc(s, d))).map((d) => this.idOf(d));
+    for (const handle of [...selected, ...left]) this.listedHandles.add(handle);
     const notAttached = left.length
       ? ` Not attached: ${left.join('; ')}. Ask for them next, by id: ${width} at most at a time.`
       : '';

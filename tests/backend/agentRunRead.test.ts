@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { AgentRun } from '../../src/backend/agentRun';
 import type { AgentKit } from '../../src/backend/agentKit';
 import type { DocRecord } from '../../src/backend/documents';
+import { docsUnusable } from '../../src/backend/recordIds';
+import { doc, NOT_GIVEN } from './reviewKit';
 
 /** a run over one deal whose documents have these names, with only what the read tool uses */
 function runOver(names: string[]) {
@@ -13,6 +15,39 @@ function runOver(names: string[]) {
 }
 
 describe('the read tool finds a document by the name it has', () => {
+  it.each([false, true])('keeps failed and deferred handles readable (with deal: %s)', (withDeal) => {
+    const selected = doc(1, 'Attachments/SPA.pdf');
+    const deferred = doc(2, 'Attachments/Letter.pdf');
+    const unseen = doc(3, 'Attachments/Unseen.pdf');
+    const where = (record: DocRecord) => record.name;
+    const kit = { records: () => [selected, deferred, unseen], where } as unknown as AgentKit;
+    const run = new AgentRun(kit, { deals: ['deal'], withDeal } as never, { steps: [] } as never,
+      { width: 8, searchPage: 25, chars: 375_000, limit: 750_000 });
+    const keys = ['tool', 'text'];
+    const handle = (record: DocRecord) => withDeal ? `deal/${record.docId}` : record.docId;
+    run.addToolResult(run.read([selected.name], 8));
+    run.confirmRead([]);
+    expect(run.opened).toEqual([]);
+    const check = docsUnusable(run.opened, withDeal, keys, where);
+    const retry = (name: string) => check(run.textForIdCheck(JSON.stringify({ tool: 'read', docs: [name] }), keys));
+    expect(run.done[0]).toContain(handle(selected));
+    expect(retry(handle(selected))).toBe(false);
+    const citation = JSON.stringify({ text: 'See [1]', sources: [{ doc: handle(selected), page: 1 }] });
+    expect(check(run.textForIdCheck(citation, keys))).toMatch(NOT_GIVEN);
+
+    run.addToolResult(run.read([handle(selected), deferred.name], 1));
+    expect(run.whole.map((sent) => sent.rec.docId)).toEqual([selected.docId]);
+    run.confirmRead([]);
+    expect(run.done[1]).toContain(`Not attached: ${handle(deferred)}`);
+    expect(retry(handle(deferred))).toBe(false);
+
+    const unknown = handle(unseen).replace(/.$/, 'f');
+    run.addToolResult(run.read([unknown], 8));
+    expect(run.done[2]).toContain(`Not found: ${unknown}`);
+    expect(retry(unknown)).toMatch(NOT_GIVEN);
+    expect(retry(handle(unseen))).toMatch(NOT_GIVEN);
+  });
+
   it('accepts a formatted handle only after the tool result shows it', () => {
     const path = 'Attachments/SPA.pdf';
     const run = runOver([path, path]);
