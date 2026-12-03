@@ -45,9 +45,9 @@ export function previousVersion<A extends { kind: string; from?: unknown; to?: u
 
 export async function reassess(store: Store, dealId: string, findingId: string) {
   if (store.get().ui.reassessing.includes(findingId)) return;
-  store.ui((ui) => ({ reassessing: [...ui.reassessing, findingId] }));
+  store.activity((ui) => ({ reassessing: [...ui.reassessing, findingId] }));
   try {
     const r = await store.dispatch(Reassess, { dealId, findingId }, { idempotencyKey: 'reassess-' + findingId });
     if (r.ok) await store.settled(r.value.opId);
-  } finally { store.ui((ui) => ({ reassessing: ui.reassessing.filter((x) => x !== findingId) })); }
+  } finally { store.activity((ui) => ({ reassessing: ui.reassessing.filter((x) => x !== findingId) })); }
 }

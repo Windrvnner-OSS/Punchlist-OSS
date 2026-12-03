@@ -1,10 +1,11 @@
+import { initialHostActivity, type HostActivity } from './hostActivity';
 import type { VersionConflict } from '../domain/result';
 import { freshDealUi } from './dealUi';
 import { distinguishingWords, type TwinFocus } from './dealLabel';
 import type { Deal, Question, Finding, Tombstone, Member, Operation, DealId, QuestionId, FindingId, AuditEntry, Source, Folder, RecordKind, ClashKind } from '../domain/model';
 import type { Item, ListRecord } from '../domain/checklist';
 import type { AnswerOffer, CheckState, ModelThread, Research } from '../ports';
-import type { PageView, SyncState, FolderSearch, FolderPlace, Seen } from '../ports';
+import type { PageView, SyncState, FolderPlace, Seen } from '../ports';
 import { control } from '../control';
 import { readLogCells, holds } from '../domain/logWrite';
 import type { ImportField } from '../domain/importExport';
@@ -120,7 +121,7 @@ export interface Toast {
 /** What kind of deal a new deal is, picked on the New deal form: its structure, sector and technology. */
 export type DealKinds = { product?: string; sector?: string; technology?: string };
 
-export interface UiState {
+export interface UiState extends HostActivity {
   route: { name: 'home' } | { name: 'overview'; dealId: DealId } | { name: 'deal'; dealId: DealId } | { name: 'checklist'; dealId: DealId } | { name: 'qa'; dealId: DealId } | { name: 'finding'; dealId: DealId; findingId: FindingId }
     | { name: 'chat'; dealId?: DealId; /** which conversation; none for the first one */ conv?: string } | { name: 'question'; dealId: DealId; questionId: QuestionId };
   /** index into the open conversation's document list; null = reading mode closed */
@@ -146,8 +147,6 @@ export interface UiState {
   /** the open question the model proposed, once an answer finished, as one it may address: answer message id to
    * the questions' ids and the text each was proposed for; for this session only (#1120) */
   proposed: Record<string, { id: string; text: string }[]>;
-  /** the steps of answers still being worked on, by the pending message's id, as the backend last said them; for this session only */
-  researching: Record<string, Research>;
   queueSearch: string;
   attachments: Attachment[];
   settings: boolean;
@@ -174,24 +173,13 @@ export interface UiState {
   findingFilter: { status: 'open' | 'reassess' | 'closed' | 'all'; workstream: string; reviewed: '' | 'yes' | 'no' };
   /** which checklist items the Checklist page lists: all of them, or those that stand one way. `open` is the items not settled, `person` those resolved by a person, `gone` those whose finding was deleted. */
   checklistFilter: 'all' | 'finding' | 'gone' | 'gap' | 'open' | 'person' | 'satisfied' | 'off';
-  reassessing: string[];
-  /** deals whose indexing the backend is not running although the deal has not finished: shown as stopped, with Resume */
-  indexStalled: string[];
-  /** deals whose unfinished indexing the app will start again by itself: `away` while their folders cannot be reached, `retry` between tries after a run broke */
-  indexWaiting: Record<string, 'away' | 'retry'>;
-  /** what stopped a deal's last run of indexing, in the backend's words, when it said */
-  indexWhy: Record<string, string>;
-  batch: null | { dealId: DealId; total: number; done: number; stopping: boolean };
   confirmDraftAll: boolean;
-  /** deals whose deal memo is being made: their Deal memo button spins */
-  memoBusy: string[];
-  /** deal folders that cannot be opened on this PC, once the app has looked for them for the time the control file gives; null while none are missing or before then */
-  missingFolders: FolderSearch | null;
   /** the Locate deal folders dialog: each top folder a person has pointed at, what it found, and the last error */
   locate: null | { located: { top: string; picked: string; places: FolderPlace[] }[]; busy: boolean; error: string };
 }
 
 export interface State {
+  activity: HostActivity;
   can: Capabilities;
   boot: { stage: BootStage; error?: string };
   /** `down`: the backend out of reach (the bar at the top). `model`: the model service's last answer was that it could not be reached (the connection card's Intelligence row). */
@@ -202,6 +190,7 @@ export interface State {
   user: { name: string; initials: string } | null;
   models: { id: string; name: string }[];
   model: string;
+  sessionDefaultModel: string;
   deals: Record<string, Deal>;
   dealLoad: Record<string, 'loading' | 'loaded' | 'failed'>;
   questions: Record<string, Question>;
@@ -250,12 +239,14 @@ export { dealUiOnRouteChange, myDeals } from './dealUi';
 const NO_CHECKLIST_READS = { checklists: {}, checklistFailures: {} };
 
 export const initialState = (can = capabilities()): State => ({
+  activity: initialHostActivity(),
   can,
   boot: { stage: 'session' },
   net: { down: false },
   user: null,
   models: [],
   model: '',
+  sessionDefaultModel: '',
   deals: {},
   dealLoad: {},
   questions: {},
@@ -288,7 +279,7 @@ export const initialState = (can = capabilities()): State => ({
     notThese: [],
     verdicts: {},
     proposed: {},
-    researching: {},
+    ...initialHostActivity(),
     queueSearch: '',
     attachments: [],
     settings: false,
@@ -302,14 +293,7 @@ export const initialState = (can = capabilities()): State => ({
     toasts: [],
     newDeal: null,
     deleteDeal: null,
-    reassessing: [],
-    indexStalled: [],
-    indexWaiting: {},
-    indexWhy: {},
-    batch: null,
     confirmDraftAll: false,
-    memoBusy: [],
-    missingFolders: null,
     locate: null,
   },
 });

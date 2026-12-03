@@ -31,7 +31,7 @@ const notices = new WeakMap<Store, number>();
 export async function lookAgain(store: Store): Promise<FolderSearch | null> {
   const r = await settled(() => store.services.docs.findFolders(dealIds(store)));
   if (!r.ok) return null;
-  store.ui({ missingFolders: toLocate(r.value) ? r.value : null });
+  store.activity({ missingFolders: toLocate(r.value) ? r.value : null });
   if (!r.value.missing) notice(store, 0);
   return r.value;
 }
@@ -51,12 +51,12 @@ async function discoverFolders(store: Store, active: () => boolean, saveWake: (r
     const result = await settled(() => store.services.docs.findFolders(dealIds(store)));
     if (!active()) return;
     if (result.ok && !toLocate(result.value)) {
-      store.ui({ missingFolders: null });
+      store.activity({ missingFolders: null });
       return;
     }
     if (store.now() >= until) {
       if (result.ok) {
-        store.ui({ missingFolders: result.value });
+        store.activity({ missingFolders: result.value });
         notice(store, result.value.missing);
       }
       return;

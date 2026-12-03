@@ -25,6 +25,13 @@ export async function followResearch(
   }
 }
 
+export function setResearchSteps(store: Store, messageId: string, research: Research | null) {
+  store.activity(({ researching }) => {
+    const { [messageId]: _was, ...rest } = researching;
+    return { researching: research ? { ...rest, [messageId]: research } : rest };
+  });
+}
+
 /** The person stops an answer being worked on and gets back what was found so far. */
 export async function stopAnswer(store: Store, messageId: string) {
   const ai = store.services.ai;
