@@ -205,8 +205,9 @@ saving fails, the keeper disposes the candidate and reopens the previous folder.
 The hosted catalog is exercised in-process with host-assigned desktop and outside contexts (#1739).
 Discovery describes the entries available in that context and shows that each reference field accepts a deal ID or name.
 It hides DeleteDeal's `seen` and AddDealItems' `fresh`. Dispatch refuses either field when supplied by a caller.
-Confirmation-bearing and file workflows are limited to the trusted desktop context. Follow-ups, inverses, and Undo
-controls remain behind their Store entry points. Neither host transport exposes catalog dispatch.
+Confirmation-bearing and file workflows are limited to the trusted desktop context. File exports include
+`ExportQuestions`, `ExportFindings`, and `MakeDealMemo`, which uses a native save dialog. Follow-ups, inverses, and
+Undo controls remain behind their Store entry points. Neither host transport exposes catalog dispatch.
 
 Dispatch checks policy first, then the Store's sign-in guard for commands and actions that write. Canonical input
 validation takes precedence over a missing or ambiguous reference.
