@@ -315,15 +315,17 @@ These rules hold for every batch, in addition:
 
 Run `node scripts/socket-test-build.mjs` and
 `npx vitest run tests/desktop/localSocket.test.ts tests/desktop/socketFrames.test.ts`. The desktop jobs run the
-process test. The Windows job inspects the live DACL and attempts a connection from a temporary local account.
+process test. Run `npx vitest run tests/desktop/windowsPipeAccess.test.ts` to check the restriction script on any OS.
+The Windows job proves remote denial by checking that the live pipe has a protected DACL and that an explicit
+read/write deny for the Network SID (`S-1-5-2`) precedes the current-user allow. It checks that the DACL grants
+access only to the current user and attempts a connection from a temporary local account.
 On Windows the host restricts the pipe to the current user right after it listens
 (`src/host/windowsPipeAccess.ts`, Windows PowerShell and .NET). It drops any connection made before that finishes.
 
-For the Windows access checks, run these in separate PowerShell terminals on the target and keep both listeners open.
+For the Windows access checks, start the listener in PowerShell and keep it open.
 
 ```powershell
 node out/socket-test/localSocketProcess.mjs host '\\.\pipe\punchlist-probe'
-.\tests\desktop\localSocketAccess.ps1 -Name punchlist-control -Control
 ```
 
 On the target, run the access probe as the listener's user and then in a terminal signed in as a different local user.
@@ -332,17 +334,3 @@ On the target, run the access probe as the listener's user and then in a termina
 .\tests\desktop\localSocketAccess.ps1 -Name punchlist-probe
 .\tests\desktop\localSocketAccess.ps1 -Name punchlist-probe -ExpectDenied
 ```
-
-On a second Windows PC, use the same credentials for both probes. Replace `TARGET` with the target hostname.
-
-```powershell
-.\tests\desktop\localSocketAccess.ps1 -ComputerName TARGET -Name punchlist-control
-.\tests\desktop\localSocketAccess.ps1 -ComputerName TARGET -Name punchlist-probe -ExpectDenied
-```
-
-Connecting through the computer's own name on one machine does not stand in for the second PC: on the Windows job a
-pipe created by Node was reachable that way, while a pipe created with `PIPE_REJECT_REMOTE_CLIENTS` was refused. Node
-does not set that flag, so the host's access list also denies network logons.
-
-The remote control must connect and the candidate must return access denied. A timeout or connection failure provides
-no denial evidence. Capture both remote results and the successful same-user local result for the merge review.
