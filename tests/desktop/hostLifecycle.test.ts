@@ -20,6 +20,7 @@ import {
 import { seedPortfolio } from './hostLifecyclePortfolio';
 import './hostLifecycleStore';
 import './dispatchCatalog';
+import './dispatchCatalogConflicts';
 import './dispatchCatalogAdmission';
 
 beforeAll(buildFixture, processTimeout);
