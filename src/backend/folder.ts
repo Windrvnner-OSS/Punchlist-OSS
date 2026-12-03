@@ -9,3 +9,9 @@ export interface Folder {
   move?(from: string, to: string): void;
   remove?(name: string): void;
 }
+
+/** A folder that can publish a lock claim atomically. */
+export interface LockableFolder extends Folder {
+  createExclusive(name: string): void;
+  remove(name: string, retryBusy?: boolean): void;
+}
