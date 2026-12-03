@@ -10,6 +10,7 @@ import { control } from '../control';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import { temporaryFileName } from './temporaryFile.mjs';
 import { pathToFileURL } from 'node:url';
 import { spawn } from 'node:child_process';
 import { refusal } from './refusal';
@@ -460,12 +461,14 @@ export function libreOfficeConverter(o: { soffice?: string; timeoutMs?: number; 
   }
   const convert = (file: string, outDir: string, outName: string, info?: ConvertInfo, shownAs?: string) => one(async () => {
     fs.mkdirSync(outDir, { recursive: true });
-    const out = path.join(outDir, outName); const part = `${out}.part`; fs.rmSync(part, { force: true });
+    const out = path.join(outDir, outName);
+    const part = temporaryFileName(out, '.part');
     try {
       const r = await job(file, part, null, shownAs);
       if (!fs.existsSync(part)) throw new Error('no PDF was produced');
       if (info && r.had !== undefined) info.tracked = r.had;
-      fs.renameSync(part, out); return out;
+      fs.renameSync(part, out);
+      return out;
     } finally { fs.rmSync(part, { force: true }); }
   });
   const changes = (file: string) => one(async (): Promise<ChangeList> => {

@@ -334,14 +334,16 @@ it('leaves an older part staged by a live peer process alone', () => {
   expect(folder.read(part)).toBe('Still staging');
 });
 
-it('sweeps an abandoned temporary part left by an interrupted write', () => {
-  const orphan = 'window-import-00000000-0000-0000-0000-000000000002.data.tmp';
-  folder.write(orphan, 'An incomplete write');
-  const old = new Date(0);
-  fs.utimesSync(path.join(root, orphan), old, old);
-  expect(windowStorage(folder).keptImports.write([])).toBe(true);
-  expect(folder.read(orphan)).toBeNull();
-});
+it.each(['.tmp', '.123-00000000-0000-4000-8000-000000000003.tmp'])(
+  'sweeps an abandoned temporary part left by an interrupted write (%s)', (suffix) => {
+    const orphan = `window-import-00000000-0000-0000-0000-000000000002.data${suffix}`;
+    folder.write(orphan, 'An incomplete write');
+    const old = new Date(0);
+    fs.utimesSync(path.join(root, orphan), old, old);
+    expect(windowStorage(folder).keptImports.write([])).toBe(true);
+    expect(folder.read(orphan)).toBeNull();
+  },
+);
 
 
 it('preserves every part when a truncated manifest no longer names all of them', async () => {

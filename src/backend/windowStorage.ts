@@ -3,6 +3,7 @@ import { deserialize, serialize } from 'node:v8';
 import type { KeptImportChange, KeptImportPart, KeptImportRead } from '../ports';
 import { updatedKeptParts } from '../ports/keptImportParts';
 import type { Folder } from './logRepository';
+import { temporaryFileTarget } from './temporaryFile.mjs';
 import { readWindowFile, setAsideWindowFile } from './windowFile';
 import { windowLocal } from './windowLocal';
 
@@ -104,7 +105,7 @@ function sweepParts(folder: Folder, saved: ImportSnapshot, retired: Set<string>,
     const hasDamagedManifest = files.some((file) => file.startsWith(`${IMPORTS}.damaged-`));
     const live = new Set(saved.parts.map(({ file }) => file));
     for (const file of files) {
-      const part = file.endsWith('.tmp') ? file.slice(0, -'.tmp'.length) : file;
+      const part = temporaryFileTarget(file);
       const match = PART_NAME.exec(part);
       if (!match || live.has(part) || staging.has(part)) continue;
       if (hasDamagedManifest && file === part) continue;

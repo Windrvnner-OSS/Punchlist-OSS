@@ -1,6 +1,7 @@
 /** A folder on disk. An append is forced to the disk before it returns, so a line the app was told is saved is saved. */
 import fs from 'node:fs'; import path from 'node:path';
 import type { Folder } from './logRepository';
+import { temporaryFileName } from './temporaryFile.mjs';
 
 /**
  * A file another program holds for a moment (a sync client uploading the line just written, a virus scanner on the journal)
@@ -50,9 +51,12 @@ export function nodeFolder(dir: string, waits = BUSY_WAITS): Folder {
   };
   const at = (name: string) => path.join(dir, name);
 
-  /** Remove this write's working file when it cannot be put in place (#213). */
-  const replaceWorkingFile = (name: string, temporary: string, left: number[]) => {
+  /** Remove this write's working file if staging or replacement fails (#213). */
+  const writeWorkingFile = (name: string, text: string) => {
+    const temporary = at(temporaryFileName(name));
+    const left = budget(name);
     try {
+      whenFree(name, left, () => fs.writeFileSync(temporary, text, { flush: true }));
       whenFree(name, left, () => fs.renameSync(temporary, at(name)));
     } catch (error) {
       try {
@@ -80,11 +84,6 @@ export function nodeFolder(dir: string, waits = BUSY_WAITS): Folder {
     },
     // written beside the file, forced to the disk, and moved over it, so a crash or a power cut leaves the old file or the
     // new one, never half of one: without the flush, Windows may put the move on disk before the new text
-    write: (name, text) => {
-      const temporary = at(name + '.tmp');
-      const left = budget(name);
-      whenFree(name, left, () => fs.writeFileSync(temporary, text, { flush: true }));
-      replaceWorkingFile(name, temporary, left);
-    },
+    write: writeWorkingFile,
   };
 }
