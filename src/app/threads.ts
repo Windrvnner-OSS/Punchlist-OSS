@@ -69,6 +69,9 @@ export function merged(kept: Message[], here: Message[]): { list: Message[]; unk
 
 /** what the chat agent did for an answer, as it is kept with the answer */
 const Research = z.object({ steps: z.array(z.object({ kind: z.enum(['search', 'read', 'stop']), text: z.string(), result: z.string(), done: z.boolean(), found: z.array(z.object({ where: z.string(), quote: z.string() })).optional() })), ms: z.number(), read: z.object({ docs: z.number(), of: z.number() }).optional() });
+// Drop a bad handle list while keeping the saved chat.
+const ListedHandles = modelThreadSchema.shape.listedHandles.catch(undefined);
+
 /**
  * the model service's conversation an answer left, as it is kept with the answer. A thread kept before it named its
  * opened documents (it named them by label, as `tags`) still loads, without `opened`: the app then carries on from
@@ -77,7 +80,7 @@ const Research = z.object({ steps: z.array(z.object({ kind: z.enum(['search', 'r
 const Thread = modelThreadSchema.extend({
   id: z.string().min(1),
   opened: modelThreadSchema.shape.opened.optional(),
-  listedHandles: modelThreadSchema.shape.listedHandles.catch(undefined),
+  listedHandles: ListedHandles,
 });
 /** the thread to carry on: the last answer's, unless it was kept without `opened`, which is no thread (#1162) */
 export function carriedThread(prior: readonly Pick<KeptMessage, 'role' | 'state' | 'thread'>[]) {
@@ -85,7 +88,7 @@ export function carriedThread(prior: readonly Pick<KeptMessage, 'role' | 'state'
   if (!last || !Array.isArray(last.opened)) return undefined;
   // The shared conversation log can supply a thread that bypassed the local schema.
   const { listedHandles, ...thread } = last;
-  const handles = Thread.shape.listedHandles.parse(listedHandles);
+  const handles = ListedHandles.parse(listedHandles);
   return handles ? { ...thread, listedHandles: handles } : thread;
 }
 /** the action offered under an answer (#1054), as it is kept with the answer */
