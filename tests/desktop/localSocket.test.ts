@@ -263,6 +263,10 @@ function windowsPowerShellEnv() {
   return env;
 }
 
+// Allow time to create a local user and start its process on a loaded Windows runner (#1739).
+const WINDOWS_POWERSHELL_TIMEOUT_MS = 100_000;
+const WINDOWS_PIPE_TEST_TIMEOUT_MS = 120_000;
+
 function windowsPipeCheck(script: string) {
   return async () => {
     const endpoint = `\\\\.\\pipe\\punchlist-access-${randomUUID()}`;
@@ -271,7 +275,7 @@ function windowsPipeCheck(script: string) {
       expect(await message(host)).toBe('listening');
       execFileSync('powershell.exe', [
         '-NoProfile', '-NonInteractive', '-File', script, win32.basename(endpoint),
-      ], { stdio: 'inherit', timeout: 25_000, env: windowsPowerShellEnv() });
+      ], { stdio: 'inherit', timeout: WINDOWS_POWERSHELL_TIMEOUT_MS, env: windowsPowerShellEnv() });
     } finally {
       await stop(host);
     }
@@ -280,9 +284,9 @@ function windowsPipeCheck(script: string) {
 
 if (process.platform === 'win32') {
   test('live Windows pipe has a protected DACL that denies network logons and allows only the current user',
-    windowsPipeCheck('tests/desktop/localSocketAcl.ps1'), 30_000);
+    windowsPipeCheck('tests/desktop/localSocketAcl.ps1'), WINDOWS_PIPE_TEST_TIMEOUT_MS);
   if (process.env.PUNCHLIST_SOCKET_ALT_USER === '1') {
     test('live Windows pipe denies a different local user',
-      windowsPipeCheck('tests/desktop/localSocketOtherUser.ps1'), 30_000);
+      windowsPipeCheck('tests/desktop/localSocketOtherUser.ps1'), WINDOWS_PIPE_TEST_TIMEOUT_MS);
   }
 }
