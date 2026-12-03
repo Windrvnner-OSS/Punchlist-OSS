@@ -20,7 +20,7 @@ function deferred<T>() {
 function roundLog(shared: Mem, docList: string[], item: { id: string; text: string }) {
   const docs = docsHash(docList);
   const plan = (id: string, by: string): RoundDef => ({
-    id, by, kind: 'first', docs, docList, core: { key: docs, ids: docList },
+    id, by, kind: 'first', docs, docList,
     sample: { percent: 10, least: 5 }, block: 1,
     pieces: [{ key: `item:${item.id}`, text: item.text, reason: 'new', stage: 'check' }],
   });
@@ -31,6 +31,102 @@ function roundLog(shared: Mem, docList: string[], item: { id: string; text: stri
   };
   return { log, plan, say };
 }
+
+async function sharedRoom() {
+  const shared = new Mem();
+  const item = { id: 'margin', text: 'Confirm the credit agreement margin' };
+  const agreement = doc(1, 'Credit Agreement.pdf');
+  const attachment = doc(2, 'Margin Letter.pdf');
+  const documents = [agreement, ...Array.from({ length: 599 }, (_, index) =>
+    doc(index + 3, `Operations/Asset ${index + 1}/Maintenance Log.pdf`))];
+  const recs = { d1: documents };
+  const docList = documents.map(({ docId }) => docId);
+  const { log, plan, say } = roundLog(shared, docList, item);
+  const started = Date.now();
+  const backend = setup((call) => ({ items: itemsIn(call).map(({ tag }) => ({ id: tag, ...OK(call) })) }), recs, {
+    shared,
+    installId: OFFICE,
+    checklist: () => ({ broad: [item], product: [], sector: [] }),
+    now: () => Date.parse(AT) + Date.now() - started,
+    timing: { watch: WATCH, renew: WATCH, lapse: LAPSE },
+  });
+  await deal(backend.repo);
+  return { ...backend, agreement, attachment, docList, item, log, plan: plan(SOURCE, PEER), say };
+}
+
+it.each(['omitted', 'obsolete'] as const)(
+  'claims the same round with omitted or obsolete core metadata: %s',
+  async (metadata) => {
+    const { ai, docList, log, plan, say } = await sharedRoom();
+    try {
+      const snapshot = [...docList, 'doc_missing_snapshot'];
+      const core = metadata === 'obsolete' ? { key: 'old', ids: ['doc_phantom'] } : undefined;
+      say(PEER, { plan: { ...plan, docs: docsHash(snapshot), docList: snapshot, core } });
+      say(PEER, { member: { round: SOURCE, pc: PEER, epoch: 1, ok: false } });
+      const result = await ai.firstPass('d1');
+      expect(result.ok, JSON.stringify(result)).toBe(true);
+      expect(log().find((line) => line.member?.pc === OFFICE)?.member).toMatchObject({ round: SOURCE, ok: true });
+      expect(log().some((line) => line.pc === OFFICE && line.claim?.keys.some((key) => key.startsWith(`${SOURCE}:`))))
+        .toBe(true);
+      expect(log().find((line) => line.done?.round === SOURCE)?.done?.docs).toEqual(snapshot);
+    } finally {
+      await ai.close();
+    }
+  },
+);
+
+it('waits for the named attachment before claiming a shared round', async () => {
+  const { ai, attachment, log, plan, recs, say } = await sharedRoom();
+  plan.pieces[0].also = [attachment.docId];
+  plan.docList = [...plan.docList, attachment.docId];
+  plan.docs = docsHash(plan.docList);
+  say(PEER, { plan });
+  say(PEER, { member: { round: SOURCE, pc: PEER, epoch: 1, ok: false } });
+  const run = ai.firstPass('d1');
+  try {
+    await vi.waitFor(() => expect(log().find((line) => line.member?.pc === OFFICE)?.member?.ok).toBe(false));
+    expect(log().some((line) => line.claim?.keys.some((key) => key.startsWith(`${SOURCE}:`)))).toBe(false);
+    recs.d1.push(attachment);
+    val(await run);
+    await vi.waitFor(() => expect(log().some((line) => line.done?.round === SOURCE)).toBe(true));
+    expect(log().find((line) => line.member?.ok)?.member?.round).toBe(SOURCE);
+    expect(log().some((line) => line.pc === OFFICE && line.claim?.keys.some((key) => key.startsWith(`${SOURCE}:`))))
+      .toBe(true);
+  } finally {
+    await ai.close();
+    await run;
+  }
+});
+
+it('searches again when a peer’s item look cites a document missing locally', async () => {
+  const { ai, agentCalls, agreement, attachment, item, log, plan, say } = await sharedRoom();
+  try {
+    plan.kind = 'quick';
+    plan.pieces[0].stage = 'glance';
+    say(PEER, { plan });
+    say(PEER, { looked: { round: SOURCE, items: [
+      { item: item.id, result: 'finding', same: false, docs: [agreement.docId, attachment.docId] },
+    ] } });
+    val(await ai.checkAll({ dealId: 'd1' }));
+    expect(agentCalls.length).toBeGreaterThan(0);
+    expect(log().find((line) => line.round === SOURCE && line.item === item.id))
+      .toMatchObject({ where: [{ docId: agreement.docId }] });
+  } finally {
+    await ai.close();
+  }
+});
+
+it('writes round plans without core metadata', async () => {
+  const { ai, docList, log } = await sharedRoom();
+  try {
+    val(await ai.firstPass('d1'));
+    const plan = log().find((line) => line.plan)?.plan;
+    expect(plan?.docList).toEqual(docList);
+    expect(plan).not.toHaveProperty('core');
+  } finally {
+    await ai.close();
+  }
+});
 
 async function heldBatch(reply: Parameters<typeof setup>[0], openingNumber = 1) {
   const shared = new Mem();
@@ -258,7 +354,7 @@ it.each(damagedMerges)('a check request still returns when the log holds %s (#14
     });
   await deal(repo);
   const plan = (id: string): RoundDef => ({
-    id, by: PEER, kind: 'quick', docs, docList: [document.docId], core: { key: docs, ids: [document.docId] },
+    id, by: PEER, kind: 'quick', docs, docList: [document.docId],
     sample: { percent: 10, least: 5 }, block: 1,
     pieces: [{ key: `item:${item.id}`, text: item.text, reason: 'new', stage: 'check' }],
   });

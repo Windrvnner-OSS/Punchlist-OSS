@@ -4616,7 +4616,8 @@ export function nodeAi(o: AiOptions) {
   async function renew(dealId: string, R: RoundState) {
     const st = mine.get(dealId); if (!st) return;
     if (nowMs() - st.lastRenew > T.lapse) st.epoch++;
-    const have = new Set(o.docs.records(dealId).map((r) => r.docId)); const needs = [...R.def.core.ids, ...R.pieces.flatMap((p) => p.also ?? [])];
+    const have = new Set(o.docs.records(dealId).map((r) => r.docId));
+    const needs = R.pieces.flatMap((p) => p.also ?? []);
     st.lastRenew = nowMs(); st.rejoin = false;
     await say(dealId, { member: { round: R.def.id, pc: me, ...whoAmI(), epoch: st.epoch, ok: needs.every((id) => have.has(id)) } });
   }
@@ -4922,7 +4923,10 @@ export function nodeAi(o: AiOptions) {
       const c = given ? ok(given.x) : await open(dealId); if (!c.ok) throw Object.assign(new Error(c.error.message), { code: c.error.kind === 'unreachable' ? 'unreachable' : undefined, kind: c.error.kind });
       const x = c.value; const marked: string[] = [];
       const pieces = await prepare(dealId, kind, x, marked);
-      const core = pieces.length ? await coreOf(dealId) : []; if (pieces.length) await described(dealId);
+      if (pieces.length) {
+        await coreOf(dealId);
+        await described(dealId);
+      }
       const { v, ob } = await look(dealId);
       // An opening can outlive close while its model call is in flight (#1609).
       if (closing) throw STALE;
@@ -4937,7 +4941,6 @@ export function nodeAi(o: AiOptions) {
         ...whoAmI(),
         docs: docsHash(x.here),
         docList: x.here,
-        core: { key: docsHash(core), ids: core },
         block: batch,
         pieces,
         sample: sampleSetting(),

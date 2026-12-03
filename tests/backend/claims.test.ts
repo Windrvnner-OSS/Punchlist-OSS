@@ -31,7 +31,7 @@ async function setUp(o: { timing?: Parameters<typeof nodeAi>[0]['timing'] } = {}
 /** a first-pass round the office started, one item to a block, with the office in it */
 const ROUND: RoundDef = {
   id: 'r_00000000000000000000000000_office', kind: 'first', by: 'office', label: 'PC A', docs: docsHash(['doc_1']),
-  docList: ['doc_1'], core: { key: 'c', ids: [] }, sample: { percent: 10, least: 5 }, block: 1,
+  docList: ['doc_1'], sample: { percent: 10, least: 5 }, block: 1,
   pieces: LIST.map((it) => ({ key: `item:${it.id}`, text: it.text, reason: 'new', stage: 'check' as const })),
 };
 const officeLines = (more = '') => line({ plan: ROUND }) + line({ member: { round: ROUND.id, pc: 'office', label: 'PC A', epoch: 1, ok: true } }) + more;
