@@ -487,6 +487,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   `src/ui` (#1384).
 - The window, a command-line program and an MCP server call one list of actions that runs in the backend, and only
   display work stays in the window (#1619).
+- The current UI is being replaced; its code is pulled out once the CLI is done (#1735).
 
 ## Deal screen
 
