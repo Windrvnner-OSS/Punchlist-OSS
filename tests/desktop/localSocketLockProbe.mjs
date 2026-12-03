@@ -49,7 +49,8 @@ export async function measureLock(role, endpoint, lockPath) {
     await lock.close();
     await report('replaced lock');
   } catch (error) {
-    if (error.code !== 'ENOENT' && error.code !== 'EEXIST') throw error;
+    // Windows refuses to remove a lockfile the other recoverer holds open (EPERM or EBUSY); that is an outcome too.
+    if (!['ENOENT', 'EEXIST', 'EPERM', 'EBUSY'].includes(error.code)) throw error;
     await report(error.code);
   }
 }
