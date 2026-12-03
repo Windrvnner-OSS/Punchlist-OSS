@@ -5,6 +5,7 @@ import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { insideGate } from '../../scripts/gate-dir.mjs';
+import { waitForKeptDraft } from './keptDraftFile.mjs';
 
 const results = [];
 const say = (id, ok, note = '') => { results.push([id, ok]); console.log(ok ? 'PASS' : 'FAIL', id, note); };
@@ -254,8 +255,7 @@ let dealId;
   await page.evaluate(() => { location.hash = ''; });
   const draft = 'Does the agreement require notice before a change of control?';
   await page.fill('#hask', draft);
-  // Past the 400 ms draft save, which the backend acknowledges after flushing.
-  await page.waitForTimeout(750);
+  await waitForKeptDraft(home, 'composer', draft);
   await forceDesktopExit(app);
 
   ({ app, page } = await started());
@@ -276,8 +276,7 @@ let dealId;
   const draft = 'The amended credit agreement requires lender consent before a change of control.';
   await page.fill(responseBox, draft);
   await page.waitForSelector('.qpanel .efstate.fail');
-  // Give the failed response's kept snapshot time to be written.
-  await page.waitForTimeout(500);
+  await waitForKeptDraft(home, 'edit-field', draft);
   await forceDesktopExit(app);
 
   ({ app, page } = await started());
