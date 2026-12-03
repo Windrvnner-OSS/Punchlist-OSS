@@ -189,12 +189,20 @@ backend and serves it to a single window across a bridge. The window runs the sa
 The desktop and Node test starter share `src/host/install.ts` to resolve the PC's app folder and look up the
 current folders and LibreOffice. Electron supplies its app-data path and the packaged resources path.
 
-The separate Node test host reserves the install's local endpoint before composing the backend (#1739).
+The separate Node test host reserves the install's local endpoint before composing one backend and one Store
+for the saved folder (#1739). It boots the Store before sending the private hello, including journal recovery.
+The Store uses the install's `window/window-alive.json` heartbeat so journal recovery can distinguish pending
+work in a live process from interrupted work. Opening a deal still loads and recovers its drafts on demand.
 The test connector probes before reading saved settings, checking the shared directory, or finding LibreOffice.
 Peers exchange the wire version and canonical install ID before requesting services. The host supplies an epoch
 that stays the same until that process exits. The public socket admits peers only when outside access is enabled
-and refuses bridge requests. The launcher uses inherited IPC for the private bridge allowlist. Electron main
-and the renderer Store continue to start through the existing desktop path.
+and refuses bridge requests. The launcher uses inherited IPC for the private bridge allowlist. A detached peer
+loses its replies while admitted work continues in the host. Explicit shutdown stops intake, drains admitted
+and in-flight Store work, retires the heartbeat, closes the backend, and then releases the endpoint. A folder
+change waits for the old pair to close and the candidate to boot before saving the setting. If startup or
+saving fails, the keeper disposes the candidate and reopens the previous folder.
+
+Electron main and the renderer Store continue to start and reload through the existing desktop path.
 
 - `src/shell/bridge.ts` lists every method the sandboxed window may call. The preload authenticates an import path
   through the selected file before the main process reads it. PDF pages are served by token.
