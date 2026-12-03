@@ -497,7 +497,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - The window, a command-line program and an MCP server call one list of actions that runs in the backend, and only
   display work stays in the window (#1619).
 - The current UI is being replaced; its code, its browser tests and the code that only serves it are removed once the
-  CLI can do everything the current screens do (#1735).
+  command-line program can do everything the current screens do (#1735).
 - Permanent IDs key command-line reads and writes. Ambiguous deal names are refused with the matches listed (#1739).
 - Command-line sign-in accepts a pasted API key (#1739).
 - Command-line deal deletion requires interactive confirmation (#1739).
