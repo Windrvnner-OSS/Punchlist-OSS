@@ -69,7 +69,7 @@ export async function draftAll(store: Store, dealId: string, held?: (q: Question
   const entries = result.value;
   if (!entries.length) {
     store.toast('Nothing left to draft', 'done');
-    return;
+    return entries;
   }
   const count = (outcome: string) => entries.filter((entry) => entry.outcome === outcome).length;
   const drafted = count('drafted');
@@ -80,6 +80,7 @@ export async function draftAll(store: Store, dealId: string, held?: (q: Question
   const counts = [`${drafted} drafted`, none && `${none} without an answer`, failed && `${failed} failed`,
     pending && `${pending} still drafting`, skipped && `${skipped} skipped`].filter(Boolean).join(' · ');
   store.toast(counts + (drafted ? '; review and accept' : ''), failed ? 'warn' : 'done');
+  return entries;
 }
 
 type MergeDraft = { text: string; ai: string };

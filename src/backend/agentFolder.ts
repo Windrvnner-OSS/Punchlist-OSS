@@ -434,7 +434,7 @@ class FolderPass {
     const notes = (hasFindings ? quiet : '') + unread;
     const room = this.room - said.length - notes.length;
     const findings = this.findings;
-    const paths = [...missing.values()].map((doc) => this.run.kit.where(doc.rec));
+    const paths = [...missing.values()].map((doc) => this.run.retryPath(doc));
     const listing = { before: this.before, line: (doc: Sent) => this.run.docLine(doc) };
     const { names, found } = fitFolderPresentation(findings, paths, listing, room);
     for (const doc of found.over.flat()) if (!found.shown.has(doc)) this.run.quiet.add(doc);

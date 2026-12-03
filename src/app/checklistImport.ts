@@ -16,7 +16,6 @@ import {
 import { sameWording, earlierRewordings } from '../domain/checklistImport';
 import type { AiService } from '../ports';
 import type { Capabilities } from './capabilities';
-import { dropImport, keptImport } from './keptImports';
 import type { checklistRequests } from './listRead';
 import { ok, fail, type Result } from '../domain/result';
 import { Undo } from './commands/undo';
@@ -24,6 +23,7 @@ import { EditDeal } from './commands/deals';
 import type { ListTarget } from './checklistReview';
 import type { State } from './state';
 
+export { submitChecklist } from './checklistKept';
 export { listTarget, theList, type ListTarget } from './checklistReview';
 
 export interface BringInResult { opIds: string[]; items: number; deals: number; /** deals the items could not be added to, by name, and why */ missed: { deal: string; why: string }[] }
@@ -322,7 +322,17 @@ async function retryChecklistWording(store: Store, review: Review) {
   return { review: { ...review, asked: { ...review.asked, reword: reason } }, failure: reason };
 }
 
-type ReviewPlan = ReturnType<typeof checklistReviewPlan>;
+export type ReviewPlan = ReturnType<typeof checklistReviewPlan>;
+
+export async function reviewChecklistPlan(store: Store, plan: ReviewPlan) {
+  const { texts, options, target, needsCall } = plan;
+  const replies = needsCall
+    ? await settled(async () => ok(await requestChecklistReview(store, texts, options, target.generalTexts)))
+    : ok([null, null] as const);
+  if (!replies.ok) return replies;
+  const [rewordReply, sameReply] = replies.value;
+  return ok(makeReview({ ...plan, ...options, rewordReply, sameReply }));
+}
 type ReviewFailure = 'unreachable' | 'failed';
 
 export type ChecklistReviewChange =
@@ -335,6 +345,7 @@ type ChecklistRequests = ReturnType<typeof checklistRequests>;
 interface ReviewRequestEvents {
   started(): void;
   settled(isCurrent: boolean): void;
+  failed?(message: string): void;
 }
 
 /** All model review requests share one flight until the reply settles, even after Back (#378). */
@@ -392,9 +403,11 @@ export function checklistReviewSession(store: Store, requests: ChecklistRequests
       if (!changed) show({ kind: 'retry', ...next, open: false });
     });
   }
-  function next(plan: ReviewPlan, show: ShowReview) {
-    const { target, options, texts, cached, needsCall, can, items, earlier, choicesKey } = plan;
-    // the items are those of the worksheet being read until that read ends (#821)
+  function next(
+    plan: ReviewPlan, show: ShowReview, freshReview: (plan: ReviewPlan) => ReturnType<typeof reviewChecklistPlan>,
+  ) {
+    const { target, texts, cached, needsCall } = plan;
+    // The worksheet being read supplies the items only once its read ends (#821).
     if (requests.tableReadPending()) return;
     if (!texts.length || !target.named || signature !== plan.signature) return;
     if (cached) {
@@ -402,12 +415,15 @@ export function checklistReviewSession(store: Store, requests: ChecklistRequests
       if (!needsCall) return show({ kind: 'open', review });
       return duplicates(review, target.generalTexts, show, true, texts);
     }
-    const fresh = ([rewordReply, sameReply]: readonly [RewordReply | null, SameMeaningReply | null] = [null, null]) => {
-      const result = makeReview({ items, earlier, target, choicesKey, ...options, can, rewordReply, sameReply });
-      show({ kind: 'fresh', ...result, signature: plan.signature });
+    const fresh = (result: Awaited<ReturnType<typeof reviewChecklistPlan>>) => {
+      if (!result.ok) return events.failed?.(result.error.message);
+      show({ kind: 'fresh', ...result.value, signature: plan.signature });
     };
-    if (!needsCall) return fresh();
-    return askModel(() => requestChecklistReview(store, texts, options, target.generalTexts), fresh);
+    if (needsCall) return askModel(() => freshReview(plan), fresh);
+    const ticket = requests.newToken();
+    return freshReview(plan).then((result) => {
+      if (requests.isLatest(ticket) && signature === plan.signature) fresh(result);
+    });
   }
   return { plan, next, duplicates, wording };
 }
@@ -457,18 +473,6 @@ export function checklistShelf(state: State) {
   return { sections, totals: checklistTotals(lists) };
 }
 
-export async function submitChecklist(
-  store: Store, importKey: string, target: ListTarget, items: ListItem[], file: string,
-  reviewed?: ListReviewRevisions,
-) {
-  const kept = keptImport(importKey);
-  // The draft stays kept until the list is written, so a reload or a failure mid-write loses nothing (#931).
-  // Kept after a write, it is offered again; bringing in the same list again writes nothing.
-  const result = await bringInReviewed(store, target, items, file, reviewed);
-  if (result.ok && kept && keptUnchanged(kept, keptImport(importKey))) dropImport(importKey);
-  return result;
-}
-
 /** A reviewed list brought in as its target names it: the general list has no name. */
 export function bringInReviewed(
   store: Store, target: Pick<ListTarget, 'layer' | 'name'>, items: ListItem[], file: string,
@@ -476,12 +480,4 @@ export function bringInReviewed(
 ) {
   const name = target.layer === 'broad' ? '' : target.name;
   return bringIn(store, { layer: target.layer, name, items, file, fileDate: '' }, reviewed);
-}
-
-/** Whether the kept draft is as it was: one written while the list was brought in is newer, and stays (#931). */
-function keptUnchanged(before: Readonly<Record<string, unknown>>, now: Readonly<Record<string, unknown>> | undefined) {
-  if (!now) return false;
-  const parts = Object.keys(before);
-  const same = (part: string) => part in now && Object.is(before[part], now[part]);
-  return parts.length === Object.keys(now).length && parts.every(same);
 }

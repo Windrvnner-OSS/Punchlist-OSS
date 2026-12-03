@@ -2,7 +2,7 @@
 // A master checklist draft stays kept until its list is written, so a reload mid-write loses nothing (#931).
 import { afterEach, expect, it } from 'vitest';
 import { MemoryKeptImports } from '../../src/adapters/keptImports';
-import { listTarget, submitChecklist } from '../../src/app/checklistImport';
+import { bringInReviewed, listTarget, submitChecklist } from '../../src/app/checklistImport';
 import {
   importKey, initializeKeptImports, keepImport, keptImport, keptImportsReady, saveImport,
 } from '../../src/app/keptImports';
@@ -36,7 +36,7 @@ async function pastedApp() {
   const state = app.store.get();
   const target = listTarget(state, firmOf(state.firmList), 'technology', 'Renewables');
   const items = questions.map((text) => ({ text }));
-  const submit = () => submitChecklist(app!.store, KEY, target, items, '');
+  const submit = () => submitChecklist(KEY, () => bringInReviewed(app!.store, target, items, ''));
   return { port, draft, items, submit, store: app.store };
 }
 

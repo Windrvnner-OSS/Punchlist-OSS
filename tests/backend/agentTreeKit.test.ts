@@ -3,6 +3,7 @@
 // this person may not open is never listed or found, a blackline whose clean draft is shut goes with it, and the closed
 // folders a search matched are named without listing what is in them.
 import { it, expect } from 'vitest';
+import { ATTACHED, shownPath } from '../../src/backend/roomPath';
 import { treeKit } from '../../src/backend/agentTreeKit';
 import type { DocRecord } from '../../src/backend/documents';
 
@@ -42,4 +43,18 @@ it('names the closed folders a search matched, without listing what is in them',
 it('finds with the deal\'s own ranking, each hit with its deal', () => {
   const found = kit({}).find('permit');
   expect(found).toEqual([{ dealId: 'd1', rec: records[0] }]);
+});
+
+it('only groups drafts from the same attachment directory and shows the newest displayed path', () => {
+  const drafts = [
+    { ...rec(1, 'd1/office/file1.docx'), folder: ATTACHED, name: 'SPA v1.docx' },
+    { ...rec(2, 'd1/office/file2.docx'), folder: ATTACHED, name: 'SPA v2.docx' },
+    { ...rec(3, 'd1/laptop/file3.docx'), folder: ATTACHED, name: 'SPA v3.docx' },
+  ];
+  const tree = treeKit({
+    dealId: 'd1', records: drafts, shut: new Map(), clean: new Map(), rank: () => [],
+    where: (record) => shownPath(record, 'Attachments'),
+  });
+  expect(tree.docs[0].family).toMatchObject({ drafts: 2, newestPath: 'Attachments/SPA v2.docx' });
+  expect(tree.docs[2].family).toBeUndefined();
 });

@@ -3,6 +3,8 @@ import type Anthropic from '@anthropic-ai/sdk';
 import type { SeenTurn } from './connectorAgentKit';
 
 export interface Reply {
+  /** extra usage fields the reply reports, such as cache token counts */
+  usage?: Record<string, number>;
   status?: number;
   body?: unknown;
   stop?: string;
@@ -81,7 +83,8 @@ function messageResponse(reply: Reply) {
   const content = reply.tool ? [{ type: 'tool_use', ...reply.tool }] : [{ type: 'text', text: reply.text ?? 'ok' }];
   return json({
     id: 'msg_1', type: 'message', role: 'assistant', model: 'x', content,
-    stop_reason: reply.stop ?? (reply.tool ? 'tool_use' : 'end_turn'), usage: { input_tokens: 10, output_tokens: 2 },
+    stop_reason: reply.stop ?? (reply.tool ? 'tool_use' : 'end_turn'),
+    usage: { input_tokens: 10, output_tokens: 2, ...reply.usage },
   });
 }
 
