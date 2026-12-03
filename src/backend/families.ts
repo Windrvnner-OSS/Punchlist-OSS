@@ -141,7 +141,7 @@ function reportCadence(stem: string, dirs: string[]): string | undefined {
   return context && !titleWords(stem).match(instrumentAliases) ? title.cadence ?? context.cadence : undefined;
 }
 
-/** First calendar date of the reporting period, used for grouping and series order. */
+/** First calendar date of the reporting period, used to group drafts of the same report. */
 function reportingPeriod(date: string, cadence: string): string {
   const [year, month] = date.split('-');
   if (cadence === 'annual' || cadence === 'yearly') return `${year}-01-01`;
@@ -303,7 +303,7 @@ function periodAfterFilingDate(phrase: string, cadence: string, filingDate?: Nam
   return { ...period, start: filingDate.end + period.start, end: filingDate.end + period.end };
 }
 
-/** Use the same matched title expression for draft identity and for the core-series name. */
+/** Use the matched period in the title to identify drafts of the same report. */
 function periodInTitle(stem: string, cadence: string) {
   const phrases = stem.split(titleParts);
   const notes = filingDates(phrases);
@@ -348,9 +348,8 @@ function reportFolderLabel(folder: string, dated: NonNullable<ReturnType<typeof 
   return filingStage ? '' : label.toLowerCase();
 }
 
-/** The period and asset label of a report in a dated folder, shared by draft grouping and core series (#432). */
-export function datedReport(parts: string[], dated = dateIn(parts.at(-2) ?? '')) {
-  if (!dated) return undefined;
+/** The draft name, period and asset label of a report in a dated folder (#432). */
+function datedReport(parts: string[], dated: NonNullable<ReturnType<typeof dateIn>>) {
   const file = parts[parts.length - 1];
   const stem = file.replace(/\.[a-z0-9]{1,5}$/i, '');
   const cadence = reportCadence(stem, parts.slice(0, -1));
@@ -359,7 +358,6 @@ export function datedReport(parts: string[], dated = dateIn(parts.at(-2) ?? ''))
   const folder = parts[parts.length - 2];
   const filingPeriod = cadence === 'monthly' ? reportingPeriod(dated.date, cadence) : dated.date;
   return {
-    seriesName: title.name,
     draftName: `${title.name}${file.slice(stem.length)}`,
     period: title.period?.key ?? filingPeriod,
     label: reportFolderLabel(folder, dated, cadence),

@@ -19,8 +19,7 @@
  * Reading as little as possible:
  *   - indexing asks no model and uploads nothing. Each document is known by its path and by the words it uses most,
  *     which the document service counts on the PC;
- *   - `core.ts` works out a deal's core documents on each PC without a model or cap. Deal-specific short names are
- *     learned from paths without a model. The expectation is that core documents settle most of what is asked;
+ *   - deal-specific short names are learned from paths;
  *   - documents are described when read. A description is a summary and search terms, written once and kept;
  *   - one call is given a handful of documents, eight unless set otherwise: more than about ten and answers get worse.
  *     More documents means more calls, not bigger ones;
@@ -77,16 +76,14 @@ import type { Compare } from './sameSplit';
 import { tokens, fold, indexWords } from './words';
 import type { WordIndex } from './wordIndex';
 import { confirming, placesNamed, quoteFields } from './quoteCheck';
-import { families, type Draft } from './families';
+import { families } from './families';
 import { folderReadDeals, foldersNamed, roomPath } from './roomPath';
 import { cleanDrafts, againstOf, type Against } from './blacklines';
-import { coreSet } from './core';
 import { shortNamesIn } from './shortNames';
 import { sweep as sweepReports, ADVISOR_REPORTS, NOT_ADVISOR_REPORTS, type ReportLine } from './reports';
 import {
   ReportSweeps, knownFindings, raiseFinding, citeFinding, reportCandidates,
 } from './reportsKit';
-import { docFamilies } from './related';
 import type { ChangeList } from './convert';
 import { chatAgent, type AgentKit, type Sent, type Cited } from './agent';
 import { AI_DRAFTED, questionIdsIn, questionsForIds, responseHeader } from './qaRow';
@@ -112,7 +109,12 @@ import { retrier, type RetryOptions } from './retry';
 import { TRANSCRIPT_PREFIX, withDataRule } from './documentData';
 
 /** One thing the first pass checks. `id` is the checklist's own and must stay the same from run to run. */
-export interface ChecklistItem { id: string; text: string; /** its section and subsection headings, where its list has them: they help match it to documents (core.ts) */ heads?: string }
+export interface ChecklistItem {
+  id: string;
+  text: string;
+  /** The item's section and subsection headings, when present. */
+  heads?: string;
+}
 /**
  * What a deal is checked against. It is written by the firm and supplied from outside this code, in four layers: one
  * broad list for every deal, and one each for the deal's structure (`product`), sector and technology.
@@ -151,15 +153,10 @@ export interface AiDocs {
 export interface UsageLine { kind: string; model: string; calls: number; docs: number; sent: number; received: number }
 /**
  * One run's calls. `run` is what was run: firstPass, checkAll, responses, describe, reports (third-party reports read
- * for their issues), core (a large core choice, in the background), answer, draft, reassess, dealBrief, memo, layout,
- * issuesList.
+ * for their issues), answer, draft, reassess, dealBrief, memo, layout, issuesList.
  */
 export interface UsageEntry { run: string; dealId?: string; at: string; calls: UsageLine[] }
 export interface AiOptions {
-  /** a deal's core documents, given instead of worked out (tests that are about something else) */
-  coreFor?: (dealId: string) => string[];
-  /** the synonyms library the core set is worked out with (default: control.lists.synonyms); with no checklist, its groups stand in for items (core.ts) */
-  library?: string[][];
   /** `converse`, where the service has it, makes a chat one conversation there; `upload` and `remove` then keep its transcript at a compaction */
   service: Pick<ModelService, 'complete' | 'models'> & Partial<Pick<ModelService, 'converse' | 'upload' | 'remove' | 'outputLimit' | 'inputLimit'>>;
   docs: AiDocs; keeper: Pick<StoreKeeper, 'ensure'>; repo: Repository;
@@ -167,7 +164,7 @@ export interface AiOptions {
   announce?: (kind: 'finding', id: string) => void;
   /** what each run cost in calls, told when the run ends; a run that made no call tells nothing */
   usage?: (entry: UsageEntry) => void;
-  /** why a document outside the core set was read: called once per branch-out */
+  /** why a document was read: called once per branch-out */
   trace?: (entry: { dealId: string; reason: string; docs: string[] }) => void;
   /** The deal's checklist, in its four layers. Without it the first pass checks nothing and there are no gaps. */
   checklist?: (deal: { id: string; name: string; product: string; sector: string } & Record<string, unknown>) => Checklist | Promise<Checklist>;
@@ -237,24 +234,6 @@ export const TIMING: Timing = {
 
 /** filler words left out when a question is matched to documents (the control file's list) */
 const STOP = new Set(control.lists.searchFiller.map((w) => w.toLowerCase()));   // matched against words in lower case
-/** words never matched when the core set is worked out: both filler lists (core.ts) */
-const CORE_FILLER = new Set([...control.lists.searchFiller, ...control.lists.indexFiller].map((w) => w.toLowerCase()));
-const ASK_WORDS = new Set(control.lists.askWords.map((w) => w.toLowerCase()));
-
-/** Drafts and series each take one core place, held by their newest member. */
-function coreFamilies(docs: Draft[], library: string[][], blacklines: Iterable<string>) {
-  const standIn = new Map<string, string | null>();
-  for (const family of families(docs)) {
-    for (const draft of family.drafts.slice(1)) standIn.set(draft.docId, family.drafts[0].docId);
-  }
-  const lists = control.lists;
-  const fams = docFamilies({
-    docs, skip: new Set(blacklines), draftReplacements: standIn, library, filler: CORE_FILLER,
-    relation: lists.relationWords, instrument: lists.instrumentWords, series: lists.seriesWords, part: lists.partWords,
-  });
-  for (const series of fams.series) for (const id of series.slice(1)) standIn.set(id, series[0]);
-  return { fams, standIn };
-}
 
 /** the library's abbreviations, each with the first long name in its group: searched as their long forms too, as a deal's own short names are */
 const libraryShort: Record<string, string> = Object.fromEntries((control.lists.synonyms as string[][]).flatMap((g) => { const long = g.find((m) => /\s/.test(m) || !/^[A-Z][A-Z0-9&]*[A-Z0-9]s?$/.test(m)); return long ? g.filter((m) => m !== long && /^[A-Z][A-Z0-9&]*[A-Z0-9]s?$/.test(m)).map((m) => [m, long]) : []; }));
@@ -335,7 +314,6 @@ const isAway = (why: string | undefined) => !!why && (why.startsWith(AWAY.slice(
 /**
  * `run` names the deal's set of documents when the item was checked, `docs` are the ones it was checked against, and
  * `need` is what a gap said would settle it. A `done` line lists the checklist and the deal's documents as they were.
- * Older builds wrote a `core` line with the fast model's choice of core documents; it is no longer read (core.ts).
  * `n` puts the lines in order: each is one more than the highest this PC had read, so a later line comes later
  * whatever the clock on the PC that wrote it says.
  */
@@ -358,7 +336,6 @@ interface CheckLine extends RLine {
   /** `done` is when the round finished, the same whichever PC writes it. */
   full?: FullCheck & { round?: string; done?: string };
   heard?: Heard;
-  core?: unknown;
   /** Work this PC has taken on. The claim lapses at `until` unless renewed. */
   claim?: Claim;
   release?: { keys: string[]; pc: string };
@@ -792,18 +769,17 @@ export function nodeAi(o: AiOptions) {
   /** a short name as a search compares it: "O&M" and "PPAs" as "om" and "ppa" */
   const shortKey = (k: string) => fold(tokens(k).join(''));
   /** Short names are learned from paths, so edits to indexed words and descriptions leave the cache valid. */
-  const shorts = new Map<string, { from: string; learned: Record<string, string>; map: Map<string, string[]> }>();
+  const shorts = new Map<string, { from: string; map: Map<string, string[]> }>();
 
-  function shortNamesFor(dealId: string): Record<string, string> {
+  function shortNamesFor(dealId: string): void {
     const paths = o.docs.records(dealId).map(where);
     const from = JSON.stringify(paths);
     const cached = shorts.get(dealId);
-    if (cached?.from === from) return cached.learned;
+    if (cached?.from === from) return;
     const learned = shortNamesIn(paths);
     const entries = Object.entries({ ...learned, ...libraryShort });
     const map = new Map(entries.map(([key, value]) => [shortKey(key), kept(value)]));
-    shorts.set(dealId, { from, learned, map });
-    return learned;
+    shorts.set(dealId, { from, map });
   }
   /**
    * The words of a text as they are compared: the word index's split (`indexWords`), with the search's filler words
@@ -837,15 +813,9 @@ export function nodeAi(o: AiOptions) {
   /** the most tokens one reply from this model may hold, and one call to it may send, as the service says (limits.ts) */
   const outLimit = (model: string) => o.service.outputLimit?.(model) ?? control.limits.outputTokens;
   const inLimit = (model: string) => o.service.inputLimit?.(model) ?? control.limits.inputTokens;
-  /**
-   * The calls a search run may still make (control.limits.searchCalls): a call past them is refused, and the run returns what
-   * it has. Describing a document and
-   * choosing a deal's core documents are not part of the search (the one goes on in the background, the other is done
-   * once per deal and kept), so neither is counted.
-   */
   /** about how many tokens each of some texts adds to a request: their average, for sizing a part to the input limit (parts.ts) */
   const tokensEach = (texts: readonly string[]) => (texts.length ? Math.ceil(texts.reduce((n, t) => n + tokensOf(t), 0) / texts.length) + 4 : 0);
-  /** calls a search may still make (control.limits.searchCalls), each try counted */
+  /** The search call budget counts each try. Read-time descriptions run in the background. */
   const budget = new AsyncLocalStorage<{ left: number }>();
   /** counts one call against a search's calls; refuses it when they are spent (a search in a budget only) */
   const spend = (b: { left: number } | undefined) => {
@@ -1400,48 +1370,6 @@ export function nodeAi(o: AiOptions) {
   /** a document as a list shows it: its full path, whether it is an earlier draft (with `dealId`), then its summary, or failing that the words it uses most */
   const shown = (r: DocRecord, most = 12, dealId?: string) => { const newest = dealId ? earlier.get(dealId)?.get(r.docId) : undefined; return `${where(r)}${newest ? ` (an earlier draft; the newest is ${newest})` : ''}${r.summary ? ` — ${r.summary.replace(/\s+/g, ' ')}` : r.words?.length ? ` — words: ${r.words.slice(0, most).join(', ')}` : ''}`; };
 
-  /**
-   * The core document count shown in Overview uses matches from the checklist, document paths and indexed words,
-   * saved searches, and the synonyms library. Only the newest draft is core, and a blackline counts through its
-   * clean draft.
-   */
-  let cores = new Map<string, string[]>();
-  async function coreOf(dealId: string): Promise<string[]> {
-    const all = o.docs.records(dealId);
-    if (!all.length) return [];
-    if (o.coreFor) return o.coreFor(dealId);
-    const had = cores.get(dealId);
-    if (had) return had;
-    // a document in a folder this person may not open is never core: core documents are kept out of every choice there, so an item that names one waits for it as its own.
-    // It stays among the documents the set is worked out from, giving its place to none, so the rest of the set is the same as for a person who can open the folder.
-    let shut = new Map<string, string>(); try { shut = o.docs.shut?.(dealId, all.map((r) => r.docId)) ?? shut; } catch { /* none known */ }
-    let items: ChecklistItem[] = [];
-    try {
-      const checklist = o.checklist;
-      items = runList.get(dealId) ?? await readDealItems(o.repo, dealId)
-        ?? (checklist ? merge(await checklist({ id: dealId, name: '', product: '', sector: '' })) : []);
-    } catch {
-      // The library provides ranking hints while the checklist is unreadable. All documents remain searchable.
-    }
-    let latest = new Map<string, CheckLine>(); try { for (const l of await lines(dealId)) if (l.item && l.result) latest.set(l.item, l); } catch { /* no kept searches */ }
-    const searchesOf = (it: ChecklistItem) => { const l = latest.get(it.id); return l && l.text === it.text ? (l.trail ?? []).map((t) => t.q) : []; };
-    const input = items.map((it) => ({ id: it.id, text: it.text, ...(it.heads ? { heads: it.heads } : {}), searches: searchesOf(it) }));
-    const docs = all.map((r) => ({ docId: r.docId, path: where(r), ...(r.words ? { words: r.words } : {}), ...(r.seen ? { seen: r.seen } : {}) }));
-    const pairs = cleanOf(dealId);
-    const clean = [...pairs].filter(([, c]) => c !== false).sort();
-    const learned = shortNamesFor(dealId);
-    const library = o.library ?? (control.lists.synonyms as string[][]); const known = new Set(library.flat());
-    const groups = [...library, ...Object.entries(learned).filter(([k]) => !known.has(k)).map(([k, v]) => [k, v])];
-    const { fams, standIn } = coreFamilies(docs, groups, pairs.keys());
-    for (const [id, c] of clean) standIn.set(id, c as string | null);
-    // a blackline with no clean draft here (standalone) takes no place; one with a clean draft stands in for it above
-    for (const [id, c] of pairs) if (c === false) standIn.set(id, null);
-    for (const id of shut.keys()) standIn.set(id, null);
-    const set = coreSet({ docs, items: input, standIn, library: groups, filler: CORE_FILLER, ask: ASK_WORDS, families: fams });
-    cores.set(dealId, set.ids);
-    if (cores.size > 200) cores = new Map([...cores].slice(-100));
-    return set.ids;
-  }
   /**
    * each deal's earlier drafts, by id, with where the newest draft is: said beside them when a list is shown to the fast model.
    * One map per deal, replaced whole by each ranking, so rankings of several deals side by side keep each other's marks.
@@ -2649,7 +2577,7 @@ export function nodeAi(o: AiOptions) {
      * change, so two memos agree. The summary is facts only, as its prompt says; an empty reply is sent back once,
      * then to the thorough model, and a summary that cannot be written fails the memo (#1065).
      * The open findings are then grouped into risks, and each key risk is written up from its findings' documents;
-     * the summary says what the project is, read from the core documents.
+     * the summary describes the project from documents found by the check agent.
      */
     async memo(dealId) {
       const got = await o.repo.get('deal', dealId);
@@ -4421,7 +4349,7 @@ export function nodeAi(o: AiOptions) {
   // ── two or more PCs sharing a deal's checks: rounds (docs/architecture.md, Checks, and how PCs share them) ──────────────────────────────────────────
   //
   // A first pass or a check of everything is a round. The PC that starts it writes `opening`, prepares (the marks that
-  // need no model, the `affects` call, the core), and writes the round's pieces once (`plan`). Every PC on the deal that
+  // need no model and the `affects` call), and writes the round's pieces once (`plan`). Every PC on the deal that
   // has the work to do joins it (`member`) and works the pieces it owns: blocks of items and single findings, shared out
   // by rendezvous over the live members, worked out afresh before every batch. A PC's run returns when it owns nothing
   // undone; a watcher keeps it a member, takes over the pieces of a member that has gone, and retries its own. Whoever

@@ -413,8 +413,6 @@ const SPEC = {
       + 'items they could affect.', 10),
     sortPaths: count(150, 'Most document paths shown to the fast model in one call when it sorts out which documents '
       + 'are reports.', 10),
-    coreBest: count(100, "How many of a deal's best-ranked documents head the core set, and are described up front "
-      + '(not the pool the fast model picks from; that is limits.shortlist).', 10),
     titleWords: count(40, "How many words of a document's first page make its title in the search index. A change "
       + 'applies to documents indexed after it; those already indexed keep their title until read again.', 5),
     pagesCounted: count(2, "How many of a document's best pages its keyword rank adds up in the search index, "
@@ -562,9 +560,6 @@ whether which while who whom whose why will with within without won would wouldn
 shall hereby herein hereof hereto hereunder thereof thereto therein thereby thereunder whereas whereby pursuant including include includes included
 page pages www http https com`.split(/\s+/),
     "Filler words left out of a document's most-used words when it is indexed (lower case).", 0, 2000),
-    askWords: words(['executed', 'execution', 'copy', 'copies', 'provided', 'provide', 'confirm', 'confirmed', 'party', 'parties', 'term', 'terms', 'lender', 'lenders', 'consent', 'consents',
-      'default', 'evidence', 'required', 'requirement', 'requirements', 'satisfactory', 'relevant', 'material', 'applicable', 'full', 'force', 'effect', 'valid', 'place', 'review', 'details', 'summary', 'list', 'other'],
-      "Words checklist items use to ask for something (\"an executed copy of\"), which say nothing about what a document is: left out when an item is matched to documents for the core set (lower case).", 0, 500),
     synonyms: groups([
       ['PPA', 'power purchase agreement', 'offtake agreement', 'energy purchase agreement'],
       ['EPC', 'EPC contract', 'engineering procurement and construction contract', 'turnkey construction contract'],
@@ -625,23 +620,25 @@ page pages www http https com`.split(/\s+/),
       ['legal due diligence report', 'legal DD report'],
       ['insurance due diligence report', 'insurance report'],
     ], 'The synonyms and abbreviations library: each group names one thing. ' +
-      'A phrase matches only whole and in order; an abbreviation only as a word in capitals. ' +
-      'Used to match checklist items to documents for the core set, ' +
-      'and an abbreviation also searches as its long form.', ORDINARY, AMBIGUOUS),
+      'In a search, an abbreviation also searches as its long form.', ORDINARY, AMBIGUOUS),
     relationWords: words(['schedule', 'sch', 'sched', 'exhibit', 'exh', 'ex', 'annex', 'annexure', 'appendix', 'app', 'attachment', 'att', 'amendment', 'amend', 'amdt', 'supplement', 'supp',
       'supplemental indenture', 'side letter', 'joinder', 'waiver', 'novation', 'addendum', 'rider', 'change order', 'co', 'pco', 'variation order', 'variation', 'vo', 'signature page',
       'omnibus amendment', 'waiver and amendment', 'deed of amendment', 'deed of variation', 'amendment agreement', 'amendment and restatement agreement', 'supplemental agreement',
       'supplemental deed', 'deed of novation', 'novation agreement', 'joinder agreement'],
-      'Words that name a part of an agreement or a change to it, abbreviations included (lower case, singular): a document named with one (Schedule 3, First Amendment, Side Letter re PPA) joins its agreement in the core set and is never in a series (docs/core-families-design.md).', 1, 200),
+      'Words that name a part of an agreement or a change to it (lower case, singular), ' +
+      'used to tell agreement names from related document names in draft grouping.', 1, 200),
     instrumentWords: words(['agreement', 'contract', 'lease', 'deed', 'guarantee', 'guaranty', 'policy', 'permit', 'license', 'licence', 'bond', 'opinion', 'easement', 'mortgage', 'indenture',
       'debenture', 'charge', 'note', 'fee letter', 'letter of credit', 'confirmation', 'certificate of incorporation', 'certificate of formation', 'estoppel', 'consent', 'notice to proceed'],
-      'Words that make a document an instrument (lower case, singular): one other documents can belong to, and never a series member, so "Lease Agreement - Parcel 12" stays its own document.', 1, 200),
+      'Words that name an instrument (lower case, singular), used to distinguish instrument titles ' +
+      'from periodic record titles in draft grouping.', 1, 200),
     seriesWords: words(['report', 'minutes', 'log', 'statement', 'accounts', 'invoice', 'notice of borrowing', 'borrowing request', 'drawdown request', 'request for information', 'rfi', 'letter',
       'correspondence', 'return', 'certificate of insurance', 'newsletter', 'update', 'sheet', 'photo', 'photograph', 'drawing'],
-      'Kinds of periodic or running records (lower case, singular): only these make a series, whose newest member alone is core (monthly reports, board minutes, notices of borrowing).', 1, 200),
+      'Kinds of periodic or running records (lower case, singular), used to identify report titles ' +
+      'in draft grouping.', 1, 200),
     partWords: words(['phase', 'parcel', 'tract', 'lot', 'unit', 'site', 'block', 'wtg', 'turbine', 'holdco', 'project', 'plant', 'investor', 'title', 'register', 'account', 'pad', 'building',
       'area', 'zone', 'trade', 'landowner', 'lender', 'bank', 'spv'],
-      'Words after which a number names a part, not a period (Parcel 12, WTG 07, Phase 2): such documents are never folded into a series (lower case).', 1, 200),
+      'Words after which a number names a part (lower case), used to keep labels such as Parcel 12 and WTG 07 ' +
+      'with their reports in draft grouping.', 1, 200),
   },
   colors: {
     neutral: color('#606469', 'The cool slate gray every background, text, glass, line, shadow and document page '
