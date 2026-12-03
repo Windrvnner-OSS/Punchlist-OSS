@@ -63,7 +63,7 @@ export class AgentRun {
   /** displayed paths that match more than one readable document, ignoring case */
   private sharedPaths: Set<string> | undefined;
   /** handles included in a tool result or attachment listing */
-  private readonly listedHandles = new Set<string>();
+  readonly listedHandles = new Set<string>();
   /** formatted handles, including labels that may be left out when fitting a result */
   private readonly formattedHandles = new Set<string>();
   /**
@@ -86,6 +86,7 @@ export class AgentRun {
     if (!kit.talk) return;
     this.keepOpened(question.thread?.opened ?? []);
     for (const id of question.thread?.questions ?? []) this.questionsShown.add(id);
+    for (const handle of question.thread?.listedHandles ?? []) this.listedHandles.add(handle);
   }
 
   /**

@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { ATTACHED, roomPath } from '../../src/backend/roomPath';
+import { modelThreadSchema } from '../../src/ports/modelThread';
 import { describe, it, expect, vi } from 'vitest';
 
 const describing = vi.hoisted(() => ({
@@ -976,6 +977,41 @@ describe('the chat agent', () => {
 });
 
 describe('a kept conversation', () => {
+  it.each(['inline', 'native'] as const)('reuses an unread attachment handle on the next question in %s mode',
+    async (toolCalls) => {
+      const records = ['office', 'laptop'].map((install, index) =>
+        doc(220 + index, 'SPA.pdf', { folder: ATTACHED, rel: `d1/${install}/file.pdf` }));
+      let handle: string | undefined;
+      const s = setup((call) => {
+        if (call.files.length > 1) throw tooLong('one document per call');
+        return { text: '', sources: [] };
+      }, { d1: records }, {
+        talks: true,
+        toolCalls,
+        turn: (call, turn) => {
+          if (turn === 1) return searchFor('SPA');
+          if (turn === 2) {
+            handle = /Not opened [^\n]+Attachments\/SPA\.pdf \(id: ([^)]+)\)/.exec(call.prompt)?.[1];
+            return { text: 'One attachment remains unread.', sources: [] };
+          }
+          if (call.prompt.includes(`${handle}: Attachments/SPA.pdf`)) {
+            return { text: 'I read the other attachment. [1]', sources: [{ doc: handle, page: 1 }] };
+          }
+          return { tool: 'read', docs: [handle] };
+        },
+      });
+      const one = val(await s.ai.answer(ask('What does the SPA say?')));
+      expect(s.calls.slice(0, 2).map((call) => call.files.length)).toEqual([2, 1]);
+      expect(handle).toMatch(/^doc_/);
+      const thread = modelThreadSchema.parse(one.thread);
+      expect(thread.opened.map((doc) => doc.docId)).not.toContain(handle);
+      const reply = await s.ai.answer(ask('Now read the other attachment.', { thread }));
+      expect(s.turns.slice(2).some((call) => call.prompt.includes('which you were not given'))).toBe(false);
+      const two = val(reply);
+      expect(two.thread!.id).toBe(thread.id);
+      expect(two.sources.map((source) => source.docId)).toEqual([handle]);
+    });
+
   /** searches once, then answers; the answer names the turn it came on */
   const twoTurns = (c: Call) => (c.prompt.includes('You searched documents for “ratio”') ? { text: 'It is 1.25x.', sources: [] } : { tool: 'search', what: 'documents', query: 'ratio', notes: 'looking' });
   const reader = (c: Call) => ({
