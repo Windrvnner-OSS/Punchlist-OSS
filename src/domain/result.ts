@@ -10,14 +10,43 @@ export type Reason =
   | 'diskFull' | 'changedElsewhere' | 'linkChanged' | 'checklistUnread' | 'signedOut'
   | 'unavailable' | 'busy' | 'ambiguous';
 
+export interface StaleValues {
+  recordId: string;
+  intent: string;
+  base: string;
+  current: string;
+}
+
+/** The stored alternative as seen by a refusal guard (#1739). */
+export interface ConflictAlternative {
+  id: string;
+  by: string;
+  from: string;
+  at: string;
+  data: unknown;
+  here?: boolean;
+  deleted?: boolean;
+  held?: unknown;
+  drafts?: string[];
+}
+
+export interface VersionConflict {
+  recordId: string;
+  versions: ConflictAlternative[];
+}
+
 /** A typed outcome. Ports and commands return these instead of throwing. */
 export type Failure =
   | { kind: 'invalid'; message: string; fields?: Record<string, string> }
-  | { kind: 'conflict'; message: string; recordId?: string; expected?: number; actual?: number; reason?: Reason }
+  | {
+    kind: 'conflict'; message: string; recordId?: string; expected?: number; actual?: number; reason?: Reason;
+    stale?: StaleValues; versionConflict?: VersionConflict;
+  }
   | { kind: 'notFound'; message: string; recordId?: string }
   // a business rule said no; `versions`: it is because a choice between versions is open
   | {
     kind: 'rejected'; message: string; versions?: true; reason?: Reason;
+    stale?: StaleValues; versionConflict?: VersionConflict;
     matches?: { id: string; name: string }[];
   }
   | { kind: 'storageFull'; message: string }
@@ -28,11 +57,15 @@ export type Result<T> = { ok: true; value: T } | { ok: false; error: Failure };
 
 export const ok = <T>(value: T): Result<T> => ({ ok: true, value });
 export const fail = <T = never>(error: Failure): Result<T> => ({ ok: false, error });
-export const unavailable = (message: string) => fail({ kind: 'rejected', reason: 'unavailable', message });
+export const unavailable = (message: string) => ({
+  ok: false, error: { kind: 'rejected', reason: 'unavailable', message },
+} as const);
 export const invalid = (message: string, fields?: Record<string, string>): Failure => ({ kind: 'invalid', message, fields });
 export const rejected = (message: string): Failure => ({ kind: 'rejected', message });
 /** a write refused for versions nobody has chosen between: typed, so a caller never reads the words */
-export const versionsOpen = (message: string): Failure => ({ kind: 'rejected', message, versions: true });
+export const versionsOpen = (message: string, versionConflict: VersionConflict): Failure => ({
+  kind: 'rejected', message, versions: true, versionConflict,
+});
 /** a refusal because nobody is signed in: typed, so a caller signs in and repeats without reading the words */
 export const signedOut = (message: string): Failure => ({ kind: 'rejected', message, reason: 'signedOut' });
 export const notFound = (message: string, recordId?: string): Failure => ({ kind: 'notFound', message, recordId });

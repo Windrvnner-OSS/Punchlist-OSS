@@ -35,7 +35,7 @@ import { bucketOf } from './recordBuckets';
 import { PeerReloads } from './peerReloads';
 import {
   type State, type Message, type PageState, type Conflict,
-  initialState, FIRM, versionsWord, deleteWaits,
+  initialState, FIRM, versionsWord, deleteWaits, storedConflict,
 } from './state';
 import {
   aliveFrom, dismissedFrom, editLocal, localEditFailed, prefsFrom, removeWindow, stampWindow, updatedPrefs,
@@ -823,7 +823,7 @@ export class Store {
     const hit = touched.map((id) => s.conflicts[id]).find(Boolean);
     if (!hit) return null;
     const message = `${conflictLabel(s, hit)} has ${versionsWord(hit.versions.length).toLowerCase()}. Choose one first`;
-    return versionsOpen(message);
+    return versionsOpen(message, storedConflict(hit));
   }
 
   private startEffect(effect: NonNullable<Plan['effect']>, opId: string) {
@@ -1597,13 +1597,11 @@ export class Store {
   private conflictOf(kind: RecordKind, id: string, rev: number, versions: Version[] | undefined): Conflict | null {
     if (!versions || versions.length < 2 || !(CLASH_KINDS as readonly string[]).includes(kind)) return null;
     const schema = schemaOfKind(kind)!;
-    const read = versions.map((v) => {
-      const d = v.data ?? (v.deleted ? v.held : undefined);
+    const read = versions.map(({ data: raw, ...metadata }) => {
+      const d = raw ?? (metadata.deleted ? metadata.held : undefined);
       const r = d && typeof d === 'object' ? schema.safeParse({ ...(d as object), rev }) : null;
       const data = r?.success ? (r.data as Deal | Question | Finding | Item | ListRecord) : null;
-      const marks = { ...(v.here ? { here: true } : {}), ...(v.deleted ? { deleted: true } : {}) };
-      const drafts = v.drafts ? { drafts: v.drafts } : {};
-      return { id: v.id, by: v.by, from: v.from, at: v.at, ...marks, data, raw: v.data, ...drafts };
+      return { ...metadata, data, raw };
     });
     const first = firstReadableVersionData(read) as { dealId?: string } | null;
     return { kind: kind as Conflict['kind'], id, dealId: kind === 'deal' ? id : first?.dealId ?? '', versions: read };

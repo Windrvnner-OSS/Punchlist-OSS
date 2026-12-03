@@ -1,4 +1,5 @@
 import { initialHostActivity, type HostActivity } from './hostActivity';
+import type { VersionConflict } from '../domain/result';
 import { freshDealUi } from './dealUi';
 import { distinguishingWords, type TwinFocus } from './dealLabel';
 import type { Deal, Question, Finding, Tombstone, Member, Operation, DealId, QuestionId, FindingId, AuditEntry, Source, Folder, RecordKind, ClashKind } from '../domain/model';
@@ -79,12 +80,24 @@ export interface ConflictVersion {
   data: Question | Finding | Deal | Item | ListRecord | null;
   /** exactly what was stored, kept so that nothing is lost when a version cannot be read */
   raw: unknown;
+  /** The unparsed snapshot that accompanied a deletion (#1739). */
+  held?: unknown;
   /** of a question's version: every draft request its history held (`Version.drafts`) */
   drafts?: string[];
 }
 /** A record with versions nobody has chosen between. It belongs to that one record and to nothing else. */
 /** `dealId` is '' for the firm's list, which belongs to no deal. */
 export interface Conflict { kind: ClashKind; id: string; dealId: string; versions: ConflictVersion[] }
+
+/** Give callers the stored alternatives while the chooser uses parsed records (#1739). */
+export function storedConflict({ id, versions }: Conflict): VersionConflict {
+  return {
+    recordId: id,
+    versions: versions.map(({ data: _parsed, raw, ...metadata }) => ({
+      ...metadata, data: raw,
+    })),
+  };
+}
 
 /** `sticky`: it stays until the person closes it, or the next change is made; `stays`: the next change does not take it away either */
 export interface Toast {

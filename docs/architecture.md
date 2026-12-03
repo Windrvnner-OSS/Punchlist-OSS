@@ -237,6 +237,15 @@ workbook edits. Conversation intake waits for the submitting account’s restore
 question after it is kept on this PC. If history is unavailable, the composer keeps the question for another
 attempt. A question left without an answer by a host exit returns with Retry when its conversation is restored.
 
+A stale response replacement returns the record ID, intended text, confirmed base, and the current value compared
+by UseAsResponse or AcceptDraft. A planning guard, or the commit-time edit and delete guards, that refuses competing
+versions returns the record ID and the alternatives it saw, including stored data, deletion snapshots, draft history,
+and version markers. The alternatives retain their stored values while the chooser uses parsed records for display.
+Revision-only failures keep their existing fields. Planning refusals create no pending operation. Commit refusals
+leave the target and its audit history untouched and offer no Undo. The Store marks the pending operation as failed.
+If that write fails and the journal has no terminal state, the Store keeps the operation interrupted for Retry or
+Discard.
+
 Each folder runtime publishes an atomic view snapshot and ordered record changes over the private test bridge.
 The snapshot has a folder epoch and revision. A client repairs a revision gap with a fresh attachment.
 The host publishes record writes, successful operations, and loaded audit history together at target receipt.
