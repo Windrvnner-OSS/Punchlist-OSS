@@ -237,6 +237,32 @@ it('sweeps staged or retired parts after a later successful write', async () => 
   expect(await windowStorage(nodeFolder(root)).keptImports.read(() => {})).toEqual([choice]);
 });
 
+it('retries removing a released claim again after the next owner write', async () => {
+  let released: string | undefined;
+  let failuresLeft = 2;
+  const owner = windowStorage({
+    ...folder,
+    remove(name) {
+      if (name.startsWith('window-imports.lock-') && (!released || name === released) && failuresLeft > 0) {
+        released = name;
+        failuresLeft--;
+        throw Object.assign(new Error('The claim is busy'), { code: 'EBUSY' });
+      }
+      folder.remove(name);
+    },
+  }, []).keptImports;
+  const first = { key: 'first', part: 'choices', value: 'First' };
+  const next = { key: 'next', part: 'choices', value: 'Next' };
+  const peer = { key: 'peer', part: 'choices', value: 'Peer' };
+  expect(owner.write([first])).toBe(true);
+  expect(folder.list()).toContain(released);
+  expect(owner.write([next])).toBe(true);
+  expect(folder.list().filter((name) => name.startsWith('window-imports.lock-'))).toEqual([]);
+  const otherStore = windowStorage(nodeFolder(root), []).keptImports;
+  expect(otherStore.write([peer])).toBe(true);
+  expect(await otherStore.read(() => {})).toEqual([first, next, peer]);
+});
+
 it('merges writes from two stores that had both opened the old manifest', async () => {
   const first = windowStorage(nodeFolder(root)).keptImports;
   const second = windowStorage(nodeFolder(root)).keptImports;
@@ -308,7 +334,7 @@ it('retains an older staging file until its writer has finished', () => {
       expect(second.write([{ key: 'qa:second', part: 'choices', value: {} }])).toBe(true);
       survived = folder.read(name) === text;
     },
-  }).keptImports;
+  }, []).keptImports;
   // The second writer changed the manifest while the first was staging its own part.
   expect(first.write([{ key: 'qa:first', part: 'choices', value: {} }])).toBe(false);
   expect(survived).toBe(true);
@@ -336,14 +362,16 @@ it('leaves an older part staged by a live peer process alone', () => {
   expect(folder.read(part)).toBe('Still staging');
 });
 
-it('sweeps an abandoned temporary part left by an interrupted write', () => {
-  const orphan = 'window-import-00000000-0000-0000-0000-000000000002.data.tmp';
-  folder.write(orphan, 'An incomplete write');
-  const old = new Date(0);
-  fs.utimesSync(path.join(root, orphan), old, old);
-  expect(windowStorage(folder).keptImports.write([])).toBe(true);
-  expect(folder.read(orphan)).toBeNull();
-});
+it.each(['.tmp', '.123-00000000-0000-4000-8000-000000000003.tmp'])(
+  'sweeps an abandoned temporary part left by an interrupted write (%s)', (suffix) => {
+    const orphan = `window-import-00000000-0000-0000-0000-000000000002.data${suffix}`;
+    folder.write(orphan, 'An incomplete write');
+    const old = new Date(0);
+    fs.utimesSync(path.join(root, orphan), old, old);
+    expect(windowStorage(folder).keptImports.write([])).toBe(true);
+    expect(folder.read(orphan)).toBeNull();
+  },
+);
 
 
 it('preserves every part when a truncated manifest no longer names all of them', async () => {

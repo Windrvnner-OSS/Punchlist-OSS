@@ -254,8 +254,12 @@ describe('the Punchlist folder', () => {
     const p = pc(root);
     expect((await p.keeper.use(good)).ok).toBe(true);
     expect((await save(p.keeper.backend(), 'd1', 'Before')).ok).toBe(true);
-    fs.mkdirSync(path.join(p.local, 'settings.json.tmp'));                           // the setting's file cannot be written
-    const r = await p.keeper.use(next);
+    const writeFile = fs.writeFileSync.bind(fs);
+    const write = vi.spyOn(fs, 'writeFileSync').mockImplementation((file, ...args) => {
+      if (/settings\.json\..+\.tmp$/.test(String(file))) throw new Error('Settings working file refused');
+      writeFile(file, ...args);
+    });
+    const r = await p.keeper.use(next).finally(() => write.mockRestore());
     expect(r.ok).toBe(false); expect(p.saved()).toBe(good);
     expect(await names(p.keeper.backend())).toEqual(['Before']);
     expect((await save(p.keeper.backend(), 'd2', 'After')).ok).toBe(true);
@@ -349,7 +353,7 @@ describe('saveSharedFolder with a settings file that cannot be read (#1118)', ()
     const { local, file } = settingsIn(tmp(), text);
     expect(() => saveSharedFolder(local, '/team/Punchlist')).toThrow(/settings/i);
     expect(fs.readFileSync(file, 'utf8')).toBe(text);
-    expect(fs.existsSync(file + '.tmp')).toBe(false);
+    expect(fs.readdirSync(local)).toEqual(['settings.json']);
   });
 
   it('leaves a settings file that is locked (EBUSY) untouched and throws', () => {
