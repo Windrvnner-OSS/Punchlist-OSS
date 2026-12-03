@@ -24,9 +24,11 @@ import type { Command, Plan, PlanCtx } from './command';
 import { firstReadableVersionData } from '../domain/versions';
 import { noteWithCopies, resultsOf, schemaOfKind } from './storeRecords';
 import { settleChecklistFilter } from './checklistView';
+import { bucketOf } from './recordBuckets';
+import { PeerReloads } from './peerReloads';
 import {
   type State, type Message, type PageState, type Conflict,
-  initialState, FIRM, versionsWord, bucketOf, deleteWaits,
+  initialState, FIRM, versionsWord, deleteWaits,
 } from './state';
 import {
   aliveFrom, dismissedFrom, editLocal, localEditFailed, prefsFrom, removeWindow, stampWindow, updatedPrefs,
@@ -194,6 +196,9 @@ const opensDocument = (patch: Partial<State['ui']>) => patch.doc != null || patc
 
 export class Store {
   private state: State;
+  private readonly peerReloads: PeerReloads;
+  private peerReadStillCurrent: PeerReloads['peerReadStillCurrent'] =
+    (read, before) => this.peerReloads.peerReadStillCurrent(read, before);
   private listeners = new Map<Listener, boolean>();
   private readonly peerRender: PeerRender;
   private readonly byName: Map<string, Command<any>>;
@@ -230,14 +235,26 @@ export class Store {
     this.conversations = services.conversations ?? localConversations(services.local);
     this.byName = new Map([...commands, Undo].map((command) => [command.name, command]));
     services.ai = this.watchModel(services.ai);
-    services.repo.watch((ch) => void (ch.kind === 'sync'
-      ? this.refreshSync() : this.reloadRecord(ch.kind, ch.id, true)));
+    this.peerReloads = new PeerReloads({
+      getState: () => this.state,
+      setState: (state, peer) => this.set(state, peer),
+      read: (kind, id) => this.services.repo.get(kind, id),
+      take: (kind, value, state) => this.take(kind, value, state),
+      forgetVersions: (key) => this.versionsRead.delete(key),
+      touchCached: () => this.touchCached(),
+      refreshGaps: (dealId) => this.refreshGaps(dealId),
+      isCurrent: (read, before) => this.peerReadStillCurrent(read, before),
+    });
+    services.repo.watch((change) => {
+      if (change.kind === 'sync') void this.refreshSync();
+      else this.peerReloads.queuePeerReload(change.kind, change.id);
+    });
   }
 
   planContext = (opId: string): PlanCtx => planContextOf(this.services, this.state.user, opId, this.commands);
   // ---- state access -------------------------------------------------------
   get(): State { return this.state; }
-  /** Only view renders opt in; indexing and kept text still see each peer change (#359). */
+  /** Only view renders opt in; indexing and kept text still see each peer batch (#359). */
   subscribe(fn: Listener, options: { peerFrame?: boolean } = {}): () => void {
     this.listeners.set(fn, !!options.peerFrame);
     return () => {
@@ -1844,30 +1861,10 @@ export class Store {
   settled(opId: string): Promise<void> { return this.effects.get(opId) ?? Promise.resolve(); }
   retryDeal(dealId: string) { this.set({ ...this.state, dealLoad: { ...this.state.dealLoad, [dealId]: undefined as any } }); return this.loadDeal(dealId); }
 
-  /** Read one record again; false when it could not be read. */
-  private async reloadRecord(kind: RecordKind, id: string, peer = false): Promise<boolean> {
-    let r: Result<Loaded | null>;
-    try {
-      // Apply a peer's read in the same turn as before so adjacent versions can be shown to the editor.
-      r = await this.services.repo.get(kind, id);
-    } catch {
-      return false;
-    }
-    if (!r.ok) return false;
-    const s = { ...this.state, deals: { ...this.state.deals }, questions: { ...this.state.questions }, findings: { ...this.state.findings }, tombstones: { ...this.state.tombstones }, items: { ...this.state.items }, firmList: { ...this.state.firmList }, members: { ...this.state.members }, conflicts: { ...this.state.conflicts } };
-    const bucket = bucketOf(s, kind);
-    if (!bucket) return true;
-    if (!r.value) { delete bucket[id]; this.versionsRead.delete(`${kind}/${id}`); if (kind !== 'tombstone') delete s.conflicts[id]; }
-    else this.take(kind, r.value, s);
-    this.set(s, peer && this.findingListRender(kind));
-    if (kind === 'finding') this.touchCached();                  // the backend's agents just read documents to write this
-    if (kind === 'finding') { const f = (r.value && bucket[id]) as Finding | undefined; const dealId: string | undefined = f?.dealId ?? (this.state.ui.route as any).dealId; if (dealId && this.state.dealLoad[dealId] === 'loaded') void this.refreshGaps(dealId); }
-    return true;
+  private reloadRecord(kind: RecordKind, id: string): Promise<boolean> {
+    return this.peerReloads.reloadRecord(kind, id);
   }
-  /** Only the read-only Findings list may skip intermediate peer renders (#359); editors see every revision. */
-  private findingListRender(kind: RecordKind): boolean {
-    return kind === 'finding' && this.state.ui.route.name === 'deal';
-  }
+
   /** Read these records again; false when any could not be read. */
   private async reloadTargets(ids: string[]): Promise<boolean> {
     let all = true;
@@ -2007,6 +2004,8 @@ export class Store {
   async refreshSync() {
     const n = ++this.syncSeq;
     const r = this.services.repo.sync && await settleResult(() => this.services.repo.sync!());
+    // Explicit sync callers also see the record changes announced by that sync.
+    if (this.peerReloads.pending) await this.peerReloads.pending;
     if (!r || n !== this.syncSeq || !r.ok) return;
     const note = r.value.self.note; const had = this.state.sync?.self.note;
     this.set({ ...this.state, sync: r.value });

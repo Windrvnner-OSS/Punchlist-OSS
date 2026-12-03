@@ -31,7 +31,7 @@ entry is removed with `node scripts/check-pane-of-glass.mjs --lower`.
 - The queue position in conflict and resolve screens when the open item is no longer in the queue.
 - Selection and cursor when the selected row is filtered out of the list (qa.tsx).
 - A hash change from another window while the Store has no `location` (Node): no throw.
-- Peer re-render batching (#359) still lands one render per frame after the scheduler moves.
+- Peer updates publish once per batch. Editors see each batch and the read-only Findings list can share a frame (#359).
 
 ## Tasks
 
