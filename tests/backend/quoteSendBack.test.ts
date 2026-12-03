@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
 import { cutOff, tooLong } from '../../src/backend/limits';
-import { ask, deal, doc, finding, itemsIn, setup, val, type Call } from './reviewKit';
+import { affectedAs, ask, deal, doc, finding, itemsIn, setup, val, type Call } from './reviewKit';
 
 const CREDIT = doc(1, 'Credit Agreement.docx', { summary: 'Credit margin and maturity.', keywords: ['margin'] });
 const exhibits = Array.from({ length: 199 }, (_, index) => doc(index + 2, `Data Room Exhibit ${index + 1}.pdf`));
@@ -84,6 +84,37 @@ it('sends back satisfied places and findings at checklist scale', async () => {
   expect(agentCorrections.flatMap(({ prompt }) => prompt.match(/c\d+: Source 1/g) ?? [])).toHaveLength(2_000);
   expect(val(await s.ai.checklist('d1')).filter((row) => row.result === 'satisfied')).toHaveLength(1_000);
 }, 120_000);
+
+it('records the readable checklist reply for a named arrival after correction fails', async () => {
+  const arrival = doc(201, 'Credit Agreement Amendment.docx');
+  const recs = { d1: [CREDIT] };
+  const item = { id: 'c1', text: 'The credit agreement states the interest rate' };
+  const s = setup((call) => {
+    const recheck = recs.d1.includes(arrival);
+    if (recheck && call.model === 'fast') {
+      return { items: itemsIn(call).map(({ tag }) => ({ id: tag, result: 'more' })) };
+    }
+    if (recheck && (call.model === 'thorough' || call.prompt.includes('This is a second look'))) {
+      throw new Error('The check failed');
+    }
+    const where = recheck ? [{ ...source(invented), doc: arrival.docId }] : [source(exact)];
+    return { items: itemsIn(call).map(({ tag }) => ({ id: tag, result: 'ok', where })) };
+  }, recs, {
+    checklist: () => ({ broad: [item], product: [], sector: [] }),
+    affects: (call) => affectedAs(call, 'C1 N1'),
+    pageText,
+  });
+  await deal(s.repo);
+  val(await s.ai.firstPass('d1'));
+  recs.d1.push(arrival);
+  val(await s.ai.firstPass('d1'));
+  const [row] = val(await s.ai.checklist('d1'));
+  expect(row, row?.why).toMatchObject({
+    id: item.id,
+    result: 'satisfied',
+    sources: [{ docId: arrival.docId, quote: invented, quoteUnconfirmed: true }],
+  });
+});
 
 it.each(['search', 'folder'] as const)('%s sends back the helper reply once', async (site) => {
   const calls: Call[] = [];
