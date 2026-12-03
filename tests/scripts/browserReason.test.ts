@@ -15,6 +15,12 @@ describe('a browser suite that ends without a summary', () => {
     expect(reason).toBe('exit 0; server up; last lines: PASS boots | last words');
   });
 
+  it('keeps the uncaught error above the stack trace and Node footer', () => {
+    const error = 'page.waitForFunction: Timeout 45000ms exceeded.';
+    const out = ['PASS boots', error, '    at waitCount (docfind.spec.mjs:23)', '}', 'Node.js v22.23.5'].join('\n');
+    expect(noResultReason(1, null, out, true)).toContain(error);
+  });
+
   it('names a kill by signal and a lost server', () => {
     expect(noResultReason(null, 'SIGKILL', 'step 1\n', false)).toBe('signal SIGKILL; server down; last lines: step 1');
   });
