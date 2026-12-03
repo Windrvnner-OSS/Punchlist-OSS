@@ -12,6 +12,7 @@ import { Icon } from './icons';
 import { ChoiceCheck } from './moreMenu';
 import { Ref } from './ref';
 import { byDocument, citedPassages, fewDocuments } from '../app/citations';
+import { AbsentText } from './quoteMarks';
 import { DocName } from './docName';
 import { FindingsHead } from './findingsHead';
 import { NO_WORKSTREAM, workstreamChoices } from '../domain/order';
@@ -54,7 +55,8 @@ export function Cited({ text, sources, onOpen, whole, onMore }: { text: string; 
   // text that came with sources but no markers (an answer saved as a finding) is supported by all of them, as the answer was
   if (whole && sources.length) return <Ref text={text} sources={sources} onOpen={onOpen ? () => onOpen(sources[0]) : undefined} onMore={onMore} />;
   // a marker supports the sentence before it (domain/cite.ts); that sentence is the phrase you hover
-  return <>{citedPassages(text, sources).map(({ text: phrase, sources: cited }, i) => {
+  return <>{citedPassages(text, sources).map(({ text: phrase, sources: cited, absent }, i) => {
+    if (absent) return <AbsentText key={i} text={phrase} />;
     if (!cited.length) return <span key={i}>{phrase}</span>;
     return <Ref key={i} text={phrase} sources={cited}
       onOpen={onOpen ? () => onOpen(cited[0]) : undefined} onMore={onMore} />;

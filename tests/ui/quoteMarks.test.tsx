@@ -1,0 +1,45 @@
+// @vitest-environment jsdom
+import { describe, it, expect } from 'vitest';
+import { render } from 'preact';
+import './keptTextSession';
+import type { Store } from '../../src/app/store';
+import { realTime } from '../../src/app/storeTime';
+import { StoreContext } from '../../src/ui/hooks';
+import { Cited } from '../../src/ui/findings';
+
+const store = { ...realTime, get: () => ({ cached: {} }), subscribe: () => () => {} } as unknown as Store;
+const source = (quoteUnconfirmed?: true) => ({
+  doc: 'Facility.docx',
+  loc: 'p. 3',
+  docId: 'doc_facility',
+  quote: 'The margin is 3.5%.',
+  ...(quoteUnconfirmed ? { quoteUnconfirmed } : {}),
+});
+const shown = (text: string, sources: ReturnType<typeof source>[]) => {
+  const host = document.createElement('div');
+  render(<StoreContext.Provider value={store}><Cited text={text} sources={sources} /></StoreContext.Provider>, host);
+  return host;
+};
+
+describe('the quote marks', () => {
+  it('marks a source whose quote is unconfirmed in the popover', () => {
+    expect(shown('The margin is 3.5%. [1]', [source(true)]).querySelectorAll('.pop .qmark')).toHaveLength(1);
+  });
+  it('shows no mark on a source whose quote is confirmed or not checked', () => {
+    expect(shown('The margin is 3.5%. [1]', [source()]).querySelector('.qmark')).toBeNull();
+  });
+  it('shows an absent sentence as plain words, without the label, in the absent style', () => {
+    const host = shown('The reset date is unknown. [absent]', [source()]);
+    const words = host.querySelector('.absent');
+    expect(words?.textContent).toBe('The reset date is unknown.');
+    expect(host.textContent).not.toContain('[absent]');
+    expect(host.querySelector('.ref')).toBeNull();
+    expect(words?.getAttribute('tabindex')).toBe('0');
+    expect(words?.getAttribute('aria-label')).toBe('The reset date is unknown. Not found in the documents read');
+  });
+});
+
+it('marks the document when its second citation has an unconfirmed quote', () => {
+  const host = shown('The margin changed. [1] [2]', [source(), { ...source(true), loc: 'p. 4' }]);
+  expect(host.querySelectorAll('.pop .qmark')).toHaveLength(1);
+});

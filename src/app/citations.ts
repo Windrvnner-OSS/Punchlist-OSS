@@ -14,6 +14,8 @@ export { pageOf };
 export function citedPassages(text: string, sources: Source[]) {
   return splitCited(text, sources.length).map((part) => ({
     text: part.text,
+    /** a sentence labelled absent: the documents do not support it, so it cites nothing */
+    ...(part.absent ? { absent: true as const } : {}),
     sources: part.refs.map((number) => sources[number - 1]).filter(Boolean),
   }));
 }
@@ -31,6 +33,8 @@ export interface DocumentSources {
   places: string;
   /** the first citation's quote as stored, for a pop's excerpt; none when that citation has no text in its quote */
   excerpt?: string;
+  /** a citation's quote could not be confirmed in the document (`Source.quoteUnconfirmed`) */
+  unconfirmed?: true;
   /** every citation of the document, in order */
   items: Source[];
   /** the first citation of each place, an unplaced one included, in order */
@@ -60,6 +64,7 @@ export function byDocument(sources: Source[]): DocumentSources[] {
     group.places = [...new Set(group.items.map((x) => x.loc).filter(Boolean))].join(', ');
     group.pages = firstOfEach(group.items, (x) => x.loc);
     group.excerpt = group.doc.quote?.trim() ? group.doc.quote : undefined;
+    if (group.items.some((source) => source.quoteUnconfirmed)) group.unconfirmed = true;
   }
   return [...out.values()];
 }

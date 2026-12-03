@@ -51,6 +51,10 @@ describe('the finding editor', () => {
     });
     return { box: host.querySelector('#fe-body') as HTMLElement };
   };
+  it('edits the words of an absent sentence without showing its marker', async () => {
+    const { box } = await mount('Date unknown. [absent] Rate agreed. [1]', [source('Report.pdf')]);
+    expect(editorText(box)).toBe('Date unknown. Rate agreed. [1]');
+  });
   const capturePaste = (box: HTMLElement, types: Record<string, string>) => {
     const inserted = document.createElement('div');
     const exec = vi.fn((_operation: string, _ui: boolean, value: string) => {

@@ -67,6 +67,12 @@ a.flagrow{text-decoration:none;color:inherit}
 /* cached mark: a document loaded in the user's store right now */
 .cmark{display:inline-block;flex:none;width:6px;height:6px;margin-left:7px;border-radius:50%;background:var(--accent);vertical-align:1.5px;position:relative}
 .cmark::after{content:'';position:absolute;inset:-7px}
+.qmark{
+  display:inline-block;flex:none;box-sizing:border-box;width:7px;height:7px;margin-left:7px;
+  border-radius:50%;border:1.5px solid var(--ink-3);vertical-align:1.5px;position:relative
+}
+.qmark::after{content:'';position:absolute;inset:-7px}
+.absent{color:var(--ink-3)}
 
 /* file names: one line everywhere; when there is no room the middle is shortened and the start and the end (version, extension) stay */
 .docnm{display:inline-flex;flex:0 1 auto;min-width:0;max-width:100%;white-space:pre;unicode-bidi:isolate}

@@ -14,6 +14,7 @@ const GAP = 14;
 import { docKey, type Source } from '../domain/model';
 import { popDocuments, type DocumentSources } from '../app/citations';
 import { CachedMark } from './cached';
+import { UnconfirmedMark } from './quoteMarks';
 import { DocName } from './docName';
 import { showTip, hideTip } from './tip';
 
@@ -31,6 +32,7 @@ function SourceRow({ group }: { group: DocumentSources }) {
           <span class="loc" onMouseEnter={fullPlaces} onMouseLeave={hidePlaces}> · {group.places}</span>
         )}
         <CachedMark doc={group.doc} />
+        {group.unconfirmed && <UnconfirmedMark />}
       </i>
       {group.excerpt && <span class="pquote">{group.excerpt}</span>}
     </>
