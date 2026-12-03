@@ -93,7 +93,7 @@ import {
   citesUnsent, docHandle, docsUnusable, idsNotGiven, namesOnlyShown, notGivenNote, recordIdsIn, sentAs, unknownIds,
   unknownInPairs, unknownValuesReason, unshownIdsReason, unshownPairsReason,
 } from './recordIds';
-import { batchesOf, splitBatch } from './agentBatches';
+import { readReassessment, readReassessmentRound, type ReadAgain } from './reassessReads';
 import type { DealDoc, FolderFound, Looked, QuestionRecord, Unusable } from './agentKit';
 import { checkBatch, checkLine, findDocuments, FIND_FOR, type BatchResult } from './agentCheck';
 import { checkAgent } from './agentCheckLoop';
@@ -526,11 +526,8 @@ function mergedText(reply: { text?: unknown } | null): string {
   return prose(reply?.text)[0] ?? '';
 }
 
-/** what is wrong with a reply, as the send-back says it: fixed, or told from the reply (#1665) */
-type WrongWith = string | ((reply: Record<string, unknown>) => string);
-
 function readCorrection(
-  prompt: string, reply: Record<string, unknown> | null, again: { wrong: WrongWith },
+  prompt: string, reply: Record<string, unknown> | null, again: Pick<ReadAgain, 'wrong'>,
 ): string {
   if (!reply) return prompt;
   const previous = JSON.stringify(reply);
@@ -1877,47 +1874,16 @@ export function nodeAi(o: AiOptions) {
     const left = recordsFor(dealId, found, Infinity).filter((r) => !sentIds.has(r.docId));
     return [{ dealId, recs, left: left.map((r) => r.docId) }];
   }
-  /** A listed pair occupies one unit at the position of its first listed document. */
-  function reassessmentBatches(dealId: string, docs: DealDoc[], batchWidth: number) {
-    const clean = cleanDraftsOf(dealId);
-    const blacklineFor = new Map<string, DealDoc>();
-    for (const doc of docs) {
-      const companion = clean.get(doc.rec.docId);
-      if (companion && !blacklineFor.has(companion.docId)) blacklineFor.set(companion.docId, doc);
-    }
-    const units = new Set(docs.map((doc) => blacklineFor.get(doc.rec.docId) ?? doc));
-    return batchesOf([...units], () => clean, batchWidth);
-  }
-
-  /** Retry a refused reassessment on its leading half, keeping a blackline with its clean draft. */
-  function halveReassessment(sent: Sent[]): boolean {
-    const [batch] = reassessmentBatches(sent[0].dealId, sent, Infinity);
-    const [half] = splitBatch(batch);
-    if (!half || half.recs.length >= sent.length) return false;
-    sent.splice(0, sent.length, ...half.recs);
-    return true;
-  }
-
-  /** what an answer's read asks with, and the model it is on: one that escalates changes `using` and `canRetry` */
-  type ReadAgain = {
-    escalate: string; usable: (reply: Record<string, unknown>) => boolean; wrong: WrongWith; shown?: string[];
-    gone?: { dealId: string; docId: string }[];
-  };
+  /** what an answer's read asks with, and the model it is on */
   type ReadAsking = {
     kind: string; ask: string; shape: string; keys: string[]; deals: string[]; again?: ReadAgain;
     unusable: Unusable; using: string; canRetry: boolean;
   };
-  /** A refused reassessment retries on less evidence in the same round. */
-  async function readRound(sent: Sent[], round: number, asking: ReadAsking):
-    Promise<Result<Record<string, unknown> | null>> {
-    for (;;) {
-      try {
-        return await readRoundOnce(sent, round, asking);
-      } catch (e) {
-        if (asking.kind !== 'reassess' || !isTooLong(e)) throw e;
-        if (!halveReassessment(sent)) return failure(e, 'The documents could not be read');
-      }
-    }
+  function readRound(sent: Sent[], round: number, asking: ReadAsking) {
+    const readOnce = () => readRoundOnce(sent, round, asking);
+    return asking.kind === 'reassess'
+      ? readReassessmentRound(sent, readOnce, cleanDraftsOf, failure)
+      : readOnce();
   }
   /**
    * One round of an answer's read: `sent` is sent and the question asked. A request refused as too long lists fewer
@@ -2547,15 +2513,6 @@ export function nodeAi(o: AiOptions) {
         return failure(e, `${SERVICE} did not answer`);
       }
       const said = await respondedOn(i.dealId, i.findingId);
-      const askFor = (body: string, sources: string) =>
-        'Reassess this finding against the documents as they stand now.\n'
-        + `Title: ${f.title}\nAs written: ${body}${sources}${responsesText(said)}`;
-      // a reply that names a question id it was not shown is a failed reply, asked again (#1105)
-      const shown = said.map((q) => q.id);
-      const usable = (reply: Record<string, unknown>) =>
-        reassessedParas(reply).length > 0 && !overTarget(reassessedParas(reply));
-      const wrong = `"body" has no paragraphs in it, or is over ${MODEL_TEXT_MAX.toLocaleString('en-US')} characters`;
-      const again = { escalate: m.thorough, usable, wrong, shown };
       let page: DealDoc[];
       try {
         page = await reassessPage(i.dealId, { ...f, id: i.findingId }, m.fast);
@@ -2566,7 +2523,15 @@ export function nodeAi(o: AiOptions) {
         const message = 'None of this finding’s documents are indexed, and the agent found no others to read';
         return fail({ kind: 'failed', message });
       }
-      const r = await readReassessment(i.dealId, page, m.standard, f.body.join(' '), askFor, again);
+      const r = await readReassessment({
+        dealId: i.dealId, page, title: f.title, original: f.body.join(' '),
+        responses: responsesText(said), escalate: m.thorough, shown: said.map((q) => q.id),
+      }, {
+        clean: cleanDraftsOf(i.dealId), width,
+        read: (prompt, shape, again, batch) =>
+          read('reassess', [i.dealId], m.standard, prompt, '', {}, shape, again, batch),
+        fitConfirmed: (text, cited, sent) => fitConfirmed(text, cited, sent, false, true),
+      });
       if (!r.ok) return r;
       const { text, sources, sent } = r.value;
       // a finding stays as written unless one of this deal's own documents bears it out
@@ -3288,52 +3253,6 @@ export function nodeAi(o: AiOptions) {
     const said = typeof reply?.stands === 'boolean' ? reply.stands : ['true', 'yes'].includes(word(reply?.stands)) ? true : ['false', 'no'].includes(word(reply?.stands)) ? false : null;
     return said === null ? null : { stands: said };
   }
-  const reassessedParas = (reply: Record<string, unknown>) => prose(reply.body)
-    .flatMap((p) => p.split(/\n\s*\n/)).filter((p) => p.trim());
-
-  function reassessmentSources(sources: Source[]): string {
-    if (!sources.length) return '';
-    const listed = sources.map((source, index) => {
-      const quote = source.quote ? ` — ${source.quote}` : '';
-      return `[${index + 1}] ${source.docId}: ${source.doc}, ${source.loc}${quote}`;
-    });
-    return `\nSources for the text above (cite by document id):\n${listed.join('\n')}`;
-  }
-
-  /** Each explicit page revises the preceding reply. Only attachments actually sent may support it. */
-  async function readReassessment(
-    dealId: string, page: DealDoc[], model: string, original: string,
-    askFor: (body: string, sources: string) => string, again: ReadAgain,
-  ): Promise<Result<{ text: string; sources: Source[]; sent: Sent[] }>> {
-    const shape = '{"body": ["one paragraph per string, with [n] markers"], "sources": [...]}';
-    const queue = reassessmentBatches(dealId, page, width).map((batch) => batch.recs);
-    const earlier = new Map<string, Sent>();
-    let carried: { text: string; sources: Source[] } = { text: original, sources: [] };
-    for (let batch = queue.shift(); batch; batch = queue.shift()) {
-      const sources = reassessmentSources(carried.sources);
-      const body = carried.text.split(PARAGRAPH_SEAM).join('\n\n');
-      const gone = [...earlier.keys()].map((docId) => ({ dealId, docId }));
-      const r = await read(
-        'reassess', [dealId], model, askFor(body, sources), '', {}, shape, { ...again, gone }, batch,
-      );
-      if (!r.ok) return r;
-      const { reply, sent } = r.value;
-      if (!again.usable(reply)) return fail({ kind: 'failed', message: UNREAD_REPLY });
-      const sentIds = new Set(sent.map(({ rec }) => rec.docId));
-      const remaining = batch.filter(({ rec }) => !sentIds.has(rec.docId));
-      if (remaining.length === batch.length) {
-        return fail({ kind: 'failed', message: 'The documents for this could not be opened on this PC' });
-      }
-      if (remaining.length) queue.unshift(remaining);
-      sent.forEach((attachment) => {
-        earlier.set(attachment.rec.docId, attachment);
-      });
-      const text = reassessedParas(reply).join(PARAGRAPH_SEAM);
-      carried = await fitConfirmed(text, reply.sources as Cited[], [...earlier.values()], false, true);
-    }
-    return ok({ ...carried, sent: [...earlier.values()] });
-  }
-
   /**
    * The documents a reassessment reads: what the finding cites, then what the check agent chose to read for it.
    * Nothing is picked by shared words (#1442). An agent that fails adds nothing; an unreachable service throws.
