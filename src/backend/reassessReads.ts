@@ -19,7 +19,7 @@ export type ReadAgain = {
   wrong: string | ((reply: Record<string, unknown>) => string | Promise<string>);
   shown?: string[];
   cited?: (reply: Record<string, unknown>) => string[];
-  complete?: (original: Record<string, unknown>, corrected: Record<string, unknown>) => boolean;
+  complete?: (original: Record<string, unknown>, corrected: Record<string, unknown>) => boolean | Promise<boolean>;
   earlier?: Sent[];
 };
 

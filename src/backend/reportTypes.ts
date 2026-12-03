@@ -53,7 +53,7 @@ export interface SendBack {
   usable: (reply: Record<string, unknown> | null) => boolean | Promise<boolean>;
   wrong: string;
   citations?: CitationCheck;
-  complete?: (original: Record<string, unknown>, corrected: Record<string, unknown>) => boolean;
+  complete?: (original: Record<string, unknown>, corrected: Record<string, unknown>) => boolean | Promise<boolean>;
 }
 
 /** a finding on the deal, as a report's issues are compared with it */

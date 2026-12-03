@@ -1812,7 +1812,7 @@ export function nodeAi(o: AiOptions) {
       if (reply && corrected && checked?.problem && checked.usable && readable && citations
         && (
           ((ask.kind === 'search' || ask.kind === 'folder') && corrected.text === '')
-          || complete?.(reply, corrected) === false
+          || (await complete?.(reply, corrected)) === false
           || !await usableCitationCorrection(corrected, usable, citations)
         )) {
         return reply;
@@ -1927,7 +1927,8 @@ export function nodeAi(o: AiOptions) {
       .catch((error) => readCorrectionLimit(error, quoteProblem));
     const usableCorrection = async (candidate: Record<string, unknown>) => await again.usable(candidate)
       && (!quoteProblem || (
-        (!reply || again.complete?.(reply, candidate) !== false) && supportsCitationCorrection(kind, candidate, sent)
+        (!reply || (await again.complete?.(reply, candidate)) !== false)
+        && supportsCitationCorrection(kind, candidate, sent)
       ));
     const correctedUsable = corrected && await usableCorrection(corrected);
     if (corrected && correctedUsable && (!problem || !(await problem(corrected)))) return corrected;

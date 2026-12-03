@@ -330,7 +330,10 @@ it.each(['no issues list', 'no supported issue', 'no issue body'] as const)(
   },
 );
 
-it('sends back both written and covered issues from a report before filing them', async () => {
+it.each([
+  ['retained', 120],
+  ['dropped', 1],
+] as const)('sends back written and covered report issues with a covered row %s', async (coveredRow, count) => {
   const report = doc(201, 'Independent Engineer Report.pdf');
   const calls: Call[] = [];
   const cite = (quote: string) => [{ doc: report.docId, page: 1, quote }];
@@ -343,14 +346,17 @@ it('sends back both written and covered issues from a report before filing them'
     }
     calls.push(call);
     const first = calls.length === 1;
-    const issues = Array.from({ length: 120 }, (_, index) => ({
+    const issues = Array.from({ length: count }, (_, index) => ({
       title: `Unresolved consent for parcel ${index + 1}`,
       body: [first ? bad : good],
       sources: cite(first ? '' : exact),
     }));
-    return JSON.stringify({ advisor: 'Independent engineer', issues: [
-      ...issues, { covered: 'f_1', sources: [...cite(''), { doc: report.docId, page: 999, quote: exact }] },
-    ] });
+    const covered = coveredRow === 'retained'
+      ? [{ covered: 'f_1', sources: [...cite(''), { doc: report.docId, page: 999, quote: exact }] }]
+      : (first ? [3, 30] : [3]).map((page) => ({
+        covered: 'f_1', sources: [{ doc: report.docId, page, quote: exact }],
+      }));
+    return JSON.stringify({ advisor: 'Independent engineer', issues: [...issues, ...covered] });
   };
   await deal(s.repo);
   await finding(s.repo, 'f_1', 'Existing construction permit issue', {
@@ -360,11 +366,19 @@ it('sends back both written and covered issues from a report before filing them'
   await s.ai.settled();
   expect(calls).toHaveLength(2);
   expect(calls[1].prompt).toMatch(firstSentence);
+  const rows = val(await s.repo.list('finding', 'd1'));
+  const existing = rows.find((row) => (row.envelope.data as { id: string }).id === 'f_1');
+  if (coveredRow === 'dropped') {
+    expect(existing?.envelope.data).toMatchObject({ sources: [
+      { loc: 'p. 1', quote: exact },
+      { loc: 'p. 3', quote: exact },
+      { loc: 'p. 30', quote: exact },
+    ] });
+    return;
+  }
   expect(calls[1].prompt).toContain('Issue 121: Source 1');
   expect(calls[1].prompt).toContain('Source 2 needs a valid document and page or cell.');
-  const rows = val(await s.repo.list('finding', 'd1'));
-  expect(rows.filter((row) => (row.envelope.data as { body: string[] }).body[0] === good)).toHaveLength(120);
-  const existing = rows.find((row) => (row.envelope.data as { id: string }).id === 'f_1');
+  expect(rows.filter((row) => (row.envelope.data as { body: string[] }).body[0] === good)).toHaveLength(count);
   expect(existing?.envelope.data).toMatchObject({ sources: [{ quote: exact }, { quoteUnconfirmed: true }] });
 });
 

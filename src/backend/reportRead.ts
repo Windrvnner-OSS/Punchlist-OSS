@@ -178,6 +178,12 @@ class ReportRead {
     this.issues.push(own ? { title: f.title, finding: f.id } : { title: f.title, covered: f.id });
   }
 
+  /** A written issue needs text and a page of the report a person can open. */
+  async fitWritten(row: Record<string, unknown>, body: string) {
+    const fitted = await this.k.fit(body, row.sources as Cited[], this.s.sent);
+    return fitted.text && fitted.sources.length ? fitted : null;
+  }
+
   /** a new issue: a finding of its own */
   async raise(
     row: Record<string, unknown>,
@@ -185,9 +191,11 @@ class ReportRead {
     known: Known[],
   ): Promise<boolean> {
     const k = this.k;
-    const fitted = await k.fit(body, row.sources as Cited[], this.s.sent);
-    // an issue stands on a page of the report a person can open, as any finding does
-    if (!fitted.text || !fitted.sources.length) { this.unplaced++; return true; }
+    const fitted = await this.fitWritten(row, body);
+    if (!fitted) {
+      this.unplaced++;
+      return true;
+    }
     // every issue is its own finding, with a plain unique id: two of one title never meet
     const id = k.newId();
     const issue: Issue = {
@@ -250,20 +258,25 @@ export const knownUnusable = (known: Known[], keys: string[]) => (text: string) 
   return unknownValuesReason(named, ids);
 };
 
-/** A citation correction must return at least as many distinct usable issues as the readable report reply. */
+/** Each linked row can add its own citations. Repeated written text counts once. */
+async function usableIssueCount(r: ReportRead, known: Known[], reply: Record<string, unknown>) {
+  let linked = 0;
+  const written = new Set<string>();
+  for (const row of listOf(reply.issues).filter(isObject)) {
+    const issue = r.issueOf(row, known);
+    if (issue.kind === 'still' || issue.kind === 'covered') {
+      linked++;
+    } else if (issue.kind === 'written' && await r.fitWritten(row, issue.body)) {
+      written.add(JSON.stringify([issue.title, issue.body]));
+    }
+  }
+  return linked + written.size;
+}
+
+/** A citation correction must return at least as many usable issues as the readable report reply. */
 function completeIssues(r: ReportRead, known: Known[]) {
-  return (original: Record<string, unknown>, corrected: Record<string, unknown>): boolean => {
-    const count = (reply: Record<string, unknown>) => new Set(listOf(reply.issues).filter(isObject).flatMap((row) => {
-      const issue = r.issueOf(row, known);
-      switch (issue.kind) {
-        case 'written': return [JSON.stringify([issue.title, issue.body])];
-        case 'still': return [issue.id];
-        case 'covered': return [issue.finding.id];
-        default: return [];
-      }
-    })).size;
-    return count(corrected) >= count(original);
-  };
+  return async (original: Record<string, unknown>, corrected: Record<string, unknown>): Promise<boolean> =>
+    (await usableIssueCount(r, known, corrected)) >= (await usableIssueCount(r, known, original));
 }
 
 /** the report's issues from the model in one call; a reply cut off at the length limit comes back with `cut` */

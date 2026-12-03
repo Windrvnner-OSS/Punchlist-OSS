@@ -8,11 +8,13 @@ it.each([
   [2, 'hollow'],
   [2, 'duplicate issue'],
   [2, 'title without body'],
+  [2, 'unopenable page'],
   [2, 'complete'],
   [120, 'partial'],
   [120, 'hollow'],
   [120, 'duplicate issue'],
   [120, 'title without body'],
+  [120, 'unopenable page'],
   [120, 'complete'],
 ] as const)('report with %i issues handles a citation correction with %s content', async (count, correction) => {
   const report = doc(201, 'Independent Engineer Report.pdf');
@@ -20,7 +22,7 @@ it.each([
   const issues = Array.from({ length: count }, (_, index) => ({
     title: `Unresolved consent for parcel ${index + 1}`,
     body: [`The independent engineer flagged an unresolved consent for parcel ${index + 1}. [1]`],
-    sources: [{ doc: report.docId, page: 1, ...(index ? { quote: exact } : {}) }],
+    sources: [{ doc: report.docId, page: index ? 2 : 1, ...(index ? { quote: exact } : {}) }],
   }));
   const corrected = {
     ...issues[0],
@@ -42,6 +44,11 @@ it.each([
       hollow: [corrected, { sources: issues[1].sources }, ...issues.slice(2)],
       'duplicate issue': [corrected, corrected, ...issues.slice(2)],
       'title without body': [corrected, { ...issues[1], body: undefined }, ...issues.slice(2)],
+      'unopenable page': [
+        corrected,
+        { ...issues[1], sources: [{ doc: report.docId, page: 999, quote: exact }] },
+        ...issues.slice(2),
+      ],
       complete: [corrected, ...issues.slice(1)],
     }[correction];
     return JSON.stringify({ advisor: 'Independent engineer', issues: reads.length === 1 ? issues : retry });
