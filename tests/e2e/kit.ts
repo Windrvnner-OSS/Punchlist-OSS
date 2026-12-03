@@ -72,9 +72,23 @@ export async function pcApp(root: string, name: string, o: {
   return { backend, store, service: o.service, dirs };
 }
 
-/** wait for something on a PC, a little at a time */
-export async function until(what: string, ok: () => boolean | Promise<boolean>, ms = 20000) {
-  const end = Date.now() + ms; while (Date.now() < end) { if (await ok()) return; await new Promise((r) => setTimeout(r, 50)); }
+/** Wait for something on a PC. When supplied, a change in progress restarts the wait window. */
+export async function until(
+  what: string, ok: () => boolean | Promise<boolean>, ms = 20000, progress?: () => number,
+) {
+  let end = Date.now() + ms;
+  let previous: number | undefined;
+  while (true) {
+    const current = progress?.();
+    const now = Date.now();
+    if (current !== previous) {
+      end = now + ms;
+      previous = current;
+    }
+    if (now >= end) break;
+    if (await ok()) return;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
   throw new Error(`timed out waiting for: ${what}`);
 }
 

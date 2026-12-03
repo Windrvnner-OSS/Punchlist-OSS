@@ -77,7 +77,9 @@ describe('samePrompt (#452)', () => {
     expect(samePrompt(2, lines, false)).not.toContain('outside that range');
     expect(samePrompt(2, lines, true)).toContain('Only a pair of one item from 1 to 2 and one from outside that range');
     const head = 'Items 1 to 2 are being brought in; the others are already listed.\n';
-    expect(samePrompt(2, lines, false)).toContain(`${head}1: a\n2: b\n3: c`);
+    expect(samePrompt(2, lines, false)).toMatch(
+      /BEGIN DOCUMENT TEXT (\S+)\n1: a\n2: b\n3: c\nEND DOCUMENT TEXT \1/);
+    expect(samePrompt(2, lines, false)).toContain(head.trim());
   });
 });
 

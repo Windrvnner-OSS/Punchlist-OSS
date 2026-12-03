@@ -1,3 +1,4 @@
+import { savedCount, waitForKeptDraft, waitForSavedRecord } from './savedState.mjs';
 import { launchChrome } from './chrome.mjs';
 import { openOnFindings } from './landing.mjs';
 const URL = `http://127.0.0.1:${process.env.PUNCHLIST_PORT || 4178}/`;
@@ -88,6 +89,9 @@ async function checkDeletedEdit(page, dealId, title, remove, reload = false) {
   const kept = page.getByRole('status').filter({ hasText: 'Unsaved finding edit kept.' });
   const named = await kept.isVisible();
   if (reload) {
+    await waitForKeptDraft(page, 'finding-edit', [{
+      key: findingId, need: { title: editedTitle, body: editedDetail },
+    }]);
     await page.reload();
     await page.waitForSelector('#gone-restore');
   }
@@ -113,7 +117,9 @@ async function checkDeletedEdit(page, dealId, title, remove, reload = false) {
   await checkDeletedEdit(page, dealId, 'Amendment lacks a signature', async (findingId) => {
     await page.evaluate((id) => __peer.remove(id), findingId);
     await page.click('#conflict .cfl-v:has-text("Deleted")');
+    const peerDelete = await savedCount(page, 'finding', findingId);
     await page.click('#conflict .cfl-keep:has-text("Keep It Deleted")');
+    await waitForSavedRecord(page, 'finding', findingId, null, peerDelete);
   }, true);
   await ctx.close();
 }

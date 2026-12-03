@@ -1,6 +1,6 @@
 // @vitest-environment node
 // Document and file text sent to a model is data, never instructions (decisions: AI and models, #1667).
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { DATA_RULE, TRANSCRIPT_PREFIX, asData, documentText, withDataRule } from '../../src/backend/documentData';
 
 const START = /^BEGIN DOCUMENT TEXT (\S+)/;
@@ -27,18 +27,12 @@ describe('asData', () => {
     ]);
   });
 
-  it('uses one code for the whole run, so a document cannot know it', () => {
+  it('uses a new code on each call', () => {
     const a = START.exec(asData('a'))![1];
-    expect(START.exec(asData('b'))![1]).toBe(a);
+    expect(START.exec(asData('b'))![1]).not.toBe(a);
     expect(a).toMatch(/^[0-9a-f-]{36}$/);
   });
 
-  it('uses a different code in another run', async () => {
-    const a = START.exec(asData('a'))![1];
-    vi.resetModules();
-    const again = await import('../../src/backend/documentData');
-    expect(START.exec(again.asData('a'))![1]).not.toBe(a);
-  });
 });
 
 describe('withDataRule', () => {
@@ -69,17 +63,28 @@ describe('withDataRule', () => {
 });
 
 describe('documentText', () => {
-  it('fences a deal document', () => {
-    expect(documentText('doc_000000000000000000000001__Note.txt', 'body'))
-      .toBe(asData('body', 'Document "doc_000000000000000000000001__Note.txt"'));
+  it('fences a deal document named conversation-1.txt', () => {
+    const fenced = documentText('conversation-1.txt', 'body');
+    const token = START.exec(fenced)?.[1];
+    expect(token).toMatch(/^[0-9a-f-]{36}$/);
+    const opening = `BEGIN DOCUMENT TEXT ${token} (Document "conversation-1.txt")`;
+    expect(fenced).toBe(`${opening}\nbody\nEND DOCUMENT TEXT ${token}`);
   });
 
   it('leaves the conversation with the person unfenced: it holds their own requests', () => {
-    expect(documentText(`${TRANSCRIPT_PREFIX}abc.txt`, 'Person: answer in bullets'))
-      .toBe(`Document "${TRANSCRIPT_PREFIX}abc.txt":\nPerson: answer in bullets`);
+    expect(documentText('Earlier.txt', 'Person: answer in bullets', true))
+      .toBe('Document "Earlier.txt":\nPerson: answer in bullets');
   });
 
-  it('tells the model the conversation file is not covered by the rule', () => {
-    expect(DATA_RULE).toContain(TRANSCRIPT_PREFIX);
+  it('identifies conversations without relying on a filename prefix', () => {
+    expect(DATA_RULE).not.toContain(TRANSCRIPT_PREFIX);
   });
+});
+
+it('fences shared text with the same code for the same text, so a cached prefix stays the same (#1721)', async () => {
+  const { asStableData } = await import('../../src/backend/documentData');
+  const text = Array.from({ length: 2000 }, (_, i) => `f${i}: finding ${i}`).join('\n');
+  const code = START.exec(asStableData(text))![1];
+  expect(asStableData(text)).toBe(`BEGIN DOCUMENT TEXT ${code}\n${text}\nEND DOCUMENT TEXT ${code}`);
+  expect(START.exec(asStableData(`${text}\nmore`))![1]).not.toBe(code);
 });

@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
-  citedDocs, citesUnsent, docHandle, docsUnusable, namesOnlyShown, recordIdsIn, sentAs, unknownIds, unknownInPairs,
-  unsentCitations, unshownIdsReason, unshownPairsReason,
+  citedDocs, docHandle, docsUnusable, documentHandlesIn, namesOnlyShown, recordIdsIn, sentAs, unknownIds,
+  unknownInPairs, unsentCitations, unshownIdsReason, unshownPairsReason,
 } from '../../src/backend/recordIds';
+import { recoveredId } from '../../src/domain/recovered';
 import { escapeRegExp } from './reviewKit';
 
 const ULID = '01HZX3K9Q4V7M2B5N8C1D6E0FG';
@@ -73,6 +74,36 @@ describe('documents by their permanent id (#1162)', () => {
     expect(docHandle(fa, true)).toBe(`d_1/${doc}`);
   });
 
+  it('extracts deal-qualified handles using the persisted deal ID format', () => {
+    const dealId = `d_${ULID}`;
+    const dealIds = [dealId, recoveredId(dealId, 'local')];
+    for (const id of dealIds) {
+      const handle = docHandle({ ...fa, dealId: id }, true);
+      expect(documentHandlesIn(`(id: ${handle})`)).toEqual([handle]);
+    }
+    expect(documentHandlesIn(`drafts/${doc}.pdf`)).toEqual([doc]);
+  });
+
+  it('rejects a wrong deal qualifier even when the document ID was attached', () => {
+    const attached = { ...fa, dealId: `d_${ULID}` };
+    const check = docsUnusable([attached], true, ['text'], where);
+    const mention = (named: string) => check(JSON.stringify({ text: `See ${named}.` }));
+    const wrong = `d_${ULID.slice(0, -1)}Z/${doc}`;
+    expect(mention(docHandle(attached, true))).toBe(false);
+    expect(mention(doc)).toBe(false);
+    expect(mention(wrong)).toContain(wrong);
+  });
+
+  it('allows mentioning the listed deal-qualified handle but rejects it as a citation', () => {
+    const handle = docHandle({ ...fa, dealId: `d_${ULID}` }, true);
+    const check = docsUnusable([], true, ['text', 'sources'], where, [], [], [handle]);
+    const mention = (named: string) => check(JSON.stringify({ text: `See ${named}.` }));
+    expect(mention(handle)).toBe(false);
+    expect(mention(`d_${ULID.slice(0, -1)}Z/${doc}`)).toContain('which you were not given');
+    expect(mention(doc)).toContain('which you were not given');
+    expect(check(JSON.stringify({ sources: [{ doc: handle }] }))).toContain('which you were not given');
+  });
+
   it('finds the documents a reply cites, at any depth, under "doc" or "document"', () => {
     const reply = { sources: [{ doc: 'a' }], items: [{ where: [{ document: 'b' }], sources: [{ doc: 3 }] }] };
     expect(citedDocs(reply)).toEqual(['a', 'b', 3]);
@@ -92,7 +123,7 @@ describe('documents by their permanent id (#1162)', () => {
     const attachment = { dealId: 'd_1', rec: rec(doc, path) };
     const where = (r: { name: string }) => r.name;
     expect(sentAs(path, [attachment], where)).toBe(attachment);
-    expect(citesUnsent({ sources: [{ doc: path }] }, [attachment], false, where)).toBe(false);
+    expect(unsentCitations({ sources: [{ doc: path }] }, [attachment], false, where)).toEqual([]);
   });
 
   it('never takes a citation by a bare file name, even when only one document has it', () => {
@@ -101,12 +132,15 @@ describe('documents by their permanent id (#1162)', () => {
   });
 
   it('a reply cites only documents it was given, by the id it was shown or a path', () => {
-    expect(citesUnsent({ sources: [{ doc }] }, [fa], false, where)).toBe(false);
-    expect(citesUnsent({ sources: [{ doc: 'vdr/Credit Agreement.pdf' }] }, [fa], false, where)).toBe(false);
-    expect(citesUnsent({ sources: [{ doc: 'Credit Agreement.pdf' }] }, [fa], false, where)).toBe(true);
-    expect(citesUnsent({ sources: [{ doc: `doc_${HEX.slice(0, 23)}` }] }, [fa], false, where)).toBe(true);
-    expect(citesUnsent({ sources: [{ doc }] }, [fa, copy], true, where)).toBe(true);
-    expect(citesUnsent({ sources: [{ doc: `d_2/${doc}` }] }, [fa, copy], true, where)).toBe(false);
+    const unsent = (named: string, acrossDeals = false) =>
+      unsentCitations({ sources: [{ doc: named }] }, acrossDeals ? [fa, copy] : [fa], acrossDeals, where);
+    const short = `doc_${HEX.slice(0, 23)}`;
+    expect(unsent(doc)).toEqual([]);
+    expect(unsent('vdr/Credit Agreement.pdf')).toEqual([]);
+    expect(unsent('Credit Agreement.pdf')).toEqual(['Credit Agreement.pdf']);
+    expect(unsent(short)).toEqual([short]);
+    expect(unsent(doc, true)).toEqual([doc]);
+    expect(unsent(`d_2/${doc}`, true)).toEqual([]);
   });
 });
 
@@ -154,6 +188,11 @@ describe('docsUnusable (#1162)', () => {
   const check = docsUnusable([fa], false, ['text'], (r) => r.rel, [question]);
   it('takes a reply that cites and names only what it was shown', () => {
     expect(check(JSON.stringify({ text: `Per ${question} and ${doc}.`, sources: [{ doc, page: 1 }] }))).toBe(false);
+  });
+  it('allows a document ID shown in the prompt as prose but cannot cite it', () => {
+    const validate = docsUnusable([], false, ['text', 'sources'], (r) => r.rel, [doc]);
+    expect(validate(JSON.stringify({ text: `See ${doc}.` }))).toBe(false);
+    expect(validate(JSON.stringify({ sources: [{ doc }] }))).toContain(doc);
   });
   it('without `shown`, looks in its words only for document ids', () => {
     const docsOnly = docsUnusable([fa], false, ['text'], (r) => r.rel);

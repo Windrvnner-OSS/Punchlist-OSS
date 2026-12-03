@@ -3,6 +3,7 @@
  * service's own function tools (`NATIVE_TOOLS` and `toolSpecs`), the prompts for a search and for a folder batch, and
  * the small text helpers its messages to the main session share.
  */
+import { asData } from './documentData';
 import type { ToolSpec } from './service';
 
 /** a text on one line, its runs of white space made single spaces */
@@ -183,15 +184,15 @@ export const toolSpecs = (width: number, adding = false): ToolSpec[] => [
  * "they"). A reply with nothing in it says they say nothing about it.
  */
 export function findAsk(whose: string, about: string, question: string): string {
-  return `Find what ${whose} say about: ${about}\nIt is wanted to answer this question: ${question}\n`
+  return `Find what ${whose} say about: ${asData(about)}\nIt is wanted to answer this question: ${question}\n`
     + 'In "text", say in a few sentences what they say about it, citing each sentence, and quote the exact words in '
     + '"quote". If they say nothing about it, reply {"text": "", "sources": []}.';
 }
 
 /** what one batch of a folder read asks of the fast model; `first` and `last` are the batch's places in the folder */
-export function batchAsk(at: { listing: string; first: number; last: number; count: number; label: string },
+export function batchAsk(at: { first: number; last: number; count: number; label: string },
   lookFor: string, question: string): string {
-  return `Documents:\n${at.listing}\n\nThese are documents ${at.first} to ${at.last} of the ${at.count} in `
+  return `These are documents ${at.first} to ${at.last} of the ${at.count} in `
     + `${at.label}, which is being read a batch at a time, the most important first. `
     + `${findAsk('they', lookFor, question)}\n`
     + 'Reply as JSON: {"text": "what they say, with [n] markers", "sources": [{"doc": "its id", "page": 2, "quote": "a '

@@ -79,10 +79,10 @@ export interface AgentKit {
   words(text: string, dealId?: string): Set<string>;
   /**
    * put documents in the store and list them for a prompt, each by its id (`spansDeals`: with its deal), a draft's
-   * tracked changes as `share` leaves them (#1381); `got` are those really there. A model that can read more documents
-   * supplies `retryPath` to name a clean draft that was not attached.
+   * tracked changes as `share` leaves them (#1381); `got` are those really there. Use `retryPath` to name a clean
+   * draft that was not attached, adding its handle when the displayed path is shared (#1685).
    */
-  send(sent: Sent[], spansDeals: boolean, share: ChangeShare, retryPath?: (doc: DealDoc) => string):
+  send(sent: Sent[], spansDeals: boolean, share: ChangeShare, retryPath: (doc: DealDoc) => string):
     Promise<{ files: string[]; listing: string; got: Sent[] }>;
   /** keep the citations that can be stood behind, renumbering the markers in the text */
   fit(

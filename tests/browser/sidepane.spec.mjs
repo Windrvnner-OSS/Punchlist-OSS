@@ -1,5 +1,6 @@
 // The side pane beside a conversation: a finding named in an answer, and an open question an answer may address;
 // and the actions under an answer, as icons.
+import { waitForLocalSetting } from './savedState.mjs';
 import { launchChrome } from './chrome.mjs';
 import { openOnFindings } from './landing.mjs';
 import { openCopy, saveIndexedDeal } from './savedDeal.mjs';
@@ -189,7 +190,17 @@ for (const [w, h, scheme] of [[1280, 736, 'light'], [1024, 640, 'dark']]) {
   const after = await page.evaluate((qid) => ({ cards: document.querySelectorAll('.msgs .suggest').length, response: store.get().questions[qid].response, status: store.get().questions[qid].status }), q.id);
   say(`not-this-one-${w}-${scheme}`, after.cards === 0 && after.response === '' && after.status === 'open', JSON.stringify(after));
   // remembered on this PC: after a reload the card stays away
-  await page.reload(); await page.waitForFunction((qid) => document.querySelectorAll('.msgs .ai:not(.pending)').length === 2 && store.get().questions[qid], q.id); await page.waitForTimeout(300);
+  const { thread, answer } = await page.evaluate(() => {
+    const [thread, messages] = Object.entries(store.get().threads)[0];
+    return { thread, answer: messages[3].id };
+  });
+  await waitForLocalSetting(page, 'threads', [thread, 3, 'state'], 'done');
+  await waitForLocalSetting(page, 'notThese', [0], `${answer}|${q.id}`);
+  await page.reload();
+  await page.waitForFunction((qid) => {
+    return document.querySelectorAll('.msgs .ai:not(.pending)').length === 2 && store.get().questions[qid];
+  }, q.id);
+  await page.waitForTimeout(300);
   const reloaded = await page.evaluate(() => ({ cards: document.querySelectorAll('.msgs .suggest').length, kept: JSON.parse(localStorage.getItem('dil/1/local/notThese') || 'null')?.data, answer: Object.values(store.get().threads)[0]?.[3]?.id }));
   say(`not-this-one-after-reload-${w}-${scheme}`, reloaded.cards === 0 && reloaded.kept?.length === 1 && reloaded.kept[0] === `${reloaded.answer}|${q.id}`, JSON.stringify(reloaded));
   say(`no-page-errors-suggest-${w}-${scheme}`, page.errors.length === 0, JSON.stringify(page.errors));

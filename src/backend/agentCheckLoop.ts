@@ -6,6 +6,7 @@
  * answer came; the caller (agentCheck.ts) turns each into what the person sees, and an item with no answer is never
  * dropped. A conversation is kept on the model service where it keeps one (agentTalk.ts), one run to a batch.
  */
+import { asData } from './documentData';
 import type { Source } from '../domain/model';
 import type { Research } from '../ports';
 import { strings, list as listOf } from './lenient';
@@ -165,7 +166,8 @@ class CheckLoop {
 
   /** a reply naming an item that is not in this batch, or an id or citation of a document it was not given */
   private unusable(text: string): string | false {
-    const named = docsUnusable(this.attached, false, CHECK_KEYS, this.kit.where, this.question.items);
+    const listed = this.run.keptListedHandles();
+    const named = docsUnusable(this.attached, false, CHECK_KEYS, this.kit.where, this.question.items, [], listed);
     return named(this.run.textForIdCheck(text, CHECK_KEYS)) || this.namesStrangeItem(text);
   }
 
@@ -183,7 +185,7 @@ class CheckLoop {
       shown.length ? `Documents opened so far (cite them by id):\n${shown.map(docLine).join('\n')}\n\n` : '',
       run.whole.length ? `Given to you whole with this message:\n${listing}\n\n` : '',
       done ? `What you have done so far:\n${done}` : '',
-      run.notes ? `\n\nYour notes so far: ${run.notes}` : '',
+      run.notes ? `\n\nYour notes so far:\n${asData(run.notes)}` : '',
       `\n\n${turnLine}`,
     ].join('');
   }
