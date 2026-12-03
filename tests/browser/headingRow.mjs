@@ -1,3 +1,4 @@
+import { waitForKeptImport } from './savedState.mjs';
 import fs from 'node:fs';
 import { itemDocument } from './checklistFileFormats.mjs';
 import { openKeptChecklist } from './checklistKeptTable.mjs';
@@ -246,7 +247,7 @@ export async function checkHeadingRecovery(page, prefix, fixture) {
 }
 
 /** An unused row typed during the sheet read is kept with that sheet through closing and reloading. */
-export async function checkKeptHeading(page, prefix, fixture, reopen) {
+export async function checkKeptHeading(page, prefix, fixture, reopen, key) {
   const field = page.locator(`#${prefix}-header`);
   const kept = async () => await field.inputValue() === '6' && await page.locator(unused).isVisible()
     && (await firstRow(page)).includes(fixture.other);
@@ -254,6 +255,7 @@ export async function checkKeptHeading(page, prefix, fixture, reopen) {
   await field.waitFor({ state: 'detached' });
   await reopen();
   const afterClose = await kept();
+  await waitForKeptImport(page, key, { headingDraft: { text: '6' } });
   await page.reload();
   await reopen();
   const afterReload = await kept();
@@ -306,7 +308,7 @@ export async function checkChecklistHeadings(start, say) {
   const mouseStep = await checkMouseStep(page, 'cl', fixture);
   const pendingSheetStep = await checkPendingSheetStep(page, 'cl');
   const { invalid, ...checks } = await checkHeadingRow(page, 'cl', fixture, '#cl-asksame');
-  const kept = await checkKeptHeading(page, 'cl', fixture, open);
+  const kept = await checkKeptHeading(page, 'cl', fixture, open, 'checklist');
   const result = { ...checks, ...recovery, ...kept, mouseStep, pendingSheetStep, autoDetected, detectorFailed };
   say('checklist heading-row edits preserve typed text and the accepted preview',
     fixture.lastRow >= 2000 && invalid.every(Boolean) && Object.values(result).every(Boolean) && !page.errors.length,
