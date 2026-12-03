@@ -306,6 +306,47 @@ it.each(['xlsx', 'csv'])('reopens a kept .%s worksheet and rereads its columns',
   expect(session.view.source.table?.rows).toEqual(rows);
 });
 
+it('reviews 2,000 manually mapped worksheet rows through the action without another model read', async () => {
+  app.store.services.sheets = checklistSpreadsheet;
+  const readList = vi.fn(async () => fail({ kind: 'failed', message: 'Unavailable' }));
+  app.store.services.ai.readList = readList;
+  const questions = portfolioQuestions().slice(0, 2_000);
+  expect(questions).toHaveLength(2_000);
+  const rows = questions.map((item, index) => [index ? '' : 'Financing', 'Unused', item]);
+  const encoded = await checklistSpreadsheet.write('Sheet1', [['Section', 'Item', 'Request'], ...rows]);
+  if (!encoded.ok) throw new Error(encoded.error.message);
+  const loaded = await readImportBytes(app.store, 'Portfolio.ods', encoded.value.bytes, { headerRow: 1 });
+  if (!loaded.ok) throw new Error(loaded.error.message);
+  expect(await saveImport(key, { table: loaded.value })).toBe(true);
+
+  const session = open();
+  await vi.waitFor(() => expect(session.view.source.readFailed).toBe('failed'));
+  readList.mockClear();
+  await session.chooseColumns();
+  session.pickColumn('item', 2);
+  session.setAskSame(false);
+  session.setAskReword(false);
+  const review = vi.spyOn(ReviewChecklistImport, 'run');
+  try {
+    await session.next();
+    expect(review).toHaveBeenCalledOnce();
+    expect(session.view.listReview.review?.items).toEqual(questions.map((text) => ({ text, section: 'Financing' })));
+    expect(readList).not.toHaveBeenCalled();
+  } finally {
+    review.mockRestore();
+  }
+});
+
+it('refuses manual mappings without a valid item column or with unavailable heading columns', async () => {
+  const source = { kind: 'file' as const, file: 'Portfolio.ods', columns: ['Item'], rows: [['Corporate records']] };
+  for (const mapping of [{ item: null, section: null }, { item: 1, section: null }, { item: 0, section: 1 }]) {
+    const result = await ReviewChecklistImport.run(app.store, {
+      layer: 'broad', reading: { source: { ...source, mapping } }, askSame: false, askReword: false,
+    });
+    expect(result.ok).toBe(false);
+  }
+});
+
 it('reviews the accepted paste through the action after reopening a draft', async () => {
   const questions = portfolioQuestions().slice(0, 2_000);
   const omitted = '  3. Confirm retention | escrow\\schedule  ';

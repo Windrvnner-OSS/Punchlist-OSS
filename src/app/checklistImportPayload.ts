@@ -5,8 +5,9 @@ import type { ChecklistChoices } from './checklistKept';
 import { checklistReadingData, type ChecklistReadingData } from './checklistReadingData';
 import { reviewedListRevisions, type ListTarget } from './checklistReview';
 import type { ChecklistText } from './listRead';
+import type { ChecklistMapping } from '../domain/checklistImport';
 import type { ListReading } from '../domain/listRead';
-import { ok } from '../domain/result';
+import { fail, ok, rejected } from '../domain/result';
 import type { Store } from './store';
 import type { ImportTable } from './transfer';
 import { isPosition } from './actions/importParts';
@@ -17,6 +18,7 @@ interface ReviewSource {
   table: ImportTable | null;
   reads: ListReading | null;
   byColumns: boolean;
+  mapping: ChecklistMapping;
 }
 
 function acceptedSource({ text, table }: ReviewSource): ChecklistReadingData['source'] | undefined {
@@ -25,18 +27,28 @@ function acceptedSource({ text, table }: ReviewSource): ChecklistReadingData['so
   return text.name ? { kind: 'file', file: text.name, text: text.raw } : { kind: 'paste', text: text.raw };
 }
 
-export function checklistReviewCall(store: Store, source: ReviewSource, target: ListTarget, choices: ChecklistChoices) {
-  if (source.byColumns || !source.reads) return;
+function reviewReading(source: ReviewSource) {
   const captured = acceptedSource(source);
   if (!captured) return;
-  const reading = checklistReadingData(captured, source.reads);
+  if (source.byColumns) {
+    if ('rows' in captured) return { source: { ...captured, mapping: source.mapping } };
+    return;
+  }
+  if (source.reads) return checklistReadingData(captured, source.reads);
+}
+
+export async function reviewChecklistSource(
+  store: Store, source: ReviewSource, target: ListTarget, choices: ChecklistChoices,
+) {
+  const reading = reviewReading(source);
+  if (!reading) return fail(rejected('The checklist source has no reading to review'));
   const { askSame, askReword, bringIn } = choices;
-  const input = { layer: target.layer, name: target.name, reading, askSame, askReword, bringIn: [...bringIn] };
-  return async () => {
-    const result = await ReviewChecklistImport.run(store, input);
-    if (!result.ok) return result;
-    return ok({ review: result.value.review, checked: new Set(result.value.useReword) });
-  };
+  const result = await ReviewChecklistImport.run(store, {
+    layer: target.layer, name: target.name, reading, askSame, askReword,
+    bringIn: source.byColumns ? [] : [...bringIn],
+  });
+  if (!result.ok) return result;
+  return ok({ review: result.value.review, checked: new Set(result.value.useReword) });
 }
 
 export function checklistApplyInput(review: Review, target: ListTarget, file: string, choices: ChecklistChoices) {

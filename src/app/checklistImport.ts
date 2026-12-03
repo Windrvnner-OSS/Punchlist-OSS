@@ -404,7 +404,7 @@ export function checklistReviewSession(store: Store, requests: ChecklistRequests
     });
   }
   function next(
-    plan: ReviewPlan, show: ShowReview, freshReview = () => reviewChecklistPlan(store, plan),
+    plan: ReviewPlan, show: ShowReview, freshReview: (plan: ReviewPlan) => ReturnType<typeof reviewChecklistPlan>,
   ) {
     const { target, texts, cached, needsCall } = plan;
     // The worksheet being read supplies the items only once its read ends (#821).
@@ -419,9 +419,9 @@ export function checklistReviewSession(store: Store, requests: ChecklistRequests
       if (!result.ok) return events.failed?.(result.error.message);
       show({ kind: 'fresh', ...result.value, signature: plan.signature });
     };
-    if (needsCall) return askModel(freshReview, fresh);
+    if (needsCall) return askModel(() => freshReview(plan), fresh);
     const ticket = requests.newToken();
-    return freshReview().then((result) => {
+    return freshReview(plan).then((result) => {
       if (requests.isLatest(ticket) && signature === plan.signature) fresh(result);
     });
   }

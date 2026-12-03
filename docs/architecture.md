@@ -358,9 +358,9 @@ A deal's checklist is made up of its own item records, linked to the findings an
   one-based omitted line numbers, then checks the resulting items for repeats and wording. Both actions write no
   operations. `ApplyChecklistImport` takes the review's items and suggestions, zero-based removal and wording
   positions, and reviewed list revisions. The review includes General's revision when it returns a General match.
-  The window shares the read worker, uses the review action for fresh model-read reviews, and uses the apply action
-  with the revisions required for its checked removals. Model-read worksheets capture their original columns and
-  rows. Manual column mapping hands its prepared items to the shared review worker.
+  The window shares the read worker, uses the review action for fresh reviews, and uses the apply action with the
+  revisions required for its checked removals. Worksheet readings capture their original columns and rows. For
+  manual column mapping, the review action uses the chosen columns to prepare items in code without a model read.
 - **An issues list** is attached or pasted as text, and read through `src/app/issuesList.ts`. The model reads the
   file once, then proposes titles and matches (`issuesList` in `src/backend/ai.ts`). The preview and import command
   resolve the same matches through `src/app/issuesListJoins.ts`.

@@ -5,15 +5,16 @@ import { checklistCellRows, checklistPaste, tieChecklistLines } from './listRead
 
 const positive = z.number().int().positive();
 const text = z.string().describe('The original pasted or extracted text');
+const worksheetSource = z.object({
+  kind: z.literal('file').describe('Worksheet source'),
+  file: z.string().describe('The file name'),
+  columns: z.array(z.string()).describe('The worksheet column headers'),
+  rows: z.array(z.array(z.string())).describe('The worksheet rows as written'),
+});
 const source = z.union([
   z.object({ kind: z.literal('paste').describe('Pasted source'), text }),
   z.object({ kind: z.literal('file').describe('File source'), file: z.string().describe('The file name'), text }),
-  z.object({
-    kind: z.literal('file').describe('Worksheet source'),
-    file: z.string().describe('The file name'),
-    columns: z.array(z.string()).describe('The worksheet column headers'),
-    rows: z.array(z.array(z.string())).describe('The worksheet rows as written'),
-  }),
+  worksheetSource,
 ]).describe('The accepted checklist source');
 const cells = z.object({
   item: positive.describe('The item column'),
@@ -40,6 +41,21 @@ export const ChecklistReadingData = z.object({
     seen.add(n);
   }
 }).describe('The reading returned by ReadChecklistImport');
+
+const columnIndex = z.number().int().nonnegative().nullable();
+
+export const ChecklistReviewReading = z.union([
+  ChecklistReadingData,
+  z.strictObject({
+    source: worksheetSource.extend({
+      mapping: z.object({
+        item: columnIndex.describe('The item column'),
+        section: columnIndex.describe('The section column'),
+        subsection: columnIndex.optional().describe('The subsection column'),
+      }).describe('The chosen zero-based worksheet columns'),
+    }).describe('The manually mapped worksheet'),
+  }),
+]).describe('A captured model reading or a manually mapped worksheet');
 
 export type ChecklistReadingData = z.infer<typeof ChecklistReadingData>;
 

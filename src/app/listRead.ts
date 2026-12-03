@@ -267,7 +267,7 @@ export function tieChecklistLines(
 }
 
 export function checklistItemsAsRead(
-  byColumns: boolean, table: ImportTable | null, mapping: ChecklistMapping, tied: TiedOut | null,
+  byColumns: boolean, table: Pick<ImportTable, 'rows'> | null, mapping: ChecklistMapping, tied: TiedOut | null,
 ) {
   if (byColumns) {
     if (!table) return null;

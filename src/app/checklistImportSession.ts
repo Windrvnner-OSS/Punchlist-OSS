@@ -7,7 +7,7 @@ import {
   type ChecklistReviewChange, type ListTarget, type Review,
 } from './checklistImport';
 import { ApplyChecklistImport } from './actions/checklistImport';
-import { checklistApplyInput, checklistReviewCall } from './checklistImportPayload';
+import { checklistApplyInput, reviewChecklistSource } from './checklistImportPayload';
 import { initialChoices, keepChecklistImport, readKeptChecklist, type ChecklistChoices } from './checklistKept';
 import { NOT_DONE, showChecklistOutcome } from './checklistOutcome';
 import { checklistDestination, keepChecklistReviewChoices, whyNoNext } from './checklistReview';
@@ -401,10 +401,11 @@ export class ChecklistImportSession {
 
   next = async (): Promise<void> => {
     if (!this.live || !this.view.canNext) return;
-    const plan = this.plan(this.source, this.target);
+    const source = this.source;
+    const plan = this.plan(source, this.target);
     if (!plan) return;
-    const call = plan.cached ? undefined : checklistReviewCall(this.store, this.source, plan.target, this.choices);
-    await this.reviewer.next(plan, this.showReview, call);
+    await this.reviewer.next(plan, this.showReview, () =>
+      reviewChecklistSource(this.store, source, plan.target, this.choices));
   };
 
   retry = () => {
