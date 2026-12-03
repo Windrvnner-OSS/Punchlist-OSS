@@ -1,4 +1,6 @@
-import { findList, key, listId, type FirmList, type Layer } from '../domain/checklist';
+import type { ChecklistChoices } from './checklistKept';
+import type { Store } from './store';
+import { firmOf, LAYER_NAMES, findList, key, listId, type FirmList, type Layer } from '../domain/checklist';
 import { alphabetical } from '../domain/order';
 import { sameContent } from '../domain/versions';
 import type { RemovalChoice, Review, WordingChoice } from './checklistImport';
@@ -130,4 +132,28 @@ export function reviewedListRevisions(
   const general = new Set(target.generalTexts);
   if (checked.some(({ b }) => !general.has(review.generalTexts[b]))) return null;
   return { destination, general: target.generalRevision };
+}
+
+export function checklistDestinationRefusal(target: ListTarget) {
+  if (!target.named) return `Name the ${LAYER_NAMES[target.layer].one.toLowerCase()}, as deals will pick it`;
+  if (target.split) return `${target.splitSays}. Choose one first`;
+}
+
+export function whyNoNext(target: ListTarget, choices: ChecklistChoices) {
+  if (choices.readFailed && !choices.byColumns) return 'The list was not read';
+  return checklistDestinationRefusal(target);
+}
+
+export function checklistDestination(store: Store, input: { layer: Layer; name?: string }) {
+  const state = store.get();
+  return listTarget(state, firmOf(state.firmList), input.layer, input.name ?? '');
+}
+
+export function checklistReviewTarget(target: ListTarget) {
+  return { id: target.id, replaces: target.replaces?.items.length ?? null };
+}
+
+export function checklistReviewRevisions(review: Review, target: ListTarget) {
+  const againstGeneral = new Set(review.pairs.filter(({ inAgainst }) => inAgainst).map(({ a }) => a));
+  return reviewedListRevisions(review, target, againstGeneral)!;
 }
