@@ -56,7 +56,7 @@ function setupIn(
     wanted: async (_d: string, ids: string[]) => room.filter((r) => ids.includes(r.docId))
       .map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) })),
   };
-  const ai = nodeAi({ service: svc, keeper, repo: memRepo(clock), clock, docs, width: 8, library: [] });
+  const ai = nodeAi({ service: svc, keeper, repo: memRepo(clock), clock, docs, width: 8 });
   return { ai, turns, reads, picks };
 }
 /** the documents a read was given, in the order it lists them */

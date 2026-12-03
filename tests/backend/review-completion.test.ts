@@ -15,6 +15,31 @@ const okAll = (c: Call) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, ...OK
 
 // Each test here is a defect that was reproduced, then fixed, now asserting the behavior that fixes it.
 describe('what is recorded and shown as checked', () => {
+  it('reports only folder read, file and copy counts', async () => {
+    const shared = new Mem();
+    const records = [
+      ...Array.from({ length: 300 }, (_, index) => doc(index + 1, `Facility drawdown notice ${index + 1}.pdf`)),
+      ...Array.from({ length: 300 }, (_, index) =>
+        doc(index + 301, `Construction monitoring report ${index + 1}.pdf`, { folder: 'reports' })),
+    ];
+    records[0].copies = [{ folder: 'reports', rel: 'Facility notice copy.pdf', name: 'Facility notice copy.pdf' }];
+    const s = setup(() => 'x', { d1: records }, { shared, installId: 'pc', checklist: list(1) });
+    await deal(s.repo);
+    const read = records.slice(0, 12).concat(records.slice(300, 303));
+    const result = {
+      v: 1, at: '2026-07-17T12:00:00Z', pc: 'pc', n: 1,
+      item: 'c1', result: 'ok', docs: read.map(({ docId }) => docId),
+    };
+    shared.append('checks-pc-d1.jsonl', JSON.stringify(result) + '\n');
+    expect(val(await s.ai.progress('d1'))).toEqual({
+      folders: [
+        { folder: 'vdr', files: 300, read: 12 },
+        { folder: 'reports', files: 300, read: 3, copies: 1 },
+      ],
+      checklist: { items: 1, satisfied: 1, findings: 0, gaps: 0, unsettled: 0 },
+    });
+  });
+
   it('a first pass in which no reply could be used does not write "everything checked"', async () => {
     // the fast agent is unusable too: the first pass's look, as well as the standard model, gets no reply that could
     // be used
@@ -30,7 +55,10 @@ describe('what is recorded and shown as checked', () => {
     const lines = checkLines(shared);
     expect(r.unsettled.length).toBe(25); expect(checked.at).toBeNull(); expect(gaps).toEqual([]); expect(lines.find((l) => l.full)).toBeUndefined();
     // nothing was read to a result, so nothing counts as read; and only the first attempt at each batch of four was sent back to be put right
-    expect(val(await s.ai.progress('d1'))).toEqual({ folders: [{ folder: 'vdr', files: 3, read: 0, core: 1, coreRead: 0 }], checklist: { items: 25, satisfied: 0, findings: 0, gaps: 0, unsettled: 25 } });
+    expect(val(await s.ai.progress('d1'))).toEqual({
+      folders: [{ folder: 'vdr', files: 3, read: 0 }],
+      checklist: { items: 25, satisfied: 0, findings: 0, gaps: 0, unsettled: 25 },
+    });
     // the agent looks at the 25 items in 7 batches of four, and each batch's unusable answer is sent back once to be
     // put right; no look cited a document, so the standard model has nothing to settle and is never asked
     const used = s.usage.find((u) => u.run === 'firstPass')!.calls
@@ -96,13 +124,17 @@ describe('what is recorded and shown as checked', () => {
     expect(sentNames(part.calls[1])).toEqual(['Term sheet.pdf']);
     expect(b.sources.map((x) => x.doc)).toEqual(['Term sheet.pdf']);
     expect(b.read).toEqual({ docs: 1, of: 3 });
-    val(await part.ai.firstPass('d1')); expect(val(await part.ai.progress('d1')).folders).toEqual([{ folder: 'vdr', files: 3, read: 1, core: 1, coreRead: 0 }]);
+    val(await part.ai.firstPass('d1'));
+    expect(val(await part.ai.progress('d1')).folders).toEqual([{ folder: 'vdr', files: 3, read: 1 }]);
   });
 
   it('a copy of a document is counted where it sits, and the document only once, at its first place', async () => {
     const A = doc(1, 'Credit Agreement.pdf', { copies: [{ folder: 'vdr', rel: 'old/FA.pdf', name: 'FA.pdf' }, { folder: 'reports', rel: 'FA copy.pdf', name: 'FA copy.pdf' }] });
     const s = setup(() => 'x', { d1: [A, TS] }, {}); await deal(s.repo);
-    expect(val(await s.ai.progress('d1')).folders).toEqual([{ folder: 'vdr', files: 2, read: 0, core: 2, coreRead: 0, copies: 1 }, { folder: 'reports', files: 0, read: 0, core: 0, coreRead: 0, copies: 1 }]);
+    expect(val(await s.ai.progress('d1')).folders).toEqual([
+      { folder: 'vdr', files: 2, read: 0, copies: 1 },
+      { folder: 'reports', files: 0, read: 0, copies: 1 },
+    ]);
   });
 
   it('a first run that was cut short, then more documents: what the cut-short run settled is set against the documents as they are now', async () => {

@@ -184,14 +184,12 @@ The layout checks are calibrated to Inter 4.1, which CI installs; Inter 4.0 meas
 `families` chip check.
 
 Run one `npm run check:all` at a time on a shared runner. CPU contention can push the checklist Retry test past
-Vitest's five-second timeout and the document-family test past its one-second limit per large room. On Linux
-with cgroup v2, `cat /sys/fs/cgroup/cpu.max` shows the CPU quota and period. For example, `400000 100000`
-allows four cores' worth of CPU time even if the guest exposes five vCPUs. Retry these cases with one worker
-when the runner is idle.
+Vitest's five-second timeout. On Linux with cgroup v2, `cat /sys/fs/cgroup/cpu.max` shows the CPU quota and period.
+For example, `400000 100000` allows four cores' worth of CPU time even if the guest exposes five vCPUs. Retry the
+test with one worker when the runner is idle.
 
 ```sh
-npm test -- --maxWorkers=1 tests/backend/checklistImportAi.test.ts tests/backend/related.test.ts \
-  -t 'failing points are set aside|takes under a second for each room'
+npm test -- --maxWorkers=1 tests/backend/checklistImportAi.test.ts -t 'failing points are set aside'
 ```
 
 For the file-name and spreadsheet formatting tests, `/usr/bin/soffice` should point to a stable LibreOffice

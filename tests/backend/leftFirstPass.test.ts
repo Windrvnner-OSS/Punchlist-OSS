@@ -30,8 +30,7 @@ function roomDoc(path: string, i: number) {
 function leftFirst(shared: Mem, items: Item[], docList: string[], settled: object[]) {
   const docs = docsHash(docList);
   const pieces = items.map((it) => ({ key: `item:${it.id}`, text: it.text, reason: 'new', stage: 'check' }));
-  const core = { key: 'c', ids: [] };
-  const plan = { id: GHOST, kind: 'first', by: 'ghost', label: 'Old laptop', docs, docList, core, block: 20, pieces };
+  const plan = { id: GHOST, kind: 'first', by: 'ghost', label: 'Old laptop', docs, docList, block: 20, pieces };
   const ghost = { v: 1, at: AT, pc: 'ghost' };
   const lines: object[] = [
     { ...ghost, n: 9000, plan },
