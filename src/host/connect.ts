@@ -105,14 +105,13 @@ async function probe(endpoint: string, local: Hello, client: Client): Promise<Re
 
 async function launchArgs(install: Install): Promise<string[] | null> {
   try {
-    const { sharedPath, localPath, workPath, libreOfficeProfile } = install.places();
+    const { sharedPath } = install.places();
     if (!sharedPath) return null;
     const directory = await opendir(sharedPath);
     await directory.close();
     const soffice = install.soffice();
     if (!soffice) return null;
-    return [install.home, sharedPath, localPath, workPath, libreOfficeProfile, soffice].map((value) =>
-      path.resolve(value));
+    return [path.resolve(install.home), path.resolve(soffice)];
   } catch {
     return null;
   }

@@ -27,7 +27,7 @@ import { ok, fail } from '../domain/result';
 import { resolveInstall } from '../host/install';
 import {
   serve, machineIdentity, inTouchWith, inOneDrive, folderKeeper,
-  teamFolders, syncedFolders, TRIM_EVERY_MS, windowServices, type Places,
+  teamFolders, syncedFolders, startTrim, windowServices, type Places,
 } from './host';
 import { envKey, modelService } from './model';
 import { aiSignIn } from './signin';
@@ -78,7 +78,7 @@ function stop(e: unknown) {
 let bridge = serve({});
 let storage: ReturnType<typeof windowStorage>;
 const selectedImports = pickedImports();
-let trim: ReturnType<typeof setInterval> | undefined;
+let stopTrim: (() => void) | undefined;
 
 function installBridgeHandlers() {
   const ownWindow = () => win;
@@ -174,7 +174,8 @@ function carryOver(b: Backend, from: Backend | null, folder: string): Backend {
  * and the sign-in (sign-in comes first, decisions: "Intelligence sign-in"), and the window asks for a folder.
  */
 function serveOn(b: Backend | null) {
-  clearInterval(trim);
+  stopTrim?.();
+  stopTrim = undefined;
   backend = b;
   const local = { ...windowServices(storage), place, ...(signin ? { signin: signin.service } : {}) };
   if (!b) {
@@ -190,7 +191,7 @@ function serveOn(b: Backend | null) {
   };
   b.repo.watch(send('repo'));
   b.conversations.watch?.(send('conversations'));
-  trim = setInterval(() => { void b.trim().catch(() => undefined); }, TRIM_EVERY_MS);
+  stopTrim = startTrim(b);
 }
 
 /** the window starts again, on the app or on the connect page, after the answer under way has reached it */

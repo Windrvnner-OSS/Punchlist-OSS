@@ -6,6 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest';
 import { build, type Plugin } from 'vite';
+import { composeBackend } from '../../src/backend/compose';
+import { StandInService } from '../../src/backend/service';
 import { checkControl, control, type Control } from '../../src/control';
 import { saveSharedFolder } from '../../src/desktop/host';
 import { resolveInstall } from '../../src/host/install';
@@ -54,14 +56,19 @@ function instrument(outside: boolean): Plugin {
         return source.replace('outsideAccess = flag(false', 'outsideAccess = flag(true');
       }
       if (id.endsWith('/src/host/main.ts')) {
-        return source.replace('const { value: backend, owner }', `
+        const anchors = [
+          'const { value: host, owner }', 'await startOwned(install, async () => {',
+          'if (control.desktop.outsideAccess) accept =', 'const reply =', 'process.send(local,',
+        ];
+        for (const anchor of anchors) expect(source.split(anchor)).toHaveLength(2);
+        return source.replace(anchors[0], `
           let failSetup = false;
           if (process.env.PUNCHLIST_TEST_RACE) {
             const release = new Promise((resolve) => process.once('message', resolve));
             process.send('before ownership');
             await release;
           }
-          const { value: backend, owner }
+          const { value: host, owner }
         `).replace('await startOwned(install, async () => {', `
           await startOwned(install, async () => {
           if (process.env.PUNCHLIST_TEST_BARRIER) {
@@ -69,10 +76,10 @@ function instrument(outside: boolean): Plugin {
             process.send('held');
             failSetup = await release === 'fail setup';
           }
-        `).replace('const bridge = serve', `
+        `).replace('if (control.desktop.outsideAccess) accept =', `
           process.send('opened');
           if (failSetup) throw new Error('Post-ownership setup failed');
-          const bridge = serve
+          if (control.desktop.outsideAccess) accept =
         `)
           .replace('const reply =', `
             if (process.env.PUNCHLIST_TEST_DROP && request.data.payload?.args?.includes('q_pending')) {
@@ -239,6 +246,8 @@ test('missing settings, Punchlist folder or Office refuses before backend open',
   expect(opened.size).toBe(0);
   expect(install.places().sharedPath).toBe(shared);
   await resultValue(await enabled(install, 'outside')).close();
+  expect(spawn).toHaveBeenCalledOnce();
+  expect(spawn.mock.calls[0][1]).toEqual([install.home, install.soffice()]);
 }, HOST_PROCESS_TEST_TIMEOUT_MS);
 
 test.each(['version', 'install ID'])('incompatible live peer blocks another start (%s)', async (field) => {
@@ -338,10 +347,15 @@ test('fatal startup releases ownership for a new start', async () => {
   observeLaunch();
   const { install, shared, localPath } = await fixture();
   saveSharedFolder(localPath, shared);
-  const blocked = path.join(shared, 'file');
-  await fs.writeFile(blocked, '');
-  const broken = { ...install, places: () => ({ ...install.places(), localPath: blocked }) };
-  expect(await enabled(broken, 'outside')).toMatchObject({ ok: false, error: { kind: 'failed' } });
+  const backend = composeBackend({
+    sharedPath: shared, localPath, workPath: install.places().workPath, label: 'Fixture',
+    user: () => 'Fixture', service: new StandInService(() => '', 'Fixture'),
+  });
+  await backend.close();
+  const blocked = path.join(localPath, `ops-${backend.installId}.json`);
+  await fs.mkdir(blocked);
+  expect(await enabled(install, 'outside')).toMatchObject({ ok: false, error: { kind: 'failed' } });
+  await fs.rmdir(blocked);
   await resultValue(await enabled(install, 'outside')).close();
 }, HOST_PROCESS_TEST_TIMEOUT_MS);
 

@@ -10,27 +10,24 @@ import os from 'node:os';
 import path from 'node:path';
 import { BRIDGED, type Available, type ServiceName } from '../shell/bridge';
 import { control } from '../control';
-import { temporaryFileName } from '../backend/temporaryFile.mjs';
+import type { Backend } from '../backend/compose';
 import type { windowStorage } from '../backend/windowStorage';
 import type { KeptImports } from '../ports';
-import { ok, fail, type Result } from '../domain/result';
+import { ok, fail } from '../domain/result';
+
+import { savedFolder } from './folderKeeper';
+export {
+  CHANGE_WAIT_MS, CLOSE_WAIT_MS, REOPEN_EVERY_MS, closeWithin, folderKeeper, plainReason,
+  saveSharedFolder, unusable,
+} from './folderKeeper';
 
 /** the folder inside the person's OneDrive that holds the team's shared records (the control file's desktop.sharedFolder) */
 export const SHARED_FOLDER = control.desktop.sharedFolder;
 /** how often the model service's file store is checked and trimmed to its limit (desktop.trimEvery) */
 export const TRIM_EVERY_MS = control.desktop.trimEvery;
-/**
- * How long quitting or changing the shared folder waits for the backend's writes in flight before it goes on anyway. A write
- * cut off then is not lost silently: a line in this PC's own copy but not the shared folder is put back at the next start
- * (logRepository's restore), and an action whose journal entry was never settled shows as interrupted, with Retry, unless
- * its line is found in this PC's own file at the next start, when it is known to be done.
- */
-export const CLOSE_WAIT_MS = 10_000;
-/** Close a backend, waiting at most `ms`; resolves true when it closed in time, false when the wait ran out. */
-export function closeWithin(backend: { close(): Promise<void> }, ms = CLOSE_WAIT_MS): Promise<boolean> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<boolean>((done) => { timer = setTimeout(() => done(false), ms); });
-  return Promise.race([backend.close().then(() => true, () => true), late]).finally(() => clearTimeout(timer));
+export function startTrim(backend: Pick<Backend, 'trim'>): () => void {
+  const timer = setInterval(() => { void backend.trim().catch(() => undefined); }, TRIM_EVERY_MS);
+  return () => clearInterval(timer);
 }
 /** how long a look at whether OneDrive is running is trusted: the checks ask often */
 const IN_TOUCH_MS = 30_000;
@@ -142,225 +139,6 @@ export async function teamFolders(synced: string[], env: NodeJS.ProcessEnv = pro
     }
   }
   return out;
-}
-
-/**
- * The settings in a file, or none when the file is missing (#1118). A file that is there but cannot be read as an
- * object of settings throws, so saving never replaces settings it could not read.
- */
-function readSettings(file: string): Record<string, unknown> {
-  let text: string;
-  try {
-    text = fs.readFileSync(file, 'utf8');
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return {};
-    throw new Error('The settings file can’t be read right now, so it was left as it is');
-  }
-  let parsed: unknown = null;
-  try {
-    parsed = JSON.parse(text);
-  } catch {
-    // left null: refused below like any other content that is not settings
-  }
-  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-    throw new Error('The settings file isn’t valid settings, so it was left as it is');
-  }
-  return parsed as Record<string, unknown>;
-}
-
-/** Keep the shared folder a person connected in this PC's settings.json, leaving its other settings as they are. */
-export function saveSharedFolder(localPath: string, folder: string) {
-  const file = path.join(localPath, 'settings.json');
-  const temporary = temporaryFileName(file);
-  const now = readSettings(file);
-  fs.mkdirSync(localPath, { recursive: true });
-  // Force the working file to disk before it replaces the settings (#217).
-  try {
-    fs.writeFileSync(temporary, JSON.stringify({ ...now, sharedFolder: folder }, null, 2), { flush: true });
-    fs.renameSync(temporary, file);
-  } catch (error) {
-    try {
-      fs.rmSync(temporary, { force: true });
-    } catch { /* Report the settings write failure even if the working file is held. */ }
-    throw error;
-  }
-}
-
-/**
- * Why the app cannot keep its records in a folder, or null when it can: the folder must be listed and written to. A file is
- * written there and taken away again to find out, so a folder a person may only read is found before it is taken.
- */
-export function unusable(folder: string): string | null {
-  const probe = path.join(folder, `.punchlist-${randomUUID()}.tmp`);
-  try { fs.readdirSync(folder); fs.writeFileSync(probe, ''); return null; }
-  catch (e) { return plainReason(e); }
-  finally { try { fs.rmSync(probe, { force: true }); } catch { /* left behind: an empty file the app never reads */ } }
-}
-
-/** why a change of folder ended without one: the backend before it had not finished writing */
-const STILL_SAVING = 'The Punchlist folder wasn’t changed: the app is still saving to the folder it had';
-/** what the system's codes mean, in the words the screen uses: no error codes or system calls on screen (design.md) */
-const REASONS: Record<string, string> = {
-  EACCES: 'you don’t have permission to it', EPERM: 'you don’t have permission to it', EROFS: 'it is read-only',
-  EEXIST: 'a file has that name', ENOTDIR: 'a file has that name', ENOENT: 'it isn’t there', EBUSY: 'it is in use',
-  ENOSPC: 'the disk is full', ENAMETOOLONG: 'its path is too long', EIO: 'the drive can’t be read', ETIMEDOUT: 'it took too long to answer',
-};
-/**
- * Why a folder cannot be used, for the screen: a known system code in plain words; anything else (the backend failing on
- * what the folder holds) says the records there could not be read.
- */
-export function plainReason(e: unknown): string {
-  const code = (e as { code?: unknown } | null)?.code;
-  return typeof code === 'string' && REASONS[code] ? REASONS[code] : 'the records in it can’t be read';
-}
-
-/**
- * How long a change of folder waits for the backend before it to close. Past this, its writes are taken to be stuck (a file
- * on a drive that stopped answering): no backend is started on the same files while they may still be written, and the
- * change ends, so the person is never left waiting on it.
- */
-export const CHANGE_WAIT_MS = 60_000;
-/** how long after the backend failed to start on the connected folder it is tried again, while the connect page is open */
-export const REOPEN_EVERY_MS = 30_000;
-
-/**
- * This PC's Punchlist folder and the backend running on it. Three rules, so that a folder that cannot be used never costs a
- * person their work or locks them out of the app:
- * - `use` refuses a folder that cannot be listed or written to before anything changes. If the backend still cannot start on
- *   the new folder, it is started again on the folder it had; the setting is saved only once the backend runs on the new one.
- * - `reopen` never throws: a connected folder that is away, or that the backend cannot start on, leaves no backend and a
- *   reason (`state().missing`), which the connect page shows.
- * - `reopen` is asked again at every look of the connect page: a folder that has come back is connected at once, and one
- *   the backend failed on is tried again every 30 seconds.
- * `start` makes a backend on a folder and throws if it cannot; `changed` is told the backend now running (null for none).
- */
-export function folderKeeper<B extends { close(): Promise<void> }>(o: {
-  /** start a backend on `folder`; `from` is the backend it replaces (closed by then), for what carries over to the next */
-  localPath: string; start: (folder: string, from: B | null) => B; changed: (backend: B | null) => void;
-  exists?: (folder: string) => boolean; usable?: (folder: string) => string | null; now?: () => number; changeWait?: number; retryEvery?: number;
-}) {
-  const exists = o.exists ?? fs.existsSync, usable = o.usable ?? unusable, now = o.now ?? (() => Date.now());
-  let folder = savedFolder(o.localPath);
-  let backend: B | null = null;
-  let failed: { message: string; at: number } | null = null;   // the last start on `folder` that threw
-  let busy = false;                                             // a change of folder is under way
-  let change: Promise<unknown> = Promise.resolve();             // the change under way, which quitting waits for
-  let closed = false;                                           // the app is quitting: nothing more is started
-  let lingering: Promise<unknown> | null = null;                // the close of a backend before that took too long, which may still be writing
-  let recovering = false;                                       // the folder it had is being started again after that close, until it starts
-  // a backend running ends a recovery: the window is told it is reachable again at once, not at the next try (recover)
-  const set = (b: B | null) => { backend = b; if (b) recovering = false; o.changed(b); };
-  const why = plainReason;
-  /** start on the connected folder; false, with the reason kept, when it cannot */
-  const open = (from: B | null = null): boolean => {
-    if (!folder || closed) return false;
-    try { set(o.start(folder, from)); failed = null; return true; }
-    catch (e) { failed = { message: why(e), at: now() }; return false; }
-  };
-  // Windows paths ignore case: the folder in use, typed another way, is the same folder
-  const norm = (p: string) => process.platform === 'win32' ? path.resolve(p).toLowerCase() : path.resolve(p);
-  const same = (a: string, b: string) => norm(a) === norm(b);
-  /**
-   * Start the folder it had again after a backend before it took too long to close, trying every REOPEN_EVERY_MS until it
-   * starts. The window is never started again meanwhile, so what it has not saved yet stays in it until there is a backend.
-   */
-  function recover(from: B | null) {
-    if (closed || backend) { recovering = false; return; }                // quitting, or a folder the person chose meanwhile is running
-    recovering = true;
-    if (!busy && open(from)) { recovering = false; return; }            // a change the person started is left to finish first
-    setTimeout(() => recover(from), o.retryEvery ?? REOPEN_EVERY_MS);
-  }
-  /** the steps of `use`, one change at a time */
-  async function changeTo(next: string): Promise<Result<void>> {
-    const refused = (reason: string) => fail<void>({ kind: 'failed', message: `That folder can’t be used: ${reason}` });
-    // refused before anything changes: the backend in use is not touched. A folder made here for the change (the OneDrive
-    // suggestion, say) is taken away again if it is refused.
-    let made: string | undefined;
-    try { made = fs.mkdirSync(next, { recursive: true }); } catch (e) { return refused(why(e)); }
-    const reason = usable(next); if (reason) { if (made) unmake(next, made); return refused(reason); }
-    // The backend before is closed first, and waited on to the end (not for CLOSE_WAIT_MS, as quitting does): the next one
-    // may open the same files under the same install id (going back), and its start moves this PC's Undo journal, so
-    // nothing of the last one may still be writing.
-    const before = backend; const wasFailed = failed;
-    if (before) {
-      set(null);
-      const closing = before.close().catch(() => undefined);
-      const done = await Promise.race([closing.then(() => true), new Promise<boolean>((r) => setTimeout(() => r(false), o.changeWait ?? CHANGE_WAIT_MS))]);
-      if (!done) {
-        // still writing: nothing is started on its files until it has closed. The connect page says so, and the folder it had
-        // is connected again at a look of the page once it has (reopen).
-        // The window is not started again: it waits as for a backend it cannot reach, keeping what is not yet saved, and
-        // the folder it had is connected again here as soon as that close is done.
-        lingering = closing; failed = { message: STILL_SAVING, at: now() };
-        void closing.then(() => { lingering = null; failed = null; recover(before); });
-        if (made) unmake(next, made);
-        return fail({ kind: 'failed', message: STILL_SAVING });
-      }
-    }
-    if (closed) return refused('the app is closing');
-    let started: B | null = null;
-    try { started = o.start(next, before); saveSharedFolder(o.localPath, next); }
-    catch (e) {
-      // the new folder could not be started on, or the setting not saved: back to the folder it had
-      if (started) await started.close().catch(() => undefined);
-      if (made) unmake(next, made);
-      failed = wasFailed; if (before) open(before);
-      return refused(why(e));
-    }
-    folder = next; failed = null; set(started);
-    return ok(undefined);
-  }
-  return {
-    backend: () => backend,
-    /** whether a change of folder is under way: the backend's services are then away for a moment, not missing */
-    changing: () => busy || !!lingering || recovering,
-    /** Quitting: wait for a change under way (at most `ms`), start nothing more, and close the backend, waiting at most `ms`. */
-    async close(ms = CLOSE_WAIT_MS): Promise<void> {
-      closed = true;
-      await Promise.race([Promise.all([change, lingering]), new Promise((r) => setTimeout(r, ms))]);
-      const b = backend; if (b) { set(null); await closeWithin(b, ms); }
-    },
-    state(): { path: string | null; missing?: string } {
-      if (!folder || backend) return { path: folder };
-      if (lingering) return { path: folder, missing: `${folder} is still being saved to.` };
-      if (!exists(folder)) return { path: folder, missing: `${folder} can’t be found. Is OneDrive running and signed in?` };
-      return { path: folder, ...(failed ? { missing: `${folder} can’t be used: ${failed.message}` } : {}) };
-    },
-    /** Start the backend on the connected folder if it is not running and can be. True when this call started it. */
-    reopen(): boolean {
-      // during a recovery the window is waiting as if offline, not on the connect page: recover() starts it, and the window is not started again
-      if (backend || busy || lingering || recovering || !folder || !exists(folder)) return false;
-      if (failed && now() - failed.at < REOPEN_EVERY_MS) return false;
-      return open();
-    },
-    /** Use this folder from now on. On a failure the app is left as it was: on the folder it had, with the setting unchanged. */
-    async use(next: string): Promise<Result<void>> {
-      if (typeof next !== 'string' || !path.isAbsolute(next)) return fail({ kind: 'invalid', message: 'Choose a folder on this PC.' });
-      // the folder already in use: nothing to start again, and a write still in flight on it is never raced by a second backend
-      if (backend && folder && same(next, folder)) return ok(undefined);
-      if (busy || closed) return fail({ kind: 'failed', message: 'The Punchlist folder is already being changed.' });
-      // nothing starts beside a backend that may still be writing: this PC's own folder (install id, Undo journal) is shared by all of them
-      if (lingering) return fail({ kind: 'failed', message: STILL_SAVING });
-      busy = true;
-      const run = changeTo(next); change = run;
-      try { return await run; } finally { busy = false; }
-    },
-  };
-}
-
-/** take away the empty folders from `folder` up to `top`, which were made a moment ago: one that is not empty is left, with those above it */
-function unmake(folder: string, top: string) {
-  for (let dir = path.resolve(folder); ; dir = path.dirname(dir)) {
-    try { fs.rmdirSync(dir); } catch { return; }
-    if (dir === path.resolve(top) || path.dirname(dir) === dir) return;
-  }
-}
-
-/** the shared folder a person connected on this PC, from its settings.json; null until they have */
-function savedFolder(localPath: string): string | null {
-  let chosen: unknown;
-  try { chosen = JSON.parse(fs.readFileSync(path.join(localPath, 'settings.json'), 'utf8')).sharedFolder; } catch { /* not set */ }
-  return typeof chosen === 'string' && chosen.trim() ? chosen.trim() : null;
 }
 
 /** as `quiet`, without holding up the main process (and so the window) while it runs: for what the connect page asks every few seconds */
