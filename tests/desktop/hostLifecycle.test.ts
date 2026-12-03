@@ -180,13 +180,17 @@ test('host close drains an accepted private edit that has not reached the Store 
   }
 }, processTimeout);
 
-test('an aborted private peer receives no late reply while IPC is connected (#1739)', async () => {
+test.each(['disconnect', 'error'])('private IPC %s detaches without a late reply (#1739)', async (event) => {
   const options = fixture();
   const input = await seed(options);
   const host = await processHost(options);
   try {
     await holdPrivateEdit(host, input);
-    await host.command('abort peer');
+    const abort = host.command('abort peer', event);
+    await Promise.race([
+      abort,
+      host.hostExit.then(() => { throw new Error('Host exited while detaching the private peer'); }),
+    ]);
     await host.control.next('detach');
     host.control.send('release before Store');
     expect(await host.control.next('private result')).toMatchObject({ connected: true, result: { ok: true } });

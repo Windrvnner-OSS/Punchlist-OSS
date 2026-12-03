@@ -126,9 +126,9 @@ function send(child: ChildProcess, message: Request | Hello): Promise<void> {
   });
 }
 
-function bootstrap(child: ChildProcess, client: Client): Promise<unknown> {
-  // #1739: An outside connection uses the public socket after bootstrap and has no IPC bridge error handler.
-  if (client === 'outside') child.on('error', () => undefined);
+function bootstrap(child: ChildProcess): Promise<unknown> {
+  // #1739: Keep late child IPC errors handled after bootstrap or the private bridge settles.
+  child.on('error', () => undefined);
   return new Promise((resolve, reject) => {
     const cleanup = () => {
       child.off('message', receive);
@@ -184,7 +184,7 @@ async function launch(args: string[], endpoint: string, local: Hello, client: Cl
   child.unref();
   let inherited = false;
   try {
-    const message = await bootstrap(child, client) as { kind: string; code?: string; message?: string };
+    const message = await bootstrap(child) as { kind: string; code?: string; message?: string };
     if (message.kind === 'startupFailed') {
       // #1739: Only the child's ownership failure authorizes a single contender probe.
       if (message.code === 'EADDRINUSE') return (await probe(endpoint, local, client)) ?? busy();

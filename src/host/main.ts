@@ -50,9 +50,15 @@ async function privateReply(
   return unavailable(unsupportedService);
 }
 
+function detachOnPrivateIpcError(detach: () => void) {
+  // #1739: An inherited IPC error retires the private peer just like a disconnect.
+  process.on('error', detach);
+}
+
 function privatePeer(local: Hello, host: RunningHost, shutdown: () => Promise<void>) {
   const peer = new AbortController();
   const detach = () => {
+    if (peer.signal.aborted) return;
     peer.abort();
     process.off('message', receive);
   };
@@ -89,9 +95,10 @@ function privatePeer(local: Hello, host: RunningHost, shutdown: () => Promise<vo
       if (!peer.signal.aborted && process.connected) process.send?.({ kind: 'response', id, payload }, (error) => {
         if (error) disconnect();
       });
-    });
+    }).catch(disconnect);
   };
   process.on('message', receive);
+  detachOnPrivateIpcError(detach);
   process.once('disconnect', detach);
 }
 

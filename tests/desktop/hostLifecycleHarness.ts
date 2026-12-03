@@ -150,7 +150,10 @@ function instrumentShutdown(source: string) {
             if (message.kind === 'response') fixture.responses.push(message);
             return send(message, ...args);
           };
-          process.emit('disconnect');
+          if (value === 'error') process.emit('error', Object.assign(new Error('read ECONNRESET'), {
+            code: 'ECONNRESET',
+          }));
+          else process.emit('disconnect');
         }
         else if (kind === 'switch') fixture.control.send('fixture result', await host.changeFolder(value));
         else {
