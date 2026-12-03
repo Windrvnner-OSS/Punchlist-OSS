@@ -7,6 +7,8 @@ import { initialState } from '../../src/app/state';
 import { applyViewChange, composeState, createHostReplica, validViewSnapshot } from '../../src/shell/hostReplica';
 import type { PrivateViewEvent, PrivateViewRequest } from '../../src/shell/bridge';
 import { connectHostView } from '../../src/shell/hostBridge';
+import { bucketSchema } from '../../src/shell/hostViewSchema';
+import { CLASH_KINDS } from '../../src/domain/model';
 import { emptyDeal, make } from './dealKit';
 
 it('requests resync for a gap, new epoch or malformed view change', () => {
@@ -181,4 +183,13 @@ it('ignores older and equal-revision live snapshots and their effects', async ()
   } finally {
     bridge.client.close();
   }
+});
+
+it('accepts a delete-versus-edit conflict whose deleted version has no raw value after JSON', () => {
+  const deleted = { id: 'a', by: 'pc1', from: 'pc1', at: '2026-01-01', deleted: true, data: null, raw: undefined };
+  const edited = { id: 'b', by: 'pc2', from: 'pc2', at: '2026-01-02', data: null, raw: { text: 'edit' } };
+  const conflict = { kind: CLASH_KINDS[0], id: 'q1', dealId: 'd1', versions: [deleted, edited] };
+  const wire = JSON.parse(JSON.stringify(conflict));
+  expect('raw' in wire.versions[0]).toBe(false);
+  expect(bucketSchema.conflicts.safeParse(wire).success).toBe(true);
 });

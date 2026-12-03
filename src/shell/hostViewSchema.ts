@@ -43,7 +43,10 @@ const conflict = z.object({
   kind: z.enum(CLASH_KINDS), id: text, dealId: text,
   versions: z.array(z.object({
     id: text, by: text, from: text, at: text, here: flag.optional(), deleted: flag.optional(),
-    data: z.union([Question, Finding, Deal, Item, ListRecord]).nullable(), raw: z.unknown(), drafts: names.optional(),
+    data: z.union([Question, Finding, Deal, Item, ListRecord]).nullable(),
+    // a deleted version has no stored data, so JSON drops its raw value (#1739)
+    raw: z.unknown().optional(),
+    drafts: names.optional(),
   })),
 });
 const checklist = z.object({
