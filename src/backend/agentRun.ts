@@ -9,7 +9,7 @@ import type { DocRecord } from './documents';
 import type { AgentKit, AgentQuestion, DealDoc, Run, Sent } from './agentKit';
 import { oneLine } from './agentPrompts';
 import { questionIdsIn } from './qaRow';
-import { docHandle } from './recordIds';
+import { docHandle, documentHandlesIn, listedDocumentPath } from './recordIds';
 import { batchesOf, sameDoc } from './agentBatches';
 import { isObject, readJson } from './lenient';
 
@@ -60,8 +60,6 @@ export class AgentRun {
   private declined = false;
   /** the documents a read may name, when that is fewer than the deals' records (the check agent's) */
   readable: DealDoc[] | undefined;
-  /** displayed paths that match more than one readable document, ignoring case */
-  private sharedPaths: Set<string> | undefined;
   /**
    * handles shown to the model in a tool result or listing (#1685): a read may use one, a citation needs an opened
    * document; kept with the conversation like the opened documents, so a follow-up question can still read them
@@ -89,12 +87,7 @@ export class AgentRun {
     if (!kit.talk) return;
     this.keepOpened(question.thread?.opened ?? []);
     for (const id of question.thread?.questions ?? []) this.questionsShown.add(id);
-    this.restoreListedHandles(question.thread?.listedHandles ?? []);
-  }
-
-  /** the handles the thread kept from earlier questions, shown to the model again as listed */
-  private restoreListedHandles(handles: readonly string[]): void {
-    for (const handle of handles) this.listedHandles.add(handle);
+    for (const handle of question.thread?.listedHandles ?? []) this.listedHandles.add(handle);
   }
 
   /** The handles to keep for the next question, if any. */
@@ -115,14 +108,16 @@ export class AgentRun {
     return docHandle(doc, this.spansDeals);
   }
 
-  /** show the handle when a document cannot be read by its displayed path alone (#1685) */
-  listedPath(path: string, doc: { dealId: string; rec: { docId: string } }): string {
-    this.sharedPaths ??= this.sharedDocumentPaths();
-    if (!this.sharedPaths.has(path.toLowerCase())) return path;
-    const handle = this.idOf(doc);
-    this.formattedHandles.add(handle);
-    return `${path} (id: ${handle})`;
-  }
+  /** The displayed path with its handle when shared. Track it in case the main model sees the listing. */
+  readonly listedPath = listedDocumentPath(
+    () => this.readRecords(),
+    (rec, dealId) => this.kit.where(rec, dealId),
+    (doc) => {
+      const handle = this.idOf(doc);
+      this.formattedHandles.add(handle);
+      return handle;
+    },
+  );
 
   /** the displayed path and, if shared, the handle a read can use */
   retryPath(doc: DealDoc): string {
@@ -131,8 +126,20 @@ export class AgentRun {
 
   /** remember only formatted handles that survived into the text the model gets */
   noteListing(text: string): void {
+    for (const handle of this.handlesInListing(text)) this.listedHandles.add(handle);
+  }
+
+  handlesInListing(text: string): string[] {
+    if (!this.formattedHandles.size) return [];
+    return [...text.matchAll(/ \(id: ([^)]+)\)/g)]
+      .map(([, handle]) => handle)
+      .filter((handle) => this.formattedHandles.has(handle));
+  }
+
+  /** A fitted folder excerpt may mention a batch's listed handle without its path (#1685). */
+  noteExcerptHandles(text: string): void {
     if (!this.formattedHandles.size) return;
-    for (const [, handle] of text.matchAll(/ \(id: ([^)]+)\)/g)) {
+    for (const handle of documentHandlesIn(text)) {
       if (this.formattedHandles.has(handle)) this.listedHandles.add(handle);
     }
   }
@@ -158,17 +165,6 @@ export class AgentRun {
     if (!Array.isArray(args.docs)) return args;
     const docs = args.docs.filter((name) => typeof name !== 'string' || !this.listedHandles.has(name));
     return { ...args, docs };
-  }
-
-  private sharedDocumentPaths(): Set<string> {
-    const seen = new Set<string>();
-    const shared = new Set<string>();
-    for (const { dealId, rec } of this.readRecords()) {
-      const path = this.kit.where(rec, dealId).toLowerCase();
-      if (seen.has(path)) shared.add(path);
-      seen.add(path);
-    }
-    return shared;
   }
 
   private readRecords(): DealDoc[] {

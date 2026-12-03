@@ -279,13 +279,14 @@ class Answering {
 
   /**
    * The reason a reply that names an id the conversation did not show the model gives for asking again (#1105, #1162,
-   * #1665), or false: a document id it has not opened, a citation of a document it has not opened, or a question it
-   * was not shown (the search rows, kept with the conversation). One it opened that is gone since counts as opened:
-   * `fit` drops its citation.
+   * #1665), or false: a document or question id it was not shown, or a citation of a document it did not open.
+   * One it opened that is gone since counts as opened: `fit` drops its citation.
    */
   private namesUngiven(text: string): string | false {
     const { kit, run } = this;
-    const check = docsUnusable(run.opened, run.spansDeals, REPLY_KEYS, kit.where, [...run.questionsShown], run.gone);
+    const check = docsUnusable(
+      run.opened, run.spansDeals, REPLY_KEYS, kit.where, [...run.questionsShown], run.gone, run.keptListedHandles(),
+    );
     return check(run.textForIdCheck(text, REPLY_KEYS));
   }
 

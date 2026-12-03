@@ -4,6 +4,7 @@ import {
   ask, bare, BARE, clock, deal, describing, doc, FA, IM, isFirstTurn, isTurn, Mem, MINUTES, MODEL, OTHER,
   readOrder, searchFor, searching, searchRoomFiller, sentNames, setup, SIDE, TS, val, type Call,
   flagIds, LOCKUP, LOCKUP_FLAG, numOf, tag, TWELVE, twelve,
+  findingsWith, longFindingDetail as long, fittingFindingBody as fits, lockupChecklist as one, storedFindings,
 } from './aiKit';
 import { roomPath } from '../../src/backend/roomPath';
 import { describe, it, expect } from 'vitest';
@@ -13,7 +14,7 @@ import { StandInService, type ConverseInput } from '../../src/backend/service';
 import { StoreKeeper, fromStoreName } from '../../src/backend/storeKeeper';
 import { memRepo, refuse, quota } from '../adapters/memRepo';
 import type { Repository } from '../../src/ports';
-import { Finding, WORKSTREAMS } from '../../src/domain/model';
+import { WORKSTREAMS } from '../../src/domain/model';
 import { memoContent } from '../../src/domain/memo';
 import { memoDocument } from '../../src/domain/memoDoc';
 import { libreOfficeConverter } from '../../src/backend/convert';
@@ -1324,7 +1325,6 @@ const usualFor = (id: string, c: Call): object | undefined => (
 const usual = (c: Call) => itemReply(c, (id) => usualFor(id, c));
 /** a finding a person deleted; `item` is the checklist item it was raised on, which is what a later check matches it by */
 const tomb = (repo: Repository, id: string, title: string, item?: string) => repo.transaction({ writes: [{ kind: 'tombstone', id, data: { kind: 'finding', dealId: 'd1', id, title, snapshot: item ? { itemId: item } : {} }, expectedRev: null }], index: { dealId: 'd1', add: [{ kind: 'tombstone', id }] } });
-const storedFindings = async (repo: Repository) => val(await repo.list('finding', 'd1')).map((l) => Finding.parse({ ...(l.envelope.data as object), rev: l.rev, dealId: 'd_01HZZZZZZZZZZZZZZZZ0000000' }));   // the tests' deal id is short; everything else must be exactly what the app reads
 
 const memoWrite = (call: Call) => call.prompt.includes('Write up this risk on the deal');
 const memoDeal = { ...scaleMemoInput.deal, name: 'Sample transaction', counterparty: '' };
@@ -1919,17 +1919,6 @@ describe('the first pass', () => {
   });
 
   describe('model text longer than the target is sent back, never cut', () => {
-    const long = 'It is set at 1.25x. '.repeat(2_000);                          // 40,000 characters
-    const fits = ['The draft sets it at 1.25x. [1]'];
-    const one = { broad: [{ id: 'x1', text: 'The lock-up ratio is agreed' }], product: [], sector: [] };
-    const findingReply = (c: Call, body: string[]) => ({
-      result: 'finding', title: 'The lock-up ratio is open', workstream: 'Legal', body, next: '',
-      sources: [{ doc: tag(c, FA), page: 14 }],
-    });
-    // a check whose every item is a finding with this detail
-    const findingsWith = (c: Call, body: string[]) => ({
-      items: itemsIn(c).map((it) => ({ id: it.tag, ...findingReply(c, body) })),
-    });
     const run = async (bodyFor: (n: number) => string[]) => {
       let n = 0;
       const s = setup((c) => (++n, findingsWith(c, bodyFor(n))), undefined, { checklist: () => one });
@@ -1952,19 +1941,6 @@ describe('the first pass', () => {
       expect(await storedFindings(s.repo)).toEqual([]);
       expect(r.written).toEqual([]);
       expect(r.unsettled).toEqual(['x1']);                                       // shown to the person as not settled
-    });
-    it('a reply cut off after a whole finding with detail over the target does not store that finding', async () => {
-      let n = 0;
-      // the long finding is followed by a whole second entry, so dropping the last whole entry does not drop it
-      const cutOff = (c: Call) => {
-        const rows = itemsIn(c).map((it) => ({ id: it.tag, ...findingReply(c, [long]) }));
-        const whole = JSON.stringify({ items: [...rows, { id: 'filler', result: 'more', need: 'n' }] });
-        return `${whole.slice(0, -2)},{"id": "x`;
-      };
-      const s = setup((c) => (++n === 1 ? cutOff(c) : findingsWith(c, fits)), undefined, { checklist: () => one });
-      await deal(s.repo);
-      val(await s.ai.firstPass('d1'));
-      expect((await storedFindings(s.repo)).every((f) => f.body.join('\n\n').length <= 29_490)).toBe(true);
     });
     it('a reassessment whose detail runs over is asked for again, and fails if it always does', async () => {
       const good = (c: Call) => ({ body: fits, sources: [{ doc: tag(c, FA), page: 14 }] });

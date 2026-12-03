@@ -166,7 +166,8 @@ class CheckLoop {
 
   /** a reply naming an item that is not in this batch, or an id or citation of a document it was not given */
   private unusable(text: string): string | false {
-    const named = docsUnusable(this.attached, false, CHECK_KEYS, this.kit.where, this.question.items);
+    const listed = this.run.keptListedHandles();
+    const named = docsUnusable(this.attached, false, CHECK_KEYS, this.kit.where, this.question.items, [], listed);
     return named(this.run.textForIdCheck(text, CHECK_KEYS)) || this.namesStrangeItem(text);
   }
 

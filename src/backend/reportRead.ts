@@ -228,7 +228,7 @@ async function ask(r: ReportRead, known: Known[]) {
   const keys = ['issues', 'report'];
   // a reply citing a document other than the report, naming a finding it was not shown, or with a text over the
   // target for a cell, is asked again (#1162)
-  const cites = k.unusable(r.s.sent, keys, known.map((f) => f.id));
+  const cites = k.unusable(r.s.sent, keys, known.map((f) => f.id), r.s.listedHandles);
   const named = knownUnusable(known, keys);
   const unusable = async (text: string) => (await cites(text)) || named(text) || overlongText(text);
   const input = { kind: 'report', split: true, model: k.models.standard, system: k.system, files: r.s.files, prompt,
