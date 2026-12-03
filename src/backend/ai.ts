@@ -57,6 +57,7 @@ import { replyOfCall, withJoinedShared, type ConverseInput, type Conversed, type
 import type { ToolMode } from './agent';
 import { withSignInCap } from './signInToken';
 import { addToTally } from './usageCount';
+import { sharedLists } from './affectsText';
 import type { StoreKeeper } from './storeKeeper';
 import type { DocRecord, Review } from './documents';
 import type { Folder } from './logRepository';
@@ -3997,15 +3998,9 @@ export function nodeAi(o: AiOptions) {
   const itemLine = (it: ChecklistItem) => `${it.id}: ${it.text}`;
   /** the affects prompt for some arrivals, findings and items, each listed by its permanent id (#1162) */
   function affectsPrompt(part: DocRecord[], findings: Raised[], items: ChecklistItem[], attached?: Attached) {
-    const closed = findings.some((f) => f.closed)
-      ? ', and findings a person has closed, marked (closed), which new documents may bring into question' : '';
     const arrivals = arrivalLines(part).join('\n');
     const documents = `These documents have just arrived in the data room of a project-finance deal:\n${arrivals}`;
-    const shared = [
-      ...(findings.length ? [`These are the deal's open findings${closed}:\n${findings.map(findingLine).join('\n')}`]
-        : []),
-      ...(items.length ? [`These are the checklist items already settled:\n${items.map(itemLine).join('\n')}`] : []),
-    ].join('\n\n');
+    const shared = sharedLists(findings.map(findingLine), items.map(itemLine), findings.some((f) => f.closed));
     const question = 'Which of them could the new documents change? Think of knock-on effects, not only of matching '
       + 'words: a contract that ends changes everything that rested on it. Name each by its id, with the id of the new '
       + 'document that could change it.';
