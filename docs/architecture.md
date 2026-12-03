@@ -279,6 +279,8 @@ The code is in `src/backend/ai.ts`, `agent.ts`, and `lenient.ts`.
   A blackline reading also requires a quote and is exempt from matching.
   A reply that fails the citation checks goes through the existing send-back (`answerProblem`). If it still fails,
   its text is kept and a missing quote or a flagged mismatch gets `quoteUnconfirmed`.
+  A correction of a list reply (report issues, memo or reassessment paragraphs, a draft's reused responses) replaces the
+  reply only if it keeps every entry; otherwise the readable reply is kept.
 - **Model tiers.** The fast model sorts and the standard model answers. For automated checks, Thorough is a fallback
   after Standard fails twice. Chat can use Thorough if it is enabled in the picker.
 - **Earlier responses for a draft** are found by the chat agent's own loop (below), run on the fast model with a kit that holds only the questions a draft may reuse (Answered or Closed, with a response, not the one being drafted) and no documents. It searches the Q&A log with its own words and answers with the ids of the questions that already ask what this one asks, one to a line, or "None.". An answer given before a completed search, or in any other form (words around the ids, a question number, an id of a question it was not given), is asked again like an empty reply, and fails the draft when every try does the same; the ids it names are kept as written, never read back from their numbers. A draft with no such question makes no call, and a run that fails or runs out of turns fails the draft, so a draft is never made without a search that could not be completed (#1571).
