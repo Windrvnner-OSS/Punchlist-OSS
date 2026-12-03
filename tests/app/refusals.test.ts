@@ -244,18 +244,19 @@ const rows = (): Row[] => {
       expect(other).not.toBe(dealId);
       return refusal(await RequestQuestionDraft.run(made.store, { dealId: other, questionId }));
     }),
-    onDeal(CheckEverything, 'checking is not offered', NOT_OFFERED, async ({ made, dealId }) =>
-      refusal(await CheckEverything.run(made.store, { dealId })), { checkAll: undefined }),
+    onDeal(CheckEverything, 'checking is not offered', { kind: 'rejected', reason: 'unavailable' },
+      async ({ made, dealId }) => refusal(await CheckEverything.run(made.store, { dealId })), { checkAll: undefined }),
     onDeal(ChecklistStanding, 'the checklist is not offered', NOT_OFFERED, async ({ made, dealId }) =>
       refusal(await ChecklistStanding.run(made.store, { dealId })), { checklist: undefined }),
     onDeal(CheckAnswer, 'checking an answer is not offered', NOT_OFFERED, async ({ made, dealId }) =>
       refusal(await CheckAnswer.run(made.store, { dealId, question: 'Q', answer: 'A' })), { addresses: undefined }),
-    onDeal(CheckEverything, 'a check already running', NOT_OFFERED, async ({ made, dealId }) => {
-      const first = CheckEverything.run(made.store, { dealId });
-      const second = refusal(await CheckEverything.run(made.store, { dealId }));
-      await first;
-      return second;
-    }),
+    onDeal(CheckEverything, 'a check already running', { kind: 'rejected', reason: 'busy' },
+      async ({ made, dealId }) => {
+        const first = CheckEverything.run(made.store, { dealId });
+        const second = refusal(await CheckEverything.run(made.store, { dealId }));
+        await first;
+        return second;
+      }),
     onDeal(RequestQuestionDraft, 'nobody signed in', SIGNED_OUT, async ({ made, dealId, questionId }) => {
       (made.store as any).set({ ...made.store.get(), signin: { out: true, sso: true, apiKey: false } });
       return refusal(await RequestQuestionDraft.run(made.store, { dealId, questionId }));
