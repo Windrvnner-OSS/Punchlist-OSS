@@ -245,7 +245,8 @@ export async function processHost(
   const pid = await Promise.race([ipc.next('host pid'), callerExit.then(died)]) as number;
   const [socket] = await Promise.race([connected, hostExit.then(died), callerExit.then(died)]) as [Socket];
   const control = socketMessages(socket);
-  const eof = once(socket, 'close');
+  // #1739: events.once rejects on a reset; a force-killed host resets the connection on Windows
+  const eof = new Promise<void>((resolve) => { socket.once('close', () => resolve()); });
   const endpoint = await ownershipEndpoint(options.install);
   resources.push(async () => {
     if (!socket.destroyed) {
