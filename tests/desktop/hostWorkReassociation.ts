@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test } from 'vitest';
+import { hasOffice } from '../backend/officePrerequisites';
 import { SetQaLogFolder } from '../../src/app/commands/qaLogs';
 import { exportQaLog, logOf, updateQaLog } from '../../src/app/qaLog';
 import { editXlsx } from '../../src/backend/xlsxEdit';
@@ -33,7 +34,7 @@ function expectOriginalArchive(folder: string, original: Buffer, edited: Uint8Ar
   expect(readFileSync(path.join(archive, previous))).toEqual(original);
 }
 
-test.each(['update', 'export'])('%s settles the original workbook after reassociation', async (kind) => {
+test.skipIf(!hasOffice).each(['update', 'export'])('%s settles the original workbook after reassociation', async (kind) => {
   const options = fixture();
   const { input, log, logs, lenderQuestion, read } = await seedWorkbook(options);
   const { dealId, questionId } = input;
