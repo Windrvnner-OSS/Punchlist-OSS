@@ -115,10 +115,16 @@ export const checkToolSpecs = (width: number): ToolSpec[] => [
 /** a document as a listing shows it: its path, what is said of it, and its draft family */
 function lineOf(run: AgentRun, doc: DocLine, dealId: string): string {
   const said = doc.summary ?? doc.words?.join(' ');
-  const newest = doc.family?.newest ? ', the newest' : `; the newest is ${doc.family?.newestPath}`;
-  const family = doc.family ? ` [one of ${doc.family.drafts} drafts${newest}]` : '';
+  const family = familyNote(run, doc.family, dealId);
   const path = run.listedPath(doc.path, { dealId, rec: doc });
   return `${path}${said ? ` — ${oneLine(said)}` : ''}${family}`;
+}
+
+function familyNote(run: AgentRun, family: DocLine['family'], dealId: string): string {
+  if (!family) return '';
+  const newest = family.newest ? ', the newest'
+    : `; the newest is ${run.listedPath(family.newestPath, { dealId, rec: { docId: family.newestId } })}`;
+  return ` [one of ${family.drafts} drafts${newest}]`;
 }
 
 const documents = (count: number) => `${count} ${noun(count, 'document')}`;
@@ -129,14 +135,14 @@ const pageNote = (shown: { page: number; pages: number }) => {
 };
 
 /** a folder view as the model reads it */
-function folderText(run: AgentRun, view: FolderView): string {
+function folderText(run: AgentRun, view: FolderView, dealId: string): string {
   const where = view.path ? quoted(view.path) : 'the data room\'s top level';
   const out = [`Folder ${where}.${pageNote(view.files.pages >= view.folders.pages ? view.files : view.folders)}`];
   if (view.folders.items.length) {
     out.push('Subfolders:', ...view.folders.items.map((f) => `  ${f.path} — ${documents(f.docs)}`));
   }
   if (view.files.items.length) {
-    out.push('Files:', ...view.files.items.map((d) => `  ${lineOf(run, d, run.question.deals[0])}`));
+    out.push('Files:', ...view.files.items.map((d) => `  ${lineOf(run, d, dealId)}`));
   }
   if (!view.folders.items.length && !view.files.items.length) out.push('Nothing is directly in it.');
   return out.join('\n');
@@ -155,7 +161,7 @@ export function openFolderTool(run: AgentRun, tree: TreeKit, path: string, pageA
   const step = run.step({ kind: 'search', text: `Opened ${wanted ? quoted(wanted) : 'the top level'}` });
   const view = 'root' in shown ? shown.root : shown;
   Object.assign(step, { result: `${documents(view.files.total)} directly in it`, done: true });
-  const listing = folderText(run, view);
+  const listing = folderText(run, view, tree.dealId);
   if ('root' in shown) return declined(run, key, `No folder ${quoted(shown.notFound)}. ${listing}`);
   const pastTheEnd = pageAsked > 1 && !view.files.items.length && !view.folders.items.length;
   return pastTheEnd ? declined(run, key, listing) : listing;

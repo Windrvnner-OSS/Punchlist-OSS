@@ -109,6 +109,35 @@ describe('the check agent offers its own tools', () => {
 });
 
 describe('a check run', () => {
+  it.each([folder('Attachments'), find('SPA v1')])('names the shared newest attachment in $tool', async (tool) => {
+    const records = [
+      { ...rec(10, 'd2/office/old.pdf'), folder: ATTACHED, name: 'SPA v1.pdf' },
+      { ...rec(11, 'd2/office/new.pdf'), folder: ATTACHED, name: 'SPA v2.pdf' },
+      { ...rec(12, 'd2/laptop/other.pdf'), folder: ATTACHED, name: 'SPA v2.pdf' },
+    ];
+    const where = (record: DocRecord) => shownPath(record, 'Attachments');
+    const { kit, seen } = kitWith((turn, seen) => {
+      if (turn === 1) return tool;
+      if (turn === 2) {
+        const handle = /newest is Attachments\/SPA v2\.pdf \(id: ([^)]+)\)/.exec(resultOf(seen, 2))?.[1];
+        return { tool: 'read', docs: [handle ?? 'Attachments/SPA v2.pdf'] };
+      }
+      return answerOf({ id: ITEM, result: 'gap' });
+    }, {
+      where,
+      tree: () => treeKit({
+        dealId: 'd2', records, shut: new Map(), clean: new Map(), where,
+        rank: (_not, query) => records.filter((record) => record.name.includes(query)),
+      }),
+    });
+    const done = await agent(kit).check(question({ withDeal: true, deals: ['d1', 'd2'] }));
+    const shown = resultOf(seen, 2);
+    expect(shown).toContain(`newest is Attachments/SPA v2.pdf (id: d2/${records[1].docId})`);
+    expect(shown).not.toContain('d1/doc_');
+    expect(shown).not.toMatch(/@attachments|d2\/office|d2\/laptop/);
+    expect(done.docs).toEqual([records[1].docId]);
+  });
+
   it.each([
     { tool: 'open_folder', withDeal: false },
     { tool: 'open_folder', withDeal: true },

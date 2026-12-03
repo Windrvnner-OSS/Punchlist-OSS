@@ -23,6 +23,7 @@ export interface TreeKitInput {
   rank(not: Set<string>, query: string): DocRecord[];
 }
 export interface TreeKit {
+  dealId: string;
   docs: DocLine[];
   /** the documents this person may open: what a read may name */
   records: DealDoc[];
@@ -52,6 +53,7 @@ export function treeKit(input: TreeKitInput): TreeKit {
   })));
   const everythingOpen = new Set(open.map((r) => r.docId));
   return {
+    dealId: input.dealId,
     docs: withFamilies(listed, found),
     records: open.map((rec) => ({ dealId: input.dealId, rec })),
     find: (query) => input.rank(hidden, query).map((rec) => ({ dealId: input.dealId, rec })),

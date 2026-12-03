@@ -1673,15 +1673,16 @@ export function nodeAi(o: AiOptions) {
    * and a change it reports from the blackline is its reading of the markup, cited to the blackline's page. With
    * pipeline A the markup's strike-through and colors may not reach it, so deleted words can read as kept ones.
    */
-  function blacklineLine(s: Sent, mine: Sent[], cleanId: string | null | false, against: Against,
-    idOf: (x: Sent) => string): string {
+  function blacklineLine(s: Sent, attached: Sent[], cleanId: string | null | false, against: Against,
+    idOf: (x: Sent) => string, retryPath: (doc: DealDoc) => string): string {
     const id = idOf(s);
-    const clean = cleanId ? mine.find((x) => x.rec.docId === cleanId) : undefined; const rec = cleanId ? o.docs.records(s.dealId).find((r) => r.docId === cleanId) : undefined;
+    const clean = cleanId ? attached.find((x) => x.rec.docId === cleanId) : undefined;
+    const rec = cleanId && !clean ? o.docs.records(s.dealId).find((r) => r.docId === cleanId) : undefined;
     // a standalone blackline: no clean draft is in the data room, so what it shows is never taken as the deal's terms
     const of = clean
       ? `its clean draft is ${idOf(clean)}. ${idOf(clean)} is what the deal's terms are`
       : rec
-        ? `its clean draft is ${where(rec, s.dealId)}, which is not given here. `
+        ? `its clean draft is ${retryPath({ dealId: s.dealId, rec })}, which is not given here. `
           + 'The terms are what that clean draft says'
       : cleanId === false
         ? 'no clean draft of it was found by name. '
@@ -1705,8 +1706,10 @@ export function nodeAi(o: AiOptions) {
    * draft's tracked changes are listed as `share` leaves them (#1381). `spansDeals`: the prompt spans several deals,
    * so each document is named with its deal (#1162).
    */
-  async function send(sent: Sent[], spansDeals: boolean, share: ChangeShare):
-    Promise<{ files: string[]; listing: string; got: Sent[] }> {
+  async function send(
+    sent: Sent[], spansDeals: boolean, share: ChangeShare,
+    retryPath = ({ rec, dealId }: DealDoc) => where(rec, dealId),
+  ): Promise<{ files: string[]; listing: string; got: Sent[] }> {
     const files: string[] = []; const lines: string[] = []; const got: Sent[] = [];
     const idOf = (s: Sent) => docHandle(s, spansDeals);
     // the passages this request lists are counted afresh (#1381)
@@ -1715,8 +1718,10 @@ export function nodeAi(o: AiOptions) {
       const path = whereIn(dealId);
       const mine = sent.filter((s) => s.dealId === dealId); const ids = await o.keeper.ensure(await o.docs.wanted(dealId, mine.map((s) => s.rec.docId)));
       describeSoon(dealId, mine.map((s) => s.rec.docId));                          // a document that is read is worth describing: once, and not waited for
-      for (const s of mine) {
-        const id = ids[s.rec.docId]; if (!id) continue; files.push(id); got.push(s);
+      const attached = mine.filter((s) => ids[s.rec.docId]);
+      for (const s of attached) {
+        files.push(ids[s.rec.docId]);
+        got.push(s);
         const rec = o.docs.records(dealId).find((r) => r.docId === s.rec.docId) ?? s.rec;          // a Word file's pages are counted when it is first sent, just now
         lines.push(`${idOf(s)}: ${path(rec)}${rec.pages ? ` (${rec.pages} pages)` : ''}`);
         // a draft's pages show its tracked changes as markup: say so, and send the changes themselves, read from the
@@ -1728,7 +1733,9 @@ export function nodeAi(o: AiOptions) {
         }
         const k = kindsOf(dealId);
         const against = k.against.get(rec.docId) ?? 'own';
-        if (k.pairs.has(rec.docId)) lines.push(blacklineLine(s, mine, k.pairs.get(rec.docId) ?? null, against, idOf));
+        if (k.pairs.has(rec.docId)) {
+          lines.push(blacklineLine(s, attached, k.pairs.get(rec.docId) ?? null, against, idOf, retryPath));
+        }
       }
     }
     return { files, listing: lines.join('\n'), got };

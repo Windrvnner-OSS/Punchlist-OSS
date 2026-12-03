@@ -42,6 +42,8 @@ export class AgentRun {
   readonly gone: ModelThread['opened'] = [];
   /** the documents attached to the main session's turns, until the next read */
   whole: Sent[] = [];
+  /** documents selected by read that have not yet reached a model */
+  private readonly pendingRead = new Set<Sent>();
   /** the document each "Reviewed" step is for, so that its cited places are paired by document, never by name */
   readonly stepDoc = new Map<ResearchStep, Sent>();
   /** what each tool found, in order: what the main session is told it has done so far */
@@ -58,8 +60,12 @@ export class AgentRun {
   private declined = false;
   /** the documents a read may name, when that is fewer than the deals' records (the check agent's) */
   readable: DealDoc[] | undefined;
+  /** displayed paths that match more than one readable document, ignoring case */
   private sharedPaths: Set<string> | undefined;
+  /** handles included in a tool result or attachment listing */
   private readonly listedHandles = new Set<string>();
+  /** formatted handles, including labels that may be left out when fitting a result */
+  private readonly formattedHandles = new Set<string>();
   /**
    * how many characters the model holds once the turn is sent again: the agent sets it, counting a kept conversation's
    * tokens (#480)
@@ -100,12 +106,26 @@ export class AgentRun {
     this.sharedPaths ??= this.sharedDocumentPaths();
     if (!this.sharedPaths.has(path.toLowerCase())) return path;
     const handle = this.idOf(doc);
-    this.listedHandles.add(handle);
+    this.formattedHandles.add(handle);
     return `${path} (id: ${handle})`;
   }
 
+  /** the displayed path and, if shared, the handle a read can use */
   retryPath(doc: DealDoc): string {
     return this.listedPath(this.kit.where(doc.rec, doc.dealId), doc);
+  }
+
+  /** remember only formatted handles that survived into the text the model gets */
+  noteListing(text: string): void {
+    if (!this.formattedHandles.size) return;
+    for (const [, handle] of text.matchAll(/ \(id: ([^)]+)\)/g)) {
+      if (this.formattedHandles.has(handle)) this.listedHandles.add(handle);
+    }
+  }
+
+  addToolResult(text: string): void {
+    this.noteListing(text);
+    this.done.push(text);
   }
 
   /** handles shown in listings are valid read arguments before their documents can be cited */
@@ -122,8 +142,7 @@ export class AgentRun {
 
   private withoutListedReads(args: Record<string, unknown>): Record<string, unknown> {
     if (!Array.isArray(args.docs)) return args;
-    const docs = args.docs.filter((name) => typeof name !== 'string' || !this.listedHandles.has(name)
-      || !this.done.some((result) => result.includes(` (id: ${name})`)));
+    const docs = args.docs.filter((name) => typeof name !== 'string' || !this.listedHandles.has(name));
     return { ...args, docs };
   }
 
@@ -267,7 +286,7 @@ export class AgentRun {
    */
   readDocs(docs: DealDoc[], width: number, missing: string[] = []): string {
     const batch = batchesOf(docs, this.kit.cleanDrafts, width)[0]?.recs ?? [];
-    this.whole = batch.map((d) => this.open(d.dealId, d.rec));
+    this.whole = batch.map((d) => this.selectForRead(d));
     for (const s of this.whole) {
       const pages = s.rec.pages ? `${s.rec.pages} pages` : '';
       const step: ResearchStep = { kind: 'read', text: `Reviewed ${s.rec.name}`, result: pages, done: true };
@@ -285,6 +304,24 @@ export class AgentRun {
       ? ` Not found: ${missing.join('; ')}. Name a document by its id or its path as listed.`
       : '';
     return `${attached}${notAttached}${notFound}`;
+  }
+
+  private selectForRead(doc: DealDoc): Sent {
+    const alreadyOpened = this.opened.some((sent) => sameDoc(doc, sent));
+    const sent = this.open(doc.dealId, doc.rec);
+    if (!alreadyOpened) this.pendingRead.add(sent);
+    return sent;
+  }
+
+  /** keep a previously opened document citable if a later attachment fails */
+  confirmRead(got: Sent[]): void {
+    for (const doc of this.pendingRead) {
+      if (got.includes(doc)) continue;
+      this.opened.splice(this.opened.indexOf(doc), 1);
+      this.touched.delete(doc);
+    }
+    this.pendingRead.clear();
+    this.whole = got;
   }
 
   /** a document named by its whole path, in any case; a bare file name, or anything else, is not found */

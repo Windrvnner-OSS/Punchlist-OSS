@@ -13,6 +13,18 @@ function runOver(names: string[]) {
 }
 
 describe('the read tool finds a document by the name it has', () => {
+  it('accepts a formatted handle only after the tool result shows it', () => {
+    const path = 'Attachments/SPA.pdf';
+    const run = runOver([path, path]);
+    const label = run.listedPath(path, { dealId: 'deal', rec: { docId: 'd1' } });
+    const reply = JSON.stringify({ tool: 'read', docs: ['d1'] });
+    const keys = ['tool', 'text'];
+    run.addToolResult('Two files were unavailable.');
+    expect(run.textForIdCheck(reply, keys)).toBe(reply);
+    run.addToolResult(`Unavailable: ${label}`);
+    expect(JSON.parse(run.textForIdCheck(reply, keys))).toEqual({ tool: 'read', docs: [] });
+  });
+
   it('finds a document whose own name starts and ends with a bracket', () => {
     const run = runOver(['[Draft] SPA.docx', '[Draft]']);
     expect(run.read(['[Draft]'], 5)).toContain('attached');

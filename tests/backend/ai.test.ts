@@ -245,6 +245,39 @@ async function deal(repo: Repository, id = 'd1', name = 'Project Proseware') { v
 async function finding(repo: Repository, id: string, title: string, extra: object = {}) { val(await repo.transaction({ writes: [{ kind: 'finding', id, data: { id, dealId: 'd1', title, workstream: 'Legal', status: 'open', body: ['As written. [1]'], sources: [], ...extra }, expectedRev: null }], index: { dealId: 'd1', add: [{ kind: 'finding', id }] } })); }
 
 describe('answers', () => {
+  it('can read an unavailable clean attachment by its shared-path handle', async () => {
+    const attachment = (id: number, name: string, install: string) =>
+      doc(id, name, { folder: ATTACHED, rel: `d1/${install}/file-${id}.pdf` });
+    const blackline = attachment(220, 'SPA (blackline).pdf', 'office');
+    const clean = attachment(221, 'SPA.pdf', 'office');
+    const recs = [blackline, clean, attachment(222, 'SPA.pdf', 'laptop')];
+    let available = false;
+    const s = setup(() => ({ text: '', sources: [] }), { d1: recs }, {
+      docs: {
+        records: () => recs,
+        attachedRoom: () => 'Attachments',
+        wanted: async (_deal, ids) => recs
+          .filter((record) => ids.includes(record.docId) && (available || record !== clean))
+          .map((record) => ({ docId: record.docId, name: record.name, read: () => new Uint8Array() })),
+      },
+      turn: (call, turn) => {
+        if (turn === 1) {
+          available = true;
+          const handle = /clean draft is Attachments\/SPA\.pdf \(id: ([^)]+)\)/.exec(call.prompt)?.[1];
+          return { tool: 'read', docs: [handle ?? 'Attachments/SPA.pdf'] };
+        }
+        return { text: 'Finished.', sources: [] };
+      },
+    });
+    const answer = await s.ai.answer(ask('Read the marked changes', {
+      attachments: [{ doc: blackline.name, docId: blackline.docId }],
+    }));
+    expect(s.turns[0].prompt).toContain(`its clean draft is Attachments/SPA.pdf (id: ${clean.docId})`);
+    expect(s.turns[0].prompt).not.toContain(`${clean.docId}: Attachments/SPA.pdf`);
+    expect(s.turns[1].prompt).toContain(`${clean.docId}: Attachments/SPA.pdf`);
+    expect(answer.ok).toBe(true);
+  });
+
   it('retries a shared attachment path by handle after search halves its page', async () => {
     const records = ['office', 'laptop'].map((install, index) =>
       doc(220 + index, 'SPA.pdf', { folder: ATTACHED, rel: `d1/${install}/file.pdf` }));
