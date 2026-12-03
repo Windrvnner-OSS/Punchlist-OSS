@@ -2112,9 +2112,14 @@ export function nodeAi(o: AiOptions) {
     items: ChecklistItem[], sent: Sent[], model: string, quick: boolean, redo: CheckHow['redo'], fix: boolean,
   ) => withFewerChanges((share) => check(items, sent, { model, share, quick, redo, fix }));
   /**
-   * Ask one model about some checklist items against some documents. Null when its reply cannot be read at all. Throws
-   * when the service fails. With `redo`, the items are ones whose first replies could not be used: each is sent back with
-   * what was wrong with it, to be put right. The caller says whether this is the fast model's quick look (#43).
+   * Ask one model about some checklist items against some documents. If a folder becomes unavailable and documents
+   * are missing, return weak results for all items. Otherwise return null if no documents reached the store.
+   * Once the check proceeds to the model, the map carries the stored document IDs in `docs`. An unreadable reply
+   * or a cut-off reply with an unusable complete row returns that map empty, with no `cut` list.
+   * A cut-off reply with no parsed reply marks every item in `cut`.
+   * When the cut-off rows pass validation, keep results from before the last row and list missing items in `cut`.
+   * Throws when the service fails. With `redo`, send each item back with what was wrong with its first reply.
+   * The caller says whether this is the fast model's quick look (#43).
    */
   async function check(
     items: ChecklistItem[], sent: Sent[], { model, share, quick, redo, fix }: CheckHow,
