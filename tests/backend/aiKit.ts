@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { expect, vi } from 'vitest';
-import { nodeAi, type AiDocs, type AiOptions, type UsageEntry } from '../../src/backend/ai';
+import { nodeAi, type AiDocs, type AiOptions, type Checklist, type UsageEntry } from '../../src/backend/ai';
 import type { DocRecord } from '../../src/backend/documents';
 import type { Folder } from '../../src/backend/logRepository';
 import { StandInService } from '../../src/backend/service';
@@ -9,7 +9,7 @@ import type { WordIndex } from '../../src/backend/wordIndex';
 import type { Repository } from '../../src/ports';
 import { memRepo, type MemRepo } from '../adapters/memRepo';
 import { paths as roomPaths } from './fixtures/relecloudRoom';
-import { agentReads, isAgentAsk, LISTED_ID, type Flags } from './reviewKit';
+import { agentReads, isAgentAsk, itemsIn, LISTED_ID, OK, type Flags } from './reviewKit';
 
 const describing = vi.hoisted(() => ({
   tries: 3, rest: 60_000, keywords: 30, atOnce: 4, heard: 50, arrivals: 100,
@@ -316,4 +316,42 @@ export const BARE = () => ({
     bare(SIDE, 'step-in', 'lender'),
     bare(MINUTES, 'hedging', 'board'),
   ],
+});
+
+/** the id a prompt gave a document, 'doc_?' for one it did not list */
+export const tag = (c: Call, d: DocRecord) => {
+  const name = d.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`^(${LISTED_ID}): (?:.*/)?${name}`, 'm').exec(c.prompt)?.[1] ?? 'doc_?';
+};
+/** the stand-in fast agent flags these items (by id) as findings, or gaps, so the standard model settles them */
+export const flagIds = (ids: string[], kind: 'finding' | 'gap' = 'finding'): Flags =>
+  (it) => (ids.includes(it.id) ? kind : undefined);
+export const LOCKUP = (c: Call) => ({
+  result: 'finding',
+  title: 'Lock-up ratio differs between the credit agreement and the term sheet',
+  workstream: 'Legal',
+  body: ['The draft sets it at 1.25x. [1]', 'The term sheet has 1.30x. [2]'],
+  next: 'Confirm with counsel which was agreed.',
+  sources: [{ doc: tag(c, FA), page: 14 }, { doc: tag(c, TS), page: 3 }],
+});
+
+export const TWELVE: Checklist = {
+  broad: Array.from({ length: 12 }, (_, i) => ({
+    id: `i${i + 1}`,
+    text: i === 0
+      ? 'The lock-up ratio is the same in the credit agreement and the term sheet'
+      : `Point ${i + 1} of the finance documents is in order`,
+  })),
+  product: [],
+  sector: [],
+};
+/** the fast agent flags item 1, the lock-up item, so that the standard model raises its finding; the rest pass */
+export const LOCKUP_FLAG = flagIds(['i1']);
+export const numOf = (text: string) => (/lock-up/.test(text) ? 1 : +/Point (\d+)/.exec(text)![1]);
+/** A first pass raises the lock-up finding on item 1 and satisfies the rest. `say` overrides individual replies. */
+export const twelve = (say: (n: number, c: Call) => object | undefined = () => undefined) => (c: Call) => ({
+  items: itemsIn(c).map((it) => ({
+    id: it.tag,
+    ...(say(numOf(it.text), c) ?? (numOf(it.text) === 1 ? LOCKUP(c) : OK(c))),
+  })),
 });
