@@ -8,6 +8,7 @@ import {
 } from '../../src/app/checklistKept';
 import { importKey, initializeKeptImports, keepImport, keptImport, keptImportsReady } from '../../src/app/keptImports';
 import type { ImportTable } from '../../src/app/transfer';
+import { ok } from '../../src/domain/result';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { proposeLayout, readImportBytes } from '../../src/app/transfer';
 import { recoveryApp } from './recoveryKit';
@@ -102,8 +103,13 @@ describe('a kept checklist import written by the current code', () => {
     const csv = ['Item', ...items].join('\n');
     const read = await readImportBytes(app.store, 'list.csv', new TextEncoder().encode(csv));
     if (!read.ok) throw new Error(read.error.message);
+    app.store.services.ai.layout = async () => ok({
+      sheet: read.value.sheet, headerRow: 1, fields: { text: 'Item' },
+    });
     const proposed = await proposeLayout(app.store, read.value);
-    for (const built of [read.value, proposed.ok ? proposed.value : read.value]) {
+    expect(proposed.ok, proposed.ok ? undefined : proposed.error.message).toBe(true);
+    if (!proposed.ok) throw new Error(proposed.error.message);
+    for (const built of [read.value, proposed.value]) {
       keepChecklistImport(key, { ...whole, table: built }, false);
       expect(readKeptChecklist(key, false).unreadable).toBe(false);
       expect(readKeptChecklist(key, false).left?.table?.rows).toHaveLength(items.length);
