@@ -124,3 +124,27 @@ describe('the read tool declines a call that attached nothing', () => {
     expect(run.takeRefused()).toBe(false);
   });
 });
+
+it('requires a handle to read one of two attachments with the same displayed path', () => {
+  const path = 'Attachments/Side letter.pdf';
+  const run = runOver([path, path, 'Room/Legal/Side letter.pdf']);
+  expect(run.read([path], 5)).toContain(`Not found: ${path}`);
+  expect(run.whole).toEqual([]);
+  run.read(['d1'], 5);
+  expect(run.whole.map((s) => s.rec.docId)).toEqual(['d1']);
+});
+
+it('does not unwrap an ambiguous path to a different attachment', () => {
+  const literal = 'Attachments/Side letter.pdf]';
+  const unwrapped = 'Attachments/Side letter.pdf';
+  const run = runOver([literal, literal, unwrapped]);
+  expect(run.read([literal], 5)).toContain('No document was attached');
+  expect(run.whole).toEqual([]);
+});
+
+it('requires a handle to read one of two data room documents that share a path', () => {
+  const path = 'Room/Legal/SPA.docx';
+  const run = runOver([path, path]);
+  expect(run.read([path], 5)).toContain(`Not found: ${path}`);
+  expect(run.whole).toEqual([]);
+});

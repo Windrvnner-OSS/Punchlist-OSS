@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { roomPath } from '../../src/backend/roomPath';
+import { ATTACHED, roomPath } from '../../src/backend/roomPath';
 import { describe, it, expect, vi } from 'vitest';
 
 const describing = vi.hoisted(() => ({
@@ -2666,6 +2666,22 @@ describe('when something changes', () => {
     val(await s.ai.firstPass('d1'));
     expect(s.affectCalls.length - before).toBe(Math.ceil(250 / arrivals));
     describing.arrivals = 100;
+  });
+
+  it('lists arrivals and their attached files by the same displayed path', async () => {
+    const recs = { d1: [FA, TS, IM, MODEL] };
+    const s = setup(twelve(), recs, {
+      flags: LOCKUP_FLAG, checklist: () => TWELVE,
+      describes: true, affects: () => ({ affected: [], descriptions: [] }),
+    });
+    await deal(s.repo);
+    val(await s.ai.firstPass('d1'));
+    const rec = doc(52, 'Side letter.pdf', { folder: ATTACHED, rel: 'd1/arrivals-install/letter.pdf' });
+    recs.d1.push(rec);
+    val(await s.ai.firstPass('d1'));
+    const prompt = s.affectCalls[0].prompt;
+    expect(prompt.match(/Attachments\/Side letter\.pdf/g)).toHaveLength(2);
+    expect(prompt).not.toMatch(/@attachments|d1\/arrivals-install/);
   });
 
   it('one batch of new documents is one question; everything it is said to affect is looked at, by the fast model first; and nothing written sets off more', async () => {

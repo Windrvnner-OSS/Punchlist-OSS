@@ -125,6 +125,22 @@ describe('a check run', () => {
     expect(shown).not.toContain('Fee Letter.pdf');
   });
 
+  it.each(['Attachments', 'Attachments (in the app)'])('names %s in the activity step', async (label) => {
+    const path = `${label}/Side letter.pdf`;
+    const attachment = rec(5, path);
+    const { kit, seen } = kitWith((n) => n === 1 ? folder(label) : answerOf({ id: ITEM, result: 'gap' }), {
+      tree: () => treeKit({
+        dealId: 'd1', records: [attachment], shut: new Map(), clean: new Map(),
+        where: () => path, rank: () => [],
+      }),
+    });
+    const check = await agent(kit).check(question());
+    expect(resultOf(seen, 2)).toContain(path);
+    expect(check.research.steps).toContainEqual(expect.objectContaining({
+      text: `Opened “${label}”`, result: '1 document directly in it', done: true,
+    }));
+  });
+
   it('gives the top level for a folder that is not there, and never opens a closed one', async () => {
     const { kit, seen } = kitWith((n) => (n === 1 ? folder('Nowhere') : answerOf({ id: ITEM, result: 'gap' })));
     await agent(kit).check(question());

@@ -89,8 +89,25 @@ describe('a file attached in the app, in a folder read (#1678)', () => {
   it('reads the attached file when the model names the folder it was shown, without echoing it', async () => {
     const { s, steps } = await asked('@attachments/d1/office');
     const read = s.batches.flatMap((b) => listed(b).map((x) => x.path));
-    expect(read).toContain('@attachments/d1/office/Side letter.pdf');
+    expect(read).toContain('Attachments/Side letter.pdf');
     expect(steps.map((x) => x.text).join('\n')).not.toMatch(/@attachments|d1|office|doc_attached/);
+  });
+
+  it.each([
+    { label: 'Attachments', room: 'Exhibits' },
+    { label: 'Attachments (in the app)', room: 'Attachments' },
+  ])('reads and cites the displayed path under $label', async ({ label, room }) => {
+    const path = `${label}/Side letter.pdf`;
+    const rec = attached();
+    const s = setup([rec, doc(`${room}/Cover.pdf`)], (_c, turn) => {
+      if (turn === 1) return { tool: 'read', docs: [path] };
+      return { text: `See ${path}. [1]`, sources: [{ doc: path, page: 1 }] };
+    });
+    const answer = await s.ai.answer(ask('What does the side letter say?'));
+    expect(s.turns[1].prompt).toContain(path);
+    expect(s.turns[1].prompt).not.toMatch(/@attachments|d1\/office/);
+    expect(answer.ok && answer.value.text).toContain(path);
+    expect(answer.ok && answer.value.sources.map((source) => source.docId)).toEqual([rec.docId]);
   });
 
   it('shows no marker or ids in the step when the folder it was shown has nothing attached', async () => {
@@ -109,7 +126,7 @@ describe('a file attached in the app, in a folder read (#1678)', () => {
     const r = await s.ai.answer(ask('Review the attachments folder'));
     const steps = r.ok ? r.value.research!.steps : [];
     const read = s.batches.flatMap((b) => listed(b).map((x) => x.path));
-    expect(read).toContain('@attachments/d1/office/Side letter.pdf');
+    expect(read).toContain('Attachments/Side letter.pdf');
     expect(steps.some((x) => x.text === 'Listed the documents in “Attachments” by priority')).toBe(true);
     expect(steps.map((x) => x.text).join('\n')).not.toMatch(/@attachments/);
   });
@@ -127,7 +144,7 @@ describe('a file attached in the app, in a folder read (#1678)', () => {
   it('reads the attached file when its folder is asked for by that name', async () => {
     const { s } = await asked();
     const read = s.batches.flatMap((b) => listed(b).map((x) => x.path));
-    expect(read).toEqual(['@attachments/d1/office/Side letter.pdf']);
+    expect(read).toEqual(['Attachments/Side letter.pdf']);
   });
 });
 

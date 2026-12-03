@@ -51,8 +51,8 @@ describe('the attached folder beside a data-room folder named Attachments, in a 
   it('reads the clashing deal\'s data room and the other deal\'s attached file, asked for Attachments', async () => {
     const { steps, read } = await readTwo('Attachments');
     expect(read).toContain('VDR/Attachments/Cover.pdf');
-    expect(read).toContain('@attachments/d2/office/Other.pdf');
-    expect(read).not.toContain('@attachments/d1/office/Side letter.pdf');
+    expect(read).toContain('Attachments/Other.pdf');
+    expect(read).not.toContain(`${IN_APP}/Side letter.pdf`);
     expect(steps).toContain('Listed the documents in “Attachments” by priority');
   });
 
@@ -60,7 +60,7 @@ describe('the attached folder beside a data-room folder named Attachments, in a 
     'reads both folders when asked for Attachments beside %s',
     async (folder) => {
       const { read } = await readTwo('Attachments', ['d1'], false, deals(folder));
-      expect(read.sort()).toEqual(['@attachments/d1/office/Side letter.pdf', `VDR/${folder}/Cover.pdf`]);
+      expect(read.sort()).toEqual(['Attachments/Side letter.pdf', `VDR/${folder}/Cover.pdf`]);
     },
   );
 
@@ -68,19 +68,19 @@ describe('the attached folder beside a data-room folder named Attachments, in a 
     const names = ['1. Attachments', 'Attachments'];
     const { read } = await readTwo(names, ['d1'], false, deals('1. Attachments'));
     expect([...new Set(read)].sort()).toEqual([
-      '@attachments/d1/office/Side letter.pdf', 'VDR/1. Attachments/Cover.pdf',
+      'Attachments/Side letter.pdf', 'VDR/1. Attachments/Cover.pdf',
     ]);
   });
 
   it('reads only the attached file of the deal with the clash when asked for its in-app name', async () => {
     const { steps, read } = await readTwo(IN_APP);
-    expect(read).toEqual(['@attachments/d1/office/Side letter.pdf']);
+    expect(read).toEqual([`${IN_APP}/Side letter.pdf`]);
     expect(steps).toContain(`Listed the documents in “${IN_APP}” by priority`);
   });
 
   it('reads the attached file for the marker form and names the folder matched, never the marker', async () => {
     const { steps, read } = await readTwo('@attachments/d1/office', ['d1']);
-    expect(read).toEqual(['@attachments/d1/office/Side letter.pdf']);
+    expect(read).toEqual([`${IN_APP}/Side letter.pdf`]);
     expect(steps).toContain(`Listed the documents in “${IN_APP}” by priority`);
     expect(steps.join('\n')).not.toMatch(/@attachments|d1|office/);
   });
@@ -89,7 +89,7 @@ describe('the attached folder beside a data-room folder named Attachments, in a 
     const byDeal = deals();
     byDeal.d2.push(doc('attachments/Cover.pdf'));
     const { read } = await readTwo('@attachments', ['d1', 'd2'], false, byDeal);
-    expect(read.sort()).toEqual(['@attachments/d1/office/Side letter.pdf', '@attachments/d2/office/Other.pdf']);
+    expect(read.sort()).toEqual([`${IN_APP}/Side letter.pdf`, 'Attachments/Other.pdf']);
   });
 
   it('reads attached files and a real folder named with the bare marker (#1694)', async () => {
@@ -97,8 +97,8 @@ describe('the attached folder beside a data-room folder named Attachments, in a 
     byDeal.d2.push(doc('@attachments/Legal/Register.pdf'));
     const { read } = await readTwo('@attachments', ['d1', 'd2'], false, byDeal);
     expect(read.sort()).toEqual([
-      '@attachments/d1/office/Side letter.pdf',
-      '@attachments/d2/office/Other.pdf',
+      `${IN_APP}/Side letter.pdf`,
+      'Attachments/Other.pdf',
       'VDR/@attachments/Legal/Register.pdf',
     ]);
   });
@@ -120,7 +120,7 @@ describe('the attached folder beside a data-room folder named Attachments, in a 
     await s.ai.answer(ask('Review the attachments folder'));
     const read = s.batches.flatMap((b) => listed(b).map((x) => x.path));
     expect(read).toContain('VDR/Attachments/Cover.pdf');
-    expect(read).toContain('@attachments/d1/office/Side letter.pdf');
+    expect(read).toContain(`${IN_APP}/Side letter.pdf`);
   });
 
   it.each(['@attachments/d1/office', '@attachments/d1/office/'])(
@@ -132,7 +132,7 @@ describe('the attached folder beside a data-room folder named Attachments, in a 
       const { steps, read } = await readTwo(path, ['d1', 'd2'], false, byDeal);
       const listings = steps.filter((step) => step.startsWith('Listed the documents'));
       expect({ read, listings }).toEqual({
-        read: ['@attachments/d1/office/Side letter.pdf'],
+        read: [`${IN_APP}/Side letter.pdf`],
         listings: [`Listed the documents in “${IN_APP}” by priority`],
       });
       expect(steps.join('\n')).not.toMatch(/@attachments/);
@@ -144,7 +144,7 @@ describe('the attached folder beside a data-room folder named Attachments, in a 
   it('reads only the named deal\'s attached file for a path with the deal and no install (#1694)', async () => {
     for (const said of ['@attachments/d1', '@attachments/d1/']) {
       const { read } = await readTwo(said);
-      expect(read).toEqual(['@attachments/d1/office/Side letter.pdf']);
+      expect(read).toEqual([`${IN_APP}/Side letter.pdf`]);
     }
   });
 
@@ -152,7 +152,7 @@ describe('the attached folder beside a data-room folder named Attachments, in a 
     const byDeal = deals();
     byDeal.d1.push(doc('@attachments/d1/office/Literal.pdf'));
     const { read } = await readTwo('@attachments/d1/office', ['d1', 'd2'], false, byDeal);
-    expect(read).toEqual(['@attachments/d1/office/Side letter.pdf']);
+    expect(read).toEqual([`${IN_APP}/Side letter.pdf`]);
   });
 
   it('reads the literal subfolder under the marker across deals (#1694)', async () => {
@@ -166,8 +166,8 @@ describe('the attached folder beside a data-room folder named Attachments, in a 
     const paths = ['@attachments/d1/office', '@attachments/d2/office'];
     const { s } = await readTwo(paths, ['d1', 'd2'], false, { d1: [side()], d2: [other()] });
     expect(s.batches.map((batch) => listed(batch).map(({ path }) => path))).toEqual([
-      ['@attachments/d1/office/Side letter.pdf'],
-      ['@attachments/d2/office/Other.pdf'],
+      ['Attachments/Side letter.pdf'],
+      ['Attachments/Other.pdf'],
     ]);
   });
 
@@ -175,7 +175,7 @@ describe('the attached folder beside a data-room folder named Attachments, in a 
     const byDeal = deals();
     byDeal.d1.push(index());
     const { read } = await readTwo(['@attachments', IN_APP], ['d1'], false, byDeal);
-    expect([...new Set(read)].sort()).toEqual(['@attachments/d1/office/Side letter.pdf', `${IN_APP}/Index.pdf`]);
+    expect([...new Set(read)].sort()).toEqual([`${IN_APP}/Index.pdf`, `${IN_APP}/Side letter.pdf`]);
   });
 
   it('honors agreement by display name for the same scoped attached folder (#1694)', async () => {
@@ -192,7 +192,7 @@ describe('the attached folder beside a data-room folder named Attachments, in a 
     expect(s.batches).toHaveLength(0);
     await s.ai.answer({ ...question, message: 'Yes, read all of them' });
     const read = s.batches.flatMap((batch) => listed(batch).map(({ path }) => path));
-    expect(read.sort()).toEqual(['@attachments/d1/office/Consent.pdf', '@attachments/d1/office/Side letter.pdf']);
+    expect(read.sort()).toEqual([`${IN_APP}/Consent.pdf`, `${IN_APP}/Side letter.pdf`]);
   });
 
   it('names the in-app folder, not the asked name, when the clash sits only in a copy of a document', async () => {
