@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { Server } from 'node:net';
-import { measureLock } from './localSocketLockProbe.mjs';
+import { join } from 'node:path';
+import { folderKeeper } from '../../src/desktop/host';
+import { resolveInstall } from '../../src/host/install';
 import { connectLocal, listenLocal } from '../../src/host/localSocket';
+import { ownershipEndpoint, startOwned } from '../../src/host/ownership';
 import { handshake, readFrames, writeFrame } from '../../src/host/socketFrames';
+import { measureLock } from './localSocketLockProbe.mjs';
 
 const [role, endpoint, barrier] = process.argv.slice(2);
 const text = 'é漢🙂'.repeat(162_000);
@@ -82,8 +86,86 @@ async function runHost() {
   }
 }
 
+async function reportAndWait(event) {
+  const next = once(process, 'message');
+  process.send(event);
+  return (await next)[0];
+}
+
+async function runFolderSwitches(install) {
+  const first = join(install.home, 'First shared folder');
+  const second = join(install.home, 'Second shared folder');
+  const broken = join(install.home, 'Broken shared folder');
+  const keeper = folderKeeper({
+    localPath: install.places().localPath,
+    changed: () => undefined,
+    start(folder) {
+      if (folder === broken) throw new Error('repository open failed');
+      return {
+        folder,
+        async close() {
+          if (folder === first) await reportAndWait(snapshot());
+        },
+      };
+    },
+  });
+  function snapshot() {
+    return {
+      active: keeper.backend()?.folder ?? null,
+      saved: install.places().sharedPath,
+    };
+  }
+
+  try {
+    await reportAndWait(snapshot());
+    assert.equal((await keeper.use(first)).ok, true);
+    await reportAndWait(snapshot());
+    assert.equal((await keeper.use(second)).ok, true);
+    await reportAndWait(snapshot());
+    const failed = await keeper.use(broken);
+    assert.equal(failed.ok, false);
+    assert.equal(failed.error.message, "That folder can’t be used: the records in it can’t be read");
+    await reportAndWait(snapshot());
+  } finally {
+    await keeper.close();
+  }
+}
+
+class InjectedStartupError extends Error {
+  name = 'InjectedStartupError';
+}
+
+async function runOwned() {
+  const { appData, env, resources } = JSON.parse(endpoint);
+  const install = resolveInstall({ appData, env, resources });
+  await reportAndWait(await ownershipEndpoint(install));
+  if (barrier === 'ownership') pauseAfterOwnership();
+  try {
+    const { owner } = await startOwned(install, async () => {
+      if (barrier === 'folders') return runFolderSwitches(install);
+      if (await reportAndWait('startup entered') === 'fail') {
+        throw new InjectedStartupError('repository open failed');
+      }
+    });
+    await reportAndWait('started');
+    await owner.close();
+    process.send('closed');
+  } catch (error) {
+    if (error instanceof InjectedStartupError) {
+      await reportAndWait(String(error));
+      process.send('exiting failed starter');
+    } else if (error.code === 'EADDRINUSE') {
+      process.send(error.code);
+    } else {
+      throw error;
+    }
+  }
+}
+
 if (role.startsWith('lock-')) {
   await measureLock(role, endpoint, barrier);
+} else if (role === 'owned') {
+  await runOwned();
 } else {
   if (barrier === 'ownership' || (barrier === 'recover' && process.platform === 'linux')) {
     pauseAfterOwnership();

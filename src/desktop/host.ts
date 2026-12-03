@@ -400,7 +400,11 @@ export function inTouchWith(sharedPath: string, platform = process.platform, run
 }
 
 /** LibreOffice: the copy shipped inside the app first, then an installed one; null when there is none. */
-export function findSoffice(resources: string | undefined, platform = process.platform, exists = fs.existsSync): string | null {
+export function findSoffice(
+  resources: string | undefined,
+  platform = process.platform,
+  exists: (path: string) => boolean = fs.existsSync,
+): string | null {
   const exe = platform === 'win32' ? 'soffice.exe' : 'soffice';
   const candidates = [
     ...(resources ? [path.join(resources, 'libreoffice', 'program', exe)] : []),
