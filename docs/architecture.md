@@ -148,6 +148,11 @@ connectors, and the request identifies the last attachment as the transcript. Th
 person's requests in that transcript. Earlier assistant replies are fenced because they can repeat source text.
 Filenames convey no transcript provenance.
 
+When new documents arrive, the fast model checks which findings and settled items they could affect. Each part sends
+its target lists first as a shared prefix, followed by the arrivals and question. The direct Claude connector marks
+the prefix for caching and places it before any attached documents. Other routes join the prefix and question into
+one text prompt.
+
 **Limits and retries.** `src/backend/limits.ts` holds each model's output and input limits (taken from the control
 file, and lowered where the service reports a smaller limit) and the two errors that every connector throws in the
 same way: `cutoff` and `toolong`. `src/backend/parts.ts` sizes work on many items so that each part fits, and halves

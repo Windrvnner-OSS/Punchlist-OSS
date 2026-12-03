@@ -16,11 +16,16 @@ export interface ModelService {
    */
   models(): Promise<{ models: { id: string; name: string }[]; default: string; fast: string; standard: string; thorough: string }>;
   /**
+   * `shared` is text that many calls repeat, sent first.
    * Text in, text out. `files` are ids returned by upload(); the service reads those files itself.
    * Throw when the call fails; give the error `code: 'unreachable'` when the service could not be reached at all, so the
    * app shows that it is retrying rather than that one answer failed.
    */
-  complete(input: { model: string; system?: string; prompt: string; files?: string[] }): Promise<string>;
+  complete(
+    input: { model: string; system?: string; prompt: string; files?: string[]; shared?: string },
+  ): Promise<string>;
+  /** Supports a separate shared prefix. Wrappers must forward this flag to keep caching enabled. */
+  cachesPrefix?: boolean;
   /**
    * Put a file in the service's store; returns the store's id for it. Resolve only when the file can be read by `complete`:
    * a store that indexes after upload has to be waited on here.
@@ -58,6 +63,15 @@ export interface ModelService {
   checkSignIn?(): Promise<void>;
 }
 
+type CompleteInput = Parameters<ModelService['complete']>[0];
+
+/** Give services without prefix caching the same text in a single prompt. */
+export function withJoinedShared(input: CompleteInput, caches: boolean): CompleteInput {
+  if (caches || input.shared === undefined) return input;
+  const { shared, ...rest } = input;
+  return { ...rest, prompt: shared ? `${shared}\n\n${rest.prompt}` : rest.prompt };
+}
+
 /**
  * One turn of a kept conversation. With `tools`, the model may call them (native tool calling, `tools` on North's Chat
  * page) and must call one; `results` answer the calls of the turn before, by id, ahead of `prompt`. A service or model
@@ -83,7 +97,8 @@ const NO_REPORTS = '{"reports": [], "unsure": []}';
 /** A model service that lives in memory and answers from a script. For tests and for running the app with no service. */
 export class StandInService implements ModelService {
   files = new Map<string, { name: string; bytes: Uint8Array }>();
-  calls: { model: string; system?: string; prompt: string; files?: string[] }[] = [];
+  calls: CompleteInput[] = [];
+  cachesPrefix?: boolean;
   uploads = 0; removed: string[] = [];
   /** set to stand in for a service that reports its limits (limits.ts); left out, the control file's apply */
   outputLimit?: (model: string) => number; inputLimit?: (model: string) => number;
@@ -94,12 +109,7 @@ export class StandInService implements ModelService {
   reports?: (input: StandInInput) => string | Promise<string>;
   private n = 0;
   constructor(
-    public script: (input: {
-      model: string;
-      system?: string;
-      prompt: string;
-      files: { id: string; name: string; text: string }[];
-    }) => string | Promise<string> = () => '',
+    public script: (input: StandInInput) => string | Promise<string> = () => '',
     public who = 'adoe',
     public offered = {
       models: [
@@ -116,7 +126,7 @@ export class StandInService implements ModelService {
   ) {}
   async whoami() { return { name: this.who }; }
   async models() { return this.offered; }
-  async complete(input: { model: string; system?: string; prompt: string; files?: string[] }) {
+  async complete(input: CompleteInput) {
     this.calls.push(input);
     const files = (input.files ?? []).map((id) => { const f = this.files.get(id); if (!f) throw new Error(`no such file in the store: ${id}`); return { id, name: f.name, text: new TextDecoder().decode(f.bytes) }; });
     if (isReportAsk(input.prompt)) return this.reports ? this.reports({ ...input, files }) : NO_REPORTS;
@@ -151,10 +161,7 @@ export class StandInService implements ModelService {
 }
 
 /** what the stand-in's script is asked */
-interface StandInInput {
-  model: string;
-  system?: string;
-  prompt: string;
+interface StandInInput extends Omit<CompleteInput, 'files'> {
   files: { id: string; name: string; text: string }[];
 }
 

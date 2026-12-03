@@ -1,4 +1,5 @@
 import { WORKSTREAMS } from '../domain/model';
+import { sharedLists } from './affectsText';
 import { checkLine } from './agentCheck';
 import type { ChangeList } from './convert';
 import { asData } from './documentData';
@@ -278,30 +279,25 @@ export function fencedArrivals(lines: string[]): string {
   return asData(lines.join('\n'));
 }
 
+/** the affects question: the lists every call of it repeats as `shared`, then the arrivals and the question */
 export function documentImpactPrompt(
-  arrivals: string, listedFindings: string, hasClosed: boolean, items: string[],
+  arrivals: string, findingLines: string[], hasClosed: boolean, itemLines: string[],
   attached: { listing: string; descriptionFields: string } | undefined,
-): string {
-  const closed = hasClosed
-    ? ', and findings a person has closed, marked (closed), which new documents may bring into question' : '';
-  const blocks = [
-    `These documents have just arrived in the data room of a project-finance deal:\n${arrivals}`,
-    ...(listedFindings ? [`These are the deal's open findings${closed}:\n${asData(listedFindings)}`]
-      : []),
-    ...(items.length ? [`These are the checklist items already settled:\n${items.join('\n')}`] : []),
-  ];
+): { shared: string; prompt: string } {
+  const shared = sharedLists(findingLines, itemLines, hasClosed);
+  const documents = `These documents have just arrived in the data room of a project-finance deal:\n${arrivals}`;
   const question = 'Which of them could the new documents change? Think of knock-on effects, not only of matching '
     + 'words: a contract that ends changes everything that rested on it. Name each by its id, with the id of the new '
     + 'document that could change it.';
   const impact = '"affected": ["<finding or item id> <document id>"]';
-  if (!attached) return `${blocks.join('\n\n')}\n\n${question}\nReply as JSON: {${impact}}`;
-  const describe = 'Describe each attached document, by its document id, in the same reply.\n'
-    + attached.descriptionFields;
+  if (!attached) return { shared, prompt: `${documents}\n\n${question}\nReply as JSON: {${impact}}` };
+  const describe = `Describe each attached document, by its document id, in the same reply.\n${attached.descriptionFields}`;
   const row = '{"docId": "<document id>", "summary": "…", "keywords": ["…"]}';
-  return [
-    ...blocks, `Attached documents:\n${attached.listing}`, describe, question,
+  const prompt = [
+    documents, `Attached documents:\n${attached.listing}`, describe, question,
     `Reply as JSON, the impact first: {${impact}, "descriptions": [${row}]}`,
   ].join('\n\n');
+  return { shared, prompt };
 }
 
 export function responseImpactPrompt(responses: string, open: string): string {

@@ -53,9 +53,10 @@ import {
 } from '../domain/result';
 import type { AiService, Repository, CheckSummary, CheckState, DealProgress, ChecklistRow, PhraseItem } from '../ports';
 import { WORKSTREAMS, CHECK_REASON, type Provenance, type Question, type Source } from '../domain/model';
-import { replyOfCall, type ConverseInput, type Conversed, type ModelService } from './service';
+import { replyOfCall, withJoinedShared, type ConverseInput, type Conversed, type ModelService } from './service';
 import type { ToolMode } from './agent';
 import { withSignInCap } from './signInToken';
+import { addToTally } from './usageCount';
 import type { StoreKeeper } from './storeKeeper';
 import type { DocRecord, Review } from './documents';
 import type { Folder } from './logRepository';
@@ -169,7 +170,8 @@ export interface AiOptions {
   /** the synonyms library the core set is worked out with (default: control.lists.synonyms); with no checklist, its groups stand in for items (core.ts) */
   library?: string[][];
   /** `converse`, where the service has it, makes a chat one conversation there; `upload` and `remove` then keep its transcript at a compaction */
-  service: Pick<ModelService, 'complete' | 'models'> & Partial<Pick<ModelService, 'converse' | 'upload' | 'remove' | 'outputLimit' | 'inputLimit'>>;
+  service: Pick<ModelService, 'complete' | 'models'> &
+    Partial<Pick<ModelService, 'converse' | 'upload' | 'remove' | 'outputLimit' | 'inputLimit' | 'cachesPrefix'>>;
   docs: AiDocs; keeper: Pick<StoreKeeper, 'ensure'>; repo: Repository;
   /** tell the window about a finding the first pass wrote */
   announce?: (kind: 'finding', id: string) => void;
@@ -733,8 +735,10 @@ export function nodeAi(o: AiOptions) {
   // ── what it costs ───────────────────────────────────────────────────────────────────────────────────────────────────
   type Tally = Map<string, UsageLine>;
   const total: Tally = new Map(); const runs = new AsyncLocalStorage<Tally>();
-  const count = (kind: string, input: { model: string; prompt: string; files?: string[] }, reply: string) => {
-    for (const t of [total, runs.getStore()]) { if (!t) continue; const k = `${kind}|${input.model}`; const l = t.get(k) ?? { kind, model: input.model, calls: 0, docs: 0, sent: 0, received: 0 }; l.calls++; l.docs += input.files?.length ?? 0; l.sent += input.prompt.length; l.received += reply.length; t.set(k, l); }
+  const count = (kind: string, input: Parameters<ModelService['complete']>[0], reply: string) => {
+    for (const tally of [total, runs.getStore()]) {
+      if (tally) addToTally(tally, kind, input, reply);
+    }
   };
   /** Run something as one run for the usage log. */
   async function logged<T>(run: string, dealId: string | undefined, go: () => Promise<T>): Promise<T> {
@@ -774,12 +778,13 @@ export function nodeAi(o: AiOptions) {
     return retried(async () => {
       spend(b);
       const asked = withDataRule(tries.prompted(input));
+      const sent = withJoinedShared(asked, o.service.cachesPrefix === true);
       let reply = '';
       try {
-        reply = await o.service.complete(asked);
+        reply = await o.service.complete(sent);
         return reply;
       } finally {
-        count(kind, asked, String(reply ?? ''));
+        count(kind, sent, String(reply ?? ''));
       }
     }, async (r) => {
       const text = String(r ?? '');
@@ -3874,7 +3879,7 @@ export function nodeAi(o: AiOptions) {
   /** the affects prompt for some arrivals, findings and items, each listed by its permanent id (#1162) */
   function affectsPrompt(part: DocRecord[], findings: Raised[], items: ChecklistItem[], attached?: Attached) {
     return documentImpactPrompt(
-      arrivalLines(part), findings.map(findingLine).join('\n'), findings.some((f) => f.closed), items.map(itemLine),
+      arrivalLines(part), findings.map(findingLine), findings.some((f) => f.closed), items.map(itemLine),
       attached && { listing: attached.listing, descriptionFields: describeFields() },
     );
   }
@@ -3897,8 +3902,8 @@ export function nodeAi(o: AiOptions) {
       unshownPairsReason(text, [...ids, ...docIds], affectedIn(text), ids, docIds);
     const findings = these.flatMap((t) => (t.finding ? [t.finding] : []));
     const items = these.flatMap((t) => (t.item ? [t.item] : []));
-    const prompt = affectsPrompt(part, findings, items);
-    const input: Ask = { kind: 'affects', split: true, model, system: JSON_ONLY, prompt, unusable };
+    const text = affectsPrompt(part, findings, items);
+    const input: Ask = { kind: 'affects', split: true, model, system: JSON_ONLY, ...text, unusable };
     let reply: { affected?: unknown } | null;
     let cut = false;
     try {
@@ -3946,8 +3951,8 @@ export function nodeAi(o: AiOptions) {
   ): Promise<PartReply<DocRecord[] | null> | undefined> {
     const findings = these.flatMap((t) => (t.finding ? [t.finding] : []));
     const items = these.flatMap((t) => (t.item ? [t.item] : []));
-    const prompt = affectsPrompt(part, findings, items, attached);
-    const input = { kind: 'affects', split: true, model, system: JSON_ONLY, prompt, files: attached.files };
+    const text = affectsPrompt(part, findings, items, attached);
+    const input = { kind: 'affects', split: true, model, system: JSON_ONLY, ...text, files: attached.files };
     const asked = await askCombined(input, attached);
     if (!asked?.reply) return undefined;
     const { reply, cut } = asked;

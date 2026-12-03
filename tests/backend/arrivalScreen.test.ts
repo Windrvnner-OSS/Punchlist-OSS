@@ -74,6 +74,23 @@ describe('descriptions during arrival screening (#1442)', () => {
     expect(summaryOf(recs, 30)).toBe('A notice.');
   });
 
+  it('sends the lists as a shared prefix beside the files, and reads the descriptions', async () => {
+    const describesOnly = (c: Call) => ({
+      descriptions: affectsShown(c).docs.map((id) => ({ docId: id, summary: 'A notice.' })),
+      affected: [],
+    });
+    const { s, recs } = await settledDeal({ affects: describesOnly });
+    s.svc.cachesPrefix = true;
+    recs.d1.push(arrival(30));
+    val(await s.ai.firstPass('d1'));
+    await s.ai.described('d1');
+    const call = s.affectCalls[0];
+    expect(call.shared).toContain('These are the checklist items already settled');
+    expect(call.prompt).not.toContain('These are the checklist items already settled');
+    expect(sentNames(call)).toEqual(['Notice 30.pdf']);
+    expect(summaryOf(recs, 30)).toBe('A notice.');
+  });
+
   it('keeps the impact and the descriptions before the last entry of a reply cut off in the descriptions', async () => {
     const { s, recs } = await settledDeal({
       affects: (c) => {
