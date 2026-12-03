@@ -6,7 +6,7 @@ import { SERVICE, control } from '../control';
 import { claudeService } from './claude';
 import { documentText } from './documentData';
 import type { Converter } from './convert';
-import { inlineDocuments } from './inlineDocuments';
+import { type InlineDocument, inlineDocuments } from './inlineDocuments';
 import { saysTooLong, tooLong } from './limits';
 import { retryDroppedRequest } from './requestRetry';
 import { doubled } from './retry';
@@ -47,9 +47,11 @@ export function cloudClaudeService(o: CloudClaudeOptions) {
   return claudeService({ key: o.key, models: o.models, routing: true, transport });
 }
 
-function documentPart(file: { name: string; type: string; data: string }):
+function documentPart(file: InlineDocument):
   Anthropic.DocumentBlockParam | Anthropic.TextBlockParam {
-  if (file.type !== 'application/pdf') return { type: 'text', text: documentText(file.name, file.data) };
+  if (file.type !== 'application/pdf') {
+    return { type: 'text', text: documentText(file.name, file.data, file.transcript) };
+  }
   return {
     type: 'document', title: file.name,
     source: { type: 'base64', media_type: 'application/pdf', data: file.data },

@@ -158,7 +158,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
   const inputParts = (files: string[] | undefined, text: string) => {
     const documents = inline?.parts(files, (file) => file.type === 'application/pdf'
       ? { type: 'input_file', filename: file.name, file_data: `data:application/pdf;base64,${file.data}` }
-      : { type: 'input_text', text: documentText(file.name, file.data) });
+      : { type: 'input_text', text: documentText(file.name, file.data, file.transcript) });
     const parts = documents ?? (files ?? []).map((id) => ({ type: 'input_file', file_id: id }));
     return [...parts, { type: 'input_text', text }];
   };
@@ -166,11 +166,12 @@ export function openAiService(o: OpenAiOptions): ModelService {
   const chatFilePart = (id: string) => {
     const kept = local.get(id);
     if (!kept) return { type: 'file', file: { file_id: id } };
-    return { type: 'text', text: documentText(kept.name, kept.text) };
+    return { type: 'text', text: documentText(kept.name, kept.text, kept.transcript) };
   };
   const chatParts = (files: string[] | undefined, text: string) =>
     [...(files ?? []).map(chatFilePart), { type: 'text', text }];
-  const local = new Map<string, { name: string; text: string }>(); let localN = 0;   // on chat completions, the text documents, by a local id
+  const local = new Map<string, { name: string; text: string; transcript?: boolean }>();
+  let localN = 0;
 
   const talks = new Map<string, ChatMessage[]>(); let talkN = 0;                 // the conversations kept here, on chat completions
   const pending = new Map<string, string[]>();                                      // a response's id → the tools it called, still to be answered
@@ -267,7 +268,11 @@ export function openAiService(o: OpenAiOptions): ModelService {
       if (inline) return inline.upload(file);
       const { bytes, type } = await storable(file, o.convert);
       const name = `${file.name.replace(/[\\/]/g, '_')}${type === 'text/plain' && SHEET.test(file.name) ? '.txt' : ''}`;   // a converted sheet is text, and named so
-      if (o.api === 'chat' && type === 'text/plain') { const id = `local_${++localN}_${Date.now().toString(36)}`; local.set(id, { name, text: new TextDecoder().decode(bytes) }); return id; }
+      if (o.api === 'chat' && type === 'text/plain') {
+        const id = `local_${++localN}_${Date.now().toString(36)}`;
+        local.set(id, { name, text: new TextDecoder().decode(bytes), transcript: file.transcript });
+        return id;
+      }
       const form = new FormData(); form.set('purpose', 'user_data'); form.set('file', new Blob([bytes as BlobPart], { type }), name);
       const res = await request('/files', { method: 'POST', body: form }, noFileStore);
       if (res.status === 404 && o.api === 'chat') throw new Error(`${SERVICE} has no file store, so only text documents can be read, not ${file.name}`);
