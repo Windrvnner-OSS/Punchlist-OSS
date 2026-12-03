@@ -263,13 +263,17 @@ class CheckLoop {
   }
 }
 
-/** A citation send-back can correct individual items. Keep earlier items whose places are lost. */
+/**
+ * A citation send-back can correct individual items. Keep earlier items whose places are lost; an item whose result
+ * the correction changes (withdrawn, or turned into a finding) is taken as given.
+ */
 function mergeCorrection(before: CheckedItem[] | undefined, corrected: CheckedItem[]): CheckedItem[] {
   if (!before) return corrected;
   const byId = new Map(before.map((item) => [item.id, item]));
   for (const item of corrected) {
     const earlier = byId.get(item.id);
-    if (!earlier || keepsSourcePlaces(earlier.where, item.where)) byId.set(item.id, item);
+    const keeps = !earlier || item.result !== earlier.result || keepsSourcePlaces(earlier.where, item.where);
+    if (keeps) byId.set(item.id, item);
   }
   return [...byId.values()];
 }

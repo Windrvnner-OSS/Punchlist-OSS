@@ -54,7 +54,7 @@ describe('a check run', () => {
     const original = ids.slice(0, -1).map((id) => item(id, 1, 'Unconfirmed margin'));
     const corrected = ids.map((id) => item(id, 1, 'Confirmed margin'));
     if (count > 2) corrected[1] = item(ids[1], 2, 'Confirmed margin');
-    const reply = answerOf({ id: ids[0], result: 'finding' }, ...corrected.slice(1));
+    const reply = answerOf({ id: ids[0], result: 'ok' }, ...corrected.slice(1));
     const read = { tool: 'read', docs: [doc.rel] };
     const { kit, seen } = kitWith((turn) => [read, answerOf(...original), reply][turn - 1]);
     const fitSources = kit.fit;
@@ -71,6 +71,22 @@ describe('a check run', () => {
       const quote = index < Math.min(2, count - 1) ? 'Unconfirmed margin' : 'Confirmed margin';
       return { id, result: 'ok', where: [{ loc: 'p. 1', quote }] };
     }) });
+  });
+
+  it('takes a correction that withdraws an item as given', async () => {
+    const doc = RECORDS[0];
+    const read = { tool: 'read', docs: [doc.rel] };
+    const ok = { id: ITEM, result: 'ok', where: [{ doc: doc.docId, page: 1, quote: 'Unconfirmed margin' }] };
+    const withdrawn = answerOf({ id: ITEM, result: 'gap', need: 'No margin' });
+    const { kit } = kitWith((turn) => [read, answerOf(ok), withdrawn][turn - 1]);
+    const fitSources = kit.fit;
+    kit.fit = async (...args) => {
+      const fitted = await fitSources(...args);
+      for (const source of fitted.sources) source.quoteUnconfirmed = true;
+      return fitted;
+    };
+    const result = await agent(kit, 3).check(question());
+    expect(result).toMatchObject({ outcome: 'answered', items: [{ id: ITEM, result: 'gap' }] });
   });
 
   it.each(['partial', 'failed', 'capped'] as const)('keeps item citations after a %s correction', async (end) => {
