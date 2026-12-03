@@ -247,8 +247,11 @@ The code is in `src/backend/ai.ts`, `agent.ts`, and `lenient.ts`.
 - **Choosing the handful.** Nothing is picked by words. A draft, a memo summary and a memo risk read what they must have
   (attachments, a finding's own documents) and the documents the check agent chooses to read (`findFor` in `ai.ts`,
   the path a finding's recheck takes); a second round asks the agent again for what the first answer says is still
-  needed. A finding's recheck and its reassessment read what the finding cites, the arrivals named for it, and the
-  agent's reads. The chat's search reads a page of the agent's own search ranking as it stands.
+  needed. A finding's recheck reads what the finding cites, the arrivals named for it, and the agent's reads.
+  A reassessment batches the finding's indexed citations first, then all the agent's reads. Each batch revises the
+  previous body and receives its fitted sources. Citations are validated against the documents sent so far.
+  The explicit pages skip the `need` second round. An incomplete read leaves the finding as written.
+  The chat's search reads a page of the agent's own search ranking as it stands.
   A finding's recheck has no per-target document cap and batches its evidence at `limits.docsPerCall`.
 - **The deal is the retrieval boundary.** A question on a deal reads only that deal's documents.
 - **Nothing unverifiable is passed on.** Replies are read leniently, but a citation is kept only if it names a document that was sent and a page that document has. A source whose quote is found, exactly as written, on its cited page or cell is flagged `quoteConfirmed` (`quoteCheck.ts`, matched by `findQuote`); any other source stays as it is.
