@@ -197,8 +197,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A reply that fails these checks goes through the existing send-back. If it still fails, its text is kept and
   the source is marked unconfirmed.
 - A correction keeps each paragraph, including search and folder helper passages, and each item, including written,
-  covered, and still-raised report issues, with its placed citations. Otherwise the readable reply is kept and its
-  failing sources are flagged (#1743).
+  covered, and still-raised report issues, with its placed citations. This includes a draft's own paragraphs and
+  checklist items in both check paths. Otherwise the readable reply is kept and its failing sources are flagged (#1743).
 - A question can be linked to a checklist item, and **Add All Unresolved to Q&A…** offers one for each gap or open finding that has none. Closing settled questions is offered (**Close This Question**) but never done by the app (#2).
 - An item that is no longer in the current master checklist lists gets an icon, for information only (#2).
 - Linking the Checklist, Findings, and Q&A follows docs/linking-design.md, which covers only what is not yet built (#2). The next step is letting a person mark a gap resolved, with its source and with Undo. The rest waits until it is requested.

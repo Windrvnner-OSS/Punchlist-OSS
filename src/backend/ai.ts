@@ -44,7 +44,7 @@ import { overlongText } from './overlongText';
 import { reasonedTries, unusableSaid } from './retryReason';
 import { rewordPrompt } from './rewordPrompt';
 import { verifyFindingPrompt } from './verifyFindingPrompt';
-import { keepsPlaces, draftCitationStart, withoutMarkers } from '../domain/cite';
+import { keepsPlaces, keepsSourcePlaces, draftCitationStart, withoutMarkers } from '../domain/cite';
 import {
   errorText, failedWith, ok, fail, resultValue, settled, rejected, signedOut, type Failure, type Result,
 } from '../domain/result';
@@ -522,12 +522,6 @@ function writtenMemoRisk(reply: Record<string, unknown>, ids: Set<string>): stri
 }
 
 type Alike = { id: string; n: number; text: string; response: string; by: string; ai: boolean };
-
-/** A citation correction keeps each earlier response the readable draft reused, by id. */
-function completeDraft(earlier: Alike[]) {
-  return (original: Record<string, unknown>, corrected: Record<string, unknown>): boolean =>
-    reusedResponses(original, earlier).every((was) => reusedResponses(corrected, earlier).includes(was));
-}
 
 /** The distinct earlier responses the reply names, in reply order. */
 function reusedResponses(reply: Record<string, unknown>, earlier: Alike[]): Alike[] {
@@ -2336,6 +2330,24 @@ export function nodeAi(o: AiOptions) {
     return out;
   }
 
+  /** Keep a readable checklist item and its read documents when a retry loses its placed evidence. */
+  function keepChecklistPlaces(
+    id: string, reply: Seen, earlier: Seen[], correctionDocs: Map<Seen, Set<string>>, readFor: Map<string, Set<string>>,
+  ): Seen {
+    const places = (item: Seen) => item.kind === 'ok' ? item.where : item.kind === 'finding' ? item.sources : [];
+    let fallback: { item: Extract<Seen, { kind: 'ok' | 'finding' }>; attempt: Seen } | undefined;
+    for (const attempt of earlier) {
+      const item = attempt.kind === 'weak' && attempt.beforeCorrection;
+      if (item && (!fallback || keepsSourcePlaces(places(fallback.item), places(item)))) {
+        fallback = { item, attempt };
+      }
+    }
+    if (!fallback || (reply.kind !== 'weak' && keepsSourcePlaces(places(fallback.item), places(reply)))) return reply;
+    const sent = correctionDocs.get(fallback.attempt);
+    if (sent) readFor.set(id, sent);
+    return fallback.item;
+  }
+
   /** Send back citation errors through the checklist retry, keeping the readable item if no correction comes back. */
   async function checkCitations(
     text: string,
@@ -2435,6 +2447,27 @@ export function nodeAi(o: AiOptions) {
       ai: q.provenance?.origin === 'ai',
     })));
   }
+  /** A draft's own text comes from documents, with credits to earlier responses removed (#286). */
+  function draftOwnReply(out: FittedAnswer, sent: Sent[], credited: string[]): { text: string; sources: Source[] } {
+    if (!out.sources.some((source) => mainIn(sent, source))) return { text: '', sources: [] };
+    return withoutDraftCredits(out, credited);
+  }
+
+  /** A draft correction keeps its own paragraphs' places and the earlier responses it reused. */
+  function completeDraft(earlier: Alike[]): NonNullable<ReadAgain['complete']> {
+    const ids = earlier.map((response) => response.id);
+    const fitted = (reply: Record<string, unknown>, sent: Sent[]) => {
+      const out = fit(prose(reply.text).join('\n\n'), reply.sources as Cited[], sent, false);
+      const { text, sources } = draftOwnReply(out, sent, ids);
+      return { paragraphs: prose(text.split(/\n\s*\n/)), sources };
+    };
+    return (original, corrected, sent) => {
+      const reused = reusedResponses(corrected, earlier);
+      return reusedResponses(original, earlier).every((was) => reused.includes(was))
+        && keepsPlaces(fitted(original, sent), fitted(corrected, sent));
+    };
+  }
+
   /**
    * A draft's reply that can be used: its text fits one Excel cell, and it names only earlier responses it was shown,
    * in "reused" and in "text"; one that names another question id is a failed reply, asked again (#1105)
@@ -2548,13 +2581,7 @@ export function nodeAi(o: AiOptions) {
       // the earlier responses the model chose go in word for word, each credited: nothing is added to another party's answer, or turned round.
       // What the documents add follows, as the model wrote it, with any credit of its own taken out, so a difference between the two stays in sight.
       const quoted = reused.map((q) => `${asAnswered(q)}: ${q.response}`);
-      // a sentence of the model's that names an earlier response by its id is a credit in its own words: dropped, with
-      // any source only it cited. The model never sees question numbers, so a quarter (Q3 2027) is never one (#286).
-      // A draft rests on a document it cites or on an earlier response it names.
-      const none = { text: '', sources: [] as typeof out.sources };
-      const credited = earlier.map((q) => q.id);
-      const fromDocuments = out.sources.some((x) => mainIn(sent, x));
-      const ownReply = fromDocuments ? withoutDraftCredits(out, credited) : none;
+      const ownReply = draftOwnReply(out, sent, earlier.map((response) => response.id));
       const kept = ownReply.text;
       const own = kept.charAt(0).toUpperCase() + kept.slice(1);
       if (!quoted.length && !own) return ok({ status: 'none', text: '', sources: [] });
@@ -3710,16 +3737,8 @@ export function nodeAi(o: AiOptions) {
         const first = seen.get(it.id) ?? weakOne;
         const secondLook = again(first) ? second.get(it.id) ?? weakOne : first;
         const reply = again(secondLook) ? third?.get(it.id) ?? weakOne : secondLook;
-        if (reply.kind === 'weak' && !lost(reply)) {
-          // Keep the latest readable reply and the documents it actually used.
-          for (const earlier of [secondLook, first]) {
-            if (earlier.kind !== 'weak' || !earlier.beforeCorrection) continue;
-            const sent = correctionDocs.get(earlier);
-            if (sent) readFor.set(it.id, sent);
-            return [it.id, earlier.beforeCorrection];
-          }
-        }
-        return [it.id, reply];
+        if (lost(reply)) return [it.id, reply];
+        return [it.id, keepChecklistPlaces(it.id, reply, [first, secondLook], correctionDocs, readFor)];
       }));
     };
     const settleReply = async (it: ChecklistItem, reply: Seen, last: boolean): Promise<boolean> => {

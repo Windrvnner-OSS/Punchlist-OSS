@@ -72,3 +72,20 @@ it('compares 120 memo paragraphs before the separate two-paragraph retry limit',
   expect(complete(original, { paragraphs, sources: [cite(2)] }, [])).toBe(false);
   expect(complete(original, { paragraphs, sources: [cite(1)] }, [])).toBe(true);
 });
+
+it.each([2, 120])('keeps all %i draft paragraphs when a correction moves a citation', async (count) => {
+  const original = [
+    `${invented} [1]`,
+    ...Array.from({ length: count - 1 }, (_, index) => `Facility ${index + 1} is active. [2]`),
+  ];
+  const s = setup((_call, attempt) => ({
+    status: 'found',
+    text: attempt === 1 ? original.join('\n\n') : [`${exact} [1]`, ...original.slice(1)].join('\n\n'),
+    sources: attempt === 1 ? [cite(1, invented), cite(2)] : [cite(1), cite(3)],
+  }), { d1: [credit] }, { pageText: async () => exact });
+  s.svc.offered.thorough = s.svc.offered.standard;
+  await deal(s.repo);
+  const result = val(await s.ai.draft({ dealId: 'd1', questionId: 'q_1', questionText: 'What margin applies?' }));
+  expect(result.text.split('\n\n')).toEqual(original);
+  expect(result.sources).toMatchObject([{ loc: 'p. 1', quoteUnconfirmed: true }, { loc: 'p. 2' }]);
+});

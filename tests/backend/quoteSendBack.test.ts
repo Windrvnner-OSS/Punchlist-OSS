@@ -707,3 +707,56 @@ it('keeps a draft own text backed by a document when the correction keeps only t
   expect(result.text).toContain(own);
   expect(result.sources).toMatchObject([{ quote: invented, quoteUnconfirmed: true }]);
 });
+
+const movedPlaceCases = [2, 2_000].flatMap((count) =>
+  (['ok', 'finding'] as const).map((kind) => ({ count, kind })));
+
+it.each(movedPlaceCases)('keeps $count checklist items when a $kind correction moves a citation', async ({
+  count, kind,
+}) => {
+  const credit = { ...CREDIT, pages: 2 };
+  const broad = Array.from({ length: count }, (_, index) => ({
+    id: `c${index + 1}`, text: `Credit covenant for facility ${index + 1}`,
+  }));
+  const s = setup((call) => ({
+    items: itemsIn(call).map(({ tag, text }) => {
+      const correcting = call.prompt.includes('This is a second look');
+      const moving = text === broad[0].text;
+      const places = [{ ...source(moving && !correcting ? invented : exact), page: moving && correcting ? 2 : 1 }];
+      return kind === 'ok'
+        ? { id: tag, result: 'ok', where: places }
+        : { id: tag, result: 'finding', title: text, body: [`${exact} [1]`], sources: places };
+    }),
+  }), { d1: [credit] }, {
+    checklist: () => ({ broad, product: [], sector: [] }),
+    flags: () => 'finding',
+    pageText: async () => `${exact} As the item requires.`,
+  });
+  await deal(s.repo);
+  val(await s.ai.firstPass('d1'));
+  const rows = kind === 'ok' ? val(await s.ai.checklist('d1'))
+    : val(await s.repo.list('finding', 'd1')).map(({ envelope }) =>
+      envelope.data as { itemId: string; sources: unknown[] });
+  expect(rows).toHaveLength(count);
+  const first = rows.find((row) => ('itemId' in row ? row.itemId : row.id) === broad[0].id);
+  expect(first?.sources).toMatchObject([{ loc: 'p. 1', quote: invented, quoteUnconfirmed: true }]);
+}, 120_000);
+
+it('accepts a thorough checklist correction that keeps the original place after a second look moves it', async () => {
+  const credit = { ...CREDIT, pages: 2 };
+  const broad = [{ id: 'c1', text: 'Credit margin is agreed' }, { id: 'c2', text: 'Interest is stated' }];
+  const s = setup((call) => ({
+    items: itemsIn(call).map(({ tag, text }) => {
+      const target = text === broad[0].text;
+      const second = call.prompt.includes('This is a second look');
+      const quote = target && call.model !== 'thorough' ? invented : exact;
+      return { id: tag, result: 'ok', where: [{ ...source(quote), page: target && second ? 2 : 1 }] };
+    }),
+  }), { d1: [credit] }, { checklist: () => ({ broad, product: [], sector: [] }), pageText });
+  await deal(s.repo);
+  val(await s.ai.firstPass('d1'));
+  const rows = val(await s.ai.checklist('d1'));
+  expect(rows.find((row) => row.id === 'c1')?.sources).toMatchObject([
+    { loc: 'p. 1', quote: exact, quoteConfirmed: true },
+  ]);
+});

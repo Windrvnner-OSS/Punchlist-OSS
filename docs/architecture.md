@@ -283,8 +283,9 @@ The code is in `src/backend/ai.ts`, `agent.ts`, and `lenient.ts`.
   A blackline reading also requires a quote and is exempt from matching.
   A reply that fails the citation checks goes through the existing send-back (`answerProblem`). If it still fails,
   its text is kept and a missing quote or a flagged mismatch gets `quoteUnconfirmed`.
-  A correction to a memo, reassessment, chat answer, or search or folder helper reply keeps each paragraph's placed
-  citations at the same position. A checklist correction keeps each item's placed citations by item ID.
+  A correction to a memo, reassessment, chat answer, draft, or search or folder helper reply keeps each paragraph's
+  placed citations at the same position. Agent and non-agent checklist corrections keep each item's placed citations
+  by item ID.
   Report corrections match written, covered, and still-raised issues by finding ID, matching body, or unique title,
   and keep each matched issue's placed citations. A correction may add places. If a correction loses a place, the
   readable original is kept with its failing sources flagged. Draft corrections retain reused responses by ID.
