@@ -60,6 +60,7 @@ const finding = { id: findingId, title: 'The margin', sources: [] };
 
 function shownAnswer(text: string, scope: Scope, findingSources: ReturnType<typeof source>[] = []) {
   const host = document.createElement('div');
+  shownHosts.push(host);
   const answerStore = {
     ...store,
     get: () => ({
