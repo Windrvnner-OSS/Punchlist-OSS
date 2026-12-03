@@ -1929,8 +1929,9 @@ export function nodeAi(o: AiOptions) {
     if (!canEscalate) return correctedUsable ? corrected : reply;
     asking.canRetry = false;
     asking.using = again.escalate;
+    const keepsReadable = quoteProblem ?? (correctedUsable ? 'correction' : null);                  // a readable one to keep
     const final = await askJson({ ...input, model: asking.using }, keys, shape, false)
-      .catch((error) => readCorrectionLimit(error, quoteProblem));
+      .catch((error) => readCorrectionLimit(error, keepsReadable));
     if (final && quoteProblem && !await usableCorrection(final)) return reply;
     return final ?? (correctedUsable ? corrected : quoteProblem ? reply : null);
   }
