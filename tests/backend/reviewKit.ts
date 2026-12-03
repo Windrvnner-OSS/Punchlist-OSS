@@ -55,6 +55,7 @@ export const isAffectsAsk = (c: { prompt: string }) => c.prompt.includes('Which 
 /** the ids an affects prompt lists in its block headed by `head`, in order (#1162) */
 const affectsBlock = (c: { prompt: string }, head: string) =>
   (c.prompt.split('\n\n').find((b) => b.startsWith(head))?.split('\n').slice(1) ?? [])
+    .filter((line) => line.includes(': '))
     .map((line) => line.slice(0, line.indexOf(': ')));
 /** the ids an affects prompt shows: its new documents, findings and settled checklist items (#1162) */
 export const affectsShown = (c: { prompt: string }) => ({
@@ -188,7 +189,8 @@ export const agentWalks = (flags?: Flags) => {
       return { tool: 'open_folder' };
     }
     if (reading) return citeEach(c, items, flags);
-    const blocks = (heading: string) => [...c.prompt.matchAll(new RegExp(`${heading}:\\n((?:  .*\\n?)+)`, 'g'))]
+    const listing = c.prompt.replace(/^(BEGIN|END) DOCUMENT TEXT .*\n/gm, '');   // the fence around a listing (#1709)
+    const blocks = (heading: string) => [...listing.matchAll(new RegExp(`${heading}:\\n((?:  .*\\n?)+)`, 'g'))]
       .flatMap((m) => m[1].split('\n').filter(Boolean).map((l) => l.trim().split(' — ')[0]));
     const files = blocks('Files');
     if (files.length) {

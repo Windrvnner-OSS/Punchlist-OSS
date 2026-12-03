@@ -5,6 +5,7 @@
 import type { DocRecord } from './documents';
 import type { Cited } from './agent';
 import type { Source } from '../domain/model';
+import { asData } from './documentData';
 import { overlongText } from './overlongText';
 import { list as listOf, readJson, isObject, strings, tagNumber, prose, PARAGRAPH_SEAM } from './lenient';
 import { unknownValuesReason } from './recordIds';
@@ -49,7 +50,7 @@ function knownAsk(id: string, known: Known[]) {
     'An issue only a finding marked (closed) covers is written up in full like any other,',
     'with "earlier": "<finding id>".',
   );
-  return `\n\nThese findings are already on the deal:\n${listed}\n${rule}`;
+  return `\n\nThese findings are already on the deal:\n${asData(listed)}\n${rule}`;
 }
 
 /** what an earlier draft of the report raised, so a new draft raises only what is new */
@@ -62,7 +63,7 @@ function earlierAsk(id: string, before: ReadIssue[] | undefined) {
     `with its "sources", the page of ${id} where it is raised now, and nothing else.`,
     'Put in "dropped" the E numbers of those this report no longer raises.',
   );
-  return `\n\nAn earlier draft of this report raised these issues:\n${listed}\n${rule}`;
+  return `\n\nAn earlier draft of this report raised these issues:\n${asData(listed)}\n${rule}`;
 }
 
 /** the reply's shape */
