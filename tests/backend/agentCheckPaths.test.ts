@@ -171,7 +171,8 @@ describe('a check run', () => {
     });
     const done = await agent(kit).check(question());
     expect(resultOf(seen, 2)).toContain(`Attachments/SPA.pdf (id: ${away})`);
-    expect(await validation).toEqual([false, expect.stringMatching(NOT_GIVEN), false, expect.stringMatching(NOT_GIVEN)]);
+    const refused = expect.stringMatching(NOT_GIVEN);
+    expect(await validation).toEqual([false, refused, false, refused]);
     expect(done.docs).toEqual([away]);
   });
 });
