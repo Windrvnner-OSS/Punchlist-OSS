@@ -459,9 +459,7 @@ test('incompatible desktop bootstrap refuses and detaches', async () => {
   badBootstrap = true;
   expect(await disabled(install, 'desktop')).toMatchObject(unavailable);
   expect(children[0].connected).toBe(false);
-  await vi.waitFor(() => {
-    expect(children[0].signalCode ?? children[0].exitCode).not.toBeNull();
-  }, { timeout: HOST_PROCESS_TEST_TIMEOUT_MS, interval: 50 });
+  await vi.waitFor(() => expect(children[0].signalCode ?? children[0].exitCode).not.toBeNull());
   badBootstrap = false;
   await resultValue(await disabled(install, 'desktop')).close();
   expect(spawn).toHaveBeenCalledTimes(2);

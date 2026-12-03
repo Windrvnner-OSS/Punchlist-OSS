@@ -12,7 +12,7 @@ import { resolveInstall } from '../../src/host/install';
 import { hostServices } from '../../src/host/runtime';
 import { pdf } from '../backend/docsKit';
 import type { Backend } from '../../src/backend/compose';
-import { base, type fixture, processTimeout, seed } from './hostLifecycleHarness';
+import { base, type fixture, seed } from './hostLifecycleHarness';
 
 export async function seedChatAttachment(options: ReturnType<typeof fixture>, dealId: string) {
   const backend = composeBackend(options.backendOptions(options.folder));
@@ -50,9 +50,6 @@ export async function durableQuestions(options: ReturnType<typeof fixture>, deal
 // cases when it is missing; check:all requires it, so they run there (docs/development.md).
 export const hasHostOffice = process.env.PUNCHLIST_OFFICE === 'required'
   || resolveInstall({ appData: os.tmpdir() }).soffice() !== null;
-
-// These cases launch LibreOffice several times and take about 11 s on a healthy Windows runner.
-export const workbookTimeout = processTimeout * 3;
 
 export async function seedWorkbook(options: ReturnType<typeof fixture>) {
   const input = await seed(options, undefined, undefined, ['What obligations remain outstanding?']);

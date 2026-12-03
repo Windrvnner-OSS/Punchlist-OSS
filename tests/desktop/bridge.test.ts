@@ -184,9 +184,7 @@ describe('desktop bridge', () => {
     await A.refreshSync();                                                          // the first PC takes it in while its person confirms
     expect((await A.dispatch(DeleteDeal, { dealId, typedName: 'Project Proseware', seen })).ok).toBe(true);
     await B.refreshSync();
-    await vi.waitFor(() => {
-      expect(Object.values(B.get().deals).some((deal) => deal.name === 'Project Proseware (recovered)')).toBe(true);
-    }, { timeout: 60_000, interval: 10 });
+    for (let i = 0; i < 400 && !Object.values(B.get().deals).some((d) => d.name === 'Project Proseware (recovered)'); i++) await new Promise((r) => setTimeout(r, 10));
     const copy = Object.values(B.get().deals).find((d) => d.name === 'Project Proseware (recovered)')!; expect(copy).toBeDefined();
     expect(B.get().ui.toasts.map((t) => t.text)).toContain('office deleted Project Proseware · a copy is kept here');
     await B.loadDeal(copy.id, { gaps: false });
