@@ -2,9 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { deserialize, serialize } from 'node:v8';
 import type { KeptImportChange, KeptImportPart, KeptImportRead } from '../ports';
 import { updatedKeptParts } from '../ports/keptImportParts';
-import type { Folder } from './logRepository';
+import type { Folder, LockableFolder } from './folder';
+import { BUSY_WAITS, pause } from './nodeFolder';
 import { temporaryFileTarget } from './temporaryFile.mjs';
-import { readWindowFile, setAsideWindowFile } from './windowFile';
+import { setAsideWindowFile } from './windowFile';
+import { processIsGone, withImportLock } from './windowImportLock';
 import { windowLocal } from './windowLocal';
 
 const IMPORTS = 'window-imports.data';
@@ -60,18 +62,31 @@ function readPart(folder: Folder, entry: string | KeptImportPart): SavedPart | u
   }
 }
 
-function loadParts(folder: Folder, warn: (message: string) => void, cached?: ImportSnapshot): ImportSnapshot {
-  for (;;) {
-    const { manifest, entries } = readWindowFile(folder, IMPORTS, (manifest) => {
-      const reused = cached && manifest === cached.manifest && partsCurrent(folder, cached);
-      return { manifest, entries: reused ? undefined : readManifest(manifest) };
-    }, warn);
-    if (!entries && cached) return cached;
-    const parts = (entries ?? []).map((entry) => readPart(folder, entry));
-    if (parts.every((part) => part !== undefined)) return { manifest, parts };
-    if (folder.read(IMPORTS) !== manifest) continue;
-    if (setAsideWindowFile(folder, IMPORTS, warn)) return { manifest: null, parts: [] };
+function readParts(folder: Folder, manifest: string | null, cached?: ImportSnapshot): ImportSnapshot | undefined {
+  if (cached && manifest === cached.manifest && partsCurrent(folder, cached)) return cached;
+  let entries: ReturnType<typeof readManifest>;
+  try {
+    entries = readManifest(manifest);
+  } catch {
+    return undefined;
   }
+  const parts = entries.map((entry) => readPart(folder, entry));
+  if (parts.every((part) => part !== undefined)) return { manifest, parts };
+}
+
+function loadParts(folder: LockableFolder, warn: (message: string) => void, cached?: ImportSnapshot): ImportSnapshot {
+  for (let attempt = 0; attempt <= BUSY_WAITS.length; attempt++) {
+    const manifest = folder.read(IMPORTS);
+    const snapshot = readParts(folder, manifest, cached);
+    if (snapshot) return snapshot;
+    if (folder.read(IMPORTS) !== manifest) continue;
+    const repaired = withImportLock(folder, [], () => {
+      if (folder.read(IMPORTS) !== manifest) return false;
+      return setAsideWindowFile(folder, IMPORTS, warn);
+    });
+    if (repaired) return { manifest: null, parts: [] };
+  }
+  throw new Error('The saved imports changed during the read');
 }
 
 function removeParts(folder: Folder, files: Iterable<string>) {
@@ -89,13 +104,7 @@ function canSweepPart(folder: Folder, file: string, owner: string | undefined, c
   if (owner === undefined) return (folder.modifiedAt?.(file) ?? Infinity) < cutoff;
   const pid = Number(owner);
   if (pid === process.pid) return !staging.has(file);
-  if (!Number.isInteger(pid) || pid <= 0) return false;
-  try {
-    process.kill(pid, 0);
-    return false;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'ESRCH';
-  }
+  return processIsGone(pid);
 }
 
 function sweepParts(folder: Folder, saved: ImportSnapshot, retired: Set<string>, cutoff: number) {
@@ -119,10 +128,12 @@ function sweepParts(folder: Folder, saved: ImportSnapshot, retired: Set<string>,
 }
 
 /** Publish an atomic manifest only after every new part is durable. Unchanged workbook parts keep their files. */
-function commitParts(folder: Folder, before: ImportSnapshot, after: SavedPart[], cutoff: number): ImportSnapshot {
+function commitParts(
+  folder: LockableFolder, before: ImportSnapshot, after: SavedPart[], cutoff: number, waits: number[],
+): ImportSnapshot | undefined {
   const existing = new Set(before.parts);
   const staged: string[] = [];
-  let snapshot: ImportSnapshot;
+  let snapshot: ImportSnapshot | undefined;
   try {
     const parts = after.map((part) => {
       if (existing.has(part) && part.file) return part as SavedPart & { file: string };
@@ -136,13 +147,15 @@ function commitParts(folder: Folder, before: ImportSnapshot, after: SavedPart[],
       return { ...copy, file, stamp: stampPart(folder, file) };
     });
     const manifest = JSON.stringify(parts.map(({ file }) => file));
-    if (folder.read(IMPORTS) !== before.manifest) throw new Error('The saved imports changed during the write');
-    folder.write(IMPORTS, manifest);
+    const published = withImportLock(folder, waits, () => {
+      if (folder.read(IMPORTS) !== before.manifest) return false;
+      folder.write(IMPORTS, manifest);
+      return true;
+    });
+    if (!published) return undefined;
     snapshot = { manifest, parts };
-  } catch (error) {
-    removeParts(folder, staged);
-    throw error;
   } finally {
+    if (!snapshot) removeParts(folder, staged);
     for (const file of staged) staging.delete(file);
   }
   const live = new Set(snapshot.parts.flatMap(({ file }) => file ? [file] : []));
@@ -151,7 +164,7 @@ function commitParts(folder: Folder, before: ImportSnapshot, after: SavedPart[],
   return snapshot;
 }
 
-function keptFiles(folder: Folder, warn: (message: string) => void) {
+function keptFiles(folder: LockableFolder, warn: (message: string) => void, lockWaits: readonly number[]) {
   let snapshot: ImportSnapshot | undefined;
   const load = () => (snapshot = loadParts(folder, warn, snapshot));
   return {
@@ -165,10 +178,19 @@ function keptFiles(folder: Folder, warn: (message: string) => void) {
     write(changes: readonly KeptImportChange[], replace = false): boolean {
       try {
         const cutoff = Date.now();
-        const kept = load();
-        const next = updatedKeptParts(replace ? [] : kept.parts, changes);
-        snapshot = commitParts(folder, kept, next, cutoff);
-        return true;
+        const waits = [...lockWaits];
+        for (;;) {
+          const kept = load();
+          const next = updatedKeptParts(replace ? [] : kept.parts, changes);
+          const committed = commitParts(folder, kept, next, cutoff, waits);
+          if (committed) {
+            snapshot = committed;
+            return true;
+          }
+          const delay = waits.shift();
+          if (delay === undefined) return false;
+          pause(delay);
+        }
       } catch {
         return false;
       }
@@ -177,10 +199,10 @@ function keptFiles(folder: Folder, warn: (message: string) => void) {
 }
 
 /** Install-wide, separate from the shared folder and its records. */
-export function windowStorage(folder: Folder) {
+export function windowStorage(folder: LockableFolder, lockWaits: readonly number[] = BUSY_WAITS) {
   const warnings: string[] = [];
   const warn = (message: string) => {
     if (!warnings.includes(message)) warnings.push(message);
   };
-  return { local: windowLocal(folder, warn), keptImports: keptFiles(folder, warn), warnings };
+  return { local: windowLocal(folder, warn), keptImports: keptFiles(folder, warn, lockWaits), warnings };
 }

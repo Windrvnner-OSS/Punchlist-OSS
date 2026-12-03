@@ -1,6 +1,6 @@
 /** A folder on disk. An append is forced to the disk before it returns, so a line the app was told is saved is saved. */
 import fs from 'node:fs'; import path from 'node:path';
-import type { Folder } from './logRepository';
+import type { LockableFolder } from './folder';
 import { temporaryFileName } from './temporaryFile.mjs';
 
 /**
@@ -11,7 +11,7 @@ import { temporaryFileName } from './temporaryFile.mjs';
 export const BUSY_WAITS = [25, 50, 100, 200, 300, 400];
 const busy = (e: any) => e?.code === 'EBUSY' || e?.code === 'EPERM' || e?.code === 'EACCES';
 /** wait without giving up the thread: the folder's calls return their result, they do not promise it */
-const pause = (ms: number) => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
+export const pause = (ms: number) => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
 /**
  * A file that refused for the whole wait may be read-only for good, which Windows also answers with EPERM or EACCES. The
  * wait holds the process, so after one such refusal that file's writes are tried once each for this long, then waited
@@ -32,7 +32,7 @@ function writeAll(fd: number, text: string) {
   }
 }
 
-export function nodeFolder(dir: string, waits = BUSY_WAITS): Folder {
+export function nodeFolder(dir: string, waits = BUSY_WAITS): LockableFolder {
   fs.mkdirSync(dir, { recursive: true });
   const resting = new Map<string, number>();                                // file name → until when it is tried once per write
   /** The waits one write may use: its steps share them, so a write holds the process for one wait in all, not one per step. */
@@ -67,7 +67,12 @@ export function nodeFolder(dir: string, waits = BUSY_WAITS): Folder {
   };
   return {
     modifiedAt: (name) => fs.statSync(at(name)).mtimeMs,
-    remove: (name) => fs.rmSync(at(name), { force: true }),
+    createExclusive: (name) => fs.writeFileSync(at(name), '', { flag: 'wx' }),
+    remove: (name, retryBusy = false) => {
+      const remove = () => fs.rmSync(at(name), { force: true });
+      if (retryBusy) whenFree(name, budget(name), remove);
+      else remove();
+    },
     move: (from, to) => whenFree(from, budget(from), () => fs.renameSync(at(from), at(to))),
     list: () => fs.readdirSync(dir),
     size: (name) => { try { return fs.statSync(at(name)).size; } catch { return -1; } },
