@@ -72,7 +72,7 @@ async function reload(page, expected, ready = '#fr-new') {
     const draft = new Map(kept['new-deal']).get('new');
     if (fields === null) return draft === undefined;
     if (!draft) return false;
-    return Object.entries(fields).every(([key, value]) => JSON.stringify(draft[key]) === JSON.stringify(value));
+    return Object.entries(fields).every(([field, value]) => JSON.stringify(draft[field]) === JSON.stringify(value));
   }, { fields: expected, key: KEPT }, { timeout: 30_000 });
   await page.reload();
   await page.waitForSelector(ready);
@@ -126,7 +126,8 @@ async function keptOnlyWhileFilled() {
   await reopen(page);
   await page.fill('#nd-name', 'Fabrikam');
   await page.fill('#nd-name', '');
-  await page.waitForTimeout(600);
+  await page.waitForFunction((key) => !JSON.parse(localStorage.getItem(key) ?? '{}')['new-deal'], KEPT,
+    { timeout: 30_000 });
   const cleared = await page.evaluate((key) => localStorage.getItem(key), KEPT);
   await page.evaluate(() => store.dispatch(store.commandNamed('CreateDeal'), { name: 'Other', folders: [] },
     { quiet: true }));

@@ -11,8 +11,8 @@ export async function waitForKeptDraft(home, group, text) {
       const entries = saved['kept-drafts']?.[group] ?? [];
       if (entries.some(([, value]) => value === text || value?.text === text)) return;
     } catch (error) {
-      // the file is absent before the first write and can be read mid-write: look again
-      if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error;
+      // the file is absent before the first write, and Windows refuses a read while the app renames over it: look again
+      if (!['ENOENT', 'EPERM', 'EBUSY', 'EACCES'].includes(error.code) && !(error instanceof SyntaxError)) throw error;
     }
     await new Promise((resolve) => setTimeout(resolve, 100));
   } while (Date.now() < deadline);
