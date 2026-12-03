@@ -9,7 +9,8 @@ import {
   base, buildFixture, cleanFixture, fixture, fixtureCall, processHost, processTimeout, seed,
 } from './hostLifecycleHarness';
 import { callerView, expectPublicRefusal, reopenPortfolio, socketView } from './hostEchoHarness';
-import { exchange, seedPortfolio } from './hostLifecyclePortfolio';
+import { seedPortfolio } from './hostLifecyclePortfolio';
+import { exchange } from '../fixtures/portfolioConflicts';
 import type { ViewEffect, ViewSnapshot } from '../../src/app/hostChanges';
 import type { Question } from '../../src/domain/model';
 import { connectHostView } from '../../src/shell/hostBridge';

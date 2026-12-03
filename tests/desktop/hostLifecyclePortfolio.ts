@@ -1,15 +1,7 @@
-import { copyFileSync, readdirSync } from 'node:fs';
-import path from 'node:path';
 import { ulidIds } from '../../src/adapters/mocks';
 import type { Backend } from '../../src/backend/compose';
 import { resultValue } from '../../src/domain/result';
 import { seedPortfolioConflicts } from '../fixtures/portfolioConflicts';
-
-export function exchange(from: string, to: string) {
-  for (const file of readdirSync(from).filter((name) => name.startsWith('changes-'))) {
-    copyFileSync(path.join(from, file), path.join(to, file));
-  }
-}
 
 export async function seedPortfolio(
   office: Backend, home: Backend, officeFolder: string, homeFolder: string,
