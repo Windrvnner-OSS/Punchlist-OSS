@@ -635,3 +635,19 @@ it('keeps a written report issue when a citation correction swaps it for another
   expect(titles).toContain('Unresolved consent for parcel 1');
   expect(titles).toContain('Unresolved consent for parcel 2');
 });
+
+it('keeps a draft own text backed by a document when the correction keeps only the reused responses', async () => {
+  const ids = [qid(1), qid(2)];
+  const own = 'The margin is five percent.';
+  const s = setup((call, attempt) => attempt > 1
+    ? { status: 'found', text: 'Nothing else applies. [absent]', sources: [], reused: ids }
+    : { status: 'found', text: `${own} [1]`, sources: [source(invented)], reused: ids },
+  { d1: [CREDIT] }, { pageText, earlier: earlierFinds('credit margin', /Credit margin/) });
+  await deal(s.repo);
+  for (const [index, id] of ids.entries()) {
+    await question(s.repo, id, index + 1, 'Credit margin', `Response ${index + 1}.`, { status: 'answered' });
+  }
+  const result = val(await s.ai.draft({ dealId: 'd1', questionId: qid(3), questionText: message }));
+  expect(result.text).toContain(own);
+  expect(result.sources).toMatchObject([{ quote: invented, quoteUnconfirmed: true }]);
+});

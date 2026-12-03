@@ -1927,7 +1927,7 @@ export function nodeAi(o: AiOptions) {
     const usableCorrection = async (candidate: Record<string, unknown>) => await again.usable(candidate)
       && (!quoteProblem || (
         (!reply || (await again.complete?.(reply, candidate)) !== false)
-        && supportsCitationCorrection(kind, candidate, sent)
+        && supportsCitationCorrection(kind, candidate, sent, reply)
       ));
     const correctedUsable = corrected && await usableCorrection(corrected);
     if (corrected && correctedUsable && (!problem || !(await problem(corrected)))) return corrected;
@@ -1946,14 +1946,22 @@ export function nodeAi(o: AiOptions) {
     throw error;
   }
 
-  /** A citation correction must still meet the support required to write a draft or replace a finding's text. */
-  function supportsCitationCorrection(kind: string, reply: Record<string, unknown>, sent: Sent[]): boolean {
+  /**
+   * A citation correction must still meet the support required to write a draft or replace a finding's text. A draft
+   * that only reuses earlier responses may stand on them alone unless the readable one it replaces had its own text
+   * backed by a document: that text is not dropped.
+   */
+  function supportsCitationCorrection(
+    kind: string, reply: Record<string, unknown>, sent: Sent[], original: Record<string, unknown> | null,
+  ): boolean {
     if (kind !== 'draft' && kind !== 'reassess') return true;
+    const hasDocument = (r: Record<string, unknown>) =>
+      fit('', r.sources as Cited[], sent, false).sources.some((source) => mainIn(sent, source));
     if (kind === 'draft') {
       if (word(reply.status) !== 'found' || !prose(reply.text).length) return false;
-      if (listOf(reply.reused).length) return true;
+      if (listOf(reply.reused).length && !(original && hasDocument(original))) return true;
     }
-    return fit('', reply.sources as Cited[], sent, false).sources.some((source) => mainIn(sent, source));
+    return hasDocument(reply);
   }
 
   function readCitationProblem(
