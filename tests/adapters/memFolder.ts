@@ -9,7 +9,12 @@ const fail = (code: string, name: string) => Object.assign(new Error(`${code}: $
 export function memFolder(): Required<LockableFolder> {
   const mem = new Mem();
   const written = new Map<string, number>();
-  const stamp = (name: string) => { written.set(name, Date.now()); };
+  let last = 0;
+  // each write gets its own time, as the disk's sub-millisecond times do, so a rewrite is never taken for no change
+  const stamp = (name: string) => {
+    last = Math.max(Date.now(), last + 1);
+    written.set(name, last);
+  };
   return {
     list: () => mem.list(),
     size: (name) => mem.size(name),

@@ -41,3 +41,11 @@ it('reports when a file was last written', () => {
   folder.write('part', 'text');
   expect(folder.modifiedAt('part')).toBeGreaterThanOrEqual(before);
 });
+
+it('gives each write its own time, so two writes in one millisecond are told apart', () => {
+  const folder = memFolder();
+  folder.write('part', 'same');
+  const first = folder.modifiedAt('part');
+  folder.write('part', 'same');
+  expect(folder.modifiedAt('part')).toBeGreaterThan(first);
+});
