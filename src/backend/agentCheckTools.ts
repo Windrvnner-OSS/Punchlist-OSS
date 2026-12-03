@@ -9,7 +9,6 @@ import type { AgentRun } from './agentRun';
 import type { DealDoc } from './agentKit';
 import type { TreeKit } from './agentTreeKit';
 import { openFolder, type DocLine, type FolderView } from './agentTree';
-import { ATTACHED } from './roomPath';
 import { findPage } from './agentBatches';
 import { noun, oneLine, quoted } from './agentPrompts';
 
@@ -129,8 +128,21 @@ const pageNote = (shown: { page: number; pages: number }) => {
   return ` Page ${shown.page} of ${shown.pages}.${more}`;
 };
 
+/** handles for documents whose displayed path cannot identify them on its own (#1685) */
+export function sharedPathHandles(run: AgentRun, tree: TreeKit): ReadonlyMap<string, string> {
+  const seen = new Set<string>();
+  const shared = new Set<string>();
+  const paths = tree.records.map((doc) => {
+    const path = run.kit.where(doc.rec, doc.dealId).toLowerCase();
+    if (seen.has(path)) shared.add(path);
+    seen.add(path);
+    return { doc, path };
+  });
+  return new Map(paths.filter(({ path }) => shared.has(path)).map(({ doc }) => [doc.rec.docId, run.idOf(doc)]));
+}
+
 /** a folder view as the model reads it */
-function folderText(view: FolderView, handles: Map<string, string>): string {
+function folderText(view: FolderView, handles: ReadonlyMap<string, string>): string {
   const where = view.path ? quoted(view.path) : 'the data room\'s top level';
   const out = [`Folder ${where}.${pageNote(view.files.pages >= view.folders.pages ? view.files : view.folders)}`];
   if (view.folders.items.length) {
@@ -144,7 +156,9 @@ function folderText(view: FolderView, handles: Map<string, string>): string {
 }
 
 /** the open_folder tool: what it found, for the next turn */
-export function openFolderTool(run: AgentRun, tree: TreeKit, path: string, pageAsked: number): string {
+export function openFolderTool(
+  run: AgentRun, tree: TreeKit, handles: ReadonlyMap<string, string>, path: string, pageAsked: number,
+): string {
   const wanted = path.trim().replace(/[\\/]+$/, '');
   const key = `folder|${wanted}|${pageAsked}`;   // as written: openFolder finds a folder by its exact path
   if (run.searched.has(key)) {
@@ -156,8 +170,6 @@ export function openFolderTool(run: AgentRun, tree: TreeKit, path: string, pageA
   const step = run.step({ kind: 'search', text: `Opened ${wanted ? quoted(wanted) : 'the top level'}` });
   const view = 'root' in shown ? shown.root : shown;
   Object.assign(step, { result: `${documents(view.files.total)} directly in it`, done: true });
-  const handles = new Map(tree.records.filter(({ rec }) => rec.folder === ATTACHED)
-    .map((doc) => [doc.rec.docId, run.idOf(doc)]));
   const listing = folderText(view, handles);
   if ('root' in shown) return declined(run, key, `No folder ${quoted(shown.notFound)}. ${listing}`);
   const pastTheEnd = pageAsked > 1 && !view.files.items.length && !view.folders.items.length;
@@ -171,7 +183,9 @@ function declined(run: AgentRun, key: string, text: string): string {
 }
 
 /** the find tool: what it found, for the next turn; each search is kept in the run's trail */
-export function findTool(run: AgentRun, tree: TreeKit, query: string, pageAsked: number): string {
+export function findTool(
+  run: AgentRun, tree: TreeKit, handles: ReadonlyMap<string, string>, query: string, pageAsked: number,
+): string {
   const key = `find|${oneLine(query).toLowerCase()}|${pageAsked}`;
   if (run.searched.has(key)) {
     return `You searched for ${quoted(query)} already: the results are above. Ask for another page, search in other `
@@ -188,7 +202,7 @@ export function findTool(run: AgentRun, tree: TreeKit, query: string, pageAsked:
   Object.assign(step, { result: `${documents(shown.total)} found`, done: true });
   const lineFor = (d: DealDoc) => lineOf(byId.get(d.rec.docId) ?? {
     docId: d.rec.docId, path: run.kit.where(d.rec, d.dealId),
-  }, d.rec.folder === ATTACHED ? run.idOf(d) : undefined);
+  }, handles.get(d.rec.docId));
   const lines = shown.items.map((d) => `  ${lineFor(d)}`);
   const out = [`You searched for ${quoted(query)}: ${documents(shown.total)}.${pageNote(shown)}`, ...lines];
   if (!shown.total) out.push('No document answers to these words.');

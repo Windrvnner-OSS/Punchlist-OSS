@@ -16,8 +16,9 @@ import { AgentRun } from './agentRun';
 import { askTurn, KeptConversation, type Turn } from './agentTalk';
 import { FAILED_TWICE, ToolFailures, unreadableCall } from './agentFailures';
 import { UNREADABLE_CALL } from './service';
-import { CHECK_KEYS, CHECK_NATIVE, CHECK_SHAPE, checkToolSpecs, findTool, inlineCheckTools, openFolderTool }
-  from './agentCheckTools';
+import {
+  CHECK_KEYS, CHECK_NATIVE, CHECK_SHAPE, checkToolSpecs, findTool, inlineCheckTools, openFolderTool, sharedPathHandles,
+} from './agentCheckTools';
 import { pageNumber } from './agentSearch';
 import { unknownValuesReason, docsUnusable } from './recordIds';
 import type { TreeKit } from './agentTreeKit';
@@ -64,6 +65,7 @@ export function checkAgent(kit: AgentKit, opts: CheckOptions = {}) {
 class CheckLoop {
   private readonly run: AgentRun;
   private readonly tree: TreeKit;
+  private readonly handles: ReadonlyMap<string, string>;
   private readonly conversation: KeptConversation;
   /** the documents the model was given whole: all it may cite */
   private readonly attached: Sent[] = [];
@@ -83,6 +85,7 @@ class CheckLoop {
     const limit = compactAt(question.model) * control.limits.charsPerToken;
     this.run = new AgentRun(kit, question, progress, { width, searchPage, chars: limit / 2, limit });
     this.tree = kit.tree(question.deals[0]);
+    this.handles = sharedPathHandles(this.run, this.tree);
     this.run.readable = this.tree.records;
     this.run.held = () => this.held();
     this.conversation = new KeptConversation(this.run, compactAt);
@@ -209,12 +212,12 @@ class CheckLoop {
     if (tool === UNREADABLE_CALL) return run.refuse(unreadableCall(reply.called));
     if (tool === 'open_folder') {
       const path = strings(reply.folder ?? reply.path).join(' ');
-      return openFolderTool(run, tree, path, pageNumber(reply.page));
+      return openFolderTool(run, tree, this.handles, path, pageNumber(reply.page));
     }
     if (tool === 'find') {
       const query = strings(reply.query).join(' ');
       if (!query) return run.refuse('You asked to find without words: give "query".');
-      return findTool(run, tree, query, pageNumber(reply.page));
+      return findTool(run, tree, this.handles, query, pageNumber(reply.page));
     }
     if (tool === 'read') {
       const names = listOf(reply.docs).map(String);

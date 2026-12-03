@@ -9,7 +9,7 @@ import { checkAgent, type CheckQuestion } from '../../src/backend/agentCheckLoop
 import { inlineCheckTools, checkToolSpecs } from '../../src/backend/agentCheckTools';
 import { inlineTools, toolSpecs } from '../../src/backend/agentPrompts';
 import { treeKit } from '../../src/backend/agentTreeKit';
-import { ATTACHED, shownPath } from '../../src/backend/roomPath';
+import { ATTACHED, roomPath, shownPath } from '../../src/backend/roomPath';
 import type { AgentKit, Ask } from '../../src/backend/agentKit';
 import type { DocRecord } from '../../src/backend/documents';
 import { NOT_GIVEN } from './reviewKit';
@@ -142,6 +142,56 @@ describe('a check run', () => {
       }
       expect(done.docs).toEqual([attachments[1].docId]);
     });
+
+  it.each([folder('Room/Legal'), find('SPA')])('reads a shared room path via the handle from $tool', async (tool) => {
+    const records = [
+      { ...rec(10, 'Legal/SPA.pdf'), folder: 'D:/Deal/Room' },
+      { ...rec(11, 'Legal/spa.pdf'), folder: 'E:/Archive/Room' },
+    ];
+    const { kit, seen } = kitWith((turn, seen) => {
+      if (turn === 1) return tool;
+      if (turn === 2) {
+        const handle = /Room\/Legal\/spa\.pdf \(id: ([^)]+)\)/.exec(resultOf(seen, 2))?.[1];
+        return { tool: 'read', docs: handle ? [handle] : [] };
+      }
+      return answerOf({ id: ITEM, result: 'gap' });
+    }, {
+      where: roomPath,
+      tree: () => treeKit({
+        dealId: 'd1', records, shut: new Map(), clean: new Map(), where: roomPath, rank: () => records,
+      }),
+    });
+    const done = await agent(kit).check(question());
+    expect(resultOf(seen, 2)).toContain(`Room/Legal/SPA.pdf (id: ${records[0].docId})`);
+    expect(resultOf(seen, 2)).toContain(`Room/Legal/spa.pdf (id: ${records[1].docId})`);
+    expect(done.docs).toEqual([records[1].docId]);
+  });
+
+  it('looks up shared handles once for 2,000 documents, leaving unique paths without handles', async () => {
+    const records = Array.from({ length: 2_000 }, (_, index) => {
+      const name = index < 200 ? `Shared ${index % 100}.pdf` : `Unique ${index}.pdf`;
+      return { ...rec(index, `d1/install-${index}/file.pdf`), name, folder: ATTACHED };
+    });
+    const display = (record: DocRecord) => shownPath(record, 'Attachments');
+    const where = vi.fn(display);
+    const tools = [folder('Attachments'), find('Unique 201'), answerOf({ id: ITEM, result: 'gap' })];
+    const { kit, seen } = kitWith((turn) => tools[turn - 1], {
+      where,
+      tree: () => treeKit({
+        dealId: 'd1', records, shut: new Map(), clean: new Map(), where: display,
+        rank: (_not, query) => records.filter((record) => record.name.includes(query)),
+      }),
+    });
+    await checkAgent(kit, { turns: 6, width: 2, searchPage: 2_000 }).check(question());
+    const listing = resultOf(seen, 2);
+    expect(listing.match(/ \(id: /g)).toHaveLength(200);
+    expect(listing).toContain('Attachments/Shared 99.pdf (id: ');
+    expect(listing).toContain('Attachments/Unique 1999.pdf');
+    expect(listing).not.toContain('Attachments/Unique 1999.pdf (id: ');
+    expect(resultOf(seen, 3)).toContain('Attachments/Unique 201.pdf');
+    expect(resultOf(seen, 3)).not.toContain('Attachments/Unique 201.pdf (id: ');
+    expect(where).toHaveBeenCalledTimes(records.length);
+  });
 
   it('searches nothing before the first turn', async () => {
     const { kit, seen } = kitWith(() => answerOf({ id: ITEM, result: 'gap', need: 'x' }));
