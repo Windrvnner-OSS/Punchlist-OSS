@@ -4,7 +4,7 @@ import { CHECK_RUNNING } from '../../src/app/actions/checkEverything';
 import { AcceptDraft, RequestDraft } from '../../src/app/commands/drafts';
 import { CreateFinding, Reassess } from '../../src/app/commands/findings';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
-import { CreateQuestion, SetResponse } from '../../src/app/commands/questions';
+import { SetResponse } from '../../src/app/commands/questions';
 import { useQuestionDraft } from '../../src/app/drafting';
 import type { Store } from '../../src/app/store';
 import { prepareImport, suggestMapping } from '../../src/domain/importExport';
@@ -14,7 +14,7 @@ import type { CheckSummary, Transaction } from '../../src/ports';
 import { dispatchCatalog } from '../../src/app/dispatchCatalog';
 import { fail, ok, resultValue, type Result } from '../../src/domain/result';
 import { hostServices } from '../../src/host/runtime';
-import { id, seedHeaders, withCatalogHost } from '../desktop/dispatchCatalogFixture';
+import { id, seedCatalogPortfolio, seedHeaders, withCatalogHost } from '../desktop/dispatchCatalogFixture';
 import { deferred, processTimeout, seed } from '../desktop/hostLifecycleHarness';
 
 const desktop = { kind: 'desktop' } as const;
@@ -33,11 +33,12 @@ function gate() {
   };
 }
 
-test('raw and hosted draft requests share intake during cold loading and model work', async () => {
-  let input: Awaited<ReturnType<typeof seed>>;
+test('raw and hosted draft requests share intake during cold loading and model work on a portfolio', async () => {
+  let input: Awaited<ReturnType<typeof seedCatalogPortfolio>>;
   const repo = transactions();
   await withCatalogHost(async (host) => {
     const { store, backend } = host.active()!;
+    expect(store.get().dealLoad[input.dealId]).toBeUndefined();
     const load = gate();
     const model = gate();
     const original = store.loadDeal.bind(store);
@@ -57,7 +58,7 @@ test('raw and hosted draft requests share intake during cold loading and model w
     const first = request('RequestDraft');
     let duplicate: typeof first | undefined;
     try {
-      await Promise.race([load.entered.promise, first]);
+      expect(await Promise.race([load.entered.promise, first])).toBeUndefined();
       const before = repo.entries.length;
       const journal = resultValue(await backend.repo.list('op'));
       duplicate = request('RequestQuestionDraft');
@@ -73,8 +74,10 @@ test('raw and hosted draft requests share intake during cold loading and model w
       expect(await request('RequestQuestionDraft')).toMatchObject(busy);
       expect(draft).toHaveBeenCalledTimes(1);
       const { dealId } = input;
-      resultValue(await store.dispatch(CreateQuestion, { dealId, text: 'Another question' }));
-      const other = Object.values(store.get().questions).find((question) => question.id !== input.questionId)!;
+      const { questions, conflicts } = store.get();
+      expect(Object.keys(questions)).toHaveLength(2376);
+      expect(Object.keys(conflicts)).toHaveLength(101);
+      const other = Object.values(questions).find(({ id }) => id !== input.questionId && !conflicts[id])!;
       const outcome = resultValue(await host.accept(({ store }) => call(store, 'RequestQuestionDraft', {
         dealId, questionId: other.id,
       })));
@@ -88,7 +91,7 @@ test('raw and hosted draft requests share intake during cold loading and model w
       loading.mockRestore();
       draft.mockRestore();
     }
-  }, async (options) => { input = await seed(options); }, repo.services);
+  }, async (options) => { input = await seedCatalogPortfolio(options); }, repo.services);
 }, processTimeout);
 
 function transactions(intercept?: (input: Transaction) => Promise<Result<never> | void>) {

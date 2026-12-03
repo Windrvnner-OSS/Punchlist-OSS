@@ -23,11 +23,19 @@ export function retryKeptDraft(store: Store, opId: string | undefined): boolean 
   return true;
 }
 
+type DraftQuestion = Pick<Question, 'dealId' | 'id' | 'draft'>;
+
+function resumeKeptDraft(store: Store, dealId: string, question: DraftQuestion | undefined): string | undefined {
+  if (question?.dealId !== dealId) return;
+  const opId = question.draft?.opId;
+  if (retryKeptDraft(store, opId)) return opId;
+}
+
 export const draftRequestKey = (questionId: string) => 'draft-' + questionId;
 
 /** Retry a kept reply before making another request to the model. */
-export function requestQuestionDraft(store: Store, question: Pick<Question, 'dealId' | 'id' | 'draft'>) {
-  if (retryKeptDraft(store, question.draft?.opId)) return;
+export function requestQuestionDraft(store: Store, question: DraftQuestion) {
+  if (resumeKeptDraft(store, question.dealId, question)) return;
   return store.dispatch(RequestDraft, { dealId: question.dealId, questionId: question.id }, {
     idempotencyKey: draftRequestKey(question.id),
   });
@@ -52,12 +60,7 @@ export const RequestQuestionDraft = defineAction({
     // #1739: A hosted draft can be the first call that needs this deal's questions.
     const cold = Object.hasOwn(state.deals, dealId) && state.dealLoad[dealId] !== 'loaded';
     const prepare = cold ? () => loadedDeal(store, dealId) : undefined;
-    const resume = () => {
-      const question = ownQuestion(store, input.questionId);
-      if (question?.dealId !== dealId) return;
-      const opId = question.draft?.opId;
-      if (retryKeptDraft(store, opId)) return opId;
-    };
+    const resume = () => resumeKeptDraft(store, dealId, ownQuestion(store, input.questionId));
     const started = await store.dispatch(RequestDraft, input, {
       idempotencyKey: draftRequestKey(input.questionId),
     }, prepare, resume);

@@ -8,6 +8,7 @@ import { startHost, type RunningHost } from '../../src/host/lifecycle';
 import { hostServices, type StoreServices } from '../../src/host/runtime';
 import { FA } from '../backend/docsKit';
 import { base, fixture, seed } from './hostLifecycleHarness';
+import { seedPortfolio } from './hostLifecyclePortfolio';
 
 export const actor = 'Catalog analyst';
 export const id = (index: number) => `d_${String(index).padStart(26, '0')}`;
@@ -91,5 +92,24 @@ export async function seedWithDocument(options: ReturnType<typeof fixture>) {
     return { ...input, ref };
   } finally {
     await backend.close();
+  }
+}
+
+export async function seedCatalogPortfolio(options: ReturnType<typeof fixture>) {
+  const input = await seed(options);
+  const peer = fixture();
+  const office = composeBackend(options.backendOptions(options.folder));
+  const home = composeBackend(peer.backendOptions(peer.folder));
+  try {
+    const { last, operation } =
+      await seedPortfolio(office, home, options.folder, peer.folder, input.dealId, input.questionId, at);
+    // The recovery operation would load the deal before catalog intake.
+    resultValue(await office.repo.transaction({
+      writes: [], deletes: [{ kind: 'op', id: operation.id, expectedRev: null }],
+    }));
+    return { dealId: input.dealId, questionId: last.id };
+  } finally {
+    await Promise.all([office.close(), home.close()]);
+    peer.clean();
   }
 }
