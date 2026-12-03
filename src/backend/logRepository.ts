@@ -359,6 +359,18 @@ const CHANGED = 'Changed on another PC since it was read, so nothing was changed
  * replaces them all, on every PC. One that had not seen them all is refused as a conflict, to be read again first.
  */
 const asksAPerson = (kind: RecordKind) => (CLASH_KINDS as readonly string[]).includes(kind);
+
+/** Report the heads from the refreshed write/delete guard (#1739). */
+function refusedHeads(change: Pick<Write, 'kind' | 'id' | 'resolves' | 'seen'>, versions: Version[]): Failure | null {
+  const versionConflict = { recordId: change.id, versions };
+  const needsChoice = asksAPerson(change.kind);
+  const seen = needsChoice ? change.resolves : change.seen;
+  if (needsChoice && !seen) return versionsOpen(TWO_VERSIONS, versionConflict);
+  if (versions.some(({ id }) => !seen?.includes(id))) {
+    return { kind: 'conflict', message: CHANGED, recordId: change.id, versionConflict };
+  }
+  return null;
+}
 /** what a person is told when this install's folder turns out to have been copied from another PC */
 export const COPIED = 'This copy of Punchlist was copied from another PC, which is also using it. Restart Punchlist here to carry on: it will start under a name of its own.';
 
@@ -1183,11 +1195,8 @@ export class LogRepository implements Repository {
       if (reopen.has(recKey(w.kind, w.id))) continue;                // undo of a choice: checked where the choice is withdrawn, below
       const cur = this.loaded(w.kind, w.id, had(w.kind, w.id));
       if (cur && cur.envelope.schema > CURRENT_SCHEMA && !w.keepsSchema) return fail({ kind: 'rejected', message: NEWER });
-      if (cur?.conflict && asksAPerson(w.kind)) {
-        if (!w.resolves) return fail(versionsOpen(TWO_VERSIONS));
-        if (!cur.conflict.every((v) => w.resolves!.includes(v.id))) return fail({ kind: 'conflict', message: CHANGED, recordId: w.id });
-      }
-      else if (cur?.conflict && !cur.conflict.every((v) => w.seen?.includes(v.id))) return fail({ kind: 'conflict', message: CHANGED, recordId: w.id });
+      const refused = cur?.conflict && refusedHeads(w, cur.conflict);
+      if (refused) return fail(refused);
       if (w.expectedRev === null && cur) return fail({ kind: 'conflict', message: CHANGED, recordId: w.id, actual: cur.rev });
       // the deal itself, as this PC had it, is deleted underneath (its delete is one of its versions): its rev is not judged
       if (typeof w.expectedRev === 'number' && !(w.kind === 'deal' && had(w.kind, w.id)) && (cur?.rev ?? 0) !== w.expectedRev) return fail({ kind: 'conflict', message: CHANGED, recordId: w.id, expected: w.expectedRev, actual: cur?.rev ?? 0 });
@@ -1195,11 +1204,8 @@ export class LogRepository implements Repository {
     for (const d of deletes) {
       const cur = this.loaded(d.kind, d.id, had(d.kind, d.id));
       if (cur && cur.envelope.schema > CURRENT_SCHEMA) return fail({ kind: 'rejected', message: NEWER });
-      if (cur?.conflict && asksAPerson(d.kind)) {
-        if (!d.resolves) return fail(versionsOpen(TWO_VERSIONS));
-        if (!cur.conflict.every((v) => d.resolves!.includes(v.id))) return fail({ kind: 'conflict', message: CHANGED, recordId: d.id });
-      }
-      else if (cur?.conflict && !cur.conflict.every((v) => d.seen?.includes(v.id))) return fail({ kind: 'conflict', message: CHANGED, recordId: d.id });
+      const refused = cur?.conflict && refusedHeads(d, cur.conflict);
+      if (refused) return fail(refused);
       if (d.expectedRev !== null && (cur?.rev ?? 0) !== d.expectedRev) return fail({ kind: 'conflict', message: CHANGED, recordId: d.id, expected: d.expectedRev, actual: cur?.rev ?? 0 });
     }
     const changedRead = this.changedRead(tx.expects, asHad);

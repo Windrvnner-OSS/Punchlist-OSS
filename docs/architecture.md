@@ -221,6 +221,15 @@ DeleteDeal keeps its typed-name check. The existing window confirmation workflow
 snapshot. Hosted confirmation is deferred. Hosted checklist additions keep Undo. Hosted draft batches skip
 remaining turns on sign-out, while the window batch waits for sign-in or Stop.
 
+A stale response replacement returns the record ID, intended text, confirmed base, and the current value compared
+by UseAsResponse or AcceptDraft. A planning guard, or the commit-time edit and delete guards, that refuses competing
+versions returns the record ID and the alternatives it saw, including stored data, deletion snapshots, draft history,
+and version markers. The alternatives retain their stored values while the chooser uses parsed records for display.
+Revision-only failures keep their existing fields. Planning refusals create no pending operation. Commit refusals
+leave the target and its audit history untouched and offer no Undo. The Store marks the pending operation as failed.
+If that write fails and the journal has no terminal state, the Store keeps the operation interrupted for Retry or
+Discard.
+
 Electron main and the renderer Store continue to start and reload through the existing desktop path.
 
 - `src/shell/bridge.ts` lists every method the sandboxed window may call. The preload authenticates an import path
