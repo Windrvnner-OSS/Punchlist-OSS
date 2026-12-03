@@ -155,7 +155,7 @@ export function conversationLog(o: ConversationLogOptions): ConversationStore & 
         // kept on this PC even when the shared folder refuses it: the next look at the folder (`refresh`) shares it
         const refused = appendOwn(o.shared, o.local, own(file), text, true);
         for (const l of out) take(l);
-        if (refused) return notShared(refused);
+        if (refused) return { ...notShared(refused), keptLocally: true };
         seen.set(own(file), o.shared.size(own(file)));
         return ok(undefined);
       } catch (e) {

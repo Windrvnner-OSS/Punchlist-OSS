@@ -4,59 +4,33 @@
  * message it was requested for, so navigating, retrying or deleting mid-flight
  * cannot misplace it.
  */
-import { carriedThread } from './threads';
-import { Ask } from './actions/ask';
 import { CheckAnswer } from './actions/checkAnswer';
-import { checkedOffer } from './answerOffer';
 import type { Store } from './store';
-import { followResearch } from './chatResearch';
+import { answer, answeredTexts, answerText, withoutFindingLinks } from './conversationAnswer';
+import { conversationIntakePending, queueConversation } from './conversationIntake';
+import { convKey, filesDealOf, scopeHash, scopeValid, type Scope } from './conversationScope';
+
 export { stopAnswer } from './chatResearch';
+export { answerText, withoutFindingLinks } from './conversationAnswer';
+export { submitConversation, type ConversationSubmission, type ConversationReceipt } from './conversationIntake';
+export { convKey, dealIdOf, filesDealOf, scopeHash, scopeValid, type Scope } from './conversationScope';
 import { settled } from './settled';
 import { readPage } from './actions/readCitedPage';
-import { addTaken } from './pastedQuestions';
 import { dealQuestions, type State, type Message } from './state';
-import { docKey, ownFilesId, type Question, type Source } from '../domain/model';
+import { docKey, type Question, type Source } from '../domain/model';
 import { CreateQuestion, UseAsResponse } from './commands/questions';
 import { findQuestions } from '../domain/suggest';
 import { wordStartMatcher } from '../domain/words';
-import { proposeQuestion, suggestedFor } from './suggestedQuestion';
-import { FINDING_LINKS, pageOf, withoutMarkers } from '../domain/cite';
-import type { Research } from '../ports';
+import { suggestedFor } from './suggestedQuestion';
+import { FINDING_LINKS, pageOf } from '../domain/cite';
 import { TITLE_MAX } from './commands/findings';
 import { chipsSendable, dealCopied, filesSendable } from './attachments';
-import { isText, keptDrafts } from './keptText';
+import { isText, keptDrafts, moveKey } from './keptText';
 import {
   boxWithRefused, initializeRefusedCommands, interruptedNow, keptForRetry, setLogQuestion, showsLogQuestion,
   takeFromBox,
 } from './refusedCommands';
 
-/**
- * A conversation about a deal, or across deals, has its own id (`conv`): each question asked from a deal page's ask
- * box or from Home starts a new one, and its follow-ups continue it. A deal's first conversation, from before there
- * were several, has none. A finding or a question has one conversation, about it.
- */
-export type Scope =
-  | { kind: 'all'; conv?: string }
-  | { kind: 'deal'; dealId: string; conv?: string }
-  | { kind: 'finding'; dealId: string; findingId: string }
-  | { kind: 'question'; dealId: string; questionId: string };
-
-/** The deal a conversation is about; none for one across every deal. */
-export const dealIdOf = (scope: Scope) => (scope.kind === 'all' ? undefined : scope.dealId);
-
-/** Whether what a conversation is about is still there, or its deal has yet to load. */
-export function scopeValid(state: State, scope: Scope): boolean | 'loading' {
-  if (scope.kind === 'all') return true;
-  if (!state.deals[scope.dealId]) return false;
-  if (scope.kind === 'deal') return true;
-  const load = state.dealLoad[scope.dealId];
-  if (load !== 'loaded') return load === 'failed' ? false : 'loading';
-  if (scope.kind === 'finding') return state.findings[scope.findingId]?.dealId === scope.dealId;
-  return state.questions[scope.questionId]?.dealId === scope.dealId;
-}
-
-export const convKey = (s: Scope) => s.kind === 'all' ? (s.conv ? `all:${s.conv}` : 'all') : s.kind === 'deal' ? `deal:${s.dealId}${s.conv ? ':' + s.conv : ''}` : s.kind === 'finding' ? `f:${s.dealId}:${s.findingId}` : `q:${s.dealId}:${s.questionId}`;
-export const scopeHash = (s: Scope) => s.kind === 'all' ? (s.conv ? `chat-${s.conv}` : 'chat') : s.kind === 'deal' ? `chat-${s.dealId}${s.conv ? '-' + s.conv : ''}` : s.kind === 'finding' ? `finding-${s.dealId}-${s.findingId}` : `q-${s.dealId}-${s.questionId}`;
 /** The scope a stored conversation is about, from its key; null for a key this version does not know. */
 export function scopeOfKey(key: string): Scope | null {
   if (key === 'all') return { kind: 'all' };
@@ -130,8 +104,6 @@ export function pastConversationList(store: Store, { dealId, allDeals, search }:
   return { rows, words, now, hasConversations: every.length > 0 };
 }
 
-let seq = 0;
-const mid = () => `m${Date.now().toString(36)}${(seq++).toString(36)}`;
 
 let drafts: { text: Map<string, string>; next: Map<string, string> } | undefined;
 const composerDrafts = () => drafts ??= {
@@ -156,9 +128,14 @@ export function composerScope(given: Scope, launching: boolean): { scope: Scope;
   return { scope, launchSlot };
 }
 
+const composerVersions = new WeakMap<Map<string, string>, Map<string, object>>();
+
 export const composerText = (key: string) => composerDrafts().text.get(key) ?? '';
 export function setComposerText(key: string, text: string) {
   const kept = composerDrafts().text;
+  const versions = composerVersions.get(kept) ?? new Map<string, object>();
+  composerVersions.set(kept, versions);
+  versions.set(key, {});
   if (text) kept.set(key, text);
   else kept.delete(key);
 }
@@ -197,9 +174,12 @@ async function logTypedQuestion(store: Store, dealId: string, question: string, 
  */
 export async function sendTyped(store: Store, scope: Scope, view: SendView) {
   const key = convKey(scope);
+  const person = store.get().user?.name;
   if (!composerText(key).trim() || store.readOnly() || scopeValid(store.get(), scope) !== true) return;
   if (!(await chipsSendable(store, key))) return;
   const state = store.get();
+  // #1739: Attachment checks belong to the signed-in account that started the send.
+  if (state.user?.name !== person) return;
   const filesDeal = filesDealOf(state, scope);
   // A recovered copy now has the draft and files (#117). Do not clear or send them from the old scope.
   if (store.readOnly() || scopeValid(state, scope) !== true || (filesDeal && dealCopied(store, filesDeal))) return;
@@ -208,15 +188,7 @@ export async function sendTyped(store: Store, scope: Scope, view: SendView) {
     await sendLogQuestion(store, dealId, key, view);
     return;
   }
-  const text = composerText(key).trim();
-  setComposerText(key, '');
-  view.textChanged?.();
-  view.sending?.();
-  if (view.launchSlot) {
-    composerDrafts().next.delete(view.launchSlot);
-    view.navigate(scopeHash(scope));
-  }
-  void ask(store, scope, text);
+  await sendComposerConversation(store, scope, key, view);
 }
 
 /**
@@ -233,29 +205,44 @@ async function sendLogQuestion(store: Store, dealId: string, key: string, view: 
   await logTypedQuestion(store, dealId, question, key, view);
 }
 
-export async function ask(store: Store, scope: Scope, text: string) {
-  text = text.trim(); if (!text) return;
-  // read-only while nobody is signed in: nothing new is asked
-  const ro = store.readOnly();
-  if (ro) {
-    store.toast(ro, 'warn');
-    return;
-  }
-  const key = convKey(scope);
-  const atts = store.get().ui.attachments.filter((a) => a.conv === key && a.state === 'done' && a.doc && a.docId);
-  if (atts.length) store.ui((ui) => ({ attachments: ui.attachments.filter((a) => !atts.includes(a)) }));
-  const prior = store.get().threads[key] ?? [];
-  const sent = atts.map((a) => ({ doc: a.doc!, docId: a.docId! }));
-  const me: Message = { id: mid(), role: 'me', text, state: 'done', at: store.services.clock.now(), ...(sent.length ? { attached: sent } : {}) };
-  const pending: Message = { id: mid(), role: 'ai', text: '', state: 'pending', at: me.at };
-  store.setThread(key, [...prior, me, pending]);
-  await answer(store, scope, pending.id, text, prior, sent);
+function sentChips(store: Store, key: string) {
+  return store.get().ui.attachments.filter((chip) =>
+    chip.conv === key && chip.state === 'done' && chip.doc && chip.docId);
 }
 
-/** Where a conversation's files go: its deal, or on Home the person's own files; null when nobody is signed in. */
-export function filesDealOf(state: State, scope: Scope): string | null {
-  if (scope.kind !== 'all') return scope.dealId;
-  return state.user ? ownFilesId(state.user.name) : null;
+async function sendComposerConversation(store: Store, scope: Scope, key: string, view: SendView) {
+  if (conversationIntakePending(store, key)) return;
+  const text = composerDrafts().text;
+  const version = composerVersions.get(text)?.get(key);
+  const chips = sentChips(store, key);
+  const launch = view.launchSlot && composerDrafts().next.get(view.launchSlot);
+  const result = await queueConversation(store, {
+    scope, text: composerText(key), attachments: chips.map((chip) => ({ doc: chip.doc!, docId: chip.docId! })),
+  }, true);
+  if (!result.ok) {
+    view.refused?.();
+    return;
+  }
+  // #1739: A recovered copy can take ownership while the original question is being kept.
+  if (moveKey(key) !== key) return;
+  // #1739: A restored draft may receive its first edited version while the save is pending.
+  if (composerVersions.get(text)?.get(key) === version) setComposerText(key, '');
+  store.ui((ui) => ({ attachments: ui.attachments.filter((chip) => !chips.includes(chip)) }));
+  view.textChanged?.();
+  view.sending?.();
+  if (view.launchSlot && composerDrafts().next.get(view.launchSlot) === launch) {
+    composerDrafts().next.delete(view.launchSlot);
+    view.navigate(scopeHash(scope));
+  }
+}
+
+export async function ask(store: Store, scope: Scope, text: string) {
+  const chips = sentChips(store, convKey(scope));
+  const attachments = chips.map((chip) => ({ doc: chip.doc!, docId: chip.docId! }));
+  const result = await queueConversation(store, { scope, text, attachments }, true);
+  if (!result.ok) return;
+  store.ui((ui) => ({ attachments: ui.attachments.filter((chip) => !chips.includes(chip)) }));
+  await result.value.done;
 }
 
 /** A reply that failed, with the conversation as it is now; null when it no longer is (retried meanwhile, or gone). */
@@ -282,68 +269,15 @@ export async function retry(store: Store, scope: Scope, messageId: string) {
   if (!now) return;
   const { list, i } = now;
   store.setThread(key, list.map((m) => (m.id === messageId ? { ...m, state: 'pending' as const } : m)));
-  await answer(store, scope, messageId, list[i - 1].text, list.slice(0, i - 1), list[i - 1].attached ?? []);
+  const question = list[i - 1];
+  await store.track(answer(store, scope, messageId, question.text, list.slice(0, i - 1), question.attached ?? []));
 }
-
-async function answer(store: Store, scope: Scope, messageId: string, text: string, prior: Message[], attachments: { doc: string; docId: string }[]) {
-  const key = convKey(scope); const ai = store.services.ai;
-  // While the chat agent works, its steps so far are asked for and kept for the "Researching" view (option D), by the pending message.
-  const setSteps = (r: Research | null) => store.ui((ui) => { const { [messageId]: _was, ...rest } = ui.researching; return { researching: r ? { ...rest, [messageId]: r } : rest }; });
-  let following = !!ai.research;
-  if (following) void followResearch((id) => ai.research!(id), messageId, () => following, setSteps);
-  const r = await settled(() => Ask.run(store, {
-    dealId: dealIdOf(scope),
-    findingId: scope.kind === 'finding' ? scope.findingId : undefined,
-    questionId: scope.kind === 'question' ? scope.questionId : undefined,
-    message: text, history: prior.filter((m) => m.state === 'done').map((m) => ({ role: m.role, text: m.text })),
-    attachments, runId: messageId, conversation: key,
-    // the model service's conversation, as the last answer left it, is carried on
-    ...((t) => (t ? { thread: t } : {}))(carriedThread(prior)),
-  })).finally(() => {
-    following = false;
-    setSteps(null);
-  });
-  // apply only to the message this request was made for, if it is still pending
-  const stillPending = () => (store.get().threads[key] ?? []).some((m) => m.id === messageId && m.state === 'pending');
-  if (!stillPending()) return;
-  const list = store.get().threads[key] ?? [];
-  store.setThread(key, list.map((m) => (m.id !== messageId ? m : answered(store, scope, m, r))));
-  if (r.ok && scope.kind === 'deal') await addTaken(store, scope.dealId, r.value.questions ?? [], messageId);
-  if (r.ok) await proposeFor(store, scope, messageId);
-}
-
-/** Once an answer on a deal's or a finding's conversation finishes, the model proposes an open question (#1120). */
-async function proposeFor(store: Store, scope: Scope, messageId: string) {
-  if (scope.kind !== 'deal' && scope.kind !== 'finding') return;
-  const list = store.get().threads[convKey(scope)] ?? [];
-  const answer = list.find((m) => m.id === messageId);
-  if (answer) await proposeQuestion(store, scope.dealId, messageId, answerText(answer), answeredTexts(list));
-}
-
-/** The texts of a conversation's answers as they leave it, which a suggested question's response may already be. */
-const answeredTexts = (list: Message[]) => new Set(list.map((m) => answerText(m)));
 
 /** The open question each answer may address, on a deal's or a finding's conversation (a question's is its own). */
 export function suggestions(s: State, scope: Scope): Map<string, string[]> {
   if (scope.kind !== 'deal' && scope.kind !== 'finding') return new Map();
   const list = s.threads[convKey(scope)] ?? [];
   return suggestedFor(s, scope.dealId, list, answeredTexts(list));
-}
-
-type Replied = Awaited<ReturnType<Store['services']['ai']['answer']>>;
-
-/**
- * The pending message once its reply is in: the answer, with what the agent did, its conversation, and the action it
- * offered once checked (none when it offered none or the offer does not check out); or failed.
- */
-function answered(store: Store, scope: Scope, pending: Message, replied: Replied): Message {
-  if (!replied.ok) return { ...pending, state: 'failed' };
-  const { text, sources, research, thread } = replied.value;
-  const offer = checkedOffer(store.get(), scope, replied.value.offer);
-  return {
-    ...pending, text, sources, ...(research ? { research } : {}), ...(thread ? { thread } : {}),
-    ...(offer ? { offer } : {}), state: 'done',
-  };
 }
 
 /** A brief paragraph in order: its plain text as strings, and each finding link as its match. */
@@ -357,9 +291,6 @@ export function briefParts(paragraph: string): (string | RegExpMatchArray)[] {
   return [...parts, paragraph.slice(start)].filter((part) => part !== '');
 }
 
-/** An answer's text as it leaves the conversation, as a response or a question: finding links as words, no [n] markers. */
-export const withoutFindingLinks = (text: string) => text.replace(FINDING_LINKS, '$1');
-export const answerText = (m: Message) => withoutMarkers(withoutFindingLinks(m.text), m.sources?.length ?? 0);
 
 /** A new question from a finding starts with the answer. On a deal, it starts with what was asked. */
 export const questionFromAnswer = (scope: Scope, answer: Message, asked: string) =>
