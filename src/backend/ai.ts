@@ -1927,7 +1927,10 @@ export function nodeAi(o: AiOptions) {
   /** A citation correction must still meet the support required to write a draft or replace a finding's text. */
   function supportsCitationCorrection(kind: string, reply: Record<string, unknown>, sent: Sent[]): boolean {
     if (kind !== 'draft' && kind !== 'reassess') return true;
-    if (kind === 'draft' && (word(reply.status) !== 'found' || listOf(reply.reused).length)) return true;
+    if (kind === 'draft') {
+      if (word(reply.status) !== 'found' || !prose(reply.text).length) return false;
+      if (listOf(reply.reused).length) return true;
+    }
     return fit('', reply.sources as Cited[], sent, false).sources.some((source) => mainIn(sent, source));
   }
 

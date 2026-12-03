@@ -175,9 +175,13 @@ const listCorrections = [
 ] as const;
 
 it.each([
+  ['memo', 'empty', 'send-back'] as const,
+  ['memo', 'empty', 'escalation'] as const,
+  ['reassess', 'empty', 'send-back'] as const,
+  ['reassess', 'empty', 'escalation'] as const,
   ...listCorrections.map(([size, path]) => ['memo', size, path] as const),
   ...listCorrections.map(([size, path]) => ['reassess', size, path] as const),
-])('%s paragraphs handle a %s citation correction on %s', async (site, size, path) => {
+])('%s paragraphs handle a citation correction with %s content on %s', async (site, size, path) => {
   const retained = 'The facility matures in 2030. [2]';
   const field = site === 'memo' ? 'paragraphs' : 'body';
   const reads: Call[] = [];
@@ -188,7 +192,7 @@ it.each([
     const correcting = path === 'escalation' ? call.model === 'thorough' : reads.length > 1;
     const paragraphs = [correcting ? good : bad, retained];
     const sources = [source(correcting ? exact : invented), { ...source(exact), page: 2 }];
-    const count = correcting && size === 'partial' ? 1 : 2;
+    const count = correcting ? { empty: 0, partial: 1, complete: 2 }[size] : 2;
     return { [field]: paragraphs.slice(0, count), sources: sources.slice(0, count) };
   }, { d1: [CREDIT] }, { pageText });
   if (path === 'send-back') s.svc.offered.thorough = s.svc.offered.standard;
@@ -206,7 +210,7 @@ it.each([
     ],
   });
   expect(reads.map(({ model }) => model)).toEqual(
-    path === 'escalation' || (site === 'memo' && size === 'partial')
+    path === 'escalation' || (site === 'memo' && size !== 'complete')
       ? ['standard', 'standard', s.svc.offered.thorough] : ['standard', 'standard'],
   );
   expect(reads[1].prompt).toContain('Send the whole reply again');
@@ -428,6 +432,29 @@ it.each([
   expect(draft).toMatchObject({
     status: 'found', text: `${invented} [1]`, sources: [{ quote: invented, quoteUnconfirmed: true }],
   });
+});
+
+it.each([
+  ['none', 'send-back'],
+  ['none', 'escalation'],
+  ['blank found', 'send-back'],
+  ['blank found', 'escalation'],
+] as const)('keeps a cited draft after a %s reply on %s', async (fault, path) => {
+  const text = `${invented} [1]`;
+  const unusableReply = fault === 'none' ? { status: 'none', text: '', sources: [] }
+    : { status: 'found', text: ' ', sources: [source(exact)] };
+  const s = setup((_call, attempt) => attempt === 1
+    ? { status: 'found', text, sources: [source(invented)] }
+    : unusableReply, room, { pageText });
+  if (path === 'send-back') s.svc.offered.thorough = s.svc.offered.standard;
+  await deal(s.repo);
+  const draft = val(await s.ai.draft({ dealId: 'd1', questionId: 'q_1', questionText: message }));
+  expect(draft).toMatchObject({
+    status: 'found', text, sources: [{ quote: invented, quoteUnconfirmed: true }],
+  });
+  expect(s.calls.map(({ model }) => model)).toEqual(
+    path === 'escalation' ? ['standard', 'standard', 'thorough'] : ['standard', 'standard'],
+  );
 });
 
 it('rejects a source-free reassessment', async () => {

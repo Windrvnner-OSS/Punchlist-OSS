@@ -3,11 +3,12 @@ import { expect, it } from 'vitest';
 import { deal, doc, setup, val, type Call } from './reviewKit';
 
 it.each([
+  [2, 'empty'],
   [2, 'partial'],
   [2, 'complete'],
   [120, 'partial'],
   [120, 'complete'],
-] as const)('report with %i issues handles a %s citation correction', async (count, correction) => {
+] as const)('report with %i issues handles a citation correction with %s content', async (count, correction) => {
   const report = doc(201, 'Independent Engineer Report.pdf');
   const exact = 'The report flags a missing consent.';
   const issues = Array.from({ length: count }, (_, index) => ({
@@ -29,7 +30,7 @@ it.each([
       return JSON.stringify({ reports: [report.docId], unsure: [] });
     }
     reads.push(call);
-    const retry = correction === 'complete' ? [corrected, ...issues.slice(1)] : [corrected];
+    const retry = { empty: [], partial: [corrected], complete: [corrected, ...issues.slice(1)] }[correction];
     return JSON.stringify({ advisor: 'Independent engineer', issues: reads.length === 1 ? issues : retry });
   };
   await deal(s.repo);
