@@ -120,6 +120,34 @@ type SetupMore = Partial<AiOptions> & {
   pageText?: AiDocs['pageText'];
   talks?: boolean;
 };
+/** The AI under test on the stand-in ports: its repository, the traces it announces, and a counter for new ids. */
+function nodeAiFor({ svc, docs, keeper, usage, options }: {
+  svc: StandInService;
+  docs: AiDocs;
+  keeper: StoreKeeper;
+  usage: UsageEntry[];
+  options: Record<string, unknown>;
+}) {
+  const repo = (options.repo as MemRepo | undefined) ?? memRepo(clock);
+  const trace: { dealId: string; reason: string; docs: string[] }[] = [];
+  const announced: string[] = [];
+  let n = 0;
+  const ai = nodeAi({
+    service: svc,
+    docs,
+    keeper,
+    trace: (e) => trace.push(e),
+    announce: (_k, id) => announced.push(id),
+    usage: (e) => usage.push(e),
+    clock,
+    newId: () => `01HZZZZZZZZZZZZZZZZ${String(n++).padStart(7, '0')}`,
+    retry: { sleep: async () => {} },
+    ...options,
+    repo,
+  });
+  return { ai, repo, trace, announced };
+}
+
 function setup(
   script: Reply,
   recs: Record<string, DocRecord[]> = { d1: [FA, TS, IM, MODEL, SIDE, MINUTES], d2: [OTHER] },
@@ -205,20 +233,7 @@ function setup(
     // failed tries are counted on the record, as the document service counts them for every PC; with 'here' there is nowhere shared to count them
     ...(describes === true ? { undescribed: (d: string, id: string) => { recs[d] = recs[d].map((x) => (x.docId === id && x.summary === undefined ? { ...x, undescribed: { tries: (x.undescribed?.tries ?? 0) + 1, at: (more.clock ?? clock)() } } : x)); } } : {}) };
   if (pageText) docs.pageText = pageText;
-  const repo = (options.repo as MemRepo | undefined) ?? memRepo(clock); const trace: { dealId: string; reason: string; docs: string[] }[] = []; const announced: string[] = []; let n = 0;
-  const ai = nodeAi({
-    service: svc,
-    docs,
-    keeper,
-    trace: (e) => trace.push(e),
-    announce: (_k, id) => announced.push(id),
-    usage: (e) => usage.push(e),
-    clock,
-    newId: () => `01HZZZZZZZZZZZZZZZZ${String(n++).padStart(7, '0')}`,
-    retry: { sleep: async () => {} },
-    ...options,
-    repo,
-  });
+  const { ai, repo, trace, announced } = nodeAiFor({ svc, docs, keeper, usage, options });
   return {
     ai, svc, calls, turns, agentCalls, fixCalls, affectCalls, verifyCalls, hearCalls, describeCalls,
     usage, repo, trace, announced, recs,
