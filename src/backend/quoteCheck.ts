@@ -2,6 +2,7 @@
 import { findQuote, sentenceProblems } from '../domain/cite';
 import { cellPlace } from '../domain/sheets';
 import type { Source } from '../domain/model';
+import { asData } from './documentData';
 import type { Cited, FittedAnswer, Sent } from './agentKit';
 import { PARAGRAPH_SEAM } from './lenient';
 import { usesWordQuoteText, WORD_XML } from './officeText';
@@ -30,11 +31,14 @@ export const confirming = (fit: Fit, pageText?: PageText) =>
 
 /** Explain what the model needs to correct, using the sources already checked by fit. */
 export async function answerProblem(text: string, sources: Source[], unplaced: number[] = []): Promise<string | null> {
-  const problems = sentenceProblems(text.replaceAll(PARAGRAPH_SEAM, '\n\n'), sources);
+  const problems = sentenceProblems(
+    text.replaceAll(PARAGRAPH_SEAM, '\n\n'), sources, (excerpt) => `\n${asData(excerpt)}\n`,
+  );
   sources.forEach((source, index) => {
     if (!source.quoteUnconfirmed) return;
     const why = source.quote?.trim() ? 'has a quote that could not be matched' : 'needs a quote';
-    problems.push(`Source ${index + 1} (${source.doc}, ${source.loc}) ${why}.`);
+    const place = asData(`${source.doc}, ${source.loc}`);
+    problems.push(`Source ${index + 1} (\n${place}\n) ${why}.`);
   });
   for (const position of unplaced) problems.push(`Source ${position} needs a valid document and page or cell.`);
   return problems.join(' ') || null;

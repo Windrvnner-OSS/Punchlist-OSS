@@ -494,7 +494,8 @@ describe('the chat agent', () => {
       : { text: 'Done.', sources: [] } });
     val(await s.ai.answer(ask('What does the agreement say?')));
     expect(sentNames(s.turns[1])).toEqual(['Credit Agreement.pdf']);
-    expect(s.turns[1].prompt).toContain('Not found: Agreement.pdf; Credit Agreement.pdf.');
+    expect(s.turns[1].prompt).toContain('Not found:');
+    expect(s.turns[1].prompt).toMatch(fenced('Agreement.pdf; Credit Agreement.pdf'));
   });
   it('reads the one of two same-named documents that its path names, and neither by the bare name', async () => {
     const early = doc(21, 'Report.pdf', { folder: 'vdr', rel: 'Early/Report.pdf' });
@@ -505,7 +506,8 @@ describe('the chat agent', () => {
     const s = setup(helper, { d1: [early, late] }, { turn });
     val(await s.ai.answer(ask('What does the report say?')));
     const last = s.turns[s.turns.length - 1].prompt;
-    expect(last).toContain('No document was attached. Not found: Report.pdf.');
+    expect(last).toContain('No document was attached. Not found:');
+    expect(last).toMatch(fenced('Report.pdf'));
     expect(last).toContain(`You asked to read ${late.docId}: they are attached`);
     expect(last).not.toContain(early.docId);
   });
@@ -554,7 +556,8 @@ describe('the chat agent', () => {
     expect(s.turns[2].prompt).toContain('You searched documents for “board minutes hedging”');
     expect(s.turns[2].prompt).toMatch(fencedPattern('FA p\\. 1 has the ratio'));
     expect(sentNames(s.turns[3])).toEqual(['Board minutes March.pdf', 'Credit Agreement.pdf']);
-    expect(s.turns[3].prompt).toContain('Not found: nowhere.pdf.');
+    expect(s.turns[3].prompt).toContain('Not found:');
+    expectFencedEvidence(s.turns[3].prompt, 'nowhere.pdf');
     expect(s.turns[4].prompt).toContain('needs a valid document and page or cell');
     expect(r.text).toBe('The ratio is 1.25x. [1] The board approved. [2] A side letter agrees.'); expect(r.sources.map((x) => [x.doc, x.loc])).toEqual([['Credit Agreement.pdf', 'p. 14'], ['Board minutes March.pdf', 'p. 2']]);
     expect(r.research!.steps.map((x) => [x.kind, x.text, x.result])).toEqual([
@@ -730,7 +733,10 @@ describe('the chat agent', () => {
 
   it('a tool it does not have, or a search with no query, is told so; the service out of reach fails the answer as unreachable', async () => {
     const s = setup(helper, undefined, { turn: (_c, n) => (n === 1 ? { tool: 'browse', url: 'x' } : n === 2 ? { tool: 'search' } : { text: 'ok', sources: [] }) });
-    val(await s.ai.answer(ask('lock-up'))); expect(s.turns[1].prompt).toContain('There is no tool "browse"'); expect(s.turns[2].prompt).toContain('You asked for a search without a query');
+    val(await s.ai.answer(ask('lock-up')));
+    expect(s.turns[1].prompt).toContain('There is no tool');
+    expectFencedEvidence(s.turns[1].prompt, 'browse');
+    expect(s.turns[2].prompt).toContain('You asked for a search without a query');
     const down = setup(helper, undefined, { turn: () => { throw Object.assign(new Error('down'), { code: 'unreachable' }); } });
     const d = await down.ai.answer(ask('lock-up')); expect(!d.ok && d.error.kind).toBe('unreachable');
   });

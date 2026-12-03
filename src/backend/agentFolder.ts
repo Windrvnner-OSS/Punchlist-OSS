@@ -166,7 +166,7 @@ export class FolderReader {
       }
       const near = got.near.length ? ` The data room's folders include: ${got.near.join('; ')}.` : '';
       return this.run.refuse(
-        `No folder answers to ${quoted(said)}.${near} Name a folder that is there, or search instead.`);
+        `No folder answers to:\n${asData(said)}\n${near} Name a folder that is there, or search instead.`);
     }
     const label = got.folders.join('; ');
     const key = folderReadKey(label, got.docs);

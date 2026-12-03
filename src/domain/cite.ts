@@ -145,7 +145,9 @@ export function splitCited(text: string, sourceCount: number): CitedPart[] {
 }
 
 /** Validate sentence endings in model text. Display parts may group sentences or split at mid-sentence markers. */
-export function sentenceProblems(text: string, sources: Source[]): string[] {
+export function sentenceProblems(
+  text: string, sources: Source[], showExcerpt: (excerpt: string) => string = (excerpt) => `“${excerpt}”`,
+): string[] {
   const body = text.trim();
   const boundaries = /[.!?]["’”)\]]?((?:\s*\[(?:\d+|absent)\])*)(?:\s+|$)/g;
   const problems: string[] = [];
@@ -159,7 +161,7 @@ export function sentenceProblems(text: string, sources: Source[]): string[] {
     const problem = sentenceProblem(sentence, sources);
     if (problem) {
       const firstWords = withoutMarkers(sentence, sources.length).trim().split(/\s+/, 6).join(' ');
-      problems.push(`Sentence ${position} (“${firstWords}”) ${problem}`);
+      problems.push(`Sentence ${position} (${showExcerpt(firstWords)}) ${problem}`);
     }
   }
   return problems;

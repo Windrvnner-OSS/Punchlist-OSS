@@ -230,7 +230,9 @@ class CheckLoop {
       const names = listOf(reply.docs).map(String);
       return run.read(names, limits.width);
     }
-    return run.refuse(`There is no tool "${tool}": use "open_folder", "find" or "read", or answer.`);
+    return run.refuse(
+      `There is no tool:\n${asData(tool)}\nUse "open_folder", "find" or "read", or answer.`,
+    );
   }
 
   /** the items as the model answered them: each in this batch once, its places kept only where a document stands */
@@ -251,7 +253,7 @@ class CheckLoop {
     if (problems.length) {
       this.itemsBeforeCorrection = items;
       this.run.addToolResult(
-        `Put the whole answer right. ${problems.join(' ')}\nYour reply: ${JSON.stringify(reply)}`,
+        `Put the whole answer right. ${problems.join(' ')}\nYour reply:\n${asData(JSON.stringify(reply))}`,
       );
       return null;
     }

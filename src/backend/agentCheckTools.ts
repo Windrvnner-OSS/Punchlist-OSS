@@ -165,7 +165,7 @@ export function openFolderTool(run: AgentRun, tree: TreeKit, path: string, pageA
   const view = 'root' in shown ? shown.root : shown;
   Object.assign(step, { result: `${documents(view.files.total)} directly in it`, done: true });
   const listing = folderText(run, view, tree.dealId);
-  if ('root' in shown) return declined(run, key, `No folder ${quoted(shown.notFound)}. ${listing}`);
+  if ('root' in shown) return declined(run, key, `No folder:\n${asData(shown.notFound)}\n${listing}`);
   const pastTheEnd = pageAsked > 1 && !view.files.items.length && !view.folders.items.length;
   return pastTheEnd ? declined(run, key, listing) : listing;
 }
@@ -196,9 +196,11 @@ export function findTool(run: AgentRun, tree: TreeKit, query: string, pageAsked:
     docId: d.rec.docId, path: run.kit.where(d.rec, d.dealId),
   }, d.dealId);
   const lines = shown.items.map((d) => `  ${lineFor(d)}`);
-  const out = [`You searched for ${quoted(query)}: ${documents(shown.total)}.${pageNote(shown)}`];
+  const noSuchPage = pageAsked > 1 && !shown.items.length;
+  const searched = noSuchPage ? `\n${asData(query)}\n` : quoted(query);
+  const out = [`You searched for ${searched}: ${documents(shown.total)}.${pageNote(shown)}`];
   if (lines.length) out.push(asData(lines.join('\n')));
   if (!shown.total) out.push('No document answers to these words.');
   if (closed.length) out.push(`Folders you cannot open hold documents that answer to them: ${closed.join('; ')}.`);
-  return pageAsked > 1 && !shown.items.length ? declined(run, key, out.join('\n')) : out.join('\n');
+  return noSuchPage ? declined(run, key, out.join('\n')) : out.join('\n');
 }

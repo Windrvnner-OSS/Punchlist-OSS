@@ -269,7 +269,9 @@ describe('reading a whole folder from the chat', () => {
     const small = Array.from({ length: 20 }, (_v, i) => doc(`Insurance/Policy ${i + 1}.pdf`));
     const s = setup(small, (_c, k) => (k === 1 ? { tool: 'folder', folder: 'permits' } : k === 2 ? { tool: 'folder', folder: 'insurance' } : k === 3 ? { tool: 'folder', folder: 'Insurance' } : k === 4 ? { tool: 'folder' } : { text: 'Done.', sources: [] }));
     const r = await s.ai.answer(ask('What do the policies cover?')); expect(r.ok).toBe(true);
-    expect(s.turns[1].prompt).toContain('No folder answers to “permits”. The data room\'s folders include: VDR; VDR/Insurance. Name a folder that is there, or search instead.');
+    expect(s.turns[1].prompt).toContain('No folder answers to');
+    expectFencedEvidence(s.turns[1].prompt, 'permits');
+    expect(s.turns[1].prompt).toContain('Name a folder that is there, or search instead.');
     expect(s.turns[2].prompt).toContain('You had all 20 documents in VDR/Insurance read'); expect(s.turns[2].prompt).toContain('None of them says anything about it.'); expect(s.batches.length).toBe(3);
     expect(s.turns[3].prompt).toContain('You have had all 20 documents in VDR/Insurance read for');
     expect(s.turns[4].prompt).toContain('You asked for a folder without naming it');

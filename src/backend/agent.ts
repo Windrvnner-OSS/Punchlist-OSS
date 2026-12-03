@@ -382,7 +382,7 @@ class Answering {
     const names = ['search', 'read', 'folder', 'brief', ...(this.question.pasted ? ['add_questions'] : [])]
       .map((name) => `"${name}"`);
     return this.run.refuse(
-      `There is no tool "${tool}": use ${names.slice(0, -1).join(', ')} or ${names.at(-1)}, or answer.`);
+      `There is no tool:\n${asData(tool)}\nUse ${names.slice(0, -1).join(', ')} or ${names.at(-1)}, or answer.`);
   }
 
   /** the main session's answer, with the citations that can be stood behind; on the last turn, its notes if no text */
@@ -398,7 +398,7 @@ class Answering {
       const problem = await answerProblem(fitted.text, fitted.sources, fitted.unplaced);
       if (problem) {
         this.answerBeforeCorrection = reply;
-        run.addToolResult(`Put the whole answer right. ${problem}\nYour reply: ${JSON.stringify(reply)}`);
+        run.addToolResult(`Put the whole answer right. ${problem}\nYour reply:\n${asData(JSON.stringify(reply))}`);
         return null;
       }
     }
