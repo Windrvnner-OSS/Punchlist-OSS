@@ -253,8 +253,17 @@ class CheckLoop {
       );
       return null;
     }
-    return items.length ? this.ended('answered', items) : this.afterFailedCorrection('failed');
+    return items.length ? this.ended('answered', mergeCorrection(this.itemsBeforeCorrection, items))
+      : this.afterFailedCorrection('failed');
   }
+}
+
+/** A citation send-back can correct individual items. Keep the earlier answers for items it omits. */
+function mergeCorrection(before: CheckedItem[] | undefined, corrected: CheckedItem[]): CheckedItem[] {
+  if (!before) return corrected;
+  const byId = new Map(before.map((item) => [item.id, item]));
+  for (const item of corrected) byId.set(item.id, item);
+  return [...byId.values()];
 }
 
 /** a reply's text as JSON; null when it is not */

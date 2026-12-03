@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
+import { cutOff, tooLong } from '../../src/backend/limits';
 import { ask, deal, doc, finding, itemsIn, setup, val, type Call } from './reviewKit';
 
 const CREDIT = doc(1, 'Credit Agreement.docx', { summary: 'Credit margin and maturity.', keywords: ['margin'] });
@@ -270,4 +271,69 @@ it('keeps a cited draft when its same-model correction loses the document suppor
   expect(draft).toMatchObject({
     status: 'found', text: `${invented} [1]`, sources: [{ quote: invented, quoteUnconfirmed: true }],
   });
+});
+
+it.each([
+  ['draft', 'cut-off', cutOff],
+  ['reassess', 'cut-off', cutOff],
+  ['draft', 'too-long', tooLong],
+  ['reassess', 'too-long', tooLong],
+] as const)('%s keeps its readable reply after a %s escalation failure', async (site, _limit, limitError) => {
+  const text = `${invented} [1]`;
+  const s = setup((call, attempt) => {
+    if (call.model === 'thorough') throw limitError('Model limit');
+    const sources = attempt === 1 ? [source(invented)] : [];
+    return site === 'draft' ? { status: 'found', text, sources } : { body: [text], sources };
+  }, room, { pageText });
+  await deal(s.repo);
+  await finding(s.repo, 'f_1', 'Credit margin', {
+    sources: [{ doc: CREDIT.name, docId: CREDIT.docId, loc: 'p. 1' }],
+  });
+  const result = site === 'draft'
+    ? await s.ai.draft({ dealId: 'd1', questionId: 'q_1', questionText: message })
+    : await s.ai.reassess({ dealId: 'd1', findingId: 'f_1' });
+  expect(s.calls.slice(0, 3).map(({ model }) => model)).toEqual(['standard', 'standard', 'thorough']);
+  expect(result).toMatchObject({
+    ok: true,
+    value: {
+      ...(site === 'draft' ? { status: 'found', text } : { body: [text] }),
+      sources: [{ quote: invented, quoteUnconfirmed: true }],
+    },
+  });
+});
+
+it('reports an unreachable service during draft citation escalation', async () => {
+  const s = setup((call, attempt) => {
+    if (call.model === 'thorough') throw Object.assign(new Error('Offline'), { code: 'unreachable' });
+    return { status: 'found', text: bad, sources: attempt === 1 ? [source(invented)] : [] };
+  }, room, { pageText });
+  await deal(s.repo);
+  const result = await s.ai.draft({ dealId: 'd1', questionId: 'q_1', questionText: message });
+  expect(result).toMatchObject({ ok: false, error: { kind: 'unreachable' } });
+});
+
+it.each(['partial', 'failed', 'capped'] as const)('keeps both satisfied items after a %s correction', async (end) => {
+  const checklist = () => ({
+    broad: [{ id: 'c1', text: 'Credit margin is agreed' }, { id: 'c2', text: 'Interest is stated' }],
+    product: [],
+    sector: [],
+  });
+  const item = (id: string, quote: string) => ({ id, result: 'ok', where: [source(quote)] });
+  const agent = (call: Call) => {
+    if (call.prompt.includes('This is turn 1 of')) return { tool: 'read', docs: ['vdr/Credit Agreement.docx'] };
+    if (!call.prompt.includes('Put the whole answer right')) {
+      return { items: [item('c1', invented), item('c2', exact)] };
+    }
+    if (end === 'failed') return 'Unreadable correction';
+    if (end === 'capped') return { tool: 'read', docs: ['vdr/Credit Agreement.docx'] };
+    return { items: [item('c1', exact)] };
+  };
+  const s = setup((call) => ({
+    items: itemsIn(call).map(({ tag }) => item(tag, exact)),
+  }), room, { checklist, pageText, agent });
+  await deal(s.repo);
+  val(await s.ai.firstPass('d1'));
+  expect(s.agentCalls.some(({ prompt }) => prompt.includes('Put the whole answer right'))).toBe(true);
+  const satisfied = val(await s.ai.checklist('d1')).filter((row) => row.result === 'satisfied');
+  expect(satisfied).toHaveLength(2);
 });

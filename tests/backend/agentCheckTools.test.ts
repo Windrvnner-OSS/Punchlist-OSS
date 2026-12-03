@@ -109,6 +109,34 @@ describe('the check agent offers its own tools', () => {
 });
 
 describe('a check run', () => {
+  it.each(['partial', 'failed', 'capped'] as const)('keeps item citations after a %s correction', async (end) => {
+    const doc = RECORDS[0];
+    const read = { tool: 'read', docs: [doc.rel] };
+    const item = (id: string, quote: string) => ({ id, result: 'ok', where: [{ doc: doc.docId, page: 1, quote }] });
+    const original = 'Unconfirmed margin';
+    const corrected = 'Confirmed margin';
+    const unchanged = 'Confirmed interest terms';
+    const first = answerOf(item(ITEM, original), item(ITEM_2, unchanged));
+    const correction = end === 'partial' ? answerOf(item(ITEM, corrected)) : end === 'failed' ? null : read;
+    const { kit } = kitWith((turn) => [read, first, correction][turn - 1]);
+    const fitSources = kit.fit;
+    kit.fit = async (...args) => {
+      const fitted = await fitSources(...args);
+      for (const source of fitted.sources) {
+        if (source.quote === original) source.quoteUnconfirmed = true;
+      }
+      return fitted;
+    };
+    const result = await agent(kit, 3).check(question());
+    expect(result).toMatchObject({
+      outcome: 'answered',
+      items: [
+        { id: ITEM, result: 'ok', where: [{ quote: end === 'partial' ? corrected : original }] },
+        { id: ITEM_2, result: 'ok', where: [{ quote: unchanged }] },
+      ],
+    });
+  });
+
   it.each([folder('Attachments'), find('SPA v1')])('names the shared newest attachment in $tool', async (tool) => {
     const records = [
       { ...rec(10, 'd2/office/old.pdf'), folder: ATTACHED, name: 'SPA v1.pdf' },

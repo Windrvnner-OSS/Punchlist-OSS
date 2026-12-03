@@ -1969,21 +1969,26 @@ export function nodeAi(o: AiOptions) {
     const canEscalate = readCanRetry(asking.using, again);
     if (!canEscalate && !quoteProblem) return reply;
     const correction = await readCorrection(prompt, reply, { wrong: quoteProblem ?? again.wrong });
-    const corrected = await askCorrection({ ...input, prompt: correction }, keys, shape).catch((error) => {
-      if (quoteProblem && (isTooLong(error) || isCutOff(error))) return null;
-      throw error;
-    });
+    const corrected = await askCorrection({ ...input, prompt: correction }, keys, shape)
+      .catch((error) => readCorrectionLimit(error, quoteProblem));
     const correctedUsable = corrected && await again.usable(corrected)
       && (!quoteProblem || supportsCitationCorrection(kind, corrected, sent));
     if (corrected && correctedUsable && (!problem || !(await problem(corrected)))) return corrected;
     if (!canEscalate) return correctedUsable ? corrected : reply;
     asking.canRetry = false;
     asking.using = again.escalate;
-    const final = await askJson({ ...input, model: asking.using }, keys, shape, false);
+    const final = await askJson({ ...input, model: asking.using }, keys, shape, false)
+      .catch((error) => readCorrectionLimit(error, quoteProblem));
     if (final && quoteProblem && (!(await again.usable(final)) || !supportsCitationCorrection(kind, final, sent))) {
       return reply;
     }
     return final ?? (correctedUsable ? corrected : quoteProblem ? reply : null);
+  }
+
+  /** Keep the readable reply, its sources flagged, when the send-back or the escalation is cut off or too long. */
+  function readCorrectionLimit(error: unknown, quoteProblem: string | null): null {
+    if (quoteProblem && (isTooLong(error) || isCutOff(error))) return null;
+    throw error;
   }
 
   /** A citation correction must still meet the support required to write a draft or replace a finding's text. */
