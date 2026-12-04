@@ -259,6 +259,8 @@ export class Store {
     this.lifetime.retainHeartbeat();
   }
 
+  onStop(dispose: () => void): () => void { return this.lifetime.own(dispose); }
+
   quiesce(): Promise<void> {
     this.retainHeartbeat();
     this.lifetime.stop();

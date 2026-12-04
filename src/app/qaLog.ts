@@ -187,31 +187,46 @@ async function pickFolder(store: Store): Promise<Result<string | null>> {
 }
 
 /** where the log is now, when it has moved: the folder picker, for a person to choose; null when they cancel */
-export async function chooseLogFolder(store: Store, dealId: string): Promise<Result<string | null>> {
+export async function chooseLogFolder(
+  store: Store, dealId: string, live = () => true,
+): Promise<Result<string | null>> {
   const log = logOf(store, dealId); if (!log) return fail({ kind: 'notFound', message: 'This deal has no Q&A log yet' });
   const r = await pickFolder(store); if (!r.ok || !r.value) return r;
-  const set = await store.dispatch(SetQaLogFolder, { dealId, name: log.name, folder: r.value }); return set.ok ? ok(r.value) : set;
+  // #1739: A folder pick belongs to the link shown when the picker opened.
+  const admit = () => live() && sameLogLink(logOf(store, dealId), log)
+    ? undefined : fail(rejected('The linked Q&A log changed. Choose its folder again'));
+  const set = await store.dispatch(SetQaLogFolder, { dealId, name: log.name, folder: r.value }, { admit });
+  return set.ok ? ok(r.value) : set;
 }
 
 /** a deal with no log imported: one is made in the app's own layout (as Export writes it), in a folder a person picks */
-async function startLog(store: Store, dealId: string): Promise<Result<QaLog | null>> {
-  const files = store.services.qaLogs!; const d = store.get().deals[dealId]; if (!d) return fail({ kind: 'notFound', message: 'Deal not found' });
-  const folder = await pickFolder(store); if (!folder.ok || !folder.value) return folder.ok ? ok(null) : folder;
+async function startLog(store: Store, dealId: string, live: () => boolean): Promise<Result<QaLog | null>> {
+  const files = store.services.qaLogs!;
+  const d = store.get().deals[dealId];
+  if (!d) return fail({ kind: 'notFound', message: 'Deal not found' });
+  // #1739: A picker opened before reassociation cannot replace the new link.
+  const current = () => live() && !!store.get().deals[dealId] && !logOf(store, dealId);
+  const folder = await pickFolder(store);
+  if (!folder.ok) return folder;
+  if (!folder.value || !current()) return ok(null);
   const folderPath = folder.value;
   const grid = questionsSheet(dealQuestions(store.get(), dealId));
   const workbook = await settled(() => store.services.sheets.write('Q&A log', grid));
   if (!workbook.ok) return workbook;
-  const twin = dealTwin(store.get(), d, true).replace(/[\\/:*?"<>|]/g, ' ');   // a deal that shares its name says which it is, so the two logs' files differ
+  if (!current()) return ok(null);
+  const twin = dealTwin(store.get(), d, true).replace(/[\\/:*?"<>|]/g, ' ');
   const name = `${d.name}${twin ? ` (${twin})` : ''} Q&A log`;
   const { ext, bytes } = workbook.value;
   const made = await settled(() => files.create!({ folder: folderPath, file: `${name}.${ext}`, bytes }));
   if (!made.ok) return made;
+  if (!current()) return ok(null);
   const columns = grid[0].map(String);
   const log = {
     name, file: made.value.file, folder: folder.value, sheet: ext === 'csv' ? CSV_SHEET : 'Q&A log', headerRow: 1,
     mapping: suggestMapping(columns), headers: logHeaders({ columns }),
   };
-  const r = await store.dispatch(KeepQaLog, { dealId, log }, { quiet: true });
+  const admit = () => current() ? undefined : fail(rejected('The linked Q&A log changed'));
+  const r = await store.dispatch(KeepQaLog, { dealId, log }, { quiet: true, admit });
   if (!r.ok) return r;
   return ok(log);
 }
@@ -235,26 +250,27 @@ export function exportQaLog(store: Store, dealId: string, place?: PlaceKept): Pr
 
 /** A log file, folder or workbook call that rejects is a failed result with its own text (#1643). */
 async function writeQaLogSettled(
-  store: Store, dealId: string, place: PlaceKept | undefined, linked: QaLog | undefined,
+  store: Store, dealId: string, place: PlaceKept | undefined, linked: QaLog | undefined, live = () => true,
 ): Promise<WriteResult> {
   try {
-    return await writeQaLog(store, dealId, place, linked);
+    return await writeQaLog(store, dealId, place, linked, live);
   } catch (error) {
     return fail({ kind: 'failed', message: errorText(error) });
   }
 }
 
 async function writeQaLog(
-  store: Store, dealId: string, place: PlaceKept | undefined, linked: QaLog | undefined,
+  store: Store, dealId: string, place: PlaceKept | undefined, linked: QaLog | undefined, live: () => boolean,
 ): Promise<WriteResult> {
   const files = store.services.qaLogs;
   if (!files) return fail(rejected('Q&A logs are updated from the desktop app'));
   const loaded = await loadedDeal(store, dealId);
   if (!loaded.ok) return loaded;
+  if (!live()) return ok({ status: 'canceled' });
   let created = false;
   if (!linked) {
     if (logOf(store, dealId)) return ok({ status: 'canceled' });
-    const started = await startLog(store, dealId);
+    const started = await startLog(store, dealId, live);
     if (!started.ok) return started;
     if (!started.value) return ok({ status: 'canceled' });
     linked = started.value;
@@ -263,12 +279,12 @@ async function writeQaLog(
   // Read a fresh baseline on each retry, including any export recorded while the workbook was busy.
   const log = logOf(store, dealId);
   if (!log || !sameLogLink(log, linked)) return ok(changedLog);
-  return writeLogFile(store, dealId, place, files, log, created);
+  return writeLogFile(store, dealId, place, files, log, created, live);
 }
 
 async function writeLogFile(
   store: Store, dealId: string, place: PlaceKept | undefined,
-  files: NonNullable<Store['services']['qaLogs']>, log: QaLog, created: boolean,
+  files: NonNullable<Store['services']['qaLogs']>, log: QaLog, created: boolean, live: () => boolean,
 ): Promise<WriteResult> {
   const read = await readLinkedLog(files, log, true);
   if (!read.ok) return read;
@@ -276,7 +292,7 @@ async function writeLogFile(
   const held = withPicks(log, qs).sent;
   const sent = new Map(Object.entries(held));
   const current = () => sameContent(logOf(store, dealId), log);
-  const written = await writeLinkedLog(files, log, read.value, qs, sent, place, current);
+  const written = await writeLinkedLog(files, log, read.value, qs, sent, place, () => live() && current());
   if (!written.ok) return written;
   // #1739: A busy save retries the association it used, including one created by this update.
   if (written.value.status === 'later') return { ...ok(written.value), retryLink: log };
@@ -300,6 +316,7 @@ export type QaLogUpdateOutcome =
 
 type UpdateOptions = {
   place?: PlaceKept;
+  live?: () => boolean;
   /** Offers the outcome to the caller, also for background attempts. A waiting notice may supply its dismissal. */
   announce?: (outcome: QaLogUpdateOutcome) => (() => void) | undefined;
 };
@@ -385,9 +402,9 @@ async function attemptQaLog(
       queued.dismiss?.();
     }
     const linked = original ?? logOf(store, dealId);
-    const result = await writeUpdate(store, dealId, options.place, linked, stale);
+    const result = await writeUpdate(store, dealId, options, linked, stale);
     const outcome = updateOutcome(store, dealId, options, updates, result, queued?.tries ?? 0);
-    const dismiss = options.announce?.(outcome);
+    const dismiss = options.live?.() === false ? undefined : options.announce?.(outcome);
     const next = updates.waiting.get(dealId);
     if (next && outcome.kind === 'retrying') next.dismiss = dismiss;
     return outcome;
@@ -396,11 +413,12 @@ async function attemptQaLog(
   return result;
 }
 
-function writeUpdate(store: Store, dealId: string, place: PlaceKept | undefined, linked: QaLog | undefined,
+function writeUpdate(store: Store, dealId: string, options: UpdateOptions, linked: QaLog | undefined,
   stale: boolean | undefined): Promise<WriteResult> {
   if (stale) return Promise.resolve(ok(changedLog));
-  if (store.quiescing) return Promise.resolve(ok({ status: 'canceled' }));
-  return writeQaLogSettled(store, dealId, place, linked);
+  const live = () => !store.quiescing && options.live?.() !== false;
+  if (!live()) return Promise.resolve(ok({ status: 'canceled' }));
+  return writeQaLogSettled(store, dealId, options.place, linked, live);
 }
 
 function updateOutcome(

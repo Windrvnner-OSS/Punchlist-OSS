@@ -1,3 +1,4 @@
+import { windowCatalog } from '../app/windowCatalog';
 /**
  * Resolve: a question in two versions with the Q&A log, side by side (the conflict-screen design). The
  * app's version and the log's; a person picks one (a click, or 1 and 2), or has a merged response drafted (Merge
@@ -16,7 +17,7 @@ import { keptFieldKeys, queuePosition } from '../app/conflictView';
 import { inTwoVersions, logVersionQueue, nextLogVersion } from '../app/qaView';
 import { logOf, type VersionPick } from '../app/qaLog';
 import {
-  editResponseMerge, keepResponseVersion, lastQuestionEditor,
+  editResponseMerge, lastQuestionEditor,
   responseMergeView, selectResponseMerge, setResponseMergeSide, watchResponseMerges,
 } from '../app/drafting';
 import { typedResponse } from '../app/fieldDrafts';
@@ -156,13 +157,15 @@ export function ResolveDialog({ dealId, questionId }: { dealId: string; question
   const keep = async () => {
     if (!q || !pick || busy || (pick === 'merged' && (merged.busy || !merged.text.trim()))) return;
     setBusy(true);
-    const r = await keepResponseVersion(store, dealId, q.id, pick, {
-      merged: merged.text, fields, seen: seen.current,
+    const r = await windowCatalog(store).dispatch({
+      name: 'KeepQaLogVersion',
+      input: { dealId, questionId: q.id, pick, merged: merged.text, fields, seen: seen.current },
     }).finally(() => setBusy(false));
     if (!r.ok) {
       store.toast(r.error.message, 'warn');
       return;
     }
+    if (r.value.kind !== 'command') return;
     const did = pick === 'log' ? 'the log’s version taken' : pick === 'merged' ? 'merged response used' : 'the app’s version kept';
     store.toast(`Q${q.n}: ${did}`, 'done', { label: 'Undo', opId: r.value.opId });
     // on to the next, with the focus on its first version, so 1, 2 and 3 go on working from the keyboard

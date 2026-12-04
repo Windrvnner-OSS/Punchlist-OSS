@@ -434,7 +434,7 @@ it('leaves the replacement log and app cells alone when reassociated during a sa
   } finally {
     held.finish();
   }
-  expect(await updating).toEqual({ kind: 'canceled', logChanged: true, unmerged: 1 });
+  expect(await updating).toEqual(ok({ kind: 'action', data: { kind: 'canceled', logChanged: true, unmerged: 1 } }));
   expect(settle).toHaveBeenCalledOnce();
   expect(store.get().ui.toasts).toContainEqual(expect.objectContaining({
     glyph: 'warn',

@@ -11,7 +11,7 @@ import type { ActionOutcome } from './dispatchCatalog';
 export type ConfirmationPreview = {
   kind: 'confirmation';
   receipt: string;
-  stage: 'approve' | 'typeDealName' | 'deleteFinal';
+  stage: 'approve' | 'typeDealName' | 'deleteFinal' | 'placeKept';
   affected: AffectedRecord[];
   impact?: unknown;
 };
@@ -19,17 +19,25 @@ export type ConfirmationPreview = {
 export const ConfirmationAnswer = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('approve') }),
   z.strictObject({ kind: z.literal('cancel') }),
+  z.strictObject({ kind: z.literal('placeKept'), choices: z.array(z.number().int()) }),
   z.strictObject({ kind: z.literal('typeName'), name: z.string() }),
 ]);
 export type ConfirmationAnswer = z.infer<typeof ConfirmationAnswer>;
 
 type Continuation = {
   stage: ConfirmationPreview['stage'];
-  perform(): Promise<Result<ActionOutcome>>;
+  perform(answer: ConfirmationAnswer): Promise<Result<ActionOutcome>>;
+  cancel?(): void;
   check?(answer: ConfirmationAnswer): Result<void>;
 };
 
 const missingReceipt = () => fail(notFound('Confirmation is no longer available'));
+const stageAnswers = {
+  approve: 'approve',
+  typeDealName: 'typeName',
+  deleteFinal: 'approve',
+  placeKept: 'placeKept',
+} as const satisfies Record<ConfirmationPreview['stage'], ConfirmationAnswer['kind']>;
 
 // #1739: Each catalog peer keeps its own receipts and discards them with the peer or folder runtime.
 export function confirmationRegistry(signal?: AbortSignal) {
@@ -38,18 +46,20 @@ export function confirmationRegistry(signal?: AbortSignal) {
   const live = () => !disposed && !signal?.aborted;
   function dispose() {
     disposed = true;
+    const abandoned = [...pending.values()];
     pending.clear();
+    for (const continuation of abandoned) continuation.cancel?.();
     signal?.removeEventListener('abort', dispose);
   }
   signal?.addEventListener('abort', dispose, { once: true });
 
   function publish(
     stage: ConfirmationPreview['stage'], affected: AffectedRecord[], perform: Continuation['perform'], impact?: unknown,
-    check?: Continuation['check'],
+    check?: Continuation['check'], cancel?: Continuation['cancel'],
   ): Result<ConfirmationPreview> {
     if (!live()) return missingReceipt();
     const receipt = globalThis.crypto.randomUUID();
-    pending.set(receipt, { stage, perform, check });
+    pending.set(receipt, { stage, perform, check, cancel });
     return ok(structuredClone<ConfirmationPreview>({ kind: 'confirmation', receipt, stage, affected, impact }));
   }
 
@@ -61,14 +71,16 @@ export function confirmationRegistry(signal?: AbortSignal) {
     const answer = parsed.data;
     if (answer.kind === 'cancel') {
       pending.delete(receipt);
+      continuation.cancel?.();
       return ok({ kind: 'canceled' });
     }
-    const expected = continuation.stage === 'typeDealName' ? 'typeName' : 'approve';
-    if (answer.kind !== expected) return fail(invalid('That answer does not match this confirmation stage'));
+    if (answer.kind !== stageAnswers[continuation.stage]) {
+      return fail(invalid('That answer does not match this confirmation stage'));
+    }
     const checked = continuation.check?.(answer);
     if (checked && !checked.ok) return checked;
     pending.delete(receipt);
-    return continuation.perform();
+    return continuation.perform(answer);
   }
 
   return { live, publish, confirm, dispose };

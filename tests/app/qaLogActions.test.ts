@@ -2,6 +2,9 @@
 // Keeping an imported log and updating the log are actions: they return how they ended as data (#1628).
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CATALOG } from '../../src/app/catalog';
+import { windowCatalog, retireWindowCatalog } from '../../src/app/windowCatalog';
+import { resultValue } from '../../src/domain/result';
+import type { KeptAsk } from '../../src/domain/keptMerge';
 import { UpdateQaLog } from '../../src/app/actions/updateQaLog';
 import { keepImportedLog } from '../../src/app/qaLog';
 import { dealQuestions } from '../../src/app/state';
@@ -144,4 +147,86 @@ describe('UpdateQaLog', () => {
     expect(saves).toEqual([]);
     expect(made).toEqual([]);
   });
+});
+
+it('settles Retry Now and the scheduled attempt with one successful window write (#1739)', async () => {
+  const written = ok({ status: 'written' as const, archive: 'archive.xlsx' });
+  const save = vi.fn<QaLogFiles['save']>().mockResolvedValueOnce(BUSY).mockResolvedValue(written);
+  const { store, dealId } = await loggedDeal({ save });
+  const catalog = windowCatalog(store);
+  vi.useFakeTimers();
+  const first = await catalog.dispatch({ name: 'UpdateQaLog', input: { dealId } });
+  expect(first).toEqual(ok({ kind: 'action', data: { kind: 'retrying', by: 'lender.team' } }));
+  const notice = store.get().ui.toasts.at(-1)?.action;
+  expect(notice).toMatchObject({ label: 'Retry Now' });
+  const manual = catalog.dispatch({ name: 'RunNotice', input: { intentId: notice?.intentId } });
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(await manual).toMatchObject({ ok: true, value: { kind: 'action', data: { kind: 'updated' } } });
+  expect(save).toHaveBeenCalledTimes(2);
+});
+
+it.each(['cancel', 'dispose', 'place'] as const)('settles a kept-row receipt by %s (#1739)', async (finish) => {
+  const { store, dealId, saves } = await loggedDeal();
+  const files = store.services.qaLogs!;
+  const read = files.read.bind(files);
+  const settle = vi.fn(async () => ok({ gone: ['aside.xlsx'] }));
+  files.settle = settle;
+  const ask: KeptAsk & { file: string } = {
+    file: 'aside.xlsx', question: 'Ambiguous question', cells: [], add: [],
+    rows: [{ row: 0, line: 2, steps: [], clash: false }],
+  };
+  files.read = async (...args) => {
+    const table = resultValue(await read(...args));
+    return ok({ ...table, kept: { files: [{ name: ask.file, hash: 'h' }], steps: [], clashes: [], ask: [ask] } });
+  };
+  const catalog = windowCatalog(store);
+  const opened = new Promise<string>((resolve) => {
+    const stop = store.subscribe(() => {
+      const dialog = store.get().ui.dialog;
+      if (dialog?.kind !== 'placeKept') return;
+      stop();
+      expect(dialog.asks).toEqual([{ question: ask.question, cells: [], rows: [{ row: 0, line: 2 }] }]);
+      resolve(dialog.receipt);
+    });
+  });
+  const updating = catalog.dispatch({ name: 'UpdateQaLog', input: { dealId } });
+  const receipt = await Promise.race([opened, updating.then(() => '')]);
+  expect(receipt).toBeTruthy();
+  expect(await catalog.confirm(receipt, { kind: 'placeKept', choices: [1] })).toMatchObject({ ok: false });
+  if (finish === 'dispose') retireWindowCatalog(store);
+  else if (finish === 'cancel') resultValue(await catalog.confirm(receipt, { kind: 'cancel' }));
+  else resultValue(await catalog.confirm(receipt, { kind: 'placeKept', choices: [0] }));
+  expect(await catalog.confirm(receipt, { kind: 'placeKept', choices: [0] })).toMatchObject({ ok: false });
+  expect(await updating).toMatchObject({
+    ok: true, value: { kind: 'action', data: { kind: finish === 'place' ? 'updated' : 'canceled' } },
+  });
+  expect(saves).toHaveLength(finish === 'place' ? 1 : 0);
+  expect(settle).toHaveBeenCalledTimes(finish === 'place' ? 1 : 0);
+});
+
+it.each(['relink', 'dispose'] as const)('retires a pending new-log folder choice on %s (#1739)', async (change) => {
+  const app = logApp();
+  const { store, made } = app;
+  const dealId = await emptyDeal(app);
+  let opened!: () => void;
+  const pickerOpened = new Promise<void>((resolve) => { opened = resolve; });
+  let select!: () => void;
+  store.services.fs.pickFolders = () => new Promise((resolve) => {
+    select = () => resolve(ok(['X:\\New Log']));
+    opened();
+  });
+  const catalog = windowCatalog(store);
+  const updating = catalog.dispatch({ name: 'UpdateQaLog', input: { dealId } });
+  await pickerOpened;
+  if (change === 'dispose') retireWindowCatalog(store);
+  else resultValue(await keepImportedLog(store, dealId, keepInput([])));
+  select();
+  expect(await updating).toMatchObject({ ok: true, value: { kind: 'action', data: { kind: 'canceled' } } });
+  expect(made).toEqual([]);
+});
+
+it('shows a window notice when the deal cannot be loaded for an update (#1739)', async () => {
+  const { store } = logApp();
+  await windowCatalog(store).dispatch({ name: 'UpdateQaLog', input: { dealId: 'missing' } });
+  expect(store.get().ui.toasts.at(-1)).toMatchObject({ text: 'Q&A log not updated: Deal not found' });
 });

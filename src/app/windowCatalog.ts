@@ -2,6 +2,7 @@ import type { ConfirmationAnswer } from './actionConfirmation';
 import { createCatalogSession } from './dispatchCatalog';
 import type { RetainedQaImportInput } from './qaImport';
 import type { WindowExportRequest } from './windowExport';
+import type { WindowQaLogRequest } from './windowQaLog';
 import type { WindowFolderRequest } from './windowFolders';
 import type { WindowImportRequest } from './windowImports';
 import type { Store } from './store';
@@ -14,6 +15,7 @@ type WindowRequest =
   | { name: 'SubmitRetainedQaImport'; input: RetainedQaImportInput }
   | { name: 'MakeDealMemo'; input: { dealId: string } }
   | WindowExportRequest
+  | WindowQaLogRequest
   | WindowFolderRequest
   | WindowImportRequest;
 

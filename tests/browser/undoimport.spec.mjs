@@ -50,7 +50,8 @@ await page.click('#qa-cols'); await page.waitForSelector('#qa-unimport');
 say('nothing more is offered', await page.$eval('#qa-unimport', (b) => b.disabled));
 // refused (nothing left to undo): the message, closed by the × alone, with no Close button of its own (#1069)
 await page.keyboard.press('Escape');
-await page.evaluate((d) => store.ui({ dialog: { kind: 'undoImport', dealId: d } }), id);
+await page.click('#qa-cols');
+await page.$eval('#qa-unimport', (button) => { button.disabled = false; button.click(); });
 await page.waitForSelector('#ui-what');
 const refused = await page.$$eval('.dlg button', (bs) => bs.map((b) => b.getAttribute('aria-label') || b.textContent));
 say('a refused undo closes by the × alone', JSON.stringify(refused) === '["Close"]' && !(await page.$('#ui-keep')),

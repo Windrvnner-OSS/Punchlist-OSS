@@ -36,8 +36,9 @@ import { WORKSTREAMS, type Question, type QuestionStatus } from '../domain/model
 import { AI_LABEL } from '../control';
 import { MenuChoice, workstreamOptions } from './filterMenu';
 import { wholeRows } from './pickList';
-import { chooseLogFolder, logOf, markQaLogSeen } from '../app/qaLog';
-import { UndoLastImport, lastImport, undoLastImportPlan } from '../app/commands/importQuestions';
+import { logOf } from '../app/qaLog';
+import { lastImport } from '../app/commands/importQuestions';
+import type { UndoImportDialog as UndoImportView } from '../app/windowUndoImport';
 import { Modal } from './dialogs';
 import { showQaLogUpdate } from './qaLogNotice';
 import { showTip, hideTip } from './tip';
@@ -98,7 +99,7 @@ export function QaPage({ dealId }: { dealId: string }) {
     keepOpenQuestion(store, dealId, sel?.id ?? null);
   }, [ready, sel?.id, dealId]);
   useEffect(() => {
-    if (sel) markQaLogSeen(store, sel.id);
+    if (sel) void windowCatalog(store).dispatch({ name: 'MarkQaLogSeen', input: { questionId: sel.id } });
   }, [sel?.id]);
   const twice = sharedNumbers(s, dealId);                 // numbers two questions hold: both rows are marked
   const mark = (r: Question) => qaRowMark(s, r, twice, outsideFilter);
@@ -379,7 +380,9 @@ export function MoreMenu({ dealId, hasQuestions }: { dealId: string; hasQuestion
     wrap.current?.querySelector('button')?.focus();
     setOpen(false);
     if (kind === 'importQa') void windowCatalog(store).dispatch({ name: 'SelectQaImport', input: { dealId } });
-    else store.ui({ dialog: { kind, dealId } });
+    else if (kind === 'undoImport') {
+      void windowCatalog(store).dispatch({ name: 'PreviewUndoLastImport', input: { dealId } });
+    } else store.ui({ dialog: { kind, dealId } });
   };
   return (
     <span class="colwrap" ref={wrap}>
@@ -398,7 +401,7 @@ export function MoreMenu({ dealId, hasQuestions }: { dealId: string; hasQuestion
             onMouseLeave={(e) => hideTip(e.currentTarget as HTMLElement)}
             onClick={() => {
               setOpen(false);
-              void chooseLogFolder(store, dealId).then((r) => {
+              void windowCatalog(store).dispatch({ name: 'ChooseLogFolder', input: { dealId } }).then((r) => {
                 if (!r.ok) store.toast(r.error.message, 'warn');
               });
             }}><Icon name="folder" size={16} /></button>}</div>}
@@ -432,20 +435,28 @@ const count = (n: number, one: string, many: string) => `${n.toLocaleString('en-
  * anything changes: how many questions go to Deleted, how many come back as they were, and which questions changed since
  * and stay as they are. Keep the import has the focus.
  */
-export function UndoImportDialog({ dealId }: { dealId: string }) {
-  const store = useStore(); const s = useAppState();
+export function UndoImportDialog({ view }: { view: UndoImportView }) {
+  const store = useStore();
+  const receipt = 'receipt' in view ? view.receipt : undefined;
   const close = () => store.ui({ dialog: null });
-  const w = undoLastImportPlan(s, dealId);
-  const go = async () => { close(); await store.dispatch(UndoLastImport, { dealId }, { idempotencyKey: 'unimport-' + dealId }); };
-  const what = w.ok ? [w.value.removed && `${count(w.value.removed, 'question goes', 'questions go')} to Deleted`, w.value.restored && `${count(w.value.restored, 'question comes', 'questions come')} back as ${w.value.restored === 1 ? 'it was' : 'they were'}`].filter(Boolean).join(' and ') : '';
-  const named = w.ok ? w.value.named : [];
+  const go = () => {
+    if (receipt) void windowCatalog(store).confirm(receipt, { kind: 'approve' });
+  };
+  const removed = 'receipt' in view && view.removed
+    ? `${count(view.removed, 'question goes', 'questions go')} to Deleted` : '';
+  const asBefore = 'restored' in view && view.restored === 1 ? 'it was' : 'they were';
+  const restored = 'restored' in view && view.restored
+    ? `${count(view.restored, 'question comes', 'questions come')} back as ${asBefore}` : '';
+  const impact = removed && restored ? `${removed} and ${restored}` : removed || restored;
+  const what = 'error' in view ? view.error : `${impact}.`;
+  const named = 'named' in view ? view.named : [];
   return (
     <Modal onClose={close} label="Undo the last import?" blur className="sdlg dddlg">
       <DialogHead title="Undo the last import?" onClose={close} />
-      <p class="ddtext" id="ui-what">{w.ok ? `${what}.` : w.error.message}</p>
+      <p class="ddtext" id="ui-what">{what}</p>
       {named.length > 0 && <p class="ddtext" id="ui-kept">{undoKeptLine(named)}</p>}
       {/* refused, there is nothing to choose: the × closes it, as every dialog (design.md; #1069) */}
-      {w.ok && <div class="xfoot"><span class="grow" />
+      {receipt && <div class="xfoot"><span class="grow" />
         <button type="button" class="btn sm" id="ui-keep" data-autofocus onClick={close}>Keep the Import</button>
         <button type="button" class="btn sm pri" id="ui-go" onClick={() => void go()}>Undo Import</button>
       </div>}

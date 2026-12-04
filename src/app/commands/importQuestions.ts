@@ -369,14 +369,17 @@ export function undoLastImportPlan(state: State, dealId: string) {
 export const UndoLastImport = define({
   name: 'UndoLastImport',
   description: 'Take back a deal\'s last import, leaving alone any question changed since',
-  // The window asks first: the Undo the last import dialog (src/ui/qa.tsx, mounted in src/ui/app.tsx)
+  // #1739: The window supplies the import identity from the confirmation receipt.
   confirms: true,
-  input: z.object({ dealId: DealId }),
+  input: z.object({ dealId: DealId, importId: z.string().optional() }),
   targets: (s, i) => lastImport(s, i.dealId)?.targets ?? [],
   plan(state, input, ctx) {
     const w = undoLastImportPlan(state, input.dealId);
     if (!w.ok) return w;
     const { op, keep, named, removed } = w.value;
+    if (input.importId !== undefined && op.id !== input.importId) {
+      return fail(rejected('The last import changed. Review it again'));
+    }
     // the notice is one line: the count leads, then the numbers, and what does not fit shows on hover
     const kept = named.length ? `, except ${named.length} changed since: ${named.slice(0, NAMED).map((n) => `Q${n}`).join(', ')}${named.length > NAMED ? ` and ${named.length - NAMED} more` : ''}` : '';
     const r = RevertImport.plan(state, keep, ctx);

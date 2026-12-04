@@ -2,6 +2,8 @@
 // still can. Everything here at deal scale: a 2,000-question log, imported again by Append or by Merge from the wrong file.
 import { describe, it, expect } from 'vitest';
 import { Store } from '../../src/app/store';
+import { windowCatalog } from '../../src/app/windowCatalog';
+import { resultValue } from '../../src/domain/result';
 import { memRepo, disk, refuse, quota, type Disk } from '../adapters/memRepo';
 import { MemoryLocal } from '../../src/adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
@@ -233,3 +235,29 @@ describe('Undo last import', () => {
     expect(store.get().ops[imp]).toBeDefined();
   }, 240_000);
 });
+
+it('binds Undo Last Import to the observed import and keeps edits made after the preview (#1739)', async () => {
+  const { store, dealId } = await deal2000();
+  const catalog = windowCatalog(store);
+  const preview = async () => {
+    resultValue(await catalog.dispatch({ name: 'PreviewUndoLastImport', input: { dealId } }));
+    const dialog = store.get().ui.dialog;
+    if (dialog?.kind !== 'undoImport' || !('receipt' in dialog)) throw new Error('Missing Undo receipt');
+    return dialog.receipt;
+  };
+  const closed = await preview();
+  store.ui({ dialog: null });
+  expect(await catalog.confirm(closed, { kind: 'approve' })).toMatchObject({ ok: false });
+  expect(qs(store, dealId)).toHaveLength(2000);
+  const first = await preview();
+  await run(store, ImportQuestions, { dealId, mode: 'append', rows: fromAnother(rows(2)) });
+  expect(await catalog.confirm(first, { kind: 'approve' })).toMatchObject({ ok: false });
+  expect(qs(store, dealId)).toHaveLength(2002);
+  const second = await preview();
+  const questionId = byN(store, dealId, 2001).id;
+  await run(store, SetResponse, { dealId, questionId, response: 'Later edit' });
+  resultValue(await catalog.confirm(second, { kind: 'approve' }));
+  expect(qs(store, dealId)).toHaveLength(2001);
+  expect(byN(store, dealId, 2001).response).toBe('Later edit');
+  expect(await catalog.confirm(second, { kind: 'approve' })).toMatchObject({ ok: false });
+}, 120_000);

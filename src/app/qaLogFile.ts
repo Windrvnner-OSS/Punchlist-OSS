@@ -12,7 +12,7 @@ import type { QaLogFiles } from '../ports';
  * Where each of a kept edit's rows that the log can't say for sure goes: for each, the index of the row picked in its
  * `rows`, -1 for a row of its own, or -2 to leave it in the archive. Closing the ask returns null for a later update.
  */
-export type PlaceKept = (ask: KeptAsk[]) => Promise<number[] | null>;
+export type PlaceKept = (ask: KeptAsk[], current: () => boolean) => Promise<number[] | null>;
 
 export const NEW_KEPT_ROW = -1;
 export const LEAVE_KEPT_OUT = -2;
@@ -22,13 +22,15 @@ export const unplacedKeptCount = (choices: (number | undefined)[]) =>
   choices.filter((choice) => choice === undefined).length;
 
 /** Each existing row can take at most one of the edits being placed. */
-export function keptRowTaken(asks: KeptAsk[], choices: (number | undefined)[], edit: number, candidate: number) {
+export function keptRowTaken(
+  asks: { rows: { row: number }[] }[], choices: (number | undefined)[], edit: number, candidate: number,
+) {
   const row = asks[edit]?.rows[candidate]?.row;
   return row !== undefined && choices.some((choice, index) =>
     index !== edit && choice !== undefined && asks[index]?.rows[choice]?.row === row);
 }
 
-function validKeptPlacement(asks: KeptAsk[], choices: number[]) {
+export function validKeptPlacement(asks: KeptAsk[], choices: number[]) {
   return choices.length === asks.length && asks.every((ask, edit) => {
     const choice = choices[edit];
     return choice === NEW_KEPT_ROW || choice === LEAVE_KEPT_OUT ||
@@ -105,9 +107,11 @@ export type WrittenTable =
   | { status: 'canceled' };
 
 /** Ask only when a retained edit needs the person's choice of row. */
-async function placePending(kept: KeptLogEdits | undefined, table: LogTable, plan: LogWrite, place?: PlaceKept) {
+async function placePending(
+  kept: KeptLogEdits | undefined, table: LogTable, plan: LogWrite, current: () => boolean, place?: PlaceKept,
+) {
   if (!kept?.ask?.length) return ok({ kept, picked: [] as SheetEdit[], own: [] as SheetEdit[] });
-  const choices = await place?.(kept.ask);
+  const choices = await place?.(kept.ask, current);
   if (!choices) return ok(null);
   if (!validKeptPlacement(kept.ask, choices)) {
     return fail(invalid('Each kept edit needs its own log row or placement'));
@@ -124,7 +128,7 @@ export async function writeLinkedLog(
 ): Promise<Result<WrittenTable>> {
   const { table, mapping } = current;
   const plan = logWrite(table, mapping, questions, sent);
-  const placement = await placePending(table.kept, table, plan, place);
+  const placement = await placePending(table.kept, table, plan, currentLink, place);
   if (!placement.ok) return placement;
   if (!placement.value || !currentLink()) return ok({ status: 'canceled' });
   const { picked, own, kept } = placement.value;

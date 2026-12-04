@@ -20,6 +20,7 @@ import {
 } from './qaImport';
 import { dispatchWindowFolders, type WindowFolderOutcome } from './windowFolders';
 import { windowImports } from './windowImports';
+import { dispatchWindowQaLog } from './windowQaLog';
 import type { ChecklistFormOutcome } from './windowChecklistImport';
 import type { IssuesFormOutcome } from './windowIssuesImport';
 import type { QaImportFormOutcome } from './windowQaImport';
@@ -237,7 +238,8 @@ function dispatchWindowAction(
     return dispatchInProcess(store, request, { kind: 'desktop' });
   }
   if (request.name === 'MakeDealMemo') return dispatchWindowMemo(store, request.input);
-  return dispatchWindowFolders(store, request, { live, confirmations });
+  return dispatchWindowQaLog(store, request, { live, confirmations })
+    ?? dispatchWindowFolders(store, request, { live, confirmations });
 }
 
 type ParsedRequest = Extract<ReturnType<typeof parseHostedRequest>, { ok: true }>['value'];
