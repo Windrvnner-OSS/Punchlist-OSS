@@ -3,13 +3,15 @@ import { quotedPage } from './citedReplyKit';
 import { expect, it } from 'vitest';
 import { control } from '../../src/control';
 import { tooLong } from '../../src/backend/limits';
-import type { AiDocs } from '../../src/backend/ai';
+import type { AiDocs, AiOptions } from '../../src/backend/ai';
 import type { DocRecord } from '../../src/backend/documents';
+import { familyLinkId } from '../../src/domain/familyLink';
 import { ask, clauseChanges, doc, expectAskedAgainNaming, nth, sentNames, setup, val, type Call } from './reviewKit';
 
 function readPermits(records: DocRecord[], wanted?: AiDocs['wanted'], more: {
   compactAt?: number; width?: number; reply?: (call: Call) => object | string;
   next?: (turn: number) => object;
+  linksNow?: AiOptions['linksNow'];
 } = {}) {
   const turns: Call[] = [];
   const batches: Call[] = [];
@@ -25,7 +27,7 @@ function readPermits(records: DocRecord[], wanted?: AiDocs['wanted'], more: {
       return reply(call);
     }
     return { text: '', sources: [] };
-  }, { d1: records }, { wanted, compactAt, folderDocs: records.length, width });
+  }, { d1: records }, { wanted, compactAt, folderDocs: records.length, width, linksNow: more.linksNow });
   s.svc.tokensPerChar = 0;
   return { ...s, turns, batches, room: compactAt * control.limits.charsPerToken / 2 };
 }
@@ -146,6 +148,19 @@ function creditDrafts(folder: string) {
   };
 }
 
+/** These cases need a shared clean draft, so the fixture supplies a person's choice. */
+function choseCreditDraft(clean: DocRecord): NonNullable<AiOptions['linksNow']> {
+  const { docId } = clean;
+  const at = '2026-04-15T00:00:00.000Z';
+  return (dealId) => [{
+    inConflict: false,
+    link: {
+      id: familyLinkId(dealId, docId), dealId, docId, rev: 1, mode: 'auto', family: null,
+      current: true, createdAt: at, updatedAt: at,
+    },
+  }];
+}
+
 function creditComparison(stage: string, index: number) {
   const name = `Credit Agreement redline to ${stage}.pdf`;
   return doc(index + 2, name, { rel: `Permits/${name}` });
@@ -160,7 +175,7 @@ it('does not name a shared clean draft as unavailable after another batch reads 
     .filter((r) => r !== unavailable && ids.includes(r.docId)
       && (r !== clean || !ids.includes(unavailable.docId)))
     .map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) })), {
-    width: 2,
+    width: 2, linksNow: choseCreditDraft(clean),
   });
   try {
     const result = val(await s.ai.answer(ask('Anything to add?')));
@@ -181,7 +196,7 @@ it.each([false, true])('lists a shared draft only when a retained passage cites 
     'Committee Review', 'Funding', 'Restructuring'].map(creditComparison);
   const quote = 'The original lender consent is required for an extension.';
   const s = readPermits([clean, earlier, ...comparisons], undefined, {
-    width: 2,
+    width: 2, linksNow: choseCreditDraft(clean),
     compactAt: 500,
     reply: () => cited
       ? { text: `${quote} [1]`, sources: [{ doc: clean.docId, page: 2, quote }] }
@@ -345,7 +360,7 @@ it('retains independent evidence when a later citation has an oversized document
       return { text: `${quote} [1]`, sources: [{ doc: source.docId, page: 2, quote }] };
     }
     return { text: '', sources: [] };
-  }, { d1: [clean, earlier, lender, borrower] }, { compactAt: 330, width: 2 });
+  }, { d1: [clean, earlier, lender, borrower] }, { compactAt: 330, width: 2, linksNow: choseCreditDraft(clean) });
   svc.tokensPerChar = 0;
   try {
     const result = val(await ai.answer(ask('Anything to add?')));

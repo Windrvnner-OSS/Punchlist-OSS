@@ -4352,8 +4352,8 @@ export function nodeAi(o: AiOptions) {
     return part.map((r) => now.get(r.docId) ?? r);
   }
   /**
-   * The arrivals whose description this question may ask for: undescribed and not resting, not an earlier draft or a
-   * blackline (as for reports; those are described when read), and not held by another PC. Their claims are taken.
+   * The arrivals whose description this question may ask for: readable, undescribed, and neither resting nor
+   * held by another PC. Blacklines are described when read. Each arrival's claim is taken.
    */
   async function describable(dealId: string, part: DocRecord[]): Promise<DocRecord[]> {
     if (!o.docs.describe) return [];
