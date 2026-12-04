@@ -10,7 +10,7 @@ import { versionsWord, dealHash, dealLabel, type DealKinds } from '../app/state'
 import { useNewDealDraft } from './useNewDealDraft';
 import { keepNewDeal } from '../app/newDealDraft';
 import { PickList } from './pickList';
-import { FOLDER_LABEL_MAX, dealNameRoom, matchesDealName } from '../app/commands/deals';
+import { FOLDER_LABEL_MAX, dealNameRoom, typedDeleteNameMatches } from '../app/commands/deals';
 import {
   chosenDealFolder, droppedFolderPaths, folderName, guessLabel, pickDealFolders, readDealFolder,
   removeWaitingFolder, restoreDealFolder, type DealForm,
@@ -381,7 +381,7 @@ export function DeleteDealDialog() {
   };
   if (!dd || !d) return null;
   const label = dealLabel(s, d);
-  const named = !!dd.receipt && !dd.busy && matchesDealName(dd.typed, d.name);
+  const named = !!dd.receipt && !dd.busy && typedDeleteNameMatches(dd.typed, d.name);
   const next = async () => {
     if (!named || !dd.receipt) return;
     await confirmDeleteDeal(store, dd.receipt, { kind: 'typeName', name: dd.typed });

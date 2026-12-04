@@ -10,7 +10,7 @@ import { editChecklistImpact } from './checklistImport';
 import { changedElsewhere } from './changedElsewhere';
 import type { Command } from './command';
 import { ResolveConflict } from './commands/conflicts';
-import { CreateDeal, DeleteDeal, EditDeal, matchesDealName, RemoveFolder } from './commands/deals';
+import { CreateDeal, DeleteDeal, EditDeal, RemoveFolder, typedDeleteNameMatches } from './commands/deals';
 import { AcceptDraft } from './commands/drafts';
 import { entriesOf } from './commands/keptVersions';
 import { DeleteFinding } from './commands/findings';
@@ -353,7 +353,7 @@ export async function previewDealDeletion(
       if (!work.ok) return work;
       return confirmations.live() ? run() : fail(notFound('Confirmation is no longer available'));
     }, impact);
-  }, impact, (answer) => answer.kind === 'typeName' && matchesDealName(answer.name, deal.name)
+  }, impact, (answer) => answer.kind === 'typeName' && typedDeleteNameMatches(answer.name, deal.name)
     ? ok(undefined)
     : fail(rejected('Type the deal name exactly to delete it')));
 }

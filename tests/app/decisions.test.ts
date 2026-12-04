@@ -190,9 +190,13 @@ describe('a deal can be renamed, moved between groups, and told which way new qu
     expect((await m.store.dispatch(CreateDeal, { name: 'x'.repeat(113), folders: [] }, { quiet: true })).ok).toBe(false);   // 121 with "Project "
     expect((await m.store.dispatch(CreateDeal, { name: 'x'.repeat(112), folders: [] }, { quiet: true })).ok).toBe(true);
     expect((await m.store.dispatch(DeleteDeal, { dealId: b.id, typedName: 'Project Luce\u0301rne' }, { quiet: true })).ok).toBe(true);
-    // the name typed to delete matches the one shown whatever its runs of spaces
     const spaced = named('Project Proseware  Wind')[0];
-    expect((await m.store.dispatch(DeleteDeal, { dealId: spaced.id, typedName: 'Project Proseware Wind' }, { quiet: true })).ok).toBe(true);
+    const wrong = { dealId: spaced.id, typedName: 'Project Proseware Wind' };
+    expect(await m.store.dispatch(DeleteDeal, wrong, { quiet: true })).toMatchObject({
+      ok: false, error: { kind: 'rejected', message: 'Type the deal name exactly to delete it' },
+    });
+    const exact = { dealId: spaced.id, typedName: spaced.name };
+    expect(await m.store.dispatch(DeleteDeal, exact)).toMatchObject({ ok: true });
   });
 
   it('a question made here is submitted by the firm; there is no direction to set', async () => {

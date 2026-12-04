@@ -48,7 +48,13 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Documents on Overview shows each folder's "N of M read" and up to two deals, shown as "Also in Project X", that hold most of this deal's documents.
 - The Findings page has **New Finding** as its one button and a ⋯ menu with **Import…**, **Export…**, and **Deleted…**; its filter menu holds Workstream and Reviewed. The list doesn't mark who raised a finding. It is grouped by workstream (A to Z, with "No workstream" last), and open findings marked "May be out of date" come first in each group.
 - Finding and question pages use the slim rail (the sidebar folded to icons) and the queue strip.
-- "Project " is added in front of a deal name that lacks it. A name that starts with that word in any capitalization, followed by anything other than a letter, accent, or digit, has the word rewritten as "Project" and the rest kept as typed; misspellings are not corrected. A deal's name keeps its spaces as typed; only the spaces at its ends go, and matching a name (a duplicate, the name typed to delete a deal) ignores how many spaces lie between words. Deals may share a name; they are told apart by counterparty, then by creation date, in the sidebar, Add Deal, search, and the confirmations and notices that name a deal, as "Project Kestrel (Wingtip)" (#27).
+- "Project " is added in front of a deal name that lacks it. A name that starts with that word in any capitalization,
+  followed by anything other than a letter, accent, or digit, has the word rewritten as "Project" and the rest kept as
+  typed; misspellings are not corrected. A deal's name keeps its spaces as typed; only the spaces at its ends go.
+  Deal lookup and duplicate matching ignore how many spaces lie between words. Deals may share a name; they are told
+  apart by counterparty, then by creation date, in the sidebar, Add Deal, search, and the confirmations and notices
+  that name a deal, as "Project Kestrel (Wingtip)" (#27).
+- Deleting a deal asks for its name typed exactly: every character, capitals, accents and spaces.
 - Search and the sidebar keep the distinguishing words in shortened counterparty labels (#492).
   An ellipsis marks a shortened suffix after those words (#791).
   Search keeps the meaningful name after “Project” and the full question number or page range (#495).

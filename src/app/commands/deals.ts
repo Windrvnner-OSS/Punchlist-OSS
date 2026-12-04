@@ -25,9 +25,8 @@ const FolderInput = z.object({
 /** A deal's name as it is kept: the spaces at both ends trimmed, and everything else as typed (#1121). */
 export const cleanName = (n: string) => n.trim();
 /**
- * A deal's name as it is compared: the spaces at both ends trimmed and any run of spaces (non-breaking ones included)
- * as one space. So "Proseware Wind" is the same deal as "Proseware  Wind" or one with a non-breaking space, and the
- * name typed to delete a deal matches the one shown, though what is kept is never changed.
+ * Deal lookup and duplicate detection compare names with edge whitespace trimmed and each run of whitespace
+ * (including non-breaking spaces) treated as one space. Stored names retain their internal whitespace.
  */
 export const sameName = (n: string) => n.trim().replace(/\s+/g, ' ');
 /** the longest name a deal can have, "Project " included, whether it was made or renamed */
@@ -468,6 +467,11 @@ function swapItems(state: State, deal: Deal, next: Deal, before: DealHeader) {
 
 export const matchesDealName = (typed: string, name: string) => sameName(typed) === sameName(name);
 
+/** Delete confirmation requires the deal name exactly as stored. */
+export function typedDeleteNameMatches(typed: string, name: string): boolean {
+  return typed === name;
+}
+
 export const DeleteDeal = define({
   name: 'DeleteDeal',
   description: 'Delete a deal and everything filed under it, once its name has been typed to confirm',
@@ -485,7 +489,9 @@ export const DeleteDeal = define({
   plan(state, input, ctx) {
     const d = state.deals[input.dealId];
     if (!d) return fail(notFound('Deal not found', input.dealId));
-    if (!matchesDealName(input.typedName, d.name)) return fail(rejected('Type the deal name exactly to delete it'));
+    if (!typedDeleteNameMatches(input.typedName, d.name)) {
+      return fail(rejected('Type the deal name exactly to delete it'));
+    }
     const tomb = Tombstone.parse({ kind: 'deal', dealId: d.id, id: d.id, title: d.name, at: ctx.at, actor: ctx.actor, snapshot: d });
     return ok({
       dealId: d.id,
