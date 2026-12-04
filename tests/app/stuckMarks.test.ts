@@ -122,7 +122,7 @@ describe('a cited page', () => {
     const docs = made.store.services.docs;
     const page = rejecting(docs, 'page');
     await loadPage(made.store, dealId, ref);
-    expect(made.store.get().pages[key]).toBe('failed');
+    expect(made.store.get().pages[key]).toMatchObject({ kind: 'failed' });
     page.restore();
     const view = { kind: 'pdf' as const, url: null, page: 12 };
     const again = vi.spyOn(docs, 'page').mockResolvedValue(ok(view));
