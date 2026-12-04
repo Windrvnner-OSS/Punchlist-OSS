@@ -3,10 +3,11 @@
 import { toParagraphs } from '../domain/cite';
 import type { Finding } from '../domain/model';
 import type { Failure, Result } from '../domain/result';
-import { CreateFinding, EditFinding, trimmedFindingTitle } from './commands/findings';
+import { trimmedFindingTitle } from './commands/findings';
 import { findingEditCheckpoints, newFindingCheckpoints } from './draftCheckpointKeepers';
 import { checkpointWindowDraft } from './windowCatalog';
 import { createdRecord } from './createdRecord';
+import { commitFinding } from './windowFindingSave';
 import type { Store } from './store';
 
 /** An open edit of a finding: what is typed, and the finding as the edit began (`base`). */
@@ -35,7 +36,7 @@ export async function saveFindingEdit(
 ): Promise<string | null> {
   const edit = { dealId, findingId: id, ...sentAsFinding(sent), base: sent.base };
   editsOut.set(id, sent);
-  const result = await store.dispatch(EditFinding, edit, { idempotencyKey: 'f-edit-' + id })
+  const result = await commitFinding(store, { name: 'EditFinding', input: edit })
     .finally(() => editsOut.delete(id));
   const refusal = landEdit(id, sent, result, cancelled());
   const draft = editDrafts.get(id) ?? null;
@@ -46,8 +47,8 @@ export async function saveFindingEdit(
 export async function saveNewFinding(
   store: Store, dealId: string, sent: Typed, cancelled: () => boolean,
 ): Promise<Finding | null | undefined> {
-  const input = { dealId, ...sentAsFinding(sent), origin: 'human' as const };
-  const result = await store.dispatch(CreateFinding, input, { idempotencyKey: 'f-create-' + dealId });
+  const input = { dealId, ...sentAsFinding(sent) };
+  const result = await commitFinding(store, { name: 'CreateFinding', input });
   if (!result.ok || cancelled()) return undefined;
   const made = landCreated(dealId, sent, createdRecord(store.get(), result.value.opId, 'findings'));
   const draft = newFindingDrafts.get(dealId) ?? null;
