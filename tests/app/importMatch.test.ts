@@ -109,6 +109,7 @@ describe('a row that matches a deleted question', () => {
     expect(previewImport(store, dealId, rows)).toEqual({
       ok: true, value: {
         created: 0, updated: 0, restored: 1, changes: [], suggestions: [],
+        cellChanges: [{ n: 2, field: 'Other log cells', from: '', to: 'number: 7' }],
         rows: [{
           line: 2, outcome: 'restored', n: 2, changes: [{ n: 2, field: 'Response', from: '', to: 'Fabrikam' }],
         }],

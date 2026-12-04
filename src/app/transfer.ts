@@ -265,7 +265,7 @@ export function importPreviewOf(state: State, input: ImportInput, plan: ImportPl
     return previewRow(state, row, line, was, writes.get(id), suggestions.get(index));
   });
   const count = (outcome: ImportPreviewRow['outcome']) => rows.filter((row) => row.outcome === outcome).length;
-  const cellChanges = retainedCellChanges(live, writes);
+  const cellChanges = retainedCellChanges(state, live, writes);
   return {
     rows, created: count('new') + count('unmatched-with-suggestion'), updated: count('updated'),
     restored: count('restored'), changes: importFieldChanges(rows),
@@ -273,11 +273,14 @@ export function importPreviewOf(state: State, input: ImportInput, plan: ImportPl
   };
 }
 
-/** The "Other log cells" change of each existing question the import writes, in question order (#1779). */
-function retainedCellChanges(live: Map<string, Question>, writes: Map<string, Question>): ImportChange[] {
+/**
+ * The "Other log cells" change of each existing or restored question the import writes, in question order (#1779).
+ * A restored question is compared with its deleted snapshot, as its field changes are.
+ */
+function retainedCellChanges(state: State, live: Map<string, Question>, writes: Map<string, Question>): ImportChange[] {
   const changes: ImportChange[] = [];
   for (const [id, next] of writes) {
-    const was = live.get(id);
+    const was = live.get(id) ?? (state.tombstones[id]?.snapshot as Question | undefined);
     const cells = was && describeCellChange(was, next);
     if (cells) changes.push({ n: next.n, field: 'Other log cells', ...cells });
   }

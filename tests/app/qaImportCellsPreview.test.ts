@@ -2,6 +2,8 @@ import { expect, it } from 'vitest';
 import { PreviewQaImport } from '../../src/app/actions/qaImport';
 import { previewImport } from '../../src/app/transfer';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
+import { DeleteQuestion } from '../../src/app/commands/questions';
+import { dealQuestions } from '../../src/app/state';
 import { deal, make, sheet } from './importKit';
 
 const headers = 'Number,Question,Priority,Status,Submitted by';
@@ -79,6 +81,24 @@ it('lists a retained cell replacement in the changes page of the hosted preview'
   const page = await PreviewQaImport.run(store, { dealId, rows: [next], list: 'changes' }, 'hosted');
   expect(page.ok && page.value).toMatchObject({
     updated: 1,
+    items: [{ n: 1, field: 'Other log cells', from: 'number: 1 · Note: Previous', to: 'number: 1 · Note: Updated' }],
+  });
+});
+
+it('lists a retained cell replacement for a restored question on the hosted changes page', async () => {
+  const { store } = make();
+  const dealId = await deal(store);
+  const [row] = sheet(headers, [['1', question(1), '', '', 'Lender']]);
+  const seeded = await store.dispatch(ImportQuestions, {
+    dealId, rows: [{ ...row, columns: [{ heading: 'Note', value: 'Previous' }] }],
+  });
+  expect(seeded.ok).toBe(true);
+  const [kept] = dealQuestions(store.get(), dealId);
+  expect((await store.dispatch(DeleteQuestion, { dealId, questionId: kept.id })).ok).toBe(true);
+  const next = { ...row, columns: [{ heading: 'Note', value: 'Updated' }] };
+  const page = await PreviewQaImport.run(store, { dealId, rows: [next], list: 'changes' }, 'hosted');
+  expect(page.ok && page.value).toMatchObject({
+    restored: 1,
     items: [{ n: 1, field: 'Other log cells', from: 'number: 1 · Note: Previous', to: 'number: 1 · Note: Updated' }],
   });
 });
