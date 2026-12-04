@@ -8,7 +8,7 @@
 import type { Question } from './model';
 import type { ReadTable, SheetEdit } from './sheets';
 import { prepareImport, IMPORT_FIELDS, sameText, type Mapping, type ImportField } from './importExport';
-import { matchQuestions } from './qaMatch';
+import { matchCreatedFirst } from './importedIds';
 
 /** every field the app keeps up to date in the log, where the log has a column for it */
 export const FIELDS: ImportField[] = [
@@ -51,7 +51,7 @@ export const numberParts = (v: string) => {
 };
 /**
  * Which row of the log stands for each question, by question id: the row's index in `table.rows`. The import's own
- * lookup (`matchQuestions`, #1080), with each row's number as the log writes it ("Q4", "4.", "#004"). After a
+ * lookup (`matchCreatedFirst`, #1080), with each row's number as the log writes it ("Q4", "4.", "#004"). After a
  * question's own sender, the sender the app last wrote for it (`sent`) still counts, so a party a person corrects in
  * the app keeps its row.
  */
@@ -64,7 +64,7 @@ export function matchRows(table: Pick<ReadTable, 'rows'>, mapping: Mapping, ques
     return { n: numberParts(cell(r, 'n'))?.n ?? null, text: cell(r, 'text'), askedBy: cell(r, 'askedBy') };
   });
   const lastSent = (q: Question) => sent.get(q.id)?.askedBy ?? '';
-  const matched = matchQuestions(rows, [questions], [(q) => q.askedBy, lastSent]);
+  const matched = matchCreatedFirst(questions[0]?.dealId ?? '', rows, [questions], [(q) => q.askedBy, lastSent]);
   return new Map([...matched].map(([idx, id]) => [id, at[idx]]));
 }
 

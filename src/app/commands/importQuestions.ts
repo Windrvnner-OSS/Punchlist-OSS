@@ -13,12 +13,12 @@ import { define, type Upsert, type AuditDraft, type Plan, type PlanCtx } from '.
 import { Question, Finding, Tombstone, DealId, QuestionId, FindingId, QuestionStatus, isRealDate } from '../../domain/model';
 import { setResponse, setQuestionStatus, checkQuestion } from '../../domain/transitions';
 import { numbering } from './questions';
-import { matchQuestions, withAccepted, AcceptedMatch } from '../../domain/qaMatch';
+import { withAccepted, AcceptedMatch } from '../../domain/qaMatch';
 import { sameText, sameWords, type ImportRow } from '../../domain/importExport';
 import { ok, fail, notFound, rejected, type Result } from '../../domain/result';
 import { dealQuestions, nextQuestionNumber } from '../state';
 import { key } from '../../domain/checklist';
-import { createdByRows, importedIdAt, importedParts } from './importedQuestionIds';
+import { importedIdAt, importedParts, matchCreatedFirst } from '../../domain/importedIds';
 import { changedSince } from './undo';
 import { commandLabel } from '../commandLabels';
 import type { Operation } from '../../domain/model';
@@ -58,14 +58,7 @@ function importMatches(
 ): Map<number, string> {
   const pools = [dealQuestions(state, dealId), [...deletedQuestions(state, dealId).gone.values()]];
   const known = new Set(pools.flat().map((q) => q.id));
-  const created = createdByRows(dealId, rows, new Map(pools.flat().map((q) => [q.id, q])),
-    (row, question) => matchQuestions([row], [[question]]).size > 0);
-  const remaining = rows.flatMap((row, at) => (created.has(at) ? [] : [{ row, at }]));
-  const taken = new Set(created.values());
-  const untaken = pools.map((pool) => pool.filter(({ id }) => !taken.has(id)));
-  const rest = matchQuestions(remaining.map(({ row }) => row), untaken);
-  const matched = new Map(created);
-  for (const [index, id] of rest) matched.set(remaining[index].at, id);
+  const matched = matchCreatedFirst(dealId, rows, pools);
   return withAccepted(matched, rows, accepted, known);
 }
 
@@ -133,10 +126,16 @@ export const ImportQuestions = define({
     const held = (qid: string) => !!(state.questions[qid] || state.tombstones[qid] || state.conflicts[qid] || work.has(qid));
     const nth = new Map<string, number>();
     const importedId = (row: ImportRow) => {
-      const parts = importedParts(d.id, row); const base = parts.join('\0');
-      let k = nth.get(base) ?? 0; let qid = importedIdAt(parts, k);
-      while (held(qid)) { k++; qid = importedIdAt(parts, k); }
-      nth.set(base, k + 1); return qid;
+      const parts = importedParts(d.id, row);
+      const base = parts.join('\0');
+      let k = nth.get(base) ?? 0;
+      let qid = importedIdAt(parts, k);
+      while (held(qid)) {
+        k++;
+        qid = importedIdAt(parts, k);
+      }
+      nth.set(base, k + 1);
+      return qid;
     };
     const restored: Tombstone[] = [];
     const linkedOf = (q: Question) => { if (!q.linkedFinding) return undefined; const f = findings.get(q.linkedFinding) ?? state.findings[q.linkedFinding]; if (f && !findingOriginals.has(f.id)) findingOriginals.set(f.id, state.findings[f.id]); return f; };

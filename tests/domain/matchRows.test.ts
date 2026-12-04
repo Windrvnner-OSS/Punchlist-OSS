@@ -2,6 +2,7 @@
 // Which row of the deal's log stands for each question: the row with the same sender and exact text; of two such rows,
 // the one with the question's number, whatever order the questions come in.
 import { describe, it, expect } from 'vitest';
+import { importedIdAt, importedParts } from '../../src/domain/importedIds';
 import { matchRows } from '../../src/domain/logWrite';
 import type { Question } from '../../src/domain/model';
 import type { Mapping } from '../../src/domain/importExport';
@@ -108,5 +109,16 @@ describe('the same lookup as the import (#1080)', () => {
     const m = matchRows({ rows }, mapping, qs);
     expect(m.size).toBe(2000);
     for (const x of qs) expect(rows[m.get(x.id)!][0]).toBe(String(x.n));
+  });
+  it('gives a question the row it was created from, whatever main-log number it was given', () => {
+    const rows = [['2', 'Provide the agreement.', 'Lender'], ['1', 'Provide the agreement.', 'Lender']];
+    const withParty = { ...mapping, askedBy: 2 } as Mapping;
+    const [first, second] = rows.map(([n, text, askedBy]) =>
+      importedIdAt(importedParts('deal_1', { n: Number(n), text, askedBy }), 0));
+    const created = [
+      { ...q(first, 1, 'Provide the agreement.', 'Lender'), dealId: 'deal_1' },
+      { ...q(second, 2, 'Provide the agreement.', 'Lender'), dealId: 'deal_1' },
+    ] as Question[];
+    expect(matchRows({ rows }, withParty, created)).toEqual(new Map([[first, 0], [second, 1]]));
   });
 });

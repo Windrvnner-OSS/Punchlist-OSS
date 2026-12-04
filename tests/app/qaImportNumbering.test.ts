@@ -3,7 +3,7 @@ import { expect, it } from 'vitest';
 import { ApplyQaImport } from '../../src/app/actions/qaImport';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
-import { DeleteQuestion, EditQuestionField } from '../../src/app/commands/questions';
+import { CreateQuestion, DeleteQuestion, EditQuestionField } from '../../src/app/commands/questions';
 import { dealQuestions } from '../../src/app/state';
 import { Operation } from '../../src/domain/model';
 import { resultValue } from '../../src/domain/result';
@@ -136,4 +136,24 @@ it('keeps a typed edit of a repeated question when the unchanged file is importe
   }));
   resultValue(await made.store.dispatch(ImportQuestions, { dealId, rows }));
   expect(made.store.get().questions[edited.id].text).toBe('Provide the signed agreement.');
+});
+
+it('updates a live question of the same words before bringing back a deleted one', async () => {
+  const made = make();
+  await made.store.boot();
+  await made.store.dispatch(CreateDeal, { name: 'Proseware', folders: [] });
+  const dealId = Object.values(made.store.get().deals)[0].id;
+  const row = (response: string) => ({
+    n: 5, text: 'Provide the agreement.', askedBy: 'Lender', received: '', workstream: '', priority: '' as const,
+    response, respondedBy: 'Target', responded: '', status: '' as const,
+  });
+  resultValue(await made.store.dispatch(ImportQuestions, { dealId, rows: [row('First')] }));
+  const [imported] = dealQuestions(made.store.get(), dealId);
+  resultValue(await made.store.dispatch(DeleteQuestion, { dealId, questionId: imported.id }));
+  resultValue(await made.store.dispatch(CreateQuestion, {
+    dealId, text: 'Provide the agreement.', askedBy: 'Lender',
+  }));
+  resultValue(await made.store.dispatch(ImportQuestions, { dealId, rows: [row('Updated')] }));
+  const live = dealQuestions(made.store.get(), dealId);
+  expect(live.map(({ id, response }) => [id === imported.id, response])).toEqual([[false, 'Updated']]);
 });
