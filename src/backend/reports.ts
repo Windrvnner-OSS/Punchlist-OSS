@@ -19,8 +19,9 @@
  *      in reportRead.ts).
  *
  * Every readable draft of a report is included, with its family's clues. Reports are read one at a time,
- * so a read is shown what the other drafts' reads have raised. A report is read once: a read that stops partway (the service out of reach, a reply that cannot
- * be used, an issue with no page that opens) is not written, and is done again at the next sweep, where what it raised
+ * so a read is shown what the other drafts' reads have raised. A report is read once. A read that stops partway (the
+ * service out of reach, a reply that cannot be used, an issue with no page that opens) is not written, and is done
+ * again at the next sweep, where what it raised
  * already is covered by the findings it wrote; after `limits.describeTries` reads that could not finish, the last is
  * kept as it stands, or the document is left alone. Work is claimed first, so two PCs seldom pay for the same call; two
  * that start on one report before either claim arrives can both read it, and each raises its own findings.
@@ -225,7 +226,8 @@ async function readDone(
   const currentName = current ? current.name : rec.name;
   for (const finding of got.dropped ?? []) await k.mark(finding, `No longer raised in ${currentName}`);
   await k.say({ read: got });
-  const isNew = (finding?: string) => finding && !before.some((draft) => draft.issues.some((issue) => issue.finding === finding));
+  const isNew = (finding?: string) =>
+    finding && !before.some((draft) => draft.issues.some((issue) => issue.finding === finding));
   count.read++;
   count.raised += got.issues.filter((x) => isNew(x.finding)).length;
   return true;

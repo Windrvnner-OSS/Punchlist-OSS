@@ -42,7 +42,10 @@ const withChoice = (chosen = current.docId, rev = 1) => [
   ...[first.docId, current.docId].map((id) => linked(id, first.docId, id === chosen, rev)),
 ];
 
-it('lists a linked family in the check agent listing with the chosen current marked as the person’s choice', async () => {
+const chosenCurrentTest = 'lists a linked family in the check agent listing'
+  + ' with the chosen current marked as the person’s choice';
+
+it(chosenCurrentTest, async () => {
   const fixture = setup(() => ({}), { d1: [first, current, ...baseRoom()] }, {
     linksNow: () => withChoice(),
     checklist: () => ({ broad: [{ id: 'b1', text: 'Review the facility.' }], product: [], sector: [] }),
@@ -76,7 +79,10 @@ it('pairs a blackline with the chosen current of a linked family named different
   expect(blacklines.cleanDrafts(docs, withChoice()).get(comparison.docId)).toBe(current.docId);
 });
 
-it('reads a blackline on its own when its name matches several drafts and none is chosen, and lists the candidates with their clues', async () => {
+const ambiguousBlacklineTest = 'reads a blackline on its own when its name matches several drafts and none is chosen,'
+  + ' and lists the candidates with their clues';
+
+it(ambiguousBlacklineTest, async () => {
   const left = shown(8, 'Drafts/2026-02-01', first.name);
   const right = shown(9, 'Drafts/2026-03-01', first.name);
   right.stated = { version: { page: 1, quote: 'Execution Version' } };

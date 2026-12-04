@@ -102,7 +102,8 @@ export interface Review {
   stated?: { version?: Stated; date?: Stated };
 }
 interface DocLine extends Partial<Pick<DocRecord,
-  'hash' | 'name' | 'folder' | 'rel' | 'size' | 'pages' | 'via' | 'tracked' | 'words' | 'summary' | 'keywords' | 'stated'
+  'hash' | 'name' | 'folder' | 'rel' | 'size' | 'pages' | 'via' | 'tracked'
+  | 'words' | 'summary' | 'keywords' | 'stated'
 >>, FileTimes {
   properties?: FileProperties;
   v: 1;

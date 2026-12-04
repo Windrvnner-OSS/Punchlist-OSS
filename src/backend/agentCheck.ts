@@ -67,8 +67,9 @@ export async function checkBatch(run: CheckRun, items: CheckedItemText[]): Promi
 }
 
 const RECHECK = 'This finding was raised on the deal earlier. Find the documents that show whether it still stands as '
-  + 'written, including the current draft when the clues indicate it, and read them before you answer. Answer with result "ok" when they show that it '
-  + 'still stands, "finding" when they show that it does not, "gap" when the data room has nothing on it.';
+  + 'written, including the current draft when the clues indicate it, and read them before you answer. '
+  + 'Answer with result "ok" when they show that it still stands, "finding" when they show that it does not, '
+  + '"gap" when the data room has nothing on it.';
 
 /** the request to find the documents a question or a draft is answered from, for `findDocuments` */
 export const FIND_FOR = 'Find the documents that answer the request below, and read them before you answer. '

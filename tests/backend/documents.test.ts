@@ -1195,9 +1195,15 @@ fs.appendFileSync(${JSON.stringify(seen)}, src + '\\t' + fs.readFileSync(src).le
     const drafts = val(await a.docs.drafts('d1', idOf(old)));
     expect(drafts).toHaveLength(3);
     expect(drafts).toEqual(expect.arrayContaining([
-      expect.objectContaining({ docId: idOf(old), date: '2026-03-01', folder: 'vdr/Drafts/2026-03-01', current: false }),
-      expect.objectContaining({ docId: idOf(mid), date: '2026-03-20', folder: 'vdr/Drafts/03-20-2026', current: false }),
-      expect.objectContaining({ docId: idOf(now), date: '2026-04-15', folder: 'vdr/Drafts/2026-04-15', current: false }),
+      expect.objectContaining({
+        docId: idOf(old), date: '2026-03-01', folder: 'vdr/Drafts/2026-03-01', current: false,
+      }),
+      expect.objectContaining({
+        docId: idOf(mid), date: '2026-03-20', folder: 'vdr/Drafts/03-20-2026', current: false,
+      }),
+      expect.objectContaining({
+        docId: idOf(now), date: '2026-04-15', folder: 'vdr/Drafts/2026-04-15', current: false,
+      }),
     ]));
     expect(val(await a.docs.drafts('d1', idOf(FA)))).toEqual([]);
   });

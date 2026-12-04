@@ -868,7 +868,8 @@ describe('third-party reports in the app’s checks', () => {
     expect(fs.map((f) => f.title).sort()).toEqual([...expected].sort());
     const engineer = recs().filter((record) => record.name === 'Independent Engineer Report.pdf');
     for (const finding of fs.filter((entry) => entry.title.startsWith('Inverter') || entry.title.includes('(point'))) {
-      expect(new Set(finding.sources.map((source) => source.docId))).toEqual(new Set(engineer.map(({ docId }) => docId)));
+      const cited = new Set(finding.sources.map((source) => source.docId));
+      expect(cited).toEqual(new Set(engineer.map(({ docId }) => docId)));
     }
     for (const f of fs) {
       expect(f.origin).toBe('ai');

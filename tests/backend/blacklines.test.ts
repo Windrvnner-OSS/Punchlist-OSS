@@ -20,8 +20,11 @@ describe('blacklines', () => {
   it('takes "A vs B" of two drafts of one name as a blackline, considering each named draft', () => {
     const m = cleanDrafts([
       doc('vs', 'Legal/Credit Agreement v4 vs Credit Agreement v3.pdf'), doc('v4', 'Legal/Credit Agreement v4.docx'),
-      doc('both', 'Legal/EPC execution vs EPC draft.pdf'), doc('ex', 'Legal/EPC execution.docx'), doc('dr', 'Legal/EPC draft.docx'),   // both are candidates
-      doc('old', 'Deal/SPA v4 vs SPA v3.pdf'), doc('s3', 'Deal/SPA v3.docx'),                               // only one candidate is present
+      // Both drafts are candidates.
+      doc('both', 'Legal/EPC execution vs EPC draft.pdf'),
+      doc('ex', 'Legal/EPC execution.docx'), doc('dr', 'Legal/EPC draft.docx'),
+      // Only one candidate is present.
+      doc('old', 'Deal/SPA v4 vs SPA v3.pdf'), doc('s3', 'Deal/SPA v3.docx'),
       // two names, not two drafts: an ordinary document
       doc('case', 'Legal/Doe vs Roe judgment.pdf'), doc('sm', 'Legal/Doe.pdf'),
       doc('lt', 'Leases/Landlord vs Tenant dispute summary.pdf'), doc('ll', 'Leases/Landlord.pdf'),
@@ -63,7 +66,9 @@ describe('blacklines', () => {
   it('pairs an exact nearby draft and keeps a family without a chosen draft as candidates', () => {
     const m = cleanDrafts([
       doc('nm', 'Finance/Credit agreement (blackline).pdf'), doc('fa', 'Finance/Credit agreement.pdf'), doc('fa2', 'Other/Credit agreement.pdf'),
-      doc('ts', 'Legal/Term sheet (signed) blackline.pdf'), doc('t', 'Legal/Term sheet (signed).pdf'), doc('fam', 'EPC/EPC contract - redline.pdf'), doc('e1', 'EPC/Drafts/2026-03-01/EPC contract.docx'), doc('e2', 'EPC/Drafts/2026-04-15/EPC contract.docx'),
+      doc('ts', 'Legal/Term sheet (signed) blackline.pdf'), doc('t', 'Legal/Term sheet (signed).pdf'),
+      doc('fam', 'EPC/EPC contract - redline.pdf'),
+      doc('e1', 'EPC/Drafts/2026-03-01/EPC contract.docx'), doc('e2', 'EPC/Drafts/2026-04-15/EPC contract.docx'),
     ]);
     expect(Object.fromEntries(m)).toEqual({ nm: 'fa', ts: 't', fam: false });
   });
