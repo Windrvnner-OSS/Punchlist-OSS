@@ -29,8 +29,9 @@ export async function run(
     active: desktopActive,
     freeze: (frozen: boolean) => { document.body.inert = frozen; },
   };
+  const openingHash = location.hash;
   const own = prepareWindowRuntime(store, {
-    imports, desktop, retained, followRoute: () => followDealRoute(store),
+    imports, desktop, retained, followRoute: () => followDealRoute(store, openingHash),
   });
   const catalog = windowCatalog(store);
   await catalog.dispatch({ name: 'InitializeWindow', input: {} });
@@ -40,7 +41,7 @@ export async function run(
   own(followTheme(store));
   own(store.onNavigate((hash) => { location.hash = hash; }));
   own(store.onConnected(() => window.dispatchEvent(new Event(CONNECTED))));
-  render(<App store={store} catalog={catalog} />, document.getElementById('root')!);
+  render(<App store={store} catalog={catalog} reload={() => location.reload()} />, document.getElementById('root')!);
   installPopups();
   void catalog.dispatch({ name: 'BootWindow', input: {} });
 }

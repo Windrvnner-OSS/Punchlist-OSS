@@ -1,3 +1,4 @@
+import { windowCatalog } from '../app/windowCatalog';
 // The controls in a composer: the files attached to the next message, Attach, the model, and Send.
 import { useRef } from 'preact/hooks';
 import { useAppState, useStore, useDismiss } from './hooks';
@@ -88,7 +89,7 @@ export function ModelPill({ open, setOpen, up = true }: {
   if (!canChooseModel(state)) return null;
   const current = state.models.find((model) => model.id === state.model);
   const choose = (id: string) => {
-    store.setPrefs({ model: id });
+    void windowCatalog(store).dispatch({ name: 'PatchPreferences', input: { model: id } });
     setOpen(false);
   };
   return (

@@ -186,7 +186,27 @@ for (const [w, h, scheme] of [[1280, 736, 'light'], [1024, 640, 'dark']]) {
     && pane.btns === 'Use as Response|Not This One' && pane.response === '', JSON.stringify(pane));
   say(`question-pane-layout-${w}-${scheme}`, at.rail && at.composer && !at.bar && !at.out && !at.under && at.actsRow, JSON.stringify(at));
   // "Not this one" from the pane at one size, from the card (which closes the pane too) at the other
-  await page.click(scheme === 'light' ? '#side-not' : '.msgs .suggest button[aria-label="Not this one"]'); await page.waitForFunction(() => !document.querySelector('#sidepane'));
+  const beforeDismiss = await page.evaluate(() => {
+    const local = store.services.local;
+    const write = local.write.bind(local);
+    local.write = (key, value) => {
+      if (key !== 'notThese') return write(key, value);
+      local.write = write;
+      return { ok: false, error: { kind: 'storageFull', message: 'The disk is full' } };
+    };
+    return Object.keys(store.get().ops).length;
+  });
+  await page.click(scheme === 'light' ? '#side-not' : '.msgs .suggest button[aria-label="Not this one"]');
+  await page.waitForFunction(() => !document.querySelector('#sidepane'));
+  const keptForRetry = await page.evaluate(() => {
+    const toast = store.get().ui.toasts.find(({ action }) => action?.label === 'Retry');
+    return !!toast?.action?.intentId && store.get().ui.notThese.length === 0 && !!document.querySelector('.suggest');
+  });
+  say(`dismissal-refusal-keeps-the-card-and-private-retry-${w}-${scheme}`, keptForRetry);
+  await page.click('.toast:has-text("couldn’t be dismissed") .tundo');
+  await page.waitForFunction(() => !document.querySelector('.msgs .suggest'));
+  say(`dismissal-writes-no-deal-operation-${w}-${scheme}`,
+    (await page.evaluate(() => Object.keys(store.get().ops).length)) === beforeDismiss);
   const after = await page.evaluate((qid) => ({ cards: document.querySelectorAll('.msgs .suggest').length, response: store.get().questions[qid].response, status: store.get().questions[qid].status }), q.id);
   say(`not-this-one-${w}-${scheme}`, after.cards === 0 && after.response === '' && after.status === 'open', JSON.stringify(after));
   // remembered on this PC: after a reload the card stays away

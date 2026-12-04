@@ -67,5 +67,20 @@ for (const [w, h] of [[1280, 736], [1024, 640]]) for (const scheme of ['dark', '
   say(`${at}:no-page-errors`, page.errors.length === 0, JSON.stringify(page.errors));
   await page.close();
 }
+const railPage = await ctx0.newPage();
+await railPage.goto(URL + '#qa-' + ids.big);
+const group = railPage.locator('.grp-h').filter({ hasText: 'Live' });
+await group.waitFor();
+await railPage.waitForFunction(() => store.get().prefs.railOpen.live === true);
+await group.click();
+await railPage.reload();
+await railPage.waitForFunction(() => store.get().boot.stage === 'ready' && store.get().ui.route.name === 'qa');
+say('the-folded-opening-group-stays-folded-after-reload', (await group.getAttribute('aria-expanded')) === 'false');
+await railPage.goto(URL + '#deals');
+await railPage.waitForFunction(() => store.get().ui.route.name === 'home');
+await railPage.goto(URL + '#qa-' + ids.small);
+await railPage.waitForFunction(() => store.get().prefs.railOpen.live === true);
+say('later-navigation-opens-the-folded-group', (await group.getAttribute('aria-expanded')) === 'true');
+await railPage.close();
 await browser.close();
 const failed = results.filter(([, ok]) => !ok).length; console.log(`\n${results.length - failed}/${results.length} passed`); process.exit(failed ? 1 : 0);

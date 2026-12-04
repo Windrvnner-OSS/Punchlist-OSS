@@ -27,6 +27,28 @@ await page.click('.toast:has-text("Question added") .tundo'); await page.mouse.m
 say('undo-pressed-signed-out-stays-on-offer', !!(await page.$('.toast:has-text("Question added") .tundo')) && await page.evaluate(() => Object.values(store.get().questions).some((q) => q.text === 'Undo me later')));
 say('the-bar-says-read-only-with-sign-in', await page.evaluate(() => { const b = document.querySelector('#signin-bar'); return /Read-only/.test(b.textContent) && /Not signed in to Intelligence/.test(b.textContent) && !!b.querySelector('#signin-bar-go'); }));
 say('the-account-row-says-read-only', (await page.textContent('#u-ro')) === 'Read-only' && !!(await page.$('#u-dot.out')));
+await page.click('#u-menu');
+const landing = page.locator('[data-landing="qa"]');
+await landing.waitFor();
+const beforePreferences = await page.evaluate(() => {
+  const local = store.services.local;
+  const write = local.write.bind(local);
+  local.write = (key, value) => {
+    if (key !== 'prefs') return write(key, value);
+    local.write = write;
+    return { ok: false, error: { kind: 'storageFull', message: 'The disk is full' } };
+  };
+  return Object.keys(store.get().ops).length;
+});
+await landing.click();
+say('a-refused-preference-remains-unselected-while-signed-out',
+  (await landing.getAttribute('aria-pressed')) === 'false');
+await page.click('#s-close');
+await page.click('.toast:has-text("Preferences couldn’t be saved") .tundo');
+await page.waitForFunction(() => store.get().prefs.landing === 'qa');
+say('local-preference-retries-while-signed-out-with-no-deal-write', await page.evaluate((before) =>
+  store.get().signin.out && store.services.local.read('prefs').landing === 'qa'
+  && Object.keys(store.get().ops).length === before, beforePreferences));
 // Check again, the memo, Rename and Delete deal… are in the header's ⋯ menu
 await openDealMenu(page);
 const controls = [

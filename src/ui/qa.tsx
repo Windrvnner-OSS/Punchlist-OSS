@@ -1,3 +1,4 @@
+import { windowCatalog } from '../app/windowCatalog';
 import { scopeHash } from '../app/conversations';
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { RefObject } from 'preact';
@@ -413,7 +414,7 @@ export function MoreMenu({ dealId, hasQuestions }: { dealId: string; hasQuestion
           onChange={(e) => {
             // Take the choice before the write: a retry after a refused write runs after the box re-renders.
             const hidden = !(e.currentTarget as HTMLInputElement).checked;
-            store.setPrefs(({ hideCols }) => ({ hideCols: { ...hideCols, [k]: hidden } }));
+            void windowCatalog(store).dispatch({ name: 'PatchPreferences', input: { column: k, hidden } });
           }} /><span>{l}</span></label>)}</div>
       </div>}
     </span>

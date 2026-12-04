@@ -1,3 +1,4 @@
+import { windowCatalog } from '../app/windowCatalog';
 
 import { useAppState, useStore } from './hooks';
 import { Icon } from './icons';
@@ -51,18 +52,26 @@ export function SettingsDialog() {
       <div class="srow"><div class="k">Account</div><div class="who"><span class="avatar" id="s-ini">{u?.initials ?? ''}</span><b id="s-name">{u?.name ?? ''}</b></div></div>
       {signIn && <SignInRow form={signIn} />}
       {sharedFolder && <SharedFolderRow form={sharedFolder} />}
-      <div class="srow"><div class="k">Appearance</div><div class="seg" id="s-theme" role="group" aria-label="Appearance">{([['system', 'Match Windows'], ['light', 'Light'], ['dark', 'Dark']] as const).map(([k, l]) => <button type="button" key={k} data-theme-pick={k} {...(k === 'system' ? { 'data-autofocus': true } : {})} class={s.prefs.theme === k ? 'on' : ''} aria-pressed={s.prefs.theme === k} onClick={() => store.setPrefs({ theme: k })}>{l}</button>)}</div></div>
+      <div class="srow"><div class="k">Appearance</div><div class="seg" id="s-theme" role="group"
+        aria-label="Appearance">{([['system', 'Match Windows'], ['light', 'Light'], ['dark', 'Dark']] as const)
+        .map(([k, l]) => <button type="button" key={k} data-theme-pick={k}
+          {...(k === 'system' ? { 'data-autofocus': true } : {})} class={s.prefs.theme === k ? 'on' : ''}
+          aria-pressed={s.prefs.theme === k}
+          onClick={() => void windowCatalog(store).dispatch({ name: 'PatchPreferences', input: { theme: k } })}
+        >{l}</button>)}</div></div>
       <div class="srow"><div class="k">Deals Open On</div><div class="seg" id="s-landing" role="group"
         aria-label="Deals open on">{DEAL_PAGES.map(([k, l]) => <button type="button" key={k} data-landing={k}
         class={s.prefs.landing === k ? 'on' : ''} aria-pressed={s.prefs.landing === k}
-        onClick={() => store.setPrefs({ landing: k })}>{l}</button>)}</div></div>
+        onClick={() => void windowCatalog(store).dispatch({ name: 'PatchPreferences', input: { landing: k } })}
+      >{l}</button>)}</div></div>
       <div class="srow"><div class="k">Checklist</div><div class="imfile" id="s-checklist">{checklist} <button
         type="button" class="linkb" id="s-checklist-open"
         onClick={() => store.ui({ settings: false, firmChecklist: { step: 'lists' } })}>Open</button></div></div>
       {canChooseModel(s) && <div class="srow" id="s-modelrow"><div class="k">Default Model</div><div class="seg"
         id="s-model" role="group" aria-label="Default model">{s.models.map((m) => <button type="button" key={m.id}
         class={s.model === m.id ? 'on' : ''} aria-pressed={s.model === m.id}
-        onClick={() => store.setPrefs({ model: m.id })}>{m.name}</button>)}</div></div>}
+        onClick={() => void windowCatalog(store).dispatch({ name: 'PatchPreferences', input: { model: m.id } })}
+      >{m.name}</button>)}</div></div>}
       {/* each key cap with its short name, in two columns; the full description is the tooltip and is read out */}
       <div class="srow keys"><div class="k">Keyboard</div><dl class="keylist">{KEYS.map(([k, short, what]) => (
         <Fragment key={k}>

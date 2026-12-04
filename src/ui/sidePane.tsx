@@ -1,3 +1,4 @@
+import { windowCatalog } from '../app/windowCatalog';
 /**
  * The side pane: a finding named in an answer opens beside the conversation instead of replacing it.
  * It is glass on the right of the page, top and bottom on the rail's; the conversation keeps its left edge and gives up
@@ -77,7 +78,10 @@ function QuestionCheck({ q, answer, close }: { q: Question; answer: Message; clo
     if (response === null) void use();
     else setReplace(response);
   };
-  const notThis = () => { store.putAway(answer.id, q.id); close(); };
+  const notThis = () => {
+    void windowCatalog(store).dispatch({ name: 'DismissSuggestion', input: { answerId: answer.id, questionId: q.id } });
+    close();
+  };
   // read from the question itself, so an Undo puts the check back
   if (answerWasUsed(q, answer)) return (
     <div class="qcheck" ref={box}>

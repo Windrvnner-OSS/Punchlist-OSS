@@ -1,3 +1,4 @@
+import { windowCatalog } from '../app/windowCatalog';
 // An answer in a conversation, the actions under it, the suggested question under it, and using it as a question's
 // response.
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
@@ -235,7 +236,9 @@ function SuggestedQuestion({ question, dealId, answer, verdict, askUse }: {
     if (verdict !== 'asking') void askVerdict(store, dealId, question.id, answer);
   };
   const putAway = () => {
-    store.putAway(answer.id, question.id);
+    void windowCatalog(store).dispatch({
+      name: 'DismissSuggestion', input: { answerId: answer.id, questionId: question.id },
+    });
     if (beside) store.ui({ side: null });
   };
   const checkBeside = () => store.ui({ side: { kind: 'question', id: question.id, answer: answer.id } });

@@ -103,6 +103,11 @@ for (const scheme of ['dark', 'light']) {
   say(`${scheme}:column-choices-are-kept-and-response-can-be-switched-off`, c4.heads.includes('Responded By')
     && c4.heads.includes('Response Date') && !c5.heads.includes('Response') && c5.previews === 0,
     JSON.stringify({ c4: c4.heads, c5: c5.heads }));
+  await page.reload();
+  await all(page);
+  const keptColumns = (await view(page)).heads;
+  say(`${scheme}:hiding-response-preserves-both-independent-column-choices-after-reload`,
+    !keptColumns.includes('Response') && keptColumns.includes('Responded By') && keptColumns.includes('Response Date'));
   // a short window: the table still fits, with every column on
   await page.click('#qa-cols'); await page.click('#colmenu [data-col="response"]'); await page.keyboard.press('Escape');
   await page.setViewportSize({ width: 1024, height: 640 }); await page.waitForTimeout(300); const small = await view(page);

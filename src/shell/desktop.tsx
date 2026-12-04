@@ -39,7 +39,6 @@ async function startApp() {
   const imports = bridgedKeptImports(api, warn);
   await run(store, imports, () => api.active?.() === true, {
     localError: local.ok ? undefined : local.error.message,
-    reload: () => location.reload(),
     async warnings() {
       const result = await api.call('local', 'warnings', []).catch(() => undefined) as Result<string[]> | undefined;
       return result?.ok ? result.value : [];

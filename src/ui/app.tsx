@@ -40,7 +40,6 @@ import { ReadOnlyContext, SignedOutContext } from './editField';
 import { SERVICE } from '../control';
 import { takeNavPatch, takeFocusAfter, followHash } from './nav';
 import { isReading, dealUiOnRouteChange, routeFromHash, dealHash, dealTwinLabels } from '../app/state';
-import { initialDealFromHash } from '../app/dealUi';
 import { num } from './counts';
 import { bindTipTime } from './tip';
 import { useShellKeys } from './shellKeys';
@@ -49,14 +48,16 @@ import { BootFailed } from './bootFailed';
 
 const CatalogContext = createContext<WindowCatalog | null>(null);
 
-export function App({ store, catalog = windowCatalog(store) }: { store: Store; catalog?: WindowCatalog }) {
+export function App({ store, catalog = windowCatalog(store), reload }: {
+  store: Store; catalog?: WindowCatalog; reload?: () => void;
+}) {
   useLayoutEffect(() => bindTipTime(store), [store]);
   return <StoreContext.Provider value={store}>
-    <CatalogContext.Provider value={catalog}><Shell /></CatalogContext.Provider>
+    <CatalogContext.Provider value={catalog}><Shell reload={reload} /></CatalogContext.Provider>
   </StoreContext.Provider>;
 }
 
-function Shell() {
+function Shell({ reload }: { reload?: () => void }) {
   const store = useStore();
   const s = useAppState();
   const catalog = useContext(CatalogContext) ?? windowCatalog(store);
@@ -67,7 +68,7 @@ function Shell() {
   return (
     <SignedOutContext.Provider value={ro}><ReadOnlyContext.Provider value={ro}>
       <ShellStage state={s} catalog={catalog} />
-      <Notices catalog={catalog} />
+      <Notices catalog={catalog} reload={reload} />
       <ShellDialogs state={s} />
     </ReadOnlyContext.Provider></SignedOutContext.Provider>
   );
@@ -237,24 +238,12 @@ function NotFound() {
 
 function Rail() {
   const store = useStore(); const s = useAppState(); const ro = useContext(ReadOnlyContext);
-  // which groups are unfolded is one of the person's view choices: it is kept with the others, so a reload does not unfold them
+  const catalog = useContext(CatalogContext) ?? windowCatalog(store);
   const open = s.prefs.railOpen;
-  const setOpen = (group: string, expanded: boolean) =>
-    store.setPrefs(({ railOpen }) => ({ railOpen: { ...railOpen, [group]: expanded } }));
+  const setOpen = (railGroup: string, expanded: boolean) =>
+    catalog.dispatch({ name: 'PatchPreferences', input: { railGroup, expanded } });
   const r = s.ui.route; const cur = 'dealId' in r && r.dealId ? r.dealId : null;
   const groups = railDealGroups(s);
-  // the group holding the deal on screen opens when you arrive there or it moves group; after that it folds like any other
-  const curGroup = cur ? s.deals[cur]?.group : undefined;
-  // The exception is the deal the app was opened on: if its group was folded by hand, a reload leaves it folded.
-  // (The deal is read from the address the app was opened at, because the route is not applied until after the first render. It counts once.)
-  const startedOn = useRef(initialDealFromHash(location.hash));
-  useLayoutEffect(() => {
-    if (!curGroup) return;
-    const reopened = cur === startedOn.current; startedOn.current = null;
-    const o = store.get().prefs.railOpen;
-    if (o[curGroup] || (reopened && o[curGroup] === false)) return;
-    setOpen(curGroup, true);
-  }, [cur, curGroup]);
   const scope = scopeOfRoute(r);
   const queued = scope && (scope.kind === 'finding' || scope.kind === 'question') && scopeValid(s, scope) === true ? scope : null;
   const booting = s.boot.stage !== 'ready';
@@ -359,7 +348,7 @@ export function middleName(name: string): string {
  * reading bar at the bottom. Up to three toasts stack as a deck: the newest in front and the
  * older ones peeking behind it; pointing at the deck or tabbing into it spreads them, so each keeps its Undo.
  */
-export function Notices({ catalog: supplied }: { catalog?: WindowCatalog } = {}) {
+export function Notices({ catalog: supplied, reload }: { catalog?: WindowCatalog; reload?: () => void } = {}) {
   const store = useStore();
   const s = useAppState();
   const catalog = supplied ?? windowCatalog(store);
@@ -380,7 +369,7 @@ export function Notices({ catalog: supplied }: { catalog?: WindowCatalog } = {})
     const reach = () => { const r = n.getBoundingClientRect(); document.documentElement.style.setProperty('--notices-h', r.height ? `${Math.ceil(r.bottom)}px` : '0px'); };
     place(); reach(); const ro = new ResizeObserver(place); ro.observe(v); const rn = new ResizeObserver(reach); rn.observe(n); return () => { ro.disconnect(); rn.disconnect(); };
   }, []);
-  const { run, dismiss } = noticeActions(store, catalog);
+  const { run, dismiss } = noticeActions(store, catalog, reload);
   return (
     <div class="notices" ref={root}>
       {s.net.down && <NetBar catalog={catalog} />}
