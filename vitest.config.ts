@@ -14,6 +14,7 @@ const serialFiles = [
   'tests/app/checklistItems.test.ts',
   'tests/backend/checklistImportAi.test.ts',
   'tests/backend/cut-off.test.ts',
+  'tests/backend/searchRelevance.test.ts',
   'tests/desktop/localSocket.test.ts',
 ];
 export default defineConfig({ plugins: [preact()], test: { environment: 'jsdom',
