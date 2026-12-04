@@ -136,7 +136,9 @@ describe('blacklines', () => {
       link: { id: familyLinkId(dealId, docId), rev: 1, createdAt: at, updatedAt: at, dealId, docId,
         mode: 'linked', family: 'l1', current },
     });
-    const docs = [doc('b', 'Legal/Lease redline.pdf'), doc('l1', 'Legal/Lease v1.pdf'), doc('l2', 'Legal/Lease v2.pdf')];
+    const docs = [
+      doc('b', 'Legal/Lease redline.pdf'), doc('l1', 'Legal/Lease v1.pdf'), doc('l2', 'Legal/Lease v2.pdf'),
+    ];
     expect(cleanDrafts(docs, [linked('l1', false), linked('l2', true)]).get('b')).toBe('l2');
     const candidates: BlacklineCandidates = new Map();
     expect(cleanDrafts(docs, [linked('l1', false), linked('l2', false)], candidates).get('b')).toBe(false);
