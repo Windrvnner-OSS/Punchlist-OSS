@@ -42,16 +42,16 @@ try {
     await openImport();
     await page.setInputFiles('#im-file', file);
     await page.waitForSelector('.immap');
-    // the person changes the mapping by hand, and picks Append
+    // the person changes the mapping by hand, and checks Answered
     await page.selectOption('[data-immap="workstream"]', '');
     await page.selectOption('[data-immap="askedBy"]', '');
-    await page.click('[data-immode="append"]');
+    await page.check('#im-answered');
     const state = () =>
       page.evaluate(() => ({
         map: Object.fromEntries(
           [...document.querySelectorAll('.immap select')].map((s) => [s.dataset.immap, s.value]),
         ),
-        mode: document.querySelector('[data-immode].on')?.dataset.immode,
+        answered: document.querySelector('#im-answered')?.checked,
         file: document.querySelector('.imfile')?.textContent,
       }));
     const before = await state();
@@ -247,7 +247,7 @@ try {
             const tx = r.result.transaction('parts', 'readwrite');
             const os = tx.objectStore('parts');
             os.put({ rows: [], columns: [], bytes: new Uint8Array(1), name: 'x.csv' }, [`qa:${d}`, 'table']);
-            os.put({ mapping: {}, mode: 'merge' }, [`qa:${d}`, 'choices']);
+            os.put({ mapping: {}, answered: false }, [`qa:${d}`, 'choices']);
             os.put({ doc: { doc: 'list.pdf', docId: 'x' }, points: [{}] }, [`issues:${d}`, 'list']);
             os.put(new Set(), [`issues:${d}`, 'kept']);
             tx.oncomplete = done;
@@ -327,7 +327,7 @@ try {
       whileImporting && kept,
       JSON.stringify({ whileImporting, kept }),
     );
-    // the Q&A import too: its columns and mode cannot change while it runs, and a failure keeps them as they were
+    // The Q&A import locks columns and Answered while it runs and keeps them after failure.
     await page.keyboard.press('Escape');
     await page.goto(URL + '#qa-' + id);
     await page.waitForSelector('#qa-add');
@@ -338,12 +338,12 @@ try {
       name: 'log.csv',
       mimeType: 'text/csv',
       buffer: Buffer.from(
-        'Number,Question,Workstream\n1,What is the lock-up test?,Legal\n2,Who signs the waiver?,Legal',
+        'Number,Question,Workstream,Response\n1,What is the lock-up test?,Legal,\n2,Who signs the waiver?,Legal,',
       ),
     });
     await page.waitForSelector('.immap');
     await page.selectOption('[data-immap="workstream"]', '');
-    await page.click('[data-immode="append"]');
+    await page.check('#im-answered');
     await page.evaluate(() => {
       const was = store.dispatch.bind(store);
       store.dispatch = async (c, ...a) => {
@@ -358,10 +358,10 @@ try {
     const locked = await page.evaluate(
       () =>
         document.querySelector('[data-immap="workstream"]').disabled &&
-        document.querySelector('[data-immode="merge"]').disabled,
+        document.querySelector('#im-answered').disabled,
     );
     await page.waitForFunction(() => /Couldn’t import/.test(document.querySelector('#im-line').textContent));
-    await waitForKeptImport(page, `qa:${id}`, { choices: { mode: 'append', 'mapping.workstream': null } });
+    await waitForKeptImport(page, `qa:${id}`, { choices: { 'mapping.workstream': null, answered: true } });
     await page.reload();
     await page.waitForSelector('#qa-add');
     await page.click('#qa-cols');
@@ -369,11 +369,11 @@ try {
     await page.waitForSelector('.immap');
     const qaKept = await page.evaluate(() => ({
       ws: document.querySelector('[data-immap="workstream"]').value,
-      mode: document.querySelector('[data-immode].on')?.dataset.immode,
+      answered: document.querySelector('#im-answered')?.checked,
     }));
     say(
-      'a failed Q&A import keeps its columns and mode, which cannot change while it runs',
-      locked && qaKept.ws === '' && qaKept.mode === 'append',
+      'a failed Q&A import keeps its columns and answered choice, which cannot change while it runs',
+      locked && qaKept.ws === '' && qaKept.answered,
       JSON.stringify({ locked, qaKept }),
     );
     say('no page errors', !page.errors.length, JSON.stringify(page.errors));

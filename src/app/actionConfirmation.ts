@@ -25,6 +25,7 @@ export type ConfirmationAnswer = z.infer<typeof ConfirmationAnswer>;
 
 type Continuation = {
   stage: ConfirmationPreview['stage'];
+  replaceKey?: string;
   perform(): Promise<Result<ActionOutcome>>;
   check?(answer: ConfirmationAnswer): Result<void>;
 };
@@ -45,11 +46,15 @@ export function confirmationRegistry(signal?: AbortSignal) {
 
   function publish(
     stage: ConfirmationPreview['stage'], affected: AffectedRecord[], perform: Continuation['perform'], impact?: unknown,
-    check?: Continuation['check'],
+    check?: Continuation['check'], replaceKey?: string,
   ): Result<ConfirmationPreview> {
     if (!live()) return missingReceipt();
     const receipt = globalThis.crypto.randomUUID();
-    pending.set(receipt, { stage, perform, check });
+    // #1773: A fresh import confirmation supersedes the one this peer had for the deal.
+    for (const [old, continuation] of pending) {
+      if (replaceKey !== undefined && continuation.replaceKey === replaceKey) pending.delete(old);
+    }
+    pending.set(receipt, { stage, perform, check, replaceKey });
     return ok(structuredClone<ConfirmationPreview>({ kind: 'confirmation', receipt, stage, affected, impact }));
   }
 

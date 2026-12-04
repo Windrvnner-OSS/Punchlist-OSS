@@ -64,7 +64,19 @@ const shot = async (page, name, sels) => { if (!SHOTS) return; const c = await p
 
   // ---- drafts: questions the findings bear on get a draft; an unrelated one honestly does not
   await page.goto(URL + '#qa-' + id); await page.waitForSelector('#qa-add');
-  await page.evaluate(async (dealId) => { const cmd = store.commandNamed('ImportQuestions'); const row = (text) => ({ n: null, text, askedBy: 'Lender', received: '', workstream: '', priority: '', response: '', respondedBy: '', responded: '', status: '' }); await store.dispatch(cmd, { dealId, mode: 'append', rows: ['What lock-up ratio applies to distributions?', 'How much capacity is contracted under the revenue contract?', 'Which operating assumption does the technical advisor support?', 'Who is the company secretary?'].map(row) }, { quiet: true }); }, id);
+  await page.evaluate((dealId) => {
+    const texts = [
+      'What lock-up ratio applies to distributions?',
+      'How much capacity is contracted under the revenue contract?',
+      'Which operating assumption does the technical advisor support?',
+      'Who is the company secretary?',
+    ];
+    const rows = texts.map((text) => ({
+      n: null, text, askedBy: 'Lender', received: '', workstream: '', priority: '',
+      response: '', respondedBy: '', responded: '', status: '',
+    }));
+    return store.dispatch(store.commandNamed('ImportQuestions'), { dealId, rows }, { quiet: true });
+  }, id);
   await page.waitForSelector('.md .li'); await page.click('#qa-draftall'); await page.click('#qa-draftall');
   await page.waitForFunction(() => { const qs = Object.values(store.get().questions); return qs.length === 4 && qs.every((q) => q.draft && q.draft.status !== 'pending') && !store.get().ui.batch; }, null, { timeout: 20000 });
   const drafts = await page.evaluate(() => Object.values(store.get().questions).sort((a, b) => a.n - b.n).map((q) => [q.draft.status, q.draft.sources.length]));

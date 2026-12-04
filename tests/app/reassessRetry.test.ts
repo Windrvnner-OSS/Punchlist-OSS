@@ -40,7 +40,8 @@ describe('Update from documents fails after its retries', () => {
     const dealId = Object.values(store.get().deals)[0].id; await store.loadDeal(dealId);
     const csv = ['No.,Question', ...Array.from({ length: 2000 }, (_, i) => `${i + 1},"Question ${i + 1} on item ${i * 7919 % 10007}?"`)].join('\n');
     const table = readCsv(new TextEncoder().encode(csv)); if (!table.ok) throw new Error('csv');
-    expect((await store.dispatch(ImportQuestions, { dealId, mode: 'append', rows: prepareImport(table.value.rows, suggestMapping(table.value.columns)).rows }, { quiet: true })).ok).toBe(true);
+    const { rows } = prepareImport(table.value.rows, suggestMapping(table.value.columns));
+    expect((await store.dispatch(ImportQuestions, { dealId, rows }, { quiet: true })).ok).toBe(true);
     await store.dispatch(CreateFinding, { dealId, title: 'Liability cap', workstream: 'Legal', body: ['The cap is not stated.'], origin: 'chat' }, { quiet: true });
     const findingId = Object.values(store.get().findings)[0].id; const f = () => store.get().findings[findingId];
 

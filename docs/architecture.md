@@ -55,7 +55,8 @@ Everything that changes a record is a command (`src/app/command.ts`, `src/app/co
 - A one-line `description` of what it does for a person
 - An input schema in which every field, nested ones included, has a `.describe(...)`; `inputSchemaOf` (`src/app/commandSchema.ts`) generates its JSON Schema
 - `confirms`: true when the window may ask first, in the app's own confirm, before the command runs; the comment on
-  the attribute says when. `tests/app/commandDescriptions.test.ts` accounts for every confirm in `src/ui` against it
+  the attribute says when. Hosted workflows can also require approval. `tests/app/commandDescriptions.test.ts`
+  accounts for each confirming entry and every confirmation in `src/ui`
 - A `targets` function that names the records it writes
 - A pure `plan` function that returns either a rejection or the result: the writes, the history entries, an inverse command for **Undo**, a message, and an optional effect
 
@@ -82,7 +83,10 @@ updates to the next animation frame (#359).
 - Work that is not a change to a record is an action (`src/app/action.ts`, `src/app/actions/`), for example
   `CheckEverything`, `MakeDealMemo` (saved or canceled), `DealBrief`, `OpenGaps`, `ChecklistStanding`, `Ask`,
   `CheckAnswer`, `RequestQuestionDraft` (how the draft ended), `DraftAll` (how each question ended), `ReadCitedPage`
-  (the page a citation points at), `IndexingProgress` (how far a deal's indexing and review have got), `IndexDeal`
+  (the page a citation points at), `ReadDocumentFile` (deal and document IDs, document name and optional one-based page,
+  returning the local PDF path, page count and selected page), `ReadSheet` (deal and document IDs, document name and
+  optional worksheet, inclusive row and column bounds and citation, returning display text, coordinates and formatting),
+  `IndexingProgress` (how far a deal's indexing and review have got), `IndexDeal`
   (whether the start of indexing was taken), `LookForNewDocuments` (how the run that a look starts ended),
   `SearchDeal` (a page of one deal's hits),
   `ExportFindings` and `ExportQuestions` (saved path or canceled, with row count, suggested file name and cells cut),
@@ -97,10 +101,9 @@ updates to the next animation frame (#359).
   preview or review.
   An apply returns what it wrote with the id of its operation for **Undo**, or, for
   `ApplyChecklistImport`, the ids of its operations, which `UndoChecklistImport` takes back together through the
-  window's own `undoBringIn`. An append leaves out a row that repeats a question (same text and sender): the
-  preview lists it under `duplicates`, `ApplyQaImport` lists it under `leftOut`, and an `accepted` entry for its line
-  adds it (#1676). None of the eleven import actions is marked as confirming; they leave confirmation to the caller. An
-  action has the same name, description, input schema and `confirms` as a command, and a `run(store, input)` that
+  window's own `undoBringIn`. Q&A import matches rows by number, wording and sender, then by wording and sender.
+  New questions get the next main-log numbers in file order. Hosted Q&A apply requires one approval. An action has
+  the same name, description, input schema and `confirms` as a command, and a `run(store, input)` that
   returns its result as data.
   `ACTIONS` (`src/app/actions/all.ts`) lists them, and `CATALOG` (`src/app/catalog.ts`) is the commands and actions
   together, each marked by `kind`. The window reacts to an action's result, for example with a toast; a caller
@@ -109,7 +112,15 @@ updates to the next animation frame (#359).
   id or name and a question by id or number, refuse a name or number that matches more than one record and list the
   matches, and page results by `control.limits.searchPage` (`pageOfList`, `src/domain/page.ts`). The documents are
   every one in the deal's data room (`DocumentService.list`, which a backend may lack) with the findings that cite
-  each, and each cited document no longer in it under its cited name.
+  each, and each cited document no longer in it under its cited name. `RankDocuments` takes a deal id or name and a
+  query. It pages the keyword ranking before chat batching by `control.limits.searchPage` and returns the document
+  id, name, folder, and one-based rank across all pages. Until a deal is indexed, search returns matches from
+  document names, paths, summaries, and keywords. An empty page can miss matches in document text.
+- `ReadSheet` returns sparse row and column default styles as inclusive `{first, last, style}` tracks, even for rows
+  and columns without stored cells. Each style indexes the returned style table. Returned cells already carry their
+  resolved style. For a synthesized citation cell or merge anchor, the style comes from the row default, then the
+  column default, then style 0. Page within the returned `rowCount` and `columnCount`. A range past either count
+  receives a typed `invalid` refusal.
 - `FieldSave` (`src/app/fieldSave.ts`) remembers the value that a field's text was typed over, sends saves, and keeps
   the draft through refusals and changes from elsewhere. `EditField` shows **Keep Mine** and **Take Theirs** when
   the app needs the person to choose.
@@ -234,6 +245,13 @@ A preview holds a private copy of the parsed request, observed records, and prop
 for one peer and folder runtime. A valid answer consumes its receipt. Detach or runtime retirement invalidates
 open receipts. The Store reserves the affected targets at execution and checks the approved records and write set
 in its queue. Repository preconditions check read and write revisions at commit.
+`PreviewQaImport` pages the outcomes, field changes, suggestions, or the unread dates and values of a path. Hosted path previews put the prepared input
+on its outcome row. `ApplyQaImport` takes the rows or a spreadsheet path (read as the preview reads it, by the stock host's
+`readPath`) and returns counts and the first
+page for approval, binding the matching and numbering records. A new confirmation for the same deal replaces the
+peer's earlier one. A caller sends accepted suggestions with the apply request and approves once (#1772, #1773).
+`PreviewUndoLastImport` and `PreviewCloseSettledQuestions` page the affected questions and explain what happens to
+each. Their hosted writes require approval of the selected changes (#1774).
 Deal deletion captures the repository observation before asking for the exact name and a final approval.
 New work on that deal from the current install invalidates the approval, including work saved while the final
 transaction waits. Other installs can still recover their work that arrived after the observation. The journal
