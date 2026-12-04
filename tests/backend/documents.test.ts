@@ -2330,8 +2330,19 @@ it('keeps comment and note counts across indexing, attaching, copying and a seco
     }
   }
   for (const file of files) val(await office.docs.attach('d2', file));
+  const deck = files[1];
+  expect(val(await home.docs.notes('d2', idOf(deck.bytes)))).toEqual([
+    { slide: 2, text: 'Speakermarker2' }, { slide: 4, text: 'Speakermarker4' },
+    { slide: 6, text: 'Speakermarker6' },
+  ]);
   val(await office.docs.carryAttached!('d2', 'd3'));
   for (const file of files) {
     expect(home.docs.records('d3').find((doc) => doc.name === file.name)).toMatchObject(file.counts);
   }
+});
+
+it('decodes comment line breaks, tabs and literal backslashes from the macro list', () => {
+  const line = ['C', 'Comment', '', '', String.raw`Review\nFirst\tSecond\\nLast`].join('\t');
+  const parsed = readChangeList(`N\t0\n${line}\nP\tTerms\tTerms\n`);
+  expect(parsed.passages[0].changes[0].text).toBe('Review\nFirst\tSecond\\nLast');
 });

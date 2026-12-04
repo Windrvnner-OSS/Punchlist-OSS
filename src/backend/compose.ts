@@ -133,7 +133,7 @@ export function composeBackend(o: BackendOptions): Backend {
       records: docs.records, attachedRoom: docs.attachedRoom, wanted: docs.wanted, away: docs.away, shut: docs.shut,
       unread: docs.unread, describe: docs.describe, undescribed: docs.undescribed, wordIndex: index,
       pageText: docs.pageText,
-      changes: docs.changes, indexing: docs.indexing,
+      changes: docs.changes, notes: docs.notes, indexing: docs.indexing,
     },
     keeper, repo, shared, local, installId, clock,
     // a record the backend wrote itself (a finding raised or marked) is announced like one from another PC, so the window reads it again

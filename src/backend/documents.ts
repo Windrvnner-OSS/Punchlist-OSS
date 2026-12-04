@@ -38,7 +38,8 @@ import { decodeText } from '../domain/textEncoding';
 import { countInto, mostUsed, topWords } from './words';
 import { countPages, countWords, WordTally, type WordIndex } from './wordIndex';
 import { eachCsvCell } from './csvFile';
-import { DIRECT } from './officeText';
+import { DIRECT, officeNotes } from './officeText';
+import type { SpeakerNote } from './officeMarginalia';
 import { readDirect } from './directRead';
 import { families } from './families';
 import { roomCache, roomPath, shownFolder, ATTACHED } from './roomPath';
@@ -1145,6 +1146,15 @@ export function nodeDocuments(o: DocumentsOptions) {
     return listChanges(changeLists, docId, d.name, { list: o.convert.changes, file: at, serially: oneConversion });
   });
 
+  /** The speaker notes are read from the presentation when a prompt includes it (#1781). */
+  const service_notes = safe(async (dealId: string, docId: string): Promise<Result<SpeakerNote[]>> => {
+    const doc = known(dealId, docId);
+    if (!doc) return fail({ kind: 'notFound', message: 'No such document in this deal' });
+    const at = await locate(dealId, doc);
+    if (!at) return fail({ kind: 'notFound', message: `${doc.name} could not be found in the deal’s folders` });
+    return ok(officeNotes(fs.readFileSync(at)));
+  });
+
   // A folder's listing as the New deal form last counted it, kept for a few minutes so the duplicate check on Create (sameRoom)
   // does not walk a data room of tens of thousands of files a second time. Only the newest few folders are kept.
   const listed = new Map<string, { at: number; files: Listed[] }>();
@@ -1547,6 +1557,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     /** whether the deal's folders are being indexed now, or a run is waiting to start */
     indexing: (dealId: string) => { const j = jobs.get(dealId); return (!!j && !j.done) || next.has(dealId); },
     changes: service_changes,
+    notes: service_notes,
     /** the file a page URL's token stands for; null for a token this run did not give out */
     fileFor,
     /** each of the deal's folders: where it is on this PC, and whether it can be opened there */
