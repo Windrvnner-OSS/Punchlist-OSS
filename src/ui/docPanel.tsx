@@ -1,5 +1,6 @@
 // Reading mode's document panel: the cited page of a PDF or the cited cells of a spreadsheet, beside the conversation,
 // with the bar that steps through documents, pages, drafts and zoom.
+import { windowCatalog } from '../app/windowCatalog';
 import type { RefObject } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { useAppState, useStore, useDismiss } from './hooks';
@@ -12,7 +13,7 @@ import { useDrafts, DraftsButton, DraftsMenu } from './drafts';
 import { draftDate, newerThan, readingNavigation } from '../app/citations';
 import { closeDocument } from './nav';
 import {
-  findCitingPage, findDraftEntry, loadPage, pageKeyFor, citedPageOf, quoteForPage, sheetCitation, type DocRef,
+  findCitingPage, findDraftEntry, pageKeyFor, citedPageOf, quoteForPage, sheetCitation, type DocRef,
 } from '../app/conversations';
 import type { PageState } from '../app/state';
 import type { DraftRef, PageView } from '../ports';
@@ -295,7 +296,8 @@ export function DocPanel({ dealId, docs, index, aside, headed }: {
   const find = useFind(docKey(current), pages.url, pages.pageCount, pages.shown, pages.goToPage);
   const docChanged = [dealId, current.doc, current.docId, current.loc];
   useEffect(() => {
-    void loadPage(store, dealId, current);
+    const { doc, docId, loc } = current;
+    void windowCatalog(store).dispatch({ name: 'OpenCitedPage', input: { dealId, doc, docId, loc } });
   }, docChanged);
   // a different document closes the list; done with the frame that shows it, so a key pressed straight after is not
   // undone
@@ -384,7 +386,7 @@ function DocStep({ id, label, tip, icon, disabled, onClick }: {
 
 /** A page that has arrived: not loading, not failed and not missing. */
 function isView(page: PageState | undefined): page is PageView {
-  return !!page && page !== 'loading' && page !== 'failed' && page.kind !== 'missing';
+  return !!page && page !== 'loading' && page.kind !== 'failed' && page.kind !== 'missing';
 }
 
 /** Another draft of the open document, opened on its own from the same place in the conversation. */
@@ -407,14 +409,14 @@ function DocPage({ page, dealId, current, shown, zoom, found, onPages }: {
       <article class="page ph-page" aria-busy="true"><div class="ph"><i /><i /><i /><i /><i /><i /></div></article>
     );
   }
-  if (page === 'failed' || page.kind === 'missing') {
+  if (page.kind === 'failed' || page.kind === 'missing') {
     const retry = () => {
-      store.setPage(pageKeyFor(dealId, current), undefined);
-      void loadPage(store, dealId, current);
+      const { doc, docId, loc } = current;
+      void windowCatalog(store).dispatch({ name: 'RetryCitedPage', input: { dealId, doc, docId, loc } });
     };
     return (
       <article class="page"><p class="loadfail" id="doc-error">
-        {page === 'failed' ? 'Couldn’t load this page.' : `${page.message}.`}{' '}
+        {page.kind === 'failed' ? 'Couldn’t load this page.' : `${page.message}.`}{' '}
         <button type="button" class="tundo" onClick={retry}>Retry</button>
       </p></article>
     );

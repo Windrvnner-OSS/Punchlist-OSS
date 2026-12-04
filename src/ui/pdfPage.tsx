@@ -2,26 +2,25 @@
 // One page of a PDF in reading mode, drawn by PDF.js, which is loaded the first time a PDF is shown.
 import type { RefObject } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { useStore } from './hooks';
+import type { PDFDocumentProxy, PDFPageProxy, RenderTask, TextLayer } from 'pdfjs-dist';
+import { loadPdfJs } from '../app/pdfJsLoader';
+import { presentationScheduler } from '../app/presentationScheduler';
 import { findQuoteInItems, itemStrings, type QuoteRange } from '../app/quoteMark';
 import { markable } from '../app/docFind';
 import workerSrc from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
-
-async function loadPdfJs() {
-  const library = await import('pdfjs-dist/legacy/build/pdf.mjs');
-  library.GlobalWorkerOptions.workerSrc = workerSrc;
-  return library;
-}
 
 /**
  * The open file, kept while its pages are stepped through so each page is not a fresh read of the whole file; one at a
  * time.
  */
-let held: { url: string; doc: Promise<any> } | null = null;
-function openPdf(url: string): Promise<any> {
+let held: { url: string; doc: Promise<PDFDocumentProxy> } | null = null;
+function openPdf(url: string): Promise<PDFDocumentProxy> {
   if (held?.url === url) return held.doc;
   dropPdf();
-  const doc = loadPdfJs().then((library) => library.getDocument({ url, isEvalSupported: false }).promise);
+  const doc = loadPdfJs().then(({ GlobalWorkerOptions, getDocument }) => {
+    GlobalWorkerOptions.workerSrc = workerSrc;
+    return getDocument({ url, isEvalSupported: false }).promise;
+  });
   held = { url, doc };
   doc.catch(() => {
     if (held?.doc === doc) held = null;            // a failed open is tried again next time
@@ -32,15 +31,8 @@ function openPdf(url: string): Promise<any> {
 export function dropPdf() {
   const was = held;
   held = null;
-  was?.doc.then((doc) => doc.destroy(), () => {});
+  void was?.doc.then((doc) => doc.destroy()).catch(() => {});
 }
-
-/** The parts of a PDF.js page used here. */
-type PdfJsPage = {
-  getViewport(options: { scale: number }): { width: number; height: number };
-  render(options: { canvasContext: CanvasRenderingContext2D | null; viewport: { width: number; height: number } }):
-    { promise: Promise<void>; cancel: () => void };
-};
 
 /** Pixels a drawn page may hold: a zoomed page on a 2x screen would reach 30 million. */
 const MAX_PIXELS = 16e6;
@@ -49,7 +41,7 @@ const MAX_PIXELS = 16e6;
  * Draws one page of a PDF on a canvas off screen, as wide as `sheet` leaves it, at the screen's pixel density but never
  * past MAX_PIXELS (past that the browser scales it up). `onTask` is handed the render, so that it can be canceled.
  */
-async function drawOffScreen(pdfPage: PdfJsPage, sheet: HTMLElement, onTask: (task: { cancel: () => void }) => void) {
+async function drawOffScreen(pdfPage: PDFPageProxy, sheet: HTMLElement, onTask: (task: RenderTask) => void) {
   const style = getComputedStyle(sheet);
   const width = Math.max(200, sheet.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight));
   const actual = pdfPage.getViewport({ scale: 1 });
@@ -59,7 +51,9 @@ async function drawOffScreen(pdfPage: PdfJsPage, sheet: HTMLElement, onTask: (ta
   const canvas = document.createElement('canvas');
   canvas.width = viewport.width;
   canvas.height = viewport.height;
-  const task = pdfPage.render({ canvasContext: canvas.getContext('2d'), viewport });
+  const canvasContext = canvas.getContext('2d');
+  if (!canvasContext) throw new Error('Canvas is unavailable');
+  const task = pdfPage.render({ canvasContext, viewport });
   onTask(task);
   await task.promise;
   return canvas;
@@ -75,7 +69,7 @@ function copyIn(from: HTMLCanvasElement, to: HTMLCanvasElement) {
 }
 
 /** One drawing of a page: `gone` once it is no longer wanted; `task` the render under way, to cancel. */
-type DrawJob = { gone: boolean; task: { cancel: () => void } | null };
+type DrawJob = { gone: boolean; task: RenderTask | TextLayer | null };
 
 /** The names of the page's registered highlights (styled in styles.css): the cited quote, and what find found. */
 const QUOTE_HIGHLIGHT = 'quote';
@@ -154,14 +148,14 @@ function markFound(layer: TextParts, found: PageFound, scroll: boolean) {
  * Lays the page's text over its picture, so that it can be selected, copied and found, and marks the quote. A page with
  * no text, or a layer that fails, leaves the picture as it was.
  */
-async function showText(pdfPage: any, box: HTMLElement, canvas: HTMLCanvasElement, quote: string | undefined,
+async function showText(pdfPage: PDFPageProxy, box: HTMLElement, canvas: HTMLCanvasElement, quote: string | undefined,
   job: DrawJob): Promise<TextParts | null> {
-  const library = await loadPdfJs();
+  const { TextLayer } = await loadPdfJs();
   if (job.gone) return null;
   box.replaceChildren();
   const viewport = pdfPage.getViewport({ scale: 1, rotation: 0 });
   box.dataset.rotate = String(pdfPage.rotate);
-  const layer = new library.TextLayer({ textContentSource: pdfPage.streamTextContent(), container: box, viewport });
+  const layer = new TextLayer({ textContentSource: pdfPage.streamTextContent(), container: box, viewport });
   job.task = layer;
   await layer.render();
   if (job.gone) return null;
@@ -213,7 +207,6 @@ function useFoundMarks(layer: RefObject<TextParts | null>, layerDrawn: number, f
 export function PdfPage({ url, page, zoom, quote, found, onPages }: {
   url: string; page: number; zoom: number; quote?: string; found?: PageFound; onPages: (url: string, n: number) => void;
 }) {
-  const store = useStore();
   const sheet = useRef<HTMLElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const textBox = useRef<HTMLDivElement>(null);
@@ -229,14 +222,16 @@ export function PdfPage({ url, page, zoom, quote, found, onPages }: {
         if (!pdfPage) return;
         drawn.current = true;
         setState('ready');
-        layer.current = await showText(pdfPage, textBox.current!, canvas.current!, quote, job).catch(() => null);
+        const text = await showText(pdfPage, textBox.current!, canvas.current!, quote, job).catch(() => null);
+        if (job.gone) return;
+        layer.current = text;
         setLayerDrawn((count) => count + 1);
       } catch {
         if (!job.gone) setState('failed');
       }
     };
     // a zoom waits for the steps to settle
-    const cancelDraw = store.after(drawn.current ? 120 : 0, () => void draw());
+    const cancelDraw = presentationScheduler.after(drawn.current ? 120 : 0, () => void draw());
     return () => {
       job.gone = true;
       cancelDraw();

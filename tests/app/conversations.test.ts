@@ -1,3 +1,4 @@
+import { runNoticeAction } from './runNoticeAction';
 import { describe, it, expect, onTestFinished, vi } from 'vitest';
 const putAway = vi.hoisted(() => ({ kept: 2000 }));
 vi.mock('../../src/control', async (original) => {
@@ -369,7 +370,7 @@ describe('attachments', () => {
     const toast = store.get().ui.toasts.find((t) => /Couldn’t attach/.test(t.text))!;
     expect(toast.text).toMatch(/Project Datum/);
     store.ui({ route: { name: 'home' } });                // the person navigates away
-    toast.action!.run!(); await sleep(20);
+    await runNoticeAction(store, toast.action);
     expect(calls).toEqual([a, a]);
     expect(store.get().ui.attachments[0].dealId).toBe(a);
   });

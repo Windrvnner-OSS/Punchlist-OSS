@@ -5,6 +5,7 @@
  * them from one place. Cells other than the response (Status, Priority) are shown as fields in each version; picking a
  * version picks its fields too, and a merged response says per field which side it keeps.
  */
+import { windowCatalog } from '../app/windowCatalog';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { useAppState, useStore, fmtDateTime } from './hooks';
 import { Modal } from './dialogs';
@@ -16,7 +17,7 @@ import { keptFieldKeys, queuePosition } from '../app/conflictView';
 import { inTwoVersions, logVersionQueue, nextLogVersion } from '../app/qaView';
 import { logOf, type VersionPick } from '../app/qaLog';
 import {
-  editResponseMerge, keepResponseVersion, lastQuestionEditor,
+  editResponseMerge, keepResponseVersion,
   responseMergeView, selectResponseMerge, setResponseMergeSide, watchResponseMerges,
 } from '../app/drafting';
 import { typedResponse } from '../app/fieldDrafts';
@@ -92,8 +93,10 @@ function useLastQuestionEditor(store: ReturnType<typeof useStore>, questionId: s
   useEffect(() => {
     let live = true;
     setEditor('');
-    void lastQuestionEditor(store, questionId).then((actor) => {
-      if (live) setEditor(actor);
+    if (rev === undefined) return;
+    const request = windowCatalog(store).dispatch({ name: 'LoadLastQuestionEditor', input: { questionId, rev } });
+    void request.then((result) => {
+      if (live && result.ok && result.value.kind === 'questionEditor') setEditor(result.value.actor);
     });
     return () => { live = false; };
   }, [questionId, rev]);
