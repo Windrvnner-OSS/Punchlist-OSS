@@ -118,11 +118,17 @@ export function jsonRepairPrompt(raw: string, keys: string[], shape?: string): s
 export function trackedChangesPrompt(
   id: string, passages: ChangeList['passages'], listed: number, complete: boolean,
 ): string {
-  const out = [`  The changes in ${id}, read from the file itself (these are fact, not a reading):`];
+  const shown = passages.slice(0, listed);
+  const hasComments = shown.some((passage) => passage.changes.some((change) => change.kind === 'comment'));
+  const hasChanges = !hasComments
+    || shown.some((passage) => passage.changes.some((change) => change.kind !== 'comment'));
+  const label = hasComments ? (hasChanges ? 'changes and comments' : 'comments') : 'changes';
+  const out = [`  The ${label} in ${id}, read from the file itself (these are fact, not a reading):`];
   const lines: string[] = [];
-  for (const passage of passages.slice(0, listed)) {
+  for (const passage of shown) {
     const who = passage.changes.map((change) => {
-      const text = change.text ? ` "${change.text.replace(/\s+/g, ' ').trim()}"` : '';
+      const wording = change.kind === 'comment' ? change.text : change.text.replace(/\s+/g, ' ').trim();
+      const text = wording ? ` "${wording}"` : '';
       const by = change.by ? ` by ${change.by}` : '';
       const date = change.at ? ` on ${change.at.slice(0, 10)}` : '';
       return `${change.kind}${text}${by}${date}`;

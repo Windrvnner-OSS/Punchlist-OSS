@@ -6,7 +6,7 @@
  * left out, numbers kept, plurals folded, no word order) and how many words it has, and the document's title: the first
  * `limits.titleWords` words of its first page. A page is a PDF page; a file read as one text (Word, PowerPoint,
  * a spreadsheet) is one page.
- * Kept in this PC's local folder as one line per document in words6-<deal id>.jsonl, written once when the document is
+ * Kept in this PC's local folder as one line per document in words7-<deal id>.jsonl, written once when the document is
  * read and never changed; a later line for the same document replaces an earlier one.
  *
  * How a document answers to some words: each word counts by how rare it is in the deal (BM25's idf), times 10 when it
@@ -171,9 +171,9 @@ function bodyScores(pages: DealPages, q: Set<string>, docs: Given): Map<string, 
 export function wordIndex(local: Folder): WordIndex {
   const deals = new Map<string, DealPages>();
   // the name carries the index's version: an index built under older rules is not read, so each document is read again
-  // (words6: pages are kept; words5: read again once words no longer keep combining marks; words3 saved most-used
-  // words, #1147)
-  const file = (dealId: string) => `words6-${dealId}.jsonl`;
+  // words7 adds Office comments and notes (#1782). words6 keeps pages. words5 folds combining marks.
+  // words3 adds most-used words (#1147).
+  const file = (dealId: string) => `words7-${dealId}.jsonl`;
   const of = (dealId: string): DealPages => {
     let pages = deals.get(dealId);
     if (pages) return pages;

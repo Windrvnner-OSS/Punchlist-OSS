@@ -93,7 +93,12 @@ import { sweep as sweepReports, ADVISOR_REPORTS, NOT_ADVISOR_REPORTS, type Repor
 import {
   ReportSweeps, knownFindings, raiseFinding, citeFinding, reportCandidates,
 } from './reportsKit';
+import { changeLines, deckCommentLines, notesLines } from './commentLines';
 import type { ChangeList } from './convert';
+import type { DeckComment } from './deckComments';
+import { DIRECT_DECK } from './officeText';
+import { isSheetName } from '../domain/sheets';
+import type { SpeakerNote } from './officeMarginalia';
 import { chatAgent, type AgentKit, type Sent, type Cited } from './agent';
 import { questionIdsIn, questionsForIds, responseHeader } from './qaRow';
 import {
@@ -130,7 +135,7 @@ import {
   findingResponsesPrompt, highlightsPrompt, highRiskInstructions, issuesListPairsPrompt, issuesListPrompt,
   jsonRepairPrompt, memoRatingsPrompt, mergePrompt, phrasePrompt, priorResponses, questionAbout,
   remainingEvidencePrompt, replyCorrection, responseImpactPrompt, riskGroupsPrompt, riskWriteUpPrompt,
-  spreadsheetLayoutPrompt, suggestPrompt, trackedChangesPrompt, withoutMarks, type Redo, type RiskDefinitions,
+  spreadsheetLayoutPrompt, suggestPrompt, withoutMarks, type Redo, type RiskDefinitions,
 } from './fencedPrompts';
 
 /** One thing the first pass checks. `id` is the checklist's own and must stay the same from run to run. */
@@ -172,8 +177,10 @@ export interface AiDocs {
    * Without it no quote is confirmed.
    */
   pageText?(dealId: string, docId: string, loc: string): Promise<string | null>;
-  /** a Word file's tracked changes, read from the file; without it the model is told only how many there are */
+  /** A Word file's tracked changes and comments, read from the file. */
   changes?(dealId: string, docId: string): Promise<Result<ChangeList>>;
+  deckComments?(dealId: string, docId: string): Promise<Result<DeckComment[]>>;
+  notes?(dealId: string, docId: string): Promise<Result<SpeakerNote[]>>;
 }
 /** What one kind of call cost in a run: how many calls, how many documents they were given, and the characters sent and received (the documents' own text is not counted: the model service reads those itself). */
 export interface UsageLine { kind: string; model: string; calls: number; docs: number; sent: number; received: number }
@@ -790,6 +797,41 @@ export function nodeAi(o: AiOptions) {
   };
   /** every call to the model is asked again quietly when it fails or comes back empty (src/backend/retry.ts) */
   const retried = retrier(o.retry);
+
+  /** A failed annotation read gets another try. A successful partial listing is sent as read (#1780, #1781). */
+  const readAnnotations = <T>(name: string, read: () => Promise<Result<T>>): Promise<T> => retried(async () => {
+    // Keep filesystem error codes out of the model service's retry decisions.
+    const result = await settled(read);
+    if (result.ok) return result.value;
+    throw new Error(`${name}: ${result.error.message}`);
+  });
+
+  /**
+   * The comment and note lines a document's prompt entry carries: Word and converted files through the change
+   * reader, decks through the deck reader, and speaker notes (#1782, #1784, #1786).
+   */
+  async function annotationLines(dealId: string, rec: DocRecord, id: string, share: ChangeShare): Promise<string[]> {
+    const lines: string[] = [];
+    const commentCount = rec.comments ?? 0;
+    if (commentCount && DIRECT_DECK.test(rec.name)) {
+      const comments = await retried(async () => {
+        const result = await o.docs.deckComments?.(dealId, rec.docId);
+        if (result?.ok && result.value.length >= commentCount) return result.value;
+        const message = result?.ok === false ? result.error.message : 'Comments could not be read';
+        throw new Error(`${rec.name}: ${message}`);
+      });
+      lines.push(...deckCommentLines(id, comments, share));
+    } else if ((rec.tracked || rec.comments) && !isSheetName(rec.name)) {
+      const changes = o.docs.changes && await readAnnotations(rec.name, () => o.docs.changes!(dealId, rec.docId));
+      lines.push(...changeLines(id, commentCount, share, changes));
+    }
+    if (rec.notes) {
+      const notes = o.docs.notes && await readAnnotations(rec.name, () => o.docs.notes!(dealId, rec.docId));
+      lines.push(...notesLines(id, rec.notes, share, notes));
+    }
+    return lines;
+  }
+
   /** a reply that failed, nothing in it or what its caller cannot use (#1105), is asked again (retry.ts) */
   const complete = async ({ kind, split: _split, unusable, ...input }: Ask): Promise<string> => {
     const b = kind === 'describe' ? undefined : budget.getStore();
@@ -1558,20 +1600,6 @@ export function nodeAi(o: AiOptions) {
     return withClean(dealId, recordsFor(dealId, [...must, ...found], room));
   }
   /**
-   * A Word file's tracked changes as prompt lines: each changed passage as it was and as it reads now, with who changed
-   * what and when. Every passage is listed, or after refusals as too long the first of them that `share` leaves, and
-   * the rest are counted (#1381). The passages listed are added to `share.listed`.
-   */
-  async function changesOf(dealId: string, id: string, docId: string, share: ChangeShare): Promise<string[]> {
-    if (!o.docs.changes) return [];
-    const r = await settled(() => o.docs.changes!(dealId, docId));
-    if (!r.ok || !r.value.passages.length) return [];
-    const passages = r.value.passages;
-    const listed = Math.floor(passages.length / 2 ** share.halvings);
-    share.listed += listed;
-    return [trackedChangesPrompt(id, passages, listed, r.value.complete)];
-  }
-  /**
    * What the model is told of a blackline: the clean draft is the truth for the deal's terms,
    * and a change it reports from the blackline is its reading of the markup, cited to the blackline's page. With
    * pipeline A the markup's strike-through and colors may not reach it, so deleted words can read as kept ones.
@@ -1632,8 +1660,8 @@ export function nodeAi(o: AiOptions) {
         if (rec.tracked) {
           lines.push(`  ${idOf(s)} has ${rec.tracked} tracked changes. Its pages show them as markup, `
             + 'so its wording is proposed, not agreed.');
-          lines.push(...await changesOf(dealId, idOf(s), rec.docId, share));
         }
+        lines.push(...await annotationLines(dealId, rec, idOf(s), share));
         const against = kinds.against.get(rec.docId) ?? 'own';
         if (kinds.pairs.has(rec.docId)) {
           const candidates = kinds.candidates.get(rec.docId) ?? [];

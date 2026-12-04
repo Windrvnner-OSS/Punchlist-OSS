@@ -7,6 +7,8 @@ import { claudeService, CLAUDE_MODELS } from '../../src/backend/claude';
 import { StoreKeeper, fromStoreName } from '../../src/backend/storeKeeper';
 import type { Converter } from '../../src/backend/convert';
 import { tokenHolder } from '../../src/backend/signInToken';
+import { commentWorkbook } from './fixtures/commentWorkbook';
+import { zipOf } from './fixtures/zipOf';
 import { fakeApi } from './claudeStandIn';
 import { agentReply, answerOn, AGENT_ANSWER, HYBRID_RESULT, SEARCH_RESULT } from './connectorAgentKit';
 
@@ -96,11 +98,34 @@ describe('the file store', () => {
   const sheets = Object.assign(async () => '', { id: 'stand-in', sheets: async () => [{ name: 'Debt', grid: [['Item', 'Value'], ['Senior', '412.5']] }] }) as unknown as Converter;
   it('a PDF goes in as it is, a spreadsheet as text through the converter, other text as it is', async () => {
     const api = fakeApi(); const s = svc(api, { convert: sheets });
-    const a = await s.upload({ name: 'a.pdf', bytes: PDF }), b = await s.upload({ name: 'Model.xlsx', bytes: new Uint8Array([0x50, 0x4b, 3, 4]) }), c = await s.upload({ name: 'notes.csv', bytes: text('x,y') });
+    const a = await s.upload({ name: 'a.pdf', bytes: PDF });
+    const b = await s.upload({ name: 'Model.xlsx', bytes: zipOf({}) });
+    const c = await s.upload({ name: 'notes.csv', bytes: text('x,y') });
     expect(api.files.get(a)?.type).toBe('application/pdf');
     expect(api.files.get(b)).toMatchObject({ type: 'text/plain', text: 'Sheet "Debt"\nItem\tValue\nSenior\t412.5' });
     expect(api.files.get(c)).toMatchObject({ type: 'text/plain', text: 'x,y' });
   });
+  it('appends all 2,000 cell comments after the unchanged grid', async () => {
+    const api = fakeApi();
+    const s = svc(api, { convert: sheets });
+    const id = await s.upload({ name: 'Model.xlsm', bytes: commentWorkbook(1_000, 1_000) });
+    const uploaded = api.files.get(id)?.text;
+    expect(uploaded?.split('\n\nComments\n')[0]).toBe('Sheet "Debt"\nItem\tValue\nSenior\t412.5');
+    expect(uploaded?.match(/Legacy\d+/g)).toEqual(Array.from({ length: 1_000 }, (_, index) => `Legacy${index + 1}`));
+    expect(uploaded?.match(/Threadmarker\d+/g)).toEqual(
+      Array.from({ length: 1_000 }, (_, index) => `Threadmarker${index + 1}`),
+    );
+    expect(uploaded).toContain('Debt & Cash!B502 by Thread author on 2026-01-01T12:00:00Z: Threadmarker1000');
+    expect(uploaded).not.toContain('[Threaded comment]');
+  });
+
+  it('refuses the upload when the workbook comment read fails', async () => {
+    const api = fakeApi();
+    const s = svc(api, { convert: sheets });
+    await expect(s.upload({ name: 'Model.xlsx', bytes: text('Broken zip') })).rejects.toThrow(/zip/);
+    expect(api.files.size).toBe(0);
+  });
+
   it('a file Claude cannot read is refused before anything is uploaded', async () => {
     const api = fakeApi(); const s = svc(api);
     await expect(s.upload({ name: 'Model.xlsx', bytes: new Uint8Array([0x50, 0x4b, 3, 4]) })).rejects.toThrow(/no converter/);
