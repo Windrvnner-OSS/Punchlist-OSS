@@ -212,34 +212,32 @@ Peers exchange the wire version and canonical install ID before requesting servi
 that stays the same until that process exits. The public socket admits peers only when outside access is enabled
 and refuses bridge requests. Inherited IPC offers the private bridge. Detached peers lose replies while work continues.
 Shutdown stops intake and wakes retired Store waits. The first drain journals outstanding draft replies and the second
-drains tracked continuations. The heartbeat stays active through backend drain, then backend and endpoint close.
-Folder changes close the old pair and boot the candidate before saving. On startup or save failure,
-the keeper disposes the candidate and reopens the previous folder.
+drains tracked continuations. The heartbeat stays active through backend drain, then backend and endpoint close. Folder
+changes close the old pair and boot the candidate before saving. On startup or save failure, the keeper disposes the
+candidate and reopens the previous folder.
 
 Inherited IPC and the enabled public socket share catalog discovery, dispatch and confirmation (#1739). Replies
-correlate by request and carry a Store operation ID or action data. Hosted schemas
-accept deal IDs or names and omit fields supplied by confirmation or follow-ups. Desktop file selection and native
-exports keep their own paths. Window and hosted catalog sessions share Retry, Undo and Discard by operation ID. Retry
-rereads the journal entry and bases. Hosted Undo checks the original journal revision in the inverse transaction.
-Retry of an interrupted Q&A import restores its worksheet and choices for a separate Import request.
+correlate by request and carry a Store operation ID or action data. Hosted schemas accept deal IDs or names and omit
+fields supplied by confirmation or follow-ups. Desktop file selection and native exports keep their own paths. Window
+and hosted catalog sessions share Retry, Undo and Discard by operation ID. Retry rereads the journal entry and bases.
+Hosted Undo checks the original journal revision in the inverse transaction. Retry of an interrupted Q&A import
+restores its worksheet and choices for a separate Import request.
 
 The window uses strict catalog requests for record saves, deal work, document reads and indexing Resume. Text saves
-carry their displayed base. The owning Store prepares confirmation receipts and rechecks observed records before
-commit. The route observer sends `LoadDeal` to load records and check folders. Retirement releases retained draft
-subscriptions. Toast actions carry an Undo operation ID or opaque local intent ID. The worker declares whether it needs
-sign-in. Replay checks retained input and record bases. Backend calls stay bound to the original folder until reload.
+carry their displayed base. The owning Store prepares confirmation receipts and rechecks observed records before commit.
+The route observer sends `LoadDeal` to load records and check folders. Retirement releases retained draft subscriptions.
+Toast actions carry an Undo operation ID or opaque local intent ID. The worker declares whether it needs sign-in. Replay
+checks retained input and record bases. Backend calls stay bound to the original folder until reload.
 
-Desktop setup runs in install scope before Store creation, even with outside access off. It shares validation with
-Settings and uses `StartSso` in both forms. Sign-in polling starts first and a usable status shows Sign In or advances
-to Connect or the app. The port holds credentials and returns status or safe errors. The catalog initializes retained
-fields and imports before mounting. Boot, retry, focus, visibility and pagehide use the window session. Cached pagehide
-checkpoints drafts and keeps the session. Synchronous close awaits both saves or keeps the window and heartbeat
-active. Folder replacement checkpoints both stores and drains executing
-writes before calling the keeper. It holds admission, restores it on refusal and retires it on commit. If the original
-backend recovers after the new document reaches Connect, publication restarts that document.
-Theme, landing page, model, rail and column patches project after acknowledgment. Opening addresses preserve explicit
-folds across stale revisions. Preference and dismissal retries replay local intents. Retained-read Reload reloads
-the window.
+Desktop setup runs in install scope before Store creation, even with outside access off, and shares validation with
+Settings. Both sign-in forms use `StartSso`. Sign-in polling starts first and a usable status shows Sign In or advances
+to Connect or the app. The port holds credentials and returns safe errors. The catalog initializes retained fields and
+imports before mounting. The window session handles boot, retry, focus, visibility and pagehide. Pagehide checkpoints
+drafts and keeps the session. Synchronous close awaits both saves or keeps the window and heartbeat active. Folder
+replacement checkpoints both stores and drains executing writes before calling the keeper. It holds admission, restores
+it on refusal and retires it on commit. If the original backend recovers after the new document reaches Connect,
+publication restarts that document. Preference patches project after acknowledgment. Opening addresses preserve explicit
+folds across stale revisions. Retries replay local intents. Retained-read Reload reloads the window.
 
 Dispatch checks policy first, then the Store's sign-in guard for commands and actions that write. Canonical input
 validation takes precedence over a missing or ambiguous reference.
