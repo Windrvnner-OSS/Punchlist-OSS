@@ -131,7 +131,8 @@ updates to the next animation frame (#359).
   the app needs the person to choose.
 
 Party and workstream equality comes from `src/domain/names.ts`. An operation that needs a lookup key chooses one
-existing spelling per matching group. Derived question IDs use the party in lowercase with Latin and Greek accents removed, and
+existing spelling per matching group.
+Derived question IDs use the party in lowercase with Latin and Greek accents removed, and
 sync compares the three name fields for records with matching IDs. Individual displayed and exported cells keep their
 stored spelling.
 
