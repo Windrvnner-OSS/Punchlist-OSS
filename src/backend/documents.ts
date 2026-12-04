@@ -239,6 +239,15 @@ async function readIndexedBytes(file: string, record: DocRecord): Promise<Result
   return ok(bytes);
 }
 
+/** #1766: the verified bytes saved beside the original's name, so a conversion cannot read a later save of the file. */
+async function stageVerifiedBytes(directory: string, file: string, bytes: Buffer) {
+  fs.mkdirSync(directory, { recursive: true });
+  const stage = fs.mkdtempSync(path.join(directory, 'snapshot-'));
+  const staged = path.join(stage, path.basename(file));
+  await fs.promises.writeFile(staged, bytes);
+  return { staged, remove: () => fs.rmSync(stage, { recursive: true, force: true }) };
+}
+
 export const docIdFor = (hash: string) => `doc_${hash.slice(0, 24)}`;
 
 /** A call that threw: the Punchlist folder is full or out of reach, with the text of what was thrown (#1646). */
@@ -1344,8 +1353,13 @@ export function nodeDocuments(o: DocumentsOptions) {
       const bytes = await readIndexedBytes(file, record);
       if (!bytes.ok) return bytes;
       const differs = record.via !== undefined && !!o.convert && o.convert.id !== record.via;
-      const shown = await pdfFor(ref.doc, differs, () => pdfOf(dealId, record, file, true));
-      return shown.ok ? documentFileView(shown.value, page) : shown;
+      const snapshot = PDF.test(record.name) || !inbox ? null : await stageVerifiedBytes(inbox, file, bytes.value);
+      try {
+        const shown = await pdfFor(ref.doc, differs, () => pdfOf(dealId, record, snapshot?.staged ?? file, true));
+        return shown.ok ? documentFileView(shown.value, page) : shown;
+      } finally {
+        snapshot?.remove();
+      }
     }),
     page: safe(async (dealId, ref: DocumentRef, loc): Promise<Result<PageView>> => {
       const d = records(dealId).get(ref.docId);

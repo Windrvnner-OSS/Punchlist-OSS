@@ -105,6 +105,23 @@ it('retries a conversion that produced a corrupt PDF', async () => {
   expect(resultValue(await docs.readDocumentFile('d1', ref)).pages).toBe(3);
 });
 
+it('converts the verified bytes, not a later save of the source file', async () => {
+  const root = tmp();
+  const original = source(root, 'Source.docx', Buffer.from('Source'));
+  keepLines(root, [original]);
+  const standIn = standInConverter().convert;
+  const converted: string[] = [];
+  const convert: Converter = Object.assign(async (...args: Parameters<Converter>) => {
+    // The source is saved again after its bytes were verified and before the converter reads them.
+    fs.writeFileSync(path.join(original.folder, original.name), 'Replaced');
+    converted.push(fs.readFileSync(args[0], 'utf8'));
+    return standIn(...args);
+  }, { id: standIn.id });
+  const { docs } = pc(root, 'office', undefined, { convert });
+  resultValue(await docs.readDocumentFile('d1', { doc: original.name, docId: original.docId }));
+  expect(converted).toEqual(['Source']);
+});
+
 async function expectStyledPage(file: string, placement: 'word-margin' | 'slide-center') {
   const { getDocument, OPS } = await import('pdfjs-dist/legacy/build/pdf.mjs');
   const document = await getDocument({ data: new Uint8Array(fs.readFileSync(file)), verbosity: 0 }).promise;
