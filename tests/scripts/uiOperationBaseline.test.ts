@@ -17,6 +17,45 @@ function owners(file: string, symbol: string) {
     .map(({ group }) => group);
 }
 
+function allowance(chains: number[][], { group = records, source = 'run()', column = 3 } = {}): AllowanceGroup {
+  return {
+    group,
+    symbols: ['oldCaller', 'newCaller', 'otherCaller', 'root', 'newRoot'],
+    files: { 'src/ui/example.tsx': [{ source, column, chains }] },
+  };
+}
+
+describe('operation history re-keying', () => {
+  it('accepts a replacement chain to the same root at the same site', () => {
+    const prior = allowance([[0, 0, 3]]);
+    const current = allowance([[0, 1, 3]]);
+    expect(checkHistory([current], [prior])).toEqual([]);
+  });
+
+  it('spends each prior chain only once when accepting replacements', () => {
+    const prior = allowance([[0, 0, 3], [0, 2, 3]]);
+    const current = allowance([[0, 1, 3], [1, 1, 3], [2, 1, 3]]);
+    expect(checkHistory([current], [prior])).toHaveLength(1);
+  });
+
+  it('reserves allowance for exact chains before accepting replacements', () => {
+    const prior = allowance([[0, 0, 3]]);
+    const current = allowance([[0, 1, 3], [0, 0, 3]]);
+    expect(checkHistory([current], [prior])).toEqual([
+      "Temporary operation is above main's allowance: src/ui/example.tsx newCaller -> root",
+    ]);
+  });
+
+  it.each([
+    ['root', allowance([[0, 1, 4]])],
+    ['source', allowance([[0, 1, 3]], { source: 'start()' })],
+    ['column', allowance([[0, 1, 3]], { column: 4 })],
+    ['group', allowance([[0, 1, 3]], { group: drafts })],
+  ])('refuses a replacement chain with a different %s', (_field, current) => {
+    expect(checkHistory([current], [allowance([[0, 0, 3]])])).toHaveLength(1);
+  });
+});
+
 describe('temporary operation ownership (#1739)', () => {
   const migrations = [records, lifecycle, drafts, files];
 
