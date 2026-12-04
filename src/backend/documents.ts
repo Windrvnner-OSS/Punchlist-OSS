@@ -46,6 +46,7 @@ import { insideRoot } from './insideRoot';
 import { appendOwn, dealFiles, healOwn, wholeLines } from './ownFile';
 import { documentTokens } from './documentTokens';
 import { sameRoomAs, type RoomMatch } from './sameRoom';
+import { fileProperties, supportsFileProperties, type FileProperties } from './fileProperties';
 
 /**
  * What is kept about a document. `pages` is set for everything shown as pages, and `via` names the converter that made
@@ -64,7 +65,13 @@ import { sameRoomAs, type RoomMatch } from './sameRoom';
  * document is gone once no PC sees it anywhere; it is back as soon as any PC sees it again.
  */
 /** One place a document's file sits: the folder as the deal lists it, the path inside it, and the file's name there. */
-export interface DocPlace { folder: string; rel: string; name: string }
+type FileTimes = { created?: number; modified?: number };
+export interface DocPlace {
+  folder: string;
+  rel: string;
+  name: string;
+  times?: Record<string, FileTimes>;
+}
 /**
  * `folder`, `rel` and `name` are the document's first place still seen; `copies` are the other places the same file (the same
  * bytes, so the same id) sits in the data room. A copy is the same document: indexed, read and sent once.
@@ -81,6 +88,7 @@ export interface DocRecord extends DocPlace {
   summary?: string;
   keywords?: string[];
   stated?: Review['stated'];
+  properties?: FileProperties;
   undescribed?: { tries: number; at: string };
   /** when any PC first saw it, at any place */
   seen?: string;
@@ -93,7 +101,8 @@ export interface Review {
 }
 interface DocLine extends Partial<Pick<DocRecord,
   'hash' | 'name' | 'folder' | 'rel' | 'size' | 'pages' | 'via' | 'tracked' | 'words' | 'summary' | 'keywords' | 'stated'
->> {
+>>, FileTimes {
+  properties?: FileProperties;
   v: 1;
   pc: string;
   at: string;
@@ -113,6 +122,7 @@ interface DocLine extends Partial<Pick<DocRecord,
   /** an absent place seen only by idle PCs is cleared when another read a day later still finds it absent */
   missed?: { folder: string; rel: string };
 }
+
 /** #1799: The first description keeps both the summary and the words read from the document with it. */
 function takeDescription(record: DocRecord, line: DocLine): void {
   if (line.summary === undefined || record.summary !== undefined) return;
@@ -185,7 +195,21 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
  * code of the error that stopped its details being read (locked, not allowed, or a share failing for it): it is still
  * listed, with no size or date, so that indexing names it instead of dropping it.
  */
-export interface Listed { abs: string; rel: string; size: number; mtimeMs: number; unreadable?: string }
+export interface Listed {
+  abs: string;
+  rel: string;
+  size: number;
+  mtimeMs: number;
+  birthtimeMs?: number;
+  unreadable?: string;
+}
+
+function timesOf(file: Pick<Listed, 'birthtimeMs' | 'mtimeMs'>): FileTimes {
+  return {
+    ...(file.birthtimeMs ? { created: file.birthtimeMs } : {}),
+    ...(file.mtimeMs ? { modified: file.mtimeMs } : {}),
+  };
+}
 /**
  * Every file under a folder, in a fixed order; housekeeping files (SKIP) are left out. Read without holding up
  * everything else this process does: the look at an indexed deal's folders runs on a timer, on a data room of thousands
@@ -228,7 +252,9 @@ export async function walk(dir: string, failed?: { dir: string; code: string }[]
       else {
         const st = stats.get(e.name);
         const code = unreadable.get(e.name);
-        if (st) out.push({ abs, rel: r, size: st.size, mtimeMs: st.mtimeMs });
+        if (st) {
+          out.push({ abs, rel: r, size: st.size, mtimeMs: st.mtimeMs, birthtimeMs: st.birthtimeMs });
+        }
         else if (code) out.push({ abs, rel: r, size: 0, mtimeMs: 0, unreadable: code });
       }
     }
@@ -240,8 +266,12 @@ export async function walk(dir: string, failed?: { dir: string; code: string }[]
 const shutIn = (dir: string, failed: { dir: string; code: string }[]) => {
   return failed.filter((x) => x.dir !== dir && NO_ENTRY.includes(x.code));
 };
-/** One short fingerprint of a folder's listing: every file's place, size and date. The same fingerprint means the same files, unchanged. */
-export const listingPrint = (files: { rel: string; size: number; mtimeMs: number }[]) => createHash('sha256').update(files.map((f) => `${f.rel}\u0000${f.size}\u0000${f.mtimeMs}`).join('\n')).digest('hex').slice(0, 32);
+/** Fingerprint of the paths, sizes and times from one listing (#1800). */
+export function listingPrint(files: Pick<Listed, 'rel' | 'size' | 'mtimeMs' | 'birthtimeMs'>[]): string {
+  const lines = files.map(({ rel, size, mtimeMs, birthtimeMs }) =>
+    `${rel}\u0000${size}\u0000${mtimeMs}\u0000${birthtimeMs ?? 0}`);
+  return createHash('sha256').update(lines.join('\n')).digest('hex').slice(0, 32);
+}
 export const hashBytes = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 export const docIdFor = (hash: string) => `doc_${hash.slice(0, 24)}`;
 
@@ -460,12 +490,30 @@ export function nodeDocuments(o: DocumentsOptions) {
   const wordsChanged = (saved: string[] | undefined, now: string[] | undefined) =>
     now !== undefined && (saved === undefined || (now.length > 0 && !sameList(saved, now)));
   const seers = (sg: { places: Places } | undefined) => { const by = new Set<string>(); for (const p of sg?.places.values() ?? []) for (const pc of p.by) by.add(pc); return by; };
+  /** #1800: A place keeps each PC's times as that PC last described them. */
+  function takeTimes(place: DocPlace, line: DocLine): void {
+    if (place.folder === ATTACHED) return;
+    const { created, modified } = line;
+    if (!created && !modified && !place.times?.[line.pc]) return;
+    const times = { ...(created ? { created } : {}), ...(modified ? { modified } : {}) };
+    place.times = { ...place.times, [line.pc]: times };
+  }
+
+  function copyPlace(place: DocPlace): DocPlace {
+    const { folder, rel, name, times } = place;
+    return { folder, rel, name, ...(times ? { times } : {}) };
+  }
+
   function apply(docs: Map<string, DocRecord>, sight: Sight, l: DocLine) {
     const d = docs.get(l.docId) ?? ({ docId: l.docId, hash: '', name: '', folder: '', rel: '', size: 0 } as DocRecord);
     const sg = sight.get(l.docId) ?? { places: new Map(), left: false }; sight.set(l.docId, sg);
     if (l.rel !== undefined && l.folder !== undefined) {
       const k = placeKey(l.folder, l.rel); const p = sg.places.get(k) ?? { folder: l.folder, rel: l.rel, name: l.name ?? path.basename(l.rel), by: new Set<string>(), first: l.at };
-      if (l.name) p.name = l.name; p.by.add(l.pc); delete p.missed; sg.places.set(k, p);
+      if (l.name) p.name = l.name;
+      p.by.add(l.pc);
+      delete p.missed;
+      takeTimes(p, l);
+      sg.places.set(k, p);
     }
     if (l.left) { sg.places.get(placeKey(l.left.folder, l.left.rel))?.by.delete(l.pc); sg.left = true; }
     if (l.cleared) { const p = sg.places.get(placeKey(l.cleared.folder, l.cleared.rel)); for (const pc of l.cleared.by ?? []) p?.by.delete(pc); if (p) delete p.missed; sg.left = true; }      // until one of them sees it there again
@@ -479,6 +527,7 @@ export function nodeDocuments(o: DocumentsOptions) {
         ...(l.via !== undefined ? { via: l.via } : {}),
         ...(l.tracked !== undefined ? { tracked: l.tracked } : {}),
         ...(l.words !== undefined ? { words: l.words } : {}),
+        ...(l.properties !== undefined ? { properties: l.properties } : {}),
       });
     }
     // its pages, made when it was first converted after indexing (a Word or PowerPoint file is indexed from its text): said with no place, since it is not about where it is
@@ -486,8 +535,13 @@ export function nodeDocuments(o: DocumentsOptions) {
     // where it is: its first place still seen, and the others as copies; with none seen, the last place it was seen at
     const seen = [...sg.places.values()].filter((p) => p.by.size).sort((a, b) => (a.first < b.first ? -1 : a.first > b.first ? 1 : placeKey(a.folder, a.rel) < placeKey(b.folder, b.rel) ? -1 : 1));
     const main = seen[0] ?? (l.rel !== undefined && l.folder !== undefined ? sg.places.get(placeKey(l.folder, l.rel)) : undefined);
-    if (main) Object.assign(d, { folder: main.folder, rel: main.rel, name: main.name });
-    const copies = seen.slice(1).map((p) => ({ folder: p.folder, rel: p.rel, name: p.name })); if (copies.length) d.copies = copies; else delete d.copies;
+    if (main) {
+      Object.assign(d, copyPlace(main));
+      if (!main.times) delete d.times;
+    }
+    const copies = seen.slice(1).map(copyPlace);
+    if (copies.length) d.copies = copies;
+    else delete d.copies;
     const firstSeen = [...sg.places.values()].map((p) => p.first).sort()[0]; if (firstSeen) d.seen = firstSeen;          // when the app first saw it anywhere, for ordering drafts
     takeDescription(d, l);
     if (l.tried !== undefined && d.summary === undefined && l.tried >= (d.undescribed?.tries ?? 0)) d.undescribed = { tries: l.tried, at: l.at };     // a failed try to say what it is: the highest count, and when
@@ -642,7 +696,14 @@ export function nodeDocuments(o: DocumentsOptions) {
     let folders: string[] = []; try { folders = await o.folders(dealId); } catch { /* none to look in */ }
     for (const folder of folders) for (const f of await walk(localOf(dealId, folder))) {
       if (f.unreadable || f.size !== d.size || hashOf(f.abs, f) !== d.hash) continue;
-      try { say(dealId, { docId: d.docId, hash: d.hash, name: path.basename(f.abs), folder, rel: f.rel, size: f.size, ...(d.pages !== undefined ? { pages: d.pages } : {}), ...(d.via !== undefined ? { via: d.via } : {}), ...(d.tracked !== undefined ? { tracked: d.tracked } : {}) }); } catch { /* found all the same */ }
+      try {
+        const name = path.basename(f.abs);
+        const properties = d.properties ?? await fileProperties(name, () => fs.readFileSync(f.abs));
+        say(dealId, {
+          docId: d.docId, hash: d.hash, name, folder, rel: f.rel, size: f.size,
+          ...timesOf(f), ...fileReadingFields({ ...d, words: undefined, properties }),
+        });
+      } catch { /* found all the same */ }
       saveHashes(true); return f.abs;
     }
     saveHashes(true); return null;
@@ -810,11 +871,15 @@ export function nodeDocuments(o: DocumentsOptions) {
     pages?: number; via?: string; tracked?: number; words?: string[];
     stuck: boolean; unpageable: boolean; textUnread: boolean;
   }
-  /** what a record line says of a file read: the pages and words it has */
-  const readOf = (r: FileRead) => ({
-    ...(r.pages !== undefined ? { pages: r.pages } : {}), ...(r.via !== undefined ? { via: r.via } : {}),
-    ...(r.tracked !== undefined ? { tracked: r.tracked } : {}), ...(r.words !== undefined ? { words: r.words } : {}),
-  });
+  function fileReadingFields(record: Pick<DocRecord, 'pages' | 'via' | 'tracked' | 'words' | 'properties'>) {
+    const { pages, via, tracked, words, properties } = record;
+    return {
+      ...(pages !== undefined ? { pages } : {}), ...(via !== undefined ? { via } : {}),
+      ...(tracked !== undefined ? { tracked } : {}), ...(words !== undefined ? { words } : {}),
+      ...(properties !== undefined ? { properties } : {}),
+    };
+  }
+
   /**
    * A file's pages and words, read from the PDF made of it (or itself) into `r`; throws for one that won't convert.
    * Pages whose text could not be read leave the words unread (#1056).
@@ -894,7 +959,7 @@ export function nodeDocuments(o: DocumentsOptions) {
       }
       if (!wordsChanged(d.words, read.words) && read.pages === d.pages) continue;
       const line = { docId: d.docId, hash: d.hash, name: place.name, folder: ATTACHED, rel: place.rel, size: d.size };
-      say(dealId, { ...line, ...readOf(read) });
+      say(dealId, { ...line, ...fileReadingFields(read) });
     }
     if (unreadCount) for (const f of folders) unreadAt.add(placeKey(f.path, ''));
     return namedCount;
@@ -1015,10 +1080,18 @@ export function nodeDocuments(o: DocumentsOptions) {
               // said once per place: a copy of a file already known is a second place for the same document, not a new one, and is not said again each run
               const changed = !had || had.pages !== pages || had.size !== bytesRead || wordsChanged(had.words, words)
                 || !seenHereAt(dealId, docId, folder.path, f.rel);
-              if (changed) {
-                told.add(folder.path);
+              const times = timesOf(f);
+              const place = both(dealId).sight.get(docId)?.places.get(placeKey(folder.path, f.rel));
+              const oldTimes = place?.times?.[o.installId];
+              const timeChanged = times.created !== oldTimes?.created || times.modified !== oldTimes?.modified;
+              const needsProperties = had?.properties === undefined && supportsFileProperties(name);
+              if (changed || timeChanged || needsProperties) {
+                if (changed) told.add(folder.path);
                 const line = { docId, hash, name, folder: folder.path, rel: f.rel, size: bytesRead };
-                say(dealId, { ...line, ...readOf(fileRead) });
+                const properties = needsProperties
+                  ? await fileProperties(name, () => fs.readFileSync(src)) : had?.properties;
+                if (needsProperties && properties === undefined) unreadAt.add(placeKey(folder.path, f.rel));
+                say(dealId, { ...line, ...fileReadingFields({ ...fileRead, properties }), ...times });
               }
               indexed++; if (words !== undefined && !words.length && f.size > 0) skipped.wordless.push(f.rel);
             }
@@ -1220,10 +1293,7 @@ export function nodeDocuments(o: DocumentsOptions) {
       const place = [d, ...(d.copies ?? [])].find((p) => p.folder === ATTACHED)!;
       const line = { docId: d.docId, hash: d.hash, name: place.name, folder: ATTACHED, rel: place.rel, size: d.size };
       // what is known of the file goes with it, so the copy need not read it again
-      for (const key of ['pages', 'via', 'tracked', 'words'] as const) {
-        if (d[key] !== undefined) Object.assign(line, { [key]: d[key] });
-      }
-      say(toDealId, line);
+      say(toDealId, { ...line, ...fileReadingFields(d) });
       written++;
     }
     // nothing written: the first check still stands, so the files are not checked again
@@ -1322,7 +1392,11 @@ export function nodeDocuments(o: DocumentsOptions) {
           catch (error) { return notAttached(at, file.name, error); }
         }
         else words = await sheetWords(at, dealId, docId);
-        say(dealId, { docId, hash, name: file.name, folder: ATTACHED, rel, size: file.bytes.length, ...(pages !== undefined ? { pages } : {}), ...(via !== undefined ? { via } : {}), ...(tracked !== undefined ? { tracked } : {}), ...(words !== undefined ? { words } : {}) });
+        const properties = await fileProperties(file.name, () => file.bytes);
+        say(dealId, {
+          docId, hash, name: file.name, folder: ATTACHED, rel, size: file.bytes.length,
+          ...fileReadingFields({ pages, via, tracked, words, properties }),
+        });
       }
       const unloaded = `${file.name} could not be loaded`;
       try {

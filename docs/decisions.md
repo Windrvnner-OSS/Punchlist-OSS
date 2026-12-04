@@ -329,6 +329,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Synonyms and abbreviations come from a library in the control file (`lists.synonyms`).
 - Reading a document or listing its draft family queues the existing description, with the page and exact quote for
   any version or date the model reads inside it (#1799).
+- A file's nonzero creation and modification times are kept for each place and PC. Office property parts and PDF
+  properties read from the original file are supporting clues (#1800).
 - A description is tried at most `limits.describeTries` times (default 3, at least 1), resting `timings.describeRest`
   (default 1 minute) before the first retry; later rests grow fivefold.
 - Each call carries at most `limits.docsPerCall` documents, a control-file setting (default 8, at least 1).
