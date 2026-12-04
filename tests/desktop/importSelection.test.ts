@@ -15,8 +15,11 @@ it('reads only paths selected in the window, once per selection', async () => {
     const picked = pickedImports();
     expect((await picked.read(file)).ok).toBe(false);
     picked.add(file);
-    expect(await picked.read(file)).toEqual({ ok: true, value: { name: 'Lenders.csv', bytes } });
-    expect((await picked.read(file)).ok).toBe(false);
+    const otherWindow = pickedImports();
+    expect((await otherWindow.read(file)).ok).toBe(false);
+    const [first, repeated] = await Promise.all([picked.read(file), picked.read(file)]);
+    expect(first).toEqual({ ok: true, value: { name: 'Lenders.csv', bytes } });
+    expect(repeated.ok).toBe(false);
     picked.add(file);
     picked.clear();
     expect((await picked.read(file)).ok).toBe(false);

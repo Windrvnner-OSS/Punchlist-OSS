@@ -18,6 +18,8 @@ it('keeps a picked file available after a refusal and consumes its ID after succ
     .mockImplementationOnce(() => { throw Object.assign(new Error(`file locked: ${file}`), { code: 'EBUSY' }); })
     .mockImplementationOnce(() => { throw Object.assign(new Error(`no permission: ${file}`), { code: 'EACCES' }); });
   try {
+    expect(writePickedFile(picked, written, file, bytes).ok).toBe(false);
+    expect(write).toHaveBeenCalledTimes(0);
     expect(writePickedFile(picked, written, 'pick', bytes)).toEqual({
       ok: false, error: { kind: 'failed', message: 'Couldn’t save the file · Open elsewhere' },
     });
