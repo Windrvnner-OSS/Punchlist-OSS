@@ -5,6 +5,7 @@
  * first, where the person picks Word or PDF, so canceling it costs nothing; then the deal's button spins while the memo
  * is made and written. Nothing is changed by it.
  */
+import { createNoticeIntent, noticeEffect } from './noticeIntents';
 import { settled } from './settled';
 import type { Store } from './store';
 import { DEAL_LOAD_FAILED } from './dealLoadFailed';
@@ -102,12 +103,12 @@ export async function makeMemo(
 
 function memoSaved(store: Store, file?: string) {
   const { openPicked } = store.services.fs;
-  const open = file && openPicked ? {
-    label: 'Open',
-    run: () => void openPicked(file).then((result) => {
+  const open = file && openPicked
+    ? noticeEffect(store, 'Open', 'local', async () => {
+      const result = await openPicked(file);
       if (!result.ok) store.toast(result.error.message, 'warn');
-    }),
-  } : undefined;
+    })
+    : undefined;
   store.toast('Deal memo saved', 'done', open);
 }
 
@@ -148,16 +149,16 @@ function showPendingMemo(store: Store, queue: PendingMemo[]) {
   }
   let retrying = false;
   const retry = async () => {
-    if (retrying) return;
     retrying = true;
     store.dismissToast(notice);
     const pending = await retryMemoWrite(store, next);
     if (pending) queue[0] = pending;
     else queue.shift();
     showPendingMemo(store, queue);
+    return ok({ kind: 'action' as const, data: null });
   };
   const label = next.error.kind === 'conflict' ? 'Save As…' : 'Retry';
-  const action = { label, run: () => void retry() };
+  const action = createNoticeIntent(store, label, 'local', retry);
   const notice = store.toast(next.error.message, 'warn', action, 'stays');
   const stopWatching = store.subscribe(() => {
     if (store.get().ui.toasts.some((toast) => toast.id === notice)) return;
@@ -216,7 +217,7 @@ export async function runMemo(store: Store, dealId: string): Promise<void> {
     memoNotSaved(store, attempt.memo, result.error);
     return;
   }
-  const retry = { label: 'Retry', run: () => void runMemo(store, dealId) };
+  const retry = noticeEffect(store, 'Retry', 'local', () => runMemo(store, dealId));
   const why = result.error.kind === 'unreachable' ? `${SERVICE} could not be reached` : result.error.message;
   store.toast(`Couldn’t make the deal memo: ${why}`, 'warn', retry);
 }

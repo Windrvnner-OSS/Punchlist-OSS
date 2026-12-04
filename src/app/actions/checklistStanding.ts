@@ -4,11 +4,15 @@ import { dealMissing, defineAction } from '../action';
 import { fail, rejected } from '../../domain/result';
 import { settled } from '../settled';
 
+export const checklistDealInput = z.strictObject({
+  dealId: z.string().min(1).describe('The deal whose checklist to read'),
+});
+
 export const ChecklistStanding = defineAction({
   name: 'ChecklistStanding',
   description: 'List every checklist item of a deal with how it stands and the sources that settled it',
   confirms: false,
-  input: z.object({ dealId: z.string().min(1).describe('The deal whose checklist to read') }),
+  input: checklistDealInput.strip(),
   async run(store, input) {
     const missing = dealMissing(store, input.dealId);
     if (missing) return missing;

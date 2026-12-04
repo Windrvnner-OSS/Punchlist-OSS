@@ -103,14 +103,23 @@ export function issuesListRemoval(list: ReturnType<typeof deletedIssuesLists>[nu
   const details = [list.when && `imported ${list.when}`, list.revision && `revision ${list.revision}`]
     .filter(Boolean).join(' · ');
   const name = list.twin && details ? `${list.list} (${details})` : list.list;
-  const made = list.made.length;
-  const joined = list.joined.length;
+  const { made, joined } = { made: list.made.length, joined: list.joined.length };
+  const input = { dealId, doc: list.doc, approvedImpact: removalImpact(dealId, list.doc, list) };
+  return { ask: `Remove ${name}?`, text: removalWords(made, joined), input };
+}
+
+function removalWords(made: number, joined: number): string {
   const deleted = made === 0 ? 'No findings go to Deleted.'
     : `${made.toLocaleString('en-US')} ${made === 1 ? 'finding goes' : 'findings go'} to Deleted.`;
   const marks = joined
     ? ` Marks are removed from ${joined.toLocaleString('en-US')} ${joined === 1 ? 'finding' : 'findings'}.` : '';
-  const input = { dealId, doc: list.doc, approvedImpact: removalImpact(dealId, list.doc, list) };
-  return { ask: `Remove ${name}?`, text: deleted + marks, input };
+  return deleted + marks;
+}
+
+export function issuesListRemovalWords(impact: unknown): string {
+  if (typeof impact !== 'object' || !impact || !('removed' in impact) || !('joined' in impact)) return '';
+  const { removed, joined } = impact;
+  return typeof removed === 'number' && typeof joined === 'number' ? removalWords(removed, joined) : '';
 }
 
 /** Whether the confirmation's deal is the open one and the list it names is still there. */

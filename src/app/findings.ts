@@ -49,5 +49,6 @@ export async function reassess(store: Store, dealId: string, findingId: string) 
   try {
     const r = await store.dispatch(Reassess, { dealId, findingId }, { idempotencyKey: 'reassess-' + findingId });
     if (r.ok) await store.settled(r.value.opId);
+    return r;
   } finally { store.activity((ui) => ({ reassessing: ui.reassessing.filter((x) => x !== findingId) })); }
 }

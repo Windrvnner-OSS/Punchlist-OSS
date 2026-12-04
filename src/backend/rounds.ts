@@ -12,11 +12,12 @@
  * Liveness is the one thing that is not read from the lines: each PC judges it by its own clock, from when it saw each
  * other PC's file grow (`Observer`).
  */
+import type { RoundKind } from '../domain/checkRounds';
 import { createHash } from 'node:crypto';
 import type { Source } from '../domain/model';
 import { lookOf, inPool } from './roundsLook';
 
-export type RoundKind = 'first' | 'quick' | 'deep' | 'rest';
+export { serves, type RoundKind } from '../domain/checkRounds';
 /**
  * What an item piece needs first:
  *   check   the full check by the standard model;
@@ -325,18 +326,6 @@ function readDone(out: View, line: RLine, done: NonNullable<RLine['done']>) {
 
 /** rounds not yet ended, oldest first */
 export const openRounds = (v: View) => [...v.rounds.values()].filter((r) => !r.end).sort((a, b) => a.n - b.n);
-/**
- * whether a round of kind `have` can do what a request of kind `want` needs: a first pass joins anything; a quick check
- * a quick or deep one; a deep check only a deep one; a check of what was left out any check, since every check covers
- * it
- */
-export function serves(have: RoundKind, want: RoundKind): boolean {
-  if (want === 'first') return true;
-  if (want === 'quick') return have === 'quick' || have === 'deep';
-  if (want === 'deep') return have === 'deep';
-  return want === 'rest' && have !== 'first';
-}
-
 /**
  * Of two lines that settle the same piece in the same round, the one that counts: the one whose effect was written (a
  * finding raised, a mark made), otherwise the one from the PC whose id sorts first. A look's pass never counts over

@@ -13,4 +13,6 @@ export function key(entry: Pick<OperationPath, 'file' | 'chain' | 'occurrence'>)
 export function allowedPaths(group: AllowanceGroup): OperationPath[];
 export function numberedPaths(baseline: AllowanceGroup[]): (OperationPath & { group: string })[];
 export function compareHits(hits: OperationSymbol[], baseline: AllowanceGroup[]): string[];
-export function checkHistory(baseline: AllowanceGroup[], prior: AllowanceGroup[] | null): string[];
+export function checkHistory(
+  baseline: AllowanceGroup[], prior: AllowanceGroup[] | null, hits?: OperationSymbol[],
+): string[];

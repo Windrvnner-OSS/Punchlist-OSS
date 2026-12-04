@@ -2,7 +2,9 @@ import { sameConfirmationValue } from './confirmationValues';
 import type { z } from 'zod';
 import { Tombstone, type Deal, type Question, type RecordKind } from '../domain/model';
 import { fail, notFound, ok, rejected, settled, type Result } from '../domain/result';
-import { prepareGuardedCommand, type ConfirmationRegistry, type Observation } from './actionConfirmation';
+import {
+  prepareGuardedCommand, type ConfirmationRegistry, type GuardedOptions, type Observation,
+} from './actionConfirmation';
 import { eligibleForDraft, runDraftAll, typingIn } from './actions/draftAll';
 import { editChecklistImpact } from './checklistImport';
 import { changedElsewhere } from './changedElsewhere';
@@ -12,7 +14,7 @@ import { CreateDeal, DeleteDeal, EditDeal, matchesDealName, RemoveFolder } from 
 import { AcceptDraft } from './commands/drafts';
 import { entriesOf } from './commands/keptVersions';
 import { DeleteFinding } from './commands/findings';
-import { removable, removalImpact, RemoveIssuesList } from './commands/issuesList';
+import { ISSUES_LIST_CHANGED, removable, removalImpact, RemoveIssuesList } from './commands/issuesList';
 import { SetDealMember } from './commands/members';
 import { DeleteQuestion, responseText, SetResponse, UseAsResponse } from './commands/questions';
 import type { Store } from './store';
@@ -50,25 +52,38 @@ function dealObservation(state: State, deal: Deal): Observation {
   return { affected: [affectedDeal(state, deal)], expects: [{ kind: 'deal', id: deal.id, rev: deal.rev }] };
 }
 
-export function prepareCreation(store: Store, input: z.output<typeof CreateDeal.input>, submissionId?: string) {
+export function prepareCreation(
+  store: Store, input: z.output<typeof CreateDeal.input>, submissionId?: string, options?: GuardedOptions,
+) {
   return prepareGuardedCommand(store, {
-    command: CreateDeal, input, submissionId,
+    command: options?.quiet ? {
+      ...CreateDeal,
+      plan(state, input, context) {
+        const planned = CreateDeal.plan(state, input, context);
+        return planned.ok ? ok({ ...planned.value, alwaysSay: true }) : planned;
+      },
+    } : CreateDeal,
+    input, submissionId, options,
     observe: (state) => ok(creationImpact(state, input)),
     shouldConfirm: ({ affected }) => affected.length > 0,
   });
 }
 
-export function prepareMembership(store: Store, input: z.output<typeof SetDealMember.input>, submissionId?: string) {
+export function prepareMembership(
+  store: Store, input: z.output<typeof SetDealMember.input>, submissionId?: string, options?: GuardedOptions,
+) {
   return prepareGuardedCommand(store, {
-    command: SetDealMember, input, submissionId,
+    command: SetDealMember, input, submissionId, options,
     observe: (state) => withDeal(state, input.dealId, (deal) => ok(dealObservation(state, deal))),
     shouldConfirm: () => !input.on,
   });
 }
 
-export function prepareEdit(store: Store, input: z.output<typeof EditDeal.input>, submissionId?: string) {
+export function prepareEdit(
+  store: Store, input: z.output<typeof EditDeal.input>, submissionId?: string, options?: GuardedOptions,
+) {
   return prepareGuardedCommand(store, {
-    command: EditDeal, input, submissionId,
+    command: EditDeal, input, submissionId, options,
     observe: (state) => withDeal(state, input.dealId, (deal) => editObservation(state, deal, input)),
     shouldConfirm: (_observation, plan) => editChecklistImpact(plan).off > 0,
     impact: editChecklistImpact,
@@ -107,10 +122,10 @@ function editObservation(state: State, deal: Deal, input: z.output<typeof EditDe
 }
 
 export function prepareFolderRemoval(
-  store: Store, input: z.output<typeof RemoveFolder.input>, submissionId?: string,
+  store: Store, input: z.output<typeof RemoveFolder.input>, submissionId?: string, options?: GuardedOptions,
 ) {
   return prepareGuardedCommand(store, {
-    command: RemoveFolder, input, submissionId,
+    command: RemoveFolder, input, submissionId, options,
     observe: (state) => withDeal(state, input.dealId, (deal) => {
       const folder = deal.folders.find(({ path }) => path === input.path);
       if (!folder) return fail(notFound('That folder is no longer on this deal'));
@@ -125,10 +140,10 @@ function affectedTarget(kind: 'question' | 'finding', row: { id: string; rev: nu
 }
 
 export function prepareQuestionDelete(
-  store: Store, input: z.output<typeof DeleteQuestion.input>, submissionId?: string,
+  store: Store, input: z.output<typeof DeleteQuestion.input>, submissionId?: string, options?: GuardedOptions,
 ) {
   return prepareGuardedCommand(store, {
-    command: DeleteQuestion, input, submissionId,
+    command: DeleteQuestion, input, submissionId, options,
     observe: (state) => withDeal(state, input.dealId, (deal) => {
       const row = state.questions[input.questionId];
       if (row?.dealId !== deal.id) return fail(notFound('Question not found', input.questionId));
@@ -141,10 +156,10 @@ export function prepareQuestionDelete(
 }
 
 export function prepareFindingDelete(
-  store: Store, input: z.output<typeof DeleteFinding.input>, submissionId?: string,
+  store: Store, input: z.output<typeof DeleteFinding.input>, submissionId?: string, options?: GuardedOptions,
 ) {
   return prepareGuardedCommand(store, {
-    command: DeleteFinding, input, submissionId,
+    command: DeleteFinding, input, submissionId, options,
     observe: (state) => withDeal(state, input.dealId, (deal) => {
       const row = state.findings[input.findingId];
       if (row?.dealId !== deal.id) return fail(notFound('Finding not found', input.findingId));
@@ -185,12 +200,13 @@ export function prepareChatResponse(
 }
 
 export function prepareListRemoval(
-  store: Store, input: z.output<typeof RemoveIssuesList.input>, submissionId?: string,
+  store: Store, input: z.output<typeof RemoveIssuesList.input>, submissionId?: string, fromWindow = false,
 ) {
   const parts = removable(store.get(), input.dealId, input.doc);
   const approvedImpact = removalImpact(input.dealId, input.doc, parts);
   return prepareGuardedCommand(store, {
     command: RemoveIssuesList, input: { ...input, approvedImpact }, submissionId, hostedRequest: input,
+    ...(fromWindow ? { staleMessage: ISSUES_LIST_CHANGED, options: { retryApproved: true } } : {}),
     observe: (state) => withDeal(state, input.dealId, (deal) => {
       const parts = removable(state, deal.id, input.doc);
       const observed = dealObservation(state, deal);
@@ -204,6 +220,7 @@ export function prepareListRemoval(
         impact: {
           fingerprint: removalImpact(deal.id, input.doc, parts),
           kept: parts.kept, removed: parts.made.length, marks: parts.raised,
+          ...(fromWindow ? { joined: parts.joined.length } : {}),
         },
       });
     }),
@@ -239,7 +256,7 @@ function observedNotes(state: State, id: string) {
 }
 
 export async function prepareConflict(
-  store: Store, input: z.output<typeof ResolveConflict.input>, submissionId?: string,
+  store: Store, input: z.output<typeof ResolveConflict.input>, submissionId?: string, options?: GuardedOptions,
 ) {
   const initial = store.get().conflicts[input.recordId];
   const watchesNotes = initial?.kind === 'question' || initial?.kind === 'finding';
@@ -250,7 +267,7 @@ export async function prepareConflict(
   }
   const notes = durable.value;
   return prepareGuardedCommand(store, {
-    command: ResolveConflict, input, submissionId,
+    command: ResolveConflict, input, submissionId, options,
     observe(state) {
       const conflict = state.conflicts[input.recordId];
       if (!conflict || conflict.dealId !== input.dealId) {
@@ -294,7 +311,7 @@ export function previewDraftBatch(store: Store, dealId: string, confirmations: C
 }
 
 export async function previewDealDeletion(
-  store: Store, dealId: string, confirmations: ConfirmationRegistry, submissionId?: string,
+  store: Store, dealId: string, confirmations: ConfirmationRegistry, submissionId?: string, options?: GuardedOptions,
 ) {
   const actor = store.get().user?.name;
   const deal = store.get().deals[dealId];
@@ -319,7 +336,7 @@ export async function previewDealDeletion(
       },
     },
     input: { dealId, typedName: deal.name, seen: read.value },
-    submissionId, hostedRequest: { dealId },
+    submissionId, options, hostedRequest: { dealId },
     observe: (state) => withDeal(state, dealId, (current) => ok(dealObservation(state, current))),
     shouldConfirm: () => true,
   });
@@ -333,7 +350,8 @@ export async function previewDealDeletion(
     if (!checked.ok) return checked;
     return confirmations.publish('deleteFinal', affected, async () => {
       const work = await checkLocalWork();
-      return work.ok ? run() : work;
+      if (!work.ok) return work;
+      return confirmations.live() ? run() : fail(notFound('Confirmation is no longer available'));
     }, impact);
   }, impact, (answer) => answer.kind === 'typeName' && matchesDealName(answer.name, deal.name)
     ? ok(undefined)
