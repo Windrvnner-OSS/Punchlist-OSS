@@ -27,3 +27,8 @@ export function withImportedCells(question: Question, row: ImportRow): Question 
   const { importedCells, ...rest } = question;
   return importedCells === undefined ? question : rest;
 }
+
+/** A question's imported cells for a preview line: "number: Q12 · priority: Urgent", in a fixed order (#1779). */
+export function describeCells(cells: Question['importedCells']): string {
+  return Object.entries(cells ?? {}).map(([field, value]) => `${field}: ${value}`).join(' · ');
+}
